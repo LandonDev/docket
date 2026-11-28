@@ -215,6 +215,10 @@
 # PressGate.settingKey; absent means on) after every install: off lets a set press Send with no
 # Face ID or passcode sheet (the simulator has no Face ID enrolled, so on, a press waits at the
 # passcode). Unset writes nothing and the app's default (on) stands.
+# TC_PROOF_FORCE_APPEARANCE=light|dark shoots a whole set in one theme: every `appearance` call in a set
+# asks for that mode whatever it names, and each shot's file says so (`home.forced-dark.png`; a shot the set
+# calls `home-dark` becomes `home-dark.forced-light.png` under light), as does $OUT/appearance.txt. Layout
+# reports and checks keep their names. Unset, a set switches light and dark as it always has.
 # TC_DUO_POSE=none: no pose, on the ordinary iPhone (the Work parts m1 to m5 and fold start folded otherwise).
 # TC_DUO_POSE=<pose> is the iPhone Duo axis for ANY set: the device defaults to
 # "TempCode Duo" (bun run ios:duo:check -- --create makes it; the proof never
@@ -265,6 +269,12 @@ if [ -n "${TC_DUO_POSE:-}" ]; then
   POSE=$(duo_canonical "$TC_DUO_POSE") || { echo "ios-sim-proof: unknown TC_DUO_POSE $TC_DUO_POSE (folded|fp, folded-landscape|fl, unfolded|ul, unfolded-portrait|up, half-open|ho, tabletop|tt)" >&2; exit 2; }
   "$here/ios-duo-check.sh" || { echo "ios-sim-proof: the Duo check failed; fix the MISSING lines above" >&2; exit 2; }
 fi
+case "${TC_PROOF_FORCE_APPEARANCE:-}" in
+  ''|light|dark) ;;
+  *) echo "ios-sim-proof: TC_PROOF_FORCE_APPEARANCE is light or dark, not $TC_PROOF_FORCE_APPEARANCE" >&2; exit 2 ;;
+esac
+# The tag a forced run writes into each shot's file name.
+FORCED=${TC_PROOF_FORCE_APPEARANCE:+.forced-$TC_PROOF_FORCE_APPEARANCE}
 case "${TC_PROOF_PRESS_GATE:-}" in
   ''|on|off) ;;
   *) echo "ios-sim-proof: TC_PROOF_PRESS_GATE is off or on, not $TC_PROOF_PRESS_GATE" >&2; exit 2 ;;
@@ -282,6 +292,7 @@ mkdir -p "$OUT"
 rm -rf "$OUT/shots" "$OUT/layout" "$OUT/perf" "$OUT/work-perf" "$OUT"/*.mov
 rm -f "$OUT"/*.json "$OUT/scroll-sample.txt"
 mkdir -p "$OUT/shots"
+echo "${TC_PROOF_FORCE_APPEARANCE:-as the set asks}" > "$OUT/appearance.txt"
 scrub() { sed -E -e 's#pair\#[A-Za-z0-9-]+#pair\#<code>#g' -e 's#tc_[A-Za-z0-9]+\.[A-Za-z0-9_-]+#tc_<key>#g'; }
 
 # The device: TC_SIM_UDID, else the newest runtime's "$SIM", booted and waited for.
@@ -406,7 +417,7 @@ snap() {
   local name=$1
   if [ -n "$POSE" ]; then
     mkdir -p "$OUT/shots/$POSE" "$OUT/layout/$POSE"
-    xcrun simctl io "$TC_SIM_UDID" screenshot --display="$LIT" --type png "$OUT/shots/$POSE/$name.png" >/dev/null 2>&1
+    xcrun simctl io "$TC_SIM_UDID" screenshot --display="$LIT" --type png "$OUT/shots/$POSE/$name$FORCED.png" >/dev/null 2>&1
     local container
     container=$(xcrun simctl get_app_container "$TC_SIM_UDID" "$BUNDLE" data 2>/dev/null || true)
     [ -n "$container" ] && cp "$container/Documents/layout-report.json" "$OUT/layout/$POSE/$name.json" 2>/dev/null || true
@@ -418,10 +429,10 @@ snap() {
       cp "$container/Documents/pose-$sid.json" "$OUT/layout/$POSE/$name.pose.json" 2>/dev/null || true
       cp "$container/Documents/transcript-report.json" "$OUT/layout/$POSE/$name.transcript.json" 2>/dev/null || true
     fi
-    pose_check "$OUT/shots/$POSE/$name.png" "$OUT/layout/$POSE/$name.json" "$name" "$OUT/layout/$POSE/$name.pose.json"
+    pose_check "$OUT/shots/$POSE/$name$FORCED.png" "$OUT/layout/$POSE/$name.json" "$name" "$OUT/layout/$POSE/$name.pose.json"
   else
-    xcrun simctl io "$TC_SIM_UDID" screenshot --type png "$OUT/shots/$name.png" >/dev/null 2>&1
-    echo "ios-sim-proof: $name"
+    xcrun simctl io "$TC_SIM_UDID" screenshot --type png "$OUT/shots/$name$FORCED.png" >/dev/null 2>&1
+    echo "ios-sim-proof: $name$FORCED"
   fi
 }
 duo_shot() { shot "$@"; }
@@ -496,7 +507,8 @@ launch_app() {
   SIMCTL_CHILD_TC_TEST_CONTROL_URL="$control" \
     xcrun simctl launch --terminate-running-process "$TC_SIM_UDID" "$BUNDLE" >/dev/null
 }
-appearance() { xcrun simctl ui "$TC_SIM_UDID" appearance "$1" >/dev/null 2>&1 || true; }
+# The theme a set asks for, or the forced one (TC_PROOF_FORCE_APPEARANCE) whatever it asks.
+appearance() { xcrun simctl ui "$TC_SIM_UDID" appearance "${TC_PROOF_FORCE_APPEARANCE:-$1}" >/dev/null 2>&1 || true; }
 # Wait up to $2 seconds for a report file to exist and hold something.
 wait_for() { local i=0; while [ ! -s "$1" ] && [ "$i" -lt "$(( $2 * 2 ))" ]; do sleep 0.5; i=$((i + 1)); done; [ -s "$1" ]; }
 
@@ -538,7 +550,7 @@ if [ "$SET" = digest ] && [ -n "${TC_TEST_PAIR_LINK_ADMIN:-}" ]; then TC_TEST_PA
 if [ "$SET" = video ] && [ -n "${TC_TEST_PAIR_LINK_OPERATE:-}" ]; then TC_TEST_PAIR_LINK=$TC_TEST_PAIR_LINK_OPERATE; fi
 if [ -n "${TC_TEST_PAIR_LINK:-}" ]; then
   pair || { echo "ios-sim-proof: the app did not pair" >&2; exit 3; }
-  rm -f "$OUT/shots/00-pairing.png" "$OUT/shots/$POSE/00-pairing.png" "$OUT/layout/$POSE/00-pairing.json"
+  rm -f "$OUT/shots/00-pairing$FORCED.png" "$OUT/shots/$POSE/00-pairing$FORCED.png" "$OUT/layout/$POSE/00-pairing.json"
 fi
 
 shell_set() {
@@ -744,7 +756,7 @@ actions_set() {
   xcrun simctl uninstall "$TC_SIM_UDID" "$BUNDLE" >/dev/null 2>&1 || true
   install_app
   TC_TEST_PAIR_LINK="$TC_TEST_PAIR_LINK_OPERATE" TC_TEST_PAIR_NAME="${TC_TEST_PAIR_NAME:-} (acting)" pair || { echo "ios-sim-proof: the app did not pair with the acting key" >&2; return 3; }
-  rm -f "$OUT/shots/00-pairing.png"
+  rm -f "$OUT/shots/00-pairing$FORCED.png"
   control /actions/clear >/dev/null
   TC_ACTION="send:Hello from the phone" shot "act-send-light" thread "Thread B"
   # A send whose turn the host starts 4 s after the echo: two frames inside
@@ -856,7 +868,7 @@ computer_set() {
   xcrun simctl uninstall "$TC_SIM_UDID" "$BUNDLE" >/dev/null 2>&1 || true
   install_app
   TC_TEST_PAIR_LINK="$TC_TEST_PAIR_LINK_OPERATE" TC_TEST_PAIR_NAME="${TC_TEST_PAIR_NAME:-} (acting)" pair || { echo "ios-sim-proof: the app did not pair with the acting key" >&2; return 3; }
-  rm -f "$OUT/shots/00-pairing.png"
+  rm -f "$OUT/shots/00-pairing$FORCED.png"
   control /actions/clear >/dev/null
   shot "computer-held-light" thread "Save the draft in TextEdit"
   appearance dark
@@ -908,7 +920,7 @@ push_set() {
   # was allowed once (TC_PROOF_PUSH=1 to insist) runs it.
   if pushed=$(xcrun simctl push "$TC_SIM_UDID" "$BUNDLE" "$OUT/push-payload.json" 2>&1); then
     sleep 3
-    xcrun simctl io "$TC_SIM_UDID" screenshot --type png "$OUT/shots/push-foreground-after.png" >/dev/null 2>&1
+    xcrun simctl io "$TC_SIM_UDID" screenshot --type png "$OUT/shots/push-foreground-after$FORCED.png" >/dev/null 2>&1
     if pgrep -f "/CoreSimulator/Devices/$TC_SIM_UDID/data/Containers/Bundle/Application/.*/TempCode.app/TempCode" >/dev/null; then
       echo "ios-sim-proof: foreground delivery through the delegate kept the app alive PASS"
     else
@@ -944,7 +956,7 @@ box_actions_set() {
     xcrun simctl uninstall "$TC_SIM_UDID" "$BUNDLE" >/dev/null 2>&1 || true
     install_app
     TC_TEST_PAIR_LINK="$TC_TEST_PAIR_LINK_OPERATE" TC_TEST_PAIR_NAME="${TC_TEST_PAIR_NAME:-} (approving)" pair || { echo "ios-sim-proof: the app did not pair with the approving key" >&2; return 3; }
-    rm -f "$OUT/shots/00-pairing.png"
+    rm -f "$OUT/shots/00-pairing$FORCED.png"
     TC_ACTION="send:Use the Bash tool to run exactly this command and then tell me its output: echo approved-from-the-phone" shot "box-act-ask" thread "${TC_BOX_APPROVE_THREAD:-L5 approval pass}" "" "" "${TC_BOX_REPLY_WAIT:-40}"
     TC_ACTION="approve" shot "box-act-approve" thread "${TC_BOX_APPROVE_THREAD:-L5 approval pass}" "" "" "${TC_BOX_ACT_WAIT:-25}"
     shot "box-act-approved" thread "${TC_BOX_APPROVE_THREAD:-L5 approval pass}" "" "" "${TC_BOX_REPLY_WAIT:-40}"
@@ -980,7 +992,7 @@ host_extras_set() {
   xcrun simctl uninstall "$TC_SIM_UDID" "$BUNDLE" >/dev/null 2>&1 || true
   install_app
   TC_TEST_PAIR_LINK="$TC_TEST_PAIR_LINK_ADMIN" TC_TEST_PAIR_NAME="${TC_TEST_PAIR_NAME:-} (admin)" pair || { echo "ios-sim-proof: the app did not pair with the admin key" >&2; return 3; }
-  rm -f "$OUT/shots/00-pairing.png"
+  rm -f "$OUT/shots/00-pairing$FORCED.png"
   for mode in light dark; do
     appearance "$mode"
     # Build: Master, Deploy Master, the finished deploy's row; Devices: the booted
@@ -1077,7 +1089,7 @@ linked_set() {
   PAIR_SINCE=$(date '+%Y-%m-%d %H:%M:%S')
   TC_PAIR_SECOND="$TC_TEST_PAIR_LINK_SECOND" shot 00-second-pairing home >/dev/null
   pairing_log | /usr/bin/grep -q "second pairing done" || { echo "ios-sim-proof: the app did not pair the second host" >&2; return 3; }
-  rm -f "$OUT/shots/00-second-pairing.png"
+  rm -f "$OUT/shots/00-second-pairing$FORCED.png"
   for mode in light dark; do
     appearance "$mode"
     TC_HOME_SCROLL=ios-workspace shot "linked-home-$mode" home
@@ -1131,7 +1143,7 @@ glass_set() {
     # A code lasts ten minutes from its mint and this set runs longer: ask the control panel for a fresh one.
     operate_link=$( [ -n "${TC_TEST_CONTROL_URL:-}" ] && control /pairing | python3 -c 'import json,sys; print(json.load(sys.stdin).get("link",""))' 2>/dev/null || true)
     TC_TEST_PAIR_LINK="${operate_link:-$TC_TEST_PAIR_LINK_OPERATE}" TC_TEST_PAIR_NAME="${TC_TEST_PAIR_NAME:-} (acting)" pair || { echo "ios-sim-proof: the app did not pair with the acting key" >&2; return 3; }
-    rm -f "$OUT/shots/00-pairing.png"
+    rm -f "$OUT/shots/00-pairing$FORCED.png"
     for mode in light dark; do
       appearance "$mode"
       shot "glass-chat-operate-$mode" thread "gateway refuse"; dock "glass-chat-operate-$mode"
@@ -1830,14 +1842,14 @@ return_set() {
     # Brings the running app forward again; no relaunch, so it is the warm return.
     xcrun simctl launch "$TC_SIM_UDID" "$BUNDLE" >/dev/null
     sleep 3
-    xcrun simctl io "$TC_SIM_UDID" screenshot --type png "$OUT/shots/return-$away-s.png" >/dev/null 2>&1
+    xcrun simctl io "$TC_SIM_UDID" screenshot --type png "$OUT/shots/return-$away-s$FORCED.png" >/dev/null 2>&1
     transcript_report "return-$away-s"
   done
   # Cold: a plain launch restores the Home stack with the thread (and the row its route named).
   xcrun simctl terminate "$TC_SIM_UDID" "$BUNDLE" >/dev/null 2>&1 || true
   SIMCTL_CHILD_TC_TEST_TRANSCRIPT_REPORT=1 xcrun simctl launch "$TC_SIM_UDID" "$BUNDLE" >/dev/null
   sleep 12
-  xcrun simctl io "$TC_SIM_UDID" screenshot --type png "$OUT/shots/return-cold.png" >/dev/null 2>&1
+  xcrun simctl io "$TC_SIM_UDID" screenshot --type png "$OUT/shots/return-cold$FORCED.png" >/dev/null 2>&1
   transcript_report return-cold
 }
 

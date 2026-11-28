@@ -778,6 +778,19 @@
   approval decided on the card, then everything archived and revoked. Never
   put a pairing link or a key in a file or a log; the scripts scrub their
   output.
+- **One simulator run at a time, and a set in one theme.**
+  `scripts/ios-sim-lease.sh <who> -- <command>` is the one way to run a build
+  or a proof on a Mac that other threads share: it takes the lease (the
+  directory `/tmp/docket-sim.lease`, an `owner` file inside naming the holder),
+  runs the command in a group of its own, and frees the lease when the
+  command or a signal ends it, shutting down the `TC_SIM_UDID` it was given
+  (`--erase` wipes that device first; `--wait N` bounds the wait, exit 75;
+  `--status` names the holder). A stale lease is taken over only when its
+  owner's pid and the command's group are both gone
+  (scripts/ios-sim-lease.test.ts). `TC_PROOF_FORCE_APPEARANCE=light|dark`
+  makes any set shoot whole in one theme: each shot's file says so
+  (`home.forced-dark.png`) and `$OUT/appearance.txt` records it
+  (scripts/ios-proof-appearance.test.ts).
 
 ## Work on the phone (milestone 46)
 
