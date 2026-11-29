@@ -23,6 +23,11 @@ workspace that is not linked. The plan was `.temp-code/plan-qATZtguzDOnA.md`.
   answer; links made there may not show here yet." A set for a job of another host is refused with that host's
   name, "it is offline" when it is away.
 - A code workspace linked across hosts (one `linkId`) counts as one.
+- A copy heals itself: a code host pulls when a job host's link comes up either way round (a host that dials it
+  registers, or a saved host it dials comes back, `Peers.onLinkUp`); a job host tells each code host of its rows when
+  that host comes up and once after its own start (`codeHostsOf`, `tellCodeHost`). Before any "not linked" refusal on
+  a copy, `checkLinked` (work/scope.ts) pulls once from the job host, two seconds at most, and checks again; if the
+  job host could not be asked, the refusal says so (`unaskedWords`), never that he must link them.
 - `linked()` in `rule.ts` is the one check every rule below asks; the refusal names the missing link: "refused:
   Site is not linked to Purdue; he links them in the job's settings."
 - A linked code workspace's LifeOS key holds every linked job's sector and none of its own (`keySectorsOf`, read by
@@ -48,7 +53,9 @@ workspace that is not linked. The plan was `.temp-code/plan-qATZtguzDOnA.md`.
 a linked code workspace, a code thread a Work thread (chat or research) in a linked job. The new thread runs at his
 New threads access for its workspace, never the caller's grant. `spawn_agent` is unchanged: a Work thread's child is a
 Work thread. With `master: true` the new thread is a master: a marked code master, without the batch steps, whose
-batch holds only marked threads, or a Work master (master-threads.md). `app_linked_workspaces` names the linked workspaces and the ids to pass; it is listed only to a thread
+batch holds only marked threads, or a Work master (master-threads.md). `app_linked_workspaces` names the linked workspaces and the ids to pass, every copy of a code workspace kept on
+several hosts with its host, this host's own first (preferred: its folder is local, and a start there involves no
+other host); it is listed only to a thread
 whose workspace has a link (`TEMP_CODE_LINKED` on the bridge).
 
 Across hosts: a Work→code start rides `thread.start`'s `link: {kind: 'code', message}` with `firstMessage` empty, so a

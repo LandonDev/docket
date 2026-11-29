@@ -58,6 +58,44 @@ export const marked = (session: Pick<SessionMeta, 'scope' | 'linkFrom'> | null |
 /** A workspace as a link names it, on this host. */
 export const sideOf = (facts: ScopeFacts, workspace: WorkspaceMeta): LinkSide => ({ host: hostOf(facts), workspaceId: workspace.id, linkId: workspace.linkId ?? null })
 
+/** How long a check waits for the job host's rows before it answers. */
+export const LINK_PULL_WAIT_MS = 2_000
+
+/** A link as a check finds it: joined, not joined by the job host's own word, or the job host could not be asked. */
+export type LinkCheck = 'linked' | 'not-linked' | 'unasked'
+
+/**
+ * Whether two workspaces are linked, the one check before any "not linked" refusal (docs/agents/workspace-links.md):
+ * this host's rows first; then, when they are a copy (`owner`, the job's host, is another), one pull from that host,
+ * bounded to `waitMs`, and the rows again. A copy can lag his press (a lost tell, a host that just came back); the
+ * refusal is the job host's word, or says it could not be asked.
+ */
+export async function checkLinked(
+  facts: ScopeFacts,
+  a: LinkSide,
+  b: LinkSide,
+  owner: string,
+  pull: ((host: string) => Promise<readonly { host: string }[] | null>) | null,
+  waitMs = LINK_PULL_WAIT_MS
+): Promise<LinkCheck> {
+  if (workspacesLinked(facts, a, b)) return 'linked'
+  if (!pull || owner === hostOf(facts)) return 'not-linked'
+  let asked = false
+  try {
+    let timer: NodeJS.Timeout | undefined
+    const waited = new Promise<'late'>((resolve) => {
+      timer = setTimeout(() => resolve('late'), waitMs)
+    })
+    const answer = await Promise.race([pull(owner), waited])
+    clearTimeout(timer)
+    asked = answer !== 'late' && !(answer ?? []).some((u) => u.host === owner)
+  } catch {
+    asked = false
+  }
+  if (workspacesLinked(facts, a, b)) return 'linked'
+  return asked ? 'not-linked' : 'unasked'
+}
+
 /** The name of a link's other side, from this host's workspaces or its link rows; a plain word when neither knows it. */
 export function linkedWorkspaceName(facts: ScopeFacts, from: { host: string; workspaceId: string }, side: 'work' | 'code'): string {
   if (from.host === hostOf(facts)) {

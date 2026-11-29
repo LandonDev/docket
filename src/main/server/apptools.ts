@@ -782,21 +782,24 @@ export function appLinkedWorkspaces(reg: SessionRegistry, caller: SessionMeta): 
   if (!own) return []
   const rows = linksOf(scopeFactsOf(reg))
   const here = own.side.host
-  const of = (host: string, workspaceId: string, linkId: string | null) =>
-    reg.listWorkspaces().find((w) => (host === here && w.id === workspaceId) || (!!linkId && w.linkId === linkId))
   if (own.work)
     return rows
       .filter((r) => r.workHost === own.side.host && r.workWorkspaceId === own.side.workspaceId)
-      .map((r) => {
-        const local = of(r.codeHost, r.codeWorkspaceId, r.codeLinkId)
-        return {
+      .flatMap((r) => {
+        // Every copy of the code workspace this host knows: its own (one linkId on several hosts is one workspace) first,
+        // then the copy the link names on another host. A copy here starts with no other host involved.
+        const here = reg.listWorkspaces().filter((w) => (r.codeHost === own.side.host && w.id === r.codeWorkspaceId) || (!!r.codeLinkId && w.linkId === r.codeLinkId))
+        const copies = here.map((w) => ({
           kind: 'code',
-          name: r.codeName,
-          host: r.codeHost,
-          workspaceId: r.codeWorkspaceId,
-          ...(local ? { folder: local.path, projects: reg.listProjects().filter((p) => p.workspaceId === local.id).map((p) => ({ projectId: p.id, name: p.name })) } : {}),
-          start: r.codeHost === here ? 'app_start_thread with workspaceId' : `app_start_thread with workspaceId and environmentId "${r.codeHost}"`
-        }
+          name: w.name,
+          host: own.side.host,
+          workspaceId: w.id,
+          folder: w.path,
+          projects: reg.listProjects().filter((p) => p.workspaceId === w.id).map((p) => ({ projectId: p.id, name: p.name })),
+          start: 'app_start_thread with workspaceId (this host: preferred, its folder is local)'
+        }))
+        const far = r.codeHost !== own.side.host ? [{ kind: 'code', name: r.codeName, host: r.codeHost, workspaceId: r.codeWorkspaceId, start: `app_start_thread with workspaceId and environmentId "${r.codeHost}"` }] : []
+        return [...copies, ...far]
       })
   return rows
     .filter((r) => (r.codeHost === own.side.host && r.codeWorkspaceId === own.side.workspaceId) || (!!r.codeLinkId && r.codeLinkId === own.side.linkId))
@@ -1343,7 +1346,7 @@ const ADDON_REMOVE_SHAPE = {
 }
 
 export const LINKED_WORKSPACES_TOOL_NAME = 'app_linked_workspaces'
-export const LINKED_WORKSPACES_DESCRIPTION = 'The workspaces linked to this one (a job and its code workspaces): each one\'s name, host, workspaceId, and on this host its folder and projects. Pass workspaceId (and projectId) to app_start_thread to start a thread there.'
+export const LINKED_WORKSPACES_DESCRIPTION = 'The workspaces linked to this one (a job and its code workspaces): each copy with its name, host and workspaceId, and on this host its folder and projects. A code workspace kept on several hosts is listed once per copy; prefer the copy on this host, since its folder is local. Pass workspaceId (and projectId, and environmentId for a copy on another host) to app_start_thread to start a thread there.'
 
 export const APP_TOOLS = [
   'mcp__app__plan_complete',

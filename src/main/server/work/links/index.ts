@@ -83,16 +83,18 @@ export async function pullLinks(ctx: WorkCtx, only?: string): Promise<Unreached[
 export async function serveLinkAsk(ctx: WorkCtx, from: string, ask: { op: 'rows' | 'changed' | 'call'; call?: LinkCall }, signal: AbortSignal): Promise<unknown> {
   if (!ctx.enabled()) throw new Error('Work is off on this host')
   if (ask.op === 'rows') return allLinks(ctx.db).filter((l) => l.workHost === ctx.host && (l.codeHost === from || !!l.codeLinkId))
-  if (ask.op === 'changed') {
-    await pullLinks(ctx, from)
-    return null
-  }
+  // A job host's word of a change, or this host's own check before a refusal: pull that host now; what could not be reached is the answer.
+  if (ask.op === 'changed') return pullLinks(ctx, from)
   if (!ask.call) throw new Error('refused: a link call names its tool')
   return linkCall(ctx, ask.call, { kind: 'remote', caps: ['read'], peer: from }, signal)
 }
 
+/** The other hosts whose code workspaces this host's own rows name. */
+export const codeHostsOf = (ctx: Pick<WorkCtx, 'db' | 'host'>): string[] =>
+  [...new Set(allLinks(ctx.db).filter((l) => l.workHost === ctx.host && l.codeHost !== ctx.host).map((l) => l.codeHost))]
+
 /** Tells a code workspace's host of a change here, so its copy follows at once; a host that is away pulls when it is back. */
-function tellCodeHost(ctx: WorkCtx, codeHost: string): void {
+export function tellCodeHost(ctx: WorkCtx, codeHost: string): void {
   if (codeHost === ctx.host) return
   const read = hostReadOf(ctx)
   void read?.link?.(codeHost, { op: 'changed' }).catch((err: unknown) => ctx.log(`links: ${codeHost} was not told of the change: ${err instanceof Error ? err.message : String(err)}`))
@@ -164,11 +166,19 @@ export const links: WorkModule = {
     const off = onLinksChange(() => ctx.push({ push: 'work.links', links: allLinks(ctx.db) }))
     let offReach: (() => void) | undefined
     try {
-      offReach = hostReadOf(ctx)?.onReach?.((from) => void pullLinks(ctx, from))
+      // A host's link up, either way round: pull its rows, and tell it of ours so its copy heals a lost tell.
+      offReach = hostReadOf(ctx)?.onReach?.((from) => {
+        void pullLinks(ctx, from)
+        if (codeHostsOf(ctx).includes(from)) tellCodeHost(ctx, from)
+      })
     } catch (err) {
       ctx.log(`links: no word of hosts coming back (${err instanceof Error ? err.message : String(err)}); the pull runs on its period`)
     }
-    const first = setTimeout(() => void pullLinks(ctx), 10_000)
+    // Once the links are up after a start: pull every job host, and tell every code host of this host's rows.
+    const first = setTimeout(() => {
+      void pullLinks(ctx)
+      for (const host of codeHostsOf(ctx)) tellCodeHost(ctx, host)
+    }, 10_000)
     const every = setInterval(() => void pullLinks(ctx), LINKS_PULL_MS)
     first.unref?.()
     every.unref?.()

@@ -56,3 +56,6 @@ export const notLinkedWords = (code: string, job: string): string => `refused: $
 export const linksLiveElsewhere = (job: string, host: string, offline: boolean): string =>
   offline ? `refused: links of ${job} live on ${host}; it is offline` : `refused: links of ${job} live on ${host}; link them there`
 export const SECTOR_FROM_LINKS = 'refused: its job comes from its links'
+/** The other host keeps the link and could not be asked: say so, never that he must link them. */
+export const unaskedWords = (code: string, job: string, host: string): string =>
+  `refused: ${host} keeps the links of ${job} and could not be asked whether ${code} is linked to it; nothing was started. Retry in a moment.`

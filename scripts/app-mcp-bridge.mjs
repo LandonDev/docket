@@ -238,7 +238,7 @@ export const TOOLS = [
   {
     name: 'app_linked_workspaces',
     description:
-      "The workspaces linked to this one (a job and its code workspaces): each one's name, host, workspaceId, and on this host its folder and projects. Pass workspaceId (and projectId) to app_start_thread to start a thread there.",
+      "The workspaces linked to this one (a job and its code workspaces): each copy with its name, host and workspaceId, and on this host its folder and projects. A code workspace kept on several hosts is listed once per copy; prefer the copy on this host, since its folder is local. Pass workspaceId (and projectId, and environmentId for a copy on another host) to app_start_thread to start a thread there.",
     inputSchema: { type: 'object', properties: {} }
   },
   {

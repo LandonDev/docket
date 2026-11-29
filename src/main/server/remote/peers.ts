@@ -316,12 +316,35 @@ export class PeerLink {
 
 export class Peers {
   private readonly links = new Map<string, PeerLink>()
+  /** Who hears a saved host's link come up, beside `events.onOpen` (`onLinkUp`). */
+  private readonly upListeners = new Set<(id: string) => void>()
+  private readonly events: PeerEvents
 
   constructor(
     private readonly ctx: HostContext,
-    private readonly events: PeerEvents,
+    events: PeerEvents,
     private readonly log: (line: string) => void = (line) => console.log(`[peers] ${line}`)
-  ) {}
+  ) {
+    this.events = {
+      ...events,
+      onOpen: (id, workspaces) => {
+        events.onOpen?.(id, workspaces)
+        for (const fn of [...this.upListeners]) {
+          try {
+            fn(id)
+          } catch (err) {
+            this.log(`a link-up listener failed: ${err instanceof Error ? err.message : String(err)}`)
+          }
+        }
+      }
+    }
+  }
+
+  /** Hears each saved host's link come up (this host dialed it): a deploy of the box, its restart, a network back. */
+  onLinkUp(fn: (id: string) => void): () => void {
+    this.upListeners.add(fn)
+    return () => void this.upListeners.delete(fn)
+  }
 
   /**
    * Match the saved environments: a link per admin host, closed when the host

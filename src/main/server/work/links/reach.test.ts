@@ -139,6 +139,26 @@ describe('a linked code thread reads its job', () => {
   })
 })
 
+describe('a code workspace kept on two hosts', () => {
+  it('app_linked_workspaces lists each copy with its host, this host\'s first, and a start in this host\'s copy needs no other host', async () => {
+    const { appStartThread } = await import('../../apptools')
+    const job = await registry.createWorkspace(folder('Work/Unify'), 'Unify', { kind: 'work', sector: 'unify' })
+    const here = await registry.createWorkspace(folder('baseheroui'), 'baseheroui')
+    store.setWorkspaceLink(here.id, 'wl_us6SyCKUcKhm')
+    // He linked the Mac's copy: the row names it, and the link id joins this host's copy to it.
+    addLink(db, { workHost: HERE, workWorkspaceId: job.id, workName: 'Unify', workSector: 'unify', codeHost: 'env_mac', codeWorkspaceId: 'uHgmcVL81nS0', codeLinkId: 'wl_us6SyCKUcKhm', codeName: 'baseheroui' })
+    const workThread = await registry.create({ threadType: 'chat', workspaceId: job.id })
+    const listed = appLinkedWorkspaces(registry, workThread) as { host: string; workspaceId: string; folder?: string }[]
+    expect(listed.map((c) => [c.host, c.workspaceId])).toEqual([
+      [HERE, here.id],
+      ['env_mac', 'uHgmcVL81nS0']
+    ])
+    expect(listed[0]!.folder).toBe(here.path)
+    const started = (await appStartThread(registry, workThread, { threadType: 'chat', provider: 'claude', firstMessage: 'fix the form', workspaceId: here.id })) as { threadId: string }
+    expect(registry.get(started.threadId)).toMatchObject({ workspaceId: here.id, linkFrom: { host: HERE, workspaceId: job.id, by: 'thread' } })
+  })
+})
+
 describe('link.call from another host', () => {
   const ctxOf = (): WorkCtx => work.ctx
   it("takes the caller's host from the peer, never the arguments, and runs only the read list", async () => {

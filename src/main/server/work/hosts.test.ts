@@ -22,9 +22,10 @@ import { startWork, type Work } from './ctx'
 import { loadWorkModules, WORK_MODULES, type ToolCtx, type WorkModule } from './modules'
 import { moveRefusal, peerCaps, servePeerWork, hostReadOf } from './peer'
 import { WORK_PREAMBLE_HEADING } from './preamble'
-import { setLinkSource, WORK_OFF } from './scope'
+import { checkLinked, setLinkSource, WORK_OFF } from './scope'
 import { addLink, allLinks, ensureLinksRows } from './links/store'
-import { links, pullLinks, setLink } from './links'
+import { codeHostsOf, links, pullLinks, setLink, tellCodeHost } from './links'
+import { unaskedWords } from './links/rule'
 
 /**
  * Work across two hosts, each a real registry on its own database, joined by
@@ -435,6 +436,74 @@ describe('the link rows across two hosts, whatever the bridge policy', () => {
     // Unlinked, the copy goes at once as well.
     await setLink(box.work.ctx, { workWorkspaceId: job, code: { host: MAC, workspaceId: code.id }, linked: false }, him)
     await vi.waitFor(() => expect(allLinks(mac.db)).toEqual([]), { timeout: 2_000, interval: 20 })
+  })
+})
+
+describe('the link copy keeps up with the job host', () => {
+  afterEach(() => setLinkSource({ host: '', rows: () => [] }))
+
+  async function pair() {
+    const box = makeHost(BOX, [links])
+    const mac = makeHost(MAC, [links])
+    actAs(box)
+    const job = await workWorkspace(box, 'unify')
+    const codeDir = join(mac.dir, 'baseheroui')
+    mkdirSync(codeDir, { recursive: true })
+    const code = await mac.registry.createWorkspace(codeDir, 'baseheroui')
+    // The row on the job's host alone, as a lost tell or a host just back left it: the Mac holds no copy.
+    addLink(box.db, { workHost: BOX, workWorkspaceId: job, workName: 'unify', workSector: 'unify', codeHost: MAC, codeWorkspaceId: code.id, codeLinkId: null, codeName: 'baseheroui' })
+    expect(allLinks(mac.db)).toEqual([])
+    // One process holds both hosts: the box starts (its id), the Mac checks (its own copy), as each does on its machine.
+    setLinkSource({ host: BOX, rows: () => allLinks(mac.db) })
+    return { box, mac, job, code }
+  }
+
+  it('a start across a link pulls the job host once before it refuses, and goes on when the link is there', async () => {
+    const { box, mac, job, code } = await pair()
+    const caller = await box.registry.startWith({ threadType: 'chat', workspaceId: job }, 'go')
+    const started = await appStartThread(box.registry, box.registry.get(caller.id)!, { threadType: 'chat', provider: 'claude', firstMessage: 'fix the form', environmentId: MAC, workspaceId: code.id })
+    expect(started).toMatchObject({ host: MAC })
+    expect(allLinks(mac.db).map((l) => l.codeWorkspaceId)).toEqual([code.id])
+  })
+
+  it("a job host's tell puts back a copy the code host lost", async () => {
+    const { box, mac, code } = await pair()
+    expect(codeHostsOf(box.work.ctx)).toEqual([MAC])
+    tellCodeHost(box.work.ctx, MAC)
+    await vi.waitFor(() => expect(allLinks(mac.db).map((l) => l.codeWorkspaceId)).toEqual([code.id]), { timeout: 2_000, interval: 20 })
+  })
+})
+
+describe('the one check before a not-linked refusal', () => {
+  const row = { id: 'r', workHost: 'box', workWorkspaceId: 'job', workName: 'Unify', workSector: null, codeHost: 'mac', codeWorkspaceId: 'code', codeLinkId: null, codeName: 'baseheroui', madeAt: 1 }
+  const sides = [{ host: 'box', workspaceId: 'job' }, { host: 'mac', workspaceId: 'code' }] as const
+  const factsWith = (rows: typeof row[]) => ({ workspaces: () => [], project: () => null, session: () => null, host: 'mac', links: () => rows })
+
+  it('pulls the job host when its copy lacks the row: linked once the pull brings it, the job host\'s word when it does not, and "could not be asked" when the pull fails or is late', async () => {
+    const rows: typeof row[] = []
+    const facts = factsWith(rows)
+    expect(await checkLinked(facts, sides[0], sides[1], 'box', async () => (rows.push(row), []))).toBe('linked')
+    rows.length = 0
+    expect(await checkLinked(facts, sides[0], sides[1], 'box', async () => [])).toBe('not-linked')
+    expect(await checkLinked(facts, sides[0], sides[1], 'box', async () => [{ host: 'box' }])).toBe('unasked')
+    expect(await checkLinked(facts, sides[0], sides[1], 'box', async () => { throw new Error('host offline') })).toBe('unasked')
+    expect(await checkLinked(facts, sides[0], sides[1], 'box', () => new Promise(() => {}), 30)).toBe('unasked')
+    // This host's own rows: no pull, its word stands.
+    expect(await checkLinked({ ...facts, host: 'box' }, sides[0], sides[1], 'box', async () => { throw new Error('never asked') })).toBe('not-linked')
+    expect(unaskedWords('baseheroui', 'Unify', 'The box')).toBe('refused: The box keeps the links of Unify and could not be asked whether baseheroui is linked to it; nothing was started. Retry in a moment.')
+    expect(unaskedWords('baseheroui', 'Unify', 'The box')).not.toMatch(/he links them/)
+  })
+
+  it("a host this one dialed coming back is heard, as one that dialed it is", async () => {
+    let up: ((id: string) => void) | null = null
+    const host = makeHost(MAC, [links])
+    const deps = { peers: { onLinkUp: (fn: (id: string) => void) => ((up = fn), () => {}), get: () => undefined, all: () => [] } }
+    const work = startWork({ db: host.db, store: host.store, registry: host.registry, environmentId: 'env_x', dataDir: host.dir, log: () => {}, ...deps } as never, [])
+    const heard: string[] = []
+    hostReadOf(work.ctx)!.onReach!((id) => heard.push(id))
+    up!('box')
+    expect(heard).toEqual(['box'])
+    work.close()
   })
 })
 

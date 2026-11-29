@@ -68,8 +68,8 @@ import { remapper, stripSlash, type HistoryMapping } from '../pathMap'
 import type { SessionRegistry } from '../sessions'
 import type { HostTransport } from './hostLinks'
 import { servePeerCall, type LinkRequest } from './peerCalls'
-import { scopeFactsOf, sideOf, WORK_OFF, workEnabled, workspacesLinked } from '../work/scope'
-import { notLinkedWords } from '../work/links/rule'
+import { checkLinked, scopeFactsOf, sideOf, WORK_OFF, workEnabled } from '../work/scope'
+import { notLinkedWords, unaskedWords } from '../work/links/rule'
 import { completedTurn } from '../masterNews'
 
 /**
@@ -778,7 +778,8 @@ export class CrossHostThreads {
     const job = across ? (this.deps.registry.listWorkspaces?.() ?? []).find((w) => w.id === across.jobId && workspaceKindOf(w) === 'work') : null
     if (across && !job) throw new Error(`this host has no Work workspace ${across.jobId}`)
     const facts = { ...scopeFactsOf(this.linkFacts()), host: this.deps.environmentId }
-    if (across && job && !workspacesLinked(facts, across.from, sideOf(facts, job)))
+    // The job's own rows are this host's: the check reads them, with no host to pull from (checkLinked).
+    if (across && job && (await checkLinked(facts, across.from, sideOf(facts, job), this.deps.environmentId, null)) !== 'linked')
       throw new Error(notLinkedWords('the calling workspace', job.name))
     const home = job ? { chat: false as const, workspace: job } : this.workHome(work, args.workRoot)
     if (!home) throw new Error(`this host has no Work workspace for ${work.sector ?? work.workspaceName ?? 'that job'}`)
@@ -822,7 +823,10 @@ export class CrossHostThreads {
     const code = (this.deps.registry.listWorkspaces?.() ?? []).find((w) => w.id === link.workspaceId)
     if (!code || workspaceKindOf(code) === 'work') throw new Error(`this host has no code workspace ${link.workspaceId}`)
     if (link.from.host !== caller.environmentId) throw new Error('the start names another host as its job')
-    if (!workspacesLinked(facts, link.from, sideOf(facts, code))) throw new Error(notLinkedWords(code.name, 'the calling job'))
+    // This host's rows are a copy of the job host's: one pull from it before any refusal (work/scope.ts checkLinked).
+    const found = await checkLinked(facts, link.from, sideOf(facts, code), link.from.host, this.linkPull())
+    if (found === 'unasked') throw new Error(unaskedWords(code.name, 'the calling job', this.hostName(link.from.host)))
+    if (found === 'not-linked') throw new Error(notLinkedWords(code.name, 'the calling job'))
     const project = link.projectId ? this.deps.registry.listProjects().find((p) => p.id === link.projectId) : null
     if (link.projectId && (!project || project.workspaceId !== code.id)) throw new Error(`project ${link.projectId} is not a project of ${code.name}`)
     this.admitted(caller)
@@ -845,6 +849,16 @@ export class CrossHostThreads {
     this.lastStatus.set(thread.id, thread.status)
     const created = this.deps.registry.get(thread.id) ?? thread
     return { sessionId: thread.id, title: created.title, cwd: created.cwd, projectId: project?.id ?? null }
+  }
+
+  /** One pull of a job host's link rows, through Work's links ask (`changed`); null while Work has not registered it. */
+  private linkPull(): ((host: string) => Promise<readonly { host: string }[] | null>) | null {
+    const asks = this.linkAsks
+    return asks ? async (host) => ((await asks(host, { kind: 'link', op: 'changed' })) as readonly { host: string }[] | null) : null
+  }
+
+  private hostName(id: string): string {
+    return this.deps.environments().find((e) => e.id === id)?.name ?? id
   }
 
   /** What the link rule reads here: this host's workspaces, projects and threads. */

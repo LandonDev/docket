@@ -150,7 +150,11 @@ export const peerPart: CtxPart<'peer'> = (ctx, deps) => {
     // A host this one dialed, by the name he saved it under; else one that dialed this one (a PC), by the name it registered with.
     name: (host) => deps.peers?.get(host)?.env.name ?? deps.peerCalls?.info(host)?.name ?? null,
     onReach: (listener) => {
-      const offs = deps.peerCalls ? [deps.peerCalls.onRegister((host) => listener(host)), deps.peerCalls.onDrop((host) => listener(host))] : []
+      // A host that dials this one registers or goes; a host this one dialed (his Mac dials the box) comes up: both are heard.
+      const offs = [
+        ...(deps.peerCalls ? [deps.peerCalls.onRegister((host) => listener(host)), deps.peerCalls.onDrop((host) => listener(host))] : []),
+        ...(deps.peers?.onLinkUp ? [deps.peers.onLinkUp((host) => listener(host))] : [])
+      ]
       return () => offs.forEach((off) => off())
     },
     async link<T>(host: string, op: Omit<Extract<ThreadWork, { kind: 'link' }>, 'kind'>): Promise<T> {
