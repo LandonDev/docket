@@ -6,7 +6,7 @@
  */
 export { WorkRailHost } from "./WorkRailHost";
 export { WorkColumnHead } from "./WorkColumn";
-export { ArchivedRow, WorkProjectsSection, WorkThreadsSection } from "./WorkColumnRows";
+export { ArchivedRow, LinkedThreadsSection, WorkProjectsSection, WorkThreadsSection } from "./WorkColumnRows";
 export { WorkViewSurface } from "./WorkViewPage";
 export { WorkWorkspacePage, CodeWorkspaceSector } from "./JobSettings";
 export { WorkProjectSettings } from "./ProjectSettings";

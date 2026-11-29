@@ -99,6 +99,7 @@ import { threadsCovered, useShell } from "../stores/shell";
 import {
   cardThreads,
   groupWorkspaceSessions,
+  threadRow,
   withLifeosCards,
   keepRowCaches,
   rowCacheFor,
@@ -106,6 +107,7 @@ import {
   type ProjectGroup,
   type ThreadRow,
 } from "../lib/workspaceSessions";
+import { cameFrom, linkedGroups } from "../lib/linkedThreads";
 import type { WorkColumnKind } from "../lib/sidebarRows";
 import { dialogsChunk, workShellChunk } from "../surfaces/chunks";
 import type { WorkProjectRow } from "../work/shell/columnModel";
@@ -138,6 +140,7 @@ const WorkProjectsSection = workShellChunk.surface(
 );
 const WorkThreadsSection = workShellChunk.surface("WorkThreadsSection");
 const WorkArchivedRow = workShellChunk.surface("ArchivedRow");
+const LinkedThreadsSection = workShellChunk.surface("LinkedThreadsSection");
 
 // Opened from a project's menu; mounted only while open (chrome/dialogs.ts).
 const ProjectSettingsDialog = dialogsChunk.surface("ProjectSettingsDialog");
@@ -1548,6 +1551,7 @@ const estimateItem = (item: SidebarItem): number => {
     case "work-projects":
       return HEADING_PX + ROW_PX * 3;
     case "work-threads":
+    case "linked":
       return FOLD_GAP_PX + HEADING_PX + WORK_THREAD_PX * Math.min(item.items.length, SESSION_LIST_PAGE);
   }
 };
@@ -1665,6 +1669,24 @@ export default function WorkspaceSessions({
         cache,
       ),
     [cache, lastSeen, metas, projects, seenFloor, workspaceId, workspaceIds, workspaces],
+  );
+  // The threads that came across a link (lib/linkedThreads.ts): a job's code threads, a code workspace's Work threads.
+  const linkedKey = workspaceId && workspaceId !== WORK_CHATS ? (workspaceIds && workspaceIds.length > 1 ? workspaceIds.join("\n") : workspaceId) : "";
+  const linkedKeep = useMemo(() => {
+    const ids = new Set(linkedKey ? linkedKey.split("\n") : []);
+    return (meta: SessionMeta) => ids.size > 0 && cameFrom(meta, ids);
+  }, [linkedKey]);
+  const linkedMetas = useSessionMetasWhere(linkedKeep);
+  const linked = useMemo(
+    () =>
+      linkedKey
+        ? linkedGroups(linkedMetas, { kind: workWorkspace ? "job" : "code", workspaceIds: linkedKey.split("\n") }, workspaces, (meta) => ({
+            row: threadRow(meta, lastSeen, seenFloor),
+            // In a job's column the line under a code thread's title names its own workspace.
+            project: workWorkspace ? (workspaces.find((w) => w.id === meta.workspaceId)?.name ?? catalogProjects.find((p) => p.id === meta.projectId)?.name ?? null) : null,
+          }))
+        : [],
+    [linkedKey, linkedMetas, workWorkspace, workspaces, catalogProjects, lastSeen, seenFloor],
   );
   // Every thread in the column on one host: its rows draw no host glyph (lib/hostSpan.ts).
   const manyHosts = useMemo(
@@ -1856,8 +1878,8 @@ export default function WorkspaceSessions({
   // A Work job draws its projects and threads; Work Chats its list and the archived row (lib/sidebarRows.ts).
   const workColumn: WorkColumnKind = workWorkspace ? "job" : workspaceId === WORK_CHATS ? "chats" : null;
   const items = useMemo(
-    () => sidebarItems(groups, workspaceId === null || workspaceId === WORK_CHATS, !!workWorkspace, workColumn),
-    [groups, workspaceId, workWorkspace, workColumn],
+    () => sidebarItems(groups, workspaceId === null || workspaceId === WORK_CHATS, !!workWorkspace, workColumn, linked),
+    [groups, workspaceId, workWorkspace, workColumn, linked],
   );
   // A project's row opens its page in the job's Projects view; one LifeOS does not hold is selected, as a card was.
   const openWorkProject = useCallback(
@@ -1969,6 +1991,8 @@ export default function WorkspaceSessions({
         ) : null;
       case "work-archived":
         return archivedScope ? <WorkArchivedRow scope={archivedScope} onOpen={openSession} /> : null;
+      case "linked":
+        return <LinkedThreadsSection label={item.label} items={item.items} actions={workRows} />;
       case "no-chats":
         // The home holds no chat: one empty state, not a column that says nothing.
         return <EmptyState title="No chats" action={{ label: "New chat", onClick: () => newChat(null) }} />;

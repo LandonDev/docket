@@ -1,4 +1,5 @@
 import type { SessionMeta } from "./tcserver/types";
+import type { LinkedGroup } from "./linkedThreads";
 import { threadStateOf, type ThreadState } from "../components/ui/status";
 import { projectCardStatus, type CardThread, type ProjectCardStatus } from "./projectCardModel";
 import { type Catalog, workspacePathOfSession } from "./projectContext";
@@ -33,7 +34,9 @@ export type SidebarItem =
   | { kind: "work-projects"; key: "work-projects" }
   | { kind: "work-threads"; key: "work-threads"; items: WorkThreadItem[] }
   /** Work Chats: the quiet archived row under the list. */
-  | { kind: "work-archived"; key: "work-archived" };
+  | { kind: "work-archived"; key: "work-archived" }
+  /** The threads that came across a workspace link (lib/linkedThreads.ts): a job's Code, a code workspace's job by name. */
+  | { kind: "linked"; key: string; label: string; items: WorkThreadItem[] };
 
 /** One row of a Work job's Threads section: the cached row (so a memoized row skips a push that left it as it was)
  *  and the name of its project, or null for a loose one. */
@@ -62,11 +65,15 @@ export function sidebarItems(
   work = false,
   /** A Work job or Work Chats (`WorkColumnKind`); a code workspace's column is as it was. */
   workColumn: WorkColumnKind = null,
+  /** The threads that came across a workspace link, a group each, under the column's own (lib/linkedThreads.ts). */
+  linked: readonly LinkedGroup<WorkThreadItem>[] = [],
 ): SidebarItem[] {
+  const across: SidebarItem[] = linked.map((g) => ({ kind: "linked", key: g.key, label: g.label, items: g.items }));
   if (workColumn === "job") {
     return [
       { kind: "work-projects", key: "work-projects" },
       { kind: "work-threads", key: "work-threads", items: workThreadItems(groups) },
+      ...across,
     ];
   }
   const items: SidebarItem[] = groups.projects.map((group) => ({
@@ -79,6 +86,7 @@ export function sidebarItems(
     items.push({ kind: "chats", key: "chats", threads: groups.chats, spaced, headed: !home });
   if (groups.archived.length)
     items.push({ kind: "archived", key: "archived", groups: groups.archived, spaced });
+  items.push(...across);
   if (!items.length && !home && !work) items.push({ kind: "empty", key: "empty" });
   // The home or Work Chats with nothing listed: the one "No chats" with New chat (a Work chat there), above Work's archived row.
   if (!items.length && home && !work) items.push({ kind: "no-chats", key: "no-chats" });
@@ -105,6 +113,7 @@ export function sessionItemIndex(items: readonly SidebarItem[], id: string): num
       case "archived":
         return item.groups.some((g) => holds(g.threads, id));
       case "work-threads":
+      case "linked":
         return item.items.some((i) => i.row.id === id || holds([i.row], id));
       case "empty":
       case "no-chats":

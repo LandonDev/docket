@@ -242,6 +242,25 @@ export const WorkThreadsSection = memo(function WorkThreadsSection({
 });
 
 /**
+ * The threads that came across a workspace link (docs/agents/workspace-links.md "What the window lists"): under a
+ * job's threads its code threads, "Code"; under a code workspace's, each job's Work threads by the job's name. Drawn
+ * as the Threads section draws its rows, one page of them.
+ */
+export const LinkedThreadsSection = memo(function LinkedThreadsSection({ label, items, actions }: { label: string; items: readonly WorkThreadItem[]; actions: RowActions }) {
+  // Few by nature: every one is listed.
+  return (
+    <section aria-label={label} data-linked-threads className={SECTION}>
+      <h3 className={HEADING}>{label}</h3>
+      <div className="flex flex-col gap-1">
+        {items.map((item) => (
+          <WorkThreadRow key={item.row.id} row={item.row} project={item.project} actions={actions} />
+        ))}
+      </div>
+    </section>
+  );
+});
+
+/**
  * Whether a job's threads are still on their way: one of its hosts has neither listed its threads on this socket nor
  * painted them from the launch mirror, and its link is not known to be down (a host that is away lists nothing, and
  * its bones would stand for ever).
