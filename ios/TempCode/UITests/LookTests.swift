@@ -12,8 +12,6 @@ final class LookTests: XCTestCase {
     func testControlsUnderTheNeutralTint() throws {
         let app = XCUIApplication()
         app.launchEnvironment["TC_TEST_ROUTE"] = "look"
-        // The tint probe (LookGallery's `LookTintProbe`), passed from the runner as TEST_RUNNER_TC_TEST_LOOK_TINT.
-        app.launchEnvironment["TC_TEST_LOOK_TINT"] = ProcessInfo.processInfo.environment["TC_TEST_LOOK_TINT"] ?? ""
         app.launch()
         let menu = app.buttons["look-menu"]
         XCTAssertTrue(menu.waitForExistence(timeout: 60), "the look gallery never appeared")

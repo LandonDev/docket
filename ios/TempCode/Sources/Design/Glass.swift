@@ -30,7 +30,8 @@ extension View {
     func tcGlassButton(prominent: Bool = false) -> some View {
         if #available(iOS 26.0, *) {
             if prominent {
-                buttonStyle(.glassProminent)
+                // The system writes white on the tint; on the near-white primary it is the primary's ink.
+                buttonStyle(.glassProminent).foregroundStyle(Tint.primaryInk)
             } else {
                 buttonStyle(.glass)
             }

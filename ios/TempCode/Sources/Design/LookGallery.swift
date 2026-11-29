@@ -4,8 +4,9 @@ import SwiftUI
 /// DEBUG only: the look gallery, opened over everything with
 /// `TC_TEST_ROUTE=look`. Its first page holds the system's own controls
 /// under the neutral tint (a slider, a stepper, the two date pickers, a
-/// switch, a field's caret, a menu with its tick, an alert), the buttons the
-/// tint fills, and the spinner beside the system's at each control size, so
+/// switch, a field's caret, a menu with its tick, an alert, a tab bar and bar
+/// buttons), the buttons the tint fills, and the spinner beside the system's
+/// at each control size, so
 /// one shot in each theme shows what the palette does to the parts the
 /// system draws. UITests/LookTests.swift opens the menu and the alert.
 struct LookGallery: View {
@@ -26,18 +27,12 @@ struct LookGallery: View {
                         .navigationTitle("Look")
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar {
-                            // The system's bar buttons, each under its own tint: inherited, foreground, label, accent.
+                            // The system's bar buttons draw their symbols monochrome (RootLook.swift).
                             ToolbarItem(placement: .topBarLeading) {
-                                Button("Inherited", systemImage: "gearshape") {}
+                                Button("Settings", systemImage: "gearshape") {}
                             }
                             ToolbarItem(placement: .topBarTrailing) {
-                                Button("Foreground", systemImage: "star") {}.tint(Ink.foreground)
-                            }
-                            ToolbarItem(placement: .topBarTrailing) {
-                                Button("Label", systemImage: "bell") {}.tint(Color(.label))
-                            }
-                            ToolbarItem(placement: .topBarTrailing) {
-                                Button("Accent", systemImage: "flag") {}.tint(Tint.accent)
+                                Button("Flag", systemImage: "flag") {}
                             }
                         }
                 }
@@ -46,7 +41,6 @@ struct LookGallery: View {
                 Text("Other")
             }
         }
-        .modifier(LookTintProbe())
         .accessibilityIdentifier("look-gallery")
     }
 
@@ -68,17 +62,14 @@ struct LookGallery: View {
                     .accessibilityIdentifier("look-alert")
             }
             Section("Filled by the tint") {
+                // The system writes white on a prominent fill; on the near-white primary the call sites write its ink.
                 HStack {
-                    Button("Prominent") {}.buttonStyle(.borderedProminent)
-                    Button("Glass") {}.buttonStyle(.glassProminent)
+                    Button("Prominent") {}.foregroundStyle(Tint.primaryInk).buttonStyle(.borderedProminent)
+                    Button("Glass") {}.foregroundStyle(Tint.primaryInk).buttonStyle(.glassProminent)
                     Button("Bordered") {}.buttonStyle(.bordered)
                 }
                 HStack {
-                    Button("Prominent") {}.buttonStyle(.borderedProminent).foregroundStyle(Tint.primaryInk)
-                    Button("Glass") {}.buttonStyle(.glassProminent).foregroundStyle(Tint.primaryInk)
                     Button("Kit") {}.tcGlassButton(prominent: true)
-                }
-                HStack {
                     Button("Warning") {}.tcGlassButton(prominent: true).tint(Tint.warning)
                     Button("Delete") {}.tcGlassButton(prominent: true).tint(Tint.destructive)
                 }
@@ -109,21 +100,6 @@ struct LookGallery: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Its words and buttons under the neutral tint.")
-        }
-    }
-}
-
-/// `TC_TEST_LOOK_TINT` tints the gallery's tab bar and page in place of the
-/// root's `Tint.primary`, to compare how the system's bars take each:
-/// `asset` (the AccentColor asset), `foreground`, `label`, `accent`.
-private struct LookTintProbe: ViewModifier {
-    func body(content: Content) -> some View {
-        switch ProcessInfo.processInfo.environment["TC_TEST_LOOK_TINT"] {
-        case "asset": content.tint(Color.accentColor)
-        case "foreground": content.tint(Ink.foreground)
-        case "label": content.tint(Color(.label))
-        case "accent": content.tint(Tint.accent)
-        default: content
         }
     }
 }

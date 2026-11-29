@@ -302,6 +302,8 @@ struct BrowserItemView: View {
                 } label: {
                     Text(act.summary).lineLimit(1).frame(maxWidth: .infinity)
                 }
+                // The primary fill takes its own ink: the system writes white.
+                .foregroundStyle(Tint.primaryInk)
                 .buttonStyle(.glassProminent)
                 .controlSize(.large)
                 .padding(.horizontal, Layout.textEdge)

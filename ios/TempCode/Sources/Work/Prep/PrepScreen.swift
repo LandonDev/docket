@@ -245,6 +245,8 @@ private struct PrepPageView: View {
                         Spacer(minLength: Layout.rowGap)
                         if count > 0 {
                             Button(PrepRules.addLabel(count)) { Task { await file(ticks.toFile(tasks)) } }
+                                // The primary fill takes its own ink: the system writes white.
+                                .foregroundStyle(Tint.primaryInk)
                                 .buttonStyle(.borderedProminent)
                                 .disabled(ticks.filing)
                                 .accessibilityIdentifier("prep-add-tasks")

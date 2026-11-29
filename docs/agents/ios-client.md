@@ -43,8 +43,14 @@
   the app, the Live Activity and the share extension (scripts/ios-project.test.ts).
 - Each root sets the look once (Design/RootLook.swift `rootLook()`): RootView,
   outermost so every sheet takes it, and the share extension's hosting
-  controller. It sets the three inks as SwiftUI's primary, secondary and
-  tertiary styles, the `primary` tint, and `SpinnerStyle`: the desktop's
+  controller. A presentation starts its own styles (the look gallery's
+  cover showed the system's spinner until it set the root look again), so
+  what presents a sheet or a cover sets `rootLook()` inside it too. It sets
+  the three inks as SwiftUI's primary, secondary and tertiary styles, with
+  symbols kept monochrome (three styles would turn them to palette
+  rendering, which the system's tab bar and bar buttons draw dark in dark),
+  the `primary` tint, the system's switch on `Tint.switchOn` (primary in
+  light, muted ink in dark, where a white thumb must show), and `SpinnerStyle`: the desktop's
   spinner (a 72 % arc, one turn in 0.9 s, in the tint, turned by Core
   Animation on the media clock so every spinner is in phase) for every
   indeterminate `ProgressView`, at the system's box for its `.controlSize`,
@@ -56,8 +62,12 @@
   reaches a loaded page as a message, never a reload.
 - `TC_TEST_ROUTE=look` opens the DEBUG look gallery (Design/LookGallery.swift)
   over everything, with no host: the system's controls under the neutral
-  tint, the buttons the tint fills, the spinner beside the system's at each
-  size. UITests/LookTests.swift opens its menu and alert and keeps a
+  tint, a tab bar and bar buttons, the buttons the tint fills, the spinner
+  beside the system's at each size. The system writes white on a prominent
+  button's fill; on the near-white primary that vanishes, so
+  `tcGlassButton(prominent:)` and each `.borderedProminent` or
+  `.glassProminent` call site write `Tint.primaryInk`, and a filled
+  `PillButton` takes `Tint.ink(on:)`. UITests/LookTests.swift opens its menu and alert and keeps a
   screenshot of each (`xcodebuild test-without-building
   -only-testing:TempCodeUITests/LookTests`, under the lease; `xcrun
   xcresulttool export attachments` takes the PNGs out).

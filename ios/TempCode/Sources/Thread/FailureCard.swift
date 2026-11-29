@@ -189,7 +189,8 @@ private extension View {
     @ViewBuilder
     func failureAction(solid: Bool) -> some View {
         if solid {
-            buttonStyle(.borderedProminent)
+            // The primary fill takes its own ink: the system writes white.
+            buttonStyle(.borderedProminent).foregroundStyle(Tint.primaryInk)
         } else {
             buttonStyle(.bordered).tint(.primary)
         }

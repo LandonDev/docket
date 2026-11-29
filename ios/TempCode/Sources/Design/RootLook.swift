@@ -7,10 +7,14 @@ extension View {
     /// the share extension's sheet): the three inks as SwiftUI's primary,
     /// secondary and tertiary styles, so a `.secondary` lands on muted and a
     /// `.tertiary` on faint; the neutral tint; and the desktop's spinner as
-    /// every indeterminate `ProgressView`. Text input takes the accent for its
-    /// caret and selection (`Caret.accent`).
+    /// every indeterminate `ProgressView`; symbols stay monochrome, as they
+    /// were. Text input takes the accent for its caret and selection
+    /// (`Caret.accent`). A presentation starts its own styles: what it
+    /// presents sets the root look again.
     func rootLook() -> some View {
         foregroundStyle(Ink.foreground, Ink.muted, Ink.faint)
+            // Three styles would turn every symbol to palette rendering, which the system's bars draw dark in dark.
+            .symbolRenderingMode(.monochrome)
             .tint(Tint.primary)
             .progressViewStyle(SpinnerStyle())
             .toggleStyle(NeutralSwitchStyle())

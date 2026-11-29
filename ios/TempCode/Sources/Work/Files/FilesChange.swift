@@ -267,6 +267,8 @@ private struct MoveFolderList: View {
                     } label: {
                         Text(choosing.verb == .copy ? "Copy Here" : "Move Here").frame(maxWidth: .infinity)
                     }
+                    // The primary fill takes its own ink: the system writes white.
+                    .foregroundStyle(Tint.primaryInk)
                     .buttonStyle(.glassProminent)
                     .controlSize(.large)
                     .accessibilityIdentifier("files-move-here")

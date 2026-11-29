@@ -347,6 +347,8 @@ struct NoHostsView: View {
             Text("Pair a Mac or the box to see its threads.")
         } actions: {
             Button("Add a Computer") { adding = true }
+                // The primary fill takes its own ink: the system writes white.
+                .foregroundStyle(Tint.primaryInk)
                 .buttonStyle(.borderedProminent)
         }
         .sheet(isPresented: $adding) { AddEnvironmentSheet() }

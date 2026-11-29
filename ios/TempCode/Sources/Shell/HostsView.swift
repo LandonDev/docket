@@ -57,6 +57,8 @@ struct HostsView: View {
                     Text("Sign this phone in to a computer to see its threads here.")
                 } actions: {
                     Button("Add a Computer") { adding = true }
+                        // The primary fill takes its own ink: the system writes white.
+                        .foregroundStyle(Tint.primaryInk)
                         .buttonStyle(.borderedProminent)
                 }
             }
