@@ -47,7 +47,8 @@ workspace that is not linked. The plan was `.temp-code/plan-qATZtguzDOnA.md`.
 `app_start_thread {workspaceId}` (apptools.ts `startAcrossLink`): a Work thread starts a code thread of any type in
 a linked code workspace, a code thread a Work thread (chat or research) in a linked job. The new thread runs at his
 New threads access for its workspace, never the caller's grant. `spawn_agent` is unchanged: a Work thread's child is a
-Work thread. `app_linked_workspaces` names the linked workspaces and the ids to pass; it is listed only to a thread
+Work thread. With `master: true` the new thread is a master: a marked code master, without the batch steps, whose
+batch holds only marked threads, or a Work master (master-threads.md). `app_linked_workspaces` names the linked workspaces and the ids to pass; it is listed only to a thread
 whose workspace has a link (`TEMP_CODE_LINKED` on the bridge).
 
 Across hosts: a Work→code start rides `thread.start`'s `link: {kind: 'code', message}` with `firstMessage` empty, so a

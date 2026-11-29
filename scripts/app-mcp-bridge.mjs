@@ -295,6 +295,11 @@ export const TOOLS = [
         after: {
           type: 'string',
           description: 'A master thread only: the id of a sibling batch thread this one waits for before it starts'
+        },
+        master: {
+          type: 'boolean',
+          description:
+            'Start it as a master thread, one that starts and supervises a batch of threads; ask for one only when the work needs a batch. This host only.'
         }
       },
       required: ['threadType', 'provider', 'firstMessage']

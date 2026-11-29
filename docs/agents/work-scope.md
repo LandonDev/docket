@@ -58,7 +58,9 @@ off; nothing new of Work is made. A code create gets `null` from
   null, `projectId` null, running in `<work root>/Work/Chats`. The
   add-on scope of a Work Chat is `WORK_HOME` (`"~work"`).
 - **Types.** A Work thread is a chat or a research thread; a master is a
-  chat with the pin. `retype` refuses anything else.
+  chat or research thread with the pin, pinned by him or started by a thread
+  with `app_start_thread { master: true }` (master-threads.md). `retype`
+  refuses anything else.
 - **The folder.** A Work thread runs in its project, in the folder its
   Work parent gave it, in its workspace, or in Work Chats' folder. A cwd a
   client names is not used.
@@ -77,7 +79,7 @@ a pillar knows (a guest link, a shared LifeOS document) is not guessed yet.
 
 | Tool or path | Rule | Where |
 |---|---|---|
-| `app_start_thread` | chat or research only; a `projectId` outside its workspace is refused; seeds must be threads within its reach. With `workspaceId` of a linked code workspace it starts a marked code thread of any type there ([workspace-links.md](workspace-links.md)) | `appStartThread`, `startAcrossLink`, apptools.ts |
+| `app_start_thread` | chat or research only; a `projectId` outside its workspace is refused; seeds must be threads within its reach. With `workspaceId` of a linked code workspace it starts a marked code thread of any type there ([workspace-links.md](workspace-links.md)). `master: true` makes the new thread a master, on this host only: a Work master here, a marked code master across a link ([master-threads.md](master-threads.md)) | `appStartThread`, `startAcrossLink`, apptools.ts |
 | `spawn_agent` | the child is a Work thread of the parent's workspace; with `environmentId`, of that host's own workspace for the job, or refused there | `orchSpawnAgent`, orchestration.ts; `spawn`, crossHostAgents.ts; `spawnWork`, crossHostThreads.ts |
 | `app_list_threads`, `app_read_thread` | its own scope's threads, and a linked code workspace's | `withinFence`, work/scope.ts; apptools.ts |
 | `send_to_agent`, `wait_for_agent`, `check_agent`, `answer_agent`, `interrupt_agent` | never a thread outside its scope, however it came to hang under it; across a link it checks and waits on a linked code workspace's threads and sends to and interrupts only the marked ones of its own link | `supervisedBy`, orchestration.ts; `acrossLink`, work/scope.ts |

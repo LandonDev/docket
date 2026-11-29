@@ -1332,7 +1332,9 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
       /** A workspace across a link (docs/agents/workspace-links.md): a linked code workspace from a Work thread, a linked job from a code thread. */
       workspaceId: z.string().optional(),
       /** A master only: the sibling batch thread this one waits for. */
-      after: z.string().optional()
+      after: z.string().optional(),
+      /** Born pinned as a master (docs/agents/master-threads.md); this host only. */
+      master: z.boolean().optional()
     })
   }),
   // Orchestration over WS — the codex bridge's spawn/supervise path. Same

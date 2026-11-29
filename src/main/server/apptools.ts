@@ -509,7 +509,15 @@ export interface StartThreadArgs {
   after?: string
   /** A workspace across a link: a linked code workspace from a Work thread, a linked job from a code thread (docs/agents/workspace-links.md). */
   workspaceId?: string
+  /** Born pinned as a master, as `session.create {master: true}` makes one (docs/agents/master-threads.md). */
+  master?: boolean
 }
+
+/** app_start_thread's `master`, here and in the bridge (scripts/app-mcp-bridge.mjs). */
+export const MASTER_PARAM_DESCRIPTION = 'Start it as a master thread, one that starts and supervises a batch of threads; ask for one only when the work needs a batch. This host only.'
+
+/** Why a master stays on this host: thread.start to another host carries no pin. */
+export const MASTER_HERE_ONLY = 'refused: a master starts on this host only; leave environmentId out, or start a plain thread there.'
 
 /** Create a thread and kick it off exactly as if the user had — same
  *  preambles, plan seed, project context, thread-reference digests.
@@ -545,6 +553,7 @@ export async function appStartThread(
   if (args.context1m && !supportsContext1m(provider, model, info)) {
     return `refused: ${model} does not offer the 1M context window — only Claude models do. Start the thread without context1m, or pick a Claude model.`
   }
+  if (args.master && args.environmentId?.trim()) return MASTER_HERE_ONLY
   // Across a workspace link (docs/agents/workspace-links.md): a Work thread into a linked code workspace, a code thread into a linked job.
   if (args.workspaceId) return startAcrossLink(reg, caller, args, { provider, model, reasoning })
   // Scope follows the starter (work/scope.ts): what a Work thread starts is a
@@ -633,6 +642,8 @@ export async function appStartThread(
         planPath,
         title: args.title,
         parentId: null,
+        // Pinned before the eager boot, so its first spawn is a master's.
+        ...(args.master ? { master: true } : {}),
         // The caller hears when a plan it started completes (planFlow.ts).
         startedBy: caller.id,
         // The batch follows the starter (orchestration.ts batchMembershipOf): a
@@ -729,6 +740,7 @@ async function startAcrossLink(
         threadType: args.threadType,
         title: args.title,
         parentId: null,
+        ...(args.master ? { master: true } : {}),
         startedBy: caller.id,
         ...(project ? { projectId: project.id } : { workspaceId: target.id })
       },
@@ -1179,7 +1191,8 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
           after: z
             .string()
             .optional()
-            .describe("A master thread only: the id of a sibling batch thread this one waits for before it starts")
+            .describe("A master thread only: the id of a sibling batch thread this one waits for before it starts"),
+          master: z.boolean().optional().describe(MASTER_PARAM_DESCRIPTION)
         },
         async (args) => {
           if (!registry) return text('app registry not ready')

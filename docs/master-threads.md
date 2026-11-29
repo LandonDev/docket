@@ -89,6 +89,24 @@ where a chat may not. Its prompt carries `MASTER_MECHANICS` through
 and NotebookEdit, as it does an orchestrator without self-edit: the
 master steers, the batch edits.
 
+A thread can start a master as well: `app_start_thread { master: true }`
+passes `master: true` to the same create, so the new thread is pinned
+before its first spawn. The owner asked for it after a Work thread told
+"start a master thread to run this" could only refuse. Each rule is a rule
+that already held, so the start adds no new reach: the places a thread may
+start a thread (its own workspace, across a workspace link, never another
+host for a master, since `thread.start` carries no pin: `MASTER_HERE_ONLY`),
+the types the start allows (he pins any root thread by hand), the batch by
+the starter (`batchMembershipOf`: a master's master is its batch thread, a
+plain thread's in no batch unless that thread is in one), the tools by the
+row (`fencedSession` hides `batch_rules`, `batch_gate` and `merge_branch`
+from a Work master and from a marked one), the scope of the batch
+(`batchMayHold`). A master may start masters because he can nest them by
+hand; the running cap and the queue bound how many run. No tool pins or
+unpins a thread that exists: that stays `session.setMaster`, his alone.
+The tool's own words tell a model what a master is for, so it asks for
+one only when the work needs a batch.
+
 Why not a new thread type? An orchestration thread is one run: its
 children are subagents, its view the fleet board, archived when done. A
 master lives as long as the project and its children are proper threads.
@@ -767,6 +785,13 @@ renderer's read of the flag on the thread).
   and starting only).
 
 ## Proofs and tests
+
+- `bun run script:e2e-master-start` (scripts/e2e-master-start.ts, the
+  registry in one process, haiku threads): a Work thread asked in plain
+  words starts a master; it is a Work master of the same workspace with
+  `adopt_thread` and no `batch_rules`; it starts one thread of its batch
+  and reads its answer. work/links/masterStart.test.ts holds each start
+  path, the refusals and the bridge's declared argument.
 
 - `bun run script:e2e-master-batch` (scripts/e2e-master-batch.ts) is the
   whole flow in one process: a scratch repo with a bare origin, every gate

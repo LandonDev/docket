@@ -36,6 +36,27 @@ this is the short one.
   prompt carries `MASTER_MECHANICS` through `mechanicsFor`, and the claude
   driver denies it Edit, MultiEdit, Write and NotebookEdit: it steers, the
   batch edits.
+- **A thread starts a master too.** `app_start_thread { master: true }`
+  (apptools.ts; the bridge declares it for Codex and Muse) passes
+  `master: true` to the create, so the new root thread is pinned before its
+  eager boot, as his "Master thread" box makes one; it shows and unpins in
+  his window as his own do. Any thread that may start a thread may start
+  one, in the same places: in its own workspace (a Work thread's is a Work
+  master) and across a workspace link (a Work thread's is a marked code
+  master, a code thread's a Work master). Any type the start path allows,
+  as he pins any root thread by hand. On another host it is refused
+  (`MASTER_HERE_ONLY`: `thread.start` carries no pin). It joins a batch by
+  the starter's rule (`batchMembershipOf`): a master's master is a batch
+  thread of the starter, and so a master may start masters, as he can nest
+  them by hand; a plain thread's master is in no batch, unless that thread
+  is itself in one. Depth and count are bound by the running cap and the
+  queue alone. It gets no more tools than a master he pins: a Work master
+  or a marked one has no `batch_rules`, `batch_gate` or `merge_branch`
+  (`fencedSession`), and a marked master's batch holds only marked threads
+  (`batchMayHold`). No tool lets a thread pin or unpin an existing thread;
+  `session.setMaster` stays his. Proof: `bun run script:e2e-master-start`
+  (a Work thread asked in words starts a master, which starts one thread and
+  reads its answer); tests in work/links/masterStart.test.ts.
 - **Subagents have titles.** `spawn_agent` (and each batch entry, and the
   codex bridge's `app.spawnAgent`) takes `title`, 3 to 6 plain words the
   transcript, the rail and the Agents list name the agent by; the
