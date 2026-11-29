@@ -31,6 +31,11 @@ struct ReaderFrame<Content: View>: View {
     /// The bars are hidden (a tap on the page): the review row goes with them.
     var immersive = false
     @ViewBuilder let content: Content
+    @Environment(\.shellFrame) private var shellFrame
+    /// A comment being written beside the document, held for the reader's life: the desk's column and the sheet a
+    /// shrunk window opens from More share it, so a resize loses neither the words nor the thread they answer.
+    /// An iPad's alone (`DeskDevice.pad`, fixed for the launch): a phone's and the Duo's sheet and page keep their own.
+    @State private var commentDraft: CommentDraft? = DeskDevice.pad ? CommentDraft() : nil
 
     private var canWrite: Bool { client.work.may(.docsThread) }
     /// The item as the host last pushed it: a file renamed or moved there takes its comments and changes from the new
@@ -48,16 +53,22 @@ struct ReaderFrame<Content: View>: View {
             if let review = own?.review, (own?.waiting ?? 0) > 0, !immersive {
                 // The deck's row with no buttons: how many wait, and a tap lists them.
                 DeckReviewRow(words: review.words, decides: false, open: { sheet = .review }) { _ in }
+                    #if DEBUG
+                    .padRowFoot("review.bottom") // Frame's probe: a row of chrome under the bar
+                    #endif
                 Hairline()
             }
-            // A document with comments: beside them on the open Duo, above them on a table. The document keeps its
-            // place in the tree either way, so a fold never loads the hosted page again.
-            ReaderBeside(enabled: own?.comments != nil && !immersive) {
+            // A document with comments: beside them on the open Duo, above them on a table, in the companion's column
+            // in the desk. The document keeps its place in the tree either way, so a fold, a turn or the column never
+            // loads the hosted page again.
+            ReaderBeside(enabled: own?.comments != nil, immersive: immersive) {
                 content
             } with: {
-                if let comments = own?.comments { CommentsSheet(comments: comments, canWrite: canWrite, page: true) }
+                // The desk's column shares the reader's draft; the Duo's page keeps its own, as it always did.
+                if let comments = own?.comments { CommentsSheet(comments: comments, canWrite: canWrite, page: true, draft: DeskDevice.pad && shellFrame.isDesk ? commentDraft : nil) }
             }
         }
+        .commentDraftResets(commentDraft, sheet: sheet, file: live.map(ReaderFile.Identity.init))
         .task(id: live.map(ReaderFile.Identity.init)) {
             guard let live else { return }
             let opened = ReaderFile(work: client.work, item: live)
@@ -73,12 +84,36 @@ struct ReaderFrame<Content: View>: View {
         .sheet(item: $sheet) { which in
             switch which {
             case .comments:
-                if let comments = own?.comments { CommentsSheet(comments: comments, canWrite: canWrite) }
+                if let comments = own?.comments { CommentsSheet(comments: comments, canWrite: canWrite, draft: commentDraft) }
             case .review:
                 if let review = own?.review { ReviewSheet(review: review, canDecide: canWrite) }
             case .comment(let quote):
                 if let comments = own?.comments { CommentSheet(comments: comments, quote: quote) }
             }
         }
+    }
+}
+
+extension View {
+    /// The iPad's held comment draft (`ReaderFrame`): off the desk the sheet's words go when it closes, as a fresh
+    /// sheet's always did, and a draft is of one file. Nothing is installed without one (a phone, the Duo).
+    @ViewBuilder
+    fileprivate func commentDraftResets(_ draft: CommentDraft?, sheet: ReaderSheet?, file: ReaderFile.Identity?) -> some View {
+        if let draft { modifier(CommentDraftResets(draft: draft, sheet: sheet, file: file)) } else { self }
+    }
+}
+
+private struct CommentDraftResets: ViewModifier {
+    let draft: CommentDraft
+    let sheet: ReaderSheet?
+    let file: ReaderFile.Identity?
+    @Environment(\.shellFrame) private var shellFrame
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: sheet) { was, now in
+                if was == .comments, now == nil, !shellFrame.isDesk { draft.clear() }
+            }
+            .onChange(of: file) { draft.clear() }
     }
 }

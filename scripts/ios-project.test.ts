@@ -3,26 +3,56 @@ import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 /**
- * ios/TempCode/project.yml is what xcodegen writes Info.plist from at every
- * build; these pins keep the iPhone Duo's contract (docs/IOS-DESIGN.md
- * "iPhone Duo"): the outer display's orientations, the 18.0 target, the
- * iPhone family alone, and no UIRequiresFullScreen (Apple honours it, and
+ * ios/TempCode/project.yml is what xcodegen writes Info.plist and the project
+ * from at every build; these pins keep the iPhone Duo's contract
+ * (docs/IOS-DESIGN.md "iPhone Duo") and the iPad's ("iPad"): a phone's
+ * orientations and an iPad's, the 27.0 target, the iPhone and iPad family
+ * said on every target, no UIRequiresFullScreen (Apple honours it, and
  * it would only shrink the app without opting it out of resizing), and
  * which target compiles the shared design files.
  */
 const yml = readFileSync(resolve(import.meta.dirname, '../ios/TempCode/project.yml'), 'utf8')
+const project = readFileSync(resolve(import.meta.dirname, '../ios/TempCode/TempCode.xcodeproj/project.pbxproj'), 'utf8')
+const appPlist = readFileSync(resolve(import.meta.dirname, '../ios/TempCode/Info.plist'), 'utf8')
+const targets = ['TempCode', 'TempCodeActivity', 'TempCodeNotificationService', 'TempCodeShare', 'TempCodeUITests']
 
 describe('ios/TempCode/project.yml', () => {
-  it('allows portrait and both landscapes, never upside down', () => {
-    const block = yml.match(/UISupportedInterfaceOrientations:\n((?: {10}- .*\n)+)/)?.[1] ?? ''
-    const listed = block.split('\n').filter(Boolean).map((l) => l.trim().replace(/^- /, ''))
-    expect(listed).toEqual(['UIInterfaceOrientationPortrait', 'UIInterfaceOrientationLandscapeLeft', 'UIInterfaceOrientationLandscapeRight'])
+  const phone = ['UIInterfaceOrientationPortrait', 'UIInterfaceOrientationLandscapeLeft', 'UIInterfaceOrientationLandscapeRight']
+  const pad = ['UIInterfaceOrientationPortrait', 'UIInterfaceOrientationPortraitUpsideDown', 'UIInterfaceOrientationLandscapeLeft', 'UIInterfaceOrientationLandscapeRight']
+  const ymlList = (key: string) => {
+    const block = yml.match(new RegExp(`\\n {8}${key}:\\n((?: {10}- .*\\n)+)`))?.[1] ?? ''
+    return block.split('\n').filter(Boolean).map((l) => l.trim().replace(/^- /, ''))
+  }
+  const plistList = (key: string) => {
+    const block = appPlist.match(new RegExp(`<key>${key}</key>\\s*<array>([\\s\\S]*?)</array>`))?.[1] ?? ''
+    return [...block.matchAll(/<string>(.*?)<\/string>/g)].map((m) => m[1])
+  }
+
+  it('a phone allows portrait and both landscapes, never upside down', () => {
+    expect(ymlList('UISupportedInterfaceOrientations')).toEqual(phone)
+    expect(plistList('UISupportedInterfaceOrientations')).toEqual(phone)
   })
 
-  it('targets iOS 27.0 (one minimum with work-kit\'s LifeKit) and the iPhone family', () => {
+  it('an iPad turns every way, in the yml and the checked-in plist', () => {
+    expect(ymlList('UISupportedInterfaceOrientations~ipad')).toEqual(pad)
+    expect(plistList('UISupportedInterfaceOrientations~ipad')).toEqual(pad)
+  })
+
+  it("targets iOS 27.0 (one minimum with work-kit's LifeKit)", () => {
     expect(yml).toMatch(/deploymentTarget:\n\s+iOS: "27\.0"/)
     expect(yml).toContain('IPHONEOS_DEPLOYMENT_TARGET: "27.0"')
-    expect(yml).toContain('TARGETED_DEVICE_FAMILY: "1"')
+  })
+
+  it('names the iPhone and iPad family on every target, and nowhere a family of one', () => {
+    for (const target of targets) {
+      const block = yml.match(new RegExp(`^  ${target}:\\n([\\s\\S]*?)(?=^  [A-Za-z].*:\\n|^schemes:)`, 'm'))?.[1] ?? ''
+      expect(block, target).toMatch(/\n {4}settings:\n {6}base:\n[\s\S]*? {8}TARGETED_DEVICE_FAMILY: "1,2"\n/)
+    }
+    expect(yml.match(/TARGETED_DEVICE_FAMILY/g)).toHaveLength(targets.length)
+    // The generated project says the same: two configurations a target, and no project-level family of its own.
+    const families = [...project.matchAll(/TARGETED_DEVICE_FAMILY = (.*?);/g)].map((m) => m[1])
+    expect(families).toHaveLength(targets.length * 2)
+    expect(new Set(families)).toEqual(new Set(['"1,2"']))
   })
 
   it("builds no x86_64 simulator slice (convex-swift has none) and names the accent asset LifeKit's ink reads", () => {

@@ -46,10 +46,12 @@ private struct MeetingPage: View {
     private var waiting: [MeetingActions.Action] { MeetingActions.waiting(shown) }
 
     var body: some View {
-        ReaderSpread(enabled: video) {
+        // The fold splits a readable video from its list; an iPad's desk stands the transcript and tasks beside the
+        // file whenever there are any, whatever the recording (asked there alone).
+        ReaderSpread(enabled: video, desk: { !shown.segments.isEmpty || !MeetingActions.shown(shown).isEmpty }, companion: .meeting) {
             if plays, mayPlay { MeetingPlayerBar(player: player) }
         } with: {
-            list
+            list.companionAway()
         } single: { thing, with in
             VStack(spacing: 0) {
                 if plays {
@@ -206,7 +208,7 @@ private struct MeetingPage: View {
 /// A meeting's recording this key may not read, said in the player's place.
 private struct RecordingWithheld: View {
     var body: some View {
-        Text("This iPhone’s key can’t play the recording.")
+        Text("\(ThisDevice.Opening.thisDevice)’s key can’t play the recording.")
             .textStep(.meta)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, Layout.textEdge)

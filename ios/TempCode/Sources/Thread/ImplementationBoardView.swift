@@ -453,7 +453,9 @@ private struct TodoTrace: View {
 }
 
 /// Needs-you cards and errors, inline in order, each arriving with the
-/// row-appear transition on a container that animates the list.
+/// row-appear transition on a container that animates the list. On an iPad
+/// each card is a `DeskWorkCard`, which may draw it as one line beside its
+/// chat; elsewhere the card is master's row, with no environment read.
 private struct WorkCards: View {
     let items: [ThreadEntry]
     let client: EnvironmentClient
@@ -463,13 +465,75 @@ private struct WorkCards: View {
         let cards = items.filter { $0.item.needsUser || $0.item.isError }
         VStack(alignment: .leading, spacing: 0) {
             ForEach(cards) { entry in
-                TranscriptRow(row: .item(entry), client: client, sessionId: sessionId)
-                    .padding(.horizontal, Layout.textEdge)
-                    .padding(.vertical, 6)
-                    .rowAppearTransition()
+                if DeskDevice.pad {
+                    DeskWorkCard(entry: entry, client: client, sessionId: sessionId)
+                } else {
+                    TranscriptRow(row: .item(entry), client: client, sessionId: sessionId)
+                        .padding(.horizontal, Layout.textEdge)
+                        .padding(.vertical, 6)
+                        .rowAppearTransition()
+                }
             }
         }
         .animation(Motion.rowAppear, value: cards.map(\.id))
+    }
+}
+
+/// The iPad's card: where the board stands beside its chat in the desk (`\.boardCardLine`), a card the chat already
+/// shows (an approval, a question) is one line that brings the chat to it; an error stays the board's own card, and
+/// every other place draws the card as master does.
+private struct DeskWorkCard: View {
+    let entry: ThreadEntry
+    let client: EnvironmentClient
+    let sessionId: String
+    @Environment(\.boardCardLine) private var cardLine
+
+    var body: some View {
+        if let cardLine, entry.item.needsUser {
+            WaitingLine(entry: entry) { cardLine.bringChat(to: entry.seq) }
+                .rowAppearTransition()
+        } else {
+            TranscriptRow(row: .item(entry), client: client, sessionId: sessionId)
+                .padding(.horizontal, Layout.textEdge)
+                .padding(.vertical, 6)
+                .rowAppearTransition()
+        }
+    }
+}
+
+/// A card the chat beside the board shows, as the board's one line: the waiting dot, "Needs you" and what it waits
+/// on (the approval's title, the question), the fleet's words for a waiting row (`Fleet.line`). A tap brings the
+/// chat to the card.
+private struct WaitingLine: View {
+    let entry: ThreadEntry
+    let bring: () -> Void
+
+    var body: some View {
+        let line = Fleet.line(status: .waiting, items: [entry])
+        Button(action: bring) {
+            HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
+                StatusDot(status: .waiting)
+                    .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
+                    // The words say it; the dot would say "Needs you" twice.
+                    .accessibilityHidden(true)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(line.text)
+                        .textStep(.meta, weight: .medium)
+                    if let detail = line.detail {
+                        Text(detail)
+                            .textStep(.meta)
+                            .lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, Layout.textEdge)
+            .frame(maxWidth: .infinity, minHeight: Layout.rowHeight, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.pressable)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Shows it in the chat")
     }
 }
 

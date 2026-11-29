@@ -119,12 +119,15 @@ struct SearchView: View {
                         ThreadHeadRow(head: head)
                     }
                     .buttonStyle(.pressable)
+                    // The row's one fill: pressed, selected, the keys' mark or the pointer's (Desk/RowHover.swift), the iPad's alone.
+                    .deskRow(row.id)
                     .tcRow()
                 case .hit(let hit):
                     Button { open(hit.environmentId, hit.sessionId, seq: hit.seq) } label: {
                         HitRow(hit: hit)
                     }
                     .buttonStyle(.pressable)
+                    .deskRow(row.id)
                     .listRowInsets(hitInsets)
                     .tcRow()
                 case .projectHead(let head):
@@ -163,9 +166,17 @@ struct SearchView: View {
         // The first heading starts a heading's gap below the search field, clear of the bar's scroll edge; the
         // edge effect applies once rows scroll under it.
         .contentMargins(.top, Layout.headingAbove, for: .scrollContent)
+        // ↑, ↓ and Return with a keyboard over the threads and their hits, as a tap opens each (Desk/ListKeys.swift).
+        // The Work scope's hits and "All … for" rows too, each by its row's own action; the field keeps its Return
+        // while it has focus (`onSubmit` below), as the list hears keys only while it has it.
+        .listKeys(scope == .work ? ListMove.keyed(workRows, id: \.id) { WorkSearchRows.takesKeys($0, registry: model.registry) } : answer.rows.compactMap(Self.keyed)) { id in
+            if scope == .work { openWorkKeyed(id, rows: workRows) } else { openKeyed(id) }
+        }
         .frame(maxWidth: window.horizontal == .regular ? Layout.listMeasure : .infinity)
         .frame(maxWidth: .infinity)
         .modifier(SearchField(query: $query, prompt: prompt))
+        // ⌘K and ⇧⌘K focus the field here in their scope, and a focused field hears Escape first (the iPad's alone).
+        .searchKeys(scope: $scope, offersWork: offersWork)
         .searchPresentationToolbarBehavior(.avoidHidingContent)
         .modifier(SearchScopes(scope: $scope, files: offersFiles, work: offersWork))
         // Return takes the first row, as the desktop's picker does.
@@ -285,6 +296,29 @@ struct SearchView: View {
         }
     }
 
+    /// A row the list's keys walk: a thread's head or one of its hits, by the row's id.
+    private static func keyed(_ row: SearchRow) -> String? {
+        switch row {
+        case .threadHead, .hit: row.id
+        default: nil
+        }
+    }
+
+    /// Return on a marked Work row: its own action.
+    private func openWorkKeyed(_ id: String, rows: [WorkSearchModel.Row]) {
+        guard let row = rows.first(where: { $0.id == id }) else { return }
+        WorkSearchRows.act(row, registry: model.registry, navigator: navigator, narrow: { workKind = $0 }, opening: $workOpening, failure: $workFailure)
+    }
+
+    /// Return on a marked row: what its tap opens.
+    private func openKeyed(_ id: String) {
+        switch answer.rows.first(where: { $0.id == id }) {
+        case .threadHead(let head)?: open(head.environmentId, head.sessionId, seq: nil)
+        case .hit(let hit)?: open(hit.environmentId, hit.sessionId, seq: hit.seq)
+        default: break
+        }
+    }
+
     private func open(_ environmentId: String, _ sessionId: String, seq: Int?) {
         navigator.open(.thread(environmentId: environmentId, sessionId: sessionId, seq: seq))
     }
@@ -382,5 +416,34 @@ private struct SearchScopes: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+/// The field's part in the iPad's keys (Desk/DeskCommands.swift): ⌘K and ⇧⌘K focus it, Search Work in the Work
+/// scope where that is on offer and Search off Work's; a focused field holds Escape before the shell's Close. Off the
+/// iPad SearchView is as it was.
+private struct SearchKeys: ViewModifier {
+    @Binding var scope: SearchScope
+    let offersWork: Bool
+    @Environment(DeskKeyBoard.self) private var keys: DeskKeyBoard?
+    @FocusState private var focused: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .searchFocused($focused)
+            .holdsDeskKeys(.searchField, while: focused)
+            // Initial too: the first ⌘K may build this tab after it asked.
+            .onChange(of: keys?.searchAsks, initial: true) {
+                guard let keys, keys.takeSearchAsk() else { return }
+                if keys.searchWork, offersWork { scope = .work } else if !keys.searchWork, scope == .work { scope = .threads }
+                focused = true
+            }
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func searchKeys(scope: Binding<SearchScope>, offersWork: Bool) -> some View {
+        if DeskDevice.pad { modifier(SearchKeys(scope: scope, offersWork: offersWork)) } else { self }
     }
 }

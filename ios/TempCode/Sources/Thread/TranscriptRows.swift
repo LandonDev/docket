@@ -242,7 +242,9 @@ struct AssistantRow: View {
 /// the icon in its 20 pt box, the file name leading (basename medium, the
 /// directory dim), a live verb while the call runs, then the `+n −m`
 /// diffstat in success and destructive, tabular. No chevron: every row
-/// pushes. Tap opens the unified diff full screen.
+/// pushes. Tap opens the unified diff full screen; in the iPad's desk it goes
+/// through the thread screen's one action (`\.diffOpener`), which opens it
+/// beside the chat when there is room.
 struct EditRow: View {
     let sessionId: String
     let card: ChangeCard
@@ -263,7 +265,7 @@ struct EditRow: View {
     }
 
     var body: some View {
-        NavigationLink(value: DiffRoute(sessionId: sessionId, card: card)) {
+        editLink(DiffRoute(sessionId: sessionId, card: card)) {
             HStack(spacing: 10) {
                 // The glyph bare in its 20 pt column: no box inside the card.
                 ZStack {

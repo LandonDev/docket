@@ -205,12 +205,12 @@ public enum HostFix: Sendable, Hashable {
     public static func explanation(for status: EnvironmentStatus) -> String? {
         switch status.transport {
         case .open, .suspended: nil
-        case .connecting, .reconnecting: status.attempts > 0 ? "The phone keeps trying on its own." : nil
+        case .connecting, .reconnecting: status.attempts > 0 ? "\(ThisDevice.Opening.thePhone) keeps trying on its own." : nil
         case .offline:
             switch status.halt {
             case .identityChanged?: "Sign in again to trust it."
             case .contractMismatch(let app, let host)?: host > app ? "Update this app to talk to it." : "Update it to talk to this app."
-            case nil: "The phone tries again when the network returns."
+            case nil: "\(ThisDevice.Opening.thePhone) tries again when the network returns."
             }
         case .unauthorized: SignInWords.refusedKeyHint
         }
@@ -342,7 +342,7 @@ public extension Capability {
 /// Mac and Office Mac go with it.").
 public func forgetCopy(carrier: String, relayed: [String]) -> String {
     let inLine = nameInLine(carrier)
-    let base = "This phone drops its key and stops getting \(inLine)’s notifications. Its threads stay there, and \(inLine) still lets this phone in until the key is removed there."
+    let base = "\(ThisDevice.Opening.thisPhone) drops its key and stops getting \(inLine)’s notifications. Its threads stay there, and \(inLine) still lets \(ThisDevice.thisPhone) in until the key is removed there."
     guard !relayed.isEmpty else { return base }
     let names: String
     if relayed.count == 1 {

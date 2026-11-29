@@ -58,11 +58,13 @@ public enum Desk {
 /// Which of the desk's two sides show, and what a press or a pick does. With room for both
 /// (`Desk.bothSides`) each side follows its own toggle. Narrower, one side stands at a time: the list stays
 /// docked until he opens the panel; then the panel is what stays, and the list is a guest that comes at a
-/// press on its button and goes at a pick of a row. All of it is derived: neither toggle is written by a
+/// press on its button, in the panel's place, and goes at a pick of a row. All of it is derived: neither toggle is written by a
 /// width, a route or a guest's coming and going, so a turn to landscape shows what he chose.
 public struct DeskSides: Sendable, Hashable {
-    /// Where a guest list lies in a narrow desk, as the spike decides: over the thread on the system's dimming
-    /// with the panel unmoved, or docked in the panel's place for that moment.
+    /// Where a guest list lies in a narrow desk: docked in the panel's place for that moment, the thread keeping
+    /// its width, or over the thread on the system's dimming with the panel unmoved. The spike chose docked
+    /// (findings/ipad-ui/plan/spike.md): under `NavigationSplitView` an overlay either loops (UIKit's split
+    /// behaviour, put back at every update) or remakes the thread at each crossing (a change of split style).
     public enum GuestPlace: String, Sendable, Hashable {
         case over
         case docked
@@ -87,7 +89,7 @@ public struct DeskSides: Sendable, Hashable {
     public var width: CGFloat
     public var guestPlace: GuestPlace
 
-    public init(list: Bool = true, panel: Bool = true, offered: Bool = false, guest: Bool = false, width: CGFloat, guestPlace: GuestPlace = .over) {
+    public init(list: Bool = true, panel: Bool = true, offered: Bool = false, guest: Bool = false, width: CGFloat, guestPlace: GuestPlace = .docked) {
         self.list = list
         self.panel = panel
         self.offered = offered

@@ -14,25 +14,51 @@ struct AgentDetailScreen: View {
     let agentId: String
     var parentCwd: String?
     @Environment(NavigationRouter.self) private var router
+    @Environment(AppModel.self) private var app
+    /// iPad: the window's frame; in the desk the detail draws its root's panel and reads at the chat's measure. Read
+    /// through `frame` alone.
+    @Environment(\.shellFrame) private var shellFrame
     /// DEBUG proof: the launch action ran once on this screen.
     @State private var acted = false
+    /// iPad: the shell's stack, where a diff its root's Changes opens is pushed (resolved by the thread screen under it).
+    @Environment(ShellNavigator.self) private var navigator: ShellNavigator?
 
     /// The agent's thread as it is at each read, tracked; never kept past a pass (the views below take its model).
     private var thread: ThreadState {
         client.thread(agentId)?.state ?? ThreadState()
     }
 
+    /// The frame as this screen reads it: the window's on an iPad; on a phone and the Duo (fixed at launch) the
+    /// environment is never read and the detail is master's.
+    private var frame: ShellFrame { DeskDevice.pad ? shellFrame : .stack }
+
     var body: some View {
         let session = client.session(agentId)
         let held = client.thread(agentId)
+        // The desk: the root's panel beside the detail, on Agents with this agent chosen as it comes in; the bar spans
+        // both. The root is found in the panel's own leaf, so this body looks nothing up.
         VStack(spacing: 0) {
             StatusLine(client: client)
             if let session {
-                AgentIdentity(agent: session, held: held, parentCwd: parentCwd, environmentId: client.environment.id)
+                if frame.isDesk {
+                    // In the desk the strip reads on the chat's column with the rows under it.
+                    AgentIdentity(agent: session, held: held, parentCwd: parentCwd, environmentId: client.environment.id)
+                        .frame(maxWidth: PageMeasure.chat.columnFrame(width: .infinity, frame: frame))
+                        .frame(maxWidth: .infinity)
+                        #if DEBUG
+                        .padRowFoot("identity.bottom") // Frame's probe: a row of chrome under the bar
+                        #endif
+                } else {
+                    AgentIdentity(agent: session, held: held, parentCwd: parentCwd, environmentId: client.environment.id)
+                        #if DEBUG
+                        .padRowFoot("identity.bottom") // Frame's probe: a row of chrome under the bar
+                        #endif
+                }
             }
-            // A lone transcript: the reading measure (640 pt, centred) at any width, and the reader's place kept through a size change.
+            // A lone transcript: the reading measure (768 pt, centred) at any width, and the reader's place kept through a size change.
             if let held {
                 TranscriptView(client: client, sessionId: agentId, thread: held, measured: true)
+                    .padOnly { $0.pageMeasure(.chat) }
             } else {
                 Color.clear
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -44,6 +70,9 @@ struct AgentDetailScreen: View {
                 .frame(maxWidth: ReadingMeasure.cap + 2 * ReadingMeasure.edge)
                 .frame(maxWidth: .infinity)
         }
+        .panelBeside(client: client, sessionId: agentId)
+        // The panel's Changes, in the desk within the shell's stack alone.
+        .padOnly { $0.environment(\.panelOpenEdit, frame.isDesk && navigator != nil ? { openEdit(seq: $0) } : nil) }
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 // At the bar's leading edge beside Back, as every screen's title is (the principal slot centres
@@ -53,8 +82,14 @@ struct AgentDetailScreen: View {
                     .fixedSize(horizontal: true, vertical: false)
             }
             .sharedBackgroundVisibility(.hidden)
+            if PanelBar.showsPanel(frame: frame) {
+                ToolbarSpacer(.fixed, placement: .topBarTrailing)
+                ToolbarItem(placement: .topBarTrailing) {
+                    PanelButton(client: client, sessionId: agentId)
+                }
+            }
         }
-        .toolbar(.hidden, for: .tabBar)
+        .tabBarChrome(hidden: true)
         .navigationBarTitleDisplayMode(.inline)
         .tcNavigationBar()
         .environment(\.markdownScope, MarkdownScope(environmentId: client.environment.id, sessionId: agentId))
@@ -76,6 +111,17 @@ struct AgentDetailScreen: View {
             acted = true
             await perform(action, thread: thread)
         }
+    }
+
+    /// The root's Changes opened a file: its whole diff, as the thread screen's `openEdit(seq:)` opens it, pushed on
+    /// the shell's stack over this detail. The root is looked up here, at the tap, never in the body.
+    private func openEdit(seq: Int) {
+        let home = PanelHome.root(of: agentId, client: client, registry: app.registry)
+        let rootClient = PanelHome.client(home, fallback: client, registry: app.registry)
+        guard let navigator, let push = EditPush.file(of: seq, client: rootClient, sessionId: home.session) else { return }
+        // The host-qualified value: the thread screen at the stack's root resolves its host (`besideHost`), so the diff
+        // loads from the root's host, never this detail's.
+        navigator.detailStack.append(push)
     }
 
     private func perform(_ action: String, thread: ThreadState) async {

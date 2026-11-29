@@ -29,7 +29,7 @@ public extension TodayDown {
             case .refused: "LifeOS refused the sign-in"
             case .pairing: "The LifeOS sign-in waits for your approval"
             case .off: "Work is off"
-            case .withheld: "This iPhone’s key can’t read LifeOS"
+            case .withheld: "\(ThisDevice.Opening.thisDevice)’s key can’t read LifeOS"
             case .locked: "Your Mac is locked"
             }
         }
@@ -41,7 +41,7 @@ public extension TodayDown {
         case .refused: "LifeOS refused \(at)’s sign-in"
         case .pairing: "The LifeOS sign-in on \(at) waits for your approval"
         case .off: "Work is off on \(at)"
-        case .withheld: "This iPhone’s key can’t read LifeOS through \(at)"
+        case .withheld: "\(ThisDevice.Opening.thisDevice)’s key can’t read LifeOS through \(at)"
         case .locked: "\(LifeosWords.atHead(host)) is locked"
         }
     }

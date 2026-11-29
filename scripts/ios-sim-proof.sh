@@ -159,6 +159,9 @@
 #           for 60 s and brought back, then killed and cold-launched plainly
 #           so it restores that thread from its saved stack. Each step's
 #           transcript-report.json (atBottom) lands in return-*.json.
+#   keys    The iPad's keys with a hardware keyboard (UITests/KeysTests.swift through xcodebuild test): the shell's,
+#           ⌘[ over a pushed diff, ⇧⌘R and Escape, ↑ ↓ Return in the lists, Return and ⌘, under the flags they
+#           prove (TC_TEST_DESK_FLAGS), and on a phone nothing; keys/keys.log and a shot a key. TC_KEYS_PART picks.
 #   duo     The iPhone Duo in every pose (docs/IOS-DESIGN.md "iPhone Duo"), paired
 #           with TC_TEST_PAIR_LINK_OPERATE: for folded, unfolded, unfolded-portrait
 #           and folded-landscape, light Home, the thread (TC_TEST_THREAD, chat),
@@ -212,6 +215,16 @@
 #           scripts/lib/ios_work_perf_check.py judges it against
 #           scripts/lib/ios_work_perf_gates.json. Three passes are judged together by hand:
 #           python3 scripts/lib/ios_work_perf_check.py <pass>/work-perf …
+#   pad     What only the iPad's desk has (docs/IOS-DESIGN.md "iPad"), under TC_PAD: the panel on each section,
+#           shut, absent on a plain chat and with the list as its guest; an orchestration thread; a diff beside a
+#           chat and over a board; a file beside a chat; Files beside a document with its comments; Mail under one
+#           bar; a conversation, Settings, a pull request and a held item at the measure; an agent's detail with
+#           the panel; the Search tab; the empty detail; a healthy Inbox and its host faults once; light and
+#           dark, the busiest at the largest text size; the boundaries at 1,000 and 1,120 pt framed inside the
+#           window (TC_TEST_WINDOW; "framed" shots prove arithmetic, never a real window). Then two live cycles
+#           with a typed draft, a sheet up and a turn streaming: the device turned and back, the panel shut and
+#           opened by a press. The rows are data in scripts/lib/ios-pad-set.sh; scripts/lib/pad_check.py holds
+#           every shot's layout report to the plan ($OUT/shots/<size>/pad-check.txt).
 #   all     shell, threads, scroll, actions and push (the default).
 # TC_SIM="TempCode L3" picks a device by name (default iPhone 17 Pro); TC_SIM_UDID one by id.
 # TC_PROOF_HEADLESS=1 never opens Simulator.app (the perf set never does): the booted device runs with
@@ -224,6 +237,12 @@
 # asks for that mode whatever it names, and each shot's file says so (`home.forced-dark.png`; a shot the set
 # calls `home-dark` becomes `home-dark.forced-light.png` under light), as does $OUT/appearance.txt. Layout
 # reports and checks keep their names. Unset, a set switches light and dark as it always has.
+# TC_PAD=13l|13p|11l|11p|minil|minip is the iPad axis for ANY set (scripts/lib/ios-pad-set.sh): the simulator is
+# "Docket Pad 13", "11" or "mini" on iOS 27.0 (scripts/ios-pad-check.sh --create makes them; the proof never
+# does; the 27.1 runtime has no iPad), turned with `hinge` after the boot (it turns an iPad with no window),
+# shots land in $OUT/shots/<size>/ with each launch's layout report beside it in layout/<shot>.json (copied
+# before the app is removed), and pad_check.py holds every report to the size's window, frame, tabs, sides and
+# measures. It is resolved before Work's parts default to the folded Duo, and refused beside a Duo pose.
 # TC_DUO_POSE=none: no pose, on the ordinary iPhone (the Work parts m1 to m5 and fold start folded otherwise).
 # TC_DUO_POSE=<pose> is the iPhone Duo axis for ANY set: the device defaults to
 # "TempCode Duo" (bun run ios:duo:check -- --create makes it; the proof never
@@ -250,6 +269,15 @@ cd "$here/../ios/TempCode"
 # The Xcode: scripts/ios-xcode.sh (DEVELOPER_DIR passes through; else the highest-versioned bundle, 27.1 at least).
 DEVELOPER_DIR=$("$here/ios-xcode.sh")
 export DEVELOPER_DIR
+# The iPad axis (TC_PAD), before the Duo's: an iPad has no fold, so Work's parts get no folded default under it.
+# shellcheck source=lib/ios-pad-set.sh
+. "$here/lib/ios-pad-set.sh"
+pad_resolve || exit 2
+if [ -n "$PAD" ]; then
+  "$here/ios-pad-check.sh" >/dev/null || { "$here/ios-pad-check.sh" || true; echo "ios-sim-proof: the pad check failed; fix the MISSING lines above" >&2; exit 2; }
+elif [ "${TC_PROOF_SET:-all}" = pad ]; then
+  echo "ios-sim-proof: the pad set needs TC_PAD ($PAD_SIZES)" >&2; exit 2
+fi
 # The iPhone Duo axis (TC_DUO_POSE): the Duo simulator, the prerequisite check, the pose table.
 POSE=""; LIT=""
 duo_canonical() {
@@ -263,7 +291,7 @@ duo_canonical() {
 [ "${TC_PROOF_SET:-all}" = duo ] && TC_DUO_POSE=${TC_DUO_POSE:-unfolded}
 # The Work fold cycle and the parts m1 to m5 (TC_WORK_ONLY=fold|m1|…|m5) move the Duo: they start folded unless told
 # otherwise. The whole Work set keeps its device; there the open-Duo shots run only on a Duo.
-if [ "${TC_PROOF_SET:-all}" = work ]; then
+if [ -z "$PAD" ] && [ "${TC_PROOF_SET:-all}" = work ]; then
   case "${TC_WORK_ONLY:-}" in
     fold|m1|m2|m3|m4|m5) TC_DUO_POSE=${TC_DUO_POSE:-folded} ;;
   esac
@@ -285,12 +313,15 @@ case "${TC_PROOF_PRESS_GATE:-}" in
   *) echo "ios-sim-proof: TC_PROOF_PRESS_GATE is off or on, not $TC_PROOF_PRESS_GATE" >&2; exit 2 ;;
 esac
 SIM=${TC_SIM:-${POSE:+TempCode Duo}}
+SIM=${SIM:-${PAD:+Docket Pad $PAD_SIM}}
 SIM=${SIM:-iPhone 17 Pro}
 OUT=${TC_PROOF_DIR:-/tmp/tc-ios-proof}
 SETTLE=${TC_PROOF_SETTLE:-10}
 A11Y_SIZE=${TC_PROOF_A11Y_SIZE:-accessibility-large}
 SET=${TC_PROOF_SET:-all}
 DERIVED=${TC_PROOF_DERIVED_DATA:-$OUT/DerivedData}
+# How many jobs each xcodebuild runs (TC_PROOF_JOBS, 6 unless said): a proof shares the Mac with other builds.
+JOBS=${TC_PROOF_JOBS:-6}
 BUNDLE=dev.landon.tempcode.ios
 mkdir -p "$OUT"
 # Rebuild incrementally, but never carry a report or screenshot into a new pass.
@@ -322,6 +353,8 @@ fi
 # TC_PROOF_HEADLESS=1 leaves it shut for any other set too: every set drives the device with simctl and
 # shoots it with `simctl io`, so only the Duo's poses (the hinge moves the window) need it open.
 [ "$SET" = perf ] || [ "$SET" = work-perf ] || [ "${TC_PROOF_HEADLESS:-}" = 1 ] || open -g -a "$DEVELOPER_DIR/Applications/Simulator.app" --args -CurrentDeviceUDID "$TC_SIM_UDID" 2>/dev/null || true
+# Under the iPad axis the device is turned after every boot: a fresh SpringBoard stands it upright.
+[ -z "$PAD" ] || pad_turn || exit 1
 
 if [ "$SET" = perf ] && [ -n "${TC_PERF_APP:-}" ]; then
   # A kept app (the baseline, measured in turn with a candidate): nothing is built.
@@ -333,7 +366,7 @@ else
   # #if DEBUG compiles here and breaks the build that ships. Signed as the Debug
   # build is (project.yml's ad hoc settings); its products sit beside Debug's.
   echo "ios-sim-proof: compiling Release for $SIM ($TC_SIM_UDID)"
-  xcodebuild build -project TempCode.xcodeproj -scheme TempCode -configuration Release \
+  xcodebuild build -project TempCode.xcodeproj -scheme TempCode -jobs "$JOBS" -configuration Release \
     -destination "platform=iOS Simulator,id=$TC_SIM_UDID" \
     -derivedDataPath "$DERIVED" -quiet 2>&1 | scrub
   [ -d "$DERIVED/Build/Products/Release-iphonesimulator/TempCode.app" ] || { echo "ios-sim-proof: the Release build failed" >&2; exit 1; }
@@ -342,13 +375,13 @@ else
     # launch hooks (DEBUG) in. Its own derived data, so the Release check stays what ships.
     MEASURE=${TC_PERF_DERIVED_DATA:-$DERIVED-measure}
     echo "ios-sim-proof: building the Measure app for $SIM ($TC_SIM_UDID)"
-    xcodebuild build -project TempCode.xcodeproj -scheme TempCode -configuration Release \
+    xcodebuild build -project TempCode.xcodeproj -scheme TempCode -jobs "$JOBS" -configuration Release \
       -destination "platform=iOS Simulator,id=$TC_SIM_UDID" \
       -derivedDataPath "$MEASURE" ONLY_ACTIVE_ARCH=YES 'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) DEBUG' -quiet 2>&1 | scrub
     APP="$MEASURE/Build/Products/Release-iphonesimulator/TempCode.app"
   else
     echo "ios-sim-proof: building for $SIM ($TC_SIM_UDID)"
-    xcodebuild build -project TempCode.xcodeproj -scheme TempCode \
+    xcodebuild build -project TempCode.xcodeproj -scheme TempCode -jobs "$JOBS" \
       -destination "platform=iOS Simulator,id=$TC_SIM_UDID" \
       -derivedDataPath "$DERIVED" -quiet 2>&1 | scrub
     APP="$DERIVED/Build/Products/Debug-iphonesimulator/TempCode.app"
@@ -435,8 +468,18 @@ snap() {
       cp "$container/Documents/transcript-report.json" "$OUT/layout/$POSE/$name.transcript.json" 2>/dev/null || true
     fi
     pose_check "$OUT/shots/$POSE/$name$FORCED.png" "$OUT/layout/$POSE/$name.json" "$name" "$OUT/layout/$POSE/$name.pose.json"
+  elif [ -n "$PAD" ]; then
+    mkdir -p "$OUT/$PAD_SHOTS"
+    xcrun simctl io "$TC_SIM_UDID" screenshot --type png "$OUT/$PAD_SHOTS/$name$FORCED.png" >/dev/null 2>&1
+    # This launch's layout report beside its shot, before restore removes the app (the reports keep their names).
+    pad_copy_report "$name" || true
+    echo "ios-sim-proof: $PAD/$name$FORCED"
   else
     xcrun simctl io "$TC_SIM_UDID" screenshot --type png "$OUT/shots/$name$FORCED.png" >/dev/null 2>&1
+    # Each shot's layout report beside it (layout/<shot>.json), before restore removes the app: what
+    # scripts/lib/proof_compare.py holds between two revisions.
+    mkdir -p "$OUT/layout"; local lc; lc=$(xcrun simctl get_app_container "$TC_SIM_UDID" "$BUNDLE" data 2>/dev/null || true)
+    [ -n "$lc" ] && cp "$lc/Documents/layout-report.json" "$OUT/layout/$name.json" 2>/dev/null || true
     echo "ios-sim-proof: $name$FORCED"
   fi
 }
@@ -453,6 +496,8 @@ shot() {
     docs=$(xcrun simctl get_app_container "$TC_SIM_UDID" "$BUNDLE" data 2>/dev/null || true)
     [ -n "$docs" ] && rm -f "$docs"/Documents/pose-*.json "$docs/Documents/transcript-report.json" "$docs/Documents/layout-report.json"
   fi
+  # Under the iPad axis too: the report copied beside a shot is this launch's.
+  [ -z "$PAD" ] || pad_clear_report
   launch_app "$route" "$thread" "$segment" "$open"
   if [ "${TC_PROOF_PROFILE:-}" = 1 ] && [ "$name" = long-scrolled ]; then
     proof_pid=$(pgrep -f "/CoreSimulator/Devices/$TC_SIM_UDID/data/Containers/Bundle/Application/.*/TempCode.app/TempCode" | head -1)
@@ -482,6 +527,10 @@ launch_app() {
   SIMCTL_CHILD_TC_TEST_SEGMENT="$segment" \
   SIMCTL_CHILD_TC_TEST_OPEN="$open" \
   SIMCTL_CHILD_TC_TEST_SIDEBAR="${TC_SIDEBAR:-}" \
+  SIMCTL_CHILD_TC_TEST_PANEL="${TC_TEST_PANEL:-}" \
+  SIMCTL_CHILD_TC_TEST_BESIDE="${TC_TEST_BESIDE:-}" \
+  SIMCTL_CHILD_TC_TEST_WINDOW="${TC_TEST_WINDOW:-}" \
+  SIMCTL_CHILD_TC_TEST_COMMANDS="${PAD:+1}" \
   SIMCTL_CHILD_TC_TEST_TARGET_SEQ="${TC_TARGET_SEQ:-}" \
   SIMCTL_CHILD_TC_TEST_TARGET_SEQ_NEXT="${TC_TARGET_SEQ_NEXT:-}" \
   SIMCTL_CHILD_TC_TEST_STREAM_DRAG="${TC_STREAM_DRAG:-}" \
@@ -1837,6 +1886,31 @@ work_m46() {
   shot w14-mail-dark outbox-item
 }
 
+# The keys set (TC_PROOF_SET=keys): ios/TempCode/UITests/KeysTests.swift through `xcodebuild test`, with a hardware
+# keyboard and no window. Each part is one launch against this run's server; each key is a line in keys/keys.log and
+# a shot beside it. TC_KEYS_PART=shell,back,panel,lists,return,phone picks parts (all when unset). xcodebuild test can
+# stay up after its suite has ended (Xcode 27.1): 20 s after the suite's last line it is stopped by its own pid.
+keys_set() {
+  local dir="$OUT/keys" xb waited=0
+  mkdir -p "$dir"
+  TEST_RUNNER_TC_TEST_PAIR_LINK="${TC_TEST_PAIR_LINK:-}" TEST_RUNNER_TC_TEST_PAIR_NAME="${TC_TEST_PAIR_NAME:-}" \
+  TEST_RUNNER_TC_KEYS_OUT="$dir" TEST_RUNNER_TC_KEYS_PART="${TC_KEYS_PART:-}" TEST_RUNNER_TC_KEYS_KEYLOG="$dir/keylog.txt" \
+    xcodebuild test -project TempCode.xcodeproj -scheme TempCode -jobs "$JOBS" -destination "platform=iOS Simulator,id=$TC_SIM_UDID" \
+      -derivedDataPath "$DERIVED" -only-testing:TempCodeUITests/KeysTests -resultBundlePath "$dir/result.xcresult" \
+      > "$dir/xcodebuild.log" 2>&1 &
+  xb=$!
+  while kill -0 "$xb" 2>/dev/null; do
+    if /usr/bin/grep -qE "Test Suite '(KeysTests|Selected tests)' (passed|failed)" "$dir/xcodebuild.log"; then
+      sleep 20; kill "$xb" 2>/dev/null; break
+    fi
+    sleep 5; waited=$((waited + 5))
+    [ "$waited" -gt 2700 ] && { kill "$xb" 2>/dev/null; echo "ios-sim-proof: keys stopped at 2700 s" >&2; break; }
+  done
+  wait "$xb" 2>/dev/null || true
+  /usr/bin/grep -E "Executed [0-9]+ test|error:" "$dir/xcodebuild.log" | tail -3
+  [ -s "$dir/keys.log" ] || { echo "ios-sim-proof: the keys set wrote no keys.log" >&2; return 1; }
+}
+
 return_set() {
   appearance light
   TC_TARGET_SEQ=${TC_RETURN_SEQ:-1000} shot "return-0-middle" thread "2,000 rows" chat "" 14
@@ -2656,7 +2730,65 @@ look_set() {
   xcrun simctl ui "$TC_SIM_UDID" content_size large >/dev/null
 }
 
+# The pad set (TC_PROOF_SET=pad under TC_PAD): the rows and the cycles are scripts/lib/ios-pad-set.sh's; these are
+# the three helpers it asks of the proof. A failed shot or check fails the set after every shot is taken.
+pad_textsize() {
+  case "$1" in
+    a11y) xcrun simctl ui "$TC_SIM_UDID" content_size "$A11Y_SIZE" >/dev/null 2>&1 || true ;;
+    *) xcrun simctl ui "$TC_SIM_UDID" content_size large >/dev/null 2>&1 || true ;;
+  esac
+}
+# A press in the running app with no touch: one word (`panel`, `sidebar`) in Documents/pad-command, which the
+# DEBUG build reads and removes while TC_TEST_COMMANDS is set (Thread/TestHooks.swift).
+pad_press() {
+  local docs
+  docs=$(pad_container) || return 1
+  [ -n "$docs" ] || return 1
+  printf '%s' "$1" > "$docs/Documents/pad-command"
+}
+# The seeds a row asks of the test server before its launch (TC_PAD_INBOX=healthy|faults): the server keeps them.
+# Each row starts from the first time's panel toggle (on) and no remembered section, so a row that shut the panel
+# or chose a section says nothing about the next.
+pad_shot() {
+  [ -z "${TC_PAD_INBOX:-}" ] || control /pad "{\"inbox\":\"$TC_PAD_INBOX\"}" >/dev/null
+  xcrun simctl spawn "$TC_SIM_UDID" defaults delete "$BUNDLE" desk.panel.shown >/dev/null 2>&1 || true
+  xcrun simctl spawn "$TC_SIM_UDID" defaults delete "$BUNDLE" desk.panel.sections >/dev/null 2>&1 || true
+  if [ -n "${TC_TEST_BESIDE:-}" ]; then
+    # A pane is drawn once the list has stepped away: shoot when the app says so (`beside` is diff or file; it
+    # reads `pending` until then), or after the wait where the window has no room and the push is the right answer.
+    pad_clear_report
+    launch_app "${2:-}" "${3:-}" "${4:-}" "${5:-}"
+    sleep "$SETTLE"
+    pad_wait_note beside "diff file" 20 || echo "ios-sim-proof: $PAD/$1: no pane drawn (the beside note never read diff or file)" >&2
+    sleep 2
+    snap "$1"
+    return
+  fi
+  shot "$@"
+}
+# Waits up to <seconds> for a note of the running app's layout report to read one of <values>.
+pad_wait_note() {
+  local note=$1 values=$2 limit=$(( $3 * 2 )) i=0 docs value
+  docs=$(pad_container) || return 1
+  while [ "$i" -lt "$limit" ]; do
+    value=$(python3 -c 'import json,sys; print((json.load(open(sys.argv[1])).get("notes") or {}).get(sys.argv[2], ""))' "$docs/Documents/layout-report.json" "$note" 2>/dev/null || true)
+    if [ -n "$value" ]; then case " $values " in *" $value "*) return 0 ;; esac; fi
+    sleep 0.5
+    i=$((i + 1))
+  done
+  return 1
+}
+pad_set() {
+  local failed=0
+  pad_shots pad_shot appearance pad_textsize || failed=1
+  pad_turn_cycle launch_app snap control || failed=1
+  pad_panel_cycle launch_app snap control pad_press || failed=1
+  pad_verdict || failed=1
+  return $failed
+}
+
 case "$SET" in
+  pad) pad_set ;;
   look) look_set ;;
   video) video_set ;;
   digest) digest_set ;;
@@ -2686,10 +2818,17 @@ case "$SET" in
   markup) markup_set ;;
   glass) glass_set ;;
   return) return_set ;;
+  keys) keys_set ;;
   work) work_set ;;
   all) shell_set; threads_set; scroll_set; actions_set; computer_set; push_set; host_gone_set ;;
   *) echo "ios-sim-proof: unknown TC_PROOF_SET $SET" >&2; exit 2 ;;
 esac
 
+# Any other set shot under the iPad axis: its reports are held to the size's rules too (the pad set's own verdict
+# reads its expectations as well).
+if [ -n "$PAD" ] && [ "$SET" != pad ] && [ "$SET" != keys ]; then
+  python3 "$here/lib/pad_check.py" "$PAD" "$OUT/$PAD_SHOTS" | tee "$OUT/$PAD_SHOTS/pad-check.txt"
+  [ "${PIPESTATUS[0]}" = 0 ] || { echo "ios-sim-proof: the pad check failed for $SET" >&2; exit 1; }
+fi
 echo "ios-sim-proof: screenshots in $OUT/shots"
 ls "$OUT/shots"

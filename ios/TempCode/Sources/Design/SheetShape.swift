@@ -44,6 +44,11 @@ private struct SheetShapeModifier: ViewModifier {
             .presentationSizing(SheetSizingAdapter(sizing: shape.sizing))
             .presentationCornerRadius(Radius.sheet)
             .presentationDragIndicator(shape.dragIndicator ? .visible : .hidden)
+            // A sheet up covers the shell's keys, and Escape's Close shuts the front one by its own dismiss
+            // (Desk/DeskCommands.swift); nothing off the iPad.
+            .deskSheetKeys()
+            // A sheet starts its own page: never the measure of the screen it was presented from (iPad only).
+            .measureBoundary()
             #if DEBUG
             // The Work fold check: a sheet that is up stays up through a fold (`work.sheet`, its kind, `none` once it goes).
             .onAppear { LayoutProbe.note("work.sheet", "\(kind)") }
@@ -63,6 +68,23 @@ private struct SheetShapeModifier: ViewModifier {
 
     /// A confirm's height before its content has measured itself.
     static let fittedFallback: CGFloat = 280
+}
+
+/// The page measure stops at a sheet (Desk/PageMeasureModifier.swift). A sheet presented from inside a measured screen
+/// inherits its environment, the measure, its extra and its scroll-content margins among it; a sheet is a page of its
+/// own, so here they are put back: no measure, no extra, the system's own margin. On a phone nothing is installed
+/// (`DeskDevice.pad` is fixed for the launch; a phone never sets them). On an iPad it stays mounted through every size.
+private extension View {
+    @ViewBuilder
+    func measureBoundary() -> some View {
+        if DeskDevice.pad {
+            contentMargins(.horizontal, nil, for: .scrollContent)
+                .environment(\.pageMeasure, nil)
+                .environment(\.pageMeasureExtra, 0)
+        } else {
+            self
+        }
+    }
 }
 
 /// The sheet-level opt-in to horizontal bars (iOS 27.1: on the Duo's inner

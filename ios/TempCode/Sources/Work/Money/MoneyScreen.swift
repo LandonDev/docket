@@ -28,6 +28,8 @@ struct MoneyScreen: View {
 
     var body: some View {
         content
+            // Inside the screen's sheets, which never read at its measure.
+            .pageMeasure(.page)
             .navigationTitle("Money")
             .tcTitle("Money")
             .toolbar { ToolbarItem(placement: .primaryAction) { spanMenu } }

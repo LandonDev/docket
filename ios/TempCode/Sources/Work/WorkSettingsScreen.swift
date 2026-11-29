@@ -35,6 +35,7 @@ struct WorkSettingsScreen: View {
             }
         }
         .tcList()
+        .pageMeasure(.page)
         .navigationTitle("Work")
         .tcTitle("Work")
         .accessibilityIdentifier("work-settings")
@@ -81,7 +82,7 @@ private struct WorkHostSection: View {
                 Toggle(isOn: Binding(get: { gates.on }, set: { on in Task { await gates.setOn(on) } })) {
                     // The settings anatomy in the switch's own label: the title, one muted line under it.
                     Text(PressGate.settingTitle(sensor: gates.sensor)).textStep(.title)
-                    Text("This phone").textStep(.meta)
+                    Text(ThisDevice.Opening.thisPhone).textStep(.meta)
                 }
                 .tcRow(.ruled)
                 .accessibilityIdentifier("work-press-gate")
@@ -200,7 +201,7 @@ private struct WorkHostSection: View {
     /// Under the switches: a key that can't change Work, and with the check on and no passcode, why nothing goes.
     private func footerLines(_ work: WorkHost) -> [String] {
         var lines: [String] = []
-        if !work.may(.workSet) { lines.append("This phone may not change Work on \(client.environment.name).") }
+        if !work.may(.workSet) { lines.append("\(ThisDevice.Opening.thisPhone) may not change Work on \(client.environment.name).") }
         let gates = PressGates.shared
         if gateRow, gates.on, gates.device == .noPasscode { lines.append(PressGate.unavailableLine) }
         return lines

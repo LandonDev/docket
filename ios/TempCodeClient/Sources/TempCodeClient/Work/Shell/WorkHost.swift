@@ -622,7 +622,7 @@ public final class WorkHost: CaptureHost {
     @ObservationIgnored public private(set) var keyEpoch = 0
 
     /// The line where something of a refused key's would be.
-    public nonisolated static func refusedLine(_ hostName: String) -> String { "\(hostName) refused this iPhone’s key." }
+    public nonisolated static func refusedLine(_ hostName: String) -> String { "\(hostName) refused \(ThisDevice.thisDevice)’s key." }
 
     /// Sends exactly what was shown: `rev` is the item's `updatedAt` as the screen read it. `again` comes from
     /// the press site alone (`HeldPress`: his own Send Again on one item that may have gone), never decided here.

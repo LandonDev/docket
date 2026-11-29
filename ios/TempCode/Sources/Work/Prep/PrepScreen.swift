@@ -19,7 +19,7 @@ struct PrepScreen: View {
             PrepPageView(client: client, workspaceId: workspaceId, eventId: eventId)
                 .id("\(environmentId)|\(workspaceId)|\(eventId)")
         } else {
-            EmptyState("Meeting Not Here", icon: .calendar, detail: "Its job’s computer is not paired with this iPhone.")
+            EmptyState("Meeting Not Here", icon: .calendar, detail: "Its job’s computer is not paired with \(ThisDevice.thisDevice).")
                 .navigationBarTitleDisplayMode(.inline)
         }
     }
@@ -60,6 +60,7 @@ private struct PrepPageView: View {
             .task(id: desk?.due) { await saveWhenQuiet() }
             .onChange(of: phase) { _, now in if now != .active { Task { await save(force: true) } } }
             .onDisappear { Task { await save(force: true) } }
+            .pageMeasure(.page)
             .accessibilityIdentifier("prep")
     }
 

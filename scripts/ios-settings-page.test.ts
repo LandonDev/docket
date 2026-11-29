@@ -58,7 +58,8 @@ describe("the phone's settings pages", () => {
     const headings = [...text.matchAll(/SectionHeader\("([^"]+)"\)/g)].map((m) => m[1])
     expect(headings).toEqual(['Notifications', 'Appearance', 'About'])
     // The registration word and the sentence are the row's line, so the switch's combined element reads them.
-    expect(text).toMatch(/PageRow\("Notify this phone", detail: \[pushWord\(push\), pushDetail\(push\)\]/)
+    // The device is named through ThisDevice: "this phone" on a phone, "this iPad" on one.
+    expect(text).toMatch(/PageRow\("Notify \\\(ThisDevice\.thisPhone\)", detail: \[pushWord\(push\), pushDetail\(push\)\]/)
     expect(text).toMatch(/PageRow\(choice\.label, checked: appearance == choice\)/)
     expect(text).toMatch(/PageRow\("Diagnostics", value: AppVersion\.line\)/)
     // The bones stand for Away's value while a computer has not answered; never a redaction.

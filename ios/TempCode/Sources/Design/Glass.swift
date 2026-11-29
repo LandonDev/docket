@@ -1,4 +1,5 @@
 import SwiftUI
+import TempCodeClient
 
 // Liquid Glass, in one place. Every helper here is the system's glass
 // (`glassEffect`, `GlassEffectContainer`, `safeAreaBar` with its scroll edge
@@ -46,11 +47,22 @@ extension View {
     /// edge under it (`BottomEdgeFade`) so text passing beneath the glass
     /// never competes with the field. `fade: false` for a bar that draws the
     /// edge itself (the thread's dock, under its chat column only).
+    ///
+    /// On an iPad the bar sits in `DeskMeasuredBar` (a page's measure caps it in the desk); a phone and the Duo get
+    /// master's bar with nothing between the content and the fade (`DeskDevice.pad` is fixed for the launch).
+    @ViewBuilder
     func tcBottomBar<Bar: View>(fade: Bool = true, @ViewBuilder _ bar: () -> Bar) -> some View {
-        safeAreaBar(edge: .bottom, spacing: 0) {
-            bar().background(alignment: .top) { if fade { BottomEdgeFade() } }
+        if DeskDevice.pad {
+            safeAreaBar(edge: .bottom, spacing: 0) {
+                DeskMeasuredBar { bar() }.background(alignment: .top) { if fade { BottomEdgeFade() } }
+            }
+            .scrollEdgeEffectStyle(.soft, for: .bottom)
+        } else {
+            safeAreaBar(edge: .bottom, spacing: 0) {
+                bar().background(alignment: .top) { if fade { BottomEdgeFade() } }
+            }
+            .scrollEdgeEffectStyle(.soft, for: .bottom)
         }
-        .scrollEdgeEffectStyle(.soft, for: .bottom)
     }
 
     /// The navigation bar: the system's, transparent over the content with its
@@ -88,6 +100,13 @@ struct TCGlassContainer<Content: View>: View {
 /// the material is the system's opaque one. The thread's dock draws it as
 /// its own background (`tcBottomBar(fade: false)`), so it spans the column
 /// the dock sits under.
+extension EnvironmentValues {
+    /// The iPad's alone: how far a bottom bar's fade reaches past each side of the box it backs, so a dock capped to a
+    /// measure keeps its ground and its fade across the whole column and only its content is capped (the thread's
+    /// dock under a centred chat). 0 everywhere else.
+    @Entry var bottomFadeReach: CGFloat = 0
+}
+
 struct BottomEdgeFade: View {
     static let lead: CGFloat = 24
     /// Solid from the bar's top: the soft edge ramps in over `lead` above it
@@ -95,6 +114,7 @@ struct BottomEdgeFade: View {
     /// dock while its slot takes room, so the slot's words have their own band).
     var solid = false
     @Environment(\.columnGround) private var ground
+    @Environment(\.bottomFadeReach) private var reach
 
     var body: some View {
         Group {
@@ -111,6 +131,8 @@ struct BottomEdgeFade: View {
                 ramp(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.45)], startPoint: .top, endPoint: .bottom))
             }
         }
+        // On an iPad the band spans the column past a capped dock's sides (`bottomFadeReach`); a phone's is master's.
+        .padOnly { $0.padding(.horizontal, -reach) }
         .padding(.top, -Self.lead)
         .ignoresSafeArea(edges: .bottom)
         .allowsHitTesting(false)
@@ -137,3 +159,49 @@ enum GlassMetrics {
     static let moreSymbol = "ellipsis"
     static let moreIcon = Icon.ellipsis
 }
+
+/// A bottom bar under a page's measure (`.pageMeasure(_:)`, Desk/PageMeasureModifier.swift), an iPad's alone: in the
+/// desk it is drawn at the measure's column and edges, centred, so its box's edges are the column's; its ground still
+/// spans the screen. The two frames stay mounted through every size, so the dock (the composer among them) keeps its
+/// identity across 1,000 pt; off the desk both are unconstrained flexible frames, which propose to the bar exactly
+/// what they were proposed and take the bar's own size, so the bar is laid out as it was.
+#if TC_SHARE_EXTENSION
+/// The share sheet (Save to Docket) is its own root, never a page of the desk: its bar is the bar.
+private struct DeskMeasuredBar<Bar: View>: View {
+    @ViewBuilder let bar: Bar
+
+    var body: some View { bar }
+}
+#else
+private struct DeskMeasuredBar<Bar: View>: View {
+    @Environment(\.pageMeasure) private var measure
+    @Environment(\.shellFrame) private var frame
+    @ViewBuilder let bar: Bar
+
+    var body: some View {
+        let cap = PageMeasureInsets.barCap(measure, frame: frame)
+        #if DEBUG
+        // Captured as values: the geometry transform is @Sendable and reads nothing off the desk.
+        let space = "tc.bottomBar"
+        let measured = cap != nil
+        #endif
+        bar
+            .frame(maxWidth: cap)
+            #if DEBUG
+            .onGeometryChange(for: ClosedRange<CGFloat>.self) { proxy in
+                guard measured else { return 0...0 }
+                let box = proxy.frame(in: .named(space))
+                return box.minX...box.maxX
+            } action: { edges in
+                guard measured else { return }
+                LayoutProbe.note("dock.left", String(Int(edges.lowerBound.rounded())))
+                LayoutProbe.note("dock.right", String(Int(edges.upperBound.rounded())))
+            }
+            #endif
+            .frame(maxWidth: cap == nil ? nil : .infinity)
+            #if DEBUG
+            .coordinateSpace(.named(space))
+            #endif
+    }
+}
+#endif

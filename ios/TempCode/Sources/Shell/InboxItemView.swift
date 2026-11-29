@@ -55,6 +55,9 @@ struct InboxItemView: View {
             .padding(.bottom, 32)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        // In the desk the item reads at a page's measure, its own scroll view centred on the column, however it was
+        // reached; off the desk nothing is installed or changed (Desk/PageMeasureModifier.swift).
+        .pageMeasure(.page, in: .scrollView)
         .tcGround()
         .navigationTitle(isPullRequest ? "Pull Request" : "Issue")
         .tcTitle(isPullRequest ? "Pull Request" : "Issue")

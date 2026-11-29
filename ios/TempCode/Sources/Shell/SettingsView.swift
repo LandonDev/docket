@@ -52,7 +52,7 @@ struct SettingsView: View {
                     // The value stays at the end while it fits and drops under the title by the kit's one rule, as
                     // Away's does; with no computer the line under the title says how to add one. The link draws its
                     // own chevron.
-                    PageRow("Computers", detail: clients.isEmpty ? "Sign this phone in to a computer to see its threads here." : nil, value: summary)
+                    PageRow("Computers", detail: clients.isEmpty ? "Sign \(ThisDevice.thisPhone) in to a computer to see its threads here." : nil, value: summary)
                 }
                 .monospacedDigit()
                 .accessibilityIdentifier("hosts-row")
@@ -99,8 +99,8 @@ struct SettingsView: View {
                 // One row: the switch, and under the title the registration's state when the switch cannot say it,
                 // then what the switch does or what stands in its way. Both are the row's line, so the switch's
                 // combined element reads them.
-                PageRow("Notify this phone", detail: [pushWord(push), pushDetail(push)].compactMap { $0 }.joined(separator: "\n")) {
-                    Toggle("Notify this phone", isOn: pushBinding)
+                PageRow("Notify \(ThisDevice.thisPhone)", detail: [pushWord(push), pushDetail(push)].compactMap { $0 }.joined(separator: "\n")) {
+                    Toggle("Notify \(ThisDevice.thisPhone)", isOn: pushBinding)
                         .labelsHidden()
                         .accessibilityIdentifier("push-row")
                 }
@@ -126,7 +126,7 @@ struct SettingsView: View {
                     .buttonStyle(.pressable)
                     .tcRow(.ruled)
                 }
-                SectionNote("System follows the phone's setting.")
+                SectionNote("System follows \(ThisDevice.thePhone)'s setting.")
             } header: {
                 SectionHeader("Appearance")
             }
@@ -148,6 +148,7 @@ struct SettingsView: View {
             }
         }
         .tcList()
+        .pageMeasure(.page)
         .navigationTitle("Settings")
         .tcTitle("Settings")
         .navigationDestination(isPresented: $showsDiagnostics) { DiagnosticsScreen().sidebarButtonPage() }
@@ -192,9 +193,9 @@ struct SettingsView: View {
     /// The one muted line under the row: what the switch does, or what stands in its way.
     private func pushDetail(_ push: PushRegistrar) -> String {
         guard push.enabled else { return "Approvals, questions, errors and finished work from every computer." }
-        if push.permission == .denied { return "Notifications for Docket are turned off in the phone's Settings." }
-        if let error = push.tokenError { return "The phone could not register for push: \(sentence(error))" }
-        if push.device == nil { return "Waiting for the phone's push token." }
+        if push.permission == .denied { return "Notifications for Docket are turned off in \(ThisDevice.thePhone)'s Settings." }
+        if let error = push.tokenError { return "\(ThisDevice.Opening.thePhone) could not register for push: \(sentence(error))" }
+        if push.device == nil { return "Waiting for \(ThisDevice.thePhone)'s push token." }
         if let failure = push.failures.values.first { return "A computer refused the registration: \(sentence(failure))" }
         let registered = push.statuses.values.filter(\.registered)
         if registered.contains(where: { $0.relay == .ok }) { return "Approvals, questions, errors and finished work come here from every computer." }
@@ -226,6 +227,7 @@ struct AwaySettingsScreen: View {
             }
         }
         .tcList()
+        .pageMeasure(.page)
         .navigationTitle("Away")
         .tcTitle("Away")
         .accessibilityIdentifier("away-settings")
@@ -278,7 +280,7 @@ private struct AwayComputerSection: View {
             case .waiting:
                 SettingsPlaceholderRows(labels: [AwayWords.title(.code)], toggles: true, look: .ruled)
             }
-            let lines = (SettingsView.awaySection(client).answered && !work.may(.awaySet) ? ["This phone may not change Away on \(nameInLine(client.environment.name))."] : []) + (last ? [AwayWords.footer] : [])
+            let lines = (SettingsView.awaySection(client).answered && !work.may(.awaySet) ? ["\(ThisDevice.Opening.thisPhone) may not change Away on \(nameInLine(client.environment.name))."] : []) + (last ? [AwayWords.footer] : [])
             SectionNote(lines: lines)
         } header: {
             if named { SectionHeader(client.environment.name) }

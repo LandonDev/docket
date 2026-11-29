@@ -129,7 +129,7 @@ public struct PressGate: Sendable, Hashable {
     }
 
     /// The line where a press would be, with the setting on and no passcode set.
-    public static let unavailableLine = "Set a passcode on this iPhone to send from here."
+    public static var unavailableLine: String { "Set a passcode on \(ThisDevice.thisDevice) to send from here." }
     /// The line after a cancel or a failed check: nothing went.
     public static let cancelledLine = "Nothing was sent."
 

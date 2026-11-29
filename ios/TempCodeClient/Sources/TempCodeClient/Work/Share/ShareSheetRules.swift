@@ -26,9 +26,9 @@ public enum SharePhase: Equatable, Sendable {
     /// full): those are named first, then what became of the rest, so he knows which went and which did not.
     public static func after(_ items: [ShareItem], host: String, notQueued: [String], total: Int) -> SharePhase {
         guard let first = notQueued.first else { return after(items, host: host) }
-        let lost = notQueued.count == 1 ? "Could not send \(first) from this phone."
-            : notQueued.count >= total ? "Could not send any of the \(notQueued.count) files from this phone."
-            : "Could not send \(notQueued.count) of \(total) files from this phone."
+        let lost = notQueued.count == 1 ? "Could not send \(first) from \(ThisDevice.thisPhone)."
+            : notQueued.count >= total ? "Could not send any of the \(notQueued.count) files from \(ThisDevice.thisPhone)."
+            : "Could not send \(notQueued.count) of \(total) files from \(ThisDevice.thisPhone)."
         guard !items.isEmpty else { return .refused(lost) }
         switch after(items, host: host) {
         case .saved: return .refused(items.count == 1 ? "\(lost) \(items[0].name) is saved." : "\(lost) The other \(items.count) are saved.")
@@ -77,7 +77,7 @@ public enum ShareSummary {
     }
 
     /// A refused row's words when Try Again finds its host gone from the sheet's list.
-    public static let hostGone = "That computer is no longer on this phone."
+    public static var hostGone: String { "That computer is no longer on \(ThisDevice.thisPhone)." }
 
     /// A name the host takes for a file shared with none, or with one it would refuse: one path component.
     public static func name(_ suggested: String?, kind: Kind, at date: Date, calendar: Calendar = .current) -> String {

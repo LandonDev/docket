@@ -126,7 +126,7 @@ final class WorkLifeHost: LifeActions {
     /// lookup makes a fresh one on the client that holds the key now, and nothing hands the old store or token on.
     static func accessLost(host: String) {
         for (key, life) in hosts where life.client.environment.id == host {
-            life.end(state: nil, words: "This phone can no longer read LifeOS through \(life.client.environment.name).")
+            life.end(state: nil, words: "\(ThisDevice.Opening.thisPhone) can no longer read LifeOS through \(life.client.environment.name).")
             life.tokens.end()
             life.accessEnded = true
             hosts[key] = nil
@@ -140,7 +140,7 @@ final class WorkLifeHost: LifeActions {
     private static func live(_ key: String, _ client: EnvironmentClient) -> WorkLifeHost? {
         guard let host = hosts[key] else { return nil }
         if host.client === client { return host }
-        host.end(state: nil, words: "This phone can no longer read LifeOS through \(host.client.environment.name).")
+        host.end(state: nil, words: "\(ThisDevice.Opening.thisPhone) can no longer read LifeOS through \(host.client.environment.name).")
         host.tokens.end()
         host.accessEnded = true
         hosts[key] = nil
@@ -443,7 +443,7 @@ final class WorkLifeHost: LifeActions {
         // His earlier Send of it still counts its five seconds, or is on its way: this one adds nothing.
         if MailPresses.shared.holds(host: client.environment.id, draftId: send.draftId) { return "Already sending" }
         // A key that cannot send mail is told so before any owner's check: a pass could not help.
-        guard client.work.may(.mailSend) else { throw HeldSendRefusal.gate("This iPhone’s key can’t send mail.") }
+        guard client.work.may(.mailSend) else { throw HeldSendRefusal.gate("\(ThisDevice.Opening.thisDevice)’s key can’t send mail.") }
         let words = "\(seen.subject)|\(seen.to.joined(separator: ","))"
         let key = PressGates.key(client.environment, revoked: client.work.keyRevoked)
         if let line = await PressGates.shared.pass(client, .mailSend, ref: send.draftId, rev: words, reason: seen.to.isEmpty ? "Send this mail" : "Send to \(seen.to.joined(separator: ", "))") {

@@ -74,6 +74,11 @@ struct ThreadMenu: View {
     var inShell = false
     let onRename: () -> Void
     let onFailure: (String) -> Void
+    /// iPad panel: a way into a panel section (`PanelCue`); true when the desk's panel took it, else the menu opens
+    /// its own sheet as it does on the phone.
+    var onCue: ((PanelCue.Way) -> Bool)? = nil
+    /// The iPad proof's `sheet` notes are written in the desk alone.
+    @Environment(\.shellFrame) private var frame
     /// Slot (d), thread 20: the Resources sheet and the archive prompt the menu opens.
     @State private var showResources = false
     @State private var archiving: ArchiveWithResourcesSheet.Target?
@@ -103,7 +108,7 @@ struct ThreadMenu: View {
                 }
             }
             if root, session.scope == .work {
-                Button { showResults = true } label: { Label("Results", icon: .arrowUturnBackwardCircle) }
+                Button { if onCue?(.results) != true { showResults = true } } label: { Label("Results", icon: .arrowUturnBackwardCircle) }
             }
         } label: {
             Glyph(.ellipsis, size: .large)
@@ -126,6 +131,14 @@ struct ThreadMenu: View {
             #endif
         }
         .sheet(item: $archiving) { ArchiveWithResourcesSheet(target: $0) }
+        #if DEBUG
+        // iPad proof: the sheet up through a live cycle (`sheet`), in the desk alone.
+        .onChange(of: showResources) { _, now in if frame.isDesk { LayoutProbe.note("sheet", now ? "resources" : "none") } }
+        // The pad cycles launch with it up (`TC_SHEET=resources`): a window that becomes a desk with it up says so too.
+        .onChange(of: frame.isDesk) { _, desk in if desk, showResources { LayoutProbe.note("sheet", "resources") } }
+        .onChange(of: showResults) { _, now in if frame.isDesk { LayoutProbe.note("sheet", now ? "results" : "none") } }
+        .onChange(of: showAccount) { _, now in if frame.isDesk { LayoutProbe.note("sheet", now ? "account" : "none") } }
+        #endif
         .task {
             // DEBUG proof: `TC_TEST_SHEET=resources` opens the sheet; `archive` opens the prompt once the ledger says the thread holds something.
             guard root, let sheet = TestHooks.sheet else { return }

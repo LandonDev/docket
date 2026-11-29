@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-"""The iPhone scripts/ios-device.sh builds for, from `xcrun devicectl list devices --json-output`.
+"""The device scripts/ios-device.sh builds for, from `xcrun devicectl list devices --json-output`.
 
-    pick-device.py <listing.json> [--model iPhone19,4] [--describe]
+    pick-device.py <listing.json> [--model iPhone19,4] [--type iPad] [--describe]
 
 Physical iPhones only (the Duo simulator lists as an iPhone19,4 too, as
-"simulated"); TC_DEVICE_MODEL narrows to one model identifier, because both
-of the owner's phones are named "Landon's iPhone"; a `connected` device beats
-one that is only paired, then the first row wins. Prints the CoreDevice
+"simulated"), or with --type iPad physical iPads only (`bun run
+ios:device:ipad`): an iPad is never picked unasked, so a plain install still
+goes to a phone with an iPad plugged in beside it. TC_DEVICE_MODEL narrows to
+one model identifier, because both of the owner's phones are named "Landon's
+iPhone"; a `connected` device beats one that is only paired, then the first
+row wins. Prints the CoreDevice
 identifier (empty when none), or with --describe one line "name · model ·
 iOS x · state" for the log.
 """
@@ -14,14 +17,14 @@ import json
 import sys
 
 
-def pick(rows, model=None):
+def pick(rows, model=None, kind="iPhone"):
     def hw(r):
         return r.get("hardwareProperties", {})
 
     def cp(r):
         return r.get("connectionProperties", {})
 
-    phones = [r for r in rows if hw(r).get("deviceType") == "iPhone" and hw(r).get("reality", "physical") == "physical"]
+    phones = [r for r in rows if hw(r).get("deviceType") == kind and hw(r).get("reality", "physical") == "physical"]
     if model:
         phones = [r for r in phones if hw(r).get("productType") == model]
     connected = [r for r in phones if cp(r).get("tunnelState") == "connected"]
@@ -40,19 +43,22 @@ def describe(row):
 def main(argv):
     path = argv[1]
     model = None
+    kind = "iPhone"
     show = False
     args = argv[2:]
     while args:
         a = args.pop(0)
         if a == "--model":
             model = args.pop(0) or None
+        elif a == "--type":
+            kind = args.pop(0) or "iPhone"
         elif a == "--describe":
             show = True
     try:
         rows = json.load(open(path))["result"]["devices"]
     except Exception:
         rows = []
-    row = pick(rows, model)
+    row = pick(rows, model, kind)
     if row is None:
         print("")
         return

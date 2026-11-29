@@ -100,7 +100,8 @@ struct FolderScreen: View {
             if let place, through == nil, FilesNewSheet.offers(place, caps: files.caps) {
                 ToolbarItem(placement: .primaryAction) {
                     Button("New", icon: .plus) { making = true }
-                        .keyboardShortcut("n", modifiers: .command)
+                        // ⌘N: its own off the iPad; on it, the scene's one ⌘N runs this while it stands in front.
+                        .filesNewKey { making = true }
                         .accessibilityIdentifier("files-new")
                 }
             }

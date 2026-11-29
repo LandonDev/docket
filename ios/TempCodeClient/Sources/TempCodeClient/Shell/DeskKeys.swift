@@ -172,8 +172,15 @@ public struct DeskKeyContext: Sendable, Hashable {
     public var filesInFront: Bool
     /// The detail has something to go back from.
     public var canGoBack: Bool
+    /// The tab on screen has the shell's sidebar press (the Inbox keeps its own split, with none).
+    public var hasSidebarPress: Bool
+    /// Some workspace can take a new thread now: the strip's project, or one of the tab's kind on a host.
+    public var canStartThread: Bool
+    /// Something the kit did not count stands in front (an alert, a prompt, a sheet outside `tcSheet`), over a
+    /// counted sheet or over none: Escape is its.
+    public var frontUncounted: Bool
 
-    public init(frame: ShellFrame = .desk, threadOnScreen: Bool = false, inStrip: Bool = false, stripCount: Int = 0, offersPanel: Bool = false, paneBeside: Bool = false, sheetUp: Bool = false, fieldHasKeys: Bool = false, hostedEditorHasKeys: Bool = false, searchFieldFocused: Bool = false, mentionListOpen: Bool = false, softwareKeyboardUp: Bool = false, workOn: Bool = false, filesInFront: Bool = false, canGoBack: Bool = false) {
+    public init(frame: ShellFrame = .desk, threadOnScreen: Bool = false, inStrip: Bool = false, stripCount: Int = 0, offersPanel: Bool = false, paneBeside: Bool = false, sheetUp: Bool = false, fieldHasKeys: Bool = false, hostedEditorHasKeys: Bool = false, searchFieldFocused: Bool = false, mentionListOpen: Bool = false, softwareKeyboardUp: Bool = false, workOn: Bool = false, filesInFront: Bool = false, canGoBack: Bool = false, hasSidebarPress: Bool = true, canStartThread: Bool = true, frontUncounted: Bool = false) {
         self.frame = frame
         self.threadOnScreen = threadOnScreen
         self.inStrip = inStrip
@@ -189,6 +196,9 @@ public struct DeskKeyContext: Sendable, Hashable {
         self.workOn = workOn
         self.filesInFront = filesInFront
         self.canGoBack = canGoBack
+        self.hasSidebarPress = hasSidebarPress
+        self.canStartThread = canStartThread
+        self.frontUncounted = frontUncounted
     }
 
     /// Who holds the keys now, besides the shell.
@@ -227,25 +237,30 @@ public struct ExistingKey: Sendable, Hashable {
 }
 
 public enum DeskKeys {
-    /// What the spike decides. Each default is the plan's first choice; the spike sets it once.
+    /// What the runs decided (findings/ipad-ui/plan/spike.md, decisions 4 and 5, and the Mac's key run of
+    /// 2026-11-29). ⌘, is on: bound, it opened Docket's Settings and the Settings app stayed shut (unbound, the
+    /// system's ⌘, brings the Settings app forward). Return to send is off: in the key run no hardware Return,
+    /// ⇧Return or ⌘Return reached the composer's field. A run that proves it turns its flag on here, once.
     public struct Flags: Sendable, Hashable {
-        /// ⌘, opens Settings in the app menu; off, Settings sits in the Go menu with no key (the system's App
-        /// menu may open the system's Settings).
+        /// ⌘, opens Settings in the app menu; off, Settings sits in the Go menu with no key.
         public var settingsKey: Bool
         /// A hardware Return sends and ⇧Return makes a new line; off, ⌘Return sends and Return is the system's.
         public var returnSends: Bool
 
-        public init(settingsKey: Bool = true, returnSends: Bool = true) {
+        public init(settingsKey: Bool = true, returnSends: Bool = false) {
             self.settingsKey = settingsKey
             self.returnSends = returnSends
         }
+
+        /// The plan's table as written: both on. `rows` is this table.
+        public static let asWritten = Flags(settingsKey: true, returnSends: true)
     }
 
     /// What hears a key first: a sheet, a field being edited, a hosted web editor, the search field, a mention
     /// list, the software keyboard, a screen's own shortcut, then the shell.
     public static let precedence: [KeyHolder] = [.sheet, .field, .hostedEditor, .searchField, .mentionList, .softwareKeyboard, .screen, .shell]
 
-    /// The table as written, with both flags on. ⌘W is the system's (it closes the window) and has no row.
+    /// The table as written (`Flags.asWritten`). ⌘W is the system's (it closes the window) and has no row.
     public static let rows: [DeskKey] = [
         DeskKey(.newThread, .file, "New Thread", "⌘N", takenFirstBy: [.sheet, .screen]),
         DeskKey(.search, .go, "Search…", "⌘K", takenFirstBy: [.sheet, .hostedEditor]),
@@ -328,13 +343,15 @@ public enum DeskKeys {
         if act == .close { return c.sheetUp || c.paneBeside }
         guard !c.sheetUp else { return false }
         switch act {
-        case .newThread, .search, .computers, .goHome, .goInbox, .settings, .listUp, .listDown, .listOpen:
+        case .newThread:
+            return c.canStartThread
+        case .search, .computers, .goHome, .goInbox, .settings, .listUp, .listDown, .listOpen:
             return true
         case .searchWork, .today, .goWork:
             return c.workOn
         case .toggleSidebar:
-            // A stack has no sidebar to show.
-            return c.frame != .stack
+            // A stack has no sidebar to show, and the Inbox's split has no shell press.
+            return c.frame != .stack && c.hasSidebarPress
         case .togglePanel:
             return c.frame == .desk && c.offersPanel
         case .nextThread, .previousThread:
@@ -393,5 +410,323 @@ public enum DeskKeys {
             return phase == .down ? .newLine : .system
         }
         return .system
+    }
+}
+
+// MARK: - The menus, the context and the acts' targets (the Keys piece)
+
+extension DeskKeys {
+    /// The menus in the bar's order with their rows in the table's order: what `DeskCommands` draws, and nothing
+    /// else. The list's and the composer's rows are in no menu.
+    public static func menus(_ flags: Flags = Flags()) -> [(menu: DeskKey.Menu, rows: [DeskKey])] {
+        let table = table(flags).filter { $0.handler == .menu }
+        return DeskKey.Menu.allCases.compactMap { menu in
+            let rows = table.filter { $0.menu == menu }
+            return rows.isEmpty ? nil : (menu, rows)
+        }
+    }
+
+    /// Whether the menu's command answers its key now: the screen can do the act, and no holder in front of the
+    /// shell takes the key. A command that yields is disabled rather than shadowing the holder's binding, so the
+    /// key reaches Files' own ⌘N, a hosted editor's ⌘B, a sheet's Escape; only one live binding ever holds a key.
+    /// The keys are the desk's at a regular width only: in a stack (the phone, a narrow window) no command answers.
+    public static func commandEnabled(_ act: DeskKey.Act, in context: DeskKeyContext) -> Bool {
+        guard context.frame != .stack else { return false }
+        if act == .close { return closeTarget(context) != nil }
+        if act == .newThread { return newTarget(context) != nil }
+        return enabled(act, in: context) && hearer(of: act, in: context) == .shell
+    }
+
+    /// What Escape's Close shuts, in order: the front sheet (its own dismiss, registered by the kit's `tcSheet`);
+    /// nothing while the search field, a mention list or the software keyboard has it (each hears Escape itself);
+    /// then the pane beside the chat. Nil: Close is disabled and Escape is the system's.
+    public enum CloseTarget: Sendable, Hashable {
+        /// What stands in front and the kit did not count: Escape is handed to it (its own cancel), never to the
+        /// counted sheet beneath it.
+        case front
+        case sheet, pane
+    }
+
+    public static func closeTarget(_ c: DeskKeyContext) -> CloseTarget? {
+        if c.frontUncounted { return .front }
+        if c.sheetUp { return .sheet }
+        if c.searchFieldFocused || c.mentionListOpen || c.softwareKeyboardUp { return nil }
+        return c.paneBeside ? .pane : nil
+    }
+
+    /// Where Back goes, from what is in front: a push the front screen keeps itself (a diff pushed by item, the
+    /// Agents push), which it pops; else the detail's own stack, as its Back button pops; else the sidebar's, as the
+    /// sidebar's Back does. Never the sidebar while a push shows in the detail. Nil: nothing can go back.
+    public enum BackStep: Sendable, Hashable {
+        case front, detail, sidebar
+    }
+
+    public static func back(front: Bool = false, detailStack: Int, sidebar: Int) -> BackStep? {
+        if front { return .front }
+        if detailStack > 0 { return .detail }
+        if sidebar > 0 { return .sidebar }
+        return nil
+    }
+
+    /// The strip's thread an act moves to, among `ids` in the strip's order with `selected` on screen (nil: the
+    /// project's draft, or a thread the strip does not hold). Next and Previous go round, as the desktop's tabs do;
+    /// from the draft Next is the first and Previous the last. Thread n is the nth; Last the last. Nil: no move.
+    public static func stripTarget(_ act: DeskKey.Act, ids: [String], selected: String?) -> String? {
+        guard !ids.isEmpty else { return nil }
+        let at = selected.flatMap { ids.firstIndex(of: $0) }
+        let target: String?
+        switch act {
+        case .nextThread: target = at.map { ids[($0 + 1) % ids.count] } ?? ids.first
+        case .previousThread: target = at.map { ids[($0 + ids.count - 1) % ids.count] } ?? ids.last
+        case .lastThread: target = ids.last
+        default:
+            guard let n = threadNumber(act), n <= ids.count else { return nil }
+            target = ids[n - 1]
+        }
+        return target == selected ? nil : target
+    }
+}
+
+/// What the window says about the screen in front, as plain facts: the root's, the screen's and the strip's. The
+/// app gathers them from the views that know each (`DeskKeyBoard`); the context is made from them alone.
+public struct DeskKeyFacts: Sendable, Hashable {
+    public var frame: ShellFrame
+    /// Pushed screens over the detail's root, and routes over the sidebar's root, in the tab on screen.
+    public var detailStack: Int
+    public var sidebarDepth: Int
+    public var workOn: Bool
+    /// Sheets up over the window.
+    public var sheets: Int
+    /// Holders other than a sheet that hold the keys now (a hosted editor, a mention list, Files' own ⌘N).
+    public var holders: Set<KeyHolder>
+    /// A thread's screen is in front, with a pane beside its chat or not.
+    public var threadOnScreen: Bool
+    public var paneBeside: Bool
+    /// The screen in front draws a panel (`DeskState.panelOffered`).
+    public var offersPanel: Bool
+    /// The strip's threads in the tab on screen, nil with no strip.
+    public var strip: [String]?
+    public var stripSelected: String?
+    /// The tab on screen has the shell's sidebar press.
+    public var sidebarPress: Bool
+    /// The screen in front keeps a push of its own it can pop (`BackStep.front`).
+    public var frontBack: Bool
+    /// Some workspace can take a new thread.
+    public var canStartThread: Bool
+
+    public init(frame: ShellFrame = .desk, detailStack: Int = 0, sidebarDepth: Int = 0, workOn: Bool = false, sheets: Int = 0, holders: Set<KeyHolder> = [], threadOnScreen: Bool = false, paneBeside: Bool = false, offersPanel: Bool = false, strip: [String]? = nil, stripSelected: String? = nil, sidebarPress: Bool = true, frontBack: Bool = false, canStartThread: Bool = true) {
+        self.frame = frame
+        self.detailStack = detailStack
+        self.sidebarDepth = sidebarDepth
+        self.workOn = workOn
+        self.sheets = sheets
+        self.holders = holders
+        self.threadOnScreen = threadOnScreen
+        self.paneBeside = paneBeside
+        self.offersPanel = offersPanel
+        self.strip = strip
+        self.stripSelected = stripSelected
+        self.sidebarPress = sidebarPress
+        self.frontBack = frontBack
+        self.canStartThread = canStartThread
+    }
+}
+
+extension DeskKeyContext {
+    /// The context the enabled rules read, from the window's facts. A thread the strip does not hold is not counted
+    /// as on screen for the strip's moves (`stripTarget` treats it as the draft).
+    public static func of(_ facts: DeskKeyFacts) -> DeskKeyContext {
+        let strip = facts.strip ?? []
+        return DeskKeyContext(
+            frame: facts.frame,
+            threadOnScreen: facts.threadOnScreen && facts.stripSelected.map(strip.contains) != false,
+            inStrip: facts.strip != nil,
+            stripCount: strip.count,
+            offersPanel: facts.offersPanel,
+            paneBeside: facts.paneBeside,
+            sheetUp: facts.sheets > 0,
+            fieldHasKeys: facts.holders.contains(.field),
+            hostedEditorHasKeys: facts.holders.contains(.hostedEditor),
+            searchFieldFocused: facts.holders.contains(.searchField),
+            mentionListOpen: facts.holders.contains(.mentionList),
+            softwareKeyboardUp: facts.holders.contains(.softwareKeyboard),
+            workOn: facts.workOn,
+            filesInFront: facts.holders.contains(.screen),
+            canGoBack: DeskKeys.back(front: facts.frontBack, detailStack: facts.detailStack, sidebar: facts.sidebarDepth) != nil,
+            hasSidebarPress: facts.sidebarPress,
+            canStartThread: facts.canStartThread
+        )
+    }
+}
+
+// MARK: - ↑, ↓ and Return in a list
+
+/// The list helper's rule (`ListKeys` in the app): which row is marked after a key, among the list's rows in order.
+public enum ListMove {
+    public enum Step: Sendable, Hashable {
+        case up, down
+    }
+
+    /// From the marked row, one up or down, held at the ends (a list does not go round). With none marked, ↓ marks
+    /// the first and ↑ the last. A mark the list no longer holds is as none. Nil: the list is empty.
+    public static func mark<ID: Hashable>(_ step: Step, from marked: ID?, in ids: [ID]) -> ID? {
+        guard !ids.isEmpty else { return nil }
+        guard let marked, let at = ids.firstIndex(of: marked) else {
+            return step == .down ? ids.first : ids.last
+        }
+        switch step {
+        case .up: return ids[max(0, at - 1)]
+        case .down: return ids[min(ids.count - 1, at + 1)]
+        }
+    }
+
+    /// The list's own keys: ↑, ↓ and Return with no modifier. ⌘Return, ⇧↓ and the rest are a window shortcut's or
+    /// the system's, so a focused list never answers beside them.
+    public enum Key: Sendable, Hashable {
+        case step(Step), open
+    }
+
+    public static func key(_ key: KeyCombo.Key, modifiers: KeyCombo.Modifiers) -> Key? {
+        guard modifiers.isEmpty else { return nil }
+        switch key {
+        case .up: return .step(.up)
+        case .down: return .step(.down)
+        case .return: return .open
+        default: return nil
+        }
+    }
+
+    /// What happens to a list with keys.
+    public enum Event: Sendable, Hashable {
+        /// The list came on screen, or took focus (its own, or as the window's first list): no row is marked by it.
+        case appeared, focused
+        /// The pointer crossed a row: its hover fill, never the mark.
+        case pointer
+        /// He touched the list, or the keys went elsewhere: the mark leaves.
+        case touched, focusLost
+        /// A plain ↑, ↓ or Return in the list (`key(_:modifiers:)`).
+        case key(Key)
+    }
+
+    /// The marked row after an event: only a hardware arrow marks a row; Return keeps the mark it opens; a touch or
+    /// focus leaving takes it away; the list appearing, taking focus or a pointer move never marks one.
+    public static func marked<ID: Hashable>(after event: Event, marked: ID?, in ids: [ID]) -> ID? {
+        switch event {
+        case .appeared, .touched, .focusLost: return nil
+        case .focused, .pointer, .key(.open): return marked
+        case .key(.step(let step)): return mark(step, from: marked, in: ids)
+        }
+    }
+
+    /// Whether the window's plain ↑, ↓ and Return go to a list now: at a regular width, with no sheet up, a list on
+    /// screen to take them, and nothing in front of the shell holding them (a field being edited, a hosted editor, the
+    /// search field, a mention list). The window binds them as key commands and hands them to that one list, so a list
+    /// needs no focus of its own, and text input keeps its arrows and Return first.
+    public static func keysGoToList(_ c: DeskKeyContext, hasList: Bool) -> Bool {
+        c.frame != .stack && !c.sheetUp && hasList && DeskKeys.hearer(of: .listDown, in: c) == .shell
+    }
+
+    /// The rows a list's keys walk, in order: those whose tap opens something (`takes`), by their ids.
+    public static func keyed<Row, ID: Hashable>(_ rows: [Row], id: (Row) -> ID, takes: (Row) -> Bool) -> [ID] {
+        rows.filter(takes).map(id)
+    }
+
+    /// The row Return opens: the marked one, while the list still holds it.
+    public static func open<ID: Hashable>(_ marked: ID?, in ids: [ID]) -> ID? {
+        guard let marked, ids.contains(marked) else { return nil }
+        return marked
+    }
+}
+
+// MARK: - The fix round: the field's marks, Files in front, the hidden list
+
+extension DeskKeys {
+    /// What the composer's field says of marked text: UIKit's answer through the field's text input, or unknown when
+    /// the field's input could not be read. Unknown is never taken for clear.
+    public enum FieldMarks: Sendable, Hashable {
+        case marked, clear, unknown
+    }
+
+    /// The Return rule with the field's marks read three ways: marked or unknown leaves the key to the system.
+    public static func returnAct(key: KeyCombo.Key, modifiers: KeyCombo.Modifiers, phase: KeyPhase, hardware: Bool, marks: FieldMarks, mentionListOpen: Bool, returnSends: Bool, canSend: Bool) -> ReturnAct {
+        guard marks == .clear else { return .system }
+        return returnAct(key: key, modifiers: modifiers, phase: phase, hardware: hardware, markedText: false, mentionListOpen: mentionListOpen, returnSends: returnSends, canSend: canSend)
+    }
+
+    /// What a detail column's root is to Files (`Route.filesSpot`, Shell/DeskKeys+Routes.swift).
+    public enum FilesSpot: Sendable, Hashable {
+        /// A job's Files view.
+        case files
+        /// A file Files opened.
+        case file
+        case other
+    }
+
+    /// Files is the screen in front, by the routes alone (never by when its toolbar's button appears): the detail's
+    /// root is a job's Files view with nothing pushed over it, or the sidebar's top is Files or a folder while the
+    /// detail is empty or shows a file Files opened. Its own ⌘N is then the one ⌘N, and New Thread yields.
+    /// `sidebarShown`: the sidebar's column is on screen; a Files list behind a hidden sidebar is not in front.
+    public static func filesInFront(sidebarFiles: Bool, sidebarShown: Bool = true, detail: FilesSpot?, detailPushed: Bool) -> Bool {
+        if detail == .files { return !detailPushed }
+        return sidebarFiles && sidebarShown && (detail == nil || detail == .file)
+    }
+
+    /// How a key that lands in the sidebar (⌘K, ⇧⌘K, Today, Computers) brings a hidden list on screen first.
+    public enum ListReveal: Sendable, Hashable {
+        /// Over a standing panel in a narrow desk: the guest list, which writes nothing of his.
+        case guest
+        /// Over a wide route (a thread with an item or a diff beside it), where a landing never shows the list: that
+        /// route's own sidebar override, as his press there would set it, gone when he leaves the route.
+        case routeOverride
+        /// Elsewhere: a landing over his hidden toggle, as a tab's press lands on its list; his toggle is never written.
+        case landing
+    }
+
+    /// Nil when the list already shows. `deskPress` is what his sidebar press would do in the desk now
+    /// (`DeskSides.pressSidebar` on a copy), nil outside the desk.
+    public static func reveal(listShown: Bool, deskPress: DeskSides.SidebarPress?, wide: Bool = false) -> ListReveal? {
+        guard !listShown else { return nil }
+        if case .guest(true)? = deskPress { return .guest }
+        return wide ? .routeOverride : .landing
+    }
+
+    /// Who ⌘N is for now: Files' New, while its button is on screen in the front column (`filesInFront`: the board
+    /// sets it from the button's own registration and the routes); else New Thread where a workspace can take one;
+    /// nil under a sheet or with neither. One binding, the scene's, for both: a Files button binds no ⌘N on the iPad.
+    public enum NewTarget: Sendable, Hashable {
+        case files, thread
+    }
+
+    public static func newTarget(_ c: DeskKeyContext) -> NewTarget? {
+        guard !c.sheetUp else { return nil }
+        if c.filesInFront { return .files }
+        return c.canStartThread ? .thread : nil
+    }
+
+    /// A menu row's title now: the File menu's ⌘N says Files' own "New" while it is Files'.
+    public static func title(_ row: DeskKey, in c: DeskKeyContext) -> String {
+        row.id == .newThread && newTarget(c) == .files ? "New" : row.title
+    }
+}
+
+// MARK: - One row treatment
+
+/// The one fill a row draws, of four states that can stand at once (a pressed, selected, marked and hovered row):
+/// pressed over selected over marked over hovered. One fill, in the kit's row inset and corner; never two stacked.
+public enum RowFill: Sendable, Hashable {
+    /// The press wash (the kit's `PressFeedback`).
+    case press
+    /// The kit's selected step (`tcRow(.selected)`, a card's own): drawn by the kit; the keys' and pointer's fills stand aside.
+    case selected
+    /// The arrow keys' mark: the selected step's fill on a row that is not selected.
+    case mark
+    /// The pointer's 5 % fill.
+    case hover
+
+    public static func of(pressed: Bool, selected: Bool, marked: Bool, hovered: Bool) -> RowFill? {
+        if pressed { return .press }
+        if selected { return .selected }
+        if marked { return .mark }
+        return hovered ? .hover : nil
     }
 }

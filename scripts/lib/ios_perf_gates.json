@@ -9,6 +9,8 @@
   "refolds": true,
   "rows-built": true,
   "keystroke-bodies": true,
+  "panel-keys": true,
+  "panel-load-only": true,
   "jumps": false,
   "jump-up": false,
   "late-frames": false

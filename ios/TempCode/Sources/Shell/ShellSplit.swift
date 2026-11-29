@@ -30,7 +30,11 @@ struct ShellSplit<Sidebar: View, Placeholder: View, Destination: View>: View {
     @State private var foldX: CGFloat = 0
 
     /// The desktop's 260 pt workspace column (`SidebarColumn`), the fold's when half open.
-    private var sidebarColumn: SidebarColumn { SidebarColumn.of(halfOpen: halfOpen, foldX: foldX, tall: navigator.windowTall) }
+    /// The desk's 320 on an iPad alone; a phone and the Duo ask master's rule and read no frame.
+    private var sidebarColumn: SidebarColumn {
+        guard DeskDevice.pad else { return SidebarColumn.of(halfOpen: halfOpen, foldX: foldX, tall: navigator.windowTall) }
+        return SidebarColumn.of(halfOpen: halfOpen, foldX: foldX, tall: navigator.windowTall, desk: navigator.frame.isDesk)
+    }
 
     var body: some View {
         // Read so a stray split (`ShellNavigator.visibilityAsk`) reads its binding again: the split's own value for one
@@ -52,7 +56,11 @@ struct ShellSplit<Sidebar: View, Placeholder: View, Destination: View>: View {
             .environment(\.columnGround, pose.isSplit ? .sidebar : .page)
             .navigationSplitViewColumnWidth(min: sidebarColumn.min, ideal: sidebarColumn.ideal, max: sidebarColumn.max)
             #if DEBUG
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { if probed { LayoutProbe.note("sidebar.width", String(Int($0.rounded()))) } }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                // On an iPad the columns' widths are read from UIKit as each report is written (`DeskColumnsProbe`):
+                // this view's reading could be another moment's (a push, its tab not yet chosen).
+                if probed, !DeskDevice.pad { LayoutProbe.note("sidebar.width", String(Int(width.rounded()))) }
+            }
             #endif
         } detail: {
             NavigationStack(path: $navigator.detailStack) {
@@ -73,6 +81,7 @@ struct ShellSplit<Sidebar: View, Placeholder: View, Destination: View>: View {
                 .navigationDestination(for: HostDetailRoute.self) {
                     HostDetailView(environmentId: $0.environmentId).modifier(SidebarButtonItem(navigator: navigator, column: .detail))
                 }
+                .agentDetailDestinations() // iPad panel: an agent's route at the root (Desk/PanelAgents.swift)
             }
             .environment(\.sidebarButtonColumn, SidebarButtonColumn(navigator: navigator, column: .detail))
             .environment(\.columnGround, .page)
@@ -97,6 +106,10 @@ struct ShellSplit<Sidebar: View, Placeholder: View, Destination: View>: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { if probed { LayoutProbe.note("split.width", String(Int($0.rounded()))) } }
         .onChange(of: sidebarWord, initial: true) { if probed { LayoutProbe.note("sidebar", sidebarWord) } }
         .onChange(of: chosenWord, initial: true) { if probed { LayoutProbe.note("sidebar.chosen", chosenWord) } }
+        // The iPad's Frame piece: the desk's sides as the split shows them (pad_check.py --explain), owned while this
+        // split is on screen (its tab chosen) in the desk, and gone when it leaves or the window leaves the desk. Off
+        // the desk the words are never built, so no side's state is read for them.
+        .padNotes(navigator.frame.isDesk ? deskWords : nil)
         #endif
     }
 
@@ -113,6 +126,20 @@ struct ShellSplit<Sidebar: View, Placeholder: View, Destination: View>: View {
 
     /// His own toggle for the tab, which a wide route never writes: `shown` or `hidden`.
     private var chosenWord: String { navigator.sidebarShown ? "shown" : "hidden" }
+
+    /// The desk's notes: what the list asks, what shows, whether it is a guest, where a guest lies, the detail's width.
+    private var deskWords: [String: String] {
+        guard let desk = navigator.desk else { return [:] }
+        let sides = desk.sides(list: navigator.listAnswer)
+        let shown = navigator.sidebarVisible
+        return [
+            "sidebar.wanted": sides.list ? "1" : "0",
+            "sidebar.shown": shown ? "1" : "0",
+            "sidebar.over": "0",
+            "sidebar.guest": sides.guest ? "1" : "0",
+            "guest.place": sides.guestPlace.rawValue
+        ]
+    }
     #endif
 
     #if DEBUG
@@ -148,7 +175,11 @@ struct ShellSplit<Sidebar: View, Placeholder: View, Destination: View>: View {
             get: { navigator.splitShown ? .all : .detailOnly },
             set: { value in
                 // A fold writes the split's visibility as it collapses and expands; only the person's toggle is kept.
-                let kept = ShellPose.keepsVisibilityWrite(pose: navigator.pose, sincePoseChange: Date().timeIntervalSince(navigator.poseChangedAt), sinceShown: navigator.sinceShown)
+                // In the desk his press on the sidebar button is the only writer: a write of the split's own is answered,
+                // never kept, and the stray check below still asks the split for the shell's answer (`DeskSidebar`).
+                // A phone and the Duo: master's time rule alone, no frame read.
+                let byTime = ShellPose.keepsVisibilityWrite(pose: navigator.pose, sincePoseChange: Date().timeIntervalSince(navigator.poseChangedAt), sinceShown: navigator.sinceShown)
+                let kept = DeskDevice.pad ? DeskSidebar.keepsWrite(frame: navigator.frame, byTime: byTime) : byTime
                 #if DEBUG
                 if probed { LayoutProbe.note("sidebar.write", "\(value == .detailOnly ? "detailOnly" : "shown") \(kept ? "kept" : "dropped")") }
                 #endif
@@ -182,8 +213,17 @@ struct SidebarButtonItem: ViewModifier {
 
     let navigator: ShellNavigator
     let column: Column
+    @Environment(\.tabChrome) private var tabChrome
 
-    private var shows: Bool { SidebarButtonPlace.shows(in: column, pose: navigator.pose, sidebarShown: navigator.splitShown) }
+    /// A phone and the Duo ask master's rule; the frame is read on an iPad alone.
+    private var shows: Bool {
+        guard DeskDevice.pad else { return SidebarButtonPlace.shows(in: column, pose: navigator.pose, sidebarShown: navigator.splitShown) }
+        return SidebarButtonPlace.shows(in: column, pose: navigator.pose, sidebarShown: navigator.splitShown, frame: navigator.frame)
+    }
+    /// The tabs in the sidebar's foot (`\.tabChrome == .foot`), on this page of the sidebar column: every page wears
+    /// its own, since an inset on the column's stack reaches its root page alone and one foot pinned over the split
+    /// went missing on Work's landing list (spike §3). A page shows only while the list does.
+    private var foot: Bool { column == .sidebar && FootTabs.shows(chrome: tabChrome, split: navigator.pose.isSplit, sidebarVisible: true) }
     #if DEBUG
     /// The page this modifier is on is the one its column shows (a page pushed over it disappears): the probe counts
     /// a button only there, so a covered page's toolbar item is never a second one.
@@ -192,11 +232,15 @@ struct SidebarButtonItem: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            // Its rows scroll clear above the foot, and the foot rides above the keyboard.
+            .sidebarFoot(foot, mounted: column == .sidebar)
             .toolbar(removing: .sidebarToggle)
             .toolbar {
                 if shows {
                     ToolbarItem(placement: SidebarButtonPlace.edge(of: column) == .trailing ? .topBarTrailing : .topBarLeading) {
                         Button(navigator.splitShown ? "Hide Sidebar" : "Show Sidebar", icon: .sidebarLeading) { navigator.pressSidebar() }
+                            // Its name to the pointer, as to VoiceOver, on the iPad (the Keys piece); the Duo's button is as it was.
+                            .deskHelp(navigator.splitShown ? "Hide Sidebar" : "Show Sidebar")
                             .accessibilityIdentifier("shell-sidebar-button")
                     }
                 }
@@ -292,6 +336,7 @@ struct DetailPlaceholder: View {
     let symbol: String
 
     var body: some View {
+        // It centres itself and has no scroll content: no measure (the pad set's empty shot expects none).
         EmptyState(title, icon: Icon(named: symbol))
     }
 }

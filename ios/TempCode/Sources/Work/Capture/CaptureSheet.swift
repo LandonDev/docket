@@ -237,7 +237,7 @@ struct CaptureSheet: View {
         defer { saving = false }
         if plan.files, let target {
             guard let root = ShareInbox.groupRoot() else {
-                filesError = "This phone could not keep the files."
+                filesError = "\(ThisDevice.Opening.thisPhone) could not keep the files."
                 return
             }
             let inbox = ShareInbox(root: root)
@@ -438,7 +438,7 @@ struct HoldToTalk: View {
                 .tcButton(.secondary, size: .small)
             }
         case .refused:
-            Text("This iPhone can’t transcribe speech on its own.").textStep(.meta)
+            Text("\(ThisDevice.Opening.thisDevice) can’t transcribe speech on its own.").textStep(.meta)
         case .failed(let reason):
             Text(reason).textStep(.meta, tint: Tint.destructiveText)
         }

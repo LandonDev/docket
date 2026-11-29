@@ -221,6 +221,8 @@ struct ComposerBar: View {
             if offersMentions, let mentionAsk {
                 // Draws nothing until the box ends on `@words`; it reads them itself, so this body never does.
                 MentionPanel(draft: draft, ask: mentionAsk, pick: pick)
+                    // Escape shuts it over its words, the iPad's alone (Desk/DeskCommands.swift `MentionShut`).
+                    .deskMentionShut(draft)
             }
             if hasChips {
                 ComposerChipRow(box: chipBox)
@@ -307,6 +309,10 @@ struct ComposerBar: View {
             guard chrome.work, block == nil else { return false }
             return drags.reduce(false) { added, drag in chipBox.add(drag.chip) || added }
         }
+        // A hardware Return (⌘Return under the spike's flag) is the button's tap, Send or Steer with its checks; never
+        // Pause (Desk/DeskCommands.swift `ComposerReturnKeys`, on the field). Read at the key, never in this body. On the
+        // iPad alone; Escape there shuts the mention list.
+        .composerReturn(ComposerReturnAction(canSend: { enabled && intent != .pause }, mentionListOpen: { offersMentions && MentionShut.open(draft) }, send: act, shutMention: { MentionShut.shut(draft) }))
     }
 
     /// An `@` row picked: its chip goes in the box and the typed `@words` leave it; the caret stays in the field.
@@ -688,6 +694,7 @@ private struct ComposerField: View {
             .modifier(FieldType(lineBox: ComposerHeight.fieldLineBox(accessibilityText: large)))
             .lineLimit(1...ComposerHeight.maxLines(accessibilityText: large))
             .focused(focused)
+            .composerReturnKeys(focused: focused)
             .disabled(off)
             .accessibilityLabel(label)
             #if DEBUG

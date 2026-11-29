@@ -469,8 +469,10 @@
   `Documents/layout-report.json` and `layout-events.json` (500 events, merged by the fold run's scripts/lib/duo_fold_sampler.py) from
   `LayoutProbe` (ios/TempCode/Sources/Shell/LayoutProbe.swift, DEBUG, on
   RootView's root; `LayoutProbe.note(key, value)` from any view, inside `#if DEBUG` (scripts/ios-debug-guard.test.ts refuses a DEBUG-only type outside one; every proof set compiles Release first); the shell notes `sidebar`, `sidebar.width` and `split.width`, the thread screen `columns`, `measure` and `body.frame`, the dock `composer.frame`, `slot.frame`, `dock.backing` and `draftChars`;
-  `LayoutProbe.route` from RootView and ThreadScreen). project.yml allows
-  portrait and both landscapes (scripts/ios-project.test.ts pins it); 27.1
+  `LayoutProbe.route` from RootView and ThreadScreen). project.yml allows a
+  phone portrait and both landscapes and an iPad all four, and names the
+  iPhone and iPad family (`TARGETED_DEVICE_FAMILY: "1,2"`) on every target
+  (scripts/ios-project.test.ts pins both); 27.1
   symbols live in the app target under a runtime `#available` only. `bun run
   ios:device:duo` is the Ad Hoc build on the Duo (TC_DEVICE_MODEL=iPhone19,4;
   scripts/lib/pick-device.py picks connected over paired, never a simulator).
@@ -783,6 +785,8 @@
   `-allowProvisioningUpdates` with the team id from `TEMP_CODE_APPLE_TEAM`
   or the gitignored `ios/TempCode/Local.xcconfig` (`DEVELOPMENT_TEAM = …`),
   and installs on the connected or paired iPhone with `xcrun devicectl`;
+  `bun run ios:device:ipad` (`TC_DEVICE_TYPE=iPad`) installs on a connected
+  iPad instead, and scripts/lib/pick-device.py never picks an iPad unasked;
   the simulator build stays ad hoc. DEBUG hook: `TC_TEST_ROUTE=notification`
   with `TC_TEST_NOTIFICATION="title part|seq"` feeds the delegate a
   hub-shaped payload; the proof's `push` set (in `all`) checks the landing.
@@ -879,7 +883,11 @@
   `Documents/perf/<run>.json`; scripts/lib/ios_perf_check.py judges the
   pass against scripts/lib/ios_perf_gates.json (scripts/ios-perf-check.test.ts
   feeds it canned reports). It opens no window and needs no idle Mac; it is
-  a hand run (docs/release-gate.md). The `features` set
+  a hand run (docs/release-gate.md). `TC_PAD=13l|13p|11l|11p|minil|minip` is
+  the iPad's axis on every set, as `TC_DUO_POSE` is the Duo's ("Docket Pad
+  13", "11" or "mini" on iOS 27.0, from `scripts/ios-pad-check.sh --create`),
+  and `TC_PROOF_SET=pad` the desk's own shots and live cycles, held by
+  scripts/lib/pad_check.py (docs/agents/ipad-layout.md). The `features` set
   shoots the screens the 2026-10-22 batch added (the master's board and
   rules, the project plan, notices, failures, the account menu, resources,
   queued and stopped roots, the gate row, Home's fleet confirm). The `actions` set

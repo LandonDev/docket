@@ -134,10 +134,11 @@ import Testing
         #expect(sides.resting == .panel)
         #expect(sides.listIsGuest)
 
-        // He calls the list: it comes over the thread; the thread and the panel do not move; nothing of his is written.
+        // He calls the list: it stands in the panel's place; the thread keeps its width; nothing of his is written.
         #expect(sides.pressSidebar() == .guest(true))
-        #expect(sides.shown == .init(sidebar: true, sidebarOver: true, panel: true, detail: 712))
+        #expect(sides.shown == .init(sidebar: true, sidebarOver: false, panel: false, detail: 712))
         #expect(sides.list)
+        #expect(sides.panel)
 
         // He picks a row: the guest goes.
         sides.picked()
@@ -177,6 +178,18 @@ import Testing
         #expect(!sides.list)
         sides.pressPanel()
         #expect(sides.shown == .init(sidebar: false, sidebarOver: false, panel: false, detail: 1032))
+    }
+
+    @Test func `a guest is docked unless told otherwise`() {
+        #expect(DeskSides(width: 1032).guestPlace == .docked)
+    }
+
+    @Test func `a guest laid over the thread leaves the panel and the thread unmoved`() {
+        var sides = DeskSides(list: true, panel: true, offered: true, width: 1032, guestPlace: .over)
+        #expect(sides.pressSidebar() == .guest(true))
+        #expect(sides.shown == .init(sidebar: true, sidebarOver: true, panel: true, detail: 712))
+        sides.picked()
+        #expect(sides.shown == .init(sidebar: false, sidebarOver: false, panel: true, detail: 712))
     }
 
     @Test func `a docked guest takes the panel's place and the thread keeps its width`() {

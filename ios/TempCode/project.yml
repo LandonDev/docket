@@ -26,7 +26,6 @@ settings:
     CODE_SIGN_IDENTITY: "-"
     CODE_SIGNING_REQUIRED: NO
     AD_HOC_CODE_SIGNING_ALLOWED: YES
-    TARGETED_DEVICE_FAMILY: "1"
     # One minimum with work-kit's LifeKit (landed/M45.md): SwiftPM refuses a package newer than its client.
     IPHONEOS_DEPLOYMENT_TARGET: "27.0"
     # convex-swift (under LifeKit) ships no x86_64 simulator slice.
@@ -81,9 +80,15 @@ targets:
         # The launch screen is the page's ground in each theme (LaunchGround, written by gen-ios-tokens.ts).
         UILaunchScreen:
           UIColorName: LaunchGround
-        # The outer display: portrait and both landscapes, never upside-down; the inner display ignores the key.
+        # A phone, and the Duo's outer display: portrait and both landscapes, never upside-down; the inner display ignores the key.
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        # An iPad turns every way, and nothing here asks for the full screen, so its window resizes.
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         UIBackgroundModes:
@@ -92,13 +97,13 @@ targets:
         # ProMotion: without it a display link (the streaming reveal) and SwiftUI animations stop at 60 Hz.
         CADisableMinimumFrameDurationOnPhone: true
         ITSAppUsesNonExemptEncryption: false
-        # A voice note (Work/Capture): heard and transcribed on the phone only.
+        # A voice note (Work/Capture): heard and transcribed on the device only.
         NSMicrophoneUsageDescription: Docket listens while you hold the microphone to take a voice note.
-        NSSpeechRecognitionUsageDescription: Your voice notes are transcribed on this iPhone and never leave it.
+        NSSpeechRecognitionUsageDescription: Your voice notes are transcribed on this device and never leave it.
         # A receipt (Work/Money): the document camera, read on the phone, sent to his own host.
         NSCameraUsageDescription: Docket uses the camera to scan a receipt you choose to file.
         # Face ID before a Send, a Discard or another outward press (Work/PressGates.swift), on by default.
-        NSFaceIDUsageDescription: Docket checks it is you before anything you send leaves this iPhone.
+        NSFaceIDUsageDescription: Docket checks it is you before anything you send leaves this device.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         # Open in Word on a shared Office file (Work/Files): canOpenURL asks whether an Office app is installed.
@@ -109,6 +114,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.landon.tempcode.ios
+        # iPhone and iPad: said on each target, where xcodegen's own preset would say it unasked.
+        TARGETED_DEVICE_FAMILY: "1,2"
         INFOPLIST_KEY_UIUserInterfaceStyle: Automatic
         # Sources/Assets.xcassets/AppIcon.appiconset, made by `bun run icons` (scripts/make-icons.ts).
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -148,6 +155,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.landon.tempcode.ios.activity
+        # iPhone and iPad: said on each target, where xcodegen's own preset would say it unasked.
+        TARGETED_DEVICE_FAMILY: "1,2"
         INFOPLIST_KEY_CFBundleDisplayName: Docket
   # The notification service extension: adds the host's name to an alert's
   # subtitle when the phone pairs with several hosts (the host cannot know).
@@ -175,6 +184,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.landon.tempcode.ios.notificationservice
+        # iPhone and iPad: said on each target, where xcodegen's own preset would say it unasked.
+        TARGETED_DEVICE_FAMILY: "1,2"
         INFOPLIST_KEY_CFBundleDisplayName: Docket
         # UNNotificationServiceExtension's overrides are nonisolated and run off the main thread.
         SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
@@ -201,6 +212,8 @@ targets:
       - path: Sources/Design/Glyphs.swift
       - path: Sources/Design/Lists.swift
       - path: Sources/Design/Pressable.swift
+      # The press asks whether the device is an iPad: the one read of the idiom.
+      - path: Sources/Desk/DeskDevice.swift
       - path: Sources/Design/Buttons.swift
       - path: Sources/Design/Glass.swift
       - path: Sources/Design/Controls.swift
@@ -235,6 +248,10 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.landon.tempcode.ios.share
+        # The kit's files it shares with the app leave the iPad's desk out here (Design/Glass.swift's bottom bar).
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) TC_SHARE_EXTENSION
+        # iPhone and iPad: said on each target, where xcodegen's own preset would say it unasked.
+        TARGETED_DEVICE_FAMILY: "1,2"
         INFOPLIST_KEY_CFBundleDisplayName: Save to Docket
   TempCodeUITests:
     type: bundle.ui-testing
@@ -246,6 +263,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.landon.tempcode.ios.uitests
+        # iPhone and iPad: said on each target, where xcodegen's own preset would say it unasked.
+        TARGETED_DEVICE_FAMILY: "1,2"
         TEST_TARGET_NAME: TempCode
         # The runner's plist is Xcode's own; without one the target cannot be signed or run.
         GENERATE_INFOPLIST_FILE: YES

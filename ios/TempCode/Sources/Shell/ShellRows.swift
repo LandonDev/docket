@@ -93,6 +93,8 @@ struct ShellRowView: View {
                     ThreadRow(row: rowModel(item, depth: depth)) { HostGlyph(environmentId: env) }
                 }
                 .buttonStyle(.pressable)
+                // The row's one fill: pressed, selected, the keys' mark or the pointer's (Desk/RowHover.swift), the iPad's alone.
+                .deskRow(row.id, selected: isShown(env, item))
                 .tcRow(.selected(isShown(env, item)))
                 // Start now on a queued root, Resume on a stopped one (thread iOS 20).
                 .threadRowActions(client: client, meta: item.meta) {
@@ -105,6 +107,7 @@ struct ShellRowView: View {
                         .padding(.leading, Layout.rowTextEdge + Layout.indent)
                 }
                 .buttonStyle(.pressable)
+                .deskRow(row.id)
                 .tcRow()
             }
         }

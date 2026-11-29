@@ -22,7 +22,7 @@ struct PersonScreen: View {
             PersonPageView(client: client, host: host, workspaceId: workspaceId, sector: sector, personId: personId)
                 .id("\(environmentId)|\(workspaceId)|\(personId)")
         } else {
-            EmptyState("Person Not Here", icon: WorkPlace.people.icon, detail: "Their job’s computer is not paired with this iPhone.")
+            EmptyState("Person Not Here", icon: WorkPlace.people.icon, detail: "Their job’s computer is not paired with \(ThisDevice.thisDevice).")
                 .tcGround()
                 .navigationBarTitleDisplayMode(.inline)
         }
@@ -77,6 +77,8 @@ private struct PersonPageView: View {
         content(page: page, waiting: Self.waiting(phase: host.phase, query: query), stale: stale, links: mine, retry: {
             if host.store == nil { Task { await host.prepare() } } else { query?.retryNow() }
         })
+            // Inside the screen's sheets, which never read at its measure.
+            .pageMeasure(.page)
             // Write's Send counts its five seconds here too: this page draws no Mail capsule, so TempCode's own shows
             // the wait with Undo (a stopped or refused send is the sticky toast, `MailPresses.tell`).
             .safeAreaInset(edge: .bottom, spacing: 0) {

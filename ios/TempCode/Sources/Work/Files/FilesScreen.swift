@@ -91,7 +91,8 @@ struct FilesPlaceScreen: View {
                FilesNewSheet.offers(folder, caps: one.client.work.files.caps) {
                 ToolbarItem(placement: .primaryAction) {
                     Button("New", icon: .plus) { making = one.job }
-                        .keyboardShortcut("n", modifiers: .command)
+                        // ⌘N: its own off the iPad; on it, the scene's one ⌘N runs this while it stands in front.
+                        .filesNewKey { making = one.job }
                         .accessibilityIdentifier("files-new")
                 }
             }

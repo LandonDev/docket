@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 const check = resolve(__dirname, 'lib', 'ios_perf_check.py')
 const shipped = JSON.parse(readFileSync(resolve(__dirname, 'lib', 'ios_perf_gates.json'), 'utf8')) as Record<string, boolean>
-const GATES = ['scroll-cpu', 'batch-turn', 'scale', 'keystroke', 'rest', 'load-only', 'bodies-per-batch', 'refolds', 'rows-built', 'keystroke-bodies', 'jumps', 'jump-up', 'late-frames']
+const GATES = ['scroll-cpu', 'batch-turn', 'scale', 'keystroke', 'rest', 'load-only', 'bodies-per-batch', 'refolds', 'rows-built', 'keystroke-bodies', 'panel-keys', 'panel-load-only', 'jumps', 'jump-up', 'late-frames']
 const RUNS = ['scale-short', 'scale-build', 'follow', 'scroll-idle', 'scroll-busy', 'type-idle', 'type-busy', 'rest', 'master']
 const dirs: string[] = []
 afterEach(() => {
@@ -18,7 +18,7 @@ afterEach(() => {
 
 type Report = Record<string, unknown>
 const dist = (p95: number, worst = p95 * 2): Report => ({ count: 1000, p50: p95 / 2, p95, p99: p95 * 1.2, worst, mean: p95 / 2 })
-const quietBodies = { projectShellBody: 0, threadScreenBody: 0, transcriptBody: 0, bottomDockBody: 0, composerBarBody: 0, transcriptRowBody: 0, composerRowBody: 0 }
+const quietBodies = { projectShellBody: 0, threadScreenBody: 0, transcriptBody: 0, bottomDockBody: 0, composerBarBody: 0, transcriptRowBody: 0, composerRowBody: 0, panelBody: 0, panelSectionBody: 0 }
 
 /** A pass that meets every target. */
 function good(): Record<string, Report> {
@@ -88,7 +88,7 @@ const change = (run: string, patch: Report): Record<string, Report> => {
 describe('ios_perf_check.py', () => {
   it('passes three passes that meet every target, with the baseline beside them', () => {
     const r = run([good(), good(), good()], GATES, [slow(), slow(), slow()])
-    expect(r.out).toContain('ios-perf-check: PASS (13 gates on)')
+    expect(r.out).toContain('ios-perf-check: PASS (15 gates on)')
     expect(r.status).toBe(0)
   })
 
@@ -118,6 +118,10 @@ describe('ios_perf_check.py', () => {
     ['rows-built', 'scale-build', { batchRows: dist(9000) }, '9000 rows built per batch at p95, the live turn holds 40'],
     ['keystroke-bodies', 'type-idle', { typing: { ...quietBodies, composerBarBody: 140 } }, 'the composer bar ran 140 times'],
     ['keystroke-bodies', 'type-idle', { typing: { ...quietBodies, transcriptBody: 3 } }, 'transcriptBody ran 3 times'],
+    ['panel-keys', 'type-idle', { typing: { ...quietBodies, panelBody: 2 } }, 'type-idle: panelBody ran 2 times for 140 keys'],
+    ['panel-keys', 'type-busy', { typing: { ...quietBodies, panelSectionBody: 5 } }, 'type-busy: panelSectionBody ran 5 times'],
+    ['panel-load-only', 'follow', { loadOnly: { ...quietBodies, panelBody: 1 } }, 'panelBody ran 1 times while only other threads'],
+    ['panel-load-only', 'follow', { loadOnly: { ...quietBodies, panelSectionBody: 4 } }, 'panelSectionBody ran 4 times while only other threads'],
     ['jumps', 'scroll-idle', { jumpCount: [1, 2] }, '2 rows jumped on the warm pass'],
     ['jumps', 'scroll-busy', { jumpCount: [9, 0] }, '9 rows jumped in 30000 pt of the cold pass'],
     ['jumps', 'scroll-idle', { worstJumpPt: 120 }, 'a row jumped 120 pt'],
@@ -157,6 +161,16 @@ describe('ios_perf_check.py', () => {
     expect(run([noted, noted, noted], ['rest']).out).toContain('rest: 0 of 3 passes measured')
     const still = change('master', { cpuMs: { count: 0, p50: 0, p95: 0, p99: 0, worst: 0, mean: 0 } })
     expect(run([still, still, still], ['scroll-cpu']).out).toContain('master: no interval was recorded')
+  })
+
+  it('holds the panel rows on a phone report that never counted a panel body', () => {
+    // Reports from before the counters, or from the phone: no panel key at all reads as zero.
+    const bare = good()
+    bare.follow = { ...bare.follow, loadOnly: { projectShellBody: 0 } }
+    bare['type-idle'] = { ...bare['type-idle'], typing: { composerBarBody: 1 } }
+    const r = run([bare, bare, bare], ['panel-keys', 'panel-load-only'])
+    expect(r.status).toBe(0)
+    expect(r.out).toMatch(/panel-keys\s+on  PASS\s+panelBody 0, panelSectionBody 0/)
   })
 
   it('prints one line a run and pass for the findings file', () => {

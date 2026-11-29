@@ -38,7 +38,9 @@ struct PatchDiffRoute: Hashable, Codable {
 /// one step down, line numbers dim, adds and deletes tinted as on the
 /// desktop, one sticky header per hunk, each hunk scrolling sideways on its
 /// own under a pinned gutter. Lines the host kept are fetched when the
-/// screen opens behind bones of the height they will take.
+/// screen opens behind bones of the height they will take. On an iPad a diff
+/// open beside a chat has its own model and chrome (`DiffContent`, `DiffLoad`,
+/// `DiffModelScreen` below); this screen is master's on every device.
 struct DiffScreen: View {
     private enum Source: Hashable {
         case card(sessionId: String, card: ChangeCard)
@@ -131,7 +133,7 @@ struct DiffScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .tcNavigationBar()
         .toolbarBackground(.visible, for: .bottomBar)
-        .toolbar(.hidden, for: .tabBar)
+        .tabBarChrome(hidden: true)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 // At the bar's leading edge beside Back, as every screen's title is (the principal slot centres
@@ -320,12 +322,377 @@ struct DiffScreen: View {
     }
 }
 
+// MARK: - the iPad: one model for an open diff
+
+/// iPad: the push an open diff becomes (no room beside the chat, or a pane the window shrank under), master's chrome
+/// over `DiffContent` and the diff's one model, so the hunk, the place and a load under way carry over. Keyed by the
+/// model where it is presented (`besideHost`).
+struct DiffModelScreen: View {
+    @State private var model: DiffLoad
+
+    init(model: DiffLoad) {
+        _model = State(initialValue: model)
+    }
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let current = model.current
+        let hunkCount = model.hunkCount
+        DiffContent(model: model, inPane: false)
+            // The bar draws the principal item; the title is for the back
+            // button's history and the screen's accessibility name.
+            .navigationTitle(Board.fileName(model.titlePath))
+            .navigationBarTitleDisplayMode(.inline)
+            .tcNavigationBar()
+            .toolbarBackground(.visible, for: .bottomBar)
+            .tabBarChrome(hidden: true)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    // The middle of the bar, filled and laid from its leading edge: the title sits
+                    // beside Back as every screen's does, and a long path still truncates.
+                    DiffTitle(path: model.titlePath)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    DiffStat(adds: model.stat.adds, dels: model.stat.dels)
+                }
+                // A count, not a control: no glass capsule behind it.
+                .sharedBackgroundVisibility(.hidden)
+                if hunkCount > 1 {
+                    ToolbarItemGroup(placement: .bottomBar) {
+                        Button {
+                            go(to: current - 1)
+                        } label: {
+                            Glyph(.chevronUp, size: .large)
+                        }
+                        .disabled(current <= 0)
+                        .accessibilityLabel("Previous hunk")
+                        Spacer()
+                        Text("\(current + 1) of \(hunkCount)")
+                            .font(.footnote)
+                            .foregroundStyle(Ink.muted)
+                            .numeric(current)
+                            .accessibilityLabel("Hunk \(current + 1) of \(hunkCount)")
+                        Spacer()
+                        Button {
+                            go(to: current + 1)
+                        } label: {
+                            Glyph(.chevronDown, size: .large)
+                        }
+                        .disabled(current >= hunkCount - 1)
+                        .accessibilityLabel("Next hunk")
+                    }
+                }
+            }
+    }
+
+    private func go(to index: Int) {
+        model.go(to: index, metrics: DiffMetrics(size: typeSize), reduceMotion: reduceMotion)
+    }
+}
+
+/// The diff's body with its loads: the bones, the document (and the line
+/// that part of it is gone), the empty and failed lines with Retry, over one
+/// `DiffLoad`. No chrome: the model's push (`DiffModelScreen`) and the pane
+/// beside a chat each draw their own around it. The iPad's alone: a phone's
+/// diff is `DiffScreen`, master's.
+struct DiffContent: View {
+    @Bindable var model: DiffLoad
+    /// In the pane beside a chat: a partial diff's notice sits on the pane's own ground, not the screen's card stripe.
+    let inPane: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let metrics = DiffMetrics(size: typeSize)
+        ZStack(alignment: .top) {
+            switch model.phase {
+            case .loading:
+                let estimate = model.estimate
+                DiffBones(rows: estimate.rows, headers: estimate.headers, metrics: metrics)
+                    .transition(.opacity)
+            case .ready(let document, let partial):
+                VStack(spacing: 0) {
+                    if partial {
+                        DiffNotice(text: "Part of this diff is gone from \(model.hostName).", error: true) { model.reload() }
+                            .background { if inPane { Color.clear.tcGround() } else { Surface.card } }
+                            .overlay(alignment: .bottom) { Hairline() }
+                    }
+                    DiffBody(document: document, metrics: metrics, current: $model.current, position: $model.position, keep: model)
+                        // The same diff drawn again (the pane turned into the push): back where the column was.
+                        .onAppear {
+                            guard let y = BesideRules.restoreY(model.scrolledY) else { return }
+                            model.position.scrollTo(y: y)
+                        }
+                }
+                .transition(.opacity)
+            case .empty:
+                DiffNotice(text: model.emptyText, error: false)
+                    .transition(.opacity)
+            case .failed:
+                // A host that is away has not lost the diff: its link's own line, the desktop's words.
+                if let client = model.client, client.status.transport != .open, client.status.transport != .suspended {
+                    let away = ConnectionSentence.text(name: model.hostName, status: client.status, now: .now)
+                    DiffNotice(text: away, error: false) { model.reload() }
+                        .transition(.opacity)
+                } else {
+                    DiffNotice(text: "The diff is gone from \(model.hostName).", error: true) { model.reload() }
+                        .transition(.opacity)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .tcGround()
+        .task(id: model.loadKey) { await model.load(reduceMotion: reduceMotion) }
+    }
+}
+
+/// One diff's state: its route, the load and its Retry count, the omitted
+/// bodies fetched from the thread's host, the hunk in view, the scroll's
+/// place and each hunk's sideways offset. One per pushed screen; one per diff
+/// open in a thread screen on the iPad (`BesideSlot`), shared by the pane and
+/// the push it turns into, so a second file's diff never shows the first
+/// one's result and a shrink loses nothing.
+@MainActor @Observable
+final class DiffLoad {
+    enum Source: Hashable {
+        case card(sessionId: String, card: ChangeCard)
+        case lines(LinesDiffRoute)
+        case patch(PatchDiffRoute)
+    }
+
+    enum Phase: Equatable {
+        case loading
+        /// `partial`: an edit's lines are gone from the host; the rest shows.
+        case ready(DiffDocument, partial: Bool)
+        case empty
+        case failed
+    }
+
+    /// What one `load()` answers to: the route, and the Retry count.
+    struct LoadKey: Equatable {
+        let source: Source
+        let attempt: Int
+    }
+
+    let client: EnvironmentClient?
+    let source: Source
+    /// Open in a thread screen's handoff state: its load runs to the end whichever view started it, so the push a
+    /// pane becomes picks up a fetch of omitted bodies under way. A pushed screen's own model (false) stops its load
+    /// when the screen goes, as it always did.
+    let outlivesViews: Bool
+    private(set) var phase: Phase
+    private(set) var attempt = 0
+    var current = 0
+    var position = ScrollPosition(edge: .top)
+    /// Each hunk's sideways offset under its pinned gutter.
+    var offsets: [Int: CGFloat] = [:]
+    /// Where the column was scrolled to, read back by the next view that draws this model. Never drawn from, so a
+    /// scroll writes nothing any body reads.
+    @ObservationIgnored var scrolledY: CGFloat = 0
+    @ObservationIgnored private var running: (attempt: Int, task: Task<Void, Never>)?
+
+    init(client: EnvironmentClient, route: DiffRoute, outlivesViews: Bool = false) {
+        self.client = client
+        let source = Source.card(sessionId: route.sessionId, card: route.card)
+        self.source = source
+        self.outlivesViews = outlivesViews
+        phase = Self.parsed(source) ?? .loading
+    }
+
+    init(route: LinesDiffRoute) {
+        client = nil
+        source = .lines(route)
+        outlivesViews = false
+        phase = Self.parsed(.lines(route)) ?? .loading
+    }
+
+    init(route: PatchDiffRoute) {
+        client = nil
+        source = .patch(route)
+        outlivesViews = false
+        phase = Self.parsed(.patch(route)) ?? .loading
+    }
+
+    var loadKey: LoadKey { LoadKey(source: source, attempt: attempt) }
+
+    // MARK: - what the chrome shows
+
+    /// The computer's own name in the screen's words; "host" is not a word on screen.
+    var hostName: String { client?.environment.name ?? "the computer" }
+
+    var titlePath: String {
+        switch source {
+        case .card(_, let card): card.path
+        case .lines(let route): route.title
+        case .patch(let route): route.title
+        }
+    }
+
+    /// The host's own count when the route carries one (an edit's preview
+    /// may hold fewer lines than the change); the parsed count otherwise.
+    var stat: (adds: Int, dels: Int) {
+        switch source {
+        case .card(_, let card): return (card.adds, card.dels)
+        case .lines(let route): return (route.adds, route.dels)
+        case .patch(let route):
+            if let adds = route.adds, let dels = route.dels { return (adds, dels) }
+            if case .ready(let document, _) = phase { return (document.adds, document.dels) }
+            return (0, 0)
+        }
+    }
+
+    var emptyText: String {
+        if case .patch = source { "No changes to show." } else { "This edit left no lines to show." }
+    }
+
+    var document: DiffDocument? {
+        if case .ready(let document, _) = phase { document } else { nil }
+    }
+
+    var hunkCount: Int { document?.hunks.count ?? 0 }
+
+    /// What the diff will take while its lines load: the rows each edit
+    /// carries or the count the host left with an omitted body, and one
+    /// header per edit that has lines (each starts a hunk).
+    var estimate: (rows: Int, headers: Int) {
+        guard case .card(_, let card) = source else { return (8, 1) }
+        var rows = 0
+        var headers = 0
+        for edit in card.edits {
+            switch edit.preview?.lines {
+            case .array(let lines)?: rows += lines.count
+            case .omittedBody(let omitted)?: rows += omitted.lines
+            default: continue
+            }
+            headers += 1
+        }
+        return (max(rows, 4), max(headers, 1))
+    }
+
+    /// Previous or next hunk: the header's exact `y` from the fixed heights,
+    /// so the jump lands where the position indicator says it will.
+    func go(to index: Int, metrics: DiffMetrics, reduceMotion: Bool) {
+        guard let document, !document.hunks.isEmpty else { return }
+        let target = min(max(index, 0), document.hunks.count - 1)
+        let starts = metrics.layout.hunkStarts(document)
+        current = target
+        if reduceMotion {
+            position.scrollTo(y: starts[target])
+        } else {
+            withAnimation(DiffMotion.jump) { position.scrollTo(y: starts[target]) }
+        }
+    }
+
+    // MARK: - loading
+
+    /// The last route parsed and its phase. A pushed screen is built again
+    /// on every render of the screen beneath it, and `init` runs each time;
+    /// one entry keeps a 3,600-line patch from parsing on every token the
+    /// transcript streams. Main-actor state, as the view is.
+    private static var lastParsed: (source: Source, phase: Phase)?
+
+    /// A route whose lines are already in hand (a patch, lines, or a card
+    /// every edit of which carries its lines) parses before the first
+    /// frame: no bones, no fetch. nil when something must be fetched.
+    private static func parsed(_ source: Source) -> Phase? {
+        if let lastParsed, lastParsed.source == source { return lastParsed.phase }
+        let document: DiffDocument
+        switch source {
+        case .card(_, let card):
+            guard card.lines != nil else { return nil }
+            document = DiffDocument.from(edits: card.edits.compactMap { edit -> [ToolPreview.Line]? in
+                guard case .array(let lines)? = edit.preview?.lines else { return nil }
+                return lines
+            })
+        case .lines(let route): document = DiffDocument.from(edits: [route.lines])
+        case .patch(let route): document = DiffDocument.from(patch: route.patch, file: route.file)
+        }
+        let phase: Phase = document.isEmpty ? .empty : .ready(document, partial: false)
+        lastParsed = (source, phase)
+        return phase
+    }
+
+    /// Retry: back to the bones and the top, and a new load through the
+    /// same task, so leaving the screen cancels it and two taps run once.
+    func reload() {
+        phase = .loading
+        current = 0
+        position = ScrollPosition(edge: .top)
+        offsets = [:]
+        scrolledY = 0
+        attempt += 1
+    }
+
+    /// The view's load. A model that outlives its views runs one load per attempt in a task of its own and the view
+    /// waits on it, so the view leaving cancels the wait, not the fetch.
+    func load(reduceMotion: Bool) async {
+        guard outlivesViews else {
+            await loadNow(reduceMotion: reduceMotion)
+            return
+        }
+        if let running, running.attempt == attempt {
+            await running.task.value
+            return
+        }
+        let task = Task { [weak self] in
+            guard let self else { return }
+            await self.loadNow(reduceMotion: reduceMotion)
+        }
+        running = (attempt, task)
+        await task.value
+    }
+
+    private func loadNow(reduceMotion: Bool) async {
+        if let parsed = Self.parsed(source) {
+            settle(parsed, reduceMotion: reduceMotion)
+            return
+        }
+        guard case .card(let sessionId, let card) = source, let client else {
+            settle(.failed, reduceMotion: reduceMotion)
+            return
+        }
+        var edits: [[ToolPreview.Line]] = []
+        var lost = false
+        for edit in card.edits {
+            if case .array(let held)? = edit.preview?.lines {
+                edits.append(held)
+                continue
+            }
+            guard case .omittedBody? = edit.preview?.lines else { continue }
+            let row = await client.body(sessionId: sessionId, seq: edit.seq)
+            if Task.isCancelled { return }
+            if let row,
+               case .toolCall(let call) = row.event,
+               case .array(let fetched)? = call.preview?.lines {
+                edits.append(fetched)
+            } else {
+                lost = true
+            }
+        }
+        let document = DiffDocument.from(edits: edits)
+        if Task.isCancelled { return }
+        settle(document.isEmpty ? (lost ? .failed : .empty) : .ready(document, partial: lost), reduceMotion: reduceMotion)
+    }
+
+    private func settle(_ next: Phase, reduceMotion: Bool) {
+        guard next != phase else { return }
+        if reduceMotion {
+            phase = next
+        } else {
+            withAnimation(Motion.crossFade) { phase = next }
+        }
+    }
+}
+
 // MARK: - chrome
 
 /// The file path in two steps on one line, in the title recipe: the
 /// directory muted, the name in `foreground`; the head truncates so the name always shows. A
 /// long press copies the whole path.
-private struct DiffTitle: View {
+struct DiffTitle: View {
     let path: String
 
     var body: some View {
@@ -424,6 +791,9 @@ private struct DiffBody: View {
     @Binding var current: Int
     @Binding var position: ScrollPosition
     @State private var offsets: [Int: CGFloat] = [:]
+    /// iPad: the open diff's model (`DiffLoad`), which keeps the hunks' offsets and the column's place so the push a
+    /// pane becomes opens where the pane was. nil on a plain push and on every phone: the offsets are this view's own.
+    var keep: DiffLoad? = nil
     @State private var drag: DragState?
     /// True while a finger is on a row's sideways gesture; SwiftUI resets
     /// it when the gesture ends or is cancelled, which `onEnded` never sees.
@@ -456,7 +826,7 @@ private struct DiffBody: View {
                     ForEach(document.hunks) { hunk in
                         Section {
                             let overflow = reach(of: hunk, textWidth: textWidth)
-                            let stored = offsets[hunk.id] ?? 0
+                            let stored = hunkOffset(hunk.id)
                             let offset = drag?.hunk == hunk.id ? stored : min(max(stored, 0), max(overflow, 0))
                             ForEach(hunk.lines) { line in
                                 DiffLineRow(line: line, metrics: metrics, numberWidth: numberWidth, textWidth: textWidth, offset: offset)
@@ -483,6 +853,7 @@ private struct DiffBody: View {
             .scrollPosition($position, anchor: .top)
             .scrollBounceBehavior(.basedOnSize)
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in
+                keep?.scrolledY = y
                 guard !jumping else { return }
                 let index = layout.hunkIndex(at: y, starts: starts)
                 if index != current { current = index }
@@ -503,17 +874,27 @@ private struct DiffBody: View {
         }
     }
 
+    /// A hunk's sideways offset: the open diff's model's on an iPad, else this view's own.
+    private func hunkOffset(_ id: Int) -> CGFloat {
+        if let keep { return keep.offsets[id] ?? 0 }
+        return offsets[id] ?? 0
+    }
+
+    private func setOffset(_ id: Int, _ x: CGFloat) {
+        if let keep { keep.offsets[id] = x } else { offsets[id] = x }
+    }
+
     /// A drag that ended without `onEnded`: back inside the hunk's reach,
     /// from wherever the finger left it, with the shortest settle.
     private func settleCancelled() {
         guard let state = drag else { return }
         drag = nil
         guard state.horizontal else { return }
-        let target = min(max(0, offsets[state.hunk] ?? 0), max(state.reach, 0))
+        let target = min(max(0, hunkOffset(state.hunk)), max(state.reach, 0))
         if reduceMotion {
-            offsets[state.hunk] = target
+            setOffset(state.hunk, target)
         } else {
-            withAnimation(DiffMotion.settle(travel: 0)) { offsets[state.hunk] = target }
+            withAnimation(DiffMotion.settle(travel: 0)) { setOffset(state.hunk, target) }
         }
     }
 
@@ -542,14 +923,14 @@ private struct DiffBody: View {
             .onChanged { value in
                 if drag == nil || drag?.startLocation != value.startLocation {
                     let t = value.translation
-                    drag = DragState(hunk: hunk.id, startLocation: value.startLocation, from: offsets[hunk.id] ?? 0, reach: reach, horizontal: abs(t.width) > abs(t.height))
+                    drag = DragState(hunk: hunk.id, startLocation: value.startLocation, from: hunkOffset(hunk.id), reach: reach, horizontal: abs(t.width) > abs(t.height))
                 }
                 guard let drag, drag.horizontal, drag.hunk == hunk.id else { return }
                 let x = Self.rubber(drag.from - value.translation.width, reach: reach, width: width)
                 if reduceMotion {
-                    offsets[hunk.id] = x
+                    setOffset(hunk.id, x)
                 } else {
-                    withAnimation(DiffMotion.track) { offsets[hunk.id] = x }
+                    withAnimation(DiffMotion.track) { setOffset(hunk.id, x) }
                 }
             }
             .onEnded { value in
@@ -559,10 +940,10 @@ private struct DiffBody: View {
                 let projected = state.from - value.predictedEndTranslation.width
                 let target = min(max(0, projected), reach)
                 if reduceMotion {
-                    offsets[hunk.id] = target
+                    setOffset(hunk.id, target)
                 } else {
-                    let travel = abs(target - (offsets[hunk.id] ?? 0))
-                    withAnimation(DiffMotion.settle(travel: travel)) { offsets[hunk.id] = target }
+                    let travel = abs(target - hunkOffset(hunk.id))
+                    withAnimation(DiffMotion.settle(travel: travel)) { setOffset(hunk.id, target) }
                 }
             }
     }

@@ -93,6 +93,12 @@ public enum MotionValues {
     public static let drawer: Double = 0.3
     /// `--dur-layout`: what `springLayout` settles in.
     public static let layout: Double = 0.37
+    /// The desk's panel arriving from the trailing edge: `PANE_MOTION`'s `--dur-slow` (surfaces/RightPanel.tsx).
+    public static let panelArrive: Double = 0.24
+    /// The panel leaving over the thread: `PANE_LEAVE`'s `--dur-fast`.
+    public static let panelLeave: Double = 0.12
+    /// How far it slides as it leaves, in its own widths: `PANE_LEAVE`'s `translate-x-1/4`.
+    public static let panelLeaveShift: Double = 0.25
 
     // MARK: Curves (lib/ease.ts, index.css)
 

@@ -24,7 +24,8 @@
 # TC_DEVICE_MODEL=<product type> when set (both of the owner's phones are
 # "Landon's iPhone"; `bun run ios:device:duo` is TC_DEVICE_MODEL=iPhone19,4
 # with the Ad Hoc method), and the build targets it so the profiles carry
-# it; TC_DEVICE_SKIP_INSTALL=1 builds for the generic device and installs
+# it; TC_DEVICE_TYPE=iPad picks a physical iPad instead (`bun run
+# ios:device:ipad`), never unasked; TC_DEVICE_SKIP_INSTALL=1 builds for the generic device and installs
 # nothing. The phone needs Developer Mode on (Settings → Privacy & Security;
 # `idevicedevmodectl reveal` from libimobiledevice makes the item appear
 # when it is hidden).
@@ -60,7 +61,7 @@ if [ -n "${TC_AUTH_KEY_PATH:-}" ]; then
 fi
 
 # The device: TC_DEVICE_UDID, else scripts/lib/pick-device.py's choice from
-# devicectl's list (physical iPhones, TC_DEVICE_MODEL, connected over paired).
+# devicectl's list (physical iPhones, or iPads with TC_DEVICE_TYPE=iPad; TC_DEVICE_MODEL; connected over paired).
 # Found before the build, because the build must target it:
 # -allowProvisioningDeviceRegistration registers the destination device in
 # the profiles, and a generic build registers nothing.
@@ -74,14 +75,14 @@ device_listing() {
 }
 find_device() {
   [ -n "${TC_DEVICE_UDID:-}" ] && { echo "$TC_DEVICE_UDID"; return; }
-  python3 "$here/lib/pick-device.py" "$(device_listing)" --model "${TC_DEVICE_MODEL:-}"
+  python3 "$here/lib/pick-device.py" "$(device_listing)" --model "${TC_DEVICE_MODEL:-}" --type "${TC_DEVICE_TYPE:-iPhone}"
 }
 UDID=""
 [ "${TC_DEVICE_SKIP_INSTALL:-}" = 1 ] || UDID=$(find_device)
 if [ -n "$UDID" ]; then destination="id=$UDID"; else destination="generic/platform=iOS"; fi
 xcode_line="$(basename "$(dirname "$(dirname "$DEVELOPER_DIR")")") $(python3 -c 'import plistlib,sys; p=plistlib.load(open(sys.argv[1],"rb")); print(p.get("CFBundleShortVersionString",""), p.get("ProductBuildVersion",""))' "$(dirname "$(dirname "$DEVELOPER_DIR")")/Contents/version.plist" 2>/dev/null)"
 if [ -n "$UDID" ] && [ -z "${TC_DEVICE_UDID:-}" ]; then
-  echo "ios-device: device $(python3 "$here/lib/pick-device.py" "$(device_listing)" --model "${TC_DEVICE_MODEL:-}" --describe) · $UDID"
+  echo "ios-device: device $(python3 "$here/lib/pick-device.py" "$(device_listing)" --model "${TC_DEVICE_MODEL:-}" --type "${TC_DEVICE_TYPE:-iPhone}" --describe) · $UDID"
 fi
 echo "ios-device: xcode $xcode_line"
 [ -z "$LISTING" ] || rm -f "$LISTING"

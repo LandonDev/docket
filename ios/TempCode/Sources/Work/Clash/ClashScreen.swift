@@ -17,7 +17,7 @@ struct ClashScreen: View {
             ClashPage(client: client, clashId: clashId)
                 .id("\(environmentId)|\(clashId)")
         } else {
-            EmptyState("Clash Not Here", icon: .calendarBadgeExclamationmark, detail: "Its computer is not paired with this iPhone.")
+            EmptyState("Clash Not Here", icon: .calendarBadgeExclamationmark, detail: "Its computer is not paired with \(ThisDevice.thisDevice).")
                 .navigationBarTitleDisplayMode(.inline)
         }
     }
@@ -53,6 +53,8 @@ private struct ClashPage: View {
 
     var body: some View {
         content
+            // Inside the screen's sheets, which never read at its measure.
+            .pageMeasure(.page)
             .navigationTitle(clash.map(ClashRules.title) ?? "Clash")
             .tcTitle(clash.map(ClashRules.title) ?? "Clash")
             .sheet(item: $step) { step in

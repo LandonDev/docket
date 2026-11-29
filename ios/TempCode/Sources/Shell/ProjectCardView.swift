@@ -58,6 +58,8 @@ struct ProjectCardView: View {
         }
         .padding(CardMetrics.padding)
         .frame(maxWidth: .infinity, alignment: .leading)
+        // The row's one fill: pressed, selected, the keys' mark or the pointer's (Desk/RowHover.swift), the iPad's alone.
+        .deskCardRow("card:\(card.id)", selected: selected, in: RoundedRectangle.fieldCorner)
         .background {
             Button { navigator.openProject(card.id) } label: { Color.clear }
                 .buttonStyle(CardFillStyle(selected: selected, ground: ground))

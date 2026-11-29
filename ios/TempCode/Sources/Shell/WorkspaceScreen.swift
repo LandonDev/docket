@@ -91,6 +91,9 @@ struct WorkspaceScreen: View {
             }
         }
         .tcList()
+        // ↑, ↓ and Return with a keyboard (Desk/ListKeys.swift): a Work workspace's view rows and its house rules, the
+        // project cards, then the chats, as a tap opens each.
+        .listKeys(workRows.map(\.id) + (screen?.projects.map { "card:\($0.id)" } ?? []) + (screen?.chats.map(\.id) ?? []), takesFocus: true) { openKey($0, chats: screen?.chats ?? []) }
         .overlay {
             if screen?.isEmpty ?? true, screen?.emptyNoteIsRow != true {
                 if let lead {
@@ -188,6 +191,24 @@ struct WorkspaceScreen: View {
     private var mayStartWorkChat: Bool { model.registry.ordered.contains { $0.work.isOn && $0.work.may(.sessionCreate) } }
 
     /// The copy a new thread starts on: the first host in registry order.
+    /// A Work workspace's view rows and its house rules, as the list's keys walk them; none for a code workspace.
+    private var workRows: [(id: String, route: Route)] {
+        guard let lead, lead.workspace.kind == .work else { return [] }
+        return WorkViewRows.keyed(client: lead.client, workspace: lead.workspace)
+            + [("house-rules-row", .houseRules(environmentId: lead.client.environment.id, workspaceId: lead.workspace.id))]
+    }
+
+    /// Return on a marked row: what its tap opens.
+    private func openKey(_ key: String, chats: [ShellRow]) {
+        if let route = workRows.first(where: { $0.id == key })?.route { return navigator.open(route) }
+        if key.hasPrefix("card:") { return navigator.openProject(String(key.dropFirst("card:".count))) }
+        guard let row = chats.first(where: { $0.id == key }) else { return }
+        switch row {
+        case .thread(let env, let item, _): navigator.open(.thread(environmentId: env, sessionId: item.id, seq: ShellCues.cue(for: row, in: cues)?.seq))
+        case .more(let env, let root, _): navigator.open(.thread(environmentId: env, sessionId: root.id, seq: nil))
+        }
+    }
+
     private var lead: (client: EnvironmentClient, workspace: WorkspaceMeta)? {
         guard key != HomeSections.chatsKey, key != HomeSections.workChatsKey,
               let workspace = HomeSections.workspaces(of: HomeRows.inputs(model.registry.ordered)).first(where: { $0.id == key }),

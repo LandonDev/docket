@@ -53,12 +53,13 @@ struct HostsView: View {
         .tcList()
         .overlay {
             if clients.isEmpty {
-                EmptyState("No Computers", icon: .desktopcomputer, detail: "Sign this phone in to a computer to see its threads here.") {
+                EmptyState("No Computers", icon: .desktopcomputer, detail: "Sign \(ThisDevice.thisPhone) in to a computer to see its threads here.") {
                     Button("Add a Computer") { adding = true }
                         .tcButton(.primary)
                 }
             }
         }
+        .pageMeasure(.page)
         .navigationTitle("Computers")
         .tcTitle("Computers")
         .toolbar {
@@ -196,6 +197,7 @@ struct HostDetailView: View {
             if let client, client.environment.isRelayed, let carrier = model.registry.carrier(of: client.environment.id) {
                 // Thread 29: a relayed computer's detail borrows its carrier's key and has no fix of its own.
                 RelayedHostDetailView(client: client, carrier: carrier.environment)
+                    .pageMeasure(.page)
             } else if let client {
                 detail(client)
             } else {
@@ -277,12 +279,12 @@ struct HostDetailView: View {
                 }
                 SectionNote("What \u{201C}\(environment.keyName)\u{201D} may do on \(environment.name). To change it, sign in again with a new link.")
             } header: {
-                SectionHeader("This phone may")
+                SectionHeader("\(ThisDevice.Opening.thisPhone) may")
             }
 
             // 4. Computer: its facts.
             Section {
-                PageRow("Name", detail: "The name is this phone's own for it.") {
+                PageRow("Name", detail: "The name is \(ThisDevice.thisPhone)'s own for it.") {
                     TextField("Name", text: $name)
                         .textStep(.title)
                         .multilineTextAlignment(.trailing)
@@ -335,6 +337,8 @@ struct HostDetailView: View {
             }
         }
         .tcList()
+        // Inside the page's sheets, which never read at its measure.
+        .pageMeasure(.page)
         .background { ActivityPollers(client: client) } // the Activity sections' loops, outlive any row (Shell/Hosts)
         .scrollDismissesKeyboard(.interactively)
         .sheet(item: $pairingAgain) { AddEnvironmentSheet(replacing: $0) }

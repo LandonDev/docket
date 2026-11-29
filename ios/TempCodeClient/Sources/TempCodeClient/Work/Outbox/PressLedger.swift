@@ -134,7 +134,7 @@ public final class PressLedger {
     }
 
     /// The line where a press would be while the file of presses cannot be read.
-    public static let unreadLine = "Not sent: unlock this iPhone and try again"
+    public static var unreadLine: String { "Not sent: unlock \(ThisDevice.thisDevice) and try again" }
 
     public static func key(_ host: String, _ ref: String) -> String { "\(host)|\(ref)" }
 
@@ -178,7 +178,7 @@ public final class PressLedger {
         } catch {
             // Not written down, so not sent: a press whose record is lost could not be checked after a relaunch.
             pending.answered(press.id)
-            throw ActionError.refused(message: "Not sent: this iPhone could not note the press", forbidden: false)
+            throw ActionError.refused(message: "Not sent: \(ThisDevice.thisDevice) could not note the press", forbidden: false)
         }
         states[key] = .sending
         inFlight.insert(press.id)
@@ -254,7 +254,7 @@ public final class PressLedger {
             try save()
         } catch {
             for press in presses { pending.answered(press.id) }
-            throw ActionError.refused(message: "Not sent: this iPhone could not note the press", forbidden: false)
+            throw ActionError.refused(message: "Not sent: \(ThisDevice.thisDevice) could not note the press", forbidden: false)
         }
         for press in presses {
             states[Self.key(host, press.ref)] = .sending

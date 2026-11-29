@@ -22,6 +22,8 @@ import sys
 RUNS = ['scale-short', 'scale-build', 'follow', 'scroll-idle', 'scroll-busy', 'type-idle', 'type-busy', 'rest', 'master']
 SCROLLS = ['scroll-idle', 'scroll-busy', 'master']
 BODIES = ['projectShellBody', 'threadScreenBody', 'transcriptBody', 'bottomDockBody', 'composerBarBody', 'transcriptRowBody']
+# The desk's right panel (iPad): its column and a section's body. Zero on the phone, where no panel is drawn.
+PANEL_BODIES = ['panelBody', 'panelSectionBody']
 
 
 def load_pass(directory):
@@ -89,6 +91,8 @@ class Judge:
         self.refolds()
         self.rows_built()
         self.keystroke_bodies()
+        self.panel_keys()
+        self.panel_load_only()
         self.jumps()
         self.jump_up()
         self.late_frames()
@@ -216,6 +220,35 @@ class Judge:
             if counts.get('composerBarBody', 0) > 1:
                 problems.append(f"type-idle: the composer bar ran {counts['composerBarBody']} times for {report.get('keys', 0)} keys (once, when it gains content)")
         self.gate('keystroke-bodies', sorted(set(problems)), '; '.join(facts))
+
+    def panel_keys(self):
+        """No panel body runs while keys go into the composer beside it."""
+        runs = ['type-idle', 'type-busy']
+        problems = self.need(runs)
+        seen = {}
+        for run in runs:
+            for report in measured(self.passes, run):
+                counts = report.get('typing') or {}
+                for body in PANEL_BODIES:
+                    seen[body] = max(seen.get(body, 0), counts.get(body, 0))
+                    if counts.get(body, 0):
+                        problems.append(f"{run}: {body} ran {counts[body]} times for {report.get('keys', 0)} keys")
+        self.gate('panel-keys', sorted(set(problems)), ', '.join(f'{k} {seen.get(k, 0)}' for k in PANEL_BODIES))
+
+    def panel_load_only(self):
+        """No panel body runs while only other threads and sessions get pushes."""
+        problems = self.need(['follow'])
+        seen = {}
+        for report in measured(self.passes, 'follow'):
+            counts = report.get('loadOnly')
+            if counts is None:
+                problems.append('follow: no load-only window was counted')
+                continue
+            for body in PANEL_BODIES:
+                seen[body] = max(seen.get(body, 0), counts.get(body, 0))
+                if counts.get(body, 0):
+                    problems.append(f"follow: {body} ran {counts[body]} times while only other threads and sessions got pushes")
+        self.gate('panel-load-only', sorted(set(problems)), ', '.join(f'{k} {seen.get(k, 0)}' for k in PANEL_BODIES))
 
     def jumps(self):
         runs = ['scroll-idle', 'scroll-busy']

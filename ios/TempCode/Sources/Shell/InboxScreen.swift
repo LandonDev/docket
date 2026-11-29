@@ -35,9 +35,19 @@ struct InboxScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(\.windowClasses) private var window
     @Environment(\.horizontalSizeClass) private var column
+    @Environment(\.tabChrome) private var tabChrome
+    @Environment(\.shellFrame) private var frame
+    @Environment(\.shellPose) private var pose
+    /// The iPad's list put away by his press (`InboxSidebarButton`); never saved.
+    @State private var listShown = true
 
     var body: some View {
-        if InboxColumns.usesSplit(window, screen: WindowClassesPublisher.layoutClass(column)) {
+        // An iPad: one adaptive split at every width, as the other tabs' (ShellSplit's shape), so a resize to compact
+        // keeps the list's state, its scroll, the key mark and a pushed diff's model. A phone and the Duo keep their
+        // two shapes as they were (`DeskDevice.pad` is fixed for the launch).
+        if DeskDevice.pad {
+            padSplit
+        } else if InboxColumns.usesSplit(window, screen: WindowClassesPublisher.layoutClass(column)) {
             split
         } else {
             stack
@@ -81,6 +91,70 @@ struct InboxScreen: View {
         .outboxUndoFallback()
     }
 
+    /// The iPad's one split: collapsed in compact width, the item over the list while one is picked (a pick sets the
+    /// path's first element), and Back from it clears the path, as the stack's Back did.
+    private var padSplit: some View {
+        NavigationSplitView(columnVisibility: listVisibility, preferredCompactColumn: compactColumn) {
+            listColumn
+        } detail: {
+            detailColumn
+        }
+        .navigationSplitViewStyle(.balanced)
+        .fleetToastInset()
+        .outboxUndoFallback()
+    }
+
+    /// The iPad's list: shown or put away by his press on the shell's sidebar button alone, as every tab's; a write
+    /// the split makes of its own (a resize, a collapse) is answered, never kept (`ShellFrame.keepsSplitWrite`'s rule).
+    private var listVisibility: Binding<NavigationSplitViewVisibility> {
+        Binding(get: { listShown ? .all : .detailOnly }, set: { _ in })
+    }
+
+    private var compactColumn: Binding<NavigationSplitViewColumn> {
+        Binding(
+            get: { InboxColumns.compactColumn(path) == .detail ? .detail : .sidebar },
+            set: { column in
+                let moved = InboxColumns.moved(path, to: column == .detail ? .detail : .list)
+                if moved != path { path = moved }
+            }
+        )
+    }
+
+    private var listColumn: some View {
+        let list = InboxList.column(frame: frame)
+        return InboxView(path: $path, split: true)
+            // The desk's 320, as every tab's sidebar; elsewhere its own 320 to 420.
+            .navigationSplitViewColumnWidth(min: list.min, ideal: list.ideal, max: list.max)
+            #if DEBUG
+            .modifier(InboxSidesNote(frame: frame))
+            #endif
+            // The list stands beside the item: the sidebar's ground, where its open row keeps the selected step; a
+            // page's in compact width, where the item covers it (ShellSplit's rule for every tab's list).
+            .environment(\.columnGround, pose.isSplit ? .sidebar : .page)
+            // The tabs in the sidebar's foot, on that ground: this column never pushes, so an inset on its list holds
+            // (spike §3).
+            .sidebarFoot(tabChrome == .foot)
+            .modifier(InboxSidebarButton(column: .sidebar, shown: $listShown))
+    }
+
+    private var detailColumn: some View {
+        let columns = InboxColumns.split(path)
+        return NavigationStack(path: Binding(
+            get: { columns.detail },
+            set: { path = InboxColumns.path(selected: columns.selected, detail: $0) }
+        )) {
+            Group {
+                if let selected = columns.selected {
+                    destination(selected)
+                } else {
+                    EmptyState("Select an item", icon: .tray)
+                }
+            }
+            .modifier(InboxSidebarButton(column: .detail, shown: $listShown))
+            .navigationDestination(for: InboxRoute.self) { destination($0).modifier(InboxSidebarButton(column: .detail, shown: $listShown)) }
+        }
+    }
+
     @ViewBuilder
     private func destination(_ route: InboxRoute) -> some View {
         switch route {
@@ -93,3 +167,55 @@ struct InboxScreen: View {
         }
     }
 }
+
+/// The shell's sidebar button on a page of the Inbox's own split (an iPad's alone: `padSplit`), in place of the system's
+/// toggle and where every tab's stands (`SidebarButtonPlace`): in the desk at the detail bar's leading end in both states;
+/// in a narrower split in the list's bar while it shows, the detail's while it does not.
+private struct InboxSidebarButton: ViewModifier {
+    let column: SidebarButtonPlace.Column
+    @Binding var shown: Bool
+    @Environment(\.shellPose) private var pose
+    @Environment(\.shellFrame) private var frame
+
+    func body(content: Content) -> some View {
+        content
+            .toolbar(removing: .sidebarToggle)
+            .toolbar {
+                if SidebarButtonPlace.shows(in: column, pose: pose, sidebarShown: shown, frame: frame) {
+                    ToolbarItem(placement: SidebarButtonPlace.edge(of: column) == .trailing ? .topBarTrailing : .topBarLeading) {
+                        Button(shown ? "Hide Sidebar" : "Show Sidebar", icon: .sidebarLeading) { shown.toggle() }
+                            .deskHelp(shown ? "Hide Sidebar" : "Show Sidebar")
+                            .accessibilityIdentifier("shell-sidebar-button")
+                    }
+                }
+            }
+    }
+}
+
+#if DEBUG
+/// The pad proof's notes for the Inbox's own split (iPad, in the desk): its list always shows (`.all`) and is never a
+/// guest, and says so while the split is on screen (`PadOwnedNotes`), so nothing Home's split said is judged here. Its
+/// columns' widths are read from UIKit with every report (`DeskColumnsProbe`, the split on screen).
+private struct InboxSidesNote: ViewModifier {
+    let frame: ShellFrame
+    @State private var owner = UUID()
+    private static let flags = [("sidebar.shown", "1"), ("sidebar.wanted", "1"), ("sidebar.guest", "0"), ("sidebar.over", "0")]
+
+    func body(content: Content) -> some View {
+        if DeskDevice.pad, !LayoutProbe.off {
+            content
+                .onChange(of: frame, initial: true) { noted() }
+                .onAppear { noted() }
+                .onDisappear { for (key, _) in Self.flags { PadOwnedNotes.release(key, owner: owner) } }
+        } else {
+            content
+        }
+    }
+
+    private func noted() {
+        for (key, value) in Self.flags {
+            if frame.isDesk { PadOwnedNotes.note(key, value, owner: owner) } else { PadOwnedNotes.release(key, owner: owner) }
+        }
+    }
+}
+#endif

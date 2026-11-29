@@ -30,6 +30,11 @@ public enum PerfCounter: Int, CaseIterable, Sendable {
     case offsetWritesMoving
     /// A place's list frame (`WorkPlaceScreen`), every place's together: one place's list is on screen at a time.
     case workPlaceBody
+    /// The desk's right panel (iPad): its column and head (`ThreadPanel`), and a section's own body (Agents,
+    /// Changes, Notes, Results). The perf set holds both to zero while keys go into the composer and while only
+    /// other threads get pushes (`panel-keys`, `panel-load-only` in scripts/lib/ios_perf_check.py).
+    case panelBody
+    case panelSectionBody
 
     public var name: String { String(describing: self) }
 }

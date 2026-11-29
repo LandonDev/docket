@@ -395,10 +395,20 @@ struct PdfPages: View {
         } message: { Text(failure ?? "") }
     }
 
-    /// One column: the slide at the width in its own shape, its notes under it, then the strip.
+    /// One column: the slide at the width in its own shape, its notes under it, then the strip. On an iPad, while the
+    /// notes stand in the desk's companion column beside it, the slide keeps the whole column.
+    @ViewBuilder
     private var column: some View {
+        if DeskDevice.pad {
+            CompanionStandsReader { beside in column(notesBeside: beside) }
+        } else {
+            column(notesBeside: false)
+        }
+    }
+
+    private func column(notesBeside: Bool) -> some View {
         GeometryReader { proxy in
-            let layout = DeckPager.layout(width: proxy.size.width, height: proxy.size.height, aspect: aspect, filmstrip: filmstrip ? ReaderMetrics.filmstrip : 0, hasNotes: pager?.hasNotes == true)
+            let layout = DeckPager.layout(width: proxy.size.width, height: proxy.size.height, aspect: aspect, filmstrip: filmstrip ? ReaderMetrics.filmstrip : 0, hasNotes: pager?.hasNotes == true && !notesBeside)
             VStack(spacing: 0) {
                 viewer
                     .frame(height: layout.slide.map { CGFloat($0) })
@@ -488,10 +498,28 @@ private struct SlideNotes: View {
     let words: String
     /// The slide's drawn width; nil is the whole column.
     var width: CGFloat?
+    /// In the desk's companion column (an iPad's): no rule of its own, and the column's ground.
+    @Environment(\.inCompanion) private var inCompanion
 
     var body: some View {
-        VStack(spacing: 0) {
-            Hairline()
+        if DeskDevice.pad && inCompanion {
+            notes
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(words.isEmpty ? "No notes" : "Notes: \(words)")
+                .accessibilityIdentifier("slide-notes")
+        } else {
+            VStack(spacing: 0) {
+                Hairline()
+                notes
+            }
+            .background(Surface.background)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(words.isEmpty ? "No notes" : "Notes: \(words)")
+            .accessibilityIdentifier("slide-notes")
+        }
+    }
+
+    private var notes: some View {
             ScrollView {
                 Text(words.isEmpty ? "No notes" : words)
                     // The step's own colour wins over an outer foregroundStyle, so the notes' primary is its tint.
@@ -503,11 +531,6 @@ private struct SlideNotes: View {
                     .frame(maxWidth: .infinity)
                     .textSelection(.enabled)
             }
-        }
-        .background(Surface.background)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(words.isEmpty ? "No notes" : "Notes: \(words)")
-        .accessibilityIdentifier("slide-notes")
     }
 }
 
@@ -545,6 +568,14 @@ private struct PdfKitView: UIViewRepresentable {
         view.displayDirection = filmstrip ? .horizontal : .vertical
         if filmstrip { view.usePageViewController(true) }
         view.backgroundColor = .secondarySystemBackground
+        // iPad: the paper keeps the kit's 16 pt edge from its column's sides (beside a chat, in a reader); a phone keeps
+        // PDFKit's own margin, as master does.
+        if DeskDevice.pad {
+            var margins = view.pageBreakMargins
+            margins.left = Layout.textEdge
+            margins.right = Layout.textEdge
+            view.pageBreakMargins = margins
+        }
         view.isFindInteractionEnabled = true
         let document = PDFDocument(data: data)
         view.document = document

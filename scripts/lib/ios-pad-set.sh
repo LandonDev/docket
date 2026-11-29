@@ -130,6 +130,7 @@ PAD_SET=(
   "beside-diff-chat|thread|Why does the gateway refuse|chat||TC_TEST_BESIDE=diff;TC_TEST_PANEL=changes|light dark|beside=diff measure=chat|a diff beside its chat"
   "beside-diff-board|thread|Add dark mode to the settings|board||TC_TEST_BESIDE=diff|light dark|beside=diff|a diff over a board, the chat beside"
   "beside-file|thread|Spring LAN check-in|item||TC_TEST_BESIDE=file;TC_ITEM=pdf|light dark|beside=file measure=chat|a file beside its chat at the desktop's share"
+  "beside-file-shut|thread|Spring LAN check-in|item||TC_TEST_BESIDE=file;TC_ITEM=pdf;TC_TEST_PANEL=shut|light dark|beside=file panel=shut|a file beside its chat with the panel shut: the paper at about 950 pt"
   "files-document|work-view||||TC_WORK_VIEW=files;TC_FILES=@folder/Regional trip/Travel memo.tcdoc|light dark|reader=1|Files beside a document with its comments"
   "mail|place|||mail-thread|TC_WORK_VIEW=mail;TC_LIFE_FIXTURES=1|light dark|measure=mail|Mail's columns under one bar, a message at its measure"
   "conversation|place|||chat:cosmic:c-dana|TC_WORK_VIEW=messages;TC_LIFE_FIXTURES=1|light dark|measure=chat|a Messages conversation at the chat measure"
@@ -233,7 +234,7 @@ pad_shots() {
   return $failed
 }
 
-# pad_turn_cycle <launch> <snap> <control>: one launch of the cycle's chat with a typed draft, its Notes sheet up,
+# pad_turn_cycle <launch> <snap> <control>: one launch of the cycle's chat with a typed draft, its Resources sheet up (More → Resources: a sheet the desk still presents; Notes there is the panel),
 # the panel on Agents and a turn streaming; shot, turned to the other orientation with the app running, shot,
 # turned back, shot; each stop's report read and copied (cycle-turn-1..3). pad_check.py --cycle holds what came
 # through and the per-stop checks hold each stop's layout (cycle-turn-2 at the turned window).
@@ -244,7 +245,7 @@ pad_turn_cycle() {
   there=$(pad_row "$(pad_partner "$PAD")" | cut -d' ' -f2)
   echo "ios-sim-proof: pad turn cycle: $PAD_ORIENT → $there → $PAD_ORIENT, draft ${#PAD_DRAFT} chars, a sheet up, a turn streaming"
   pad_clear_report
-  TC_ACTION="draft:$PAD_DRAFT" TC_SHEET=notes TC_TEST_PANEL=agents "$launch" thread "$PAD_CYCLE_THREAD" chat
+  TC_ACTION="draft:$PAD_DRAFT" TC_SHEET=resources TC_TEST_PANEL=agents "$launch" thread "$PAD_CYCLE_THREAD" chat
   pad_sleep "${SETTLE:-10}"
   "$control" /stream "{\"sessionId\":\"$PAD_CYCLE_SESSION\",\"cps\":120,\"seconds\":90}" >/dev/null
   pad_sleep 4
@@ -268,7 +269,7 @@ pad_panel_cycle() {
   local launch=$1 snap=$2 control=$3 press=$4 failed=0
   echo "ios-sim-proof: pad panel cycle: open → shut → open, draft ${#PAD_DRAFT} chars, a sheet up, a turn streaming"
   pad_clear_report
-  TC_ACTION="draft:$PAD_DRAFT" TC_SHEET=notes TC_TEST_PANEL=agents "$launch" thread "$PAD_CYCLE_THREAD" chat
+  TC_ACTION="draft:$PAD_DRAFT" TC_SHEET=resources TC_TEST_PANEL=agents "$launch" thread "$PAD_CYCLE_THREAD" chat
   pad_sleep "${SETTLE:-10}"
   "$control" /stream "{\"sessionId\":\"$PAD_CYCLE_SESSION\",\"cps\":120,\"seconds\":90}" >/dev/null
   pad_sleep 4

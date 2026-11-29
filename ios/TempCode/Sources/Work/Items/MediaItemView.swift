@@ -72,7 +72,7 @@ private struct Preparing: View {
     var body: some View {
         VStack(spacing: 12) {
             ProgressView()
-            Text("Preparing for the phone").textStep(.meta)
+            Text("Preparing for \(ThisDevice.thePhone)").textStep(.meta)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         // Every two seconds until the host's answer replaces this view: a task runs once per appearance,
@@ -115,10 +115,10 @@ private struct VideoVersionView: View {
     var body: some View {
         // On the open Duo the video stands on the leading page and its comments on the trailing; on a table the video
         // stands above the band and its comments and field lie below (`ReaderSpread`).
-        ReaderSpread {
+        ReaderSpread(companion: .frameNotes) {
             picture
         } with: {
-            comments
+            comments.companionAway()
         } single: { picture, comments in
             VStack(spacing: 0) {
                 picture
@@ -198,43 +198,69 @@ private struct VideoVersionView: View {
                 if notes.isEmpty { Text("No comments").textStep(.meta) }
             }
             if client.work.may(.mediaNote) {
-                // The steer field's shape (AgentDetailScreen): a field on the chrome step and a round send, both 44 pt to touch.
-                let empty = comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                HStack(alignment: .bottom, spacing: 8) {
-                    TextField("Comment at this frame", text: $comment, axis: .vertical)
-                        .font(.body)
-                        .lineLimit(1...4)
-                        .focused($focused)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 7)
-                        .frame(minHeight: Layout.rowHeight)
-                        .background(Surface.card, in: RoundedRectangle.fieldCorner)
-                        .hairlineBorder(RoundedRectangle.fieldCorner)
-                        .accessibilityIdentifier("media-comment")
-                    Button { Task { await post() } } label: {
-                        // The composer's send: a solid `primary` circle with the `primaryInk` glyph, `muted` while off.
-                        let off = empty || posting || player == nil
-                        ZStack {
-                            Circle().fill(off ? Surface.muted : Tint.primary)
-                            Glyph(.arrowUp).foregroundStyle(off ? Ink.muted : Tint.primaryInk)
-                        }
-                        .frame(width: 28, height: 28)
-                        .frame(width: Layout.rowHeight, height: Layout.rowHeight)
-                        .contentShape(Rectangle())
+                if DeskDevice.pad {
+                    // In an iPad's companion column the field sits on the column's ground (`CompanionComposer`).
+                    InCompanionReader { inColumn in
+                        if inColumn { columnFoot } else { pageFoot }
                     }
-                    .buttonStyle(.pressable)
-                    .disabled(empty || posting || player == nil)
-                    .accessibilityLabel("Post")
-                    .accessibilityIdentifier("media-post")
-                }
-                .padding(.horizontal, Layout.textEdge)
-                .padding(.vertical, 8)
-                if let postError {
-                    Text(postError).textStep(.meta, tint: Tint.destructiveText)
-                        .padding(.horizontal, Layout.textEdge)
-                        .padding(.bottom, 8)
+                } else {
+                    pageFoot
                 }
             }
+        }
+    }
+
+    /// The comment field under the notes, as the phone has it.
+    @ViewBuilder
+    private var pageFoot: some View {
+        // The steer field's shape (AgentDetailScreen): a field on the chrome step and a round send, both 44 pt to touch.
+        let empty = comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        HStack(alignment: .bottom, spacing: 8) {
+            TextField("Comment at this frame", text: $comment, axis: .vertical)
+                .font(.body)
+                .lineLimit(1...4)
+                .focused($focused)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .frame(minHeight: Layout.rowHeight)
+                .background(Surface.card, in: RoundedRectangle.fieldCorner)
+                .hairlineBorder(RoundedRectangle.fieldCorner)
+                .accessibilityIdentifier("media-comment")
+            Button { Task { await post() } } label: {
+                // The composer's send: a solid `primary` circle with the `primaryInk` glyph, `muted` while off.
+                let off = empty || posting || player == nil
+                ZStack {
+                    Circle().fill(off ? Surface.muted : Tint.primary)
+                    Glyph(.arrowUp).foregroundStyle(off ? Ink.muted : Tint.primaryInk)
+                }
+                .frame(width: 28, height: 28)
+                .frame(width: Layout.rowHeight, height: Layout.rowHeight)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.pressable)
+            .disabled(empty || posting || player == nil)
+            .accessibilityLabel("Post")
+            .accessibilityIdentifier("media-post")
+        }
+        .padding(.horizontal, Layout.textEdge)
+        .padding(.vertical, 8)
+        if let postError {
+            Text(postError).textStep(.meta, tint: Tint.destructiveText)
+                .padding(.horizontal, Layout.textEdge)
+                .padding(.bottom, 8)
+        }
+    }
+
+    /// The comment field in an iPad's companion column: the kit's field and send on the column's one ground.
+    @ViewBuilder
+    private var columnFoot: some View {
+        CompanionComposer(placeholder: "Comment at this frame", text: $comment, focused: $focused, busy: posting || player == nil, sendLabel: "Post", identifier: "media-post") {
+            Task { await post() }
+        }
+        if let postError {
+            Text(postError).textStep(.meta, tint: Tint.destructiveText)
+                .padding(.horizontal, Layout.textEdge)
+                .padding(.bottom, Layout.rowVertical)
         }
     }
 
@@ -300,7 +326,11 @@ private struct VideoVersionView: View {
     }
 }
 
-/// A picture from its Deep Zoom tiles at a level no wider than the screen needs, pinch to zoom.
+/// A picture from its Deep Zoom tiles at a level no wider than the screen needs, pinch to zoom. Off the desk it is
+/// drawn and pinched exactly as it always was: the screen's width times the zoom, each pinch from 1. In the desk the
+/// zoom reads the picture's own viewport (`PictureZoom`), so beside the list or a companion it fills the room it has;
+/// a pinch there goes on from the last, keeps the point under the fingers where it was, and never scrolls past the
+/// picture.
 private struct PictureView: View {
     let client: EnvironmentClient
     let itemId: String
@@ -308,13 +338,14 @@ private struct PictureView: View {
     let grid: TileGrid
     let tile: Int
     let overlap: Int
+    @Environment(\.shellFrame) private var frame
     @State private var image: UIImage?
     @State private var failure: String?
     @State private var zoom: CGFloat = 1
 
     var body: some View {
         Group {
-            if let image {
+            if let image, !(DeskDevice.pad && frame.isDesk) {
                 ScrollView([.horizontal, .vertical]) {
                     Image(uiImage: image)
                         .resizable()
@@ -322,6 +353,8 @@ private struct PictureView: View {
                         .frame(width: UIScreen.main.bounds.width * zoom)
                 }
                 .gesture(MagnifyGesture().onChanged { zoom = min(4, max(1, $0.magnification)) })
+            } else if let image {
+                DeskPicture(image: image)
             } else if let failure {
                 EmptyState("Can’t Show This", icon: .exclamationmarkTriangle, detail: failure)
             } else {
@@ -352,6 +385,75 @@ private struct PictureView: View {
                 piece.draw(at: CGPoint(x: origin.x - (origin.x > 0 ? CGFloat(overlap) : 0), y: origin.y - (origin.y > 0 ? CGFloat(overlap) : 0)))
             }
         }
+    }
+}
+
+/// A picture in an iPad's desk: the zoom reads its own viewport (`PictureZoom`), a pinch goes on from the last, keeps
+/// the point under the fingers where it was, and never scrolls past the picture. Its state lives here alone, so a
+/// phone's and the Duo's picture hold none of it.
+private struct DeskPicture: View {
+    let image: UIImage
+    @State private var zoom: CGFloat = 1
+    /// The zoom the pinch under way started from; nil between pinches.
+    @State private var pinchFrom: CGFloat?
+    @State private var scroll = PictureScroll()
+    @State private var position = ScrollPosition(edge: .top)
+
+    var body: some View {
+        GeometryReader { proxy in
+            ScrollView([.horizontal, .vertical]) {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: PictureZoom.width(viewport: proxy.size.width, zoom: zoom))
+            }
+            .scrollPosition($position)
+            .onScrollGeometryChange(for: PictureScroll.self) { PictureScroll($0) } action: { _, now in scroll = now }
+            .gesture(
+                MagnifyGesture()
+                    .onChanged { value in pinch(value, image: image.size, width: proxy.size.width) }
+                    .onEnded { _ in pinchFrom = nil }
+            )
+        }
+    }
+
+    /// One step of a pinch: the zoom from where it started, the scroll moved so the picture's point under the fingers
+    /// stays there.
+    private func pinch(_ value: MagnifyGesture.Value, image: CGSize, width: CGFloat) {
+        let from = pinchFrom ?? zoom
+        if pinchFrom == nil { pinchFrom = zoom }
+        let next = PictureZoom.zoom(from: from, magnification: value.magnification)
+        guard next != zoom, image.width > 0 else { return }
+        let drawn = PictureZoom.width(viewport: width, zoom: next)
+        let content = CGSize(width: drawn, height: drawn * image.height / image.width)
+        let anchor = CGPoint(x: value.startLocation.x - scroll.inset.x, y: value.startLocation.y - scroll.inset.y)
+        let target = PictureZoom.offset(scroll.offset, anchor: anchor, from: zoom, to: next, content: content, viewport: scroll.viewport)
+        var quiet = Transaction()
+        quiet.disablesAnimations = true
+        withTransaction(quiet) {
+            zoom = next
+            position.scrollTo(point: target)
+        }
+    }
+
+}
+
+/// Where a picture's scroll stands: its offset from the picture's top leading corner, the size of what shows, and
+/// the scroll's own insets (a pinch's place is read in the scroll's frame, which they are part of).
+private nonisolated struct PictureScroll: Equatable {
+    var offset: CGPoint = .zero
+    var viewport: CGSize = .zero
+    var inset: CGPoint = .zero
+
+    init() {}
+
+    init(_ geometry: ScrollGeometry) {
+        let insets = geometry.contentInsets
+        offset = CGPoint(x: geometry.contentOffset.x + insets.leading, y: geometry.contentOffset.y + insets.top)
+        viewport = CGSize(
+            width: max(0, geometry.containerSize.width - insets.leading - insets.trailing),
+            height: max(0, geometry.containerSize.height - insets.top - insets.bottom))
+        inset = CGPoint(x: insets.leading, y: insets.top)
     }
 }
 

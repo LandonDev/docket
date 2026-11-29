@@ -65,6 +65,7 @@ struct OutboxItemScreen: View {
         if OutboxPick.isSummary(environmentId: environmentId, ref: refKey) {
             // The open Duo's detail while he selects: the one summary of his ticks.
             OutboxSummary(inSheet: false)
+                .pageMeasure(.page)
                 .task { if !OutboxSelecting.shared.on { navigator.detailRoot = nil } }
         } else {
             itemBody
@@ -84,6 +85,7 @@ struct OutboxItemScreen: View {
                 content(item, client: client)
             } else if let kept {
                 KeptItemView(row: kept, error: loadError, retry: { await load() })
+                    .pageMeasure(.page, in: .scrollView)
             } else if let loadError {
                 // On a paired host the read can be tried again, as other Work item pages offer; with no host there is nothing to retry.
                 EmptyState("Can’t Open This", icon: .exclamationmarkTriangle, detail: loadError) {
@@ -304,6 +306,8 @@ struct OutboxItemScreen: View {
                 }
             }
         }
+        // The page and its bar at the measure; the sheets it opens never read at it.
+        .pageMeasure(.page, in: .scrollView)
         .sheet(isPresented: $editing) {
             OutboxEditSheet(item: item, client: client)
         }

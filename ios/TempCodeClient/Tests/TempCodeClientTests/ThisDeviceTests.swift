@@ -22,15 +22,34 @@ import Testing
         #expect(ThisDevice.biometry(.none) == "your passcode")
     }
 
-    // The one test that sets the kind, so no other reads it mid-change; it puts the phone back.
-    @Test func `unset it answers the phone's words, and once set the device's`() {
-        #expect(ThisDevice.kind == .phone)
-        #expect(ThisDevice.thisDevice == "this iPhone")
-        ThisDevice.set(.pad)
-        defer { ThisDevice.set(.phone) }
-        #expect(ThisDevice.kind == .pad)
-        #expect(ThisDevice.thisDevice == "this iPad")
-        #expect(ThisDevice.thisPhone == "this iPad")
-        #expect(ThisDevice.name == "iPad")
+    @Test func `a store answers the phone's kind until it is set`() {
+        let store = ThisDevice.Store()
+        #expect(store.kind == .phone)
+        store.set(.pad)
+        #expect(store.kind == .pad)
+    }
+
+    @Test func `unset, the app's kind is the phone's; a task's forced kind wins over it`() {
+        ThisDevice.$forced.withValue(nil) { #expect(ThisDevice.thisDevice == "this iPhone") }
+        ThisDevice.$forced.withValue(.pad) {
+            #expect(ThisDevice.kind == .pad)
+            #expect(ThisDevice.thisDevice == "this iPad")
+            #expect(ThisDevice.thisPhone == "this iPad")
+            #expect(ThisDevice.name == "iPad")
+            #expect(ThisDevice.thePhone == "the iPad")
+        }
+    }
+
+    @Test func `a sentence opens with the words capitalised`() {
+        ThisDevice.$forced.withValue(.phone) {
+            #expect(ThisDevice.Opening.thisPhone == "This phone")
+            #expect(ThisDevice.Opening.thisDevice == "This iPhone")
+            #expect(ThisDevice.Opening.thePhone == "The phone")
+        }
+        ThisDevice.$forced.withValue(.pad) {
+            #expect(ThisDevice.Opening.thisPhone == "This iPad")
+            #expect(ThisDevice.Opening.thisDevice == "This iPad")
+            #expect(ThisDevice.Opening.thePhone == "The iPad")
+        }
     }
 }

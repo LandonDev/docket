@@ -98,12 +98,12 @@ public final class Receipt {
     public static let noHost = "No host with a job for receipts answered."
     public static let noReader = "No host read the receipt in time."
     public static let partial = "The host has only part of the scan. Save again."
-    public static let gone = "The scan is no longer on this iPhone."
+    public static var gone: String { "The scan is no longer on \(ThisDevice.thisDevice)." }
     /// The camera's scan could not be written to this phone; it is held in memory until a try succeeds.
-    public static let notKept = "This iPhone could not keep the scan."
+    public static var notKept: String { "\(ThisDevice.Opening.thisDevice) could not keep the scan." }
 
     /// The line for a receipt pinned to a host that does not answer.
-    public static func noAnswer(from job: String) -> String { "\(job)'s host did not answer. The receipt is kept on this phone." }
+    public static func noAnswer(from job: String) -> String { "\(job)'s host did not answer. The receipt is kept on \(ThisDevice.thisPhone)." }
     /// The host answered `dropped`: he discarded this one on the desktop.
     public static let discardedOnDesktop = "This receipt was discarded on the desktop."
 

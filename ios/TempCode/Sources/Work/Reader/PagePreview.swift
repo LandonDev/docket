@@ -33,7 +33,7 @@ struct PagePreview: View {
         .background(Surface.sidebar)
         .navigationTitle("Page Preview")
         .tcTitle("Page Preview")
-        .toolbar(.hidden, for: .tabBar)
+        .tabBarChrome(hidden: true)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Print", icon: .printer) { if let pages { Self.print(pages, name: item.title) } }

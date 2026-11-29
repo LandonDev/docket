@@ -7,7 +7,7 @@ import Testing
 @Suite struct DeskKeysTests {
     private typealias Act = DeskKey.Act
 
-    private func key(_ act: Act, _ flags: DeskKeys.Flags = .init()) -> String? { DeskKeys.row(act, flags).key?.text }
+    private func key(_ act: Act, _ flags: DeskKeys.Flags = .asWritten) -> String? { DeskKeys.row(act, flags).key?.text }
 
     // MARK: - the table
 
@@ -33,10 +33,11 @@ import Testing
             (.listUp, nil, "↑", nil), (.listDown, nil, "↓", nil), (.listOpen, nil, "↩", nil),
             (.send, nil, "↩", nil), (.newLine, nil, "⇧↩", nil),
         ]
-        #expect(DeskKeys.table().map(\.id) == expected.map(\.0))
+        #expect(DeskKeys.table(.asWritten).map(\.id) == expected.map(\.0))
+        #expect(DeskKeys.table(.asWritten) == DeskKeys.rows)
         #expect(Set(DeskKeys.table().map(\.id)) == Set(Act.allCases))
         for (act, menu, first, second) in expected {
-            let row = DeskKeys.row(act)
+            let row = DeskKeys.row(act, .asWritten)
             #expect(row.menu == menu, "\(act)")
             #expect(row.key?.text == first, "\(act)")
             #expect(row.second?.text == second, "\(act)")
@@ -44,7 +45,7 @@ import Testing
     }
 
     @Test func `the menus hold the shell's acts; the list helper and the composer bind their own`() {
-        for row in DeskKeys.table() {
+        for row in DeskKeys.table(.asWritten) {
             switch row.id {
             case .listUp, .listDown, .listOpen: #expect(row.handler == .list && row.menu == nil)
             case .send, .newLine: #expect(row.handler == .composer && row.menu == nil)
@@ -54,13 +55,13 @@ import Testing
     }
 
     @Test func `no row has ⌘W, which is the system's`() {
-        for flags in [DeskKeys.Flags(), DeskKeys.Flags(settingsKey: false, returnSends: false)] {
+        for flags in [DeskKeys.Flags.asWritten, DeskKeys.Flags(settingsKey: false, returnSends: false)] {
             #expect(!DeskKeys.table(flags).flatMap(\.keys).contains("⌘W"))
         }
     }
 
     @Test func `no key is bound twice in one scope, under either flag`() {
-        for flags in [DeskKeys.Flags(), DeskKeys.Flags(settingsKey: false, returnSends: false)] {
+        for flags in [DeskKeys.Flags.asWritten, DeskKeys.Flags(settingsKey: false, returnSends: false)] {
             for handler in [DeskKey.Handler.menu, .list, .composer] {
                 let keys = DeskKeys.table(flags).filter { $0.handler == handler }.flatMap(\.keys)
                 #expect(Set(keys).count == keys.count, "\(handler)")
@@ -74,7 +75,7 @@ import Testing
     }
 
     @Test func `no menu key collides with a screen's own but ⌘N, which Files keeps while it is in front`() {
-        for flags in [DeskKeys.Flags(), DeskKeys.Flags(settingsKey: false, returnSends: false)] {
+        for flags in [DeskKeys.Flags.asWritten, DeskKeys.Flags(settingsKey: false, returnSends: false)] {
             let menuKeys = DeskKeys.table(flags).filter { $0.handler == .menu }
             for existing in DeskKeys.existing {
                 let clashes = menuKeys.filter { $0.keys.contains(existing.key) }.map(\.id)
@@ -88,7 +89,7 @@ import Testing
     }
 
     @Test func `every key in the table reads back as it is written`() {
-        for key in DeskKeys.table().flatMap(\.keys) + DeskKeys.table(.init(settingsKey: false, returnSends: false)).flatMap(\.keys) {
+        for key in DeskKeys.table(.asWritten).flatMap(\.keys) + DeskKeys.table(.init(settingsKey: false, returnSends: false)).flatMap(\.keys) {
             #expect(KeyCombo(parsing: key.text) == key)
         }
         #expect(KeyCombo(parsing: "⌃⇧Tab") == KeyCombo(.tab, [.control, .shift]))
@@ -99,16 +100,24 @@ import Testing
 
     // MARK: - the spike's flags
 
-    @Test func `with settingsKey off, Settings sits in the Go menu with no key`() {
+    @Test func `settingsKey is on, and with it off Settings sits in the Go menu with no key`() {
+        // The key run proved the app's ⌘, opens Docket's Settings ahead of the system's.
         #expect(DeskKeys.Flags().settingsKey)
+        #expect(DeskKeys.Flags.asWritten.settingsKey)
         let off = DeskKeys.row(.settings, .init(settingsKey: false))
         #expect(off.menu == .go)
         #expect(off.key == nil)
+        #expect(DeskKeys.row(.settings, .asWritten).menu == .app)
+        // With no flags named the table is the shipped one: Settings in the app menu on ⌘,, ⌘Return to send.
         #expect(DeskKeys.row(.settings).menu == .app)
+        #expect(DeskKeys.row(.settings).key?.text == "⌘,")
+        #expect(DeskKeys.row(.send).key?.text == "⌘↩")
     }
 
     @Test func `with returnSends off, ⌘Return sends and Return is the system's`() {
-        #expect(DeskKeys.Flags().returnSends)
+        // The spike's decision 4: off until a hardware Return and marked text are proven in the composer.
+        #expect(!DeskKeys.Flags().returnSends)
+        #expect(DeskKeys.Flags.asWritten.returnSends)
         let off = DeskKeys.Flags(returnSends: false)
         #expect(key(.send, off) == "⌘↩")
         #expect(key(.newLine, off) == nil)
@@ -125,7 +134,7 @@ import Testing
 
     @Test func `a sheet hears a key before anything else`() {
         let all = DeskKeyContext(sheetUp: true, fieldHasKeys: true, hostedEditorHasKeys: true, searchFieldFocused: true, mentionListOpen: true, softwareKeyboardUp: true, filesInFront: true)
-        for act in Act.allCases where DeskKeys.row(act).key != nil {
+        for act in Act.allCases where DeskKeys.row(act, .asWritten).key != nil {
             #expect(DeskKeys.hearer(of: act, in: all) == .sheet, "\(act)")
         }
     }

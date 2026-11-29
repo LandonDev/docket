@@ -55,6 +55,9 @@
  *                                 `workTools: [{ sessionId, tool, args }]` runs Work tools as that thread's bridge runs them
  *                                 (`app.workCall` on this host's own socket with the thread's tokens), answering `{ ran }` (PF2's review seeds)
  *   POST /resources/remove { sessionId } → removes the thread's live resources; answers { results }
+ *   POST /pad { inbox: 'healthy' | 'faults' }  → the pad set's Inbox (scripts/lib/ios-pad-seeds.ts): faults writes this
+ *                                 host's own GitHub faults (unreachable, a read error per repository), healthy the
+ *                                 seeded snapshot back; the startup snapshot is healthy either way
  *   POST /presence { environmentId, screen?, power? }  → flips a relayed host's screen or power (the relay seed)
  *   POST /hold { seconds }      → the host goes down for that long: every remote socket dropped and every
  *                                 upgrade refused until it ends (a draft opened while its host is away)
@@ -63,6 +66,10 @@
  *
  * TC_TEST_WORK_SERVICE=1 runs the Work service in this process (the work set: history and a form's answers
  * call it), as the app's utility process would; its hosted pages are not served.
+ *
+ * TC_TEST_PAD_SEEDS=1 (the pad set, scripts/ios-sim-proof-local.ts) adds what only that set's rows need: a second
+ * turn of edits on "Why does the gateway refuse http for Codex?" (scripts/lib/ios-pad-seeds.ts). Every other set
+ * runs without it, so their seeds are as they were.
  *
  * TC_TEST_NO_HARNESS=1 swaps every built-in driver for an idle in-process
  * handle (no CLI is spawned at a create's eager boot or a send), for a run
@@ -121,8 +128,17 @@ import {
   withShellLog,
   computerAwayRows,
   computerConfirmRows,
-  computerHeldRows
+  computerHeldRows,
+  answer,
+  edit,
+  read,
+  shell,
+  status,
+  think,
+  todos
 } from './lib/ios-seeds'
+import { CONFIG_LOADER, DARK_MODE, ORCHESTRATION, SLOW_QUERY, gatewayEditRows, isPadInbox, padInbox } from './lib/ios-pad-seeds'
+import type { GithubInboxRepo } from '../src/shared/contract-github'
 import { openDb, Store } from '../src/main/server/db'
 import { DatabaseSync } from 'node:sqlite'
 import { runAddonChild } from '../src/main/server/addons/addonChild'
@@ -644,17 +660,8 @@ server.registry.append('ios-question', { type: 'status', status: 'waiting', deta
 // running chat whose transcript holds inline code in prose, a settled group
 // of reads and a search (its table), and a live call under the working
 // line, so the slot's timer shows above the composer too.
-await make('ios-dynamic-type', { projectId: project.id, threadType: 'chat', title: 'Read the config loader' })
-server.registry.append('ios-dynamic-type', { type: 'user-text', text: 'Why does the loader skip `config.local.json`?' })
-server.registry.append('ios-dynamic-type', { type: 'status', status: 'running' })
-for (const [callId, file] of [['dt1', 'src/config/loader.ts'], ['dt2', 'src/config/paths.ts'], ['dt3', 'src/config/merge.ts']] as const) {
-  server.registry.append('ios-dynamic-type', { type: 'tool-call', callId, name: 'Read', input: { file_path: file } })
-  server.registry.append('ios-dynamic-type', { type: 'tool-result', callId, output: 'export {}', isError: false })
-}
-server.registry.append('ios-dynamic-type', { type: 'tool-call', callId: 'dt4', name: 'Grep', input: { pattern: 'local.json', path: 'src' } })
-server.registry.append('ios-dynamic-type', { type: 'tool-result', callId: 'dt4', output: 'src/config/paths.ts:12', isError: false })
-server.registry.append('ios-dynamic-type', { type: 'assistant-text', text: 'The loader reads `paths.local` only when `NODE_ENV` is `development`, so a test run never sees `config.local.json`.', delta: false, msgId: 'dt-m1', blockIndex: 0 })
-server.registry.append('ios-dynamic-type', { type: 'tool-call', callId: 'dt5', name: 'Bash', input: { command: 'bun test src/config', description: 'Run the config tests' } })
+await make(CONFIG_LOADER.id, { projectId: project.id, threadType: CONFIG_LOADER.threadType, title: CONFIG_LOADER.title })
+for (const row of CONFIG_LOADER.rows) server.registry.append(CONFIG_LOADER.id, row)
 
 // A running implementation with tasks, and an orchestration fleet with a working explorer and a settled reviewer.
 await make('ios-running', { projectId: project.id, threadType: 'implementation', title: 'Add the billing export' })
@@ -690,15 +697,12 @@ server.registry.append(THREAD_CROSS_HOST, { type: 'agent-spawned', childSessionI
 server.registry.append(THREAD_CROSS_HOST, { type: 'agent-spawned', childSessionId: 'ios-ghost-child', environmentId: 'env_' + 'a'.repeat(22) })
 
 // The thread screen's frame: a chat root with subagents, for the toolbar's agents button.
-await make('ios-chat-agents', { projectId: project.id, threadType: 'chat', title: 'Find the slow query' })
-server.registry.append('ios-chat-agents', { type: 'user-text', text: 'Find the query that slows the dashboard down' })
-server.registry.append('ios-chat-agents', { type: 'status', status: 'running' })
-await make('ios-chat-agents-explorer', { parentId: 'ios-chat-agents', projectId: project.id, agentType: 'explorer', title: 'Profile the dashboard queries' })
-server.registry.append('ios-chat-agents-explorer', { type: 'user-text', text: 'Profile the dashboard queries' })
-server.registry.append('ios-chat-agents-explorer', { type: 'status', status: 'running' })
-server.registry.append('ios-chat-agents-explorer', { type: 'tool-call', callId: 'q1', name: 'Read', input: { file_path: 'src/dashboard/queries.ts' } })
-await make('ios-chat-agents-reviewer', { parentId: 'ios-chat-agents', projectId: project.id, agentType: 'reviewer', model: 'claude-opus-5-5', title: 'Check the index plan' })
-say('ios-chat-agents-reviewer', 'Check the index plan', 'The composite index covers it.')
+await make(SLOW_QUERY.id, { projectId: project.id, threadType: SLOW_QUERY.threadType, title: SLOW_QUERY.title })
+for (const row of SLOW_QUERY.rows) server.registry.append(SLOW_QUERY.id, row)
+for (const child of SLOW_QUERY.children) {
+  await make(child.id, { parentId: SLOW_QUERY.id, projectId: project.id, agentType: child.agentType, ...(child.model ? { model: child.model } : {}), title: child.title })
+  for (const row of child.rows) server.registry.append(child.id, row)
+}
 
 // Chats: one in the workspace with no project, one outside every workspace; a thread in the archived project.
 await make('ios-chat-workspace', { workspaceId: workspace.id, threadType: 'chat', title: 'Why is the build slow?' })
@@ -738,87 +742,15 @@ server.notes.upsert({ id: 'ios-note-gateway', title: 'Gateway notes', body: 'the
 const at = (id: string, events: AgentEvent[]): void => {
   for (const event of events) server.registry.append(id, event)
 }
-const todos = (callId: string, list: [string, 'pending' | 'in_progress' | 'completed'][]): AgentEvent => ({
-  type: 'tool-call',
-  callId,
-  name: 'TodoWrite',
-  input: { todos: list.map(([content, status]) => ({ content, status })) }
-})
-const edit = (callId: string, path: string, additions: number, deletions: number, lines: { kind: 'add' | 'del' | 'context'; text: string; number?: number }[]): AgentEvent[] => [
-  {
-    type: 'tool-call',
-    callId,
-    name: 'Edit',
-    input: { file_path: path, old_string: lines.filter((l) => l.kind !== 'add').map((l) => l.text).join('\n'), new_string: lines.filter((l) => l.kind !== 'del').map((l) => l.text).join('\n') },
-    preview: { kind: 'write', path, fileName: path.split('/').pop(), additions, deletions, lines }
-  },
-  { type: 'tool-result', callId, output: `The file ${path} has been updated.`, isError: false }
-]
-const read = (callId: string, path: string, output = 'export const theme = "light"\n'): AgentEvent[] => [
-  { type: 'tool-call', callId, name: 'Read', input: { file_path: path }, preview: { kind: 'read', path, fileName: path.split('/').pop() } },
-  { type: 'tool-result', callId, output, isError: false }
-]
-const shell = (callId: string, command: string, output: string, isError = false): AgentEvent[] => [
-  { type: 'tool-call', callId, name: 'Bash', input: { command, description: command }, preview: { kind: 'shell', title: command } },
-  { type: 'tool-result', callId, output, isError }
-]
-const answer = (msgId: string, text: string): AgentEvent => ({ type: 'assistant-text', text, delta: false, msgId, blockIndex: 0 })
-const think = (msgId: string, text: string): AgentEvent[] => [
-  { type: 'thinking', text: text.slice(0, 12), delta: true, msgId, blockIndex: 0 },
-  { type: 'thinking', text, delta: false, msgId, blockIndex: 0 }
-]
-const status = (s: 'idle' | 'running' | 'waiting'): AgentEvent => ({ type: 'status', status: s })
+// The row builders (todos, edit, read, shell, answer, think, status) are scripts/lib/ios-seeds.ts's.
 
 const makeTyped = async (id: string, threadType: 'chat' | 'planning' | 'project-plan' | 'implementation' | 'orchestration' | 'research', title: string, extra: Record<string, unknown> = {}) =>
   server.registry.create({ id, provider: 'claude', model: 'claude-sonnet-5-5', reasoning: 'medium', agentType: 'implementer', permission: 'edits', projectId: project.id, threadType, title, ...extra })
 
 // Implementation: two passes, todos in every status, edits with stats, an undecided approval, a closing report.
 export const THREAD_IMPL = 'ios-impl'
-await makeTyped(THREAD_IMPL, 'implementation', 'Add dark mode to the settings screen')
-at(THREAD_IMPL, [
-  { type: 'user-text', text: 'Add dark mode to the settings screen. Follow the theme tokens in src/settings/Theme.ts.', model: 'claude-sonnet-5-5', reasoning: 'medium', newPass: true },
-  ...think('i1', 'The theme file holds the tokens; the view reads them through a hook. Three steps: tokens, the toggle, tests.'),
-  todos('t1', [['Add the dark palette to Theme.ts', 'in_progress'], ['Wire the toggle in SettingsView', 'pending'], ['Run the settings tests', 'pending']]),
-  ...read('r1', 'src/settings/Theme.ts', 'export const light = { bg: "#fff", fg: "#111" }\nexport const theme = light\n'),
-  ...edit('e1', 'src/settings/Theme.ts', 12, 3, [
-    { kind: 'context', number: 1, text: 'export const light = { bg: "#fff", fg: "#111" }' },
-    { kind: 'add', number: 2, text: 'export const dark = { bg: "#000", fg: "#eee" }' },
-    { kind: 'del', number: 3, text: 'export const theme = light' },
-    { kind: 'add', number: 3, text: 'export const theme = (mode: "light" | "dark") => (mode === "dark" ? dark : light)' }
-  ]),
-  answer('i2', 'The palette is in. Now the toggle.'),
-  todos('t2', [['Add the dark palette to Theme.ts', 'completed'], ['Wire the toggle in SettingsView', 'in_progress'], ['Run the settings tests', 'pending']]),
-  ...read('r2', 'src/settings/SettingsView.tsx'),
-  ...edit('e2', 'src/settings/SettingsView.tsx', 24, 8, [
-    { kind: 'context', number: 40, text: '  return (' },
-    { kind: 'del', number: 41, text: '    <Section title="Appearance" />' },
-    { kind: 'add', number: 41, text: '    <Section title="Appearance">' },
-    { kind: 'add', number: 42, text: '      <Toggle label="Dark mode" value={mode === "dark"} onChange={toggle} />' },
-    { kind: 'add', number: 43, text: '    </Section>' }
-  ]),
-  ...edit('e3', 'src/settings/SettingsView.tsx', 2, 0, [
-    { kind: 'add', number: 1, text: 'import { Toggle } from "../ui/Toggle"' },
-    { kind: 'add', number: 2, text: 'import { useTheme } from "./useTheme"' }
-  ]),
-  todos('t3', [['Add the dark palette to Theme.ts', 'completed'], ['Wire the toggle in SettingsView', 'completed'], ['Run the settings tests', 'in_progress']]),
-  ...shell('s1', 'bun test src/settings', ' ✓ settings (4 tests) 120ms\n\n 4 pass\n 0 fail\n'),
-  todos('t4', [['Add the dark palette to Theme.ts', 'completed'], ['Wire the toggle in SettingsView', 'completed'], ['Run the settings tests', 'completed']]),
-  answer('i3', 'Dark mode is in.\n\n- `Theme.ts` exports a `dark` palette and `theme(mode)`\n- `SettingsView` shows the toggle under **Appearance**\n- the four settings tests pass\n\nNothing else changed.'),
-  { type: 'turn-complete', costUsd: 0.42, inputTokens: 18_400, outputTokens: 2_100 },
-  // The pass landed through merge_branch: the gate run and the review verdict, the board's landing rows.
-  { type: 'notice', kind: 'gate', message: 'Typecheck passed on ios/dark-mode', gate: { step: 'typecheck', branch: 'ios/dark-mode', ok: true, log: '$ bun run typecheck\n✓ typecheck 14s', at: Date.now() - 90_000 } },
-  { type: 'notice', kind: 'review', message: 'Reviewed by GPT-6.1 Sol: no blocking findings (1 minor)', review: { runId: 'r1', reviewerId: 'ios-impl-review', provider: 'codex', model: 'gpt-6.1-sol', outcome: 'pass', branch: 'ios/dark-mode', target: 'master', blocking: [], minor: [{ file: 'src/settings/Theme.ts', line: 3, summary: 'The mode parameter is untyped at the call site', failure_scenario: 'A caller passes "Dark" and gets the light theme', verdict: 'PLAUSIBLE' }], merged: true, pushed: true, minutes: 2.4 } },
-  status('idle'),
-  { type: 'user-text', text: 'Also add a "System" option that follows the OS.', newPass: true },
-  todos('t5', [['Add the system option to the theme hook', 'in_progress'], ['Cover it in the settings tests', 'pending']]),
-  ...edit('e4', 'src/settings/useTheme.ts', 6, 1, [
-    { kind: 'del', number: 3, text: 'type Mode = "light" | "dark"' },
-    { kind: 'add', number: 3, text: 'type Mode = "light" | "dark" | "system"' },
-    { kind: 'add', number: 4, text: 'const system = () => (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")' }
-  ]),
-  { type: 'approval-request', requestId: 'ap1', toolName: 'Bash', title: 'bun run build', input: { command: 'bun run build' } },
-  status('waiting')
-])
+await makeTyped(THREAD_IMPL, DARK_MODE.threadType, DARK_MODE.title)
+at(THREAD_IMPL, DARK_MODE.rows())
 
 // The reviewer the review notice names, a settled child; the Reviewer pill pushes to it.
 await make('ios-impl-review', { parentId: THREAD_IMPL, projectId: project.id, agentType: 'reviewer', provider: 'codex', model: 'gpt-6.1-sol', title: 'Review: ios/dark-mode → master' })
@@ -1020,36 +952,13 @@ server.store.setSetting(`projectPlan.pinned:${project.id}`, '1')
 
 // Orchestration: three agents in different states.
 export const THREAD_ORCH = 'ios-orch'
-await makeTyped(THREAD_ORCH, 'orchestration', 'Ship the iOS thread screens')
-at(THREAD_ORCH, [
-  { type: 'user-text', text: 'Build the shell and the thread screens in parallel, then have a reviewer read both.', newPass: true },
-  answer('o1', 'Spawning three agents: the shell, the screens, and a reviewer once both land.'),
-  { type: 'tool-call', callId: 'sp1', name: 'mcp__orchestrator__spawn_agent', input: { agents: [{ task: 'Build the shell' }, { task: 'Build the thread screens' }, { task: 'Review both' }] } }
-])
+await makeTyped(THREAD_ORCH, ORCHESTRATION.threadType, ORCHESTRATION.title)
+at(THREAD_ORCH, ORCHESTRATION.opening)
 const agent = async (id: string, agentType: 'implementer' | 'reviewer' | 'explorer', title: string, events: AgentEvent[]) => {
   await server.registry.create({ id, parentId: THREAD_ORCH, provider: agentType === 'reviewer' ? 'codex' : 'claude', model: agentType === 'reviewer' ? 'gpt-6-astra' : 'claude-opus-5-5', reasoning: 'high', agentType, permission: 'edits', projectId: project.id, title })
   at(id, events)
 }
-await agent('ios-orch-a1', 'implementer', 'Build the shell', [
-  { type: 'user-text', text: 'Build the shell: Home, Inbox, Search, Settings.' },
-  todos('a1t', [['Design tokens', 'completed'], ['Home', 'in_progress'], ['Inbox and Search', 'pending']]),
-  ...edit('a1e', 'ios/TempCode/Sources/Shell/HomeView.swift', 140, 0, [{ kind: 'add', number: 1, text: 'import SwiftUI' }]),
-  { type: 'tool-call', callId: 'a1b', name: 'Bash', input: { command: 'xcodebuild build -scheme TempCode' }, preview: { kind: 'shell', title: 'xcodebuild build -scheme TempCode' } },
-  status('running')
-])
-await agent('ios-orch-a2', 'reviewer', 'Review the fold', [
-  { type: 'user-text', text: 'Review the fold against the desktop rules.' },
-  ...read('a2r', 'ios/TempCodeClient/Sources/TempCodeClient/Rendering/ThreadFold.swift'),
-  { type: 'approval-request', requestId: 'a2ap', toolName: 'Bash', title: 'rm -rf ios/TempCodeClient/.build', input: { command: 'rm -rf ios/TempCodeClient/.build' } },
-  status('waiting')
-])
-await agent('ios-orch-a3', 'explorer', 'Find the row sizes', [
-  { type: 'user-text', text: 'Find the row sizes the desktop uses.' },
-  ...read('a3r', 'src/renderer/src/surfaces/threads/bits.tsx'),
-  answer('a3s', 'Rows are 44 pt minimum; the status dot is 6 px.'),
-  { type: 'turn-complete', costUsd: 0.03 },
-  status('idle')
-])
+for (const a of ORCHESTRATION.agents) await agent(a.id, a.agentType, a.title, a.rows)
 // TC_TEST_FLEET=large: nine more children, so the phone's list reads as four groups
 // (Running, Waiting, Queued, Done) with twelve agents. Off by default.
 if (process.env.TC_TEST_FLEET === 'large') {
@@ -1074,15 +983,7 @@ if (process.env.TC_TEST_FLEET === 'large') {
     }
   }
 }
-at(THREAD_ORCH, [
-  // The host stamps each child on the call that spawned it: one step per child.
-  { type: 'agent-spawned', childSessionId: 'ios-orch-a1' },
-  { type: 'agent-spawned', childSessionId: 'ios-orch-a2' },
-  { type: 'agent-spawned', childSessionId: 'ios-orch-a3' },
-  { type: 'tool-result', callId: 'sp1', output: 'Spawned 3 agents', isError: false },
-  { type: 'tool-call', callId: 'w1', name: 'mcp__orchestrator__wait_for_agent', input: { agentIds: ['ios-orch-a1', 'ios-orch-a2', 'ios-orch-a3'], mode: 'all' } },
-  status('running')
-])
+at(THREAD_ORCH, ORCHESTRATION.spawned)
 
 // Research: a report with two angles.
 export const THREAD_RESEARCH = 'ios-research'
@@ -1204,6 +1105,8 @@ at(THREAD_CHAT, [
   { type: 'turn-complete', costUsd: 0.09, inputTokens: 9_000, outputTokens: 800 },
   status('idle')
 ])
+// The pad set alone (TC_TEST_PAD_SEEDS=1): a second turn that edits four files, one twice, for the panel's Changes.
+if (process.env.TC_TEST_PAD_SEEDS === '1') at(THREAD_CHAT, gatewayEditRows())
 
 // The glide proof's thread (ios-sim-proof.sh `glide_set`): eight turns of
 // prose around a group of four reads, so a multi-step group is on screen at
@@ -1751,7 +1654,8 @@ const inboxItem = (
   ...over
 })
 export const INBOX_PR = 412
-server.store.putGithubInboxRepo({
+// The two repositories' snapshot rows, kept: `POST /pad {"inbox": "healthy"}` writes them back as they are here.
+const inboxRepos: GithubInboxRepo[] = [{
   repo: 'landon/temp-code',
   fetchedAt: inboxNow,
   error: null,
@@ -1764,8 +1668,7 @@ server.store.putGithubInboxRepo({
     inboxItem({ kind: 'issue', repo: 'landon/temp-code', number: 396, title: 'Search results lose their quoted row after a reconnect', updatedAt: agoIso(60 * 30), author: person('tobias-r', 9919), labels: [{ name: 'bug', color: 'd73a4a' }] }),
     inboxItem({ kind: 'pr', repo: 'landon/temp-code', number: 390, title: 'Thread header keeps its host after a relaunch', updatedAt: agoIso(60 * 52), state: 'merged', author: person('landon', 1), headRefName: 'host-chip', baseRefName: 'master', checks: 'SUCCESS' })
   ]
-})
-server.store.putGithubInboxRepo({
+}, {
   repo: 'landon/cosmic-web',
   fetchedAt: inboxNow,
   error: null,
@@ -1773,7 +1676,8 @@ server.store.putGithubInboxRepo({
     inboxItem({ kind: 'issue', repo: 'landon/cosmic-web', number: 88, title: 'Billing page: the invoice table overflows on a phone', updatedAt: agoIso(60 * 9), author: person('anika', 7712), labels: [{ name: 'design', color: 'c5def5' }] }),
     inboxItem({ kind: 'pr', repo: 'landon/cosmic-web', number: 86, title: 'Stats: ClickHouse rollups for the raid timeline', updatedAt: agoIso(60 * 24 * 3), state: 'closed', author: person('tobias-r', 9919), headRefName: 'stats-rollups', baseRefName: 'main', checks: 'SUCCESS' })
   ]
-})
+}]
+for (const row of inboxRepos) server.store.putGithubInboxRepo(row)
 server.store.setSetting('github.inbox.viewer', 'landon')
 server.store.setSetting('github.inbox.fetchedAt', String(inboxNow))
 
@@ -2446,6 +2350,15 @@ const control = createServer((req, res) => {
       case '/resources/remove': {
         const results = await server.resources.remove(String(body.sessionId ?? THREAD_RESOURCES))
         return answer(200, { results })
+      }
+      // The pad set's Inbox (scripts/lib/ios-pad-seeds.ts `padInbox`): healthy is the seeded snapshot as it was,
+      // faults this host's own GitHub faults, one warning line each. Nothing calls it at startup.
+      case '/pad': {
+        if (!isPadInbox(body.inbox)) return answer(400, { error: 'inbox: healthy or faults' })
+        const next = padInbox(body.inbox, inboxRepos)
+        for (const row of next.repos) server.store.putGithubInboxRepo(row)
+        server.store.setSetting('github.inbox.auth', JSON.stringify(next.auth))
+        return answer(200, { inbox: body.inbox })
       }
       case '/presence': {
         const patch: { screen?: 'locked' | 'unlocked'; power?: 'asleep' | 'awake' } = {}

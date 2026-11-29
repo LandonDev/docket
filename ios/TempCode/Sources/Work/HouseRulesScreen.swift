@@ -46,6 +46,8 @@ struct HouseRulesScreen: View {
                 }
             }
         }
+        // Inside the screen's sheet, which never reads at its measure.
+        .pageMeasure(.page)
         .sheet(item: $editing) { edit in
             if let client { RuleEditSheet(client: client, workspaceId: workspaceId, edit: edit) }
         }

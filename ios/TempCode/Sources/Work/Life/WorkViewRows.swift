@@ -30,6 +30,20 @@ struct WorkViewRows: View {
     private func route(_ view: String) -> Route {
         .workView(environmentId: client.environment.id, workspaceId: workspace.id, view: view)
     }
+
+    /// The rows above, in their order, as the iPad's list keys walk them (Desk/ListKeys.swift): each row's id and the
+    /// route its tap opens. Kept beside `body`, which draws the same rows: a row added there is added here.
+    static func keyed(client: EnvironmentClient, workspace: WorkspaceMeta) -> [(id: String, route: Route)] {
+        func route(_ view: String, client: EnvironmentClient, workspace: WorkspaceMeta) -> Route {
+            .workView(environmentId: client.environment.id, workspaceId: workspace.id, view: view)
+        }
+        return LifeViewScreen.Kind.allCases.map { ("work-view-\($0.rawValue)", route($0.rawValue, client: client, workspace: workspace)) }
+            + [("work-view-money", route("money", client: client, workspace: workspace)),
+               ("work-view-files", .place(.files, job: ProjectPairs.key(client.environment.id, workspace))),
+               ("work-view-plays", route("plays", client: client, workspace: workspace)),
+               ("work-view-routines", route("routines", client: client, workspace: workspace)),
+               ("work-view-forms", route("forms", client: client, workspace: workspace))]
+    }
 }
 
 /// One row of a Work workspace's head, on the Home row grid (WorkspaceEntryRow): the glyph in muted in the 20 pt
@@ -68,6 +82,8 @@ struct WorkViewRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.pressable)
+        // The row's one fill: pressed, selected, the keys' mark or the pointer's (Desk/RowHover.swift), the iPad's alone.
+        .deskRow(id)
         .tcRow()
         .accessibilityAddTraits(.isLink)
         .accessibilityIdentifier(id)

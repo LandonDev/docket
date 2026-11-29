@@ -80,7 +80,7 @@ public enum LifeReach {
         let signers = open.filter(\.mayToken)
         guard !signers.isEmpty else {
             if let name = open.lazy.compactMap(\.locked).first { return .unavailable("\(name) is locked.") }
-            return .unavailable("This iPhone’s key can’t read LifeOS.")
+            return .unavailable("\(ThisDevice.Opening.thisDevice)’s key can’t read LifeOS.")
         }
         let homeHost = hosts.first { $0.environmentId == home && $0.open && $0.mayToken }
         let order = (homeHost.map { [$0] } ?? []) + signers.filter { $0.environmentId != home }

@@ -789,7 +789,10 @@ lesser key cannot act (first, when there is one), Rename…, in the shell
 Account… for a thread that spends from an account (the account chip's
 sheet, "The account chip and menu" below), Pin, the master pin, the fleet
 switches and Resources… (roots), a divider, Archive (roots, destructive). A
-subagent's menu has the reason and Rename only.
+subagent's menu has the reason and Rename only. In an iPad's desk the
+agents button and Notes give way to a Panel button at the bar's trailing
+edge, and the panel beside the thread holds Agents, Results, Changes and
+Notes ("iPad", "The panel").
 
 Below the header, the type decides the body. The composer (L5) docks at the
 bottom, the desktop's box, with the desktop's slot above it: the turn's
@@ -4359,7 +4362,9 @@ is the one physical thing on flat chrome and a floating layer the one thing
 with a shadow; on the phone the floating layer is glass.
 
 - **Glass:** what floats over content or is pinned outside it. The tab bar
-  and the navigation bar's buttons (the system's); the composer's box (one
+  and the navigation bar's buttons (the system's); on an iPad, the tabs' capsule
+  in the sidebar's foot (`tcGlass(in: Capsule(), interactive: true)`,
+  Desk/SidebarTabBar.swift, its chosen tab solid inside it); the composer's box (one
   shape at radius 12 in one `TCGlassContainer`); every bottom dock and its
   buttons; the buttons pinned at a sheet's or a page's foot; the slot's
   buttons above the composer; the segment switcher's track over a
@@ -5361,7 +5366,8 @@ runtime `if #available(iOS 27.1, *)`, never in the packages, whose tests run
 on macOS; there is no compile-time SDK gate, because the picker's minimum is
 the gate and a second one would let a 27.0 build pass with the 80 pt rail.
 scripts/ios-project.test.ts pins project.yml's orientations (plan 1's,
-below), the 18.0 target and the iPhone family. `bun run ios:duo:check` says what a Duo pass
+below, and the iPad's four), the 27.0 target and the iPhone and iPad
+family on every target. `bun run ios:duo:check` says what a Duo pass
 needs on this Mac (the Xcode, the 27.1 runtime, the device type, the
 "TempCode Duo" simulator with `--create`, `hinge`, `xcodegen`, and with
 `--device` the connected Duo with a compatible DDI).
@@ -5377,6 +5383,8 @@ regular pose, upright too with a 320 pt list (the plan's overlay there, with
 a 640 pt reading width, is the owner's flip). The rule is the
 client package's `ShellPose`; the shell publishes it as `\.shellPose` and
 every screen reads that, never `horizontalSizeClass`, for a shell decision.
+On an iPad a third fact joins the pose: from a window 1,000 pt wide the
+split is the desk, with a panel beside the detail (`ShellFrame`, "iPad").
 
 **One split, both shapes.** Home and Search are each one
 `NavigationSplitView` that collapses and expands on its own, so a fold is a
@@ -5540,6 +5548,8 @@ it. What Work adds (the plan "All of Work on the iPhone", M0d):
   route's own choice until he leaves it (`SidebarVisibility`). A fold writes neither.
   A Work thread turns wide when its first item lands, after its route opened: the
   thread screen tells the navigator (`itemsMoved`), and the split asks again.
+  In an iPad's desk only a thread with a file or a diff beside its chat is wide;
+  the rest keep the sidebar as he left it ("iPad", "Wide routes in the desk").
 - **List positions.** Each list's top row lives in the navigator's memory by its
   route (`ShellNavigator.tops`), written once a scroll settles (`onScrollPhaseChange`
   to idle), never under a moving finger, and read when the list is built again, so a
@@ -5699,6 +5709,586 @@ and nothing carries over from another phone):
    frame over 8 ms in `unfolded` and `unfolded-portrait`; `fps` in the layout
    report says what the panel offers.
 6. A notification tap while folded lands on the card; the same while open.
+
+## iPad
+
+The app has always run on an iPad (`TARGETED_DEVICE_FAMILY = "1,2"`), and
+until this build an iPad got the open Duo's layout: a list beside a detail,
+the system's tab pill floating over a 54 pt band above every column, no
+panel, and pages stretched across the window. The iPad now has the
+desktop's frame: the list on the left, the thread in the middle, a panel on
+the right, and the tabs in the sidebar's foot. Its look is the phone's (the
+phone pass's kit, docs/DESIGN.md); nothing here adds a colour, a type step
+or a glyph.
+
+**Nothing changes on the phone or the Duo.** Every rule below starts at a
+window 1,000 pt wide, above the open Duo's 951, and the desk's views are
+installed only on an iPad: `DeskDevice.pad` (Desk/DeskEnvironment.swift) is
+read once per launch and gates every wrapper, key, pointer fill and pane, so
+a phone and the Duo make no desk state at all (RootView makes no `DeskState`
+and no `DeskKeyBoard` there) and their view tree is the base's. Layout itself is still decided by the window's
+width and size classes alone, never by the idiom. The rules are pure, in
+the client package (`Shell/DeskFrame.swift`, `Shell/DeskShell.swift`,
+`Shell/DeskKeys.swift`, `Rendering/PanelSections.swift`,
+`Rendering/PanelRules.swift`, `Rendering/ThreadChanges.swift`,
+`Rendering/BesideRules.swift`, `Work/Reader/ReaderCompanionRule.swift`,
+`Support/ThisDevice.swift`); the views are the app's `Sources/Desk/`.
+docs/agents/ipad-layout.md is the account for agents.
+
+### The frames
+
+`ShellPose` says stack or split; a third fact joins it,
+`ShellFrame.of(pose:width:)`, read from the root's own bounds as the pose
+is and published as `\.shellFrame`:
+
+| Frame | When | What it is |
+| --- | --- | --- |
+| stack | compact width | the phone's stacks, unchanged |
+| split | regular width under 1,000 pt | the list beside a detail, unchanged: the open Duo, a small iPad window |
+| desk | regular width, 1,000 pt and up | the list, the detail and the panel; the layouts below |
+
+1,000 sits above the open Duo's 951 and under the 13-inch iPad's 1,032
+upright. The input is the window's width alone, which no column can change,
+so the frame cannot feed back on itself.
+
+### The desk's columns and its two sides
+
+| Column | Width | Ground |
+| --- | --- | --- |
+| Sidebar | 320 pt (`Desk.sidebar`, the split's own) | the sidebar's |
+| Detail | the rest; a thread keeps 480 pt (`Desk.thread`) | `background` |
+| Panel | 320 pt (`Desk.panel`, the desktop's) | `Surface.sidebar` (`PanelGround.color`), a column beside content as "Grounds" has it, one hairline on its leading edge |
+
+Both sides stand when the thread keeps 480 pt between them, so from a
+window 1,120 pt wide (`Desk.bothSides`): the 13-inch on its side (1,376:
+320 + 736 + 320), the 11-inch (1,210) and the mini (1,133). Under that, the
+13-inch upright (1,032), one side stands at a time. The list stays docked
+beside the thread until he opens the panel; then the panel stays, since it
+is about the thread he is reading. The list comes back at a press on its
+button and goes at a pick of a row, so moving between threads costs no
+extra press. It docks in the panel's place for that moment (`GuestPlace.docked`),
+the thread keeping its 712 pt; shutting the panel gives the list its place
+back. The plan wanted the list over the thread on the system's dimming; the
+spike (findings/ipad-ui/plan/spike.md §6) found no way to hold that under
+`NavigationSplitView`: UIKit's overlay behaviour is put back at every
+update and loops, and a change of split style remakes the thread at each
+crossing. No button goes dead.
+
+The rule is one pure value, `DeskSides`: his sidebar toggle, his panel
+toggle, whether the screen offers a panel, the guest, the window's width;
+it answers what shows (`shown`), the side that rests (`resting`), and what
+a press (`pressSidebar`, `pressPanel`), a pick (`picked`), a resize
+(`resized`), a move to another screen (`moved`) or a cue (`reveal`) does.
+`DeskState` (Desk/DeskEnvironment.swift) holds it for the window and
+`ShellNavigator` asks it through `DeskSidebar.shows` where it asks
+`SidebarVisibility` outside the desk. All of it is derived: neither toggle
+is written by a width, a route or a guest, so a turn to landscape shows
+what he chose. The sides read the exact width (1,119.5 and 1,120.5 are two
+answers, `DeskWidth`). Two guards, because the split writes its own
+visibility as it is built, shown and resized:
+
+- **His press is the only writer.** In the desk his sidebar toggle is
+  written by his press on the sidebar button (or ⌘B) and by nothing else; a
+  write of the split's own is answered, never kept
+  (`ShellFrame.keepsSplitWrite`, `DeskSidebar.keepsWrite`).
+- **A resize settles.** A change of the window's width of more than a point,
+  or a crossing in or out of the desk, starts the half-second settle a change
+  of pose does and drops any held write (`DeskSidebar.settles`), so a turn
+  cannot be read as his press.
+
+The sidebar button stands at the leading end of the detail's bar in both
+states in the desk (`SidebarButtonPlace.shows(…, frame:)`), where the Panel
+button stands at the trailing end: one place to look, and a sidebar page's
+bar keeps Back, its title and its own buttons. In the split it moves as
+"One split, both shapes" says.
+
+### The tab foot
+
+On an iPad at a regular width the system floats its tab bar as a pill over
+the top and keeps a band for it above every column. There the system's bar
+is hidden and the same tabs, with the phone's glyphs, labels and order, stand
+in a glass capsule at the foot of the sidebar column (Desk/SidebarTabBar.swift),
+the chosen tab on the selected fill with its glyph filled, 50 pt targets,
+VoiceOver's tab trait and its "2 of 4". `TabView`, its selection and the
+navigators stay as they are: a press in the foot sets the selection the
+system's bar did, so Work's press-again rule, its day entry and every notice
+route are untouched. A compact iPad window shows the phone's bottom bar. The
+system's bar and a foot are never both drawn.
+
+"Where the system draws the pill" is `TabChrome.of(horizontal:vertical:systemBar:)`:
+both size classes regular, and a system bar at the top. That last fact is
+the shell's one read of the idiom (`DeskDevice.pad`): the toolbar's edge
+cannot be read at the root and the open Duo is regular both ways too, so
+only the device says. It decides where four tabs are drawn and nothing
+about layout.
+
+The spike (§1 to §3) found what holds. The hide goes on each tab's content
+(`tabRootChrome()`, Desk/TabBarHidden.swift, on all four in RootView):
+`toolbarVisibility(.hidden, for: .tabBar)` on the `TabView` itself or
+`.tabViewStyle(.tabBarOnly)` does nothing on iPadOS 27, and the controller's
+`setTabBarHidden` leaves the band until something navigates. Every screen's
+own tab-bar call goes through one policy, `tabBarChrome(hidden:)`. The foot
+is a copy on every page of the sidebar column (`sidebarFoot`, a bottom
+inset through `SidebarButtonItem`) and on the Inbox's list (on an iPad the
+Inbox is one adaptive split at every width, `padSplit` in
+Shell/InboxScreen.swift, so a resize to compact keeps the list, its scroll,
+the key mark and a pushed diff), never a modifier
+on the column's `NavigationStack`, which reaches its root page alone. It
+slides with a push, rides above the keyboard, and goes when the sidebar is
+put away (`FootTabs.shows`); the tabs then wait behind the sidebar button,
+and the Go menu reaches them from a keyboard. With the band gone a column's
+bar still draws 10 pt below the column's top: that is the bar's own margin,
+not a band. Search keeps its field in its column under `.automatic`, takes
+focus, shows its scopes and runs on Return; Escape ends editing.
+
+### A page at its measure
+
+In the desk a screen in the detail column is drawn at the width its kind
+reads at, centred, never stretched (`PageMeasure`):
+
+| Kind | Width | Screens |
+| --- | --- | --- |
+| A chat | 768 pt | a transcript, an agent's detail, a Messages conversation, each with its composer on the same edges |
+| A page of rows | 720 pt | Settings and Away, Diagnostics, Computers and a computer, Work settings and a job's, a held item, a person, a meeting's page, a clash, a pull request, Money, Plays, Routines, Forms, House Rules |
+| A document | 640 pt | a plan, a report, Notes, a paper file (the rule that exists) |
+| A mail | 680 pt | the message in Mail's reader |
+| The column | all of it | a board, a grid, a table, a picture, a diff, a calendar |
+
+Each screen asks for its own measure on its outermost view,
+`.pageMeasure(_:in:)` (Desk/PageMeasureModifier.swift): it insets the screen's
+scroll content to the column (`PageMeasureInsets.scrollMargin`). The detail
+runs under the sidebar, whose width is its leading safe inset, and on iPadOS
+27.0 a `List` takes the larger of a side's safe inset and its margin while a
+`ScrollView` takes their sum, so the screen names what it scrolls in (`in:
+.list`, the default, or `.scrollView`) and the kit counts the inset in for a
+list (`PageMeasureInsets.side`). The modifier publishes
+the measure for its rows (`.pageRowInsets`, for a row that sets its own
+insets) and caps `tcBottomBar` to
+the column and its edges (`PageMeasureInsets.barCap`). A wrapper round every
+route would also inset work-kit's lists, carousels and a diff's gutter, so
+there is none; the Inbox's pull request measures its own `ScrollView`.
+`tcSheet` is a boundary (`MeasureBoundary`): a sheet never inherits a page's
+measure. A chat and a document hold their measure at every width, as
+before; a page and a mail only in the desk. A chat's rows set their own
+insets and so lose a `List`'s margins: in the desk they carry the extra
+themselves (`TranscriptMeasure.rowExtra`), read once per pass from the
+list's width, so a lone transcript's rows, an orchestration's log and a chat
+page beside its hero all sit on the composer's edges.
+
+### Wide routes in the desk
+
+In the split a file, Mail, Tasks and Agenda put the sidebar away. In the
+desk they do not: the list stays as he left it and the file or the mail
+takes the rest. Two things stay wide there, because three things across need
+the room: a thread with a file beside its chat, and a thread with a diff
+open beside it. `ShellPaths.wide(of:hasItem:frame:beside:)` takes the frame
+and the pane; the split and the stack answer as before.
+
+### The panel
+
+The desktop's right panel, as the thread screen's own trailing column
+(Desk/ThreadPanel.swift): not SwiftUI's `.inspector`, which brings its own
+bar, material and a sheet in narrow windows. `PanelBeside` lays the thread
+and the panel side by side through one `Layout` (`PanelRow`) that is the
+same tree at every width, so open, shut and a crossing of 1,000 pt keep the
+thread's identity; shut, it hands the thread its whole proposal. The panel
+stands outside the thread's geometry and dock: the thread reads a narrower
+width and poses itself again, the composer and the working strip stay under
+the chat, and every `.toolbar` comes after the row so the bar spans both.
+The column runs to the window's foot and stops at the keyboard, so Notes
+inside it stays clear of it.
+
+- **Frame.** On `Surface.sidebar` from head to foot: a 44 pt head with one
+  glyph button a section (the desktop's glyph for each, from one table,
+  `PanelGlyph`), the chosen one on `Surface.groupSelected`, the fill the
+  palette makes for a chosen row on that ground, each named in its label
+  and to the pointer; then the section's rows from the 16 pt edge, clear on
+  the column's ground, a list's group headers words on it with no band
+  (`\.inPanel`). No card, no second header, no border round a section. While Notes shows, its Edit and
+  Copy as Brief stand at the head's trailing end.
+- **Sections** (`PanelSections.sections`), in the desktop's order, each only
+  when it has something: **Agents** (the Agents screen's own list,
+  needs-you first), **Results** (a Work thread with results: what the
+  Results sheet draws), **Changes** (the files this thread edited, from rows
+  the transcript already holds; never on a Work thread, which is a job and
+  not a checkout, and never where a board lists them), **Notes** (what the
+  Notes sheet draws, with its edit). Notes is listed whenever the column is
+  drawn, so the first note always has its button; notes alone never draw a
+  column nothing else asked for.
+- **Changes' rows** (`ThreadChanges.files`): one a file, its name then its
+  folder in the footnote step and its counts on one line, summed over the
+  thread's edits as the board sums them, ordered by path as the desktop's
+  Changes is; a failed edit counts nothing; Claude's absolute paths and
+  Codex's relative ones are one file; edits under `.temp-code/` are left out.
+- **Which section.** Agents when there are any, else Changes, else Notes;
+  Results is never the default. Then the one he last chose for that thread
+  (`PanelMemory`, keyed by host and thread, 200 entries, saved under
+  `desk.panel.sections`).
+- **Open or shut.** One toggle for the window, on the first time, in its own
+  defaults key (`PanelToggle`, `desk.panel.shown`; the navigation snapshot
+  is not widened). The column is drawn where there is something to show
+  (`PanelSections.drawn`): agents, results, changes or written notes. A plain
+  chat with no notes gets none and reads centred; a press on Panel there
+  opens it on Notes for that visit, and a column shown once in a visit stays
+  for the visit (`PanelVisits`).
+- **The bar.** A Panel button (`PanelGlyph.panel`) at the bar's trailing
+  edge, apart from the group, on the selected fill while the panel shows:
+  the mirror of the sidebar button. In the desk the bar's Agents and Notes
+  buttons go, since the head holds both (`PanelBar`); the Panel button
+  carries the needs-you dot (`Tint.warning`) while the panel is shut and an
+  agent waits on any paired host (`PanelFleet`). A way in to a section (the
+  transcript's agents cue, More's Results) opens the panel on it in the
+  desk without ever shutting it (`PanelCue`, `DeskSides.reveal`); a section
+  the panel does not hold keeps today's sheet or push. Outside the desk
+  every button does what it did.
+- **An agent.** In the desk a row of Agents opens the agent's detail in the
+  thread's column and the panel stays, on Agents, that row chosen; a pick of
+  another agent replaces the detail rather than pushing deeper, and Back
+  returns to the thread. It is still the navigation stack's push, with no
+  slide; the route resolves at the detail stack's root
+  (`.agentDetailDestinations()` in Shell/ShellSplit.swift), so a resize or a
+  shut panel cannot strand it. One transcript is on screen at a time. A
+  subagent's own thread screen draws its root's panel too.
+- **Nothing twice.** In the desk an orchestration thread is its log, its
+  agents in the panel (`ThreadFrame.segments(…, frame:)`); its Fleet page is
+  the pager's in the split and the stack. The log keeps one keyed subtree
+  across 1,000 pt: in the desk the pager has the one page. A board keeps its
+  own Changes and the panel offers none there. Where a board and its chat
+  stand in two panes in the desk, a card the chat shows (an approval, a
+  question) is one line on the board, "Needs you" and its detail, and a tap
+  brings the chat to it (`BesideRules.cardIsLine`); in the pager and on the
+  Duo the board draws the card as before.
+- **One model.** Each section is the content of the view that exists,
+  lifted out of its sheet or screen with its lifecycle: `AgentsList` from
+  the Agents screen, `NotesContent` from the Notes sheet, `ResultsList` from
+  the Results sheet. In the desk the panel and the sheet share one editor
+  and one read: the thread screen holds the root's notes editor for its life
+  (`PanelNotesKeeper`), so a draft outlives the column; one Results model a
+  host and thread (`ResultsModel.shared`, `KeptModels`) reads once a
+  revision (`ReadRevision`). Outside the desk the sheets make their own as
+  they always did. A section reads only its own slice and is built when
+  first chosen; the panel's Agents read each host's narrow projection
+  (`FleetGather(narrow: true)`), never the root's rows; Changes is read when
+  the first usable fold arrives, when a catch-up goes live and when a turn
+  ends (`PanelChangesRead`), never per streamed row; the thread screen's
+  parent observes none of it.
+- **Motion.** By a press the thread takes its new width at once, so the
+  transcript reflows once, and the panel moves by offset and opacity alone:
+  in from the trailing edge over 240 ms (`MotionValues.panelArrive`), out a
+  quarter of its width over the thread, faded, over 120 ms (`panelLeave`),
+  the desktop's `PANE_MOTION` and `PANE_LEAVE` (scripts/ios-motion-parity.test.ts
+  holds them). By a key nothing moves; under Reduce Motion it fades
+  (`PanelSlide`). The pager's re-assertions of its page are coalesced in the
+  desk (`PagerSettle`), so a quick open and shut cannot put back an old page.
+
+### Two panes, and a thread beside its changes or its file
+
+**Two panes from 800 pt.** In the split a hero and its chat stand side by
+side from 680 pt, the Duo's rule. In the desk the line is 800
+(`ThreadPose.twoPaneLine`, the desktop's 680 at the iPad's type size), so
+both sides open (736 pt of thread) give the pager and one side put away
+(1,056) gives two panes.
+
+**The strip stays its own row.** The plan put the project's strip in the
+bar's title slot; the spike (§4) found the strip with its shelf is 72 pt and
+overflows the 54 pt bar into the status bar. The strip keeps its two rows
+over the thread and the panel, and the panel starts under it.
+
+**A thread beside its changes.** In the desk, when the window less a
+standing panel holds two panes (`ThreadPose.besideFits`), a file's diff
+opens in a leading pane beside the chat in place of pushing over it, from an
+edit row in the transcript, the board's Changes or the panel's Changes,
+through one action (`BesideState.open`, `\.diffOpener`); each row keeps the
+diff it opens today. Opening it is a wide route: a fresh diff asks the list
+to step away for that open alone (`ShellNavigator.stepAsideForPane()`), so
+his press that brought the list back over the route is forgotten and a
+guest list goes back; his saved toggle is never written.
+The pane (Desk/DiffBeside.swift) has a 44 pt head (the path and a close) and
+the diff's own hunk bar at its foot; its body is `DiffScreen`'s, lifted
+into `DiffContent` over one `DiffLoad`, so the pane and the push share one
+model. Over a hero (a board, a plan) it lies over the hero, whose reads rest
+while covered; over a lone chat the body gains the pane. The columns are
+the desktop's share (`ThreadPose.besideColumns`): the body less a 420 pt
+chat, the pane never under 320, the chat never under 360, the hairline
+counted. Opening and closing move nothing: no motion, and a press of Escape
+closes it. A pane that has not yet been drawn waits up to 650 ms
+(`BesideRules.waitMs`) for the room its wide route makes (the mini on its
+side); a pane that loses its room becomes the push of the same diff. The
+chat's list and dock are one subtree the pane never re-creates: the pane is
+an optional first slot beside the transcript, or an overlay on the hero's
+page. Without the room the diff pushes as before. The pane is the thread's
+passing state (`BesideState`, per screen), never saved; `BesideLedger`
+tells the navigator which thread is wide. Edits inside a transcript's
+grouped step, and an agent's detail's Changes, still push.
+
+**A thread beside its file.** The Item beside the chat takes the same share
+in the desk (`BesideRules.columns`): a document at 1,376 pt reads at about
+955 pt with the panel shut and 635 with it open.
+
+The rest of the thread screen keeps its shape: the segment bar in the
+pager, the 640 pt plan, the dock.
+
+### Work on the iPad
+
+- **Files beside a file.** In the desk the folder's list stays in the
+  sidebar and the file opens beside it, by both of Files' routes. What goes
+  with the file (a document's comments, a deck's notes, a video's frame
+  notes, a meeting's tasks and transcript) stands in a trailing column when
+  the reader's own width, before its paper's cap, is 900 pt or more
+  (`ReaderHalves.companion`, `ReaderCompanionRule.place`): the panel in
+  everything but its content, the same 320 pt column, `Surface.sidebar`
+  ground with its rows clear on it, hairline and
+  44 pt head (Comments, Notes or Transcript), shown and hidden by the
+  window's one panel toggle from a Panel button in the reader's bar
+  (Desk/ReaderCompanion.swift). While the comments stand, More has no
+  Comments (`ReaderCompanionRule.verbs`); a window shrunk under the desk has
+  it back, and a comment typed in the column survives the move to the sheet
+  (`CommentDraft`). The paper keeps its 640 pt beside the column; a deck, a
+  video or a meeting caps its file inside the viewer itself. The viewer, a
+  hosted web view above all, keeps one place in the tree through every
+  change (`CompanionLayout`), so it is never made again when the column
+  comes or goes or the window turns. Shut means hidden: the notes go back
+  under the file, the comments back to More. The companion lives on the
+  reader page alone; a thread's Item segment has none.
+- **Mail under one bar** is built, not landed. work-kit's iPad form is its
+  own `NavigationSplitView`, so inside Docket's detail Mail draws a second
+  bar and a second sidebar button. On the work-kit branch `ipad-hosted-mail`
+  (4075925, not pushed) LifeKitUI gains `\.lifeHosted`, which Docket sets on
+  Mail in the desk (`LifeViewScreen`): `SplitForm.columns` draws the list
+  (350 pt), a hairline and the thread as two columns in Docket's stack, the
+  message capped at 680, and hands the mailbox menu, Waiting On, Compose,
+  Archive, Ask, Reply and More to Docket's one bar. It lands with the pin's
+  move; until then Mail keeps its doubled bars. Tasks and Agenda keep
+  work-kit's desk forms, now with the sidebar beside them.
+- **Messages, People, the Outbox, Today** were already a list beside a
+  detail on the shell's split; in the desk the detail reads at its measure,
+  a conversation's dock on the same edges.
+- **Everything else in Work** is a page at its measure (the table above).
+  The clicker and the live picture already use the width.
+- **A picture's zoom** reads its own viewport in the desk (`PictureZoom`), a
+  pinch goes on from the last zoom and keeps the point under the fingers;
+  off the desk it is the old code, the screen's width.
+
+### Every size an iPad can be
+
+| Window (pt) | Where | Frame | What shows |
+| --- | --- | --- | --- |
+| 1,376 × 1,032 | 13-inch, landscape | desk | sidebar 320, thread 736, panel 320 |
+| 1,210 × 834 | 11-inch, landscape | desk | sidebar 320, thread 570, panel 320 |
+| 1,133 × 744 | mini, landscape | desk | sidebar 320, thread 493, panel 320 |
+| 1,032 × 1,376 | 13-inch, portrait | desk | one side at a time beside a 712 pt thread |
+| 834 × 1,210, 744 × 1,133 | 11-inch and mini, portrait | split | the sidebar beside the detail; the thread's sheets and pushes, as on the open Duo; the tabs in the sidebar's foot |
+| 1,000 to 1,119, regular | a wide window | desk | one side at a time |
+| under 1,000, regular | two-thirds Split View, a windowed scene | split | the sidebar beside the detail, as on the open Duo |
+| compact | half and one-third Split View, Slide Over, a narrow window | stack | the phone, whole, with the system's bottom bar |
+
+The fractions are examples: a tile's share does not name its traits, so the
+build shoots real windows and reads the size class each gives. A short
+window that is wide enough is a desk. A resize is a size change and nothing
+else, as a fold is: the paths, the open thread, a typed draft, the segment,
+an open sheet and the reader's row are the same values before and after. A
+resize into compact collapses the split; the detail and what was pushed
+over it come through. All four orientations are allowed on an iPad
+(`UISupportedInterfaceOrientations~ipad`); `UIRequiresFullScreen` stays
+absent. In a windowed scene the system draws its window controls at the
+leading top corner, and the bars, being the system's, make room.
+
+### Keyboard
+
+One table, `DeskKeys` (client package, Shell/DeskKeys.swift), is the app's
+menus: `DeskCommands` (Desk/DeskCommands.swift) builds them on the scene
+from `DeskKeys.menus`, never from a second list, so iPadOS's menu bar and
+the held-⌘ sheet list them. A named subset is held equal to the desktop's
+src/shared/menuTree.ts and src/renderer/src/lib/tabKeys.ts by
+scripts/ios-keys-parity.test.ts. Two of the plan's keys hang on
+`DeskKeys.Flags` (`DeskKeyFlags.current`): `settingsKey` is on, since the
+keys set proved on the simulator that the app's ⌘, opens Docket's Settings;
+`returnSends` stays off until a run proves a hardware Return in the
+composer. The table today reads:
+
+| Menu | Act | Key |
+| --- | --- | --- |
+| Docket | Settings… | ⌘, |
+| File | New Thread | ⌘N; while Files' or a folder's New is in front, the same row reads "New" and does that (`DeskKeys.newTarget`) |
+| View | Show or Hide Sidebar; Show or Hide Panel | ⌘B; ⇧⌘R |
+| View | Close | ⎋: the front sheet first, then the pane beside the chat; nothing while search, a mention list or the keyboard has it (`DeskKeys.closeTarget`) |
+| Go | Search…; Search Work… | ⌘K; ⇧⌘K, each selecting the Search tab and focusing its field in its scope |
+| Go | Back | ⌘[ (a push the front screen keeps itself, else the detail's stack, else the sidebar's; never the sidebar under a push) |
+| Go | Today; Computers | ⇧⌘T; ⇧⌘L |
+| Go | Home, Work, Inbox | no key (the desktop has none); the Search tab is Search… |
+| Thread | Next and Previous Thread | ⇧⌘] and ⇧⌘[; ⌃Tab and ⌃⇧Tab |
+| Thread | Thread 1 to 8; Last Thread | ⌘1 to ⌘8; ⌘9 |
+| none | Previous Row, Next Row, Open Row | ↑, ↓, Return: in the sidebar's lists, the Inbox, Search's results and the panel's Agents and Changes (`.listKeys`) |
+| none | Send | ⌘Return, on the composer's field; Return stays the field's: `returnSends` is off |
+
+Settings… stands in the Docket menu through `CommandGroup(replacing:
+.appSettings)`; unbound, ⌘, was the system's and opened Docket's page in the
+Settings app. With `returnSends` on, a hardware Return sends and ⇧Return
+makes a new line (`Flags.asWritten` is the plan's table); the run that
+proves it turns the flag on, once. ⌘W is the system's (it closes the window)
+and is not bound.
+
+An act the screen cannot do is disabled, never hidden (`DeskKeys.enabled`).
+What hears a key first is `DeskKeys.precedence`: a sheet, a field being
+edited, a hosted web editor, the search field, a mention list, the software
+keyboard, a screen's own shortcut, then the shell. A command answers only
+when no holder in front of the shell takes its key
+(`DeskKeys.commandEnabled`): one that yields is disabled rather than left to
+SwiftUI's order, so only one live binding holds a key, and Files' ⌘N, an
+editor's ⌘B and a sheet's Escape reach their owners. A sheet up disables
+every command but Close, which shuts it. The keys answer on an iPad at a
+regular width alone: in a stack no command answers, and a phone and the Duo
+make no key board at all. A key that lands in the list (⌘K, ⇧⌘K, Today,
+Computers) brings a hidden list on screen first (`DeskKeys.reveal`): the
+guest over a standing panel, a landing over his hidden toggle, and over a
+wide route that route's own override, as his press there would set it,
+gone when he leaves the route (`ShellNavigator.stepInForKey()`); his saved
+toggle is never written. The facts the commands read sit in one `DeskKeyBoard` per
+window, which RootView publishes as a focused scene value on the `TabView`;
+only the menus' own views read it, so no screen's body runs when a fact
+moves. A key never animates what it moves (`Motion.withoutAnimation`). The
+eight shortcuts that existed stay (`DeskKeys.existing`). The composer's
+Return goes through `DeskKeys.returnAct` on the field's own key event, key
+down only: marked text and an open mention list are left to the system, and
+a held Return that sent is swallowed. The list helper's ↑ and ↓ move a mark
+(`ListMove`, held at the ends) drawn as the selected fill; the list takes
+focus only with a hardware keyboard attached (`GCKeyboard`); only the plain
+keys are its own, so ⌘Return and ⇧↓ stay a shortcut's or the system's.
+
+### Pointer
+
+A row under the pointer takes the desktop's hover fill (`Surface.hover`,
+the foreground at 5 %, the desktop's `--chrome-hover`), at once, in the
+shape of its selected fill (`.rowHover`, Desk/RowHover.swift). Rows opt in:
+Home's workspaces, Work's places and jobs, the sidebar's threads and "more"
+rows, project cards, the Inbox's items, Search's results, the views of a
+Work workspace's head, the panel's Agents and Changes. A row that does turns
+the system's highlight off at its own edge (`\.rowOwnsHover`, which
+`PressableStyle` reads) and the buttons inside it keep theirs. The
+transcript's rows never opt in; Settings' rows keep the system's. Bar buttons, glass buttons and fields keep
+the system's pointer effects; the panel head's buttons and the foot's tabs
+give the pointer their shape, and every glyph-only button names itself to
+the pointer (`.help`) as it does to VoiceOver. A secondary click opens the
+context menus a long press opens. Pencil gets what the system gives:
+Scribble in every field, taps and scrolls.
+
+### Words
+
+The strings that named the phone ("this phone", "this iPhone", "the phone",
+56 lines in the app and the client package) read `ThisDevice`
+(Support/ThisDevice.swift): `thisDevice`, `thisPhone`, `thePhone`, `name`,
+and `ThisDevice.Opening` for a sentence's first words. The app sets the
+kind once at launch (`TempCodeApp`, from `DeskDevice.pad`); until then
+every answer is the phone's, so a phone reads exactly the old words. A test
+reads the iPad's words under `ThisDevice.$forced` without moving anyone
+else's. scripts/ios-device-words.test.ts fails on a string literal that
+names the phone outside ThisDevice.swift. The speech and Face ID usage
+descriptions say "this device". The owner's check names its sensor
+(`PressGate.settingTitle(sensor:)`), so Touch ID is named where there is no
+Face ID. (`DeviceWords`, in Client/HostExtrasText.swift, is another subject:
+a Mac's simulators and phones.)
+
+### The iPad's proof
+
+**The pad axis.** `TC_PAD=13l|13p|11l|11p|minil|minip` is an axis on every
+set of scripts/ios-sim-proof.sh, as `TC_DUO_POSE` is: the size picks the
+simulator ("Docket Pad 13", "Docket Pad 11" or "Docket Pad mini" on iOS
+27.0; `scripts/ios-pad-check.sh --create` makes them, the proof never does,
+and the 27.1 runtime has no iPad), `hinge` turns it after each boot,
+shots land in `shots/<size>/` with each launch's layout report beside it in
+`layout/<shot>.json` (copied before the app is removed), and
+scripts/lib/pad_check.py holds every report to the size's window, frame,
+tabs, sides and measures (`shots/<size>/pad-check.txt`). It is resolved
+before Work's parts default to the folded Duo, and refused beside a Duo
+pose. scripts/lib/ios-pad-set.sh holds the size table, the turn, the report
+copy, the `pad` set's rows as data and the two live cycles.
+
+**The `pad` set** (`TC_PROOF_SET=pad`, under `TC_PAD`) shoots what only the
+desk has: the panel on each section, shut, absent on a plain chat, and with
+the list as its guest; an orchestration thread; a diff beside a chat and
+over a board; a file beside a chat at its share; Files beside a document
+with its comments; Mail; a conversation, Settings, a pull request and a
+held item at the measure; an agent's detail with the panel; the Search tab;
+the empty detail; a healthy Inbox and its host faults once
+(`TC_PAD_INBOX=healthy|faults`, the test server's `POST /pad`); light and
+dark, the orchestration thread at the largest text size too. Each row starts
+from the panel's first-time toggle and no remembered section. Four framed
+shots (`TC_TEST_WINDOW=999x744`, `1000x744`, `1119x744`, `1120x744`) hold
+the arithmetic at the boundaries; they are named `framed-…` and prove no
+real window. The server runs Work with the work set's seeds and the pad's
+own (scripts/lib/ios-pad-seeds.ts, `TC_TEST_PAD_SEEDS=1`), and
+scripts/ios-pad-seeds.test.ts holds each row to a seeded thread with what
+its shot needs.
+
+**Two live cycles**, as the Duo's fold cycle: one launch of "Find the slow
+query" with a typed draft, its Notes sheet up, the panel on Agents and a
+turn streaming; then the device turned to the other orientation and back
+(`pad_turn_cycle`), and the panel shut and opened by a press
+(`pad_panel_cycle`, the word `panel` in Documents/pad-command). `pad_check.py
+--cycle` holds the route, the draft's length, the sheet, his chosen sidebar,
+his panel toggle, the reader's row and no row made twice at every stop.
+
+**The keys set** (`TC_PROOF_SET=keys`) types hardware keys with no window:
+ios/TempCode/UITests/KeysTests.swift through `xcodebuild test`, one launch a
+part (`TC_KEYS_PART=shell,back,panel,lists,return,phone`, all when unset):
+the shell's keys, ⌘[ over a pushed diff, ⇧⌘R and Escape, ↑ ↓ Return in the
+lists, Return and ⌘, under the flags they prove, and on a phone nothing.
+Each key is a line in `keys/keys.log` with a shot beside it. Its launches
+take a hardware keyboard as attached (`TC_TEST_HARDWARE_KEYBOARD=1`), run
+under the flags a part proves (`TC_TEST_DESK_FLAGS=returnSends,settingsKey`),
+log each Return the composer hears (`TC_TEST_KEYLOG`) and set marked text on
+the field (`TC_TEST_MARKED`). xcodebuild test can stay up after its suite
+ends on Xcode 27.1, so the set stops it 20 s after the suite's last line.
+
+**The notes contract** is pad_check.py's header (`pad_check.py --explain`):
+each note the probe writes inside `#if DEBUG` (`frame`, `tabs`,
+`tabs.band`, `content.top.<col>` and `bar.bottom.<col>`, `strip.bottom`,
+`segments.bottom` and `chrome.bottom`, the lowest row of chrome under the
+detail's bar and where its content must start, `sidebar.*`, `guest.place`,
+`panel.*`, `detail.width`, `measure.kind` and its edges, `dock.*`, `beside`,
+`reader.width`, `companion`, `companion.offered`, `sheet`), its values and
+the view that writes it. On an iPad a note belongs to the view on screen
+(`PadOwnedNotes`; `.padNotes(_:)` for a set of them, `.padRowFoot(_:)` for a
+row of chrome): it goes when that view leaves, so no screen's notes ride
+into the next one's report. "Band back" is the column's navigation controller
+reserving no top inset and the first content on the bar's bottom, never the
+bar's top at the window's inset. The new notes are written on an iPad only,
+so the phone's and the Duo's reports keep their fields.
+scripts/ios-pad-check.test.ts runs the preflight, the set and the checker
+on hand-made reports, and holds pad_check.py's lengths equal to
+`DeskFrame.swift`'s.
+
+**The phone and the Duo, unchanged.** Before each piece lands, the branch's
+base and its head are built in the same hour on the same simulators with
+the same seeds and compared by scripts/lib/proof_compare.py: the layout
+reports' stable fields (the window, the classes, the route, every note but
+clocks, counters, hashes and ids) and the named stills pixel for pixel. Any
+difference stops the landing. scripts/ios-proof-compare.test.ts covers it.
+
+**Speed.** `perf` under `TC_PAD=13l` with the panel shut and open; two gates
+join from real counters (`PerfCounters.panelBody`, `panelSectionBody`):
+`panel-keys` (no panel body runs while keys go into the composer beside it)
+and `panel-load-only` (none while only other threads get pushes), judged by
+scripts/lib/ios_perf_check.py and switched on in
+scripts/lib/ios_perf_gates.json.
+
+### On the iPad itself
+
+What the simulator cannot show (it runs at 60 Hz with no render-server
+cost), walked by hand on his iPad (`bun run ios:device:ipad` installs on a
+connected iPad, never unasked):
+
+1. A 120 Hz scroll of a long thread beside an open panel: no frame over
+   8 ms; `fps` in the layout report says what the panel offers.
+2. Glass in the sidebar's foot over a list scrolling under it, in light and
+   dark.
+3. A trackpad: the hover fill across the workspace list, the pointer's
+   shapes on the panel's head and the foot, a secondary click on a row.
+4. A real keyboard: the menu bar and the held-⌘ sheet, ⌘Return in the
+   composer, ↑ ↓ Return in the lists, Escape on a pane.
+5. A notice tap and a Live Activity tap land on the thread, in the desk.
+6. The share sheet into Docket.
+7. Touch ID for the owner's check before a Send.
 
 ## Threads from here
 

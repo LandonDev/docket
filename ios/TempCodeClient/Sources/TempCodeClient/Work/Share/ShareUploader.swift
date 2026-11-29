@@ -79,9 +79,9 @@ public final class ShareUploader {
 
         var words: String {
             switch self {
-            case .gone: "The file is no longer on this phone."
-            case .changed: "The file changed on this phone after it was shared."
-            case .unrecorded: "This phone could not keep track of the save, so nothing was sent."
+            case .gone: "The file is no longer on \(ThisDevice.thisPhone)."
+            case .changed: "The file changed on \(ThisDevice.thisPhone) after it was shared."
+            case .unrecorded: "\(ThisDevice.Opening.thisPhone) could not keep track of the save, so nothing was sent."
             }
         }
 

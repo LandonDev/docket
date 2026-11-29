@@ -38,9 +38,16 @@ struct ThreadScreen: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.displayScale) private var displayScale
+    /// The window's frame (iPad): changes only when the window crosses the desk's width, never per row or push. Read
+    /// through `frame` alone.
+    @Environment(\.shellFrame) private var shellFrame
+    /// The window's desk state, read by actions alone (a cue, a press): the body observes none of it.
+    @Environment(DeskState.self) private var desk: DeskState?
     @State private var model: ThreadScreenModel
     /// The row this screen opens on (`TranscriptLanding`), else nil for the bottom.
     @State private var landingSeq: Int?
+    /// Beside: the board line's ask for that row (`BesideRules.ChatLanding`), so each tap is one landing and the newest wins.
+    @State private var landingAsk = 0
     @State private var page: ThreadSegment?
     @State private var launchPush: LaunchPush?
     /// A thread this screen created (a build from the plan), pushed over it.
@@ -82,6 +89,27 @@ struct ThreadScreen: View {
     @State private var pagerBottom: CGFloat = 0
     /// The window's bottom safe area (the home indicator), from the bar probe.
     @State private var windowSafeBottom: CGFloat = 0
+    /// The desk's coalesced settle of the pager (`DeskSettle`), on an iPad alone: nil on a phone and the Duo, which
+    /// settle as master does.
+    @State private var deskSettle: DeskSettle? = DeskDevice.pad ? DeskSettle() : nil
+    /// Beside (Desk/DiffBeside.swift): the diff in the pane beside the chat, the diff pushed when there is no room,
+    /// and the row a board's line brings the chat to. The thread's passing state, never the saved segment.
+    /// nil off the iPad (`DeskDevice.pad`, fixed at launch): a phone or a Duo allocates, reads and attaches none of it.
+    @State private var beside: BesideState? = DeskDevice.pad ? BesideState() : nil
+    /// Notes, on an iPad alone: the thread's one notes keeper, which the panel and this screen's Notes sheet share
+    /// (`NotesHandoff`), and the sheet's editor while it is up. There the sheet hangs off this screen, which stays in
+    /// the desk, not off the bar's button, which leaves it. On a phone and the Duo neither exists: the Notes button
+    /// presents its own sheet with a fresh editor, as it always did.
+    @State private var notesKeeper: PanelNotesKeeper?
+    @State private var notesEditor: NotesEditor?
+    #if DEBUG
+    /// The proof's `TC_TEST_BESIDE` acted.
+    @State private var besideSeeded = false
+    #endif
+
+    /// The frame as this screen's rules read it: the window's on an iPad; on a phone and the Duo (fixed at launch) the
+    /// environment is never read and every rule takes a frame that is not the desk, so each answers as on master.
+    private var frame: ShellFrame { DeskDevice.pad ? shellFrame : .stack }
 
     /// The shell's pose, as the rules read it.
     private var regularWidth: Bool { horizontalSizeClass == .regular }
@@ -97,6 +125,7 @@ struct ThreadScreen: View {
         self.targetSeq = targetSeq
         self.performsLaunchAction = performsLaunchAction
         _model = State(initialValue: ThreadScreenModel(sessionId: sessionId))
+        _notesKeeper = State(initialValue: DeskDevice.pad ? PanelNotesKeeper() : nil)
     }
 
     var body: some View {
@@ -105,7 +134,13 @@ struct ThreadScreen: View {
         let kind = ThreadKind(session)
         // A Work thread's open items (milestone 47): with one, the item is the hero beside Chat.
         let items = session?.scope == .work ? client.work.canvas.items(sessionId) : []
-        let segments = ThreadSegment.segments(for: kind, hasItems: !items.isEmpty)
+        let segments = DeskDevice.pad ? ThreadSegment.segments(for: kind, hasItems: !items.isEmpty, frame: frame) : ThreadSegment.segments(for: kind, hasItems: !items.isEmpty)
+        // A kind with a hero outside the desk keeps the pager's tree in it too (an orchestration's log alone in the
+        // desk): its keyed log page is the same view across the 1,000 pt crossing, whichever pages stand around it.
+        // On an iPad a Work chat is the pager's tree too, item or none (`BesideRules.paged`): a host push that opens its
+        // first item or closes its last never moves the transcript to another subtree.
+        let paged = BesideRules.paged(kindSegments: ThreadSegment.segments(for: kind, hasItems: !items.isEmpty).count,
+                                      work: session?.scope == .work, pad: DeskDevice.pad)
         let held = client.thread(sessionId)
         // The frame's facts and the flags, never the state: this body runs when one of them moves, not at every row.
         let facts = held?.frame ?? FrameFacts()
@@ -115,7 +150,10 @@ struct ThreadScreen: View {
         let gone = goneReason(session: session, flags: flags)
         let children = client.children(of: sessionId)
         let hostName = app.registry.ordered.count > 1 ? client.environment.name : nil
-        VStack(spacing: 0) {
+        // In the desk the thread's root's panel beside it (a subagent's screen draws its root's); the root is found in
+        // a leaf of the panel's own, so this body looks nothing up.
+        // Three statements, so the type checker takes the chain in parts (one chain ran past its limit).
+        let framed = VStack(spacing: 0) {
             StatusLine(client: client)
             if let moved = client.moved[sessionId] {
                 // The host said where it went: one line that opens it there.
@@ -132,19 +170,34 @@ struct ThreadScreen: View {
                 GeometryReader { proxy in
                     let _ = hingeMoves
                     let width = proxy.size.width
-                    let mode = ThreadPose.mode(segments: segments.count, regularWidth: regularWidth, width: width)
+                    let hairline = Hairline.thickness(scale: displayScale)
+                    // Beside: a diff open beside the chat is drawn where the desk's body holds it (`BesideRules`);
+                    // it lays a pager out as two panes. `BesideWatch` decides what a pane with no room becomes.
+                    let paneColumns = BesideRules.paneColumns(frame: frame, open: beside?.pane != nil, body: width, hairline: hairline)
+                    let mode = BesideRules.mode(ThreadPose.mode(segments: segments.count, regularWidth: regularWidth, width: width, frame: frame), paneDrawn: paneColumns != nil)
                     let division = mode == .twoPane ? Duo.divisionBand(proxy) : nil
                     // An implementation board asks for its widest task; other heroes start at half.
                     let fit = kind == .implementation ? ThreadPose.boardFit(labels: facts.todoLabels) : nil
-                    let columns = ThreadPose.columns(width: width, hairline: Hairline.thickness(scale: displayScale), division: division, fit: fit)
+                    // In the desk a file beside its chat takes the desktop's share; the pane's columns win.
+                    let columns = BesideRules.columns(frame: frame, hero: segments.first, mode: mode, pane: paneColumns, width: width, hairline: hairline, division: division, fit: fit)
                     let barShown = ThreadPose.segmentBarShown(mode: mode, compactHeight: compactHeight, composerFocused: composerFocused, accessibilityText: typeSize.isAccessibilitySize)
-                    posed(width: width, mode: mode, columns: columns, division: division, barShown: barShown,
-                          segments: segments, segment: segment, kind: kind, session: session, phase: phase)
+                    posed(width: width, mode: mode, columns: columns, division: division, barShown: barShown, pane: paneColumns == nil ? nil : beside?.pane,
+                          segments: segments, segment: segment, kind: kind, session: session, phase: phase, paged: paged)
                 }
                 .onDuoHingeChange { hingeMoves += 1 }
             }
         }
         .background(Surface.background)
+        .panelBeside(client: client, sessionId: sessionId, notes: notesKeeper)
+        .padOnly { $0.environment(\.panelOpenEdit, frame.isDesk ? { openEdit(seq: $0) } : nil) }
+        // The iPad's keys: this thread on screen, its pane beside for Close (Desk/DeskCommands.swift).
+        .besideKeys(beside)
+        // Beside's parts (the one action, the push an open diff becomes, an agent's Changes, the board line's landing),
+        // on an iPad alone: off it this screen is what it was.
+        .besideHost(beside, frame: frame, registry: app.registry) { landing in
+            landingSeq = landing.seq
+            landingAsk = landing.ask
+        }
         .animation(Motion.rowAppear, value: gone)
         .toolbar {
             ToolbarItem(placement: .principal) {
@@ -162,15 +215,28 @@ struct ThreadScreen: View {
                 // A vertical bar (the Duo's inner display in landscape): the agents button draws its glyph alone.
                 .tcVerticalBarFromSystem()
             }
+            // The desk: the Panel button at the bar's trailing edge, apart from the group (the sidebar button's mirror).
+            if PanelBar.showsPanel(frame: frame) {
+                ToolbarSpacer(.fixed, placement: .topBarTrailing)
+                ToolbarItem(placement: .topBarTrailing) {
+                    if !renaming, gone == nil {
+                        PanelButton(client: client, sessionId: sessionId)
+                    }
+                }
+            }
         }
+        let routed = framed
         .alert("Couldn't do that", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
             Text(failure ?? "")
         }
         .navigationDestination(isPresented: $showAgents) {
-            SubagentListScreen(client: client, rootSessionId: sessionId).sidebarButtonPage()
+            // ⌘[ pops what is in front, this push before any stack (Desk/DeskCommands.swift `deskBack`); so below.
+            SubagentListScreen(client: client, rootSessionId: sessionId).sidebarButtonPage().deskBack { showAgents = false }
         }
+        // The iPad's Notes sheet, owned by this screen (NotesSheet.swift `threadNotesSheet`); nothing on a phone or the Duo.
+        .threadNotesSheet(client: client, sessionId: sessionId, editor: $notesEditor, keeper: notesKeeper)
         .sheet(isPresented: $starting) {
             if let session {
                 StartBuildSheet(client: client, plan: session) { built in
@@ -178,9 +244,13 @@ struct ThreadScreen: View {
                 }
             }
         }
-        .navigationDestination(item: $pushed) { route in ThreadScreen(client: client, sessionId: route.sessionId, performsLaunchAction: false).sidebarButtonPage() }
+        .navigationDestination(item: $pushed) { route in ThreadScreen(client: client, sessionId: route.sessionId, performsLaunchAction: false).sidebarButtonPage().deskBack { pushed = nil } }
         // Return flow (thread 14): the Start sheet survives a kill.
         .onChange(of: starting) { NavigationMemory.rememberSheet(starting ? .startBuild(environmentId: client.environment.id, sessionId: sessionId) : nil) }
+        #if DEBUG
+        // iPad proof: the sheet up through a live cycle (`sheet`), in the desk alone.
+        .padOnly { $0.onChange(of: starting) { _, now in if frame.isDesk { LayoutProbe.note("sheet", now ? "start" : "none") } } }
+        #endif
         .onChange(of: router.restoredSheet, initial: true) {
             guard case .startBuild(let environmentId, let id)? = router.restoredSheet, environmentId == client.environment.id, id == sessionId else { return }
             router.restoredSheet = nil
@@ -205,7 +275,7 @@ struct ThreadScreen: View {
         }
         // Compact: the composer docks where the tab bar would float, the tabs wait behind the back
         // button. Split: the bar stays, since hiding it would hide the vertical rail for every tab.
-        .toolbar(pose.isSplit ? .automatic : .hidden, for: .tabBar)
+        .tabBarChrome(hidden: !pose.isSplit)
         .navigationBarTitleDisplayMode(.inline)
         .tcNavigationBar()
         .navigationDestination(for: DiffRoute.self) { route in DiffScreen(client: client, route: route).sidebarButtonPage() }
@@ -228,7 +298,9 @@ struct ThreadScreen: View {
                 }
             }
             .sidebarButtonPage()
+            .deskBack { launchPush = nil }
         }
+        routed
         .onChange(of: TestHooks.open == nil ? "" : "\(watched.fold.lastSeq)|\(watched.rows.count)|\(watched.isLoading)", initial: true) {
             guard launchPush == nil, let open = TestHooks.open, targetSeq == nil else { return }
             let thread = current
@@ -245,16 +317,40 @@ struct ThreadScreen: View {
             } else if open == "agent", let child = children.first {
                 launchPush = .agent(ThreadScreenRoute(sessionId: child.id))
             } else if open == "agents", !children.isEmpty, !showAgents {
-                showAgents = true
+                if DeskDevice.pad { cue(.agents) } else { showAgents = true }
             } else if open == "rename", session != nil, !thread.isLoading, !renaming {
                 beginRename(session)
             }
         }
+        #if DEBUG
+        // The pad proof's `TC_TEST_BESIDE=diff|file`: the thread's first edit, or its first item, beside the chat. In the
+        // desk alone: off it the fold is never read and nothing is opened; the frame is in the trigger, so the hook runs
+        // when a desk first appears.
+        // It waits for the desk's own placed frame and width (the root's `place`), which can trail the environment's
+        // frame: both are in the trigger, so it runs again when they arrive.
+        .onChange(of: TestHooks.beside == nil || besideSeeded || !frame.isDesk ? "" : "\(frame.rawValue)|\(desk?.frame.rawValue ?? "")|\(desk?.width ?? 0)|\(watched.fold.lastSeq)|\(watched.isLoading)|\(items.count)", initial: true) {
+            guard let word = TestHooks.beside, !besideSeeded, frame.isDesk, let desk, desk.frame == frame, desk.width > 0, let beside else { return }
+            if word == "diff", let tool = current.fold.items.lazy.compactMap({ entry -> ToolItem? in
+                guard case .tool(let tool) = entry.item, Board.editPath(tool) != nil else { return nil }
+                return tool
+            }).first, let path = Board.editPath(tool) {
+                // Through the one action a tap takes. The trigger can fire before `onAppear`: the screen is attached first,
+                // and the hook counts as done only once the diff is open, beside or pushed.
+                beside.attach(client: client, sessionId: sessionId, clientOf: { [registry = app.registry] in registry.client($0) }, desk: desk, navigator: navigator, onScreen: true)
+                beside.open(EditPush(environmentId: client.environment.id, route: DiffRoute(sessionId: sessionId, card: Board.wholeChange(path: path, edits: [tool]))))
+                besideSeeded = beside.slot.open != nil
+            } else if word == "file", let first = items.first {
+                besideSeeded = true
+                model.itemId = first.id
+            }
+        }
+        #endif
         .onChange(of: session?.title, initial: true) {
             if let title = session?.title, !title.isEmpty { lastTitle = title }
         }
         .onAppear {
             model.visible = true
+            beside?.attach(client: client, sessionId: sessionId, clientOf: { [registry = app.registry] in registry.client($0) }, desk: desk, navigator: navigator, onScreen: true)
             router.visible = ThreadKey(environmentId: client.environment.id, sessionId: sessionId)
             PerfSession.shared.noteOpened(ThreadKey(environmentId: client.environment.id, sessionId: sessionId))
             Task { await client.openThread(sessionId) }
@@ -262,6 +358,7 @@ struct ThreadScreen: View {
         }
         .onDisappear {
             model.visible = false
+            beside?.attach(client: client, sessionId: sessionId, clientOf: { [registry = app.registry] in registry.client($0) }, desk: desk, navigator: navigator, onScreen: false)
             #if DEBUG
             LayoutProbe.route(thread: nil, segment: nil)
             #endif
@@ -342,7 +439,9 @@ struct ThreadScreen: View {
     /// in the plan page's header row (PlanFlow.swift), not here.
     @ViewBuilder
     private func trailing(session: SessionMeta, phase: ThreadPhase, children: [SessionMeta], segments: [ThreadSegment]) -> some View {
-        let agents = SegmentRules.showsAgents(children: children.count, segments: segments)
+        // In the desk the panel's head holds Agents and Notes (`PanelBar`): their bar buttons go.
+        let agents = PanelBar.showsAgents(frame: frame, agents: SegmentRules.showsAgents(children: children.count, segments: segments))
+        let notes = PanelBar.showsNotes(frame: frame, root: session.parentId == nil)
         if shellTitle != nil {
             // In the shell: the plan chip, the agents button (the agents cue's place), Notes, the menu.
             if let project = session.projectId.flatMap({ id in client.projects.first { $0.id == id } }) {
@@ -350,17 +449,67 @@ struct ThreadScreen: View {
                     .environment(\.inBar, true)
             }
             if agents { agentsButton(session) }
-            if session.parentId == nil { NotesButton(client: client, sessionId: sessionId) }
+            if notes { NotesButton(client: client, sessionId: sessionId, open: notesKeeper == nil ? nil : { openNotes() }) }
         } else {
             // iOS 18: a root thread's notes (NotesSheet.swift), before the agents button.
-            if session.parentId == nil { NotesButton(client: client, sessionId: sessionId) }
+            if notes { NotesButton(client: client, sessionId: sessionId, open: notesKeeper == nil ? nil : { openNotes() }) }
             if agents { agentsButton(session) }
         }
-        ThreadMenu(client: client, session: session, inShell: shellTitle != nil, onRename: { beginRename(session) }, onFailure: { failure = $0 })
+        ThreadMenu(client: client, session: session, inShell: shellTitle != nil, onRename: { beginRename(session) }, onFailure: { failure = $0 }, onCue: DeskDevice.pad ? { cue($0) } : nil)
+    }
+
+    /// The iPad's Notes sheet, from the bar's button: its editor is asked of the keeper once, as it opens.
+    private func openNotes() {
+        guard notesEditor == nil, let notesKeeper else { return }
+        notesEditor = notesKeeper.sheetEditor(for: PanelStore.Thread(client, sessionId), client: client)
     }
 
     private func agentsButton(_ session: SessionMeta) -> some View {
-        AgentsButton(cue: client.agentsCue(of: session.id)) { showAgents = true }
+        AgentsButton(cue: client.agentsCue(of: session.id)) { if DeskDevice.pad { cue(.agents) } else { showAgents = true } }
+    }
+
+    /// The root whose panel this screen draws, on the host that holds it: read by actions alone (a cue, a Changes
+    /// tap), never by the body. Outside the desk nothing is looked up.
+    private var panelHome: (client: EnvironmentClient, id: String) {
+        guard frame.isDesk else { return (client, sessionId) }
+        let home = PanelHome.root(of: sessionId, client: client, registry: app.registry)
+        return (PanelHome.client(home, fallback: client, registry: app.registry), home.session)
+    }
+
+    /// A way into a section (`PanelCue`): in the desk the panel opens on it, and the section becomes his choice for
+    /// the thread; elsewhere the push or the sheet it opens today. True when the panel took it.
+    @discardableResult
+    private func cue(_ way: PanelCue.Way) -> Bool {
+        let home = panelHome
+        let thread = PanelStore.Thread(home.client, home.id)
+        // Outside the desk the store is never asked: the answer is today's whatever the panel would hold.
+        let listed = frame.isDesk ? PanelStore.shared.slot(thread).sections : []
+        switch PanelCue.answer(way, frame: frame, listed: listed) {
+        case .panel(let section):
+            PanelStore.shared.choose(section, for: thread)
+            // Shown already, nothing moves; a guest list standing in its place goes back: never a toggle that shuts it.
+            desk?.revealPanel()
+            return true
+        case .push:
+            showAgents = true
+            return false
+        case .sheet:
+            return false
+        }
+    }
+
+    /// The panel's Changes opens an edit's diff: the whole file the edit at `seq` changed, summed over the thread's
+    /// edits of it as Changes counts them, through the one action an edit row and the board's Changes take
+    /// (`BesideState.open`): beside the chat when the desk has room, else pushed as before.
+    func openEdit(seq: Int) {
+        let home = panelHome
+        if let push = EditPush.file(of: seq, client: home.client, sessionId: home.id) { beside?.open(push) }
+    }
+
+    /// Close the diff beside the chat (Escape, the Keys piece; the pane's own close): the hero, or the centred chat,
+    /// comes back. Nothing when no pane is open.
+    func closeBeside() {
+        beside?.close()
     }
 
     /// The thread is no longer on this host: the subscription was refused,
@@ -486,8 +635,16 @@ struct ThreadScreen: View {
     /// segment bar when the rule shows it, then the transcript alone or the
     /// pager; the dock hangs off this view in every mode, so a fold never
     /// re-creates the field.
-    private func posed(width: CGFloat, mode: ThreadLayoutMode, columns: TwoPaneColumns, division: CGRect?, barShown: Bool,
-                       segments: [ThreadSegment], segment: ThreadSegment, kind: ThreadKind, session: SessionMeta?, phase: ThreadPhase) -> some View {
+    ///
+    /// Beside: `pane` is the diff drawn beside the chat (nil: none drawn). In one segment the body is one row, the
+    /// optional pane leading and the transcript after it, so the transcript keeps its place in the tree when the
+    /// pane comes or goes; over a pager the pane lies on the hero's page (`pager`). Either way the dock is the same
+    /// view, under the chat's column.
+    ///
+    /// `paged`: the kind pages somewhere (a hero beside its chat). Its body is the pager whatever this frame's segments
+    /// are, so an orchestration's log, alone in the desk, is the same keyed page it is beside the fleet elsewhere.
+    private func posed(width: CGFloat, mode: ThreadLayoutMode, columns: TwoPaneColumns, division: CGRect?, barShown: Bool, pane: EditPush?,
+                       segments: [ThreadSegment], segment: ThreadSegment, kind: ThreadKind, session: SessionMeta?, phase: ThreadPhase, paged: Bool) -> some View {
         let flags = client.thread(sessionId)?.flags
         return VStack(spacing: 0) {
             if flags?.isLoadingHistory == true || flags?.historyError != nil {
@@ -501,19 +658,40 @@ struct ThreadScreen: View {
             if barShown {
                 // Leaves on the collapse curve and returns the way a row appears (folded landscape, the field focused).
                 SegmentBar(segments: segments, selected: segment, dot: model.dot(in: segments, phase: phase, shown: segment, mode: mode), progress: pageProgress ?? CGFloat(segments.firstIndex(of: segment) ?? 0), itemTitle: shownItem?.title) { select($0) }
+                    #if DEBUG
+                    .padRowFoot("segments.bottom")
+                    #endif
                     .transition(Motion.appear(reduced: reduceMotion))
             }
-            if mode == .single {
-                transcript(measured: true)
+            if mode == .single, !paged {
+                if DeskDevice.pad {
+                    HStack(spacing: 0) {
+                        if let pane {
+                            besidePane(pane, width: columns.hero)
+                            Hairline(axis: .vertical)
+                                .ignoresSafeArea([.container, .keyboard], edges: .bottom)
+                        }
+                        // The lone transcript reads at the chat's measure: centred in the desk, its rows on the column.
+                        transcript(measured: true)
+                            .pageMeasure(.chat)
+                            #if DEBUG
+                            // Its measure notes in the detail's space: past the pane when one stands beside it.
+                            .environment(\.pageMeasureOrigin, pane == nil ? 0 : columns.hero + columns.gap)
+                            #endif
+                    }
+                } else {
+                    // Off the iPad (fixed at launch): the lone transcript exactly as it is on master.
+                    transcript(measured: true)
+                }
             } else {
-                pager(segments: segments, shown: segment, kind: kind, session: session, phase: phase, width: width, mode: mode, columns: columns)
+                pager(segments: segments, shown: segment, kind: kind, session: session, phase: phase, width: width, mode: mode, columns: columns, pane: pane)
             }
         }
         .animation(reduceMotion ? Motion.crossFade : Motion.collapse, value: barShown)
         // Measured inside the bar's inset: where the dock (and a keyboard under it) begins.
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { bodyBottom = $0 }
         .tcBottomBar(fade: false) {
-            dock(session: session, width: width, mode: mode, columns: columns)
+            dock(session: session, width: width, mode: mode, columns: columns, paneShown: pane != nil)
         }
         // A paging scroll view's offset does not follow a container resize on its own: the page is re-asserted.
         .onChange(of: width) { settlePager(on: segment) }
@@ -530,14 +708,20 @@ struct ThreadScreen: View {
                 if mode == .twoPane { for each in segments { model.saw(each, lastSeq: lastSeq) } }
             }
         }
+        // An open pane's watch, on an iPad alone: the desk's width and panel are read there, never in this body.
+        .besideWatch(beside, bodyWidth: width, hairline: Hairline.thickness(scale: displayScale))
         #if DEBUG
         .onChange(of: poseRecord(width: width, mode: mode, columns: columns, division: division, barShown: barShown), initial: true) { _, record in
             TestHooks.recordPose(sessionId: sessionId, record)
             // The Duo proof's notes: the panes, and the transcript's text column.
             LayoutProbe.note("columns", mode == .twoPane ? "\(Int(columns.hero)),\(Int(columns.gap)),\(Int(columns.chat))" : "\(mode)")
-            let measure = mode == .single ? min(width - 2 * ReadingMeasure.edge, ReadingMeasure.cap(for: segment)) : (mode == .twoPane ? columns.chat : width) - 2 * ReadingMeasure.edge
+            let read = pane != nil ? columns.chat : width
+            let measure = mode == .single ? min(read - 2 * ReadingMeasure.edge, ReadingMeasure.cap(for: segment)) : (mode == .twoPane ? columns.chat : width) - 2 * ReadingMeasure.edge
             LayoutProbe.note("measure", String(Int(measure.rounded())))
         }
+        // The pad proof's Beside notes (pad_check.py --explain), owned while this screen is on screen in the desk and
+        // gone when it leaves, the desk goes or the pane closes (Frame's `padNotes`).
+        .padNotes(frame.isDesk ? besideNotes(hero: segments.first, paneOpen: beside?.pane != nil, paneDrawn: pane != nil, mode: mode, columns: columns) : nil)
         // Where the body starts on screen: the composer's edges are checked against the column from here.
         .layoutProbeFrame("body.frame")
         #endif
@@ -547,9 +731,10 @@ struct ThreadScreen: View {
     /// clear and untouchable), at most the measure's width and centred in
     /// single, the whole width in the pager; lifted by `barInset` when a
     /// system bar floats inside the window's bar region.
-    private func dock(session: SessionMeta?, width: CGFloat, mode: ThreadLayoutMode, columns: TwoPaneColumns) -> some View {
+    private func dock(session: SessionMeta?, width: CGFloat, mode: ThreadLayoutMode, columns: TwoPaneColumns, paneShown: Bool) -> some View {
         HStack(spacing: 0) {
-            if mode == .twoPane {
+            // Beside the hero, or beside a diff's pane: the dock stays under the chat's column.
+            if mode == .twoPane || paneShown {
                 // A fixed height: a flexible one would grow the bar to the whole screen and leave the body nothing.
                 Color.clear
                     .frame(width: columns.hero + columns.gap, height: 1)
@@ -558,10 +743,14 @@ struct ThreadScreen: View {
             // The dock takes what it draws of the session and compares equal through every other meta.
             BottomDock(client: client, sessionId: sessionId, chrome: ComposerChrome(session, pausedBatch: session?.isMaster == true && session?.status == .paused ? client.pausedBatch(of: sessionId) : 0), dock: client.thread(sessionId)?.dock ?? DockState(), focused: $composerFocused, regularWidth: regularWidth, seed: draftSeed)
                 .equatable()
-                .frame(maxWidth: mode == .single ? ReadingMeasure.columnFrame(width: width) : .infinity)
+                // Frame's: on an iPad the dock's ground and fade reach the chat column's sides; only its content is capped.
+                .padOnly { $0.environment(\.bottomFadeReach, max(0, ((mode == .twoPane || paneShown ? columns.chat : width) - dockCap(width: width, mode: mode, columns: columns, paneShown: paneShown)) / 2)) }
+                .frame(maxWidth: DeskDevice.pad ? dockCap(width: width, mode: mode, columns: columns, paneShown: paneShown) : mode == .single ? ReadingMeasure.columnFrame(width: width) : .infinity)
                 #if DEBUG
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { TestHooks.recordDock(height: $0, focused: TestHooks.open == "composer") }
                 #endif
+                // On an iPad, centred in the chat's own column; a phone's dock is master's.
+                .padOnly { $0.frame(maxWidth: .infinity) }
         }
         .frame(maxWidth: .infinity)
         .padding(.bottom, barInset)
@@ -577,34 +766,91 @@ struct ThreadScreen: View {
         }
     }
 
+    /// The dock's widest: the chat's column and its edges under a lone chat; in the desk a chat page's too, beside its
+    /// hero or across the pager; elsewhere the whole width, as it was.
+    private func dockCap(width: CGFloat, mode: ThreadLayoutMode, columns: TwoPaneColumns, paneShown: Bool) -> CGFloat {
+        let chat = mode == .twoPane || paneShown ? columns.chat : width
+        if mode == .single { return ReadingMeasure.columnFrame(width: chat) }
+        return frame.isDesk ? ReadingMeasure.columnFrame(width: chat) : .infinity
+    }
+
     /// After a width or mode change the page is re-asserted with no
     /// animation, now and once the fold's steps are over; position reports
-    /// in between are the resize's and never choose a segment.
+    /// in between are the resize's and never choose a segment. Outside the
+    /// desk each change runs its own settle, as it always did; in the desk
+    /// the asks are coalesced (`PagerSettle`).
     private func settlePager(on segment: ThreadSegment) {
-        pagerSettling = true
-        Task { @MainActor in
-            await reassert(segment)
-            try? await Task.sleep(for: .milliseconds(Self.pagerSettleMs))
-            await reassert(segment)
-            pagerSettling = false
+        guard frame.isDesk, let deskSettle else {
+            pagerSettling = true
+            Task { @MainActor in
+                await reassert(segment)
+                try? await Task.sleep(for: .milliseconds(Self.pagerSettleMs))
+                await reassert(segment)
+                pagerSettling = false
+            }
+            return
         }
+        let ticket = beginSettle(deskSettle, hold: Double(Self.pagerSettleMs) / 1000)
+        deskSettle.task = Task { @MainActor in
+            await reassert(segment, ticket: ticket, in: deskSettle)
+            try? await Task.sleep(for: .milliseconds(Self.pagerSettleMs))
+            await reassert(segment, ticket: ticket, in: deskSettle)
+            await endSettle(ticket, in: deskSettle)
+        }
+    }
+
+    /// One settle at a time in the desk: a width, a mode and an inset change in one pass (a panel's open, a turn) each
+    /// ask, only the newest ask's task writes the page, and the settle holds to the latest deadline any ask set, so a
+    /// segment list's quick ask never ends a width's 650 ms early.
+    private func beginSettle(_ desk: DeskSettle, hold: Double) -> Int {
+        desk.task?.cancel()
+        pagerSettling = true
+        return desk.settle.ask(now: ProcessInfo.processInfo.systemUptime, hold: hold)
+    }
+
+    /// The newest ask ends the settle once the hold is over.
+    private func endSettle(_ ticket: Int, in desk: DeskSettle) async {
+        let wait = desk.settle.remaining(now: ProcessInfo.processInfo.systemUptime)
+        if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+        if desk.settle.current(ticket) { pagerSettling = false }
     }
 
     /// As `settlePager(on:)`, on the segment chosen when the reassert runs (an item an agent just opened, or Chat
     /// for words just sent here), else the page shown.
     private func settlePager(onChosenIn segments: [ThreadSegment]) {
-        pagerSettling = true
-        Task { @MainActor in
+        guard frame.isDesk, let deskSettle else {
+            pagerSettling = true
+            Task { @MainActor in
+                let chosen = model.chosen.flatMap { segments.contains($0) ? $0 : nil }
+                if let target = chosen ?? page { await reassert(target) }
+                pagerSettling = false
+            }
+            return
+        }
+        let shown = page
+        let ticket = beginSettle(deskSettle, hold: 0)
+        deskSettle.task = Task { @MainActor in
             let chosen = model.chosen.flatMap { segments.contains($0) ? $0 : nil }
-            if let target = chosen ?? page { await reassert(target) }
-            pagerSettling = false
+            if let target = chosen ?? shown ?? deskSettle.asserting ?? page { await reassert(target, ticket: ticket, in: deskSettle) }
+            await endSettle(ticket, in: deskSettle)
         }
     }
 
-    /// `scrollPosition(id:)` scrolls only when the id changes, so the page goes to nil for a frame and back.
+    /// Outside the desk: the re-assertion as it always was, one per change.
     private func reassert(_ segment: ThreadSegment) async {
         Motion.withoutAnimation { page = nil }
         try? await Task.sleep(for: .milliseconds(16))
+        Motion.withoutAnimation { page = segment }
+    }
+
+    /// `scrollPosition(id:)` scrolls only when the id changes, so the page goes to nil for a frame and back. A
+    /// superseded ask writes nothing; one superseded between its two writes leaves the page to the newer ask.
+    private func reassert(_ segment: ThreadSegment, ticket: Int, in desk: DeskSettle) async {
+        guard desk.settle.current(ticket) else { return }
+        desk.asserting = segment
+        Motion.withoutAnimation { page = nil }
+        try? await Task.sleep(for: .milliseconds(16))
+        guard desk.settle.current(ticket) else { return }
         Motion.withoutAnimation { page = segment }
     }
 
@@ -612,6 +858,14 @@ struct ThreadScreen: View {
     private static let pagerSettleMs = 650
 
     #if DEBUG
+    /// The Beside notes in the desk: which pane stands, and its and the chat's widths while one does.
+    private func besideNotes(hero: ThreadSegment?, paneOpen: Bool, paneDrawn: Bool, mode: ThreadLayoutMode, columns: TwoPaneColumns) -> [String: String] {
+        let note = BesideRules.note(frame: frame, paneOpen: paneOpen, paneDrawn: paneDrawn, hero: hero, mode: mode)
+        // The widths only once something stands beside the chat: `pending` has none.
+        guard note == "diff" || note == "file" else { return ["beside": note] }
+        return ["beside": note, "beside.width": String(Int(columns.hero.rounded())), "chat.width": String(Int(columns.chat.rounded()))]
+    }
+
     private func poseRecord(width: CGFloat, mode: ThreadLayoutMode, columns: TwoPaneColumns, division: CGRect?, barShown: Bool) -> TestHooks.PoseRecord {
         typealias Record = TestHooks.PoseRecord
         let name = switch mode {
@@ -642,10 +896,17 @@ struct ThreadScreen: View {
     /// keyboard it would have been inset by. Every one of these is a value
     /// that is zero in the pager, never a branch, so a fold changes no
     /// view's identity.
+    ///
+    /// Beside: a diff's pane (`pane`) lies over the hero's page at the hero's column; the hero under it reads nothing
+    /// (`HeroGate`), takes no touch and is hidden from VoiceOver, and comes back as it was when the pane closes. In
+    /// two panes in the desk a board draws a waiting card as one line (`\.boardCardLine`).
     private func pager(segments: [ThreadSegment], shown: ThreadSegment, kind: ThreadKind, session: SessionMeta?, phase: ThreadPhase,
-                       width: CGFloat, mode: ThreadLayoutMode, columns: TwoPaneColumns) -> some View {
+                       width: CGFloat, mode: ThreadLayoutMode, columns: TwoPaneColumns, pane: EditPush?) -> some View {
         let twoPane = mode == .twoPane
         let chatInset = twoPane ? max(0, pagerBottom - bodyBottom) : 0
+        let cardLine = BesideRules.cardIsLine(frame: frame, mode: mode) ? beside : nil
+        // One page alone (an orchestration's log in the desk): a pane stands beside it, never over it.
+        let lone = segments.count == 1
         #if DEBUG
         let _ = LayoutProbe.note("chatInset", String(Int(chatInset.rounded())))
         #endif
@@ -656,11 +917,46 @@ struct ThreadScreen: View {
                     let hero = index == 0
                     // A page shows in two-pane, at rest on it, and while a swipe has any of it in view.
                     let onScreen = twoPane || ThreadPose.pageInView(index, shown: segments.firstIndex(of: shown), progress: pageProgress.map(Double.init))
-                    body(for: segment, kind: kind, session: session, phase: phase, onScreen: onScreen)
-                        .contentMargins(.bottom, twoPane && hero ? windowSafeBottom : 0, for: .scrollContent)
-                        .safeAreaPadding(.bottom, hero ? 0 : chatInset)
-                        .frame(width: twoPane ? (hero ? columns.hero : columns.chat) : width)
-                        .id(segment)
+                    // A pane beside the chat covers the hero: its reads rest until the pane closes.
+                    let covered = hero && pane != nil && !lone
+                    let page = body(for: segment, kind: kind, session: session, phase: phase, onScreen: onScreen && !covered, lone: lone)
+                    if DeskDevice.pad {
+                        page
+                            .environment(\.boardCardLine, cardLine)
+                            // Where this page starts in the detail, for its measure notes (`BesideRules.pageOrigin`).
+                            #if DEBUG
+                            .environment(\.pageMeasureOrigin, BesideRules.pageOrigin(index: index, twoPane: twoPane, lone: lone, paneDrawn: pane != nil, columns: columns))
+                            #endif
+                            .accessibilityHidden(covered)
+                            .allowsHitTesting(!covered)
+                            // A hero beside the chat runs to the window's foot under the dock's clear side: it stops at
+                            // the home indicator (its scroll and anything pinned to its foot, a deck's page count), and
+                            // the dock's soft edge is the chat's alone, never laid over the hero.
+                            .safeAreaPadding(.bottom, hero ? (twoPane ? windowSafeBottom : 0) : chatInset)
+                            .scrollEdgeEffectHidden(twoPane && hero, for: .bottom)
+                            // A lone page gives the pane its column and reads beside it.
+                            .padding(.leading, lone && pane != nil ? columns.hero + columns.gap : 0)
+                            .overlay(alignment: .leading) {
+                                if hero, let pane {
+                                    HStack(spacing: 0) {
+                                        besidePane(pane, width: columns.hero)
+                                        if lone {
+                                            Hairline(axis: .vertical)
+                                                .ignoresSafeArea([.container, .keyboard], edges: .bottom)
+                                        }
+                                    }
+                                }
+                            }
+                            .frame(width: twoPane ? (hero ? columns.hero : columns.chat) : width)
+                            .id(segment)
+                    } else {
+                        // Off the iPad (fixed at launch): each page exactly as it was.
+                        page
+                            .contentMargins(.bottom, twoPane && hero ? windowSafeBottom : 0, for: .scrollContent)
+                            .safeAreaPadding(.bottom, hero ? 0 : chatInset)
+                            .frame(width: twoPane ? (hero ? columns.hero : columns.chat) : width)
+                            .id(segment)
+                    }
                     if twoPane, hero {
                         if columns.gapIsDivision {
                             Color.clear.frame(width: columns.gap)
@@ -699,14 +995,38 @@ struct ThreadScreen: View {
         #endif
     }
 
+    /// The diff's pane (Desk/DiffBeside.swift) over the open diff's one model (`BesideState`), which the push it may
+    /// become draws too; keyed by that model, so another file starts from its own load. It runs to the window's foot
+    /// under the dock's clear side, as a hero beside the chat does.
     @ViewBuilder
-    private func body(for segment: ThreadSegment, kind: ThreadKind, session: SessionMeta?, phase: ThreadPhase, onScreen: Bool) -> some View {
+    private func besidePane(_ pane: EditPush, width: CGFloat) -> some View {
+        if let beside, let model = beside.paneModel {
+            DiffBeside(model: model, path: pane.route.card.path, footInset: windowSafeBottom) { beside.close() }
+                .frame(width: width)
+                .ignoresSafeArea([.container, .keyboard], edges: .bottom)
+                // The dock's soft edge is the chat's alone: none over the diff under the dock's clear side.
+                .scrollEdgeEffectHidden(true, for: .bottom)
+                .id(ObjectIdentifier(model))
+        }
+    }
+
+    @ViewBuilder
+    private func body(for segment: ThreadSegment, kind: ThreadKind, session: SessionMeta?, phase: ThreadPhase, onScreen: Bool, lone: Bool = false) -> some View {
         let held = client.thread(sessionId)
         switch segment {
         case .item:
             ItemPage(client: client, sessionId: sessionId, selected: Bindable(model).itemId, onAsk: { select(.chat) })
         case .chat, .log:
-            transcript()
+            if DeskDevice.pad {
+                // In the desk a chat page reads at the chat's measure too, beside its hero or alone in the pager; a lone
+                // page (a Work chat with no item open) reads at it at every width, as the lone chat does. One view for
+                // both, so an item opening or closing keeps the transcript where it is.
+                transcript(measured: frame.isDesk || lone)
+                    .pageMeasure(.chat)
+            } else {
+                // Off the iPad (fixed at launch): the chat page as it is on master.
+                transcript()
+            }
         case .board:
             if kind == .master {
                 MasterView(client: client, sessionId: sessionId, session: session, held: held, onScreen: onScreen)
@@ -741,13 +1061,46 @@ struct ThreadScreen: View {
     @ViewBuilder
     private func transcript(measured: Bool = false) -> some View {
         if let held = client.thread(sessionId) {
-            TranscriptView(client: client, sessionId: sessionId, thread: held, targetSeq: landingSeq, measured: measured)
-                .environment(\.openAgents, { showAgents = true })
+            TranscriptView(client: client, sessionId: sessionId, thread: held, targetSeq: landingSeq, measured: measured, landingAsk: landingAsk)
+                .environment(\.openAgents, DeskDevice.pad ? { cue(.agents) } : { showAgents = true })
         } else {
             Color.clear
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
+}
+
+/// A diff the thread screen opened by its own action (`ThreadScreen.openEdit(seq:)`): the host its thread is on, so
+/// a subagent's screen opens its root's file from the root's host.
+struct EditPush: Hashable, Identifiable {
+    let environmentId: String
+    let route: DiffRoute
+
+    var id: Self { self }
+
+    /// The diff of the whole file the edit at `seq` changed in the thread, summed over its edits of that file as the
+    /// panel's Changes counts them (`ThreadChanges.sameFile`). Read once, at the tap; nil when `seq` is no edit.
+    @MainActor
+    static func file(of seq: Int, client: EnvironmentClient, sessionId: String) -> EditPush? {
+        guard let state = client.thread(sessionId)?.value else { return nil }
+        let edits = ThreadChanges.edits(in: state.fold.items)
+        let seqs = Set(ThreadChanges.sameFile(as: seq, in: edits, root: client.session(sessionId)?.cwd))
+        let tools = state.fold.items.compactMap { entry -> ToolItem? in
+            guard case .tool(let tool) = entry.item, seqs.contains(tool.seq) else { return nil }
+            return tool
+        }
+        guard let newest = tools.last, let path = Board.editPath(newest) else { return nil }
+        return EditPush(environmentId: client.environment.id, route: DiffRoute(sessionId: sessionId, card: Board.wholeChange(path: path, edits: tools)))
+    }
+}
+
+/// The desk's settle of the pager, held by an iPad's thread screen alone: the coalescing rule (`PagerSettle`), the
+/// newest ask's task, and the page that ask is putting back. Plain storage: nothing here is drawn.
+@MainActor
+final class DeskSettle {
+    var settle = PagerSettle()
+    var task: Task<Void, Never>?
+    var asserting: ThreadSegment?
 }
 
 /// What the proof opens on launch (DEBUG, `TC_TEST_OPEN`).

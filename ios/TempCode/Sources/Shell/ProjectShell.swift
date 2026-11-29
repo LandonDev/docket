@@ -33,6 +33,9 @@ struct ProjectShell: View {
         VStack(spacing: 0) {
             if summary != nil {
                 ThreadStripView(kept: kept, key: key, thread: thread)
+                    #if DEBUG
+                    .padRowFoot("strip.bottom")
+                    #endif
             }
             if let shown, let client = registry.client(shown.environmentId) {
                 ThreadScreen(client: client, sessionId: shown.sessionId, targetSeq: seq, shellTitle: summary?.name)
@@ -88,7 +91,7 @@ private struct ShellDraft: View {
         .navigationTitle(scope.name)
         .tcTitle(scope.name)
         // As on a thread: outside the split the tab bar gives the composer the screen's foot.
-        .toolbar(pose.isSplit ? .automatic : .hidden, for: .tabBar)
+        .tabBarChrome(hidden: !pose.isSplit)
         .toolbar {
             if case .project(let project) = scope.kind, let lead {
                 if let trailing = slots.projectTrailing {

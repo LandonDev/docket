@@ -46,7 +46,7 @@ public struct KeyMay: Sendable, Hashable {
     public func lifeosRefusal(hostName: String) -> String? {
         if self(.lifeosJwt) { return nil }
         if lifeosLocked { return "\(hostName) is locked." }
-        return "This iPhone’s key can’t read LifeOS."
+        return "\(ThisDevice.Opening.thisDevice)’s key can’t read LifeOS."
     }
 
     /// A Mac reached through the box with its screen locked, whose key would read LifeOS once it unlocks.

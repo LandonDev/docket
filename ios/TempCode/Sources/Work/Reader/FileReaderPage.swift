@@ -16,6 +16,9 @@ struct FileReaderPage: View {
     var workspaceId: String? = nil
     @Environment(\.dismiss) private var dismiss
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.shellFrame) private var shellFrame
+    @Environment(\.displayScale) private var displayScale
+    @Environment(DeskState.self) private var desk: DeskState?
     @Environment(ShellNavigator.self) private var navigator
     @State private var commands = ReaderCommands(ownsAsk: true)
     @State private var immersive = false
@@ -34,6 +37,9 @@ struct FileReaderPage: View {
     @State private var sheet: ReaderSheet?
     /// The host's list has held the item open: once it no longer does, the page closes.
     @State private var listed = false
+    /// What the file's view has to stand beside it in the desk's companion column, and whether it stands: an iPad's
+    /// alone (`DeskDevice.pad`, fixed for the launch); nil on a phone and the Duo.
+    @State private var companion: CompanionOffer? = DeskDevice.pad ? CompanionOffer() : nil
 
     /// The item as the host last pushed it (a file moved there is read, previewed and asked about at its new path),
     /// nil once the host's list no longer holds it: then More and Ask offer nothing.
@@ -58,7 +64,36 @@ struct FileReaderPage: View {
     /// A Purdue workspace's file: its Share sheet says it is university data.
     private var purdue: Bool { client.workspaces.first { $0.id == item.workspaceId }?.sector == "purdue" }
 
-    private var verbs: [ReaderVerb] { live.map { ReaderVerbs.of($0, facts) } ?? [] }
+    /// More's rows; on an iPad Comments goes while the comments stand in the desk's column beside the file.
+    private var verbs: [ReaderVerb] {
+        let verbs = live.map { ReaderVerbs.of($0, facts) } ?? []
+        guard DeskDevice.pad, let companion else { return verbs }
+        return ReaderCompanionRule.verbs(verbs, frame: shellFrame, claim: companion.claim)
+    }
+
+    /// The desk's room for the companion's column: the page's own width, his panel toggle and the paper's cap. nil
+    /// outside the desk, where the reader is as it was.
+    private func deskRoom(width: CGFloat) -> ReaderRoom? {
+        guard DeskDevice.pad, shellFrame.isDesk else { return nil }
+        return ReaderRoom(
+            width: width, wanted: desk?.panelWanted ?? false,
+            cap: ReaderVerbs.keepsMeasure(item) ? ReaderMetrics.measure : nil,
+            hairline: Hairline.thickness(scale: displayScale))
+    }
+
+    /// The Panel button stands in the desk while the file has a companion with room beside it.
+    private var offersPanel: Bool { DeskDevice.pad && shellFrame.isDesk && companion?.kind != nil }
+
+    /// The paper's cap: as it always was off the iPad; on an iPad lifted for a kind that stands its own companion in
+    /// the desk, which keeps the measure itself, inside the viewer's width.
+    private func paperCap(room: ReaderRoom?) -> CGFloat {
+        guard DeskDevice.pad, let companion else {
+            return sizeClass == .regular && ReaderVerbs.keepsMeasure(item) ? ReaderMetrics.measure : .infinity
+        }
+        return ReaderCompanionRule.pageCap(
+            keepsMeasure: sizeClass == .regular && ReaderVerbs.keepsMeasure(item),
+            spreadStands: room != nil && companion.spreadStands, measure: ReaderMetrics.measure) ?? .infinity
+    }
 
     /// Where Ask sends, for a key that may act: the thread beside the file, else the file's workspace, where
     /// Ask finds or starts the thread. A key that may only read has no Ask: the host would refuse its words.
@@ -71,14 +106,17 @@ struct FileReaderPage: View {
 
     var body: some View {
         GeometryReader { proxy in
+            let room = deskRoom(width: proxy.size.width)
             ReaderFrame(client: client, item: item, commands: commands, file: $file, sheet: $sheet, immersive: immersive) {
                 // The kind's view reads, and builds Ask's chips, from the item at its present path; a move gives it a new view.
                 ItemBodyView(client: client, item: live ?? item, ask: askTarget == nil ? nil : { asking = $0 })
                     .id(ReaderFile.Identity(live ?? item))
                     // A paper kind keeps the reading measure in a wide column; the hosted editor takes the whole width.
-                    .frame(maxWidth: sizeClass == .regular && ReaderVerbs.keepsMeasure(item) ? ReaderMetrics.measure : .infinity)
+                    .frame(maxWidth: paperCap(room: room))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            // The iPad's desk: the room, the claim and the proof's facts (nothing off the iPad).
+            .readerDesk(room: room, offer: companion)
             // The bar's room stays above the page while the bar is hidden: the page does not move.
             .padding(.top, immersive ? max(0, restingTop - proxy.safeAreaInsets.top) : 0)
             .onChange(of: proxy.safeAreaInsets.top, initial: true) { _, top in if !immersive { restingTop = top } }
@@ -98,15 +136,21 @@ struct FileReaderPage: View {
             .environment(\.readerImmersive, immersive)
             .navigationTitle(ReaderVerbs.title(of: live ?? item))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar(.hidden, for: .tabBar)
+            .tabBarChrome(hidden: true)
             .toolbar(immersive ? .hidden : .automatic, for: .navigationBar)
             .toolbar {
                 // The one title, at the leading edge beside Back; a long name keeps its extension.
                 ReaderTitle(title: ReaderVerbs.title(of: live ?? item))
                 if askTarget != nil {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button("Ask", icon: .bubbleLeft) { ask() }
-                            .accessibilityIdentifier("reader-ask")
+                        if DeskDevice.pad && shellFrame.isDesk {
+                            // The desk's bar has the room: Ask says its word, so it never reads as the comments' glyph.
+                            Button("Ask") { ask() }
+                                .accessibilityIdentifier("reader-ask")
+                        } else {
+                            Button("Ask", icon: .bubbleLeft) { ask() }
+                                .accessibilityIdentifier("reader-ask")
+                        }
                     }
                 }
                 if !verbs.isEmpty {
@@ -123,6 +167,12 @@ struct FileReaderPage: View {
                             .accessibilityIdentifier("item-more")
                         }
                     }
+                }
+                if offersPanel, let kind = companion?.kind {
+                    // The desk's Panel button, apart from Ask and More at the bar's trailing edge: the window's one
+                    // panel toggle, here for the column beside the file.
+                    ToolbarSpacer(.fixed, placement: .topBarTrailing)
+                    ToolbarItem(placement: .topBarTrailing) { CompanionButton(kind: kind) }
                 }
             }
             .sheet(item: $asking) { chip in

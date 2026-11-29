@@ -24,9 +24,24 @@ THE NOTES CONTRACT. Each is a flat string in the report's `notes`, written throu
   framed             1|0                the root is framed by TC_TEST_WINDOW       RootView
   framed.size        <w>x<h>            the framed root's size (framed shots)      RootView
   tabs               system|foot        where the tabs are drawn (TabChrome)       RootView
-  tabs.band          <pt>               the navigation bar's top less the window's
-                                        top safe-area inset; 0 when no band is left the column's root (the detail's)
-  content.top.<col>  <pt>               the first content's top, in the window     each column's root
+  tabs.band          <pt>               the top safe-area inset the detail column's navigation controller
+                                        reserves above its bar: 0 when no band is left (54 under the system's
+                                        pill). Not the bar's top: with the band gone the bar still draws its own
+                                        10 pt below the column's top (the spike's section 1)    the column's root (the detail's)
+  content.top.<col>  <pt>               the first content a person sees, in the window: the highest row on screen,
+                                        no lower than the scroll view's top plus its safe area, no higher
+                                        than its visible top; absent where nothing in the column scrolls (an
+                                        empty detail)                              each column's root
+  strip.bottom       <pt>               a project's strip of threads, a row of its own under the detail's bar:
+                                        its foot in the window; 0 once it is gone  ProjectShell
+  segments.bottom    <pt>               the pager's segment bar (Board, Chat, …) under the strip: its foot in the
+                                        window; 0 once it is gone                  ThreadScreen
+  chrome.bottom      <pt>               the lowest foot of every row of chrome on screen under the detail's bar
+                                        (the strip, the segment bar, an agent's identity row, a reader's review
+                                        row: each through `padRowFoot`, which also keeps its own key); absent
+                                        once none is on screen. The detail's content starts at the lowest of the
+                                        bar and these, from 8 pt above (a row's clear padding over the page) to
+                                        16 pt below (a list's first row's own gap)  padRowFoot (LayoutProbe)
   bar.bottom.<col>   <pt>               that column's navigation bar's bottom      each column's root
                                         (<col>: sidebar, detail, panel; Search and the Inbox's own split too)
   sidebar.wanted     1|0                DeskSides.list: what the tab's sidebar asks
@@ -35,7 +50,7 @@ THE NOTES CONTRACT. Each is a flat string in the report's `notes`, written throu
   sidebar.width      <pt>               its column's width (exists today)          ShellSplit
   sidebar.over       1|0                it lies over the thread (a guest, over)    ShellSplit
   sidebar.guest      1|0                DeskSides.guest                            ShellSplit
-  guest.place        over|docked        DeskSides.GuestPlace, as the spike decides ShellSplit
+  guest.place        over|docked        DeskSides.GuestPlace (docked, the spike's choice, when absent) ShellSplit
   panel.wanted       1|0                DeskSides.panel: his toggle for the window ThreadPanel
   panel.offered      1|0                DeskSides.offered: the screen has a panel  ThreadPanel
   panel.shown        1|0                the panel's column is on screen            ThreadPanel
@@ -47,11 +62,15 @@ THE NOTES CONTRACT. Each is a flat string in the report's `notes`, written throu
   measure.right      <pt>               the rows' real trailing edge, in the detail's space  .pageMeasure(_:)
   dock.left          <pt>               the dock's box's leading edge, detail's space        tcBottomBar
   dock.right         <pt>               its trailing edge                                    tcBottomBar
-  beside             none|diff|file     the pane beside the chat                   ThreadScreen
+  beside             none|pending|diff|file  the pane beside the chat (pending: asked for, not yet drawn)                   ThreadScreen
   beside.width       <pt>               the pane's width                           ThreadScreen
   chat.width         <pt>               the chat's width beside it                 ThreadScreen
   reader.width       <pt>               a reader's own width before its paper cap  ReaderFrame
-  companion          beside|none        the reader's companion stands beside it    ReaderFrame
+  companion          beside|none        the reader's companion stands beside it: beside only in the desk, at 900
+                                        of the reader's own width or more, with companion.offered 1 and
+                                        panel.wanted 1; none otherwise             ReaderFrame
+  companion.offered  1|0                the file has something to stand beside it (comments, notes, tasks)
+                                                                                   ReaderFrame
   sheet              none|<name>        the sheet up (the live cycles)             RootView / ThreadScreen
   (existing, read by the cycles: draftChars, topRow, atBottom, sidebar.chosen; and rowInits.violations)
 
@@ -80,6 +99,12 @@ MIN_CHAT = 360          # ThreadPose.minChat: the chat never under it
 EDGE = 16               # PageMeasure.edge
 CAPS = {'chat': 768, 'page': 720, 'document': 640, 'mail': 680, 'column': None}  # PageMeasure.cap
 TOL = 1                 # within a point
+# The first content against the lowest row of chrome above it, as a person sees it: a chrome row's own clear bottom
+# padding may lie over the page's first pixels (the segment bar's), and a list's first row keeps its own top gap. A
+# band (the system's pill keeps 54) is far past either.
+CONTENT_ABOVE = 8
+CONTENT_BELOW = 16
+BEFORE_PAIRING = '00-pairing'  # ios-sim-proof.sh's first launch, shot before the pairing link is taken
 
 # TC_PAD: the window's points, and the other orientation of the same simulator (the turn cycle).
 SIZES = {
@@ -255,17 +280,27 @@ def check_shot(s):
     tabs = tab_chrome(r.get('hSize'), r.get('vSize'), r.get('idiom'))
     if n.get('tabs') != tabs:
         s.fail('tabs', n.get('tabs', 'no note'), f"{tabs} ({r.get('idiom')} {r.get('hSize')}x{r.get('vSize')})")
-    if tabs == 'foot':
+    # A framed root proves the arithmetic of the sides, not the chrome: its columns sit inside the window, off its top.
+    if tabs == 'foot' and not framed:
         band = s.num('tabs.band')
         if band is not None and abs(band) > TOL:
             s.fail('tabs.band', fmt(band), '0')
-        cols = [c for c in ('sidebar', 'detail', 'panel') if f'content.top.{c}' in n or f'bar.bottom.{c}' in n]
+        # A column whose bar shows but where nothing scrolls (an empty detail) has no first content to judge; at least
+        # one column must have both.
+        cols = [c for c in ('sidebar', 'detail', 'panel') if f'content.top.{c}' in n]
         if not cols:
             s.fail('content.top', 'no note for any column', 'each column\'s first content against its bar')
+        # Rows of chrome of the detail's own under its bar (the spike's two rows): content starts at the lowest foot.
+        rows = [(s.num(k, need=False) or 0, k) for k in ('chrome.bottom', 'strip.bottom', 'segments.bottom')]
         for c in cols:
             top, bottom = s.num(f'content.top.{c}'), s.num(f'bar.bottom.{c}')
-            if top is not None and bottom is not None and abs(top - bottom) > TOL:
-                s.fail(f'content.top.{c}', fmt(top), f'{fmt(bottom)} (bar.bottom.{c})')
+            want, said = bottom, f'bar.bottom.{c}'
+            if c == 'detail':
+                foot, key = max(rows)
+                if foot > 0 and (bottom is None or foot > bottom):
+                    want, said = foot, key
+            if top is not None and want is not None and not want - CONTENT_ABOVE <= top <= want + CONTENT_BELOW:
+                s.fail(f'content.top.{c}', fmt(top), f'{fmt(want)} ({said})')
     detail = width
     room_beside = False
     if frame == 'desk':
@@ -287,10 +322,10 @@ def check_sides(s, width, frame):
     n, e = s.notes, s.expect
     lst, panel, offered = s.flag('sidebar.wanted'), s.flag('panel.wanted'), s.flag('panel.offered')
     guest = s.flag('sidebar.guest')
-    place = n.get('guest.place', 'over')
+    place = n.get('guest.place', 'docked')
     if place not in ('over', 'docked'):
         s.fail('guest.place', repr(place), 'over or docked')
-        place = 'over'
+        place = 'docked'
     shown_sb, shown_over, shown_panel = s.flag('sidebar.shown'), s.flag('sidebar.over'), s.flag('panel.shown')
     got_detail = s.num('detail.width')
     if None in (lst, panel, offered, guest, shown_sb, shown_over, shown_panel, got_detail):
@@ -318,7 +353,9 @@ def check_sides(s, width, frame):
         s.fail('detail.width', fmt(got_detail), f'{THREAD} or more (a thread\'s column)')
     # The shot's own expectations, where the desk can meet them.
     p = e.get('panel')
-    if p == 'shown' and not shown_panel:
+    # A docked guest stands in the panel's place: there the shot's panel is wanted and offered, not on screen.
+    docked_guest = want['is_guest'] and guest and place == 'docked'
+    if p == 'shown' and not shown_panel and not (docked_guest and panel and offered):
         s.fail('panel.shown', 0, '1 (the shot\'s)')
     if p == 'shut' and (panel or shown_panel):
         s.fail('panel.wanted', int(panel), '0 and the panel shut (the shot\'s)')
@@ -340,6 +377,10 @@ def check_sides(s, width, frame):
 def check_beside(s, frame, detail, room, scale):
     n, e = s.notes, s.expect
     beside = n.get('beside', 'none')
+    if beside == 'pending':
+        # A pane was asked for and never drew: the list did not step away (BesideRules: pending until drawn).
+        s.fail('beside', 'pending', 'diff or file drawn (the list never stepped away)')
+        return
     if beside not in ('none', 'diff', 'file'):
         s.fail('beside', repr(beside), 'none, diff or file')
         return
@@ -413,8 +454,9 @@ def check_measure(s, frame, detail, room):
 
 
 def check_reader(s, frame):
-    """The reader's companion beside the viewer from Desk.companion of the reader's own width, in the desk; an iPad
-    has no fold, so outside the desk it never stands (ReaderHalves places it only on a fold's band)."""
+    """The reader's companion beside the viewer from Desk.companion of the reader's own width, in the desk, when the
+    file has something to stand there and his panel toggle is on; an iPad has no fold, so outside the desk it never
+    stands (ReaderHalves places it only on a fold's band)."""
     n = s.notes
     if 'reader.width' not in n:
         if s.expect.get('reader') == '1':
@@ -423,9 +465,12 @@ def check_reader(s, frame):
     width = s.num('reader.width')
     if width is None:
         return
-    want = 'beside' if frame == 'desk' and width >= COMPANION else 'none'
+    offered = n.get('companion.offered') == '1'
+    wanted = n.get('panel.wanted') == '1'
+    want = 'beside' if frame == 'desk' and width >= COMPANION and offered and wanted else 'none'
     if n.get('companion', 'none') != want:
-        s.fail('companion', n.get('companion', 'none'), f'{want} (reader {fmt(width)}, {frame})')
+        why = f"reader {fmt(width)}, {frame}, offered {'1' if offered else '0'}, panel {'1' if wanted else '0'}"
+        s.fail('companion', n.get('companion', 'none'), f'{want} ({why})')
 
 
 # ---- The folder, the expectations and the cycles.
@@ -475,6 +520,10 @@ def run_size(size, folder, expect_path):
         print(f'pad_check: no reports in {d}', file=sys.stderr)
         return 2
     for name in names:
+        # The shot made before the app is paired: no host yet, so no shell and no desk to judge.
+        if name.startswith(BEFORE_PAIRING):
+            lines.append(f'pad {size} {name} SKIP (before pairing)')
+            continue
         r = load(os.path.join(d, name + '.json'))
         if r is None:
             lines.append(f'PAD FAIL {name} report: unreadable want a JSON object')
@@ -488,7 +537,8 @@ def run_size(size, folder, expect_path):
         else:
             lines.append(f'pad {size} {name} PASS ({s.notes.get("frame")}, tabs {s.notes.get("tabs")})')
     print('\n'.join(lines))
-    print(f'pad {size}: {len(set(names) | set(expect)) - failed} PASS, {failed} FAIL')
+    skipped = sum(1 for name in names if name.startswith(BEFORE_PAIRING))
+    print(f'pad {size}: {len(set(names) | set(expect)) - failed - skipped} PASS, {failed} FAIL')
     return 1 if failed else 0
 
 

@@ -94,9 +94,12 @@ public enum SidebarButtonPlace: Sendable, Hashable {
     public enum Edge: Sendable, Hashable { case leading, trailing }
 
     /// Whether the column's bar holds the button: the sidebar's while the sidebar shows, the detail's while it does not;
-    /// never in a stack.
-    public static func shows(in column: Column, pose: ShellPose, sidebarShown: Bool) -> Bool {
+    /// never in a stack. In the desk (`frame`) the detail's bar holds it at its leading end in both states, the
+    /// mirror of the Panel button at its trailing end, and the sidebar's bar never does: one place to look, and a
+    /// sidebar page's bar keeps Back, its title and its own buttons.
+    public static func shows(in column: Column, pose: ShellPose, sidebarShown: Bool, frame: ShellFrame = .split) -> Bool {
         guard pose.isSplit else { return false }
+        if frame.isDesk { return column == .detail }
         switch column {
         case .sidebar: return sidebarShown
         // One button: the detail's bar holds it only while the sidebar is put away (iw13 drew two side by side).
@@ -215,7 +218,9 @@ public struct SidebarColumn: Sendable, Hashable {
     public static let width: CGFloat = 260
     public static let widest: CGFloat = 320
 
-    public static func of(halfOpen: Bool, foldX: CGFloat, tall: Bool = false) -> SidebarColumn {
+    public static func of(halfOpen: Bool, foldX: CGFloat, tall: Bool = false, desk: Bool = false) -> SidebarColumn {
+        // The desk: the list asks 320, the column `Desk.sidebar` its sides are reckoned with.
+        if desk { return SidebarColumn(min: Desk.sidebar, ideal: Desk.sidebar, max: Desk.sidebar) }
         // A window taller than wide (unfolded portrait, tabletop): the list asks its widest, so its rows are not cut to a
         // few letters (iw13 measured 250 there and cut "Send to Kare…"). First: tabletop is half open, but its fold runs
         // across, so no seam to follow (council 18 Opus 2.3).

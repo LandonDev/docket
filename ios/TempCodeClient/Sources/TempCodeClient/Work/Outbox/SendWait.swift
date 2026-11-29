@@ -113,7 +113,7 @@ public struct SendWait<Payload: Sendable & Hashable>: Sendable, Hashable {
         let cause = switch why {
         case .leftScreen: "Docket left the screen"
         case .linkLost: "lost the link to \(hostName)"
-        case .keyLost: "this iPhone’s key can’t send on \(hostName)"
+        case .keyLost: "\(ThisDevice.thisDevice)’s key can’t send on \(hostName)"
         case .changed: "it changed after you pressed Send"
         case .gone: "it no longer waits"
         case .notPaired: "the host is not paired"

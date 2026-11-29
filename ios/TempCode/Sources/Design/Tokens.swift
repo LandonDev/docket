@@ -32,6 +32,8 @@ enum Surface {
     static let scrim = Color(token: TokenValues.scrim)
     /// The needs-you row: warning at 8 %.
     static let needsYou = Tint.warning.opacity(0.08)
+    /// A row under the pointer (the iPad's keys and pointer): the desktop's `--chrome-hover`, the foreground at 5 %.
+    static let hover = Ink.foreground.opacity(0.05)
     /// A pressed row or quiet control: foreground at 12 %, drawn by `PressableStyle`.
     static let press = Ink.foreground.opacity(pressShare)
     /// The press wash's share of `foreground`, the chosen tab's and the floating segment's too.

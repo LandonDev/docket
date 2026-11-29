@@ -22,7 +22,7 @@ struct ChatScreen: View {
             ChatConversation(client: client, host: host, workspaceId: workspaceId, chatId: chatId)
                 .id("\(environmentId)|\(workspaceId)|\(chatId)")
         } else {
-            EmptyState("Conversation Not Here", icon: WorkPlace.messages.icon, detail: "Its computer is not paired with this iPhone.")
+            EmptyState("Conversation Not Here", icon: WorkPlace.messages.icon, detail: "Its computer is not paired with \(ThisDevice.thisDevice).")
                 .tcGround()
                 .navigationBarTitleDisplayMode(.inline)
         }
@@ -34,6 +34,7 @@ private struct ChatConversation: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openURL) private var openURL
+    @Environment(\.shellFrame) private var shellFrame
     let client: EnvironmentClient
     let host: WorkLifeHost
     let workspaceId: String
@@ -99,6 +100,7 @@ private struct ChatConversation: View {
             .onAppear {
                 draft.onEdit = { [draft, key, desks] in desks.update(key) { $0.type(draft.text) } }
             }
+            .pageMeasure(.chat, in: .scrollView)
             .accessibilityIdentifier("chat")
     }
 
@@ -241,6 +243,9 @@ private struct ChatConversation: View {
             }
         }
         .padding(.horizontal, ComposerBar.edge)
+        // In the desk the box's edges are the conversation's measure, centred; elsewhere the whole width as before.
+        .frame(maxWidth: PageMeasureInsets.barCap(.chat, frame: shellFrame))
+        .frame(maxWidth: PageMeasureInsets.barCap(.chat, frame: shellFrame) == nil ? nil : .infinity)
         .padding(.vertical, Layout.rowVertical)
         .background(alignment: .top) { BottomEdgeFade() }
         .animation(Motion.base, value: MessagesPresses.shared.counting(key)?.id)
@@ -258,7 +263,7 @@ private struct ChatConversation: View {
     /// The key cannot send here: the reason stands where the placeholder was, and nothing sends.
     private func blocked(_ way: ReplyWay?) -> String? {
         guard way == .send, !client.work.may(.messagesSend) else { return nil }
-        return "This iPhone’s key can’t send here"
+        return "\(ThisDevice.Opening.thisDevice)’s key can’t send here"
     }
 
     @ViewBuilder

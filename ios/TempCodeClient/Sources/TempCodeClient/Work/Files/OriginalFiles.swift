@@ -17,10 +17,10 @@ public enum OriginalFiles {
 
         public var description: String {
             switch self {
-            case .notBase64: "The host sent bytes the phone could not read."
+            case .notBase64: "The host sent bytes \(ThisDevice.thePhone) could not read."
             case .changed: "The file changed while it was read. Try again."
             case .short: "The file ended early. Try again."
-            case .tooBig: "This file is over 50 MB, too big to open on the phone."
+            case .tooBig: "This file is over 50 MB, too big to open on \(ThisDevice.thePhone)."
             }
         }
     }

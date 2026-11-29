@@ -127,7 +127,7 @@ public enum SignInWords {
                 ? "That sign-in link is invalid or expired. Make a new one with \(route)."
                 : "The computer refused that key. For a new sign-in, use Sign-In Link."
         case .api(let api): return sentence(api.message)
-        case .keyStore: return "This phone could not keep the key. Try again."
+        case .keyStore: return "\(ThisDevice.Opening.thisPhone) could not keep the key. Try again."
         }
     }
 }

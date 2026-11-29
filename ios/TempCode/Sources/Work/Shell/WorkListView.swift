@@ -55,6 +55,8 @@ struct WorkListView: View {
             }
         }
         .tcList()
+        // ↑, ↓ and Return with a keyboard (Desk/ListKeys.swift): the places, the jobs, Chats and the foot, in order.
+        .listKeys(list.places.map(Self.placeKey) + list.jobs.map(\.id) + (list.chats.map { [$0.id] } ?? []) + list.foot.map(Self.placeKey), takesFocus: true, open: openKey)
         .navigationTitle("Work")
         .tcTitle("Work")
         .toolbar {
@@ -84,6 +86,19 @@ struct WorkListView: View {
     }
 }
 
+extension WorkListView {
+    /// Return on a marked row: what its tap opens.
+    private func openKey(_ key: String) {
+        if let place = Self.place(of: key) { navigator.open(.place(place)) } else { navigator.open(.workspace(key: key)) }
+    }
+
+    /// A place's key among the list's rows; a job's and Chats' are their entries' ids.
+    static func placeKey(_ place: WorkPlace) -> String { "place:\(place.rawValue)" }
+    static func place(of key: String) -> WorkPlace? {
+        key.hasPrefix("place:") ? WorkPlace(rawValue: String(key.dropFirst("place:".count))) : nil
+    }
+}
+
 /// A place's row on the Work list: its glyph in the mark column the job rows use, its
 /// name at rest weight, and what waits there as a muted stamp. Held is not Needs you, so a
 /// count is never amber. A navigation row: bare, no rule. Today's row says the day on a second line
@@ -97,6 +112,9 @@ struct WorkPlaceRow: View {
     /// The line under the name; only Today's row has one.
     var line: String?
     @ScaledMetric(relativeTo: .subheadline) private var icon: CGFloat = Layout.glyphWidth
+
+    /// The detail shows this place (an iPad's alone; read only there).
+    private var marked: Bool { DeskDevice.pad && TempCodeClient.ListMark.holder(of: navigator.detailRoot) == .place(place) }
 
     var body: some View {
         Button { navigator.open(.place(place)) } label: {
@@ -127,7 +145,11 @@ struct WorkPlaceRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.pressable)
-        .tcRow()
+        // The row's one fill: pressed, selected, the keys' mark or the pointer's (Desk/RowHover.swift), the iPad's alone.
+        // On an iPad the place the detail shows (Mail, Tasks, Agenda) stands on the selected step (`ListMark`); a
+        // phone's row is master's.
+        .deskRow(WorkListView.placeKey(place), selected: marked)
+        .tcRow(DeskDevice.pad ? .selected(marked) : .plain)
         .animation(Motion.numeric, value: count)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(count > 0 ? "\(place.title), \(count) \(place == .outbox ? "held" : "waiting")" : [place.title, line].compactMap { $0 }.joined(separator: ", "))

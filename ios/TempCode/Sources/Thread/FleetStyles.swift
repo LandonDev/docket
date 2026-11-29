@@ -30,9 +30,10 @@ struct AgentDetailRoute: Hashable {
 }
 
 extension View {
-    /// The fleet's push destinations. Declared by every screen that shows
-    /// fleet rows, so a list pushed from a chat still resolves them. The
-    /// route names a host; a host gone since the tap shows one line.
+    /// The fleet's push destinations: declared once, at the root of each
+    /// shell's detail stack (`agentDetailDestinations`, Shell/ShellSplit.swift),
+    /// the only stack fleet rows are drawn in. The route names a host; a host
+    /// gone since the tap shows one line.
     func fleetDestinations(registry: ClientRegistry) -> some View {
         navigationDestination(for: AgentDetailRoute.self) { route in
             Group {
@@ -377,35 +378,42 @@ struct AgentRow: View {
         let stats = Fleet.stats(items: items, tasks: meta.tasks, board: child?.fold.board, context: meta.context)
         let away = hostLine != nil
         let cost = child?.fold.board.cost
-        NavigationLink(value: AgentDetailRoute(environmentId: agent.environmentId, agentId: meta.id, parentCwd: parentCwd)) {
-            HStack(alignment: .top, spacing: Layout.rowGap) {
-                AgentStatusMark(status: meta.status, weight: emphasized ? .medium : .regular)
-                    .padding(.top, 2)
-                VStack(alignment: .leading, spacing: 3) {
-                    let title = Text(meta.title.isEmpty ? "Subagent" : meta.title)
-                        .font(TextStep.title.font.weight(emphasized ? .medium : .regular))
-                        .foregroundStyle(emphasized ? Ink.foreground : Ink.muted)
-                    if typeSize.isAccessibilitySize {
-                        // The title wraps whole; the figures take the line under it.
-                        title.lineLimit(3)
+        let route = AgentDetailRoute(environmentId: agent.environmentId, agentId: meta.id, parentCwd: parentCwd)
+        let content = HStack(alignment: .top, spacing: Layout.rowGap) {
+            AgentStatusMark(status: meta.status, weight: emphasized ? .medium : .regular)
+                .padding(.top, 2)
+            VStack(alignment: .leading, spacing: 3) {
+                let title = Text(meta.title.isEmpty ? "Subagent" : meta.title)
+                    .font(TextStep.title.font.weight(emphasized ? .medium : .regular))
+                    .foregroundStyle(emphasized ? Ink.foreground : Ink.muted)
+                if typeSize.isAccessibilitySize {
+                    // The title wraps whole; the figures take the line under it.
+                    title.lineLimit(3)
+                    figures(meta, live: live, away: away, cost: cost)
+                } else {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        title.lineLimit(1)
+                        Spacer(minLength: 8)
                         figures(meta, live: live, away: away, cost: cost)
-                    } else {
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            title.lineLimit(1)
-                            Spacer(minLength: 8)
-                            figures(meta, live: live, away: away, cost: cost)
-                        }
-                    }
-                    AgentMetaLine(agent: meta, branch: Fleet.branch(cwd: meta.cwd, parentCwd: parentCwd), environmentId: agent.remote ? agent.environmentId : nil)
-                    ActivityLine(line: line.beside, live: live, override: agent.remote ? hostLine : nil)
-                    if !stats.isEmpty {
-                        AgentStatsLine(stats: stats)
                     }
                 }
+                AgentMetaLine(agent: meta, branch: Fleet.branch(cwd: meta.cwd, parentCwd: parentCwd), environmentId: agent.remote ? agent.environmentId : nil)
+                ActivityLine(line: line.beside, live: live, override: agent.remote ? hostLine : nil)
+                if !stats.isEmpty {
+                    AgentStatsLine(stats: stats)
+                }
             }
-            .padding(.vertical, 10)
-            .padding(.horizontal, Layout.textEdge)
-            .contentShape(Rectangle())
+        }
+        .padding(.vertical, 10)
+        .padding(.horizontal, Layout.textEdge)
+        .contentShape(Rectangle())
+        Group {
+            if DeskDevice.pad {
+                // iPad: the push, or the desk panel's pick (Desk/PanelAgents.swift `AgentRowLink`), over the same row.
+                AgentRowLink(route: route) { content }
+            } else {
+                NavigationLink(value: route) { content }
+            }
         }
         .buttonStyle(.pressableControl)
         .onAppear {
@@ -522,7 +530,7 @@ struct FleetUnpairedNote: View {
     var body: some View {
         HStack(spacing: 5) {
             MetaGlyph(.desktopcomputer, label: "Host")
-            Text(count == 1 ? "1 agent runs on a host this phone is not paired with" : "\(count) agents run on hosts this phone is not paired with")
+            Text(count == 1 ? "1 agent runs on a host \(ThisDevice.thisPhone) is not paired with" : "\(count) agents run on hosts \(ThisDevice.thisPhone) is not paired with")
         }
         .textStep(.meta)
         .lineLimit(2)
@@ -546,10 +554,13 @@ struct FleetGather {
     let hostLines: [String: String]
     let unpaired: Int
 
-    init(registry: ClientRegistry, root client: EnvironmentClient, rootId: String) {
+    /// `narrow` (the desk panel's Agents, beside a live chat): each host's own projection of the root's children
+    /// in place of its whole session list, and the root's rows read untracked, so a streamed row or another
+    /// thread's meta runs nothing; the unpaired count is then as of the list's last change.
+    init(registry: ClientRegistry, root client: EnvironmentClient, rootId: String, narrow: Bool = false) {
         var ordered = registry.ordered
         if !ordered.contains(where: { $0 === client }) { ordered.insert(client, at: 0) }
-        let hosts = ordered.map { Fleet.Host(id: $0.environment.id, name: $0.environment.name, sessions: $0.listedSessions) }
+        let hosts = ordered.map { Fleet.Host(id: $0.environment.id, name: $0.environment.name, sessions: narrow ? $0.children(of: rootId) : $0.listedSessions) }
         agents = Fleet.gather(rootId: rootId, rootHost: client.environment.id, hosts: hosts)
         clients = Dictionary(ordered.map { ($0.environment.id, $0) }, uniquingKeysWith: { first, _ in first })
         let now = Date().timeIntervalSince1970 * 1000
@@ -560,6 +571,7 @@ struct FleetGather {
             }
         }
         hostLines = lines
-        unpaired = Fleet.unpaired(rows: client.threads[rootId]?.rows ?? [], paired: Set(hosts.map(\.id)))
+        let rows = narrow ? (client.thread(rootId)?.value.rows ?? []) : (client.threads[rootId]?.rows ?? [])
+        unpaired = Fleet.unpaired(rows: rows, paired: Set(hosts.map(\.id)))
     }
 }

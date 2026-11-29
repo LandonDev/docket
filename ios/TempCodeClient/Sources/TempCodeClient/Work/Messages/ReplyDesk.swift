@@ -150,13 +150,13 @@ public struct ReplyDesk: Sendable, Hashable {
     public mutating func readBackWithoutWords(_ state: PressState) {
         switch state {
         case .stillWaiting, .changed, .gone: refusal = Self.wordsLostLine
-        case .failed(let words): refusal = "\(PressState.failed(words).line ?? "Not sent"). The words were not kept on this iPhone."
+        case .failed(let words): refusal = "\(PressState.failed(words).line ?? "Not sent"). The words were not kept on \(ThisDevice.thisDevice)."
         case .mayHaveGone: refusal = "May have gone. Check above before sending it again."
         case .done, .sending, .checking: break
         }
     }
 
-    public static let wordsLostLine = "Not sent. The words were not kept on this iPhone."
+    public static var wordsLostLine: String { "Not sent. The words were not kept on \(ThisDevice.thisDevice)." }
 
     /// His reply taken back inside LifeOS's undo time (`work.messages.undo`): its words, before what he typed since.
     public mutating func takeBack(_ words: String) {

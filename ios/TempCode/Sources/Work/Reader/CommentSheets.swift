@@ -75,6 +75,20 @@ struct CommentSheet: View {
 /// A document's comments: open threads first, then resolved; a reply field in the bottom bar; swipe to
 /// resolve. A tap on a thread turns an empty field to that thread; with none picked it starts a new one.
 /// Words in the field keep their thread (`DraftTarget`) until he closes the "Replying to" line.
+/// A comment being written and the thread it answers, held at the reader's lifetime (`ReaderFrame`) and handed to
+/// the presentation that shows: the desk's column, or the sheet a shrunk window opens from More, so a resize never
+/// loses them.
+@MainActor @Observable
+final class CommentDraft {
+    var text = ""
+    var replyingTo: CommentThread?
+
+    func clear() {
+        text = ""
+        replyingTo = nil
+    }
+}
+
 struct CommentsSheet: View {
     @Environment(\.dismiss) private var dismiss
     let comments: WorkComments
@@ -82,8 +96,10 @@ struct CommentsSheet: View {
     /// The page beside a document on the open Duo or below it on a table (`ReaderBeside`): no bar, no Done, and its
     /// name as the list's header.
     var page = false
-    @State private var replyingTo: CommentThread?
-    @State private var text = ""
+    /// An iPad reader's held draft (`ReaderFrame`); nil: this presentation's own words and target, as they always were.
+    var draft: CommentDraft? = nil
+    @State private var replyingToHere: CommentThread?
+    @State private var textHere = ""
     @State private var sending = false
     @State private var error: String?
     @State private var sentCount = 0
@@ -91,6 +107,19 @@ struct CommentsSheet: View {
     @State private var retrying = false
     @FocusState private var focused: Bool
     @Environment(\.columnGround) private var ground
+    /// In an iPad's companion column (`ReaderCompanion`): the field sits on the column's ground.
+    @Environment(\.inCompanion) private var inCompanion
+
+    private var text: String {
+        get { draft?.text ?? textHere }
+        nonmutating set { if let draft { draft.text = newValue } else { textHere = newValue } }
+    }
+    private var replyingTo: CommentThread? {
+        get { draft.map(\.replyingTo) ?? replyingToHere }
+        nonmutating set { if let draft { draft.replyingTo = newValue } else { replyingToHere = newValue } }
+    }
+    /// The field's words: the held draft's on an iPad, else this sheet's own state, as always.
+    private var textBinding: Binding<String> { draft.map { Bindable($0).text } ?? $textHere }
 
     private var words: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -161,7 +190,7 @@ struct CommentsSheet: View {
                     }
                 }
             }
-            .tcBottomBar { if canWrite { bar } }
+            .commentsFoot(inColumn: DeskDevice.pad && inCompanion) { if canWrite { bar } } column: { if canWrite { columnBar } }
             .sensoryFeedback(.impact(weight: .light), trigger: sentCount)
         #if DEBUG
         // The reader's set (`TC_TEST_ACTION=comment-post:<words>`): the words typed and sent, three seconds after the list shows.
@@ -196,6 +225,41 @@ struct CommentsSheet: View {
         .accessibilityIdentifier("comment-thread")
     }
 
+    /// The field in an iPad's companion column: the kit's field and send on the column's one ground, no fade.
+    private var columnBar: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let replyingTo {
+                HStack(spacing: Layout.tagGap) {
+                    Text("Replying to \(replyingTo.comments.first?.author ?? "this thread")")
+                        .textStep(.meta)
+                        .lineLimit(1)
+                    Spacer(minLength: Layout.tagGap)
+                    // His own press: the words, if any, become a new comment.
+                    Button("Stop Replying", icon: .xmark) { self.replyingTo = nil }
+                        .disabled(sending)
+                        .labelStyle(.iconOnly)
+                        .foregroundStyle(Ink.muted)
+                        .frame(minWidth: Layout.hitTarget, minHeight: Layout.hitTarget)
+                        .contentShape(Rectangle())
+                }
+                .padding(.leading, Layout.textEdge)
+            }
+            CompanionComposer(
+                placeholder: replyingTo == nil ? "Add a comment" : "Reply", text: textBinding, focused: $focused,
+                busy: sending, sendLabel: replyingTo == nil ? "Post" : "Reply"
+            ) { Task { await send() } }
+            .onChange(of: text) { error = nil }
+            if let error {
+                Text(error)
+                    .textStep(.meta, tint: Tint.destructiveText)
+                    .padding(.horizontal, Layout.textEdge)
+                    .padding(.bottom, Layout.rowVertical)
+                    .transition(.opacity)
+            }
+        }
+        .animation(Motion.crossFade, value: error)
+    }
+
     private var bar: some View {
         VStack(alignment: .leading, spacing: 4) {
             if let replyingTo {
@@ -216,7 +280,7 @@ struct CommentsSheet: View {
                 .padding(.leading, 12)
             }
             HStack(alignment: .bottom, spacing: 8) {
-                TextField(replyingTo == nil ? "Add a comment" : "Reply", text: $text, prompt: Text(replyingTo == nil ? "Add a comment" : "Reply").foregroundStyle(Ink.faint), axis: .vertical)
+                TextField(replyingTo == nil ? "Add a comment" : "Reply", text: textBinding, prompt: Text(replyingTo == nil ? "Add a comment" : "Reply").foregroundStyle(Ink.faint), axis: .vertical)
                     .font(.body)
                     .lineLimit(1...4)
                     .focused($focused)
@@ -328,5 +392,18 @@ private struct CommentThreadRow: View {
         // 12 pt either side of the rule between threads.
         .padding(.vertical, Layout.fieldPadding)
         .contentShape(Rectangle())
+    }
+}
+
+extension View {
+    /// The comments' foot: the kit's bottom bar, as always; in an iPad's companion column the field on the column's
+    /// own ground with no fade (the column is the panel in everything but its content).
+    @ViewBuilder
+    fileprivate func commentsFoot<Bar: View, Column: View>(inColumn: Bool, @ViewBuilder bar: () -> Bar, @ViewBuilder column: () -> Column) -> some View {
+        if inColumn {
+            safeAreaInset(edge: .bottom, spacing: 0) { column() }
+        } else {
+            tcBottomBar { bar() }
+        }
     }
 }

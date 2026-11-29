@@ -70,6 +70,8 @@ struct ThreadStripView: View {
             .overlay(alignment: .bottom) { Hairline() }
             // The drawn order is the order kept; the outside chip never is.
             .onChange(of: model.saveIds, initial: true) { ThreadStripStore.shared.save(summary.key, model: model) }
+            // The iPad's Next, Previous and Thread 1 to 8 move through these chips as a tap does (Desk/DeskCommands.swift).
+            .deskStripKeys(stripKeys(model, scopeKey: summary.key, lead: summary.lead))
         }
     }
 
@@ -148,6 +150,19 @@ struct ThreadStripView: View {
             .padding(.leading, words ? Layout.textEdge / 2 : 0)
             .frame(maxWidth: words ? .infinity : nil, alignment: .leading)
         }
+    }
+
+    /// The strip as the keys walk it: its chips in the drawn order, live then shelf, a send in flight left out; its own
+    /// New Thread for ⌘N.
+    private func stripKeys(_ model: StripModel, scopeKey: String, lead: StripScope.Lead?) -> StripKeys {
+        let chips = (model.live + model.shelf).filter { !$0.sending }
+        let compose: (() -> Void)? = lead.flatMap { lead in
+            guard let client = self.model.registry.client(lead.environmentId),
+                  let workspace = client.workspaces.first(where: { $0.id == lead.workspaceId }) else { return nil }
+            let project = lead.projectId.flatMap { id in client.projects.first { $0.id == id } }
+            return { presenter.compose(client, workspace, project) }
+        }
+        return StripKeys(ids: chips.map(\.id), selected: chips.first(where: \.selected)?.id, open: { navigator.open(.project(key: scopeKey, thread: $0)) }, newThread: compose)
     }
 
     private func open(_ chip: StripChip, scopeKey: String) {

@@ -142,6 +142,7 @@ struct DiagnosticsScreen: View {
         #endif
         }
         .monospacedDigit()
+        .pageMeasure(.page)
         .navigationTitle("Diagnostics")
         .tcTitle("Diagnostics")
         .animation(Motion.rowAppear, value: failure)

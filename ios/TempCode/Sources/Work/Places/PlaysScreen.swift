@@ -66,6 +66,8 @@ struct PlaysScreen: View {
         .tcTitle("Plays")
         .task(id: work.playsRev[workspace.id] ?? 0) { await load() }
         .refreshable { await load() }
+        // Inside the screen's sheet, which never reads at its measure.
+        .pageMeasure(.page)
         .sheet(item: $running) { play in
             PlayRunSheet(work: work, play: play) { sessionId in
                 navigator.open(.thread(environmentId: client.environment.id, sessionId: sessionId, seq: nil))

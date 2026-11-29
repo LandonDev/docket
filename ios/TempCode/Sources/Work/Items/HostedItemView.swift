@@ -87,6 +87,8 @@ struct HostedItemView: View {
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     if frame.formatRow { HostedFormatRow(frame: frame) }
                 }
+                // While he edits the page, its ⌘B, ⌘K and ⌘[ are the editor's (Desk/DeskCommands.swift).
+                .holdsDeskKeys(.hostedEditor, while: frame.state.editing)
             }
         }
         .task(id: round) {

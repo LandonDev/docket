@@ -86,6 +86,8 @@ struct HomeView: View {
                 }
                 .tcList()
                 .listSectionSpacing(10)
+                // ↑, ↓ and Return with a keyboard (Desk/ListKeys.swift): the workspaces, in order.
+                .listKeys(home.entries.map(\.id), takesFocus: true) { navigator.open(.workspace(key: $0)) }
                 .animation(painted ? Motion.rowAppear : nil, value: eventKey(home.hosts))
                 .task(id: LaunchKey(shell: clients.first?.hasShell == true, workspaces: clients.first?.workspaces.count ?? 0)) { await performLaunch(clients) }
                 .task {
@@ -216,6 +218,11 @@ struct WorkspaceEntryRow: View {
     /// At accessibility sizes the name and its hint wrap rather than lose words.
     @Environment(\.dynamicTypeSize) private var typeSize
 
+    /// The detail belongs to this workspace (an iPad's alone; read only there).
+    private var marked: Bool {
+        DeskDevice.pad && ListMarks.workspaceKey(TempCodeClient.ListMark.holder(of: navigator.detailRoot), registry: model.registry) == entry.id
+    }
+
     var body: some View {
         Button { navigator.open(.workspace(key: entry.id)) } label: {
             // Top-aligned with the mark and the state in a box one line tall: on a two-line row they sit on its
@@ -248,7 +255,11 @@ struct WorkspaceEntryRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.pressable)
-        .tcRow()
+        // The row's one fill: pressed, selected, the keys' mark or the pointer's (Desk/RowHover.swift), the iPad's alone.
+        // On an iPad the workspace the detail belongs to stands on the selected step (`ListMarks`); a phone's row is
+        // master's (`.plain`, nothing derived).
+        .deskRow(entry.id, selected: marked)
+        .tcRow(DeskDevice.pad ? .selected(marked) : .plain)
         .contextMenu {
             if let lead {
                 Button("New Thread", icon: .squareAndPencil) { presenter.compose(lead.client, lead.workspace, nil) }

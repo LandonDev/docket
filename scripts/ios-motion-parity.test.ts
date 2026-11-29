@@ -61,6 +61,22 @@ describe("the phone's motion values", () => {
     expect([phone.swapOut, phone.fast, phone.base, phone.slow, phone.drawer]).toEqual([DUR.swapOut, DUR.fast, DUR.base, DUR.slow, DUR.drawer]);
   });
 
+  it("take the desktop's panel slide: in over --dur-slow, out a quarter over --dur-fast", () => {
+    // The pane's classes in surfaces/RightPanel.tsx, read as text: the module draws React and is not imported here.
+    const pane = readFileSync(resolve(ROOT, "src/renderer/src/surfaces/RightPanel.tsx"), "utf8");
+    const motion = pane.match(/PANE_MOTION = "([^"]*)"/)![1];
+    const leave = pane.match(/PANE_LEAVE =\s*"([^"]*)"/)![1];
+    expect(motion).toContain("duration-(--dur-slow)");
+    expect(motion).toContain("ease-(--ease-out)");
+    expect(motion).toContain("motion-reduce:transition-opacity");
+    expect(phone.panelArrive).toBe(cssMs("dur-slow"));
+    expect(leave).toContain("data-ending-style:duration-(--dur-fast)");
+    expect(leave).toContain("data-ending-style:ease-(--ease-exit)");
+    expect(leave).toContain("data-ending-style:translate-x-1/4");
+    expect(phone.panelLeave).toBe(cssMs("dur-fast"));
+    expect(phone.panelLeaveShift).toBe(1 / 4);
+  });
+
   it("take the desktop's curves", () => {
     expect(phone.easeOut).toEqual([...EASE_OUT]);
     expect(phone.easeOut).toEqual(cssCurve("ease-out"));

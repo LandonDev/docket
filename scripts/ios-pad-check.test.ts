@@ -367,7 +367,7 @@ describe('scripts/lib/ios-pad-set.sh', { timeout: 60_000 }, () => {
     expect(r.out).toContain('PAD FAIL panel-agents-light report: none want a layout report (the set names this shot)')
     expect(r.out).toContain('PAD FAIL cycle-turn-2 report: none')
     expect(r.out).toContain('rc=1')
-    expect(readFileSync(join(r.outDir, 'shots', 'minip', 'pad-check.txt'), 'utf8')).toContain('pad minip: 0 PASS, 51 FAIL')
+    expect(readFileSync(join(r.outDir, 'shots', 'minip', 'pad-check.txt'), 'utf8')).toContain('pad minip: 0 PASS, 53 FAIL')
   })
 
   it('the turn cycle: three stops, turned there and back, the report read at each, held by --cycle', () => {
@@ -376,12 +376,12 @@ describe('scripts/lib/ios-pad-set.sh', { timeout: 60_000 }, () => {
       launch() { echo "launch $*|draft=\${TC_ACTION:-}|sheet=\${TC_SHEET:-}|panel=\${TC_TEST_PANEL:-}"; }
       snap() {
         o=$(cat "$docs/../../orientation" 2>/dev/null || echo portrait)
-        printf '{"notes":{"frame":"desk","draftChars":"39","sheet":"notes","sidebar.chosen":"shown","panel.wanted":"1","atBottom":"1"},"route":{"thread":"ios-chat-agents"},"rowInits":{"violations":0}}' > "$docs/layout-report.json"
+        printf '{"notes":{"frame":"desk","draftChars":"39","sheet":"resources","sidebar.chosen":"shown","panel.wanted":"1","atBottom":"1"},"route":{"thread":"ios-chat-agents"},"rowInits":{"violations":0}}' > "$docs/layout-report.json"
         echo "snap $1 $o"
       }
       control() { echo "control $1" >&2; }
       pad_resolve && pad_turn && pad_turn_cycle launch snap control`, { TC_PAD: '11l' })
-    expect(r.out).toContain('launch thread Find the slow query chat|draft=draft:Keep the panel open while the tests run|sheet=notes|panel=agents')
+    expect(r.out).toContain('launch thread Find the slow query chat|draft=draft:Keep the panel open while the tests run|sheet=resources|panel=agents')
     expect(r.err).toContain('control /stream')
     expect(r.out).toContain('snap cycle-turn-1 landscape-left')
     expect(r.out).toContain('snap cycle-turn-2 portrait')
@@ -397,7 +397,7 @@ describe('scripts/lib/ios-pad-set.sh', { timeout: 60_000 }, () => {
       docs="$(xcrun simctl get_app_container a b data)/Documents"
       launch() { :; }; control() { :; }
       n=0; press() { n=$((n + 1)); echo "press $1"; }
-      snap() { printf '{"notes":{"frame":"desk","draftChars":"39","sheet":"notes","sidebar.chosen":"shown","panel.wanted":"%s","topRow":"4"},"route":{"thread":"t"},"rowInits":{"violations":0}}' $(( (n + 1) % 2 )) > "$docs/layout-report.json"; }
+      snap() { printf '{"notes":{"frame":"desk","draftChars":"39","sheet":"resources","sidebar.chosen":"shown","panel.wanted":"%s","topRow":"4"},"route":{"thread":"t"},"rowInits":{"violations":0}}' $(( (n + 1) % 2 )) > "$docs/layout-report.json"; }
       pad_resolve && pad_panel_cycle launch snap control press`, { TC_PAD: '13p' })
     expect(r.out.match(/press panel/g)).toHaveLength(2)
     expect(r.out).toContain('pad cycle cycle-panel PASS (3 stops)')
@@ -488,8 +488,47 @@ describe('scripts/lib/pad_check.py', { timeout: 60_000 }, () => {
     const r = good('13l')
     const bare = Object.fromEntries(Object.entries(r.notes).filter(([k]) => !k.startsWith('content.top') && !k.startsWith('bar.bottom')))
     expect(fails('13l', { ...r, notes: bare })).toContain('content.top: no note for any column want each column\'s first content against its bar')
+    // An empty detail scrolls nothing: its bar alone is no failure while another column is judged.
+    const emptyDetail = Object.fromEntries(Object.entries(r.notes).filter(([k]) => k !== 'content.top.detail'))
+    const empty = judge('13l', { 'shot-light': { ...r, notes: emptyDetail } })
+    expect(empty.status, empty.out).toBe(0)
+    // Under a project's strip, and the pager's segment bar under that, the detail's content starts at the lowest foot.
+    const strip = judge('13l', { 'shot-light': with_(r, { 'strip.bottom': '122', 'content.top.detail': '122' }) })
+    expect(strip.status, strip.out).toBe(0)
+    const both = judge('13l', { 'shot-light': with_(r, { 'strip.bottom': '122', 'segments.bottom': '166', 'content.top.detail': '166' }) })
+    expect(both.status, both.out).toBe(0)
+    expect(fails('13l', with_(r, { 'strip.bottom': '122' }))).toContain('PAD FAIL shot-light content.top.detail: 82 want 122 (strip.bottom)')
+    expect(fails('13l', with_(r, { 'strip.bottom': '122', 'segments.bottom': '166', 'content.top.detail': '122' }))).toContain('content.top.detail: 122 want 166 (segments.bottom)')
+    // Rows gone (0) put the bar back as the line.
+    expect(fails('13l', with_(r, { 'strip.bottom': '0', 'segments.bottom': '0', 'content.top.detail': '122' }))).toContain('content.top.detail: 122 want 82 (bar.bottom.detail)')
     // A phone's idiom keeps the system's bar.
     expect(fails('13l', { ...good('13l'), idiom: 'phone' })).toContain('tabs: foot want system (phone regularxregular)')
+  })
+
+  it('the detail\'s content is judged against the lowest row of chrome a screen noted, as a person sees it', () => {
+    const r = good('13l')
+    // An agent's identity row (or a reader's review row) under the bar: chrome.bottom is the line.
+    const row = judge('13l', { 'shot-light': with_(r, { 'chrome.bottom': '122', 'content.top.detail': '126' }) })
+    expect(row.status, row.out).toBe(0)
+    expect(fails('13l', with_(r, { 'chrome.bottom': '122', 'content.top.detail': '82' }))).toContain('content.top.detail: 82 want 122 (chrome.bottom)')
+    // The lowest of the rows: chrome.bottom under a strip.
+    expect(fails('13l', with_(r, { 'strip.bottom': '122', 'chrome.bottom': '166', 'content.top.detail': '122' }))).toContain('content.top.detail: 122 want 166 (chrome.bottom)')
+    // A list's first row keeps its own gap (16 pt at most); a chrome row's clear padding may lie over the page (8 pt).
+    for (const top of ['138', '114']) {
+      const near = judge('13l', { 'shot-light': with_(r, { 'chrome.bottom': '122', 'content.top.detail': top }) })
+      expect(near.status, near.out).toBe(0)
+    }
+    expect(fails('13l', with_(r, { 'chrome.bottom': '122', 'content.top.detail': '139' }))).toContain('content.top.detail: 139 want 122 (chrome.bottom)')
+    expect(fails('13l', with_(r, { 'chrome.bottom': '122', 'content.top.detail': '113' }))).toContain('content.top.detail: 113 want 122 (chrome.bottom)')
+    // A band the system's pill keeps is far past either.
+    expect(fails('13l', with_(r, { 'content.top.detail': '136' }))).toContain('content.top.detail: 136 want 82 (bar.bottom.detail)')
+  })
+
+  it('skips the shot made before the app is paired, and counts it neither way', () => {
+    const done = judge('13l', { '00-pairing': with_(good('13l'), { frame: 'stack', tabs: 'system' }), 'shot-light': good('13l') })
+    expect(done.status, done.out).toBe(0)
+    expect(done.out).toContain('pad 13l 00-pairing SKIP (before pairing)')
+    expect(done.out).toContain('pad 13l: 1 PASS, 0 FAIL')
   })
 
   it('the sides are what DeskSides.shown gives: both from 1,120, one at a time under it', () => {
@@ -508,10 +547,14 @@ describe('scripts/lib/pad_check.py', { timeout: 60_000 }, () => {
   })
 
   it('the guest: over the thread it takes no width, docked it takes the panel\'s place', () => {
-    const over = with_(good('13p'), { 'sidebar.guest': '1', 'sidebar.shown': '1', 'sidebar.over': '1' })
+    const over = with_(good('13p'), { 'guest.place': 'over', 'sidebar.guest': '1', 'sidebar.shown': '1', 'sidebar.over': '1' })
     expect(judge('13p', { 'panel-guest-light': over }, { 'panel-guest-light': 'panel=shown section=agents sidebar=guest' }).status).toBe(0)
-    const docked = with_(good('13p'), { 'guest.place': 'docked', 'sidebar.guest': '1', 'sidebar.shown': '1', 'panel.shown': '0' })
+    // Docked is the spike's choice and the answer with no note: the list stands in the panel's place, and the
+    // shot's own "panel shown" is met by a panel wanted and offered behind it.
+    const docked = with_(good('13p'), { 'sidebar.guest': '1', 'sidebar.shown': '1', 'panel.shown': '0' })
     expect(judge('13p', { 'panel-guest-light': docked }).status).toBe(0)
+    expect(judge('13p', { 'panel-guest-light': docked }, { 'panel-guest-light': 'panel=shown section=agents sidebar=guest' }).status).toBe(0)
+    expect(judge('13p', { 'panel-guest-light': with_(docked, { 'guest.place': 'docked' }) }).status).toBe(0)
     expect(fails('13p', with_(over, { 'sidebar.over': '0' }))).toContain('sidebar.over: 0 want 1')
     // The shot asks for a guest and the list did not come.
     expect(fails('13p', good('13p'), 'panel-guest-light', 'sidebar=guest')).toContain("sidebar.guest: 0 want 1 and the list on screen (the shot's)")
@@ -571,7 +614,8 @@ describe('scripts/lib/pad_check.py', { timeout: 60_000 }, () => {
   })
 
   it('the 999/1000 and 1119/1120 boundaries, through framed reports', () => {
-    const framed = (w: number, notes: Notes): Report => with_(good('13l'), { framed: '1', 'framed.size': `${w}x744`, ...notes })
+    // A framed root sits inside the window, off its top: its band and content tops are not judged (118 as measured).
+    const framed = (w: number, notes: Notes): Report => with_(good('13l'), { framed: '1', 'framed.size': `${w}x744`, 'tabs.band': '118', 'content.top.detail': '300', ...notes })
     const desk = (w: number, both: boolean): Notes => ({ 'sidebar.shown': both ? '1' : '0', 'detail.width': String(both ? w - 640 : w - 320), 'measure.right': String((both ? w - 640 : w - 320) - 16), 'dock.right': String(both ? w - 640 : w - 320) })
     const split999 = framed(999, { frame: 'split', 'panel.shown': '0', 'detail.width': '679', 'measure.right': '663', 'dock.right': '679' })
     const rows: Record<string, Report> = {
@@ -600,12 +644,21 @@ describe('scripts/lib/pad_check.py', { timeout: 60_000 }, () => {
     expect(fails('13p', with_(good('13p'), { framed: '1', 'framed.size': '1120x744' }), 'framed-1120-light')).toContain('framed.size: 1120x744 want inside the 1032x1376 window')
   })
 
-  it('the reader\'s companion stands beside it from 900 of its own width, in the desk alone', () => {
-    const reader = (size: string, width: number, companion: string) => with_(good(size), { 'reader.width': String(width), companion })
+  it('the reader\'s companion stands beside it from 900 of its own width, in the desk alone, offered and wanted', () => {
+    const reader = (size: string, width: number, companion: string, offered = '1', wanted = '1') =>
+      with_(good(size), { 'reader.width': String(width), companion, 'companion.offered': offered, 'panel.wanted': wanted })
     expect(judge('13l', { r: reader('13l', 1056, 'beside') }).status).toBe(0)
     expect(judge('13p', { r: reader('13p', 712, 'none') }).status).toBe(0)
-    expect(fails('13l', reader('13l', 1056, 'none'))).toContain('PAD FAIL shot-light companion: none want beside (reader 1056, desk)')
-    expect(fails('11p', reader('11p', 950, 'beside'))).toContain('companion: beside want none (reader 950, split)')
+    expect(fails('13l', reader('13l', 1056, 'none'))).toContain('PAD FAIL shot-light companion: none want beside (reader 1056, desk, offered 1, panel 1)')
+    expect(fails('11p', reader('11p', 950, 'beside'))).toContain('companion: beside want none (reader 950, split, offered 1, panel 1)')
+    // Nothing to stand beside it, or his panel toggle off: none, at any width.
+    expect(judge('13l', { r: reader('13l', 1056, 'none', '0') }).status).toBe(0)
+    // (His toggle off moves the sides too; only the companion's line is read here.)
+    expect(judge('13l', { r: reader('13l', 1056, 'none', '1', '0') }).out).not.toContain('companion:')
+    expect(fails('13l', reader('13l', 1056, 'beside', '0'))).toContain('companion: beside want none (reader 1056, desk, offered 0, panel 1)')
+    expect(fails('13l', reader('13l', 1056, 'beside', '1', '0'))).toContain('companion: beside want none (reader 1056, desk, offered 1, panel 0)')
+    // An absent offer reads as none offered.
+    expect(fails('13l', with_(good('13l'), { 'reader.width': '1056', companion: 'beside' }))).toContain('offered 0')
     expect(fails('13l', good('13l'), 's', 'reader=1')).toContain("PAD FAIL s reader.width: no note want the reader's width")
   })
 
@@ -626,13 +679,13 @@ describe('scripts/lib/pad_check.py', { timeout: 60_000 }, () => {
     expect(explain.status).toBe(0)
     for (const note of ['frame', 'tabs', 'tabs.band', 'content.top.<col>', 'bar.bottom.<col>', 'sidebar.wanted', 'sidebar.shown', 'sidebar.width',
       'sidebar.over', 'sidebar.guest', 'panel.wanted', 'panel.shown', 'panel.width', 'panel.section', 'detail.width', 'measure.kind', 'measure.left',
-      'measure.right', 'dock.left', 'dock.right', 'beside', 'beside.width', 'chat.width', 'framed', 'framed.size']) expect(explain.stdout).toMatch(new RegExp(`^  ${note.replace(/[.<>]/g, '\\$&')} `, 'm'))
+      'measure.right', 'dock.left', 'dock.right', 'beside', 'beside.width', 'chat.width', 'framed', 'framed.size', 'chrome.bottom', 'companion', 'companion.offered']) expect(explain.stdout).toMatch(new RegExp(`^  ${note.replace(/[.<>]/g, '\\$&')} `, 'm'))
   })
 
   describe('--cycle', () => {
     const stop = (notes: Notes = {}, more: Record<string, unknown> = {}) => ({
       route: { tab: 'home', thread: 'ios-chat-agents', segment: 'chat', depth: 1 },
-      notes: { frame: 'desk', draftChars: '39', sheet: 'notes', 'sidebar.chosen': 'shown', 'panel.wanted': '1', topRow: '12', ...notes },
+      notes: { frame: 'desk', draftChars: '39', sheet: 'resources', 'sidebar.chosen': 'shown', 'panel.wanted': '1', topRow: '12', ...notes },
       rowInits: { rows: 9, inits: 9, violations: 0 }, ...more
     })
     function cycle(prefix: string, stops: unknown[], draft = '39') {

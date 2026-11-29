@@ -96,7 +96,7 @@ public enum CrossHost {
 
     /// The one line a row shows for a child on a host that is not paired. The wire carries the id only,
     /// never a name, so the line never names the host.
-    public static let unpairedNote = "on a host this phone is not paired with"
+    public static var unpairedNote: String { "on a host \(ThisDevice.thisPhone) is not paired with" }
 
     /// The host word for a remote, paired child whose host has a name; nil otherwise.
     public static func hostWord(_ placement: Placement, names: [String: String]) -> String? {

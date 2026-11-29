@@ -1,4 +1,5 @@
 import SwiftUI
+import TempCodeClient
 
 /// Press feedback on every row and quiet control, costing nothing at rest.
 /// A row (the default) shows the press wash while held: `foreground` at 12 %
@@ -22,8 +23,78 @@ struct PressableStyle: ButtonStyle {
         self.scales = scales
     }
 
+    @ViewBuilder
     func makeBody(configuration: Configuration) -> some View {
-        PressFeedback(pressed: configuration.isPressed, wash: wash, scales: scales) { configuration.label }
+        // The one branch a style can make: off the iPad, master's press exactly; on it, the row's one fill (`DeskPress`).
+        if DeskDevice.pad {
+            DeskPress(pressed: configuration.isPressed, wash: wash, scales: scales) { configuration.label }
+        } else {
+            PressFeedback(pressed: configuration.isPressed, wash: wash, scales: scales) { configuration.label }
+        }
+    }
+}
+
+/// What a row says of itself to the press style (`deskRow`, Desk/RowHover.swift): selected (the kit draws it), marked (the list's keys), hovered.
+struct DeskRowState: Equatable {
+    var selected = false
+    var marked = false
+    var hovered = false
+}
+
+extension EnvironmentValues {
+    /// The row around this button (`deskRow`); nil elsewhere, and on every button inside a row's label.
+    @Entry var deskRow: DeskRowState? = nil
+}
+
+/// The iPad's press (the Keys piece): `PressFeedback`'s drawing, with the row's one fill resolved here, where the press
+/// is known (`RowFill`: pressed over selected over marked over hovered), in the wash's own inset and corner. A row
+/// that says its states (`deskRow`) draws its own hover, so the system's highlight stands aside there; the label is
+/// handed no row state, so a button inside keeps its highlight and draws no fill of its row's.
+private struct DeskPress<Label: View>: View {
+    let pressed: Bool
+    let wash: Bool
+    let scales: Bool
+    let label: Label
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.washReachesRow) private var reachesRow
+    @Environment(\.deskRow) private var row
+
+    init(pressed: Bool, wash: Bool, scales: Bool, @ViewBuilder label: () -> Label) {
+        self.pressed = pressed
+        self.wash = wash
+        self.scales = scales
+        self.label = label()
+    }
+
+    var body: some View {
+        let scaling = !wash && scales && !reduceMotion
+        let fill = wash ? RowFill.of(pressed: pressed, selected: row?.selected ?? false, marked: row?.marked ?? false, hovered: row?.hovered ?? false) : nil
+        label
+            .environment(\.deskRow, nil)
+            .contentShape(Rectangle())
+            .background {
+                // The mark and the hover: at once, no fade (a key never animates; a pointer's fill never fades).
+                if fill == .mark || fill == .hover {
+                    RoundedRectangle.corner(Radius.row)
+                        .fill(fill == .mark ? Surface.groupSelected : Surface.hover)
+                        .padding(.horizontal, reachesRow ? Layout.washInset - Layout.textEdge : 0)
+                        .allowsHitTesting(false)
+                }
+            }
+            .background {
+                // The press wash, as `PressFeedback` draws it: mounted only while held, and while it lets go.
+                if fill == .press {
+                    RoundedRectangle.corner(Radius.row)
+                        .fill(Surface.press)
+                        .padding(.horizontal, reachesRow ? Layout.washInset - Layout.textEdge : 0)
+                        .transition(.asymmetric(insertion: .identity, removal: .opacity))
+                        .allowsHitTesting(false)
+                }
+            }
+            .scaleEffect(pressed && scaling ? Motion.pressScale : 1)
+            .opacity(pressed && !wash && !scaling ? Motion.pressDim : 1)
+            .animation(wash ? Motion.washRelease : Motion.press, value: pressed)
+            .hoverEffect(.highlight, isEnabled: row == nil)
     }
 }
 

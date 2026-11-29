@@ -43,7 +43,9 @@ struct FleetView: View {
             .padding(.bottom, 24)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .fleetDestinations(registry: app.registry)
+        // A phone and the Duo resolve an agent's route here, as on master; an iPad at the shell's detail stack root
+        // (Shell/ShellSplit.swift `.agentDetailDestinations()`), never both on one device.
+        .offPad { $0.fleetDestinations(registry: app.registry) }
         .navigationDestination(item: $launchPush) { push in
             Group {
                 switch push {

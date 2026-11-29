@@ -31,76 +31,21 @@ struct InboxView: View {
         let notices = InboxNotices.lines(hosts: store.hosts(clients), refreshDenied: refreshDenied(clients), refreshFailed: refreshFailed)
         let reads = store.hostReads(clients)
         let failed = InboxModel.failedReads(reads)
-        List(selection: selection) {
-            // One red line names every computer whose read failed, with the one Retry, which reads them all again;
-            // the row stays, its spinner turning, until those reads end.
-            if !failed.isEmpty {
-                FailedRead(words: InboxNotices.failedLine(failed, several: clients.count > 1), retry: {
-                    for host in failed {
-                        if let client = clients.first(where: { $0.environment.id == host.environmentId }) { await read(client, animated: false, again: true) }
-                    }
-                }, identifier: "inbox-failed", tint: Tint.destructiveText, press: "Retry")
-                .tcRow()
-            }
-            // The hosts' notices as one group under the failure line: 13 pt lines 4 pt apart, not a row each.
-            if !notices.isEmpty {
-                VStack(alignment: .leading, spacing: InboxMetrics.noticeGap) {
-                    ForEach(notices, id: \.self) { notice in
-                        Text(notice)
-                            .textStep(.meta)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-                .padding(.vertical, Layout.rowVertical)
-                .tcRow()
-            }
-            ForEach(entries) { entry in
-                let unread = store.isUnread(entry)
-                let key = InboxModel.key(environmentId: entry.environmentId, item: entry.item)
-                Button { open(entry) } label: {
-                    InboxRow(entry: entry, unread: unread, status: InboxModel.status(of: entry.item, viewer: store.snapshot(for: entry.environmentId)?.viewer))
-                }
-                .tag(key)
-                .buttonStyle(.pressable)
-                // In the split the row its column shows sits on the selected step.
-                .tcRow(.selected(split && selected == key))
-                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                    Button {
-                        toggleRead(entry, unread: unread)
-                    } label: {
-                        Label(unread ? "Read" : "Unread", icon: unread ? .envelopeOpen : .envelopeBadge)
-                    }
-                    .tcSwipe()
-                }
-                .swipeActions(edge: .leading, allowsFullSwipe: false) {
-                    Button {
-                        openOnGitHub(entry)
-                    } label: {
-                        Label("GitHub", icon: .safari)
-                    }
-                    .tcSwipe()
-                }
-                .contextMenu {
-                    Button {
-                        openOnGitHub(entry)
-                    } label: {
-                        Label("Open on GitHub", icon: .safari)
-                    }
-                    Button {
-                        UIPasteboard.general.url = URL(string: entry.item.url)
-                    } label: {
-                        Label("Copy Link", icon: .link)
-                    }
-                    Divider()
-                    Button {
-                        toggleRead(entry, unread: unread)
-                    } label: {
-                        Label(unread ? "Mark as Read" : "Mark as Unread", icon: unread ? .envelopeOpen : .envelopeBadge)
-                    }
-                }
+        // On an iPad the keys move a mark and Return opens it (Desk/ListKeys.swift), so the system's selection, which
+        // opens at each move, is left out there; the open item's row keeps the kit's selected step (`tcRow`). The
+        // phone's list is master's, with its selection.
+        Group {
+            if DeskDevice.pad {
+                List { rows(clients: clients, entries: entries, notices: notices, reads: reads, failed: failed) }
+            } else {
+                List(selection: selection) { rows(clients: clients, entries: entries, notices: notices, reads: reads, failed: failed) }
             }
         }
         .tcList()
+        // ↑, ↓ and Return with a keyboard (Desk/ListKeys.swift): a mark of its own, Return opens it, the iPad's alone.
+        .listKeys(entries.map { InboxModel.key(environmentId: $0.environmentId, item: $0.item) }, takesFocus: true) { key in
+            if let entry = entries.first(where: { InboxModel.key(environmentId: $0.environmentId, item: $0.item) == key }) { open(entry) }
+        }
         .refreshable { await refresh(clients) }
         .overlay {
             switch InboxModel.overlay(reads, hasRows: !entries.isEmpty, hasNotices: !notices.isEmpty) {
@@ -113,6 +58,80 @@ struct InboxView: View {
         .navigationTitle("Inbox")
         .tcTitle("Inbox")
         .task(id: openKey(clients)) { await load(clients) }
+    }
+
+    /// The list's rows, the same under both lists: master's, word for word, with the iPad's row hook.
+    @ViewBuilder
+    private func rows(clients: [EnvironmentClient], entries: [InboxEntry], notices: [String], reads: [InboxModel.HostRead], failed: [InboxModel.HostRead]) -> some View {
+        // One red line names every computer whose read failed, with the one Retry, which reads them all again;
+        // the row stays, its spinner turning, until those reads end.
+        if !failed.isEmpty {
+            FailedRead(words: InboxNotices.failedLine(failed, several: clients.count > 1), retry: {
+                for host in failed {
+                    if let client = clients.first(where: { $0.environment.id == host.environmentId }) { await read(client, animated: false, again: true) }
+                }
+            }, identifier: "inbox-failed", tint: Tint.destructiveText, press: "Retry")
+            .tcRow()
+        }
+        // The hosts' notices as one group under the failure line: 13 pt lines 4 pt apart, not a row each.
+        if !notices.isEmpty {
+            VStack(alignment: .leading, spacing: InboxMetrics.noticeGap) {
+                ForEach(notices, id: \.self) { notice in
+                    Text(notice)
+                        .textStep(.meta)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .padding(.vertical, Layout.rowVertical)
+            .tcRow()
+        }
+        ForEach(entries) { entry in
+            let unread = store.isUnread(entry)
+            let key = InboxModel.key(environmentId: entry.environmentId, item: entry.item)
+            Button { open(entry) } label: {
+                InboxRow(entry: entry, unread: unread, status: InboxModel.status(of: entry.item, viewer: store.snapshot(for: entry.environmentId)?.viewer))
+            }
+            .tag(key)
+            .buttonStyle(.pressable)
+            // The row's one fill: pressed, selected, the keys' mark or the pointer's (Desk/RowHover.swift), the iPad's alone.
+            .deskRow(key, selected: split && selected == key)
+            // In the split the row its column shows sits on the selected step.
+            .tcRow(.selected(split && selected == key))
+            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                Button {
+                    toggleRead(entry, unread: unread)
+                } label: {
+                    Label(unread ? "Read" : "Unread", icon: unread ? .envelopeOpen : .envelopeBadge)
+                }
+                .tcSwipe()
+            }
+            .swipeActions(edge: .leading, allowsFullSwipe: false) {
+                Button {
+                    openOnGitHub(entry)
+                } label: {
+                    Label("GitHub", icon: .safari)
+                }
+                .tcSwipe()
+            }
+            .contextMenu {
+                Button {
+                    openOnGitHub(entry)
+                } label: {
+                    Label("Open on GitHub", icon: .safari)
+                }
+                Button {
+                    UIPasteboard.general.url = URL(string: entry.item.url)
+                } label: {
+                    Label("Copy Link", icon: .link)
+                }
+                Divider()
+                Button {
+                    toggleRead(entry, unread: unread)
+                } label: {
+                    Label(unread ? "Mark as Read" : "Mark as Unread", icon: unread ? .envelopeOpen : .envelopeBadge)
+                }
+            }
+        }
     }
 
     /// The item the split's detail column shows, by its key.

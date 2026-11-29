@@ -29,6 +29,11 @@ struct RootView: View {
     /// The Inbox's typed path: InboxScreen reads its first element as the split's selection.
     @State private var inboxPath: [InboxRoute]
     @State private var search: ShellNavigator
+    /// The window's desk: its two sides, his panel toggle, the guest list (Desk/DeskEnvironment.swift).
+    /// None on a phone or the Duo (`DeskDevice.pad`, fixed for the launch): nothing of the desk exists there.
+    @State private var desk: DeskState?
+    /// The window's keys: the scene's menus read it (Desk/DeskCommands.swift). None off the iPad.
+    @State private var keys: DeskKeyBoard? = DeskDevice.pad ? DeskKeyBoard() : nil
     @State private var size = CGSize.zero
     @State private var routed = false
     @State private var restoredSheet: SheetMemory?
@@ -40,12 +45,19 @@ struct RootView: View {
         let memory = NavigationMemory.restore()
         let snapshot = memory?.snapshot ?? NavigationSnapshot()
         _tab = State(initialValue: snapshot.tab)
-        _home = State(initialValue: ShellNavigator(tab: .home, memory: snapshot[.home], sidebarShown: snapshot.sidebarShown(in: .home)))
-        _work = State(initialValue: ShellNavigator(tab: .work, memory: snapshot[.work], sidebarShown: snapshot.sidebarShown(in: .work)))
+        let desk: DeskState? = DeskDevice.pad ? DeskState() : nil
+        let home = ShellNavigator(tab: .home, memory: snapshot[.home], sidebarShown: snapshot.sidebarShown(in: .home))
+        let work = ShellNavigator(tab: .work, memory: snapshot[.work], sidebarShown: snapshot.sidebarShown(in: .work))
+        let search = ShellNavigator(tab: .search, memory: snapshot[.search], sidebarShown: snapshot.sidebarShown(in: .search))
+        // Each navigator asks the window's desk what its split shows there (`DeskSidebar`).
+        for navigator in [home, work, search] { navigator.desk = desk }
+        _desk = State(initialValue: desk)
+        _home = State(initialValue: home)
+        _work = State(initialValue: work)
         _movedWork = State(initialValue: snapshot.hasWorkTab == true)
         _workSaved = State(initialValue: snapshot.columns[.work] != nil)
         _inboxPath = State(initialValue: memory?.inbox ?? [])
-        _search = State(initialValue: ShellNavigator(tab: .search, memory: snapshot[.search], sidebarShown: snapshot.sidebarShown(in: .search)))
+        _search = State(initialValue: search)
         _restoredSheet = State(initialValue: memory?.sheet)
     }
     /// Project settings present from the root: a sheet on a menu item never shows.
@@ -56,6 +68,19 @@ struct RootView: View {
     private var pose: ShellPose {
         ShellPose.of(horizontal: SizeClass(horizontalSizeClass), vertical: SizeClass(verticalSizeClass), size: size)
     }
+
+    /// The window's frame beside the pose (`ShellFrame.of`): from the root's own width, never the device.
+    private var frame: ShellFrame { ShellFrame.of(pose: pose, width: size.width) }
+
+    /// Where the tabs are drawn (`TabChrome`): the system's bar, or the sidebar's foot.
+    private var tabChrome: TabChrome {
+        TabFoot.chrome(horizontal: SizeClass(horizontalSizeClass), vertical: SizeClass(verticalSizeClass), systemBar: Self.systemBar)
+    }
+
+    /// Where the system draws its tab bar at a regular width, from the shell's one read of the idiom (`DeskDevice`),
+    /// handed to the pure rule. Nothing the root can measure says it: the toolbar's edge is unset at the root, and
+    /// the open Duo is regular both ways too, yet keeps its bar at the foot while an iPad floats a pill at the top.
+    private static let systemBar: TabChrome.SystemBar = DeskDevice.pad ? .top : .bottom
 
     /// Home, Work and Search ride the shell split; the Inbox keeps its own (InboxScreen).
     private var navigators: [ShellNavigator] { [home, work, search] }
@@ -162,6 +187,8 @@ struct RootView: View {
         // Outermost, so the sheets the root presents (new thread, project settings, the fleet confirm) read
         // the window's size classes too (Design/SheetShape.swift); a sheet never reads its own.
         .publishesWindowClasses()
+        // The root's sheets count themselves for the keys too (`tcSheet`): the board reaches them from here.
+        .deskKeysEnvironment(keys)
     }
 
     /// The tabs and the modifiers up to the root's sheets: the first part of `body`'s chain.
@@ -177,6 +204,8 @@ struct RootView: View {
                 .fleetToastInset()
                 .outboxUndoFallback()
                 .environment(home)
+                // On each tab's content: the one place the hide gives the band back (spike §1).
+                .tabRootChrome()
             }
             if showsWork {
                 Tab("Work", image: Icon.briefcase.assetName, value: AppTab.work) {
@@ -191,11 +220,13 @@ struct RootView: View {
                     // The Outbox's Undo, while neither its list nor an item's page is on screen (another tab's, too).
                     .outboxUndoFallback()
                     .environment(work)
+                    .tabRootChrome()
                 }
             }
             Tab("Inbox", image: Icon.tray.assetName, value: AppTab.inbox) {
                 // The Inbox keeps its own split over one typed path (InboxScreen, plan 3).
                 InboxScreen(path: $inboxPath)
+                    .tabRootChrome()
             }
             Tab(value: AppTab.search, role: .search) {
                 ShellSplit(navigator: search) {
@@ -208,9 +239,19 @@ struct RootView: View {
                 .fleetToastInset()
                 .outboxUndoFallback()
                 .environment(search)
+                .tabRootChrome()
             }
         }
+        .modifier(framedRoot) // DEBUG: `TC_TEST_WINDOW` frames the root at a size inside the window
         .environment(\.shellPose, pose)
+        // The iPad's frame beside the pose, the tabs' place, the window's desk and the foot's selection, and the frame
+        // and width handed to the navigators and the desk as they move: on an iPad alone. A phone and the Duo compute,
+        // publish and observe none of it (`desk` is nil there, so the values are never built).
+        .modifier(DeskRootPublish(desk: desk, navigators: navigators, values: desk == nil ? nil : DeskRootValues(
+            frame: frame, chrome: tabChrome, width: size.width,
+            foot: TabFootSelection(selected: tab, showsWork: showsWork, select: { selection.wrappedValue = $0 }))))
+        // The iPad's keys: the board as the scene's focused value, on the TabView (spike §5; Desk/DeskCommands.swift).
+        .deskKeysHost(keys, root: DeskKeyRootFacts(tab: tab, frame: frame, workOn: showsWork, inboxDepth: pose.isSplit ? max(0, inboxPath.count - 1) : inboxPath.count), navigators: navigators, desk: desk, acts: { deskKeyActs })
         // The root's own bounds, never the orientation: with the size classes, the one layout input.
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
         .onChange(of: pose, initial: true) { for navigator in navigators { navigator.pose = pose } }
@@ -246,6 +287,12 @@ struct RootView: View {
                     guard let thread = ShellPaths.thread(of: route) else { return false }
                     return registry.client(thread.environmentId)?.work.canvas.hasOpenItems(thread.sessionId) == true
                 }
+                // Beside: a thread with a diff open beside its chat on this tab's screen is wide too (BesideLedger).
+                // An iPad's alone: a phone's navigator never asks.
+                if DeskDevice.pad { navigator.beside = { [weak navigator] route in
+                    guard let navigator, let thread = ShellPaths.thread(of: route) else { return false }
+                    return BesideLedger.shared.isOpen(navigator: navigator, environmentId: thread.environmentId, sessionId: thread.sessionId)
+                } }
             }
             // New thread opens the project's shell with its draft focused: in the Work tab for a
             // Work workspace, on Home for any other.
@@ -267,6 +314,7 @@ struct RootView: View {
         .onChange(of: showsWork) { if !showsWork, tab == .work { tab = .home } }
         .preferredColorScheme(appearance.scheme)
         .modifier(layoutProbe) // DEBUG: the layout report the Duo proof reads (LayoutProbe.swift)
+        .modifier(padHooks) // DEBUG: the pad proof's notes and live presses (TC_TEST_SIDEBAR=guest, TC_TEST_COMMANDS)
         // The fleet switches' confirm sheet, shared by every menu; the outcome line sits on each tab (thread iOS 20).
         .fleetSwitchHost()
         .onChange(of: model.registry.ordered.map { $0.bootResume }) { BootResumeNotes.shared.observe(model.registry.ordered) }
@@ -293,6 +341,32 @@ struct RootView: View {
         #endif
         // Outermost, so every sheet above takes the inks, the tint and the spinner too.
         .rootLook()
+    }
+
+    /// What the iPad's keys reach (Desk/DeskCommands.swift): the foot's selection, a route opened as a notice's tap
+    /// opens it, and New Thread on the tab's first workspace where no strip offers its project's.
+    private var deskKeyActs: DeskKeyActs {
+        let registry = model.registry
+        return DeskKeyActs(
+            select: { selection.wrappedValue = $0 },
+            show: { route in
+                let hosts = HomeRows.inputs(registry.ordered, current: true)
+                return show(ShellPaths.tab(of: route) { ShellPaths.isWork($0, hosts: hosts) })
+            },
+            newThread: {
+                let work = tab == .work
+                for client in registry.ordered {
+                    if let workspace = client.workspaces.first(where: { ($0.kind == .work) == work }) {
+                        return newThread.compose(client, workspace, nil)
+                    }
+                }
+            },
+            canStartThread: {
+                let work = tab == .work
+                return registry.ordered.contains { $0.workspaces.contains { ($0.kind == .work) == work } }
+            },
+            popInbox: { if !inboxPath.isEmpty { inboxPath.removeLast() } }
+        )
     }
 
     /// A notification's or Live Activity's link: the thread it names, or Home for a group activity's card.
@@ -398,8 +472,18 @@ struct RootView: View {
 
     #if DEBUG
     private var layoutProbe: some ViewModifier { LayoutProbeModifier() }
+    private var framedRoot: some ViewModifier { FramedRoot() }
+    /// The pad proof's hooks on an iPad alone: on a phone the modifier is not mounted, so no desk state is read.
+    private var padHooks: some ViewModifier {
+        PadProofMount(desk: desk, frame: desk == nil ? .stack : frame, chrome: desk == nil ? .system : tabChrome) { [home, work, search] in
+            // The tab on screen's navigator, read when a press comes (the task outlives this body); none on the Inbox.
+            [home, work, search].first { $0.focused }
+        }
+    }
     #else
     private var layoutProbe: some ViewModifier { EmptyModifier() }
+    private var framedRoot: some ViewModifier { EmptyModifier() }
+    private var padHooks: some ViewModifier { EmptyModifier() }
     #endif
 
     /// What is on screen, for the clients: Home's or Work's lists when their tab shows
@@ -755,6 +839,141 @@ struct RootView: View {
             PushDelegate.route(["aps": ["alert": ["title": session.title]], "tc": tc])
         default:
             break
+        }
+    }
+}
+
+#if DEBUG
+/// `TC_TEST_WINDOW=<w>x<h>`: the root framed at that size, centred in the window, so the pose, the frame and the desk
+/// are reckoned from the framed size (the arithmetic at 1,000 and 1,120). Its shots prove no real window.
+private struct FramedRoot: ViewModifier {
+    /// An iPad's alone: a phone or the Duo launched with the variable draws in its own window, untouched.
+    func body(content: Content) -> some View {
+        if DeskDevice.pad, let size = TestHooks.window {
+            content
+                .frame(width: size.width, height: size.height)
+                .onAppear {
+                    LayoutProbe.note("framed", "1")
+                    LayoutProbe.note("framed.size", "\(Int(size.width.rounded()))x\(Int(size.height.rounded()))")
+                }
+        } else if DeskDevice.pad {
+            content.onAppear { LayoutProbe.note("framed", "0") }
+        } else {
+            content
+        }
+    }
+}
+
+/// Mounts the pad proof's hooks only where a desk exists (an iPad); nothing at all on a phone or the Duo.
+private struct PadProofMount: ViewModifier {
+    let desk: DeskState?
+    let frame: ShellFrame
+    let chrome: TabChrome
+    let navigator: () -> ShellNavigator?
+
+    func body(content: Content) -> some View {
+        if let desk {
+            content.modifier(PadProofHooks(desk: desk, frame: frame, chrome: chrome, navigator: navigator))
+        } else {
+            content
+        }
+    }
+}
+
+/// The pad proof's part at the root: the frame and the tabs' place as notes, the guest list at launch
+/// (`TC_TEST_SIDEBAR=guest`) and the live presses (`TC_TEST_COMMANDS`: Documents/pad-command, four looks a second).
+/// The presses take the paths his take: the desk's Panel press, the tab's own sidebar button.
+private struct PadProofHooks: ViewModifier {
+    let desk: DeskState
+    let frame: ShellFrame
+    let chrome: TabChrome
+    let navigator: () -> ShellNavigator?
+
+    /// The iPad's notes and presses alone: the phone's and the Duo's reports keep the fields their proofs compare, and
+    /// a phone launch never has its saved toggles moved.
+    private var pad: Bool { DeskDevice.pad }
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: frame, initial: true) { if pad { LayoutProbe.note("frame", frame.rawValue) } }
+            .onChange(of: chrome, initial: true) { if pad { LayoutProbe.note("tabs", chrome.rawValue) } }
+            // The panel's window-wide facts on every screen of the desk, a thread's or not (ThreadPanel adds its width
+            // and section while it stands).
+            .onChange(of: panelWords, initial: true) {
+                guard pad, frame.isDesk else { return }
+                for (key, value) in panelWords where key != "frame" { LayoutProbe.note(key, value) }
+            }
+            .task { await callGuest() }
+            .task { await pollCommands() }
+    }
+
+    private var panelWords: [String: String] {
+        // The frame rides along so the notes are written once the desk exists, not only when a fact moves.
+        ["frame": frame.rawValue, "panel.wanted": desk.panelWanted ? "1" : "0", "panel.offered": desk.panelOffered ? "1" : "0",
+         "panel.shown": desk.panelShown ? "1" : "0"]
+    }
+
+    /// Once a screen offers a panel that keeps the list behind its button, the list is called over it.
+    private func callGuest() async {
+        guard TestHooks.sidebarGuest, pad else { return }
+        for _ in 0..<600 {
+            if desk.frame.isDesk, desk.sides(list: true).listIsGuest, !desk.guest {
+                navigator()?.pressSidebar()
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+    }
+
+    private func pollCommands() async {
+        guard TestHooks.commands, pad else { return }
+        while !Task.isCancelled {
+            // Taken either way, so a word left from outside the desk never fires later; acted on in the desk alone.
+            let word = TestHooks.takePadCommand()
+            if desk.frame.isDesk {
+                switch word {
+                case "panel": desk.pressPanel()
+                case "sidebar": navigator()?.pressSidebar()
+                default: break
+                }
+            }
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+    }
+}
+#endif
+
+/// What the root hands the desk on an iPad: the frame, where the tabs are drawn, the window's width, the foot's
+/// selection.
+private struct DeskRootValues {
+    let frame: ShellFrame
+    let chrome: TabChrome
+    let width: CGFloat
+    let foot: TabFootSelection
+}
+
+/// The iPad's mount at the root (`DeskDevice.pad` fixes for the launch whether `desk` exists, so the tree never changes
+/// shape): the frame, the tabs' place, the desk and the foot's selection in the environment, and the frame and width
+/// handed to the navigators and the desk as they move. A phone or the Duo publishes and observes none of it.
+private struct DeskRootPublish: ViewModifier {
+    let desk: DeskState?
+    let navigators: [ShellNavigator]
+    let values: DeskRootValues?
+
+    func body(content: Content) -> some View {
+        if let desk, let values {
+            content
+                .environment(\.shellFrame, values.frame)
+                .environment(\.tabChrome, values.chrome)
+                .environment(desk)
+                .environment(\.tabFoot, values.foot)
+                .onChange(of: values.frame, initial: true) {
+                    for navigator in navigators { navigator.frame = values.frame }
+                    desk.place(frame: values.frame, width: values.width)
+                }
+                .onChange(of: values.width, initial: true) { desk.place(frame: values.frame, width: values.width) }
+        } else {
+            content
         }
     }
 }

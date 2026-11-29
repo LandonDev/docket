@@ -62,8 +62,10 @@ export function contrastProblems(all: { file: string; line: number; code: string
 
 /** The desktop's keys the phone's Work screens carry, each where its command is (file, key). */
 const KEYS: [string, RegExp][] = [
-  ['Files/FolderScreen.swift', /Button\("New"[^\n]*\n\s*\.keyboardShortcut\("n", modifiers: \.command\)/],
-  ['Files/FilesScreen.swift', /Button\("New"[^\n]*\n\s*\.keyboardShortcut\("n", modifiers: \.command\)/],
+  // Files' ⌘N: its own `keyboardShortcut` off the iPad, the scene's one ⌘N on it (`filesNewKey`, Desk/DeskCommands.swift).
+  ['Files/FolderScreen.swift', /Button\("New"[^\n]*\n(?:\s*\/\/[^\n]*\n)?\s*\.(?:keyboardShortcut\("n", modifiers: \.command\)|filesNewKey \{)/],
+  // Files' ⌘N: its own `keyboardShortcut` off the iPad, the scene's one ⌘N on it (`filesNewKey`, Desk/DeskCommands.swift).
+  ['Files/FilesScreen.swift', /Button\("New"[^\n]*\n(?:\s*\/\/[^\n]*\n)?\s*\.(?:keyboardShortcut\("n", modifiers: \.command\)|filesNewKey \{)/],
   ['OutboxPresses.swift', /Button\("Undo", action: undo\)\n\s*\.keyboardShortcut\("z", modifiers: \.command\)/],
   ['OutboxItemScreen.swift', /Button\(title\) \{ send\(item\) \}\n\s*\.keyboardShortcut\(\.return, modifiers: \.command\)/],
   ['Messages/ChatScreen.swift', /intent: \.send,[\s\S]{0,400}?\n\s*\)\n\s*\.keyboardShortcut\(\.return, modifiers: \.command\)/],

@@ -6,16 +6,45 @@ import TempCodeContract
 /// no panel, so it is a sheet from the thread's menu): what the thread and its
 /// subagents changed that lasts, newest first, in two groups. "Can undo" rows
 /// carry their way back ("Undo", or the pillar's own words); "Can't undo"
-/// ones say what was written and where. An undone row stays, marked.
+/// ones say what was written and where. An undone row stays, marked. On an iPad (`DeskDevice.pad`, fixed for the
+/// launch) the sheet draws the list the desk's panel draws (Desk/PanelResults.swift): its own fresh model off the
+/// desk, the panel's shared one in it.
 struct ResultsSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.shellFrame) private var frame
     let client: EnvironmentClient
     let sessionId: String
     @State private var results: [WorkResult]?
     @State private var error: String?
     @State private var undoing: Set<String> = []
+    /// An iPad's own model for this opening; nil on a phone and the Duo.
+    @State private var own: ResultsModel?
+
+    init(client: EnvironmentClient, sessionId: String) {
+        self.client = client
+        self.sessionId = sessionId
+        _own = State(initialValue: DeskDevice.pad ? ResultsModel.fresh(client, sessionId: sessionId) : nil)
+    }
 
     var body: some View {
+        if DeskDevice.pad, let own {
+            NavigationStack {
+                ResultsList(model: frame.isDesk ? ResultsModel.shared(client, sessionId: sessionId) : own, style: .sheet)
+                    .navigationTitle("Results")
+                    .tcTitle("Results")
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                    }
+            }
+            .tcSheet(.document)
+            .accessibilityIdentifier("results")
+        } else {
+            sheet
+        }
+    }
+
+    /// The sheet as the phone has it.
+    private var sheet: some View {
         NavigationStack {
             Group {
                 if let results {

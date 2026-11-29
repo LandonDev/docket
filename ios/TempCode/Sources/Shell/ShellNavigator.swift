@@ -43,6 +43,9 @@ final class ShellNavigator {
     /// Whether the thread a route shows has a file open beside its chat; the root sets it. Read without observing
     /// the canvas, so a push that leaves the answer as it was redraws nothing.
     @ObservationIgnored var hasItem: (Route) -> Bool = { _ in false }
+    /// Whether the thread a route shows has a diff open beside its chat (the Beside piece sets it; false until then).
+    /// Read without observing, as `hasItem` is, and heard through the same `itemsMoved`.
+    @ObservationIgnored var beside: (Route) -> Bool = { _ in false }
     /// Moves when the shown thread's first item opens or its last closes (`itemsMoved`): the one change of `hasItem`
     /// the split must hear, since a thread's items land after its route opens.
     private(set) var itemsRev = 0
@@ -70,8 +73,23 @@ final class ShellNavigator {
 
     /// How long the split has been on screen; 0 while it is not yet.
     var sinceShown: TimeInterval { splitOnScreen ? Date().timeIntervalSince(shownAt) : 0 }
-    /// The window's width, for the fold's place (`ShellSplit`).
-    var windowWidth: CGFloat = 0
+    /// The window's width, for the fold's place (`ShellSplit`). In the desk a turn or a resize starts the same settle
+    /// a change of pose does and drops a held write (`DeskSidebar.settles`); outside it a width never did.
+    var windowWidth: CGFloat = 0 {
+        didSet { if DeskDevice.pad, DeskSidebar.settles(frame: frame, wasFrame: frame, from: oldValue, to: windowWidth) { settle() } }
+    }
+    /// The window's frame, set by the root beside the pose (`ShellFrame.of`). Crossing in or out of the desk settles.
+    var frame: ShellFrame = .stack {
+        didSet { if DeskDevice.pad, DeskSidebar.settles(frame: frame, wasFrame: oldValue, from: windowWidth, to: windowWidth) { settle() } }
+    }
+    /// The window's desk state, set by the root: what the desk's sides show and what his press does there.
+    @ObservationIgnored var desk: DeskState?
+
+    /// A change of the window the split's own writes follow: they are its, not his, for `ShellPose.foldSettle`.
+    private func settle() {
+        poseChangedAt = Date()
+        heldWrite = nil
+    }
     /// The window is taller than wide (unfolded portrait, tabletop): the list asks its widest (`SidebarColumn`).
     var windowTall = false
     /// Every host's lists, for placing a thread in its shell; the root sets it.
@@ -90,7 +108,9 @@ final class ShellNavigator {
     /// The detail's root takes the whole open Duo, its two halves either side of the fold (`ShellPaths.wide`).
     var wide: Bool {
         _ = itemsRev
-        return ShellPaths.wide(of: detailRoot, hasItem: detailRoot.map(hasItem) ?? false)
+        // A phone and the Duo ask master's rule; the frame and the Beside ledger are an iPad's alone.
+        guard DeskDevice.pad else { return ShellPaths.wide(of: detailRoot, hasItem: detailRoot.map(hasItem) ?? false) }
+        return ShellPaths.wide(of: detailRoot, hasItem: detailRoot.map(hasItem) ?? false, frame: frame, beside: detailRoot.map(beside) ?? false)
     }
 
     /// The thread on screen gained its first item or lost its last: the split asks `wide` again. A fold writes
@@ -102,14 +122,41 @@ final class ShellNavigator {
         if let held = heldWrite, held.wide != wide { heldWrite = nil }
     }
 
+    /// Beside (Desk/DiffBeside.swift): a diff that just opened beside the chat asks the list to step away, for that
+    /// open alone (`BesideRules.stepAside`): his press that brought the list back over this route is forgotten and a
+    /// guest list goes back. His saved toggle is never written. The caller then says `itemsMoved()`.
+    func stepAsideForPane() {
+        let route = ShellPaths.identity(of: detailRoot)
+        sidebarOverride = BesideRules.stepAside(SidebarVisibility(preference: sidebarShown, override: sidebarOverride), route: route).override
+        desk?.picked()
+    }
+
+    /// The Keys piece's mirror of `stepAsideForPane`: a key that lands in the list (⌘K, Today, Computers) over a wide
+    /// route brings it in as his press there would, by that route's own override (`DeskKeys.reveal` `.routeOverride`),
+    /// forgotten when he leaves the route. His saved toggle is never written.
+    func stepInForKey() {
+        var visibility = SidebarVisibility(preference: sidebarShown, override: sidebarOverride)
+        visibility.toggled(to: true, route: ShellPaths.identity(of: detailRoot), wide: true)
+        sidebarOverride = visibility.override
+    }
+
     /// A write of the split's visibility waiting out `ShellPose.foldSettle`
     /// (`HeldVisibilityWrite`): the split shows it at once; it becomes his toggle
     /// only if the pose holds, and a pose change drops it.
     private(set) var heldWrite: HeldVisibilityWrite?
 
     /// What the split shows: a held write, else his toggle, hidden by a wide route, or his own press on that route.
+    /// In the desk the desk's sides have the last say (`DeskSidebar.shows`): a standing panel in a narrow desk keeps
+    /// the list behind its button until he calls it.
     var sidebarVisible: Bool {
-        if let heldWrite { return heldWrite.shown }
+        // A phone and the Duo: master's answer, a held write else the tab's own (`listAnswer` holds master's lines).
+        guard DeskDevice.pad, frame.isDesk, let desk else { return heldWrite?.shown ?? listAnswer }
+        return DeskSidebar.shows(frame: frame, today: listAnswer, held: nil, sides: desk.sides(list: listAnswer))
+    }
+
+    /// The tab's own answer for its list, without a held write: a landing, else his toggle hidden by a wide route
+    /// or his own press on that route.
+    var listAnswer: Bool {
         if let landing, landing.showsSidebar(pose: pose, top: sidebarPath.last, wide: wide, detailEmpty: detailRoot == nil) { return true }
         return SidebarVisibility(preference: sidebarShown, override: sidebarOverride).shown(route: ShellPaths.identity(of: detailRoot), wide: wide)
     }
@@ -117,13 +164,21 @@ final class ShellNavigator {
     /// His press on the shell's sidebar button (ShellSplit's own, in place of the system toggle): his toggle at once,
     /// however soon after the tab appeared or the pose changed (`ShellPose.isHisToggle(.button, …)`). A held write
     /// goes, and a stray check already waiting finds the split agreeing, so the settle never undoes it.
-    func pressSidebar() {
+    /// In the desk the press goes through the desk's sides (`DeskState.pressSidebar`): over a standing panel in a
+    /// narrow desk it calls the list or sends it back and writes nothing of his. `byKey`: ⌘B, which never animates.
+    func pressSidebar(byKey: Bool = false) {
         guard ShellPose.isHisToggle(.button, pose: pose, sincePoseChange: Date().timeIntervalSince(poseChangedAt), sinceShown: sinceShown) else { return }
-        let shown = !splitShown
+        let press: DeskSides.SidebarPress
+        if DeskDevice.pad, frame.isDesk, let desk {
+            press = desk.pressSidebar(list: listAnswer, byKey: byKey)
+        } else {
+            press = .toggle(!splitShown)
+        }
         heldWrite = nil
         splitAnswer.pressed()
-        showSidebar(shown)
-        splitShows = shown
+        if case .toggle(let shown) = press { showSidebar(shown) }
+        // Outside the desk the press is always a toggle to the opposite of what showed, as it was.
+        if case .toggle(let shown) = press, !DeskDevice.pad || !frame.isDesk { splitShows = shown } else { splitShows = sidebarVisible }
         pressedSidebar &+= 1
     }
 
@@ -208,6 +263,9 @@ final class ShellNavigator {
             detailRoot = placed.root
             detailStack = NavigationPath()
             if let push = placed.push { detailStack.append(push) }
+            // A guest list goes at a pick, so moving between threads costs no extra press: the split closes nothing
+            // the shell opens itself (spike §6), so the shell sends it back.
+            desk?.picked()
             // The overlay closes on a pick, as Mail's does. A wide route already puts the sidebar away without writing
             // his toggle (`SidebarVisibility`), so opening one never saves "hidden" as the tab's choice for the list he
             // comes back to (council 13 and 14, Sol).
@@ -278,6 +336,12 @@ final class ShellNavigator {
     func landOnList(_ route: Route? = nil) {
         popToRoot()
         if let route { open(route) }
+        landing = WorkTab.ListLanding(top: sidebarPath.last)
+    }
+
+    /// The list on screen over his hidden toggle without leaving where he is, as a landing shows it: a key that lands
+    /// in the sidebar (⌘K, Today, Computers; the Keys piece) reveals it first. His toggle is never written.
+    func revealList() {
         landing = WorkTab.ListLanding(top: sidebarPath.last)
     }
 

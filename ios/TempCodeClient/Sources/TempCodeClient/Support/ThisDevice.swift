@@ -24,14 +24,27 @@ public enum ThisDevice {
         case none
     }
 
-    private static let stored = Atomic<UInt8>(Kind.phone.rawValue)
+    /// Where the launch's kind is kept. One per process (`shared`); a test makes its own, so no test ever moves the
+    /// kind the app's strings read under another test.
+    public final class Store: Sendable {
+        private let stored = Atomic<UInt8>(Kind.phone.rawValue)
+        public init() {}
+        public var kind: Kind { Kind(rawValue: stored.load(ordering: .relaxed)) ?? .phone }
+        public func set(_ kind: Kind) { stored.store(kind.rawValue, ordering: .relaxed) }
+    }
+
+    private static let shared = Store()
+
+    /// A kind for the current task alone, over the one set at launch: a test reads a string as the iPad says it
+    /// without touching the kind every other test reads (`ThisDevice.$forced.withValue(.pad) { … }`).
+    @TaskLocal public static var forced: Kind?
 
     /// The device's kind: the phone's until `set` is called.
-    public static var kind: Kind { Kind(rawValue: stored.load(ordering: .relaxed)) ?? .phone }
+    public static var kind: Kind { forced ?? shared.kind }
 
     /// Set once by the app at launch from the device's idiom.
     public static func set(_ kind: Kind) {
-        stored.store(kind.rawValue, ordering: .relaxed)
+        shared.set(kind)
     }
 
     /// "this iPhone" / "this iPad".
@@ -40,6 +53,20 @@ public enum ThisDevice {
     public static var thisPhone: String { thisPhone(kind) }
     /// "iPhone" / "iPad".
     public static var name: String { name(kind) }
+    /// "the phone" / "the iPad".
+    public static var thePhone: String { thePhone(kind) }
+
+    /// The same words opening a sentence: "This phone could not …", "This iPad could not …".
+    public enum Opening {
+        /// "This phone" / "This iPad".
+        public static var thisPhone: String { capitalized(ThisDevice.thisPhone) }
+        /// "This iPhone" / "This iPad".
+        public static var thisDevice: String { capitalized(ThisDevice.thisDevice) }
+        /// "The phone" / "The iPad".
+        public static var thePhone: String { capitalized(ThisDevice.thePhone) }
+
+        static func capitalized(_ words: String) -> String { words.prefix(1).uppercased() + words.dropFirst() }
+    }
 
     public static func thisDevice(_ kind: Kind) -> String { "this \(name(kind))" }
 
@@ -47,6 +74,13 @@ public enum ThisDevice {
         switch kind {
         case .phone: "this phone"
         case .pad: "this iPad"
+        }
+    }
+
+    public static func thePhone(_ kind: Kind) -> String {
+        switch kind {
+        case .phone: "the phone"
+        case .pad: "the iPad"
         }
     }
 

@@ -88,6 +88,7 @@ struct JobSettingsView: View {
             }
         }
         .tcList()
+        .pageMeasure(.page)
         .navigationTitle(workspace.name)
         .tcTitle(workspace.name)
         .task { await load() }

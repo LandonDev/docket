@@ -11,6 +11,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { bundleNodeScript } from './lib/bundle-node-script'
 import { seedWorkPerfEditor } from './lib/ios-work-perf-seeds'
+import { seedPadWork } from './lib/ios-pad-seeds'
 import { seedFilesM3, seedFoldHeld, seedM2, seedM5, seedOutbox2, seedSearchM4, verifyOutbox2, seedReader, seedReview, seedToday, seedVideo, seedWork, seedWorkItems, verifyFilesAsk, verifyMoney, verifyReview, verifyShare, shareProven, verifyWork, verifyWorkItems, type WorkSeedReady } from './lib/ios-work-seeds'
 
 const repo = resolve(import.meta.dir, '..')
@@ -44,13 +45,16 @@ function workEnv(): Record<string, string> {
 // read the same switch. TC_TEST_WORK_SERVICE=0 runs without it, as before milestone 49.
 // The work-perf set measures launches onto Today, so its host has Work on with the m1 seeds (below).
 const workPerf = process.env.TC_PROOF_SET === 'work-perf'
-if (process.env.TC_PROOF_SET === 'work' || process.env.TC_PROOF_SET === 'video' || workPerf) process.env.TC_TEST_WORK_SERVICE ??= '1'
+// The pad set (TC_PAD) shoots Work's places beside the code threads: the work set's server and seeds, and its own
+// additions (TC_TEST_PAD_SEEDS, scripts/lib/ios-pad-seeds.ts). The keys set types into the same rows.
+const pad = process.env.TC_PROOF_SET === 'pad' || process.env.TC_PROOF_SET === 'keys'
+if (process.env.TC_PROOF_SET === 'work' || process.env.TC_PROOF_SET === 'video' || workPerf || pad) process.env.TC_TEST_WORK_SERVICE ??= '1'
 // The perf set reads what its fixtures and the control panel write: 16,000 seeded rows more, and no CLI behind any thread.
 // The work-perf set launches over the same host, so its launches list as much as the perf set's.
 const perf = process.env.TC_PROOF_SET === 'perf' || process.env.TC_PROOF_SET === 'work-perf'
 // The digest set seeds between its shots (scripts/lib/ios-digest-seed.ts), on a server with Work's own dirs too.
 const digest = process.env.TC_PROOF_SET === 'digest'
-const server = spawn('node', [out], { cwd: repo, stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, TC_TEST_EXEC_BROKER: broker, ...(perf ? { TC_TEST_PERF_SEEDS: '1', TC_TEST_NO_HARNESS: '1' } : {}), ...(process.env.TC_PROOF_SET === 'work' || process.env.TC_PROOF_SET === 'video' || digest || workPerf ? workEnv() : {}) } })
+const server = spawn('node', [out], { cwd: repo, stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, TC_TEST_EXEC_BROKER: broker, ...(perf ? { TC_TEST_PERF_SEEDS: '1', TC_TEST_NO_HARNESS: '1' } : {}), ...(process.env.TC_PROOF_SET === 'work' || process.env.TC_PROOF_SET === 'video' || digest || workPerf ? workEnv() : {}), ...(pad ? { ...workEnv(), TC_TEST_PAD_SEEDS: '1' } : {}) } })
 const ready = await new Promise<{ baseUrl: string; controlUrl: string; environmentId: string; adminKey?: string; pairingLink: string; pairingLinkOperate: string; adminPairing?: string; second?: { pairingLink: string } }>((ok, bad) => {
   let buffer = ''
   const timer = setTimeout(() => bad(new Error('the test server did not come up in 120 s')), 120_000)
@@ -125,6 +129,25 @@ if (work && process.env.TC_WORK_ONLY === 'outbox2') {
     console.log(review.lines.join('\n'))
   }
 }
+// The pad set: what its rows open in Work. The jobs Mail and Messages read in (m2), the held item ob2-alex (Outbox 2),
+// the Work thread "Spring LAN check-in" with its items (the PDF beside its chat) and Results, and the reader's thread
+// with its review, whose Regional trip/Travel memo.tcdoc Files opens beside its comments. Each part's lines are
+// printed; a part the server cannot do says NOT RUN or FAIL and the shots that need it show its absence.
+if (pad) {
+  const ids = await seedWork(ready as unknown as WorkSeedReady, repo)
+  const withEnv = ready as unknown as WorkSeedReady & { environmentId: string }
+  const padLines: string[] = [`ios-sim-proof-local: pad work seeded (${ids.purdue}, ${ids.unify})`]
+  padLines.push(...(await seedM2(withEnv)).lines)
+  const asked = await seedOutbox2(ready as unknown as WorkSeedReady, ids)
+  padLines.push(`OK pad outbox2 (${asked.sessionId})`)
+  const padItems = await seedWorkItems(withEnv, ids.purdue)
+  padLines.push(...padItems.lines)
+  padLines.push(...(await seedPadWork(ready as unknown as WorkSeedReady, { sessionId: padItems.sessionId, workspaceId: ids.purdue })))
+  const padReader = await seedReader(withEnv, ids.purdue).catch((err: unknown) => ({ sessionId: '', lines: [`FAIL reader seeds: ${String(err)}`] }))
+  padLines.push(...padReader.lines)
+  if (padReader.sessionId) padLines.push(...(await seedReview(withEnv, ids.purdue, padReader.sessionId).catch((err: unknown) => ({ lines: [`FAIL review seeds: ${String(err)}`] }))).lines)
+  console.log(padLines.join('\n'))
+}
 // The video set: Work on, and a Work thread whose browser item plays the box engine's recorded stream.
 if (process.env.TC_PROOF_SET === 'video') {
   const ids = await seedWork(ready as unknown as WorkSeedReady, repo)
@@ -138,7 +161,9 @@ const proof = spawnSync('sh', [resolve(repo, 'scripts/ios-sim-proof.sh')], {
   stdio: 'inherit',
   env: {
     ...process.env,
-    TC_TEST_PAIR_LINK: ready.pairingLink,
+    // The pad set pairs with the work set's admin key (ios-sim-proof.sh gives the work set its own): a key that may
+    // act, so no Inbox line says it cannot refresh.
+    TC_TEST_PAIR_LINK: pad && ready.adminPairing ? ready.adminPairing : ready.pairingLink,
     // The steering shots pair with a key that may act; the control panel tells the script what landed.
     TC_TEST_PAIR_LINK_OPERATE: ready.pairingLinkOperate,
     // The host detail's admin reads (the host-extras set): deploy, its log, the sync lines.

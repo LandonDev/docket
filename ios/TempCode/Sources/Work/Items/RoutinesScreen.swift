@@ -65,6 +65,7 @@ struct RoutinesScreen: View {
         .task(id: work.canvas.routinesRev[workspace.id] ?? 0) { await load() }
         .refreshable { await load() }
         .sensoryFeedback(.impact(weight: .light), trigger: done)
+        .pageMeasure(.page)
         .accessibilityIdentifier("routines")
     }
 

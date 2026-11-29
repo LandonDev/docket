@@ -76,6 +76,7 @@ struct FormsScreen: View {
         .task(id: work.msformsRev[workspace.id] ?? 0) { await load() }
         .refreshable { await load() }
         .sensoryFeedback(.impact(weight: .light), trigger: done)
+        .pageMeasure(.page)
         .accessibilityIdentifier("forms")
     }
 
@@ -250,6 +251,7 @@ struct MsFormAnswersScreen: View {
         .navigationTitle(form?.title ?? "Answers")
         .tcTitle(form?.title ?? "Answers")
         .sensoryFeedback(.impact(weight: .light), trigger: done)
+        .pageMeasure(.page)
         .accessibilityIdentifier("msform-answers")
     }
 

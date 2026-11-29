@@ -129,6 +129,54 @@ enum TestHooks {
     static let chip = env["TC_TEST_CHIP"].flatMap { $0.isEmpty ? nil : $0 }
     /// The proof parts m2 to m5: the Work workspace a `place` or `work-view` route narrows to, by a part of its name.
     static let job = env["TC_TEST_JOB"].flatMap { $0.isEmpty ? nil : $0 }
+    // MARK: The iPad's Frame piece (pad axis): read only inside #if DEBUG callers.
+    /// `TC_TEST_SIDEBAR=guest`: the list called as a guest over the standing panel once a screen offers one.
+    static let sidebarGuest = env["TC_TEST_SIDEBAR"] == "guest"
+    /// `TC_TEST_WINDOW=<w>x<h>`: the root framed at that size inside the window (the arithmetic at 1,000 and
+    /// 1,120); the frame, the desk and the pose are computed from the framed size. Nil when unset or unreadable.
+    static let window: CGSize? = env["TC_TEST_WINDOW"].flatMap { value in
+        let parts = value.lowercased().split(separator: "x").compactMap { Double($0) }
+        guard parts.count == 2, parts[0] > 0, parts[1] > 0 else { return nil }
+        return CGSize(width: parts[0], height: parts[1])
+    }
+    /// `TC_TEST_COMMANDS`: the proof's live presses (`pad_press`) arrive as a word in Documents/pad-command.
+    static let commands = env["TC_TEST_COMMANDS"] == "1"
+    /// The word waiting in Documents/pad-command (`panel`, `sidebar`), taken: the file is removed as it is read.
+    static func takePadCommand() -> String? {
+        guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return nil }
+        let url = documents.appending(path: "pad-command")
+        guard let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+        try? FileManager.default.removeItem(at: url)
+        let word = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return word.isEmpty ? nil : word
+    }
+    // MARK: end of the Frame piece's hooks.
+    // MARK: The iPad's Panel piece: read only inside #if DEBUG callers.
+    /// `TC_TEST_PANEL=agents|results|changes|notes|shut`: at launch the thread's panel opens on that section, or
+    /// shuts (`PanelWatch`); nil when unset.
+    static let panel = env["TC_TEST_PANEL"].flatMap { $0.isEmpty ? nil : $0 }
+    // MARK: end of the Panel piece's hooks.
+    // MARK: The iPad's Beside piece: read only inside #if DEBUG callers.
+    /// `TC_TEST_BESIDE=diff|file`: at launch the thread's first edit opens beside the chat (pushed where the desk has
+    /// no room), or its first item is the one beside it; nil when unset.
+    static let beside = env["TC_TEST_BESIDE"].flatMap { $0 == "diff" || $0 == "file" ? $0 : nil }
+    // MARK: end of the Beside piece's hooks.
+    // MARK: The iPad's Keys piece: read only inside #if DEBUG callers.
+    /// `TC_TEST_KEYLOG=<path>`: each Return the composer's field hears is a line appended to this file, outside the
+    /// app's container (the proof removes that), which the key test reads back itself: what came and what it did.
+    static let keyLog = env["TC_TEST_KEYLOG"].flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0) }
+    /// `TC_TEST_MARKED=<text>`: once the composer's field has the keys, the text is set as marked text through
+    /// UITextInput (an input method's unconfirmed words), so the Return rule's marked case runs with no input method.
+    static let markedText = env["TC_TEST_MARKED"].flatMap { $0.isEmpty ? nil : $0 }
+    /// `TC_TEST_DESK_FLAGS=returnSends,settingsKey` (either or both): the key test's launch under the flags it proves,
+    /// before they ship.
+    static let deskFlags: DeskKeys.Flags? = env["TC_TEST_DESK_FLAGS"].map { words in
+        let on = Set(words.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) })
+        return DeskKeys.Flags(settingsKey: on.contains("settingsKey"), returnSends: on.contains("returnSends"))
+    }
+    /// `TC_TEST_HARDWARE_KEYBOARD=1`: the app takes a hardware keyboard as attached (the key test's launches).
+    static let hardwareKeyboard = env["TC_TEST_HARDWARE_KEYBOARD"] == "1"
+    // MARK: end of the Keys piece's hooks.
     #else
     static let segment: ThreadSegment? = nil
     static let open: String? = nil

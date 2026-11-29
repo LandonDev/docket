@@ -299,7 +299,8 @@ private struct ToolStep: View {
                 // tool's own line would name the call a second time.
                 OutboxRequestInline(id: asked.id, host: asked.host, client: client, inTable: inTable)
             } else if row.opens == .diff, let path = Board.editPath(tool) {
-                NavigationLink(value: DiffRoute(sessionId: sessionId, card: Board.wholeChange(path: path, edits: [tool]))) {
+                // On an iPad in the desk the edit opens through the thread screen's one action (`editLink`).
+                editLink(DiffRoute(sessionId: sessionId, card: Board.wholeChange(path: path, edits: [tool]))) {
                     lineView(row, chevron: false)
                 }
                 .buttonStyle(.pressableControl)

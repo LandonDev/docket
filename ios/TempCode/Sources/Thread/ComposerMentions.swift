@@ -121,6 +121,8 @@ struct MentionPanel: View {
             .padding(.vertical, Layout.rowVertical)
             .tcGlass(in: RoundedRectangle.corner(Radius.field))
             .accessibilityIdentifier("mention-panel")
+            // Open, it hears Escape and Return before the shell and the composer (Desk/DeskCommands.swift).
+            .holdsDeskKeys(.mentionList)
             // Keyed on the words: a new key cancels the ask before it, and the first ask goes at once.
             .task(id: query) { await ask.ask(query) }
         }

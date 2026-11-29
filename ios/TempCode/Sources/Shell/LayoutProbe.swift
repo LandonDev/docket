@@ -46,6 +46,17 @@ enum LayoutProbe {
         state.schedule()
     }
 
+    /// The iPad's Frame piece: a note as it stands now (the columns' probe reads the panel's).
+    static func noted(_ key: String) -> String? { state.notes[key] }
+
+    /// The iPad's Frame piece: a note gone from the report (its view left the screen), and an event saying so.
+    static func clear(_ key: String) {
+        guard !off, state.notes[key] != nil else { return }
+        state.event(key, from: state.notes[key], to: nil)
+        state.notes[key] = nil
+        state.schedule()
+    }
+
     /// A frame in points as the notes carry it: "x,y,width,height", whole points.
     static func rect(_ frame: CGRect) -> String {
         [frame.minX, frame.minY, frame.width, frame.height].map { String(Int($0.rounded())) }.joined(separator: ",")
@@ -222,6 +233,8 @@ enum LayoutProbe {
 
         private func write() {
             writes += 1
+            // The iPad's Frame piece: the columns' bars, band and first content, read from UIKit as the report is written.
+            if DeskDevice.pad, let window { DeskColumnsProbe.note(window) }
             let w = windowSize ?? .zero
             let safeArea = window?.safeAreaInsets ?? .zero
             let hinge: DuoPose.HingeState? = hingeState.flatMap(DuoPose.HingeState.init(rawValue:))
@@ -281,15 +294,288 @@ enum LayoutProbe {
     }
 }
 
+// MARK: The iPad's Frame piece: notes a screen owns while it is on screen.
+
+/// Notes a view owns (iPad only): written by the view that is on screen, gone when it leaves, so nothing a screen said
+/// is carried into the next one's report. A key is cleared only by the view that last wrote it, so a screen arriving
+/// before the one it covers has left keeps its own value.
+@MainActor
+enum PadOwnedNotes {
+    private static var owners: [String: UUID] = [:]
+
+    static func note(_ key: String, _ value: String, owner: UUID) {
+        owners[key] = owner
+        LayoutProbe.note(key, value)
+    }
+
+    static func release(_ key: String, owner: UUID) {
+        guard owners[key] == owner else { return }
+        owners[key] = nil
+        LayoutProbe.clear(key)
+    }
+}
+
+/// The rows of chrome under the detail's bar (a project's strip, the pager's segment bar, an agent's identity row, a
+/// reader's review row): each on-screen row's foot in the window. `chrome.bottom` is the lowest of them, where the
+/// detail's content must start (pad_check.py); it goes when the last row leaves. Each row also keeps its own key.
+@MainActor
+enum PadChromeRows {
+    private static var feet: [UUID: CGFloat] = [:]
+
+    static func set(_ owner: UUID, foot: CGFloat?) {
+        feet[owner] = foot
+        if let lowest = feet.values.max() {
+            LayoutProbe.note("chrome.bottom", String(Int(lowest.rounded())))
+        } else {
+            LayoutProbe.clear("chrome.bottom")
+        }
+    }
+}
+
 extension View {
+    /// iPad only: this view is a row of chrome under the detail's bar. Its foot, in the window, is noted under `key`
+    /// and counted in `chrome.bottom` while it is on screen, and both go when it leaves (a push over its screen, a
+    /// screen gone). DEBUG only, as every probe; one line at the row: `.padRowFoot("<name>.bottom")`.
+    @ViewBuilder
+    func padRowFoot(_ key: String) -> some View {
+        if LayoutProbe.off || !DeskDevice.pad {
+            self
+        } else {
+            modifier(PadRowFoot(key: key))
+        }
+    }
+
     /// A view's frame on screen as a note (`LayoutProbe.rect`), kept current; no observer at all in a performance run.
+    /// On an iPad the note goes when the view leaves the screen (the phone's proofs read it as they always did).
     @ViewBuilder
     func layoutProbeFrame(_ key: String) -> some View {
         if LayoutProbe.off {
             self
+        } else if DeskDevice.pad {
+            modifier(PadOwnedFrame(key: key))
         } else {
             onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { LayoutProbe.note(key, LayoutProbe.rect($0)) }
         }
+    }
+}
+
+extension View {
+    /// iPad only: notes this view owns while it is on screen. `notes` is what it says now; a key it said before and no
+    /// longer says is cleared, all of them go when the view leaves, and nil (off the desk, say) clears them all.
+    /// DEBUG only: one line where the facts are known, `.padNotes(frame.isDesk ? [...] : nil)`.
+    @ViewBuilder
+    func padNotes(_ notes: [String: String]?) -> some View {
+        if LayoutProbe.off || !DeskDevice.pad {
+            self
+        } else {
+            modifier(PadNotes(notes: notes ?? [:]))
+        }
+    }
+}
+
+private struct PadNotes: ViewModifier {
+    let notes: [String: String]
+    @State private var owner = UUID()
+    @State private var said: Set<String> = []
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: notes, initial: true) { _, now in write(now) }
+            .onAppear { write(notes) }
+            .onDisappear {
+                for key in said { PadOwnedNotes.release(key, owner: owner) }
+                said = []
+            }
+    }
+
+    private func write(_ now: [String: String]) {
+        for key in said.subtracting(now.keys) { PadOwnedNotes.release(key, owner: owner) }
+        for (key, value) in now { PadOwnedNotes.note(key, value, owner: owner) }
+        said = Set(now.keys)
+    }
+}
+
+private struct PadRowFoot: ViewModifier {
+    let key: String
+    @State private var owner = UUID()
+    /// The last foot read: noted again when the row comes back on screen (a push over it popped), whose geometry
+    /// did not change and so is not read again.
+    @State private var last: CGFloat?
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { foot in
+                last = foot
+                noted(foot)
+            }
+            .onAppear { if let last { noted(last) } }
+            .onDisappear {
+                PadOwnedNotes.release(key, owner: owner)
+                PadChromeRows.set(owner, foot: nil)
+            }
+    }
+
+    private func noted(_ foot: CGFloat) {
+        PadOwnedNotes.note(key, String(Int(foot.rounded())), owner: owner)
+        PadChromeRows.set(owner, foot: foot)
+    }
+}
+
+private struct PadOwnedFrame: ViewModifier {
+    let key: String
+    @State private var owner = UUID()
+    @State private var last: CGRect?
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                last = frame
+                PadOwnedNotes.note(key, LayoutProbe.rect(frame), owner: owner)
+            }
+            .onAppear { if let last { PadOwnedNotes.note(key, LayoutProbe.rect(last), owner: owner) } }
+            .onDisappear { PadOwnedNotes.release(key, owner: owner) }
+    }
+}
+
+// MARK: The iPad's Frame piece: the columns as UIKit lays them (pad_check.py --explain).
+
+/// Each column's navigation bar and first content, and the band the system's tab bar keeps above them, read once per
+/// report write (debounced; never per frame). `tabs.band` is what the detail column's navigation controller reserves
+/// above its bar beyond the window's own top inset: 54 under the system's pill, 0 once the band is back (the bar still
+/// draws its own 10 pt below the column's top, spike §1). `<col>` is `sidebar` or `detail` of the split on screen, the
+/// Inbox's and Search's included.
+@MainActor
+enum DeskColumnsProbe {
+    static func note(_ window: UIWindow) {
+        // The iPad's notes alone: the phone's and the Duo's reports keep the fields their proofs compare.
+        guard window.traitCollection.userInterfaceIdiom == .pad else { return }
+        // No split on screen, or one collapsed to a stack (compact width): none of its columns' facts stand.
+        guard let split = visibleSplit(in: window.rootViewController), !split.isCollapsed else {
+            for name in ["sidebar", "detail"] { clear(name) }
+            return
+        }
+        let windowTop = window.safeAreaInsets.top
+        for (column, name) in [(UISplitViewController.Column.primary, "sidebar"), (.secondary, "detail")] {
+            guard let navigation = navigation(of: split.viewController(for: column)), let view = navigation.view,
+                  view.window != nil, !view.isHidden else {
+                clear(name)
+                continue
+            }
+            // Each column's width as UIKit lays it, at the moment the report is written: the split on screen's own (the
+            // Inbox's too), never a width another tab's split read during a push or before its tab was chosen. A
+            // column laid out off the window (a hidden sidebar) keeps no bar, width or content note.
+            let frame = view.convert(view.bounds, to: window)
+            guard ProbeRules.columnShows(minX: frame.minX, maxX: frame.maxX, windowWidth: window.bounds.width) else {
+                clear(name)
+                continue
+            }
+            if name == "detail" {
+                LayoutProbe.note("tabs.band", points(max(0, frame.minY + view.safeAreaInsets.top - windowTop)))
+                // The detail's width is the room between the sides: the panel stands inside the detail column.
+                let panel: CGFloat = LayoutProbe.noted("panel.shown") == "1" ? Desk.panel : 0
+                LayoutProbe.note("detail.width", points(frame.width - panel))
+            } else {
+                LayoutProbe.note("sidebar.width", points(frame.width))
+            }
+            let bar = navigation.navigationBar.convert(navigation.navigationBar.bounds, to: window)
+            LayoutProbe.note("bar.bottom.\(name)", points(bar.maxY))
+            if let top = navigation.topViewController?.view, let scroll = firstScroll(in: top, window: window) {
+                LayoutProbe.note("content.top.\(name)", points(firstContentTop(scroll, in: window)))
+                // Its parts, for a list that starts under a field or the bar's edge (the Search tab's first result):
+                // the line the list keeps (its top plus its whole adjusted inset) and its first row's own top.
+                let visibleTop = scroll.convert(CGPoint(x: 0, y: scroll.bounds.minY), to: window).y
+                LayoutProbe.note("inset.top.\(name)", points(visibleTop + scroll.adjustedContentInset.top))
+                if let row = firstRowTop(scroll, in: window) { LayoutProbe.note("row.top.\(name)", points(row)) } else { LayoutProbe.clear("row.top.\(name)") }
+            } else {
+                // Nothing scrolls in the column now (an empty detail): no first content, and none carried from before.
+                for key in ["content.top", "inset.top", "row.top"] { LayoutProbe.clear("\(key).\(name)") }
+            }
+            // A search field in the column's bar (the Search tab's sidebar): its foot, scope bar included, and whether the
+            // scope bar shows, so a first result under the field's edge is seen in the report.
+            if let field = navigation.topViewController?.navigationItem.searchController?.searchBar, field.window != nil {
+                LayoutProbe.note("search.bottom.\(name)", points(field.convert(field.bounds, to: window).maxY))
+                LayoutProbe.note("search.scopes.\(name)", field.showsScopeBar ? "1" : "0")
+            } else {
+                LayoutProbe.clear("search.bottom.\(name)")
+                LayoutProbe.clear("search.scopes.\(name)")
+            }
+        }
+    }
+
+    private static func clear(_ name: String) {
+        for key in ProbeRules.columnKeys(name) { LayoutProbe.clear(key) }
+        for key in ["inset.top", "row.top", "search.bottom", "search.scopes"] { LayoutProbe.clear("\(key).\(name)") }
+    }
+
+    private static func points(_ value: CGFloat) -> String { String(Int(value.rounded())) }
+
+    /// What a person sees as the column's first content, in the window. The line where content may start is the scroll
+    /// view's top plus the safe area it is given (a bar, and a band if one were left, are safe area; a list's own
+    /// content inset is not: a chat anchored at its foot keeps its rows low on purpose, and a transcript keeps a top
+    /// inset yet draws its first row high). The first row on screen, if higher, is where the eye meets content. Never
+    /// above the scroll view's own visible top: a row scrolled under the chrome starts where it shows.
+    private static func firstContentTop(_ scroll: UIScrollView, in window: UIWindow) -> CGFloat {
+        let visibleTop = scroll.convert(CGPoint(x: 0, y: scroll.bounds.minY), to: window).y
+        let line = visibleTop + scroll.safeAreaInsets.top
+        return max(visibleTop, min(firstRowTop(scroll, in: window) ?? line, line))
+    }
+
+    /// The top of the highest row on screen (a list's cell, a scroll view's content), in the window, unclamped; nil
+    /// with none.
+    private static func firstRowTop(_ scroll: UIScrollView, in window: UIWindow) -> CGFloat? {
+        let visibleTop = scroll.convert(CGPoint(x: 0, y: scroll.bounds.minY), to: window).y
+        let rows: [UIView]
+        if let collection = scroll as? UICollectionView {
+            rows = collection.visibleCells
+        } else if let table = scroll as? UITableView {
+            rows = table.visibleCells
+        } else {
+            // A scroll view's own content; its indicators are thin and off to the side.
+            rows = scroll.subviews.filter { $0.bounds.width > scroll.bounds.width / 2 }
+        }
+        let shown = rows.filter { !$0.isHidden && $0.alpha > 0 && $0.bounds.height > 0 }
+            .map { $0.convert($0.bounds, to: window) }
+            .filter { $0.maxY > visibleTop }
+        return shown.map(\.minY).min()
+    }
+
+    /// The split of the selected tab (Home's, Work's, Search's or the Inbox's own).
+    private static func visibleSplit(in controller: UIViewController?) -> UISplitViewController? {
+        guard let controller else { return nil }
+        if let split = controller as? UISplitViewController, split.view.window != nil { return split }
+        if let tabs = controller as? UITabBarController { return visibleSplit(in: tabs.selectedViewController) }
+        for child in controller.children where child.view.window != nil {
+            if let found = visibleSplit(in: child) { return found }
+        }
+        return nil
+    }
+
+    private static func navigation(of controller: UIViewController?) -> UINavigationController? {
+        guard let controller else { return nil }
+        if let navigation = controller as? UINavigationController { return navigation }
+        for child in controller.children {
+            if let found = navigation(of: child) { return found }
+        }
+        return nil
+    }
+
+    /// The first scroll view, breadth first, that holds rows up and down (`ProbeRules.holdsRows`: never a horizontal
+    /// pager, however tall; the search goes on inside it), that is on screen in the window, and whose every ancestor
+    /// up to the column's page is shown.
+    private static func firstScroll(in view: UIView, window: UIWindow) -> UIScrollView? {
+        var queue: [UIView] = [view]
+        while !queue.isEmpty {
+            let next = queue.removeFirst()
+            // A hidden or clear view hides all it holds: nothing under it is searched.
+            guard !next.isHidden, next.alpha > 0 else { continue }
+            if let scroll = next as? UIScrollView,
+               ProbeRules.holdsRows(contentSize: scroll.contentSize, bounds: scroll.bounds.size, paging: scroll.isPagingEnabled),
+               scroll.convert(scroll.bounds, to: window).intersects(window.bounds) {
+                return scroll
+            }
+            queue.append(contentsOf: next.subviews)
+        }
+        return nil
     }
 }
 

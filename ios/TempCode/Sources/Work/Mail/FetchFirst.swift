@@ -33,7 +33,7 @@ struct FetchFirst<Content: View>: View {
 
     private func fetch() async {
         // A key that may not read his mail's files is told so, not refused by the host.
-        guard client.work.may(.canvasFetch) else { return phase = .failed("This iPhone’s key can’t read mail files.") }
+        guard client.work.may(.canvasFetch) else { return phase = .failed("\(ThisDevice.Opening.thisDevice)’s key can’t read mail files.") }
         phase = .fetching
         do {
             try await client.work.canvas.fetch(item)

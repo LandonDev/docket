@@ -29,8 +29,8 @@ struct WorkSearchRows: View {
                 SectionHeader(label) { EmptyView() }
                     .listRowInsets(EdgeInsets())
                     .tcRow()
-            case .hit(_, let hit, let host):
-                hitRow(hit, host: host)
+            case .hit(let id, let hit, let host):
+                hitRow(hit, host: host, id: id)
                     .tcRow()
             case .all(_, let kind, let label):
                 Button { narrow(kind) } label: {
@@ -40,6 +40,8 @@ struct WorkSearchRows: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.pressable)
+                // The row's one fill: pressed, selected, the keys' mark or the pointer's (Desk/RowHover.swift), the iPad's alone.
+                .deskRow(row.id)
                 .tcRow()
             case .widen:
                 // The phone's Work scope is never held to one job, so it never offers to widen.
@@ -54,13 +56,14 @@ struct WorkSearchRows: View {
     }
 
     @ViewBuilder
-    private func hitRow(_ hit: WorkSearchHit, host: String) -> some View {
+    private func hitRow(_ hit: WorkSearchHit, host: String, id: String) -> some View {
         let client = model.registry.client(host)
         let place = mixed ? client?.workPlace(hit.workspaceId) : nil
         let label = WorkHitRow(hit: hit, query: run.model.text, place: place, opening: opening == hit.key)
         if let target = WorkSearchTarget.of(hit, environmentId: host), let client {
             Button { open(target, hit: hit, client: client) } label: { label }
                 .buttonStyle(.pressable)
+                .deskRow(id)
                 .disabled(opening != nil)
         } else {
             label
@@ -84,6 +87,52 @@ struct WorkSearchRows: View {
                     navigator.open(.file(environmentId: environmentId, item: item, sessionId: nil))
                 } catch {
                     failure = ActionError.wrap(error).message
+                }
+            }
+        }
+    }
+
+    // The iPad's list keys (Desk/ListKeys.swift): the same acts for a marked row, reached from SearchView, which holds
+    // the bindings; the phone's tap keeps its own path above.
+
+    /// A row the list's keys walk (the iPad's): a hit that opens somewhere, or "All … for", as their taps act.
+    static func takesKeys(_ row: WorkSearchModel.Row, registry: ClientRegistry) -> Bool {
+        switch row {
+        case .hit(_, let hit, let host): WorkSearchTarget.of(hit, environmentId: host) != nil && registry.client(host) != nil
+        case .all: true
+        default: false
+        }
+    }
+
+    /// The row's own action for Return on a marked row: the hit's open, or the kind's narrowing.
+    @MainActor
+    static func act(_ row: WorkSearchModel.Row, registry: ClientRegistry, navigator: ShellNavigator, narrow: (String) -> Void, opening: Binding<String?>, failure: Binding<String?>) {
+        switch row {
+        case .hit(_, let hit, let host):
+            guard opening.wrappedValue == nil, let target = WorkSearchTarget.of(hit, environmentId: host), let client = registry.client(host) else { return }
+            open(target, hit: hit, client: client, navigator: navigator, opening: opening, failure: failure)
+        case .all(_, let kind, _): narrow(kind)
+        default: break
+        }
+    }
+
+    /// `open` above for a marked row: the same steps over bindings.
+    @MainActor
+    private static func open(_ target: WorkSearchTarget, hit: WorkSearchHit, client: EnvironmentClient, navigator: ShellNavigator, opening: Binding<String?>, failure: Binding<String?>) {
+        Task { await client.work.searchOpened(hit) }
+        switch target {
+        case .route(let route):
+            navigator.open(route)
+        case .file(let environmentId, let workspaceId, let ref, let name, let key):
+            opening.wrappedValue = hit.key
+            Task {
+                defer { opening.wrappedValue = nil }
+                do {
+                    let item = try await client.work.openFound(workspaceId: workspaceId, ref: ref, name: name, key: key)
+                    client.work.canvas.warmTicket(item)
+                    navigator.open(.file(environmentId: environmentId, item: item, sessionId: nil))
+                } catch {
+                    failure.wrappedValue = ActionError.wrap(error).message
                 }
             }
         }

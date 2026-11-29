@@ -34,6 +34,9 @@ struct TranscriptView: View {
     var targetSeq: Int?
     /// The reading measure applies: a chat, a subagent, the agent detail.
     var measured = false
+    /// Beside: the board line's ask for `targetSeq` (`BesideRules.ChatLanding`): a new ask lands again on the same row,
+    /// and the newest ask's landing alone runs. In the landing task's key on an iPad alone: a phone's key is master's.
+    var landingAsk = 0
     @State private var window = TranscriptView.page
     /// The row the window starts at, once shown: rows arriving below never push it out.
     @State private var windowTop: TranscriptRowID?
@@ -55,6 +58,9 @@ struct TranscriptView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.markdownScope) private var markdownScope
+    /// iPad: the window's frame; in the desk a measured chat's rows read at the 768 pt column (`TranscriptMeasure`).
+    /// It moves only when the window crosses 1,000 pt.
+    @Environment(\.shellFrame) private var shellFrame
     /// Which turns still reveal text (A6's closing line waits on it).
     @State private var revealDrain = RevealDrain()
     /// The pin a revealing row asks for at each step (one reference; set in the body, read by rows).
@@ -83,6 +89,11 @@ struct TranscriptView: View {
         let waitIds = model.waitIds
         let start = model.windowStart(top: windowTop, count: window)
         let shown = Array(model.rows[start...])
+        // iPad: the rows' edge, once per pass (never per row): 16 pt, plus the measure's extra in the desk.
+        // iPad: the rows' edge, once per pass (never per row): 16 pt, plus the measure's extra in the desk. Nil on a phone
+        // and the Duo (fixed at launch), whose rows take master's insets and never read the frame.
+        let rowExtra: CGFloat = DeskDevice.pad ? TranscriptMeasure.rowExtra(measured: measured, frame: shellFrame, width: listWidth) : 0
+        let edge: CGFloat? = DeskDevice.pad ? ReadingMeasure.edge + rowExtra : nil
         let moreAbove = start > 0 || flags.moreBefore
         let gaps = model.gaps(from: start)
         let _ = listScroll.note(window: shown, lead: moreAbove || empty ? 1 : 0)
@@ -98,12 +109,12 @@ struct TranscriptView: View {
                     TopSentinel(loading: flags.isLoadingOlder) {
                         await extend(proxy: proxy, shown: shown)
                     }
-                    .listRowInsets(rowInsets)
+                    .listRowInsets(edge.map(deskRowInsets) ?? rowInsets)
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
                 } else if empty {
                     EmptyTranscript(loading: flags.isLoading, gone: flags.goneReason)
-                        .listRowInsets(rowInsets)
+                        .listRowInsets(edge.map(deskRowInsets) ?? rowInsets)
                         .listRowSeparator(.hidden)
                         .listRowBackground(Color.clear)
                 }
@@ -124,7 +135,7 @@ struct TranscriptView: View {
                     .accessibilityIdentifier("transcript-item")
                     // The gap above each row is the boundary's (`RowGap`); the end
                     // row carries its own inside its fold, so a folded line takes none.
-                    .listRowInsets(row.id.end ? endInsets : gapInsets(gaps[row.id].map { CGFloat($0) } ?? TranscriptMetrics.Gap.block))
+                    .listRowInsets(edge.map { deskGapInsets(row.id.end ? 0 : gaps[row.id].map { CGFloat($0) } ?? TranscriptMetrics.Gap.block, edge: $0) } ?? (row.id.end ? endInsets : gapInsets(gaps[row.id].map { CGFloat($0) } ?? TranscriptMetrics.Gap.block)))
                 }
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
@@ -165,7 +176,9 @@ struct TranscriptView: View {
             // The window's settled replies parse off the main actor before their rows mount, newest first.
             .onChange(of: "\(shown.first?.id.key ?? 0)|\(shown.count)|\(content.lastSeq)", initial: true) { prefetch(from: start) }
             // The measure: the inset past the 16 pt row inset that centres a column no wider than the cap.
-            .contentMargins(.horizontal, measured ? ReadingMeasure.sideInset(width: listWidth) - ReadingMeasure.edge : 0, for: .scrollContent)
+            // In the desk the rows carry it themselves (`edge`) and the list takes none, so it is never counted twice;
+            // with no extra (the phone, the Duo, a column under the measure) this is today's margin to the point.
+            .contentMargins(.horizontal, rowExtra > 0 ? 0 : measured ? ReadingMeasure.sideInset(width: listWidth) - ReadingMeasure.edge : 0, for: .scrollContent)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { was, now in
                 listWidth = now
                 if TranscriptReflow.widthChanged(was, now) { reflow(proxy: proxy) }
@@ -247,7 +260,7 @@ struct TranscriptView: View {
             // Keyed by the target too: a new row named to an open transcript lands again. And by
             // whether rows are held: a row named before the thread's first page has landed is looked
             // for when the page arrives, not in an empty thread.
-            .task(id: "\(flags.isLoading)|\(flags.hasRows)|\(flags.isLive)|\(targetSeq ?? -1)") {
+            .task(id: "\(flags.isLoading)|\(flags.hasRows)|\(flags.isLive)|\(targetSeq ?? -1)\(DeskDevice.pad ? "|\(landingAsk)" : "")") {
                 guard !flags.isLoading, flags.hasRows || flags.isLive else { return }
                 await land(proxy: proxy)
             }
@@ -280,6 +293,10 @@ struct TranscriptView: View {
     private var rowInsets: EdgeInsets { EdgeInsets(top: TranscriptMetrics.Gap.line, leading: ReadingMeasure.edge, bottom: TranscriptMetrics.Gap.line, trailing: ReadingMeasure.edge) }
     private var endInsets: EdgeInsets { gapInsets(0) }
     private func gapInsets(_ top: CGFloat) -> EdgeInsets { EdgeInsets(top: top, leading: ReadingMeasure.edge, bottom: 0, trailing: ReadingMeasure.edge) }
+    /// iPad: the same with the pass's edge (16 pt, plus the measure's extra in the desk, `TranscriptMeasure`).
+    private func deskRowInsets(_ edge: CGFloat) -> EdgeInsets { EdgeInsets(top: TranscriptMetrics.Gap.line, leading: edge, bottom: TranscriptMetrics.Gap.line, trailing: edge) }
+    /// The end row carries its own gap inside its fold, so it takes 0 on top.
+    private func deskGapInsets(_ top: CGFloat, edge: CGFloat) -> EdgeInsets { EdgeInsets(top: top, leading: edge, bottom: 0, trailing: edge) }
 
     @State private var initializedScroll = false
     /// The pin the turn's asks coalesce into (plain storage).

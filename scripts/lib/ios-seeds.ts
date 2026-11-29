@@ -590,3 +590,47 @@ export function computerAwayRows(): AgentEvent[] {
     { type: 'status', status: 'idle' }
   ]
 }
+
+// ── the row builders the thread seeds share ─────────────────────────────
+// What a harness writes for one step, as the test server seeds it: a todo list, an edit with its write preview,
+// a read, a shell call, a reply, thinking, a status. The server's thread seeds and the pad set's
+// (scripts/lib/ios-pad-seeds.ts) are built from these.
+
+export type DiffLine = { kind: 'add' | 'del' | 'context'; text: string; number?: number }
+
+export const todos = (callId: string, list: [string, 'pending' | 'in_progress' | 'completed'][]): AgentEvent => ({
+  type: 'tool-call',
+  callId,
+  name: 'TodoWrite',
+  input: { todos: list.map(([content, status]) => ({ content, status })) }
+})
+export const edit = (callId: string, path: string, additions: number, deletions: number, lines: DiffLine[]): AgentEvent[] => [
+  {
+    type: 'tool-call',
+    callId,
+    name: 'Edit',
+    input: { file_path: path, old_string: lines.filter((l) => l.kind !== 'add').map((l) => l.text).join('\n'), new_string: lines.filter((l) => l.kind !== 'del').map((l) => l.text).join('\n') },
+    preview: { kind: 'write', path, fileName: path.split('/').pop(), additions, deletions, lines }
+  },
+  { type: 'tool-result', callId, output: `The file ${path} has been updated.`, isError: false }
+]
+export const read = (callId: string, path: string, output = 'export const theme = "light"\n'): AgentEvent[] => [
+  { type: 'tool-call', callId, name: 'Read', input: { file_path: path }, preview: { kind: 'read', path, fileName: path.split('/').pop() } },
+  { type: 'tool-result', callId, output, isError: false }
+]
+export const shell = (callId: string, command: string, output: string, isError = false): AgentEvent[] => [
+  { type: 'tool-call', callId, name: 'Bash', input: { command, description: command }, preview: { kind: 'shell', title: command } },
+  { type: 'tool-result', callId, output, isError }
+]
+export const answer = (msgId: string, text: string): AgentEvent => ({ type: 'assistant-text', text, delta: false, msgId, blockIndex: 0 })
+export const think = (msgId: string, text: string): AgentEvent[] => [
+  { type: 'thinking', text: text.slice(0, 12), delta: true, msgId, blockIndex: 0 },
+  { type: 'thinking', text, delta: false, msgId, blockIndex: 0 }
+]
+export const status = (s: 'idle' | 'running' | 'waiting'): AgentEvent => ({ type: 'status', status: s })
+/** One settled exchange, as the server's `say` writes it. */
+export const sayRows = (id: string, user: string, assistant: string): AgentEvent[] => [
+  { type: 'user-text', text: user },
+  { type: 'assistant-text', text: assistant, delta: false, msgId: `${id}-m1`, blockIndex: 0 },
+  { type: 'turn-complete' }
+]

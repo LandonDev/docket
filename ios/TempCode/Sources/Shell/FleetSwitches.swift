@@ -124,12 +124,44 @@ struct FleetToastInset: ViewModifier {
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if let notice = center.notice {
                     FleetToastLine(notice: notice) { center.dismiss() }
+                        // In the desk, over the detail column between the sides, not the window.
+                        .deskDetailCentred()
                         .transition(.opacity.animation(Motion.crossFade))
                         // A notice never rides a keyboard, real or the zero-height one UIKit reports around a fold.
                         .ignoresSafeArea(.keyboard, edges: .bottom)
                 }
             }
             .animation(Motion.crossFade, value: center.notice)
+    }
+}
+
+/// The outcome line in the desk: inset by the sides that stand, so it centres over the detail column. A child of the
+/// inset alone, so only the line, while it shows, reads the sides. On a phone nothing is installed (`DeskDevice.pad`
+/// is fixed for the launch). On an iPad off the desk, and on the Inbox (no navigator), the frame is read first and
+/// neither side is: the padding is 0, which proposes and takes exactly the line's own size.
+private extension View {
+    @ViewBuilder
+    func deskDetailCentred() -> some View {
+        if DeskDevice.pad { modifier(DeskDetailEdges()) } else { self }
+    }
+}
+
+private struct DeskDetailEdges: ViewModifier {
+    @Environment(\.shellFrame) private var frame
+    @Environment(ShellNavigator.self) private var navigator: ShellNavigator?
+    @Environment(DeskState.self) private var desk: DeskState?
+
+    private var edges: DeskColumns.Edges {
+        // Off the desk the sides are never read, so the line subscribes to neither.
+        guard frame.isDesk else { return DeskColumns.Edges(leading: 0, trailing: 0) }
+        return DeskColumns.detailEdges(frame: frame, sidebar: navigator?.sidebarVisible ?? false, panel: desk?.panelShown ?? false)
+    }
+
+    func body(content: Content) -> some View {
+        let edges = edges
+        content
+            .padding(.leading, edges.leading)
+            .padding(.trailing, edges.trailing)
     }
 }
 

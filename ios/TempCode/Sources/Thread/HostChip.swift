@@ -108,11 +108,11 @@ struct MovedLine: View {
                 .buttonStyle(.pressable)
                 .accessibilityLabel("Moved to \(destination.name). Opens the thread there.")
             } else {
-                Text("Moved to a host this phone is not paired with")
+                Text("Moved to a host \(ThisDevice.thisPhone) is not paired with")
                     .textStep(.meta)
                     .padding(.horizontal, Layout.textEdge)
                     .frame(maxWidth: .infinity, minHeight: Layout.rowHeight, alignment: .leading)
-                    .accessibilityLabel("Moved to a host this phone is not paired with")
+                    .accessibilityLabel("Moved to a host \(ThisDevice.thisPhone) is not paired with")
             }
         }
         .transition(Motion.appear(reduced: reduceMotion))
