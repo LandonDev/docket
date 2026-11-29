@@ -450,12 +450,4 @@ public enum ThreadStripRules {
     public static func showsRecent(split: Bool, shelf: Bool, archived: Bool) -> Bool {
         archived || (!split && shelf)
     }
-
-    /// Whether the strip holds its shelf row: split, while it has a chip; in the desk (`desk`, an iPad's desk with a
-    /// chip in the strip) always, empty until a thread settles. The shelf fills as a thread is seen and stops running,
-    /// during a visit, so a row that followed it alone arrived under the thread (council rounds 1 and 2): the desk's
-    /// strip is two rows.
-    public static func shelfRow(split: Bool, desk: Bool, shelf: Bool) -> Bool {
-        split && (shelf || desk)
-    }
 }

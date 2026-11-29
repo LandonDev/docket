@@ -5872,9 +5872,11 @@ visibility as it is built, shown and resized:
 The sidebar button stands at the leading end of the detail's bar in both
 states in the desk (`SidebarButtonPlace.shows(…, frame:)`), where the Panel
 button stands at the trailing end: one place to look, and a sidebar page's
-bar keeps Back, its title and its own buttons. A page pushed in the desk
-keeps the button before Back, a page a screen pushes itself too
-(`SidebarButtonPlace.pageColumn`). In the split it moves as "One split, both
+bar keeps Back, its title and its own buttons. A page pushed on the
+detail's stack in the desk hides the system's Back and draws the sidebar
+button and then a Back of its own, the edge swipe back kept
+(`SidebarButtonPlace.drawsBack`, `DeskSwipeBack` in Shell/ShellSplit.swift);
+a page a screen pushes itself does the same (`SidebarButtonPlace.pageColumn`). In the split it moves as "One split, both
 shapes" says. The list beside the detail says where he is: the row the
 detail belongs to (its workspace, its place, its job) takes the kit's
 selected step (`ListMark.holder`, Desk/ListMarks.swift). A page pushed in
@@ -5914,7 +5916,9 @@ is a copy on every page of the sidebar column (`sidebarFoot`, a bottom
 inset through `SidebarButtonItem`) and on the Inbox's list (on an iPad the
 Inbox is one adaptive split at every width, `padSplit` in
 Shell/InboxScreen.swift, so a resize to compact keeps the list, its scroll,
-the key mark and a pushed diff), never a modifier
+the key mark and a pushed diff; its list stands in a `NavigationStack` of its
+own, as every tab's sidebar does, and its empty detail on the page's
+ground), never a modifier
 on the column's `NavigationStack`, which reaches its root page alone. It
 slides with a push, rides above the keyboard, and goes when the sidebar is
 put away (`FootTabs.shows`); the tabs then wait behind the sidebar button,
@@ -6083,10 +6087,8 @@ both sides open (736 pt of thread) give the pager and one side put away
 **The strip stays its own row.** The plan put the project's strip in the
 bar's title slot; the spike (§4) found the strip with its shelf is 72 pt and
 overflows the 54 pt bar into the status bar. The strip keeps its two rows
-over the thread and the panel, and the panel starts under it. In the desk it
-holds both rows whenever it has a chip (`ThreadStripRules.shelfRow`), the
-second empty until a thread settles, so the thread and the panel never drop
-under his eyes when one does.
+over the thread and the panel, and the panel starts under it; its second
+row shows while a thread has settled onto it, as on the phone.
 
 **A thread beside its changes.** In the desk, when the window less a
 standing panel holds two panes (`ThreadPose.besideFits`), a file's diff
@@ -6116,6 +6118,9 @@ on a Changes list of its own with its file chosen and always listed
 (`pushedFiles`, `chosenFile`), so upright the reading column does not jump
 and the list does not come up unasked. A pick there replaces the diff in the
 same push, and the thread under it keeps its own panel pick for Back. The
+pushed diff's bar leads with its title and ends with the Panel button; the
+file's counts stand on its chosen Changes row, never twice. A pushed page's
+panel column keeps the page's ground under the bar (`PanelBeside`). The
 pane is the thread's
 passing state (`BesideState`, per screen), never saved; `BesideLedger`
 tells the navigator which thread is wide. Edits inside a transcript's
@@ -6124,7 +6129,8 @@ grouped step, and an agent's detail's Changes, still push.
 **A thread beside its file.** The Item beside the chat takes the same share
 in the desk (`BesideRules.columns`): at 1,376 pt the pane is about 955 pt
 with the panel shut and 635 with it open. A paper kind (a PDF, a document)
-reads at the 640 pt document measure, centred in the pane; a sheet, a deck,
+reads at the 640 pt document measure, centred in the pane, a PDF's stage
+filling the pane edge to edge under it; a sheet, a deck,
 a picture or a video takes the pane (`ReaderCompanionRule.paneCap`). Ask
 stands in the pane's own row beside the switch and More, never over the
 page.
@@ -6155,16 +6161,12 @@ pager, the 640 pt plan, the dock.
   under the file, the comments back to More. The companion lives on the
   reader page alone; a thread's Item segment has none.
 - **Mail: a known gap.** On the iPad Mail still draws work-kit's own split
-  view under Docket's bar: its iPad form is a `NavigationSplitView`, so the
-  detail column holds a second bar and a second sidebar button, and the
-  message is not capped at 680. The fix is built and not landed: work-kit's
-  branch `ipad-hosted-mail-main` (a44d62a, not pushed, in
-  /srv/agents/work/work-kit-ipad-hosted) gives LifeKitUI a hosted form under
-  `\.lifeHosted`, the list (350 pt), a hairline and the thread as two
-  columns in the host's stack, the message at 680 pt and the bar's items in
-  the host's one bar. Docket's side (setting the flag in `LifeViewScreen`)
-  lands with a move of the work-kit pin. Tasks and Agenda keep work-kit's
-  desk forms, now with the sidebar beside them.
+  view under Docket's bar: a second bar and a second sidebar button in the
+  detail, the message not capped at 680. Work-kit's hosted form, the list
+  (350 pt) and the thread as two columns in the host's stack under its one
+  bar, lands with the work-kit pin (docs/agents/ipad-layout.md "Not
+  proven"). Tasks and Agenda keep work-kit's desk forms, now with the
+  sidebar beside them.
 - **Files' places** read each job in its own task, and again when that
   job's host links up; only the latest answer for a job lands, and a read
   that was cancelled lands nothing (Work/Files/FilesScreen.swift).
@@ -6330,8 +6332,9 @@ proof shares the Mac with other builds.
 desk has: the panel on each section, shut, absent on a plain chat, and with
 the list as its guest; an orchestration thread; a diff beside a chat and
 over a board; a file beside a chat at its share, with the panel open and
-shut (`beside-file-shut`, the paper at about 950 pt); Files beside a
-document with its comments; Mail as it stands; a conversation, Settings, a pull request and a
+shut (`beside-file-shut`); Files beside a document with its comments column
+open (`TC_TEST_PANEL=comments`), the document drawn by the hosted editor's
+pages, which the set's server serves on a loopback origin; Mail as it stands; a conversation, Settings, a pull request and a
 held item at the measure; an agent's detail with the panel; the Search tab;
 the empty detail; a healthy Inbox and its host faults once
 (`TC_PAD_INBOX=healthy|faults`, the test server's `POST /pad`); light and

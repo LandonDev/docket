@@ -79,8 +79,8 @@ struct ThreadPanel: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Panel")
         #if DEBUG
-        .onChange(of: shown?.rawValue ?? "none", initial: true) { _, now in LayoutProbe.note("panel.section", now) }
-        .onChange(of: slot.sections.map(\.rawValue).joined(separator: ","), initial: true) { _, now in LayoutProbe.note("panel.sections", now) }
+        .onChange(of: shown?.rawValue ?? "none", initial: true) { _, now in PadOwnedNotes.noteUnder("panel.section", now) }
+        .onChange(of: slot.sections.map(\.rawValue).joined(separator: ","), initial: true) { _, now in PadOwnedNotes.noteUnder("panel.sections", now) }
         .layoutProbeFrame("panel.frame")
         #endif
     }
@@ -227,6 +227,11 @@ struct PanelBeside<Thread: View>: View {
                     }
                 }
         }
+        // The page's ground across the whole row, under the bar too: over the panel's column the bar showed the push's
+        // own black in dark on a pushed page (an agent's detail, a pushed diff), where the root's thread painted it.
+        .background {
+            if frame.isDesk { Surface.background.ignoresSafeArea() }
+        }
         .background {
             // The root and the facts, in the desk alone: outside it nothing is read and nothing is offered.
             if frame.isDesk {
@@ -254,7 +259,7 @@ struct PanelBeside<Thread: View>: View {
             guard frame.isDesk else { return }
             LayoutProbe.note("panel.shown", now ? "1" : "0")
             LayoutProbe.note("panel.width", now ? String(Int(Desk.panel)) : "0")
-            if !now { LayoutProbe.note("panel.section", "none") }
+            if !now { PadOwnedNotes.noteUnder("panel.section", "none") }
         }
         .onDisappear {
             // A screen with no panel came in its place: once it has said its own, the notes say the panel is gone.
@@ -264,7 +269,7 @@ struct PanelBeside<Thread: View>: View {
                 guard let desk, desk.frame.isDesk, !desk.panelShown else { return }
                 LayoutProbe.note("panel.shown", "0")
                 LayoutProbe.note("panel.width", "0")
-                LayoutProbe.note("panel.section", "none")
+                PadOwnedNotes.noteUnder("panel.section", "none")
                 LayoutProbe.note("panel.offered", desk.panelOffered ? "1" : "0")
                 LayoutProbe.note("panel.wanted", desk.panelWanted ? "1" : "0")
             }

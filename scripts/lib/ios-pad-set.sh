@@ -103,12 +103,18 @@ pad_names() {
 # pad_rows_resolve: TC_PAD_ROWS into PAD_ROWS (" a b ", or empty). Exit 2 and one line on stderr for names the
 # set does not have.
 pad_rows_resolve() {
-  local name unknown=""
+  local name unknown="" names
   PAD_ROWS=""
+  # The names as one string, matched by word: a `pad_names | grep -q` pipe fails under the proof's pipefail when grep
+  # quits at its first match and the writer takes SIGPIPE, which named real rows unknown at random.
+  names=" $(pad_names | tr '\n' ' ') "
   # Words only: no globbing of what a person typed.
   set -f
   for name in ${TC_PAD_ROWS:-}; do
-    pad_names | grep -qxF -- "$name" && PAD_ROWS="$PAD_ROWS $name" || unknown="$unknown $name"
+    case "$names" in
+      *" $name "*) PAD_ROWS="$PAD_ROWS $name" ;;
+      *) unknown="$unknown $name" ;;
+    esac
   done
   set +f
   if [ -n "$unknown" ]; then

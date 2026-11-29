@@ -94,8 +94,12 @@ struct InboxScreen: View {
     /// The iPad's one split: collapsed in compact width, the item over the list while one is picked (a pick sets the
     /// path's first element), and Back from it clears the path, as the stack's Back did.
     private var padSplit: some View {
-        NavigationSplitView(columnVisibility: listVisibility, preferredCompactColumn: compactColumn) {
-            listColumn
+        let list = InboxList.column(frame: frame)
+        return NavigationSplitView(columnVisibility: listVisibility, preferredCompactColumn: compactColumn) {
+            // The list in a stack of its own, as every tab's sidebar (ShellSplit): the system's toggle is refused on a
+            // stack's root page, but on the split's bare column it came back beside the shell's button (two glyphs).
+            NavigationStack { listColumn }
+                .navigationSplitViewColumnWidth(min: list.min, ideal: list.ideal, max: list.max)
         } detail: {
             detailColumn
                 // The system's toggle is the split's: refused on the detail's stack as well as on each column's root
@@ -125,10 +129,8 @@ struct InboxScreen: View {
     }
 
     private var listColumn: some View {
-        let list = InboxList.column(frame: frame)
+        // The column's width (the desk's 320, as every tab's sidebar; elsewhere its own 320 to 420) is set on its stack.
         return InboxView(path: $path, split: true)
-            // The desk's 320, as every tab's sidebar; elsewhere its own 320 to 420.
-            .navigationSplitViewColumnWidth(min: list.min, ideal: list.ideal, max: list.max)
             #if DEBUG
             .modifier(InboxSidesNote(frame: frame))
             #endif
@@ -151,7 +153,9 @@ struct InboxScreen: View {
                 if let selected = columns.selected {
                     destination(selected)
                 } else {
+                    // On the page's ground, as every detail's: with none of its own the window's black showed in dark.
                     EmptyState("Select an item", icon: .tray)
+                        .tcGround()
                 }
             }
             .modifier(InboxSidebarButton(column: .detail, shown: $listShown))

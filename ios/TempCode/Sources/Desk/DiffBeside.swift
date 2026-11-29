@@ -441,7 +441,9 @@ private struct BesideHost: ViewModifier {
                                 navigator.detailStack.append(next)
                             }
                         }) {
-                            DiffScreen(client: named, route: push.route)
+                            // The desk's bar (title leading, the Panel button last) over its own model; a phone never
+                            // comes here, and the master screen stays as it is.
+                            DiffModelScreen(model: DiffLoad(client: named, route: push.route))
                         }
                     } else {
                         DiffHostGone(path: push.route.card.path)
@@ -616,16 +618,23 @@ private struct BesidePushedNote: ViewModifier {
     }
 }
 
-/// `pushed.panel` = `changes` once the pushed diff's own panel has drawn; gone with it.
+/// `pushed.panel` = `changes` once the pushed diff's own panel has drawn, and the panel's own notes as the root's panel
+/// writes them (`panel.section`, `panel.sections`: Changes, its one section); gone with it.
 private struct PushedPanelNote: ViewModifier {
     private static let owner = UUID()
 
     func body(content: Content) -> some View {
         content
             .onGeometryChange(for: Bool.self) { $0.size.width > 0 } action: { drawn in
-                if drawn { PadOwnedNotes.note("pushed.panel", "changes", owner: Self.owner) }
+                guard drawn else { return }
+                PadOwnedNotes.note("pushed.panel", "changes", owner: Self.owner)
+                // Owned, so the thread's own panel under the push, emptied as its screen leaves, cannot say none.
+                PadOwnedNotes.note("panel.section", PanelSection.changes.rawValue, owner: Self.owner)
+                PadOwnedNotes.note("panel.sections", PanelSection.changes.rawValue, owner: Self.owner)
             }
-            .onDisappear { PadOwnedNotes.release("pushed.panel", owner: Self.owner) }
+            .onDisappear {
+                for key in ["pushed.panel", "panel.section", "panel.sections"] { PadOwnedNotes.release(key, owner: Self.owner) }
+            }
     }
 }
 #endif
@@ -703,9 +712,11 @@ private struct BesideLaunchHook: ViewModifier {
 
     func body(content: Content) -> some View {
         let eligible = eligible
-        // Tracked only while eligible: the transcript's state and the asked item, so the hook re-tries as they land.
+        // Tracked only while eligible: the transcript's state and the asked item, so the hook re-tries as they land. The
+        // row count too: a relaunch opens the thread from its cache with the tail alone at the final seq, and the older
+        // rows (the edits) fill in under it with neither the seq nor the loading flag moving.
         let state = eligible ? client.thread(sessionId)?.state : nil
-        let key = eligible ? "\(desk?.frame.rawValue ?? "")|\(desk?.width ?? 0)|\(state?.fold.lastSeq ?? -1)|\(state?.isLoading ?? true)|\(asked?.id ?? "")" : ""
+        let key = eligible ? "\(desk?.frame.rawValue ?? "")|\(desk?.width ?? 0)|\(state?.fold.lastSeq ?? -1)|\(state?.fold.items.count ?? -1)|\(state?.isLoading ?? true)|\(asked?.id ?? "")" : ""
         content
             .onChange(of: eligible, initial: true) { _, now in
                 wasEligible = now

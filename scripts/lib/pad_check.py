@@ -420,7 +420,8 @@ def check_sides(s, width, frame):
     if shown_panel:
         s.near('panel.width', s.num('panel.width'), PANEL)
         section = n.get('panel.section')
-        if section not in SECTIONS or section == 'none':
+        # A pushed diff's panel has its own, sharper rule (check_pushed_panel: `changes`); one fault, one line.
+        if (section not in SECTIONS or section == 'none') and n.get('beside') != 'pushed':
             s.fail('panel.section', repr(section), 'agents, results, changes or notes')
     s.near('detail.width', got_detail, want['detail'])
     # A thread keeps its floor between the sides.

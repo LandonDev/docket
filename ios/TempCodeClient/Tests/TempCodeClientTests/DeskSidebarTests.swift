@@ -159,6 +159,24 @@ import Testing
         #expect(ProbeRules.inRoom(minX: 0, maxX: 1376, room: 320...1376))
     }
 
+    @Test func `the content is read from the widest list in the room: never a panel's or Comments' column`() {
+        // A pushed agent page: its panel writes no frame; it stands at the trailing 320.
+        let panel = ProbeRules.standingPanel(column: 0...1376, shown: true, width: 320)
+        #expect(panel == 1056...1376)
+        #expect(ProbeRules.standingPanel(column: 0...1376, shown: false, width: 320) == nil)
+        #expect(ProbeRules.room(column: 0...1376, sidebar: 0...320, panel: panel) == 320...1056)
+        // The transcript (320...1056) beats the panel's list (1056...1376, outside the room anyway).
+        #expect(ProbeRules.widest([1056...1376, 320...1056], in: 320...1056) == 1)
+        // A reader with Comments beside it, the room 320...1376: the document holds more of it than the column.
+        #expect(ProbeRules.widest([1056...1376, 320...1056], in: 320...1376) == 1)
+        #expect(ProbeRules.widest([1400...1720], in: 320...1376) == nil)
+        // A file pane beside a 420 pt chat: the chat's column is what is read, so its transcript is chosen.
+        let chat = ProbeRules.contentRoom(0...1376, chatBeside: 420)
+        #expect(chat == 956...1376)
+        #expect(ProbeRules.widest([0...956, 956...1376], in: chat) == 1)
+        #expect(ProbeRules.contentRoom(320...1056, chatBeside: nil) == 320...1056)
+    }
+
     @Test func `content may start at the list's top under its chrome, whatever its rows do, and a band fails`() {
         // A page under the bar (Settings), a conversation anchored at its foot: the bar's foot.
         #expect(ProbeRules.clearance(visibleTop: 0, safeTop: 96) == 96)

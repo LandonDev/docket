@@ -302,16 +302,25 @@ enum LayoutProbe {
 @MainActor
 enum PadOwnedNotes {
     private static var owners: [String: UUID] = [:]
+    /// What the screen under an owner last said of a key it shares with it (`noteUnder`).
+    private static var underneath: [String: String] = [:]
 
     static func note(_ key: String, _ value: String, owner: UUID) {
         owners[key] = owner
         LayoutProbe.note(key, value)
     }
 
+    /// A note of a screen that a page can stand over and speak for (the root's panel under a pushed diff's own):
+    /// written while no owner holds the key, else kept aside and put back when the owner leaves.
+    static func noteUnder(_ key: String, _ value: String) {
+        underneath[key] = value
+        if owners[key] == nil { LayoutProbe.note(key, value) }
+    }
+
     static func release(_ key: String, owner: UUID) {
         guard owners[key] == owner else { return }
         owners[key] = nil
-        LayoutProbe.clear(key)
+        if let value = underneath[key] { LayoutProbe.note(key, value) } else { LayoutProbe.clear(key) }
     }
 }
 
@@ -476,7 +485,14 @@ enum DeskColumnsProbe {
             // The room between the sides (`ProbeRules.room`): the detail's span less what the visible sidebar and the
             // panel's measured bounds cover; the sidebar's own span is its room.
             let span = frame.minX...max(frame.minX, frame.maxX)
-            let room = name == "detail" ? ProbeRules.room(column: span, sidebar: sidebarSpan, panel: panelSpan) : span
+            // A pushed page's panel writes no frame note: while the panel stands, its width at the trailing edge.
+            let panel = panelSpan ?? (name == "detail" ? ProbeRules.standingPanel(
+                column: span, shown: LayoutProbe.noted("panel.shown") == "1",
+                width: LayoutProbe.noted("panel.width").flatMap(Double.init).map { CGFloat($0) } ?? Desk.panel) : nil)
+            let room = name == "detail" ? ProbeRules.room(column: span, sidebar: sidebarSpan, panel: panel) : span
+            // The content is the chat's while a pane stands beside it (`chat.width`), else the room's.
+            let chat = name == "detail" ? LayoutProbe.noted("chat.width").flatMap(Double.init).map { CGFloat($0) } : nil
+            let reading = ProbeRules.contentRoom(room, chatBeside: chat)
             if name == "sidebar" { sidebarSpan = span }
             if name == "detail" {
                 LayoutProbe.note("tabs.band", points(max(0, frame.minY + view.safeAreaInsets.top - windowTop)))
@@ -486,7 +502,7 @@ enum DeskColumnsProbe {
             }
             let bar = navigation.navigationBar.convert(navigation.navigationBar.bounds, to: window)
             LayoutProbe.note("bar.bottom.\(name)", points(bar.maxY))
-            if let top = navigation.topViewController?.view, let scroll = firstScroll(in: top, window: window, room: room) {
+            if let top = navigation.topViewController?.view, let scroll = firstScroll(in: top, window: window, room: reading) {
                 // Two values (pad_check.py --explain): the chrome clearance, judged against the bar or the lowest row of
                 // chrome, and the first drawn row, which says what was drawn. Then the list's whole adjusted line.
                 let visibleTop = scroll.convert(CGPoint(x: 0, y: scroll.bounds.minY), to: window).y
@@ -564,8 +580,12 @@ enum DeskColumnsProbe {
     /// The first scroll view, breadth first, that holds rows up and down (`ProbeRules.holdsRows`: never a horizontal
     /// pager, however tall; the search goes on inside it), that is on screen in the window, and whose every ancestor
     /// up to the column's page is shown.
+    /// The scroll view that holds the column's content: of every vertical scroll view (never a horizontal pager)
+    /// that is on screen and whose ancestors up to the page are shown, the one that holds the most of the room
+    /// (`ProbeRules.widest`): the transcript or the document, never a panel's or a reader's Comments column beside it.
     private static func firstScroll(in view: UIView, window: UIWindow, room: ClosedRange<CGFloat>) -> UIScrollView? {
         var queue: [UIView] = [view]
+        var found: [(scroll: UIScrollView, span: ClosedRange<CGFloat>)] = []
         while !queue.isEmpty {
             let next = queue.removeFirst()
             // A hidden or clear view hides all it holds: nothing under it is searched.
@@ -573,12 +593,11 @@ enum DeskColumnsProbe {
             if let scroll = next as? UIScrollView,
                ProbeRules.holdsRows(contentSize: scroll.contentSize, bounds: scroll.bounds.size, paging: scroll.isPagingEnabled) {
                 let frame = scroll.convert(scroll.bounds, to: window)
-                // In the room between the sides (never the panel's own list) and on screen.
-                if frame.intersects(window.bounds), ProbeRules.inRoom(minX: frame.minX, maxX: frame.maxX, room: room) { return scroll }
+                if frame.intersects(window.bounds) { found.append((scroll, frame.minX...max(frame.minX, frame.maxX))) }
             }
             queue.append(contentsOf: next.subviews)
         }
-        return nil
+        return ProbeRules.widest(found.map(\.span), in: room).map { found[$0].scroll }
     }
 }
 

@@ -219,6 +219,33 @@ public enum ProbeRules {
         return lower...upper
     }
 
+    /// The panel's span when its own frame note is missing (a pushed page's panel writes none) but it stands: its
+    /// width at the column's trailing edge.
+    public static func standingPanel(column: ClosedRange<CGFloat>, shown: Bool, width: CGFloat) -> ClosedRange<CGFloat>? {
+        guard shown, width > 0 else { return nil }
+        return max(column.lowerBound, column.upperBound - width)...column.upperBound
+    }
+
+    /// Where the detail's content is read from: the room, or, while a pane stands beside the chat (`chat.width`), the
+    /// chat's own column at the room's trailing edge: the chat is what starts under the strip; a pane's file starts
+    /// under the pane's own row.
+    public static func contentRoom(_ room: ClosedRange<CGFloat>, chatBeside: CGFloat?) -> ClosedRange<CGFloat> {
+        guard let chatBeside, chatBeside > 0 else { return room }
+        return max(room.lowerBound, room.upperBound - chatBeside)...room.upperBound
+    }
+
+    /// Of the candidate scroll views (their horizontal spans), the one that holds the most of the room: the thread's
+    /// transcript or the document, never a narrower column beside it (a panel, a reader's Comments) whose middle also
+    /// lies in the room. nil when none overlaps it.
+    public static func widest(_ spans: [ClosedRange<CGFloat>], in room: ClosedRange<CGFloat>) -> Int? {
+        var best: (index: Int, overlap: CGFloat)?
+        for (index, span) in spans.enumerated() {
+            let overlap = min(span.upperBound, room.upperBound) - max(span.lowerBound, room.lowerBound)
+            if overlap > 0, overlap > (best?.overlap ?? 0) { best = (index, overlap) }
+        }
+        return best?.index
+    }
+
     /// A scroll view belongs to the room: its middle lies in it.
     public static func inRoom(minX: CGFloat, maxX: CGFloat, room: ClosedRange<CGFloat>) -> Bool {
         room.contains((minX + maxX) / 2)

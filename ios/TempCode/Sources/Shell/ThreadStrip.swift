@@ -42,52 +42,39 @@ struct ThreadStripView: View {
         let _ = PerfCounters.bump(.threadStripBody)
         let registry = self.model.registry
         if let summary = kept.summary(key: key, thread: thread, registry: registry), let model = kept.strip(key: key, thread: thread, registry: registry) {
-            if DeskDevice.pad {
-                // The iPad's desk holds both rows while the strip has a chip (`DeskStripFrame` reads the frame), so a
-                // phone's and the Duo's strip is the tree it was.
-                DeskStripFrame(split: pose.isSplit, chips: !(model.live.isEmpty && model.shelf.isEmpty)) { desk in
-                    strip(summary: summary, model: model, desk: desk)
+            let strip = pose.isSplit ? model : model.compact
+            let shelfShown = pose.isSplit && !strip.shelf.isEmpty
+            VStack(spacing: 0) {
+                HStack(spacing: 0) {
+                    if !strip.leadsWithNewThread {
+                        // The scroller ends 8 pt before the fixed buttons, and its 16 pt fade (`EdgeFade`) runs out
+                        // there: a neighbouring chip fades into the ground instead of being cut against a button.
+                        chipRow(strip.live, onShelf: false, scopeKey: summary.key)
+                            .padding(.trailing, Layout.textEdge / 2)
+                    }
+                    newThread(words: strip.leadsWithNewThread, lead: summary.lead)
+                    // Split, the shelf is its own row, so the menu holds the archive alone; it stays, or the
+                    // project's archived threads would have no way in on the open Duo.
+                    if ThreadStripRules.showsRecent(split: pose.isSplit, shelf: !strip.shelf.isEmpty, archived: !summary.archived.isEmpty) {
+                        RecentMenu(archived: summary.archived, shelf: pose.isSplit ? [] : strip.shelf) { open($0, scopeKey: summary.key) }
+                    }
                 }
-            } else {
-                strip(summary: summary, model: model, desk: false)
+                .frame(height: rowHeight)
+                if shelfShown {
+                    chipRow(strip.shelf, onShelf: true, scopeKey: summary.key)
+                        .frame(height: shelfHeight)
+                        .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
+                }
             }
+            .clipped()
+            .animation(reduceMotion ? Motion.fast : Motion.layout, value: shelfShown)
+            .background(Surface.background)
+            .overlay(alignment: .bottom) { Hairline() }
+            // The drawn order is the order kept; the outside chip never is.
+            .onChange(of: model.saveIds, initial: true) { ThreadStripStore.shared.save(summary.key, model: model) }
+            // The iPad's Next, Previous and Thread 1 to 8 move through these chips as a tap does (Desk/DeskCommands.swift).
+            .deskStripKeys(stripKeys(model, scopeKey: summary.key, lead: summary.lead))
         }
-    }
-
-    /// The live row, New Thread and the Recent menu, then the shelf row while `ThreadStripRules.shelfRow` says.
-    private func strip(summary: KeptScope.Summary, model: StripModel, desk: Bool) -> some View {
-        let strip = pose.isSplit ? model : model.compact
-        let shelfShown = ThreadStripRules.shelfRow(split: pose.isSplit, desk: desk, shelf: !strip.shelf.isEmpty)
-        return VStack(spacing: 0) {
-            HStack(spacing: 0) {
-                if !strip.leadsWithNewThread {
-                    // The scroller ends 8 pt before the fixed buttons, and its 16 pt fade (`EdgeFade`) runs out
-                    // there: a neighbouring chip fades into the ground instead of being cut against a button.
-                    chipRow(strip.live, onShelf: false, scopeKey: summary.key)
-                        .padding(.trailing, Layout.textEdge / 2)
-                }
-                newThread(words: strip.leadsWithNewThread, lead: summary.lead)
-                // Split, the shelf is its own row, so the menu holds the archive alone; it stays, or the
-                // project's archived threads would have no way in on the open Duo.
-                if ThreadStripRules.showsRecent(split: pose.isSplit, shelf: !strip.shelf.isEmpty, archived: !summary.archived.isEmpty) {
-                    RecentMenu(archived: summary.archived, shelf: pose.isSplit ? [] : strip.shelf) { open($0, scopeKey: summary.key) }
-                }
-            }
-            .frame(height: rowHeight)
-            if shelfShown {
-                chipRow(strip.shelf, onShelf: true, scopeKey: summary.key)
-                    .frame(height: shelfHeight)
-                    .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
-            }
-        }
-        .clipped()
-        .animation(reduceMotion ? Motion.fast : Motion.layout, value: shelfShown)
-        .background(Surface.background)
-        .overlay(alignment: .bottom) { Hairline() }
-        // The drawn order is the order kept; the outside chip never is.
-        .onChange(of: model.saveIds, initial: true) { ThreadStripStore.shared.save(summary.key, model: model) }
-        // The iPad's Next, Previous and Thread 1 to 8 move through these chips as a tap does (Desk/DeskCommands.swift).
-        .deskStripKeys(stripKeys(model, scopeKey: summary.key, lead: summary.lead))
     }
 
     private func chipRow(_ chips: [StripChip], onShelf: Bool, scopeKey: String) -> some View {
@@ -397,18 +384,5 @@ private struct WholeChips: ViewModifier {
         } else {
             content
         }
-    }
-}
-
-/// The iPad's strip around its frame: `desk` is the split's desk with a chip in the strip, handed to the strip each pass.
-private struct DeskStripFrame<Content: View>: View {
-    let split: Bool
-    /// The strip has a chip, live or on the shelf.
-    let chips: Bool
-    @ViewBuilder let content: (_ desk: Bool) -> Content
-    @Environment(\.shellFrame) private var frame
-
-    var body: some View {
-        content(split && chips && frame.isDesk)
     }
 }

@@ -81,6 +81,8 @@ private struct ChangeFileRow: View {
         .disabled(open == nil)
         .accessibilityLabel("\(file.name), \(file.folder.isEmpty ? "" : "in \(file.folder), ")\(file.additions) added, \(file.deletions) removed")
         .accessibilityHint("Opens the diff")
-        .tcRow()
+        // The kit draws a chosen row (on the panel's sidebar ground); the press style leaves `selected` to it.
+        // `.selected(false)` is `.plain`.
+        .tcRow(.selected(chosen))
     }
 }

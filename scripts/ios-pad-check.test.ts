@@ -991,6 +991,13 @@ describe('scripts/lib/pad_check.py', { timeout: 60_000 }, () => {
     })
   })
 
+  it('a pushed diff\'s panel with no section is one fault, reported once, by its own rule', () => {
+    const r = with_(good('13p'), { beside: 'pushed', 'panel.section': 'none', 'panel.offered': '1' })
+    const out = judge('13p', { 'beside-diff-chat-light': r }, { 'beside-diff-chat-light': 'beside=diff' }).out
+    expect(out.match(/panel\.section/g)?.length ?? 0, out).toBe(1)
+    expect(out).toContain("panel.section: none want changes (the pushed diff's panel)")
+  })
+
   it('skips the shot made before the app is paired, and counts it neither way', () => {
     const done = judge('13l', { '00-pairing': with_(good('13l'), { frame: 'stack', tabs: 'system' }), 'shot-light': good('13l') })
     expect(done.status, done.out).toBe(0)

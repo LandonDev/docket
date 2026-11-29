@@ -336,10 +336,13 @@ struct DiffModelScreen: View {
 
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The window's frame: this screen stands on an iPad alone, so the read never reaches a phone.
+    @Environment(\.shellFrame) private var frame
 
     var body: some View {
         let current = model.current
         let hunkCount = model.hunkCount
+        let desk = frame.isDesk
         DiffContent(model: model, inPane: false)
             // The bar draws the principal item; the title is for the back
             // button's history and the screen's accessibility name.
@@ -349,17 +352,31 @@ struct DiffModelScreen: View {
             .toolbarBackground(.visible, for: .bottomBar)
             .tabBarChrome(hidden: true)
             .toolbar {
-                ToolbarItem(placement: .principal) {
-                    // The middle of the bar, filled and laid from its leading edge: the title sits
-                    // beside Back as every screen's does, and a long path still truncates.
-                    DiffTitle(path: model.titlePath)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                if desk {
+                    // The desk: the title leads after the sidebar button and Back, as every desk bar's does, and the
+                    // Panel button stays the bar's trailing end. The file's counts are not repeated here: its chosen
+                    // Changes row beside the diff says them, and a hunk's row says its own.
+                    ToolbarItem(placement: .topBarLeading) {
+                        // Its ideal width up to the bar's measure, as the agent's title: the leading item alone is
+                        // offered next to nothing, and the path read "....ts".
+                        DiffTitle(path: model.titlePath)
+                            .frame(maxWidth: Layout.barTitleMax, alignment: .leading)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    .sharedBackgroundVisibility(.hidden)
+                } else {
+                    ToolbarItem(placement: .principal) {
+                        // The middle of the bar, filled and laid from its leading edge: the title sits
+                        // beside Back as every screen's does, and a long path still truncates.
+                        DiffTitle(path: model.titlePath)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        DiffStat(adds: model.stat.adds, dels: model.stat.dels)
+                    }
+                    // A count, not a control: no glass capsule behind it.
+                    .sharedBackgroundVisibility(.hidden)
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    DiffStat(adds: model.stat.adds, dels: model.stat.dels)
-                }
-                // A count, not a control: no glass capsule behind it.
-                .sharedBackgroundVisibility(.hidden)
                 if hunkCount > 1 {
                     ToolbarItemGroup(placement: .bottomBar) {
                         Button {

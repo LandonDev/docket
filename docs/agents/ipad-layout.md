@@ -24,8 +24,7 @@ Tests/TempCodeClientTests/):
   `DeskColumns`, `DeskSides.reveal`, `DeskWidth`, `PanelButtonWords`, and
   `ProbeRules` (the probe's room between the sides and chrome clearance).
 - `Shell/DeskColumnGround.swift`: a pushed page's ground by the stack that
-  drew it. `ThreadStripRules.shelfRow` (Shell/ThreadStrip.swift): the desk's
-  strip holds both rows.
+  drew it.
 - `Shell/DeskKeys.swift`: the key table (`DeskKeys.rows`, one row a line:
   scripts/ios-keys-parity.test.ts reads it from the source), `Flags`,
   `precedence`, `enabled`, `commandEnabled`, `returnAct`, `menus`, `back`,
@@ -88,13 +87,16 @@ belong to the phone and the desk must not change them for it:
   would); neither writes his saved toggle.
 - `Shell/ShellSplit.swift`: the write rule, the sidebar column's desk width,
   the sidebar button's place, the foot on every sidebar page, the agent
-  route at the detail stack's root, the sidebar notes, and each pushed page's
-  ground and column marker (`deskColumnGround`, `\.shellPageColumn`).
+  route at the detail stack's root, the sidebar notes, each pushed page's
+  ground and column marker (`deskColumnGround`, `\.shellPageColumn`), and a
+  detail page's own Back after the sidebar button with the swipe back kept
+  (`SidebarButtonPlace.drawsBack`, `DeskSwipeBack`).
 - `Shell/InboxScreen.swift` (on an iPad one adaptive split at every width,
-  `padSplit`, with the foot), `Shell/InboxView.swift` (its keys and hover),
+  `padSplit`, its list in a `NavigationStack` of its own with the foot, its
+  empty detail on the page's ground), `Shell/InboxView.swift` (its keys and hover),
   `Shell/InboxItemView.swift` (its measure), `Shell/FleetSwitches.swift` (the toast over the detail column),
   `Shell/SearchView.swift` (⌘K's focus), `Shell/ThreadStrip.swift` (its
-  chips for the keys, and the second row the desk always holds).
+  chips for the keys).
 - `Design/Glass.swift` (`tcBottomBar` capped by `MeasuredBar`),
   `Design/SheetShape.swift` (`measureBoundary()`, and a sheet holds the keys),
   `Design/Pressable.swift` (`DeskPress`, the row's one fill, on the iPad
@@ -179,12 +181,15 @@ proof forwards each as `SIMCTL_CHILD_<name>` (scripts/ios-sim-proof.sh
 `launch_app`), and each acts on an iPad alone:
 
 - `TC_TEST_PANEL=agents|results|changes|notes|shut`: the thread's panel opens
-  on that section at launch, or shut.
+  on that section at launch, or shut. On a reader,
+  `TC_TEST_PANEL=comments|notes|frameNotes|meeting` turns the window's toggle
+  on for that companion once a launch (Desk/ReaderCompanion.swift).
 - `TC_TEST_BESIDE=diff|file`: the thread's first edit opens beside the chat
   through the one action (a push where the window has no room), or its item
   stands beside the chat. Only the screen the launch opened acts, and it
-  waits up to 30 s of shown time for the thread's edits or item, then notes
-  `none` (`BesideRules.isLaunchTarget`, `HookClock`).
+  waits up to 30 s of shown time for the thread's edits or item, trying again
+  as its rows fill in (a relaunch opens from the cache with the tail alone),
+  then notes `none` (`BesideRules.isLaunchTarget`, `HookClock`).
 - `TC_TEST_WINDOW=<w>x<h>`: the root framed at that size inside the window,
   for the arithmetic at 1,000 and 1,120; its shots are named `framed-…` and
   prove no real window.
@@ -207,8 +212,11 @@ The last four are the `keys` set's (below): ios/TempCode/UITests/KeysTests.swift
 sets them on its own launches.
 
 The test server's side: `TC_TEST_PAD_SEEDS=1` (the pad set's own seeds,
-scripts/lib/ios-pad-seeds.ts) and `POST /pad {"inbox":"healthy|faults"}`
-(`TC_PAD_INBOX` in a row).
+scripts/lib/ios-pad-seeds.ts), `POST /pad {"inbox":"healthy|faults"}`
+(`TC_PAD_INBOX` in a row), and the hosted editor's pages on a loopback
+origin (`padHosted` in ios-pad-seeds.ts), so a document kept as a file draws
+beside its comments: it builds them once into the run's folder, or takes
+`TC_HOSTED_DIR`; `TC_HOSTED_REBUILD=1` builds them anew.
 
 ## The pad axis on the Mac
 
@@ -328,14 +336,20 @@ Each left out for a reason the plan gives:
 
 Built but not on: Return to send (`DeskKeys.Flags.returnSends`, off until
 the keys set's `return` part proves it; ⌘Return sends meanwhile; ⌘, for
-Settings is on by default, `settingsKey`).
+Settings is on by default, `settingsKey`). Not done: the strip in the bar
+(its shelf overflows the bar), the list over the thread (docked instead),
+and Pencil beyond what the system gives.
 
-A known gap: Mail on the iPad still draws work-kit's own split view under
-Docket's bar, a second bar and sidebar button in the detail column. The
-hosted form is built on work-kit's branch `ipad-hosted-mail-main` (a44d62a,
-not pushed, in /srv/agents/work/work-kit-ipad-hosted): `\.lifeHosted`, set
-by Docket's `LifeViewScreen` in the desk, draws the list and the thread as
-two columns in Docket's stack under its one bar. It lands with a move of the
-work-kit pin. Not done: the strip in the bar (its shelf overflows the
-bar), the list over the thread (docked instead), and Pencil beyond what the
-system gives.
+## Not proven
+
+- Mail's hosted form lands with the work-kit pin. Until then Mail on the iPad
+  draws work-kit's own split view under Docket's bar, a second bar and
+  sidebar button in the detail; the form is built on work-kit's branch
+  `ipad-hosted-mail-main` (a44d62a, not pushed, in
+  /srv/agents/work/work-kit-ipad-hosted).
+- Keys: Escape with a sheet up, the lists' arrows and Return, ⌘Return, the
+  menu bar; the pointer's hover.
+- The 11-inch and mini sizes, real Split View and Slide Over.
+- Speed under the pad (`perf` with `TC_PAD`).
+- The Duo's set after this build.
+- A real iPad.
