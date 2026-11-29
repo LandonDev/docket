@@ -64,7 +64,7 @@ struct CaptureSheet: View {
                         .lineLimit(CaptureMetrics.lines)
                         .focused($typing)
                         .disabled(note.dictation.isBusy || note.saving)
-                        .workFieldRow()
+                        .workFieldRow(focused: typing)
                         .accessibilityIdentifier("capture-text")
                 }
                 Section {
@@ -82,7 +82,11 @@ struct CaptureSheet: View {
                     Toggle(isOn: $note.start) { Text("Start Thread").textStep(.title) }
                         .tcRow(.ruled)
                 } footer: {
-                    if let error = note.error { Text(error).textStep(.meta, tint: Tint.destructiveText) }
+                    // On the column's ground, never the system's footer band (`tcFooter`).
+                    Group {
+                        if let error = note.error { Text(error).textStep(.meta, tint: Tint.destructiveText) }
+                    }
+                    .tcFooter()
                 }
                 if !picks.isEmpty || reading > 0 || queued != nil || !unread.isEmpty || filesError != nil {
                     filesSection
@@ -116,6 +120,9 @@ struct CaptureSheet: View {
                 .listRowInsets(EdgeInsets())
             }
             .tcList()
+            // Every row's words in the row step (the title step's font): Job, Start Thread, Scan Receipt and the picks
+            // read as one group, not two sizes.
+            .font(TextStep.title.font)
             .navigationTitle("Capture")
             .tcTitle("Capture")
             .toolbar {
@@ -181,15 +188,19 @@ struct CaptureSheet: View {
                 .accessibilityIdentifier("capture-job")
             }
         } footer: {
-            if let filesError {
-                Text(filesError).textStep(.meta, tint: Tint.destructiveText)
-            } else if let line = CaptureRules.failedLine(unpicked: unread, unqueued: picks.filter { unqueued.contains($0.id) }.map(\.name), files: picks.count) {
-                Text(line).textStep(.meta, tint: Tint.destructiveText)
-            } else if let queued {
-                Text(queued).textStep(.meta)
-            } else if !picks.isEmpty, targets.count == 1, let target {
-                Text("To \(target.workspace.name).").textStep(.meta)
+            // On the column's ground, never the system's footer band (`tcFooter`).
+            Group {
+                if let filesError {
+                    Text(filesError).textStep(.meta, tint: Tint.destructiveText)
+                } else if let line = CaptureRules.failedLine(unpicked: unread, unqueued: picks.filter { unqueued.contains($0.id) }.map(\.name), files: picks.count) {
+                    Text(line).textStep(.meta, tint: Tint.destructiveText)
+                } else if let queued {
+                    Text(queued).textStep(.meta)
+                } else if !picks.isEmpty, targets.count == 1, let target {
+                    Text("To \(target.workspace.name).").textStep(.meta)
+                }
             }
+            .tcFooter()
         }
     }
 

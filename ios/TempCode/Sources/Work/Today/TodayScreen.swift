@@ -94,10 +94,13 @@ struct TodayScreen: View {
     private func blockView(_ block: TodayModel.Block, mixed: Bool) -> some View {
         switch block {
         case .section(let section):
-            Section {
-                sectionRows(section, mixed: mixed)
-            } header: {
-                SectionHeader(section.title)
+            // Built only when it has something to show: an empty section would still take its heading's height.
+            if Self.shows(section) {
+                Section {
+                    sectionRows(section, mixed: mixed)
+                } header: {
+                    SectionHeader(section.title)
+                }
             }
         case .lifeos(let down):
             Section {
@@ -140,6 +143,16 @@ struct TodayScreen: View {
             } header: {
                 PageLineGap()
             }
+        }
+    }
+
+    /// The section draws at least one line: a fold, a failed host, its bones, its empty words, a row or its note.
+    static func shows(_ section: TodayModel.ShownSection) -> Bool {
+        if section.earlier > 0 || !section.failed.isEmpty || section.more > 0 || section.note != nil { return true }
+        switch section.state {
+        case .bones: return true
+        case .empty: return !section.away && !section.left
+        case .rows: return !section.rows.isEmpty
         }
     }
 
@@ -725,6 +738,17 @@ struct TodayLine: View {
         // At accessibility sizes the press goes under the words, so neither is cut (the capsule's rule).
         let large = typeSize.isAccessibilitySize
         let layout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: Layout.rowGap)) : AnyLayout(HStackLayout(spacing: Layout.rowGap))
+        // The mark column: a failure said in red leads with the failure mark there; else it holds the words' edge.
+        return HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
+            Group {
+                if late {
+                    Glyph(.exclamationmarkCircle).foregroundStyle(Tint.destructive)
+                } else {
+                    Text(verbatim: " ").textStep(.meta).hidden()
+                }
+            }
+            .frame(width: Layout.glyphWidth + Layout.markWidth)
+            .accessibilityHidden(true)
         layout {
             VStack(alignment: .leading, spacing: 2) {
                 Text(words)
@@ -750,7 +774,7 @@ struct TodayLine: View {
                 }
             }
         }
-        .padding(.leading, Layout.glyphWidth + Layout.markWidth + Layout.rowGap)
+        }
         .padding(.vertical, Layout.rowVertical)
         .frame(minHeight: Layout.rowHeight)
         .tcRow()

@@ -23,6 +23,8 @@ struct ThreadStripView: View {
     @Environment(NewThreadPresenter.self) private var presenter
     @Environment(\.shellPose) private var pose
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// At accessibility sizes the row shows one whole chip at a time (`WholeChips`).
+    @Environment(\.dynamicTypeSize) private var typeSize
     /// The shell's kept scope: the strip reads its chips as drawn and the
     /// scope's summary, never the hosts' sessions (`KeptScope`).
     let kept: KeptScope
@@ -85,16 +87,20 @@ struct ThreadStripView: View {
                             StripChipView(chip: chip, onShelf: onShelf) {}
                                 .id(chip.id)
                                 .allowsHitTesting(false)
+                                .modifier(OneChipWide(on: typeSize.isAccessibilitySize))
                         } else {
                             StripChipView(chip: chip, onShelf: onShelf) { open(chip, scopeKey: scopeKey) }
                                 .id(chip.id)
                                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.rowSpace)) } action: { seen.frames[chip.id] = $0 }
                                 // The thread's menu on a long press: the rows' own.
                                 .modifier(ChipActions(chip: chip))
+                                .modifier(OneChipWide(on: typeSize.isAccessibilitySize))
                         }
                     }
                 }
+                .scrollTargetLayout()
             }
+            .modifier(WholeChips(on: typeSize.isAccessibilitySize))
             // The first chip's fill half the text edge in, so its glyph sits clear of the bar's back button; as the
             // scroll's own margin, a chip brought into view stops at it too, never under the edge.
             .contentMargins(.horizontal, Layout.textEdge / 2, for: .scrollContent)
@@ -351,4 +357,32 @@ private extension StripTitleWeight {
 private final class ChipsSeen {
     var frames: [String: CGRect] = [:]
     var widths: [Bool: CGFloat] = [:]
+}
+
+/// At accessibility sizes a chip takes the row's whole visible width, so no
+/// neighbour shows a fragment of a word beside it; the row still scrolls to
+/// every chip (`WholeChips`).
+private struct OneChipWide: ViewModifier {
+    let on: Bool
+
+    func body(content: Content) -> some View {
+        if on {
+            content.containerRelativeFrame(.horizontal, alignment: .leading) { length, _ in length - Layout.textEdge }
+        } else {
+            content
+        }
+    }
+}
+
+/// At accessibility sizes the row comes to rest on a whole chip.
+private struct WholeChips: ViewModifier {
+    let on: Bool
+
+    func body(content: Content) -> some View {
+        if on {
+            content.scrollTargetBehavior(.viewAligned)
+        } else {
+            content
+        }
+    }
 }

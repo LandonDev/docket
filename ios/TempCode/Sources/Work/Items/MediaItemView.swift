@@ -213,37 +213,20 @@ private struct VideoVersionView: View {
     /// The comment field under the notes, as the phone has it.
     @ViewBuilder
     private var pageFoot: some View {
-        // The steer field's shape (AgentDetailScreen): a field on the chrome step and a round send, both 44 pt to touch.
-        let empty = comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        HStack(alignment: .bottom, spacing: 8) {
-            TextField("Comment at this frame", text: $comment, axis: .vertical)
-                .font(.body)
-                .lineLimit(1...4)
-                .focused($focused)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 7)
-                .frame(minHeight: Layout.rowHeight)
-                .background(Surface.card, in: RoundedRectangle.fieldCorner)
-                .hairlineBorder(RoundedRectangle.fieldCorner)
-                .accessibilityIdentifier("media-comment")
-            Button { Task { await post() } } label: {
-                // The composer's send: a solid `primary` circle with the `primaryInk` glyph, `muted` while off.
-                let off = empty || posting || player == nil
-                ZStack {
-                    Circle().fill(off ? Surface.muted : Tint.primary)
-                    Glyph(.arrowUp).foregroundStyle(off ? Ink.muted : Tint.primaryInk)
-                }
-                .frame(width: 28, height: 28)
-                .frame(width: Layout.rowHeight, height: Layout.rowHeight)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.pressable)
-            .disabled(empty || posting || player == nil)
-            .accessibilityLabel("Post")
-            .accessibilityIdentifier("media-post")
-        }
+        // The frame's note above the thread's own glass composer: the kit's field with the solid send inside it.
+        CommentDock(
+            prompt: "Comment at this frame",
+            text: $comment,
+            focused: $focused,
+            look: .field,
+            sends: !comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !posting && player != nil,
+            busy: posting,
+            sendLabel: "Post",
+            fieldIdentifier: "media-comment",
+            sendIdentifier: "media-post"
+        ) { Task { await post() } }
         .padding(.horizontal, Layout.textEdge)
-        .padding(.vertical, 8)
+        .padding(.vertical, Layout.rowVertical)
         if let postError {
             Text(postError).textStep(.meta, tint: Tint.destructiveText)
                 .padding(.horizontal, Layout.textEdge)

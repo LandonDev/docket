@@ -168,7 +168,11 @@ private struct PrepPageView: View {
             } header: {
                 SectionHeader("People")
             } footer: {
-                if let more = PrepRules.moreWords(page.morePeople) { Text(more).textStep(.meta) }
+                // On the column's ground, never the system's footer band (`tcFooter`).
+                Group {
+                    if let more = PrepRules.moreWords(page.morePeople) { Text(more).textStep(.meta) }
+                }
+                .tcFooter()
             }
         }
         if !page.tasks.isEmpty {
@@ -232,19 +236,23 @@ private struct PrepPageView: View {
             .lineLimit(3...)
             .focused($notesFocused)
             .disabled(!client.work.may(.prepNotes))
-            .workFieldRow()
+            .workFieldRow(focused: notesFocused)
             .accessibilityIdentifier("prep-notes")
         } header: {
             SectionHeader("Notes")
         } footer: {
-            if let words = desk?.line {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(words).textStep(.meta)
-                    if words == PrepNotesDesk.changedLine {
-                        PillButton("Keep Mine") { Task { await save(force: true) } }
+            // On the column's ground, never the system's footer band (`tcFooter`).
+            Group {
+                if let words = desk?.line {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(words).textStep(.meta)
+                        if words == PrepNotesDesk.changedLine {
+                            PillButton("Keep Mine") { Task { await save(force: true) } }
+                        }
                     }
                 }
             }
+            .tcFooter()
         }
     }
 
@@ -258,24 +266,28 @@ private struct PrepPageView: View {
             } header: {
                 SectionHeader("To do")
             } footer: {
-                if mayFile, !PrepTicks.open(tasks).isEmpty {
-                    let count = ticks.toFile(tasks).count
-                    HStack(spacing: Layout.rowGap) {
-                        if !ticks.failed.isEmpty {
-                            // Each refused row says which and why in red; the foot keeps only the press.
-                            PillButton("Try Again") { Task { await file(ticks.retrying) } }
-                        } else {
-                            PillButton("Tick All") { ticks.tickAll(tasks) }.disabled(ticks.filing)
-                        }
-                        Spacer(minLength: Layout.rowGap)
-                        if count > 0 {
-                            Button(PrepRules.addLabel(count)) { Task { await file(ticks.toFile(tasks)) } }
-                                .tcButton(.primary, size: .small)
-                                .disabled(ticks.filing)
-                                .accessibilityIdentifier("prep-add-tasks")
+                // On the column's ground, never the system's footer band (`tcFooter`).
+                Group {
+                    if mayFile, !PrepTicks.open(tasks).isEmpty {
+                        let count = ticks.toFile(tasks).count
+                        HStack(spacing: Layout.rowGap) {
+                            if !ticks.failed.isEmpty {
+                                // Each refused row says which and why in red; the foot keeps only the press.
+                                PillButton("Try Again") { Task { await file(ticks.retrying) } }
+                            } else {
+                                PillButton("Tick All") { ticks.tickAll(tasks) }.disabled(ticks.filing)
+                            }
+                            Spacer(minLength: Layout.rowGap)
+                            if count > 0 {
+                                Button(PrepRules.addLabel(count)) { Task { await file(ticks.toFile(tasks)) } }
+                                    .tcButton(.primary, size: .small)
+                                    .disabled(ticks.filing)
+                                    .accessibilityIdentifier("prep-add-tasks")
+                            }
                         }
                     }
                 }
+                .tcFooter()
             }
         }
     }

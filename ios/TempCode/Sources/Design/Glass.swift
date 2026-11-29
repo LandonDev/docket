@@ -29,6 +29,7 @@ extension View {
             if chosen {
                 Circle()
                     .fill(Surface.press)
+                    .frame(width: ButtonMetrics.chosenDisc, height: ButtonMetrics.chosenDisc)
                     .allowsHitTesting(false)
             }
         }

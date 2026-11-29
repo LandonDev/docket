@@ -144,8 +144,7 @@ private struct SheetFooter: View {
 
     var body: some View {
         if let error {
-            Text(error)
-                .foregroundStyle(Tint.destructive)
+            FailureWords(error)
         } else if let hint {
             Text(hint)
         }
@@ -245,6 +244,9 @@ struct NewThreadSheet: View {
     @State private var choice: CatalogChoice
     @State private var title: String
     @State private var message: String
+    /// Which field holds the caret, so its edge takes the accent (`tcField(focused:)`).
+    @FocusState private var naming: Bool
+    @FocusState private var writing: Bool
     @State private var busy = false
     @State private var error: String?
     /// The sheet opened with a title or a message: the message row shows.
@@ -301,12 +303,14 @@ struct NewThreadSheet: View {
                     // The desktop draft row's name, in step: empty leaves the host to name it.
                     TextField("Name this thread", text: $title)
                         .onChange(of: title) { if title.count > Self.titleMax { title = String(title.prefix(Self.titleMax)) } }
-                        .tcField()
+                        .focused($naming)
+                        .tcField(focused: naming)
                         .tcRow()
                     if prefilled {
                         TextField("First message", text: $message, axis: .vertical)
                             .lineLimit(1...4)
-                            .tcField()
+                            .focused($writing)
+                            .tcField(focused: writing)
                             .tcRow()
                     }
                 }
@@ -383,7 +387,7 @@ struct RenameSheet: View {
                         .submitLabel(.done)
                         .onSubmit { if valid { Task { await save() } } }
                         .onChange(of: title) { error = nil }
-                        .tcField()
+                        .tcField(focused: focused)
                         .tcRow()
                 } footer: {
                     SheetFooter(error: error, hint: client.operateBlock.map { $0.text(now: Date().timeIntervalSince1970 * 1000) })

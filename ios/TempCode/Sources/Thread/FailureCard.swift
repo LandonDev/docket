@@ -71,7 +71,7 @@ struct FailureCard: View {
                 if let outcome {
                     Text(outcome)
                         .transcriptType(TranscriptType.detail)
-                        .foregroundStyle(outcomeIsError ? Tint.destructive : Ink.muted)
+                        .foregroundStyle(outcomeIsError ? Tint.destructiveText : Ink.muted)
                         .padding(.top, TranscriptMetrics.glyphGap)
                 }
             }

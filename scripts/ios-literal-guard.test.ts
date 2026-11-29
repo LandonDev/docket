@@ -50,13 +50,11 @@ const ALLOWED: Record<string, number> = {
   "Work/Items/ItemKindViews.swift": 4,
   "Work/Items/ItemPage.swift": 1,
   "Work/Items/LivePicture.swift": 1,
-  "Work/Items/MediaItemView.swift": 1,
   "Work/Items/PdfItemView.swift": 1,
   "Work/Money/ReceiptFixture.swift": 1,
   "Work/Money/ReceiptScanner.swift": 1,
   "Work/OutboxItemScreen.swift": 2,
   "Work/OutboxRequestSheet.swift": 1,
-  "Work/Reader/CommentSheets.swift": 2,
   "Work/ShareBridge.swift": 1,
 };
 

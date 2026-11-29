@@ -17,6 +17,9 @@ struct ResultsSheet: View {
     @State private var results: [WorkResult]?
     @State private var error: String?
     @State private var undoing: Set<String> = []
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// The trailing action's room, so the times above it line up row to row.
+    @ScaledMetric(relativeTo: .footnote) private var actionSlot: CGFloat = 64
     /// An iPad's own model for this opening; nil on a phone and the Duo.
     @State private var own: ResultsModel?
 
@@ -81,25 +84,34 @@ struct ResultsSheet: View {
         .accessibilityIdentifier("results")
     }
 
+    /// The time is a trailing tabular stamp on the title's first line, so every row's time sits at one edge, Undo in its
+    /// own slot after it; at accessibility sizes the time goes under the detail.
     private func row(_ result: WorkResult) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
+        let large = typeSize.isAccessibilitySize
+        let time = Text(HeldTime.of(result.createdAt)).textStep(.stamp).monospacedDigit()
+        return HStack(alignment: .firstTextBaseline, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(result.summary)
-                    .textStep(.title)
-                    .strikethrough(result.undoneAt != nil, color: Ink.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    if let account = result.account { Text(account).textStep(.meta).lineLimit(1) }
-                    Text(HeldTime.of(result.createdAt)).textStep(.stamp)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(result.summary)
+                        .textStep(.title)
+                        .strikethrough(result.undoneAt != nil, color: Ink.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if !large {
+                        Spacer(minLength: 0)
+                        time.fixedSize()
+                    }
                 }
+                if let account = result.account { Text(account).textStep(.meta).lineLimit(large ? 3 : 1) }
+                if large { time }
             }
-            Spacer(minLength: 8)
             if result.undoneAt != nil {
                 Text("Undone").textStep(.stamp)
+                    .frame(minWidth: actionSlot, alignment: .trailing)
             } else if let undo = result.undo, client.work.may(.outboxUndo) {
                 Button(undo.label ?? "Undo") { Task { await run(result) } }
                     .tcButton(.secondary, size: .small)
                     .disabled(undoing.contains(result.id))
+                    .frame(minWidth: actionSlot, alignment: .trailing)
             }
         }
         .padding(.vertical, Layout.rowVertical)

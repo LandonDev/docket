@@ -67,8 +67,9 @@ private extension View {
     }
 }
 
-/// One step of the batch: the mark, the name (destructive once failed,
-/// `foreground` while running, muted otherwise), a shell step's command
+/// One step of the batch: the mark (the failure mark once failed), the name
+/// (`foreground` while running or failed, muted otherwise; a failure's
+/// reason reads red in the console under it), a shell step's command
 /// in mono, the status word of a skipped step, its time, and the control
 /// the console's step carries.
 private struct StepRow: View {
@@ -127,8 +128,7 @@ private struct StepRow: View {
 
     private var nameStyle: Color {
         switch step.status {
-        case .failed: Tint.destructiveText
-        case .running: Ink.foreground
+        case .failed, .running: Ink.foreground
         default: Ink.muted
         }
     }

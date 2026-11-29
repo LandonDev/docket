@@ -60,8 +60,7 @@ struct AdoptThreadSheet: View {
                         }
                     }
                     .textStep(.meta)
-                    .padding(.horizontal, Layout.textEdge)
-                    .padding(.top, 8)
+                    .tcFooter()
                 }
             }
             .tcList()

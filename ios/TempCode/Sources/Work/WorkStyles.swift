@@ -36,6 +36,8 @@ struct DotHeading: View {
     let title: String
     let sector: String?
     @Environment(\.columnGround) private var ground
+    /// The list's own gap above a section (`tcList`): the heading pads the rest of `headingAbove`, as `SectionHeader`.
+    @Environment(\.listSectionGap) private var sectionGap
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Layout.tagGap) {
@@ -43,10 +45,10 @@ struct DotHeading: View {
             Text(title).textStep(.heading).lineLimit(1)
         }
         .padding(.horizontal, Layout.textEdge)
-        .padding(.top, 24)
-        .padding(.bottom, 8)
+        .padding(.top, Layout.headingAbove - sectionGap)
+        .padding(.bottom, Layout.headingBelow)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(ground == .sidebar ? Surface.sidebar : Surface.background)
+        .background(ground.color)
         .listRowInsets(EdgeInsets())
         .textCase(nil)
         .accessibilityElement(children: .combine)
@@ -121,10 +123,10 @@ enum HeldTime {
 }
 
 extension View {
-    /// A form's field as a list row (Work's sheets that were `Form`s): the kit's field edge, a row's breath above and
-    /// below it, the house row with no rule.
-    func workFieldRow() -> some View {
-        tcField().padding(.vertical, Layout.rowVertical).tcRow()
+    /// A form's field as a list row (Work's sheets that were `Form`s): the kit's field edge (the accent edge while
+    /// `focused`), a row's breath above and below it, the house row with no rule.
+    func workFieldRow(focused: Bool? = nil) -> some View {
+        tcField(focused: focused).padding(.vertical, Layout.rowVertical).tcRow()
     }
 
     /// A text action in a row (Undo, Remove): the word keeps its size, the hit area reaches 44 pt.

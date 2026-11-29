@@ -2,8 +2,8 @@ import SwiftUI
 import TempCodeClient
 import TempCodeContract
 
-/// The navigation bar's principal item, the way Messages and Notes title a
-/// screen: the thread's title, and under it one quiet line read off
+/// The navigation bar's leading item, after Back (`ThreadTitleRoom` gives it
+/// its width), the way every screen's title stands: the thread's title, and under it one quiet line read off
 /// `ThreadHeaderLine`: the status mark, the type tinted (a subagent's role)
 /// and the account; never the model or a clock, which the composer's row
 /// and the slot above it say. The host
@@ -193,7 +193,7 @@ struct InlineTitleField: View {
     var body: some View {
         TextField("Title", text: $draft)
             .textStep(.screen)
-            .multilineTextAlignment(.center)
+            .multilineTextAlignment(.leading)
             .submitLabel(.done)
             .textInputAutocapitalization(.sentences)
             .focused($focused)
@@ -213,5 +213,45 @@ struct InlineTitleField: View {
         } else {
             onCancel()
         }
+    }
+}
+
+/// The room the thread's title has as the bar's leading item. The bar asks a
+/// leading item for its ideal width and gives it that, so a long title would
+/// run under the trailing buttons; here the ideal is the title's own width up
+/// to the room the bar leaves (the screen less Back and the trailing group at
+/// its widest), and the title truncates inside it. While renaming the field
+/// takes the whole room (the trailing group leaves).
+struct ThreadTitleRoom: ViewModifier {
+    let barWidth: CGFloat
+    let renaming: Bool
+
+    /// Back's glass with its margin and gap, measured in the bar.
+    static let leadingReserve: CGFloat = 72
+    /// The trailing group at its widest (flag, notes, agents and More in one glass capsule) with its margin.
+    static let trailingReserve: CGFloat = 160
+    /// A title never narrower than two touch widths, so its first word reads.
+    static let minimum = Layout.hitTarget * 2
+
+    func body(content: Content) -> some View {
+        let room = max(Self.minimum, barWidth - Self.leadingReserve - (renaming ? 0 : Self.trailingReserve))
+        CappedWidth(room: room, fill: renaming) { content }
+    }
+}
+
+/// Its one child at its ideal width up to `room` (or at `room` when `fill`), so a
+/// bar that asks for the ideal width gets one that fits.
+private struct CappedWidth: SwiftUI.Layout {
+    let room: CGFloat
+    let fill: Bool
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let child = subviews.first else { return .zero }
+        let width = fill ? room : min(child.sizeThatFits(.unspecified).width, room)
+        return child.sizeThatFits(ProposedViewSize(width: width, height: proposal.height))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
     }
 }

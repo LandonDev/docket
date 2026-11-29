@@ -158,7 +158,11 @@ struct AgentStatusMark: View {
         .accessibilityLabel(label)
     }
 
-    private var label: String {
+    private var label: String { Self.word(status) }
+
+    /// The mark's own word, what VoiceOver reads for it. A line beside the
+    /// mark that says only this word repeats the state (`ActivityLine.restates`).
+    static func word(_ status: SessionStatus) -> String {
         switch status {
         case .running, .starting: StatusWord.working
         case .watching: "Watching"
@@ -238,7 +242,14 @@ struct ActivityLine: View {
 
     private var text: String {
         if let overridden { return overridden }
+        if Self.restates(line) { return "" }
         return starting ? StatusWord.starting : line.text
+    }
+
+    /// A failed agent's line that says only "Failed": the failure mark already
+    /// says it, so the line draws nothing (its reason, when known, is the line).
+    static func restates(_ line: Fleet.Line) -> Bool {
+        line.tone == .danger && line.detail == nil && line.text == AgentStatusMark.word(.error)
     }
 
     /// The row's mark carries a waiting state (the amber ring), so its line

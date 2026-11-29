@@ -69,14 +69,17 @@ struct NoticeLine<Mark: View>: View {
     }
 
     private func words(target: String?, run: [String]) -> Text {
-        let leadStyle: AnyShapeStyle = switch step ? .muted : tone {
-        case .muted: AnyShapeStyle(.secondary)
-        case .strong: AnyShapeStyle(.primary)
-        case .destructive: AnyShapeStyle(Tint.destructiveText)
+        // The inks named outright: a hierarchical `.secondary` inside a concatenated Text
+        // steps down once more and drew the details (compaction's counts) faint.
+        let leadInk: Color = switch step ? .muted : tone {
+        case .muted: Ink.muted
+        case .strong: Ink.foreground
+        case .destructive: Tint.destructiveText
         }
-        var text = Text(lead).fontWeight(!step && !run.isEmpty ? .medium : .regular).foregroundStyle(leadStyle)
-        if let target { text = Text("\(text) \(Text(target).foregroundStyle(.primary))") }
-        if !run.isEmpty { text = Text("\(text) \(Text(NoticeLines.join(run)).foregroundStyle(.secondary))") }
+        var text = Text(lead).fontWeight(!step && !run.isEmpty ? .medium : .regular).foregroundStyle(leadInk)
+        if let target { text = Text("\(text) \(Text(target).foregroundStyle(Ink.foreground))") }
+        // The details are often figures ("142K → 38K, 2s"): tabular, muted.
+        if !run.isEmpty { text = Text("\(text) \(Text(NoticeLines.join(run)).monospacedDigit().foregroundStyle(Ink.muted))") }
         return text
     }
 }

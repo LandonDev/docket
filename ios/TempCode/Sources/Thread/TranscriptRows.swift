@@ -272,6 +272,10 @@ struct EditRow: View {
                     if running {
                         ProgressView()
                             .controlSize(.mini)
+                    } else if failed {
+                        // A failed edit leads with the failure mark; its name and kind stay quiet.
+                        TranscriptGlyph(.exclamationmarkCircle)
+                            .foregroundStyle(Tint.destructive)
                     } else {
                         TranscriptGlyph(removed ? .trash : card.edits.first.map { $0.name == "Write" } == true ? .docBadgePlus : .pencilLine)
                             .foregroundStyle(.secondary)
@@ -287,7 +291,7 @@ struct EditRow: View {
                     }
                     Text(card.fileName)
                         .font(.subheadline.weight(.medium))
-                        .foregroundStyle(failed ? Tint.destructive : Ink.foreground)
+                        .foregroundStyle(Ink.foreground)
                         .strikethrough(removed)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -308,9 +312,8 @@ struct EditRow: View {
                 }
                 Spacer(minLength: 8)
                 if failed {
-                    Text("failed")
-                        .font(.footnote.weight(.medium))
-                        .foregroundStyle(Tint.destructiveText)
+                    // The mark says it; no word beside it.
+                    EmptyView()
                 } else if removed {
                     Text("deleted")
                         .font(.footnote.weight(.medium))
@@ -324,8 +327,9 @@ struct EditRow: View {
             .contentShape(.corner(TranscriptStyle.blockRadius))
         }
         .buttonStyle(.pressableControl)
-        .transcriptBlock(tint: failed ? Tint.destructive.opacity(0.3) : nil)
+        .transcriptBlock()
         .accessibilityLabel("\(running ? "Editing" : "Edited") \(card.fileName), \(card.adds) added, \(card.dels) removed")
+        .accessibilityValue(failed ? "Failed" : "")
     }
 }
 
@@ -741,21 +745,17 @@ struct SystemRow: View {
                         .foregroundStyle(Tint.destructive)
                         .frame(width: TranscriptMetrics.glyphSlot)
                         .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Failed")
-                            .transcriptType(TranscriptType.line, weight: .medium)
-                            .foregroundStyle(Tint.destructiveText)
-                        if !line.text.isEmpty {
-                            Text(Board.firstLine(line.text))
-                                .transcriptType(TranscriptType.line)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
+                    // The mark says it failed; the words beside it are the reason, red. "Failed" only
+                    // stands in when the harness gave no words.
+                    Text(line.text.isEmpty ? "Failed" : Board.firstLine(line.text))
+                        .transcriptType(TranscriptType.line)
+                        .foregroundStyle(Tint.destructiveText)
                 }
                 .padding(.horizontal, TranscriptMetrics.glyphGap)
                 .frame(minHeight: TranscriptMetrics.line)
                 .textSelection(.enabled)
-                .accessibilityElement(children: .combine)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(line.text.isEmpty ? "Failed" : "Failed, \(Board.firstLine(line.text))")
             }
         case .plan:
             MarkdownView(seq: line.seq, text: line.text)

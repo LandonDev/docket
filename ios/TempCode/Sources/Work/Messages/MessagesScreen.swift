@@ -196,15 +196,18 @@ private struct MessagesList: View {
     }
 }
 
-/// One conversation's row, bare on the ground: the route's glyph in muted in the mark column, who (medium in
-/// foreground while unread, regular at rest) with the time trailing on that line (a muted stamp, medium in foreground
-/// while unread: the desktop's weight rule, no accent) and on All Jobs the job's dot beside it, the last words under
-/// them in muted. The dot is the job's identity, never a mark: it never sits in the mark column.
+/// One conversation's row, bare on the ground, the desktop's (work/messages/ChatList.tsx `ChatRowView`): the 6 pt
+/// `foreground` unread dot in the mark column, the route's glyph in muted, both on the name's first line; who (medium
+/// while unread, regular at rest) with the time trailing on that line as a muted stamp and, on All Jobs, the job's dot
+/// before it; the last words under them in muted. The job's dot is identity, never a mark.
 struct ChatRowView: View {
     /// The route glyph's column grows with the glyph it holds, so at the largest sizes it never runs into the name.
     @ScaledMetric(relativeTo: .footnote) private var glyph = Layout.glyphWidth
     /// The route glyph's own side: the kit's small glyph, scaled with the footnote as `Glyph(size: .small)` is.
     @ScaledMetric(relativeTo: .footnote) private var glyphSide = GlyphMetrics.small
+    /// The unread dot and its column, scaled with the title as the rail's are.
+    @ScaledMetric(relativeTo: .subheadline) private var dot = RailMark.unreadDot
+    @ScaledMetric(relativeTo: .subheadline) private var mark = Layout.markWidth
     @Environment(\.dynamicTypeSize) private var typeSize
     let row: ChatRow
     /// The job's sector, when the list holds every job's rows.
@@ -218,14 +221,22 @@ struct ChatRowView: View {
         Button(action: open) {
             // At accessibility sizes the words wrap and the time goes under them (Today's rule).
             let large = typeSize.isAccessibilitySize
-            HStack(alignment: large ? .firstTextBaseline : .center, spacing: Layout.rowGap) {
+            HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
+                // The unread dot in the mark column, on the name's line; the label says "unread".
+                Circle()
+                    .fill(row.unread ? Ink.foreground : Color.clear)
+                    .frame(width: dot, height: dot)
+                    .frame(width: mark, height: mark)
+                    .centredOnFirstLine(side: mark, base: Layout.markWidth)
+                    .accessibilityHidden(true)
                 // A plain sized image: the row fixes the column and the words say the route, so it is decorative.
                 Image(icon: ChatGlyph.icon(row.source))
                     .resizable()
                     .scaledToFit()
                     .frame(width: glyphSide, height: glyphSide)
                     .foregroundStyle(Ink.muted)
-                    .frame(width: glyph)
+                    .frame(width: glyph, height: glyphSide)
+                    .centredOnFirstLine(side: glyphSide, base: GlyphMetrics.small)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
@@ -256,13 +267,13 @@ struct ChatRowView: View {
         .accessibilityIdentifier("chat-row")
     }
 
-    /// The time, and on All Jobs the job's dot beside it.
+    /// On All Jobs the job's dot, then the time: one order on every page (the dot before the time, as Today has it).
     private var trail: some View {
         HStack(spacing: Layout.tagGap) {
-            Text(TimeFormat.stamp(Int(row.lastAt)))
-                .textStep(.stamp, weight: row.unread ? .medium : .regular, tint: row.unread ? Ink.foreground : nil)
-                .lineLimit(1)
             if let job { SectorDot(sector: job) }
+            Text(TimeFormat.stamp(Int(row.lastAt)))
+                .textStep(.stamp)
+                .lineLimit(1)
         }
     }
 

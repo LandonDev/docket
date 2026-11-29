@@ -128,7 +128,7 @@ struct ReviewRow: View {
                     let summary = ReviewLine.summary(review)
                     if !summary.isEmpty {
                         Text(summary)
-                            .textStep(.meta)
+                            .textStep(.meta, tint: review.outcome == .failed ? Tint.destructiveText : nil)
                     }
                 }
                 Spacer(minLength: 8)
@@ -165,18 +165,21 @@ struct ReviewRow: View {
     }
 
     /// The status table's marks: settled a check, held the needs-you ring
-    /// (amber while it holds the merge), a review that never answered the
-    /// dashed ring. Only a held merge is loud.
+    /// (amber while it holds the merge), a failed review the ring with a bang
+    /// in `destructive` with its reason in `destructiveText`, one that never
+    /// answered the dashed ring. Only a held merge and a failure are loud.
     private var icon: Icon {
         switch review.outcome {
         case .pass, .skipped, .mergedAnyway: .checkmark
         case .held: .tcStatusNeedsYou
-        case .timeout, .failed, .unknown: .circleDashed
+        case .failed: .exclamationmarkCircle
+        case .timeout, .unknown: .circleDashed
         }
     }
 
     private var tint: Color {
-        review.outcome == .held && !review.merged ? Tint.warning : Ink.muted
+        if review.outcome == .failed { return Tint.destructive }
+        return review.outcome == .held && !review.merged ? Tint.warning : Ink.muted
     }
 }
 

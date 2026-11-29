@@ -69,7 +69,7 @@ describe("the phone's settings pages", () => {
   it('closes a group with a SectionNote row that pads itself onto the text edge', () => {
     const styles = code('Shell/SettingsStyles.swift')
     expect(styles).toMatch(/struct SectionNote: View/)
-    expect(styles).toMatch(/\.textStep\(\.meta, tint: tint\)[\s\S]*?\.tcRow\(\)/)
+    expect(styles).toMatch(/\.textStep\(\.meta, tint: tint\)[\s\S]*?\.tcRow\(\.full\)/)
   })
 
   it('keeps amber for what waits on him and the swipes neutral but for the destructive ones', () => {

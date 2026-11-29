@@ -22,6 +22,8 @@ struct RulesSheet: View {
     @State private var editing: EditMode = .inactive
     @State private var busy = false
     @State private var error: String?
+    /// Which field holds the caret, so its edge shows the accent.
+    @FocusState private var field: RulesField?
 
     init(client: EnvironmentClient, master: SessionMeta, rules: BatchRules, onSaved: @escaping () -> Void = {}) {
         self.client = client
@@ -91,18 +93,21 @@ struct RulesSheet: View {
                 if shell != nil {
                     Section {
                         TextField("Name, e.g. Smoke test", text: shellField(\.name))
-                            .tcField()
+                            .focused($field, equals: .name)
+                            .tcField(focused: field == .name)
                             .tcRow()
                         TextField("Command, exit 0 passes", text: shellField(\.run), axis: .vertical)
                             .font(.system(.body, design: .monospaced))
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
-                            .tcField()
+                            .focused($field, equals: .run)
+                            .tcField(focused: field == .run)
                             .tcRow()
                         TextField("Directory, default the project", text: shellField(\.cwd))
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
-                            .tcField()
+                            .focused($field, equals: .cwd)
+                            .tcField(focused: field == .cwd)
                             .tcRow()
                         HStack {
                             Button("Cancel") { shell = nil }
@@ -132,7 +137,8 @@ struct RulesSheet: View {
                 }
                 Section {
                     TextField("One line on what this batch is for", text: $summary)
-                        .tcField()
+                        .focused($field, equals: .summary)
+                        .tcField(focused: field == .summary)
                         .tcRow()
                 } header: {
                     SectionHeader("Summary")
@@ -150,8 +156,7 @@ struct RulesSheet: View {
                         }
                     }
                     .textStep(.meta)
-                    .padding(.horizontal, Layout.textEdge)
-                    .padding(.top, 8)
+                    .tcFooter()
                 }
             }
             .tcList()
@@ -225,4 +230,9 @@ private struct StepEditRow: View {
         }
         .accessibilityElement(children: .contain)
     }
+}
+
+/// The Rules sheet's fields, for the one that holds the caret.
+private enum RulesField: Hashable {
+    case name, run, cwd, summary
 }

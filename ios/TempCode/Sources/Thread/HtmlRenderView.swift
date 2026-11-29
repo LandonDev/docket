@@ -33,7 +33,7 @@ struct HtmlRenderRow: View {
     var body: some View {
         NavigationLink(value: HtmlRenderRoute(render: render)) {
             if failed {
-                QuietLine(icon: .exclamationmarkTriangle, text: "Couldn't load \(render.title)")
+                QuietLine(icon: .exclamationmarkCircle, text: "Couldn't load \(render.title)", tint: Tint.destructiveText)
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 ZStack(alignment: .top) {
@@ -92,7 +92,7 @@ struct HtmlRenderScreen: View {
                 .ignoresSafeArea(edges: .bottom)
             }
             if failed {
-                EmptyState("Couldn't load the page", icon: .exclamationmarkTriangle) {
+                EmptyState("Couldn't load the page", icon: .exclamationmarkCircle) {
                     Button("Try Again") { Task { await load() } }
                         .tcButton(.secondary, size: .small)
                 }

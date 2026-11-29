@@ -63,7 +63,7 @@ struct FileItemScreen: View {
                 ReaderLoading(aspect: entry.kind == .deck ? ReaderMetrics.slideAspect : ReaderMetrics.paperAspect, progress: copied)
                     .padding(Layout.textEdge)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Surface.sidebar)
+                    .background(Surface.sidebar, ignoresSafeAreaEdges: .bottom)
             }
         }
         .navigationTitle(ReaderVerbs.title(entry.name))

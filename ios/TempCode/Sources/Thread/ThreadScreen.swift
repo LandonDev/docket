@@ -89,6 +89,8 @@ struct ThreadScreen: View {
     @State private var pagerBottom: CGFloat = 0
     /// The window's bottom safe area (the home indicator), from the bar probe.
     @State private var windowSafeBottom: CGFloat = 0
+    /// The screen's width, for the room the title has in the bar (`ThreadTitleRoom`).
+    @State private var barWidth: CGFloat = 0
     /// The desk's coalesced settle of the pager (`DeskSettle`), on an iPad alone: nil on a phone and the Duo, which
     /// settle as master does.
     @State private var deskSettle: DeskSettle? = DeskDevice.pad ? DeskSettle() : nil
@@ -188,6 +190,7 @@ struct ThreadScreen: View {
             }
         }
         .background(Surface.background)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { barWidth = $0 }
         .panelBeside(client: client, sessionId: sessionId, notes: notesKeeper)
         .padOnly { $0.environment(\.panelOpenEdit, frame.isDesk ? { openEdit(seq: $0) } : nil) }
         // The iPad's keys: this thread on screen, its pane beside for Close (Desk/DeskCommands.swift).
@@ -200,9 +203,13 @@ struct ThreadScreen: View {
         }
         .animation(Motion.rowAppear, value: gone)
         .toolbar {
-            ToolbarItem(placement: .principal) {
+            // The title at the bar's leading edge, after Back, in every state, as the kit's `tcTitle` sets
+            // every screen's: the principal slot centred a short title whenever the trailing side was narrow.
+            ToolbarItem(placement: .topBarLeading) {
                 ThreadHeader(client: client, session: session, fallbackTitle: lastTitle, hostName: hostName, shellTitle: shellTitle, renaming: $renaming, draft: $draftTitle, onCommit: commitRename, onBeginRename: { beginRename(session) })
+                    .modifier(ThreadTitleRoom(barWidth: barWidth, renaming: renaming))
             }
+            .sharedBackgroundVisibility(.hidden)
             ToolbarItem(placement: .topBarTrailing) {
                 // The field takes the whole bar while renaming; nothing acts on a thread that is gone.
                 HStack(spacing: 0) {

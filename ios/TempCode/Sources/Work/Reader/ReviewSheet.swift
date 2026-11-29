@@ -166,7 +166,13 @@ private struct ReviewChangeRow: View {
                 ChangeLines(old: old, new: new)
             }
             if let refusal = row.refusal {
-                Text(refusal).textStep(.meta, tint: Tint.destructiveText)
+                // Refused by the host: the small failure mark, then its words in the destructive text ink.
+                HStack(alignment: .firstTextBaseline, spacing: ButtonMetrics.glyphGap) {
+                    Glyph(.exclamationmarkCircle, size: .small)
+                        .foregroundStyle(Tint.destructive)
+                        .accessibilityHidden(true)
+                    Text(refusal).textStep(.meta, tint: Tint.destructiveText)
+                }
             }
         }
         // Each change its own row: the row's padding either side of its rule, so two never run together.

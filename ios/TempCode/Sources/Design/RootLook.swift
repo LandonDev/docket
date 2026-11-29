@@ -88,10 +88,13 @@ struct SpinnerStyle: ProgressViewStyle {
 private struct SpinnerBody: View {
     let configuration: ProgressViewStyleConfiguration
     @Environment(\.controlSize) private var controlSize
+    /// The spinner grows with the text like every other mark (a status mark's scaled column): at the
+    /// largest size the mini spinner beside a title stayed half the size of its neighbours (council 1).
+    @ScaledMetric(relativeTo: .subheadline) private var scale: CGFloat = 1
 
     var body: some View {
         VStack(spacing: Spinner.labelGap) {
-            Spinner(side: Spinner.side(controlSize))
+            Spinner(side: Spinner.side(controlSize) * scale)
             if let label = configuration.label {
                 label.foregroundStyle(.secondary)
             }

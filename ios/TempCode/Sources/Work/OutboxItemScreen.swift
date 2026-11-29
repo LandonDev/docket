@@ -207,7 +207,7 @@ struct OutboxItemScreen: View {
                     let notes = OutboxModel.notes(item, held: { HeldTime.of($0) })
                     if !notes.isEmpty {
                         VStack(alignment: .leading, spacing: 6) {
-                            ForEach(notes) { note in NoteLine(note: note) }
+                            ForEach(notes) { note in OutboxNoteLine(note: note, item: item) }
                         }
                         .padding(.top, 8)
                     }
@@ -650,10 +650,11 @@ struct OutboxItemScreen: View {
     }
 }
 
-/// One note under the effect, the desktop's muted line behind its glyph. Only a send that did not go wears the
+/// One note under the effect (the item's page, a request's row), the desktop's muted line behind its glyph. Only a send that did not go wears the
 /// destructive ink, on its glyph and its words; out of date, changed and replied are plain words (held is not Needs you).
-private struct NoteLine: View {
+struct OutboxNoteLine: View {
     let note: OutboxModel.Note
+    let item: OutboxItem
     @ScaledMetric(relativeTo: .footnote) private var mark: CGFloat = 16
 
     var body: some View {
@@ -662,12 +663,20 @@ private struct NoteLine: View {
                 .foregroundStyle(note.kind == .failed ? AnyShapeStyle(Tint.destructive) : AnyShapeStyle(.secondary))
                 .frame(width: mark)
                 .accessibilityHidden(true)
-            Text(note.text)
+            Text(words)
                 .textStep(.meta, tint: note.kind == .failed ? Tint.destructiveText : nil)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
+        // The mark says the state to the eye; VoiceOver hears the note's whole words.
+        .accessibilityLabel(note.text)
         .accessibilityIdentifier("outbox-note-\(note.kind.rawValue)")
+    }
+
+    /// A send that did not go: the failure mark says "Not sent", so the line beside it gives the reason alone. One
+    /// that may have gone keeps its own words (Check Sent first).
+    private var words: String {
+        note.kind == .failed && item.outcomeUnknown != true ? OutboxModel.failureLine(item) : note.text
     }
 
     private var glyph: Icon {
@@ -723,6 +732,8 @@ struct OutboxPickTimeSheet: View {
 /// writes exactly that through the host; an address that is not one is
 /// refused here, by its field's name.
 private struct OutboxEditSheet: View {
+    /// The field being typed in: its edge takes the accent (`tcField(focused:)`).
+    @FocusState private var focus: String?
     @Environment(\.dismiss) private var dismiss
     let item: OutboxItem
     let client: EnvironmentClient
@@ -740,7 +751,8 @@ private struct OutboxEditSheet: View {
                             .keyboardType(field.edit == .addresses ? .emailAddress : .default)
                             .textInputAutocapitalization(field.edit == .addresses ? .never : .sentences)
                             .autocorrectionDisabled(field.edit == .addresses)
-                            .tcField()
+                            .focused($focus, equals: field.id)
+                            .tcField(focused: focus == field.id)
                             .tcRow()
                     } header: {
                         SectionHeader(field.label)
@@ -752,7 +764,8 @@ private struct OutboxEditSheet: View {
                         TextEditor(text: binding(body.id, body.text))
                             .scrollContentBackground(.hidden)
                             .frame(minHeight: 220)
-                            .tcField()
+                            .focused($focus, equals: body.id)
+                            .tcField(focused: focus == body.id)
                             .tcRow()
                     } header: {
                         SectionHeader("Message")

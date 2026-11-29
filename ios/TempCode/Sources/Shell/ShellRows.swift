@@ -271,3 +271,27 @@ final class NewThreadPresenter {
     }
 }
 
+
+/// A failure said in words: the failure mark (`.exclamationmarkCircle` in
+/// `Tint.destructive`) leading, the reason in `Tint.destructiveText`, in the
+/// surrounding font. Every failure line in the shell's lists and sheets.
+struct FailureWords: View {
+    let text: String
+    var lineLimit: Int? = nil
+
+    init(_ text: String, lineLimit: Int? = nil) {
+        self.text = text
+        self.lineLimit = lineLimit
+    }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Layout.tagGap) {
+            Glyph(.exclamationmarkCircle, size: .small)
+                .foregroundStyle(Tint.destructive)
+                .accessibilityHidden(true)
+            Text(text)
+                .foregroundStyle(Tint.destructiveText)
+                .lineLimit(lineLimit)
+        }
+    }
+}

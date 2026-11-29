@@ -158,3 +158,43 @@ describe("taste round 2", () => {
     expect(block(read("Thread/SourcesView.swift"), "private struct SourceRowView")).not.toMatch(/Hairline/);
   });
 });
+
+describe("council round 1", () => {
+  it("puts every footer of the boards' sheets on the column's ground", () => {
+    for (const file of ["Thread/Master/RulesSheet.swift", "Thread/Master/AddThreadSheet.swift", "Thread/Master/AdoptThreadSheet.swift", "Thread/ProjectPlanView.swift"]) {
+      const text = read(file);
+      const footers = (text.match(/\} footer: \{/g) ?? []).length;
+      expect((text.match(/\.tcFooter\(\)/g) ?? []).length, file).toBeGreaterThanOrEqual(footers);
+    }
+  });
+
+  it("never repeats a failure's state word beside its mark", () => {
+    const fleet = read("Thread/FleetStyles.swift");
+    expect(fleet).toMatch(/static func restates\(_ line: Fleet\.Line\) -> Bool/);
+    expect(block(fleet, "struct ActivityLine")).toMatch(/if Self\.restates\(line\) \{ return "" \}/);
+    expect(read("Thread/FleetView.swift")).toMatch(/if line != AgentStatusMark\.word\(status\)/);
+  });
+
+  it("gives a failed review the failure mark and a red reason", () => {
+    const review = block(read("Thread/BoardOutcomes.swift"), "struct ReviewRow");
+    expect(review).toMatch(/case \.failed: \.exclamationmarkCircle/);
+    expect(review).toMatch(/review\.outcome == \.failed \? Tint\.destructiveText/);
+  });
+
+  it("sizes a plan table's short leading columns to their words and gives the last the rest", () => {
+    const table = read("Thread/PlanView.swift");
+    expect(block(table, "enum PlanTableColumns")).toMatch(/guard column < count - 1 else \{ return false \}/);
+    expect(block(table, "private struct PlanCell")).toMatch(/\.frame\(maxWidth: last \? \.infinity : nil/);
+  });
+
+  it("draws a notice's details in muted ink, tabular, with no nested hierarchical style", () => {
+    const words = block(read("Thread/AgentSteps.swift"), "private func words");
+    expect(words).not.toMatch(/AnyShapeStyle\(\.|foregroundStyle\(\.(secondary|primary)/);
+    expect(words).toMatch(/monospacedDigit\(\)\.foregroundStyle\(Ink\.muted\)/);
+  });
+
+  it("lets a focused field show the accent edge", () => {
+    expect(read("Thread/Master/AddThreadSheet.swift")).toMatch(/\.tcField\(focused: focused\)/);
+    expect((read("Thread/Master/RulesSheet.swift").match(/\.tcField\(focused: field == \.\w+\)/g) ?? []).length).toBe(4);
+  });
+});

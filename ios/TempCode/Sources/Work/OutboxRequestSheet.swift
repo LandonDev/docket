@@ -562,10 +562,9 @@ private struct RequestRowDetail: View {
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                         }
+                        // Each note behind its glyph, a send that did not go behind the failure mark, as the item's page.
                         ForEach(OutboxModel.notes(item, held: { HeldTime.of($0) })) { note in
-                            Text(note.text)
-                                .textStep(.meta, tint: note.kind == .failed ? Tint.destructiveText : nil)
-                                .fixedSize(horizontal: false, vertical: true)
+                            OutboxNoteLine(note: note, item: item)
                         }
                     }
                     .padding(.horizontal, Layout.textEdge)

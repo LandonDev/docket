@@ -142,12 +142,23 @@ private struct MentionRow: View {
                 Glyph(Icon(named: ItemChip.symbol(hit.chip.kind)))
                     .foregroundStyle(.secondary)
                     .frame(width: glyph)
+                // The title with its time trailing on the first line as a stamp, the fact (a sender,
+                // a place, a path) under it: two texts told apart by step, no dotted join.
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(hit.chip.label)
-                        .textStep(.title)
-                        .lineLimit(2)
-                    if let detail = MentionWords.detail(hit) {
-                        Text(detail)
+                    HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
+                        Text(hit.chip.label)
+                            .textStep(.title)
+                            .lineLimit(2)
+                        Spacer(minLength: 0)
+                        if let at = hit.at {
+                            Text(MentionWords.when(at))
+                                .textStep(.stamp)
+                                .lineLimit(1)
+                                .fixedSize()
+                        }
+                    }
+                    if let fact = hit.detail, !fact.isEmpty {
+                        Text(fact)
                             .textStep(.meta)
                             .lineLimit(1)
                     }

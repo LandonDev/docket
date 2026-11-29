@@ -527,9 +527,9 @@ extension OutboxRow {
 private struct BandHeader: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.columnGround) private var ground
-    /// The kit's heading space: 24 pt above, 8 below (`SectionHeader`).
-    private static let above: CGFloat = 24
-    private static let below: CGFloat = 8
+    /// The list's own gap above a section (`tcList`): in a list the heading pads the rest of `headingAbove`, as the
+    /// kit's `SectionHeader` does, so the opening heading sits where every list's first line does.
+    @Environment(\.listSectionGap) private var sectionGap
     let title: String
     let job: String?
     let sector: String?
@@ -574,10 +574,10 @@ private struct BandHeader: View {
             }
         }
         .padding(.horizontal, Layout.textEdge)
-        .padding(.top, Self.above)
-        .padding(.bottom, Self.below)
+        .padding(.top, Layout.headingAbove - sectionGap)
+        .padding(.bottom, Layout.headingBelow)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(ground == .sidebar ? Surface.sidebar : Surface.background)
+        .background(ground.color)
         .listRowInsets(EdgeInsets())
         .textCase(nil)
         .accessibilityElement(children: all == nil ? .combine : .contain)

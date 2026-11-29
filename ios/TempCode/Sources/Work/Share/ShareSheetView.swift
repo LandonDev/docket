@@ -77,10 +77,11 @@ struct ShareSheetView: View {
                 let unread = model.unreadWords
                 let refused = refusedWords
                 if unread != nil || refused != nil {
+                    // A file that could not be read and a refused save are failures: the failure mark, then the words in
+                    // the destructive text ink.
                     VStack(alignment: .leading, spacing: 2) {
-                        // A file that could not be read is a failure: its words in the destructive text ink.
-                        if let unread { Text(unread).textStep(.meta, tint: Tint.destructiveText) }
-                        if let refused { Text(refused).textStep(.meta, tint: Tint.destructiveText) }
+                        if let unread { ShareFailureLine(words: unread) }
+                        if let refused { ShareFailureLine(words: refused) }
                     }
                     .tcRow()
                 }
@@ -187,6 +188,20 @@ struct ShareSheetView: View {
     }
 }
 
+/// One failure under the file: the small failure mark, then why, in the destructive text ink.
+private struct ShareFailureLine: View {
+    let words: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: ButtonMetrics.glyphGap) {
+            Glyph(.exclamationmarkCircle, size: .small)
+                .foregroundStyle(Tint.destructive)
+                .accessibilityHidden(true)
+            Text(words).textStep(.meta, tint: Tint.destructiveText)
+        }
+    }
+}
+
 /// The sheet's own sizes.
 enum ShareMetrics {
     /// A file's picture or glyph in its row.
@@ -272,9 +287,16 @@ struct ShareRefusedRow: View {
     var trying = false
     let retry: () -> Void
     let discard: () -> Void
+    /// The mark column's width: the share sheet's own, or the Files rows' slot where the Files screen shows it.
+    var markWidth: CGFloat = Layout.glyphWidth
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            // A failed save leads with the desktop's failure mark; its reason is under the name, not the state again.
+            Glyph(.exclamationmarkCircle)
+                .foregroundStyle(Tint.destructive)
+                .frame(width: markWidth)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.name).textStep(.title).lineLimit(1)
                 Text(item.words ?? "The host did not take it.").textStep(.meta, tint: Tint.destructiveText)

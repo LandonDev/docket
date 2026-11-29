@@ -123,7 +123,7 @@ struct ActionGlyph: View {
                 .frame(width: TranscriptMetrics.stepDot, height: TranscriptMetrics.stepDot)
                 .accessibilityLabel("Working")
         case .failed:
-            TranscriptGlyph(.xmark, side: TranscriptStyle.mark, label: "Failed")
+            TranscriptGlyph(.exclamationmarkCircle, label: "Failed")
                 .foregroundStyle(Tint.destructive)
         }
     }

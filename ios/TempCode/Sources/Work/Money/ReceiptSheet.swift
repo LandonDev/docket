@@ -9,6 +9,8 @@ import UIKit
 /// he can type over any of them first. Cancel and a failed Save keep the
 /// draft on the phone; only a host's answer removes it.
 struct ReceiptSheet: View {
+    /// The field being typed in: its edge takes the accent (`tcField(focused:)`).
+    @FocusState private var focus: String?
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @Bindable var receipt: Receipt
@@ -38,7 +40,11 @@ struct ReceiptSheet: View {
                         }
                         .tcRow(.ruled)
                     } footer: {
-                        Text(notKept).textStep(.meta, tint: Tint.destructiveText)
+                        // On the column's ground, never the system's footer band (`tcFooter`).
+                        Group {
+                            Text(notKept).textStep(.meta, tint: Tint.destructiveText)
+                        }
+                        .tcFooter()
                     }
                 } else if let draft = receipt.current {
                     Section {
@@ -50,16 +56,18 @@ struct ReceiptSheet: View {
                                 TextField("Amount", text: $receipt.amount, prompt: Text("0.00"))
                                     .keyboardType(.decimalPad)
                                     .foregroundStyle(receipt.amountValid ? Ink.foreground : Tint.destructiveText)
+                                    .focused($focus, equals: "amount")
                                     .accessibilityIdentifier("receipt-amount")
                             }
-                            .tcField()
+                            .tcField(focused: focus == "amount")
                         }
                         .padding(.vertical, Layout.rowVertical)
                         .tcRow()
                         date
                         TextField("Seller", text: $receipt.seller)
                             .textInputAutocapitalization(.words)
-                            .workFieldRow()
+                            .focused($focus, equals: "seller")
+                            .workFieldRow(focused: focus == "seller")
                             .accessibilityIdentifier("receipt-seller")
                     }
                     Section {
@@ -72,7 +80,11 @@ struct ReceiptSheet: View {
                         job
                             .tcRow(.ruled)
                     } footer: {
-                        if let problem = receipt.problem { Text(problem).textStep(.meta, tint: Tint.destructiveText) }
+                        // On the column's ground, never the system's footer band (`tcFooter`).
+                        Group {
+                            if let problem = receipt.problem { Text(problem).textStep(.meta, tint: Tint.destructiveText) }
+                        }
+                        .tcFooter()
                     }
                     Section {
                         Button("Scan Another", icon: .docViewfinder) { ReceiptFlow.scan(camera: $scanning, take: add) }

@@ -116,6 +116,9 @@ struct TCButtonBody<Label: View>: View {
             .font(font(weight))
             .multilineTextAlignment(.center)
             .padding(.horizontal, padding)
+            // The words keep their pad above and below as they grow (at an accessibility size the chip had
+            // ~3 pt over the words: council 1); at the default size the minimum height still decides.
+            .padding(.vertical, size == .regular ? ButtonMetrics.regularVertical : ButtonMetrics.smallVertical)
             .frame(minHeight: height)
             .frame(maxWidth: fill || rowFill ? .infinity : nil)
             .foregroundStyle(ink)

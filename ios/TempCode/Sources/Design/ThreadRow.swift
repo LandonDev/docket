@@ -56,16 +56,14 @@ struct ThreadRow<Accessory: View>: View {
                     }
                 }
                 ThreadRowSecondLine(line: row.secondLine, model: row.model)
-            }
-            Spacer(minLength: 8)
-            HStack(spacing: 6) {
-                accessory
-                if row.pinned {
-                    Glyph(.pin, size: .small)
-                        .foregroundStyle(Ink.muted)
-                        .accessibilityLabel("Pinned")
+                // At an accessibility size the time and its marks move under the title and its details.
+                if typeSize.isAccessibilitySize {
+                    trailing
                 }
-                ThreadRowTime(row: row)
+            }
+            if !typeSize.isAccessibilitySize {
+                Spacer(minLength: 8)
+                trailing
             }
         }
         .padding(.leading, CGFloat(row.indent) * Layout.indent)
@@ -73,6 +71,21 @@ struct ThreadRow<Accessory: View>: View {
         .frame(minHeight: Layout.rowHeight)
         .separatorAtTextEdge(textEdge + CGFloat(row.indent) * Layout.indent)
         .accessibilityElement(children: .combine)
+    }
+}
+
+extension ThreadRow {
+    /// The accessory, the pin and the time: trailing on the title's line, or under the details at an accessibility size.
+    fileprivate var trailing: some View {
+        HStack(spacing: 6) {
+            accessory
+            if row.pinned {
+                Glyph(.pin, size: .small)
+                    .foregroundStyle(Ink.muted)
+                    .accessibilityLabel("Pinned")
+            }
+            ThreadRowTime(row: row)
+        }
     }
 }
 
@@ -92,28 +105,46 @@ extension ThreadRow where Accessory == EmptyView {
 struct ThreadRowSecondLine: View {
     let line: ThreadRowModel.SecondLine
     let model: String
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(spacing: 8) {
-            Text(model)
-                .textStep(.meta)
-                .lineLimit(1)
-                .layoutPriority(1)
-            switch line {
-            case .failure(let summary):
-                SwapText(summary, step: .meta, tint: Tint.destructive)
-            case .detail(let detail):
-                SwapText(detail, step: .meta)
-            case .status(let word, let detail):
-                // The word medium, its detail regular beside it: two texts, never one joined string.
-                HStack(spacing: 6) {
-                    SwapText(word, step: .meta, weight: .medium)
-                        .layoutPriority(1)
-                    SwapText(detail, step: .meta)
-                }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(StatusDetail.plain(word: word, detail: detail))
+        // At an accessibility size the parts stack whole, each on its own line, so a model's name never breaks
+        // inside itself ("claude-fable-5": council 1).
+        if typeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 2) {
+                modelText
+                detail
             }
+        } else {
+            HStack(spacing: 8) {
+                modelText.layoutPriority(1)
+                detail
+            }
+        }
+    }
+
+    private var modelText: some View {
+        Text(model)
+            .textStep(.meta)
+            .lineLimit(1)
+    }
+
+    @ViewBuilder
+    private var detail: some View {
+        switch line {
+        case .failure(let summary):
+            SwapText(summary, step: .meta, tint: Tint.destructiveText)
+        case .detail(let detail):
+            SwapText(detail, step: .meta)
+        case .status(let word, let detail):
+            // The word medium, its detail regular beside it: two texts, never one joined string.
+            HStack(spacing: 6) {
+                SwapText(word, step: .meta, weight: .medium)
+                    .layoutPriority(1)
+                SwapText(detail, step: .meta)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(StatusDetail.plain(word: word, detail: detail))
         }
     }
 }

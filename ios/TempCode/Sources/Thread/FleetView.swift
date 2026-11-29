@@ -123,13 +123,16 @@ private struct FleetGoal: View {
             if !line.isEmpty, let status {
                 HStack(spacing: 8) {
                     AgentStatusMark(status: status, weight: .medium)
-                    Text(line)
-                        .font(TextStep.meta.font.weight(.medium))
-                        .foregroundStyle(tone)
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .id(line)
-                        .transition(Motion.swap(reduced: reduceMotion))
+                    // A line that only says the mark's own word ("Needs you", "Failed") repeats the state: the mark alone.
+                    if line != AgentStatusMark.word(status) {
+                        Text(line)
+                            .font(TextStep.meta.font.weight(.medium))
+                            .foregroundStyle(tone)
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .id(line)
+                            .transition(Motion.swap(reduced: reduceMotion))
+                    }
                 }
                 .animation(Motion.crossFade, value: line)
                 .accessibilityElement(children: .combine)

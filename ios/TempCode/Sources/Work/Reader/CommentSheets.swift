@@ -279,42 +279,19 @@ struct CommentsSheet: View {
                 }
                 .padding(.leading, 12)
             }
-            HStack(alignment: .bottom, spacing: 8) {
-                TextField(replyingTo == nil ? "Add a comment" : "Reply", text: textBinding, prompt: Text(replyingTo == nil ? "Add a comment" : "Reply").foregroundStyle(Ink.faint), axis: .vertical)
-                    .font(.body)
-                    .lineLimit(1...4)
-                    .focused($focused)
-                    // Locked while a post is on its way: the words sent are the words he sees.
-                    .disabled(sending)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
-                    .frame(minHeight: 36)
-                    .background(Surface.card, in: RoundedRectangle.fieldCorner)
-                    .hairlineBorder(RoundedRectangle.fieldCorner)
-                    // The field's last line sits level with the send mark beside it.
-                    .padding(.bottom, 4)
-                    .onChange(of: text) { error = nil }
-                    .accessibilityIdentifier("comments-field")
-                Button { Task { await send() } } label: {
-                    // The composer's send: a solid `primary` circle with the `primaryInk` glyph, `muted` while off.
-                    let off = words.isEmpty || sending
-                    ZStack {
-                        Circle()
-                            .fill(off ? Surface.muted : Tint.primary)
-                        Glyph(.arrowUp)
-                            .foregroundStyle(off ? Ink.muted : Tint.primaryInk)
-                    }
-                    .frame(width: 28, height: 28)
-                    // The mark stays 28 pt; the hit area reaches 44 pt around it.
-                    .frame(width: Layout.rowHeight, height: Layout.rowHeight)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.pressable)
-                .disabled(words.isEmpty || sending)
-                .animation(Motion.crossFade, value: words.isEmpty)
-                .accessibilityLabel(replyingTo == nil ? "Post" : "Reply")
-                .accessibilityIdentifier("comments-send")
-            }
+            // One glass composer at the field corner with the solid send inside it, as Messages' reply dock.
+            CommentDock(
+                prompt: replyingTo == nil ? "Add a comment" : "Reply",
+                text: textBinding,
+                focused: $focused,
+                locked: sending,
+                sends: !words.isEmpty && !sending,
+                busy: sending,
+                sendLabel: replyingTo == nil ? "Post" : "Reply",
+                fieldIdentifier: "comments-field",
+                sendIdentifier: "comments-send"
+            ) { Task { await send() } }
+            .onChange(of: text) { error = nil }
             if let error {
                 Text(error)
                     .textStep(.meta, tint: Tint.destructiveText)
@@ -322,12 +299,10 @@ struct CommentsSheet: View {
                     .transition(.opacity)
             }
         }
-        // The field starts at the sheet's text edge, where the quote, the comments and the hairline start; the send
-        // mark's edge, not its hit area, lines up with the field's inset.
-        .padding(.leading, Layout.textEdge)
-        .padding(.trailing, 4)
-        .padding(.top, 6)
-        .padding(.bottom, 4)
+        // The dock on the sheet's text edge, where the quote, the comments and the hairline start.
+        .padding(.horizontal, Layout.textEdge)
+        .padding(.top, Layout.rowVertical)
+        .padding(.bottom, Layout.rowVertical)
         .animation(Motion.crossFade, value: error)
     }
 

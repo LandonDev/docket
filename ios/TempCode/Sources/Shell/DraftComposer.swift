@@ -141,7 +141,7 @@ struct DraftComposer: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let failure {
-                QuietLine(symbol: "exclamationmark.circle", text: failure, tint: Tint.destructiveText)
+                QuietLine(icon: .exclamationmarkCircle, text: failure, tint: Tint.destructiveText)
                     .transition(.opacity)
             }
             if !photos.isEmpty {

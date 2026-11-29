@@ -84,14 +84,8 @@ struct ShareRefusedSection: View {
         if !items.isEmpty {
             Section {
                 ForEach(items) { item in
-                    HStack(spacing: Layout.rowGap + 2) {
-                        // A failed save: the desktop's failure mark; its reason is under the name in the row.
-                        Glyph(.exclamationmarkCircle)
-                            .foregroundStyle(Tint.destructive)
-                            .frame(width: mark, height: mark)
-                            .accessibilityHidden(true)
-                        ShareRefusedRow(item: item, trying: refused.trying.contains(item.id), retry: { Task { await refused.retry(item, client: client) } }, discard: { refused.discard(item) })
-                    }
+                    // The row leads with its own failure mark, in the Files rows' 28 pt mark slot so the names line up.
+                    ShareRefusedRow(item: item, trying: refused.trying.contains(item.id), retry: { Task { await refused.retry(item, client: client) } }, discard: { refused.discard(item) }, markWidth: mark)
                     .padding(.vertical, Layout.rowVertical)
                     .frame(minHeight: Layout.rowHeight)
                     .swipeActions(edge: .trailing) {

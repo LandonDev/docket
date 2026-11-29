@@ -50,3 +50,17 @@ describe("the rail's workspace mark", () => {
     expect(rail).toMatch(/case \.needsYou:\s+Glyph\(\.tcStatusNeedsYou, size: \.small\)\s+\.foregroundStyle\(Tint\.warning\)/);
   });
 });
+
+describe("a failure on the shell's lists", () => {
+  it("gives a failed card line's reason in the destructive ink, a needs-you line's muted", () => {
+    const card = read("Shell/ProjectCardView.swift");
+    expect(card).toMatch(/reason\(t, kind: \.error\) \{ CardSubline\(text: subline, tint: Tint\.destructiveText/);
+    expect(card).toMatch(/reason\(t, kind: \.waiting\) \{ CardSubline\(text: subline, host:/);
+  });
+
+  it("leads its words with the failure mark", () => {
+    const words = block(read("Shell/ShellRows.swift"), "struct FailureWords");
+    expect(words).toMatch(/Glyph\(\.exclamationmarkCircle, size: \.small\)\s+\.foregroundStyle\(Tint\.destructive\)/);
+    expect(words).toMatch(/\.foregroundStyle\(Tint\.destructiveText\)/);
+  });
+});

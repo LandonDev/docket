@@ -172,8 +172,8 @@ private struct CardLineView: View {
         case .failed(let t):
             open(t, seq: cue?.seq) {
                 CardThreadLine(thread: t, mark: .failed)
-                // The ring says it failed; the summary under it is muted, so the card never reads as an alarm.
-                if let subline = reason(t, kind: .error) { CardSubline(text: subline, host: t.environmentId) }
+                // A failure leads with the failure mark and gives its reason in the destructive ink, as every failure does.
+                if let subline = reason(t, kind: .error) { CardSubline(text: subline, tint: Tint.destructiveText, host: t.environmentId) }
             }
         case .working(let t):
             open(t) {
@@ -300,10 +300,9 @@ private struct CardThreadLine<Trailing: View>: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        // At accessibility sizes the title wraps to three lines and the trailing fact moves under it, so no word
-        // is cut to a fragment; the mark and the type glyph stay on its first line. The host mark then ends that
-        // second line, or the reason under the line (CardSubline), and a line with neither drops it: never a
-        // mark on a line of its own.
+        // At accessibility sizes the title wraps whole and the trailing fact moves under it, so no word is cut to a
+        // fragment; the mark and the type glyph stay on its first line. The host mark ends that second line when
+        // there is one, and drops otherwise: never a mark on a line of its own, never a word taken from the reason.
         let large = typeSize.isAccessibilitySize
         HStack(alignment: large ? .top : .center, spacing: gap) {
             CardMark(state: mark, still: still)
@@ -336,7 +335,8 @@ private struct CardThreadLine<Trailing: View>: View {
         Text(thread.title)
             .transcriptType(TranscriptType.detail, weight: unread ? .medium : .regular)
             .foregroundStyle(unread ? .primary : .secondary)
-            .lineLimit(typeSize.isAccessibilitySize ? CardMetrics.wrapLines : 1)
+            // At accessibility sizes the title wraps whole, at word boundaries, with no ellipsis.
+            .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
             .fixedSize(horizontal: false, vertical: typeSize.isAccessibilitySize)
     }
 
@@ -439,26 +439,21 @@ private struct CardTypeGlyph: View {
 private struct CardSubline: View {
     let text: String
     var tint: Color?
-    /// The line's thread's host: at accessibility sizes its mark ends this line (CardThreadLine drops it there).
+    /// The line's thread's host. Unused at accessibility sizes: the host's mark drops there rather than take a
+    /// word from the reason (CardThreadLine shows it beside a trailing fact, if any).
     var host: String?
-    @Environment(\.cardHost) private var cardHost
     @ScaledMetric(relativeTo: .caption) private var edge = CardMetrics.textEdge
     @ScaledMetric(relativeTo: .caption) private var height = CardMetrics.subline
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        // The reason wraps at accessibility sizes rather than lose its words; the host's mark follows its last line there.
-        HStack(alignment: .lastTextBaseline, spacing: CardMetrics.glyphGap) {
-            Text(text)
-                .transcriptType(TranscriptType.detail)
-                .foregroundStyle(tint.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.secondary))
-                .lineLimit(typeSize.isAccessibilitySize ? CardMetrics.wrapLines : 1)
-                .fixedSize(horizontal: false, vertical: typeSize.isAccessibilitySize)
-            if typeSize.isAccessibilitySize, let host, host != cardHost {
-                HostGlyph(environmentId: host)
-            }
-        }
-        .padding(.leading, edge)
+        // The reason wraps whole at accessibility sizes, at word boundaries, rather than lose its words to an ellipsis.
+        Text(text)
+            .transcriptType(TranscriptType.detail)
+            .foregroundStyle(tint.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.secondary))
+            .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+            .fixedSize(horizontal: false, vertical: typeSize.isAccessibilitySize)
+            .padding(.leading, edge)
         .frame(minHeight: height, alignment: .leading)
     }
 }

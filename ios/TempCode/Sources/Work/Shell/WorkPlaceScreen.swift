@@ -270,10 +270,18 @@ struct FailedRead: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: Layout.rowGap))
             : AnyLayout(HStackLayout(alignment: .center, spacing: Layout.rowGap))
         layout {
-            Text(words)
-                .textStep(.meta, tint: tint)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            // A failure said in red leads with the desktop's failure mark, its reason beside it.
+            HStack(alignment: .firstTextBaseline, spacing: Layout.tagGap) {
+                if tint == Tint.destructiveText {
+                    Glyph(.exclamationmarkCircle, size: .small)
+                        .foregroundStyle(Tint.destructive)
+                        .accessibilityHidden(true)
+                }
+                Text(words)
+                    .textStep(.meta, tint: tint)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
             if waits {
                 ProgressView()
             } else if let retry {
@@ -291,6 +299,9 @@ struct FailedRead: View {
             }
         }
         .padding(.vertical, Layout.rowVertical)
+        // At accessibility sizes Try Again sits under the words: a row's breath more under it, so the next line stands
+        // 12 pt clear of the chip.
+        .padding(.bottom, typeSize.isAccessibilitySize ? Layout.rowVertical : 0)
         .frame(minHeight: Layout.rowHeight)
         .failedReadRow(insets)
         .accessibilityElement(children: .contain)

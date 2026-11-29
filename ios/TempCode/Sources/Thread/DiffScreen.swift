@@ -744,7 +744,7 @@ private struct DiffNotice: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Glyph(error ? .exclamationmarkTriangle : .docText, size: .small)
+            Glyph(error ? .exclamationmarkCircle : .docText, size: .small)
                 .frame(width: 16)
             Text(text)
                 .font(.footnote)

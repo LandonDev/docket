@@ -45,7 +45,7 @@ struct AddThreadSheet: View {
                     TextField("What this thread should do, and what done looks like.", text: $brief, axis: .vertical)
                         .lineLimit(3...8)
                         .focused($focused)
-                        .tcField()
+                        .tcField(focused: focused)
                         .tcRow()
                 }
                 Section {
@@ -79,8 +79,7 @@ struct AddThreadSheet: View {
                         }
                     }
                     .textStep(.meta)
-                    .padding(.horizontal, Layout.textEdge)
-                    .padding(.top, 8)
+                    .tcFooter()
                 }
             }
             .tcList()

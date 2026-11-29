@@ -108,7 +108,7 @@ private struct MasterRowLabel: View {
 
     /// Nothing to say on the activity line (settled, no words): the model
     /// moves up beside the title, so the row is one line with no gap.
-    private var quiet: Bool { !live && (what?.line.text ?? "").isEmpty }
+    private var quiet: Bool { !live && ((what?.line.text ?? "").isEmpty || what.map { ActivityLine.restates($0.line) } == true) }
 
     var body: some View {
         HStack(alignment: .top, spacing: Layout.rowGap) {

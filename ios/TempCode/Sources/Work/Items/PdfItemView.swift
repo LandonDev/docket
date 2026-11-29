@@ -567,7 +567,8 @@ private struct PdfKitView: UIViewRepresentable {
         view.displayMode = filmstrip ? .singlePage : .singlePageContinuous
         view.displayDirection = filmstrip ? .horizontal : .vertical
         if filmstrip { view.usePageViewController(true) }
-        view.backgroundColor = .secondarySystemBackground
+        // The stage behind the pages: the desktop's `--stage`, the sidebar's ground (one token everywhere).
+        view.backgroundColor = UIColor(token: TokenValues.sidebar)
         // iPad: the paper keeps the kit's 16 pt edge from its column's sides (beside a chat, in a reader); a phone keeps
         // PDFKit's own margin, as master does.
         if DeskDevice.pad {

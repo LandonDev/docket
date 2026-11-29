@@ -264,8 +264,9 @@ struct BrowserItemView: View {
             }
             Section {
                 // the page as it is now, where the kept picture goes (docs/agents/live-video.md "From his other devices")
+                // Inset 16 pt at the field corner, its caption on the text edge with the rows under it.
                 LivePicture(client: client, threadId: item.sessionId, place: client.environment.name)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+                    .listRowInsets(Layout.rowInsets)
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
             }

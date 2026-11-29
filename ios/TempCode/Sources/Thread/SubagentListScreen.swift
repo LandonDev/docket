@@ -64,9 +64,11 @@ struct SubagentListScreen: View {
         .navigationTitle("Agents")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .principal) {
-                AgentsTitle(root: root)
+            ToolbarItem(placement: .topBarLeading) {
+                // At the bar's leading edge beside Back, as every screen's title is (the principal slot centres it).
+                AgentsTitle(root: root, leading: true)
             }
+            .sharedBackgroundVisibility(.hidden)
         }
         .toolbar(.hidden, for: .tabBar)
         .tcNavigationBar()
@@ -78,14 +80,18 @@ struct SubagentListScreen: View {
     }
 }
 
-/// The Agents screen's title over the thread's.
+/// The Agents screen's title over the thread's: centred in an iPad's principal slot, at the bar's leading edge on a
+/// phone and the Duo.
 private struct AgentsTitle: View {
     let root: SessionMeta?
+    /// At the leading edge: its ideal width up to the bar's measure, so a long thread title truncates.
+    var leading = false
 
     var body: some View {
-        VStack(spacing: 1) {
+        VStack(alignment: leading ? .leading : .center, spacing: 1) {
             Text("Agents")
                 .textStep(.screen)
+                .lineLimit(1)
             if let root, !root.title.isEmpty {
                 Text(root.title)
                     .font(.caption)
@@ -93,6 +99,8 @@ private struct AgentsTitle: View {
                     .lineLimit(1)
             }
         }
+        .frame(maxWidth: leading ? Layout.barTitleMax : nil, alignment: leading ? .leading : .center)
+        .fixedSize(horizontal: leading, vertical: false)
         .accessibilityElement(children: .combine)
     }
 }

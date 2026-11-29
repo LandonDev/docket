@@ -678,7 +678,7 @@ struct MilestoneStartSheet: View {
                     if let error {
                         Text(error)
                             .textStep(.meta, tint: Tint.destructiveText)
-                            .padding(.horizontal, Layout.textEdge)
+                            .tcFooter()
                     }
                 }
             }

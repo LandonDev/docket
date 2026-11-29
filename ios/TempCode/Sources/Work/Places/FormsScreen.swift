@@ -282,11 +282,14 @@ struct MsFormAnswersScreen: View {
                     } header: {
                         SectionHeader(FormsList.stamp(form))
                     } footer: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            if let line = FormsList.readLine(answers) { Text(line).textStep(.meta) }
-                            if answers.cut { Text("The newest are shown.").textStep(.meta) }
+                        // On the column's ground, never the system's footer band (`tcFooter`).
+                        Group {
+                            VStack(alignment: .leading, spacing: 2) {
+                                if let line = FormsList.readLine(answers) { Text(line).textStep(.meta) }
+                                if answers.cut { Text("The newest are shown.").textStep(.meta) }
+                            }
                         }
-                        .padding(.top, Layout.rowVertical)
+                        .tcFooter()
                     }
                 }
             }

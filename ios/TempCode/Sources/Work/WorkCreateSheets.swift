@@ -29,6 +29,8 @@ private struct WorkHostPicker: View {
 /// sector it serves (one Work workspace per sector per host). The host makes
 /// its folder; the workspace opens when it lands.
 struct NewWorkWorkspaceSheet: View {
+    /// The field being typed in: its edge takes the accent (`tcField(focused:)`).
+    @FocusState private var focus: String?
     @Environment(AppModel.self) private var model
     @Environment(ShellNavigator.self) private var navigator
     @Environment(\.dismiss) private var dismiss
@@ -47,7 +49,8 @@ struct NewWorkWorkspaceSheet: View {
                 Section {
                     TextField("Name", text: $name)
                         .textInputAutocapitalization(.words)
-                        .workFieldRow()
+                        .focused($focus, equals: "name")
+                        .workFieldRow(focused: focus == "name")
                         .accessibilityIdentifier("new-work-name")
                     Picker("Sector", selection: $sector) {
                         Text("None").tag(String?.none)
@@ -59,7 +62,11 @@ struct NewWorkWorkspaceSheet: View {
                     .tcRow(.ruled)
                     WorkHostPicker(hosts: hosts, hostId: $hostId)
                 } footer: {
-                    if let error { Text(error).textStep(.meta, tint: Tint.destructiveText) }
+                    // On the column's ground, never the system's footer band (`tcFooter`).
+                    Group {
+                        if let error { Text(error).textStep(.meta, tint: Tint.destructiveText) }
+                    }
+                    .tcFooter()
                 }
             }
             .tcList()
@@ -117,11 +124,15 @@ struct NewWorkChatSheet: View {
                     TextField("What should it do?", text: $text, axis: .vertical)
                         .lineLimit(4...12)
                         .focused($focused)
-                        .workFieldRow()
+                        .workFieldRow(focused: focused)
                         .accessibilityIdentifier("new-work-chat-text")
                     WorkHostPicker(hosts: hosts, hostId: $hostId)
                 } footer: {
-                    if let error { Text(error).textStep(.meta, tint: Tint.destructiveText) }
+                    // On the column's ground, never the system's footer band (`tcFooter`).
+                    Group {
+                        if let error { Text(error).textStep(.meta, tint: Tint.destructiveText) }
+                    }
+                    .tcFooter()
                 }
             }
             .tcList()

@@ -507,15 +507,28 @@ private struct ChatMessageView: View {
                 let large = typeSize.isAccessibilitySize
                 let layout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: Layout.tagGap)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Layout.tagGap))
                 layout {
-                    if large {
+                    if state.retry {
+                        // A failed send: the failure mark, then its reason in the destructive ink; the mark says
+                        // "Not sent", so the words are not repeated beside it (VoiceOver still hears them first).
+                        HStack(alignment: .firstTextBaseline, spacing: Layout.tagGap) {
+                            Glyph(.exclamationmarkCircle, size: .small)
+                                .foregroundStyle(Tint.destructive)
+                            Text(state.reason ?? state.words)
+                                .textStep(.meta, tint: Tint.destructiveText)
+                                .lineLimit(large ? nil : 2)
+                                .fixedSize(horizontal: false, vertical: large)
+                                .accessibilityLabel([state.words, state.reason].compactMap { $0 }.joined(separator: " "))
+                        }
+                        if !large { Spacer(minLength: 0) }
+                    } else if large {
                         // One text, so the reason runs on from the state's word rather than standing in its own column.
-                        (Text(state.words).fontWeight(.medium).foregroundStyle(state.retry ? Tint.destructiveText : Ink.muted)
+                        (Text(state.words).fontWeight(.medium).foregroundStyle(Ink.muted)
                             + Text(state.reason.map { " \($0)" } ?? "").foregroundStyle(Ink.muted))
                             .textStep(.meta)
                             .fixedSize(horizontal: false, vertical: true)
                     } else {
                         Text(state.words)
-                            .textStep(.meta, weight: .medium, tint: state.retry ? Tint.destructiveText : nil)
+                            .textStep(.meta, weight: .medium)
                         if let reason = state.reason {
                             Text(reason).textStep(.meta).lineLimit(2)
                         }

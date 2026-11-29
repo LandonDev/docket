@@ -118,7 +118,7 @@ struct ReviewCard: View {
                     if let failure {
                         Text(failure)
                             .transcriptType(TranscriptType.line)
-                            .foregroundStyle(Tint.destructive)
+                            .foregroundStyle(Tint.destructiveText)
                     } else if let block {
                         Text(block.text(now: Date().timeIntervalSince1970 * 1000))
                             .transcriptType(TranscriptType.line)
@@ -304,7 +304,7 @@ struct GateCard: View {
         let lines = GateText.lineCount(gate.log)
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                TranscriptGlyph(gate.ok ? .checkmark : .exclamationmarkTriangle)
+                TranscriptGlyph(gate.ok ? .checkmark : .exclamationmarkCircle)
                     .foregroundStyle(gate.ok ? Tint.success : Tint.destructive)
                     .frame(width: 16)
                 VStack(alignment: .leading, spacing: 2) {
@@ -317,7 +317,7 @@ struct GateCard: View {
                             .foregroundStyle(Ink.muted)
                         if let tail = GateText.tail(gate) {
                             Text(tail)
-                                .foregroundStyle(gate.ok ? Ink.muted : Tint.destructive)
+                                .foregroundStyle(gate.ok ? Ink.muted : Tint.destructiveText)
                                 .padding(.leading, 4)
                         }
                     }

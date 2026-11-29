@@ -339,25 +339,29 @@ private struct PlanListView: View {
 
 /// A pipe table one step down from body, the transcript's table: a frame of
 /// `card` with a hairline at the 8 pt corner, as wide as the page's 16 pt
-/// edges allow, its cells wrapping inside it with 12 pt of padding. The
-/// header is medium and muted over a hairline, a hairline between rows,
-/// none under the last, no vertical rules. Each cell fills its column and
-/// draws the rule under itself, so the rules run the table's whole width.
+/// edges allow, its cells wrapping inside it with 12 pt of padding. A leading
+/// column of short cells takes its own width and the last column the rest,
+/// so a long last column never wraps beside half-empty ones. The header is
+/// medium and muted over a hairline, a hairline between rows, none under the
+/// last, no vertical rules; each rule spans the table as a grid child of its own.
 private struct PlanTableView: View {
     let table: PlanTable
 
     var body: some View {
         let shape = RoundedRectangle.corner(TranscriptMetrics.bodyRadius)
-        Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
+        let fits = PlanTableColumns.fitted(header: table.header.map { $0.characters.count }, rows: table.rows.map { $0.map { $0.characters.count } })
+        Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
             GridRow {
                 ForEach(Array(table.header.enumerated()), id: \.offset) { column, cell in
-                    PlanCell(text: cell, alignment: table.alignments[column], header: true, ruled: !table.rows.isEmpty)
+                    PlanCell(text: cell, alignment: table.alignments[column], header: true, fitted: fits[column], last: column == table.header.count - 1)
                 }
             }
-            ForEach(Array(table.rows.enumerated()), id: \.offset) { row, cells in
+            ForEach(Array(table.rows.enumerated()), id: \.offset) { _, cells in
+                Hairline()
+                    .gridCellUnsizedAxes(.horizontal)
                 GridRow {
                     ForEach(Array(cells.enumerated()), id: \.offset) { column, cell in
-                        PlanCell(text: cell, alignment: table.alignments[column], header: false, ruled: row < table.rows.count - 1)
+                        PlanCell(text: cell, alignment: table.alignments[column], header: false, fitted: column < fits.count && fits[column], last: column == cells.count - 1)
                     }
                 }
             }
@@ -370,14 +374,32 @@ private struct PlanTableView: View {
     }
 }
 
+/// Which columns of a table take their own width: every column but the last
+/// whose cells (the header's too) are all short. The last column takes the rest.
+enum PlanTableColumns {
+    /// A cell this many characters or fewer is short.
+    static let short = 16
+
+    static func fitted(header: [Int], rows: [[Int]]) -> [Bool] {
+        let count = header.count
+        return (0..<count).map { column in
+            guard column < count - 1 else { return false }
+            let widths = [header[column]] + rows.map { column < $0.count ? $0[column] : 0 }
+            return widths.allSatisfy { $0 <= short }
+        }
+    }
+}
+
 private struct PlanCell: View {
     /// Inline code scales with the paragraph it sits in.
     @Environment(\.dynamicTypeSize) private var typeSize
     let text: AttributedString
     let alignment: PlanTable.Alignment
     let header: Bool
-    /// A hairline under this cell.
-    let ruled: Bool
+    /// Takes its own width (a column of short cells).
+    let fitted: Bool
+    /// The last column, which takes what the others leave.
+    let last: Bool
 
     var body: some View {
         let horizontal: HorizontalAlignment = alignment == .center ? .center : alignment == .trailing ? .trailing : .leading
@@ -386,16 +408,11 @@ private struct PlanCell: View {
             .foregroundStyle(header ? Ink.muted : Ink.foreground)
             .monospacedDigit()
             .multilineTextAlignment(alignment == .center ? .center : alignment == .trailing ? .trailing : .leading)
-            // Wraps inside its column; never wider than the page.
-            .fixedSize(horizontal: false, vertical: true)
+            // A short column keeps its words on one line; the rest wrap inside their column.
+            .fixedSize(horizontal: fitted, vertical: true)
             .padding(.vertical, 8)
             .padding(.horizontal, PlanType.cellPadding)
-            // The cell fills its column and its row, so the rule under it
-            // meets its neighbours' and runs the whole column wide.
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: Alignment(horizontal: horizontal, vertical: .top))
-            .overlay(alignment: .bottom) {
-                if ruled { Hairline() }
-            }
+            .frame(maxWidth: last ? .infinity : nil, alignment: Alignment(horizontal: horizontal, vertical: .top))
             .gridColumnAlignment(horizontal)
     }
 }

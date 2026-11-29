@@ -96,11 +96,14 @@ struct SectionNote: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
+            // Edge to edge with its own pad and its own opaque ground, so it is the column's ground wherever it
+            // stands: a row, or a section's footer (whose system ground is black in dark: council 1). Its ground
+            // reaches a point up over the rule the ruled row above it draws at its foot.
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, 6)
-            .tcRow()
-            // A bare row, over the rule the ruled row above it draws at its foot: the system's separator
-            // belongs to the upper row, so the note's ground reaches a point up over it (outside tcRow's clear).
+            .padding(.horizontal, Layout.textEdge)
+            .padding(.vertical, Layout.footerVertical)
+            .background(ground.color.padding(.top, -Layout.ruleCover))
+            .tcRow(.full)
             .listRowBackground(ground.color.padding(.top, -Layout.ruleCover))
         }
     }

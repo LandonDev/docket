@@ -460,8 +460,10 @@ private struct StepBody: View {
                 if failed, !loading {
                     Button(action: retry) {
                         HStack(spacing: TranscriptMetrics.wordGap) {
+                            TranscriptGlyph(.exclamationmarkCircle)
+                                .foregroundStyle(Tint.destructive)
                             Text("Couldn't load the output")
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Tint.destructiveText)
                             Text("Retry")
                                 .fontWeight(.medium)
                                 .foregroundStyle(Ink.foreground)
@@ -554,7 +556,7 @@ private struct OutputBox: View {
         ScrollView(.vertical) {
             Text(text)
                 .transcriptType(TranscriptType.rowCode)
-                .foregroundStyle(failed ? Tint.destructive : Ink.foreground)
+                .foregroundStyle(failed ? Tint.destructiveText : Ink.foreground)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(TranscriptMetrics.bodyGap)
@@ -562,7 +564,8 @@ private struct OutputBox: View {
         }
         .frame(height: min(height, TranscriptMetrics.outputCap))
         .scrollBounceBehavior(.basedOnSize)
-        .hairlineBorder(RoundedRectangle.corner(TranscriptMetrics.bodyRadius))
+        // No frame of its own: in a table it scrolls on the table's ground between the row rules,
+        // alone on the body's card (no frame inside a frame).
         .contextMenu {
             Button("Copy", icon: .docOnDoc) { UIPasteboard.general.string = text }
         }

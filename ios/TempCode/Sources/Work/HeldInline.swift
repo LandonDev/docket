@@ -97,13 +97,16 @@ struct HeldInline: View {
             Group {
                 if item?.state == .failed {
                     Glyph(.exclamationmarkCircle, size: .small).foregroundStyle(Tint.destructive)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(OutboxModel.inlineLead(item, pending: pending, checking: checking))
                 } else {
                     Glyph(WorkGlyph.outboxIcon, size: .small).foregroundStyle(.secondary)
                 }
             }
             .frame(width: Layout.markWidth)
-            // A failed send leads with the list's "Not sent" or "May have gone", never "Held" (`OutboxModel.inlineLead`).
-            (Text(OutboxModel.inlineLead(item, pending: pending, checking: checking) + " ").foregroundStyle(.secondary) + Text(act).foregroundStyle(.primary))
+            // A failed send's mark says "Not sent" (and VoiceOver hears it), so the act stands alone beside it; else the
+            // lead word ("Held", "Sending", "May have gone") before the act (`OutboxModel.inlineLead`).
+            (Text(markSays ? "" : OutboxModel.inlineLead(item, pending: pending, checking: checking) + " ").foregroundStyle(.secondary) + Text(act).foregroundStyle(.primary))
                 .font(.footnote)
                 .lineLimit(open ? nil : 1)
             Spacer(minLength: 0)
@@ -111,6 +114,9 @@ struct HeldInline: View {
         .frame(minHeight: 28)
         .contentShape(Rectangle())
     }
+
+    /// The failure mark stands for the lead word: a send that did not go, and not one that may have gone.
+    private var markSays: Bool { item?.state == .failed && item?.outcomeUnknown != true }
 
     /// The act as it will go, in a hairline frame (radius 12, no fill), and its three buttons.
     private func frame(_ item: OutboxItem, entry: OutboxModel.Entry) -> some View {

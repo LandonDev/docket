@@ -57,7 +57,7 @@ struct LifeViewScreen: View {
                         .foot()
                         // The kit screen's own title (Inbox, Waiting on, the month), at the bar's leading edge where
                         // every title is drawn: the bar's own is clear (`TitleBar.leading`).
-                        .tcTitle(kitTitle(scene))
+                        .modifier(KitTitle(title: kitTitle(scene), beside: view == .tasks))
                         .lifeChrome(store: store, scene: scene)
                         // Mail's outcomes go to this capsule only while it is on screen (`MailPresses.say`).
                         .task(id: ObjectIdentifier(scene)) { await MailPresses.shared.footShown(scene) }
@@ -105,25 +105,18 @@ struct LifeViewScreen: View {
                 // On the open Duo, Mail's two pages share one bar, and its own items already fill the trailing edge:
                 // a fifth there is folded by the system into a second "…". Waiting On sits by the title instead.
                 ToolbarItem(placement: pose.isSplit ? .topBarLeading : .primaryAction) {
-                    // One drawing in both states (a glyph has no filled twin). On shows to the eye as the glyph in the
-                    // foreground ink on the chosen disc (`foreground` at 12 %), and the title names the view; at rest it
-                    // is the muted glyph alone. The trait says it to VoiceOver.
+                    // One drawing in both states (a glyph has no filled twin). On, the chosen disc (`foreground` at
+                    // 12 %, `tcChosen`) sits behind it and the title names the view; its trait says it to VoiceOver.
+                    // A plain image, not a `Label`: the bar draws a label's icon as a bare image and drops the disc
+                    // behind it (council 1, m2-04), as the job filter's plain image keeps its own.
                     Button {
                         host.waitingOn.toggle()
                     } label: {
-                        Label {
-                            Text("Waiting On")
-                        } icon: {
-                            Image(icon: .hourglass)
-                                .resizable()
-                                .scaledToFit()
-                                .frame(width: GlyphMetrics.row, height: GlyphMetrics.row)
-                                .foregroundStyle(host.waitingOn ? Ink.foreground : Ink.muted)
-                                .padding(WaitingOnMark.inset)
-                                .background(host.waitingOn ? Surface.press : Color.clear, in: Circle())
-                        }
+                        Image(icon: .hourglass)
+                            .padding(WaitingOnMark.inset)
+                            .tcChosen(host.waitingOn)
                     }
-                    .accessibilityAddTraits(host.waitingOn ? .isSelected : [])
+                    .accessibilityLabel("Waiting On")
                     .accessibilityIdentifier("mail-waiting-on")
                 }
             }
@@ -171,9 +164,42 @@ struct LifeViewScreen: View {
     }
 }
 
-/// The Waiting On bar control's disc: the glyph's row size with this much round it.
+/// A kit screen's title at the bar's leading edge. `beside`: the kit puts a control in the bar's middle (Tasks' Today
+/// and All), so the title keeps the bar's item gap from it: the kit's title recipe with 8 pt after the words.
+private struct KitTitle: ViewModifier {
+    let title: String
+    let beside: Bool
+
+    func body(content: Content) -> some View {
+        if beside {
+            content
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Text(title)
+                            .textStep(.screen)
+                            .lineLimit(1)
+                            // The bar gives a leading item its ideal width only when it asks for it (the kit's `TitleText`).
+                            .fixedSize(horizontal: true, vertical: false)
+                            .padding(.trailing, KitTitleGap.beside)
+                            .accessibilityHidden(true)
+                    }
+                    .sharedBackgroundVisibility(.hidden)
+                }
+        } else {
+            content.tcTitle(title)
+        }
+    }
+}
+
+/// The bar's item gap between a leading title and a control in the bar's middle.
+private enum KitTitleGap {
+    static let beside: CGFloat = 8
+}
+
+/// The Waiting On bar control's glyph: this much round it, as the job filter's.
 private enum WaitingOnMark {
-    static let inset: CGFloat = 6
+    static let inset: CGFloat = 4
 }
 
 extension ContextChip: @retroactive Identifiable {
@@ -203,10 +229,13 @@ struct StartThreadSheet: View {
                     TextField(ask == nil ? "What should it do?" : "Ask about this mail", text: $text, axis: .vertical)
                         .lineLimit(3...12)
                         .focused($focused)
-                        .workFieldRow()
+                        // The field's edge takes the accent while it holds the caret (its focus is this sheet's).
+                        .tcField(focused: focused)
+                        .padding(.vertical, Layout.rowVertical)
+                        .tcRow()
                         .accessibilityIdentifier("start-thread-text")
                 } footer: {
-                    if let error { Text(error).textStep(.meta, tint: Tint.destructiveText) }
+                    if let error { Text(error).textStep(.meta, tint: Tint.destructiveText).tcFooter() }
                 }
             }
             .tcList()

@@ -41,20 +41,30 @@ struct HostStatusRow: View {
     }
 
     private func words(_ status: EnvironmentStatus) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
-            Circle()
-                // Quiet while the link comes back: amber is for what needs him (`HomeHostDot.color`).
-                .fill(HomeHostDot.color(HostTone(status)))
-                .frame(width: Layout.dotSize, height: Layout.dotSize)
-                .frame(width: Layout.markWidth)
-                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
+        let tone = HostTone(status)
+        let failed = HomeHostDot.failed(tone)
+        return HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
+            Group {
+                if failed {
+                    // A refused key is a failure: the failure mark, its reason in the destructive ink.
+                    Glyph(.exclamationmarkCircle, size: .small)
+                        .foregroundStyle(Tint.destructive)
+                } else {
+                    Circle()
+                        // Quiet while the link comes back: amber is for what needs him (`HomeHostDot.color`).
+                        .fill(HomeHostDot.color(tone))
+                        .frame(width: Layout.dotSize, height: Layout.dotSize)
+                        .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
+                }
+            }
+            .frame(width: Layout.markWidth)
             VStack(alignment: .leading, spacing: 1) {
                 Text(client.environment.name)
                     .textStep(.title, weight: .medium)
                     .lineLimit(1)
                 // The line above names the computer: the words without the name, the desktop's `linkFact`.
                 Text(ConnectionFact.text(for: status))
-                    .textStep(.meta)
+                    .textStep(.meta, tint: failed ? Tint.destructiveText : nil)
                     .lineLimit(3)
                     .fixedSize(horizontal: false, vertical: true)
             }

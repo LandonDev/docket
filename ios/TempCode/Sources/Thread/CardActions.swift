@@ -47,7 +47,7 @@ struct ApprovalActions: View {
                 }
             }
             if let failure {
-                QuietLine(icon: .arrowUturnBackward, text: failure)
+                QuietLine(icon: .exclamationmarkCircle, text: failure, tint: Tint.destructiveText)
                     .transition(.opacity)
             }
         }
@@ -105,7 +105,7 @@ struct QuestionActions: View {
                 }
             }
             if let failure {
-                QuietLine(icon: .arrowUturnBackward, text: failure)
+                QuietLine(icon: .exclamationmarkCircle, text: failure, tint: Tint.destructiveText)
                     .transition(.opacity)
             }
         }

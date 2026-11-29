@@ -410,6 +410,8 @@ private struct MoneyBones: View {
 /// His accept of one waiting receipt: its picture, then the fields as read, his to change; Accept files it into the
 /// job's ledger (`work.money.accept`) and stays off until an amount and a day are there.
 private struct MoneyAcceptSheet: View {
+    /// The field being typed in: its edge takes the accent (`tcField(focused:)`).
+    @FocusState private var focus: String?
     @Environment(\.dismiss) private var dismiss
     let work: WorkHost
     let item: MoneyReadPhone.ToConfirm
@@ -463,9 +465,10 @@ private struct MoneyAcceptSheet: View {
                         TextField("Amount", text: $amount, prompt: Text("0.00"))
                             .keyboardType(.decimalPad)
                             .foregroundStyle(amount.isEmpty || ReceiptAmount.cents(amount) != nil ? Ink.foreground : Tint.destructiveText)
+                            .focused($focus, equals: "amount")
                             .accessibilityIdentifier("money-accept-amount")
                     }
-                    .workFieldRow()
+                    .workFieldRow(focused: focus == "amount")
                     if let day = date.flatMap(ReceiptDay.date) {
                         DatePicker("Date", selection: Binding(get: { day }, set: { date = ReceiptDay.string($0) }), in: ReceiptDay.first...Date.now, displayedComponents: .date)
                             .tcRow(.ruled)
@@ -479,15 +482,21 @@ private struct MoneyAcceptSheet: View {
                         .tcRow()
                 }
                 Section {
-                    TextField("Who", text: $who).textInputAutocapitalization(.words).workFieldRow()
-                    TextField("For", text: $what).workFieldRow()
+                    TextField("Who", text: $who).textInputAutocapitalization(.words)
+                        .focused($focus, equals: "who").workFieldRow(focused: focus == "who")
+                    TextField("For", text: $what)
+                        .focused($focus, equals: "for").workFieldRow(focused: focus == "for")
                     Picker("Category", selection: $category) {
                         Text("None").tag(String?.none)
                         ForEach(Array(Set(categories + [category].compactMap { $0 })).sorted(), id: \.self) { Text($0).tag(String?.some($0)) }
                     }
                     .tcRow(.ruled)
                 } footer: {
-                    if let problem { Text(problem).textStep(.meta, tint: Tint.destructiveText) }
+                    // On the column's ground, never the system's footer band (`tcFooter`).
+                    Group {
+                        if let problem { Text(problem).textStep(.meta, tint: Tint.destructiveText) }
+                    }
+                    .tcFooter()
                 }
             }
             .tcList()

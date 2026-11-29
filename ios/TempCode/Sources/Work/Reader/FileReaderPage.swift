@@ -114,6 +114,9 @@ struct FileReaderPage: View {
                     // A paper kind keeps the reading measure in a wide column; the hosted editor takes the whole width.
                     .frame(maxWidth: paperCap(room: room))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    // The stage behind a page, a slide or a picture; the page's own ground behind the rest. Never
+                    // under the bar, whose band is the page's ground as on every pushed screen.
+                    .background(ReaderVerbs.immerses(item) ? Surface.sidebar : Surface.background, ignoresSafeAreaEdges: .bottom)
             }
             // The iPad's desk: the room, the claim and the proof's facts (nothing off the iPad).
             .readerDesk(room: room, offer: companion)
@@ -121,8 +124,8 @@ struct FileReaderPage: View {
             .padding(.top, immersive ? max(0, restingTop - proxy.safeAreaInsets.top) : 0)
             .onChange(of: proxy.safeAreaInsets.top, initial: true) { _, top in if !immersive { restingTop = top } }
         }
-            // The desktop's stage (`--stage`, the sidebar's ground) under the page, the slide, the picture.
-            .background(Surface.sidebar)
+            // The band under the bar is the page's ground, as on every pushed screen.
+            .background(Surface.background)
             // Its list read once as the page shows: pushes sent while the phone was away were lost, and a file the desktop
             // already had open was seated with no push, so a list held from before would read the item as gone.
             .task { await client.work.canvas.load(item.sessionId) }

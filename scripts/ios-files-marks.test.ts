@@ -66,18 +66,24 @@ describe("a file's kind mark", () => {
 });
 
 describe("the stage under a picture", () => {
-  it("is the sidebar's ground, the desktop's --stage, never the chrome step", () => {
+  it("is one token, the sidebar's ground (the desktop's --stage), never the chrome step or a system grey", () => {
     for (const file of [
       "Work/Reader/FileReaderPage.swift",
       "Work/Reader/ReaderBar.swift",
-      "Work/Reader/PagePreview.swift",
       "Work/Files/FilesOpen.swift",
       "Work/Items/MeetingPlayer.swift",
       "Work/Items/MediaItemView.swift",
+      "Work/Items/PdfItemView.swift",
     ]) {
       const text = read(file);
-      expect(text, file).toMatch(/\.background\(Surface\.sidebar\)/);
-      expect(text, file).not.toMatch(/Surface\.(chrome|raised|fill|hairline)\b/);
+      expect(text, file).toMatch(/Surface\.sidebar|TokenValues\.sidebar/);
+      expect(text, file).not.toMatch(/Surface\.(chrome|raised|fill|hairline)\b|SystemBackground|systemGray/);
     }
+  });
+
+  it("leaves the band under the bar on the page's ground", () => {
+    const page = read("Work/Reader/FileReaderPage.swift");
+    expect(page).toMatch(/\.background\(Surface\.background\)/);
+    expect(page).toMatch(/ignoresSafeAreaEdges: \.bottom/);
   });
 });

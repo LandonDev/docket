@@ -98,7 +98,7 @@ struct PreambleEditor: View {
         .tcGround()
         .safeAreaInset(edge: .bottom, spacing: 0) { panel }
         .navigationTitle(isProject ? "Preamble" : "Workspace preamble")
-        .tcTitle(isProject ? "Preamble" : "Workspace preamble")
+        .tcTitle(isProject ? "Preamble" : "Workspace preamble", leading: true)
         .toolbar {
             ToolbarItem(placement: .principal) {
                 TCSegmented("Mode", selection: $mode, options: [(Mode.edit, "Edit"), (Mode.preview, "Preview")])

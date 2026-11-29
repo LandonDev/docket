@@ -66,11 +66,11 @@ struct InboxView: View {
         // One red line names every computer whose read failed, with the one Retry, which reads them all again;
         // the row stays, its spinner turning, until those reads end.
         if !failed.isEmpty {
-            FailedRead(words: InboxNotices.failedLine(failed, several: clients.count > 1), retry: {
+            InboxFailedLine(words: InboxNotices.failedLine(failed, several: clients.count > 1)) {
                 for host in failed {
                     if let client = clients.first(where: { $0.environment.id == host.environmentId }) { await read(client, animated: false, again: true) }
                 }
-            }, identifier: "inbox-failed", tint: Tint.destructiveText, press: "Retry")
+            }
             .tcRow()
         }
         // The hosts' notices as one group under the failure line: 13 pt lines 4 pt apart, not a row each.
@@ -313,14 +313,23 @@ private struct InboxRowMeta: View {
 
     var body: some View {
         Group {
-            if typeSize.isAccessibilitySize, status != nil {
+            if typeSize.isAccessibilitySize {
+                // Each fact on its own line, whole: the author, then the repository and number, then the state.
                 VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 4) { who }
-                    HStack(spacing: 8) { what }
+                    HStack(spacing: 4) {
+                        kind
+                        author
+                    }
+                    source
+                    what
                 }
             } else {
                 HStack(spacing: 8) {
-                    HStack(spacing: 4) { who }
+                    HStack(spacing: 4) {
+                        kind
+                        author
+                        source
+                    }
                     what
                 }
             }
@@ -328,29 +337,44 @@ private struct InboxRowMeta: View {
         .font(TextStep.meta.font)
     }
 
-    @ViewBuilder private var who: some View {
-        let item = entry.item
-        let isPr = item.kind == .pr
-        MetaGlyph(isPr ? .arrowTrianglePull : .circleCircle, weight: weight, label: isPr ? "Pull request" : "Issue")
-        if let author = item.author?.login, !author.isEmpty {
+    private var kind: some View {
+        let isPr = entry.item.kind == .pr
+        return MetaGlyph(isPr ? .arrowTrianglePull : .circleCircle, weight: weight, label: isPr ? "Pull request" : "Issue")
+    }
+
+    // Facts, so `Ink.muted` (4.5:1) named outright, never a step relative to the row's own style.
+    @ViewBuilder private var author: some View {
+        if let author = entry.item.author?.login, !author.isEmpty {
             Text(author)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Ink.muted)
                 .lineLimit(1)
                 .layoutPriority(1)
         }
-        // Facts, so muted (4.5:1); parted from the author by the gap.
-        Text("\(InboxRow.repoName(item.repo)) #\(item.number)")
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
+    }
+
+    private var source: some View {
+        Text("\(InboxRow.repoName(entry.item.repo)) #\(entry.item.number)")
+            .foregroundStyle(Ink.muted)
+            .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
             .truncationMode(.middle)
     }
 
+    /// A failing check (a destructive state on an open item) leads with the small failure mark, its words in the
+    /// destructive ink; every other state is its word in its tone.
     @ViewBuilder private var what: some View {
         if let status {
-            Text(status.text)
-                .foregroundStyle(status.tone.color)
-                .lineLimit(1)
-                .layoutPriority(1)
+            let failing = status.tone == .destructive && entry.item.state == .open
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                if failing {
+                    Glyph(.exclamationmarkCircle, size: .small)
+                        .foregroundStyle(Tint.destructive)
+                        .accessibilityHidden(true)
+                }
+                Text(status.text)
+                    .foregroundStyle(failing ? Tint.destructiveText : status.tone.color)
+                    .lineLimit(1)
+            }
+            .layoutPriority(1)
         }
     }
 }
@@ -387,5 +411,48 @@ enum InboxNotices {
     static func names(_ names: [String]) -> String {
         guard let last = names.last, names.count > 1 else { return names.first ?? "" }
         return names.dropLast().joined(separator: ", ") + " and " + last
+    }
+}
+
+/// The one failed-read line: the failure mark, the words in the destructive
+/// ink naming every computer whose read failed, and the compact Retry, which
+/// turns to a spinner while the reads are out. At accessibility sizes Retry
+/// takes the line under the words.
+private struct InboxFailedLine: View {
+    let words: String
+    let retry: () async -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var reading = false
+
+    var body: some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Layout.rowGap))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: Layout.rowGap))
+        layout {
+            HStack(alignment: .firstTextBaseline, spacing: Layout.tagGap) {
+                Glyph(.exclamationmarkCircle, size: .small)
+                    .foregroundStyle(Tint.destructive)
+                    .accessibilityHidden(true)
+                Text(words)
+                    .textStep(.meta, tint: Tint.destructiveText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if reading {
+                ProgressView()
+            } else {
+                PillButton("Retry") {
+                    Task {
+                        reading = true
+                        await retry()
+                        reading = false
+                    }
+                }
+            }
+        }
+        .padding(.vertical, Layout.rowVertical)
+        .frame(minHeight: Layout.rowHeight)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("inbox-failed")
     }
 }

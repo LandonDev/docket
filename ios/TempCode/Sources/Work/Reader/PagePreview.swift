@@ -29,8 +29,8 @@ struct PagePreview: View {
             PdfPages(data: data, filmstrip: false, onAsk: nil)
         }
         .environment(commands)
-        // The desktop's stage (`--stage`, the sidebar's ground) under the pages.
-        .background(Surface.sidebar)
+        // The page's ground under the bar; the pages' own view draws the stage behind them.
+        .background(Surface.background)
         .navigationTitle("Page Preview")
         .tcTitle("Page Preview")
         .tabBarChrome(hidden: true)

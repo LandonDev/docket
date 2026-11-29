@@ -70,8 +70,12 @@ struct ComputersScreen: View {
             let away = ComputersState.away(hosts)
             if !(tiles.isEmpty && machines.isEmpty && failed.isEmpty), !away.isEmpty {
                 Section {} footer: {
-                    Text("Not connected to \(WorkSearch.nameInLine(ComputersState.names(away))).")
-                        .textStep(.meta)
+                    // On the column's ground, never the system's footer band (`tcFooter`).
+                    Group {
+                        Text("Not connected to \(WorkSearch.nameInLine(ComputersState.names(away))).")
+                            .textStep(.meta)
+                    }
+                    .tcFooter()
                 }
             }
         }

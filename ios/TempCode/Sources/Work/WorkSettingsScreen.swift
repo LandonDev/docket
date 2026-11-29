@@ -88,13 +88,32 @@ private struct WorkHostSection: View {
                 .accessibilityIdentifier("work-press-gate")
             }
             if work.isOn {
-                PageRow("LifeOS", value: lifeosWords(work.lifeos)).tcRow(.ruled)
+                // Signed out, refused or out of reach: a quiet row, its title muted beside the state.
+                let quiet: Bool = {
+                    if case .connected? = work.lifeos?.lifeos { return false }
+                    return true
+                }()
+                HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
+                    Text("LifeOS").textStep(.title, tint: quiet ? Ink.muted : nil)
+                    Spacer(minLength: Layout.rowGap)
+                    Text(lifeosWords(work.lifeos))
+                        .textStep(.title, tint: Ink.muted)
+                        .multilineTextAlignment(.trailing)
+                }
+                .padding(.vertical, Layout.pageRowVertical)
+                .frame(minHeight: Layout.rowHeight)
+                .accessibilityElement(children: .combine)
+                .tcRow(.ruled)
             }
         } header: {
             if named { SectionHeader(client.environment.name) }
         } footer: {
-            let lines = footerLines(work)
-            if !lines.isEmpty { Text(lines.joined(separator: "\n")).textStep(.meta) }
+            // On the column's ground, never the system's footer band (`tcFooter`).
+            Group {
+                let lines = footerLines(work)
+                if !lines.isEmpty { Text(lines.joined(separator: "\n")).textStep(.meta) }
+            }
+            .tcFooter()
         }
         .task(id: "\(work.isOn)-\(work.guestsRev)") { await load() }
         // Whether a passcode is set, and the sensor's name, as the phone is now.
@@ -208,11 +227,19 @@ private struct WorkHostSection: View {
     }
 
     /// A read that did not come back: its reason and Retry, never an empty list.
+    /// While the link to the computer is down and coming back ("Reconnecting…"), the line is quiet: muted words and
+    /// the neutral spinner, the link's own retry doing the work. Red with Try Again only for a read that failed.
+    @ViewBuilder
     private func failed(_ message: String) -> some View {
+        let linkDown = client.status.transport != .open
         HStack(spacing: 12) {
-            Text(message).textStep(.meta, tint: Tint.destructiveText)
+            Text(message).textStep(.meta, tint: linkDown ? nil : Tint.destructiveText)
             Spacer(minLength: 8)
-            PillButton("Try Again") { Task { await load() } }
+            if linkDown {
+                ProgressView()
+            } else {
+                PillButton("Try Again") { Task { await load() } }
+            }
         }
         .padding(.vertical, Layout.rowVertical)
         .tcRow()
@@ -421,10 +448,17 @@ private struct DigestSettingsSection: View {
                     refusal(.group(group))
                 }
             } else if let readFailure {
+                // Quiet while a computer's link is coming back, as Work's own lines are; red with Try Again for a read
+                // that failed.
+                let linkDown = hosts.contains { $0.status.transport != .open }
                 HStack(spacing: 12) {
-                    Text(readFailure).textStep(.meta, tint: Tint.destructiveText)
+                    Text(readFailure).textStep(.meta, tint: linkDown ? nil : Tint.destructiveText)
                     Spacer(minLength: 8)
-                    PillButton("Try Again") { Task { await read() } }
+                    if linkDown {
+                        ProgressView()
+                    } else {
+                        PillButton("Try Again") { Task { await read() } }
+                    }
                 }
                 .padding(.vertical, Layout.rowVertical)
                 .tcRow()
@@ -434,7 +468,11 @@ private struct DigestSettingsSection: View {
         } header: {
             SectionHeader("Digest")
         } footer: {
-            Text("One set for every computer with Work on.").textStep(.meta)
+            // On the column's ground, never the system's footer band (`tcFooter`).
+            Group {
+                Text("One set for every computer with Work on.").textStep(.meta)
+            }
+            .tcFooter()
         }
         .task(id: hosts.map(\.environment.id)) { await read() }
     }

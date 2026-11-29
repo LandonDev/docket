@@ -110,7 +110,11 @@ struct HouseRulesScreen: View {
             } header: {
                 if !proposals.isEmpty { SectionHeader("Rules") }
             } footer: {
-                if page.rules.isEmpty { Text("No house rules yet.").textStep(.meta) }
+                // On the column's ground, never the system's footer band (`tcFooter`).
+                Group {
+                    if page.rules.isEmpty { Text("No house rules yet.").textStep(.meta) }
+                }
+                .tcFooter()
             }
         }
         .tcList()
@@ -238,6 +242,8 @@ private struct ProposalRow: View {
 
 /// Add or reword a rule: one line, what every thread here is told.
 private struct RuleEditSheet: View {
+    /// The field being typed in: its edge takes the accent (`tcField(focused:)`).
+    @FocusState private var focus: String?
     @Environment(\.dismiss) private var dismiss
     let client: EnvironmentClient
     let workspaceId: String
@@ -252,10 +258,15 @@ private struct RuleEditSheet: View {
                 Section {
                     TextField("Rule", text: $text, axis: .vertical)
                         .lineLimit(2...6)
-                        .workFieldRow()
+                        .focused($focus, equals: "rule")
+                        .workFieldRow(focused: focus == "rule")
                         .accessibilityIdentifier("rule-text")
                 } footer: {
-                    if let error { Text(error).textStep(.meta, tint: Tint.destructiveText) } else if text.count >= 250 { Text("One line, at most 300 characters.").textStep(.meta) }
+                    // On the column's ground, never the system's footer band (`tcFooter`).
+                    Group {
+                        if let error { Text(error).textStep(.meta, tint: Tint.destructiveText) } else if text.count >= 250 { Text("One line, at most 300 characters.").textStep(.meta) }
+                    }
+                    .tcFooter()
                 }
             }
             .tcList()

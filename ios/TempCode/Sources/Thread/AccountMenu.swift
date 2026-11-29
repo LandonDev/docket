@@ -313,7 +313,7 @@ private struct ReasonLine: View {
             if let text {
                 Text(text)
                     .font(.footnote)
-                    .foregroundStyle(tone == .destructive ? AnyShapeStyle(Tint.destructive) : AnyShapeStyle(.secondary))
+                    .foregroundStyle(tone == .destructive ? AnyShapeStyle(Tint.destructiveText) : AnyShapeStyle(.secondary))
                     .id(text)
                     .transition(Motion.swap(reduced: reduceMotion))
             }

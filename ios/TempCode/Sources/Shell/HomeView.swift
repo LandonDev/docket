@@ -426,6 +426,11 @@ struct HomeHostDot: View {
         }
     }
 
+    /// A link that failed (a refused key, a computer the box cannot reach): the failure mark, not a dot.
+    static func failed(_ tone: HostTone) -> Bool {
+        tone == .refused || tone == .unreachable
+    }
+
     /// The tone's colour with the quiet states quiet.
     static func color(_ tone: HostTone) -> Color {
         switch tone {
@@ -437,9 +442,16 @@ struct HomeHostDot: View {
 
     var body: some View {
         let tone = HostTone(client.status, relay: client.relayState)
-        Circle()
-            .fill(Self.color(tone))
-            .frame(width: Layout.dotSize, height: Layout.dotSize)
-            .accessibilityLabel(ConnectionWord.text(for: client.status))
+        Group {
+            if Self.failed(tone) {
+                Glyph(.exclamationmarkCircle, size: .small)
+                    .foregroundStyle(Tint.destructive)
+            } else {
+                Circle()
+                    .fill(Self.color(tone))
+                    .frame(width: Layout.dotSize, height: Layout.dotSize)
+            }
+        }
+        .accessibilityLabel(ConnectionWord.text(for: client.status))
     }
 }

@@ -269,7 +269,8 @@ private struct AgentSendBar: View {
                     .padding(.vertical, 7)
                     .frame(minHeight: 36)
                     .background(Surface.card, in: RoundedRectangle.fieldCorner)
-                    .hairlineBorder(RoundedRectangle.fieldCorner, color: Edge.input)
+                    // The accent edge while it holds the caret, as every field.
+                    .hairlineBorder(RoundedRectangle.fieldCorner, color: focused ? Tint.accent : Edge.input)
                     .onChange(of: text) { failure = nil }
                     .onSubmit { send() }
                     .accessibilityLabel(held ?? (live ? "Steer this agent" : "Send to this agent"))

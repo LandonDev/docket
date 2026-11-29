@@ -29,7 +29,7 @@ struct WorkspaceScreen: View {
         List {
             // A Work computer that answers but could not list: named with Try Again above the chats already here.
             if key == HomeSections.workChatsKey, let failed = HomeSections.workChatsFailed(workChatsHosts) {
-                Section { FailedRead(words: failed, retry: { await relistWorkChats() }, identifier: "work-chats-failed") }
+                Section { FailedRead(words: failed, retry: { await relistWorkChats() }, identifier: "work-chats-failed", tint: Tint.destructiveText) }
             }
             if let note = lifeosNote {
                 QuietNote(text: note)

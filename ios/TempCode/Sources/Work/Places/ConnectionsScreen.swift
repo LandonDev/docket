@@ -172,17 +172,33 @@ private struct ConnectionRowView: View {
     let state: HealthRowPhone.State
     let busy: Bool
 
+    /// Broken, or a check that failed: the failure mark says it, so no word trails.
+    private var failed: Bool {
+        if case .unknown = state { return true }
+        return state == .broken
+    }
+
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
+            if failed {
+                Glyph(.exclamationmarkCircle)
+                    .foregroundStyle(Tint.destructive)
+                    .accessibilityHidden(true)
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).textStep(.title).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
-                // The host's line whole: its last words are often the fix.
-                if let line { Text(line).textStep(.meta).fixedSize(horizontal: false, vertical: true) }
+                // The host's line whole: its last words are often the fix (the remedy, "Open OneDrive", reads in
+                // the same red as the reason it mends).
+                if let line {
+                    Text(line)
+                        .textStep(.meta, tint: failed ? Tint.destructiveText : nil)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             Spacer(minLength: 8)
             if busy {
                 ProgressView().controlSize(.small)
-            } else if let word {
+            } else if let word, !failed {
                 Text(word).textStep(.stamp, weight: state == .working ? .regular : .medium, tint: tint)
             }
         }
@@ -192,6 +208,8 @@ private struct ConnectionRowView: View {
         // The house row, ruled: its text edge and the headings line up with every other Work place.
         .tcRow(.ruled)
         .accessibilityElement(children: .combine)
+        // The word the mark stands for, still said to VoiceOver.
+        .accessibilityValue(failed ? (word ?? "") : "")
     }
 
     private var tint: Color? {

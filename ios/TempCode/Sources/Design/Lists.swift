@@ -32,6 +32,9 @@ enum RowLook: Hashable, Sendable {
     case plain
     case ruled
     case selected(Bool)
+    /// Bare and edge to edge: no inset at all, the content pads itself to the text edge (a note that may
+    /// stand as a row or as a section's footer, `SectionNote`).
+    case full
 }
 
 /// Where a screen's title is drawn (`tcTitle`). One switch, so the Mac's
@@ -57,6 +60,13 @@ extension View {
     /// bar read): an inline bar, no large title anywhere.
     func tcTitle<S: StringProtocol>(_ title: S) -> some View {
         modifier(TitleModifier(title: String(title)))
+    }
+
+    /// The same, at the leading edge even in a sheet: for a page whose bar's
+    /// middle holds a control of its own (a segmented Edit / Preview, a strip),
+    /// which a centred title would push out (council 1).
+    func tcTitle<S: StringProtocol>(_ title: S, leading: Bool) -> some View {
+        modifier(TitleModifier(title: String(title), forceLeading: leading))
     }
 
     /// A title that opens a menu (a workspace's switcher): the whole leading
@@ -91,6 +101,15 @@ extension View {
         modifier(GroupModifier())
     }
 
+    /// A section's footer on the column's ground: edge to edge with its own
+    /// pad to the text edge, opaque, its ground reaching a point up over the
+    /// rule the section's last row draws. A plain list's footer otherwise
+    /// falls to the system's own footer ground, black in dark (council 1:
+    /// Review's hours note, Digest settings' note).
+    func tcFooter() -> some View {
+        modifier(FooterGround())
+    }
+
     /// A swipe action's fill: the one neutral fill, or red for a destructive
     /// action (which keeps its role). The system fills a swipe action with the
     /// environment's tint, the root's primary, even over a destructive role:
@@ -108,6 +127,7 @@ private func titlePlacement(_ ground: ColumnGround) -> ToolbarItemPlacement {
 
 private struct TitleModifier: ViewModifier {
     let title: String
+    var forceLeading = false
     @Environment(\.columnGround) private var ground
 
     func body(content: Content) -> some View {
@@ -115,7 +135,7 @@ private struct TitleModifier: ViewModifier {
             content
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: titlePlacement(ground)) { TitleText(title: title) }
+                    ToolbarItem(placement: forceLeading ? .topBarLeading : titlePlacement(ground)) { TitleText(title: title) }
                         .sharedBackgroundVisibility(.hidden)
                 }
         } else {
@@ -201,10 +221,27 @@ private struct ListGround: ViewModifier {
             .scrollContentBackground(.hidden)
             .background(ground.color.ignoresSafeArea())
             .environment(\.defaultMinListRowHeight, Layout.rowHeight)
-            // A list that opens on a heading puts it its own 24 pt under the bar: no system minimum header height
-            // adds to it. (The system's header top padding of a plain list has no SwiftUI switch; see kit.md.)
+            // A list that opens on a heading puts it `headingAbove - sectionGap` under the bar, where an opening row's words
+            // sit: no system minimum header height adds to it.
             .environment(\.defaultMinListHeaderHeight, 0)
-            .listSectionSpacing(0)
+            // The gap between sections; a heading in this list pads only the rest of `headingAbove` (Tokens.swift).
+            .listSectionSpacing(Layout.sectionGap)
+            .environment(\.listSectionGap, Layout.sectionGap)
+    }
+}
+
+private struct FooterGround: ViewModifier {
+    @Environment(\.columnGround) private var ground
+
+    func body(content: Content) -> some View {
+        content
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, Layout.textEdge)
+            .padding(.vertical, Layout.footerVertical)
+            .background(ground.color.padding(.top, -Layout.ruleCover))
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(ground.color)
+            .textCase(nil)
     }
 }
 
@@ -222,7 +259,7 @@ private struct RowModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .listRowInsets(Layout.rowInsets)
+            .listRowInsets(look == .full ? EdgeInsets() : Layout.rowInsets)
             .environment(\.washReachesRow, true)
             .listRowBackground(background)
             // Rules between ruled rows only: the system's separator under a ruled row, from the text edge (the
@@ -273,6 +310,8 @@ private struct GroupModifier: ViewModifier {
 /// `List` it spans the row's full width (`listRowInsets` of zero) and pads
 /// itself to the text edge.
 struct SectionHeader<Trailing: View>: View {
+    /// The list's own gap above a section (`tcList`): a heading in a list pads the rest of `headingAbove`; elsewhere, all of it.
+    @Environment(\.listSectionGap) private var sectionGap
     let title: String
     var branch: String?
     var worktree = false
@@ -308,7 +347,7 @@ struct SectionHeader<Trailing: View>: View {
             trailing.alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + cap / 2 }
         }
         .padding(.horizontal, Layout.textEdge)
-        .padding(.top, Layout.headingAbove)
+        .padding(.top, Layout.headingAbove - sectionGap)
         .padding(.bottom, Layout.headingBelow)
         .frame(maxWidth: .infinity, alignment: .leading)
         // Opaque: rows pass under it cleanly when it pins.
@@ -328,6 +367,8 @@ extension SectionHeader where Trailing == EmptyView {
 /// The same heading over a group on a page (Settings, a sheet, a detail):
 /// `footnote` medium in muted, sentence case, 24 pt above it, on the text edge.
 struct GroupHeader<Trailing: View>: View {
+    /// The list's own gap above a section (`tcList`): a heading in a list pads the rest of `headingAbove`; elsewhere, all of it.
+    @Environment(\.listSectionGap) private var sectionGap
     let title: String
     let trailing: Trailing
     /// The heading's cap height at the size in use: its trailing action centres on the text's line.
@@ -348,7 +389,7 @@ struct GroupHeader<Trailing: View>: View {
             trailing.alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + cap / 2 }
         }
         .padding(.horizontal, Layout.textEdge)
-        .padding(.top, Layout.headingAbove)
+        .padding(.top, Layout.headingAbove - sectionGap)
         .padding(.bottom, Layout.headingBelow)
         .listRowInsets(EdgeInsets())
         .textCase(nil)
@@ -514,4 +555,9 @@ private struct FieldModifier: ViewModifier {
                     .allowsHitTesting(false)
             }
     }
+}
+
+extension EnvironmentValues {
+    /// The gap `tcList` puts between sections; zero outside a list (a heading in a stack pads all of `headingAbove`).
+    @Entry var listSectionGap: CGFloat = 0
 }

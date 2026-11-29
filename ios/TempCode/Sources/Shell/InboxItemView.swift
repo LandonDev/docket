@@ -109,10 +109,16 @@ struct InboxItemView: View {
                 .textStep(.screen)
                 .textSelection(.enabled)
             HStack(spacing: 8) {
-                Text(status?.text ?? (item.state == .open ? "Open" : item.state.rawValue.capitalized))
-                    .foregroundStyle(status?.tone.color ?? (item.state == .open ? Tint.success : Ink.muted))
-                    .lineLimit(1)
-                    .layoutPriority(1)
+                // A failing check (a destructive state on an open item) leads with the failure mark.
+                if let status, status.tone == .destructive, item.state == .open {
+                    FailureWords(status.text, lineLimit: 1)
+                        .layoutPriority(1)
+                } else {
+                    Text(status?.text ?? (item.state == .open ? "Open" : item.state.rawValue.capitalized))
+                        .foregroundStyle(status?.tone.color ?? (item.state == .open ? Tint.success : Ink.muted))
+                        .lineLimit(1)
+                        .layoutPriority(1)
+                }
                 if isPullRequest, !head.isEmpty, !base.isEmpty {
                     // The branch names are facts in muted; the arrow between them is the quieter ink.
                     (Text(head) + Text(" → ").foregroundStyle(.tertiary) + Text(base))
@@ -229,7 +235,7 @@ private struct InboxLoadFailed: View {
     let retry: () -> Void
 
     var body: some View {
-        FailedRead(words: text, retry: { retry() }, identifier: "inbox-item-failed", insets: nil, press: "Retry")
+        FailedRead(words: text, retry: { retry() }, identifier: "inbox-item-failed", insets: nil, tint: Tint.destructiveText, press: "Retry")
     }
 }
 

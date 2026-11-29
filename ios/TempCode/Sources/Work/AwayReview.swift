@@ -210,7 +210,11 @@ struct AwayReviewSheet: View {
                 }
                 Section {
                 } footer: {
-                    Text("Away never sends a held item.").textStep(.meta)
+                    // On the column's ground, never the system's footer band (`tcFooter`).
+                    Group {
+                        Text("Away never sends a held item.").textStep(.meta)
+                    }
+                    .tcFooter()
                 }
             }
             .tcList()

@@ -112,8 +112,8 @@ struct ReaderLoading: View {
             .frame(maxWidth: ReaderMetrics.measure)
             .padding(Layout.textEdge)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            // The desktop's stage (`--stage`, the sidebar's ground) under the paper.
-            .background(Surface.sidebar)
+            // The desktop's stage (`--stage`, the sidebar's ground) under the paper, not under the bar.
+            .background(Surface.sidebar, ignoresSafeAreaEdges: .bottom)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(words ?? "Loading")
             .accessibilityValue(progress.map { Text($0, format: .percent.precision(.fractionLength(0))) } ?? Text(""))
@@ -166,13 +166,14 @@ struct PageStamp: View {
     let words: String
 
     var body: some View {
-        // Foreground words on the glass, legible in both themes (muted on glass read grey on grey in dark).
+        // Foreground words on a solid popover capsule with a hairline: glass washed out over white paper in dark.
         Text(words)
             .textStep(.meta, tint: Ink.foreground)
             .monospacedDigit()
             .padding(.horizontal, 12)
             .frame(minHeight: ReaderMetrics.stamp)
-            .tcGlass()
+            .background(Surface.popover, in: Capsule())
+            .hairlineBorder(Capsule())
             .padding(.bottom, ReaderMetrics.stampInset)
             .accessibilityIdentifier("pdf-page")
     }

@@ -357,17 +357,14 @@ struct FleetToastLine: View {
         VStack(alignment: .leading, spacing: 2) {
             switch notice {
             case .message(let message):
-                Text(message)
-                    .foregroundStyle(Tint.destructive)
+                FailureWords(message)
             case .note(let note):
                 Text(note)
             case .batch(let toast):
                 Text(toast.headline)
                     .fontWeight(.medium)
                 if let failure = toast.failureLine {
-                    Text(failure)
-                        .foregroundStyle(Tint.destructive)
-                        .lineLimit(2)
+                    FailureWords(failure, lineLimit: 2)
                 }
             }
         }

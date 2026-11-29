@@ -419,6 +419,8 @@ enum Layout {
     /// A reading measure for a list of hits at regular width (Search): a 951 pt
     /// row would run a snippet across the whole display.
     static let listMeasure: CGFloat = 720
+    /// A footer note's pad above and below its words.
+    static let footerVertical: CGFloat = 6
     /// How far a note row's ground reaches up over the rule the ruled row above it draws (`SectionNote`).
     static let ruleCover: CGFloat = 1
     /// The most a title of its own may take at the bar's leading edge (a diff's path, an agent's name): about
@@ -431,6 +433,10 @@ enum Layout {
     static let washInset: CGFloat = 8
     /// Above a section's heading, and under it to the first row.
     static let headingAbove: CGFloat = 24
+    /// How `headingAbove` is laid in a list (`tcList`): the list's gap between sections, then the heading's own
+    /// top padding for the rest. A list's opening heading has no section above it, so it sits where an opening
+    /// row's words do, and every heading after a section still has the whole 24 pt above it.
+    static let sectionGap: CGFloat = 12
     static let headingBelow: CGFloat = 8
     /// A settings row's (`PageRow`) vertical padding, and the gap between its words and its control.
     static let pageRowVertical: CGFloat = 10
@@ -459,6 +465,11 @@ enum ButtonMetrics {
     static let regularPadding: CGFloat = 16
     static let smallPadding: CGFloat = 12
     static let glyphGap: CGFloat = 6
+    /// A bar control's chosen disc (`tcChosen`), centred behind its glyph.
+    static let chosenDisc: CGFloat = 34
+    /// The words' pad above and below: under the minimum height at the default size, kept as they grow.
+    static let regularVertical: CGFloat = 10
+    static let smallVertical: CGFloat = 6
     /// The raised button's lip of light along its top inside edge.
     static let lip: CGFloat = 1
     /// A disabled button, the desktop's 50 %. A literal here: Tokens.swift is compiled into the Live Activity,

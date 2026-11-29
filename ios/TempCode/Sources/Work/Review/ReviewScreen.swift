@@ -153,8 +153,11 @@ struct ReviewScreen: View {
         } header: {
             SectionHeader("Hours")
         } footer: {
-            // The header's zero insets and the text edge's pad, so the note starts where the bands and lines do.
-            Text(WeekReview.hoursNote).textStep(.meta).padding(.horizontal, Layout.textEdge).listRowInsets(EdgeInsets())
+            // On the column's ground, never the system's footer band (`tcFooter`).
+            Group {
+                Text(WeekReview.hoursNote).textStep(.meta)
+            }
+            .tcFooter()
         }
     }
 
@@ -397,7 +400,8 @@ private struct ReviewHoursRow: View {
 }
 
 /// A shipped or slipped row: the thing's own title at the text edge, one muted detail, and at the trailing edge of the
-/// title's line the job's dot (its identity, never a mark column's), or a spinner while a settle press works.
+/// title's line the job's dot then its name, as every trailing dot on Work's screens reads (the dot first), or a spinner
+/// while a settle press works. At accessibility sizes the job goes under the detail.
 private struct ReviewRowView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     let sector: String?
@@ -425,21 +429,34 @@ private struct ReviewRowView: View {
     }
 
     private var content: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
+        let large = typeSize.isAccessibilitySize
+        return HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).textStep(.title, tint: muted ? Ink.muted : nil).lineLimit(2)
-                if let detail, !detail.isEmpty { Text(detail).textStep(.meta).lineLimit(typeSize.isAccessibilitySize ? 2 : 1) }
+                Text(title).textStep(.title, tint: muted ? Ink.muted : nil).lineLimit(large ? 4 : 2)
+                if let detail, !detail.isEmpty { Text(detail).textStep(.meta).lineLimit(large ? 3 : 1) }
+                if large, !busy { jobMark }
             }
             Spacer(minLength: 0)
             if busy {
                 ProgressView().controlSize(.small)
-            } else if job != nil {
-                SectorDot(sector: sector, size: Layout.dotSize)
+            } else if !large {
+                jobMark.fixedSize()
             }
         }
         .padding(.vertical, Layout.rowVertical)
         .frame(minHeight: Layout.rowHeight + 8)
         .contentShape(Rectangle())
+    }
+
+    /// The job's dot, then its name in the stamp step.
+    @ViewBuilder
+    private var jobMark: some View {
+        if let job {
+            HStack(alignment: .firstTextBaseline, spacing: Layout.tagGap) {
+                SectorDot(sector: sector, size: Layout.dotSize)
+                Text(job).textStep(.stamp).lineLimit(1)
+            }
+        }
     }
 }
 

@@ -135,7 +135,7 @@ private struct PlayRunSheet: View {
                         TextField("Paste or type what it works from", text: $text, axis: .vertical)
                             .lineLimit(3...8)
                             .focused($typing)
-                            .tcField()
+                            .tcField(focused: typing)
                             .tcRow()
                             .accessibilityIdentifier("play-text")
                     } header: {

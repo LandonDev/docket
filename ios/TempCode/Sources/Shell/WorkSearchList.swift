@@ -160,23 +160,25 @@ struct WorkHitRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(hit.title.isEmpty ? "Untitled" : hit.title)
                     .textStep(.title)
-                    .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                 if let fact, !fact.isEmpty {
+                    // A fact (a folder, the matched words): `Ink.muted` named outright, 4.5:1.
                     Text(MatchEmphasis.attributed(fact, matches: MatchRanges.ranges(in: fact, query: query), step: .meta))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
+                        .foregroundStyle(Ink.muted)
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                         .multilineTextAlignment(.leading)
+                }
+                // At accessibility sizes the job's dot and name take their own line under the title, whole.
+                if typeSize.isAccessibilitySize, !opening, let place {
+                    job(place)
                 }
             }
             Spacer(minLength: 8)
             if opening {
                 ProgressView().controlSize(.small)
-            } else if let place {
-                HStack(spacing: Layout.tagGap) {
-                    SectorDot(sector: place.sector)
-                    Text(place.name).textStep(.stamp).lineLimit(1)
-                }
-                .layoutPriority(-1)
+            } else if !typeSize.isAccessibilitySize, let place {
+                job(place)
+                    .layoutPriority(-1)
             }
         }
         .padding(.vertical, 8)
@@ -185,6 +187,16 @@ struct WorkHitRow: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([place?.name, hit.title, fact].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", "))
         .accessibilityValue(opening ? "Opening" : "")
+    }
+
+    /// The job a hit belongs to: its sector's dot beside its name.
+    private func job(_ place: (name: String, sector: String?)) -> some View {
+        HStack(spacing: Layout.tagGap) {
+            SectorDot(sector: place.sector)
+            Text(place.name)
+                .textStep(.stamp)
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+        }
     }
 
     /// One glyph a kind, the same as the place it opens in where there is one; a held thing is the Outbox's mark.

@@ -217,6 +217,8 @@ private struct ClashPage: View {
 /// drive allows). Send asks the owner's check, then goes once through the press record; a reply that never came
 /// says so and keeps Send off.
 private struct ClashAnswerSheet: View {
+    /// The field being typed in: its edge takes the accent (`tcField(focused:)`).
+    @FocusState private var focus: String?
     @Environment(\.dismiss) private var dismiss
     let client: EnvironmentClient
     let clash: ClashPhoneRow
@@ -240,7 +242,11 @@ private struct ClashAnswerSheet: View {
                     .padding(.vertical, Layout.rowVertical)
                     .tcRow()
                 } footer: {
-                    Text(step.way.words).textStep(.meta)
+                    // On the column's ground, never the system's footer band (`tcFooter`).
+                    Group {
+                        Text(step.way.words).textStep(.meta)
+                    }
+                    .tcFooter()
                 }
                 if step.way == .propose {
                     Section {
@@ -253,9 +259,14 @@ private struct ClashAnswerSheet: View {
                 Section {
                     TextField(step.way == .decline ? "Note to the organizer" : "Note", text: $note, axis: .vertical)
                         .lineLimit(2...6)
-                        .workFieldRow()
+                        .focused($focus, equals: "note")
+                        .workFieldRow(focused: focus == "note")
                 } footer: {
-                    if let line { Text(line).textStep(.meta, tint: Tint.destructiveText) }
+                    // On the column's ground, never the system's footer band (`tcFooter`).
+                    Group {
+                        if let line { Text(line).textStep(.meta, tint: Tint.destructiveText) }
+                    }
+                    .tcFooter()
                 }
             }
             .tcList()

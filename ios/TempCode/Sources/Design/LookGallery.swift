@@ -36,6 +36,12 @@ struct LookGallery: View {
                             ToolbarItem(placement: .topBarTrailing) {
                                 Button("Flag", icon: .flagCheckered) {}
                             }
+                            // A bar control that chose the current view: the chosen disc behind its glyph.
+                            ToolbarItem(placement: .topBarTrailing) {
+                                Button("Waiting on", icon: .hourglass) {}
+                                    .labelStyle(.iconOnly)
+                                    .tcChosen(true)
+                            }
                             // A text button that cannot act: it must draw at the disabled step (taste round 3).
                             ToolbarItem(placement: .topBarTrailing) {
                                 Button("Save") {}
@@ -93,7 +99,7 @@ private struct SystemPage: View {
                 .tcRow(.ruled)
                 TextField("Field", text: $text)
                     .focused($focused)
-                    .tcField()
+                    .tcField(focused: focused)
                     .accessibilityIdentifier("look-field")
                     .tcRow()
                 Picker("Menu", selection: $choice) {
@@ -330,6 +336,7 @@ private struct RowsPage: View {
 private struct LookRow: View {
     let title: String
     let pressed: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         PressFeedback(pressed: pressed) {
@@ -338,14 +345,17 @@ private struct LookRow: View {
                 TypeGlyph(type: .chat)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).textStep(.title)
-                    // Two facts, parted by the gap, each wrapping as one: never joined with a dot.
-                    HStack(alignment: .firstTextBaseline, spacing: Layout.tagGap) {
-                        Text("claude-fable-5").textStep(.meta).fixedSize(horizontal: false, vertical: true)
-                        Text("3 of 7").textStep(.meta).fixedSize(horizontal: false, vertical: true)
+                    // The thread row's own second line: two facts parted by the gap, stacking whole at an
+                    // accessibility size, never joined with a dot.
+                    ThreadRowSecondLine(line: .detail("3 of 7"), model: "claude-fable-5")
+                    if typeSize.isAccessibilitySize {
+                        Text("2m").textStep(.stamp)
                     }
                 }
-                Spacer(minLength: Layout.rowGap)
-                Text("2m").textStep(.stamp)
+                if !typeSize.isAccessibilitySize {
+                    Spacer(minLength: Layout.rowGap)
+                    Text("2m").textStep(.stamp)
+                }
             }
             .padding(.vertical, Layout.rowVertical)
             .frame(minHeight: Layout.rowHeight)

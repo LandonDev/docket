@@ -29,6 +29,19 @@ enum DigestHosts {
 struct DigestScreen: View {
     /// Its id among the lists on screen: a notice of Work's shows no banner while it is.
     static let listId = "digest"
+
+    /// The tells that say something failed: a routine, a held send, a timed mail that did not go, the Windows VM.
+    static let failureKinds: Set<String> = ["routines.failed", "outbox.failed", "mail.missed", "winvm.failed"]
+
+    static func failed(_ row: TellRow) -> Bool { failureKinds.contains(row.kind) }
+
+    /// The title on screen. A held send that did not go is told as "Not sent: <the act>"; the failure mark says
+    /// "Not sent", so the row names the act alone. VoiceOver keeps the whole title (`DigestModel.spoken`).
+    static func title(_ row: TellRow) -> String {
+        let prefix = "Not sent: "
+        guard row.kind == "outbox.failed", row.title.hasPrefix(prefix) else { return row.title }
+        return String(row.title.dropFirst(prefix.count))
+    }
     static let glyph = Icon.newspaper.rawValue
 
     @Environment(AppModel.self) private var model
@@ -152,11 +165,18 @@ private struct DigestRow: View {
 
     // The time and the job's dot sit on the title's first line; the detail under it runs the row's whole width.
     private var content: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
+        let failed = DigestScreen.failed(row)
+        return HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
+            // A failure leads with the desktop's failure mark; its cause reads red under the title.
+            if failed {
+                Glyph(.exclamationmarkCircle)
+                    .foregroundStyle(Tint.destructive)
+                    .accessibilityHidden(true)
+            }
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline) {
                     // The list is the record, and for a row with no screen to open the only place its words show: never cut.
-                    Text(row.title)
+                    Text(DigestScreen.title(row))
                         .textStep(.title, weight: .medium)
                     Spacer(minLength: 8)
                     HStack(alignment: .firstTextBaseline, spacing: Layout.tagGap) {
@@ -169,7 +189,7 @@ private struct DigestRow: View {
                 }
                 if let detail = row.detail, !detail.isEmpty {
                     Text(detail)
-                        .textStep(.meta)
+                        .textStep(.meta, tint: failed ? Tint.destructiveText : nil)
                 }
             }
         }
