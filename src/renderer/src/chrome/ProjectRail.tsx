@@ -428,6 +428,8 @@ export function ProjectRail({
     const projectKey = labelKey(path);
     // With Work on, a code workspace links to a LifeOS sector from its own menu; a Work workspace's is set when it is made.
     const sector = workOn && !workRows.some((row) => row.paths.some((p) => sameProjectPath(p, path))) ? (workRailPort.get()?.sectorRows(path) ?? []) : [];
+    // With Work on, a code workspace and a job link to each other from their own menus (docs/agents/workspace-links.md).
+    const linkTo = workOn ? (workRailPort.get()?.linkRows?.(path) ?? []) : [];
     // With the row's host away its verbs are held, the host's state their reason; the look and the order stay his.
     const held = hostsHeld(rowOf(path)?.hosts ?? []);
     // A key that may only read (D5): the host verbs are not drawn at all, the window's own rows stay.
@@ -436,7 +438,7 @@ export function ProjectRail({
     const keyRows = (rows: MenuRow[]): MenuRow[] => (mayWrite ? rows : tidy(rows.filter((row) => row.kind !== "item" || KEEP_WHEN_AWAY.has(row.id))));
     const rows = groupMenuRows({
       actions: false,
-      extra: sector.concat(heldRows(keyRows(projectMenuExtraItems(
+      extra: sector.concat(linkTo, heldRows(keyRows(projectMenuExtraItems(
         pinnedPaths.some((pinned) => (rowOf(path)?.paths ?? [path]).some((p) => sameProjectPath(pinned, p))),
         Boolean(onRemoveProject),
         batchCounts(sessionStore.metas(), { catalog: workspaceStore.getSnapshot(), lastSeen: loadLastSeen(), floor: seenFloor(), scope: projectScope(path, projectKey) }),

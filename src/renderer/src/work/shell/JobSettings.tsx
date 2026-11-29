@@ -38,6 +38,7 @@ import type { WinvmState } from "@shared/contract-work-winvm";
 import { LifeosLine } from "../connections/LifeosLine";
 import { desktopRows, hostDesktops, hostIdOfLink, linkSector, localHostId, sectorName, SECTORS, setWorkspaceSettings, workspaceSettings } from "./actions";
 import { useLifeosQuery, useLifeosSession, useLifeosStatus } from "./lifeos";
+import { CodeJobsSection, JobCodeSection } from "../links/LinkSections";
 
 /**
  * A job's page and a code workspace's job (docs/agents/settings.md "The pages: jobs, workspaces, Archive"). Settings
@@ -150,6 +151,7 @@ export function JobPage({ workspace }: { workspace: WorkspaceMeta }) {
       )}
       {job.error ? null : ready ? (
         <>
+          <JobCodeSection workspace={workspace} />
           <SettingSection of="job.threads">
             <StartSetRow id="job.threads" workspace={workspace} whose="job" may={mayDefaults} />
           </SettingSection>
@@ -169,6 +171,9 @@ function JobShapes({ workspace, mayDefaults }: { workspace: WorkspaceMeta; mayDe
   const mayVoice = useLinkMay(workspace.environmentId, "work.workspace.set");
   return (
     <>
+      <SettingSection of="job.code">
+        <PageRowsSkeleton rows={1} />
+      </SettingSection>
       <SettingSection of="job.threads">
         <PageRowsSkeleton rows={[{ description: true, control: mayDefaults ? "button" : "none" }]} />
       </SettingSection>
@@ -389,7 +394,12 @@ export function CodeWorkspaceSector({ workspaceId }: { workspaceId: string }) {
   const workspace = useWorkspaces().find((w) => w.id === workspaceId);
   const on = useWorkHosts();
   if (!workspace || workspace.kind === "work" || !on.has(workspace.environmentId)) return null;
-  return <ItsJob workspace={workspace} />;
+  // Its jobs come from its links; with none, its own sector row stands under the heading (docs/agents/workspace-links.md).
+  return (
+    <CodeJobsSection workspace={workspace}>
+      <ItsJob workspace={workspace} />
+    </CodeJobsSection>
+  );
 }
 
 function ItsJob({ workspace }: { workspace: WorkspaceMeta }) {
@@ -406,16 +416,16 @@ function ItsJob({ workspace }: { workspace: WorkspaceMeta }) {
   const media = <SectorDot sector={(picked === null ? sector : picked === "none" ? null : picked) ?? null} />;
   if (!mayLink) {
     return (
-      <SettingSection of="ws.job">
+      <>
         <SettingRow id="ws.job" media={media} description={sector ? sectorName(sector, labels) : "None"} />
         <ManagedLine computer={computer.name} />
-      </SettingSection>
+      </>
     );
   }
   const connected = status?.lifeos.state === "connected";
   const key = sector ? keyLine(status?.keys.find((k) => k.workspaceId === workspace.id), computer.name) : null;
   return (
-    <SettingSection of="ws.job">
+    <>
       {connected || sector ? (
         <SettingRow id="ws.job" media={media} saved={saved} description={key && !key.failed ? key.line : "Its threads can read and draft in that job"} error={key?.failed ? key.line : undefined}>
           <ChoiceSelect
@@ -432,6 +442,6 @@ function ItsJob({ workspace }: { workspace: WorkspaceMeta }) {
       ) : (
         <LifeosLine session={session} waiting={<PageRowsSkeleton rows={[{ description: true, media: true, control: "select" }]} />} />
       )}
-    </SettingSection>
+    </>
   );
 }

@@ -58,7 +58,7 @@ export function CodeThreadDialog({ task, sector, onStart, onClose }: { task: Pic
 }
 
 /** The rail's code rows, joined across hosts, in its order. */
-function useCodeWorkspaces(): CodeWorkspace[] {
+export function useCodeWorkspaces(): CodeWorkspace[] {
   const recents = useRailRecents();
   const { workspaces, projects } = useWorkspaceCatalog();
   const workHosts = useWorkHosts();

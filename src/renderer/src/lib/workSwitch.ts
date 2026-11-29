@@ -163,6 +163,8 @@ export function useOutboxWaiting(): number {
 export interface WorkRailPort {
   addRows(): MenuRow[];
   sectorRows(workspacePath: string): MenuRow[];
+  /** A code workspace's or a job's Link to… (docs/agents/workspace-links.md); none where the window may not link. */
+  linkRows?(workspacePath: string): MenuRow[];
   pick(action: string, workspacePath: string | null): void;
   /** Hears each change to the rows, so an open menu reads them again. */
   subscribe?(listener: () => void): () => void;

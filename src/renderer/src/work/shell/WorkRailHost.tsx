@@ -3,7 +3,8 @@ import { retryLink } from "./linkRetry";
 import { useLayoutEffect, useMemo, useState, type FormEvent } from "react";
 import type { SectorKey } from "@shared/work";
 import type { LifeosStateName, LifeosStatus } from "@shared/contract-work-lifeos";
-import { LogIn } from "../../chrome/icons";
+import { Link, LogIn } from "../../chrome/icons";
+import { LinkPickerFor } from "../links/LinkSections";
 import type { MenuIcon, MenuRow } from "../../chrome/menuRows";
 import { SectorDot } from "../../chrome/WorkspaceGlyph";
 import { ModalBody, ModalPanel, useClosingDialog } from "../../chrome/Modal";
@@ -195,6 +196,8 @@ export function WorkRailHost({ onOpenWorkspace }: { onOpenWorkspace: (path: stri
   );
   const workspaces = useWorkspaces();
   const [naming, setNaming] = useState(false);
+  // Link to… from a row's menu: the picker for that workspace (work/links/LinkSections.tsx).
+  const [linking, setLinking] = useState<WorkspaceMeta | null>(null);
   // The + menu's Retry is out: its row spins in the open menu until the host's answer replaces it.
   const [retrying, setRetrying] = useState(false);
 
@@ -213,7 +216,16 @@ export function WorkRailHost({ onOpenWorkspace }: { onOpenWorkspace: (path: stri
         const there = workspace.environmentId === home ? hostState : null;
         return sectorMenuRows(workspace.sector, there ?? "connected", names, order);
       },
+      linkRows(path) {
+        const workspace = workspaceAt(path);
+        return workspace && hosts.has(workspace.environmentId) && mayLinkFrom(workspace, workspaces) ? [{ kind: "item", id: LINK_TO, label: "Link to…", icon: Link }] : [];
+      },
       pick(action, path) {
+        if (action === LINK_TO) {
+          const workspace = workspaceAt(path);
+          if (workspace) setLinking(workspace);
+          return;
+        }
         if (action === "work:signin" || action === "work:code") return setSigningIn(true);
         if (action === "work:settings") return openWorkSettings();
         if (action === "work:retry") {
@@ -255,6 +267,7 @@ export function WorkRailHost({ onOpenWorkspace }: { onOpenWorkspace: (path: stri
       {/* Where he was in each Work workspace: written as he moves, opened again after a launch (work/shell/ReturnHost.tsx). */}
       <ReturnHost />
       {signingIn && home ? <SignInFor environmentId={home} onClose={() => setSigningIn(false)} /> : null}
+      {linking ? <LinkPickerFor workspace={linking} onClose={() => setLinking(null)} /> : null}
       {naming && home ? (
         <NameWorkspaceDialog
           environmentId={home}
@@ -268,6 +281,14 @@ export function WorkRailHost({ onOpenWorkspace }: { onOpenWorkspace: (path: stri
       ) : null}
     </>
   );
+}
+
+const LINK_TO = "work:linkTo";
+
+/** Whether this window may link a workspace from its menu: a job on its own computer, a code workspace on any job's. */
+export function mayLinkFrom(workspace: Pick<WorkspaceMeta, "kind" | "environmentId">, workspaces: readonly Pick<WorkspaceMeta, "kind" | "environmentId">[]): boolean {
+  if (workspace.kind === "work") return linkMay(workspace.environmentId, "work.links.set");
+  return workspaces.some((w) => w.kind === "work" && linkMay(w.environmentId, "work.links.set"));
 }
 
 /** "Without a sector…": the one thing to choose is the name. */

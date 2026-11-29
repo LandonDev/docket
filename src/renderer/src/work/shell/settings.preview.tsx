@@ -1,6 +1,6 @@
 // A preview page for `bun run ui:preview src/renderer/src/work/shell/settings.preview.tsx#WorkspacePagePreview --props '{"state":"page"}'`:
 // a Work workspace's settings page, over two computers that answer from made-up settings. States: `page` (its
-// sector, where it runs with computer use on each desktop and the Windows VM, its house rules, Waiting on), `failed`
+// sector, where it runs with computer use on each desktop and the Windows VM, its linked code workspaces, its house rules, Waiting on), `failed`
 // (its settings did not load: Retry), `given` (opened from a computer whose key cannot change it: one line in
 // the switches' place), and `signedout` (the box signed out of LifeOS after Waiting on read its days: the sector's key
 // waits on the box's sign-in, and the days' row is down, the switch kept). Rendered by nothing in the app.
@@ -28,6 +28,13 @@ const ANSWERS: Record<string, unknown> = {
   "work.rules.voice": { on: true, count: 48, since: Date.now() - 36 * 86_400_000, from: ["dana.lee@example.edu"] },
   "work.mail.waiting": { days: 4, routine: false },
   "defaults.get": { defaults: { provider: "claude", model: "", reasoning: "high", permission: "edits" }, overridden: false },
+  // Two code workspaces linked to the job: one here, one on the Mac (docs/agents/workspace-links.md).
+  "work.links.list": {
+    links: [
+      { id: "l1", workHost: "env_box", workWorkspaceId: JOB.id, workName: JOB.name, workSector: "purdue", codeHost: "env_box", codeWorkspaceId: "site", codeLinkId: null, codeName: "esports-site", madeAt: 1 },
+      { id: "l2", workHost: "env_box", workWorkspaceId: JOB.id, workName: JOB.name, workSector: "purdue", codeHost: "mac", codeWorkspaceId: "bracket", codeLinkId: null, codeName: "bracket-bot", madeAt: 2 },
+    ],
+  },
 };
 
 let ready = false;

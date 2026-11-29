@@ -267,6 +267,7 @@ export const SETTINGS_MAP: readonly SettingEntry[] = [
   e("job.computers", "job", "Computers its threads may use", "Computers its threads may use", "workspace", "ws", ["A Work workspace › Where it runs › Computer use"], "list"),
   e("job.vm", "job", "Computers its threads may use", "Windows VM", "workspace", "ws", ["A Work workspace › Where it runs › Computer use on the Windows VM"]),
   e("job.copy", "job", "Computers its threads may use", "Copy Teams files to {computer}", "workspace", "host", ["A Work workspace › Where it runs › Copy Teams files"]),
+  e("job.code", "job", "Linked code workspaces", "Linked code workspaces", "workspace", "host", [], "list"),
   e("job.threads", "job", "New threads", "Model and access", "workspace", "box", ["A Work workspace › New threads", "The rail's Thread defaults dialog"], "open"),
   e("job.rules", "job", "Rules", "Rules", "workspace", "host", ["A Work workspace › House rules"], "list"),
   e("job.proposed", "job", "Proposed", "Proposed", "workspace", "host", ["A Work workspace › Proposed"], "list"),
@@ -284,7 +285,7 @@ export const SETTINGS_MAP: readonly SettingEntry[] = [
   e("ws.command", "workspace", "Build", "Command", "workspace", "host", ["A workspace › Build › Command"]),
   e("ws.makes", "workspace", "Build", "What it makes", "workspace", "host", ["A workspace › Build › Outputs"]),
   e("ws.agents", "workspace", "Subagents", "Rules for its agents", "workspace", "box", ["A workspace › Conduct", "A workspace › Subagent models", "A workspace › Routing"], "open"),
-  e("ws.job", "workspace", "Its job", "Job", "workspace", "ws", ["A workspace › LifeOS › Sector"]),
+  e("ws.job", "workspace", "Jobs", "Job", "workspace", "ws", ["A workspace › LifeOS › Sector", "A workspace › Its job"]),
   e("ws.projects", "workspace", "Projects", "Projects", "workspace", "ws", ["A workspace › Projects"], "list"),
 
   // ── Archive ──────────────────────────────────────────────────────────
