@@ -641,7 +641,8 @@ describe("Sharing", () => {
     // A change he has not saved: making a link must not save it for him.
     fireEvent.change(within(root).getByLabelText("Name"), { target: { value: "Fall LAN" } });
     fireEvent.click(within(root.querySelector("[data-project-sharing]") as HTMLElement).getByRole("button", { name: "Share" }));
-    fireEvent.change(await screen.findByPlaceholderText("Name"), { target: { value: "Dana Lee" } });
+    // The sheet waits as its own form at rest, unseen and inert: type in the field once it is live.
+    fireEvent.change(await screen.findByRole("textbox", { name: "For" }), { target: { value: "Dana Lee" } });
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Create link" }));
     });

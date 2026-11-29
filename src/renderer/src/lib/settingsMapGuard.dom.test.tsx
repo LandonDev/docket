@@ -14,11 +14,12 @@ afterEach(cleanup);
 /**
  * What a drawn page says against the map (docs/agents/settings.md "The map"). Every row is a `SettingRow` on its own
  * page (or one that only shows another page's setting), or a row of a section the map lists as a list; the strays
- * are rows the map does not know.
+ * are rows the map does not know. Bones are a sample of the page, unseen and inert: their rows are no settings.
  */
 export function rowsOffMap(root: ParentNode, page: SettingPage): string[] {
   const strays: string[] = [];
   for (const row of root.querySelectorAll<HTMLElement>("[data-slot=page-row]")) {
+    if (row.closest("[skullet-loading]")) continue;
     const id = row.getAttribute("data-setting");
     const words = row.querySelector("[data-slot=item-title]")?.textContent ?? row.textContent ?? "";
     if (id) {
