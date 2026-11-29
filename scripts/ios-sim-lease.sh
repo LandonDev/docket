@@ -1,14 +1,17 @@
 #!/bin/bash
-# One simulator build or proof at a time on a Mac, across every thread that runs them.
+# One run at a time on a simulator: a build's own proofs follow one another on its device.
+# Two builds on two simulators never wait for each other: the lease is keyed by the simulator.
 #
 #   scripts/ios-sim-lease.sh [--wait SECONDS] [--erase] <who> -- <command> [args…]
 #   scripts/ios-sim-lease.sh --status
 #
-# The lease is a directory, /tmp/docket-sim.lease (TC_SIM_LEASE moves it; the tests do).
-# `mkdir` takes it, the `owner` file inside says who holds it and since when, and removing
+# The lease is a directory, /tmp/docket-sim.<key>.lease, where <key> is TC_SIM_LEASE_KEY, else
+# the TC_SIM_UDID the run was given, else `any` (TC_SIM_LEASE names the whole path; the tests
+# do). `mkdir` takes it, the `owner` file inside says who holds it and since when, and removing
 # the directory frees it. This script is the one way to hold it: it takes the lease, runs
 # the command, and frees it when the command ends or a signal ends this script, so a build,
-# its simulator and its test server never overlap another run's.
+# its simulator and its test server never overlap another run on the same device. Give each
+# build a simulator of its own and keep to it; do not boot a pile of them.
 #
 #   <who>      a name a person can read in `--status`: the thread and the set ("phone-ui shell").
 #   --wait N   how long to wait for a held lease (default 3600 s; 0 fails at once, exit 75).
@@ -28,7 +31,7 @@
 #
 # Exit status: the command's own; 75 when the wait ran out; 2 for a bad call.
 set -u
-LEASE=${TC_SIM_LEASE:-/tmp/docket-sim.lease}
+LEASE=${TC_SIM_LEASE:-/tmp/docket-sim.${TC_SIM_LEASE_KEY:-${TC_SIM_UDID:-any}}.lease}
 POLL=${TC_SIM_LEASE_POLL:-5}
 wait_for=3600
 erase=0

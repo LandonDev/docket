@@ -778,10 +778,13 @@
   approval decided on the card, then everything archived and revoked. Never
   put a pairing link or a key in a file or a log; the scripts scrub their
   output.
-- **One simulator run at a time, and a set in one theme.**
-  `scripts/ios-sim-lease.sh <who> -- <command>` is the one way to run a build
-  or a proof on a Mac that other threads share: it takes the lease (the
-  directory `/tmp/docket-sim.lease`, an `owner` file inside naming the holder),
+- **One run at a time on a simulator, and a set in one theme.**
+  `scripts/ios-sim-lease.sh <who> -- <command>` runs a build's proofs one
+  after another on its own simulator. The lease is keyed by the simulator
+  (`TC_SIM_LEASE_KEY`, else the run's `TC_SIM_UDID`), so two builds on two
+  devices never wait for each other; keep to one simulator a build. It takes
+  the lease (the directory `/tmp/docket-sim.<key>.lease`, an `owner` file
+  inside naming the holder),
   runs the command in a group of its own, and frees the lease when the
   command or a signal ends it, shutting down the `TC_SIM_UDID` it was given
   (`--erase` wipes that device first; `--wait N` bounds the wait, exit 75;

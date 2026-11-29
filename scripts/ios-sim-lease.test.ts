@@ -98,6 +98,13 @@ describe('scripts/ios-sim-lease.sh', { timeout: 60_000 }, () => {
     expect(existsSync(lease)).toBe(false)
   })
 
+  it('keys the lease by the simulator, so two builds on two devices never wait for each other', () => {
+    const { TC_SIM_LEASE: _path, TC_SIM_LEASE_KEY: _key, TC_SIM_UDID: _udid, TC_SIM_LEASE_HELD: _held, ...base } = process.env
+    expect(run({ ...base, TC_SIM_UDID: 'AAAA-1111' }, '--status').out).toBe('free: /tmp/docket-sim.AAAA-1111.lease')
+    expect(run({ ...base, TC_SIM_UDID: 'AAAA-1111', TC_SIM_LEASE_KEY: 'phone-ui' }, '--status').out).toBe('free: /tmp/docket-sim.phone-ui.lease')
+    expect(run(base, '--status').out).toBe('free: /tmp/docket-sim.any.lease')
+  })
+
   it('refuses a call with no holder name or no command', () => {
     const { env } = seat()
     expect(run(env, '--', 'true').status).toBe(2)
