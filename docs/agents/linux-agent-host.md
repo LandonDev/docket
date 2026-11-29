@@ -265,9 +265,9 @@
   (src/shared/devServerRules.ts, which threadPorts.ts and the renderer apply
   too) and ports bound before a thread worked there
   (`bun scripts/port-sweep-dry-run.ts` prints its verdicts live); a sweep
-  every 10 s, armed at boot, ends a row the moment nothing listens or its
-  process is gone (a listener under the thread's own harness is followed as
-  a watcher's restart), one live row per port on a host, and removal
+  every 10 s, armed at boot, ends a row once nothing has listened or its
+  process has been gone for 20 s (the same server back on the port, by the
+  harness, its command line, cwd or systemd unit, is followed), one live row per port on a host, and removal
   SIGTERMs then SIGKILLs the pid. The box sends its live ports (the ledger's and the Dev
   Server button's runs) to every registered Mac (`push: 'ports'`,
   remote/portForward.ts); the Mac binds 127.0.0.1 on the same number, else

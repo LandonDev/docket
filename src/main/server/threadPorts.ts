@@ -1,3 +1,5 @@
+import { readFile, readlink } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { execFileBudgeted } from './spawnBudget'
 import { scanWinProcesses, winListeners } from './procTree'
 import type { ThreadResource } from '@shared/contract-resources'
@@ -22,12 +24,16 @@ import { announcedPorts, byPort, descendants, parseArgs, parseLsof, parsePs, par
  *    call starts (an MCP server) are the baseline and never recorded.
  *
  * While the host has live port rows (from boot: index.ts arms the poll) a
- * slower sweep (LIVE_MS) ends a row the moment nothing listens on its port
- * ("stopped listening") or its process is gone ("its process is gone"),
- * except that a listener under the thread's own harness that took the port
- * is followed (a watcher restarted the server). One live row per port on a
- * host: the ledger's unique index (db.ts thread_resources_live) collapses a
- * second detection, and a cluster listening on one port is one row.
+ * slower sweep (LIVE_MS) ends a row once nothing has listened on its port
+ * ("stopped listening") or its process has been gone ("its process is gone")
+ * for END_GRACE_MS, so a restart's gap does not tear the Mac's listener down.
+ * A row whose process is gone follows the port's new listener when it is
+ * plainly the same server: under the thread's own harness, or the same
+ * command line, working directory or systemd unit as the old process (a
+ * watcher, systemd or pm2 restarted it). A different server on the port is
+ * not followed. One live row per port on a host: the ledger's unique index
+ * (db.ts thread_resources_live) collapses a second detection, and a cluster
+ * listening on one port is one row.
  */
 
 export interface Scan {
@@ -91,6 +97,31 @@ export const POLL_MS = 2_000
 export const GRACE_MS = 10_000
 export const LIVE_MS = 10_000
 export const STALE_CALL_MS = 30 * 60_000
+/** How long a row may have nothing (or nothing of its own) listening before it ends: a supervisor's restart gap. */
+export const END_GRACE_MS = 20_000
+
+/** What marks a process as one server across restarts: its working directory and its cgroup (a systemd unit). */
+export interface ProcFacts {
+  cwd: string | null
+  cgroup: string | null
+}
+
+async function linuxFacts(pid: number): Promise<ProcFacts> {
+  const [cwd, cgroup] = await Promise.all([readlink(`/proc/${pid}/cwd`).catch(() => null), readFile(`/proc/${pid}/cgroup`, 'utf8').catch(() => '')])
+  return { cwd, cgroup: cgroup.trim() || null }
+}
+
+/** A command line with its program named by its base name (`/usr/bin/node x.mjs` and `node x.mjs` are one). */
+const sameArgs = (a: string | undefined | null, b: string | undefined | null): boolean => {
+  if (!a || !b) return false
+  const norm = (s: string) => s.trim().replace(/^\S*\//, '')
+  return norm(a) === norm(b)
+}
+
+interface Known extends ProcFacts {
+  pid: number
+  args: string | null
+}
 
 interface Active {
   /** Shell calls running now, oldest first: callId → command text. */
@@ -110,6 +141,11 @@ export interface ThreadPortsDeps {
   scanner: SharedScanner
   /** Rows this filed (their ids): the tail tells the thread (portTail.ts `recorded`). */
   recorded?: (ids: readonly string[]) => void
+  /** A process's cwd and cgroup (Linux /proc by default; elsewhere none, and only the command line is compared). */
+  procFacts?: (pid: number) => Promise<ProcFacts>
+  /** This app's own cgroup and the home folder: never a sign of one server. */
+  ownCgroup?: string | null
+  home?: string
   now?: () => number
   log?: (line: string) => void
 }
@@ -122,10 +158,19 @@ export class ThreadPorts {
   private lastLive = 0
   private ticking: Promise<void> | null = null
   private readonly endListeners = new Set<(sessionId: string, callId: string) => void>()
+  /** Row id → what its live process looked like, kept while it lives: what a restart is matched against. */
+  private readonly known = new Map<string, Known>()
+  /** Row id → when it was first seen with nothing of its own listening. */
+  private readonly missing = new Map<string, number>()
+  private readonly procFacts: (pid: number) => Promise<ProcFacts>
+  private ownCgroup: Promise<string | null>
 
   constructor(private readonly deps: ThreadPortsDeps) {
     this.now = deps.now ?? Date.now
     this.log = deps.log ?? ((line) => console.log(`[ports] ${line}`))
+    const linux = process.platform === 'linux'
+    this.procFacts = deps.procFacts ?? (linux ? linuxFacts : async () => ({ cwd: null, cgroup: null }))
+    this.ownCgroup = deps.ownCgroup !== undefined ? Promise.resolve(deps.ownCgroup) : linux ? linuxFacts(process.pid).then((f) => f.cgroup) : Promise.resolve(null)
   }
 
   /** A shell call ended (after its ports were settled). */
@@ -307,26 +352,64 @@ export class ThreadPorts {
     this.lastLive = now
     const ports = new Map<number, Listener[]>()
     for (const l of scan.listeners) ports.set(l.port, [...(ports.get(l.port) ?? []), l])
+    const ids = new Set(rows.map((r) => r.id))
+    for (const map of [this.known, this.missing]) for (const id of map.keys()) if (!ids.has(id)) map.delete(id)
     for (const r of rows) {
       const port = Number(r.identifier)
-      const on = ports.get(port)
-      if (!on?.length) {
-        this.deps.resources.ended(this.deps.environmentId, 'port', r.identifier, 'stopped listening')
-        this.log(`port ${r.identifier} stopped listening`)
+      const on = ports.get(port) ?? []
+      if (on.length && (!r.pid || on.some((l) => l.pid === r.pid) || scan.parents.has(r.pid))) {
+        this.missing.delete(r.id)
+        if (r.pid) await this.remember(r.id, r.pid, scan)
         continue
       }
-      if (!r.pid || on.some((l) => l.pid === r.pid) || scan.parents.has(r.pid)) continue
-      // The row's process is gone. A listener under the thread's own harness took the port (a watcher's restart): the row follows it; anyone else's is not this server.
-      const harness = this.deps.harnessPid(r.sessionId)
-      const own = harness ? this.under(scan, harness).find((l) => l.port === port) : undefined
-      if (own) {
-        this.deps.resources.setPid(r.id, own.pid)
-        this.log(`port ${r.identifier}: pid ${r.pid} is gone, following ${own.pid}`)
-      } else {
-        this.deps.resources.ended(this.deps.environmentId, 'port', r.identifier, 'its process is gone')
-        this.log(`port ${r.identifier}: pid ${r.pid} is gone`)
+      // The row's process is gone (or nothing listens): the same server back on the port is followed.
+      const next = on.length ? await this.sameServer(r, on, scan) : undefined
+      if (next) {
+        this.deps.resources.setPid(r.id, next.pid)
+        this.missing.delete(r.id)
+        await this.remember(r.id, next.pid, scan)
+        this.log(`port ${r.identifier}: pid ${r.pid} is gone, following ${next.pid}`)
+        continue
       }
+      const since = this.missing.get(r.id) ?? now
+      this.missing.set(r.id, since)
+      if (now - since < END_GRACE_MS) continue
+      const note = on.length ? 'its process is gone' : 'stopped listening'
+      this.deps.resources.ended(this.deps.environmentId, 'port', r.identifier, note)
+      this.missing.delete(r.id)
+      this.known.delete(r.id)
+      this.log(`port ${r.identifier}: ${note}`)
     }
+  }
+
+  /** Note what a row's live process looks like, once per pid. */
+  private async remember(id: string, pid: number, scan: Scan): Promise<void> {
+    if (this.known.get(id)?.pid === pid) return
+    this.known.set(id, { pid, args: scan.args?.get(pid) ?? null, ...(await this.procFacts(pid)) })
+  }
+
+  /**
+   * The listener on a row's port that is plainly the row's server back
+   * after a restart: under the thread's own harness, or the same command
+   * line, working directory (not / or home) or cgroup (not this app's own)
+   * as the row's old process. Anyone else's is not this server.
+   */
+  private async sameServer(r: ThreadResource, on: Listener[], scan: Scan): Promise<Listener | undefined> {
+    const harness = this.deps.harnessPid(r.sessionId)
+    const tree = harness ? descendants(scan.parents, [harness]) : null
+    const own = on.find((l) => tree?.has(l.pid))
+    if (own) return own
+    const old = this.known.get(r.id)
+    if (!old) return undefined
+    const home = this.deps.home ?? homedir()
+    const ownCgroup = await this.ownCgroup
+    for (const l of on) {
+      if (sameArgs(old.args, scan.args?.get(l.pid))) return l
+      const facts = await this.procFacts(l.pid)
+      if (old.cwd && facts.cwd === old.cwd && old.cwd !== '/' && old.cwd !== home) return l
+      if (old.cgroup && facts.cgroup === old.cgroup && old.cgroup !== ownCgroup) return l
+    }
+    return undefined
   }
 
   close(): void {

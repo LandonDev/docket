@@ -2186,10 +2186,15 @@ no SSH key, no DNS, nothing public, and the box dials only its own loopback.
   for 10 s after the last one. Listeners under the harness when its first
   call starts (an MCP server) are the baseline and never recorded. While
   the host has live port rows a sweep every 10 s, armed at boot, ends a row
-  the moment nothing listens on its port ("stopped listening") or its
-  process is gone ("its process is gone"); a listener under the thread's own
-  harness that took the port (a watcher's restart) moves the row to the new
-  pid instead. One live row per port on a host (the ledger's unique index):
+  once nothing has listened on its port ("stopped listening") or its
+  process has been gone ("its process is gone") for 20 s, so a restart's
+  gap leaves the Mac's listener alone. A row whose process is gone moves to
+  the port's new listener when it is plainly the same server: under the
+  thread's own harness (a watcher's restart), or the same command line,
+  working directory (not / or home) or cgroup (a systemd unit, never the
+  app's own) as the old process, which the sweep notes while it lives
+  (systemd, pm2 or a watcher outside the harness restarting it). A
+  different server on the port is not followed. One live row per port on a host (the ledger's unique index):
   a second detection and a cluster listening on one port make no second
   row. The `ports` push to the Mac is the live rows alone, so a forward
   closes with its row. Removal (Stop in the panel, or archiving

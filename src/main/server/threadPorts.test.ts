@@ -3,7 +3,7 @@ import type { EventRow, SessionMeta } from '@shared/events'
 import { openDb } from './db'
 import { ThreadResources } from './threadResources'
 import { childBudget, onBudgetedSpawn } from './spawnBudget'
-import { LIVE_MS, scanHost, SharedScanner, ThreadPorts, type Scan } from './threadPorts'
+import { END_GRACE_MS, LIVE_MS, scanHost, SharedScanner, ThreadPorts, type Scan } from './threadPorts'
 import type { Listener } from './threadPortsParse'
 import { removeResource, type ResourceRunner } from './threadResourcesRemove'
 
@@ -21,6 +21,7 @@ describe('ThreadPorts', () => {
   let listeners: Listener[]
   let parents: Map<number, number>
   let args: Map<number, string>
+  let facts: Map<number, { cwd: string | null; cgroup: string | null }>
   let now: number
   beforeEach(() => {
     db = openDb(':memory:')
@@ -34,9 +35,10 @@ describe('ThreadPorts', () => {
     ]
     parents = new Map([[1, 0], [HARNESS, 1], [150, HARNESS]])
     args = new Map()
+    facts = new Map()
     const scanner = new SharedScanner(async (): Promise<Scan> => ({ listeners: [...listeners], parents: new Map(parents), args: new Map(args) }), () => now)
     recordedIds = []
-    ports = new ThreadPorts({ recorded: (ids) => recordedIds.push(...ids), resources: ledger, environmentId: ME, harnessPid: (id) => (id === 'child' || id === 'root' ? HARNESS : null), scanner, now: () => now, log: () => {} })
+    ports = new ThreadPorts({ recorded: (ids) => recordedIds.push(...ids), resources: ledger, environmentId: ME, harnessPid: (id) => (id === 'child' || id === 'root' ? HARNESS : null), scanner, procFacts: async (pid) => facts.get(pid) ?? { cwd: null, cgroup: null }, ownCgroup: '0::/agents.slice/docket.service', home: '/srv/agents/home', now: () => now, log: () => {} })
   })
   afterEach(() => {
     ports.close()
@@ -159,7 +161,7 @@ describe('ThreadPorts', () => {
     expect(ledger.listAll({ kind: 'port' }).map((r) => r.identifier)).toEqual(['5174'])
   })
 
-  it('ends a port that stopped listening on the first sweep, and follows a restart under the harness', async () => {
+  it('ends a port that stopped listening once the grace is out, and follows a restart under the harness', async () => {
     call('root', 'c1', 'bun run dev')
     await flush()
     spawnServer(5173, 201)
@@ -171,6 +173,9 @@ describe('ThreadPorts', () => {
     parents.delete(210)
     spawnServer(5173, 202)
     now += GRACE_PAST
+    await ports.tick()
+    expect(ledger.listAll({ kind: 'port' }).map((r) => [r.identifier, r.pid])).toEqual([['5173', 202], ['5180', 210]])
+    now += END_GRACE_MS
     await ports.tick()
     expect(ledger.listAll({ kind: 'port' }).map((r) => [r.identifier, r.pid])).toEqual([['5173', 202]])
     expect(ledger.list('root', true).find((r) => r.identifier === '5180')?.note).toBe('stopped listening')
@@ -186,13 +191,18 @@ describe('ThreadPorts', () => {
     parents.delete(201)
     parents.set(900, 1)
     listeners.push({ port: 5173, pid: 900, address: '*', command: 'python' })
+    args.set(900, 'python -m http.server 5173')
+    facts.set(900, { cwd: '/tmp', cgroup: '0::/agents.slice/docket.service' })
     now += GRACE_PAST
+    await ports.tick()
+    expect(ledger.listAll({ kind: 'port' })).toHaveLength(1)
+    now += END_GRACE_MS
     await ports.tick()
     expect(ledger.listAll({ kind: 'port' })).toEqual([])
     expect(ledger.list('root', true).find((r) => r.identifier === '5173')?.note).toBe('its process is gone')
   })
 
-  it('a row from before a restart whose server is gone leaves on the first sweep of the poll the host arms at boot', async () => {
+  it('a row from before a restart whose server is gone leaves after the grace on the poll the host arms at boot', async () => {
     // The ledger as a restarted host finds it: a port row, pid 777 (reparented and dead), nothing listening.
     ledger.record('root', ME, { created: [{ kind: 'port', identifier: '5190', label: 'http://localhost:5190', branch: null, pid: 777, callId: 'old' }], removed: [] })
     expect(ledger.listAll({ kind: 'port' })).toHaveLength(1)
@@ -201,11 +211,64 @@ describe('ThreadPorts', () => {
       ports.arm()
       now += LIVE_MS
       await vi.advanceTimersByTimeAsync(LIVE_MS)
+      expect(ledger.listAll({ kind: 'port' })).toHaveLength(1)
+      for (let waited = 0; waited < END_GRACE_MS; waited += LIVE_MS) {
+        now += LIVE_MS
+        await vi.advanceTimersByTimeAsync(LIVE_MS)
+      }
       expect(ledger.listAll({ kind: 'port' })).toEqual([])
       expect(ledger.list('root', true)[0]?.note).toBe('stopped listening')
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('follows a supervisor restarting the same server on the port, across the gap, and never a different one', async () => {
+    // A front door on 3090 under init; systemd restarts it 8 s later with a new pid, outside the harness and in a unit of its own.
+    ledger.record('root', ME, { created: [{ kind: 'port', identifier: '3090', label: 'http://localhost:3090', branch: null, pid: 700, callId: 'c0' }], removed: [] })
+    parents.set(700, 1)
+    args.set(700, 'node front.mjs')
+    facts.set(700, { cwd: '/srv/agents/home/.unify-preview', cgroup: '0::/agents.slice/docket.service' })
+    listeners.push({ port: 3090, pid: 700, address: '*', command: 'node' })
+    now += LIVE_MS
+    await ports.tick()
+    // The gap: the old process is gone and nothing listens yet.
+    listeners = listeners.filter((l) => l.pid !== 700)
+    parents.delete(700)
+    now += LIVE_MS
+    await ports.tick()
+    expect(ledger.listAll({ kind: 'port' }).map((r) => r.pid)).toEqual([700])
+    // systemd's unit: another program path, another cgroup, the same folder.
+    parents.set(2576033, 1)
+    args.set(2576033, '/usr/bin/node /srv/agents/home/.unify-preview/front.mjs')
+    facts.set(2576033, { cwd: '/srv/agents/home/.unify-preview', cgroup: '0::/user.slice/user@1001.service/app.slice/unify-preview-front.service' })
+    listeners.push({ port: 3090, pid: 2576033, address: '*', command: 'node' })
+    now += LIVE_MS
+    await ports.tick()
+    expect(ledger.listAll({ kind: 'port' }).map((r) => r.pid)).toEqual([2576033])
+    // Restarted again by its unit, in another folder this time: the cgroup is the sign.
+    listeners = listeners.filter((l) => l.pid !== 2576033)
+    parents.delete(2576033)
+    parents.set(2576100, 1)
+    args.set(2576100, 'node server.mjs')
+    facts.set(2576100, { cwd: '/srv/agents/home/.unify-preview/next', cgroup: '0::/user.slice/user@1001.service/app.slice/unify-preview-front.service' })
+    listeners.push({ port: 3090, pid: 2576100, address: '*', command: 'node' })
+    now += LIVE_MS
+    await ports.tick()
+    expect(ledger.listAll({ kind: 'port' }).map((r) => r.pid)).toEqual([2576100])
+    // A different server takes the port: another command, folder and cgroup (the app's own, which marks nothing).
+    listeners = listeners.filter((l) => l.pid !== 2576100)
+    parents.delete(2576100)
+    parents.set(2600000, 1)
+    args.set(2600000, 'python -m http.server 3090')
+    facts.set(2600000, { cwd: '/srv/agents/home', cgroup: '0::/agents.slice/docket.service' })
+    listeners.push({ port: 3090, pid: 2600000, address: '*', command: 'python' })
+    now += LIVE_MS
+    await ports.tick()
+    now += END_GRACE_MS
+    await ports.tick()
+    expect(ledger.listAll({ kind: 'port' })).toEqual([])
+    expect(ledger.list('root', true)[0]?.note).toBe('its process is gone')
   })
 
   it('one live row per port on a host: a cluster listening on one port, and a second detection, make one row', async () => {
