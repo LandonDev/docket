@@ -380,7 +380,7 @@ describe('scripts/lib/ios-pad-set.sh', { timeout: 60_000 }, () => {
       expect(whole.length).toBeGreaterThan(50)
       expect(rows({ TC_PAD_ROWS: '' })).toEqual(whole)
       expect(rows({ TC_PAD_ROWS: '  ' })).toEqual(whole)
-      const r = sourced('pad_resolve && pad_picked cycle-turn && pad_picked cycle-panel && pad_picked search && echo all; pad_expect_file "$OUT.tsv"; wc -l < "$OUT.tsv"', { TC_PAD: '13l', TC_PAD_ROWS: '' })
+      const r = sourced('pad_resolve && pad_picked cycle-turn && pad_picked cycle-panel && pad_picked search && echo all; pad_expect_file "$OUT.tsv"; wc -l < "$OUT.tsv" | tr -d "[:space:]"', { TC_PAD: '13l', TC_PAD_ROWS: '' })
       expect(r.out.trim().split('\n')).toEqual(['all', String(whole.length + 6)])
     })
 
