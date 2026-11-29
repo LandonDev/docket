@@ -74,7 +74,9 @@ thread inside the fence asks it:
 - add-ons: its code workspace's managed `lifeos` row and the global rows marked for Work (`LINKED_SCOPE`,
   addons/scope.ts); `addon_add`, `addon_remove`, `skill_write`, `skill_remove` refused;
 - no Mac bridge tools and no computer use, here or carried to a Mac;
-- Away answers it as a Work thread's (`awayKindOfSession`);
+- Away treats it as a code thread: it follows the Away switch for Code on the host it runs on, for questions and
+  approvals, as his own code threads do (`awayKindOfSession` reads the scope alone; the owner's ruling, 2026-11-29).
+  Away releases no held item for it, as for any thread;
 - `merge_branch`, `report_findings`, `batch_gate`, `batch_rules` and `plan_complete` are not listed: he lands its
   branch himself;
 - in a project it runs in its own git worktree (`~/.temp-code/worktrees/link-<id>`); a project that is not a git

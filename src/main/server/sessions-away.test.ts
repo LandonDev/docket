@@ -549,6 +549,45 @@ describe('Away by kind', () => {
     expect(away.count).not.toHaveBeenCalledWith(code)
   })
 
+  /** A code thread a job's thread started across a link (docs/agents/workspace-links.md): fenced, and a code thread for Away. */
+  async function startMarked(provider: 'claude' | 'codex' = 'claude'): Promise<string> {
+    const workspaceId = registry.getProject('p1')!.workspaceId
+    const s = await registry.create({ workspaceId, threadType: 'chat', provider }, { linkFrom: { host: 'env_box', workspaceId: 'job', by: 'thread' } })
+    expect(s.linkFrom?.by).toBe('thread')
+    expect(s.scope).toBeUndefined()
+    await registry.send(s.id, 'fix the form')
+    await flush()
+    return s.id
+  }
+
+  it("Code only: a marked code thread follows Code's switch: its card allowed, its question answered", async () => {
+    const marked = await startMarked()
+    const work = await startWork()
+    running(marked)
+    running(work)
+    away.kinds = { code: true, work: false }
+    await expect(ctx(marked).requestApproval({ toolName: 'Bash', title: 'Run ls?', input: { command: 'ls' } })).resolves.toBe(true)
+    ctx(marked).emit(question('q1'))
+    await flush()
+    expect(answers.some((a) => a.sessionId === marked)).toBe(true)
+    expect(away.count).toHaveBeenCalledWith(marked)
+    // The Work thread beside it still asks him.
+    expect(away.count).not.toHaveBeenCalledWith(work)
+  })
+
+  it('Work only: a marked code thread waits for him, as an unmarked code thread does', async () => {
+    const marked = await startMarked('codex')
+    running(marked)
+    away.kinds = { code: false, work: true }
+    ctx(marked).emit(approval('m1'))
+    ctx(marked).emit(question('q1'))
+    await flush()
+    expect(approvals).toEqual([])
+    expect(answers).toEqual([])
+    expect(rows(marked).some((e) => e.type === 'question-request')).toBe(true)
+    expect(away.count).not.toHaveBeenCalledWith(marked)
+  })
+
   it('a flip of one kind tells only threads of that kind, and answers only their waiting cards', async () => {
     const code = await startThread()
     const work = await startWork()

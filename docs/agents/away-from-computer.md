@@ -24,7 +24,10 @@
 - **Each thread by its own kind.** A thread's kind is its row's scope
   (`sessions.scope`, stamped once at create: a Work workspace's thread, a
   Work Chat and anything a Work thread starts are `work`; every other thread
-  is Code; `awayKindOf` in src/shared/away.ts). Everything below asks "is
+  is Code; `awayKindOf` in src/shared/away.ts). A code thread a job's thread
+  started across a workspace link is Code here too, though it is fenced as a
+  Work thread is (`awayKindOfSession` reads the scope alone;
+  [workspace-links.md](workspace-links.md)). Everything below asks "is
   THIS thread away", its kind's switch alone: `SessionRegistry.awayFor`
   (sessions.ts), `awayNow(session)` (orchestration.ts, the spawn's
   mechanics), the Mac bridge by the calling box thread's `scope`

@@ -212,7 +212,7 @@ describe('the fence a marked code thread runs inside', () => {
     expect(claudeExtraArgs({ model: 'm' }).settings).not.toContain('disableClaudeAiConnectors')
   })
 
-  it('merge_branch, the plan and batch tools, add-on and skill changes, the Mac and Away all treat it as fenced', async () => {
+  it('merge_branch, the plan and batch tools, add-on and skill changes and the Mac treat it as fenced; Away as a code thread', async () => {
     const { workBridgeRefusal, workAddonArgs, workSkillRefusal, MARKED_ADDON_REFUSAL, MARKED_SKILL_REFUSAL } = await import('../../apptools')
     const { mayUseFarDesktop } = await import('../scope')
     const { awayKindOfSession } = await import('@shared/away')
@@ -224,7 +224,8 @@ describe('the fence a marked code thread runs inside', () => {
     expect(workAddonArgs(m, { scope: 'workspace' as const })).toBe(MARKED_ADDON_REFUSAL)
     expect(workSkillRefusal(m, workspace.id)).toBe(MARKED_SKILL_REFUSAL)
     expect(mayUseFarDesktop(m, 'mac')).toBe(false)
-    expect(awayKindOfSession(m)).toBe('work')
+    // For Away it is a code thread, as his own are (the owner's ruling, 2026-11-29)
+    expect(awayKindOfSession(m)).toBe('code')
     // his own code thread keeps all of it
     const mine = await registry.create({ threadType: 'chat', workspaceId: workspace.id })
     expect(workBridgeRefusal('app.mergeBranch', { sessionId: mine.id }, (id) => registry.get(id))).toBeNull()
