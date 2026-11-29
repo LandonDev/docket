@@ -61,7 +61,7 @@ struct MasterView: View {
                 onResume: { switchRows(.resume, BoardActions.pausedRows(rows)) },
                 onArchive: { sheet = .archive($0) }
             )
-            Hairline()
+            // No rule and no ground under the bar: the first heading's own 24 pt sit under its controls.
             List {
                 if rows.isEmpty {
                     EmptyState("No threads yet", icon: .bubbleLeft)
@@ -121,6 +121,8 @@ struct MasterView: View {
             }
             .tcList()
             .listSectionSpacing(0)
+            // A plain list adds its own top margin over the first section; the heading brings its 24.
+            .contentMargins(.top, 0, for: .scrollContent)
         }
         .tcGround()
         .task(id: client.status.transport == .open) { await client.loadBatch(sessionId) }

@@ -173,20 +173,20 @@ struct AgentStatusMark: View {
 
 // MARK: - lines
 
-/// Provider mark, role, model and effort, plus the worktree when the agent
+/// Role, model and effort, plus the worktree when the agent
 /// has one and the host when it is not the root's: one dim line in groups
 /// 8 pt apart, each led by its own glyph, all in the meta step's muted
 /// ink. No dots between them.
 struct AgentMetaLine: View {
     let agent: SessionMeta
     var branch: String?
-    /// The agent's host, drawn as its glyph when more than one host is paired.
+    /// The agent's host, drawn as its glyph; the caller passes it only when it is not the thread's own host.
     var environmentId: String?
 
     var body: some View {
         HStack(spacing: 8) {
+            // The role and the model: the model's name already says its provider.
             HStack(spacing: 4) {
-                ProviderGlyph(provider: agent.provider)
                 MetaGlyph(agent.agentType.icon, label: agent.agentType.label)
                 Text(ModelName.short(agent.model))
                 if !agent.reasoning.rawValue.isEmpty {
@@ -234,12 +234,13 @@ struct ActivityLine: View {
         return starting ? StatusWord.starting : line.text
     }
 
+    /// The row's mark carries a waiting state (the amber ring), so its line
+    /// (the command or the question) reads muted; only a failure keeps its ink.
     private var tone: Color {
         if overridden != nil || line.text.isEmpty { return Ink.muted }
         return switch line.tone {
-        case .warning: Tint.warningText
+        case .warning, .muted: Ink.muted
         case .danger: Tint.destructiveText
-        case .muted: Ink.muted
         }
     }
 
@@ -387,7 +388,7 @@ struct AgentRow: View {
                             AgentFigures(elapsedMs: Fleet.elapsedMs(meta, now: away ? meta.updatedAt : Int(Date.now.timeIntervalSince1970 * 1000)), cost: cost)
                         }
                     }
-                    AgentMetaLine(agent: meta, branch: Fleet.branch(cwd: meta.cwd, parentCwd: parentCwd), environmentId: agent.environmentId)
+                    AgentMetaLine(agent: meta, branch: Fleet.branch(cwd: meta.cwd, parentCwd: parentCwd), environmentId: agent.remote ? agent.environmentId : nil)
                     ActivityLine(line: line.beside, live: live, override: agent.remote ? hostLine : nil)
                     if !stats.isEmpty {
                         AgentStatsLine(stats: stats)

@@ -90,39 +90,28 @@ struct HostDetailRoute: Hashable {
     let environmentId: String
 }
 
-/// A computer: the dot, its name, and its state in a word or two under it;
-/// how far it runs behind trailing when it does. Its address and id are on
-/// its detail (the council's round 1: no raw id or address on the list).
+/// A computer on the Computers list, in Home's anatomy (`ComputerRow`): its
+/// state in a word or two under the name, how far it runs behind trailing
+/// when it does. Its address and id are on its detail (the council's round 1:
+/// no raw id or address on the list).
 struct HostRow: View {
     let client: EnvironmentClient
 
     var body: some View {
         let status = client.status
         let line = second(status)
-        HStack(spacing: Layout.rowGap) {
-            ConnectionDot(status: status, relay: client.relayState)
-                .frame(width: Layout.markWidth)
-                // The second line says the state; the dot's label would say it again.
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(client.environment.name)
-                    .textStep(.title)
+        ComputerRow(client: client) {
+            // The meta step; destructive only when the state waits on the person, else the step's own muted.
+            ZStack(alignment: .leading) {
+                Text(line)
+                    .textStep(.meta, tint: HostFix.waitsOnUser(status) ? Tint.destructive : nil)
                     .lineLimit(1)
-                // The meta step; destructive only when the state waits on the person, else the step's own muted.
-                ZStack(alignment: .leading) {
-                    Text(line)
-                        .textStep(.meta, tint: HostFix.waitsOnUser(status) ? Tint.destructive : nil)
-                        .lineLimit(1)
-                        .id(line)
-                        .swapTransition()
-                }
+                    .id(line)
+                    .swapTransition()
             }
-            .layoutPriority(1)
-            Spacer(minLength: Layout.rowGap)
+        } trailing: {
             DriftMark(client: client)
         }
-        .padding(.vertical, 6)
-        .frame(minHeight: Layout.rowHeight)
         .animation(Motion.crossFade, value: line)
         .accessibilityElement(children: .combine)
     }
@@ -130,6 +119,59 @@ struct HostRow: View {
     /// The state in its short word, "Connected" too: the address and the id are the detail's, never the list's.
     private func second(_ status: EnvironmentStatus) -> String {
         ConnectionWord.text(for: status)
+    }
+}
+
+/// One anatomy for a computer row, Home's (`HostFootRow`): the host's glyph
+/// leading in the 20 pt column, the name, the muted second line, what
+/// trails, then the state dot. A quiet computer's name is muted. On the
+/// Computers list the row sits in a `NavigationLink`, whose chevron ends it.
+struct ComputerRow<Subline: View, Trailing: View>: View {
+    @Environment(AppModel.self) private var model
+    @ScaledMetric(relativeTo: .subheadline) private var glyph: CGFloat = Layout.glyphWidth
+    let client: EnvironmentClient
+    let subline: Subline
+    let trailing: Trailing
+
+    init(client: EnvironmentClient, @ViewBuilder subline: () -> Subline, @ViewBuilder trailing: () -> Trailing) {
+        self.client = client
+        self.subline = subline()
+        self.trailing = trailing()
+    }
+
+    var body: some View {
+        HStack(spacing: Layout.rowGap) {
+            Glyph(Icon(named: HostKind(platform: model.registry.platform(client.environment.id)).symbol))
+                .foregroundStyle(.secondary)
+                .frame(width: glyph)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(client.environment.name)
+                    .textStep(.title, tint: computerIsQuiet(client) ? Ink.muted : nil)
+                    .lineLimit(1)
+                subline
+            }
+            .layoutPriority(1)
+            Spacer(minLength: Layout.rowGap)
+            trailing
+            ConnectionDot(status: client.status, relay: client.relayState)
+                .frame(width: Layout.markWidth)
+                // The second line says the state; the dot's label would say it again.
+                .accessibilityHidden(true)
+        }
+        .padding(.vertical, Layout.rowVertical)
+        .frame(minHeight: Layout.rowHeight)
+        .contentShape(Rectangle())
+    }
+}
+
+/// A quiet computer (its name in muted): one whose link is not open, or a relayed one asleep or out of the box's
+/// reach. A locked Mac still answers every call, so it reads in full ink.
+@MainActor
+func computerIsQuiet(_ client: EnvironmentClient) -> Bool {
+    switch HostTone(client.status, relay: client.relayState) {
+    case .fresh, .stale, .locked: false
+    case .busy, .away, .refused, .asleep, .unreachable: true
     }
 }
 
@@ -157,20 +199,10 @@ struct HostDetailView: View {
                 Color.clear.onAppear { dismiss() }
             }
         }
+        // The leading title is a toolbar item of its own, so it holds where iOS 27 once dropped a swapping
+        // destination's title; a principal item here drew the name a second time.
         .navigationTitle(client?.environment.name ?? "")
         .tcTitle(client?.environment.name ?? "")
-        // iOS 27 sometimes drops the title of a pushed destination whose body swaps
-        // views; the principal item draws it either way (the title stays for the back button).
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                Text(client?.environment.name ?? "")
-                    .textStep(.screen)
-                    .lineLimit(1)
-                    .accessibilityAddTraits(.isHeader)
-            }
-            // A title has no vertical form: the Duo's rail never stands it up.
-            .horizontalOnly()
-        }
     }
 
     @ViewBuilder

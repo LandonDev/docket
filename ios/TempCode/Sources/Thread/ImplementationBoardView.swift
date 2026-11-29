@@ -298,10 +298,11 @@ private struct RoundSection: View {
     }
 }
 
-/// A pass's heading, the desktop's pass line: "Pass 2" medium in
-/// `foreground`, the request that opened it muted, and a settled pass's
-/// count. No band and no colour: the number names the pass. The current
-/// pass leaves its count to the progress line.
+/// A pass's heading in the page's one heading step (`footnote` medium,
+/// muted, as "Changes" beside it), the request that opened it muted, and a
+/// settled pass's count trailing as a stamp. No band and no colour: the
+/// number names the pass. The current pass leaves its count to the
+/// progress line.
 private struct PassHeader: View {
     let round: RoundData
     let showsRequest: Bool
@@ -309,7 +310,7 @@ private struct PassHeader: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
             Text("Pass \(round.passNumber)")
-                .textStep(.meta, weight: .medium, tint: Ink.foreground)
+                .textStep(.heading)
             if showsRequest {
                 Text(round.headerText)
                     .textStep(.meta)
@@ -467,9 +468,75 @@ private struct ChangesSection: View {
                     .padding(.bottom, 2)
             }
             ForEach(group.cards) { card in
-                EditRow(sessionId: sessionId, card: card)
-                    .padding(.horizontal, 8)
+                BoardChangeRow(sessionId: sessionId, card: card)
             }
         }
+    }
+}
+
+/// A changed file as a bare row with the task rows' anatomy (no card: the
+/// board is the container): the edit's glyph in the 20 pt glyph column on
+/// the text edge, the file name, its folder and the edit count muted, and
+/// the counts in the status inks. A tap opens the diff.
+private struct BoardChangeRow: View {
+    let sessionId: String
+    let card: ChangeCard
+    @ScaledMetric(relativeTo: .subheadline) private var glyphColumn = Layout.glyphWidth
+
+    private var directory: String? {
+        let parts = card.path.split(separator: "/")
+        guard parts.count > 1 else { return nil }
+        return ToolPhrase.displayPath(parts.dropLast().joined(separator: "/"))
+    }
+
+    private var removed: Bool {
+        card.edits.contains { edit in
+            let name = edit.name.lowercased()
+            return name.contains("delete") || name.contains("remove")
+        }
+    }
+
+    var body: some View {
+        let written = card.edits.first.map { $0.name == "Write" } == true
+        NavigationLink(value: DiffRoute(sessionId: sessionId, card: card)) {
+            HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
+                Glyph(removed ? .trash : written ? .docBadgePlus : .pencilLine)
+                    .foregroundStyle(Ink.muted)
+                    .frame(width: glyphColumn)
+                    .accessibilityHidden(true)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(card.fileName)
+                        .textStep(.title, weight: .medium)
+                        .strikethrough(removed)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .layoutPriority(1)
+                    if let directory {
+                        Text(directory)
+                            .textStep(.meta)
+                            .lineLimit(1)
+                            .truncationMode(.head)
+                    }
+                    if card.editCount > 1 {
+                        Text("×\(card.editCount)")
+                            .textStep(.meta)
+                            .monospacedDigit()
+                    }
+                }
+                Spacer(minLength: 8)
+                if removed {
+                    Text("deleted")
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(Tint.destructiveText)
+                } else {
+                    ChangeStat(adds: card.adds, dels: card.dels)
+                }
+            }
+            .padding(.horizontal, Layout.textEdge)
+            .frame(maxWidth: .infinity, minHeight: Layout.rowHeight, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.pressableControl)
+        .accessibilityLabel("Edited \(card.fileName), \(card.adds) added, \(card.dels) removed")
     }
 }

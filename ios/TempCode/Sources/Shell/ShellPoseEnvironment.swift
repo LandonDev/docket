@@ -19,8 +19,3 @@ extension SizeClass {
     }
 }
 
-extension View {
-    /// The old pose-driven title mode, now inline in every pose: a screen takes `.tcTitle` beside its
-    /// `.navigationTitle` instead.
-    func shellTitleDisplay() -> some View { navigationBarTitleDisplayMode(.inline) } // shim: goes at the Hold
-}

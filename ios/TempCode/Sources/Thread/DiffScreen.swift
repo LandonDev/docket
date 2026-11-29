@@ -134,11 +134,16 @@ struct DiffScreen: View {
         .toolbar(.hidden, for: .tabBar)
         .toolbar {
             ToolbarItem(placement: .principal) {
+                // The middle of the bar, filled and laid from its leading edge: the title sits
+                // beside Back as every screen's does, and a long path still truncates.
                 DiffTitle(path: titlePath)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             ToolbarItem(placement: .topBarTrailing) {
-                ChangeStat(adds: stat.adds, dels: stat.dels)
+                DiffStat(adds: stat.adds, dels: stat.dels)
             }
+            // A count, not a control: no glass capsule behind it.
+            .sharedBackgroundVisibility(.hidden)
             if hunkCount > 1 {
                 ToolbarItemGroup(placement: .bottomBar) {
                     Button {
@@ -334,6 +339,30 @@ private struct DiffTitle: View {
                     UIPasteboard.general.string = path
                 }
             }
+    }
+}
+
+/// The file's counts in the bar as a stamp in the status inks: `+n` and
+/// `−m`, tabular, a fact beside the title rather than a button.
+private struct DiffStat: View {
+    let adds: Int
+    let dels: Int
+
+    var body: some View {
+        HStack(spacing: 5) {
+            if adds > 0 {
+                Text("+\(adds)")
+                    .foregroundStyle(Tint.successText)
+            }
+            if dels > 0 {
+                Text("−\(dels)")
+                    .foregroundStyle(Tint.destructiveText)
+            }
+        }
+        .textStep(.stamp)
+        .numeric([adds, dels])
+        .lineLimit(1)
+        .fixedSize()
     }
 }
 

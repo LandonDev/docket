@@ -1,29 +1,46 @@
 import SwiftUI
+import UIKit
 
-/// The desktop's segmented control in content: a `muted` track, a
-/// `background` pill with no shadow under the chosen segment, gliding on the
-/// layout spring. Solid in a glass bar too: never glass on glass. VoiceOver
-/// reads it as the system's segmented picker, its title and its choices.
+/// Where a segmented control stands: in content (a `muted` track, a
+/// `background` pill, as wide as its container) or floating over content (a
+/// glass capsule sized to its words, the chosen pill solid `foreground` at
+/// 12 %, never glass on glass, and in light a 0.5 pt `border` rim so the
+/// glass does not vanish on white).
+enum TCSegmentedStyle: Hashable, Sendable {
+    case content
+    case floating
+}
+
+/// The desktop's segmented control: a 32 pt track with a 44 pt touch on
+/// each segment, the words `footnote` medium, the chosen one in `foreground`
+/// and the rest `muted`, the pill gliding on the layout spring (a cross-fade
+/// in place under Reduce Motion). VoiceOver reads it as the system's
+/// segmented picker, its title and its choices.
 ///
 ///     TCSegmented("View", selection: $tab, options: [(.all, "All"), (.unread, "Unread")])
+///     TCSegmented("Segment", selection: $segment, options: …, style: .floating)
 struct TCSegmented<Value: Hashable>: View {
     let title: String
     @Binding var selection: Value
     let options: [(Value, String)]
+    var style: TCSegmentedStyle = .content
     @Namespace private var pill
     @Environment(\.accessibilityReduceMotion) private var reduced
 
     /// A segment's height inside the 32 pt track.
-    private static var segment: CGFloat { ButtonMetrics.small - 2 * ButtonMetrics.segmentInset }
+    private static var segment: CGFloat { SegmentMetrics.track - 2 * SegmentMetrics.inset }
 
-    init(_ title: String, selection: Binding<Value>, options: [(Value, String)]) {
+    init(_ title: String, selection: Binding<Value>, options: [(Value, String)], style: TCSegmentedStyle = .content) {
         self.title = title
         _selection = selection
         self.options = options
+        self.style = style
     }
 
+    private var floats: Bool { style == .floating }
+
     var body: some View {
-        HStack(spacing: 0) {
+        let track = HStack(spacing: 0) {
             ForEach(options.indices, id: \.self) { index in
                 let value = options[index].0
                 let words = options[index].1
@@ -32,18 +49,17 @@ struct TCSegmented<Value: Hashable>: View {
                     withAnimation(reduced ? Motion.crossFade : Motion.layout) { selection = value }
                 } label: {
                     Text(words)
-                        .font(.footnote.weight(.medium))
+                        .font(SegmentMetrics.font)
                         .foregroundStyle(chosen ? Ink.foreground : Ink.muted)
                         // At a large text size the words grow the segment rather than clip.
                         .lineLimit(2)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, ButtonMetrics.smallPadding)
-                        .frame(maxWidth: .infinity, minHeight: Self.segment)
+                        .frame(maxWidth: floats ? nil : .infinity, minHeight: Self.segment)
                         .frame(maxHeight: .infinity)
                         .background {
                             if chosen {
-                                RoundedRectangle.corner(Radius.inside(Radius.row, padding: ButtonMetrics.segmentInset))
-                                    .fill(Surface.background)
+                                pillShape
                                     // The pill glides; under Reduce Motion it cross-fades where it stands.
                                     .modifier(PillGlide(on: !reduced, namespace: pill))
                                     .allowsHitTesting(false)
@@ -55,9 +71,15 @@ struct TCSegmented<Value: Hashable>: View {
                 .buttonStyle(.plain)
             }
         }
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(ButtonMetrics.segmentInset)
-        .background(Surface.muted, in: RoundedRectangle.corner(Radius.row))
+        .fixedSize(horizontal: floats, vertical: true)
+        .padding(SegmentMetrics.inset)
+        Group {
+            if floats {
+                track.tcFloatingTrack()
+            } else {
+                track.background(Surface.muted, in: RoundedRectangle.corner(Radius.row))
+            }
+        }
         .accessibilityRepresentation {
             Picker(title, selection: $selection) {
                 ForEach(options.indices, id: \.self) { index in
@@ -66,6 +88,77 @@ struct TCSegmented<Value: Hashable>: View {
             }
             .pickerStyle(.segmented)
         }
+    }
+
+    @ViewBuilder
+    private var pillShape: some View {
+        if floats {
+            Capsule().fill(SegmentMetrics.floatingPill)
+        } else {
+            RoundedRectangle.corner(Radius.inside(Radius.row, padding: SegmentMetrics.inset)).fill(Surface.background)
+        }
+    }
+}
+
+/// The segmented control's numbers, for `TCSegmented` and for a switcher
+/// that draws its own pill (the thread's, which follows its pager).
+enum SegmentMetrics {
+    /// The track: 32 pt at the default size; each segment's touch reaches 44 pt.
+    static let track = ButtonMetrics.small
+    static let inset = ButtonMetrics.segmentInset
+    /// The words: footnote medium.
+    static let font = Font.footnote.weight(.medium)
+    /// The chosen pill on glass: solid foreground at 12 %.
+    static let floatingPill = Surface.press
+    /// The glass track's rim, in light alone.
+    static let rim: CGFloat = 0.5
+}
+
+extension View {
+    /// A floating segmented track: a glass capsule with, in light, a 0.5 pt
+    /// `border` rim so it does not vanish on a white page.
+    func tcFloatingTrack() -> some View {
+        tcGlass(in: Capsule())
+            .overlay {
+                Capsule()
+                    .strokeBorder(Edge.glassRim, lineWidth: SegmentMetrics.rim)
+                    .allowsHitTesting(false)
+            }
+    }
+}
+
+/// The tab bar's chosen tab: `foreground` at 12 % in both themes, where the
+/// system's own selection drew darker than the bar in dark (a hole). Through
+/// UIKit's appearance proxy (`selectionIndicatorImage`), set once before the
+/// first window (`Caret.accent` calls it); the system `TabView` stays. If the
+/// Liquid Glass tab bar draws its own pill and ignores the image, turn
+/// `indicator` off: the proxy then sets only the chosen tab's ink.
+enum TabBarLook {
+    static let indicator = true
+    /// The pill's side before it stretches, and its corner: a capsule.
+    static let pillSide: CGFloat = 32
+
+    static func apply() {
+        let bar = UITabBar.appearance()
+        bar.tintColor = UIColor(token: TokenValues.foreground)
+        if indicator { bar.selectionIndicatorImage = pill() }
+    }
+
+    /// A stretchable capsule in `foreground` at 12 %, one drawing a theme, which the bar resolves by its traits.
+    private static func pill() -> UIImage {
+        let asset = UIImageAsset()
+        let side = pillSide
+        let corner = side / 2
+        for style in [UIUserInterfaceStyle.light, .dark] {
+            let traits = UITraitCollection(userInterfaceStyle: style)
+            let fill = UIColor(token: TokenValues.foreground).resolvedColor(with: traits).withAlphaComponent(Surface.pressShare)
+            let drawn = UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { _ in
+                fill.setFill()
+                UIBezierPath(roundedRect: CGRect(x: 0, y: 0, width: side, height: side), cornerRadius: corner).fill()
+            }
+            asset.register(drawn.resizableImage(withCapInsets: UIEdgeInsets(top: corner, left: corner, bottom: corner, right: corner), resizingMode: .stretch), with: traits)
+        }
+        return asset.image(with: UITraitCollection(userInterfaceStyle: .light))
     }
 }
 

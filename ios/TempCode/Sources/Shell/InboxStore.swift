@@ -152,8 +152,10 @@ final class InboxStore {
 extension InboxTone {
     var color: Color {
         switch self {
-        case .info: Tint.info
-        case .success: Tint.success
+        // `info` is the review he owes ("Your review"): he is needed, so warning; never a link's blue for a state.
+        case .info: Tint.warning
+        // `success` ("Approved") needs nothing of him: muted.
+        case .success: Ink.muted
         case .warning: Tint.warning
         case .destructive: Tint.destructive
         case .violet: Tint.violet

@@ -116,7 +116,6 @@ struct HeaderMenu<Content: View>: View {
         self.content = content
     }
 
-    init(systemImage name: String, label: String, @ViewBuilder content: @escaping () -> Content) { self.init(icon: Icon(named: name), label: label, content: content) } // shim: goes at the Hold
 
     var body: some View {
         Menu(content: content) {
@@ -142,6 +141,7 @@ struct ConnectionDot: View {
         Circle()
             .fill(color)
             .frame(width: Layout.dotSize, height: Layout.dotSize)
+            .centredOnFirstLine(side: Layout.dotSize, base: Layout.dotSize)
             .accessibilityLabel(ConnectionWord.text(for: status))
     }
 

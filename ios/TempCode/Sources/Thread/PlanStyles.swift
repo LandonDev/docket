@@ -4,14 +4,14 @@ import TempCodeClient
 /// The type and spacing of a set document: the plan page and the research
 /// report, on the desktop's document ladder (`TranscriptType.document…`):
 /// prose 16 on 24, headings 20, 17 and 16, weight and ink making the
-/// hierarchy, each heading with more space above than below; mono is one
-/// step down (`callout`), the same step inline code takes in the transcript.
+/// hierarchy, each heading with more space above than below; code is the
+/// standard's code step (14 on 20), the same as in the transcript.
 /// Lives beside the plan screen so the design foundations can lift it.
 enum PlanType {
     /// The widest measure a page takes; on a phone the width is the measure.
     static let measure = ReadingMeasure.cap(for: .plan)
-    /// The page's horizontal inset: the text edge every block aligns to.
-    static let inset: CGFloat = 20
+    /// The page's horizontal inset: the screen's 16 pt text edge, the bar's and the strip's.
+    static let inset: CGFloat = Layout.textEdge
     /// Above the first block and below the last.
     static let pageTop: CGFloat = 12
     static let pageBottom: CGFloat = 32
@@ -50,8 +50,9 @@ enum PlanType {
     /// A rule's breathing room on both sides.
     static let ruleInset: CGFloat = 6
 
-    /// Code and tables: one step down from body.
-    static let mono: Font.TextStyle = .callout
+    /// A fence's type: the code step, 14 on 20.
+    static let code = TranscriptType.code
+    /// A table: one step down from the document.
     static let table: Font = .subheadline
 
     /// A code block folds past this many lines.

@@ -24,7 +24,7 @@ struct ResearchReportScreen: View {
                     ReportLede(report: report, running: running, sources: citations.count)
                     ReportBody(markdown: report.body, title: report.title, citations: citations, scope: scope, sessionId: sessionId) { page = WebPage(url: $0) }
                 }
-                .padding(.horizontal, 20)
+                .padding(.horizontal, PlanType.inset)
                 .padding(.top, 8)
                 .padding(.bottom, 32)
                 .frame(maxWidth: ReadingMeasure.documentCap, alignment: .leading)

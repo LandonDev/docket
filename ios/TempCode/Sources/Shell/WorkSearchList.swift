@@ -27,8 +27,8 @@ struct WorkSearchRows: View {
             switch row {
             case .heading(_, let label):
                 SectionHeader(label) { EmptyView() }
-                    .tcRow()
                     .listRowInsets(EdgeInsets())
+                    .tcRow()
             case .hit(_, let hit, let host):
                 hitRow(hit, host: host)
                     .tcRow()

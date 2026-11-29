@@ -86,14 +86,12 @@ struct Glyph: View {
     }
 
     var body: some View {
-        // In a first-baseline stack the glyph's centre meets the middle of the text's capitals.
-        let lift = side / 2 + side * GlyphMetrics.capShare(size) / 2
         let drawn = Image(icon: icon)
             .resizable()
             .scaledToFit()
             .frame(width: side, height: side)
-            .alignmentGuide(.firstTextBaseline) { _ in lift }
-            .alignmentGuide(.lastTextBaseline) { _ in lift }
+            // In a first-baseline stack the glyph's centre meets the middle of the first line's capitals.
+            .centredOnFirstLine(side: side, base: size.points, beside: size)
         if let label {
             drawn
                 .accessibilityElement()
@@ -102,6 +100,20 @@ struct Glyph: View {
         } else {
             drawn
         }
+    }
+}
+
+extension View {
+    /// A box of `side` (scaled from `base` with `size`'s text style) centred
+    /// on the middle of the capitals of the first line beside it, in an
+    /// `HStack(alignment: .firstTextBaseline)`: a glyph, a status mark or a
+    /// dot leading a two-line row sits on the title's line, never between the
+    /// lines. Constant at layout: the cap height is a share measured once.
+    func centredOnFirstLine(side: CGFloat, base: CGFloat, beside size: GlyphSize = .row) -> some View {
+        let cap = side / base * size.points * GlyphMetrics.capShare(size)
+        let lift = side / 2 + cap / 2
+        return alignmentGuide(.firstTextBaseline) { _ in lift }
+            .alignmentGuide(.lastTextBaseline) { _ in lift }
     }
 }
 

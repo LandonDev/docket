@@ -3,8 +3,8 @@ import TempCodeClient
 import TempCodeContract
 
 /// A computer reached through another, under its carrier's row in Settings →
-/// Computers: the lane's dot in the mark column, the name, "through
-/// <carrier>, <presence>" in the meta step; its id is on its detail alone.
+/// Computers, in Home's anatomy (`ComputerRow`): the glyph, the name, "through
+/// <carrier>, <presence>" in the meta step, the lane's dot at the end; its id is on its detail alone.
 /// Nothing here waits on the person: no swipe, no menu (there is nothing to
 /// pair again or forget; the carrier's Forget takes it along).
 struct RelayedHostRow: View {
@@ -12,29 +12,17 @@ struct RelayedHostRow: View {
     let carrierName: String
 
     var body: some View {
-        let status = client.status
         // Read here, in the body, so a presence change re-renders the line at once.
         let presence = client.presence
         let lockedSince = client.stateSince
-        HStack(spacing: Layout.rowGap) {
-            ConnectionDot(status: status, relay: client.relayState)
-                .frame(width: Layout.markWidth)
-                // The second line says the state; the dot's label would say it again.
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(client.environment.name)
-                    .textStep(.title)
-                    .lineLimit(1)
-                PresenceLine { now in
-                    guard let presence else { return "through \(carrierName)" }
-                    return RelayWords.subline(presence, carrierName: carrierName, lockedSince: lockedSince, now: now)
-                }
+        ComputerRow(client: client) {
+            PresenceLine { now in
+                guard let presence else { return "through \(carrierName)" }
+                return RelayWords.subline(presence, carrierName: carrierName, lockedSince: lockedSince, now: now)
             }
-            .layoutPriority(1)
-            Spacer(minLength: Layout.rowGap)
+        } trailing: {
+            EmptyView()
         }
-        .padding(.vertical, 6)
-        .frame(minHeight: Layout.rowHeight)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("relayed-row")
     }

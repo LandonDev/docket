@@ -1,17 +1,22 @@
 import SwiftUI
 import TempCodeClient
 
-/// The segmented control under the header, drawn the way iOS 26 draws its
-/// own: a glass capsule track with the selection as a capsule inside it.
-/// The system control cannot follow a pager's offset, so this one does: the
-/// selection is bound to the pager: `progress` is the pager's offset in pages, so during a swipe the
-/// pill follows the finger and on a tap it settles with the drawer curve the
-/// screen animates the page with. Each label's color follows the same
-/// offset (a primary copy over a secondary one, weighted by how much of the
-/// pill is under it), so the recolor is one movement with the pill, never a
-/// swap of two states. A warning dot beside the inactive segment's label
-/// marks a new needs-you card there; the label itself never moves. The
-/// geometry is `SegmentRules`; this file only draws it.
+/// The segmented control under the header, the desktop's small segment on
+/// the phone's floating glass: a glass track 32 pt tall (each segment's touch
+/// 44 pt), sized to its words and set on the text edge, the words in
+/// footnote medium, muted with the chosen one in `foreground`, the chosen
+/// segment a flat pill inside the track, and in light a 0.5 pt `border` edge
+/// so the track holds its shape on white. The system control cannot follow a
+/// pager's offset, so this one does: `progress` is the pager's offset in
+/// pages, so during a swipe the pill follows the finger and on a tap it
+/// settles with the drawer curve the screen animates the page with. Each
+/// label's ink follows the same offset (a `foreground` copy over a muted
+/// one, weighted by how much of the pill is under it), so the recolour is
+/// one movement with the pill, never a swap of two states. A warning dot
+/// beside the inactive segment's label marks a new needs-you card there; the
+/// label itself never moves. The geometry is `SegmentRules`; this file only
+/// draws it. Segments are equal, each as wide as the widest word
+/// (`EqualSegments`).
 struct SegmentBar: View {
     let segments: [ThreadSegment]
     let selected: ThreadSegment
@@ -22,27 +27,34 @@ struct SegmentBar: View {
     var itemTitle: String?
     let onSelect: (ThreadSegment) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
     /// The needs-you dot and its gap from the label, scaling with the label.
-    @ScaledMetric(relativeTo: .subheadline) private var dotSize: CGFloat = 6
-    @ScaledMetric(relativeTo: .subheadline) private var dotGap: CGFloat = 4
+    @ScaledMetric(relativeTo: .footnote) private var dotSize: CGFloat = 6
+    @ScaledMetric(relativeTo: .footnote) private var dotGap: CGFloat = 4
 
     /// Both ends are capsules, so the selection sits concentric in the
     /// track at any height: its radius is the track's less this inset.
-    static let inset: CGFloat = 3
-    /// The track at the default text size; it grows with the labels.
-    @ScaledMetric(relativeTo: .subheadline) private var height: CGFloat = 36
+    static let inset = ButtonMetrics.segmentInset
+    /// The track's edge in light, the comps' glass edge.
+    static let edge: CGFloat = 0.5
+    /// The track at the default text size, the small control's 32 pt; it grows with the words.
+    @ScaledMetric(relativeTo: .footnote) private var height: CGFloat = ButtonMetrics.small
 
     var body: some View {
-        HStack(spacing: 0) {
+        let segmentHeight = height - 2 * Self.inset
+        // Each segment's touch reaches 44 pt while the track stays 32 (it stays inside the bar's 8 pt).
+        let outset = max(0, (Layout.hitTarget - segmentHeight) / 2)
+        EqualSegments {
             ForEach(Array(segments.enumerated()), id: \.element) { index, segment in
                 Button {
                     onSelect(segment)
                 } label: {
                     label(segment, weight: SegmentRules.weight(of: index, progress: progress, count: segments.count))
-                        .frame(maxWidth: .infinity, minHeight: height - 2 * Self.inset)
-                        .contentShape(Rectangle())
+                        .padding(.horizontal, ButtonMetrics.smallPadding)
+                        .frame(maxWidth: .infinity, minHeight: segmentHeight)
+                        .touchOutset(outset)
                 }
-                .buttonStyle(.pressable)
+                .buttonStyle(.pressableStatic)
                 .accessibilityLabel(title(segment))
                 .accessibilityValue(segment == dot ? "Needs you" : "")
                 .accessibilityAddTraits(segment == selected ? [.isSelected] : [])
@@ -53,6 +65,13 @@ struct SegmentBar: View {
         .animation(reduceMotion ? Motion.crossFade : Motion.expand, value: dot)
         .background { pill }
         .tcGlass(in: Capsule())
+        .overlay {
+            if scheme == .light {
+                Capsule().strokeBorder(Edge.border, lineWidth: Self.edge)
+                    .allowsHitTesting(false)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Layout.textEdge)
         .padding(.vertical, 8)
         .accessibilityElement(children: .contain)
@@ -60,21 +79,21 @@ struct SegmentBar: View {
         .accessibilityIdentifier("thread-segments")
     }
 
-    /// The label: the primary copy fades in over the secondary one as the
-    /// pill arrives, the two sharing one press scale. The dot hangs off the
+    /// The label: the `foreground` copy fades in over the muted one as the
+    /// pill arrives, the two sharing one press. The dot hangs off the
     /// text's trailing edge so the text never moves when it appears.
     private func label(_ segment: ThreadSegment, weight: CGFloat) -> some View {
         ZStack {
             Text(title(segment))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Ink.muted)
                 .opacity(1 - weight)
                 .accessibilityHidden(true)
             Text(title(segment))
-                .foregroundStyle(.primary)
+                .foregroundStyle(Ink.foreground)
                 .opacity(weight)
                 .accessibilityHidden(true)
         }
-        .font(.subheadline.weight(.medium))
+        .font(.footnote.weight(.medium))
         .lineLimit(1)
         .overlay(alignment: .trailing) {
             if segment == dot {
@@ -126,6 +145,29 @@ struct SegmentBar: View {
 
         func body(content: Content) -> some View {
             content.scaleEffect(scale).blur(radius: blur).opacity(opacity)
+        }
+    }
+}
+
+/// The segments side by side, each as wide as the widest one wants and no
+/// wider than an equal share of what the bar offers, so the pill's geometry
+/// (`SegmentRules`, equal pages) holds and the track is sized to its words.
+private struct EqualSegments: SwiftUI.Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard !subviews.isEmpty else { return .zero }
+        let ideal = subviews.map { $0.sizeThatFits(.unspecified) }
+        let count = CGFloat(subviews.count)
+        let widest = ideal.map(\.width).max() ?? 0
+        let width = min(widest * count, proposal.width ?? .infinity)
+        return CGSize(width: width, height: ideal.map(\.height).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard !subviews.isEmpty else { return }
+        let share = bounds.width / CGFloat(subviews.count)
+        for (index, subview) in subviews.enumerated() {
+            subview.place(at: CGPoint(x: bounds.minX + share * CGFloat(index), y: bounds.minY),
+                          proposal: ProposedViewSize(width: share, height: bounds.height))
         }
     }
 }

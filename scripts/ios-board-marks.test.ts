@@ -92,3 +92,32 @@ describe("the boards and sheets", () => {
     expect(read("Thread/ImplementationBoardView.swift")).not.toMatch(/PassTint/);
   });
 });
+
+describe("taste round 1", () => {
+  const board = read("Thread/ImplementationBoardView.swift");
+
+  it("gives a pass one heading step with the page's other headings", () => {
+    expect(block(board, "private struct PassHeader")).toMatch(/Text\("Pass \\\(round\.passNumber\)"\)\s+\.textStep\(\.heading\)/);
+  });
+
+  it("draws the board's changes as bare rows on the text edge, not cards", () => {
+    const changes = block(board, "private struct ChangesSection");
+    expect(changes).toMatch(/BoardChangeRow\(sessionId: sessionId, card: card\)/);
+    expect(changes).not.toMatch(/EditRow\(/);
+    expect(block(board, "private struct BoardChangeRow")).toMatch(/\.padding\(\.horizontal, Layout\.textEdge\)/);
+  });
+
+  it("drops the type word a master row's glyph already says", () => {
+    expect(read("Thread/Master/MasterRows.swift")).not.toMatch(/MasterBoard\.typeWord/);
+  });
+
+  it("lets the needs-you ring carry the state: a waiting agent's line reads muted", () => {
+    expect(block(read("Thread/FleetStyles.swift"), "struct ActivityLine")).toMatch(/case \.warning, \.muted: Ink\.muted/);
+  });
+
+  it("sets the plan page on the 16 pt edge and its code at the code step", () => {
+    const styles = read("Thread/PlanStyles.swift");
+    expect(styles).toMatch(/static let inset: CGFloat = Layout\.textEdge/);
+    expect(styles).toMatch(/static let code = TranscriptType\.code/);
+  });
+});

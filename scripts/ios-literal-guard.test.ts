@@ -23,7 +23,6 @@ const ALLOWED: Record<string, number> = {
   "Shell/Hosts/HostActivitySections.swift": 1,
   "Shell/InboxItemView.swift": 2,
   "Shell/InboxStore.swift": 1,
-  "Shell/InboxView.swift": 1,
   "Shell/SearchRowViews.swift": 2,
   "Thread/AccountMenu.swift": 5,
   "Thread/AgentDetailScreen.swift": 1,

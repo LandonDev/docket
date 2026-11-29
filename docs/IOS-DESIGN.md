@@ -4183,8 +4183,9 @@ A row is bare at rest. Pressed, it shows `foreground` at 12 % at once, in
 the row corner, 8 pt in from the screen's edges, and lets go over 60 ms:
 the wash of `PressableStyle` (`.buttonStyle(.pressable)`), drawn inside the
 row's own button, so its hit area, its swipe actions and its route do not
-change. A control that is not a row (`.pressableControl`) scales to 0.96
-instead; `.pressableStatic` only dims. A row the system owns (a
+change. A quiet control off a row takes the same wash in its own bounds
+(`.pressableControl` is the same press); solid buttons scale through
+`tcButton`; `.pressableStatic` only dims. A row the system owns (a
 `NavigationLink`, a `List(selection:)` row) keeps the system's highlight.
 Selected, in a split pose, a row takes the selected step 8 pt in with the
 row corner (`.tcRow(.selected(_:))`), drawn only on the sidebar's ground,
@@ -4446,7 +4447,7 @@ left in a view.
 | Interaction | Motion | Name |
 | --- | --- | --- |
 | Press on a row | the wash (`foreground` 12 %, 8 pt in from the screen's edges) at once from pointer-down, let go over 60 ms ease-out; no hover states on touch, the system's highlight under a pointer (`.hoverEffect(.highlight)`) | `.buttonStyle(.pressable)` (`Motion.washRelease`, `Surface.press`) |
-| Press on a control or a solid button | scale `0.96`, 160 ms, ease-out, from pointer-down; reduced motion dims to 60 % instead; glass answers the touch itself | `.buttonStyle(.pressableControl)`, `tcButton` (`Motion.press`, `Motion.pressScale`, `Motion.pressDim`); `.pressableStatic` dims without scaling where a scale would fight a swipe |
+| Press on a control or a solid button | scale `0.96`, 160 ms, ease-out, from pointer-down; reduced motion dims to 60 % instead; glass answers the touch itself | `tcButton` (`Motion.press`, `Motion.pressScale`, `Motion.pressDim`); `PressableStyle(wash: false)` where a caller asks the scale; `.pressableStatic` dims without scaling where a scale would fight a swipe |
 | Push and pop | the system navigation transition, untouched | |
 | Sheets | the system sheet, 16 pt radius, detents and sizing by `SheetRules` ("iPhone Duo") | `Radius.sheet`, `tcSheet` |
 | Segment swipe | interactive, follows the finger, settles with the drawer curve `cubic-bezier(0.32, 0.72, 0, 1)` | `Motion.drawer` |

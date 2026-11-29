@@ -426,21 +426,19 @@ struct ApprovalCard: View {
         let detail = ApprovalDetail.of(approval.request)
         ThreadCard {
             VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 8) {
-                    TranscriptGlyph(symbol(decided))
+                HStack(alignment: .firstTextBaseline, spacing: TranscriptMetrics.glyphGap) {
+                    TranscriptGlyph(symbol(decided), side: TranscriptStyle.cardGlyph)
                         .foregroundStyle(tint(decided))
-                        .frame(width: 18)
-                        .accessibilityHidden(true)
                     Text(heading(decided))
-                        .transcriptType(TranscriptType.prose, weight: .medium)
-                        .foregroundStyle(decided == nil ? .primary : .secondary)
+                        .textStep(.meta, weight: .medium, tint: decided == nil ? Ink.foreground : Ink.muted)
                     Spacer(minLength: 0)
                 }
+                // Everything under the title hangs on its text edge, 24 pt in.
+                VStack(alignment: .leading, spacing: 10) {
                 switch detail {
                 case .shell(let doing, let command)?:
                     Text(doing)
-                        .transcriptType(TranscriptType.prose)
-                        .foregroundStyle(decided == nil ? .primary : .secondary)
+                        .textStep(.meta)
                     Text(command)
                         .transcriptType(TranscriptType.rowCode)
                         .foregroundStyle(.secondary)
@@ -452,8 +450,7 @@ struct ApprovalCard: View {
                         .background(TranscriptStyle.control, in: .rowCorner)
                 case .file(let path, let added, let more)?:
                     Text("Write \(path)")
-                        .transcriptType(TranscriptType.prose)
-                        .foregroundStyle(decided == nil ? .primary : .secondary)
+                        .textStep(.meta)
                     if !added.isEmpty, decided == nil {
                         Text(added.joined(separator: "\n") + (more ? "\n…" : ""))
                             .transcriptType(TranscriptType.rowCode)
@@ -466,8 +463,7 @@ struct ApprovalCard: View {
                     }
                 case .fields(let entries)?:
                     Text(approval.request.title ?? approval.request.toolName)
-                        .transcriptType(TranscriptType.prose)
-                        .foregroundStyle(decided == nil ? .primary : .secondary)
+                        .textStep(.meta)
                     if decided == nil {
                         VStack(alignment: .leading, spacing: 2) {
                             ForEach(Array(entries.enumerated()), id: \.offset) { _, entry in
@@ -485,8 +481,7 @@ struct ApprovalCard: View {
                 case nil:
                     // Undecided, the title is what the person decides on: whole at every text size.
                     Text(approval.request.title ?? approval.request.toolName)
-                        .transcriptType(TranscriptType.prose)
-                        .foregroundStyle(decided == nil ? .primary : .secondary)
+                        .textStep(.meta)
                         .lineLimit(decided == nil ? nil : 3)
                 }
                 if decided == nil {
@@ -494,6 +489,8 @@ struct ApprovalCard: View {
                         .padding(.top, 2)
                         .transition(.opacity)
                 }
+                }
+                .padding(.leading, TranscriptStyle.cardTextEdge)
             }
         }
         .animation(reduceMotion ? nil : Motion.collapse, value: decided == nil)
@@ -522,9 +519,10 @@ struct ApprovalCard: View {
 }
 
 /// A question, the desktop's `QuestionCard` in its proportions: the amber
-/// glyph beside the title (the question's header, else "Question") in 15
-/// medium, each prompt in the prose type, its options as 28 pt rows with
-/// their description line (the picked one on the fill step), an Other field
+/// glyph beside the title (the question's header, else "Question") in
+/// footnote medium, and under it on the 24 pt text edge each prompt in
+/// footnote muted, its options as 28 pt rows with their description line (the
+/// picked one on `muted`), an Other field
 /// when the question takes free text, then Answer sends the whole set. The
 /// key tiles are the desktop's keyboard and stay there. Once answered, the
 /// chosen rows stay and the rest fall away. A key that cannot act sees the
@@ -553,14 +551,14 @@ struct QuestionCard: View {
         ThreadCard {
             VStack(alignment: .leading, spacing: TranscriptMetrics.Gap.block) {
                 HStack(alignment: .firstTextBaseline, spacing: TranscriptMetrics.glyphGap) {
-                    TranscriptGlyph(.questionmarkCircle)
+                    TranscriptGlyph(.questionmarkCircle, side: TranscriptStyle.cardGlyph)
                         .foregroundStyle(resolved ? Ink.muted : Tint.warning)
-                        .accessibilityHidden(true)
                     Text(specs.first?.header.flatMap { $0.isEmpty ? nil : $0 } ?? "Question")
-                        .transcriptType(TranscriptType.prose, weight: .medium)
-                        .foregroundStyle(resolved ? .secondary : .primary)
+                        .textStep(.meta, weight: .medium, tint: resolved ? Ink.muted : Ink.foreground)
                         .lineLimit(1)
                 }
+                // Everything under the title hangs on its text edge, 24 pt in.
+                VStack(alignment: .leading, spacing: TranscriptMetrics.Gap.block) {
                 ForEach(Array(specs.enumerated()), id: \.offset) { index, spec in
                     let chosen = Set(answers?[safe: index] ?? picks[index] ?? [])
                     VStack(alignment: .leading, spacing: TranscriptMetrics.Gap.line) {
@@ -570,8 +568,7 @@ struct QuestionCard: View {
                                 .foregroundStyle(.secondary)
                         }
                         Text(spec.question)
-                            .transcriptType(TranscriptType.prose)
-                            .foregroundStyle(resolved ? .secondary : .primary)
+                            .textStep(.meta)
                             .fixedSize(horizontal: false, vertical: true)
                         VStack(alignment: .leading, spacing: TranscriptMetrics.wordGap) {
                             ForEach(Array(spec.options.enumerated()), id: \.offset) { at, option in
@@ -593,7 +590,7 @@ struct QuestionCard: View {
                         .padding(.top, TranscriptMetrics.Gap.line)
                         if spec.allowFreeform != false, !resolved {
                             TextField("Other", text: Binding(get: { typed[index] ?? "" }, set: { typed[index] = $0 }), axis: .vertical)
-                                .transcriptType(TranscriptType.prose)
+                                .transcriptType(TranscriptType.line)
                                 .lineLimit(1...4)
                                 .padding(.horizontal, TranscriptMetrics.glyphGap)
                                 .frame(minHeight: TranscriptMetrics.composerControl)
@@ -611,6 +608,8 @@ struct QuestionCard: View {
                     QuestionActions(question: question, client: client, sessionId: sessionId, answers: set, complete: complete)
                         .transition(.opacity)
                 }
+                }
+                .padding(.leading, TranscriptStyle.cardTextEdge)
             }
         }
         .animation(reduceMotion ? nil : Motion.collapse, value: resolved)
@@ -665,12 +664,10 @@ private struct OptionRow: View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 0) {
                 Text(label)
-                    .transcriptType(TranscriptType.prose)
-                    .foregroundStyle(.primary)
+                    .textStep(.meta, tint: Ink.foreground)
                 if let description, !description.isEmpty {
                     Text(description)
-                        .transcriptType(TranscriptType.line)
-                        .foregroundStyle(.secondary)
+                        .textStep(.meta)
                 }
             }
             .padding(.horizontal, TranscriptMetrics.glyphGap)

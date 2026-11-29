@@ -40,6 +40,8 @@ struct ProjectCardView: View {
                     }
                 }
                 .padding(.top, linesGap)
+                // The card's own host: a line names its host only when it is another.
+                .environment(\.cardHost, card.project.environmentId)
             }
             if card.hidden > 0 {
                 // Past one page the project's strip holds the rest.
@@ -160,12 +162,14 @@ private struct CardLineView: View {
         case .needsYou(let t):
             open(t, seq: cue?.seq) {
                 CardThreadLine(thread: t, mark: .waiting)
-                if let subline = ProjectCards.subline(cue: cue, thread: t) { CardSubline(text: subline, tint: Tint.warningText) }
+                // The ring says he is needed; the cue under it is muted, so the state is said once.
+                if let subline = ProjectCards.subline(cue: cue, thread: t) { CardSubline(text: subline) }
             }
         case .failed(let t):
             open(t, seq: cue?.seq) {
                 CardThreadLine(thread: t, mark: .failed)
-                if let subline = ProjectCards.subline(cue: cue, thread: t) { CardSubline(text: subline, tint: Tint.destructiveText) }
+                // The ring says it failed; the summary under it is muted, so the card never reads as an alarm.
+                if let subline = ProjectCards.subline(cue: cue, thread: t) { CardSubline(text: subline) }
             }
         case .working(let t):
             open(t) {
@@ -268,8 +272,8 @@ private struct CardMasterBlock: View {
 }
 
 /// A line's first row: the mark, the type's tinted glyph, the title (medium
-/// and primary while unread, else secondary), the host glyph with two or
-/// more hosts, then what the state puts at the end.
+/// and primary while unread, else secondary), the host glyph only for a
+/// thread on another host than the card's own, then what the state puts at the end.
 private struct CardThreadLine<Trailing: View>: View {
     let thread: CardThread
     let mark: CardState?
@@ -279,6 +283,7 @@ private struct CardThreadLine<Trailing: View>: View {
     @ScaledMetric(relativeTo: .caption) private var height = CardMetrics.line
     /// Scaled with the mark and glyph columns, so the title sits on `CardMetrics.textEdge` at every size.
     @ScaledMetric(relativeTo: .caption) private var gap = CardMetrics.glyphGap
+    @Environment(\.cardHost) private var cardHost
 
     var body: some View {
         HStack(spacing: gap) {
@@ -289,7 +294,9 @@ private struct CardThreadLine<Trailing: View>: View {
                 .foregroundStyle(unread ? .primary : .secondary)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            HostGlyph(environmentId: thread.environmentId)
+            if thread.environmentId != cardHost {
+                HostGlyph(environmentId: thread.environmentId)
+            }
             trailing()
         }
         .frame(minHeight: height)
@@ -533,4 +540,9 @@ private struct CardCountLine: View {
         .frame(minHeight: height, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
+}
+
+extension EnvironmentValues {
+    /// The host a project card belongs to (its lead copy), read by its lines.
+    @Entry var cardHost: String? = nil
 }

@@ -37,6 +37,8 @@ enum Caret {
     static func accent() {
         // The bar's own title in the title recipe, set in the same once-before-the-first-window place.
         BarTitle.apply()
+        // The tab bar's chosen tab, in the same place.
+        TabBarLook.apply()
         let accent = UIColor(token: TokenValues.accent)
         UITextField.appearance().tintColor = accent
         UITextView.appearance().tintColor = accent

@@ -101,4 +101,20 @@ describe("the phone's settings pages", () => {
     expect(placeholder.match(/\bBones\b/g)?.length).toBe(1)
     expect(placeholder).toMatch(/Bones \{\s*ForEach/)
   })
+
+  it("draws a computer row in Home's anatomy, and a locked Mac quiet", () => {
+    const hosts = code('Shell/HostsView.swift')
+    const row = hosts.slice(hosts.indexOf('var body', hosts.indexOf('struct ComputerRow')), hosts.indexOf('func computerIsQuiet'))
+    // The host glyph leads, the name and its line, what trails, the state dot at the end.
+    const order = ['Glyph(Icon(named: HostKind', 'client.environment.name', 'subline', 'trailing', 'ConnectionDot(']
+    const at = order.map((piece) => row.indexOf(piece))
+    expect(at.every((i) => i >= 0)).toBe(true)
+    expect([...at].sort((a, b) => a - b)).toEqual(at)
+    expect(row).toMatch(/\.textStep\(\.title, tint: computerIsQuiet\(client\) \? Ink\.muted : nil\)/)
+    expect(hosts).toMatch(/case \.busy, \.away, \.refused, \.asleep, \.unreachable: true/)
+    expect(hosts).toMatch(/struct HostRow[\s\S]*?ComputerRow\(client: client\)/)
+    expect(code('Shell/Hosts/RelayedHostRow.swift')).toMatch(/ComputerRow\(client: client\)/)
+    // Amber means he is needed: a locked relayed Mac answers every call, so its dot is the quiet one.
+    expect(code('Hosts/HostDot.swift')).toMatch(/case \.locked: Tint\.quiet/)
+  })
 })

@@ -135,7 +135,6 @@ struct MetaGlyph: View {
         self.label = label
     }
 
-    init(_ systemName: String, weight: Font.Weight = .regular, tint: Color? = nil, label: String) { self.init(Icon(named: systemName), weight: weight, tint: tint, label: label) } // shim: goes at the Hold
 
     var body: some View {
         Glyph(icon, size: .small, weight: weight, label: label)

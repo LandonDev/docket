@@ -32,7 +32,7 @@ struct SearchView: View {
     @State private var workOpening: String?
     @State private var workFailure: String?
     /// Where a head's title starts past the text edge: the glyph column and
-    /// its gap, scaled with the glyph. Hits start here.
+    /// its gap, scaled with the glyph. A hit's line starts here, on its thread's title.
     @ScaledMetric(relativeTo: .subheadline) private var glyphEdge = Layout.glyphWidth + Layout.rowGap
     /// Unfolded, the rows sit in a reading measure (`Layout.listMeasure`) instead of running across 951 pt.
     @Environment(\.windowClasses) private var window
@@ -125,12 +125,12 @@ struct SearchView: View {
                         HitRow(hit: hit)
                     }
                     .buttonStyle(.pressable)
-                    .tcRow()
                     .listRowInsets(hitInsets)
+                    .tcRow()
                 case .projectHead(let head):
                     ProjectHeadRow(head: head)
-                        .tcRow()
                         .listRowInsets(EdgeInsets())
+                        .tcRow()
                 case .file(let file):
                     SearchFileRow(file: file)
                         .tcRow()
@@ -156,7 +156,13 @@ struct SearchView: View {
             }
             }
         }
+        // A hit is a 32 pt line (`SearchMetrics.hitRow`); every other row keeps its own 44 pt minimum. Set
+        // inside `tcList`, whose 44 pt default it replaces for this list.
+        .environment(\.defaultMinListRowHeight, SearchMetrics.hitRow)
         .tcList()
+        // The first heading starts a heading's gap below the search field, clear of the bar's scroll edge; the
+        // edge effect applies once rows scroll under it.
+        .contentMargins(.top, Layout.headingAbove, for: .scrollContent)
         .frame(maxWidth: window.horizontal == .regular ? Layout.listMeasure : .infinity)
         .frame(maxWidth: .infinity)
         .modifier(SearchField(query: $query, prompt: prompt))

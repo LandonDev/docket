@@ -53,6 +53,14 @@ extension View {
         modifier(TitleModifier(title: String(title)))
     }
 
+    /// A title that opens a menu (a workspace's switcher): the whole leading
+    /// title is the menu's label, with a 13 pt chevron in muted 6 pt after
+    /// the words and no disc. It takes the place of `.toolbarTitleMenu`;
+    /// `.navigationTitle` stays for Back's history and VoiceOver.
+    func tcTitle<M: View>(_ title: String, @ViewBuilder menu: () -> M) -> some View {
+        modifier(TitleMenuModifier(title: title, menu: menu()))
+    }
+
     /// A plain list on the column's ground: the scroll background hidden, no
     /// rules between rows (each row says so with `tcRow`), rows 44 pt at least.
     func tcList() -> some View {
@@ -97,6 +105,39 @@ private struct TitleModifier: ViewModifier {
                 }
         } else {
             content.navigationBarTitleDisplayMode(.inline)
+        }
+    }
+}
+
+private struct TitleMenuModifier<M: View>: ViewModifier {
+    let title: String
+    let menu: M
+
+    func body(content: Content) -> some View {
+        if TitleBar.leading {
+            content
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Menu {
+                            menu
+                        } label: {
+                            HStack(alignment: .firstTextBaseline, spacing: Layout.titleChevronGap) {
+                                TitleText(title: title)
+                                Glyph(.chevronDown, size: .small)
+                                    .foregroundStyle(Ink.muted)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .menuIndicator(.hidden)
+                        .accessibilityLabel(title)
+                    }
+                    .sharedBackgroundVisibility(.hidden)
+                }
+        } else {
+            content
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbarTitleMenu { menu }
         }
     }
 }

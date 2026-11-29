@@ -62,6 +62,12 @@ struct ThreadHeadRow: View {
 /// A matching row: the snippet in the label color with the query's words
 /// in weight, a notes glyph when the hit is in the thread's working notes,
 /// and how long ago it was said, rolling as it ticks.
+/// Search's own lengths: a hit is a dense line under its thread's title.
+enum SearchMetrics {
+    /// A hit's row: 32 pt, so a thread and its hits read as one block.
+    static let hitRow: CGFloat = 32
+}
+
 struct HitRow: View {
     let hit: SearchRow.Hit
 
@@ -77,8 +83,9 @@ struct HitRow: View {
             Spacer(minLength: 8)
             AgoText(hit.ts)
         }
-        .padding(.vertical, 8)
-        .frame(minHeight: Layout.rowHeight)
+        .padding(.vertical, Layout.rowVertical)
+        .frame(minHeight: SearchMetrics.hitRow)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
 }

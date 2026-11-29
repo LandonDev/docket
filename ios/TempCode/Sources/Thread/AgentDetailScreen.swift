@@ -46,7 +46,9 @@ struct AgentDetailScreen: View {
         }
         .toolbar {
             ToolbarItem(placement: .principal) {
+                // Laid from the bar's leading edge, beside Back, as every screen's title is.
                 AgentTitle(agent: session)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .toolbar(.hidden, for: .tabBar)
@@ -102,7 +104,7 @@ private struct AgentTitle: View {
     let agent: SessionMeta?
 
     var body: some View {
-        VStack(spacing: 1) {
+        VStack(alignment: .leading, spacing: 1) {
             Text(agent.map { $0.title.isEmpty ? "Subagent" : $0.title } ?? "Subagent")
                 .textStep(.screen)
                 .lineLimit(1)

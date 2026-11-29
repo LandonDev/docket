@@ -262,7 +262,7 @@ struct PlanCodeView: View {
         VStack(alignment: .leading, spacing: 0) {
             ScrollView(.horizontal, showsIndicators: false) {
                 Text(shown.joined(separator: "\n"))
-                    .font(.system(PlanType.mono, design: .monospaced))
+                    .transcriptType(PlanType.code)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: true, vertical: false)
                     .padding(.vertical, PlanType.codePadding)
@@ -338,7 +338,7 @@ private struct PlanListView: View {
 }
 
 /// A pipe table one step down from body, as wide as its content and
-/// scrolling sideways past the page: the header medium and muted over a hairline,
+/// scrolling sideways inside the page's 16 pt edges: the header medium and muted over a hairline,
 /// a dimmer hairline between rows, none under the last, no vertical rules,
 /// the first column on the text edge. Each cell fills its column and draws
 /// the rule under itself, so the rules run exactly the table's width.
@@ -363,10 +363,7 @@ private struct PlanTableView: View {
             }
         }
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-        // The table scrolls the screen's full width, its first column resting on the
-        // text inset: the margins are the page's, the frame bleeds past them.
-        .contentMargins(.horizontal, PlanType.inset, for: .scrollContent)
-        .padding(.horizontal, -PlanType.inset)
+        // The table scrolls inside the page's measure: its rules never touch the screen's edge.
         .padding(.vertical, 2)
     }
 }

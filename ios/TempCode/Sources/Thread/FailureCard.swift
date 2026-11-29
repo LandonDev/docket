@@ -3,8 +3,8 @@ import TempCodeClient
 import TempCodeContract
 
 /// The row a failed turn ends on, the desktop's FailureCard recipe: a card
-/// at radius 8, 12 in, the summary in the line type at medium beside the red
-/// glyph, the likely cause muted 2 pt under it, and at most three actions
+/// at radius 8, 12 in, the summary in footnote medium beside the red 16 pt
+/// glyph, the likely cause in footnote muted 2 pt under it on the 24 pt text edge, and at most three actions
 /// this key can take on the summary's text edge, each sized to its label:
 /// the first the `primary` chip, the rest `secondary` chips, Retry last. Continue on another model
 /// opens the composer's model menu and continues on the pick
@@ -39,18 +39,16 @@ struct FailureCard: View {
             .filter { $0.id != .pickModel || client.session(sessionId) != nil }
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: TranscriptMetrics.glyphGap) {
-                TranscriptGlyph(.exclamationmarkCircle)
+                TranscriptGlyph(.exclamationmarkCircle, side: TranscriptStyle.cardGlyph)
                     .foregroundStyle(Tint.destructive)
-                    .frame(width: TranscriptMetrics.glyphSlot)
                 Text(failure.summary)
-                    .transcriptType(TranscriptType.line, weight: .medium)
+                    .textStep(.meta, weight: .medium, tint: Ink.foreground)
                     .lineLimit(3)
             }
             // Everything under the summary hangs on its text edge, as the desktop's `pl-5.5`.
             VStack(alignment: .leading, spacing: 0) {
                 Text(failure.cause)
-                    .transcriptType(TranscriptType.line)
-                    .foregroundStyle(.secondary)
+                    .textStep(.meta)
                     .padding(.top, Self.causeGap)
                 Group {
                     if let block, block.isKeyLimit {
@@ -58,16 +56,14 @@ struct FailureCard: View {
                         EmptyView()
                     } else if let block, !block.isTransient {
                         Text(block.text(now: Date().timeIntervalSince1970 * 1000))
-                            .transcriptType(TranscriptType.line)
-                            .foregroundStyle(.secondary)
+                            .textStep(.meta)
                     } else {
                         // As many on a line as fit, 8 pt apart, the next line under it (the desktop's flex-wrap); each as wide as its label, a label longer than the line wrapping inside its button.
                         FlowLayout(spacing: TranscriptMetrics.glyphGap) { actionButtons(actions) }
                         .disabled(busy || pending != nil || block != nil)
                         if let block {
                             Text(block.text(now: Date().timeIntervalSince1970 * 1000))
-                                .transcriptType(TranscriptType.line)
-                                .foregroundStyle(.secondary)
+                                .textStep(.meta)
                         }
                     }
                 }
@@ -79,7 +75,7 @@ struct FailureCard: View {
                         .padding(.top, TranscriptMetrics.glyphGap)
                 }
             }
-            .padding(.leading, TranscriptMetrics.glyphSlot + TranscriptMetrics.glyphGap)
+            .padding(.leading, TranscriptStyle.cardTextEdge)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(TranscriptMetrics.tableInset)

@@ -139,8 +139,12 @@ struct HomeView: View {
                 ForEach(shown) { host in
                     if host.status, let client = model.registry.client(host.environmentId) {
                         HostStatusRow(client: client, trailing: slots.hostTrailing?(client)) { pairingAgain = client.environment }
+                            // The notice stands a heading's gap above the first row's glyph, which sits half a row's
+                            // spare height into its row.
+                            .listRowInsets(EdgeInsets(top: Layout.rowGap / 2, leading: Layout.textEdge,
+                                                      bottom: Layout.headingAbove - (Layout.rowHeight - Layout.glyphWidth) / 2,
+                                                      trailing: Layout.textEdge))
                             .tcRow()
-                            .listRowInsets(EdgeInsets(top: Layout.rowGap / 2, leading: Layout.textEdge, bottom: Layout.rowGap / 2, trailing: Layout.textEdge))
                             .transition(painted ? Motion.appear(reduced: reduceMotion) : .identity)
                     }
                     ForEach(host.notes) { note in
@@ -212,7 +216,9 @@ struct WorkspaceEntryRow: View {
 
     var body: some View {
         Button { navigator.open(.workspace(key: entry.id)) } label: {
-            HStack(spacing: Layout.rowGap) {
+            // Top-aligned with the mark and the state in a box one line tall: on a two-line row they sit on its
+            // first line, never between the lines.
+            HStack(alignment: .top, spacing: Layout.rowGap) {
                 mark
                     .frame(width: icon, height: icon)
                 VStack(alignment: .leading, spacing: 1) {
@@ -232,6 +238,7 @@ struct WorkspaceEntryRow: View {
                 Spacer(minLength: Layout.rowGap)
                 if let status = entry.status, !status.isBusy {
                     RailMark(status: status)
+                        .frame(height: icon)
                 }
             }
             .padding(.vertical, Layout.rowVertical)
@@ -328,9 +335,10 @@ private struct NothingRow: View {
 }
 
 /// With two or more hosts, one row per host under the Computers heading, as
-/// the desktop's host rows sit above Settings: the host's glyph, its name
-/// (muted while it is away) with the relay line under it, the drift mark and
-/// its connection dot at the end; a tap opens its menu.
+/// the desktop's host rows sit above Settings: the host's glyph on the first
+/// line, its name (muted while it is away, asleep or out of reach) with the
+/// relay line under it, the drift mark and its link dot at the end; a tap
+/// opens its menu. The one anatomy of a computer row.
 private struct HostFootRow: View {
     @Environment(AppModel.self) private var model
     let client: EnvironmentClient
@@ -350,21 +358,22 @@ private struct HostFootRow: View {
     }
 
     private var label: some View {
-        HStack(spacing: Layout.rowGap) {
+        HStack(alignment: .top, spacing: Layout.rowGap) {
             Glyph(Icon(named: HostKind(platform: model.registry.platform(client.environment.id)).symbol))
                 .foregroundStyle(.secondary)
-                .frame(width: glyph)
+                .frame(width: glyph, height: glyph)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text(client.environment.name)
-                    .textStep(.title, tint: client.status.transport == .open ? nil : Ink.muted)
+                    .textStep(.title, tint: HomeHostDot.quiet(client) ? Ink.muted : nil)
                     .lineLimit(1)
                 slots.hostSubline?(client)
             }
             Spacer(minLength: Layout.rowGap)
             slots.hostTrailing?(client)
-            ConnectionDot(status: client.status, relay: client.relayState)
-                .frame(width: Layout.markWidth)
+                .frame(height: glyph)
+            HomeHostDot(client: client)
+                .frame(width: Layout.markWidth, height: glyph)
         }
         .padding(.vertical, Layout.rowVertical)
         .frame(minHeight: Layout.rowHeight)
@@ -384,5 +393,29 @@ struct NoHostsView: View {
                 .tcButton(.primary)
         }
         .sheet(isPresented: $adding) { AddEnvironmentSheet() }
+    }
+}
+
+/// A computer's link dot on Home: the host tone (`HostTone`), but a locked
+/// screen is the quiet dot. A locked Mac the box relays still answers every
+/// call the phone makes (`RelayState`), so it is not waiting on him and
+/// takes no amber, which means he is needed.
+private struct HomeHostDot: View {
+    let client: EnvironmentClient
+
+    /// Away, asleep or out of reach: the row reads quiet.
+    static func quiet(_ client: EnvironmentClient) -> Bool {
+        switch HostTone(client.status, relay: client.relayState) {
+        case .fresh, .stale, .locked: false
+        case .busy, .away, .refused, .asleep, .unreachable: true
+        }
+    }
+
+    var body: some View {
+        let tone = HostTone(client.status, relay: client.relayState)
+        Circle()
+            .fill(tone == .locked ? Ink.faint : tone.color)
+            .frame(width: Layout.dotSize, height: Layout.dotSize)
+            .accessibilityLabel(ConnectionWord.text(for: client.status))
     }
 }

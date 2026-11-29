@@ -106,6 +106,10 @@ private struct MasterRowLabel: View {
 
     private var weight: Font.Weight { dim ? .regular : .medium }
 
+    /// Nothing to say on the activity line (settled, no words): the model
+    /// moves up beside the title, so the row is one line with no gap.
+    private var quiet: Bool { !live && (what?.line.text ?? "").isEmpty }
+
     var body: some View {
         HStack(alignment: .top, spacing: Layout.rowGap) {
             AgentStatusMark(status: row.status, weight: weight)
@@ -117,13 +121,15 @@ private struct MasterRowLabel: View {
                 titleLine
                 if typeSize.isAccessibilitySize {
                     // Stacked at accessibility sizes: side by side, the mark squeezed the activity to a word.
-                    ActivityLine(line: what?.line ?? Fleet.Line("", tone: .muted), live: live)
-                    ModelMark(provider: row.provider, model: row.model, reasoning: reasoning, context1m: context1m, hostName: hostName)
-                } else {
+                    if !quiet {
+                        ActivityLine(line: what?.line ?? Fleet.Line("", tone: .muted), live: live)
+                    }
+                    modelMark
+                } else if !quiet {
                     HStack(spacing: 8) {
                         ActivityLine(line: what?.line ?? Fleet.Line("", tone: .muted), live: live)
                         Spacer(minLength: 8)
-                        ModelMark(provider: row.provider, model: row.model, reasoning: reasoning, context1m: context1m, hostName: hostName)
+                        modelMark
                     }
                 }
                 if let agents {
@@ -142,22 +148,24 @@ private struct MasterRowLabel: View {
     @ViewBuilder
     private var titleLine: some View {
         if typeSize.isAccessibilitySize {
-            // Stacked at accessibility sizes: the type word and the tally beside it left the title two letters.
+            // Stacked at accessibility sizes: the tally beside the title left it two letters.
             VStack(alignment: .leading, spacing: 3) {
                 title.lineLimit(3)
-                HStack(alignment: .firstTextBaseline, spacing: Layout.tagGap) {
-                    typeWord
-                    Spacer(minLength: 8)
-                    if let tally {
+                if let tally {
+                    HStack(alignment: .firstTextBaseline, spacing: Layout.tagGap) {
+                        Spacer(minLength: 8)
                         TallyButton(tally: tally, foldable: foldable, open: open, action: onToggle)
                     }
                 }
             }
         } else {
+            // No type word: the type glyph beside the title already says it.
             HStack(alignment: .firstTextBaseline, spacing: Layout.tagGap) {
                 title.lineLimit(1)
-                typeWord
                 Spacer(minLength: 8)
+                if quiet {
+                    modelMark
+                }
                 if let tally {
                     TallyButton(tally: tally, foldable: foldable, open: open, action: onToggle)
                 }
@@ -170,11 +178,8 @@ private struct MasterRowLabel: View {
             .textStep(.title, weight: weight, tint: dim || offline ? Ink.muted : Ink.foreground)
     }
 
-    private var typeWord: some View {
-        Text(MasterBoard.typeWord(row.threadType))
-            .textStep(.meta)
-            .lineLimit(1)
-            .fixedSize()
+    private var modelMark: some View {
+        ModelMark(provider: row.provider, model: row.model, reasoning: reasoning, context1m: context1m, hostName: hostName)
     }
 
     @ViewBuilder
@@ -271,9 +276,9 @@ private struct AgentLineLabel: View {
 
     private func tone(_ tone: Fleet.Tone) -> Color {
         switch tone {
-        case .warning: Tint.warningText
+        // The agent's mark says waiting in amber; its words stay muted.
+        case .warning, .muted: Ink.muted
         case .danger: Tint.destructiveText
-        case .muted: Ink.muted
         }
     }
 }

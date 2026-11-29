@@ -30,10 +30,6 @@ struct AdoptThreadSheet: View {
                                 Text(meta.title.isEmpty ? "Untitled" : meta.title)
                                     .textStep(.title)
                                     .lineLimit(1)
-                                Text(MasterBoard.typeWord(meta.threadType))
-                                    .textStep(.meta)
-                                    .lineLimit(1)
-                                    .fixedSize()
                                 Spacer(minLength: 8)
                                 if selected.contains(meta.id) {
                                     Glyph(.checkmark)

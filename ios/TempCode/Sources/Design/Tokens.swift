@@ -33,15 +33,9 @@ enum Surface {
     /// The needs-you row: warning at 8 %.
     static let needsYou = Tint.warning.opacity(0.08)
     /// A pressed row or quiet control: foreground at 12 %, drawn by `PressableStyle`.
-    static let press = Ink.foreground.opacity(0.12)
-
-    /// The phone's older names, kept for their call sites until the kit's
-    /// sweep moves them: section headers, fields and the composer bar on the
-    /// card step; what floats on the popover; a hairline; what a chip sits on.
-    static let chrome = card // shim: goes at the Hold
-    static let raised = popover // shim: goes at the Hold
-    static let hairline = Edge.border // shim: goes at the Hold
-    static let fill = muted // shim: goes at the Hold
+    static let press = Ink.foreground.opacity(pressShare)
+    /// The press wash's share of `foreground`, the chosen tab's and the floating segment's too.
+    static let pressShare = 0.12
 }
 
 /// Three inks and no more; text is never an opacity of `foreground`. The root
@@ -60,6 +54,8 @@ enum Ink {
 enum Edge {
     static let border = Color(token: TokenValues.border, firmer: TokenValues.input)
     static let input = Color(token: TokenValues.input)
+    /// A glass track's rim: `border` in light, where white glass vanishes on a white page; none in dark.
+    static let glassRim = Color(token: TokenValue(dark: TokenColor(0x000000, alpha: 0), light: TokenValues.border.light))
 }
 
 enum Tint {
@@ -419,6 +415,8 @@ enum Layout {
     /// A reading measure for a list of hits at regular width (Search): a 951 pt
     /// row would run a snippet across the whole display.
     static let listMeasure: CGFloat = 720
+    /// Between a title and the chevron of its menu.
+    static let titleChevronGap: CGFloat = 6
     /// A pressed or selected row's wash stands this far in from the screen's edges.
     static let washInset: CGFloat = 8
     /// Above a section's heading, and under it to the first row.
@@ -553,11 +551,6 @@ extension View {
     func hairlineBorder(_ shape: some InsettableShape, color: Color = Edge.border) -> some View {
         modifier(HairlineBorder(shape: shape, color: color))
     }
-
-    /// The grouped-list look where it fits: a card on the chrome step with
-    /// field corners and a hairline ring. Rows inside separate with
-    /// `Hairline(inset:)` at the text edge; chips inside use `Radius.inside`.
-    func groupCard(radius: CGFloat = Radius.field) -> some View { background(Surface.card, in: RoundedRectangle.corner(radius)).hairlineBorder(RoundedRectangle.corner(radius)) } // shim: goes at the Hold
 
     /// A layer that floats and is not glass (a card over content): the
     /// popover ground, a hairline ring and the overlay shadow in both themes.

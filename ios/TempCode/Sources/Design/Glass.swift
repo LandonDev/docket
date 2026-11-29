@@ -20,9 +20,6 @@ extension View {
         glassEffect(Glass.regular.tint(tint).interactive(interactive), in: shape)
     }
 
-    /// The system's glass button style; `prominent` is `.glassProminent` in the tint.
-    func tcGlassButton(prominent: Bool = false) -> some View { modifier(GlassButtonShim(prominent: prominent)) } // shim: goes at the Hold
-
     /// Names the view inside a `TCGlassContainer` so glass that appears and
     /// leaves morphs into its neighbour instead of fading on its own.
     func tcGlassID<ID: Hashable & Sendable>(_ id: ID, in namespace: Namespace.ID) -> some View {
@@ -48,20 +45,6 @@ extension View {
     func tcNavigationBar(visible: Bool = true) -> some View {
         _ = visible
         return self
-    }
-}
-
-/// `tcGlassButton`'s two forms. The system writes white on the tint; on the
-/// near-white primary it is the primary's ink.
-private struct GlassButtonShim: ViewModifier {
-    let prominent: Bool
-
-    func body(content: Content) -> some View {
-        if prominent {
-            content.buttonStyle(.glassProminent).foregroundStyle(Tint.primaryInk)
-        } else {
-            content.buttonStyle(.glass)
-        }
     }
 }
 

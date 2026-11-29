@@ -11,7 +11,7 @@ extension HostTone {
         case .busy: Tint.warning
         case .away: Ink.faint
         case .refused: Tint.destructive
-        case .locked: Tint.warning
+        case .locked: Tint.quiet
         case .asleep: Tint.quiet
         case .unreachable: Tint.destructive
         }

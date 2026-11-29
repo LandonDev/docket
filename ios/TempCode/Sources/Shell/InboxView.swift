@@ -38,11 +38,17 @@ struct InboxView: View {
                 }, identifier: "inbox-failed", press: "Retry")
                 .tcRow()
             }
-            ForEach(notices, id: \.self) { notice in
-                Text(notice)
-                    .textStep(.meta)
-                    .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
-                    .tcRow()
+            // The hosts' notices as one group under the failure line: 13 pt lines 4 pt apart, not a row each.
+            if !notices.isEmpty {
+                VStack(alignment: .leading, spacing: InboxMetrics.noticeGap) {
+                    ForEach(notices, id: \.self) { notice in
+                        Text(notice)
+                            .textStep(.meta)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .padding(.vertical, Layout.rowVertical)
+                .tcRow()
             }
             ForEach(entries) { entry in
                 let unread = store.isUnread(entry)
@@ -298,8 +304,9 @@ private struct InboxRowMeta: View {
                 .lineLimit(1)
                 .layoutPriority(1)
         }
+        // Two facts parted by ink: the author muted, the repository and number faint.
         Text("\(InboxRow.repoName(item.repo)) #\(item.number)")
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.tertiary)
             .lineLimit(1)
             .truncationMode(.middle)
     }
@@ -312,4 +319,10 @@ private struct InboxRowMeta: View {
                 .layoutPriority(1)
         }
     }
+}
+
+/// The Inbox's own lengths.
+enum InboxMetrics {
+    /// Between two of the hosts' notice lines.
+    static let noticeGap: CGFloat = 4
 }

@@ -40,6 +40,7 @@ struct StatusDot: View {
             }
         }
         .frame(width: column, height: column)
+        .centredOnFirstLine(side: column, base: Layout.markWidth)
         .animation(Motion.crossFade, value: mark)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(StatusMark.label(status: status, running: running, planReady: planReady))

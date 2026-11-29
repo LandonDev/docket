@@ -50,8 +50,8 @@ struct WorkspaceScreen: View {
                         card: card, selected: pose.isSplit && card.holdsShown, cues: cues, slots: slots,
                         showsBranch: lead?.workspace.kind != .work, newThread: presenter.compose
                     )
-                        .tcRow()
                         .listRowInsets(EdgeInsets(top: cardGap / 2, leading: Layout.textEdge, bottom: cardGap / 2, trailing: Layout.textEdge))
+                        .tcRow()
                 }
                 if !screen.chats.isEmpty {
                     // Under cards or a Work workspace's view rows; the Chats entry is chats alone.
@@ -60,9 +60,9 @@ struct WorkspaceScreen: View {
                         Text("Chats")
                             .textStep(.heading)
                             .accessibilityAddTraits(.isHeader)
-                            .tcRow()
                             // A card carries half the gap below it; a plain row carries none.
                             .listRowInsets(EdgeInsets(top: screen.projects.isEmpty ? foldGap : foldGap - cardGap / 2, leading: Layout.textEdge, bottom: 0, trailing: Layout.textEdge))
+                            .tcRow()
                     }
                     ForEach(screen.chats) { row in
                         ShellRowView(row: row, cue: ShellCues.cue(for: row, in: cues))
@@ -86,8 +86,8 @@ struct WorkspaceScreen: View {
             // Under a Work workspace's view rows the note is the list's last row, where its chats would start.
             if let lead, screen?.emptyNoteIsRow == true {
                 QuietNote(text: "No threads here yet.", action: ("New thread", { presenter.compose(lead.client, lead.workspace, nil) }))
-                    .tcRow()
                     .listRowInsets(EdgeInsets(top: foldGap, leading: Layout.textEdge, bottom: 0, trailing: Layout.textEdge))
+                    .tcRow()
             }
         }
         .tcList()
@@ -120,11 +120,10 @@ struct WorkspaceScreen: View {
         }
         .needsYouCues(rows, into: $cues)
         .navigationTitle(title(screen))
-        .tcTitle(title(screen))
         // The desktop's breadcrumb popover: the title is a menu of every workspace and the Chats
         // entry, the current one checked, in both shapes (one tap to switch a workspace folded too).
         // Omitted with one entry: a menu of one is a dead chevron.
-        .modifier(WorkspaceTitleMenu(key: key, entries: titleEntries))
+        .modifier(WorkspaceTitle(key: key, title: title(screen), entries: titleEntries))
         .toolbar {
             if key == HomeSections.workChatsKey, mayStartWorkChat {
                 ToolbarItem(placement: .primaryAction) {
@@ -222,19 +221,21 @@ struct WorkspaceScreen: View {
     }
 }
 
-/// `toolbarTitleMenu` listing the tab's entries; a pick replaces the sidebar's
-/// path with that workspace and leaves the detail alone: the open thread
-/// stays, and the strip follows the thread, not the sidebar.
-private struct WorkspaceTitleMenu: ViewModifier {
+/// The title in the title recipe and, with two or more entries, the kit's
+/// title menu (`tcTitle(_:menu:)`: the chevron beside the words, the whole
+/// title its hit area) listing the tab's entries; a pick replaces the
+/// sidebar's path with that workspace and leaves the detail alone: the open
+/// thread stays, and the strip follows the thread, not the sidebar.
+private struct WorkspaceTitle: ViewModifier {
     @Environment(ShellNavigator.self) private var navigator
     let key: String
+    let title: String
     let entries: [HomeSections.Entry]
-    @State private var opened = false
 
     func body(content: Content) -> some View {
         if entries.count > 1 {
             content
-                .toolbarTitleMenu {
+                .tcTitle(title) {
                     ForEach(entries) { entry in
                         Button {
                             navigator.sidebarPath = [.workspace(key: entry.id)]
@@ -248,7 +249,7 @@ private struct WorkspaceTitleMenu: ViewModifier {
                     }
                 }
         } else {
-            content
+            content.tcTitle(title)
         }
     }
 

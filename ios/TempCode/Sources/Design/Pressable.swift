@@ -6,9 +6,9 @@ import SwiftUI
 /// wash reaches 8 pt past the label's sides, so it stands 8 pt in from the
 /// screen's edges (`Layout.washInset`); anywhere else it is the button's own
 /// bounds. The wash is in the tree only while pressed or letting go. Its hit
-/// area, swipe actions and routing are the button's own, unchanged. A
-/// control that is not a row (`wash: false`, `.pressableControl`) scales to
-/// 0.96 instead, and under reduced motion dims. A pointer (a trackpad on the
+/// area, swipe actions and routing are the button's own, unchanged.
+/// `.pressable` and `.pressableControl` are this one press. `wash: false`
+/// scales to 0.96 instead, and under reduced motion dims. A pointer (a trackpad on the
 /// open Duo) gets the system's highlight. The label keeps its own colours.
 struct PressableStyle: ButtonStyle {
     /// The row's wash; off for a control that is not a row.
@@ -28,11 +28,15 @@ struct PressableStyle: ButtonStyle {
 }
 
 extension ButtonStyle where Self == PressableStyle {
-    /// A row's press: the wash.
+    /// The press for every row and quiet control: the wash, in the row's
+    /// reach inside a `tcRow`, in the button's own bounds elsewhere.
     static var pressable: PressableStyle { PressableStyle() }
-    /// A control that is not a row: the scale, a dim under reduced motion.
-    static var pressableControl: PressableStyle { PressableStyle(wash: false) }
-    /// A control that must not move: a dim only.
+    /// The same press as `.pressable` (taste round 1): once the wash took the
+    /// button's own bounds off a row there was nothing left to choose.
+    /// Solid buttons scale through `tcButton`; `PressableStyle(wash: false)`
+    /// still asks for the scale where a caller wants it.
+    static var pressableControl: PressableStyle { PressableStyle() }
+    /// A control that must not move or wash: a dim only.
     static var pressableStatic: PressableStyle { PressableStyle(wash: false, scales: false) }
 }
 
@@ -96,7 +100,6 @@ struct PillButton: View {
         self.action = action
     }
 
-    init(_ title: String, systemImage: String?, tint: Color? = nil, action: @escaping () -> Void) { self.init(title, icon: systemImage.map { Icon(named: $0) }, tint: tint, action: action) } // shim: goes at the Hold
 
     var body: some View {
         Button(action: action) {
@@ -144,7 +147,6 @@ struct WideButton: View {
         self.action = action
     }
 
-    init(_ title: String, systemImage: String?, prominent: Bool = false, busy: Bool = false, corner: CGFloat? = nil, danger: Bool = false, action: @escaping () -> Void) { self.init(title, icon: systemImage.map { Icon(named: $0) }, prominent: prominent, busy: busy, corner: corner, danger: danger, action: action) } // shim: goes at the Hold
 
     var body: some View {
         Button(action: action) {

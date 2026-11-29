@@ -77,6 +77,10 @@ extension TranscriptStyle {
     static let glyph = TranscriptMetrics.glyphSlot
     /// A chevron, or a mark beside a count: the desktop's 12 pt.
     static let mark = CardMetrics.mark
+    /// A card's glyph (failure, approval, question): the desktop's 16 pt.
+    static let cardGlyph = GlyphMetrics.row
+    /// Where a card's words under its title start: past the glyph and its 8 pt gap, 24 pt in.
+    static let cardTextEdge = GlyphMetrics.row + TranscriptMetrics.glyphGap
     /// Half the line type's capital height at the default text size, measured once: a
     /// transcript glyph in a first-baseline stack centres on the capitals by it.
     nonisolated static let capMiddle = UIFont.preferredFont(forTextStyle: .footnote).capHeight / 2

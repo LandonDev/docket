@@ -37,9 +37,7 @@
   `Tint`, `TypeTint`, `KindTint`, `SectorTint`, `Wash`, `Bone`) as dynamic
   colours that take `input` for a hairline and muted for faint ink under
   Increase Contrast (`TokenColor`, `TokenValue` in the client package's
-  Design/TokenColor.swift). The older names `Surface.chrome`, `.raised`,
-  `.hairline` and `.fill` are shims on `card`, `popover`, `Edge.border` and
-  `muted`; `Tint.quiet` is muted ink and the `*Text` tints are the status
+  Design/TokenColor.swift). `Tint.quiet` is muted ink and the `*Text` tints are the status
   tokens. TokenValues.swift is compiled into the app, the Live Activity and
   the share extension (scripts/ios-project.test.ts).
 - The phone's glyphs are the desktop's, written once too: `bun run
@@ -90,24 +88,26 @@
   draws a held state through views of their own (`PressFeedback`,
   `TCButtonBody(pressed:)`) so the gallery can show it still. The system
   writes white on a prominent fill; on the near-white primary that
-  vanishes, so the kit's primary writes `Tint.primaryInk` (`tcButton`,
-  `tcGlassButton(prominent:)`).
+  vanishes, so the kit's primary writes `Tint.primaryInk` (`tcButton`).
 - The kit (Design/, the build "The phone wears the desktop's look") is what
-  every screen draws with: `Glyph` and `Icon`, `tcTitle` (the bar's own
-  inline title in the title recipe, through `UINavigationBar`'s appearance
-  set by `BarTitle.apply()` from `Caret.accent()`, so principal items and
-  title menus keep working), `tcList`, `tcRow`, `tcGround`, `tcGroup`,
+  every screen draws with: `Glyph` and `Icon`, `tcTitle` (the title in the
+  title recipe as an item at the bar's leading edge, the bar's own title
+  drawn clear by `BarTitle.apply()` from `Caret.accent()`; `tcTitle(_:menu:)`
+  makes the whole title a menu's label with a muted chevron, in place of
+  `toolbarTitleMenu`), `tcList`, `tcRow`, `tcGround`, `tcGroup`,
   `SectionHeader`, `GroupHeader`, `PageRow`, `tcField`, `tcSwipe`,
   `tcButton`, `tcToast`, `TCSegmented`, `Bones`, `EmptyState` and the status
   table (`StatusMark` in the client package, drawn by `StatusDot`).
   `\.columnGround` says which ground a column wears: `ShellSplit` sets the
   sidebar column's to `.sidebar` in a split pose and `.page` otherwise,
   `tcSheet` sets `.popover` inside every sheet along with the root look.
-  `TitleBar.leading` (Design/Lists.swift, false) is one switch that would
-  draw every title as an item at the bar's leading edge instead. The
-  standard each piece draws is docs/IOS-DESIGN.md "Visual system"; the old
-  call shapes the kit keeps while screens move carry `// shim: goes at the
-  Hold`.
+  `TitleBar.leading` (Design/Lists.swift, true) is the one switch back to
+  the bar's own inline title. `TabBarLook.apply()` (Design/Controls.swift,
+  also from `Caret.accent()`) gives the tab bar's chosen tab `foreground` at
+  12 % through `selectionIndicatorImage`, its one switch `indicator` for a
+  bar that ignores the image. The standard each piece draws is
+  docs/IOS-DESIGN.md "Visual system". The kit keeps no old call shape; a
+  surface piece's own leftovers carry `// shim: goes at the Hold`.
 - scripts/ios-look-guard.test.ts holds the look: no system colour, SF
   Symbol (but `IOS_SYSTEM_SYMBOLS`), grouped list, large title,
   `ContentUnavailableView` but the search form, glass or a `Material`

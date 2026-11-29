@@ -31,7 +31,8 @@ struct ThreadRow<Accessory: View>: View {
     private var weight: Font.Weight { row.emphasized ? .medium : .regular }
 
     var body: some View {
-        HStack(alignment: .center, spacing: gap) {
+        // First baseline: the mark and the glyph sit on the title's line, never between the two lines.
+        HStack(alignment: .firstTextBaseline, spacing: gap) {
             StatusDot(status: row.status, running: row.running, weight: weight)
             if let agent = row.agent {
                 AgentGlyph(type: agent, weight: weight)
