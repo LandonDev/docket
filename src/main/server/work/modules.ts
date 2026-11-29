@@ -428,7 +428,8 @@ export const PILLAR_LOADERS: PillarLoaders = {
   clashes: () => import('./clashes').then((m) => m.clashes),
   templates: () => import('./templates').then((m) => m.templates),
   digest: () => import('./digest').then((m) => m.digest),
-  msforms: () => import('./msforms').then((m) => m.msforms)
+  msforms: () => import('./msforms').then((m) => m.msforms),
+  links: () => import('./links').then((m) => m.links)
 }
 
 let loaded: Promise<Map<PillarId, string>> | null = null

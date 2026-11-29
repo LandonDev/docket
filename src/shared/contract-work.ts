@@ -39,6 +39,7 @@ import { REVIEW_CAPS, REVIEW_RELAY, ReviewRequestSchemas, type ReviewPush } from
 import { CLASHES_CAPS, CLASHES_RELAY, ClashesRequestSchemas, type ClashesPush } from './contract-work-clashes'
 import { TEMPLATES_CAPS, TEMPLATES_RELAY, TemplatesRequestSchemas, type TemplatesPush } from './contract-work-templates'
 import { DIGEST_CAPS, DIGEST_RELAY, DigestRequestSchemas, type DigestPush } from './contract-work-digest'
+import { LINKS_CAPS, LINKS_RELAY, LinksRequestSchemas, type LinksPush } from './contract-work-links'
 import { MSFORMS_CAPS, MSFORMS_RELAY, MsformsRequestSchemas, type MsformsApplyingPush, type MsformsMakingPush, type MsformsPush } from './contract-work-msforms'
 
 /**
@@ -152,7 +153,8 @@ export const WorkRequestSchemas = [
   ...ClashesRequestSchemas,
   ...TemplatesRequestSchemas,
   ...DigestRequestSchemas,
-  ...MsformsRequestSchemas
+  ...MsformsRequestSchemas,
+  ...LinksRequestSchemas
 ] as const
 
 export type WorkPush =
@@ -198,6 +200,7 @@ export type WorkPush =
   | MsformsPush
   | MsformsMakingPush
   | MsformsApplyingPush
+  | LinksPush
 
 export const WORK_CAPS = {
   ...WORK_CORE_CAPS,
@@ -236,7 +239,8 @@ export const WORK_CAPS = {
   ...CLASHES_CAPS,
   ...TEMPLATES_CAPS,
   ...DIGEST_CAPS,
-  ...MSFORMS_CAPS
+  ...MSFORMS_CAPS,
+  ...LINKS_CAPS
 }
 
 /** Each pillar's own requests, capability rows and relay rows, for the guards (contract-work.test.ts) and the router. */
@@ -276,7 +280,8 @@ export const WORK_PILLAR_CONTRACTS: Record<PillarId, { requests: readonly z.ZodT
   clashes: { requests: ClashesRequestSchemas, caps: CLASHES_CAPS, relay: CLASHES_RELAY },
   templates: { requests: TemplatesRequestSchemas, caps: TEMPLATES_CAPS, relay: TEMPLATES_RELAY },
   digest: { requests: DigestRequestSchemas, caps: DIGEST_CAPS, relay: DIGEST_RELAY },
-  msforms: { requests: MsformsRequestSchemas, caps: MSFORMS_CAPS, relay: MSFORMS_RELAY }
+  msforms: { requests: MsformsRequestSchemas, caps: MSFORMS_CAPS, relay: MSFORMS_RELAY },
+  links: { requests: LinksRequestSchemas, caps: LINKS_CAPS, relay: LINKS_RELAY }
 }
 
 /**

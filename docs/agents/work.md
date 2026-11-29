@@ -1218,6 +1218,7 @@ module's `mentions` for a kind still untaken (`listSources`, search/run.ts).
 | clashes | — | `clashes.new` | — | — |
 | templates | — | — | — | — |
 | msforms | yes: Microsoft Forms, on the host whose box browser carries Forms | `msforms.responses` | `msform` | `msform` |
+| links | — | — | — | — |
 | digest | — | `routines.done`, `routines.failed`, `routines.stuck`, `routines.asks`, `connections.ending`, `mail.waiting`, `mail.missed`, `docs.guest`, `capture.unsorted`, `winvm.failed`, `prep.starting`, `prep.ready` (read from those pillars by digest/sources/) | — | — |
 
 ## How a pillar registers

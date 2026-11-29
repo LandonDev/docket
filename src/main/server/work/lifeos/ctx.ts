@@ -3,7 +3,9 @@ import type { AddonInput, AddonRow } from '@shared/contract-addons'
 import type { LifeosStatus } from '@shared/contract-work-lifeos'
 import type { WorkspaceMeta } from '@shared/domain'
 import { shortHostName } from '@shared/hostNames'
-import { WORK_HOME, type HostId, type SectorKey } from '@shared/work'
+import { WORK_HOME, workspaceKindOf, type HostId, type SectorKey } from '@shared/work'
+import { keySectorsOf } from '../links/rule'
+import { allLinks, onLinksChange } from '../links/store'
 import { vaultGrantSource } from '../../addons/grants'
 import type { CtxPart, WorkPartDeps } from '../ctx'
 import type { WorkCtx } from '../modules'
@@ -99,10 +101,12 @@ export function makeLifeosHost(ctx: WorkCtx, deps: WorkPartDeps, seams: LifeosSe
   const owner = () => (session.connected() ? session.owner() : null)
   const wanted = (): WantedKey[] => {
     if (!ctx.enabled()) return []
-    const out: WantedKey[] = deps.registry
-      .listWorkspaces()
-      .filter((w) => !!w.sector)
-      .map((w) => ({ scope: w.id, sectors: [w.sector!], label: w.name }))
+    const rows = allLinks(deps.db)
+    // A linked code workspace's sectors are its jobs' (links/rule.ts); with no link, its own `work.lifeos.link` sector.
+    const out: WantedKey[] = deps.registry.listWorkspaces().flatMap((w) => {
+      const sectors = keySectorsOf({ ...w, work: workspaceKindOf(w) === 'work' }, rows, deps.environmentId)
+      return sectors.length ? [{ scope: w.id, sectors, label: w.name }] : []
+    })
     out.push({ scope: WORK_HOME, sectors: 'all', label: 'Work Chats' })
     return out
   }
@@ -182,6 +186,7 @@ export function makeLifeosHost(ctx: WorkCtx, deps: WorkPartDeps, seams: LifeosSe
       void learnOwnerName()
     })
     const offCatalog = deps.registry.onCatalog?.((kind) => kind === 'workspaces' && reconcileSoon())
+    const offLinks = onLinksChange(reconcileSoon)
     // A build before Work resets a row's marks when it rewrites it; the next pass puts the mark back.
     const offAddons = deps.addons?.onChange(reconcileSoon)
     const every = setInterval(() => void reconcile(), seams.reconcileMs ?? 5 * 60_000)
@@ -190,6 +195,7 @@ export function makeLifeosHost(ctx: WorkCtx, deps: WorkPartDeps, seams: LifeosSe
     return () => {
       offConnected()
       offCatalog?.()
+      offLinks()
       offAddons?.()
       clearInterval(every)
       if (soon) clearTimeout(soon)

@@ -8,6 +8,8 @@ import { ensureLinksTable } from './links'
 import { LifeosUnavailable } from './session'
 import { lifeosMentions } from './mentions'
 import { personPageTool } from './people'
+import { linksOfCode, SECTOR_FROM_LINKS } from '../links/rule'
+import { allLinks } from '../links/store'
 
 /**
  * The lifeos pillar's server module (docs/agents/work-lifeos.md): its two
@@ -60,6 +62,8 @@ export const lifeos: WorkModule = {
         if (!workspace) throw new Error(`unknown workspace: ${workspaceId}`)
         // A Work workspace's sector is its fence, set when it is made (workspace.create {kind: 'work'}).
         if (workspaceKindOf(workspace) === 'work') throw new Error("refused: a Work workspace's sector is set when it is made")
+        // A linked code workspace's sectors are its jobs' (docs/agents/workspace-links.md).
+        if (linksOfCode(allLinks(ctx.db), { host: ctx.host, workspaceId, linkId: workspace.linkId ?? null }).length) throw new Error(SECTOR_FROM_LINKS)
         // Its add-ons, and so its key, live on that host: the link is made there.
         const home = host.homeOf(workspaceId)
         if (home) throw new Error(`refused: this workspace's add-ons live on ${home}; link it there`)

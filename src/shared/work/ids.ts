@@ -55,7 +55,8 @@ export const PILLAR_IDS = [
   'clashes',
   'templates',
   'digest',
-  'msforms'
+  'msforms',
+  'links'
 ] as const
 export type PillarId = (typeof PILLAR_IDS)[number]
 export const PillarIdSchema = z.enum(PILLAR_IDS)
@@ -112,7 +113,9 @@ export const PILLAR_MILESTONE: Record<PillarId, number> = {
   /** one daily digest (plan-xY0MUDj2t7Wh), round 3's row 10 */
   digest: 64,
   /** Microsoft Forms in Work (plan-0OohUT4FyDgY), past the digest */
-  msforms: 65
+  msforms: 65,
+  /** a Work workspace joined to code workspaces (plan-qATZtguzDOnA) */
+  links: 66
 }
 
 /**

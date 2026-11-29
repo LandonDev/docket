@@ -21,6 +21,7 @@ import { lifeosAddress, lifeosHostOf, lifeosSeamsFor, LIFEOS_MCP_URL, LIFEOS_URL
 import { memoryDeviceToken } from './deviceToken'
 import { FakeLifeos } from './fakeLifeos'
 import { lifeos } from './index'
+import { links } from '../links'
 import { botNameOf, ENROLLED_WORDS, KEYS_TABLE } from './keys'
 import { Links, PENDING_TABLE } from './links'
 import { LifeosUnavailable } from './session'
@@ -97,7 +98,7 @@ function boot(): Work {
     hostName: 'box',
     session: { pollMs: 10, retryMs: [20], liveGraceMs: 60 }
   }
-  const w = startWork({ db, store, registry, environmentId: 'env_box', dataDir: dir, addons, addonRpc, addonGrants, storeSync, log: (line) => wire.push(line) }, [lifeos])
+  const w = startWork({ db, store, registry, environmentId: 'env_box', dataDir: dir, addons, addonRpc, addonGrants, storeSync, log: (line) => wire.push(line) }, [lifeos, links])
   lifeosSeamsFor.current = null
   w.pushes.onPush((p) => wire.push(JSON.stringify(p)))
   return w
@@ -361,6 +362,24 @@ describe('sector keys', () => {
     expect(second.revokedAt).toBeDefined()
     expect([...rows.values()].some((r) => r.workspaceId === ws.id)).toBe(false)
     await expect(call('work.lifeos.link', { workspaceId: ws.id, sector: 'nope' })).rejects.toThrow('LifeOS has no sector nope')
+  })
+
+  it("a code workspace linked to jobs gets one key with all their sectors, and its own sector link is refused while linked", async () => {
+    workspace('ws_purdue', { kind: 'work', sector: 'purdue' })
+    workspace('ws_cosmic', { kind: 'work', sector: 'cosmic' })
+    const code = workspace('ws_code', { sector: 'life' })
+    await signedIn()
+    await until(() => grants.size === 4)
+    await call('work.links.set', { workWorkspaceId: 'ws_purdue', code: { host: 'env_box', workspaceId: code.id }, linked: true })
+    await call('work.links.set', { workWorkspaceId: 'ws_cosmic', code: { host: 'env_box', workspaceId: code.id }, linked: true })
+    await until(() => fake.liveBots().some((b) => b.sectors.join() === 'cosmic,purdue'))
+    expect(fake.liveBots().some((b) => b.sectors.join() === 'life')).toBe(false)
+    expect((await status()).keys.find((k) => k.workspaceId === code.id)).toMatchObject({ state: 'ready', sectors: ['cosmic', 'purdue'] })
+    await expect(call('work.lifeos.link', { workspaceId: code.id, sector: 'ref' })).rejects.toThrow('its job comes from its links')
+    // unlinked, its own sector stands again
+    await call('work.links.set', { workWorkspaceId: 'ws_purdue', code: { host: 'env_box', workspaceId: code.id }, linked: false })
+    await call('work.links.set', { workWorkspaceId: 'ws_cosmic', code: { host: 'env_box', workspaceId: code.id }, linked: false })
+    await until(() => fake.liveBots().some((b) => b.sectors.join() === 'life'))
   })
 
   it("a Work workspace's sector is not relinked, a person's own lifeos row is never written over, and a workspace homed on another host is left to it", async () => {
