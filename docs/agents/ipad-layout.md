@@ -342,11 +342,20 @@ and Pencil beyond what the system gives.
 
 ## Not proven
 
-- Mail's hosted form lands with the work-kit pin. Until then Mail on the iPad
-  draws work-kit's own split view under Docket's bar, a second bar and
-  sidebar button in the detail; the form is built on work-kit's branch
-  `ipad-hosted-mail-main` (a44d62a, not pushed, in
-  /srv/agents/work/work-kit-ipad-hosted).
+- Mail's hosted form is built and not landed. Mail on the iPad still draws
+  work-kit's own split view under Docket's bar: a second bar and a second
+  sidebar button in the detail. The form (`\.lifeHosted`: one bar, the list
+  and the thread side by side) is one commit on work-kit's main ed074c5 with
+  a compile fix after it, on the local branch
+  `ipad-hosted-mail-final-compiled` (5b5a460, not pushed, in
+  /srv/agents/work/work-kit-ipad-hosted); Docket's side is the patch
+  `.temp-code/ipad-ui/reports/hosted-mail-docket-final.patch` and the pin's
+  five files (`.temp-code/ipad-ui/reports/pin-move.md`). Shot once on the
+  13-inch simulator (`TC_PAD_MAIL=hosted`): landscape held; upright the
+  pushed thread's bar lost Archive, Ask and the stepper and had no sidebar
+  button, its page was black in dark, and in landscape dark the Work
+  sidebar showed the system's toggle. Those are what is left before the pin
+  can move.
 - Keys: Escape with a sheet up, the lists' arrows and Return, ⌘Return, the
   menu bar; the pointer's hover.
 - The 11-inch and mini sizes, real Split View and Slide Over.
