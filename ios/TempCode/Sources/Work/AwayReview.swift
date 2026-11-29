@@ -234,18 +234,37 @@ struct AwayReviewSheet: View {
             // Over the Outbox, so Send returns to the list and its Undo (ShellNavigator.openHeld).
             Task { await navigator.openHeld(.outboxItem(environmentId: entry.environmentId, ref: OutboxModel.key(entry.item.ref))) }
         } label: {
-            HStack(spacing: Layout.rowGap) {
-                Glyph(WorkGlyph.icon(entry.item.kind))
-                    .foregroundStyle(.secondary)
-                    .frame(width: glyph)
-                Text(entry.item.summary)
-                    .textStep(.title)
-                    .lineLimit(1)
-                Spacer(minLength: 8)
-                // The verb says what the item does, muted: the row opens the item, it does not send.
-                Text(OutboxModel.pressWord(entry.item, fallback: entry.item.verb))
-                    .textStep(.meta)
+            // A failed send leads with the failure mark and gives its reason under the title; its kind glyph never
+            // turns red. The verb stays trailing on the title's first line.
+            let failed = entry.item.state == .failed
+            HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
+                Group {
+                    if failed {
+                        Glyph(.exclamationmarkCircle).foregroundStyle(Tint.destructive)
+                    } else {
+                        Glyph(WorkGlyph.icon(entry.item.kind)).foregroundStyle(Ink.muted)
+                    }
+                }
+                .frame(width: glyph)
+                .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(entry.item.summary)
+                            .textStep(.title)
+                            .lineLimit(1)
+                        Spacer(minLength: 8)
+                        // The verb says what the item does, muted: the row opens the item, it does not send.
+                        Text(OutboxModel.pressWord(entry.item, fallback: entry.item.verb))
+                            .textStep(.meta)
+                    }
+                    if failed, let reason = OutboxModel.rowWords(entry.item).line {
+                        Text(reason)
+                            .textStep(.meta, tint: Tint.destructiveText)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
             }
+            .padding(.vertical, Layout.rowVertical)
             .frame(minHeight: Layout.rowHeight)
             .contentShape(Rectangle())
         }

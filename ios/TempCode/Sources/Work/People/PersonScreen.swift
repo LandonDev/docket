@@ -159,7 +159,8 @@ private struct PersonPageView: View {
                     Section {
                         rows(section, page: page, links: links)
                     } header: {
-                        SectionHeader(section.title)
+                        // A heading is sentence case, the look's (the words are the client package's).
+                        SectionHeader(PersonHeading.sentence(section.title))
                     }
                 }
                 if sections.isEmpty {
@@ -329,14 +330,18 @@ struct LineRow: View {
     }
 
     private var label: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
+        // At accessibility sizes the title and its line span the row and the stamp takes its own line under them
+        // (Today's rule), so a time never squeezes the words into a half-width column.
+        let large = typeSize.isAccessibilitySize
+        return HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
             VStack(alignment: .leading, spacing: 2) {
                 // At accessibility sizes the words wrap further, so a long subject is read whole.
-                Text(title).textStep(.title, weight: strong ? .medium : .regular).lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
-                if let line, !line.isEmpty { Text(line).textStep(.meta).lineLimit(typeSize.isAccessibilitySize ? 4 : 2) }
+                Text(title).textStep(.title, weight: strong ? .medium : .regular).lineLimit(large ? 4 : 2)
+                if let line, !line.isEmpty { Text(line).textStep(.meta).lineLimit(large ? 4 : 2) }
+                if large, let trail { Text(trail).textStep(.stamp).lineLimit(1) }
             }
             Spacer(minLength: Layout.rowGap)
-            if let trail { Text(trail).textStep(.stamp).lineLimit(1) }
+            if !large, let trail { Text(trail).textStep(.stamp).lineLimit(1) }
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
@@ -347,5 +352,16 @@ private extension View {
     /// A person's page's row: a row's breath above and below, the kit's bare row with no rule.
     func pageRow() -> some View {
         padding(.vertical, Layout.rowVertical).tcRow()
+    }
+}
+
+/// A section's heading in sentence case: its first letter as written, every later word's first letter lowered
+/// ("Asked for by Them" reads "Asked for by them"). The words stay the client package's.
+enum PersonHeading {
+    static func sentence(_ title: String) -> String {
+        let words = title.split(separator: " ", omittingEmptySubsequences: false)
+        guard let first = words.first else { return title }
+        let rest = words.dropFirst().map { $0.prefix(1).lowercased() + $0.dropFirst() }
+        return ([String(first)] + rest).joined(separator: " ")
     }
 }

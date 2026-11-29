@@ -36,7 +36,8 @@ struct ThreadHeader: View {
     private var compactHeight: Bool { verticalSizeClass == .compact }
 
     var body: some View {
-        VStack(spacing: 1) {
+        // From the bar's leading edge, as every screen's title is: a subagent's title and its subtitle too.
+        VStack(alignment: .leading, spacing: 1) {
             if renaming {
                 InlineTitleField(draft: $draft, original: session?.title ?? "", onCommit: onCommit, onCancel: { renaming = false })
             } else if let shellTitle {
@@ -65,7 +66,7 @@ struct ThreadHeader: View {
                 }
             }
         }
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .sensoryFeedback(.impact(weight: .light), trigger: renaming) { was, now in !was && now }
         // One element to read; while renaming the field stays its own, so VoiceOver can edit it.
         .accessibilityElement(children: renaming ? .contain : .combine)

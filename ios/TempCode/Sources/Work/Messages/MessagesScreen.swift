@@ -196,9 +196,10 @@ private struct MessagesList: View {
     }
 }
 
-/// One conversation's row, bare on the ground: the job's dot on All Jobs, the route's glyph in muted, who (medium in
-/// foreground while unread, regular at rest), the last words under it in muted, and the time: a muted stamp, medium
-/// in foreground while unread (the desktop's weight rule; no accent).
+/// One conversation's row, bare on the ground: the route's glyph in muted in the mark column, who (medium in
+/// foreground while unread, regular at rest) with the time trailing on that line (a muted stamp, medium in foreground
+/// while unread: the desktop's weight rule, no accent) and on All Jobs the job's dot beside it, the last words under
+/// them in muted. The dot is the job's identity, never a mark: it never sits in the mark column.
 struct ChatRowView: View {
     /// The route glyph's column grows with the glyph it holds, so at the largest sizes it never runs into the name.
     @ScaledMetric(relativeTo: .footnote) private var glyph = Layout.glyphWidth
@@ -218,32 +219,28 @@ struct ChatRowView: View {
             // At accessibility sizes the words wrap and the time goes under them (Today's rule).
             let large = typeSize.isAccessibilitySize
             HStack(alignment: large ? .firstTextBaseline : .center, spacing: Layout.rowGap) {
-                HStack(spacing: Layout.rowGap) {
-                    Circle()
-                        .fill(job.map { Tint.sector($0) } ?? .clear)
-                        .frame(width: Layout.dotSize, height: Layout.dotSize)
-                        .frame(width: Layout.markWidth)
-                    // A plain sized image: the row fixes the column and the words say the route, so it is decorative.
-                    Image(icon: ChatGlyph.icon(row.source))
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: glyphSide, height: glyphSide)
-                        .foregroundStyle(Ink.muted)
-                        .frame(width: glyph)
-                        .accessibilityHidden(true)
-                }
+                // A plain sized image: the row fixes the column and the words say the route, so it is decorative.
+                Image(icon: ChatGlyph.icon(row.source))
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: glyphSide, height: glyphSide)
+                    .foregroundStyle(Ink.muted)
+                    .frame(width: glyph)
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(row.name)
-                        .textStep(.title, weight: row.unread ? .medium : .regular)
-                        .lineLimit(large ? 3 : 1)
+                    HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
+                        Text(row.name)
+                            .textStep(.title, weight: row.unread ? .medium : .regular)
+                            .lineLimit(large ? 3 : 1)
+                        if !large {
+                            Spacer(minLength: Layout.rowGap)
+                            trail
+                        }
+                    }
                     Text(MessagesRules.rowLine(row))
                         .textStep(.meta)
                         .lineLimit(large ? 4 : 2)
-                    if large { stamp }
-                }
-                if !large {
-                    Spacer(minLength: Layout.rowGap)
-                    stamp
+                    if large { trail }
                 }
             }
             .padding(.vertical, Layout.rowVertical)
@@ -259,10 +256,14 @@ struct ChatRowView: View {
         .accessibilityIdentifier("chat-row")
     }
 
-    private var stamp: some View {
-        Text(TimeFormat.stamp(Int(row.lastAt)))
-            .textStep(.stamp, weight: row.unread ? .medium : .regular, tint: row.unread ? Ink.foreground : nil)
-            .lineLimit(1)
+    /// The time, and on All Jobs the job's dot beside it.
+    private var trail: some View {
+        HStack(spacing: Layout.tagGap) {
+            Text(TimeFormat.stamp(Int(row.lastAt)))
+                .textStep(.stamp, weight: row.unread ? .medium : .regular, tint: row.unread ? Ink.foreground : nil)
+                .lineLimit(1)
+            if let job { SectorDot(sector: job) }
+        }
     }
 
     private var label: String { MessagesRules.rowLabel(row, job: jobName) }

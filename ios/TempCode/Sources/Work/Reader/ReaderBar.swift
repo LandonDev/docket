@@ -141,13 +141,34 @@ final class ReadProgress {
     }
 }
 
+/// The reader's one title: the file's name at the bar's leading edge beside Back, as every screen's title is, cut
+/// in the middle so a long name keeps its ending and the bar's gap before the presses. The screen keeps its
+/// `.navigationTitle` for Back's history and VoiceOver and calls no `tcTitle`: one title drawn, never two.
+struct ReaderTitle: ToolbarContent {
+    let title: String
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            Text(title)
+                .textStep(.screen)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .accessibilityAddTraits(.isHeader)
+                .frame(maxWidth: Layout.barTitleMax, alignment: .leading)
+                .fixedSize(horizontal: true, vertical: false)
+        }
+        .sharedBackgroundVisibility(.hidden)
+    }
+}
+
 /// "4 of 12" on glass at a page's foot.
 struct PageStamp: View {
     let words: String
 
     var body: some View {
+        // Foreground words on the glass, legible in both themes (muted on glass read grey on grey in dark).
         Text(words)
-            .textStep(.meta)
+            .textStep(.meta, tint: Ink.foreground)
             .monospacedDigit()
             .padding(.horizontal, 12)
             .frame(minHeight: ReaderMetrics.stamp)

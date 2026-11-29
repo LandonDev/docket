@@ -379,9 +379,7 @@ struct OutboxItemScreen: View {
     /// the destructive glass at the leading edge, Edit plain glass.
     private func bar(_ item: OutboxItem, client: EnvironmentClient, editable: Bool, ready: Bool) -> some View {
         HStack(spacing: 8) {
-            Button("Discard", role: .destructive) { confirmDiscard = item }
-                .tcButton(.floating(.destructive))
-                .accessibilityIdentifier("outbox-discard")
+            discardButton(item)
             Spacer(minLength: 0)
             if editable {
                 Button("Edit") { editing = true }
@@ -394,6 +392,18 @@ struct OutboxItemScreen: View {
         .disabled(busy)
         .padding(.horizontal, Layout.textEdge)
         .padding(.vertical, 8)
+        // A hairline over the foot, from edge to edge.
+        .overlay(alignment: .top) { Hairline() }
+    }
+
+    /// Discard, the foot's one destructive act, quiet: glass like its neighbours with the destructive words, never a
+    /// red fill (the desktop draws it as plain words). Its role, its question and its identifier are as before.
+    private func discardButton(_ item: OutboxItem) -> some View {
+        Button(role: .destructive) { confirmDiscard = item } label: {
+            Text("Discard").foregroundStyle(Tint.destructiveText)
+        }
+        .tcButton(.floating(.plain))
+        .accessibilityIdentifier("outbox-discard")
     }
 
     /// A timed send: Cancel Send puts it back as held; Send Now waits its five seconds, then goes on its own claim.
@@ -410,6 +420,8 @@ struct OutboxItemScreen: View {
         .disabled(busy)
         .padding(.horizontal, Layout.textEdge)
         .padding(.vertical, 8)
+        // A hairline over the foot, from edge to edge.
+        .overlay(alignment: .top) { Hairline() }
     }
 
     /// A mail he timed in Mail: Cancel Send takes it back to a draft and Reschedule moves its time, neither going to
@@ -435,6 +447,8 @@ struct OutboxItemScreen: View {
         .disabled(busy)
         .padding(.horizontal, Layout.textEdge)
         .padding(.vertical, 8)
+        // A hairline over the foot, from edge to edge.
+        .overlay(alignment: .top) { Hairline() }
     }
 
     /// Takes a mail he timed back to a draft in LifeOS; it leaves the Outbox. LifeOS says when it is already on its way.
@@ -472,9 +486,7 @@ struct OutboxItemScreen: View {
     /// thread to draft it again from what is true now.
     private func staleBar(_ item: OutboxItem, client: EnvironmentClient) -> some View {
         HStack(spacing: 8) {
-            Button("Discard", role: .destructive) { confirmDiscard = item }
-                .tcButton(.floating(.destructive))
-                .accessibilityIdentifier("outbox-discard")
+            discardButton(item)
             Spacer(minLength: 0)
             Button("Ask the Thread Again") { Task { await askAgain(item, client: client) } }
                 .tcButton(.floating(.primary))
@@ -483,6 +495,8 @@ struct OutboxItemScreen: View {
         .disabled(busy)
         .padding(.horizontal, Layout.textEdge)
         .padding(.vertical, 8)
+        // A hairline over the foot, from edge to edge.
+        .overlay(alignment: .top) { Hairline() }
     }
 
     /// Send, the item's own verb. A press and hold opens the split Send's menu: Send Later (In an Hour, This

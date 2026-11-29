@@ -34,7 +34,9 @@ struct TodayScreen: View {
             }
         ) {
             if case .day(let blocks, let offline, _)? = page {
-                ForEach(blocks, id: \.id) { block in blockView(block) }
+                // The job's dot trails a row's time only where jobs mix on the page: counted once a draw, not a row.
+                let mixed = Self.jobsMix(page)
+                ForEach(blocks, id: \.id) { block in blockView(block, mixed: mixed) }
                 if !offline.isEmpty {
                     Section {
                         ForEach(offline, id: \.self) { host in
@@ -89,11 +91,11 @@ struct TodayScreen: View {
     // MARK: - blocks
 
     @ViewBuilder
-    private func blockView(_ block: TodayModel.Block) -> some View {
+    private func blockView(_ block: TodayModel.Block, mixed: Bool) -> some View {
         switch block {
         case .section(let section):
             Section {
-                sectionRows(section)
+                sectionRows(section, mixed: mixed)
             } header: {
                 SectionHeader(section.title)
             }
@@ -132,7 +134,8 @@ struct TodayScreen: View {
         case .refused(let hosts):
             Section {
                 ForEach(hosts, id: \.self) { host in
-                    TodayLine(words: WorkHost.refusedLine(hostName(host)), late: true)
+                    // A computer it cannot reach is a quiet line, never a red one.
+                    TodayLine(words: WorkHost.refusedLine(hostName(host)))
                 }
             } header: {
                 PageLineGap()
@@ -141,7 +144,7 @@ struct TodayScreen: View {
     }
 
     @ViewBuilder
-    private func sectionRows(_ section: TodayModel.ShownSection) -> some View {
+    private func sectionRows(_ section: TodayModel.ShownSection, mixed: Bool) -> some View {
         if section.earlier > 0 {
             TodayFold(words: "\(section.earlier) earlier") { unfold(TodayModel.foldKey(.earlier, section.id)) }
                 .id(TodayModel.foldKey(.earlier, section.id))
@@ -158,7 +161,7 @@ struct TodayScreen: View {
         case .empty:
             if section.failed.isEmpty, !section.away, !section.left { TodayLine(words: section.empty) }
         case .rows:
-            ForEach(section.rows) { row in rowView(row) }
+            ForEach(section.rows) { row in rowView(row, mixed: mixed) }
         }
         if section.more > 0 {
             TodayFold(words: "\(section.more) more") { unfold(TodayModel.foldKey(.more, section.id)) }
@@ -169,7 +172,7 @@ struct TodayScreen: View {
         }
     }
 
-    private func rowView(_ row: TodayRow) -> some View {
+    private func rowView(_ row: TodayRow, mixed: Bool) -> some View {
         let fresh = store.isFresh(row)
         let acts = fresh ? row.acts.filter { drawn($0, row) } : []
         let tick = fresh ? TodaySources.tick(row).flatMap { drawn(TodayAct("Done", $0), row) ? $0 : nil } : nil
@@ -177,6 +180,7 @@ struct TodayScreen: View {
             row: row,
             job: jobName(row),
             selected: navigator.detailRoot != nil && navigator.detailRoot == row.route,
+            mixed: mixed,
             tick: tick.map { press in { act(row, press) } },
             open: row.route.map { route in {
                 // A thread's request opens its sheet, as the Outbox's Asked row does.
@@ -479,6 +483,11 @@ struct TodayScreen: View {
         }
     }
 
+    /// More than one job has a row on the page: only then does a row say its job, by its dot beside the time.
+    static func jobsMix(_ page: TodayModel.Page?) -> Bool {
+        Set(TodayStore.rows(page).compactMap(\.sector)).count > 1
+    }
+
     static func empty(_ page: TodayModel.Page?) -> PlaceEmpty {
         switch page {
         case .noJobs?: PlaceEmpty(title: "No Jobs Yet", line: "Link a job to LifeOS.")
@@ -550,6 +559,8 @@ struct TodayRowView: View {
     let row: TodayRow
     let job: String?
     let selected: Bool
+    /// Jobs mix on the page: the job's dot trails the time, the job's identity beside the fact, never in the mark column.
+    var mixed = false
     /// The tick's press, for a fresh task row a key may complete; nil draws the tick as a plain mark.
     let tick: (() -> Void)?
     /// Opens the row's thing; nil: the row is not a button.
@@ -576,20 +587,11 @@ struct TodayRowView: View {
         .accessibilityIdentifier("today-row")
     }
 
-    /// The time beside the words while they fit on one line. A title or a fault's reason that would be cut wraps
-    /// instead, and the time goes under the words rather than squeezing them: "ends in 3…" never loses its unit. At
-    /// accessibility sizes that is always the shape, so two meetings stay told apart by name and place.
+    /// The time stays trailing on the title's first line; the title wraps beside it and a reason wraps under the
+    /// title alone. At accessibility sizes the time takes its own line under them, so two meetings stay told apart
+    /// by name and place.
     private var content: some View {
-        Group {
-            if typeSize.isAccessibilitySize {
-                shape(stacked: true)
-            } else {
-                ViewThatFits(in: .horizontal) {
-                    shape(stacked: false)
-                    shape(stacked: true)
-                }
-            }
-        }
+        shape(stacked: typeSize.isAccessibilitySize)
         .padding(.vertical, Layout.rowVertical)
         .frame(minHeight: Layout.rowHeight + 8)
         .contentShape(Rectangle())
@@ -602,23 +604,25 @@ struct TodayRowView: View {
         return HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
             lead
             VStack(alignment: .leading, spacing: 2) {
-                Text(row.title)
-                    .textStep(.title, tint: row.past ? Ink.muted : nil)
-                    .lineLimit(stacked ? 3 : 1)
+                HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
+                    Text(row.title)
+                        .textStep(.title, tint: row.past ? Ink.muted : nil)
+                        .lineLimit(stacked ? 3 : 2)
+                    if !stacked {
+                        Spacer(minLength: 0)
+                        times(alignment: .trailing)
+                            .fixedSize()
+                    }
+                }
                 if let detail = row.detail {
                     Text(detail)
                         .textStep(.meta, tint: row.detailLate ? Tint.destructiveText : nil)
-                        // A fault's reason (a held send that needs him) wraps whole, as Today's own failure line does:
-                        // its last words are often what to do (council 14, Sol 6). Any other line keeps one line.
-                        .lineLimit(row.detailLate ? (stacked ? nil : 1) : (large ? 3 : 1))
-                        // Only a title or a fault's reason moves the time: a plain line too long is cut, as before.
-                        .frame(minWidth: 0, idealWidth: row.detailLate ? nil : 0, alignment: .leading)
+                        // A fault's reason (a held send that needs him) wraps whole under the title, as Today's own
+                        // failure line does: its last words are often what to do. Any other line keeps one line.
+                        .lineLimit(row.detailLate ? nil : (large ? 3 : 1))
+                        .fixedSize(horizontal: false, vertical: row.detailLate)
                 }
                 if stacked { times(alignment: .leading) }
-            }
-            if !stacked {
-                Spacer(minLength: Layout.rowGap)
-                times(alignment: .trailing)
             }
         }
     }
@@ -630,8 +634,13 @@ struct TodayRowView: View {
         if row.when != nil || row.whenLine != nil {
             VStack(alignment: alignment, spacing: 2) {
                 if let when = row.when {
-                    Text(when)
-                        .textStep(.stamp, tint: row.late ? Tint.destructiveText : nil)
+                    HStack(alignment: .firstTextBaseline, spacing: Layout.tagGap) {
+                        if mixed, row.sector != nil {
+                            SectorDot(sector: row.sector, size: Layout.dotSize)
+                        }
+                        Text(when)
+                            .textStep(.stamp, tint: row.late ? Tint.destructiveText : nil)
+                    }
                 }
                 if let line = row.whenLine {
                     Text(line)
@@ -661,11 +670,36 @@ struct TodayRowView: View {
                     .foregroundStyle(.tertiary)
                     .frame(width: Layout.glyphWidth + Layout.markWidth)
             }
-        } else {
-            FirstLineMark {
-                SectorDot(sector: row.sector)
-                    .opacity(row.past ? 0.5 : 1)
+        } else if case .glyph(let glyph)? = row.lead {
+            // The thing's kind in the muted ink (the desktop's Today); a held send that failed shows the failure
+            // mark, its kind glyph never turning red.
+            Group {
+                if failed {
+                    Glyph(.exclamationmarkCircle).foregroundStyle(Tint.destructive)
+                } else {
+                    Glyph(Self.icon(glyph)).foregroundStyle(Ink.muted)
+                }
             }
+            .frame(width: Layout.glyphWidth + Layout.markWidth)
+            .accessibilityHidden(true)
+        } else {
+            // No kind to name (a meeting, a wait on someone): the column holds its place, empty.
+            FirstLineMark { Color.clear }
+                .accessibilityHidden(true)
+        }
+    }
+
+    /// A held act whose send did not go: its reason is the row's fault line.
+    private var failed: Bool {
+        guard case .glyph(.held)? = row.lead else { return false }
+        return row.detailLate
+    }
+
+    private static func icon(_ glyph: TodayGlyph) -> Icon {
+        switch glyph {
+        case .held(let kind): WorkGlyph.icon(kind)
+        case .chat: .bubbleLeft
+        case .request: WorkGlyph.outboxIcon
         }
     }
 
@@ -770,7 +804,7 @@ private struct TodaySampleRow: View {
     var body: some View {
         HStack(spacing: Layout.rowGap) {
             Group {
-                if tick { Glyph(.circle) } else { SectorDot(sector: nil) }
+                if tick { Glyph(.circle) } else { Glyph(.envelope) }
             }
             .frame(width: Layout.glyphWidth + Layout.markWidth)
             VStack(alignment: .leading, spacing: 2) {

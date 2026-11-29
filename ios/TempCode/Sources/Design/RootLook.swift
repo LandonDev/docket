@@ -11,13 +11,38 @@ extension View {
     /// were. Text input takes the accent for its caret and selection
     /// (`Caret.accent`). A presentation starts its own styles: what it
     /// presents sets the root look again.
+    ///
+    /// The inks are `InkStyle`s, not plain colours: a concrete style set here
+    /// reaches every system button (a bar's Save, Post or Send, a text button,
+    /// a menu's row) and replaces the tint those buttons dim when disabled, so
+    /// a button that could not act drew in full `foreground` (taste round 3).
+    /// Each ink resolves to itself at half strength wherever the environment
+    /// says its control is disabled: the standard's disabled step.
     func rootLook() -> some View {
-        foregroundStyle(Ink.foreground, Ink.muted, Ink.faint)
+        foregroundStyle(InkStyle(Ink.foreground), InkStyle(Ink.muted), InkStyle(Ink.faint))
             // Three styles would turn every symbol to palette rendering, which the system's bars draw dark in dark.
             .symbolRenderingMode(.monochrome)
             .tint(Tint.primary)
             .progressViewStyle(SpinnerStyle())
             .toggleStyle(NeutralSwitchStyle())
+    }
+}
+
+/// One of the three inks as a style that dims where its control cannot act:
+/// itself, or itself at the disabled step (`ButtonMetrics.disabled`, the
+/// desktop's 50 %) when the environment's `isEnabled` is false (a `.disabled`
+/// button and everything in it). Resolved per use, so it costs a colour.
+nonisolated struct InkStyle: ShapeStyle {
+    let ink: Color
+    /// The disabled step, `ButtonMetrics.disabled`'s value, readable off the main actor where styles resolve.
+    static let disabled = 0.5
+
+    init(_ ink: Color) {
+        self.ink = ink
+    }
+
+    func resolve(in environment: EnvironmentValues) -> Color {
+        environment.isEnabled ? ink : ink.opacity(Self.disabled)
     }
 }
 

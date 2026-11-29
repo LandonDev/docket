@@ -67,7 +67,9 @@ struct FileItemScreen: View {
             }
         }
         .navigationTitle(ReaderVerbs.title(entry.name))
-        .tcTitle(ReaderVerbs.title(entry.name))
+        .navigationBarTitleDisplayMode(.inline)
+        // Until the file is seated: once it is, the reader page draws the one title.
+        .toolbar { if item == nil { ReaderTitle(title: ReaderVerbs.title(entry.name)) } }
         .task(id: round) {
             // Seated once: back from a thread or Page Preview it asks nothing again (no second ticket, no tab reopened).
             guard item == nil else { return }
@@ -89,7 +91,7 @@ struct FileItemScreen: View {
     private var fallback: AnyView? {
         guard let place, FilesRules.original(entry, place: place) == .readOnly else { return nil }
         guard let item, ReaderFile.current(item, in: client.work.canvas.items[item.sessionId]).source == entry.ref else { return nil }
-        return AnyView(FileQuickLookScreen(client: client, workspaceId: workspaceId, entry: entry, original: .readOnly, place: place))
+        return AnyView(FileQuickLookScreen(client: client, workspaceId: workspaceId, entry: entry, original: .readOnly, place: place, ownsTitle: false))
     }
 }
 
@@ -104,6 +106,8 @@ struct FileQuickLookScreen: View {
     let entry: FileEntry
     let original: FilesRules.Original
     let place: FilePlace?
+    /// Drawn on its own page it names the file in the bar; inside the reader page, which draws the title, it does not.
+    var ownsTitle = true
     @State private var pages: [Int: UIImage] = [:]
     /// A page that did not come, with why; Try Again asks for it once more (`tries`).
     @State private var pageFailures: [Int: String] = [:]
@@ -148,7 +152,8 @@ struct FileQuickLookScreen: View {
         }
         .tcGround()
         .navigationTitle(ReaderVerbs.title(entry.name))
-        .tcTitle(ReaderVerbs.title(entry.name))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { if ownsTitle { ReaderTitle(title: ReaderVerbs.title(entry.name)) } }
         .quickLookPreview($shown)
         .onChange(of: shown) { if shown == nil, player == nil { drop() } }
         .task { await files.seen(workspaceId, entry) }

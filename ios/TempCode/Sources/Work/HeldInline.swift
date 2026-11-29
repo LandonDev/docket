@@ -93,9 +93,15 @@ struct HeldInline: View {
     /// The line itself: the Outbox glyph, where the act stands, and the act in his words.
     private func lineLabel(pending: Bool, checking: Bool) -> some View {
         HStack(spacing: Layout.rowGap) {
-            Glyph(WorkGlyph.outboxIcon, size: .small)
-                .foregroundStyle(.secondary)
-                .frame(width: Layout.markWidth)
+            // A send that did not go shows the desktop's failure mark; else the Outbox's own glyph, muted.
+            Group {
+                if item?.state == .failed {
+                    Glyph(.exclamationmarkCircle, size: .small).foregroundStyle(Tint.destructive)
+                } else {
+                    Glyph(WorkGlyph.outboxIcon, size: .small).foregroundStyle(.secondary)
+                }
+            }
+            .frame(width: Layout.markWidth)
             // A failed send leads with the list's "Not sent" or "May have gone", never "Held" (`OutboxModel.inlineLead`).
             (Text(OutboxModel.inlineLead(item, pending: pending, checking: checking) + " ").foregroundStyle(.secondary) + Text(act).foregroundStyle(.primary))
                 .font(.footnote)

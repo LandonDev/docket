@@ -22,8 +22,12 @@ struct ThreadRow<Accessory: View>: View {
     @ScaledMetric(relativeTo: .subheadline) private var gap = Layout.rowGap
     @ScaledMetric(relativeTo: .subheadline) private var textEdge = Layout.rowTextEdge
 
-    init(row: ThreadRowModel, @ViewBuilder accessory: () -> Accessory) {
+    /// A quiet row (an archived thread, one out of reach): its title in muted.
+    var quiet = false
+
+    init(row: ThreadRowModel, quiet: Bool = false, @ViewBuilder accessory: () -> Accessory) {
         self.row = row
+        self.quiet = quiet
         self.accessory = accessory()
     }
 
@@ -42,7 +46,7 @@ struct ThreadRow<Accessory: View>: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: Layout.tagGap) {
                     Text(row.title)
-                        .textStep(.title, weight: weight)
+                        .textStep(.title, weight: weight, tint: quiet ? Ink.muted : nil)
                         .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
                     if let tag = row.tag {
                         // The tag never truncates; the title does.
@@ -74,8 +78,8 @@ struct ThreadRow<Accessory: View>: View {
 
 extension ThreadRow where Accessory == EmptyView {
     /// The row with nothing in the accessory slot.
-    init(row: ThreadRowModel) {
-        self.init(row: row) { EmptyView() }
+    init(row: ThreadRowModel, quiet: Bool = false) {
+        self.init(row: row, quiet: quiet) { EmptyView() }
     }
 }
 

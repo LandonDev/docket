@@ -23,6 +23,8 @@ struct FilesNewSheet: View {
     @State private var importing = false
     /// The job's shelf, read once the sheet opens (nil: reading or not offered).
     @State private var templates: [TemplatePhone]?
+    /// The name field's focus, for its edge.
+    @FocusState private var nameFocused: Bool
 
     private var files: FilesHost { client.work.files }
     private var canMake: Bool { FilesRules.offers(place, .make, caps: files.caps) }
@@ -44,7 +46,8 @@ struct FilesNewSheet: View {
                         TextField(FilesRules.untitled(kind), text: $name)
                             .submitLabel(.done)
                             .onSubmit { Task { await make() } }
-                            .tcField()
+                            .focused($nameFocused)
+                            .tcField(focused: nameFocused)
                             .accessibilityIdentifier("files-new-name")
                             .padding(.vertical, Layout.rowVertical)
                             .tcRow()
@@ -198,7 +201,7 @@ private struct TemplateFillView: View {
                             .onSubmit {
                                 if index + 1 < template.fields.count { focus = template.fields[index + 1] } else { Task { await make() } }
                             }
-                            .tcField()
+                            .tcField(focused: focus == field)
                             .accessibilityIdentifier("template-field")
                             .padding(.vertical, Layout.rowVertical)
                             .tcRow()

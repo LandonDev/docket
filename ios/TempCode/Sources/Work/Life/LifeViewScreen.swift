@@ -42,6 +42,7 @@ struct LifeViewScreen: View {
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .tcGround()
+                    .tcTitle(view.title)
             case .unavailable(let words):
                 let down = LifeosDownPress(host: host)
                 // A sign-in this key may not open on the host is mended on a computer that manages it: the one line.
@@ -49,10 +50,14 @@ struct LifeViewScreen: View {
                     down.actions(retry: { await host.prepare() })
                 }
                 .tcGround()
+                .tcTitle(view.title)
             case .ready:
                 if let store = host.store, let scene = host.scene {
                     screen
                         .foot()
+                        // The kit screen's own title (Inbox, Waiting on, the month), at the bar's leading edge where
+                        // every title is drawn: the bar's own is clear (`TitleBar.leading`).
+                        .tcTitle(kitTitle(scene))
                         .lifeChrome(store: store, scene: scene)
                         // Mail's outcomes go to this capsule only while it is on screen (`MailPresses.say`).
                         .task(id: ObjectIdentifier(scene)) { await MailPresses.shared.footShown(scene) }
@@ -61,7 +66,6 @@ struct LifeViewScreen: View {
             }
         }
         .navigationTitle(view.title)
-        .tcTitle(view.title)
         .sheet(item: $host.sheet) { presented in
             if let store = host.store, let scene = host.scene {
                 LifeSheetView(presented.sheet)
@@ -102,8 +106,8 @@ struct LifeViewScreen: View {
                 // a fifth there is folded by the system into a second "…". Waiting On sits by the title instead.
                 ToolbarItem(placement: pose.isSplit ? .topBarLeading : .primaryAction) {
                     // One drawing in both states (a glyph has no filled twin). On shows to the eye as the glyph in the
-                    // foreground ink on a solid `muted` disc (solid inside the bar's glass); at rest it is the muted
-                    // glyph alone. The trait says it to VoiceOver.
+                    // foreground ink on the chosen disc (`foreground` at 12 %), and the title names the view; at rest it
+                    // is the muted glyph alone. The trait says it to VoiceOver.
                     Button {
                         host.waitingOn.toggle()
                     } label: {
@@ -116,7 +120,7 @@ struct LifeViewScreen: View {
                                 .frame(width: GlyphMetrics.row, height: GlyphMetrics.row)
                                 .foregroundStyle(host.waitingOn ? Ink.foreground : Ink.muted)
                                 .padding(WaitingOnMark.inset)
-                                .background(host.waitingOn ? Surface.muted : Color.clear, in: Circle())
+                                .background(host.waitingOn ? Surface.press : Color.clear, in: Circle())
                         }
                     }
                     .accessibilityAddTraits(host.waitingOn ? .isSelected : [])
@@ -131,6 +135,17 @@ struct LifeViewScreen: View {
         .task(id: ObjectIdentifier(host)) { await host.prepare() } // a fresh session from a parent redraw is asked for too
         .onAppear { ShownLifeHost.shared.host = host }
         .accessibilityIdentifier("life-\(view.rawValue)")
+    }
+
+    /// What the kit's screen calls itself: the mailbox or Waiting on, the sector's tasks, the month (with its year only
+    /// when it is not this year's), Projects.
+    private func kitTitle(_ scene: LifeScene) -> String {
+        switch view {
+        case .mail: host.waitingOn ? "Waiting on" : scene.mail.box.title
+        case .tasks: host.sector?.label ?? view.title
+        case .agenda: AgendaCalendar.title(for: scene.agenda.day, now: Date(), calendar: .autoupdatingCurrent)
+        case .projects: view.title
+        }
     }
 
     @ViewBuilder private var screen: some View {

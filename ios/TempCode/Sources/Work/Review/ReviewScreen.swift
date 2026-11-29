@@ -336,7 +336,7 @@ struct ReviewCapsule: Equatable {
     let id = UUID()
 }
 
-/// A job's hours: its dot and name, the total trailing ("about 11 h"), the facts under it, the week before where it
+/// A job's hours: its name with the job's dot directly beside it, the total trailing ("about 11 h"), the facts under it, the week before where it
 /// says something, and Money's line for the week.
 private struct ReviewHoursRow: View {
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -351,9 +351,11 @@ private struct ReviewHoursRow: View {
     var body: some View {
         let large = typeSize.isAccessibilitySize
         HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
-            FirstLineMark { SectorDot(sector: job.sector) }
             VStack(alignment: .leading, spacing: 2) {
-                Text(job.name).textStep(.title, weight: .medium).lineLimit(large ? 2 : 1)
+                HStack(alignment: .firstTextBaseline, spacing: Layout.tagGap) {
+                    SectorDot(sector: job.sector, size: Layout.dotSize)
+                    Text(job.name).textStep(.title, weight: .medium).lineLimit(large ? 2 : 1)
+                }
                 // At accessibility sizes the total goes under the name, whole, never cut beside it.
                 if large, showsFigure { figure }
                 ForEach(lines, id: \.self) { Text($0).textStep(.meta) }
@@ -394,8 +396,8 @@ private struct ReviewHoursRow: View {
     }
 }
 
-/// A shipped or slipped row: the job's dot on the title's first line (`FirstLineMark`), as Hours' is, the thing's own
-/// title, one muted detail.
+/// A shipped or slipped row: the thing's own title at the text edge, one muted detail, and at the trailing edge of the
+/// title's line the job's dot (its identity, never a mark column's), or a spinner while a settle press works.
 private struct ReviewRowView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     let sector: String?
@@ -424,18 +426,16 @@ private struct ReviewRowView: View {
 
     private var content: some View {
         HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
-            FirstLineMark {
-                if busy {
-                    ProgressView().controlSize(.small)
-                } else if job != nil {
-                    SectorDot(sector: sector)
-                }
-            }
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).textStep(.title, tint: muted ? Ink.muted : nil).lineLimit(2)
                 if let detail, !detail.isEmpty { Text(detail).textStep(.meta).lineLimit(typeSize.isAccessibilitySize ? 2 : 1) }
             }
             Spacer(minLength: 0)
+            if busy {
+                ProgressView().controlSize(.small)
+            } else if job != nil {
+                SectorDot(sector: sector, size: Layout.dotSize)
+            }
         }
         .padding(.vertical, Layout.rowVertical)
         .frame(minHeight: Layout.rowHeight + 8)

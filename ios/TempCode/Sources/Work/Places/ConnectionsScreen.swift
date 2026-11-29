@@ -105,7 +105,7 @@ struct ConnectionsScreen: View {
                             .id(end.key)
                     }
                 } header: {
-                    SectionHeader("Ending Soon")
+                    SectionHeader("Ending soon")
                 }
             }
             ForEach(sections, id: \.group) { section in

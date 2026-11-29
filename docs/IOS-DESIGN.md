@@ -154,13 +154,19 @@ menu (the fleet switches) sits in Home's navigation bar and its name
 appears only in Settings and a status line. With two or more, each host
 is one row at Home's foot under a "Computers" heading, as the desktop's
 host rows sit above Settings: its glyph in the 20 pt column, its name in
-the title step (muted while its link is not open) with the relay line under
-it, then the deploy drift mark and its connection dot at the row's end; a
-tap opens its menu. A row whose every host is down reads muted. An
+the title step with the relay line under it, then the deploy drift mark
+and its connection dot at the row's end; a tap opens its menu. The glyph
+and the dot sit on the name's first line. The name is muted while the
+computer is connecting, offline, refused, asleep or out of reach; a locked
+Mac reads in full ink with the quiet dot, since it still answers the
+phone. Connecting and reconnecting are quiet dots too, never amber. A row
+whose every host is down reads muted. An
 unauthorized or offline host,
 or one reconnecting for longer than the 1.5 s hold (`HomeSections.troubled`,
 the status line's and the desktop's `DEGRADED_GRACE_MS`), shows one status
-row at the top of Home (one `tcGroup`) with the action (Retry, but none while the link is
+row at the top of Home (one `tcGroup`, 24 pt above the Chats row, its dot
+quiet while the link comes back; the Computers row for the same host keeps
+its name and quiet dot and does not say "Connecting…" a second time) with the action (Retry, but none while the link is
 already connecting, `ConnectionFact.offersRetry`; Sign In Again), never a
 blank screen; under the host's name its words leave the name out, the
 desktop's `linkFact` ("Reconnecting…", "Offline", "No longer accepts this
@@ -188,15 +194,16 @@ its last-active time in 12 tabular after it, then the ellipsis; the branch
 line 12/16 2 pt under it: the branch glyph and the branch (else "local
 checkout"), then "worktree" or "local". Then lines in 12/16 on 24 pt, in
 this order: needs you and failed roots (their mark, type glyph and title,
-the cue or detail under the title in `Tint.warningText` or
-`Tint.destructiveText`, the tokens, which read 4.5:1 as words on every
-ground), master blocks (the
+the reason under the title in muted: the approval's or the question's text
+or the failure's summary, never the state again, since the ring alone is
+loud), master blocks (the
 master's line with the batch's done tally, its working subagents in the
 fleet's words, its marked batch threads one step in with working as a still
 dot, "N queued"; the master's line carries the block's one moving mark,
 `MasterCardBlock.lead`, while anything in it works), working and watching
 roots (the spinner or the watching ring, the type's tinted glyph, the title,
-the host glyph with two or more hosts, the elapsed past 3 s; an
+the host glyph only on a line whose host differs from the one most of the
+card's lines run on (none when they all share one), the elapsed past 3 s; an
 implementation's "3/7  task" under it), paused roots ("Paused" and the
 frozen elapsed), unread roots (the title in medium, no mark; never the
 thread on screen, `EnvironmentClient.visibleThread`, nor a thread housed in
@@ -262,7 +269,10 @@ its view rows, where its chats would start: `emptyNoteIsRow`),
 has listed), "Nothing paired yet" with Pair a host. Status and note rows
 are the only rows with an entrance (`Motion.appear`), and nothing animates
 in the first 300 ms after the cached paint. The archived lists share the
-project rows' type and the thread rows.
+project rows' type and the thread rows, every thread quiet
+(`ThreadRow(row:quiet: true)`, its title muted); a project's heading is the
+section's first row, so the first sits 24 pt under the bar.
+
 
 **Unfolded: the split.** Home and Search are each one `NavigationSplitView`
 in every pose (Shell/ShellSplit.swift), collapsed to the stacks above in
@@ -316,9 +326,10 @@ centre line, so the seam sits on the fold.
 The workspace list is a step back in the sidebar (Back, and the title menu
 below), never a third pane: the split has the sidebar and the detail only.
 The sidebar is Home's two levels; at the workspace level the
-title is a menu (`toolbarTitleMenu`) of every Home entry with the current
+title is a menu (`tcTitle(_:menu:)`) of every Home entry with the current
 one checked, left out when there is one, and a pick swaps the sidebar's path
-and leaves the detail alone. Its chevron shows on the inline title. A page
+and leaves the detail alone. The whole leading title is the menu's label,
+with the small muted chevron after the words. A page
 of the Work tab (Work Chats, a job's threads) has no title menu, as no
 other Work place has one: Back returns to the Work list. In the
 split the row whose thread is the detail's root sits on the selected step
@@ -356,7 +367,9 @@ tapped where he could see it, and brings a later chip to the leading margin whol
 scope's most recent active root by its last event, a batch thread standing
 in for its master, none when the thread on screen is already in the scope.
 The strip (`StripMetrics` in Tokens.swift) is a 40 pt live row: the live
-chips 2 pt apart in a horizontal scroll with 16 pt of fade at each edge,
+chips 2 pt apart in a horizontal scroll that ends 8 pt before the fixed
+buttons and fades over 16 pt into the column's ground at each end, so no
+chip is cut against a button,
 then New Thread outside the scroll (its glyph, or the words "New Thread"
 while the row holds no chip, when the empty scroll is left out and the
 words lead the row where the first chip would sit, `leadsWithNewThread`). A live chip is 28 pt with 12 pt of padding on
@@ -423,11 +436,10 @@ default". The editor is its own screen: Edit and Preview as a
 while empty), the preview rendered with `{{project}}`, `{{host}}` and
 `{{worktree}}` substituted (the host's name, the project's name and its
 slug), a flat `card` panel with a hairline over it at the bottom with "Apply
-to new threads" as a `PageRow` (the live word count rolling, then the
-switch), "Use workspace default" as a small ghost button when the project
-has text of its own, the variables in code, and
-
-its own Save. **Reviews** and **Plans** (`Shell/ReviewSettings.swift`,
+to new threads" as a `PageRow` (the word count, Off or Empty as its line,
+then the switch), "Use workspace default" as a small ghost button when the
+project has text of its own, the variables in code, and its own Save.
+ **Reviews** and **Plans** (`Shell/ReviewSettings.swift`,
 `Shell/PlanSettings.swift`) follow the global set until a field changes;
 the footer's second sentence says which ("Following the global setting.",
 "Built-in defaults.", "This project's own setting.") and "Use global
@@ -537,9 +549,11 @@ Merged violet, Closed destructive for a pull request, Draft and an issue's
 Closed plain); never the host, which cut the repository and itself on a
 phone's width (the item's screen names it under the repository when there are
 several); at accessibility
-sizes two lines, who over what. Nothing else is colored. Rows are bare, with
-no rules between them, and a notice or a failed row is a bare row too, never
-a gray band. Rows sort newest
+sizes the title wraps and the time takes its own line under the source
+line. The author, the repository and the number are muted; Your review is
+warning, Approved muted, Merged violet, never link blue. Nothing else is
+colored. Rows are bare, with no rules between them, and the hosts' notices
+are one quiet group of 13 pt lines over the list, never a gray band. Rows sort newest
 first across every host, as the desktop does, with no sections; one item two
 computers both read is one row, the first computer's (`InboxModel.entries`). Swipe
 trailing marks read or unread (the neutral fill; full swipe), swipe leading opens on
@@ -555,15 +569,17 @@ since the inbox is a poll, not a live push), shows the system indicator, and
 is the only time the rows reorder under the default animation. A read-only
 key is known from `operateBlock` before the pull and reads the stored
 snapshot instead; it, a signed-out gh and a repository that failed each get
-one meta line at the top. A key that cannot refresh is kept per computer: one
-line when no computer's key can, else "box: This key reads the inbox but
-cannot refresh it." for each that cannot. The list's states come from what
+one meta line at the top. A key that cannot refresh is kept per computer:
+one muted line names every computer whose key cannot ("Mac, Studio Mac and
+Mac mini: This key reads the inbox but cannot refresh it."). The list's states come from what
 each host's read came to (`InboxModel.overlay` over `InboxModel.HostRead`),
 never from its having been asked: the spinner while any host
 that holds nothing may still answer (connecting, or its read out), and a
 notice line never hides it; a read that failed with nothing held (no snapshot,
-or one with no rows, `InboxModel.holds`) is the house failed row (`FailedRead`,
-"Couldn't read the inbox on box." with Retry, the word of the non-Work screens),
+or one with no rows, `InboxModel.holds`) is one line in `Tint.destructiveText`
+naming every failed computer ("Couldn't read the inbox on Mac and MacBook
+Air.") with one Retry that reads them all again; the computers whose key
+cannot refresh share one muted line that names them;
 which stays, its spinner turning, while its Retry reads, and only while that
 computer's link is open: Retry never asks a closed link, and once the last
 link closes "Every computer is offline." takes its place; an item's body,
@@ -663,8 +679,10 @@ list the client package builds (`SearchRows.build` in
 rule and the foot line, unit-tested; its body is the slot the cross-host
 merge, rank, fold and typed filters land in): per thread a head row with
 the type glyph and the title in `.title` medium
-that opens the thread, then its hits indented to the title's edge (the
-glyph column and its gap, 30 pt, scaled with Dynamic Type), each the
+that opens the thread, the list's first heading 24 pt under the field,
+then its hits indented to the title's edge (the
+glyph column and its gap, 30 pt, scaled with Dynamic Type), each a 32 pt
+row (`SearchMetrics.hitRow`), the
 snippet in `footnote` in `foreground` with the query's words one weight
 up (by weight, never color: `MatchEmphasis`) and `AgoText` trailing; a hit
 opens the thread at its row, a hit in the thread's notes carries a
@@ -674,7 +692,6 @@ the path with its line number muted and tabular, and the line in mono with
 the match in weight; a file row, or a project row (a project matched by
 name, when the selector supplies one), is a fact, not a push. The host is
 a `.stamp` word trailing a head only when several hosts are paired,
-
 and then a foot line names what each host took ("Mac 320 ms, box 1.2 s",
 "box offline", "box failed"); "More matches than shown" closes a cut
 answer. Over the empty list (`SearchStatus`): the shared No Computers view
@@ -723,7 +740,8 @@ its loose chats) and there is no line under it
 the thread and its state, the composer's row the model, the slot above the
 composer the time, so nothing is said twice. **A subagent's screen and a
 bare chat** (outside every workspace) keep the thread's own header, the way
-Messages and Notes title a screen: back, the title inline, and under it one
+Messages and Notes title a screen: back, the title from the bar's leading
+edge (the header is the bar's principal item, laid from its leading edge), and under it one
 quiet line read off `ThreadHeaderLine` (client package,
 `Rendering/ThreadFrame.swift`): the status mark, the type label in muted
 medium, never tinted (a subagent's role instead; "Master" first on a
@@ -958,6 +976,9 @@ hangs the dock with `.tcBottomBar` (Design/Glass.swift), `safeAreaBar` with
 the soft scroll edge effect, so the content scrolls under it, a soft edge
 (`BottomEdgeFade`: the column's ground fading in from 24 pt above the dock)
 keeps passing text from reading through the glass, and no divider is drawn.
+While the slot is empty one solid band of the column's ground (the same
+fade, solid) backs the box's lower half and the row under it, so with the
+keyboard up the row's words never sit over content.
 The box and the slot above it share the transcript's column
 and edges (`ReadingMeasure.edge` from the screen, the column's width at
 most). The dock reads three fields of the thread's state and no more
@@ -998,7 +1019,6 @@ release queues, sliding away lets go. A queued message says "Queued for the
 next turn" above the box until the next edit or the turn's end. The glyphs
 trade on the icon swap; with nothing to do the button is `muted` with a
 muted glyph, and `primary` fills it as text arrives. Mid-turn means the
-
 host runs, starts or waits on the person, or a send of this device's is
 out: from the click until the host's status moves (the turn starts, is
 held, or a status row lands after the echo), so the echo arriving before
@@ -1011,8 +1031,9 @@ in the row under the box rides on the next send as `session.send`'s
 `provider`, `model` and `reasoning` (`TurnModel.override` sends nothing
 when the choice matches the thread). A read
 key, a halted host or a dropped link (after the desktop's 1.5 s grace) puts
-the reason in the field in place of the placeholder; the field is off and
-`+` and the button leave. A light impact on send and on a queue, a selection
+the reason in the field in place of the placeholder, in muted; the field is
+off, `+` and the button leave, and the box is flat (`card` with an
+`Edge.border` hairline, no glass), quieter than a box that takes words. A light impact on send and on a queue, a selection
 tick when the hold turns into a queue, never on typing; the field clears
 without animation. The list behind it dismisses the keyboard interactively.
 
@@ -1190,12 +1211,16 @@ app, the window and each action, never the input's fields under it. The
 question card takes the desktop's proportions (components/ui/
 question-card.tsx): `card` with an `Edge.border` hairline at the 12 pt
 corner, 12 in, no wash; the question glyph beside the title, amber while
-he is needed (the question's header, else "Question") in 15 medium, each
-prompt in the prose type, its options as 28 pt rows with their description
-line under the label, the picked one on `muted`, "Other" a `tcField`; the
-desktop's key tiles stay on the desktop.
+he is needed, the title (the question's header, else "Question") in
+footnote medium and the words in footnote muted (the failure and approval
+cards take the same steps), everything under the title on a 24 pt text
+edge past the 16 pt glyph; each option's label footnote `foreground` with
+its description muted under it, 28 pt rows, the picked one on `muted`,
+"Other" a `tcField` in the line type; the desktop's key tiles stay on the
+desktop. Buttons that sit side by side on a card (Allow and Deny) are a
+`TCButtonRow`, stacked at an accessibility size.
 The failure card follows the desktop's recipe (surfaces/FailureCard.tsx):
-`card` with a hairline at radius 8, 12 in, the summary in the line type at
+`card` with a hairline at radius 8, 12 in, the summary in footnote
 medium beside the failed mark (the ring with a bang) in destructive, the
 cause muted 2 pt under it, everything under the
 summary on its text edge, at most three actions, each sized to its label
@@ -1237,10 +1262,15 @@ them. The control is bound to the pager: its pill sits at the pager's
 offset in pages (`SegmentRules.pillRect`), so it follows the finger during a
 swipe and settles with the drawer curve on a tap; each label's primary copy
 fades over its secondary one by the same offset (`SegmentRules.weight`),
-never a swap of two states. The track is a glass capsule 36 pt tall
-(scaling with the labels), the selection a capsule 3 pt inside it (two
-capsules are always concentric) in `foreground` at 12 % with no shadow, a
-solid wash inside the glass, never glass on glass.
+never a swap of two states. It takes the floating segmented look
+(`SegmentMetrics`, `.tcFloatingTrack()`): a glass capsule 32 pt tall with
+a 44 pt touch a segment, sized to its words (each segment as wide as the
+widest) on the leading text edge, footnote medium words (the chosen one
+`foreground`, the rest muted), a 0.5 pt `border` rim in light only, the
+selection a capsule inside it (two capsules are always concentric) in
+`foreground` at 12 % with no shadow, a solid wash inside the glass, never
+glass on glass. Its press only dims. The chat's first row sits 24 pt under
+it.
 The system control cannot follow a pager's offset, which is why this one is
 drawn. The segment chosen is remembered per thread. A warning dot beside the
 inactive segment's label marks a new needs-you card there: 6 pt, 4 pt off
@@ -1283,7 +1313,6 @@ ladder's second step (`documentH2`) and its body in the document step
 through the plan page's block stack (parsed through the plan pages'
 cache); an empty section is folded
 to its heading in faint with the same spacing, so a thread that wrote only
-
 Goal and State still shows the five-part outline; headings the thread
 invented come after. Edit swaps the page for a plain `.body` text editor of
 the whole file (autocorrection on, no mono), saved 800 ms after the last
@@ -1409,7 +1438,6 @@ the package's `ToolPhrase`, `GroupPhrase` and `ActionRow` (tested). Row kinds an
 - **Thinking**: a thought is no row. While it streams the working line
   says its newest finished sentence in Thinking's place; once it ends it
   shows only in a group the person opened, as "Thought" in muted,
-
   which opens the text. A run of thoughts alone draws nothing, and a
   lone call with a thought before it is a lone step.
 - **The working line** (`Thread/WorkingLine.swift` `TurnLineRow`, over the
@@ -1558,7 +1586,7 @@ the package's `ToolPhrase`, `GroupPhrase` and `ActionRow` (tested). Row kinds an
   `MotionValues.shimmerLoop`), so the render server draws each frame and
   none runs on the main thread. Still, muted words under reduced motion and
   while the scene is not active.
-- **Edits**: the desktop's card in the 8 pt frame: the icon in a 20 pt box, the file
+- **Edits**: the desktop's card in the 8 pt frame: the icon bare in its 20 pt column, the file
   name medium, the directory muted, a live verb while the call runs, `+n −m`
   in the success and destructive text tints, semibold and tabular; deleted and failed say
   so, in destructive. Tap opens the diff full screen (unified, mono, line numbers faint; no
@@ -1589,7 +1617,7 @@ the package's `ToolPhrase`, `GroupPhrase` and `ActionRow` (tested). Row kinds an
   with an `Edge.border` hairline at the 12 pt corner, 12 in, no wash; only
   the card's own mark (the shield, the question) turns amber while he is
   needed. An approval says what the agent wants in plain
-  words with the command in a mono well on `muted` (a file write shows the lines it
+  words with the command in the row code step on the card's own ground, no well (a file write shows the lines it
   adds), then the steering thread's Allow and Deny (`CardActions.swift`,
   full width); decided it reads Approved, Denied or Denied automatically. A question shows
   its header small and muted, the question, the options as rows (28 pt, a 44 pt
@@ -1695,7 +1723,6 @@ detents), titled "Account", with the source line under it ("From project
 billing-page", "From workspace cosmic-web"; nothing for Auto, whose row says it).
 
 Three scopes in a `TCSegmented` row, only those the thread has: **This thread**
-
 reads the route (the account checked is the one it spends from; a "Route
 automatically" pill under the rows asks the host to re-pick, and "Already
 on the best account" is the one word back when nothing moved); **Project**
@@ -1746,19 +1773,22 @@ the status glyph) and `BoardOutcomes.swift`
 step, radius and motion value is the kit's (`Layout`, `TextStep`, `Radius`,
 `Motion`); the board names none of its own.
 
-1. **Goal line** from the plan file when seeded, `subheadline`, muted. Under
-   it the **progress line**, neutral as the desktop's task donut: a 3 pt
-   capsule track on `muted`, the done share in `foreground`, the task under
-   way reaching one step further in faint, and `2 of 5` in the stamp step
-   beside it (`foreground` once complete). Never a percentage. The fill moves with the
-   row-expand spring; the count rolls with `numericText` on `Motion.numeric`.
-   The line reads the newest pass that had tasks.
-2. **Passes**: once two passes have earned a row, a heading per pass with
-   no band and no colour, 24 pt above it as a section's: `Pass n` medium in
-   `foreground`, the user's request for that round (first line, muted; the
-   first pass leaves it to the goal line), and a settled pass's
-   `done/total` trailing as a stamp. The current pass leaves its count to the
-   progress line. A single pass has no header.
+1. **Goal line** from the plan file, `subheadline`, muted, shown only when
+   it says more than the thread's title (`BoardSummary.line`). The
+   **progress line**, neutral as the desktop's task donut: a 3 pt capsule
+   track on `muted` with the done share alone in `foreground`, the same
+   fraction as its `2 of 5` in the stamp step beside it (`foreground` once
+   complete). Never a percentage. The fill moves with the row-expand
+   spring; the count rolls with `numericText` on `Motion.numeric`. With one
+   pass it sits under the goal; once passes show, each pass's line sits
+   under its own heading (`ProgressRow`).
+2. **Passes**: once two passes have earned a row, a heading per pass in
+   the kit's heading step (footnote medium, muted), with no band and no
+   colour, 24 pt above it as a section's: `Pass n`, the user's request for
+   that round (first line, muted; the first pass leaves it to the goal
+   line). The pass's count is its progress line's. A single pass has no
+   header. Every heading on the board ("Changes", "Working", "Done") takes
+   the same step, its count a trailing stamp.
 3. **Todos**: a row per todo, bare, `Layout.rowHeight` minimum, the
    desktop's task mark in the `Layout.glyphWidth` column (a dashed ring
    pending, the spinner in `foreground` while the thread works on it, a
@@ -1779,7 +1809,9 @@ step, radius and motion value is the kit's (`Layout`, `TextStep`, `Radius`,
    it moves to the next todo. Expand is `Motion.expand` with the content
    fading in on `Motion.expandContent`; collapse is `Motion.collapse`.
 4. **Changes**: a `Changes` section header whose count rolls (`CountText`),
-   then file rows as edits land, `+n −m`, grouped by todo (the group label
+   then bare file rows as edits land (`BoardChangeRow`: the edit glyph bare
+   and muted in the 20 pt column on the text edge, the name medium, the
+   folder and ×n muted), `+n −m`, grouped by todo (the group label
    meta at `Layout.textEdge`, setup first; no labels when the pass has one
    todo), tap opens the diff.
 5. **Needs you** cards inline in order, each with the row-appear transition
@@ -1809,7 +1841,6 @@ step, radius and motion value is the kit's (`Layout`, `TextStep`, `Radius`,
    override needs the approve capability and stays on the desktop.
 9. **Plan line**: under the goal, "Planned in <plan title>" (the plan glyph
    in the plan type's tint, meta; 30 pt in the header, a 44 pt hit area) when the host linked
-
    a planning thread (`planThreadId`); tap pushes it; absent when the thread
    is unknown here.
 10. **Queued**: a build created behind a sibling (`after`) draws the goal
@@ -1850,17 +1881,17 @@ Writer set one:
   `documentH1–3`): prose 16 on 24, headings 20, 17 and 16 medium, then the
   prose step; 16/14/10/6 pt more space above a heading than the 12 pt
   block gap and 4 pt less below it; the document's first block takes no
-  space above. The measure is the page width inset 20 pt, capped at 640 pt
-  and centered beyond it. Code is the page's own `PlanCodeView`: mono one
-  step down (`callout`), never wrapped, no language header and no line
-  numbers, in the 8 pt frame (`card` with a hairline), folded past 40 lines ("Show all N lines" on
+  space above. The measure is the page width inset 16 pt, capped at 640 pt
+  and centered beyond it. Code is the page's own `PlanCodeView`: the
+  transcript's code step (`TranscriptType.code`, 14/20 mono), never wrapped,
+  no language header and no line numbers, in the 8 pt frame (`card` with a
+  hairline) with 12 pt of padding, scrolling inside it, folded past 40 lines ("Show all N lines" on
   `.pressable`, the fold with `Motion.expand` / `Motion.collapse`), Copy in
-  the context menu. Tables are `subheadline` with tabular digits, header
-  medium in muted over a hairline, hairlines between rows, none under the
-  last, no vertical rules, 16 pt between columns, the first column on the
-  text edge, a cell over 40 characters wrapped at 280 pt, each cell filling
-  its column so the rules meet and run the table's width, the grid scrolling
-  sideways when wider than the page. A quote is prose in muted behind a
+  the context menu. A table is the transcript's: `card` with a hairline at
+  8 pt, the header medium in muted over a hairline, hairlines between rows,
+  none under the last, no vertical rules, its cells wrapping inside the
+  16 pt text edges with 12 pt of padding, never scrolling sideways (a very
+  wide table wraps narrow columns). A quote is prose in muted behind a
   2 pt `Edge.border` bar; a rule is a `Hairline` with 6 pt each side.
 - **Lists** hang: the marker sits in a 26 pt column (scaled with the
   body), the text starts after it and wraps to its own edge, each depth
@@ -1957,7 +1988,6 @@ field landing changes that row's own lines.
   (`ProjectPlanChip.swift`, the `projectTrailing` slot): the project plan's
   glyph in its type tint and "Plan" at `caption2.semibold`, or the count alone ("3/7") once kept, in a
   28 pt `muted` capsule inside a 44 pt hit area, the count rolling.
-
   It opens the plan thread; its context menu holds the four options (a read
   key's reason as the first, disabled line). The state (`projectPlan.get`)
   is cached per host and project, loaded on appear, refreshed after every
@@ -1969,7 +1999,8 @@ field landing changes that row's own lines.
 ### Orchestration: the fleet is the hero
 
 Segments: **Fleet** (default once the first agent spawns) and **Log**.
-Fleet (`Thread/FleetView.swift`): the goal in `body` text, then one status
+Fleet (`Thread/FleetView.swift`): the goal in muted, only when it says more
+than the thread's title (`BoardSummary.line`), then one status
 line with its mark (the orchestrator's own state while it runs, waits,
 fails, is paused, stopped or queued; else what it waits on: "Waiting on
 its subagents", also while a child is only queued, "A subagent needs you",
@@ -1987,15 +2018,18 @@ loud, watching, paused, queued and a stopped square muted, a muted check
 once settled; marks cross-fade 150 ms in a column that never
 changes size), the title in `subheadline` medium (regular and muted
 once settled) with the figures on its line, a meta line in `footnote`,
-muted, of the provider's own mark drawn as a path in the text color
-(`ProviderGlyph`), the role glyph, model and effort, the worktree name when
-the agent works in one and the host's name when the agent lives on another
-host than its root; the activity line on the kit's sizer (a hidden one-line
+muted: the role glyph, model and effort, the worktree name when the agent
+works in one and the host's glyph and name only when the agent lives on
+another host than its root; at an accessibility size the title wraps to
+three lines with the figures under it, the effort drops and the meta
+line's groups wrap; the activity line on the kit's sizer (a hidden one-line
 text fixes the height) swapping in place with the 150 ms cross-fade and
 2 pt blur (a queued agent's line is the host's reason, "Waiting for …", a
 stopped one's "the harness is gone", a waiting one's the question or the
 approval when its transcript says which, else "Needs you" (never an assumed
-approval; `Fleet.Line.beside`): the dot says the state); the stats line when there
+approval; `Fleet.Line.beside`), in muted, wrapping to three lines at an
+accessibility size: the ring says the state, and only a failure's words
+keep their red); the stats line when there
 is anything to say, all muted, warning and danger words in `warningText`
 and `destructiveText`. Elapsed over cost on the right, the stamp step,
 tabular with `numericText`. A live row's
@@ -2024,7 +2058,7 @@ hosts, live, nothing to pull. Fleets of twelve read as four short lists.
 
 **Agent detail** (`Thread/AgentDetailScreen.swift`), pushed from any
 row through `AgentDetailRoute` (host, agent, the root's directory, the
-host's name): the title over the role in the bar; an identity strip under
+host's name): the title over the role at the bar's leading edge (a `topBarLeading` item up to `Layout.barTitleMax`); an identity strip under
 it with the mark, the meta line (with the worktree and the host), the
 activity line, stats, elapsed and cost, closed by a hairline; then the
 agent's own transcript (`TranscriptView`, so a waiting agent's approval or
@@ -2074,8 +2108,8 @@ Safari's reading list crossed with a research notebook
   in a continuous `size / 4` corner with a 1 px outline at 10 % black (light)
   or white (dark), a letter tile on `muted` until one process-wide
   cache loads it (a miss is remembered); the title step in one line, the
-  domain as a stamp, the claim in one meta line; `Hairline(inset:)` between
-  sources at the text edge; `.pressable`. **Tap** opens the page in an
+  domain as a stamp, the claim in one meta line; bare rows on the 16 pt
+  edges with no rule between them; `.pressable`. **Tap** opens the page in an
   in-app Safari view (full screen, Done, reader off); **hold**
   previews the whole title, claim and address with Copy Link first, then
   Open in Safari and Share.
@@ -2106,7 +2140,8 @@ the first child exists. `Sources/Thread/Master/` draws it from the client
 package's `Rendering/Batch.swift` (`MasterBoard`, `BatchSteps`, `RulesEdit`,
 `BoardActions`) and the batch state the client keeps (`Client/Batches.swift`).
 
-- **The bar**, 44 pt under the segment control, flat, since it sits in the
+- **The bar**, 44 pt under the segment control with no rule under it, the
+  first heading's own 24 pt below, flat, since it sits in the
   content: **+ Thread** (a small secondary button over a menu: New thread…,
   Add existing thread…) on the left, the batch's **⋯** as a bare glyph on
   the right (Pause all, Resume all, Archive done…, Archive
@@ -2116,12 +2151,16 @@ package's `Rendering/Batch.swift` (`MasterBoard`, `BatchSteps`, `RulesEdit`,
 - **The rows**, one plain list (`tcList`) in four groups under the kit's section
   headers with counts: Needs you (waiting, failed), Working (starting,
   running, watching, paused), Queued, Done. Each row: the fleet's status
-  mark in the 14 pt column, the type glyph, the title in the title step with
-  the type word muted after it and the task tally at the right (a chevron
-  folds an implementation's tasks), then the activity line (the host's
-  `activity`, the question, "Paused", "Stopped", "Landed 12:08 PM", the app's one clock time) with the
-  model mark at its right: provider glyph, short model name, effort and
-  "1M" quieter. A plan and the build it started are one row under the
+  mark in the 14 pt column, the type glyph (no type word: the glyph says
+  it, and VoiceOver reads its label), the title in the title step and the
+  task tally at the right (a chevron folds an implementation's tasks), then
+  the activity line (the host's `activity`, the question, "Paused",
+  "Stopped", "Landed 12:08 PM", the app's one clock time) with the model
+  mark at its right while both fit on one line, else the model on the next
+  line, so the reason keeps its words: provider glyph, short model name,
+  effort and "1M" quieter. A row with nothing on its activity line sets the
+  model beside the title, one line. At an accessibility size the model
+  mark drops the host first, then the effort, and its groups wrap. A plan and the build it started are one row under the
   plan's title. A queued child reads the host's reason, "Waiting for <sibling>". A
   child on another host names the host in its model mark and reads "Out of
   reach on <host>" in red while that host is away. Rows are bare, with no
@@ -2154,7 +2193,6 @@ package's `Rendering/Batch.swift` (`MasterBoard`, `BatchSteps`, `RulesEdit`,
   Smoke test. Then you are notified."), never both (`MasterBoard.footLine`), what
   blocks the end in red, then the steps in the master's order, each a row
   with its mark (the status table's: check, spinner, the failed ring, dashed ring), name, a shell step's
-
   command in mono, its time. The console opens under the running step, or a
   failed one until Hide: the progress count and label, a 2 pt bar, then the
   newest lines in mono one step down, in a field that grows to 220 pt and
@@ -2228,27 +2266,32 @@ its value), each under its heading.
   Off once every computer answered Off, "Off, 4 not read" when some could not
   be read, and "Not read" when every read settled and none answered
   (`AwayWords.summary`); the last note says what Away does.
-- **Notifications** is one row, "Notify this phone": the switch, with the registrar's word beside
-  it only when the switch's position cannot say it ("Registering…", "No
-  relay", "Failed", "Not allowed"; never "On" or "Off",
-  `NotificationWords.beside`). The
-  switch moves at once and holds its position while the permission prompt
-  and the hosts answer; the word cross-fades 150 ms. When the phone refused
-  permission an "Allow in Settings" row opens the system Settings. The
-  row's line says what the phone is told and what stands in the way.
+- **Notifications** is one row, "Notify this phone", with the switch at its
+  end. The row's line holds the registrar's word, only when the switch's
+  position cannot say it ("Registering…", "No relay", "Failed", "Not
+  allowed"; never "On" or "Off", `NotificationWords.beside`), and under it
+  the sentence of what stands in the way, so VoiceOver reads both with the
+  switch. The switch moves at once and holds its position while the
+  permission prompt and the hosts answer. When the phone refused
+  permission an "Allow in Settings" row opens the system Settings.
 - **Appearance** is three choice rows with the tick at the end: System,
   Light, Dark; a note under them says System follows the phone's setting.
 - **Diagnostics**, under "About", is a row with the app's version as its value
   ("1.0.401 (5)") that pushes `DiagnosticsScreen`.
   A theme flip snaps; nothing animates it.
 
-**Computers.** A plain list of bare rows with no rules, one per computer this phone is signed in to (`HostRow`, 44 pt, 6 pt above and below): the connection dot leading in the mark
-column (`Layout.markWidth`; a host the box relays follows its relay state
-over an open lane: locked in the warning tint, asleep in faint,
-unreachable in destructive), the name in the title step, a second line in the meta step (its
-state in a word or two: "Connected", "Connecting…", "Not answering",
-"Reconnecting…", "Offline", "Another computer", "Needs an update", "Refuses
-this key"), and the `+N` drift mark trailing when it runs behind. No
+**Computers.** A plain list of bare rows with no rules, one per computer
+this phone is signed in to, each drawn as Home's computer row
+(`ComputerRow`, which `HostRow` and `RelayedHostRow` share; 44 pt, 6 pt
+above and below): the host glyph leading in the 20 pt column, the name in
+the title step, muted while the computer is connecting, away, refused,
+asleep or unreachable (a locked Mac reads in full ink), a second line in
+the meta step (its state in a word or two: "Connected", "Connecting…", "Not
+answering", "Reconnecting…", "Offline", "Another computer", "Needs an
+update", "Refuses this key"), then the `+N` drift mark when it runs behind
+and the connection dot at the end. The dot is quiet while connecting,
+reconnecting, locked or asleep (a host the box relays follows its relay
+state over an open lane), destructive when unreachable; never amber. No
 address and no id on the list: both are on the detail. The second line is destructive only when the state waits on the
 person: Refuses this key, Another computer, Needs an update
 (`HostFix.waitsOnUser`). Offline, Not answering, Connecting and
@@ -2270,12 +2313,14 @@ of `PageRow`s, in this order:
    (`ConnectionSentence`, the words of lib/connection/degraded.ts: "the box
    dropped; retrying in 5 s", "the box no longer accepts this key", "the box
    is offline"; never the host's raw error) with its countdown, a spinner
-   while connecting; at its end the one action that fixes the state, a
-   small secondary button (Retry Now
-   when the computer is out of reach, Sign In Again when the key was refused
+   while connecting; then the one action that fixes the state as its own
+   full-width secondary row (Retry Now
+   when the computer is out of reach, even while it connects again after a
+   failed try; Sign In Again when the key was refused
    or the address answers as another computer, nothing when it needs an
    update the phone cannot do); the line under the sentence says only what
-   is his to do, never the state again.
+   is his to do, never the state again. At the largest text size a
+   device's long line wraps to three lines, its state word first.
 2. **Activity**: `HostActivitySections(client:)` (`Shell/Hosts/`): Build,
    Mac bridge, Devices, Sync, in that order; "Host activity" below has
    their rules.
@@ -2329,8 +2374,8 @@ spinner, a check or a cross), notes of at most two lines.
   date", "3 behind"), against the newest release, read by the phone itself
   from GitHub (`MasterReleaseWatcher`: every ten minutes while a drift mark
   or a detail shows, and on foreground after fifteen; a failure keeps the
-  last value). For a box, Update… at the row's end (a Mac shows its standing
-  as the value), behind a confirm (red Update) naming both
+  last value). Updates is a value row; for a box, Update… is its own
+  full-width secondary row under it, behind a confirm (red Update) naming both
   versions ("v1.0.270 → v1.0.273, 3 releases. …"), and once a run exists the
   job row: spinner, check or cross, the title swapping in place, the note or
   ending under it, a chevron to the log sheet. The row's line, only while it is
@@ -2399,13 +2444,13 @@ stores are `Client/HostExtras.swift`.
 **Signing in** (Add a Computer, Sign In Again) is a form sheet (`tcSheet(.form)`: medium
 with the large detent for the keyboard on the phone, centered unfolded; see
 "iPhone Duo"), a plain list on the sheet's ground: a `TCSegmented`
-Sign-In Link / Key, the field (`tcField`) with the system's paste button at its trailing edge while
+Sign-In Link / Key, the field (`tcField(focused:invalid:)`: invalid while a
+refusal stands or the words are not a sign-in link) with the system's paste button at its trailing edge while
+
 empty (a pasted link that reads cleanly is redeemed at once; a typed one is
 recognised, a note naming the computer it signs in to, and submitted with
 Return or Add), and the refusal under the field, footnote in destructive
-with the failed mark
-
-at the same weight, arriving with `.rowAppearTransition()` (200 ms, 8 pt of
+with the failed mark on its first line, the words wrapping, arriving with `.rowAppearTransition()` (200 ms, 8 pt of
 travel) and leaving 150 ms when typing resumes. Never an alert. Add swaps
 for a spinner with a 150 ms cross-fade; a success haptic and the sheet
 dismisses with the computer already in the list; an error haptic on a refusal.
@@ -2431,11 +2476,12 @@ package's `Rendering/DiffDocument.swift` (`DiffLine`, `DiffHunk`,
 Swift Testing suite; `Thread/DiffStyles.swift` keeps the UIKit
 measurements (`DiffMetrics`) and the palette.
 
-- **Header**: the path on one line in two steps, the title recipe, the
-  directory muted and the file name in `foreground`, head
-  truncated so the name always shows, a long press copies the path; `+n −m`
-  trailing in success and destructive (the host's count when the route
-  carries one, the parsed count otherwise).
+- **Header**: the path at the bar's leading edge (a `topBarLeading` item,
+  no glass behind, at most `Layout.barTitleMax`) on one line in two steps,
+  the title recipe, the directory muted and the file name in `foreground`,
+  head truncated so the name always shows, a long press copies the path;
+  `+n −m` trailing as a stamp in success and destructive, no capsule (the
+  host's count when the route carries one, the parsed count otherwise).
 - **Hunks**: a jump or a step back in the new-side numbering starts one, as
   the desktop's gap does, and every edit of a file starts one. Each hunk is
   a pinned section row, medium in muted, on the page's own opaque ground
@@ -2469,7 +2515,6 @@ measurements (`DiffMetrics`) and the palette.
   curve `(0.23, 1, 0.32, 1)`; jumps under reduced motion.
 - **Context menu** on any line: Copy line, Copy hunk (unified, with signs).
 - **Loading**: `Bones.block` of the height the lines will take, from the line
-
   count the host left with the omitted body; rows cross-fade in over it in
   150 ms; a route whose lines are in hand (a patch, lines, or an edit whose
   every preview carries its lines) parses before the first frame and never
@@ -2558,7 +2603,6 @@ another host; the client drops its rows and keeps a `MovedThread` record
 (where, when, which subagents) in memory for this process. A screen open on
 the thread shows one quiet line in its place, with the row appear motion:
 "Moved to box" as a full-width 44 pt row on `muted` with a trailing chevron,
-
 whose tap opens the same thread on that host (same id, same seqs) through
 the router; when that host is not paired, "Moved to a host this phone is
 not paired with" as plain text. Only a client subscribed to the source host
@@ -2631,15 +2675,17 @@ milestone 46 built, where it lives now:
   run is its own; an item no thread made is its job's band) by the job's
   rail order and then the band's oldest item, then **Scheduled** (the sends
   he timed, soonest first). Each section only when it has rows, under the
-  desktop's heading with no band (`BandHeader`): a thread's sector dot, its
-  title in medium `foreground` and its job after it in muted (the job gives
-  way first), no count; the other sections' heads are their names alone in
-  the heading step. An item a request lists shows
-  under its Asked row alone. Each row is bare: the kind's glyph in the mark
+  desktop's heading with no band (`BandHeader`), every one in the muted
+  heading step, the first one heading gap under the bar: a thread's title,
+  then its job with the job's dot directly beside the job's name (the job
+  gives way first), no count; the other sections' heads are their names
+  alone. An item a request lists shows
+  under its Asked row alone. Each row is bare, laid on the first baseline: the kind's glyph in muted in the mark
   column, what it does, the subject or target as its meta line, and one
   muted trailing stamp (a deadline in medium `foreground`): when it goes (Scheduled, "Wed 8:00 AM"), "Out of date",
   "Sending", "Changed" (the thread rewrote it), else when it was held. A
-  failed send's kind glyph is destructive and its reason is the meta line.
+  failed send leads with the failure mark, its kind glyph never red, and its
+  reason in `Tint.destructiveText` under the title.
   Swipe trailing (Send in the neutral fill, Discard with its role) and the context menu offer Send (Send Again) and Discard
   on what waits on a plain press, for a key that may press them. On the
   open Duo the first held item fills an empty detail, in the order the
@@ -2687,8 +2733,8 @@ milestone 46 built, where it lives now:
   `summaryHead`), then a row per item with its tick and a chevron that
   opens the item to read (no bar there). A LifeOS reply that quotes its
   mail, read whole when ticked, says "Open to send" and stays out of Send.
-  Its foot, on glass: Discard N in destructive glass at the leading edge,
-  Send N the one floating primary. Send asks the owner's check once for the
+  Its foot, on glass over a hairline: Discard N quiet (plain glass, red
+  words) at the leading edge, Send N the one floating primary. Send asks the owner's check once for the
   group (bound to every item and the revision he saw of each), then waits
   the same five seconds with Undo as one press ("Sending 2 mails to 2
   people and posting 1 message"), then each host hears one
@@ -2717,7 +2763,6 @@ milestone 46 built, where it lives now:
   one line (`OutboxModel.scheduledLine`; its From says as whom), else the
   host's one sentence of what the press does that its fields do not say
   (`effect`, subheadline in `foreground`; `effectLine` gives none for a timed
-
   send, so no sentence under its time can say the opposite), then the notes that apply, one
   line each in meta with a glyph in a 16 pt column: "Not sent. <why>" (the
   destructive dot, its words in the destructive ink: the only colour),
@@ -2729,9 +2774,10 @@ milestone 46 built, where it lives now:
   To, Subject), then the body as
   plain text, the labels muted, the values in the title step. Its own
   bottom bar, the fourth named bottom bar after the dock, the hunk bar and
-  the Preamble panel, all glass: Discard in destructive glass at the
+  the Preamble panel, all glass over a hairline: Discard quiet (plain glass
+  with `Tint.destructiveText` words, still `role: .destructive`) at the
   leading edge, Edit plain glass, Send (the item's own verb) the one
-  `.floating(.primary)`. A press and hold on Send opens its
+  `.floating(.primary)`. Every Outbox foot follows it. A press and hold on Send opens its
   menu: **Send Later** (In an Hour, This Afternoon while the morning lasts,
   Tomorrow Morning, Pick a Time…, the last a form sheet with the graphical
   date picker and Send Later) for a kind the host marks `later`, above the
@@ -2838,16 +2884,16 @@ milestone 46 built, where it lives now:
   (the sidebar in the split poses), reached from a **Digest** row at the Work
   list's foot (the `newspaper` glyph, no count) and from the day's
   notice. Sections by day, newest first, under the kit's day headings:
-  "Since the digest", "Today, 8:00 AM", "Yesterday", then dates. A row is the
-  job's sector dot in the mark column (a muted ring for a row about no one
-  job), the title in medium, the detail in meta under it (both whole, never cut: the list is the record), the time as a muted stamp; the dot
-  and the time sit on the title's first line, the line under it at the row's full width, as the Inbox's rows do ("by
+  "Since the digest", "Today, 8:00 AM", "Yesterday", then dates. A row has
+  no mark column: the title in medium at the text edge, the detail in meta
+  under it (both whole, never cut: the list is the record), the time as a
+  muted stamp with the job's dot beside it; the dot
+  and the time trail on the title's first line, the line under it at the row's full width, as the Inbox's rows do ("by
   2:00 PM" for a row whose clock was ahead when it was told and its words do
   not already say, a day that is not today named; else when it was told, its
   day named only when it is not the day of the row's heading). The dot is the only colour; no counts,
   no chips. A row the phone has no screen for is not a button. Loading is
   bones from a sample tell; empty is the `EmptyState` "Nothing Since Oct 24"; VoiceOver says a row's job before its title; a host that did not answer is
-
   one meta line at the foot with Try Again, which reads that host again (the failed-read row), each
   line by the computer's id, so two of one name stay two lines. A cold open with a host away draws the days the phone kept of it (its newest fourteen
   and the rows each drew), as they were: nothing is marked seen from them until the host answers. Settings → Work has its Digest section after the
@@ -2912,7 +2958,8 @@ milestone 46 built, where it lives now:
   A tap opens it in place: the act's fields and body in a hairline frame
   (the field radius, no fill: held is not Needs you) with Discard, Edit
   (the item's detail) and Send. Send waits its five seconds on the line
-  itself ("Sending … Undo"). A failed send leads with the list's "Not sent"
+  itself ("Sending … Undo"). A failed send shows the failure mark in the
+  glyph column and leads with the list's "Not sent"
   ("May have gone" when the host could not confirm it), never "Held", and its
   "Send Again…" opens the item, where the reason and "Check Sent first"
   stand: nothing sends from the line (`OutboxModel.inlineLead`,
@@ -3142,7 +3189,6 @@ The receipt (Money, docs/agents/work-money.md):
   an `Edge.border` outline (the photos pattern), the whole page fitted inside it,
   in its own colours, on `muted`, beside Amount (a quiet "$" in
   muted before it, as the desktop draws every amount; the decimal
-
   pad; a word turns it destructive and holds Save off), then Date (a date picker,
   from January 1, 1990, never after today; Add Date until one is read or picked) and Seller; then
   Category (the job's own list, what was read chosen, and None) and Job (every
@@ -3364,15 +3410,19 @@ own row says one row down (`TodayModel.workListLine`), and where the tab opens a
   that has not answered draws bones from three sample rows; an empty one says so in one muted line;
   rows that are over sit muted and folded at the section's head ("2 earlier"); past the fold, "3 more". No count
   beside a heading: the rows and the Work list's line say it.
-- **The row** is the house row, bare, under the kit's headings with no rules: the lead in the mark slot (a task's tick, a muted ring, else the job's sector dot), the title
-  and one line under it, the trailing fact with its live line under it ("2:00 PM" over "in 25 min", "Leave 5:10
-  PM", "Now"). The lead and the time sit on the title's first line in every shape, as the Digest's rows
-  (`FirstLineMark`), so a wrapped row and its neighbour put the dot at one height. The fact is muted, the live line medium in `foreground`. Late is said in the destructive ink, as on the desktop (amber is for what needs him), and so is a failed or clashing line. VoiceOver reads
-  the job first.
+- **The row** is the house row, bare, under the kit's headings with no rules: the mark column holds the
+  thing's kind in muted (a held act's kind, a chat bubble, the Outbox mark for a request), the failure mark for a
+  held send whose reason is a fault, the ring for a task, else nothing; then the title and one line under it, the
+  trailing fact with its live line under it ("2:00 PM" over "in 25 min", "Leave 5:10 PM", "Now"), and the job's dot
+  beside the time only where more than one job has a row on the page (`TodayScreen.jobsMix`). The lead and the time
+  sit on the title's first line in every shape (`FirstLineMark`); the title wraps beside the time and a reason
+  under the title alone; at accessibility sizes the time goes under them. The fact is muted, the live line medium
+  in `foreground`. Late is said in the destructive ink, as on the desktop (amber is for what needs him), and so is
+  a failed or clashing line; a computer whose key was refused is a quiet line. VoiceOver reads the job first.
+
 - **A press** opens the row's thing (`row.route`); a row whose place the phone has not built is not a button.
   On the open Duo the list picks its first held row for the empty detail.
 - **The verbs**, a row's own at most two, are its swipe actions, in the one neutral fill with the desktop's glyphs; the context menu holds the tick and the same verbs
-
   (three at most, on a Due row with a project), so the swipe and the long press never disagree. Each is drawn only on
   a fresh row and for a key that may press it: the tick (`work.tasks.done`, Undo reopens it in LifeOS), Tomorrow (LifeKit's `tasks:snooze`,
   Undo `tasks:unsnooze`), Open project on a task of a LifeOS project (the project's page in the detail, `Route.lifeProject`, which
@@ -3413,11 +3463,12 @@ Messages is a place of the Work tab, after Outbox in the Work list: every job's 
 Teams) as LifeOS holds it, the desktop's Messages view on the phone (docs/agents/work-messages.md "The phone").
 
 - **The list** (Work/Messages/MessagesScreen.swift) sits in the sidebar column on `WorkPlaceScreen`, with the
-  job filter in the bar. One row a conversation, unread first, then the newest: the job's dot in the mark slot
-  (All Jobs only), the route's glyph in the glyph slot (`number` for Slack, `gamecontroller` Discord, `message`
-  iMessage, `person.3` Teams; no brand marks) in muted, the name (medium while unread, regular at rest), the last
-  words under it ("You:" for his own, a group's writer by first name) and the time as the stamp, muted at rest and
-  medium in the foreground ink while unread. No count, no badge: unread is the weight and the stamp's ink. Rows are
+  job filter in the bar. One row a conversation, unread first, then the newest: the route's glyph alone in the mark
+  column (`number` for Slack, `gamecontroller` Discord, `message` iMessage, `person.3` Teams; no brand marks) in
+  muted, the name (medium while unread, regular at rest), the last words under it ("You:" for his own, a group's
+  writer by first name) and the time trailing on the name's line as the stamp, muted at rest and medium in the
+  foreground ink while unread, with the job's dot beside it (All Jobs only); at accessibility sizes the time takes
+  its own line. No count, no badge: unread is the weight and the stamp's ink. Rows are
   bare (`tcRow`), with no rule between them. A leading swipe marks it read or unread (LifeOS's own mark); a
   refusal keeps the mark and says so in the house toast with why ("Not marked read: …", `MessagesRules.markFailed`),
   as More's Mark Unread in a conversation does.
@@ -3426,7 +3477,9 @@ Teams) as LifeOS holds it, the desktop's Messages view on the phone (docs/agents
   (`LifeReach`), else the picked job's; held only while the list is on screen.
 - **A conversation** (`Route.chat`, Work/Messages/ChatScreen.swift) opens in the detail, over Messages' list (Back
   from a notice's conversation is the list). On the open Duo the list picks its first unread for an empty detail.
-  The title is the conversation's name in the title recipe with its fact under it in the muted stamp ("Slack, CosmicGames"); More holds Mark Unread and
+  The title is the conversation's name in the title recipe over its fact in the muted stamp ("Slack,
+  CosmicGames"), at the bar's leading edge in a `topBarLeading` item up to `Layout.barTitleMax`; at
+  accessibility sizes the fact breaks at its comma. More holds Mark Unread and
   Open in <app>. The messages run oldest to newest and open at the foot; a run (one writer, under five minutes'
   gap) shows its writer and time once. A Slack reply shows what it answers in one muted line. Opening it marks
   it read when someone wrote since he last saw it. A failed first read is "Can’t Read This Conversation", LifeOS
@@ -3450,8 +3503,8 @@ Teams) as LifeOS holds it, the desktop's Messages view on the phone (docs/agents
   <thread>") with Copy, which leaves the conversation once copied.
 - **A file** under its message: its name in the tint when a reader kind shows it (PDF, document, sheet, deck,
   picture, video, recording); a press seats it in the job's Messages pane on the host and opens it on its own
-  page (`Route.file`). "Coming from LifeOS" with a spinner until LifeOS has it; its failure in the destructive
-  ink.
+  page (`Route.file`). "Coming from LifeOS" with a spinner until LifeOS has it; one that did not come shows the
+  failure mark in destructive with its reason under the name.
 - **Today's** Messages rows open their conversation, and Mark read writes LifeOS's mark through LifeKit.
 
 ### People
@@ -3459,12 +3512,13 @@ Teams) as LifeOS holds it, the desktop's Messages view on the phone (docs/agents
 People is a place of the Work tab, after Agenda in the Work list (docs/agents/work-people.md "The phone").
 
 - **The list** (Work/People/PeopleScreen.swift) sits in the sidebar on `WorkPlaceScreen` with the job filter and
-  search. One row a person, each once across jobs, newest contact first, then by name: the job's dot (All Jobs)
-  in the mark column on the name's line, where Today and the Outbox draw it, the name, their first address under it. LifeOS's directory has no role, so the row says none. Search keeps the
+  search. One row a person, each once across jobs, newest contact first, then by name, with no mark column: the
+  name at the text edge with the job's dot trailing on its line (All Jobs only), their first address under it.
+  LifeOS's directory has no role, so the row says none. Search keeps the
   people every typed word is in, by name or address. Empty: "No People".
 - **A person's page** (`Route.person`, PersonScreen.swift) in the detail: the name as the title, their addresses
-  and numbers as one line, their notes, then a section only for what has something: Mail, Coming Up, Asked for by
-  Them, Waiting on Them, Shared with Them, Past Meetings, Answered: a plain list under the kit's headings, bare
+  and numbers as one line, their notes, then a section only for what has something, its heading in sentence case:
+  Mail, Coming up, Asked for by them, Waiting on them, Shared with them, Past meetings, Answered: a plain list under the kit's headings, bare
   rows with no rules, an unread mail's subject medium. While the page is on its way its rows show as bones. A mail opens in the job's Mail on that thread,
   a meeting opens its page, a task its sheet, a form the job's forms. A shared item says what the link lets them
   do and until when; it opens nothing on the phone. Nothing open: one line. The page is asked at once, never
@@ -3473,7 +3527,9 @@ People is a place of the Work tab, after Agenda in the Work list (docs/agents/wo
   over a page on screen (merged or deleted: no Write or New Thread left in the bar). A
   read that fails over a page on screen keeps the page under "This person did not refresh" with Try Again, gone
   once a fresh read lands.
-  At accessibility sizes a row's name wraps; an address keeps one line, never hyphenated inside it, shrinking to fit
+  At accessibility sizes a row's name wraps, and on a person's page a row's title and line span it with the stamp
+  on its own line; an address keeps one line, never hyphenated inside it, shrinking to fit
+
   whole (to half its size, then its middle gives way), in the list and on the page.
 - **The bar** holds Write (LifeKitUI's own composer to their first address; its send is held like every send) and
   New Thread (the house's sheet with their person chip, in the job).
@@ -3535,7 +3591,11 @@ led by its job's dot, the job filter in the bar, the whole width and its two pag
   its failed row, the press its pill ("Open on the box"), a connect the spinner in the pill's place
   (`FailedRead.waits`).
 
-- **Waiting on** is one bar item, the hourglass, one drawing whether or not it shows (its trait tells VoiceOver): the place swaps to LifeKitUI's Waiting on
+- **The bar's title** is the kit screen's own, at the leading edge, drawn inside LifeKitUI's chrome so nothing
+  draws over it: the mailbox ("Inbox"), "Waiting on" in that view, the month for Agenda (its year only when it is
+  not this year's), the sector's tasks, "Projects". The loading and signed-out pages keep the place's name.
+- **Waiting on** is one bar item, the hourglass, one drawing in both states, on the chosen disc (`foreground` at
+  12 %) while its view shows, and the title names the view: the place swaps to LifeKitUI's Waiting on
   list and back, with no motion, and a fold keeps which one shows. Its rows' Nudge opens the thread that drafts
   the follow-up; Dismiss has the shared undo capsule. Nudge shows only for a key that may start the thread.
 - **Ask** sits in an open mail's bar (in More on the cover), only for a key that may make a mail chat. It opens
@@ -3561,15 +3621,17 @@ desktop's weekly review on the phone (docs/agents/work-review.md "The phone"). O
 - **The head** is one muted line of when it was made ("Made Friday at 4:00 PM"), a host that is off ("The Mac is
   off. …"), a list read in part, then the red lines (a host that did not answer, a source that feeds more than one
   section), the first with Try Again as the failed-read row in its red (`FailedRead`), as the desktop's head.
-- **Hours**: one row a job, every job listed (the empty one is the news), its sector dot on the name's first line
-  (`FirstLineMark`, as every Review row's, the separator at the name), the name, the total trailing ("about 11 h", "6 hr 30 min"; else "Nothing seen" muted; under the name at accessibility
+- **Hours**: one row a job, every job listed (the empty one is the news), the name with its job's dot directly
+  beside it, the total trailing ("about 11 h", "6 hr 30 min"; else "Nothing seen" muted; under the name at accessibility
   sizes), then under it the facts ("6 hr 30 min on the calendar, about 4 hr 30 min at the desk"; a row with one
   source says its figure once, "about 15 min at the desk", with no total beside it), "Threads ran 2 hr", the week before where
   it says something, and Money's line ("Money $2,400.00 in, $312.50 out"). The footer says once that calendar
   time is measured and desk time an estimate.
-- **Shipped**: each job's rows (dot, the thing's own title, what it was: "Sent to Dana Lee"), five a job, then "3
-  more". A row opens its task, mail or held item.
-- **Slipped**: each job's open rows (dot, title, the detail the desktop says), tasks due before the week behind "12
+- **Shipped**: each job's rows (the thing's own title, what it was: "Sent to Dana Lee", the job's dot at the
+  trailing edge), five a job, then "3 more". A row opens its task, mail or held item.
+- **Slipped**: each job's open rows (title, the detail the desktop says, the job's dot at the trailing edge, the
+  settle spinner in its place while a press works), tasks due before the week behind "12
+
   older", rows a kept week saw dealt with since behind their own fold, muted and with no presses. The three
   presses are the desktop's, named for the kind (Done, Nudge, Open, Follow up; Next week; Drop, Stop waiting,
   Discard, None needed): the leading swipe is the first, the trailing swipe the other two, all three in the
@@ -3646,10 +3708,11 @@ near, or a health or ending-soon check failed (its Try Again is inside; a comput
   Try Again under it at accessibility sizes, as every Work place's failed read (`FailedRead`).
 - **Computers** leads with the Windows VM where a host keeps it: "Windows VM", how it stands ("Asleep", the step while
   it wakes), its last fault in the destructive ink, and one small secondary button, Wake or Sleep, a spinner while it moves.
-
   The live picture's foot has Copy beside Paste while he drives. Under live tiles, a Work computer away is named in one
   quiet footer ("Not connected to Mac.", `ComputersState.away`), so the list never reads as every computer's.
-- **Settings → Work** lists each computer's jobs (sector dot, name); one pushes its settings as plain values (Model,
+- **Settings → Work** lists each computer's jobs as bare navigation rows (the name with its job's dot beside it), its
+  settings rows ruled; one pushes its settings as plain values (Model,
+
   Effort, Learn how I write from my sent mail, Windows VM, Computers its threads may use) and "Open on <computer>".
 
 ## A file on the phone
@@ -3659,8 +3722,10 @@ docs/agents/work-phone-files.md), and the same kind's view sits in a Work
 thread's Item segment. The file gets the room; the controls sit where iOS
 puts them.
 
-- **The bar** is the system's, inline: the file's own name, centred however
-  many presses sit at its trailing end, cut in the middle so a long one keeps
+- **The bar** is the system's, inline: the file's own name at its leading
+  edge, once (`ReaderTitle`, a `topBarLeading` item up to
+  `Layout.barTitleMax`, with `.navigationTitle` kept for Back and
+  VoiceOver), cut in the middle so a long one keeps
   its extension (without `.tcdoc` or `.tcsheet`, our own two formats; a file
   is named by its path, so the page, Files and the thread's item agree).
   Trailing: Ask (the
@@ -3752,7 +3817,9 @@ it kept, the failed-read row above them. A key that
 cannot act reads the threads and has no field.
 
 **Review Changes** (a document sheet titled with the count, "3 Changes"): one
-row a change. A document's row is the block's old words struck through in
+row a change, each its own ruled row with a settings row's padding, so two
+never run together. A document's row is the block's old words struck through in
+
 `Tint.destructiveText` and its new ones underlined in `Tint.successText`
 (`ChangeText`, which the history compare draws with too); a sheet's row leads
 with the cell ("C4", meta semibold, tabular; "'Q3 Plan'!C4" where the changes
@@ -3859,8 +3926,11 @@ screen, and the phone carries the notes and the two presses.
   and the time since the show began at its trailing end, both in tabular
   digits, with "Blank" beside the count while the screen shows black; Previous
   as a 64 pt band across the width; Next as the lower half of the screen, one
-  surface with a chevron over the word. Both are the fill step with the label
-  colour and the field radius: no gradient, no glow, no tint.
+  surface with "Next" in 22 pt semibold and the 20 pt chevron after it, 8 pt
+  between. Both are the `muted` step with `foreground` words (faint while
+  they can do nothing) and the field radius: no gradient, no glow, no tint.
+  Done sits at the bar's trailing end before More.
+
 - **The notes** are only ever the slide's the count shows. A press moves the
   count at once; where the show carries every slide's notes the new slide's
   come with it, and otherwise the notes' place is empty until the host says
@@ -4016,6 +4086,7 @@ system colours.
 | Text that matters, supports, may be missed | `foreground`, `muted-foreground`, `faint-foreground` | `#e7e8ea`, `#97989c`, `#737478` | `#13161c`, `#545860`, `#777a82` | `Ink.foreground`, `.muted`, `.faint` |
 | Every hairline; a field's edge | `border`, `input` | white 9 %, 12 % | slate 10 %, 18 % | `Edge.border`, `Edge.input` |
 | The one primary action | `primary`, `primary-foreground` | `#f2f2f2`, `#161616` | `#15181e`, `#fcfcfc` | `Tint.primary`, `Tint.primaryInk` |
+| Words on the destructive fill (the desktop's white reads 2.8:1 on the dark red) | `primary-foreground` in dark, `destructive-foreground` in light | `#161616` | white | `Tint.onDestructive` |
 | A caret, a selection, a focused field; a link | `accent`, `link` | `#459bf7` | `#0d63d3`, `#0a55b8` | `Tint.accent`, `Tint.link` |
 | He is needed; parked on someone; failed; added; informs | `warning`, `waiting`, `destructive`, `success`, `info` | `#fbbf24`, `#fb923c`, `#f87171`, `#34d399`, `#60a5fa` | `#92450a`, `#b93a0c`, `#b91c1c`, `#046c4e`, `#1d4ed8` | `Tint.warning`, `.waiting`, `.destructive`, `.success`, `.info` |
 | A thread's type, on its glyph alone | `type-*` | chat `#60a5fa`, plan `#a78bfa`, implement `#34d399`, orchestrate `#cedd59`, research `#22d3ee` | `#2563eb`, `#7c3aed`, `#04875f`, `#7d6700`, `#0784a3` | `TypeTint.*` |
@@ -4028,15 +4099,19 @@ system colours.
   reads muted, never at half strength.
 - A status colour never fills a surface above 10 %. A type or kind tint
   colours a glyph, never words. Amber means he is needed and nothing else:
-  late is `destructive`, paused is quiet. The `*Text` tints
+  late is `destructive`; connecting, reconnecting, paired, locked, asleep,
+  queued and paused are quiet (muted ink, the quiet dot, the neutral
+  spinner). The `*Text` tints
   (`Tint.warningText`, `.destructiveText`, `.successText`) are the same
   tokens, since each reads 4.5:1 as words.
 - The root (`rootLook()`, Design/RootLook.swift) sets the three inks as
   SwiftUI's primary, secondary and tertiary styles, so `.secondary` lands on
   muted and `.tertiary` on faint; the kit's text steps name their ink
   outright. It also sets the `primary` tint, the neutral switch and the
-  spinner. A presentation starts its own styles, so `tcSheet` sets the root
-  look again inside every sheet.
+  spinner. The three inks are `InkStyle`s: each draws at the disabled step,
+  half strength, wherever its control cannot act, so a bar's Save, a text
+  button and a menu row that are disabled look it. A presentation starts its
+  own styles, so `tcSheet` sets the root look again inside every sheet.
 - The `AccentColor` asset is `primary`, so alerts, menus and work-kit's
   `Color.ink` are neutral. A caret and a selection take `accent`
   (`Caret.accent()`), a link's words `link`.
@@ -4058,7 +4133,10 @@ inside every sheet. No screen asks about the pose itself. `.tcList()` and
 (`card` with a hairline at the field corner on a page or a sheet,
 `sidebar-group` with no edge on the sidebar).
 
-Depth is the gray step and the hairline; nothing docked casts a shadow. A
+No frame inside a frame: a card holds its content on its own ground, with
+no well, no chip ground and no second rounded box inside it (a command in
+an approval card is set on the card itself). Depth is the gray step and the
+hairline; nothing docked casts a shadow. A
 floating layer that is not glass (`.raised(radius:)`) is `popover` with a
 hairline and the desktop's overlay shadow in both themes (`OverlayShadow`).
 The launch screen is `background` (the `LaunchGround` asset, written by the
@@ -4092,8 +4170,9 @@ view writes a font size.
 
 Weight and ink make the hierarchy, never a size jump. A row's title at rest
 is regular in `foreground`; unread is medium with the 6 pt `foreground`
-dot; `muted` is for a quiet row (a host asleep, an archived thread, a done
-child, a place out of reach). Inside a project card, where the desktop
+dot; `muted` is for a quiet row: what is asleep, archived, signed out or
+out of reach, and a done child. A quiet row's title is muted, its reason
+beside it; never half strength. Inside a project card, where the desktop
 lists threads small, its own rule holds: muted at rest, medium `foreground`
 when unread.
 
@@ -4142,21 +4221,33 @@ curve or font size left in a view, and the count only shrinks.
 One bar, inline, and no large titles. Every screen keeps
 `.navigationTitle` with its real name (the back button's history, VoiceOver
 and the Duo's vertical bar read it) and calls `.tcTitle(_:)` beside it,
-which sets the inline mode. The bar's own title is drawn in the title
-recipe by `UINavigationBar`'s appearance (`BarTitle.apply()`, set once
-before the first window from `Caret.accent()`), so it sits where iOS puts
-an inline title, centred, and a screen's principal item and its title menu
-(the workspace switcher) keep working. One switch, `TitleBar.leading` in
-Design/Lists.swift, would draw every title as an item at the bar's leading
-edge instead. A screen whose title is a view of its own (the thread's rename
-in place, the agent detail, the diff) keeps its principal item in the title
-recipe and the inline mode, with no `tcTitle`.
+which sets the inline mode and draws the title in the title recipe as an
+item at the bar's leading edge, after Back, with no glass behind it. The
+bar's own title is drawn clear (`BarTitle.apply()`, set once before the
+first window from `Caret.accent()`). In a sheet (`\.columnGround ==
+.popover`) the same call centres the title, so the bar reads Cancel, the
+title, the verb. A title that opens a menu (a workspace's switcher) is
+`.tcTitle(_:menu:)`: the whole title is the menu's label, with a 13 pt
+chevron in muted 6 pt after the words and no disc; it takes the place of
+`toolbarTitleMenu`. `TitleBar.leading` in Design/Lists.swift is the one
+switch back to the bar's own centred title.
 
-Bar buttons are the system's glass, with our glyphs. The tab bar is the
-system's glass `TabView`, its glyphs ours (`Tab(_:image:value:)` on an
-`Icon`'s asset); the chosen tab is `foreground`, never blue, and Search
-keeps its role. The back button, the sidebar button and the thread's rename
-in place are the system's.
+A screen whose title is a view of its own (a diff's path with its muted
+folder, an agent's name over its host and role, a chat's name over its
+service and job, a file's name in the reader) draws it in a
+`topBarLeading` item with no glass behind, at most `Layout.barTitleMax`
+(240 pt) wide so a long one truncates before it pushes the bar's buttons,
+and takes no `tcTitle`. The thread's own header (its rename in place) is
+its principal item, laid from the leading edge.
+
+Bar buttons are the system's glass, with our glyphs. A bar control that
+chooses a view or turns a filter on shows its chosen state with a disc of
+`foreground` at 12 % behind its glyph (`.tcChosen(_:)`, solid, never glass
+on glass), and the title names the view. The tab bar is the system's glass
+`TabView`, its glyphs ours (`Tab(_:image:value:)` on an `Icon`'s asset);
+its chosen pill is the system's own, its chosen ink `foreground`, never
+blue (`TabBarLook`), and Search keeps its role. The back button and the
+sidebar button are the system's.
 
 ### Lists and rows
 
@@ -4167,24 +4258,43 @@ gray header bands. A list stays a `List` (the transcript too) with
 root takes `.tcRow()`, which clears the cell's background and sets the text
 edge either side. Rows of navigation (Home, a workspace, the Work list,
 threads, Today, the Outbox, the Inbox, the fleet and master boards) have no
-rules between them. Rows of settings and of tables take `.tcRow(.ruled)`: a
-hairline in `border` under each from the text edge, none under a section's
-last. A `Form` becomes `List { }.tcList()` of such rows; one kept for a
-control that needs it says why in a comment.
+rules between them. Rows of settings and of tables take `.tcRow(.ruled)`:
+the system's separator in `border` between ruled rows, from the text edge
+where the row's content starts, none above a section's first row and none
+under its last. A row that follows a ruled row in the same section gets the
+rule above it, so a group's closing sentence is a `SectionNote`, whose
+ground reaches a point up over that rule (`Layout.ruleCover`). A navigation
+row on a settings page (Work settings' Jobs) is bare. A `Form` becomes
+`List { }.tcList()` of such rows; one kept for a control that needs it says
+why in a comment.
+
+`tcList()` sets the list's minimum header height to 0, so a heading adds
+nothing to its own 24 pt. A plain list still pads above its first section
+header, so a list that must open with its heading 24 pt under the bar
+draws the heading as the section's first row
+(`SectionHeader(…).listRowInsets(EdgeInsets()).tcRow()`, as Archived does).
 
 A group that needs a name gets the desktop's heading: `footnote` medium in
 `muted`, sentence case, 24 pt above and 8 pt below, on the text edge.
 `SectionHeader` heads a list's section and paints the column's ground under
 itself, so rows pass under it cleanly when it pins; it keeps its branch,
-its mark and its trailing actions. `GroupHeader` heads a group on a page,
-with no fill.
+its mark and its trailing actions, a trailing action centred on the
+heading's line. `GroupHeader` heads a group on a page, with no fill.
 
-A row is bare at rest. Pressed, it shows `foreground` at 12 % at once, in
-the row corner, 8 pt in from the screen's edges, and lets go over 60 ms:
-the wash of `PressableStyle` (`.buttonStyle(.pressable)`), drawn inside the
-row's own button, so its hit area, its swipe actions and its route do not
-change. A quiet control off a row takes the same wash in its own bounds
-(`.pressableControl` is the same press); solid buttons scale through
+A row whose glyph, mark or dot leads two lines of text is an
+`HStack(alignment: .firstTextBaseline)`: `Glyph`, `StatusDot` and
+`ConnectionDot` centre themselves on the first line's capitals, so they sit
+on the title's line, never between the lines; a box of one's own takes
+`.centredOnFirstLine(side:base:beside:)`. A time trails on the title's
+first line, and a reason wraps under the title alone.
+
+A row is bare at rest. There is one press: pressed, a row shows
+`foreground` at 12 % at once, in the row corner, 8 pt in from the screen's
+edges, and lets go over 60 ms. It is the wash of `PressableStyle`
+(`.buttonStyle(.pressable)`), drawn only while held, inside the row's own
+button, so its hit area, its swipe actions and its route do not change. A
+quiet control off a row takes the same wash in its own bounds
+(`.pressableControl` names the same press); solid buttons scale through
 `tcButton`; `.pressableStatic` only dims. A row the system owns (a
 `NavigationLink`, a `List(selection:)` row) keeps the system's highlight.
 Selected, in a split pose, a row takes the selected step 8 pt in with the
@@ -4193,10 +4303,13 @@ so a phone's single column never keeps a chosen row after Back.
 
 A swipe action is neutral: `.tcSwipe()` gives the one fill (muted ink in
 light, `secondary` in dark) under the system's white glyph. A destructive
-one keeps its role and no `tcSwipe`; one whose role would slide the row out
-before a dialog or a host answers (Forget, Delete, Stop) keeps the
-destructive fill without the role. Order, roles and full swipe are as they
-were. Context menus are the system's, with our glyphs.
+one keeps its role and takes `.tcSwipe(.destructive)`, which names its red:
+the system fills a swipe with the root's neutral tint even over a
+destructive role. One whose role would slide the row out before a dialog or
+a host answers (Forget, Delete, Stop) has no role and the destructive tint.
+Order, roles and full swipe are as they were. Context menus are the
+system's, with our glyphs.
+
 
 Settings and every form take the desktop's page anatomy:
 `PageRow(title, detail:) { control }` is the
@@ -4205,8 +4318,9 @@ row's title, one muted line under it and one control at its end;
 `PageRow(title, checked:)` is a choice in a set, the tick at its end. A
 group's closing sentence is a `SectionNote` row.
 
-The thread row: `ThreadRow(row: ThreadRowModel)` is the one list row (44 pt,
-`StatusDot`, the type glyph in its tint, the title medium while unseen,
+The thread row: `ThreadRow(row: ThreadRowModel, quiet:)` is the one list
+row (44 pt, `StatusDot` and the type glyph on the title's first line, the
+title medium while unseen, muted when `quiet` (archived, out of reach),
 `ThreadRowSecondLine`, `ThreadRowTime` trailing);
 `.threadRowActions(client:meta:)` adds pin, archive and rename. The model
 (`ThreadRowModel(session:unseen:)`, in the package) decides what the row
@@ -4221,9 +4335,26 @@ and `.threadRowActions(client: meta:) { menu }` places rows after Pin and
 before Archive (Start now, Resume: thread 20). A sibling that composes the
 model fills `model`, `detail` or `tag` and never parses them back.
 
+### Large text
+
+At an accessibility text size (`dynamicTypeSize.isAccessibilitySize`) no
+word is cut to a fragment and none breaks inside itself:
+
+- A row's title and its reason wrap, to two or three lines, rather than
+  truncate.
+- Trailing marks move to the supporting line or drop (the host first, then
+  the effort) before a word is cut; a time takes its own line under the
+  title and the reason.
+- Buttons that sat side by side stack one a line at full width
+  (`TCButtonRow`).
+- A `PageRow`'s value sits under its title. At other sizes it sits beside
+  the title while the two fit on one line, else under it, by one rule for
+  every value row.
+
 ### Liquid Glass
 
-Glass is for what floats; content is flat. On the desktop the raised button
+Glass is for what floats; content is flat.
+ On the desktop the raised button
 is the one physical thing on flat chrome and a floating layer the one thing
 with a shadow; on the phone the floating layer is glass.
 
@@ -4241,6 +4372,9 @@ with a shadow; on the phone the floating layer is glass.
   control is solid: the composer's Send is the solid `primary` circle with
   the `primaryInk` glyph, as on the desktop, and the segment switcher's
   chosen pill is `foreground` at 12 %.
+- **Quiet at the foot.** The one destructive act at a foot is plain glass
+  like its neighbours with `Tint.destructiveText` words, never a red fill;
+  Send stays the one primary. A pinned foot sits over a hairline.
 - **Shape.** A button in content or at a foot is a rounded rectangle on the
   ladder (12 pt at 44 pt tall, 8 pt at 32 pt), set on the button itself,
   since iOS 27 resets an inherited shape inside a sheet. A bar's own buttons
@@ -4266,13 +4400,19 @@ solid. The lock screen's Live Activity keeps the system's material.
 | `.destructive` | a destructive act in content | a solid `destructive` chip |
 | `.ghost` | a quiet act (the desktop's ghost and outline buttons) | plain `foreground` words with the press wash |
 | `.floating(.primary)` | the one act at a foot, in a dock, over content | glass tinted `primary`, `primaryInk` words |
-| `.floating(.plain)`, `.floating(.destructive)` | the rest there | glass, or glass tinted `destructive` |
+| `.floating(.plain)`, `.floating(.destructive)` | the rest there; the one destructive act at a foot | glass; the destructive one plain glass with `Tint.destructiveText` words, never a red fill |
 
 A solid chip has a 1 pt lip along its top, a hairline edge and the 0.96
-press scale; its words are `subheadline` medium (`footnote` when small) and
-a label that wraps grows the button. `size: .small` is 32 pt at the row
-corner, `fill: true` takes the container's width, a spinner inside turns in
-the words' ink. `PillButton` (small: secondary, primary with a `tint`,
+press scale; its words are `subheadline` medium (`footnote` when small),
+the destructive chip's in `Tint.onDestructive`. A label sits on one line
+when it fits, else it wraps between words and grows the button; it never
+shrinks and never breaks inside a word. `size: .small` is 32 pt at the row
+corner, its touch 44 pt; `fill: true` takes the container's width; a
+disabled button draws at half strength; a spinner inside turns in the
+words' ink. `TCButtonRow { … }` lays buttons that sit side by side (Allow
+and Deny, Cancel and Delete) in a row while each fits on one line, else
+stacks them one a line at full width, and always stacks them at an
+accessibility size. `PillButton` (small: secondary, primary with a `tint`,
 destructive with `Tint.destructive`) and `WideButton` (full width:
 secondary, primary when `prominent`, destructive when `danger`) are drawn
 on it. No screen uses `.bordered`, `.borderedProminent`,
@@ -4281,12 +4421,20 @@ on it. No screen uses `.bordered`, `.borderedProminent`,
 A switch is the system's, with its glass thumb, its drag and its VoiceOver,
 tinted neutral by the root (`NeutralSwitchStyle`, `Tint.switchOn`): `primary`
 in light, muted ink in dark, where a white thumb must still show. A
-segmented control in content is the desktop's (`TCSegmented`): a `muted`
-track, a `background` pill with no shadow gliding on the layout spring (a
-fade under Reduce Motion), 32 pt with a 44 pt touch, read by VoiceOver as
-the system's picker. A field (`.tcField()`) is a 1 pt `input` edge on no
-fill at the field corner, 12 pt in, 44 pt tall, its edge `accent` while
-focused. Menus, alerts, confirmation dialogs, date pickers, the search
+segmented control is the desktop's (`TCSegmented`): 32 pt with a 44 pt
+touch a segment, `footnote` medium words, the chosen one in `foreground`
+and the rest muted, the pill gliding on the layout spring (a cross-fade in
+place under Reduce Motion), read by VoiceOver as the system's picker. In
+content (`.content`) it is a `muted` track with a `background` pill and no
+shadow, as wide as its container; over content (`.floating`) a glass
+capsule sized to its words, its chosen pill solid `foreground` at 12 %, and
+in light a 0.5 pt `border` rim so the glass does not vanish on white. The
+thread's switcher draws its own pill to follow the pager, on the same
+numbers (`SegmentMetrics`, `.tcFloatingTrack()`). A field
+(`.tcField(focused:invalid:)`) is a 1 pt `input` edge on no fill at the
+field corner, 12 pt in, 44 pt tall; the caller passes its own focus, and
+the edge is `accent` while focused and `destructive` while what it holds
+cannot be taken (a refused code, a bad address). Its prompt is faint. Menus, alerts, confirmation dialogs, date pickers, the search
 field, pull to refresh, the paste button, the keyboard and the share sheet
 are the system's.
 
@@ -4335,7 +4483,9 @@ A thread's state is the desktop's status table: `StatusMark` in the client
 package (the desktop's `threadStateOf`), drawn by
 `StatusDot(status:running:weight:planReady:)` in a 14 pt column that scales
 with the title. The marks cross-fade over 150 ms and the column never
-moves. Only Needs you and Failed are loud. The words are the desktop's
+moves. Only Needs you and Failed are loud. Where a mark says the state, the
+words beside it give the reason in muted, never the state again ("Waiting
+for you" under the needs-you ring goes). The words are the desktop's
 `STATUS_WORD` (status.tsx), held once in the client package's `StatusWord`
 and checked by scripts/ios-status-parity.test.ts; an empty column is hidden
 from VoiceOver.
@@ -4352,8 +4502,22 @@ from VoiceOver.
 | a plan written and not yet built (`planReady: true`) | a page (`.tcStatusPlanReady`) | `muted` | Plan ready |
 | `idle`, `done` | nothing | | |
 
+The same rules hold for every mark column, a thread's or not:
+
+- The mark column holds the thing's kind glyph in muted, or a status mark.
+- A failed thing shows the desktop's failure mark (`.exclamationmarkCircle`
+  in `destructive`) in the mark column and its reason in
+  `Tint.destructiveText` under the title; its kind glyph never turns red.
+- A job's sector dot is identity, not state: it never sits in a mark
+  column or on a glyph's corner. It sits beside the job's name, or trails
+  beside the time, and only where jobs mix on the page. The one exception
+  is a job's own row (the Work list's Jobs, Home), where the dot is the
+  job's mark, as a repository's icon is a workspace's.
+
+
 No shadows but on floating layers, no glows. No badges with text; dots
 only, and only when they mean something. Nothing is shown twice.
+
 
 ### Waiting
 
@@ -4362,7 +4526,7 @@ Three ways to wait, each the desktop's.
 - **Bones** for content on its way with nothing cached to show: the real
   row or page laid out from a sample (`Bones { Row.sample }`), each line of
   text in a text step a bar from cap height to baseline with the 4 pt
-  corner in `skeleton`, a glyph a block, other text the system's
+  corner in `skeleton`, a glyph a neutral block whatever its tint, other text the system's
   placeholder; `Bones.block(height:)` for a picture, a diff or a card with
   no sample. Bones are held back 150 ms with their room kept, so a fast
   answer shows none; then the rows land top-down over 320 ms without moving
@@ -4393,9 +4557,11 @@ red line with Retry.
 
 A sheet is the system's, shaped by `SheetRules` as before ("iPhone Duo"),
 through `.tcSheet(_:)`, which sets the root look, the `popover` ground and
-`\.columnGround = .popover` inside it. Its title is in the title recipe,
-Cancel and the verb sit at the top as text, and a pinned foot's buttons are
-`.tcButton(.floating(…))` over a hairline. A toast or an undo capsule is
+`\.columnGround = .popover` inside it. Cancel and the verb sit at the top
+as text, the title centred between them in the title recipe; a disabled
+verb dims. A pinned foot's buttons are `.tcButton(.floating(…))` over a
+hairline, the destructive one quiet.
+ A toast or an undo capsule is
 `.tcToast()`: glass at the field corner, 44 pt, one line and at most one
 `.tcButton(.ghost, size: .small)`.
 
@@ -5386,7 +5552,6 @@ it. What Work adds (the plan "All of Work on the iPhone", M0d):
   place's title, a job filter in the bar (All Jobs, then each job with its sector's
   dot), search when the place has it, bones from a sample row on the first load,
   `EmptyState` when empty, one line with Try Again over what showed when
-
   a read fails, pull to refresh, the pick and the kept top row. Today is its first
   full user.
 - **A tab built in the upright poses.** Unfolded-portrait and tabletop draw the list beside the detail (iw13), his

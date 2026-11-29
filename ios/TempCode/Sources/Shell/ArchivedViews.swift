@@ -84,7 +84,8 @@ struct ThreadButton: View {
 
     var body: some View {
         Button { navigator.open(.thread(environmentId: client.environment.id, sessionId: sessionId, seq: seq)) } label: {
-            ThreadRow(row: model)
+            // Archived: a quiet row, its title in muted.
+            ThreadRow(row: model, quiet: true)
         }
         .buttonStyle(.pressable)
         .tcRow()

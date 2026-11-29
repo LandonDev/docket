@@ -31,6 +31,7 @@ struct ChatScreen: View {
 
 private struct ChatConversation: View {
     @Environment(ShellNavigator.self) private var navigator
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openURL) private var openURL
     let client: EnvironmentClient
@@ -63,11 +64,23 @@ private struct ChatConversation: View {
         content(messages: messages, page: pageQuery)
             .safeAreaInset(edge: .bottom, spacing: 0) { foot(detail: detail) }
             .navigationTitle(detail?.chat.name ?? WorkPlace.messages.title)
-            .tcTitle(detail?.chat.name ?? WorkPlace.messages.title)
+            // The bar's title at its leading edge, as every screen's: the chat's name over its service and job, so
+            // not `tcTitle`, which would draw the name a second time beside it.
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if let detail {
-                    ToolbarItem(placement: .principal) { title(detail.chat) }
+                    ToolbarItem(placement: .topBarLeading) {
+                        title(detail.chat)
+                            .frame(maxWidth: Layout.barTitleMax, alignment: .leading)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    .sharedBackgroundVisibility(.hidden)
                     ToolbarItem(placement: .primaryAction) { menu(detail, store: store) }
+                } else {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Text(WorkPlace.messages.title).textStep(.screen).lineLimit(1).fixedSize()
+                    }
+                    .sharedBackgroundVisibility(.hidden)
                 }
             }
             .holdingChats(store, keys: [detailQuery?.key, pageQuery?.query.key].compactMap { $0 })
@@ -163,14 +176,18 @@ private struct ChatConversation: View {
     }
 
     private func title(_ chat: ChatRow) -> some View {
-        VStack(spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
             // The title recipe, with the conversation's fact under it in the stamp step's muted ink.
             Text(chat.name)
                 .textStep(.screen)
                 .lineLimit(1)
-            Text(MessagesRules.chatFact(chat))
+            // At accessibility sizes the fact breaks at its comma onto a second line rather than being cut.
+            let large = typeSize.isAccessibilitySize
+            let fact = MessagesRules.chatFact(chat)
+            Text(large ? fact.replacingOccurrences(of: ", ", with: ",\n") : fact)
                 .textStep(.stamp)
-                .lineLimit(1)
+                .lineLimit(large ? 2 : 1)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
     }
@@ -528,14 +545,15 @@ private struct ChatFileRow: View {
                     if opening || !fetchFailed && (file.status == .listed || file.status == .wanted) {
                         ProgressView().controlSize(.small)
                     } else {
-                        // Decorative: the note under the name says a failure in words. A plain sized image in a
-                        // row that fixes its column.
+                        // The kind's glyph in muted, or for a file that did not come the desktop's failure mark in
+                        // destructive, its reason under the name. Decorative: the note says it in words. A plain sized
+                        // image in a row that fixes its column.
                         let failed = file.status == .failed || fetchFailed
-                        Image(icon: failed ? .exclamationmarkTriangle : .doc)
+                        Image(icon: failed ? .exclamationmarkCircle : .doc)
                             .resizable()
                             .scaledToFit()
                             .frame(width: glyphSide, height: glyphSide)
-                            .foregroundStyle(failed ? Tint.destructiveText : Ink.muted)
+                            .foregroundStyle(failed ? Tint.destructive : Ink.muted)
                             .accessibilityHidden(true)
                     }
                 }

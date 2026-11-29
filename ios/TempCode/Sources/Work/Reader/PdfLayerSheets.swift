@@ -100,7 +100,7 @@ struct PdfMarkSheet: View {
                         .disabled(layer.busy)
                         .onChange(of: note) { error = nil }
                         .padding(.vertical, Layout.rowVertical)
-                        .tcField()
+                        .tcField(focused: focused)
                         .accessibilityIdentifier("pdf-mark-note")
                         .padding(.vertical, Layout.rowVertical)
                         .tcRow()
@@ -113,8 +113,11 @@ struct PdfMarkSheet: View {
                 if layer.acts {
                     // Set apart from the note, as its own section was.
                     // The row's full width to press, as its own row had.
-                    Button("Remove Highlight", role: .destructive) { Task { await remove() } }
-                        .tcButton(.destructive, fill: true)
+                    // Quiet, never a red fill: the destructive words on the plain chip, the row's full width.
+                    Button(role: .destructive) { Task { await remove() } } label: {
+                        Text("Remove Highlight").foregroundStyle(Tint.destructiveText)
+                    }
+                    .tcButton(.secondary, fill: true)
                         .disabled(layer.busy)
                         .accessibilityIdentifier("pdf-mark-remove")
                         .padding(.top, Layout.headingAbove)

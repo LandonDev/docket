@@ -165,13 +165,13 @@ private struct CardLineView: View {
             open(t, seq: cue?.seq) {
                 CardThreadLine(thread: t, mark: .waiting)
                 // The ring says he is needed; the cue under it is muted, so the state is said once.
-                if let subline = reason(t, kind: .waiting) { CardSubline(text: subline) }
+                if let subline = reason(t, kind: .waiting) { CardSubline(text: subline, host: t.environmentId) }
             }
         case .failed(let t):
             open(t, seq: cue?.seq) {
                 CardThreadLine(thread: t, mark: .failed)
                 // The ring says it failed; the summary under it is muted, so the card never reads as an alarm.
-                if let subline = reason(t, kind: .error) { CardSubline(text: subline) }
+                if let subline = reason(t, kind: .error) { CardSubline(text: subline, host: t.environmentId) }
             }
         case .working(let t):
             open(t) {
@@ -298,8 +298,10 @@ private struct CardThreadLine<Trailing: View>: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        // At accessibility sizes the title wraps to three lines and the host and the trailing fact move under
-        // it, so no word is cut to a fragment; the mark and the type glyph stay on its first line.
+        // At accessibility sizes the title wraps to three lines and the trailing fact moves under it, so no word
+        // is cut to a fragment; the mark and the type glyph stay on its first line. The host mark then ends that
+        // second line, or the reason under the line (CardSubline), and a line with neither drops it: never a
+        // mark on a line of its own.
         let large = typeSize.isAccessibilitySize
         HStack(alignment: large ? .top : .center, spacing: gap) {
             CardMark(state: mark, still: still)
@@ -309,9 +311,11 @@ private struct CardThreadLine<Trailing: View>: View {
             if large {
                 VStack(alignment: .leading, spacing: 0) {
                     title
-                    HStack(spacing: gap) {
-                        host
-                        trailing()
+                    if Trailing.self != EmptyView.self {
+                        HStack(spacing: gap) {
+                            trailing()
+                            host
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -433,19 +437,27 @@ private struct CardTypeGlyph: View {
 private struct CardSubline: View {
     let text: String
     var tint: Color?
+    /// The line's thread's host: at accessibility sizes its mark ends this line (CardThreadLine drops it there).
+    var host: String?
+    @Environment(\.cardHost) private var cardHost
     @ScaledMetric(relativeTo: .caption) private var edge = CardMetrics.textEdge
     @ScaledMetric(relativeTo: .caption) private var height = CardMetrics.subline
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        // The reason wraps at accessibility sizes rather than lose its words.
-        Text(text)
-            .transcriptType(TranscriptType.detail)
-            .foregroundStyle(tint.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.secondary))
-            .lineLimit(typeSize.isAccessibilitySize ? CardMetrics.wrapLines : 1)
-            .fixedSize(horizontal: false, vertical: typeSize.isAccessibilitySize)
-            .padding(.leading, edge)
-            .frame(minHeight: height, alignment: .leading)
+        // The reason wraps at accessibility sizes rather than lose its words; the host's mark follows its last line there.
+        HStack(alignment: .lastTextBaseline, spacing: CardMetrics.glyphGap) {
+            Text(text)
+                .transcriptType(TranscriptType.detail)
+                .foregroundStyle(tint.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.secondary))
+                .lineLimit(typeSize.isAccessibilitySize ? CardMetrics.wrapLines : 1)
+                .fixedSize(horizontal: false, vertical: typeSize.isAccessibilitySize)
+            if typeSize.isAccessibilitySize, let host, host != cardHost {
+                HostGlyph(environmentId: host)
+            }
+        }
+        .padding(.leading, edge)
+        .frame(minHeight: height, alignment: .leading)
     }
 }
 

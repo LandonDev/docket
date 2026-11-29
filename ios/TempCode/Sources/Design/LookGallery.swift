@@ -36,6 +36,12 @@ struct LookGallery: View {
                             ToolbarItem(placement: .topBarTrailing) {
                                 Button("Flag", icon: .flagCheckered) {}
                             }
+                            // A text button that cannot act: it must draw at the disabled step (taste round 3).
+                            ToolbarItem(placement: .topBarTrailing) {
+                                Button("Save") {}
+                                    .disabled(true)
+                                    .accessibilityIdentifier("look-save-disabled")
+                            }
                         }
                 }
             }
@@ -100,6 +106,16 @@ private struct SystemPage: View {
                     .tcButton(.secondary)
                     .accessibilityIdentifier("look-alert")
                     .tcRow()
+                // A plain system button and a menu row that cannot act: both at the disabled step.
+                HStack(spacing: Layout.textEdge) {
+                    Button("Post") {}.disabled(true)
+                    Button("Post") {}
+                    Menu("Sort") {
+                        Button("Newest") {}
+                        Button("Oldest") {}.disabled(true)
+                    }
+                }
+                .tcRow()
             } header: {
                 SectionHeader("Controls")
             }

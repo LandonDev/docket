@@ -95,19 +95,27 @@
   drawn clear by `BarTitle.apply()` from `Caret.accent()`; `tcTitle(_:menu:)`
   makes the whole title a menu's label with a muted chevron, in place of
   `toolbarTitleMenu`), `tcList`, `tcRow`, `tcGround`, `tcGroup`,
-  `SectionHeader`, `GroupHeader`, `PageRow`, `tcField`, `tcSwipe`,
-  `tcButton`, `tcToast`, `TCSegmented`, `Bones`, `EmptyState` and the status
+  `SectionHeader`, `GroupHeader`, `PageRow`, `tcField(focused:invalid:)`,
+  `tcSwipe(_:)` (the neutral fill, or `.destructive`), `tcButton`,
+  `TCButtonRow`, `tcChosen`, `tcToast`, `TCSegmented` (`.content` or
+  `.floating`), `Bones`, `EmptyState`, `ThreadRow(row:quiet:)` and the status
   table (`StatusMark` in the client package, drawn by `StatusDot`).
   `\.columnGround` says which ground a column wears: `ShellSplit` sets the
   sidebar column's to `.sidebar` in a split pose and `.page` otherwise,
   `tcSheet` sets `.popover` inside every sheet along with the root look.
-  `TitleBar.leading` (Design/Lists.swift, true) is the one switch back to
-  the bar's own inline title. `TabBarLook.apply()` (Design/Controls.swift,
-  also from `Caret.accent()`) gives the tab bar's chosen tab `foreground` at
-  12 % through `selectionIndicatorImage`, its one switch `indicator` for a
-  bar that ignores the image. The standard each piece draws is
-  docs/IOS-DESIGN.md "Visual system". The kit keeps no old call shape; a
-  surface piece's own leftovers carry `// shim: goes at the Hold`.
+  In a sheet (`\.columnGround == .popover`) both forms centre the title
+  between Cancel and the verb. `TitleBar.leading` (Design/Lists.swift,
+  true) is the one switch back to the bar's own inline title.
+  `TabBarLook.apply()` (Design/Controls.swift, also from `Caret.accent()`)
+  sets the tab bar's chosen ink to `foreground`; the glass tab bar draws
+  its own chosen pill and ignores an indicator image, so `indicator` is
+  off. The root's three inks are `InkStyle`s (Design/RootLook.swift), each
+  at half strength where its control is disabled, so a bar's Save, a text
+  button and a menu row dim as the system's would. The standard each piece
+  draws is docs/IOS-DESIGN.md "Visual system". The kit keeps no shim; three
+  thread files keep an old call shape of their own marked `// shim: goes at
+  the Hold` (Thread/ToolChip.swift, TranscriptRows.swift, AgentSteps.swift).
+
 - scripts/ios-look-guard.test.ts holds the look: no system colour, SF
   Symbol (but `IOS_SYSTEM_SYMBOLS`), grouped list, large title,
   `ContentUnavailableView` but the search form, glass or a `Material`
@@ -115,13 +123,15 @@
   file of the app, the share extension or the Live Activity. A comment, and
   a line that carries `// shim: goes at the Hold`, are not read.
   scripts/lib/ios-look-pending.ts names what it skips: `PENDING`, the
-  folders and files of a piece not yet brought over, each line deleted by
-  its piece as it lands; and `EXCEPTIONS`, the places that keep a pattern on
-  purpose, each with its reason: the bones' own redaction (Design/Bones.swift),
-  Control Center's SF Symbols (Activity/CaptureControls.swift) and the DEBUG
-  activity gallery's stand-in for the lock screen's material
-  (Push/ActivityGallery.swift). The guard fails on a pending path that no
-  longer exists. UITests/LookTests.swift opens its menu and alert and keeps a
+  folders and files of a piece not yet brought over (empty now: every
+  screen is held); and `EXCEPTIONS`, the places that keep a pattern on
+  purpose, each with its reason: the look gallery's System page, which draws
+  the system's bordered buttons and names the accent colour to compare them
+  with the kit's (Design/LookGallery.swift), the bones' own redaction
+  (Design/Bones.swift), Control Center's SF Symbols
+  (Activity/CaptureControls.swift) and the DEBUG activity gallery's
+  stand-in for the lock screen's material (Push/ActivityGallery.swift). The
+  guard fails on a pending path that no longer exists. UITests/LookTests.swift opens its menu and alert and keeps a
   screenshot of each (`xcodebuild test-without-building
   -only-testing:TempCodeUITests/LookTests`, under the lease; `xcrun
   xcresulttool export attachments` takes the PNGs out).

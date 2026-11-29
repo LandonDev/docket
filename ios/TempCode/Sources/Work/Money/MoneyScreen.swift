@@ -88,11 +88,11 @@ struct MoneyScreen: View {
                 Section {
                     ForEach(shown.waiting, id: \.id) { waitingRow($0) }
                 } header: {
-                    SectionHeader("To Confirm")
+                    SectionHeader("To confirm")
                 }
             }
-            owedSection("Owed to You", shown.owedToHim)
-            owedSection("You Owe", shown.heOwes)
+            owedSection("Owed to you", shown.owedToHim)
+            owedSection("You owe", shown.heOwes)
             Section {
                 if readSpan != span {
                     // The picked span is still being read, or its read failed: its own line, never the old figures.
@@ -310,7 +310,8 @@ struct MoneyRow: View {
     }
 
     private var content: some View {
-        HStack(alignment: .center, spacing: Layout.rowGap) {
+        // The amount trailing on the title's first line, the glyph on that line too.
+        HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
             Group {
                 if busy {
                     ProgressView().controlSize(.small)

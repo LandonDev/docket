@@ -417,7 +417,7 @@ enum Layout {
     /// A reading measure for a list of hits at regular width (Search): a 951 pt
     /// row would run a snippet across the whole display.
     static let listMeasure: CGFloat = 720
-    /// How far a heading's ground reaches past its foot: over the rule at the top of the first ruled row.
+    /// How far a note row's ground reaches up over the rule the ruled row above it draws (`SectionNote`).
     static let ruleCover: CGFloat = 1
     /// The most a title of its own may take at the bar's leading edge (a diff's path, an agent's name): about
     /// what a phone's bar leaves beside Back and two trailing buttons, so a long one truncates instead of
@@ -459,7 +459,8 @@ enum ButtonMetrics {
     static let glyphGap: CGFloat = 6
     /// The raised button's lip of light along its top inside edge.
     static let lip: CGFloat = 1
-    /// A disabled button, the desktop's 50 %.
+    /// A disabled button, the desktop's 50 %. A literal here: Tokens.swift is compiled into the Live Activity,
+    /// which has no RootLook.swift; `InkStyle.disabled` holds the same step off the main actor.
     static let disabled: Double = 0.5
     /// A small button's touch reaches this far above and below it.
     static let smallOutset: CGFloat = (Layout.hitTarget - small) / 2

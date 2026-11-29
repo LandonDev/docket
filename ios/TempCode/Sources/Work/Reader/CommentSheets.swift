@@ -24,14 +24,15 @@ struct CommentSheet: View {
                     .accessibilityLabel("On: \(quote)")
                     .padding(.top, Layout.headingBelow)
                     .tcRow()
-                TextField("Comment", text: $text, axis: .vertical)
+                // The prompt in faint on the popover; the field's edge follows the sheet's own focus.
+                TextField("Comment", text: $text, prompt: Text("Comment").foregroundStyle(Ink.faint), axis: .vertical)
                     .lineLimit(2...8)
                     .focused($focused)
                     // Locked while the post is on its way: the words sent are the words he sees.
                     .disabled(posting)
                     .onChange(of: text) { error = nil }
                     .padding(.vertical, Layout.rowVertical)
-                    .tcField()
+                    .tcField(focused: focused)
                     .accessibilityIdentifier("comment-text")
                     .padding(.vertical, Layout.rowVertical)
                     .tcRow()
@@ -146,6 +147,8 @@ struct CommentsSheet: View {
                 }
             }
             .tcList()
+            // The first thread 16 pt under the top: the margin and its own 12 pt.
+            .contentMargins(.top, Layout.textEdge - Layout.fieldPadding, for: .scrollContent)
             .overlay {
                 // A failed read with nothing to show: the host's words and Try Again, as the app's other reads.
                 if comments.open.isEmpty, comments.resolved.isEmpty, let failure = comments.failure {
@@ -213,7 +216,7 @@ struct CommentsSheet: View {
                 .padding(.leading, 12)
             }
             HStack(alignment: .bottom, spacing: 8) {
-                TextField(replyingTo == nil ? "Add a comment" : "Reply", text: $text, axis: .vertical)
+                TextField(replyingTo == nil ? "Add a comment" : "Reply", text: $text, prompt: Text(replyingTo == nil ? "Add a comment" : "Reply").foregroundStyle(Ink.faint), axis: .vertical)
                     .font(.body)
                     .lineLimit(1...4)
                     .focused($focused)
@@ -322,7 +325,8 @@ private struct CommentThreadRow: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, 4)
+        // 12 pt either side of the rule between threads.
+        .padding(.vertical, Layout.fieldPadding)
         .contentShape(Rectangle())
     }
 }

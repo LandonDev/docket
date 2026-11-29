@@ -85,8 +85,9 @@ struct ShareRefusedSection: View {
             Section {
                 ForEach(items) { item in
                     HStack(spacing: Layout.rowGap + 2) {
-                        Glyph(.arrowUpDoc)
-                            .foregroundStyle(Ink.muted)
+                        // A failed save: the desktop's failure mark; its reason is under the name in the row.
+                        Glyph(.exclamationmarkCircle)
+                            .foregroundStyle(Tint.destructive)
                             .frame(width: mark, height: mark)
                             .accessibilityHidden(true)
                         ShareRefusedRow(item: item, trying: refused.trying.contains(item.id), retry: { Task { await refused.retry(item, client: client) } }, discard: { refused.discard(item) })

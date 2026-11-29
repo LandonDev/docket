@@ -71,12 +71,15 @@ struct ShareSheetView: View {
             Section {
                 what
                     .padding(.vertical, Layout.rowVertical)
+                    // A 16 pt break after the last refused file's retry row, so the two never run together.
+                    .padding(.top, model.earlier.isEmpty ? 0 : Layout.textEdge)
                     .tcRow()
                 let unread = model.unreadWords
                 let refused = refusedWords
                 if unread != nil || refused != nil {
                     VStack(alignment: .leading, spacing: 2) {
-                        if let unread { Text(unread).textStep(.meta) }
+                        // A file that could not be read is a failure: its words in the destructive text ink.
+                        if let unread { Text(unread).textStep(.meta, tint: Tint.destructiveText) }
                         if let refused { Text(refused).textStep(.meta, tint: Tint.destructiveText) }
                     }
                     .tcRow()
@@ -171,7 +174,7 @@ struct ShareSheetView: View {
                 .accessibilityLabel("Saving")
                 .accessibilityIdentifier("share-progress")
         case .saved:
-            Glyph(.checkmark)
+            Glyph(.checkmark, size: .large)
                 .foregroundStyle(Ink.foreground)
                 .transition(reduceMotion ? .opacity : .scale(scale: 0.25).combined(with: .opacity))
                 .accessibilityLabel("Saved")
@@ -202,9 +205,9 @@ private struct ShareWorkspaceRow: View {
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
-        HStack(spacing: Layout.rowGap) {
+        HStack(spacing: ButtonMetrics.glyphGap) {
+            // The job's dot is identity: directly beside its name, not in a mark slot.
             SectorDot(sector: target.workspace.sector)
-                .frame(width: Layout.glyphWidth)
             VStack(alignment: .leading, spacing: 2) {
                 // An ink, not the button's tint: the row reads in foreground, and in muted with the rest while it saves.
                 Text(target.workspace.name).textStep(.title, tint: isEnabled ? Ink.foreground : Ink.muted)
@@ -283,8 +286,11 @@ struct ShareRefusedRow: View {
                 Button("Try Again", action: retry)
                     .tcButton(.secondary, size: .small)
             } else {
-                Button("Discard", role: .destructive, action: discard)
-                    .tcButton(.destructive, size: .small)
+                // Quiet, never a red fill: the destructive words on the plain chip.
+                Button(role: .destructive, action: discard) {
+                    Text("Discard").foregroundStyle(Tint.destructiveText)
+                }
+                .tcButton(.secondary, size: .small)
             }
         }
         .frame(minHeight: Layout.rowHeight)

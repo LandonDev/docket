@@ -109,8 +109,8 @@ struct DigestScreen: View {
     }
 }
 
-/// One tell, the desktop's: the job's dot (a faint ring for a row about no one job), the title in medium, the
-/// detail muted under it, the time muted at the end. A navigation row: bare, no rule. A row the phone has a route
+/// One tell: the title in medium at the text edge, the detail muted under it, the time muted at the end with the job's
+/// dot beside it (none for a row about no one job): the dot is the job's identity, never a mark column's. A navigation row: bare, no rule. A row the phone has a route
 /// for is a button; one it has none for is not.
 private struct DigestRow: View {
     @Environment(ShellNavigator.self) private var navigator
@@ -150,30 +150,22 @@ private struct DigestRow: View {
         }
     }
 
-    // The dot and the time sit on the title's first line, as the Inbox's two-line rows do: the row aligns on
-    // the first baseline, and the dot is centred on one line of the title step (`FirstLineMark`). The time stands
-    // beside the title alone, so the detail under it runs the row's whole width.
+    // The time and the job's dot sit on the title's first line; the detail under it runs the row's whole width.
     private var content: some View {
         HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
-            FirstLineMark {
-                if row.sector != nil {
-                    SectorDot(sector: row.sector, size: Layout.dotSize)
-                } else {
-                    Circle()
-                        .strokeBorder(.tertiary, lineWidth: 1)
-                        .frame(width: Layout.dotSize, height: Layout.dotSize)
-                        .accessibilityHidden(true)
-                }
-            }
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline) {
                     // The list is the record, and for a row with no screen to open the only place its words show: never cut.
                     Text(row.title)
                         .textStep(.title, weight: .medium)
                     Spacer(minLength: 8)
-                    // The stamp step, muted: a time is a fact, never faint.
-                    Text(DigestModel.when(row, now: now, day: day))
-                        .textStep(.stamp)
+                    HStack(alignment: .firstTextBaseline, spacing: Layout.tagGap) {
+                        if row.sector != nil { SectorDot(sector: row.sector, size: Layout.dotSize) }
+                        // The stamp step, muted: a time is a fact, never faint.
+                        Text(DigestModel.when(row, now: now, day: day))
+                            .textStep(.stamp)
+                    }
+                    .fixedSize()
                 }
                 if let detail = row.detail, !detail.isEmpty {
                     Text(detail)
@@ -217,7 +209,6 @@ private struct DigestSampleRow: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
-            FirstLineMark { SectorDot(sector: nil, size: Layout.dotSize) }
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).textStep(.title, weight: .medium)
                 Text(Self.detail).textStep(.meta)

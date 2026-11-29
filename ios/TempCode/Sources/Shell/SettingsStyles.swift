@@ -75,6 +75,7 @@ struct SettingsPlaceholderRows: View {
 struct SectionNote: View {
     let lines: [String]
     var tint: Color?
+    @Environment(\.columnGround) private var ground
 
     init(_ text: String, tint: Color? = nil) {
         lines = [text]
@@ -98,6 +99,9 @@ struct SectionNote: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, 6)
             .tcRow()
+            // A bare row, over the rule the ruled row above it draws at its foot: the system's separator
+            // belongs to the upper row, so the note's ground reaches a point up over it (outside tcRow's clear).
+            .listRowBackground(ground.color.padding(.top, -Layout.ruleCover))
         }
     }
 }

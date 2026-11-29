@@ -132,7 +132,7 @@ private struct PrepPageView: View {
             notes(page)
             lines("Decided", after.decisions)
             todo(page)
-            lines("Open Questions", after.questions)
+            lines("Open questions", after.questions)
         }
         if !page.drafts.isEmpty {
             Section {
@@ -196,7 +196,7 @@ private struct PrepPageView: View {
                     .tcRow()
                 }
             } header: {
-                SectionHeader("Files and Links")
+                SectionHeader("Files and links")
             }
         }
     }
@@ -255,7 +255,7 @@ private struct PrepPageView: View {
             Section {
                 ForEach(tasks, id: \.id) { task in suggestion(task, mayFile: mayFile) }
             } header: {
-                SectionHeader("To Do")
+                SectionHeader("To do")
             } footer: {
                 if mayFile, !PrepTicks.open(tasks).isEmpty {
                     let count = ticks.toFile(tasks).count

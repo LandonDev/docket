@@ -118,6 +118,9 @@ extension View {
 }
 
 extension GlyphMetrics {
+    /// A heading's (footnote's) cap height at the default text size, for a `@ScaledMetric(relativeTo: .footnote)`.
+    static var headingCap: CGFloat { capShare(.small) * GlyphSize.small.points }
+
     /// The cap height of a size's text style over the glyph's side, at the
     /// default text size. Both scale with the same style, so the share holds
     /// at every size; measured once per size, never during layout.

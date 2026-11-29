@@ -15,9 +15,13 @@ struct JobSettingsSection: View {
                     NavigationLink {
                         JobSettingsView(client: client, workspace: job)
                     } label: {
-                        Label { Text(job.name).textStep(.title) } icon: { SectorDot(sector: job.sector) }
+                        // A bare navigation row; the job's dot beside its name, never in a mark column.
+                        HStack(alignment: .firstTextBaseline, spacing: Layout.tagGap) {
+                            SectorDot(sector: job.sector, size: Layout.dotSize)
+                            Text(job.name).textStep(.title)
+                        }
                     }
-                    .tcRow(.ruled)
+                    .tcRow()
                     .accessibilityIdentifier("work-settings-job")
                 }
             } header: {

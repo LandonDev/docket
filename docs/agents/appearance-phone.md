@@ -33,8 +33,12 @@ contrast contract. What that does to each group of rows:
 - **A status word in a fill's colour** (rows 8 to 12, 14, 18). `Tint.success`,
   `.warning`, `.info` and `.destructive` are the desktop's tokens, which read
   4.5:1 on every ground in both themes, and the `*Text` tints are the same
-  values. Discard (row 18) is destructive glass in the Outbox's bars and plain
-  `foreground` words in a transcript's held line.
+  values. Discard (row 18) is quiet glass with `Tint.destructiveText` words
+  in the Outbox's bars and plain `foreground` words in a transcript's held
+  line. Amber is for what needs him alone: connecting, paired, locked,
+  asleep, queued and paused are quiet marks, and no small text that carries
+  a fact is faint.
+
 - **The pass dot** (row 16). The board draws no pass colour, as the
   desktop's does not; "Pass 2" names the pass.
 - **Shared values** (rows 17, 19). The Purdue dot is the desktop's

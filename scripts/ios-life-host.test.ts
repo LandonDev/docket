@@ -33,18 +33,51 @@ describe("Work's LifeOS screens", () => {
     const control = source.slice(source.indexOf('host.waitingOn.toggle()'), source.indexOf('"mail-waiting-on"'))
     expect(control).toContain('Image(icon: .hourglass)')
     expect(control).not.toContain('hourglassCircleFill')
-    expect(control).toContain('.background(host.waitingOn ? Surface.muted : Color.clear, in: Circle())')
+    expect(control).toContain('.background(host.waitingOn ? Surface.press : Color.clear, in: Circle())')
     expect(control).toContain('.foregroundStyle(host.waitingOn ? Ink.foreground : Ink.muted)')
     expect(control).toContain('.accessibilityAddTraits(host.waitingOn ? .isSelected : [])')
   })
 
   it.each([
     ['Messages/MessagesScreen.swift', 'Image(icon: ChatGlyph.icon(row.source))'],
-    ['Messages/ChatScreen.swift', 'Image(icon: failed ? .exclamationmarkTriangle : .doc)'],
+    ['Messages/ChatScreen.swift', 'Image(icon: failed ? .exclamationmarkCircle : .doc)'],
   ])('%s draws its repeated row glyph as a plain, hidden image', (path, image) => {
     const source = read(path)
     const site = source.slice(source.indexOf(image), source.indexOf(image) + 400)
     expect(site).toContain('.accessibilityHidden(true)')
+  })
+
+  it("draws the kit screen's own title at the leading edge, inside the kit's chrome", () => {
+    const source = read('Life/LifeViewScreen.swift')
+    expect(source).toContain('case .mail: host.waitingOn ? "Waiting on" : scene.mail.box.title')
+    expect(source).toContain('case .agenda: AgendaCalendar.title(for: scene.agenda.day, now: Date(), calendar: .autoupdatingCurrent)')
+    const ready = source.slice(source.indexOf('case .ready:'), source.indexOf('.lifeChrome(store: store, scene: scene)', source.indexOf('case .ready:')))
+    expect(ready).toContain('.tcTitle(kitTitle(scene))')
+    // One title: none drawn over the kit's from outside it.
+    expect(source).not.toContain('.navigationTitle(view.title)\n        .tcTitle(view.title)')
+  })
+
+  it("keeps a job's dot out of the mark column in Messages and People", () => {
+    const messages = read('Messages/MessagesScreen.swift')
+    const row = messages.slice(messages.indexOf('struct ChatRowView'), messages.indexOf('enum ChatGlyph'))
+    expect(row).not.toContain('Layout.markWidth')
+    const trail = row.slice(row.indexOf('private var trail'))
+    expect(trail).toContain('if let job { SectorDot(sector: job) }')
+    const people = read('People/PeopleScreen.swift')
+    const person = people.slice(people.indexOf('private struct PersonRow'))
+    expect(person).not.toContain('FirstLineMark')
+    expect(person.indexOf('if let job { SectorDot(sector: job) }')).toBeGreaterThan(person.indexOf('Spacer(minLength: 0)'))
+  })
+
+  it("heads a person's sections in sentence case and gives a stamp its own line at large sizes", () => {
+    const source = read('People/PersonScreen.swift')
+    expect(source).toContain('SectionHeader(PersonHeading.sentence(section.title))')
+    expect(source).toContain('if large, let trail { Text(trail).textStep(.stamp).lineLimit(1) }')
+    expect(source).toContain('if !large, let trail { Text(trail).textStep(.stamp).lineLimit(1) }')
+  })
+
+  it("breaks a chat's fact at its comma at large sizes", () => {
+    expect(read('Messages/ChatScreen.swift')).toContain('Text(large ? fact.replacingOccurrences(of: ", ", with: ",\\n") : fact)')
   })
 
   it("draws an item chip's kinds with the desktop's chip glyphs, kept as names", () => {

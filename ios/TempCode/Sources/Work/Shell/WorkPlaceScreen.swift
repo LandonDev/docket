@@ -353,11 +353,11 @@ struct JobFilter: View {
                 }
             }
         } label: {
-            // One drawing in both states (a glyph has no filled twin): narrowed, the `muted` step fills behind it, so
+            // One drawing in both states (a glyph has no filled twin): narrowed, a `foreground` 12 % disc sits behind it, so
             // the bar shows the filter is on. The value says it to VoiceOver.
             Image(icon: .line3HorizontalDecreaseCircle)
                 .padding(4)
-                .background(Circle().fill(narrowed ? Surface.muted : Color.clear))
+                .background(Circle().fill(narrowed ? Ink.foreground.opacity(0.12) : Color.clear))
         }
         .accessibilityLabel("Job")
         .accessibilityValue(pick.flatMap { id in jobs.first { $0.id == id }?.name } ?? "All Jobs")

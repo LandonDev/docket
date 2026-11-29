@@ -245,7 +245,7 @@ private struct ClashAnswerSheet: View {
                         DatePicker("Starts", selection: $start).tcRow(.ruled)
                         DatePicker("Ends", selection: $end, in: start...).tcRow(.ruled)
                     } header: {
-                        SectionHeader("New Time")
+                        SectionHeader("New time")
                     }
                 }
                 Section {

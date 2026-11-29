@@ -148,11 +148,9 @@ private struct PersonRow: View {
 
     var body: some View {
         Button(action: open) {
-            // The job's dot in the mark column, on the name's line, where Today, the Outbox and the Digest draw it.
+            // The name at the text edge; on All Jobs the job's dot trails on the name's line. The dot is the job's
+            // identity, never a mark, so there is no mark column to leave empty when the list holds one job.
             HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
-                FirstLineMark {
-                    if let job { SectorDot(sector: job) }
-                }
                 VStack(alignment: .leading, spacing: 2) {
                     // At accessibility sizes the name wraps, so two people stay told apart. The address keeps one line,
                     // never hyphenated inside it ("dana@cos-micgames"): it shrinks to fit whole, to half its size, and
@@ -169,6 +167,7 @@ private struct PersonRow: View {
                     }
                 }
                 Spacer(minLength: 0)
+                if let job { SectorDot(sector: job) }
             }
             .padding(.vertical, Layout.rowVertical)
             .frame(minHeight: Layout.rowHeight)

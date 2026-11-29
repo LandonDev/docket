@@ -103,7 +103,7 @@ struct ShareLinkSheet: View {
                 .textContentType(.name)
                 .submitLabel(.done)
                 .focused($focused)
-                .tcField()
+                .tcField(focused: focused)
                 .accessibilityIdentifier("guest-name")
                 .padding(.top, Layout.headingBelow)
                 .padding(.bottom, Layout.rowVertical)

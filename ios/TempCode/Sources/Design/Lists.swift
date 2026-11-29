@@ -201,6 +201,9 @@ private struct ListGround: ViewModifier {
             .scrollContentBackground(.hidden)
             .background(ground.color.ignoresSafeArea())
             .environment(\.defaultMinListRowHeight, Layout.rowHeight)
+            // A list that opens on a heading puts it its own 24 pt under the bar: no system minimum header height
+            // adds to it. (The system's header top padding of a plain list has no SwiftUI switch; see kit.md.)
+            .environment(\.defaultMinListHeaderHeight, 0)
             .listSectionSpacing(0)
     }
 }
@@ -222,16 +225,16 @@ private struct RowModifier: ViewModifier {
             .listRowInsets(Layout.rowInsets)
             .environment(\.washReachesRow, true)
             .listRowBackground(background)
-            // The kit draws a ruled row's rule itself, at the row's top from the text edge: a section's last
-            // row then has none under it whatever follows (a note row, a footer), and the first row's rule sits
-            // under its heading's opaque ground. The system's separators are off for every row.
-            .listRowSeparator(.hidden)
+            // Rules between ruled rows only: the system's separator under a ruled row, from the text edge (the
+            // row's content starts there), none above a section's first row and none under its last (the section
+            // separator hidden). A row drawn after a ruled row in the same section (a note) gets the rule above
+            // it: `SectionNote` covers it; a navigation row is `.plain`, bare. (Taste round 2 drew the rule at each
+            // row's top and covered the first with the heading's ground; the heading draws under the cell, so the
+            // first row showed its rule: m0-work-settings-light.)
+            .listRowSeparator(look == .ruled ? .visible : .hidden)
+            .listRowSeparatorTint(Edge.border)
+            .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
             .listSectionSeparator(.hidden)
-            .overlay(alignment: .top) {
-                if look == .ruled {
-                    Hairline().allowsHitTesting(false)
-                }
-            }
     }
 
     @ViewBuilder
@@ -275,6 +278,8 @@ struct SectionHeader<Trailing: View>: View {
     var worktree = false
     let trailing: Trailing
     @Environment(\.columnGround) private var ground
+    /// The heading's cap height at the size in use: its trailing action centres on the text's line.
+    @ScaledMetric(relativeTo: .footnote) private var cap = GlyphMetrics.headingCap
 
     init(_ title: String, branch: String? = nil, worktree: Bool = false, @ViewBuilder trailing: () -> Trailing) {
         self.title = title
@@ -298,14 +303,16 @@ struct SectionHeader<Trailing: View>: View {
                     .truncationMode(.middle)
             }
             Spacer(minLength: Layout.rowGap)
-            trailing
+            // A trailing action (the Jobs heading's 44 pt `+`) centres on the heading's line: a button forwards
+            // no baseline, so in a first-baseline stack its foot sat on the text's baseline, ~15 pt high.
+            trailing.alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + cap / 2 }
         }
         .padding(.horizontal, Layout.textEdge)
         .padding(.top, Layout.headingAbove)
         .padding(.bottom, Layout.headingBelow)
         .frame(maxWidth: .infinity, alignment: .leading)
-        // Opaque, and a point past its foot: it covers the rule at the top of the first ruled row.
-        .background(ground.color.padding(.bottom, -Layout.ruleCover))
+        // Opaque: rows pass under it cleanly when it pins.
+        .background(ground.color)
         .listRowInsets(EdgeInsets())
         .textCase(nil)
         .accessibilityAddTraits(.isHeader)
@@ -323,7 +330,8 @@ extension SectionHeader where Trailing == EmptyView {
 struct GroupHeader<Trailing: View>: View {
     let title: String
     let trailing: Trailing
-    @Environment(\.columnGround) private var ground
+    /// The heading's cap height at the size in use: its trailing action centres on the text's line.
+    @ScaledMetric(relativeTo: .footnote) private var cap = GlyphMetrics.headingCap
 
     init(_ title: String, @ViewBuilder trailing: () -> Trailing) {
         self.title = title
@@ -336,13 +344,12 @@ struct GroupHeader<Trailing: View>: View {
                 .textStep(.heading)
                 .lineLimit(1)
             Spacer(minLength: Layout.rowGap)
-            trailing
+            // A trailing action (a 44 pt `+`) centres on the heading's line, not its foot on the baseline.
+            trailing.alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + cap / 2 }
         }
         .padding(.horizontal, Layout.textEdge)
         .padding(.top, Layout.headingAbove)
         .padding(.bottom, Layout.headingBelow)
-        // The column's ground, a point past its foot: it covers the rule at the top of the first ruled row.
-        .background(ground.color.padding(.bottom, -Layout.ruleCover))
         .listRowInsets(EdgeInsets())
         .textCase(nil)
         .accessibilityAddTraits(.isHeader)

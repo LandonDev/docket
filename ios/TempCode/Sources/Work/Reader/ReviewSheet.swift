@@ -169,6 +169,8 @@ private struct ReviewChangeRow: View {
                 Text(refusal).textStep(.meta, tint: Tint.destructiveText)
             }
         }
-        .padding(.vertical, 4)
+        // Each change its own row: the row's padding either side of its rule, so two never run together.
+        .padding(.vertical, Layout.pageRowVertical)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

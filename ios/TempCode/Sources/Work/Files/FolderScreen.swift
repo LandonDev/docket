@@ -384,21 +384,24 @@ private struct FilesTile: View {
         let picture = client.work.files.thumbs[FilesHost.thumbKey(entry)].flatMap(UIImage.init(data:))
         VStack(spacing: Layout.rowVertical) {
             ZStack {
-                // The desktop's tile: the stage (`--stage`, the sidebar's ground) with a hairline, the picture in its own colours.
-                RoundedRectangle.rowCorner.fill(Surface.sidebar)
+                // One outline at the thumbnail's own bounds: a picture in its own colours with the image's hairline,
+                // no square behind it; a file with no picture is its kind's glyph on the stage (`--stage`) square.
                 if let picture {
                     Image(uiImage: picture)
                         .resizable()
                         .scaledToFit()
                         .clipShape(.rowCorner)
+                        .hairlineBorder(RoundedRectangle.rowCorner)
                         .transition(.opacity)
                 } else {
+                    RoundedRectangle.rowCorner
+                        .fill(Surface.sidebar)
+                        .hairlineBorder(RoundedRectangle.rowCorner)
                     Glyph(FilesGlyph.of(entry.kind), size: .large)
                         .foregroundStyle(FilesGlyph.tint(entry.kind))
                 }
             }
             .frame(width: edge, height: edge)
-            .hairlineBorder(RoundedRectangle.rowCorner)
             .animation(Motion.base, value: picture != nil)
             // Our own two endings dropped, as the reader's bar names the file (`ReaderVerbs.title`).
             Text(ReaderVerbs.title(entry.name))

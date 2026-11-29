@@ -442,36 +442,50 @@ struct FilesRowLabel: View {
     }
 
     var body: some View {
-        HStack(spacing: Layout.rowGap + 2) {
+        let large = typeSize.isAccessibilitySize
+        // The glyph sits on the name's first line; the time stays trailing on that line, and at accessibility
+        // sizes it goes under the name so the name takes the row.
+        HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap + 2) {
             Glyph(icon)
                 .foregroundStyle(dimmed ? Ink.faint : tint)
-                .frame(width: mark, height: mark)
-                .overlay(alignment: .topLeading) {
-                    if let sector {
-                        Circle().fill(Tint.sector(sector)).frame(width: Layout.dotSize, height: Layout.dotSize).accessibilityHidden(true)
+                .frame(width: mark)
+            VStack(alignment: .leading, spacing: Layout.rowVertical) {
+                HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
+                    // At accessibility sizes the whole name wraps, so two files that differ at the end are told apart.
+                    Text(title)
+                        .textStep(.title, weight: bold ? .semibold : .regular, tint: dimmed ? Ink.muted : nil)
+                        .lineLimit(large ? 4 : 1)
+                        .truncationMode(.middle)
+                    if !large {
+                        Spacer(minLength: Layout.rowGap)
+                        factView
                     }
                 }
-            VStack(alignment: .leading, spacing: Layout.rowVertical) {
-                // At accessibility sizes the whole name wraps, so two files that differ at the end are told apart.
-                Text(title)
-                    .textStep(.title, weight: bold ? .semibold : .regular, tint: dimmed ? Ink.muted : nil)
-                    .lineLimit(typeSize.isAccessibilitySize ? 4 : 1)
-                    .truncationMode(.middle)
+                if large { factView }
                 if let progress {
                     ProgressView(value: progress)
                         .progressViewStyle(.linear)
                         .accessibilityLabel("Copying")
                 }
             }
-            Spacer(minLength: Layout.rowGap)
-            if !fact.isEmpty, progress == nil {
-                // A fact (a time, a count, a down place's state) reads in muted at full strength, never faint.
-                Text(fact).textStep(.stamp, tint: Ink.muted).lineLimit(1).monospacedDigit()
-            }
         }
+        .padding(.vertical, Layout.rowVertical)
         .frame(minHeight: Layout.rowHeight)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+    }
+
+    /// The one fact as the stamp, in muted at full strength, never faint. Where jobs mix (a search's results) the
+    /// job's sector dot sits beside the place it names: identity, said once, never on the glyph's corner.
+    @ViewBuilder private var factView: some View {
+        if progress == nil, !fact.isEmpty || sector != nil {
+            HStack(alignment: .center, spacing: ButtonMetrics.glyphGap) {
+                if let sector { SectorDot(sector: sector, size: Layout.dotSize) }
+                if !fact.isEmpty {
+                    Text(fact).textStep(.stamp, tint: Ink.muted).lineLimit(1).monospacedDigit()
+                }
+            }
+        }
     }
 }
 

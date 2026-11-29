@@ -54,9 +54,10 @@ struct ClickerScreen: View {
             .navigationTitle(model.show?.name ?? "")
             .tcTitle(model.show?.name ?? "")
             .toolbar {
-                // The ended page has its own Done: the bar's would say it twice.
+                // The ended page has its own Done: the bar's would say it twice. Trailing beside More: at the
+                // leading edge it sat between the title and More and read as a tag on the title.
                 if let onDone, !model.ended {
-                    ToolbarItem(placement: .cancellationAction) {
+                    ToolbarItem(placement: .topBarTrailing) {
                         Button("Done") { onDone() }
                     }
                 }
@@ -191,11 +192,12 @@ struct ClickerScreen: View {
             .accessibilityLabel("Previous slide")
             .accessibilityIdentifier("clicker-previous")
             Button { press(.next) } label: {
-                VStack(spacing: ClickerMetrics.gap) {
-                    Glyph(.chevronRight, size: .large)
+                // The word at 22 pt semibold with the 20 pt outline chevron beside it, 8 pt between.
+                HStack(spacing: ClickerMetrics.gap) {
                     Text("Next")
+                    Glyph(.chevronRight, size: .large)
                 }
-                .font(.largeTitle.weight(.semibold))
+                .font(.title2.weight(.semibold))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .foregroundStyle(show.isLast ? Ink.faint : Ink.foreground)
                 .background(Surface.muted, in: RoundedRectangle.corner(Radius.field))

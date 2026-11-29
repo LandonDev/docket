@@ -262,11 +262,12 @@ struct AskSheet: View {
                 if let quote = chip.quote, !quote.isEmpty {
                     Text(quote).textStep(.meta).lineLimit(4).tcRow()
                 }
-                TextField("Ask about it", text: $text, axis: .vertical)
+                // The prompt in faint on the popover; the field's edge follows the sheet's own focus.
+                TextField("Ask about it", text: $text, prompt: Text("Ask about it").foregroundStyle(Ink.faint), axis: .vertical)
                     .lineLimit(2...10)
                     .focused($focused)
                     .padding(.vertical, Layout.rowVertical)
-                    .tcField()
+                    .tcField(focused: focused)
                     .accessibilityIdentifier("ask-text")
                     .padding(.vertical, Layout.rowVertical)
                     .tcRow()

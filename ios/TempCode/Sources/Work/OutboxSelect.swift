@@ -125,12 +125,14 @@ struct OutboxSummary: View {
         .accessibilityIdentifier("outbox-summary")
     }
 
-    /// Pinned at the foot, so glass: Discard N in the destructive glass, Send N the one primary.
+    /// Pinned at the foot, so glass: Discard N quiet (plain glass, the destructive words), Send N the one primary.
     @ViewBuilder
     private func foot(send: GroupPress?, discard: GroupPress?) -> some View {
         HStack(spacing: 8) {
-            Button("Discard \(discard?.entries.count ?? 0)", role: .destructive) { confirmDiscard = true }
-                .tcButton(.floating(.destructive))
+            Button(role: .destructive) { confirmDiscard = true } label: {
+                Text("Discard \(discard?.entries.count ?? 0)").foregroundStyle(Tint.destructiveText)
+            }
+                .tcButton(.floating(.plain))
                 .disabled(discard == nil)
                 .accessibilityIdentifier("outbox-summary-discard")
             Spacer(minLength: 0)

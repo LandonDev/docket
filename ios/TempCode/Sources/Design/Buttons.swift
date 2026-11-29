@@ -14,7 +14,8 @@ enum TCButtonKind: Hashable, Sendable {
 }
 
 /// A floating button's glass: the one primary (`.glassProminent`'s look in
-/// `primary`), plain glass, or the destructive tint.
+/// `primary`), plain glass, or plain glass with destructive words (the one
+/// destructive act at a foot, quiet: never a red fill).
 enum TCFloating: Hashable, Sendable {
     case primary
     case plain
@@ -169,12 +170,13 @@ struct TCButtonBody<Label: View>: View {
         let ink: Color = switch glass {
         case .primary: Tint.primaryInk
         case .plain: Ink.foreground
-        case .destructive: Tint.onDestructive
+        // The one destructive act at a foot is quiet: plain glass like its neighbours, its words in red
+        // (taste round 3; the desktop's Outbox draws Discard as plain words). Send stays the one primary.
+        case .destructive: Tint.destructiveText
         }
         let tint: Color? = switch glass {
         case .primary: Tint.primary
-        case .plain: nil
-        case .destructive: Tint.destructive
+        case .plain, .destructive: nil
         }
         // Interactive glass answers the touch itself (it swells and brightens): no scale of ours on top.
         return laidOut(ink, weight: .semibold)

@@ -20,6 +20,20 @@ extension View {
         glassEffect(Glass.regular.tint(tint).interactive(interactive), in: shape)
     }
 
+    /// A bar control's chosen state (a filter on, a view chosen): a disc of
+    /// `foreground` at 12 % behind its glyph, solid (never glass on glass).
+    /// The screen's title names the view too.
+    func tcChosen(_ chosen: Bool) -> some View {
+        background {
+            if chosen {
+                Circle()
+                    .fill(Surface.press)
+                    .allowsHitTesting(false)
+            }
+        }
+        .accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+
     /// Names the view inside a `TCGlassContainer` so glass that appears and
     /// leaves morphs into its neighbour instead of fading on its own.
     func tcGlassID<ID: Hashable & Sendable>(_ id: ID, in namespace: Namespace.ID) -> some View {

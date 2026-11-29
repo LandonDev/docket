@@ -97,19 +97,12 @@ struct FileReaderPage: View {
             .environment(\.readerTap, ReaderVerbs.immerses(item) ? { withAnimation(Motion.base) { immersive.toggle() } } : nil)
             .environment(\.readerImmersive, immersive)
             .navigationTitle(ReaderVerbs.title(of: live ?? item))
-            .tcTitle(ReaderVerbs.title(of: live ?? item))
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .tabBar)
             .toolbar(immersive ? .hidden : .automatic, for: .navigationBar)
             .toolbar {
-                // The name stays centred however many presses sit at the trailing end (the system moved it to the
-                // leading edge beside Ask and More), and a long one keeps its extension.
-                ToolbarItem(placement: .principal) {
-                    Text(ReaderVerbs.title(of: live ?? item))
-                        .textStep(.screen)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .accessibilityAddTraits(.isHeader)
-                }
+                // The one title, at the leading edge beside Back; a long name keeps its extension.
+                ReaderTitle(title: ReaderVerbs.title(of: live ?? item))
                 if askTarget != nil {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("Ask", icon: .bubbleLeft) { ask() }

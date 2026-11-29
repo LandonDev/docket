@@ -310,7 +310,8 @@ private struct KeptRow: View {
     var body: some View {
         Button { navigator.open(.outboxItem(environmentId: row.environmentId, ref: row.ref)) } label: {
             let large = typeSize.isAccessibilitySize
-            HStack(alignment: large ? .firstTextBaseline : .center, spacing: Layout.rowGap) {
+            // The time trailing on the title's first line, the glyph on that line too; a reason wraps under the title alone.
+            HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
                 Glyph(WorkGlyph.icon(OutboxItem.Kind(rawValue: row.kind)))
                     .foregroundStyle(.secondary)
                     .frame(width: Layout.glyphWidth + Layout.markWidth)
@@ -347,7 +348,8 @@ private struct AskedRow: View {
         // At accessibility sizes the request's words wrap and the time goes under them, as the held rows do.
         let large = typeSize.isAccessibilitySize
         Button { OutboxRequestCenter.shared.open(environmentId: entry.environmentId, id: request.id) } label: {
-            HStack(alignment: large ? .firstTextBaseline : .center, spacing: Layout.rowGap) {
+            // The time trailing on the title's first line, the glyph on that line too; a reason wraps under the title alone.
+            HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
                 Glyph(.checklist)
                     .foregroundStyle(.secondary)
                     .frame(width: Layout.glyphWidth + Layout.markWidth)
@@ -417,14 +419,16 @@ private struct OutboxRow: View {
             // At accessibility sizes the words wrap and the time goes under them (Today's rule), so a long title or
             // a failed send's reason is read whole rather than cut to a few letters beside a stamp.
             let large = typeSize.isAccessibilitySize
-            HStack(alignment: large ? .firstTextBaseline : .center, spacing: Layout.rowGap) {
+            // The time trailing on the title's first line, the glyph on that line too; a reason wraps under the title alone.
+            HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
                 // The mark column holds one mark: his tick while he selects, else the kind's glyph, in the
                 // destructive ink for a failed send.
                 Group {
                     if case .open(let on)? = tick {
                         OutboxTick(on: on)
                     } else if failed {
-                        Glyph(WorkGlyph.icon(item.kind))
+                        // The desktop's failure mark; the reason under the title says why.
+                        Glyph(.exclamationmarkCircle)
                             .foregroundStyle(Tint.destructive)
                             .accessibilityElement(children: .ignore)
                             .accessibilityLabel("Failed")
@@ -514,8 +518,8 @@ extension OutboxRow {
     }
 }
 
-/// A section's heading, the desktop's: a thread band's sector dot, its title in medium foreground, its job muted
-/// after it; or the section's own name (Asked in threads, Not sent, Starts soon, Scheduled) in the heading step. The
+/// A section's heading in the muted heading step: a thread band's title, then its job with the job's dot beside the
+/// name; or the section's own name (Asked in threads, Not sent, Starts soon, Scheduled). The
 /// kit's `SectionHeader` recipe (24 pt above, 8 below, opaque on the column's ground so rows pass under it when it
 /// pins) with the dot it has no slot for. The dot is the only colour on it, and it carries no count: the rows are the
 /// count.
@@ -541,23 +545,19 @@ private struct BandHeader: View {
         let layout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 8))
         layout {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                if dot { SectorDot(sector: sector, size: 7) }
-                // Explicit inks, never the hierarchical steps: inside a list's section header those nest under the
-                // header's own dimming. A thread's title in medium foreground, the job after it muted, as the desktop's
-                // band; a section's own name in the heading step. The job gives way first when the width runs out.
-                Group {
-                    if dot {
-                        Text(title).textStep(.meta, weight: .medium, tint: Ink.foreground)
-                    } else {
-                        Text(title).textStep(.heading)
-                    }
-                }
-                .lineLimit(large ? 3 : 1)
-                .layoutPriority(1)
+                // Every heading in the muted heading step. The job's dot is its identity, so it sits directly beside
+                // the job's name, never before the thread's title. The job gives way first when the width runs out.
+                Text(title)
+                    .textStep(.heading)
+                    .lineLimit(large ? 3 : 1)
+                    .layoutPriority(1)
                 if let job {
-                    Text(job)
-                        .textStep(.meta, tint: Ink.muted)
-                        .lineLimit(large ? 3 : 1)
+                    HStack(alignment: .firstTextBaseline, spacing: Layout.tagGap) {
+                        if dot { SectorDot(sector: sector, size: Layout.dotSize) }
+                        Text(job)
+                            .textStep(.meta, tint: Ink.muted)
+                            .lineLimit(large ? 3 : 1)
+                    }
                 }
             }
             if !large { Spacer(minLength: 0) }
