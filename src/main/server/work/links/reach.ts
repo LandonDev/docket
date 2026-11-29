@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import type { WorkspaceLink } from '@shared/contract-work-links'
 import type { WorkScope, WorkToolResult } from '@shared/work'
-import type { WorkTool } from '../modules'
+import type { ToolCtx, WorkTool } from '../modules'
 import { linksOfCode, type LinkSide } from './rule'
 
 /**
@@ -79,6 +79,16 @@ export interface LinkRun {
 }
 
 /**
+ * A link read's context: the job's scope, and every check a pillar makes of its caller answered as the job. Its own
+ * checks ask the caller's scope by id (files/policy.ts `admitCaller`), so `scopeOf` answers the job's for the calling
+ * thread; its cross-host calls name `scope.sessionId`, the job's Files pane, which reaches the job's own files and no
+ * other (peer.ts). The read is the job's, made for a linked code thread, never the code thread's own.
+ */
+export function linkToolCtx(ctx: ToolCtx, scope: WorkScope): ToolCtx {
+  return { ...ctx, scope, scopeOf: (id: string) => (id === ctx.sessionId || id === scope.sessionId ? scope : ctx.scopeOf(id)) }
+}
+
+/**
  * The tools a linked code thread is listed: the modules' tools on the list, each taking a `job` (needed when it has
  * two jobs or more) and running under that job's scope, its answer opening with the material line.
  */
@@ -96,7 +106,7 @@ export function linkTools(source: readonly WorkTool[], jobs: readonly LinkJob[],
         const { job: named, ...rest } = args as Record<string, unknown> & { job?: string }
         const job = pickJob(jobs, named)
         if (typeof job === 'string') return errorText(job)
-        const result = job.host === run.here ? await tool.run(rest, { ...ctx, scope: run.scopeFor(job) }) : await run.far(job, tool.name, rest, ctx.signal)
+        const result = job.host === run.here ? await tool.run(rest, linkToolCtx(ctx, run.scopeFor(job))) : await run.far(job, tool.name, rest, ctx.signal)
         return withMaterial(job.name, result)
       }
     }))

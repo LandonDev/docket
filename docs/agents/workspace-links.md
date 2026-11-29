@@ -15,7 +15,13 @@ workspace that is not linked. The plan was `.temp-code/plan-qATZtguzDOnA.md`.
   only he links workspaces." No `app.*` method or tool makes, widens or removes a link.
 - A code workspace's host pulls its copy from each job host at start, every five minutes, when that host comes back,
   and on `work.links.list {refresh: true}` (the code workspace's page asks it, and `setWorkspaceLink` asks it after
-  each press). A set for a job of another host is refused with that host's name, "it is offline" when it is away.
+  each press). A press on the job's host also tells the code host at once (`changed`), so the copy follows within a
+  second. All of it rides the links ask, `thread.start`'s `work: {kind: 'link', op}` (contract-crosshost.ts,
+  answered by links/index.ts `serveLinkAsk`): the link is the grant, checked against the asking peer and the job
+  host's own rows, and the bridge policy (Settings → Hosts), which lends a desktop, has no say. A job host the pull
+  cannot reach is named on the code workspace's Jobs section in one line with Retry (`unreached`): "The box did not
+  answer; links made there may not show here yet." A set for a job of another host is refused with that host's
+  name, "it is offline" when it is away.
 - A code workspace linked across hosts (one `linkId`) counts as one.
 - `linked()` in `rule.ts` is the one check every rule below asks; the refusal names the missing link: "refused:
   Site is not linked to Purdue; he links them in the job's settings."
@@ -90,8 +96,11 @@ app_read_thread, seeds and every supervising tool (orchestration.ts `supervisedB
 
 A code thread of a linked workspace on Claude Code, Codex or Muse is listed `LINK_READ_TOOLS` (links/reach.ts), an
 explicit list, each taking `job` (needed with two jobs or more), run under that job's scope, its answer opening with
-the material line. A job on another host answers through `work.links.call`: the caller's host is the peer the call
-came from, never an argument, the job one this host's own rows link to that host's workspace, the tool on the list.
+the material line. A job on another host answers through the links ask (`op: 'call'`, `linkCall`): the caller's host
+is the peer the call came from, never an argument, the job one this host's own rows link to that host's workspace,
+the tool on the list; no bridge policy applies. The read runs as the job (`linkToolCtx`): a pillar's check of its
+caller finds the job's scope, and its own cross-host calls go as the job's Files pane, so it reaches the job's files
+and no other.
 `mustBePerson` refuses any caller kind it does not know.
 
 ## In the window

@@ -291,7 +291,7 @@ export class Pair {
    * a plain one on a scratch git repo (`codeProject`). `beforeStart` runs for each instance once its folders exist
    * and before its process starts (a seeded database for box).
    */
-  async open(withDesk: boolean, name: string, options: { fake?: boolean; fakeDesk?: boolean; twoAccounts?: boolean; hosted?: boolean; guests?: boolean; guestTheme?: boolean; cut?: boolean; sector?: string; capture?: boolean; localTools?: boolean; withoutTools?: boolean; chromium?: string; zone?: string; browser?: boolean; link?: LinkShape; peerDelayMs?: number; provider?: typeof startFakeProvider; work?: boolean; beforeStart?: (inst: Instance) => void | Promise<void> } = {}): Promise<Workspace> {
+  async open(withDesk: boolean, name: string, options: { fake?: boolean; fakeDesk?: boolean; fakeWin?: boolean; twoAccounts?: boolean; hosted?: boolean; guests?: boolean; guestTheme?: boolean; cut?: boolean; sector?: string; capture?: boolean; localTools?: boolean; withoutTools?: boolean; chromium?: string; zone?: string; browser?: boolean; link?: LinkShape; peerDelayMs?: number; provider?: typeof startFakeProvider; work?: boolean; beforeStart?: (inst: Instance) => void | Promise<void> } = {}): Promise<Workspace> {
     // Electron's singleton uses a Unix socket under TMPDIR. Keep its path short even when evidence is nested.
     const tmpRoot = this.tmpRoot = mkdtempSync('/tmp/tcj-')
     this.win = await instance(this.root, tmpRoot, 'win')
@@ -335,7 +335,8 @@ export class Pair {
     if (options.fake) {
       // Two dummy accounts on box when asked: each has its own upstream pool (the perf load splits its streams over them).
       seedFakeAccount(join(this.box.data, 'aliax'), options.twoAccounts)
-      if (options.capture) seedFakeAccount(join(this.win.data, 'aliax'))
+      // The window's own threads answer too: a capture's, and a code thread a job started on its computer (J76).
+      if (options.capture || options.fakeWin) seedFakeAccount(join(this.win.data, 'aliax'))
       if (options.fakeDesk && this.desk) seedFakeAccount(join(this.desk.data, 'aliax'))
       const browserTurn = options.browser ? new Promise<void>(resolve => { this.finishFakeBrowserTurn = resolve }) : undefined
       this.fakeProvider = (options.provider ?? startFakeProvider)(() => { this.fakeMessages++ }, browserTurn, () => this.fakeMailReply)
@@ -368,8 +369,8 @@ export class Pair {
       if (this.desk) this.desk.port ||= await deskPort(this.desk, this.seed)
       return this.win.port && this.box.port && (!this.desk || this.desk.port)
     })
-    // Win has a loopback account for Capture. In that case onboarding can already be done.
-    if (options.capture) {
+    // Win has a loopback account (Capture, J76). In that case onboarding can already be done.
+    if (options.capture || options.fakeWin) {
       await wait('Skip or the app rail', async () => {
         const skip = await this.page.centre('[role="dialog"] button', 'Skip')
         if (skip) {

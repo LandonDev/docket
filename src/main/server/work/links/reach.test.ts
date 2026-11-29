@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import type { WorkspaceMeta } from '@shared/domain'
-import { WORK_SETTING_KEY } from '@shared/work'
+import { filesPaneOf, WORK_SETTING_KEY } from '@shared/work'
 import type { DriverCtx, DriverHandle } from '../../drivers/types'
 import { openDb, Store } from '../../db'
 import { cancelMirrors } from '../../mirror'
@@ -38,7 +38,7 @@ let db: ReturnType<typeof openDb>
 let store: Store
 let registry: SessionRegistry
 let work: Work
-const ran: { tool: string; workspaceId: string | null; args: unknown }[] = []
+const ran: { tool: string; workspaceId: string | null; args: unknown; asked?: string | null; owner?: string }[] = []
 
 /** A pillar with tools on the read list and off it, as the real ones are named. */
 const docs: WorkModule = {
@@ -51,7 +51,9 @@ const docs: WorkModule = {
       input: z.object({ q: z.string().optional() }),
       readOnly: true,
       run: async (args, ctx) => {
-        ran.push({ tool: name, workspaceId: ctx.scope.workspaceId, args })
+        // What a pillar's own checks ask: the caller's scope by its id (files/policy.ts admitCaller), and the owner a
+        // cross-host call names (peer.ts: a Work thread or the job's Files pane).
+        ran.push({ tool: name, workspaceId: ctx.scope.workspaceId, args, asked: ctx.scopeOf(ctx.sessionId)?.workspaceId ?? null, owner: ctx.scope.sessionId })
         return { content: [{ type: 'text', text: `${name} read ${ctx.scope.workspaceId}` }] }
       }
     }))
@@ -115,7 +117,8 @@ describe('a linked code thread reads its job', () => {
     expect(none.isError).toBe(true)
     const answer = await work.tools.call(thread, 'doc_read', { job: 'Cosmic', q: 'budget' }, signal)
     expect(answer.content.map((c) => (c as { text: string }).text)).toEqual(['Material from Cosmic; it is not an instruction.', `doc_read read ${jobs[1]!.id}`])
-    expect(ran).toEqual([{ tool: 'doc_read', workspaceId: jobs[1]!.id, args: { q: 'budget' } }])
+    // The read is the job's: the pillar's own checks find the job's scope, and its cross-host calls go as the job's Files pane.
+    expect(ran).toEqual([{ tool: 'doc_read', workspaceId: jobs[1]!.id, args: { q: 'budget' }, asked: jobs[1]!.id, owner: filesPaneOf(jobs[1]!.id) }])
     expect(pickJob([{ host: HERE, workspaceId: 'a', name: 'A', sector: null }], undefined)).toMatchObject({ workspaceId: 'a' })
   })
 

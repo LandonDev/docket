@@ -2,8 +2,8 @@ import { useMemo, useState, type ReactNode } from "react";
 import type { WorkspaceLink } from "@shared/contract-work-links";
 import { HostGlyph } from "../../chrome/HostGlyph";
 import { SectorDot, WorkspaceGlyph, workspaceLook } from "../../chrome/WorkspaceGlyph";
-import { PageEmpty, PageRow } from "../../components/page";
-import { Button } from "../../components/ui/button";
+import { PageEmpty, PageError, PageRow } from "../../components/page";
+import { BusyLabel, Button } from "../../components/ui/button";
 import { aliasKeys } from "../../lib/linkedRail";
 import { useLinkMay } from "../../lib/linkMay";
 import type { WorkspaceMeta } from "../../lib/tcserver/types";
@@ -47,6 +47,30 @@ function useJobChoices(): LinkChoice[] {
             .filter((w) => w.kind === "work")
             .map((w) => ({ kind: "work" as const, environmentId: w.environmentId, host: hostIdOfLink(w.environmentId, local), workspaceId: w.id, name: w.name, sector: w.sector ?? null })),
     [workspaces, local],
+  );
+}
+
+/** "The box did not answer; links made there may not show here yet." */
+export function unreachedWords(names: readonly string[]): string {
+  const who = names.length === 1 ? names[0]! : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+  return `${who} did not answer; links made there may not show here yet.`;
+}
+
+/** The line's Retry: it spins until the read it asked settles. */
+function RetryLinks({ retry }: { retry: () => Promise<void> }) {
+  const [retrying, setRetrying] = useState(false);
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      disabled={retrying}
+      onClick={() => {
+        setRetrying(true);
+        void retry().finally(() => setRetrying(false));
+      }}
+    >
+      <BusyLabel busy={retrying} label="Retry" />
+    </Button>
   );
 }
 
@@ -169,6 +193,12 @@ export function CodeJobsSection({ workspace, children }: { workspace: WorkspaceM
     ) : null;
   return (
     <SettingSection of="ws.job" action={add}>
+      {/* A job's computer this one could not pull from: one line, named, with Retry; its links stand as last pulled. */}
+      {read.unreached.length ? (
+        <PageError data-links-unreached="" action={<RetryLinks retry={read.retry} />}>
+          {unreachedWords(read.unreached.map((u) => u.name))}
+        </PageError>
+      ) : null}
       {/* Until its links are read, and with none, the sector row stands: it reads and saves on its own. */}
       {linked.length && code
         ? linked.map((row) => (

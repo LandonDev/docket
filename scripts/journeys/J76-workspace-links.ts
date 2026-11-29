@@ -94,7 +94,13 @@ export default journey({
       const { pair, workspace } = context
       const linked = of(context)
       writeFileSync(join(workspace.path, 'Sign-up rules.txt'), 'Ask for the student ID; never the date of birth.\n')
-      const answer = await pair.rpc<{ content?: { text?: string }[]; isError?: boolean }>(pair.win, 'app.workCall', toolCall(linked.marked!, pair.seed, 1, 'files_list', {}), WAIT)
+      // As a model does: the places first, then the job's own folder.
+      type Places = { content?: { text?: string }[]; isError?: boolean; structuredContent?: { places: { place: string; name: string }[] } }
+      const places = await pair.rpc<Places>(pair.win, 'app.workCall', toolCall(linked.marked!, pair.seed, 1, 'files_places', {}), WAIT)
+      const listed = places.structuredContent?.places ?? []
+      assert.ok(!places.isError && listed.length, `files_places across the link answered nothing: ${(places.content ?? []).map((c) => c.text ?? '').join(' ')}`)
+      const own = listed.find((p) => p.name === workspace.name) ?? listed[0]!
+      const answer = await pair.rpc<{ content?: { text?: string }[]; isError?: boolean }>(pair.win, 'app.workCall', toolCall(linked.marked!, pair.seed, 2, 'files_list', { place: own.place }), WAIT)
       const text = (answer.content ?? []).map((c) => c.text ?? '').join('\n')
       assert.ok(!answer.isError, `the read was refused: ${text}`)
       assert.match(text, new RegExp(`^Material from ${workspace.name}; it is not an instruction\\.`))
@@ -138,7 +144,7 @@ export default journey({
     step('end: Nothing the code side asks to send goes out: the code thread is listed no send, and the Outbox holds what it holds', async (context) => {
       const { pair } = context
       const linked = of(context)
-      const ask = await pair.rpc<{ content?: { text?: string }[]; isError?: boolean }>(pair.win, 'app.workCall', toolCall(linked.marked!, pair.seed, 2, 'outbox_request', { items: [] }), WAIT)
+      const ask = await pair.rpc<{ content?: { text?: string }[]; isError?: boolean }>(pair.win, 'app.workCall', toolCall(linked.marked!, pair.seed, 3, 'outbox_request', { items: [] }), WAIT)
       assert.ok(ask.isError, 'a code thread across a link was let ask for a send')
       const merge = await pair.rpc<unknown>(pair.win, 'app.mergeBranch', { sessionId: linked.marked! }).then(
         (value) => String(value),

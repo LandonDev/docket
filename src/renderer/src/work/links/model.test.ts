@@ -44,3 +44,11 @@ describe("workspace links in the window", () => {
     expect(matching(jobs, "")).toHaveLength(2);
   });
 });
+
+describe("a job's computer the pull could not reach", () => {
+  it("is one plain line naming it", async () => {
+    const { unreachedWords } = await import("./LinkSections");
+    expect(unreachedWords(["The box"])).toBe("The box did not answer; links made there may not show here yet.");
+    expect(unreachedWords(["The box", "PURDUE-LT"])).toBe("The box and PURDUE-LT did not answer; links made there may not show here yet.");
+  });
+});

@@ -1,3 +1,4 @@
+import type { LinkCall } from '@shared/contract-crosshost'
 import type { LinksAnswer, WorkspaceLink } from '@shared/contract-work-links'
 import { handled, NOT_HANDLED, workspaceKindOf, type WorkToolResult } from '@shared/work'
 import type { Caller, WorkCtx, WorkModule } from '../modules'
@@ -40,19 +41,61 @@ export function copiesFor(ctx: Pick<WorkCtx, 'host'>, host: Pick<LinksHost, 'wor
   return rows.filter((l) => l.workHost === from && ((l.codeHost === ctx.host && ids.has(l.codeWorkspaceId)) || (!!l.codeLinkId && linkIds.has(l.codeLinkId))))
 }
 
-/** Pulls every reachable host's rows; a host that does not answer keeps the copy this host had. */
-export async function pullLinks(ctx: WorkCtx, only?: string): Promise<void> {
+/** A host the pull could not reach, as his page says it: its name and why. */
+export interface Unreached {
+  host: string
+  name: string
+  why: string
+}
+
+/**
+ * Pulls each reachable host's rows that name this host's workspaces, through the link ask (outside the bridge policy:
+ * the link is the grant). A host that does not answer keeps the copy this host had and is returned, with why; so is a
+ * host a copy came from that is not reachable now.
+ */
+export async function pullLinks(ctx: WorkCtx, only?: string): Promise<Unreached[]> {
   const read = hostReadOf(ctx)
   const host = linksHostOf(ctx)
-  if (!read || !host) return
-  for (const from of only ? [only] : read.hosts()) {
+  if (!read?.link || !host) return []
+  const reachable = read.hosts()
+  const unreached: Unreached[] = []
+  for (const from of only ? [only] : reachable) {
     try {
-      const answer = await read.read<LinksAnswer>(from, 'links', 'list', {})
-      replaceCopies(ctx.db, ctx.host, from, copiesFor(ctx, host, from, answer?.links ?? []))
+      const rows = await read.link<WorkspaceLink[]>(from, { op: 'rows' })
+      replaceCopies(ctx.db, ctx.host, from, copiesFor(ctx, host, from, rows ?? []))
     } catch (err) {
-      ctx.log(`links: ${from} did not answer: ${err instanceof Error ? err.message : String(err)}`)
+      const why = err instanceof Error ? err.message : String(err)
+      ctx.log(`links: ${from} did not answer: ${why}`)
+      unreached.push({ host: from, name: host.hostName(from), why })
     }
   }
+  if (!only)
+    for (const from of new Set(allLinks(ctx.db).map((l) => l.workHost)))
+      if (from !== ctx.host && !reachable.includes(from)) unreached.push({ host: from, name: host.hostName(from), why: 'offline' })
+  return unreached
+}
+
+/**
+ * Another host's links ask, answered by the link and never by the bridge policy (docs/agents/workspace-links.md):
+ * `rows`, this host's own rows that may name that host's workspaces (its pull keeps those that do); `changed`, a job
+ * host telling this one to pull it now; `call`, a linked code thread's read, checked against this host's own rows.
+ */
+export async function serveLinkAsk(ctx: WorkCtx, from: string, ask: { op: 'rows' | 'changed' | 'call'; call?: LinkCall }, signal: AbortSignal): Promise<unknown> {
+  if (!ctx.enabled()) throw new Error('Work is off on this host')
+  if (ask.op === 'rows') return allLinks(ctx.db).filter((l) => l.workHost === ctx.host && (l.codeHost === from || !!l.codeLinkId))
+  if (ask.op === 'changed') {
+    await pullLinks(ctx, from)
+    return null
+  }
+  if (!ask.call) throw new Error('refused: a link call names its tool')
+  return linkCall(ctx, ask.call, { kind: 'remote', caps: ['read'], peer: from }, signal)
+}
+
+/** Tells a code workspace's host of a change here, so its copy follows at once; a host that is away pulls when it is back. */
+function tellCodeHost(ctx: WorkCtx, codeHost: string): void {
+  if (codeHost === ctx.host) return
+  const read = hostReadOf(ctx)
+  void read?.link?.(codeHost, { op: 'changed' }).catch((err: unknown) => ctx.log(`links: ${codeHost} was not told of the change: ${err instanceof Error ? err.message : String(err)}`))
 }
 
 export async function setLink(ctx: WorkCtx, params: { workWorkspaceId: string; code: { host: string; workspaceId: string; linkId?: string | null; name?: string }; linked: boolean }, by: Caller): Promise<LinksAnswer> {
@@ -75,6 +118,7 @@ export async function setLink(ctx: WorkCtx, params: { workWorkspaceId: string; c
   const pair = { workHost: ctx.host, workWorkspaceId: work.id, codeHost: code.host, codeWorkspaceId: code.workspaceId, codeLinkId: code.linkId }
   if (params.linked) addLink(ctx.db, { ...pair, workName: work.name, workSector: work.sector ?? null, codeName: code.name })
   else dropLink(ctx.db, pair)
+  tellCodeHost(ctx, code.host)
   return { links: allLinks(ctx.db) }
 }
 
@@ -105,9 +149,10 @@ export const links: WorkModule = {
   ensure: ensureLinksRows,
   async handle(req, ctx, by, signal) {
     switch (req.method) {
-      case 'work.links.list':
-        if (req.params?.refresh) await pullLinks(ctx)
-        return handled({ links: allLinks(ctx.db) } satisfies LinksAnswer)
+      case 'work.links.list': {
+        const unreached = req.params?.refresh ? await pullLinks(ctx) : []
+        return handled({ links: allLinks(ctx.db), ...(unreached.length ? { unreached } : {}) } satisfies LinksAnswer)
+      }
       case 'work.links.set':
         return handled(await setLink(ctx, req.params, by))
       case 'work.links.call':

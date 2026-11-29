@@ -59,6 +59,8 @@ export const LinksRequestSchemas = [
 
 export interface LinksAnswer {
   links: WorkspaceLink[]
+  /** With `refresh`: the job hosts this host could not pull from, by name, and why; their copies stand as last pulled. */
+  unreached?: { host: string; name: string; why: string }[]
 }
 
 /** The links changed on this host: its own rows or its copies. */

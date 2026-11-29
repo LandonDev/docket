@@ -138,9 +138,25 @@ export const WorkHomeSchema = z.object({
 })
 export type WorkHome = z.infer<typeof WorkHomeSchema>
 
+/**
+ * A host's ask about workspace links (docs/agents/workspace-links.md): `rows`, the job host's rows that name the
+ * asking host's workspaces; `changed`, the job host telling the code host to pull now; `call`, a linked code thread's
+ * read of a job there. The link itself is the grant, checked on the job host against its own rows and the asking
+ * peer: no bridge policy applies, as none lends a desktop.
+ */
+export const LinkCallSchema = z.object({
+  tool: z.string().min(1).max(80),
+  args: z.record(z.string(), z.unknown()),
+  job: z.string().min(1).max(200),
+  code: z.object({ workspaceId: z.string().min(1).max(200), linkId: z.string().max(200).nullable().optional() }),
+  sessionId: z.string().min(1).max(200)
+})
+export type LinkCall = z.infer<typeof LinkCallSchema>
+
 export const ThreadWorkSchema = z.discriminatedUnion('kind', [
   WorkHomeSchema.extend({ kind: z.literal('start'), message: z.string().min(1).max(200_000) }),
   WorkHomeSchema.extend({ kind: z.literal('probe') }),
+  z.object({ kind: z.literal('link'), op: z.enum(['rows', 'changed', 'call']), call: LinkCallSchema.optional() }),
   z.object({
     kind: z.literal('call'),
     /** The pillar, and the verb of its method `work.<module>.<verb>`. */
@@ -201,7 +217,7 @@ export const ThreadStartArgsSchema = z
 export type ThreadStartArgs = z.infer<typeof ThreadStartArgsSchema>
 
 /** The `thread.start` args of a Work ask that starts no thread (`probe`, `call`): the fields the method requires, none of them read but the caller's work root, which a probe maps the workspace's folder by. */
-export const workAskArgs = (work: Extract<ThreadWork, { kind: 'probe' | 'call' }>, workRoot?: string): ThreadStartArgs => ({ threadType: 'chat', provider: 'claude', firstMessage: '', cwd: '/', ...(workRoot ? { workRoot } : {}), work })
+export const workAskArgs = (work: Extract<ThreadWork, { kind: 'probe' | 'call' | 'link' }>, workRoot?: string): ThreadStartArgs => ({ threadType: 'chat', provider: 'claude', firstMessage: '', cwd: '/', ...(workRoot ? { workRoot } : {}), work })
 
 /** What a `probe` answers. */
 export interface WorkProbeResult {

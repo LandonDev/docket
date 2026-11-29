@@ -24,6 +24,7 @@ import { moveRefusal, peerCaps, servePeerWork, hostReadOf } from './peer'
 import { WORK_PREAMBLE_HEADING } from './preamble'
 import { setLinkSource, WORK_OFF } from './scope'
 import { addLink, allLinks, ensureLinksRows } from './links/store'
+import { links, pullLinks, setLink } from './links'
 
 /**
  * Work across two hosts, each a real registry on its own database, joined by
@@ -398,6 +399,42 @@ describe('threads across a workspace link, on two hosts', () => {
     const lone = await mac.registry.createWorkspace(join(mac.dir), 'Lone')
     const loner = await mac.registry.startWith({ threadType: 'chat', workspaceId: lone.id }, 'go')
     expect(await appStartThread(mac.registry, mac.registry.get(loner.id)!, { threadType: 'chat', provider: 'claude', firstMessage: 'x', environmentId: BOX, workspaceId: job })).toMatch(/is not linked to purdue/)
+  })
+})
+
+describe('the link rows across two hosts, whatever the bridge policy', () => {
+  /** A pillar on the job's host with one tool on the link read list. */
+  const docs: WorkModule = {
+    id: 'docs',
+    ensure() {},
+    tools: () => [{ name: 'doc_read', description: 'read a document', input: z.object({}), readOnly: true, run: async (_args, ctx: ToolCtx) => ({ content: [{ type: 'text', text: `read in ${ctx.scope.workspaceId}` }] }) }]
+  }
+  afterEach(() => setLinkSource({ host: '', rows: () => [] }))
+
+  it("a link he makes on the job's host reaches the code host's copy at once, and a linked read answers, with the bridge off both ways", async () => {
+    const box = makeHost(BOX, [links, docs])
+    const mac = makeHost(MAC, [links])
+    // The bridge lends a desktop; it has no say over a link he made.
+    box.policy = 'off'
+    mac.policy = 'off'
+    const job = await workWorkspace(box, 'purdue')
+    const codeDir = join(mac.dir, 'site')
+    mkdirSync(codeDir, { recursive: true })
+    const code = await mac.registry.createWorkspace(codeDir, 'Site')
+    const him = { kind: 'local' as const, caps: ['read', 'operate', 'approve', 'admin'] }
+    await setLink(box.work.ctx, { workWorkspaceId: job, code: { host: MAC, workspaceId: code.id, name: 'Site' }, linked: true }, him)
+    // No pull was asked and no period passed: the job's host told the code host.
+    await vi.waitFor(() => expect(allLinks(mac.db).map((l) => l.codeWorkspaceId)).toEqual([code.id]), { timeout: 2_000, interval: 20 })
+    // A pull he asks for answers too, with nothing out of reach.
+    expect(await pullLinks(mac.work.ctx, BOX)).toEqual([])
+    // A linked code thread's read of the job, answered by the link alone.
+    const read = await hostReadOf(mac.work.ctx)!.link!<{ content: { text: string }[] }>(BOX, { op: 'call', call: { tool: 'doc_read', args: {}, job, code: { workspaceId: code.id }, sessionId: 's1' } })
+    expect(read.content[0]!.text).toBe(`read in ${job}`)
+    // A workspace the job is not linked to reads nothing.
+    await expect(hostReadOf(mac.work.ctx)!.link!(BOX, { op: 'call', call: { tool: 'doc_read', args: {}, job, code: { workspaceId: 'other' }, sessionId: 's1' } })).rejects.toThrow(/is not linked/)
+    // Unlinked, the copy goes at once as well.
+    await setLink(box.work.ctx, { workWorkspaceId: job, code: { host: MAC, workspaceId: code.id }, linked: false }, him)
+    await vi.waitFor(() => expect(allLinks(mac.db)).toEqual([]), { timeout: 2_000, interval: 20 })
   })
 })
 

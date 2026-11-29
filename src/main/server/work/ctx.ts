@@ -8,6 +8,7 @@ import type { WorkPush } from '@shared/contract-work'
 import type { WorkspaceMeta } from '@shared/domain'
 import type { SessionMeta } from '@shared/events'
 import {
+  filesPaneOf,
   handled,
   HIS_ZONE,
   HOST_ZONE,
@@ -57,9 +58,10 @@ import { peerPart } from './peer'
 import { mirrorsPart, openMirror } from './projects/mirrors'
 import { ensureWorkTables } from './schema'
 import { knownDesktops, scopeFactsOf, scopePart, sharedBySource, workspaceOfSession } from './scope'
-import { LINK_READ_TOOLS, linkJobsOf, linkTools, type LinkJob } from './links/reach'
+import { LINK_READ_TOOLS, linkJobsOf, linkToolCtx, linkTools, type LinkJob } from './links/reach'
 import { allLinks } from './links/store'
 import { setLinkRunner } from './links/host'
+import { serveLinkAsk } from './links/index'
 import { hostReadOf } from './peer'
 import { WORK_PROVIDERS } from '@shared/work/providers'
 import { routinesHostPart } from './routines/host'
@@ -408,7 +410,8 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
     return { tools: list, seen }
   }
   /** A job's scope as a linked code thread's read runs under it: the job's workspace and sector, never a routine's. */
-  const linkScopeFor = (sessionId: string, job: LinkJob): WorkScope => ({ sessionId, workspaceId: job.workspaceId, sector: job.sector, host: deps.environmentId, away: deps.away?.on('work') ?? false, routineRunId: null, shared: sharedBySource })
+  // Its owner is the job's Files pane: a pillar's cross-host call goes as the job's own, never as the code thread (links/reach.ts linkToolCtx).
+  const linkScopeFor = (_sessionId: string, job: LinkJob): WorkScope => ({ sessionId: filesPaneOf(job.workspaceId), workspaceId: job.workspaceId, sector: job.sector, host: deps.environmentId, away: deps.away?.on('work') ?? false, routineRunId: null, shared: sharedBySource })
   /**
    * A code thread of a linked workspace reads its jobs (docs/agents/workspace-links.md "See all"): `LINK_READ_TOOLS`
    * alone, on a harness Work offers, each under its job's scope, here or on the job's host.
@@ -424,9 +427,10 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
     const base = linkScopeFor(sessionId, jobs.find((j) => j.host === deps.environmentId) ?? jobs[0]!)
     const far = async (job: LinkJob, tool: string, args: Record<string, unknown>, signal: AbortSignal): Promise<WorkToolResult> => {
       const read = hostReadOf(ctx)
-      if (!read) return { content: [{ type: 'text', text: `refused: ${job.name} lives on another host, and this host has no link to it` }], isError: true }
+      if (!read?.link) return { content: [{ type: 'text', text: `refused: ${job.name} lives on another host, and this host has no link to it` }], isError: true }
       try {
-        const answer = read.read<WorkToolResult>(job.host, 'links', 'call', { tool, args, job: job.workspaceId, code: { workspaceId: code.workspaceId, linkId: code.linkId }, sessionId })
+        // The link is the grant: the job's host checks its own rows and this host as the asking peer, not its bridge policy.
+        const answer = read.link<WorkToolResult>(job.host, { op: 'call', call: { tool, args, job: job.workspaceId, code: { workspaceId: code.workspaceId, linkId: code.linkId }, sessionId } })
         return await Promise.race([answer, new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(new Error('cancelled')), { once: true }))])
       } catch (err) {
         return { content: [{ type: 'text', text: `refused: ${read.name?.(job.host) ?? job.host} did not answer for ${job.name} (${err instanceof Error ? err.message : String(err)}); nothing was read` }], isError: true }
@@ -434,6 +438,8 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
     }
     return { scope: base, tools: linkTools(moduleTools(base).tools, jobs, { here: deps.environmentId, scopeFor: (job) => linkScopeFor(sessionId, job), far }) }
   }
+  // Another host's links asks: its pull, a job host's word of a change, a linked read (links/index.ts serveLinkAsk).
+  deps.crossHostThreads?.serveLinks((from, ask) => serveLinkAsk(ctx, from, ask, period.signal))
   // A linked code thread's read of a job here, from its own host (work.links.call, links/index.ts).
   setLinkRunner(ctx, async (job, toolName, args, sessionId, signal) => {
     if (!LINK_READ_TOOLS.has(toolName)) throw new Error(`refused: ${toolName} is not a tool a linked code thread reads`)
@@ -442,7 +448,7 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
     if (!tool) throw new Error(`unknown tool: ${toolName}`)
     const parsed = tool.input.safeParse(args)
     if (!parsed.success) return { content: [{ type: 'text', text: inputProblemWords(toolName, tool.input, args, parsed.error.issues) }], isError: true }
-    return tool.run(parsed.data, { ...ctx, scope, sessionId, signal: AbortSignal.any([signal, period.signal]) })
+    return tool.run(parsed.data, linkToolCtx({ ...ctx, scope, sessionId, signal: AbortSignal.any([signal, period.signal]) }, scope))
   })
   const tools: WorkToolMount = {
     of(session) {

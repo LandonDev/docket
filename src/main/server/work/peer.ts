@@ -118,6 +118,8 @@ export interface HostRead {
   name?(host: string): string | null
   /** a host that dialed this one registered again or went: its link came back or dropped */
   onReach?(listener: (host: string) => void): () => void
+  /** A workspace links ask of another host, outside the bridge policy: the link is the grant (links/index.ts). */
+  link?<T>(host: string, op: Omit<Extract<ThreadWork, { kind: 'link' }>, 'kind'>): Promise<T>
 }
 const hostReads = new WeakMap<WorkCtx, HostRead>()
 export const hostReadOf = (ctx: WorkCtx): HostRead | undefined => hostReads.get(ctx)
@@ -133,7 +135,7 @@ export const peerPart: CtxPart<'peer'> = (ctx, deps) => {
   }
   const links: HostTransport | null = deps.peerCalls ? new HostLinks({ calls: deps.peerCalls, offer: CROSS_HOST_OFFER, link: linkTo, linkIds: () => deps.peers?.all().map((l) => l.id) ?? [] }) : null
   const callerOf = (session: Pick<SessionMeta, 'id' | 'title' | 'permission'>): CrossHostCaller => ({ environmentId: deps.environmentId, sessionId: session.id, title: (session.title ?? '').slice(0, 300), permission: session.permission })
-  const ask = async <T>(host: string, caller: CrossHostCaller, work: Extract<ThreadWork, { kind: 'probe' | 'call' }>): Promise<T> => {
+  const ask = async <T>(host: string, caller: CrossHostCaller, work: Extract<ThreadWork, { kind: 'probe' | 'call' | 'link' }>): Promise<T> => {
     if (!links) throw new Error('this host has no links to other hosts')
     const refusal = links.refusal(host)
     if (refusal) throw new Error(refusal)
@@ -150,6 +152,11 @@ export const peerPart: CtxPart<'peer'> = (ctx, deps) => {
     onReach: (listener) => {
       const offs = deps.peerCalls ? [deps.peerCalls.onRegister((host) => listener(host)), deps.peerCalls.onDrop((host) => listener(host))] : []
       return () => offs.forEach((off) => off())
+    },
+    async link<T>(host: string, op: Omit<Extract<ThreadWork, { kind: 'link' }>, 'kind'>): Promise<T> {
+      const answer = await ask<WorkCallResult>(host, { environmentId: deps.environmentId, sessionId: 'work', title: 'Work', permission: 'safe' }, { kind: 'link', ...op })
+      if (!answer || typeof answer !== 'object' || !('work' in answer)) throw new Error('that host runs a build from before workspace links')
+      return answer.work.result as T
     },
     async read<T>(host: string, module: PillarId, verb: string, args: unknown): Promise<T> {
       const answer = await ask<WorkCallResult>(host, { environmentId: deps.environmentId, sessionId: 'work', title: 'Work', permission: 'safe' }, { kind: 'call', module, verb, args })

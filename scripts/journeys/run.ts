@@ -101,6 +101,7 @@ export function walkSetup({ spec, shape }: Job, desk?: boolean) {
       localTools: ['J43', 'J45', 'J46', 'J59', 'J60'].includes(id),
       fake: ['J12', 'J31', 'J76', 'J36', 'J37', 'J38', 'J42', 'J44', 'J47', 'J48', 'J49', 'J51', 'J58', 'J60', 'J61', 'J62', 'J63'].includes(id),
       capture: id === 'J49',
+      fakeWin: id === 'J76',
       hosted: id === 'J22' || id === 'J29' || (id === 'J59' && shape === 'A'),
       guests: id === 'J20',
       guestTheme: id === 'J59',

@@ -317,12 +317,19 @@ const pendingShape = (rows: EventRow[]): ThreadPending | null => {
 
 /** A Work tool's call from another host, as Work's own handler takes it (work/peer.ts). */
 export type WorkCallHandler = (from: string, call: Extract<ThreadWork, { kind: 'call' }>) => Promise<unknown>
+/** A workspace links ask from another host (`from`, the authenticated peer). */
+export type LinkAskHandler = (from: string, ask: Extract<ThreadWork, { kind: 'link' }>) => Promise<unknown>
 
 /** A row another host's thread wrote here: that thread, on that host (events.ts UserTextBySchema). */
 const farBy = (caller: CrossHostCaller): UserTextBy => ({ kind: 'thread', sessionId: caller.sessionId, environmentId: caller.environmentId })
 
 export class CrossHostThreads {
   private workCalls: WorkCallHandler | null = null
+  /** Workspace links' asks from another host (work/links/index.ts `serveLinkAsk`): answered by the link, not the bridge policy. */
+  private linkAsks: LinkAskHandler | null = null
+  serveLinks(handler: LinkAskHandler | null): void {
+    this.linkAsks = handler
+  }
   /** Work's handler for a `call` from another host; unset, every such call is refused. */
   serveWork(handler: WorkCallHandler | null): void {
     this.workCalls = handler
@@ -443,6 +450,12 @@ export class CrossHostThreads {
         if (start.work?.kind === 'probe') {
           const answer = this.workProbe(start.work, start.workRoot)
           line(`work probe → ${answer.work.enabled && answer.work.home ? 'kept' : (answer.work.why ?? 'refused')}`)
+          return answer
+        }
+        if (start.work?.kind === 'link') {
+          if (!this.linkAsks) throw new Error('this host does not answer for workspace links')
+          const answer: WorkCallResult = { work: { result: await this.linkAsks(ctx.from, start.work) } }
+          line(`link ${start.work.op}${start.work.call ? ` ${start.work.call.tool}` : ''}`)
           return answer
         }
         if (start.work?.kind === 'call') {
