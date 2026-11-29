@@ -105,7 +105,7 @@ describe("a form that did not open", () => {
     await act(async () => new Promise((settle) => setTimeout(settle, 10)));
     expect(retry.disabled).toBe(true);
     expect(retry.querySelector("[data-busy]")).not.toBeNull();
-    expect(screen.getByText("Couldn't open this file")).toBeTruthy();
+    expect(screen.getByText("Couldn't open this form")).toBeTruthy();
     await act(async () => answer());
     await waitFor(() => expect(screen.queryByRole("button", { name: "Retry" })).toBeNull());
   });

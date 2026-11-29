@@ -8,12 +8,22 @@
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CanvasItem } from "@shared/work";
 import type { CanvasShell, StatusLine } from "../canvas/kind";
 
-const lifeos = vi.hoisted(() => ({ state: "unreachable" as string, withheld: false, doc: null as unknown, proposed: null as unknown, reopen: null as unknown as ReturnType<typeof vi.fn> }));
+const lifeos = vi.hoisted(() => ({
+  state: "unreachable" as string,
+  withheld: false,
+  doc: null as unknown,
+  proposed: null as unknown,
+  reopen: null as unknown as ReturnType<typeof vi.fn>,
+  // The editing view's part that throws, and the draft's own read once it has.
+  mailboxThrows: null as Error | null,
+  read: null as unknown,
+  readFails: null as Error | null,
+}));
 vi.mock("../shell/lifeos", async (original) => {
   lifeos.reopen = vi.fn(async () => undefined);
   return {
@@ -25,16 +35,25 @@ vi.mock("../shell/lifeos", async (original) => {
 // A connected LifeOS, as far as the canvas reads it: the draft, the rewrite waiting in it, and the mailbox as a stand-in.
 vi.mock("convex/react", () => ({
   ConvexProvider: ({ children }: { children: unknown }) => children,
-  useConvex: () => ({ mutation: vi.fn() }),
+  useConvex: () => ({
+    mutation: vi.fn(),
+    query: async () => {
+      if (lifeos.readFails) throw lifeos.readFails;
+      return lifeos.read;
+    },
+  }),
   useQuery: () => (lifeos.proposed ? { row: { proposed: lifeos.proposed } } : { row: {} }),
 }));
 vi.mock("work-kit/mail", async (original) => ({
   ...(await original<object>()),
-  Mailbox: () => (
-    <div data-testid="mailbox">
-      <p className="text-sm">The mail it answers</p>
-    </div>
-  ),
+  Mailbox: () => {
+    if (lifeos.mailboxThrows) throw lifeos.mailboxThrows;
+    return (
+      <div data-testid="mailbox">
+        <p className="text-sm">The mail it answers</p>
+      </div>
+    );
+  },
   MailClientProvider: ({ children }: { children: unknown }) => children,
   MailKitProvider: ({ children }: { children: unknown }) => children,
   useMailClient: () => ({ useComposeDoc: () => lifeos.doc, useMailAccounts: () => [] }),
@@ -43,7 +62,7 @@ vi.mock("./kit", () => ({ tempcodeMailKit: {} }));
 vi.mock("./client", async (original) => ({ ...(await original<typeof import("./client")>()), mailClientFor: () => ({}) }));
 // The real store under the one hook this test answers: a mail's attachment opens in its canvas kind, and the PDF kind's module reads sessionStore.
 vi.mock("../../lib/tcserver/store", async (original) => ({ ...(await original<typeof import("../../lib/tcserver/store")>()), useSessionMeta: () => ({ workspaceId: "w1" }) }));
-vi.mock("../../lib/tcserver/workspaces", () => ({ useWorkspaces: () => [{ id: "w1", sector: "unify" }] }));
+vi.mock("../../lib/tcserver/workspaces", () => ({ useWorkspaces: () => [{ id: "w1", sector: "unify" }], useProjects: () => [] }));
 
 const { Body, Letter, keepRead, resetLastRead } = await import("./MailCanvas");
 // The stylesheet as it ships, read from disk: the test's CSS handling would hand an import an empty string.
@@ -56,6 +75,9 @@ afterEach(() => {
   resetLastRead();
   lifeos.doc = null;
   lifeos.proposed = null;
+  lifeos.mailboxThrows = null;
+  lifeos.read = null;
+  lifeos.readFails = null;
 });
 
 const ITEM = { id: "m1", sessionId: "t1", kind: "mail", title: "Re: Invoice 1042" } as CanvasItem;
@@ -196,6 +218,79 @@ describe("a waiting rewrite", () => {
     expect(screen.queryByTestId("mailbox")).toBeNull();
     expect(container.querySelector("[data-mail-rewrite]")).toBeNull();
     expect(container.textContent).toContain("my own address.");
+  });
+});
+
+/**
+ * 1.0.410: a reply a child thread drafted with LifeOS's draft_mail opened beside its master as "Couldn't open this
+ * file" with nothing under it: a part of the editing view threw, and the pane's boundary took the whole item.
+ */
+describe("a draft whose editing view fails", () => {
+  const REPLY = { ...WORDS, text: "Two long tables by the stage will do.", threadId: "mt_1", cc: [{ name: "Sam Ortiz", address: "sam@example.org" }] };
+
+  it("stays on screen read only, To, Cc and words, with the reason and Retry on the state line", async () => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    lifeos.state = "connected";
+    lifeos.doc = { status: "draft", message: REPLY };
+    lifeos.read = { row: { message: REPLY } };
+    lifeos.mailboxThrows = new TypeError("Cannot read properties of undefined (reading 'parts')");
+    const { container, lines } = body();
+    expect(await screen.findByText(/Two long tables by the stage will do/)).toBeTruthy();
+    expect(screen.getByText("To Marisol Rivera")).toBeTruthy();
+    expect(screen.getByText("Cc Sam Ortiz")).toBeTruthy();
+    expect(container.querySelector("[data-canvas-failed]")).toBeNull();
+    expect(container.querySelector("input, textarea, [contenteditable=true]")).toBeNull();
+    expect(lines.at(-1)).toMatchObject({ tone: "failed", word: "Couldn't open the draft to edit", detail: "Something in this viewer failed. Retry, or close the tab and open it again.", action: { label: "Retry" } });
+    expect(container.textContent).not.toContain("Cannot read");
+    // Retry tries the editing view again: once it draws, the line goes.
+    lifeos.mailboxThrows = null;
+    await act(async () => lines.at(-1)!.action!.run());
+    expect(await screen.findByTestId("mailbox")).toBeTruthy();
+    expect(lines.at(-1)).toBeNull();
+    quiet.mockRestore();
+  });
+
+  it("says a read LifeOS refused as LifeOS not answering, never its function or request id", async () => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    lifeos.state = "connected";
+    lifeos.doc = { status: "draft", message: REPLY };
+    lifeos.read = { row: { message: REPLY } };
+    lifeos.mailboxThrows = new Error("[CONVEX Q(mail:thread)] [Request ID: 3f1c0a9e2b7d4c55] Server Error\n  Called by client");
+    const { lines } = body();
+    await screen.findByText(/Two long tables by the stage will do/);
+    expect(lines.at(-1)).toMatchObject({ detail: "LifeOS could not answer. Try again in a moment." });
+    quiet.mockRestore();
+  });
+
+  it("with no draft LifeOS can give, is the mail's own failure with its reason, never a file's", async () => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    lifeos.state = "connected";
+    lifeos.doc = { status: "draft", message: REPLY };
+    lifeos.mailboxThrows = new TypeError("Cannot read properties of undefined (reading 'parts')");
+    lifeos.readFails = new Error("[CONVEX Q(compose:get)] [Request ID: 77aa] Server Error");
+    const { container, lines } = body();
+    const failed = await waitFor(() => {
+      const found = container.querySelector("[data-canvas-failed]");
+      if (!found) throw new Error("no failure drawn yet");
+      return found;
+    });
+    expect(failed.querySelector("[data-slot=empty-title]")!.textContent).toBe("Couldn't open this mail");
+    expect(failed.querySelector("[data-slot=empty-description]")!.textContent).toBe("LifeOS could not answer. Try again in a moment.");
+    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+    // Said once, in the body's place: no red line over it.
+    expect(lines.at(-1)).toBeNull();
+    quiet.mockRestore();
+  });
+
+  it("a draft discarded since says it is gone", async () => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    lifeos.state = "connected";
+    lifeos.doc = { status: "draft", message: REPLY };
+    lifeos.mailboxThrows = new TypeError("boom");
+    lifeos.read = null;
+    body();
+    expect(await screen.findByText("This draft is gone")).toBeTruthy();
+    quiet.mockRestore();
   });
 });
 

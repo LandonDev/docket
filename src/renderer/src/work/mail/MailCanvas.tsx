@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ConvexProvider, useConvex, useQuery } from "convex/react";
 import { makeFunctionReference } from "convex/server";
 import { MailClientProvider, MailKitProvider, opening, useMailClient, type ComposeState, type MailNav } from "work-kit/mail";
@@ -8,10 +8,11 @@ import "./mail.css";
 import type { Principal, SectorKey } from "@shared/work";
 import { loadToast } from "../../components/ui/toaster";
 import { cn } from "../../lib/cn";
-import { useSessionMeta } from "../../lib/tcserver/store";
-import { useWorkspaces } from "../../lib/tcserver/workspaces";
 import { EmptyState, SurfaceSkeleton } from "../../surfaces/SurfaceSkeleton";
 import type { CanvasBodyProps, CanvasShell } from "../canvas/kind";
+import { bodyFailureWords, OpenFailed, VIEWER_FAULT } from "../canvas/FetchState";
+import { useThreadJob } from "./threadJob";
+import { workErrorWords } from "../../lib/workErrorWords";
 import { sentState } from "./sentState";
 import { reopenLifeos, sessionWaits, sessionWords, useLifeosSession } from "../shell/lifeos";
 import { downIsSilence, downOf, useDownPress } from "../shell/lifeosDown";
@@ -35,13 +36,12 @@ import { KitWaits } from "../kitWaits";
  * decided. Send goes through the host, as in the Mail view.
  */
 
-const getDraft = makeFunctionReference<"query", { id: string }, { row: { proposed?: Proposal } } | null>("compose:get");
+const getDraft = makeFunctionReference<"query", { id: string }, { row: { proposed?: Proposal; message?: MailWords } } | null>("compose:get");
 const settleProposal = makeFunctionReference<"mutation", { id: string; take: boolean }, boolean>("compose:settleProposal");
 
 export function Body({ item, source, env, shell }: CanvasBodyProps) {
-  const meta = useSessionMeta(item.sessionId);
-  const workspace = useWorkspaces().find((w) => w.id === meta?.workspaceId);
-  // A Work Chat's items read through the whole session; a workspace's, through its sector alone.
+  // A Work Chat's items read through the whole session; a job's, through its sector alone, a thread of its projects' too.
+  const workspace = useThreadJob(item.sessionId);
   const sector = (workspace?.sector ?? null) as SectorKey | null;
   const lifeos = useLifeosSession(env, sector);
   const down = downOf(lifeos);
@@ -62,6 +62,13 @@ export function Body({ item, source, env, shell }: CanvasBodyProps) {
   // A file of the mail it answers opens as another item of this pane (files.ts).
   const sendHeld = useHostLinkDown(env);
   const kit = useMemo(() => ({ ...placedKit(tempcodeMailKit, { env, pane: item.sessionId }), sendHeld }), [env, item.sessionId, sendHeld]);
+  // The editing view that threw (the composer, or the mail it answers), and Retry's fresh try at it.
+  const [broke, setBroke] = useState<{ error: unknown } | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const again = useCallback(() => {
+    setBroke(null);
+    setAttempt((n) => n + 1);
+  }, []);
   if (source.at !== "lifeos" || source.table !== "outbox") return <EmptyState title="This mail could not be shown" />;
   // Any other down state is said once, with the press that can help, if any (`downPress`), or who can.
   if (down && !silent)
@@ -88,8 +95,10 @@ export function Body({ item, source, env, shell }: CanvasBodyProps) {
         <MailKitProvider kit={kit}>
           <KitWaits>
             <div className="tc-mail flex h-full min-h-0 flex-col">
-              <Draft id={source.id} shell={shell} />
-              <SentLine env={env} id={source.id} />
+              <EditingHold key={attempt} onError={(error) => setBroke({ error })} fallback={<KeptDraft id={source.id} error={broke?.error} shell={shell} onRetry={again} />}>
+                <Draft id={source.id} shell={shell} />
+                <SentLine env={env} id={source.id} />
+              </EditingHold>
             </div>
           </KitWaits>
         </MailKitProvider>
@@ -99,6 +108,62 @@ export function Body({ item, source, env, shell }: CanvasBodyProps) {
 }
 
 const WAITS = { down: null, waits: true } as const;
+
+/**
+ * The draft's editing view (work-kit's composer under the mail it answers), held apart from the item: a part of it
+ * that throws leaves the draft itself on screen, read only, never the pane's bare "Couldn't open" (`KeptDraft`).
+ */
+class EditingHold extends Component<{ onError(error: unknown): void; fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
+  override state = { failed: false };
+  static getDerivedStateFromError(): { failed: boolean } {
+    return { failed: true };
+  }
+  override componentDidCatch(error: unknown): void {
+    this.props.onError(error);
+  }
+  override render(): ReactNode {
+    return this.state.failed ? this.props.fallback : this.props.children;
+  }
+}
+
+/** Why the editing view failed, in his words (`bodyFailureWords`); a fault, or a raw line `workErrorWords` would drop, as `VIEWER_FAULT`. */
+export const editingWhy = (error: unknown): string => {
+  const said = bodyFailureWords(error);
+  return said && workErrorWords(said) ? said : VIEWER_FAULT;
+};
+
+/**
+ * A draft whose editing view failed: read once more on its own and shown read only (To, Cc, subject, words), with the
+ * state line saying why and Retry, which tries the editing view again. It waits in LifeOS for his press as before
+ * (the Outbox sends it too). A draft LifeOS cannot give even alone is the kind's failure with its reason.
+ */
+function KeptDraft({ id, error, shell, onRetry }: { id: string; error: unknown; shell: CanvasShell; onRetry(): void }) {
+  const convex = useConvex();
+  const [got, setGot] = useState<{ draft: MailWords } | { gone: true } | { failed: unknown } | null>(() => {
+    const kept = lastRead.get(id);
+    return kept ? { draft: kept } : null;
+  });
+  useEffect(() => {
+    let live = true;
+    convex.query(getDraft, { id }).then(
+      (found) => live && setGot(found?.row.message ? { draft: found.row.message } : { gone: true }),
+      (failed: unknown) => live && setGot((now) => (now && "draft" in now ? now : { failed })),
+    );
+    return () => {
+      live = false;
+    };
+  }, [convex, id]);
+  const shown = !!got && "draft" in got;
+  useEffect(() => {
+    if (!shown) return;
+    shell.statusLine({ tone: "failed", word: "Couldn't open the draft to edit", detail: editingWhy(error), wrap: true, action: { label: "Retry", run: onRetry } });
+    return () => shell.statusLine(null);
+  }, [shell, shown, error, onRetry]);
+  if (!got) return <SurfaceSkeleton kind="column" label="Loading the mail" />;
+  if ("gone" in got) return <EmptyState title="This draft is gone" line="It was discarded in LifeOS." />;
+  if ("failed" in got) return <OpenFailed kind="mail" why={editingWhy(got.failed)} onRetry={onRetry} />;
+  return <Letter draft={got.draft} />;
+}
 const noRetry = (): void => {};
 
 /** Under a sent mail he changed: the house rule his repeated edit proposes, if any (work/rules). */
@@ -122,7 +187,7 @@ export function resetLastRead(): void {
 
 const NO_TASKS: ReadonlySet<string> = new Set();
 const paneOnly = ({ pane }: { list: ReactNode; pane: ReactNode }): ReactNode => pane;
-const who = (people: readonly { name?: string | undefined; address: string }[]): string => people.map((p) => p.name?.trim() || p.address).join(", ");
+const who = (people: readonly Person[]): string => people.map((p) => p.name?.trim() || p.address).join(", ");
 
 function Draft({ id, shell }: { id: string; shell: CanvasShell }) {
   const client = useMailClient();
@@ -228,10 +293,11 @@ export function Runs({ ops }: { ops: InlineOp[] }) {
   );
 }
 
-export type MailWords = { subject: string; text: string; to: readonly { name?: string | undefined; address: string }[] };
+type Person = { name?: string | undefined; address: string };
+export type MailWords = { subject: string; text: string; to: readonly Person[]; cc?: readonly Person[] | undefined };
 
 /**
- * A draft read only: whom it goes to and its words, with the agent's rewrite
+ * A draft read only: whom it goes to and copies, and its words, with the agent's rewrite
  * in them when one waits. The subject is the tab's, so it shows here only
  * when the rewrite changes it. The words are the composer's 14/22: mail.css's
  * 13px step is for work-kit's chrome alone.
@@ -243,6 +309,7 @@ export function Letter({ draft, proposed, lead = "To" }: { draft: MailWords; pro
       <p className="text-xs leading-5 text-muted-foreground">
         {lead} {who(draft.to)}
       </p>
+      {draft.cc?.length ? <p className="text-xs leading-5 text-muted-foreground">Cc {who(draft.cc)}</p> : null}
       {diff?.subject ? (
         <h2 className="mt-1 text-subject font-semibold text-balance">
           <Runs ops={diff.subject} />

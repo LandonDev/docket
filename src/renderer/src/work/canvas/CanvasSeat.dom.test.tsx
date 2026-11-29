@@ -76,7 +76,7 @@ async function seat(items: CanvasItem[], kinds?: Parameters<typeof CanvasSeat>[0
 
 describe("a body that fails", () => {
   /** The document kind with a body that throws while `fail` says so, or whose code never arrives. */
-  async function failing(how: "throws" | "no code") {
+  async function failing(how: "throws" | "no code", kind: "document" | "mail" = "document") {
     const { defineChunk } = await import("../../lib/lazyChunk");
     const { CANVAS } = await import("./registry");
     const state = { fail: true as boolean, error: new Error("the sheet's workbook is damaged") as Error };
@@ -86,7 +86,7 @@ describe("a body that fails", () => {
       return <p data-testid="body">The body of {item.title}</p>;
     }
     const chunk = defineChunk(`failing-${how}`, () => (how === "throws" ? Promise.resolve({ Body }) : Promise.reject(new TypeError("Failed to fetch dynamically imported module: tempcode-app://renderer/assets/work-docs-canvas-x1.js"))));
-    return { state, kinds: { ...CANVAS, document: { ...CANVAS.document, history: false, chunk } } };
+    return { state, kinds: { ...CANVAS, [kind]: { ...CANVAS[kind], history: false, chunk } } };
   }
 
   it("says why centred in the body's place with Retry, never a red line over a blank pane, and Retry shows the body once it can", async () => {
@@ -108,7 +108,7 @@ describe("a body that fails", () => {
     quiet.mockRestore();
   });
 
-  it("drops what the body fed the frame before it threw, and says a fault in its code by the title alone", async () => {
+  it("drops what the body fed the frame before it threw, and says a fault in its code in plain words, never its message", async () => {
     const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
     const { state, kinds } = await failing("throws");
     state.fail = false;
@@ -123,11 +123,28 @@ describe("a body that fails", () => {
       expect(found).toBeTruthy();
       return found!;
     });
-    // The title says it; no detail restates it.
-    expect(line.querySelector("[data-slot=empty-description]")).toBeNull();
+    // Never a bare title: the fault is said as one, not as the code's own message.
+    expect(line.querySelector("[data-slot=empty-description]")?.textContent).toBe("Something in this viewer failed. Retry, or close the tab and open it again.");
     expect(line.textContent).toContain("Couldn't open this document");
     expect(line.textContent).not.toContain("Cannot read");
     expect(document.querySelector('[data-canvas-state="waiting"]')).toBeNull();
+    quiet.mockRestore();
+  });
+
+  /** 1.0.410: a mail item beside a master thread read "Couldn't open this file", with nothing under it. */
+  it("names a mail as a mail, and says a read LifeOS refused as LifeOS not answering, never the bare title", async () => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { state, kinds } = await failing("throws", "mail");
+    state.error = new Error("[CONVEX Q(compose:get)] [Request ID: 3f1c0a9e2b7d4c55] Server Error\n  Called by client");
+    await seat([canvasItem("draft", { kind: "mail", title: "Re: Spring LAN tables", source: { at: "lifeos", table: "outbox", id: "ob_1" } })], kinds as never);
+    const line = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>("[data-canvas-failed]");
+      expect(found).toBeTruthy();
+      return found!;
+    });
+    expect(line.querySelector("[data-slot=empty-title]")?.textContent).toBe("Couldn't open this mail");
+    expect(line.querySelector("[data-slot=empty-description]")?.textContent).toBe("LifeOS could not answer. Try again in a moment.");
+    expect(line.textContent).not.toMatch(/CONVEX|Request ID|file/);
     quiet.mockRestore();
   });
 

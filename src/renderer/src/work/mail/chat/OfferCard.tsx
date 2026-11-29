@@ -6,13 +6,12 @@ import "../mail.css";
 import type { SectorKey } from "@shared/work";
 import { mailOfferOf, type MailOffer } from "@shared/work/mailChat";
 import type { Block } from "../../../lib/session";
-import { useSessionMeta } from "../../../lib/tcserver/store";
-import { useWorkspaces } from "../../../lib/tcserver/workspaces";
 import { useTranscriptHost, useTranscriptSession } from "../../../surfaces/transcriptSession";
 import { sessionWaits, useLifeosSession, type LifeosSession } from "../../shell/lifeos";
 import { DownLine, HostLine } from "../../shell/DownLine";
 import { useHostLive } from "../../shell/lifeosLive";
 import { mailClientFor } from "../client";
+import { useThreadJob } from "../threadJob";
 import { tempcodeMailKit } from "../kit";
 import { AddKeeper, AddRow } from "./AddRow";
 import { CardBones } from "./cardParts";
@@ -60,8 +59,7 @@ export function OfferCard({ offer, at }: { offer: MailOffer; at: OfferAt }) {
  * its press, or the named wait with none; the rest draw nothing until it is back. A status not heard yet keeps the bones.
  */
 function OfferSession({ sessionId, env, offer, cardKey, children }: { sessionId: string; env: string; offer: MailOffer; cardKey: string; children(at: OfferAt): ReactNode }) {
-  const meta = useSessionMeta(sessionId);
-  const workspace = useWorkspaces().find((w) => w.id === meta?.workspaceId);
+  const workspace = useThreadJob(sessionId);
   const sector = (workspace?.sector ?? null) as SectorKey | null;
   const lifeos = useLifeosSession(env, sector);
   const down = !!sector && !lifeos.client && !sessionWaits(lifeos);

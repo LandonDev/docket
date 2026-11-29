@@ -196,11 +196,30 @@ not pass through here (milestone 28).
 
 The host watches `outboxHeld:held {host}` and opens each new draft of one
 of its Work threads once, as a `mail` item in the pane of the thread's root
-(`work_mail_opened` keeps that it did: a closed item stays closed). The
-body reads LifeOS through the thread's workspace's sector (a Work Chat's
-through the whole session) and mounts `Mailbox` pinned to the draft's mail
-thread with only its pane drawn: the mail it answers, the composer rising
-from its foot. A new mail with no thread fills the pane.
+(`work_mail_opened` keeps that it did: a closed item stays closed). A draft
+from Work's tools and one from LifeOS's own `draft_mail` are the same row
+and open the same way, in the making thread's pane or its master's. The
+body reads LifeOS through the sector of the thread's job (`useThreadJob`,
+threadJob.ts: the workspace its project is filed under, else its own, since
+a thread of one of the job's projects names the project alone; a Work
+Chat's through the whole session) and mounts `Mailbox` pinned to the
+draft's mail thread with only its pane drawn: the mail it answers, the
+composer rising from its foot. A new mail with no thread fills the pane.
+
+That editing view sits in its own boundary (`EditingHold`): a part of it
+that throws (work-kit's composer or reader on a mail it cannot draw, a
+LifeOS read refused) never takes the item. The draft is read again on its
+own (`compose:get`) and shown read only (`KeptDraft`: To, Cc and its words,
+the subject being the tab's), with the state line "Couldn't open the draft
+to edit", the reason (`editingWhy`: a code fault or a LifeOS refusal in
+plain words) and Retry, which tries the editing view again. It still waits
+for his press, here once Retry opens it or in the Outbox. A draft LifeOS
+cannot give even alone is the kind's own failure, "Couldn't open this
+mail" with its reason; one discarded since says it is gone. On 1.0.410 any
+such throw reached the pane's boundary, which drew "Couldn't open this
+file" with nothing under it: the mail kind had no noun and a fault had no
+words. J77 proves the whole way from `draft_mail` in a child thread to the
+master's pane on another computer.
 
 While an agent's rewrite waits (`outbox.proposed`, written by
 `update_mail_draft`), the composer closes and the draft shows the rewrite

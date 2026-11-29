@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { bodyFailureWords } from "../canvas/CanvasPane";
-import { OpenFailed, progressWords, useFailedWords } from "../canvas/FetchState";
+import { bodyFailureWords, OpenFailed, progressWords, useFailedWords } from "../canvas/FetchState";
 import type { SheetView } from "@shared/contract-work-sheets";
 import type { SheetImportAct, SheetImportDone } from "@shared/work/sheetFormats";
 import { IMPORT_REFUSED } from "@shared/work/sheets";

@@ -1419,9 +1419,15 @@ thread; nothing answers inside the canvas.
   holds it shows it again. An item whose viewer fails, with nothing to
   show, is the centred `Empty` in the body's place: "Couldn't open this
   document", the reason in his words (`workErrorWords`, naming the pane's
-  computer: "The box is not connected. Try again once it is back.") when
-  there is one, and Retry (`OpenFailed`, work/canvas/FetchState.tsx); never a red line
-  over a blank pane. The document, the sheet, the PDF, the deck, the
+  computer: "The box is not connected. Try again once it is back."), and
+  Retry (`OpenFailed`, work/canvas/FetchState.tsx); never a red line
+  over a blank pane. Every kind names itself ("Couldn't open this mail"),
+  and the title never stands alone: a fault in the viewer's own code is
+  "Something in this viewer failed. Retry, or close the tab and open it
+  again.", a read LifeOS refused "LifeOS could not answer. Try again in a
+  moment." A mail whose editing view fails keeps the draft on screen read
+  only under the state line ("Couldn't open the draft to edit", the reason,
+  Retry). The document, the sheet, the PDF, the deck, the
   media viewer and the meeting all draw it, as do History and its Compare
   ("Couldn't open this history") and a document the editor could not open
   ("Couldn't open this document"); a Keynote file he must export

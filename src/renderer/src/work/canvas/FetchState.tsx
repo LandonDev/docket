@@ -17,9 +17,41 @@ import { ItemBones } from "./ItemBones";
 /** From this size a fetch shows how far it got; a smaller file lands before a bar would read. */
 export const SHOW_PROGRESS_FROM = 1024 * 1024;
 
-/** The kind as the failure names it: "Couldn't open this PDF". */
-const NOUN: Partial<Record<CanvasKind, string>> = { pdf: "PDF", sheet: "sheet", document: "document", slides: "deck", meeting: "meeting", dashboard: "dashboard", form: "form", browser: "page", history: "history" };
+/** The kind as the failure names it: "Couldn't open this PDF". Every kind names itself: a new one cannot read as a file unseen. */
+const NOUN: Record<CanvasKind, string> = {
+  mail: "mail",
+  document: "document",
+  sheet: "sheet",
+  pdf: "PDF",
+  slides: "deck",
+  // An image or a video, as Files shows it.
+  media: "file",
+  browser: "page",
+  history: "history",
+  meeting: "meeting",
+  form: "form",
+  dashboard: "dashboard",
+  file: "file",
+  msform: "form",
+};
 export const kindNoun = (kind: CanvasKind): string => NOUN[kind] ?? "file";
+
+/** A body that threw on a fault in its own code: the reason, so the title never stands bare. */
+export const VIEWER_FAULT = "Something in this viewer failed. Retry, or close the tab and open it again.";
+
+/**
+ * Why a kind's code or body failed, in his words: a viewer whose code did not arrive is said so, not as a module URL
+ * (its stylesheet too), a read LifeOS refused (convex's "[CONVEX Q(…)] … Server Error") as LifeOS not answering, and a
+ * fault in the code (a TypeError and its kin) as "", so each caller says it its own way (`VIEWER_FAULT`); a thrown
+ * sentence is said as it is. React has already logged the error itself.
+ */
+export function bodyFailureWords(error: unknown): string {
+  const message = error instanceof Error ? error.message.trim() : typeof error === "string" ? error.trim() : "";
+  if (/dynamically imported module|importing a module script failed|loading chunk|failed to fetch|unable to preload css/i.test(message)) return "Its viewer did not load";
+  if (/^\[CONVEX [QMA]\(/.test(message)) return "LifeOS could not answer. Try again in a moment.";
+  const fault = error instanceof TypeError || error instanceof ReferenceError || error instanceof RangeError || error instanceof SyntaxError;
+  return !fault && message ? message : "";
+}
 
 const mb = (bytes: number): string => (bytes / (1024 * 1024)).toFixed(1);
 

@@ -12,11 +12,12 @@ import { KindBar } from "./KindBar";
 import type { CanvasBodyProps, CanvasKindDef, CanvasKindModule, CanvasSelection, CanvasShell, StatusLine } from "./kind";
 import { CANVAS, kindDefOf } from "./registry";
 import { SelectionBar } from "./SelectionBar";
-import { FailedHost, FetchState, OpenFailed, useFailedWords } from "./FetchState";
+import { bodyFailureWords, FailedHost, FetchState, OpenFailed, useFailedWords, VIEWER_FAULT } from "./FetchState";
 import { CutDetail, QuietLine } from "./QuietLine";
 import { downloadItem, keepItem, useItemFetch } from "./fetched";
 import { useKeptState } from "./store";
 import { History } from "../icons";
+import { workErrorWords } from "../../lib/workErrorWords";
 
 /**
  * The bars and bodies whose kind's code did not load, by chunk. A body's Retry loads the code again (`loadAgain`), and
@@ -152,18 +153,6 @@ function LoudLine({ line }: { line: StatusLine }) {
   );
 }
 
-/**
- * Why a kind's code or body failed, in his words: a viewer whose code did not arrive is said so, not as a module URL,
- * and a fault in the code (a TypeError and its kin) as nothing, since the title says it; a thrown sentence is said as it is.
- * React has already logged the error itself.
- */
-export function bodyFailureWords(error: unknown): string {
-  const message = error instanceof Error ? error.message.trim() : typeof error === "string" ? error.trim() : "";
-  if (/dynamically imported module|importing a module script failed|loading chunk|failed to fetch/i.test(message)) return "Its viewer did not load";
-  const fault = error instanceof TypeError || error instanceof ReferenceError || error instanceof RangeError || error instanceof SyntaxError;
-  return !fault && message ? message : "";
-}
-
 /** The pane's shell, for a failed body drawn by its chunk's boundary, which a kind's own `failed` cannot be handed. */
 const PaneShell = createContext<CanvasShell | null>(null);
 
@@ -188,7 +177,9 @@ function BodyFailed({ kind, chunk, error, retry }: { kind: CanvasKind; chunk: Ch
     retry();
     loadAgain(chunk);
   };
-  return <OpenFailed kind={kind} why={bodyFailureWords(error)} onRetry={again} />;
+  // A raw line (a path, a method) is no reason for him: the fault's sentence stands in its place, never a bare title.
+  const said = bodyFailureWords(error);
+  return <OpenFailed kind={kind} why={said && workErrorWords(said) ? said : VIEWER_FAULT} onRetry={again} />;
 }
 
 const bodyFailed =
