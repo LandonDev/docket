@@ -1,5 +1,5 @@
 {
-  "n": 412,
-  "notes": "A thread's mail draft opens as the draft it is: if part of the mail view fails, the draft stays on screen with the reason, and a failed item names its kind.",
-  "ts": 1795995318432
+  "n": 413,
+  "notes": "A code thread started from Work follows the Away switch for Code, not the one for Work.",
+  "ts": 1795996759716
 }
