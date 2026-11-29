@@ -311,7 +311,7 @@ export async function refreshMacBridgeLoad(): Promise<MacBridgeLoad | null> {
   return load
 }
 
-/** The one-minute load over which new commands and jobs wait; null follows the cores again (2 × cores). */
+/** The one-minute load over which new commands and jobs wait; null holds nothing for load. */
 export async function setMacBridgeLoadLimit(limit: number | null): Promise<void> {
   const load = await local()!.request<MacBridgeLoad>('macBridge.loadLimit.set', { limit })
   store.setState({ load })

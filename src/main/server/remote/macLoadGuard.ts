@@ -1,7 +1,6 @@
 import { cpus, loadavg } from 'node:os'
 import {
   MAC_BRIDGE_DEFAULT_MAX_COMPUTER,
-  MAC_LOAD_LIMIT_PER_CORE,
   MAC_LOAD_RESUME_FRACTION,
   MAC_LOAD_SAMPLE_MS,
   type MacBridgeHeld,
@@ -18,11 +17,13 @@ import {
  *  - Per host, a cap on concurrent commands plus jobs
  *    (`macBridge.maxRunning.<envId>`, default 4). At the cap, the next one
  *    waits its turn, in order, with its position.
- *  - A load watch: every 15 s the one-minute load average and the core count
- *    are sampled. Over the limit (`macBridge.loadLimit`, default 2 × cores)
- *    every new command and job is held, whatever its host; they resume once
- *    the load is back under three quarters of the limit (1.5 × cores by
- *    default), so a load bouncing around the limit does not flap the queue.
+ *  - A load watch, off unless he sets `macBridge.loadLimit` by hand: every
+ *    15 s the one-minute load average and the core count are sampled. Over
+ *    the limit every new command and job is held, whatever its host; they
+ *    resume once the load is back under three quarters of the limit, so a
+ *    load bouncing around the limit does not flap the queue. With no limit
+ *    (the default) nothing is held for load: a hold made every short call
+ *    fail at its deadline while the long jobs behind the load ran on.
  *  - Per host, a cap on live computer sessions
  *    (`macBridge.maxComputer.<envId>`, default 2; contract-maccomputer.ts).
  *    A computer session is a running job too, so it counts toward the host's
@@ -54,7 +55,7 @@ export interface MacLoadGuardDeps {
   maxRunning: (envId: string) => number
   /** The host's cap on live computer sessions; MAC_BRIDGE_DEFAULT_MAX_COMPUTER when absent. */
   maxComputer?: (envId: string) => number
-  /** `macBridge.loadLimit` when set by hand, else null for MAC_LOAD_LIMIT_PER_CORE × cores. */
+  /** `macBridge.loadLimit` when set by hand, else null: nothing is held for load. */
   loadLimit: () => number | null
   sample?: () => LoadSample
   /** Between samples; 0 never samples on its own. */
@@ -87,16 +88,13 @@ interface Waiter {
 
 const MAX_TIMER_MS = 0x7fffffff
 
-/** The limit for a sample: the pinned one, else per core. */
-export function loadLimitFor(sample: LoadSample, pinned: number | null): number {
-  return pinned ?? MAC_LOAD_LIMIT_PER_CORE * sample.cores
-}
-
 /**
  * Busy after a sample, with hysteresis: over the limit becomes busy; busy
- * stays until the load is under MAC_LOAD_RESUME_FRACTION of the limit.
+ * stays until the load is under MAC_LOAD_RESUME_FRACTION of the limit. No
+ * limit is never busy.
  */
-export function nextBusy(wasBusy: boolean, load: number, limit: number): boolean {
+export function nextBusy(wasBusy: boolean, load: number, limit: number | null): boolean {
+  if (limit === null) return false
   return wasBusy ? load >= limit * MAC_LOAD_RESUME_FRACTION : load > limit
 }
 
@@ -120,7 +118,7 @@ export class MacLoadGuard {
     this.log = deps.log ?? (() => {})
     const first = this.sampler()
     this.last = { ...first, at: this.now() }
-    this.busy = nextBusy(false, first.load, loadLimitFor(first, deps.loadLimit()))
+    this.busy = nextBusy(false, first.load, deps.loadLimit())
     const every = deps.intervalMs ?? MAC_LOAD_SAMPLE_MS
     if (every > 0) {
       this.timer = setInterval(() => this.sample(), every)
@@ -132,28 +130,27 @@ export class MacLoadGuard {
   sample(): MacBridgeLoad {
     const s = this.sampler()
     this.last = { ...s, at: this.now() }
-    const limit = loadLimitFor(s, this.deps.loadLimit())
+    const limit = this.deps.loadLimit()
     const was = this.busy
     this.busy = nextBusy(was, s.load, limit)
     if (this.busy !== was)
       this.log(
         this.busy
           ? `load ${s.load.toFixed(1)} over ${limit} on ${s.cores} cores: holding new commands and jobs`
-          : `load ${s.load.toFixed(1)} under ${(limit * MAC_LOAD_RESUME_FRACTION).toFixed(1)}: releasing held calls`
+          : `load ${s.load.toFixed(1)} ${limit === null ? 'with no limit' : `under ${(limit * MAC_LOAD_RESUME_FRACTION).toFixed(1)}`}: releasing held calls`
       )
     this.drain()
     return this.status()
   }
 
   status(): MacBridgeLoad {
-    const pinned = this.deps.loadLimit()
-    const limit = loadLimitFor(this.last, pinned)
+    const limit = this.deps.loadLimit()
     return {
       load: this.last.load,
       cores: this.last.cores,
-      limit,
-      pinned: pinned !== null,
-      resumeBelow: limit * MAC_LOAD_RESUME_FRACTION,
+      limit: limit ?? 0,
+      pinned: limit !== null,
+      resumeBelow: (limit ?? 0) * MAC_LOAD_RESUME_FRACTION,
       busy: this.busy,
       sampledAt: this.last.at
     }
@@ -182,9 +179,9 @@ export class MacLoadGuard {
 
   /** A setting changed (a cap, the limit): let go whatever now fits. */
   reconsider(): void {
-    const limit = loadLimitFor(this.last, this.deps.loadLimit())
-    // A lower limit can make the current load busy; a higher one releases at once.
-    this.busy = this.last.load > limit ? true : nextBusy(this.busy, this.last.load, limit)
+    const limit = this.deps.loadLimit()
+    // A lower limit can make the current load busy; a higher one, or none, releases at once.
+    this.busy = limit !== null && this.last.load > limit ? true : nextBusy(this.busy, this.last.load, limit)
     this.drain()
   }
 
@@ -295,12 +292,12 @@ export class MacLoadGuard {
   }
 
   private standing(envId: string, reason: MacBridgeHeld['reason'], position: number): MacBridgeHeld {
-    const limit = loadLimitFor(this.last, this.deps.loadLimit())
+    const limit = this.deps.loadLimit()
     return {
       reason,
       position,
       load: this.last.load,
-      limit,
+      limit: limit ?? 0,
       cores: this.last.cores,
       maxRunning: this.deps.maxRunning(envId),
       running: this.runningCount(envId),

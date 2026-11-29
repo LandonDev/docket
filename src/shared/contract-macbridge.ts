@@ -51,9 +51,7 @@ export const MAC_APPROVAL_WAIT_MS = 10 * 60_000
 export const MAC_BRIDGE_DEFAULT_MAX_RUNNING = 4
 /** Concurrent Mac-local threads one host may have started here, unless `macBridge.maxThreads.<envId>` says otherwise. */
 export const MAC_BRIDGE_DEFAULT_MAX_THREADS = 2
-/** The one-minute load above which new commands and jobs are held: this many times the cores, unless `macBridge.loadLimit` is set. */
-export const MAC_LOAD_LIMIT_PER_CORE = 2
-/** Held calls resume once the load is under this fraction of the limit (1.5 × cores by default). */
+/** Held calls resume once the load is under this fraction of the limit (`macBridge.loadLimit`, set by hand; unset, nothing is held for load). */
 export const MAC_LOAD_RESUME_FRACTION = 0.75
 /** How often the Mac samples os.loadavg()[0]. */
 export const MAC_LOAD_SAMPLE_MS = 15_000
@@ -390,7 +388,7 @@ export interface MacBridgeHeld {
   reason: 'cap' | 'load' | 'computer'
   /** 1-based place in the host's queue; held calls start in order. */
   position: number
-  /** The Mac's one-minute load average at the last sample, its limit and its cores. */
+  /** The Mac's one-minute load average at the last sample, its limit (0 when none is set) and its cores. */
   load: number
   limit: number
   cores: number
@@ -437,11 +435,11 @@ export const trimNumber = (n: number): string => (Number.isInteger(n) ? String(n
 export interface MacBridgeLoad {
   load: number
   cores: number
-  /** `macBridge.loadLimit`, else MAC_LOAD_LIMIT_PER_CORE × cores. */
+  /** `macBridge.loadLimit`, set by hand; 0 when none is set (the default), and nothing is held for load. */
   limit: number
-  /** The limit was set by hand (else it follows the cores). */
+  /** A limit is set by hand; false (the default): no load hold at all. */
   pinned: boolean
-  /** Held calls resume once the load is under this. */
+  /** Held calls resume once the load is under this (0 with no limit). */
   resumeBelow: number
   /** New commands and jobs are being held for load right now. */
   busy: boolean
@@ -750,7 +748,7 @@ export const MacBridgeRequestSchemas = [
   ),
   /** → MacBridgeHostPolicy[]. Computer use for a host (contract-maccomputer.ts); off ends its live sessions. */
   request('macBridge.computer.set', z.object({ environmentId: envId, on: z.boolean() })),
-  /** → MacBridgeLoad. The one-minute load over which new commands and jobs are held; null follows the cores again. */
+  /** → MacBridgeLoad. The one-minute load over which new commands and jobs are held; null holds nothing for load. */
   request('macBridge.loadLimit.set', z.object({ limit: z.number().positive().max(10_000).nullable() })),
   /** → MacBridgeLoad, as last sampled. */
   request('macBridge.load.get', z.object({}).optional()),

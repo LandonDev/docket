@@ -192,10 +192,10 @@
   a host's concurrent commands, jobs and live computer sessions together,
   `macBridge.maxComputer.<envId>` (default 2) caps its computer sessions
   alone (a command behind a session that cap holds still starts when it
-  fits), and the load watch
-  (os.loadavg every 15 s) holds every new one while the one-minute load is
-  over `macBridge.loadLimit` (default 2 × cores) until it is back under
-  0.75 × the limit. A held call is `status: 'held'` with its `held` standing
+  fits), and the load watch, off unless he sets `macBridge.loadLimit` by
+  hand (off by default since 2026-11-29: a hold failed every short call),
+  holds every new one while the one-minute load is over it until it is
+  back under 0.75 × the limit. A held call is `status: 'held'` with its `held` standing
   (reason, position, load, limit), a row with Stop in the host's running
   list and the thread's Mac approvals dialog ("Waiting for the Mac, load
   12.3 of 8, 3rd in line"), never a card, and waits only within the call's

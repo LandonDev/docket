@@ -112,8 +112,9 @@ import { MacComputer, type MacComputerHost, type ComputerRequestShape } from './
  *  - The load guard (macLoadGuard.ts) sits between the decision and the
  *    spawn of every command and job: at most `macBridge.maxRunning.<envId>`
  *    (default 4) of a host's run at once, and while the Mac's one-minute
- *    load is over `macBridge.loadLimit` (default 2 × cores, back under at
- *    1.5 ×) none starts. A call it holds is `held`, not refused: it waits
+ *    load is over `macBridge.loadLimit`, when he set one by hand (back
+ *    under at three quarters of it), none starts; unset, nothing is held
+ *    for load. A call it holds is `held`, not refused: it waits
  *    its turn in order within the call's own deadline, shows its place on
  *    the Mac ("Waiting for the Mac, load 12.3 of 8, 3rd in line") and can
  *    be stopped there. Reads, listings, fetches and writes are never held.
@@ -141,7 +142,7 @@ export const POLICY_PREFIX = 'macBridge.policy.'
 export const SHARED_PREFIX = 'macBridge.shared.'
 /** 'on' | 'off', or unset for the policy's default (off under full, on otherwise). */
 export const SHOW_RUNNING_PREFIX = 'macBridge.showRunning.'
-/** The load guard's caps per host (an integer, else the defaults) and the Mac-wide load limit (a number, else 2 × cores). */
+/** The load guard's caps per host (an integer, else the defaults) and the Mac-wide load limit (a number, else none). */
 export const MAX_RUNNING_PREFIX = 'macBridge.maxRunning.'
 export const MAX_THREADS_PREFIX = 'macBridge.maxThreads.'
 export const LOAD_LIMIT_KEY = 'macBridge.loadLimit'
@@ -578,7 +579,7 @@ export class MacBridge {
     return this.hosts()
   }
 
-  /** `macBridge.loadLimit` when set by hand, else null (the guard uses 2 × cores). */
+  /** `macBridge.loadLimit` when set by hand, else null (nothing is held for load). */
   loadLimitPinned(): number | null {
     const raw = this.deps.store.getSetting(LOAD_LIMIT_KEY)
     const n = raw === null ? NaN : Number(raw)
@@ -589,7 +590,7 @@ export class MacBridge {
     if (limit !== null && (!Number.isFinite(limit) || limit <= 0))
       throw new Error('the load limit is a number above 0')
     this.deps.store.setSetting(LOAD_LIMIT_KEY, limit === null ? null : String(limit))
-    this.log(`load limit ${limit === null ? 'follows the cores' : limit}`)
+    this.log(`load limit ${limit === null ? 'off' : limit}`)
     this.guard.reconsider()
     return this.guard.status()
   }

@@ -1099,11 +1099,12 @@ describe('MacBridge load guard', () => {
     // A garbage setting falls back to the default.
     b.settings.set('macBridge.maxRunning.env_box', 'many')
     expect(b.mb.maxRunningOf('env_box')).toBe(4)
-    // The load limit follows the cores until pinned.
-    expect(b.mb.loadStatus()).toMatchObject({ load: 0, cores: 8, limit: 16, pinned: false, resumeBelow: 12, busy: false })
+    // No load limit until he sets one; a saved one is kept; cleared, it is off again.
+    expect(b.mb.loadStatus()).toMatchObject({ load: 0, cores: 8, limit: 0, pinned: false, busy: false })
     expect(b.mb.setLoadLimit(6)).toMatchObject({ limit: 6, pinned: true, resumeBelow: 4.5 })
+    expect(b.settings.get('macBridge.loadLimit')).toBe('6')
     expect(() => b.mb.setLoadLimit(0)).toThrow(/above 0/)
-    expect(b.mb.setLoadLimit(null)).toMatchObject({ limit: 16, pinned: false })
+    expect(b.mb.setLoadLimit(null)).toMatchObject({ limit: 0, pinned: false })
   })
 
   it('cap 1: the second command is held, in line, and runs once the first ends; the box only sees a later answer', async () => {
@@ -1118,7 +1119,7 @@ describe('MacBridge load guard', () => {
       sessionId: 's2',
       status: 'held',
       quiet: true,
-      held: { reason: 'cap', position: 1, maxRunning: 1, running: 1, cores: 8, limit: 16, load: 0 }
+      held: { reason: 'cap', position: 1, maxRunning: 1, running: 1, cores: 8, limit: 0, load: 0 }
     })
     expect(b.mb.hosts()[0]).toMatchObject({ running: 1, held: 1 })
     expect(b.mb.pending().map((r) => [r.sessionId, r.status])).toEqual([['s1', 'running'], ['s2', 'held']])
@@ -1153,9 +1154,19 @@ describe('MacBridge load guard', () => {
     expect((await third).stdout).toBe('three\n')
   })
 
-  it('over the load limit every new command is held for load and goes once the load is back under 1.5 × cores; reads are never held', async () => {
+  it('with no load limit set, a command runs at once however busy the Mac is', async () => {
+    const b = bridge({ load: { load: 950, cores: 10 } })
+    b.mb.setPolicy('env_box', 'full')
+    expect(b.mb.guard.sample().busy).toBe(false)
+    const run = b.mb.handle('mac.run', { thread: auto('s1'), args: { command: 'echo now', cwd: shared } }, ctx()) as Promise<MacRunResult>
+    expect((await run).stdout).toBe('now\n')
+    expect(b.requests().some((r) => r.status === 'held')).toBe(false)
+  })
+
+  it('over a load limit set by hand every new command is held for load and goes once the load is back under three quarters of it; reads are never held', async () => {
     const b = bridge({ load: { load: 20, cores: 8 } })
     b.mb.setPolicy('env_box', 'full')
+    b.mb.setLoadLimit(16)
     expect(b.mb.guard.sample().busy).toBe(true)
     const run = b.mb.handle('mac.run', { thread: auto('s1'), args: { command: 'echo calm', cwd: shared } }, ctx()) as Promise<MacRunResult>
     const held = await b.nextRequest(1)
@@ -1340,7 +1351,7 @@ describe("MacBridge: what a key may read and stop (macBridge.activity, macBridge
     expect(a.hosts).toEqual([
       { environmentId: 'env_box', name: 'box', policy: 'read+run', registered: false, maxRunning: 1, maxThreads: 2, running: 1, held: 1, threads: 0, pending: 1 }
     ])
-    expect(a.load).toMatchObject({ cores: 8, limit: 16, busy: false })
+    expect(a.load).toMatchObject({ cores: 8, limit: 0, pinned: false, busy: false })
     expect(typeof a.at).toBe('number')
     expect(a.calls.map((c) => [c.sessionId, c.status, c.kind, c.command])).toEqual([
       ['s1', 'running', 'run', 'sleep 30'],

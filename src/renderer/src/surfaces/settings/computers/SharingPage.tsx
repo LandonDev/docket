@@ -64,7 +64,7 @@ function OtherComputers() {
 
 /**
  * This Mac's load guard (docs/box.md "The load guard"): the one-minute load beside the cores, and the load over which
- * other computers' new commands and jobs wait (twice the cores until typed; an empty field follows the cores again).
+ * other computers' new commands and jobs wait. Off until typed; an empty field turns it off again.
  */
 export function LoadRow() {
   const load = useMacBridgeLoad();
@@ -78,7 +78,7 @@ export function LoadRow() {
       description={
         <>
           <span className="block tabular-nums">
-            {`Load ${load.load.toFixed(1)} on ${load.cores} cores${load.pinned ? "" : ", the default limit"}`}
+            {`Load ${load.load.toFixed(1)} on ${load.cores} cores`}
           </span>
           {load.busy ? <span className="block text-warning">Holding new commands until under {trimNumber(load.resumeBelow)}</span> : null}
         </>
@@ -87,12 +87,12 @@ export function LoadRow() {
       <CommitField
         kind="decimal"
         aria-label="Pause other computers' commands above load"
-        // The limit in force, in ink; clearing the field goes back to the default.
-        value={load.limit}
+        // The limit he set, in ink; empty reads Off, and clearing the field turns it off.
+        value={load.pinned ? load.limit : null}
         allowEmpty
         min={0.1}
         max={10_000}
-        placeholder={trimNumber(load.limit)}
+        placeholder="Off"
         onCommit={(n) => saved.run(() => setMacBridgeLoadLimit(n))}
       />
     </SettingRow>

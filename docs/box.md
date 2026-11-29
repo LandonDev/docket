@@ -1641,13 +1641,20 @@ commands, the folders Folders it reads without asking.
     idle minutes ("Computer use from a box thread" below). A computer
     session of a Mac thread never enters this guard. At the cap the next
     one waits its turn, in order.
-  - The load watch samples `os.loadavg()[0]` and the core count every 15 s.
-    Over `macBridge.loadLimit` (one setting for the Mac; default 2 × cores)
-    every new command and job is held, whatever its host, until the load is
-    back under three quarters of the limit (1.5 × cores by default): the
-    hysteresis keeps a load bouncing around the limit from flapping the
-    queue. A lower limit typed under the current load holds at once; a
-    raised cap or limit releases at once.
+  - The load watch is off unless he sets `macBridge.loadLimit` (one setting
+    for the Mac, typed in Settings → Sharing; the field reads Off when it is
+    unset). The default was 2 × cores until 2026-11-29: the owner's Mac sat
+    far over it for hours while simulator builds ran, so every short box
+    call waited out its deadline and failed while the long jobs behind the
+    load ran on, and the load still reached 950. With a limit set, it
+    samples `os.loadavg()[0]` and the core count every 15 s, and over the
+    limit every new command and job is held, whatever its host, until the
+    load is back under three quarters of it: the hysteresis keeps a load
+    bouncing around the limit from flapping the queue. A lower limit typed
+    under the current load holds at once; a raised cap or limit, or clearing
+    it, releases at once. A saved limit is kept as he set it. `macBridge.load.get`
+    answers `pinned: false` and `limit: 0` when none is set (the wire shape
+    the phone decodes).
   - A held call is not refused. Its request turns `status: 'held'` with a
     `held` block (reason `cap` | `load`, 1-based `position`, the load, the
     limit, the cores, the host's cap and running count), re-pushed on every
@@ -1667,9 +1674,9 @@ commands, the folders Folders it reads without asking.
   - The pane shows it all on the host's row: "n running · m waiting · k
     threads" with the two caps as small fields (At once: running, threads),
     and once for the Mac, "Load 3.2 · 8 cores" with the limit field (empty
-    follows the cores; "holding new commands until under 12" while it
+    reads Off; "holding new commands until under 12" while it
     holds). `macBridge.limits.set {environmentId, maxRunning?, maxThreads?}`
-    (null restores a default), `macBridge.loadLimit.set {limit | null}`,
+    (null restores a default), `macBridge.loadLimit.set {limit | null}` (null turns the load watch off),
     `macBridge.load.get` and `macBridge.admitThread {environmentId}` are
     local, like the rest of the pane's methods. One `[mac-bridge] load
     guard:` log line when the watch turns busy or calm, and one per call

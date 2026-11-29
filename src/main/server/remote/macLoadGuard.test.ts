@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { MacBridgeHeld } from '@shared/contract-macbridge'
-import { MacLoadGuard, loadLimitFor, nextBusy, type HoldEnd } from './macLoadGuard'
+import { MacLoadGuard, nextBusy, type HoldEnd } from './macLoadGuard'
 
 function guard(
   opts: { load?: number; cores?: number; max?: Record<string, number>; computer?: Record<string, number>; limit?: number | null } = {}
@@ -37,10 +37,10 @@ async function endOf(done: Promise<HoldEnd>): Promise<HoldEnd | 'open'> {
   return Promise.race([done, new Promise<'open'>((ok) => setTimeout(() => ok('open'), 20))])
 }
 
-describe('loadLimitFor and nextBusy', () => {
-  it('the limit is 2 × cores unless pinned', () => {
-    expect(loadLimitFor({ load: 0, cores: 8 }, null)).toBe(16)
-    expect(loadLimitFor({ load: 0, cores: 8 }, 6)).toBe(6)
+describe('nextBusy', () => {
+  it('no limit is never busy, whatever the load', () => {
+    expect(nextBusy(false, 950, null)).toBe(false)
+    expect(nextBusy(true, 950, null)).toBe(false)
   })
   it('hysteresis: over the limit turns busy, and it stays busy until under three quarters of it', () => {
     expect(nextBusy(false, 16, 16)).toBe(false)
@@ -65,7 +65,7 @@ describe('MacLoadGuard: the cap', () => {
       reason: 'cap',
       position: 1,
       load: 0,
-      limit: 16,
+      limit: 0,
       cores: 8,
       maxRunning: 2,
       running: 2
@@ -149,7 +149,7 @@ describe('MacLoadGuard: computer sessions', () => {
     const s2 = g.acquire('box', 's2', Infinity, 'computer')
     expect(s2.admitted).toBe(false)
     if (s2.admitted) throw new Error('unreachable')
-    expect(s2.held).toEqual({ reason: 'computer', position: 1, load: 0, limit: 16, cores: 8, maxRunning: 4, running: 1, computer: 1, maxComputer: 1 })
+    expect(s2.held).toEqual({ reason: 'computer', position: 1, load: 0, limit: 0, cores: 8, maxRunning: 4, running: 1, computer: 1, maxComputer: 1 })
     expect(g.acquire('box', 'j1', Infinity)).toEqual({ admitted: true })
     expect(g.runningCount('box')).toBe(2)
     const s3 = g.acquire('box', 's3', Infinity, 'computer')
@@ -179,7 +179,7 @@ describe('MacLoadGuard: computer sessions', () => {
   })
 
   it('release frees both counts; a busy Mac holds both kinds with reason load', () => {
-    const { g, setLoad } = guard({ computer: { box: 2 } })
+    const { g, setLoad } = guard({ computer: { box: 2 }, limit: 16 })
     g.acquire('box', 's1', Infinity, 'computer')
     g.release('s1')
     expect(g.runningCount('box')).toBe(0)
@@ -194,15 +194,26 @@ describe('MacLoadGuard: computer sessions', () => {
 })
 
 describe('MacLoadGuard: the load watch', () => {
-  it('over the limit holds every new call, whatever its host; under three quarters of it they go, in order', async () => {
-    const { g, setLoad, changes } = guard({ cores: 4 })
+  it('with no limit set (the default) nothing is held for load, at any load; the caps still hold', async () => {
+    const { g, setLoad } = guard({ cores: 10, max: { box: 1 } })
+    setLoad(950)
+    expect(g.sample()).toMatchObject({ load: 950, limit: 0, pinned: false, busy: false })
+    expect(g.acquire('box', 'a', Infinity)).toEqual({ admitted: true })
+    expect(g.acquire('other', 'b', Infinity)).toEqual({ admitted: true })
+    const c = g.acquire('box', 'c', Infinity)
+    if (c.admitted) throw new Error('unreachable')
+    expect(c.held).toEqual({ reason: 'cap', position: 1, load: 950, limit: 0, cores: 10, maxRunning: 1, running: 1 })
+  })
+
+  it('over a limit set by hand holds every new call, whatever its host; under three quarters of it they go, in order', async () => {
+    const { g, setLoad, changes } = guard({ cores: 4, limit: 8 })
     expect(g.status()).toMatchObject({
       load: 0,
       cores: 4,
       limit: 8,
       resumeBelow: 6,
       busy: false,
-      pinned: false
+      pinned: true
     })
     setLoad(8.5)
     expect(g.sample().busy).toBe(true)
@@ -233,7 +244,7 @@ describe('MacLoadGuard: the load watch', () => {
   })
 
   it('load and cap together: the load holds first; once calm, the cap still queues the rest', async () => {
-    const { g, setLoad } = guard({ cores: 4, max: { box: 1 } })
+    const { g, setLoad } = guard({ cores: 4, max: { box: 1 }, limit: 8 })
     setLoad(9)
     g.sample()
     const a = g.acquire('box', 'a', Infinity)
@@ -247,7 +258,7 @@ describe('MacLoadGuard: the load watch', () => {
     expect(g.heldOf('b')).toMatchObject({ reason: 'cap', position: 1, running: 1, maxRunning: 1 })
   })
 
-  it('a pinned limit replaces 2 × cores, and pinning it under the load holds at once', async () => {
+  it('a limit set under the load holds at once, and clearing it lets every hold go', async () => {
     const { g, setLoad, pin } = guard({ cores: 8, load: 5 })
     expect(g.acquire('box', 'a', Infinity).admitted).toBe(true)
     pin(4)
@@ -258,7 +269,7 @@ describe('MacLoadGuard: the load watch', () => {
     expect(b.held).toMatchObject({ reason: 'load', limit: 4 })
     pin(null)
     g.reconsider()
-    expect(g.status()).toMatchObject({ limit: 16, pinned: false, busy: false })
+    expect(g.status()).toMatchObject({ limit: 0, pinned: false, busy: false })
     expect(await b.done).toBe('admitted')
     setLoad(0)
     expect(g.sample().busy).toBe(false)
