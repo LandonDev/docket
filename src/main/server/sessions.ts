@@ -32,7 +32,7 @@ import { batchChildIds, runSessionBatch, type SessionBatchAction } from './sessi
 import { ThreadScheduler, type QueuedLine } from './scheduler'
 import type { Admission } from './admission'
 import type { AwayService } from './away'
-import { askDeciderOf, awayKindOf, awayVerdict, decideAsk, type AskDecider, type AwayKind } from '@shared/away'
+import { askDeciderOf, awayKindOfSession, awayVerdict, decideAsk, type AskDecider, type AwayKind } from '@shared/away'
 import { AWAY_APPROVAL_REPLY, AWAY_MECHANICS, AWAY_QUESTION_REPLY, awayBlock } from './awayPrompts'
 import { approvalLine } from '@shared/approvalLine'
 import { CATALOG, clampReasoning, modelInfo, resolveModel, supportsContext1m, visibleModels, type ProviderId } from '@shared/catalog'
@@ -158,7 +158,7 @@ import {
   threadPreamble
 } from './threads'
 import { computerMechanicsFor } from './apptools'
-import { batchMembershipOf, isMasterSession, masterPinNotice, notifyParentOfSettle, settleTargets } from './orchestration'
+import { batchMembershipOf, isMasterSession, masterPinNotice, notifyParentOfSettle, settleTargets, worktreeFor } from './orchestration'
 import { batches } from './batch'
 import { foldTodo, newTodoFold, tallyOf, type TaskTally, type TodoFold } from './todos'
 import { liveDiffOnStatus } from './livediff'
@@ -181,9 +181,9 @@ import {
 import type { ForeignThreadRead } from './crossHostAgents'
 import { removePages } from './htmlRender'
 import { composePreambled, decidePreamble, normalizePreamble } from './projectPreamble'
-import { sessionScopeOf, workspaceKindOf, type ContextChip } from '@shared/work'
-import { sameScope, stampScope, WORK_CHATS_FOLDER, WORK_OFF, WORK_THREAD_TYPES, workEnabled, workFoldersRoot, workHomeOfSession, workProviderRefusal, WorkRefused, type ScopeFacts } from './work/scope'
-import { composeWorkPreambled, WORK_OWNER_NAME_SETTING, workPreamble } from './work/preamble'
+import { fencedSession, sessionScopeOf, workspaceKindOf, type ContextChip } from '@shared/work'
+import { batchMayHold, linkedWorkspaceName, marked, stampScope, WORK_CHATS_FOLDER, WORK_OFF, WORK_THREAD_TYPES, workEnabled, workFoldersRoot, workHomeOfSession, workProviderRefusal, WorkRefused, type ScopeFacts } from './work/scope'
+import { composeWorkPreambled, linkPreambleHead, WORK_OWNER_NAME_SETTING, workPreamble } from './work/preamble'
 import {
   newProjectLinkId,
   newWorkspaceLinkId,
@@ -2602,8 +2602,8 @@ export class SessionRegistry {
    */
   private assertBatchScope(thread: SessionMeta, masterId: string): void {
     const master = this.store.getSession(masterId)
-    if (master ? sameScope(this.scopeFacts(), master, thread) : sessionScopeOf(thread) !== 'work') return
-    throw new WorkRefused('refused: a batch holds threads of one scope: a Work master takes only the Work threads of its own workspace, and a Work thread joins no other batch.')
+    if (!master ? sessionScopeOf(thread) !== 'work' && !marked(thread) : batchMayHold(this.scopeFacts(), master, thread)) return
+    throw new WorkRefused('refused: a batch holds threads of one scope: a Work master takes only the Work threads of its own workspace and the code threads it started across a link, and a Work thread joins no batch but its own job\'s or a linked code workspace\'s.')
   }
 
   setWorkspacePreamble(workspaceId: string, preamble: string | null, enabled: boolean): void {
@@ -3043,9 +3043,16 @@ export class SessionRegistry {
     // A Work thread with no project carries its workspace on its own row, its parent's when one made it.
     if (stamp && !project) workspace = stamp.workspace
     // A Work thread runs in its project, in the folder its Work parent gave it, in its workspace, or in Work Chats' own folder: never in a folder a client names.
-    const cwd =
+    let cwd =
       project?.cwd ??
       (stamp ? (stamp.from && params.cwd ? params.cwd : (workspace?.path ?? this.workChatsFolder())) : (workspace?.path ?? params.cwd ?? homedir()))
+    // A marked root thread in a project runs in its own git worktree, never the shared checkout: a CLAUDE.md, .mcp.json
+    // or .claude/settings it writes reaches no thread of his until he lands its branch (docs/agents/workspace-links.md).
+    if (!stamp && linkFrom?.by === 'thread' && project && !params.parentId) {
+      const own = await worktreeFor(project.cwd, `link-${id}`)
+      if (!own) throw new WorkRefused(`refused: a thread a job's thread starts runs in its own git worktree, and ${project.name} is not a git checkout; nothing was started.`)
+      cwd = own
+    }
     const reportsRoot = this.reportsRootFor({
       projectId: params.projectId,
       workspaceId: workspace?.id ?? null,
@@ -3067,7 +3074,7 @@ export class SessionRegistry {
       params.model ?? (seed.model || CATALOG[requested].defaultModel)
     )
     // A Work thread runs only on a harness the fence was proven for.
-    const unfenced = stamp ? workProviderRefusal(provider) : null
+    const unfenced = stamp || linkFrom?.by === 'thread' ? workProviderRefusal(provider) : null
     if (unfenced) throw new WorkRefused(unfenced)
     const meta: SessionMeta = {
       id,
@@ -3194,7 +3201,8 @@ export class SessionRegistry {
       ? resolveModel(opts?.provider ?? meta.provider, opts.model)
       : { provider: opts?.provider ?? meta.provider, model: undefined }
     // A Work thread never switches to a harness with no fence.
-    const unfenced = sessionScopeOf(meta) === 'work' ? workProviderRefusal(routed.provider) : null
+    // Nor does a marked code thread (fencedSession, docs/agents/workspace-links.md).
+    const unfenced = fencedSession(meta) ? workProviderRefusal(routed.provider) : null
     if (unfenced) throw new WorkRefused(unfenced)
     const provider = routed.provider
     const reasoning = opts?.reasoning ?? meta.reasoning
@@ -3649,6 +3657,11 @@ export class SessionRegistry {
 
   /** A Work thread's preamble (work/preamble.ts): the fixed head for its workspace, then the modules' parts. Null for a code thread. */
   private workPreambleOf(meta: SessionMeta): string | null {
+    // A marked code thread opens with the link's head (work/preamble.ts linkPreambleHead), whatever else applies.
+    if (marked(meta)) {
+      const starter = [meta.startedBy, meta.parentId].map((id) => (id ? this.store.getSession(id) : null)).find((s) => !!s)
+      return linkPreambleHead({ job: linkedWorkspaceName(this.scopeFacts(), meta.linkFrom!, 'work'), starter: starter?.title ?? null, owner: this.store.getSetting(WORK_OWNER_NAME_SETTING) })
+    }
     if (sessionScopeOf(meta) !== 'work') return null
     // A thread with no Work home (work/scope.ts) is told it is outside every workspace: it has no job's accounts.
     const home = workHomeOfSession(this.scopeFacts(), meta)
@@ -3665,7 +3678,9 @@ export class SessionRegistry {
     } catch (err) {
       console.error(`[work] ${meta.id}: the modules' preamble parts failed; the fixed head goes alone:`, err)
     }
-    return workPreamble({ workspace: workspace?.name ?? null, sector: workspace?.sector ?? null, child: from, owner: this.store.getSetting(WORK_OWNER_NAME_SETTING), folder: meta.provider === 'muse' ? meta.cwd : null }, parts)
+    // A code thread started it across a link: its first paragraph says so (docs/agents/workspace-links.md).
+    const fromCode = meta.linkFrom?.by === 'thread' ? linkedWorkspaceName(this.scopeFacts(), meta.linkFrom, 'code') : null
+    return workPreamble({ workspace: workspace?.name ?? null, sector: workspace?.sector ?? null, child: from || !!fromCode, owner: this.store.getSetting(WORK_OWNER_NAME_SETTING), folder: meta.provider === 'muse' ? meta.cwd : null, ...(fromCode ? { fromCode } : {}) }, parts)
   }
 
   /** The person's message as its user row. `stamp` is undefined for a
@@ -4435,6 +4450,8 @@ export class SessionRegistry {
     if (blocker) throw new Error(blocker)
     const tree = this.sessionTree(rootId)
     const ids = tree.map((s) => s.id)
+    // A marked code thread stays on its host: another host's build might not keep its fence (docs/agents/workspace-links.md).
+    if (tree.some((s) => marked(s))) throw new WorkRefused("refused: a thread a job's thread started stays on its host; the thread stays here.")
     const work = tree.some((s) => sessionScopeOf(s) === 'work')
     const gate = this.workMove
     if (work && !gate) throw new WorkRefused('refused: this host cannot check that the other host keeps a Work thread a Work thread; the thread stays here.')
@@ -4952,7 +4969,7 @@ export class SessionRegistry {
     const routed = resolveModel(stored.provider, stored.model)
     const meta = routed.provider === stored.provider ? { ...stored, model: routed.model } : stored
     // The last check before a process exists: a Work row on a harness with no fence boots nothing, however it came to be there.
-    const unfenced = sessionScopeOf(meta) === 'work' ? workProviderRefusal(meta.provider) : null
+    const unfenced = fencedSession(meta) ? workProviderRefusal(meta.provider) : null
     if (unfenced) throw new WorkRefused(unfenced)
     const driver = BUILT_IN_DRIVERS[meta.provider]
     // The account this process spends from: the pin that applies (its
@@ -6181,7 +6198,7 @@ export class SessionRegistry {
 
   /** A thread's kind for Away, from its row's scope; a thread this host does not hold has none. */
   private awayKind(sessionId: string): AwayKind {
-    return awayKindOf(this.get(sessionId)?.scope)
+    return awayKindOfSession(this.get(sessionId))
   }
 
   /** Who answers this thread's approvals in his place: Away for its kind, else Full access, else nobody (@shared/away askDeciderOf). */
@@ -6199,7 +6216,7 @@ export class SessionRegistry {
     const away = this.away
     if (!away) return false
     const meta = this.get(sessionId)
-    return meta ? away.on(awayKindOf(meta.scope)) : away.on('code') && away.on('work')
+    return meta ? away.on(awayKindOfSession(meta)) : away.on('code') && away.on('work')
   }
 
   private awayCatchUp(sessionId: string): string {

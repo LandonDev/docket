@@ -4,7 +4,7 @@ import { CATALOG, type ProviderId } from '@shared/catalog'
 import type { ProjectMeta, ThreadType, WorkspaceMeta } from '@shared/domain'
 import type { WorkspaceLink } from '@shared/contract-work-links'
 import type { LinkFrom, SessionMeta } from '@shared/events'
-import { NotBuilt, SectorKeySchema, parseWorkSettings, sessionScopeOf, workspaceKindOf, WORK_HOME, WORK_SETTING_KEY, type CanvasSource, type MentionReach, type WorkDesktop, type WorkScope } from '@shared/work'
+import { fencedSession, NotBuilt, SectorKeySchema, parseWorkSettings, sessionScopeOf, workspaceKindOf, WORK_HOME, WORK_SETTING_KEY, type CanvasSource, type MentionReach, type WorkDesktop, type WorkScope } from '@shared/work'
 import { WORK_PROVIDERS } from '@shared/work/providers'
 import { configureAddonScope } from '../addons/scope'
 import { workRoot } from '../workRoot'
@@ -48,8 +48,7 @@ const hostOf = (facts: ScopeFacts): string => facts.host ?? linkSource.host
  * thread a thread of a job started across a link (marked: `linkFrom.by === 'thread'`). Every check that keeps a
  * thread inside the fence asks this, never the scope alone.
  */
-export const fenced = (session: Pick<SessionMeta, 'scope' | 'linkFrom'> | null | undefined): boolean =>
-  !!session && (sessionScopeOf(session as SessionMeta) === 'work' || session.linkFrom?.by === 'thread')
+export const fenced = (session: Pick<SessionMeta, 'scope' | 'linkFrom'> | null | undefined): boolean => !!session && fencedSession(session)
 
 /** A code thread a job's thread started across a link: fenced, with its harness held to Work's. */
 export const marked = (session: Pick<SessionMeta, 'scope' | 'linkFrom'> | null | undefined): boolean =>
@@ -57,6 +56,16 @@ export const marked = (session: Pick<SessionMeta, 'scope' | 'linkFrom'> | null |
 
 /** A workspace as a link names it, on this host. */
 export const sideOf = (facts: ScopeFacts, workspace: WorkspaceMeta): LinkSide => ({ host: hostOf(facts), workspaceId: workspace.id, linkId: workspace.linkId ?? null })
+
+/** The name of a link's other side, from this host's workspaces or its link rows; a plain word when neither knows it. */
+export function linkedWorkspaceName(facts: ScopeFacts, from: { host: string; workspaceId: string }, side: 'work' | 'code'): string {
+  if (from.host === hostOf(facts)) {
+    const here = facts.workspaces().find((w) => w.id === from.workspaceId)
+    if (here) return here.name
+  }
+  const row = linksOf(facts).find((l) => (side === 'work' ? l.workHost === from.host && l.workWorkspaceId === from.workspaceId : l.codeHost === from.host && l.codeWorkspaceId === from.workspaceId))
+  return (side === 'work' ? row?.workName : row?.codeName) ?? (side === 'work' ? 'a job' : 'a code workspace')
+}
 
 /** Whether two workspaces of this host's rows are joined by a link (links/rule.ts `linked`). */
 export const workspacesLinked = (facts: ScopeFacts, a: LinkSide, b: LinkSide): boolean => linked(linksOf(facts), a, b)
@@ -153,11 +162,62 @@ export function sameScope(facts: ScopeFacts, a: SessionMeta, b: SessionMeta): bo
   return x === 'chat' || y === 'chat' ? x === y : x.id === y.id
 }
 
-/** Whether `other` is inside `caller`'s fence: a Work thread reaches only threads of its own scope; a code thread is not fenced here. */
-export const withinFence = (facts: ScopeFacts, caller: SessionMeta, other: SessionMeta): boolean => sessionScopeOf(caller) !== 'work' || sameScope(facts, caller, other)
+/**
+ * What a reach is for (docs/agents/workspace-links.md "Supervision"): `read` lists, reads, checks and waits on a
+ * thread; `write` sends to it or interrupts it.
+ */
+export type ReachVerb = 'read' | 'write'
+
+/**
+ * Whether `caller` reaches `other` across a workspace link: a Work thread and a code thread whose workspaces a
+ * link joins. Both sides read every thread of the other. A code thread writes into every Work thread of a linked
+ * job; a Work thread writes only into the marked code threads of its own link, never into one that loads his own
+ * servers.
+ */
+export function acrossLink(facts: ScopeFacts, caller: SessionMeta, other: SessionMeta, verb: ReachVerb): boolean {
+  const fromWork = sessionScopeOf(caller) === 'work'
+  if (fromWork === (sessionScopeOf(other) === 'work')) return false
+  const [workThread, codeThread] = fromWork ? [caller, other] : [other, caller]
+  const home = workHomeOfSession(facts, workThread)
+  const code = workspaceOfSession(facts, codeThread)
+  if (typeof home === 'string' || !code || !workspacesLinked(facts, sideOf(facts, home), sideOf(facts, code))) return false
+  if (verb === 'read' || !fromWork) return true
+  return marked(other) && other.linkFrom!.workspaceId === home.id && other.linkFrom!.host === hostOf(facts)
+}
+
+/**
+ * Whether `other` is inside `caller`'s fence: a Work thread reaches the threads of its own scope and, across a
+ * link, a linked code workspace's (`acrossLink`); a marked code thread reaches the other marked threads and the
+ * Work threads of its linked jobs, and writes into no unmarked thread; any other code thread reaches every code
+ * thread and, of Work, only a linked job's threads.
+ */
+export function withinFence(facts: ScopeFacts, caller: SessionMeta, other: SessionMeta, verb: ReachVerb = 'read'): boolean {
+  if (sessionScopeOf(caller) === 'work') return sameScope(facts, caller, other) || acrossLink(facts, caller, other, verb)
+  if (sessionScopeOf(other) === 'work') return acrossLink(facts, caller, other, verb)
+  return marked(caller) ? marked(other) : true
+}
+
+/**
+ * Whether a master's batch may hold a thread (SessionRegistry.assertBatchScope): one scope, or across a link a Work
+ * master's marked code threads of its own link and a code master's Work threads of a linked job. A marked master
+ * holds no unmarked code thread; his own code master may hold a marked one.
+ */
+export function batchMayHold(facts: ScopeFacts, master: SessionMeta, thread: SessionMeta): boolean {
+  const workMaster = sessionScopeOf(master) === 'work'
+  const workThread = sessionScopeOf(thread) === 'work'
+  if (workMaster && workThread) return sameScope(facts, master, thread)
+  if (workMaster) {
+    const home = workHomeOfSession(facts, master)
+    return typeof home !== 'string' && marked(thread) && thread.linkFrom!.workspaceId === home.id
+  }
+  if (workThread) return acrossLink(facts, master, thread, 'write')
+  return !marked(master) || marked(thread)
+}
 
 /** Why a Work thread may not reach `other`, in the words a model reads. */
-export const OUTSIDE_FENCE = "is outside this Work thread's workspace; a Work thread reaches only the threads of its own workspace"
+export const OUTSIDE_FENCE = "is outside this Work thread's workspace; a Work thread reaches only the threads of its own workspace and of the code workspaces linked to it"
+/** Why a code thread may not reach a Work thread: no link joins their workspaces. */
+export const OUTSIDE_LINKS = "is in a job this thread's workspace is not linked to; he links them in the job's settings"
 
 /** The rows the rule reads, from a registry. */
 export const scopeFactsOf = (registry: { listWorkspaces(): WorkspaceMeta[]; getProject(id: string): ProjectMeta | null; get(id: string): SessionMeta | null | undefined }): ScopeFacts => ({
@@ -357,7 +417,9 @@ let desktops: ((session: SessionMeta) => readonly string[]) | null = null
  * no workspace to be given one, never.
  */
 export function mayUseFarDesktop(session: SessionMeta, host: string | null): boolean {
-  if (sessionScopeOf(session) !== 'work') return true
+  if (!fencedSession(session)) return true
+  // A marked code thread has no job of its own to be given a desktop: never.
+  if (sessionScopeOf(session) !== 'work') return false
   return !!host && !!desktops?.(session).includes(host)
 }
 
@@ -422,7 +484,8 @@ export const scopePart: ScopePart = (ctx, deps) => {
   configureAddonScope({
     scopeOf: (session) => workAddonScope(facts, session),
     isWork: (workspaceId) => workspaceId === WORK_HOME || workspaceId === WORK_ORPHAN || facts.workspaces().some((w) => w.id === workspaceId && workspaceKindOf(w) === 'work'),
-    forWork: (addonId) => deps.addons?.workMarks(addonId)?.forWork ?? false
+    forWork: (addonId) => deps.addons?.workMarks(addonId)?.forWork ?? false,
+    lifeosRow: (addonId) => deps.addons?.workMarks(addonId)?.role === 'lifeos'
   })
   desktops = (session) => {
     const home = workHomeOfSession(facts, session)

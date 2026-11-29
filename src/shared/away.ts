@@ -82,6 +82,10 @@ export function mergeAway(current: AwayState, incoming: AwayState): AwayState {
 /** The kind of a thread, from its row: a Work thread is stamped `scope: 'work'`; every other thread is Code. */
 export const awayKindOf = (scope: string | null | undefined): AwayKind => (scope === 'work' ? 'work' : 'code')
 
+/** A thread's kind for Away: Work for a Work thread and for a marked code thread, fenced as one is (docs/agents/workspace-links.md). */
+export const awayKindOfSession = (session: { scope?: string | null; linkFrom?: { by: string } | null } | null | undefined): AwayKind =>
+  session && (session.scope === 'work' || session.linkFrom?.by === 'thread') ? 'work' : 'code'
+
 /** Whether a thread of this scope is away under this state. */
 export const isAwayFor = (state: AwayState, scope: string | null | undefined): boolean => awayKindsOf(state)[awayKindOf(scope)]
 

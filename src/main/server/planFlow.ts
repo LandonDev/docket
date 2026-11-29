@@ -52,7 +52,7 @@ export interface PlanFlowRegistry {
   getSetting(key: string): string | null
   setSetting(key: string, value: string | null): void
   /** The thread and its first message as one step (SessionRegistry.startWith). */
-  startWith(input: CreateSessionInput, text: string, opts?: { attachments?: Attachment[]; ceiling?: SessionMeta['permission'] }): Promise<SessionMeta>
+  startWith(input: CreateSessionInput, text: string, opts?: { attachments?: Attachment[]; ceiling?: SessionMeta['permission']; linkFrom?: SessionMeta['linkFrom'] }): Promise<SessionMeta>
   patch(
     sessionId: string,
     patch: Partial<Pick<SessionMeta, 'planCompletedAt' | 'implementationId' | 'planThreadId'>>
@@ -344,7 +344,9 @@ export async function implementPlan(
         attachments: [{ path: `thread:${plan.id}`, name: plan.title, kind: 'thread', sessionId: plan.id }],
         // Started by the host on the plan's own completion, the build never has more than the plan thread had.
         // A key's build holds to the key's ceiling and, unpicked, to the plan thread's access too.
-        ...(how === 'auto' ? { ceiling: plan.permission } : opts.ceiling ? { ceiling: lowerPermission(opts.ceiling, plan.permission) } : {})
+        ...(how === 'auto' ? { ceiling: plan.permission } : opts.ceiling ? { ceiling: lowerPermission(opts.ceiling, plan.permission) } : {}),
+        // A marked planner's build is marked, from the planner itself, whoever started it (docs/agents/workspace-links.md).
+        ...(plan.linkFrom?.by === 'thread' ? { linkFrom: plan.linkFrom } : {})
       }
     )
     return reg.get(built.id) ?? built
@@ -360,11 +362,14 @@ export async function implementPlan(
  *  while it speaks). Runs inside create(), or in startWith once the build's
  *  first row is stored (a build that never got its brief is removed and
  *  leaves the plan as it was), so every start path links alike. */
+const markedPlan = (s: SessionMeta): boolean => s.scope !== 'work' && s.linkFrom?.by === 'thread'
+
 export function linkPlanHandoff(reg: PlanFlowRegistry, created: SessionMeta): void {
   if (!created.planPath || (created.threadType !== 'implementation' && created.threadType !== 'orchestration')) return
   const plan = reg
     .listSessions()
-    .filter((s) => s.threadType === 'planning' && s.planPath === created.planPath && s.id !== created.id)
+    // A marked build binds only to a marked planner and an unmarked one only to an unmarked: a path a job's thread wrote never links his own build to it, or back.
+    .filter((s) => s.threadType === 'planning' && s.planPath === created.planPath && s.id !== created.id && markedPlan(s) === markedPlan(created))
     .sort((a, b) => Number(a.archived) - Number(b.archived) || b.updatedAt - a.updatedAt)[0]
   if (!plan) return
   reg.patch(created.id, { planThreadId: plan.id })

@@ -127,6 +127,7 @@ export interface RemoteLanding {
  * Work's mount failed too.
  */
 const isWork = (session: SessionMeta): boolean => sessionScopeOf(session) === 'work'
+const isMarked = (session: SessionMeta): boolean => !isWork(session) && session.linkFrom?.by === 'thread'
 
 export interface CrossHostAgentsDeps {
   /** This host's own environment id. */
@@ -453,7 +454,8 @@ export class CrossHostAgents {
    */
   async adopt(master: SessionMeta, encodedIds: readonly string[]): Promise<{ adopted: string[]; refused: { sessionId: string; why: string }[] }> {
     // A Work master takes no thread from another host: this host cannot see its scope, and a code thread in its batch is one it may instruct.
-    if (isWork(this.fresh(master)))
+    // Nor does a marked master: a thread there it could steer would be one its fence never saw (docs/agents/workspace-links.md).
+    if (isWork(this.fresh(master)) || isMarked(this.fresh(master)))
       return { adopted: [], refused: [...new Set(encodedIds)].map((sessionId) => ({ sessionId, why: 'a Work master takes no thread from another host into its batch' })) }
     const adopted: string[] = []
     const refused: { sessionId: string; why: string }[] = []
@@ -549,6 +551,8 @@ export class CrossHostAgents {
     // A Work thread starts a thread there only as a Work start, which a host from before Work refuses (contract-crosshost.ts).
     // Or as a start across a workspace link, whose message rides `link` (docs/agents/workspace-links.md).
     if (isWork(session) && !args.work && args.link?.kind !== 'code') throw new WorkRefused('a Work thread starts a thread on another host only as a Work thread')
+    // A marked code thread starts nothing on another host but a Work thread of a linked job (docs/agents/workspace-links.md).
+    if (isMarked(session) && args.link?.kind !== 'work') throw new WorkRefused("a thread a job's thread started starts threads on another host only in a linked job")
     const host = this.resolveHost(session.id, environmentId)
     if (this.children(session.id).length >= CROSS_HOST_MAX_PER_THREAD)
       throw new Error(`this thread already has ${CROSS_HOST_MAX_PER_THREAD} threads on other hosts`)
@@ -585,6 +589,8 @@ export class CrossHostAgents {
     specs: ResolvedSpawn[]
   ): Promise<{ agentId: string; title: string; cwd: string; host: string; cwdNote?: string }[]> {
     const session = this.fresh(caller)
+    // A marked code thread's subagents run on this host, inside its fence (docs/agents/workspace-links.md).
+    if (isMarked(session)) throw new WorkRefused("a thread a job's thread started runs its subagents on this host")
     // A Work thread's subagent there is a Work thread of that host's own workspace for the job, or the call is refused there.
     const home = isWork(session) ? this.deps.workHomeOf?.(session) : null
     if (home === undefined) throw new WorkRefused('this host cannot name a Work thread\'s workspace to another host, so its subagents run here')

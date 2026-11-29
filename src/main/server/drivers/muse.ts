@@ -17,7 +17,7 @@ import type {
 } from '@muse-code/sdk/dist/src/msp'
 import { realpathSync } from 'node:fs'
 import type { Attachment } from '@shared/events'
-import { sessionScopeOf } from '@shared/work/ids'
+import { fencedSession } from '@shared/work/ids'
 import { bridgeMcpConfig } from '../apptools'
 import { harnessDeniedOf } from '../work/narrowing'
 import { expandSlashRefs } from '../slash'
@@ -94,7 +94,8 @@ async function start(ctx: DriverCtx): Promise<DriverHandle> {
   const skills = museSkillsFor(session)
   // A Work thread runs fenced (museConfigDirs.ts museWorkDirs): its own config and data dirs, and an empty app-owned
   // git repo as the primary root and cwd, its folder an extra root. The dirs are put back before every `muse serve`.
-  const work = sessionScopeOf(session) === 'work'
+  // A marked code thread runs inside the same fence (fencedSession, docs/agents/workspace-links.md).
+  const work = fencedSession(session)
   const workRefusal = work ? museWorkRefusal() : null
   if (workRefusal) throw new Error(workRefusal)
   const narrowRefusal = work ? museNarrowRefusal(harnessDeniedOf(session.id)) : null

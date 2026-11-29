@@ -34,6 +34,8 @@ export interface AddonWorkScope {
   isWork(workspaceId: string): boolean
   /** Whether a global row is marked for Work. */
   forWork(addonId: string): boolean
+  /** Whether a row is a workspace's managed LifeOS row (its role mark): what a marked code thread sees of its workspace. */
+  lifeosRow?(addonId: string): boolean
 }
 let work: AddonWorkScope | null = null
 /** Set once at boot by Work's scope part. Unset (Work's mount did not come up, a test), a code thread reads by the code rule and a Work thread reads nothing. */
@@ -49,19 +51,30 @@ export function configureAddonScope(next: AddonWorkScope | null): void {
  */
 export const WORK_UNSCOPED = '~work-unscoped'
 
-/** A Work thread's scope key, by Work's rule when it is configured, else the closed scope; null for a code thread. */
-const workScopeKey = (session: SessionMeta): string | null => (session.scope === 'work' ? (work ? (work.scopeOf(session) ?? WORK_UNSCOPED) : WORK_UNSCOPED) : null)
+/**
+ * A marked code thread's scope (docs/agents/workspace-links.md): its code workspace's managed LifeOS row and the
+ * global rows marked for Work, nothing else. The key is this prefix and the workspace's id.
+ */
+export const LINKED_SCOPE = '~linked:'
 
-/** The workspace a thread's add-ons come from: its root's project's, else the root's own. A Work thread, and any thread under one, answers its Work scope instead. */
+/** A Work thread's scope key, by Work's rule when it is configured, else the closed scope; a marked code thread's linked scope; null for any other code thread. */
+const workScopeKey = (session: SessionMeta, sessions?: ScopeSessions): string | null => {
+  if (session.scope === 'work') return work ? (work.scopeOf(session) ?? WORK_UNSCOPED) : WORK_UNSCOPED
+  if (session.linkFrom?.by !== 'thread') return null
+  const own = (session.projectId ? sessions?.getProject(session.projectId)?.workspaceId : null) ?? session.workspaceId
+  return own ? `${LINKED_SCOPE}${own}` : WORK_UNSCOPED
+}
+
+/** The workspace a thread's add-ons come from: its root's project's, else the root's own. A Work thread, and any thread under one, answers its Work scope instead; a marked code thread its linked scope. */
 export function workspaceIdOf(sessions: ScopeSessions, session: SessionMeta): string | null {
-  const own = workScopeKey(session)
+  const own = workScopeKey(session, sessions)
   if (own) return own
   let root = session
   for (let i = 0; root.parentId && i < 32; i++) {
     const parent = sessions.get(root.parentId)
     if (!parent) break
     // A thread under a Work thread never reads past it, whatever its own row says.
-    const above = workScopeKey(parent)
+    const above = workScopeKey(parent, sessions)
     if (above) return above
     root = parent
   }
@@ -71,6 +84,12 @@ export function workspaceIdOf(sessions: ScopeSessions, session: SessionMeta): st
 /** The visible rows, disabled ones included (a disabled workspace row still shadows its global namesake). In a Work scope a global row shows only when it is marked for Work; in the closed scope nothing shows. */
 export const visibleAddons = (store: ScopeStore, workspaceId: string | null): AddonRow[] => {
   if (workspaceId === WORK_UNSCOPED) return []
+  if (workspaceId?.startsWith(LINKED_SCOPE)) {
+    const code = workspaceId.slice(LINKED_SCOPE.length)
+    const marks = work
+    if (!marks) return []
+    return store.list().filter((row) => (row.workspaceId === code && !!marks.lifeosRow?.(row.id)) || (row.workspaceId === null && marks.forWork(row.id)))
+  }
   const rows = visibleRows(store.list(), workspaceId)
   const marks = work
   return workspaceId !== null && marks?.isWork(workspaceId) ? rows.filter((row) => row.workspaceId !== null || marks.forWork(row.id)) : rows

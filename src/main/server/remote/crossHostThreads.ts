@@ -1000,6 +1000,8 @@ export class CrossHostThreads {
 
   private async reportSettle(owner: string, meta: SessionMeta): Promise<void> {
     const report = this.report(meta, true)
+    // A Work thread a code thread started across a link reports its status alone: its words never wake a thread of his (docs/agents/workspace-links.md).
+    const statusOnly = sessionScopeOf(meta) === 'work' && meta.linkFrom?.by === 'thread'
     try {
       await this.reportTo(owner, 'crossHost.settled', {
         from: this.deps.environmentId,
@@ -1008,8 +1010,8 @@ export class CrossHostThreads {
         parentSessionId: meta.parentId ?? meta.startedBy ?? null,
         title: meta.title,
         status: meta.status,
-        reply: report.reply.slice(-600),
-        pending: report.pending,
+        reply: statusOnly ? '' : report.reply.slice(-600),
+        pending: statusOnly && report.pending ? { kind: report.pending.kind, requestId: report.pending.requestId } : report.pending,
         completedTurn: completedTurn(this.deps.registry, meta)
       })
     } catch (err) {

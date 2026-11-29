@@ -146,6 +146,13 @@ export const workspaceKindOf = (workspace: { kind?: WorkspaceKind | null }): Wor
 export const sessionScopeOf = (session: { scope?: SessionScope | null }): SessionScope => (session.scope === 'work' ? 'work' : 'code')
 
 /**
+ * Whether a thread runs inside Work's fence (docs/agents/workspace-links.md "The risk"): a Work thread, and a code
+ * thread a job's thread started across a workspace link (marked, `linkFrom.by === 'thread'`). The harness fence, the
+ * add-ons, skills, the Mac and the hidden app tools ask this, never the scope alone.
+ */
+export const fencedSession = (session: { scope?: SessionScope | null; linkFrom?: { by: string } | null }): boolean => session.scope === 'work' || session.linkFrom?.by === 'thread'
+
+/**
  * Stamped by the host on what an agent makes in LifeOS (`outbox.origin`,
  * `calendarOps.origin`, `sheetSuggestionCells.origin`). The thread id is the
  * key; `host` is a hint the canvas move hook rewrites when a thread moves.

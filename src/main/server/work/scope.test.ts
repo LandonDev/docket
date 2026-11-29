@@ -177,8 +177,9 @@ describe('the fence between threads', () => {
     expect(sameScope(facts, by('orphan'), by('orphan'))).toBe(false)
   })
 
-  it('a code thread is not fenced here', () => {
-    expect(withinFence(facts, by('code'), by('work-purdue'))).toBe(true)
+  it('a code thread reaches every code thread, and a Work thread only across a link', () => {
+    expect(withinFence(facts, by('code'), by('code'))).toBe(true)
+    expect(withinFence(facts, by('code'), by('work-purdue'))).toBe(false)
     expect(withinFence(facts, by('work-purdue'), by('code'))).toBe(false)
   })
 })

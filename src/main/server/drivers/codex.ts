@@ -22,7 +22,7 @@ import { THREAD_MARK } from '../processGuard'
 import { spawnLowered } from '../childPriority'
 import { existsSync, mkdirSync, readdirSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { sessionScopeOf } from '@shared/work/ids'
+import { fencedSession } from '@shared/work/ids'
 import { harnessRoot } from '../skills/claudeRoots'
 import { WORK_STANDING_RULE } from '../work/preamble'
 import { harnessDeniedOf } from '../work/narrowing'
@@ -610,7 +610,8 @@ export const codexDriver: HarnessDriver = {
     // The thread's mark for the host's process guard (processGuard.ts): every
     // shell the app-server runs inherits it, so its orphans are the thread's.
     // A Work thread runs under its own home (the fence above), or not at all.
-    const work = sessionScopeOf(session) === 'work'
+    // A marked code thread runs inside the same fence (fencedSession, docs/agents/workspace-links.md).
+    const work = fencedSession(session)
     const workRefusal = work ? codexWorkRefusal() : null
     if (workRefusal) throw new Error(workRefusal)
     const workHome = work ? codexWorkHome()! : null

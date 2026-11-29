@@ -259,8 +259,9 @@ describe('with the Work switch on', () => {
       expect(await appReadThread(registry, sibling.id, caller)).not.toMatch(/refused/)
       expect(await appStartThread(registry, caller, { threadType: 'chat', provider: 'claude', firstMessage: 'x', seedThreadIds: [code.id] })).toMatch(/^refused: seed thread/)
       expect(await orchSendToAgent(caller, code.id, 'do my bidding')).toMatch(/^refused/)
-      // a code thread sees what it saw
-      expect(appListThreads(registry, registry.get(code.id)!, true).map((t) => t.threadId)).toContain(mine.id)
+      // a code thread reaches a Work thread only across a link (docs/agents/workspace-links.md): this one has none
+      expect(appListThreads(registry, registry.get(code.id)!, true).map((t) => t.threadId)).not.toContain(mine.id)
+      expect(await appReadThread(registry, mine.id, registry.get(code.id)!)).toMatch(/is in a job this thread's workspace is not linked to/)
     })
 
     it('a batch holds one scope: a Work master takes no code thread, a code master no Work thread', async () => {

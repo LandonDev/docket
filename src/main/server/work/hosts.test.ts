@@ -1,4 +1,5 @@
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -343,6 +344,12 @@ describe('threads across a workspace link, on two hosts', () => {
     const job = await workWorkspace(box, 'purdue')
     const codeDir = join(mac.dir, 'site')
     mkdirSync(codeDir, { recursive: true })
+    // a git checkout: a marked thread in its project gets a worktree of it
+    const git = (...args: string[]) => execFileSync('git', ['-C', codeDir, '-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { stdio: 'ignore' })
+    git('init', '-q', '-b', 'master')
+    writeFileSync(join(codeDir, 'README'), 'site\n')
+    git('add', '.')
+    git('commit', '-q', '-m', 'first')
     const code = await mac.registry.createWorkspace(codeDir, 'Site')
     const project = await mac.registry.createProject(code.id, 'main', 'local')
     const row = { workHost: BOX, workWorkspaceId: job, workName: 'purdue', workSector: 'purdue', codeHost: MAC, codeWorkspaceId: code.id, codeLinkId: null, codeName: 'Site' }
@@ -351,7 +358,12 @@ describe('threads across a workspace link, on two hosts', () => {
     setLinkSource({ host: BOX, rows: () => [...allLinks(box.db), ...allLinks(mac.db)] })
     return { box, mac, job, code, project, row }
   }
-  afterEach(() => setLinkSource({ host: '', rows: () => [] }))
+  const realHome = process.env.HOME
+  beforeEach(() => void (process.env.HOME = root))
+  afterEach(() => {
+    process.env.HOME = realHome
+    setLinkSource({ host: '', rows: () => [] })
+  })
 
   it('a Work thread on the box starts a marked code thread in a linked workspace on the Mac, its message inside `link`', async () => {
     const { box, mac, job, code, project } = await linkedPair()

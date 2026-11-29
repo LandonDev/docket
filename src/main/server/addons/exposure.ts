@@ -1,3 +1,4 @@
+import { fencedSession } from '@shared/work/ids'
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import type { SessionMeta } from '@shared/events'
@@ -64,7 +65,7 @@ export class AddonExposure {
 
   /** Register the thread's add-on tools on its app server and keep them in step; a later attach for the same session replaces this one. The answer releases this attachment only. */
   attach(session: SessionMeta, instance: McpServerLike): () => void {
-    const a: Attachment = { sessionId: session.id, work: session.scope === 'work', instance, listed: new Map(), released: false }
+    const a: Attachment = { sessionId: session.id, work: fencedSession(session), instance, listed: new Map(), released: false }
     this.attached.set(session.id, a)
     this.sync(a)
     return () => {

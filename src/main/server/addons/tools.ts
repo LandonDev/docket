@@ -1,3 +1,4 @@
+import { fencedSession } from '@shared/work/ids'
 import {
   ADDON_LIST_BRIDGE_TAIL,
   ADDON_LIST_CLAUDE_TAIL,
@@ -197,7 +198,7 @@ export async function appAddonRemove(deps: AddonToolDeps, caller: SessionMeta, a
   const row = args.scope === 'global' ? deps.store.byName(null, args.name) : args.scope === 'workspace' ? local : (local ?? deps.store.byName(null, args.name))
   // A Work thread removes only what it can see: its own workspace's rows and the global ones marked for Work. A row
   // outside that is not there for it, whoever wrote it, and the check comes before the approval rule.
-  const hidden = !!row && caller.scope === 'work' && !visibleAddons(deps.store, workspaceId).some((v) => v.id === row.id)
+  const hidden = !!row && fencedSession(caller) && !visibleAddons(deps.store, workspaceId).some((v) => v.id === row.id)
   if (!row || hidden) return `refused: no add-on ${args.name} here; addon_list shows them`
   if (isLifeosRow(deps, row)) return LIFEOS_ROW_THREAD_REFUSAL
   const where = whereOf(deps, row.workspaceId)
@@ -260,7 +261,8 @@ export async function appAddonCall(
     return errorResult(`No add-on tool ${args.tool}; addon_find lists them`)
   }
   const input = args.arguments ?? {}
-  const work = caller.scope === 'work'
+  // A marked code thread's call is held to the same rule (fencedSession, docs/agents/workspace-links.md).
+  const work = fencedSession(caller)
   const by = { sessionId: caller.id, work }
   // A Work thread's call the catch will hold or refuse asks no card first: the hold is the stronger ask, and one ask is enough.
   const verdict = work ? (deps.host.verdict?.(hit.row.id, hit.tool.name, by) ?? 'run') : 'run'

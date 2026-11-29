@@ -1,3 +1,4 @@
+import { fencedSession } from '@shared/work/ids'
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
@@ -344,12 +345,13 @@ export interface ClaudeSkillRoot {
 }
 
 /** The owned root a thread's CLI runs under, made or refreshed now; null when unconfigured. A Work thread gets its scope's Work root. */
-export function claudeSkillRootFor(session: { workspaceId: string | null; projectId: string | null; cwd: string; scope?: 'code' | 'work' }): ClaudeSkillRoot | null {
+export function claudeSkillRootFor(session: { workspaceId: string | null; projectId: string | null; cwd: string; scope?: 'code' | 'work'; linkFrom?: { by: string } }): ClaudeSkillRoot | null {
   if (!configured) return null
   const workspaceId = configured.scopeOf(session)
   const pointer = configured.pointers.path('claude', workspaceId)
   const deps = { root: configured.root, scope: scopeKeyOf(workspaceId), pointer, log: configured.log }
-  if (session.scope === 'work') return { dir: ensureClaudeWorkRoot(deps), workspaceId, work: true }
+  // A marked code thread too (fencedSession): it runs inside Work's fence.
+  if (fencedSession(session)) return { dir: ensureClaudeWorkRoot(deps), workspaceId, work: true }
   return { dir: ensureClaudeRoot(deps), workspaceId }
 }
 

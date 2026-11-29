@@ -40,6 +40,7 @@ import { APP_TOOLS, appToolsMcp, computerMechanicsFor, releaseAppTools, withWork
 import { macToolsHooks, withMacTools } from '../macTools'
 import { computerHooks } from '../computer/mcp'
 import { mayUseFarDesktop } from '../work/scope'
+import { fencedSession } from '@shared/work/ids'
 import { WORK_STANDING_RULE } from '../work/preamble'
 import { harnessDeniedOf, narrowedToolRefusal } from '../work/narrowing'
 import { expandSlashRefs } from '../slash'
@@ -488,7 +489,7 @@ export function claudeSkillEnv(
 /** How long a turn waits for the CLI to re-read its skills before it goes on without them. */
 export const SKILL_RELOAD_MS = 10_000
 
-export function claudeExtraArgs(session: { model: string; context1m?: boolean; fast?: boolean; scope?: 'code' | 'work' }): Record<string, string> {
+export function claudeExtraArgs(session: { model: string; context1m?: boolean; fast?: boolean; scope?: 'code' | 'work'; linkFrom?: { by: string } }): Record<string, string> {
   return {
     'thinking-display': THINKING_DISPLAY,
     settings: JSON.stringify({
@@ -496,7 +497,7 @@ export function claudeExtraArgs(session: { model: string; context1m?: boolean; f
       autoCompactEnabled: !session.context1m,
       ...(session.context1m ? {} : { autoCompactWindow: AUTO_COMPACT_WINDOW }),
       // A Work thread never mounts the account's claude.ai connectors (fenceWorkOptions).
-      ...(session.scope === 'work' ? { disableClaudeAiConnectors: true } : {})
+      ...(session.scope === 'work' || session.linkFrom?.by === 'thread' ? { disableClaudeAiConnectors: true } : {})
     })
   }
 }
@@ -579,14 +580,15 @@ export function workToolRefusal(toolName: string, servers: Readonly<Record<strin
  */
 export function fenceWorkOptions(
   options: Options,
-  session: { scope?: 'code' | 'work' },
+  session: { scope?: 'code' | 'work'; linkFrom?: { by: string } },
   root: { work?: true } | null,
   /** Asked at each call: why the thread may not use another host's desktop right now (its workspace's setting may have changed since the spawn), or null. */
   farDesktop: (toolName: string) => string | null = () => null,
   /** Built-ins a pillar denies this thread alone, read at the spawn (narrowing.ts `harnessDeniedOf`). */
   denied: readonly string[] = []
 ): Options {
-  if (session.scope !== 'work') return options
+  // A marked code thread is fenced as a Work thread is (fencedSession, docs/agents/workspace-links.md).
+  if (!fencedSession(session)) return options
   const servers = { ...(options.mcpServers ?? {}) }
   // A narrowed thread (some pillar denies it anything) also keeps only the app tools narrowing.ts lists.
   const deniedHere = (toolName: string): string | null => (denied.includes(toolName) ? `${toolName} is not available in this thread.` : denied.length ? narrowedToolRefusal(toolName) : null)
@@ -1937,7 +1939,7 @@ export const claudeDriver: HarnessDriver = {
 
     // The Mac bridge's tools, when this thread (or its parent) may reach a Mac (macTools.ts).
     // A Work thread gets them only when its workspace may use that Mac (work/scope.ts).
-    if (session.scope !== 'work' || mayUseFarDesktop(session, macToolsHooks.current?.macPeerOf(session.id).macPeer ?? null)) withMacTools(options, session)
+    if (!fencedSession(session) || mayUseFarDesktop(session, macToolsHooks.current?.macPeerOf(session.id).macPeer ?? null)) withMacTools(options, session)
     // Work's tools, when the thread's scope has any (apptools.ts): none for a code thread, whose options stay as built.
     withWorkTools(options, session)
     // The fence around a Work thread, last: every server it mounts is in the options by now.
@@ -1959,7 +1961,7 @@ export const claudeDriver: HarnessDriver = {
     let cli: ChildProcess | null = null
     const own = gw?.url('claude')
     // A Work thread spawns cold: a process kept warm since an earlier start read the Work root before this one put it back.
-    const warmable = session.scope !== 'work' && !session.nativeId && !!gw && !!endpoint && !!own && (gw.status().owner || endpoint.startsWith(own))
+    const warmable = !fencedSession(session) && !session.nativeId && !!gw && !!endpoint && !!own && (gw.status().owner || endpoint.startsWith(own))
     options.spawnClaudeCodeProcess = (spawnOpts) => {
       state.mcpStartedAt = performance.now()
       const spawned = spawnOrAdoptClaude(
