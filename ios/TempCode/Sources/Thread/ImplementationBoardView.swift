@@ -47,16 +47,19 @@ struct ImplementationBoardView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if session?.status == .queued {
-                    GoalHeader(goal: goal(board), progress: nil, plan: plan)
+                    GoalHeader(goal: summary(board), progress: nil, plan: plan)
                     QueuedRow(words: session.map(StatusWords.queuedLine) ?? StripWords(title: "Queued"))
                 } else {
-                    GoalHeader(goal: goal(board), progress: board.progress, plan: plan)
+                    // With passes, the progress line sits under its own pass's heading, so the
+                    // bar and the pass beside it never count different things in one place.
+                    let progressRound = board.showsPasses ? board.rounds.lastIndex(where: { !$0.todos.isEmpty }) : nil
+                    GoalHeader(goal: summary(board), progress: board.showsPasses ? nil : board.progress, plan: plan)
                     ForEach(board.rounds.indices, id: \.self) { index in
                         let round = board.rounds[index]
                         // A landing that arrived in a round of its own (a "land it" follow-up,
                         // a Merge anyway from the desktop) still earns its rows.
                         if round.hasRow || !round.outcomes.isEmpty || (round.isCurrent && !board.hasTodos) {
-                            RoundSection(round: round, roundIndex: index, showsPass: board.showsPasses, running: running && round.isCurrent, choice: pick, client: client, sessionId: sessionId)
+                            RoundSection(round: round, roundIndex: index, showsPass: board.showsPasses, progress: index == progressRound ? round.progress : nil, running: running && round.isCurrent, choice: pick, client: client, sessionId: sessionId)
                         }
                     }
                     if let closing = board.closing {
@@ -88,6 +91,12 @@ struct ImplementationBoardView: View {
     private func goal(_ board: ImplementationBoard) -> String? {
         if let document, let heading = PlanDoc.heading(document) { return heading }
         return board.goal
+    }
+
+    /// The goal as the board's summary line, only when it adds to the thread's
+    /// title (the strip and the bar already say the title).
+    private func summary(_ board: ImplementationBoard) -> String? {
+        BoardSummary.line(goal(board), title: session?.title)
     }
 
     /// The proof's pick: the first row with a trace in the newest pass that
@@ -128,25 +137,35 @@ private struct GoalHeader: View {
                 if let goal {
                     Text(goal)
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Ink.muted)
                         .lineLimit(3)
                 }
                 if let plan {
                     PlanLine(plan: plan)
                 }
                 if let progress, progress.total > 0 {
-                    HStack(spacing: 10) {
-                        ProgressLine(progress: progress)
-                        Text(progress.label)
-                            .textStep(.stamp, tint: progress.complete ? Ink.foreground : nil)
-                            .numeric(progress.label)
-                            .layoutPriority(1)
-                    }
+                    ProgressRow(progress: progress)
                 }
             }
             .padding(.horizontal, Layout.textEdge)
             .padding(.top, 12)
             .padding(.bottom, 14)
+        }
+    }
+}
+
+/// The progress line and its count, one fraction of one pass's tasks: the
+/// bar's done share is the stamp's "2 of 5".
+private struct ProgressRow: View {
+    let progress: BoardProgress
+
+    var body: some View {
+        HStack(spacing: 10) {
+            ProgressLine(progress: progress)
+            Text(progress.label)
+                .textStep(.stamp, tint: progress.complete ? Ink.foreground : nil)
+                .numeric(progress.label)
+                .layoutPriority(1)
         }
     }
 }
@@ -231,6 +250,8 @@ private struct RoundSection: View {
     let round: RoundData
     let roundIndex: Int
     let showsPass: Bool
+    /// The progress line, on the pass it counts (with passes shown); nil elsewhere.
+    let progress: BoardProgress?
     let running: Bool
     @Binding var choice: TodoChoice
     let client: EnvironmentClient
@@ -245,7 +266,12 @@ private struct RoundSection: View {
         VStack(alignment: .leading, spacing: 0) {
             if showsPass && round.hasRow {
                 // The first request is the goal line above; later passes name theirs.
-                PassHeader(round: round, showsRequest: roundIndex > 0)
+                PassHeader(round: round, showsRequest: roundIndex > 0, showsCount: progress == nil)
+                if let progress, progress.total > 0 {
+                    ProgressRow(progress: progress)
+                        .padding(.horizontal, Layout.textEdge)
+                        .padding(.bottom, BoardMetrics.headingBelow)
+                }
             }
             if todos.isEmpty {
                 WorkCards(items: round.work, client: client, sessionId: sessionId)
@@ -301,11 +327,12 @@ private struct RoundSection: View {
 /// A pass's heading in the page's one heading step (`footnote` medium,
 /// muted, as "Changes" beside it), the request that opened it muted, and a
 /// settled pass's count trailing as a stamp. No band and no colour: the
-/// number names the pass. The current pass leaves its count to the
-/// progress line.
+/// number names the pass. A pass with the progress line under it leaves its
+/// count to the line.
 private struct PassHeader: View {
     let round: RoundData
     let showsRequest: Bool
+    let showsCount: Bool
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
@@ -317,7 +344,7 @@ private struct PassHeader: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 8)
-            if !round.isCurrent, !round.todos.isEmpty {
+            if showsCount, !round.todos.isEmpty {
                 Text("\(round.done)/\(round.todos.count)")
                     .textStep(.stamp)
             }

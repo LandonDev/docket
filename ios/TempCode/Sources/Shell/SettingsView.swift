@@ -36,7 +36,6 @@ struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
     @AppStorage("appearance") private var appearance = Appearance.system
-    @Environment(\.dynamicTypeSize) private var typeSize
     /// Where the switch sits while the permission prompt and the computers are
     /// asked; nil once they have answered and the registrar's word is true.
     @State private var pushPending: Bool?
@@ -50,13 +49,10 @@ struct SettingsView: View {
         List {
             Section {
                 NavigationLink(value: Route.hosts) {
-                    // The computer's name wraps under the title at accessibility sizes instead of truncating; with no
-                    // computer the line under the title says how to add one. The link draws its own chevron.
-                    if typeSize.isAccessibilitySize || clients.isEmpty {
-                        PageRow("Computers", detail: clients.isEmpty ? "Sign this phone in to a computer to see its threads here." : summary, value: clients.isEmpty ? summary : nil)
-                    } else {
-                        PageRow("Computers", value: summary)
-                    }
+                    // The value stays at the end while it fits and drops under the title by the kit's one rule, as
+                    // Away's does; with no computer the line under the title says how to add one. The link draws its
+                    // own chevron.
+                    PageRow("Computers", detail: clients.isEmpty ? "Sign this phone in to a computer to see its threads here." : nil, value: summary)
                 }
                 .monospacedDigit()
                 .accessibilityIdentifier("hosts-row")

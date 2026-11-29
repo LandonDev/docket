@@ -265,9 +265,8 @@ struct EditRow: View {
     var body: some View {
         NavigationLink(value: DiffRoute(sessionId: sessionId, card: card)) {
             HStack(spacing: 10) {
+                // The glyph bare in its 20 pt column: no box inside the card.
                 ZStack {
-                    RoundedRectangle.corner(TranscriptStyle.iconBoxRadius)
-                        .fill(TranscriptStyle.control)
                     if running {
                         ProgressView()
                             .controlSize(.mini)
@@ -407,7 +406,7 @@ private enum ApprovalDetail {
 
 /// An approval with its decided state, the desktop's `ApprovalControls`:
 /// undecided, what the agent wants to do in plain words with the command
-/// in a mono well, then Allow and Deny (`ApprovalActions`, the steering
+/// in the row code step on the card's own ground, then Allow and Deny (`ApprovalActions`, the steering
 /// thread's), or Run now and Skip for a computer step held for the Mac
 /// (`CardDecision` by the request's `choices`); decided, the one-line verdict.
 struct ApprovalCard: View {
@@ -439,15 +438,13 @@ struct ApprovalCard: View {
                 case .shell(let doing, let command)?:
                     Text(doing)
                         .textStep(.meta)
+                    // The command in the row code step on the card's own ground: no well inside the card.
                     Text(command)
                         .transcriptType(TranscriptType.rowCode)
                         .foregroundStyle(.secondary)
                         .lineLimit(decided == nil ? 8 : 2)
                         .textSelection(.enabled)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 6)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(TranscriptStyle.control, in: .rowCorner)
                 case .file(let path, let added, let more)?:
                     Text("Write \(path)")
                         .textStep(.meta)
@@ -456,10 +453,7 @@ struct ApprovalCard: View {
                             .transcriptType(TranscriptType.rowCode)
                             .foregroundStyle(.secondary)
                             .lineLimit(11)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 6)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(TranscriptStyle.control, in: .rowCorner)
                     }
                 case .fields(let entries)?:
                     Text(approval.request.title ?? approval.request.toolName)

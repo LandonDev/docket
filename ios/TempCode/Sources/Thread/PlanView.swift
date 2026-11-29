@@ -337,33 +337,35 @@ private struct PlanListView: View {
     }
 }
 
-/// A pipe table one step down from body, as wide as its content and
-/// scrolling sideways inside the page's 16 pt edges: the header medium and muted over a hairline,
-/// a dimmer hairline between rows, none under the last, no vertical rules,
-/// the first column on the text edge. Each cell fills its column and draws
-/// the rule under itself, so the rules run exactly the table's width.
+/// A pipe table one step down from body, the transcript's table: a frame of
+/// `card` with a hairline at the 8 pt corner, as wide as the page's 16 pt
+/// edges allow, its cells wrapping inside it with 12 pt of padding. The
+/// header is medium and muted over a hairline, a hairline between rows,
+/// none under the last, no vertical rules. Each cell fills its column and
+/// draws the rule under itself, so the rules run the table's whole width.
 private struct PlanTableView: View {
     let table: PlanTable
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
-                GridRow {
-                    ForEach(Array(table.header.enumerated()), id: \.offset) { column, cell in
-                        PlanCell(text: cell, alignment: table.alignments[column], header: true, first: column == 0, rule: 1)
-                    }
+        let shape = RoundedRectangle.corner(TranscriptMetrics.bodyRadius)
+        Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
+            GridRow {
+                ForEach(Array(table.header.enumerated()), id: \.offset) { column, cell in
+                    PlanCell(text: cell, alignment: table.alignments[column], header: true, ruled: !table.rows.isEmpty)
                 }
-                ForEach(Array(table.rows.enumerated()), id: \.offset) { row, cells in
-                    GridRow {
-                        ForEach(Array(cells.enumerated()), id: \.offset) { column, cell in
-                            PlanCell(text: cell, alignment: table.alignments[column], header: false, first: column == 0, rule: row < table.rows.count - 1 ? 0.6 : 0)
-                        }
+            }
+            ForEach(Array(table.rows.enumerated()), id: \.offset) { row, cells in
+                GridRow {
+                    ForEach(Array(cells.enumerated()), id: \.offset) { column, cell in
+                        PlanCell(text: cell, alignment: table.alignments[column], header: false, ruled: row < table.rows.count - 1)
                     }
                 }
             }
         }
-        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-        // The table scrolls inside the page's measure: its rules never touch the screen's edge.
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Surface.card, in: shape)
+        .hairlineBorder(shape, color: Edge.border)
+        .clipShape(shape)
         .padding(.vertical, 2)
     }
 }
@@ -374,30 +376,25 @@ private struct PlanCell: View {
     let text: AttributedString
     let alignment: PlanTable.Alignment
     let header: Bool
-    let first: Bool
-    /// The opacity of the hairline under this cell; 0 for none.
-    let rule: Double
+    /// A hairline under this cell.
+    let ruled: Bool
 
     var body: some View {
         let horizontal: HorizontalAlignment = alignment == .center ? .center : alignment == .trailing ? .trailing : .leading
-        // A horizontal scroll view proposes no width: a short cell takes
-        // its own, a long one wraps at the cell width.
-        let long = text.characters.count > PlanType.cellWrapAfter
         Text(text.inlineStyled(typeSize))
             .font(header ? PlanType.table.weight(.medium) : PlanType.table)
             .foregroundStyle(header ? Ink.muted : Ink.foreground)
             .monospacedDigit()
             .multilineTextAlignment(alignment == .center ? .center : alignment == .trailing ? .trailing : .leading)
-            .fixedSize(horizontal: !long, vertical: true)
-            .frame(width: long ? PlanType.cellWrap : nil, alignment: Alignment(horizontal: horizontal, vertical: .center))
+            // Wraps inside its column; never wider than the page.
+            .fixedSize(horizontal: false, vertical: true)
             .padding(.vertical, 8)
-            .padding(.leading, first ? 0 : 16)
-            .padding(.trailing, 16)
+            .padding(.horizontal, PlanType.cellPadding)
             // The cell fills its column and its row, so the rule under it
             // meets its neighbours' and runs the whole column wide.
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: Alignment(horizontal: horizontal, vertical: .top))
             .overlay(alignment: .bottom) {
-                if rule > 0 { Hairline().opacity(rule) }
+                if ruled { Hairline() }
             }
             .gridColumnAlignment(horizontal)
     }

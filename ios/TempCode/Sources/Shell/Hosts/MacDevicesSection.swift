@@ -153,7 +153,7 @@ struct DeviceRow: View {
     }
 
     private var content: some View {
-        HStack(spacing: Layout.rowGap) {
+        HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
             MarkColumn(key: busy) {
                 if busy {
                     ProgressView().controlSize(.mini)
@@ -161,6 +161,8 @@ struct DeviceRow: View {
                     DeviceDot(tone: state.tone)
                 }
             }
+            // The mark sits on the name's line, however many lines the row wraps to.
+            .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
             // The holder trails on the row's one line while everything fits whole; when it would be cut (a long
             // thread title, a narrow phone, large text) it goes under the state and wraps. Nothing is cut mid-word
             // (the council's round 2).
@@ -181,7 +183,8 @@ struct DeviceRow: View {
     }
 
     /// The name and the state with its platform as one phrase, "Booted, 13% CPU, iOS 26.0" (`DeviceState.spoken`);
-    /// stacked, the holder under them, every line free to wrap. A device nothing holds ends with nothing: no dash
+    /// stacked, the holder under them, each line wrapping to at most three lines with the state word first (the
+    /// phrase leads with it). A device nothing holds ends with nothing: no dash
     /// that reads as a minus (the council's round 3).
     private func facts(stacked: Bool) -> some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -191,7 +194,7 @@ struct DeviceRow: View {
             Text(state.spoken)
                 .textStep(.meta)
                 .numeric(state.spoken)
-                .lineLimit(stacked ? nil : 1)
+                .lineLimit(stacked ? 3 : 1)
             if stacked, holder != nil { holderText }
         }
         .fixedSize(horizontal: !stacked, vertical: stacked)
@@ -201,6 +204,7 @@ struct DeviceRow: View {
     private var holderText: some View {
         Text(holder.map(DeviceWords.holder) ?? "")
             .textStep(.meta)
+            .lineLimit(3)
             .fixedSize(horizontal: false, vertical: true)
     }
 }

@@ -8,7 +8,8 @@ extension HostTone {
         switch self {
         case .fresh: Tint.success
         case .stale: Tint.success.opacity(0.5)
-        case .busy: Tint.warning
+        // Connecting, reconnecting, suspended: the link comes back on its own, so the dot is quiet. Amber means he is needed.
+        case .busy: Tint.quiet
         case .away: Ink.faint
         case .refused: Tint.destructive
         case .locked: Tint.quiet

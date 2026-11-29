@@ -18,9 +18,8 @@ enum TranscriptStyle {
     static let imageOutline = Edge.border
     /// The desktop's 8 pt frame: a code block, a table, a lone row's body, an edit card.
     static let blockRadius = TranscriptMetrics.bodyRadius
-    /// The icon box in an edit card: 20 pt square, 6 pt radius.
+    /// The glyph's column in an edit card: 20 pt square, the glyph bare in it.
     static let iconBox: CGFloat = 20
-    static let iconBoxRadius = Radius.inner
 }
 
 /// A row-height chip inside a line, a bubble or a card (the desktop's composer chip on

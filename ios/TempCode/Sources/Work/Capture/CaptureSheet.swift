@@ -165,7 +165,7 @@ struct CaptureSheet: View {
             ForEach(picks) { pick in
                 PickRow(pick: pick)
                     .tcRow(.ruled)
-                    .swipeActions { Button("Remove", icon: .minusCircle, role: .destructive) { picks.removeAll { $0.id == pick.id } } }
+                    .swipeActions { Button("Remove", icon: .minusCircle, role: .destructive) { picks.removeAll { $0.id == pick.id } }.tcSwipe(.destructive) }
             }
             if reading > 0 {
                 ProgressView().frame(maxWidth: .infinity).tcRow()

@@ -40,8 +40,10 @@ struct ProjectCardView: View {
                     }
                 }
                 .padding(.top, linesGap)
-                // The card's own host: a line names its host only when it is another.
-                .environment(\.cardHost, card.project.environmentId)
+                // The host most of the card's lines run on: a line names its host only when it is another, so a
+                // card whose lines all share one host names none.
+                .environment(\.cardHost, ProjectCardHosts.common(card.lines.flatMap(\.cardThreads).map(\.environmentId),
+                                                                  lead: card.project.environmentId))
             }
             if card.hidden > 0 {
                 // Past one page the project's strip holds the rest.
@@ -163,13 +165,13 @@ private struct CardLineView: View {
             open(t, seq: cue?.seq) {
                 CardThreadLine(thread: t, mark: .waiting)
                 // The ring says he is needed; the cue under it is muted, so the state is said once.
-                if let subline = ProjectCards.subline(cue: cue, thread: t) { CardSubline(text: subline) }
+                if let subline = reason(t, kind: .waiting) { CardSubline(text: subline) }
             }
         case .failed(let t):
             open(t, seq: cue?.seq) {
                 CardThreadLine(thread: t, mark: .failed)
                 // The ring says it failed; the summary under it is muted, so the card never reads as an alarm.
-                if let subline = ProjectCards.subline(cue: cue, thread: t) { CardSubline(text: subline) }
+                if let subline = reason(t, kind: .error) { CardSubline(text: subline) }
             }
         case .working(let t):
             open(t) {
@@ -194,6 +196,15 @@ private struct CardLineView: View {
         case .master(let block):
             CardMasterBlock(block: block, open: { thread in open(thread) })
         }
+    }
+
+    /// The line under a needs-you or failed line: the reason (the approval's or question's words, the error,
+    /// the notes' State line), never the state again. A cue with no reason ("Waiting for you", "Failed")
+    /// only repeats what the ring says, so it gives way to the thread's own detail, else to nothing.
+    private func reason(_ thread: CardThread, kind: NeedsYouItem.Kind) -> String? {
+        let stateOnly = HomeModel.line(for: kind, rows: [])
+        let cueReason = cue.flatMap { $0.text == stateOnly ? nil : $0 }
+        return ProjectCards.subline(cue: cueReason, thread: thread)
     }
 
     private func open(_ thread: CardThread, seq: Int? = nil) {
@@ -284,23 +295,50 @@ private struct CardThreadLine<Trailing: View>: View {
     /// Scaled with the mark and glyph columns, so the title sits on `CardMetrics.textEdge` at every size.
     @ScaledMetric(relativeTo: .caption) private var gap = CardMetrics.glyphGap
     @Environment(\.cardHost) private var cardHost
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(spacing: gap) {
+        // At accessibility sizes the title wraps to three lines and the host and the trailing fact move under
+        // it, so no word is cut to a fragment; the mark and the type glyph stay on its first line.
+        let large = typeSize.isAccessibilitySize
+        HStack(alignment: large ? .top : .center, spacing: gap) {
             CardMark(state: mark, still: still)
+                .frame(height: large ? height : nil)
             CardTypeGlyph(type: thread.meta.threadType)
-            Text(thread.title)
-                .transcriptType(TranscriptType.detail, weight: unread ? .medium : .regular)
-                .foregroundStyle(unread ? .primary : .secondary)
-                .lineLimit(1)
+                .frame(height: large ? height : nil)
+            if large {
+                VStack(alignment: .leading, spacing: 0) {
+                    title
+                    HStack(spacing: gap) {
+                        host
+                        trailing()
+                    }
+                }
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if thread.environmentId != cardHost {
-                HostGlyph(environmentId: thread.environmentId)
+            } else {
+                title
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                host
+                trailing()
             }
-            trailing()
         }
         .frame(minHeight: height)
         .accessibilityElement(children: .combine)
+    }
+
+    private var title: some View {
+        Text(thread.title)
+            .transcriptType(TranscriptType.detail, weight: unread ? .medium : .regular)
+            .foregroundStyle(unread ? .primary : .secondary)
+            .lineLimit(typeSize.isAccessibilitySize ? CardMetrics.wrapLines : 1)
+            .fixedSize(horizontal: false, vertical: typeSize.isAccessibilitySize)
+    }
+
+    @ViewBuilder
+    private var host: some View {
+        if thread.environmentId != cardHost {
+            HostGlyph(environmentId: thread.environmentId)
+        }
     }
 }
 
@@ -397,12 +435,15 @@ private struct CardSubline: View {
     var tint: Color?
     @ScaledMetric(relativeTo: .caption) private var edge = CardMetrics.textEdge
     @ScaledMetric(relativeTo: .caption) private var height = CardMetrics.subline
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        // The reason wraps at accessibility sizes rather than lose its words.
         Text(text)
             .transcriptType(TranscriptType.detail)
             .foregroundStyle(tint.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.secondary))
-            .lineLimit(1)
+            .lineLimit(typeSize.isAccessibilitySize ? CardMetrics.wrapLines : 1)
+            .fixedSize(horizontal: false, vertical: typeSize.isAccessibilitySize)
             .padding(.leading, edge)
             .frame(minHeight: height, alignment: .leading)
     }
@@ -545,4 +586,32 @@ private struct CardCountLine: View {
 extension EnvironmentValues {
     /// The host a project card belongs to (its lead copy), read by its lines.
     @Entry var cardHost: String? = nil
+}
+
+extension CardMetrics {
+    /// How far a line's title or reason wraps at accessibility sizes.
+    static let wrapLines = 3
+}
+
+extension ProjectCardLine {
+    /// Every thread the line draws: its own, or a master's and its batch's.
+    var cardThreads: [CardThread] {
+        switch self {
+        case .needsYou(let thread), .failed(let thread), .working(let thread), .paused(let thread), .unread(let thread): [thread]
+        case .master(let block): [block.master] + block.lines.map(\.thread)
+        }
+    }
+}
+
+/// Which host a project card leaves unnamed: the one most of its lines run on
+/// (the card's lead copy on a tie). A line on any other host shows its host's
+/// glyph; a card whose lines all share one host shows none.
+enum ProjectCardHosts {
+    static func common(_ hosts: [String], lead: String) -> String {
+        var counts: [String: Int] = [:]
+        for host in hosts { counts[host, default: 0] += 1 }
+        guard let most = counts.values.max() else { return lead }
+        if counts[lead] == most { return lead }
+        return hosts.first { counts[$0] == most } ?? lead
+    }
 }

@@ -45,7 +45,10 @@ struct ThreadStripView: View {
             VStack(spacing: 0) {
                 HStack(spacing: 0) {
                     if !strip.leadsWithNewThread {
+                        // The scroller ends 8 pt before the fixed buttons, and its 16 pt fade (`EdgeFade`) runs out
+                        // there: a neighbouring chip fades into the ground instead of being cut against a button.
                         chipRow(strip.live, onShelf: false, scopeKey: summary.key)
+                            .padding(.trailing, Layout.textEdge / 2)
                     }
                     newThread(words: strip.leadsWithNewThread, lead: summary.lead)
                     // Split, the shelf is its own row, so the menu holds the archive alone; it stays, or the
@@ -307,6 +310,7 @@ private struct StripChipView: View {
 }
 
 /// The desktop's faded overflow: 16 pt of fade at both edges of the scroller.
+/// A mask, so no chip draws a layer of its own; what it fades out shows the strip's ground.
 private struct EdgeFade: View {
     var body: some View {
         HStack(spacing: 0) {

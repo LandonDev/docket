@@ -267,8 +267,8 @@ private struct AngleSection: View {
             if let query = group.query {
                 QueryRow(query: query)
             }
-            ForEach(Array(group.sources.enumerated()), id: \.element.id) { offset, source in
-                SourceRowView(source: source, divided: offset > 0, onOpen: onOpen)
+            ForEach(Array(group.sources.enumerated()), id: \.element.id) { _, source in
+                SourceRowView(source: source, onOpen: onOpen)
                     .transition(animated ? Motion.appear(reduced: reduceMotion) : .identity)
             }
         }
@@ -313,16 +313,14 @@ private struct QueryRow: View {
     }
 }
 
-/// One source, as a reading-list row: the site's icon in a 1 px outline,
-/// the title, the domain dim, the claim it supports in one line. Tap opens
+/// One source, as a bare row on the 16 pt edges (no rules between rows, as
+/// every list of navigation): the site's icon in a 1 px outline, the title,
+/// the domain muted, the claim it supports in one line. Tap opens
 /// the page in the app; hold for the link.
 private struct SourceRowView: View {
     let source: SourceRow
-    /// A hairline above, inset to the text edge, between consecutive sources.
-    let divided: Bool
     let onOpen: (WebPage) -> Void
     @Environment(\.openURL) private var openURL
-    @ScaledMetric(relativeTo: .subheadline) private var icon: CGFloat = Layout.glyphWidth
 
     var body: some View {
         let host = ResearchBoard.host(of: source.url)
@@ -354,11 +352,6 @@ private struct SourceRowView: View {
             .padding(.vertical, 8)
             .frame(minHeight: Layout.rowHeight)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .overlay(alignment: .top) {
-                if divided {
-                    Hairline(inset: Layout.textEdge + icon + Layout.rowGap)
-                }
-            }
         }
         .buttonStyle(.pressable)
         .disabled(url == nil)

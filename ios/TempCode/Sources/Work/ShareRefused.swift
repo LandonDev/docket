@@ -94,7 +94,7 @@ struct ShareRefusedSection: View {
                     .padding(.vertical, Layout.rowVertical)
                     .frame(minHeight: Layout.rowHeight)
                     .swipeActions(edge: .trailing) {
-                        Button("Discard", icon: .trash, role: .destructive) { refused.discard(item) }
+                        Button("Discard", icon: .trash, role: .destructive) { refused.discard(item) }.tcSwipe(.destructive)
                     }
                     .tcRow()
                 }

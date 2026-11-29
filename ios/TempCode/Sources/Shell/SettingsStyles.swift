@@ -14,13 +14,15 @@ struct InlineFieldError: View {
     let message: String
 
     var body: some View {
-        Label {
+        // The glyph sits on the first line, a glyph gap from the words, however many lines they wrap to.
+        HStack(alignment: .firstTextBaseline, spacing: ButtonMetrics.glyphGap) {
+            Glyph(.exclamationmarkCircle, size: .small)
             Text(message)
                 .font(.footnote)
-        } icon: {
-            Glyph(.exclamationmarkCircle, size: .small)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .foregroundStyle(Tint.destructive)
+        .accessibilityElement(children: .combine)
         .accessibilityIdentifier("field-error")
     }
 }

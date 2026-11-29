@@ -133,7 +133,7 @@ struct MoneyScreen: View {
         )
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             if !reading, work.may(.moneyDrop) {
-                Button("Discard", role: .destructive) { Task { await drop(item) } }
+                Button("Discard", role: .destructive) { Task { await drop(item) } }.tcSwipe(.destructive)
             }
         }
         .contextMenu {

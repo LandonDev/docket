@@ -213,6 +213,8 @@ struct WorkspaceEntryRow: View {
     /// What tells this row from a same-named one (`HomeSections.nameHints`): a computer's name or a folder.
     var hint: String? = nil
     @ScaledMetric(relativeTo: .subheadline) private var icon: CGFloat = Layout.glyphWidth
+    /// At accessibility sizes the name and its hint wrap rather than lose words.
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         Button { navigator.open(.workspace(key: entry.id)) } label: {
@@ -224,11 +226,11 @@ struct WorkspaceEntryRow: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(name)
                         .textStep(.title, weight: loud ? .medium : .regular, tint: offline ? Ink.muted : nil)
-                        .lineLimit(1)
+                        .lineLimit(typeSize.isAccessibilitySize ? CardMetrics.wrapLines : 1)
                     if let hint {
                         Text(hint)
                             .textStep(.meta)
-                            .lineLimit(1)
+                            .lineLimit(typeSize.isAccessibilitySize ? CardMetrics.wrapLines : 1)
                             .truncationMode(.head)
                     }
                     if case .busy(let running)? = entry.status {
@@ -344,6 +346,7 @@ private struct HostFootRow: View {
     let client: EnvironmentClient
     let slots: HomeSlots
     @ScaledMetric(relativeTo: .subheadline) private var glyph: CGFloat = Layout.glyphWidth
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         Group {
@@ -366,7 +369,7 @@ private struct HostFootRow: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(client.environment.name)
                     .textStep(.title, tint: HomeHostDot.quiet(client) ? Ink.muted : nil)
-                    .lineLimit(1)
+                    .lineLimit(typeSize.isAccessibilitySize ? CardMetrics.wrapLines : 1)
                 slots.hostSubline?(client)
             }
             Spacer(minLength: Layout.rowGap)
@@ -396,11 +399,12 @@ struct NoHostsView: View {
     }
 }
 
-/// A computer's link dot on Home: the host tone (`HostTone`), but a locked
-/// screen is the quiet dot. A locked Mac the box relays still answers every
-/// call the phone makes (`RelayState`), so it is not waiting on him and
-/// takes no amber, which means he is needed.
-private struct HomeHostDot: View {
+/// A computer's link dot on Home and its notice: the host tone (`HostTone`),
+/// but amber only where he is needed, which a link coming back is not. While
+/// it connects or reconnects the dot is muted; a locked screen is the faint
+/// quiet dot (a locked Mac the box relays still answers every call the phone
+/// makes, `RelayState`).
+struct HomeHostDot: View {
     let client: EnvironmentClient
 
     /// Away, asleep or out of reach: the row reads quiet.
@@ -411,10 +415,19 @@ private struct HomeHostDot: View {
         }
     }
 
+    /// The tone's colour with the quiet states quiet.
+    static func color(_ tone: HostTone) -> Color {
+        switch tone {
+        case .busy: Ink.muted
+        case .locked: Ink.faint
+        default: tone.color
+        }
+    }
+
     var body: some View {
         let tone = HostTone(client.status, relay: client.relayState)
         Circle()
-            .fill(tone == .locked ? Ink.faint : tone.color)
+            .fill(Self.color(tone))
             .frame(width: Layout.dotSize, height: Layout.dotSize)
             .accessibilityLabel(ConnectionWord.text(for: client.status))
     }

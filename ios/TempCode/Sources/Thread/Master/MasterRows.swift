@@ -126,10 +126,17 @@ private struct MasterRowLabel: View {
                     }
                     modelMark
                 } else if !quiet {
-                    HStack(spacing: 8) {
-                        ActivityLine(line: what?.line ?? Fleet.Line("", tone: .muted), live: live)
-                        Spacer(minLength: 8)
-                        modelMark
+                    // The reason has the line; the model takes the next one when it would cut it.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) {
+                            activity
+                            Spacer(minLength: 8)
+                            modelMark
+                        }
+                        VStack(alignment: .leading, spacing: 3) {
+                            activity
+                            modelMark
+                        }
                     }
                 }
                 if let agents {
@@ -159,15 +166,26 @@ private struct MasterRowLabel: View {
                 }
             }
         } else {
-            // No type word: the type glyph beside the title already says it.
-            HStack(alignment: .firstTextBaseline, spacing: Layout.tagGap) {
-                title.lineLimit(1)
-                Spacer(minLength: 8)
-                if quiet {
-                    modelMark
+            // No type word: the type glyph beside the title already says it. A quiet row's
+            // model sits beside the title while both fit, else on the line under it.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: Layout.tagGap) {
+                    title.lineLimit(1)
+                    Spacer(minLength: 8)
+                    if quiet {
+                        modelMark
+                    }
+                    tallyButton
                 }
-                if let tally {
-                    TallyButton(tally: tally, foldable: foldable, open: open, action: onToggle)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(alignment: .firstTextBaseline, spacing: Layout.tagGap) {
+                        title.lineLimit(2)
+                        Spacer(minLength: 8)
+                        tallyButton
+                    }
+                    if quiet {
+                        modelMark
+                    }
                 }
             }
         }
@@ -176,6 +194,17 @@ private struct MasterRowLabel: View {
     private var title: some View {
         Text(row.title.isEmpty ? "Untitled" : row.title)
             .textStep(.title, weight: weight, tint: dim || offline ? Ink.muted : Ink.foreground)
+    }
+
+    @ViewBuilder
+    private var tallyButton: some View {
+        if let tally {
+            TallyButton(tally: tally, foldable: foldable, open: open, action: onToggle)
+        }
+    }
+
+    private var activity: some View {
+        ActivityLine(line: what?.line ?? Fleet.Line("", tone: .muted), live: live)
     }
 
     private var modelMark: some View {
@@ -356,7 +385,7 @@ private struct TaskList: View {
 
     private func style(_ todo: TodoItem) -> Color {
         switch todo.status {
-        case .completed: Ink.faint
+        case .completed: Ink.muted
         case .inProgress where !dim: Ink.foreground
         default: Ink.muted
         }

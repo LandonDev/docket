@@ -176,20 +176,24 @@ struct AgentStatusMark: View {
 /// Role, model and effort, plus the worktree when the agent
 /// has one and the host when it is not the root's: one dim line in groups
 /// 8 pt apart, each led by its own glyph, all in the meta step's muted
-/// ink. No dots between them.
+/// ink. No dots between them. At an accessibility size the effort drops
+/// and the groups wrap whole onto the next line rather than cut a word.
 struct AgentMetaLine: View {
     let agent: SessionMeta
     var branch: String?
     /// The agent's host, drawn as its glyph; the caller passes it only when it is not the thread's own host.
     var environmentId: String?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(spacing: 8) {
+        let large = typeSize.isAccessibilitySize
+        let layout = large ? AnyLayout(FlowLayout(spacing: 8, lineSpacing: 2)) : AnyLayout(HStackLayout(spacing: 8))
+        layout {
             // The role and the model: the model's name already says its provider.
             HStack(spacing: 4) {
                 MetaGlyph(agent.agentType.icon, label: agent.agentType.label)
                 Text(ModelName.short(agent.model))
-                if !agent.reasoning.rawValue.isEmpty {
+                if !agent.reasoning.rawValue.isEmpty, !large {
                     Text(agent.reasoning.label)
                 }
             }
@@ -197,6 +201,7 @@ struct AgentMetaLine: View {
                 HStack(spacing: 3) {
                     MetaGlyph(.arrowTriangleBranch, label: "Worktree")
                     Text(branch)
+                        .lineLimit(large ? 2 : 1)
                 }
             }
             if let environmentId {
@@ -215,11 +220,12 @@ struct AgentMetaLine: View {
 /// up"; empty and settled takes the same room. `override` (a remote host's
 /// transport line) wins over the agent's own line. A line with a detail is
 /// the state's word, medium in its tone, then the detail, regular and
-/// muted: two texts that swap together.
+/// muted: one text, so at an accessibility size it wraps as a sentence.
 struct ActivityLine: View {
     let line: Fleet.Line
     let live: Bool
     var override: String?
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var overridden: String? {
@@ -257,16 +263,15 @@ struct ActivityLine: View {
                 .font(TextStep.meta.font)
                 .hidden()
             if !shown.isEmpty {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(shown)
-                        .italic(starting)
-                        .font(TextStep.meta.font.weight(detail == nil ? .regular : .medium))
-                        .foregroundStyle(tone)
-                        .layoutPriority(1)
+                let word = Text(shown)
+                    .italic(starting)
+                    .font(TextStep.meta.font.weight(detail == nil ? .regular : .medium))
+                    .foregroundStyle(tone)
+                Group {
                     if let detail {
-                        Text(detail)
-                            .font(TextStep.meta.font)
-                            .foregroundStyle(Ink.muted)
+                        Text("\(word) \(Text(detail).font(TextStep.meta.font).foregroundStyle(Ink.muted))")
+                    } else {
+                        word
                     }
                 }
                 .id(key)
@@ -275,7 +280,8 @@ struct ActivityLine: View {
                 .accessibilityLabel(detail.map { StatusDetail.plain(word: shown, detail: $0) } ?? shown)
             }
         }
-        .lineLimit(1)
+        // The reason wraps at an accessibility size rather than lose its words.
+        .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
         .animation(Motion.crossFade, value: key)
         .accessibilityHidden(shown.isEmpty)
     }
@@ -283,7 +289,7 @@ struct ActivityLine: View {
 
 /// The diff, the tasks and the context reading, quiet and tabular (the
 /// desktop's AgentStatsLine): groups 8 pt apart, the tasks and the context
-/// each led by their glyph; the context reading turns warning at 85 %.
+/// each led by their glyph; the context reading stays muted (a fact, not a call for him).
 struct AgentStatsLine: View {
     let stats: Fleet.Stats
 
@@ -302,9 +308,10 @@ struct AgentStatsLine: View {
             }
             if let pct = stats.contextPercent {
                 HStack(spacing: 3) {
-                    MetaGlyph(.gaugeWithDotsNeedle33percent, tint: pct >= 85 ? Tint.warning : nil, label: "Context")
+                    // A full context is a fact, not a call for him: the reading stays muted.
+                    MetaGlyph(.gaugeWithDotsNeedle33percent, label: "Context")
                     Text("\(pct)%")
-                        .foregroundStyle(pct >= 85 ? Tint.warningText : Ink.muted)
+                        .foregroundStyle(Ink.muted)
                 }
             }
         }
@@ -358,6 +365,8 @@ struct AgentRow: View {
     var parentCwd: String?
     var hostLine: String?
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     var body: some View {
         let meta = agent.meta
         let child = client.threads[meta.id]
@@ -373,19 +382,18 @@ struct AgentRow: View {
                 AgentStatusMark(status: meta.status, weight: emphasized ? .medium : .regular)
                     .padding(.top, 2)
                 VStack(alignment: .leading, spacing: 3) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(meta.title.isEmpty ? "Subagent" : meta.title)
-                            .font(TextStep.title.font.weight(emphasized ? .medium : .regular))
-                            .foregroundStyle(emphasized ? Ink.foreground : Ink.muted)
-                            .lineLimit(1)
-                        Spacer(minLength: 8)
-                        if live, !away {
-                            Tick(every: 1) { tick in
-                                AgentFigures(elapsedMs: Fleet.elapsedMs(meta, now: Int(tick.timeIntervalSince1970 * 1000)), cost: cost)
-                            }
-                        } else {
-                            // Settled, or a host that is away: the clock stands at what the host last said.
-                            AgentFigures(elapsedMs: Fleet.elapsedMs(meta, now: away ? meta.updatedAt : Int(Date.now.timeIntervalSince1970 * 1000)), cost: cost)
+                    let title = Text(meta.title.isEmpty ? "Subagent" : meta.title)
+                        .font(TextStep.title.font.weight(emphasized ? .medium : .regular))
+                        .foregroundStyle(emphasized ? Ink.foreground : Ink.muted)
+                    if typeSize.isAccessibilitySize {
+                        // The title wraps whole; the figures take the line under it.
+                        title.lineLimit(3)
+                        figures(meta, live: live, away: away, cost: cost)
+                    } else {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            title.lineLimit(1)
+                            Spacer(minLength: 8)
+                            figures(meta, live: live, away: away, cost: cost)
                         }
                     }
                     AgentMetaLine(agent: meta, branch: Fleet.branch(cwd: meta.cwd, parentCwd: parentCwd), environmentId: agent.remote ? agent.environmentId : nil)
@@ -410,6 +418,18 @@ struct AgentRow: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityHint("Opens the agent")
+    }
+
+    @ViewBuilder
+    private func figures(_ meta: SessionMeta, live: Bool, away: Bool, cost: Double?) -> some View {
+        if live, !away {
+            Tick(every: 1) { tick in
+                AgentFigures(elapsedMs: Fleet.elapsedMs(meta, now: Int(tick.timeIntervalSince1970 * 1000)), cost: cost)
+            }
+        } else {
+            // Settled, or a host that is away: the clock stands at what the host last said.
+            AgentFigures(elapsedMs: Fleet.elapsedMs(meta, now: away ? meta.updatedAt : Int(Date.now.timeIntervalSince1970 * 1000)), cost: cost)
+        }
     }
 }
 

@@ -134,7 +134,8 @@ extension View {
 /// Liquid Glass tab bar draws its own pill and ignores the image, turn
 /// `indicator` off: the proxy then sets only the chosen tab's ink.
 enum TabBarLook {
-    static let indicator = true
+    // Off: the glass tab bar draws its own pill and ignores the image (batch 3 shot the system's pill, unchanged).
+    static let indicator = false
     /// The pill's side before it stretches, and its corner: a capsule.
     static let pillSide: CGFloat = 32
 

@@ -203,7 +203,7 @@ struct FolderScreen: View {
             .contextMenu { menu(entry) }
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                 if offers(.trash, entry) {
-                    Button("Delete", icon: .trash, role: .destructive) { trash(entry) }
+                    Button("Delete", icon: .trash, role: .destructive) { trash(entry) }.tcSwipe(.destructive)
                 } else if place?.kind == .trash, client.work.may(.filesRestore) {
                     Button("Put Back", icon: .arrowUturnBackward) { putBack(entry) }.tcSwipe()
                 }

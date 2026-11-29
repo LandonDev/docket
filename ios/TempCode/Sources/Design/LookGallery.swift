@@ -120,13 +120,13 @@ private struct SystemPage: View {
             }
             Section {
                 // The system's own buttons under the neutral tint, beside the kit's, for the proof to compare.
-                HStack(spacing: Layout.rowGap) {
+                TCButtonRow {
                     Button("Prominent") {}.foregroundStyle(Tint.primaryInk).buttonStyle(.borderedProminent)
                     Button("Bordered") {}.buttonStyle(.bordered)
                     Button("Kit") {}.tcButton(.primary, size: .small)
                 }
                 .tcRow()
-                HStack(spacing: Layout.rowGap) {
+                TCButtonRow {
                     Button("Glass") {}.buttonStyle(.glass)
                     Button("Prominent") {}.foregroundStyle(Tint.primaryInk).buttonStyle(.glassProminent)
                     Button("Kit") {}.tcButton(.floating(.primary), size: .small)
@@ -173,12 +173,12 @@ private struct ButtonsPage: View {
                 ForEach(kinds.indices, id: \.self) { i in
                     let kind = kinds[i].0
                     let words = kinds[i].1
-                    HStack(spacing: Layout.rowGap) {
+                    TCButtonRow {
                         Button(words) {}.tcButton(kind)
                         TCButtonBody(kind: kind, pressed: true) { Text(words) }
                         Button(words) {}.tcButton(kind).disabled(true)
                     }
-                    HStack(spacing: Layout.rowGap) {
+                    TCButtonRow {
                         Button(words) {}.tcButton(kind, size: .small)
                         TCButtonBody(kind: kind, size: .small, pressed: true) { Text(words) }
                         Button(words) {}.tcButton(kind, size: .small).disabled(true)
@@ -190,7 +190,7 @@ private struct ButtonsPage: View {
                 WideButton("Deny") {}
                 WideButton("Discard", prominent: true, danger: true) {}
                 GroupHeader("Pills")
-                HStack(spacing: Layout.rowGap) {
+                TCButtonRow {
                     PillButton("Retry", icon: .arrowClockwise) {}
                     PillButton("Continue", tint: Tint.primary) {}
                     PillButton("Stop", tint: Tint.destructive) {}
@@ -207,14 +207,14 @@ private struct ButtonsPage: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(Layout.textEdge)
                     .tcGroup()
-                    HStack(spacing: Layout.rowGap) {
+                    TCButtonRow {
                         Button("Cancel") {}.tcButton(.floating(.plain))
                         Button("Discard") {}.tcButton(.floating(.destructive))
                         Button("Send") {}.tcButton(.floating(.primary), fill: true)
                     }
                     .padding(Layout.washInset)
                 }
-                HStack(spacing: Layout.rowGap) {
+                TCButtonRow {
                     Button("Small") {}.tcButton(.floating(.plain), size: .small)
                     Button("Small") {}.tcButton(.floating(.primary), size: .small)
                     Button("Off") {}.tcButton(.floating(.primary), size: .small).disabled(true)
@@ -233,6 +233,27 @@ private struct RowsPage: View {
 
     var body: some View {
         List {
+            // Our glyphs where the system draws them: a menu and a row's swipe actions (LookTests opens both).
+            Section {
+                Menu {
+                    Button("Archive", icon: .archivebox) {}
+                    Button("Pin", icon: .pin) {}
+                    Button("Delete", icon: .trash, role: .destructive) {}
+                } label: {
+                    LookRow(title: "Open this row's menu", pressed: false)
+                }
+                .accessibilityIdentifier("look-glyph-menu")
+                .tcRow()
+                LookRow(title: "Swipe this row", pressed: false)
+                    .tcRow()
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        Button("Delete", icon: .trash, role: .destructive) {}.tcSwipe(.destructive)
+                        Button("Archive", icon: .archivebox) {}.tcSwipe()
+                    }
+                    .accessibilityIdentifier("look-swipe-row")
+            } header: {
+                GroupHeader("In the system's hands")
+            }
             Section {
                 LookRow(title: "A bare row at rest", pressed: false).tcRow()
                 LookRow(title: "The same row, held", pressed: true).tcRow()
@@ -296,12 +317,16 @@ private struct LookRow: View {
 
     var body: some View {
         PressFeedback(pressed: pressed) {
-            HStack(spacing: Layout.rowGap) {
+            HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
                 StatusDot(status: .idle)
                 TypeGlyph(type: .chat)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).textStep(.title)
-                    Text("claude-fable-5 · 3 of 7").textStep(.meta)
+                    // Two facts, parted by the gap, each wrapping as one: never joined with a dot.
+                    HStack(alignment: .firstTextBaseline, spacing: Layout.tagGap) {
+                        Text("claude-fable-5").textStep(.meta).fixedSize(horizontal: false, vertical: true)
+                        Text("3 of 7").textStep(.meta).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 Spacer(minLength: Layout.rowGap)
                 Text("2m").textStep(.stamp)
@@ -444,7 +469,9 @@ private enum Gallery {
 
 private struct IconsPage: View {
     let half: Int
-    private let columns = [GridItem(.adaptive(minimum: 72), spacing: Layout.rowGap)]
+    /// Fewer, wider columns as the text grows, so no name clips.
+    @ScaledMetric(relativeTo: .caption2) private var column: CGFloat = 72
+    private var columns: [GridItem] { [GridItem(.adaptive(minimum: column), spacing: Layout.rowGap)] }
 
     private var icons: [Icon] {
         let all = Icon.allCases

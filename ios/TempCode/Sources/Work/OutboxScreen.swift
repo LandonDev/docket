@@ -464,7 +464,7 @@ private struct OutboxRow: View {
         .modifier(ChipDragSource(chip: RowChips.held(item)))
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             if pressable, tick == nil {
-                Button("Discard", icon: .trash, role: .destructive, action: discard)
+                Button("Discard", icon: .trash, role: .destructive, action: discard).tcSwipe(.destructive)
                 sendButton
                     .tcSwipe()
             }

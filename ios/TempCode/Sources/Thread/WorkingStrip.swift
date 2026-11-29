@@ -28,6 +28,8 @@ struct WorkingStripView: View {
     /// once, a dropped link only past the field's grace, so the two change together.
     @State private var block: ActionBlock?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// At an accessibility size a held state's reason wraps to three lines instead of cutting a word.
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private enum Acting {
         case stop, resume, start
@@ -127,7 +129,7 @@ struct WorkingStripView: View {
                 Text(detail)
                     .transcriptType(TranscriptType.detail)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
                     .truncationMode(.tail)
             }
             if let stamp {

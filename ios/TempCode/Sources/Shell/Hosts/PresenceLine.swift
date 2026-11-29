@@ -11,6 +11,7 @@ struct PresenceLine: View {
     let text: (Date) -> String?
     var step: TextStep = .meta
     @State private var painted = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     init(step: TextStep = .meta, text: @escaping (Date) -> String?) {
         self.text = text
@@ -24,7 +25,8 @@ struct PresenceLine: View {
                 if let line {
                     Text(line)
                         .textStep(step)
-                        .lineLimit(1)
+                        // At accessibility sizes the line wraps rather than cut a word.
+                        .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
                         .id(line)
                         .swapTransition()
                 }

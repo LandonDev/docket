@@ -117,4 +117,25 @@ describe("the phone's settings pages", () => {
     // Amber means he is needed: a locked relayed Mac answers every call, so its dot is the quiet one.
     expect(code('Hosts/HostDot.swift')).toMatch(/case \.locked: Tint\.quiet/)
   })
+
+  it('keeps every waiting state quiet and gives the pairing field its focus and refusal edges', () => {
+    // Amber means he is needed: connecting, paired and locked are the quiet dot.
+    const dot = code('Hosts/HostDot.swift')
+    expect(dot).toMatch(/case \.busy: Tint\.quiet/)
+    expect(dot).not.toMatch(/Tint\.warning/)
+    expect(code('Shell/Hosts/HostExtrasStyles.swift')).toMatch(/case \.between: Tint\.quiet/)
+    const sheet = code('Shell/AddEnvironmentSheet.swift')
+    expect(sheet).toMatch(/\.tcField\(focused: focus == \.link, invalid: linkInvalid\)/)
+    expect(sheet).toMatch(/\.tcField\(focused: focus == \.origin, invalid: error != nil\)/)
+    expect(sheet).toMatch(/\.tcField\(focused: focus == \.key, invalid: error != nil\)/)
+    // The refusal's glyph sits on its first line.
+    expect(code('Shell/SettingsStyles.swift')).toMatch(/struct InlineFieldError[\s\S]*?HStack\(alignment: \.firstTextBaseline/)
+  })
+
+  it("wraps a device's line to three lines at most and lets Computers' value follow the kit's one rule", () => {
+    const devices = code('Shell/Hosts/MacDevicesSection.swift')
+    expect(devices).toMatch(/\.lineLimit\(stacked \? 3 : 1\)/)
+    expect(devices).toMatch(/holder\.map\(DeviceWords\.holder\)[\s\S]*?\.lineLimit\(3\)/)
+    expect(code('Shell/SettingsView.swift')).not.toMatch(/isAccessibilitySize/)
+  })
 })

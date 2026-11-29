@@ -133,12 +133,14 @@ struct DiffScreen: View {
         .toolbarBackground(.visible, for: .bottomBar)
         .toolbar(.hidden, for: .tabBar)
         .toolbar {
-            ToolbarItem(placement: .principal) {
-                // The middle of the bar, filled and laid from its leading edge: the title sits
-                // beside Back as every screen's does, and a long path still truncates.
+            ToolbarItem(placement: .topBarLeading) {
+                // At the bar's leading edge beside Back, as every screen's title is (the principal slot centres
+                // it); its ideal width up to the bar's measure, so a long path still truncates from its head.
                 DiffTitle(path: titlePath)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(maxWidth: Layout.barTitleMax, alignment: .leading)
+                    .fixedSize(horizontal: true, vertical: false)
             }
+            .sharedBackgroundVisibility(.hidden)
             ToolbarItem(placement: .topBarTrailing) {
                 DiffStat(adds: stat.adds, dels: stat.dels)
             }

@@ -249,7 +249,7 @@ struct ReviewScreen: View {
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             if let kind, !hows.isEmpty {
-                Button(WeekReview.settleWords(kind, .drop), role: .destructive) { press(merged, row, .drop) }
+                Button(WeekReview.settleWords(kind, .drop), role: .destructive) { press(merged, row, .drop) }.tcSwipe(.destructive)
                 Button(WeekReview.settleWords(kind, .later)) { press(merged, row, .later) }.tcSwipe()
             }
         }

@@ -121,3 +121,40 @@ describe("taste round 1", () => {
     expect(styles).toMatch(/static let code = TranscriptType\.code/);
   });
 });
+
+describe("taste round 2", () => {
+  it("draws the progress line as the done share alone, the stamp's own fraction", () => {
+    const line = block(read("Thread/BoardStyles.swift"), "struct ProgressLine");
+    expect(line).not.toMatch(/workingFraction/);
+    expect(line).toMatch(/progress\.fraction/);
+  });
+
+  it("puts the progress line under its own pass once passes show", () => {
+    const board = read("Thread/ImplementationBoardView.swift");
+    expect(board).toMatch(/progress: board\.showsPasses \? nil : board\.progress/);
+    expect(board).toMatch(/PassHeader\(round: round, showsRequest: roundIndex > 0, showsCount: progress == nil\)/);
+  });
+
+  it("shows a board's summary only when it adds to the title", () => {
+    const summary = block(read("Thread/BoardStyles.swift"), "enum BoardSummary");
+    expect(summary).toMatch(/caseInsensitiveCompare/);
+    expect(read("Thread/FleetView.swift")).toMatch(/BoardSummary\.line\(goal, title: session\?\.title\)/);
+  });
+
+  it("wraps the plan's table inside the page with 12 pt cells, and pads code by 12", () => {
+    const styles = read("Thread/PlanStyles.swift");
+    expect(styles).toMatch(/static let cellPadding: CGFloat = 12/);
+    expect(styles).toMatch(/static let codePadding: CGFloat = 12/);
+    const table = block(read("Thread/PlanView.swift"), "private struct PlanTableView");
+    expect(table).not.toMatch(/ScrollView\(\.horizontal/);
+  });
+
+  it("keeps amber for him alone: a waiting orchestrator's line and a full context read muted", () => {
+    expect(block(read("Thread/FleetView.swift"), "private struct FleetGoal")).not.toMatch(/Tint\.warning/);
+    expect(block(read("Thread/FleetStyles.swift"), "struct AgentStatsLine")).not.toMatch(/Tint\.warning/);
+  });
+
+  it("draws research sources as bare rows with no rules", () => {
+    expect(block(read("Thread/SourcesView.swift"), "private struct SourceRowView")).not.toMatch(/Hairline/);
+  });
+});

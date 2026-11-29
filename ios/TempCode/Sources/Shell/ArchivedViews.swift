@@ -12,14 +12,13 @@ struct ArchivedThreadsView: View {
         let project = client.projects.first { $0.id == projectId }
         let threads = ThreadGroups.archivedThreads(client.listedSessions, projectId: projectId)
         List {
-            Section {
-                ForEach(threads, id: \.id) { meta in
-                    ThreadButton(client: client, sessionId: meta.id, model: ThreadRowModel(session: meta))
-                }
-            } header: {
-                if let project {
-                    ProjectSectionHeader(project: project)
-                }
+            if let project, !threads.isEmpty {
+                ProjectSectionHeader(project: project)
+                    .listRowInsets(EdgeInsets())
+                    .tcRow()
+            }
+            ForEach(threads, id: \.id) { meta in
+                ThreadButton(client: client, sessionId: meta.id, model: ThreadRowModel(session: meta))
             }
         }
         .tcList()
@@ -44,6 +43,9 @@ struct ArchivedProjectsView: View {
         List {
             ForEach(groups) { group in
                 Section {
+                    ProjectSectionHeader(project: group.project)
+                        .listRowInsets(EdgeInsets())
+                        .tcRow()
                     ForEach(group.threads) { item in
                         ThreadButton(client: client, sessionId: item.id, model: ThreadRowModel(session: item.meta, unseen: item.unseen))
                     }
@@ -58,8 +60,6 @@ struct ArchivedProjectsView: View {
                         DimRow("No threads")
                             .tcRow()
                     }
-                } header: {
-                    ProjectSectionHeader(project: group.project)
                 }
             }
         }
@@ -107,7 +107,9 @@ private struct RowActionsIfKnown: ViewModifier {
 }
 
 /// A project over its threads in a plain list: the one heading the lists
-/// share, with the worktree mark and the branch it runs on.
+/// share, with the worktree mark and the branch it runs on. Archived draws it
+/// as the section's first row, so the first sits the heading's own 24 pt
+/// under the bar (a plain list's section header adds its own padding above).
 struct ProjectSectionHeader: View {
     let project: ProjectMeta
 

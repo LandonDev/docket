@@ -28,7 +28,7 @@ struct FleetView: View {
         let counts = Fleet.counts(fleet.agents.map(\.meta.status))
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                FleetGoal(goal: goal, status: effectiveStatus(counts: counts), line: Fleet.orchestratorLine(status: session?.status, counts: counts))
+                FleetGoal(goal: BoardSummary.line(goal, title: session?.title), status: effectiveStatus(counts: counts), line: Fleet.orchestratorLine(status: session?.status, counts: counts))
                 if fleet.agents.isEmpty, thread.isLoading {
                     FleetLoading()
                 } else if fleet.agents.isEmpty {
@@ -114,6 +114,7 @@ private struct FleetGoal: View {
             if let goal {
                 Text(goal)
                     .font(.body)
+                    .foregroundStyle(Ink.muted)
                     .lineLimit(3)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -140,7 +141,6 @@ private struct FleetGoal: View {
 
     private var tone: Color {
         switch status {
-        case .waiting?: Tint.warningText
         case .error?: Tint.destructiveText
         default: Ink.muted
         }

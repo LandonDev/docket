@@ -43,7 +43,8 @@ struct HostStatusRow: View {
     private func words(_ status: EnvironmentStatus) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
             Circle()
-                .fill(HostTone(status).color)
+                // Quiet while the link comes back: amber is for what needs him (`HomeHostDot.color`).
+                .fill(HomeHostDot.color(HostTone(status)))
                 .frame(width: Layout.dotSize, height: Layout.dotSize)
                 .frame(width: Layout.markWidth)
                 .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }

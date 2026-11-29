@@ -59,7 +59,8 @@ struct DeviceDot: View {
     private var color: Color {
         switch tone {
         case .on: Tint.success
-        case .between: Tint.warning
+        // Booting, paired, shutting down: nothing waits on him, so the dot is quiet.
+        case .between: Tint.quiet
         case .off: Ink.faint
         }
     }
@@ -74,12 +75,14 @@ struct RowErrorLine: View {
 
     var body: some View {
         if let message {
-            Label {
-                Text(message)
-            } icon: {
+            // The glyph sits on the first line, a glyph gap from the words.
+            HStack(alignment: .firstTextBaseline, spacing: ButtonMetrics.glyphGap) {
                 Glyph(.exclamationmarkCircle, size: .small)
+                Text(message)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .textStep(.meta, tint: Tint.destructive)
+            .accessibilityElement(children: .combine)
             .padding(.vertical, 6)
             .tcRow()
             .rowAppearTransition()

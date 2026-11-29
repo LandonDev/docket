@@ -58,10 +58,9 @@ enum PlanType {
     /// A code block folds past this many lines.
     static let codeFold = 40
     /// Inside a code block, around the text.
-    static let codePadding: CGFloat = 10
-    /// A table cell longer than a short phrase wraps at this width.
-    static let cellWrap: CGFloat = 280
-    static let cellWrapAfter = 40
+    static let codePadding: CGFloat = 12
+    /// Inside a table cell, either side of its words.
+    static let cellPadding: CGFloat = 12
     /// The status and action row above the first block.
     static let headerHeight: CGFloat = 32
     static let headerBelow: CGFloat = 8

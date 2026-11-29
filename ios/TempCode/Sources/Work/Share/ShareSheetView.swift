@@ -60,7 +60,7 @@ struct ShareSheetView: View {
                     ForEach(model.earlier) { item in
                         ShareRefusedRow(item: item, trying: model.trying.contains(item.id), retry: { Task { await model.retry(item) } }, discard: { model.discard(item) })
                             .swipeActions(edge: .trailing) {
-                                Button("Discard", icon: .trash, role: .destructive) { model.discard(item) }
+                                Button("Discard", icon: .trash, role: .destructive) { model.discard(item) }.tcSwipe(.destructive)
                             }
                             .tcRow()
                     }

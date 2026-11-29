@@ -45,6 +45,12 @@ enum TitleBar {
     static let leading = true
 }
 
+/// A swipe action's fill (`tcSwipe`).
+enum SwipeKind {
+    case neutral
+    case destructive
+}
+
 extension View {
     /// The screen's title in the title recipe, beside its `.navigationTitle`
     /// (which the back button's history, VoiceOver and the Duo's vertical
@@ -85,22 +91,31 @@ extension View {
         modifier(GroupModifier())
     }
 
-    /// A swipe action's one neutral fill; a destructive action keeps its role
-    /// and takes none.
-    func tcSwipe() -> some View {
-        tint(Tint.swipe)
+    /// A swipe action's fill: the one neutral fill, or red for a destructive
+    /// action (which keeps its role). The system fills a swipe action with the
+    /// environment's tint, the root's primary, even over a destructive role:
+    /// a destructive one drew black in light (batch 3), so it names its red.
+    func tcSwipe(_ kind: SwipeKind = .neutral) -> some View {
+        tint(kind == .destructive ? Tint.destructive : Tint.swipe)
     }
+}
+
+/// Where the drawn title stands: at the leading edge on a screen; centred in
+/// a sheet (`ColumnGround.popover`), so its bar reads Cancel, the title, the verb.
+private func titlePlacement(_ ground: ColumnGround) -> ToolbarItemPlacement {
+    ground == .popover ? .principal : .topBarLeading
 }
 
 private struct TitleModifier: ViewModifier {
     let title: String
+    @Environment(\.columnGround) private var ground
 
     func body(content: Content) -> some View {
         if TitleBar.leading {
             content
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .topBarLeading) { TitleText(title: title) }
+                    ToolbarItem(placement: titlePlacement(ground)) { TitleText(title: title) }
                         .sharedBackgroundVisibility(.hidden)
                 }
         } else {
@@ -112,13 +127,14 @@ private struct TitleModifier: ViewModifier {
 private struct TitleMenuModifier<M: View>: ViewModifier {
     let title: String
     let menu: M
+    @Environment(\.columnGround) private var ground
 
     func body(content: Content) -> some View {
         if TitleBar.leading {
             content
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
+                    ToolbarItem(placement: titlePlacement(ground)) {
                         Menu {
                             menu
                         } label: {
@@ -206,10 +222,16 @@ private struct RowModifier: ViewModifier {
             .listRowInsets(Layout.rowInsets)
             .environment(\.washReachesRow, true)
             .listRowBackground(background)
-            .listRowSeparator(look == .ruled ? .visible : .hidden)
-            .listRowSeparatorTint(Edge.border)
-            // No rule under a section's last row, none above its first.
+            // The kit draws a ruled row's rule itself, at the row's top from the text edge: a section's last
+            // row then has none under it whatever follows (a note row, a footer), and the first row's rule sits
+            // under its heading's opaque ground. The system's separators are off for every row.
+            .listRowSeparator(.hidden)
             .listSectionSeparator(.hidden)
+            .overlay(alignment: .top) {
+                if look == .ruled {
+                    Hairline().allowsHitTesting(false)
+                }
+            }
     }
 
     @ViewBuilder
@@ -282,7 +304,8 @@ struct SectionHeader<Trailing: View>: View {
         .padding(.top, Layout.headingAbove)
         .padding(.bottom, Layout.headingBelow)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(ground.color)
+        // Opaque, and a point past its foot: it covers the rule at the top of the first ruled row.
+        .background(ground.color.padding(.bottom, -Layout.ruleCover))
         .listRowInsets(EdgeInsets())
         .textCase(nil)
         .accessibilityAddTraits(.isHeader)
@@ -300,6 +323,7 @@ extension SectionHeader where Trailing == EmptyView {
 struct GroupHeader<Trailing: View>: View {
     let title: String
     let trailing: Trailing
+    @Environment(\.columnGround) private var ground
 
     init(_ title: String, @ViewBuilder trailing: () -> Trailing) {
         self.title = title
@@ -317,6 +341,8 @@ struct GroupHeader<Trailing: View>: View {
         .padding(.horizontal, Layout.textEdge)
         .padding(.top, Layout.headingAbove)
         .padding(.bottom, Layout.headingBelow)
+        // The column's ground, a point past its foot: it covers the rule at the top of the first ruled row.
+        .background(ground.color.padding(.bottom, -Layout.ruleCover))
         .listRowInsets(EdgeInsets())
         .textCase(nil)
         .accessibilityAddTraits(.isHeader)
@@ -340,6 +366,9 @@ struct PageRow<Control: View>: View {
     let control: Control
     /// A choice row that is chosen: VoiceOver reads it as selected.
     fileprivate(set) var chosen = false
+    /// A row with a value: the value drops under the title when the two do not fit on one line.
+    fileprivate(set) var valued = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     init(_ title: String, detail: String? = nil, @ViewBuilder control: () -> Control) {
         self.title = title
@@ -348,19 +377,18 @@ struct PageRow<Control: View>: View {
     }
 
     var body: some View {
-        HStack(alignment: .center, spacing: 0) {
-            // The words take their width first; a long value then wraps beside them.
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .textStep(.title)
-                if let detail {
-                    Text(detail)
-                        .textStep(.meta)
+        Group {
+            if !valued {
+                beside
+            } else if typeSize.isAccessibilitySize {
+                under
+            } else {
+                // One rule for every value row: beside the title while both fit on one line, else under it.
+                ViewThatFits(in: .horizontal) {
+                    beside.environment(\.pageRowValueLines, 1)
+                    under
                 }
             }
-            .layoutPriority(1)
-            Spacer(minLength: Layout.pageRowGap)
-            control
         }
         .padding(.vertical, Layout.pageRowVertical)
         .frame(minHeight: Layout.rowHeight)
@@ -369,6 +397,41 @@ struct PageRow<Control: View>: View {
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(chosen ? .isSelected : [])
     }
+
+    private var words: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .textStep(.title)
+            if let detail {
+                Text(detail)
+                    .textStep(.meta)
+            }
+        }
+    }
+
+    private var beside: some View {
+        HStack(alignment: .center, spacing: 0) {
+            // The words take their width first; the control sits at the end.
+            words.layoutPriority(1)
+            Spacer(minLength: Layout.pageRowGap)
+            control
+        }
+    }
+
+    private var under: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            words
+            control.environment(\.pageRowValueUnder, true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+extension EnvironmentValues {
+    /// A value row's value, beside its title: one line (the row drops it under the title past that).
+    @Entry var pageRowValueLines: Int? = nil
+    /// A value row's value, under its title: leading, up to three lines.
+    @Entry var pageRowValueUnder = false
 }
 
 /// The end of a value row or a choice row: the value in muted and the
@@ -377,15 +440,17 @@ struct PageRowEnd: View {
     var value: String?
     var chevron = false
     var checked: Bool?
+    @Environment(\.pageRowValueLines) private var lines
+    @Environment(\.pageRowValueUnder) private var under
 
     var body: some View {
         HStack(spacing: ButtonMetrics.glyphGap) {
             if let value {
                 Text(value)
                     .textStep(.title, tint: Ink.muted)
-                    .lineLimit(3)
-                    .multilineTextAlignment(.trailing)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(lines ?? 3)
+                    .multilineTextAlignment(under ? .leading : .trailing)
+                    .fixedSize(horizontal: lines == 1, vertical: true)
             }
             if chevron {
                 Glyph(.chevronRight, size: .small)
@@ -405,6 +470,7 @@ extension PageRow where Control == PageRowEnd {
     /// A row that leads somewhere, with its value and the chevron.
     init(_ title: String, detail: String? = nil, value: String? = nil, chevron: Bool = false) {
         self.init(title, detail: detail) { PageRowEnd(value: value, chevron: chevron) }
+        valued = value != nil
     }
 
     /// A choice in a set: the tick at the end when chosen.
@@ -420,13 +486,16 @@ extension View {
     /// the caller's own: pass `focused:` from the caller's focus binding
     /// (`.tcField(focused: field == .name)`) and the edge takes `accent` while
     /// it holds the caret; with no `focused:` the edge stays `input`.
-    func tcField(focused: Bool? = nil) -> some View {
-        modifier(FieldModifier(focused: focused == true))
+    /// `invalid: true` (a refused code, a bad address) draws it in `destructive`.
+    func tcField(focused: Bool? = nil, invalid: Bool = false) -> some View {
+        modifier(FieldModifier(focused: focused == true, invalid: invalid))
     }
 }
 
 private struct FieldModifier: ViewModifier {
     let focused: Bool
+    /// The field holds what cannot be taken (a bad code, a bad address): the edge in `destructive`, over focus.
+    let invalid: Bool
 
     func body(content: Content) -> some View {
         content
@@ -434,7 +503,7 @@ private struct FieldModifier: ViewModifier {
             .frame(minHeight: Layout.rowHeight)
             .overlay {
                 RoundedRectangle.corner(Radius.field)
-                    .strokeBorder(focused ? Tint.accent : Edge.input, lineWidth: 1)
+                    .strokeBorder(invalid ? Tint.destructive : focused ? Tint.accent : Edge.input, lineWidth: 1)
                     .allowsHitTesting(false)
             }
     }

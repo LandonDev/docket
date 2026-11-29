@@ -67,19 +67,24 @@ struct StepGlyph: View {
 }
 
 /// The provider's mark, the model, its effort and the 1M window in the stamp
-/// step; the host's name first when the thread runs on another host.
+/// step; the host's name first when the thread runs on another host. At an
+/// accessibility size it never cuts a word: the host drops first, then the
+/// effort, and the rest wraps as groups.
 struct ModelMark: View {
     let provider: ProviderId
     let model: String
     var reasoning: String = ""
     var context1m = false
     var hostName: String?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        let large = typeSize.isAccessibilitySize
         // The effort in the composer's word ("Low"), never the wire's ("low").
-        let rest = [reasoning.isEmpty ? nil : Reasoning(rawValue: reasoning).title, context1m ? "1M" : nil].compactMap { $0 }.joined(separator: " ")
-        HStack(spacing: 4) {
-            if let hostName {
+        let rest = large ? "" : [reasoning.isEmpty ? nil : Reasoning(rawValue: reasoning).title, context1m ? "1M" : nil].compactMap { $0 }.joined(separator: " ")
+        let layout = large ? AnyLayout(FlowLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 4))
+        layout {
+            if let hostName, !large {
                 MetaGlyph(.desktopcomputer, label: "Host")
                 Text(hostName)
             }
@@ -91,7 +96,7 @@ struct ModelMark: View {
         }
         .textStep(.stamp)
         .lineLimit(1)
-        .fixedSize()
+        .fixedSize(horizontal: !large, vertical: false)
         .accessibilityElement(children: .combine)
     }
 }

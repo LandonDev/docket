@@ -54,6 +54,11 @@ struct BottomDock: View, Equatable {
             )
     }
 
+    /// The dock's top and bottom padding.
+    static let edgePadding: CGFloat = 6
+    /// The solid band under the dock: from the empty box's middle down past the row under it.
+    static let groundBand = TranscriptMetrics.composerBox / 2 + ComposerMetrics.rowGap + ComposerMetrics.row + edgePadding
+
     var body: some View {
         let _ = PerfCounters.bump(.bottomDockBody)
         let backing = ComposerSlot.backing(occupies: occupies)
@@ -75,14 +80,24 @@ struct BottomDock: View, Equatable {
         // effect over the transcript are this height and the fade above it.
         .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, ComposerBar.edge)
-        .padding(.top, 6)
-        .padding(.bottom, 6)
+        .padding(.top, Self.edgePadding)
+        .padding(.bottom, Self.edgePadding)
         // A slot that takes room has its own band, solid from its top (`ComposerSlot.backing`).
         .background(alignment: .top) {
             BottomEdgeFade(solid: backing == .solid)
                 #if DEBUG
                 .layoutProbeFrame("dock.fade.frame")
                 #endif
+        }
+        // The soft edge alone ramps over the dock's whole height, and with the keyboard up
+        // that height runs down behind the keys, so the row under the box stood on a
+        // see-through band. The solid band from the box's middle down keeps the box's lower
+        // half and the row under it on the column's ground; its ramp sits behind the box.
+        .background(alignment: .bottom) {
+            if backing != .solid {
+                BottomEdgeFade(solid: true)
+                    .frame(height: Self.groundBand)
+            }
         }
         #if DEBUG
         .layoutProbeFrame("dock.frame")
@@ -598,7 +613,7 @@ struct ComposerBox<Trailing: View>: View {
                     // The reason whole, wrapping at any text size: a field's prompt is cut to one line.
                     Text(blocked)
                         .transcriptType(TranscriptType.prose)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Ink.muted)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
@@ -616,9 +631,28 @@ struct ComposerBox<Trailing: View>: View {
         .padding(.horizontal, ComposerMetrics.inset)
         .padding(.vertical, ComposerMetrics.edge)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .tcGlass(in: RoundedRectangle.corner(ComposerMetrics.radius))
+        .modifier(ComposerSurface(off: blocked != nil))
         .contentShape(RoundedRectangle.corner(ComposerMetrics.radius))
         .onTapGesture { if blocked == nil { focused.wrappedValue = true } }
+    }
+}
+
+/// The box's surface: the floating glass while it takes words; flat `card`
+/// with a hairline while it cannot (a read-only key, a locked or unreachable
+/// host), the same shape and size, so a box that only gives a reason reads
+/// quieter than one that takes a message and has no sheen to draw the eye.
+private struct ComposerSurface: ViewModifier {
+    let off: Bool
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle.corner(ComposerMetrics.radius)
+        if off {
+            content
+                .background(Surface.card, in: shape)
+                .hairlineBorder(shape, color: Edge.border)
+        } else {
+            content.tcGlass(in: shape)
+        }
     }
 }
 

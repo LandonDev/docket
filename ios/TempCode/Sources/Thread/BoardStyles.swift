@@ -18,9 +18,10 @@ enum BoardMetrics {
     static let headingBelow: CGFloat = 8
 }
 
-/// The thin line under the goal: a 3 pt track on the muted step, the done
-/// share in `foreground`, the task under way in `faint` reaching one step
-/// further, as the desktop's task donut fills in its ink. Reads as a shape at a glance; the count beside it is the
+/// The thin line under the goal: a 3 pt track on the muted step and the done
+/// share in `foreground`, as the desktop's task donut fills in its ink. It
+/// shows the same fraction as the "2 of 5" beside it and nothing more: the
+/// task under way is the spinner on its row, not a second segment. Reads as a shape at a glance; the count beside it is the
 /// only number. The fill moves on the row-expand spring (a value change of
 /// a bar: no bounce).
 struct ProgressLine: View {
@@ -33,14 +34,10 @@ struct ProgressLine: View {
             ZStack(alignment: .leading) {
                 Capsule().fill(Surface.muted)
                 Capsule()
-                    .fill(Ink.faint)
-                    .frame(width: max(0, width * progress.workingFraction))
-                Capsule()
                     .fill(Ink.foreground)
                     .frame(width: max(0, width * progress.fraction))
             }
             .animation(reduceMotion ? nil : Motion.expand, value: progress.fraction)
-            .animation(reduceMotion ? nil : Motion.expand, value: progress.workingFraction)
         }
         .frame(height: 3)
         .accessibilityElement(children: .ignore)
@@ -90,5 +87,18 @@ struct TodoStatusGlyph: View {
             Glyph(.checkmarkCircle)
                 .foregroundStyle(Ink.faint)
         }
+    }
+}
+
+/// A board's summary line under the switcher: the goal, only when it adds to
+/// the thread's title. The strip and the bar already say the title, so a goal
+/// that only repeats it (case and the edges' spaces aside) draws nothing.
+enum BoardSummary {
+    static func line(_ goal: String?, title: String?) -> String? {
+        guard let goal else { return nil }
+        let said = goal.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !said.isEmpty else { return nil }
+        guard let title else { return said }
+        return said.caseInsensitiveCompare(title.trimmingCharacters(in: .whitespacesAndNewlines)) == .orderedSame ? nil : said
     }
 }

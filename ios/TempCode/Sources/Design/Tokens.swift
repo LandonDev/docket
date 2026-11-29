@@ -82,8 +82,10 @@ enum Tint {
     static let cyan = Color(token: TokenValues.threadCyan)
     /// A state with no urgency: the queued dot, the stopped square.
     static let quiet = Ink.muted
-    /// A glyph on a destructive fill (the voice note's listening mic).
-    static let onDestructive = Color(token: TokenValues.destructiveForeground)
+    /// Words and glyphs on the destructive fill (a Delete chip, the voice note's listening mic): the desktop's white reads
+    /// 2.8:1 on the dark theme's light red, so dark ink there (`#161616`, the
+    /// dark primary's ink, 6.6:1); white on the light theme's deep red (6.5:1).
+    static let onDestructive = Color(token: TokenValue(dark: TokenValues.primaryForeground.dark, light: TokenValues.destructiveForeground.light))
     /// A glyph on the accent fill (the composer's Send, a chat's Send): the
     /// accent asset is `primary`, so this is its ink.
     static let onAccent = primaryInk
@@ -415,6 +417,12 @@ enum Layout {
     /// A reading measure for a list of hits at regular width (Search): a 951 pt
     /// row would run a snippet across the whole display.
     static let listMeasure: CGFloat = 720
+    /// How far a heading's ground reaches past its foot: over the rule at the top of the first ruled row.
+    static let ruleCover: CGFloat = 1
+    /// The most a title of its own may take at the bar's leading edge (a diff's path, an agent's name): about
+    /// what a phone's bar leaves beside Back and two trailing buttons, so a long one truncates instead of
+    /// pushing them.
+    static let barTitleMax: CGFloat = 240
     /// Between a title and the chevron of its menu.
     static let titleChevronGap: CGFloat = 6
     /// A pressed or selected row's wash stands this far in from the screen's edges.

@@ -45,11 +45,14 @@ struct AgentDetailScreen: View {
                 .frame(maxWidth: .infinity)
         }
         .toolbar {
-            ToolbarItem(placement: .principal) {
-                // Laid from the bar's leading edge, beside Back, as every screen's title is.
+            ToolbarItem(placement: .topBarLeading) {
+                // At the bar's leading edge beside Back, as every screen's title is (the principal slot centres
+                // it); its ideal width up to the bar's measure, so a long name truncates.
                 AgentTitle(agent: session)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(maxWidth: Layout.barTitleMax, alignment: .leading)
+                    .fixedSize(horizontal: true, vertical: false)
             }
+            .sharedBackgroundVisibility(.hidden)
         }
         .toolbar(.hidden, for: .tabBar)
         .navigationBarTitleDisplayMode(.inline)

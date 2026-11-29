@@ -96,6 +96,7 @@ struct HostDetailRoute: Hashable {
 /// no raw id or address on the list).
 struct HostRow: View {
     let client: EnvironmentClient
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let status = client.status
@@ -105,7 +106,8 @@ struct HostRow: View {
             ZStack(alignment: .leading) {
                 Text(line)
                     .textStep(.meta, tint: HostFix.waitsOnUser(status) ? Tint.destructive : nil)
-                    .lineLimit(1)
+                    // At accessibility sizes the state wraps rather than cut a word.
+                    .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
                     .id(line)
                     .swapTransition()
             }
@@ -129,6 +131,7 @@ struct HostRow: View {
 struct ComputerRow<Subline: View, Trailing: View>: View {
     @Environment(AppModel.self) private var model
     @ScaledMetric(relativeTo: .subheadline) private var glyph: CGFloat = Layout.glyphWidth
+    @Environment(\.dynamicTypeSize) private var typeSize
     let client: EnvironmentClient
     let subline: Subline
     let trailing: Trailing
@@ -148,7 +151,8 @@ struct ComputerRow<Subline: View, Trailing: View>: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(client.environment.name)
                     .textStep(.title, tint: computerIsQuiet(client) ? Ink.muted : nil)
-                    .lineLimit(1)
+                    // At accessibility sizes the name wraps rather than cut a word.
+                    .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
                 subline
             }
             .layoutPriority(1)

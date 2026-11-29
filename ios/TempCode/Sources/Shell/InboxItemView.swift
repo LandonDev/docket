@@ -111,7 +111,8 @@ struct InboxItemView: View {
                     .lineLimit(1)
                     .layoutPriority(1)
                 if isPullRequest, !head.isEmpty, !base.isEmpty {
-                    Text("\(head) → \(base)")
+                    // The branch names are facts in muted; the arrow between them is the quieter ink.
+                    (Text(head) + Text(" → ").foregroundStyle(.tertiary) + Text(base))
                         .font(.system(.caption, design: .monospaced))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)

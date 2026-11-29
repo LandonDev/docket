@@ -69,6 +69,8 @@ struct TCButtonBody<Label: View>: View {
     @Environment(\.isEnabled) private var enabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var scale
+    /// Set by `TCButtonRow` when it stacks its buttons: each takes the full width.
+    @Environment(\.buttonRowStacked) private var rowFill
 
     init(kind: TCButtonKind, size: TCButtonSize = .regular, fill: Bool = false, corner: CGFloat? = nil, pressed: Bool = false, @ViewBuilder label: () -> Label) {
         self.kind = kind
@@ -103,13 +105,18 @@ struct TCButtonBody<Label: View>: View {
     private var hit: HitShape { HitShape(radius: radius, outset: outset) }
 
     private func laidOut(_ ink: Color, weight: Font.Weight = .medium) -> some View {
-        label
+        // One line when it fits; else the words wrap between words and grow the button (a minimum height,
+        // never a fixed one), and never shrink. A word too long for any line is the row's to give room
+        // (`TCButtonRow` stacks its buttons at full width first).
+        ViewThatFits(in: .horizontal) {
+            label.lineLimit(1).fixedSize(horizontal: true, vertical: false)
+            label
+        }
             .font(font(weight))
-            // A label that wraps grows the button (a minimum height, never a fixed one).
             .multilineTextAlignment(.center)
             .padding(.horizontal, padding)
             .frame(minHeight: height)
-            .frame(maxWidth: fill ? .infinity : nil)
+            .frame(maxWidth: fill || rowFill ? .infinity : nil)
             .foregroundStyle(ink)
             // A spinner in the button (busy) turns in the words' ink.
             .tint(ink)
@@ -186,5 +193,43 @@ nonisolated struct HitShape: Shape {
 
     func path(in rect: CGRect) -> Path {
         Path(roundedRect: rect.insetBy(dx: 0, dy: -outset), cornerRadius: radius, style: .continuous)
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var buttonRowStacked = false
+}
+
+/// Buttons that sit side by side (Allow and Deny, Cancel and Delete): in a
+/// row while they fit on one line each, else stacked one a line at the full
+/// width, and always stacked at an accessibility text size, so no word is
+/// ever cut. The order is the caller's in both.
+///
+///     TCButtonRow { Button("Deny") { … }.tcButton(.secondary); Button("Allow") { … }.tcButton(.primary) }
+struct TCButtonRow<Content: View>: View {
+    var spacing: CGFloat = Layout.rowGap
+    @ViewBuilder let content: Content
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    init(spacing: CGFloat = Layout.rowGap, @ViewBuilder content: () -> Content) {
+        self.spacing = spacing
+        self.content = content()
+    }
+
+    var body: some View {
+        if typeSize.isAccessibilitySize {
+            stacked
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: spacing) { content }
+                stacked
+            }
+        }
+    }
+
+    private var stacked: some View {
+        VStack(spacing: spacing) { content }
+            .frame(maxWidth: .infinity)
+            .environment(\.buttonRowStacked, true)
     }
 }

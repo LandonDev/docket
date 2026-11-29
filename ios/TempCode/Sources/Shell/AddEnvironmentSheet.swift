@@ -58,7 +58,7 @@ struct AddEnvironmentSheet: View {
                                 .focused($focus, equals: .link)
                                 .onSubmit { submit() }
                                 .accessibilityIdentifier("pair-link")
-                                .tcField()
+                                .tcField(focused: focus == .link, invalid: linkInvalid)
                             if link.isEmpty {
                                 PasteButton(payloadType: String.self) { strings in
                                     // Whichever thread hands the payload over, the state changes on the main actor.
@@ -89,7 +89,7 @@ struct AddEnvironmentSheet: View {
                             .focused($focus, equals: .origin)
                             .onSubmit { focus = .key }
                             .accessibilityIdentifier("pair-origin")
-                            .tcField()
+                            .tcField(focused: focus == .origin, invalid: error != nil)
                             .padding(.vertical, 4)
                             .tcRow()
                         SecureField("Key", text: $key)
@@ -99,7 +99,7 @@ struct AddEnvironmentSheet: View {
                             .focused($focus, equals: .key)
                             .onSubmit { submit() }
                             .accessibilityIdentifier("pair-key")
-                            .tcField()
+                            .tcField(focused: focus == .key, invalid: error != nil)
                             .padding(.vertical, 4)
                             .tcRow()
                     }
@@ -167,6 +167,12 @@ struct AddEnvironmentSheet: View {
             try? await Task.sleep(for: .milliseconds(350))
             if focus == nil { focus = method == .link ? .link : .origin }
         }
+    }
+
+    /// The link field's edge reads destructive while a refusal stands, or while its words are not a sign-in link (the
+    /// hint under it says so).
+    private var linkInvalid: Bool {
+        error != nil || (!link.isEmpty && PairingLink(link) == nil)
     }
 
     private var canAdd: Bool {

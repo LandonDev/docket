@@ -56,11 +56,10 @@ struct ApprovalActions: View {
         .sensoryFeedback(.impact(weight: .light), trigger: decidedCount)
     }
 
+    // On the card's text edge, with the words above it, in the muted ink.
     private func blockLine(_ block: ActionBlock) -> some View {
         Text(block.answerText(now: Date().timeIntervalSince1970 * 1000, host: client.environment.name))
-            .font(.footnote)
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 4)
+            .textStep(.meta)
     }
 
     /// The decision shows on the tap and goes once (`EnvironmentClient.approve`); a refusal's line is the client's.
@@ -115,11 +114,10 @@ struct QuestionActions: View {
         .sensoryFeedback(.impact(weight: .light), trigger: sentCount)
     }
 
+    // On the card's text edge, with the words above it, in the muted ink.
     private func blockLine(_ block: ActionBlock) -> some View {
         Text(block.answerText(now: Date().timeIntervalSince1970 * 1000, host: client.environment.name))
-            .font(.footnote)
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 4)
+            .textStep(.meta)
     }
 
     private func submit() {

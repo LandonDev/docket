@@ -46,6 +46,28 @@ final class LookTests: XCTestCase {
         keep(app, "look-bottom")
     }
 
+    /// Our glyphs where the system draws them: the rows page's menu opened, and a row swiped to its actions.
+    @MainActor
+    func testGlyphsInAMenuAndASwipe() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["TC_TEST_ROUTE"] = "look"
+        app.launchEnvironment["TC_TEST_SEGMENT"] = "rows"
+        app.launch()
+        let menu = app.buttons["look-glyph-menu"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 60), "the rows page never appeared")
+        sleep(2)
+        menu.tap()
+        sleep(2)
+        keep(app, "glyph-menu")
+        app.buttons["Pin"].firstMatch.tap()
+        sleep(1)
+        let row = app.descendants(matching: .any)["look-swipe-row"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "the swipe row is not there")
+        row.swipeLeft()
+        sleep(2)
+        keep(app, "glyph-swipe")
+    }
+
     @MainActor
     private func keep(_ app: XCUIApplication, _ name: String) {
         let attachment = XCTAttachment(screenshot: app.screenshot())

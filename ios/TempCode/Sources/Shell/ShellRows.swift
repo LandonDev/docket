@@ -119,7 +119,9 @@ struct ShellRowView: View {
 
     private func rowModel(_ item: ThreadItem, depth: Int) -> ThreadRowModel {
         var out: ThreadRowModel
-        if let cue, let needs = HomeModel.needsYou([item.meta]).first {
+        // The cue's line gives the reason; a cue with none ("Waiting for you", "Failed") only says again what the
+        // status mark says, so the row keeps its own second line.
+        if let cue, let needs = HomeModel.needsYou([item.meta]).first, cue.text != HomeModel.line(for: needs.kind, rows: []) {
             out = .needsYou(item: needs, cue: cue)
         } else {
             out = ThreadRowModel(session: item.meta, unseen: item.unseen)

@@ -28,14 +28,18 @@ struct InboxView: View {
     var body: some View {
         let clients = model.registry.ordered
         let entries = store.entries(clients: clients)
-        let notices = InboxModel.notices(hosts: store.hosts(clients), refreshDenied: refreshDenied(clients), refreshFailed: refreshFailed)
+        let notices = InboxNotices.lines(hosts: store.hosts(clients), refreshDenied: refreshDenied(clients), refreshFailed: refreshFailed)
         let reads = store.hostReads(clients)
+        let failed = InboxModel.failedReads(reads)
         List(selection: selection) {
-            ForEach(InboxModel.failedReads(reads), id: \.environmentId) { host in
-                // Retry, the non-Work screens' word; the row stays, its spinner turning, until that read ends.
-                FailedRead(words: InboxModel.failedLine(host, several: clients.count > 1), retry: {
-                    if let client = clients.first(where: { $0.environment.id == host.environmentId }) { await read(client, animated: false, again: true) }
-                }, identifier: "inbox-failed", press: "Retry")
+            // One red line names every computer whose read failed, with the one Retry, which reads them all again;
+            // the row stays, its spinner turning, until those reads end.
+            if !failed.isEmpty {
+                FailedRead(words: InboxNotices.failedLine(failed, several: clients.count > 1), retry: {
+                    for host in failed {
+                        if let client = clients.first(where: { $0.environment.id == host.environmentId }) { await read(client, animated: false, again: true) }
+                    }
+                }, identifier: "inbox-failed", tint: Tint.destructiveText, press: "Retry")
                 .tcRow()
             }
             // The hosts' notices as one group under the failure line: 13 pt lines 4 pt apart, not a row each.
@@ -242,14 +246,25 @@ struct InboxRow: View {
             InboxAvatar(url: item.author?.avatarUrl ?? "", login: item.author?.login ?? "", size: avatarSize)
                 .padding(.top, 1)
             VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                if typeSize.isAccessibilitySize {
+                    // At accessibility sizes the title wraps across the row, and the time takes its own line
+                    // under the source line, so neither cuts the other.
                     Text(item.title)
                         .textStep(.title, weight: weight)
-                        .lineLimit(typeSize.isAccessibilitySize ? 3 : 2)
-                    Spacer(minLength: 0)
+                        .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
+                    InboxRowMeta(entry: entry, weight: weight, status: status)
                     AgoText(entry.updatedMs)
+                } else {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(item.title)
+                            .textStep(.title, weight: weight)
+                            .lineLimit(2)
+                        Spacer(minLength: 0)
+                        AgoText(entry.updatedMs)
+                    }
+                    InboxRowMeta(entry: entry, weight: weight, status: status)
                 }
-                InboxRowMeta(entry: entry, weight: weight, status: status)
             }
         }
         .padding(.vertical, 10)
@@ -304,9 +319,9 @@ private struct InboxRowMeta: View {
                 .lineLimit(1)
                 .layoutPriority(1)
         }
-        // Two facts parted by ink: the author muted, the repository and number faint.
+        // Facts, so muted (4.5:1); parted from the author by the gap.
         Text("\(InboxRow.repoName(item.repo)) #\(item.number)")
-            .foregroundStyle(.tertiary)
+            .foregroundStyle(.secondary)
             .lineLimit(1)
             .truncationMode(.middle)
     }
@@ -325,4 +340,33 @@ private struct InboxRowMeta: View {
 enum InboxMetrics {
     /// Between two of the hosts' notice lines.
     static let noticeGap: CGFloat = 4
+}
+
+/// What stands over the Inbox's rows, in as few lines as say it: one red
+/// line for every failed read, and the hosts whose key cannot refresh named
+/// together on one muted line (`InboxModel.notices` says it once per host),
+/// then the model's other notices as they are.
+enum InboxNotices {
+    static func failedLine(_ failed: [InboxModel.HostRead], several: Bool) -> String {
+        guard failed.count > 1 else { return failed.first.map { InboxModel.failedLine($0, several: several) } ?? "" }
+        return "Couldn't read the inbox on \(names(failed.map(\.name)))."
+    }
+
+    static func lines(hosts: [InboxModel.Host], refreshDenied: Set<String>, refreshFailed: Set<String>) -> [String] {
+        let rest = InboxModel.notices(hosts: hosts, refreshDenied: [], refreshFailed: refreshFailed)
+        let denied = hosts.filter { refreshDenied.contains($0.environmentId) }
+        guard !denied.isEmpty,
+              // The model's own words for the denied key, as it says them when every host's is.
+              let words = InboxModel.notices(hosts: denied.map { InboxModel.Host(environmentId: $0.environmentId, name: $0.name, snapshot: nil) },
+                                             refreshDenied: Set(denied.map(\.environmentId))).first
+        else { return rest }
+        let line = denied.count == hosts.count ? words : "\(names(denied.map(\.name))): \(words)"
+        return [line] + rest
+    }
+
+    /// "Mac, Studio Mac and Mac mini".
+    static func names(_ names: [String]) -> String {
+        guard let last = names.last, names.count > 1 else { return names.first ?? "" }
+        return names.dropLast().joined(separator: ", ") + " and " + last
+    }
 }

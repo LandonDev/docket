@@ -64,6 +64,8 @@ struct Bones: View {
                     row
                         .padding(.horizontal, inset)
                         .redacted(reason: .placeholder)
+                        // A glyph's placeholder keeps its tint (a type glyph's blue): bones are neutral, like the bars.
+                        .saturation(0)
                         .opacity(shown ? 1 : 0)
                         .animation(
                             reduced ? nil : Motion.boneLand.delay(MotionValues.boneLanding(index: index, count: subviews.count, reduced: reduced)),
