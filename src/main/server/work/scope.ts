@@ -9,7 +9,7 @@ import { WORK_PROVIDERS } from '@shared/work/providers'
 import { configureAddonScope } from '../addons/scope'
 import { workRoot } from '../workRoot'
 import type { ScopePart, WorkDeps } from './ctx'
-import { linked, notLinkedWords, type LinkSide } from './links/rule'
+import { keySectorsOf, linked, notLinkedWords, type LinkSide } from './links/rule'
 import { allLinks } from './links/store'
 
 /**
@@ -40,8 +40,9 @@ export interface ScopeFacts {
 /** Where `scopeFactsOf` reads the links: set once at boot by `scopePart`; a test sets its own. */
 let linkSource: { host: string; rows(): readonly WorkspaceLink[] } = { host: '', rows: () => [] }
 export const setLinkSource = (source: typeof linkSource): void => void (linkSource = source)
-const linksOf = (facts: ScopeFacts): readonly WorkspaceLink[] => facts.links?.() ?? linkSource.rows()
-const hostOf = (facts: ScopeFacts): string => facts.host ?? linkSource.host
+/** The link rows the rule reads: the facts' own, else the ones `setLinkSource` gave. */
+export const linksOf = (facts: ScopeFacts): readonly WorkspaceLink[] => facts.links?.() ?? linkSource.rows()
+export const hostOf = (facts: ScopeFacts): string => facts.host ?? linkSource.host
 
 /**
  * A thread is fenced as a Work thread is (docs/agents/workspace-links.md "The risk"): a Work thread, and a code
@@ -264,7 +265,11 @@ export function mentionReachOf(facts: ScopeFacts, session: SessionMeta | null, d
   const workspace = workspaceOfSession(facts, where)
   const work = session ? sessionScopeOf(session) === 'work' : workspace ? workspaceKindOf(workspace) === 'work' : !!draft?.work
   const sessionId = session?.id ?? null
-  if (!work) return workspace?.sector ? { work: false, workspaceId: workspace.id, sectors: [workspace.sector], sessionId } : null
+  if (!work) {
+    // A linked code workspace's sectors are its jobs' (links/rule.ts keySectorsOf), as its LifeOS key's are.
+    const sectors = workspace ? keySectorsOf({ ...workspace, work: false }, linksOf(facts), hostOf(facts)) : []
+    return workspace && sectors.length ? { work: false, workspaceId: workspace.id, sectors, sessionId } : null
+  }
   const home = workHomeOfSession(facts, where)
   if (home === 'orphan') return null
   if (home === 'chat') return { work: true, workspaceId: null, sectors: 'all', sessionId }

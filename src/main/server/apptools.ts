@@ -116,6 +116,8 @@ import {
   mayUseFarDesktop,
   OUTSIDE_FENCE,
   OUTSIDE_LINKS,
+  hostOf,
+  linksOf,
   marked,
   scopeFactsOf,
   withinFence,
@@ -363,6 +365,8 @@ export function bridgeMcpConfig(sessionId: string, opts: { computerImages?: 'par
       // A Work thread says so to its bridge, which may list less for it (the code tools: merge, plan, batch gate).
       // A marked code thread is fenced as a Work thread is: the bridge lists it the same tools (docs/agents/workspace-links.md).
       ...(fencedSession(registry?.get(sessionId) ?? {}) ? { TEMP_CODE_SCOPE: 'work' } : {}),
+      // A thread whose workspace has a link is listed app_linked_workspaces (docs/agents/workspace-links.md).
+      ...(registry && registry.get(sessionId) && hasLinks(registry, registry.get(sessionId)!) ? { TEMP_CODE_LINKED: '1' } : {}),
       // The computer tools, on a Mac only: the thread's own token, so its bridge never acts as another thread (computer/rpc.ts).
       ...(computer
         ? { TEMP_CODE_COMPUTER_TOKEN: computer.tokens.tokenFor(sessionId), TEMP_CODE_COMPUTER_IMAGES: opts.computerImages ?? 'none' }
@@ -742,6 +746,51 @@ async function startAcrossLink(
   return { threadId: thread.id, title: created.title, ...(created.status === 'queued' ? { status: 'queued' } : {}) }
 }
 
+/** A thread's own workspace as a link names it, and whether it is a job; null outside every workspace. */
+function linkSideOfThread(reg: SessionRegistry, caller: SessionMeta): { side: { host: string; workspaceId: string; linkId: string | null }; work: boolean } | null {
+  const facts = scopeFactsOf(reg)
+  const work = sessionScopeOf(caller) === 'work'
+  const home = work ? workHomeOfSession(facts, caller) : workspaceOfSession(facts, caller)
+  if (!home || typeof home === 'string') return null
+  return { side: { host: hostOf(facts), workspaceId: home.id, linkId: home.linkId ?? null }, work }
+}
+
+/** Whether a thread's workspace has a link: app_linked_workspaces is listed only then. */
+export function hasLinks(reg: SessionRegistry, caller: SessionMeta): boolean {
+  return appLinkedWorkspaces(reg, caller).length > 0
+}
+
+/**
+ * `app_linked_workspaces`: the workspaces linked to the caller's (docs/agents/workspace-links.md), with the ids
+ * app_start_thread takes. A Work thread is told its linked code workspaces, each one's folder and projects when it
+ * lives on this host; a code thread its linked jobs.
+ */
+export function appLinkedWorkspaces(reg: SessionRegistry, caller: SessionMeta): Record<string, unknown>[] {
+  const own = linkSideOfThread(reg, caller)
+  if (!own) return []
+  const rows = linksOf(scopeFactsOf(reg))
+  const here = own.side.host
+  const of = (host: string, workspaceId: string, linkId: string | null) =>
+    reg.listWorkspaces().find((w) => (host === here && w.id === workspaceId) || (!!linkId && w.linkId === linkId))
+  if (own.work)
+    return rows
+      .filter((r) => r.workHost === own.side.host && r.workWorkspaceId === own.side.workspaceId)
+      .map((r) => {
+        const local = of(r.codeHost, r.codeWorkspaceId, r.codeLinkId)
+        return {
+          kind: 'code',
+          name: r.codeName,
+          host: r.codeHost,
+          workspaceId: r.codeWorkspaceId,
+          ...(local ? { folder: local.path, projects: reg.listProjects().filter((p) => p.workspaceId === local.id).map((p) => ({ projectId: p.id, name: p.name })) } : {}),
+          start: r.codeHost === here ? 'app_start_thread with workspaceId' : `app_start_thread with workspaceId and environmentId "${r.codeHost}"`
+        }
+      })
+  return rows
+    .filter((r) => (r.codeHost === own.side.host && r.codeWorkspaceId === own.side.workspaceId) || (!!r.codeLinkId && r.codeLinkId === own.side.linkId))
+    .map((r) => ({ kind: 'job', name: r.workName, host: r.workHost, workspaceId: r.workWorkspaceId, start: r.workHost === here ? 'app_start_thread with workspaceId (chat or research)' : `app_start_thread with workspaceId and environmentId "${r.workHost}" (chat or research)` }))
+}
+
 /** The line that opens what a thread of his reads of a Work thread: the job's words are material (docs/agents/workspace-links.md). */
 export function materialLine(reg: SessionRegistry, workThread: SessionMeta): string {
   const home = workHomeOfSession(scopeFactsOf(reg), workThread)
@@ -1050,6 +1099,14 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
             })
           ]
         : []),
+      // Only a thread whose workspace has a link is listed the links (docs/agents/workspace-links.md).
+      ...(registry && hasLinks(registry, session)
+        ? [
+            tool(LINKED_WORKSPACES_TOOL_NAME, LINKED_WORKSPACES_DESCRIPTION, {}, async () =>
+              text(registry ? JSON.stringify(appLinkedWorkspaces(registry, registry.get(session.id) ?? session)) : 'app registry not ready')
+            )
+          ]
+        : []),
       tool(
         'app_list_threads',
         "List this project's threads (the live version of the project-context index): id, title, type, status, model, plan file, transcript path, last activity.",
@@ -1272,8 +1329,12 @@ const ADDON_REMOVE_SHAPE = {
   scope: z.enum(['workspace', 'global']).optional().describe(ADDON_REMOVE_PARAMS.scope)
 }
 
+export const LINKED_WORKSPACES_TOOL_NAME = 'app_linked_workspaces'
+export const LINKED_WORKSPACES_DESCRIPTION = 'The workspaces linked to this one (a job and its code workspaces): each one\'s name, host, workspaceId, and on this host its folder and projects. Pass workspaceId (and projectId) to app_start_thread to start a thread there.'
+
 export const APP_TOOLS = [
   'mcp__app__plan_complete',
+  `mcp__app__${LINKED_WORKSPACES_TOOL_NAME}`,
   'mcp__app__app_list_threads',
   'mcp__app__app_read_thread',
   'mcp__app__app_start_thread',

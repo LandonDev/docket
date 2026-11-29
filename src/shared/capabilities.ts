@@ -48,6 +48,7 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   // plumbing never come over the tunnel.
   'app.listThreads': 'local',
   'app.readThread': 'local',
+  'app.linkedWorkspaces': 'local',
   'app.startThread': 'local',
   'app.planComplete': 'local',
   'app.htmlPreview': 'local',

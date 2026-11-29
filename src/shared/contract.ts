@@ -1246,6 +1246,11 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
   }),
   z.object({
     id: z.string(),
+    method: z.literal('app.linkedWorkspaces'),
+    params: z.object({ sessionId: z.string() })
+  }),
+  z.object({
+    id: z.string(),
     method: z.literal('app.readThread'),
     params: z.object({ sessionId: z.string(), threadId: z.string() })
   }),

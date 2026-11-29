@@ -1,10 +1,11 @@
 import type { LinksAnswer, WorkspaceLink } from '@shared/contract-work-links'
-import { handled, NOT_HANDLED, workspaceKindOf } from '@shared/work'
+import { handled, NOT_HANDLED, workspaceKindOf, type WorkToolResult } from '@shared/work'
 import type { Caller, WorkCtx, WorkModule } from '../modules'
 import { mustBePerson } from '../outbox/person'
 import { hostReadOf } from '../peer'
-import { linksHostOf, type LinksHost } from './host'
-import { linksLiveElsewhere, ONLY_HE_LINKS } from './rule'
+import { linkRunnerOf, linksHostOf, type LinksHost } from './host'
+import { LINK_READ_TOOLS, linkJobsOf } from './reach'
+import { linksLiveElsewhere, notLinkedWords, ONLY_HE_LINKS } from './rule'
 import { addLink, allLinks, dropLink, dropWorkspace, ensureLinksRows, onLinksChange, replaceCopies } from './store'
 
 /**
@@ -77,16 +78,40 @@ export async function setLink(ctx: WorkCtx, params: { workWorkspaceId: string; c
   return { links: allLinks(ctx.db) }
 }
 
+/**
+ * A linked code thread's read of a job here, from its own host (docs/agents/workspace-links.md "See all"). The
+ * caller's host is the peer the call came from, never an argument; the job is one this host's own rows link to
+ * that host's workspace; the tool is on the list.
+ */
+export async function linkCall(
+  ctx: WorkCtx,
+  params: { tool: string; args: Record<string, unknown>; job: string; code: { workspaceId: string; linkId?: string | null }; sessionId: string; host?: string },
+  by: Caller,
+  signal: AbortSignal
+): Promise<WorkToolResult> {
+  if (!by.peer) throw new Error("refused: work.links.call is a linked code thread's read from another host")
+  if (params.host !== undefined && params.host !== by.peer) throw new Error('refused: the call names another host as its own')
+  if (!LINK_READ_TOOLS.has(params.tool)) throw new Error(`refused: ${params.tool} is not a tool a linked code thread reads`)
+  const code = { host: by.peer, workspaceId: params.code.workspaceId, linkId: params.code.linkId ?? null }
+  const job = linkJobsOf(allLinks(ctx.db), code).find((j) => j.host === ctx.host && j.workspaceId === params.job)
+  if (!job) throw new Error(notLinkedWords('that workspace', 'this job'))
+  const run = linkRunnerOf(ctx)
+  if (!run) throw new Error('work: links did not start on this host')
+  return run(job, params.tool, params.args, params.sessionId, signal)
+}
+
 export const links: WorkModule = {
   id: 'links',
   ensure: ensureLinksRows,
-  async handle(req, ctx, by) {
+  async handle(req, ctx, by, signal) {
     switch (req.method) {
       case 'work.links.list':
         if (req.params?.refresh) await pullLinks(ctx)
         return handled({ links: allLinks(ctx.db) } satisfies LinksAnswer)
       case 'work.links.set':
         return handled(await setLink(ctx, req.params, by))
+      case 'work.links.call':
+        return handled(await linkCall(ctx, req.params, by, signal ?? new AbortController().signal))
     }
     return NOT_HANDLED
   },

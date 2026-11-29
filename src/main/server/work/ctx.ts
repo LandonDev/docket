@@ -56,7 +56,12 @@ import { resultsPart } from './outbox/results'
 import { peerPart } from './peer'
 import { mirrorsPart, openMirror } from './projects/mirrors'
 import { ensureWorkTables } from './schema'
-import { knownDesktops, scopePart } from './scope'
+import { knownDesktops, scopeFactsOf, scopePart, sharedBySource, workspaceOfSession } from './scope'
+import { LINK_READ_TOOLS, linkJobsOf, linkTools, type LinkJob } from './links/reach'
+import { allLinks } from './links/store'
+import { setLinkRunner } from './links/host'
+import { hostReadOf } from './peer'
+import { WORK_PROVIDERS } from '@shared/work/providers'
 import { routinesHostPart } from './routines/host'
 import { linksHostPart } from './links/host'
 import { searchHostPart } from './search/host'
@@ -385,25 +390,68 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
     const host = zoneName(hostZone(), now)
     return (text: string): string => (text.includes('{') ? text.replaceAll(HIS_ZONE, his).replaceAll(HOST_ZONE, host) : text)
   }
+  /** Every module's tools for a scope, each named once and with an object input. */
+  const moduleTools = (scope: WorkScope): { tools: WorkTool[]; seen: Set<string> } => {
+    const seen = new Set<string>()
+    const list: WorkTool[] = []
+    for (const module of sound) {
+      for (const tool of module.tools?.(scope) ?? []) {
+        const problem = workToolNameProblem(tool.name) ?? (seen.has(tool.name) ? `${tool.name}: registered twice` : null) ?? (inputShapeOf(tool.input) ? null : `${tool.name}: its input is not a z.object`)
+        if (problem) {
+          console.error(`[work] ${module.id} tool refused: ${problem}`)
+          continue
+        }
+        seen.add(tool.name)
+        list.push(tool)
+      }
+    }
+    return { tools: list, seen }
+  }
+  /** A job's scope as a linked code thread's read runs under it: the job's workspace and sector, never a routine's. */
+  const linkScopeFor = (sessionId: string, job: LinkJob): WorkScope => ({ sessionId, workspaceId: job.workspaceId, sector: job.sector, host: deps.environmentId, away: deps.away?.on('work') ?? false, routineRunId: null, shared: sharedBySource })
+  /**
+   * A code thread of a linked workspace reads its jobs (docs/agents/workspace-links.md "See all"): `LINK_READ_TOOLS`
+   * alone, on a harness Work offers, each under its job's scope, here or on the job's host.
+   */
+  const linkMount = (sessionId: string): { scope: WorkScope; tools: WorkTool[] } | null => {
+    const row = deps.registry.get(sessionId)
+    if (!row || !WORK_PROVIDERS.includes(row.provider)) return null
+    const workspace = workspaceOfSession(scopeFactsOf(deps.registry), row)
+    if (!workspace || workspace.kind === 'work') return null
+    const code = { host: deps.environmentId, workspaceId: workspace.id, linkId: workspace.linkId ?? null }
+    const jobs = linkJobsOf(allLinks(deps.db), code)
+    if (!jobs.length) return null
+    const base = linkScopeFor(sessionId, jobs.find((j) => j.host === deps.environmentId) ?? jobs[0]!)
+    const far = async (job: LinkJob, tool: string, args: Record<string, unknown>, signal: AbortSignal): Promise<WorkToolResult> => {
+      const read = hostReadOf(ctx)
+      if (!read) return { content: [{ type: 'text', text: `refused: ${job.name} lives on another host, and this host has no link to it` }], isError: true }
+      try {
+        const answer = read.read<WorkToolResult>(job.host, 'links', 'call', { tool, args, job: job.workspaceId, code: { workspaceId: code.workspaceId, linkId: code.linkId }, sessionId })
+        return await Promise.race([answer, new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(new Error('cancelled')), { once: true }))])
+      } catch (err) {
+        return { content: [{ type: 'text', text: `refused: ${read.name?.(job.host) ?? job.host} did not answer for ${job.name} (${err instanceof Error ? err.message : String(err)}); nothing was read` }], isError: true }
+      }
+    }
+    return { scope: base, tools: linkTools(moduleTools(base).tools, jobs, { here: deps.environmentId, scopeFor: (job) => linkScopeFor(sessionId, job), far }) }
+  }
+  // A linked code thread's read of a job here, from its own host (work.links.call, links/index.ts).
+  setLinkRunner(ctx, async (job, toolName, args, sessionId, signal) => {
+    if (!LINK_READ_TOOLS.has(toolName)) throw new Error(`refused: ${toolName} is not a tool a linked code thread reads`)
+    const scope = linkScopeFor(sessionId, job)
+    const tool = moduleTools(scope).tools.find((t) => t.name === toolName)
+    if (!tool) throw new Error(`unknown tool: ${toolName}`)
+    const parsed = tool.input.safeParse(args)
+    if (!parsed.success) return { content: [{ type: 'text', text: inputProblemWords(toolName, tool.input, args, parsed.error.issues) }], isError: true }
+    return tool.run(parsed.data, { ...ctx, scope, sessionId, signal: AbortSignal.any([signal, period.signal]) })
+  })
   const tools: WorkToolMount = {
     of(session) {
-      // The row decides, never the switch alone: a code thread has no Work tools, and asking costs it nothing.
-      if (session.scope !== 'work' || !settings.enabled()) return null
+      // The row decides, never the switch alone: a code thread has no Work tools but its links' reads, and asking costs it nothing.
+      if (!settings.enabled()) return null
+      if (session.scope !== 'work') return linkMount(session.id)
       const scope = ctx.scopeOf(session.id)
       if (!scope) return null
-      const seen = new Set<string>()
-      const list: WorkTool[] = []
-      for (const module of sound) {
-        for (const tool of module.tools?.(scope) ?? []) {
-          const problem = workToolNameProblem(tool.name) ?? (seen.has(tool.name) ? `${tool.name}: registered twice` : null) ?? (inputShapeOf(tool.input) ? null : `${tool.name}: its input is not a z.object`)
-          if (problem) {
-            console.error(`[work] ${module.id} tool refused: ${problem}`)
-            continue
-          }
-          seen.add(tool.name)
-          list.push(tool)
-        }
-      }
+      const { tools: list, seen } = moduleTools(scope)
       // The frame's own: every Work thread may read Connections.
       if (!seen.has(healthTool.name)) list.push(healthTool)
       return { scope, tools: list }
@@ -421,8 +469,8 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
       const mounted = tools.of(session)
       const tool = mounted?.tools.find((t) => t.name === name)
       if (!mounted || !tool) {
-        // A code thread never holds a Work token or server, so it never gets here by its bridge; a direct caller is told plainly.
-        if (session.scope !== 'work') throw new Error(`unknown tool: ${name}`)
+        // A code thread holds a Work token only for its links' reads; any other name is told plainly.
+        if (session.scope !== 'work' && !mounted) throw new Error(`unknown tool: ${name}`)
         const words = !settings.enabled() ? WORK_OFF_WORDS : unknownToolWords(name, mounted?.tools.map((t) => t.name) ?? [])
         return { content: [{ type: 'text', text: words }], isError: true }
       }

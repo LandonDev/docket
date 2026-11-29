@@ -37,6 +37,23 @@ export const LinksRequestSchemas = [
       code: z.object({ host: id, workspaceId: id, linkId: id.nullable().optional(), name: z.string().max(200).optional() }),
       linked: z.boolean()
     })
+  ),
+  /**
+   * → WorkToolResult: a linked code thread's read of a job on this host, from its own host (`link.call`). Only a
+   * host's own call: the caller's host is the peer the call came from, never an argument; the job is the one this
+   * host's rows link to that host's workspace; the tool is one `LINK_READ_TOOLS` names.
+   */
+  request(
+    'work.links.call',
+    z.object({
+      tool: z.string().min(1).max(80),
+      args: z.record(z.string(), z.unknown()),
+      job: id,
+      code: z.object({ workspaceId: id, linkId: id.nullable().optional() }),
+      sessionId: id,
+      /** a host the call names as its own; refused unless it is the host the call came from */
+      host: id.optional()
+    })
   )
 ] as const
 
@@ -49,6 +66,8 @@ export type LinksPush = { push: 'work.links'; links: WorkspaceLink[] }
 
 export const LINKS_CAPS = {
   'work.links.list': 'read',
-  'work.links.set': 'admin'
+  'work.links.set': 'admin',
+  'work.links.call': 'read'
 } satisfies CapsOf<typeof LinksRequestSchemas>
-export const LINKS_RELAY = {} satisfies RelayOf<typeof LinksRequestSchemas>
+/** A host's own call, never a client's carried through another host. */
+export const LINKS_RELAY = { 'work.links.call': 'never' } satisfies RelayOf<typeof LinksRequestSchemas>

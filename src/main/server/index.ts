@@ -250,6 +250,7 @@ import { PeerCatalogs } from './peerCatalogs'
 import {
   appHtmlPreview,
   appHtmlRender,
+  appLinkedWorkspaces,
   appListThreads,
   appReadThread,
   appNoteDecision,
@@ -4342,6 +4343,12 @@ export async function startServer(
               ok: true,
               result: appListThreads(registry, caller, req.params.allProjects)
             })
+            break
+          }
+          case 'app.linkedWorkspaces': {
+            const caller = registry.get(req.params.sessionId)
+            if (!caller) throw new Error(`unknown session: ${req.params.sessionId}`)
+            sendFrame({ id: req.id, ok: true, result: appLinkedWorkspaces(registry, caller) })
             break
           }
           case 'app.readThread': {

@@ -10,7 +10,8 @@ import type { Caller } from '../modules'
 export const NOT_A_PERSON = "forbidden: only the owner decides a held act, a grant or a tool's rule; a thread cannot"
 
 export function mustBePerson(by: Caller, cap: 'approve' | 'admin'): void {
-  if (by.kind === 'model' || by.peer !== undefined) throw new Error(NOT_A_PERSON)
+  // Only the two kinds a person calls as; any other, a kind added later included, is not him.
+  if ((by.kind !== 'local' && by.kind !== 'remote') || by.peer !== undefined) throw new Error(NOT_A_PERSON)
   if (by.kind === 'remote' && by.audience !== 'client') throw new Error(NOT_A_PERSON)
   if (!by.caps.includes(cap)) throw new Error(NOT_A_PERSON)
 }

@@ -53,6 +53,8 @@ const computerCalls = new Set()
 let computerToolsReady = null
 const WORK_TOKEN = process.env.TEMP_CODE_WORK_TOKEN
 const WORK_SCOPE = process.env.TEMP_CODE_SCOPE === 'work'
+/** The thread's workspace has a link (docs/agents/workspace-links.md): only then is app_linked_workspaces listed. */
+const LINKED = process.env.TEMP_CODE_LINKED === '1'
 const workCalls = new Set()
 let workToolsReady = null
 
@@ -232,6 +234,12 @@ export const TOOLS = [
         allProjects: { type: 'boolean', description: "true: every project's threads" }
       }
     }
+  },
+  {
+    name: 'app_linked_workspaces',
+    description:
+      "The workspaces linked to this one (a job and its code workspaces): each one's name, host, workspaceId, and on this host its folder and projects. Pass workspaceId (and projectId) to app_start_thread to start a thread there.",
+    inputSchema: { type: 'object', properties: {} }
   },
   {
     name: 'app_read_thread',
@@ -915,8 +923,8 @@ export const ADDON_CALL_TOOLS = [
 export const WORK_HIDDEN = new Set(['merge_branch', 'report_findings', 'plan_complete', 'batch_gate', 'batch_rules'])
 
 /** The tools this thread lists: the add-on finder only with add-ons in scope, the Mac's only while its bridge is on, no code tool for a Work thread. */
-export function listedTools(macToken = MAC_TOKEN, addons = ADDONS, work = WORK_SCOPE) {
-  const tools = [...TOOLS, ...ADDON_TOOLS, ...(addons ? ADDON_CALL_TOOLS : []), ...(macToken ? [...MAC_TOOLS, ...MAC_JOB_TOOLS] : [])]
+export function listedTools(macToken = MAC_TOKEN, addons = ADDONS, work = WORK_SCOPE, linked = LINKED) {
+  const tools = [...TOOLS, ...ADDON_TOOLS, ...(addons ? ADDON_CALL_TOOLS : []), ...(macToken ? [...MAC_TOOLS, ...MAC_JOB_TOOLS] : [])].filter((t) => linked || t.name !== 'app_linked_workspaces')
   return work ? tools.filter((t) => !WORK_HIDDEN.has(t.name)) : tools
 }
 
@@ -971,6 +979,7 @@ export function workResult(result) {
 
 export const METHOD_FOR = {
   app_list_threads: 'app.listThreads',
+  app_linked_workspaces: 'app.linkedWorkspaces',
   app_read_thread: 'app.readThread',
   app_start_thread: 'app.startThread',
   plan_complete: 'app.planComplete',

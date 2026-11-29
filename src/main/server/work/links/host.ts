@@ -1,4 +1,6 @@
 import type { WorkspaceMeta } from '@shared/domain'
+import type { WorkToolResult } from '@shared/work'
+import type { LinkJob } from './reach'
 import { hostLabel } from '../../../hostLabel'
 import type { WorkPartDeps } from '../ctx'
 import type { WorkCtx } from '../modules'
@@ -13,6 +15,12 @@ export interface LinksHost {
   /** a host as he names it: this one by its label, another by the name he saved it under */
   hostName(id: string): string
 }
+
+/** Runs one of a job's read tools here for a linked code thread of another host (work.links.call); set by the mount (ctx.ts). */
+export type LinkRunner = (job: LinkJob, tool: string, args: Record<string, unknown>, sessionId: string, signal: AbortSignal) => Promise<WorkToolResult>
+const runners = new WeakMap<WorkCtx, LinkRunner>()
+export const linkRunnerOf = (ctx: WorkCtx): LinkRunner | undefined => runners.get(ctx)
+export const setLinkRunner = (ctx: WorkCtx, run: LinkRunner): void => void runners.set(ctx, run)
 
 const hosts = new WeakMap<WorkCtx, LinksHost>()
 export const linksHostOf = (ctx: WorkCtx): LinksHost | undefined => hosts.get(ctx)
