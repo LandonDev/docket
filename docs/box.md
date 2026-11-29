@@ -2180,7 +2180,11 @@ no SSH key, no DNS, nothing public, and the box dials only its own loopback.
   output ("Local: http://localhost:5173", "ready on http://localhost:3000",
   "listening on :8080" and the usual Vite, Next, bun and express shapes,
   loopback or wildcard hosts only), recorded only when something listens on
-  that port at the call's end; and a listener new under the thread's harness
+  that port at the call's end that the call could have started (under the
+  thread's harness, or begun at or after the call: a call that only read,
+  such as `ss`, `ps` or a query whose rows hold a URL, is never credited
+  with a server already running; one reparented to init is the sweep's);
+  and a listener new under the thread's harness
   process tree (`ss -ltnpH` on Linux, `lsof -nP -iTCP -sTCP:LISTEN` on
   macOS, the tree from `ps`), polled every 2 s while a shell call runs and
   for 10 s after the last one. Listeners under the harness when its first

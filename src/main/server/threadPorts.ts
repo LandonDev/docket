@@ -17,7 +17,10 @@ import { announcedPorts, byPort, descendants, parseArgs, parseLsof, parsePs, par
  *
  *  - the server's own announcement in a shell call's output ("Local:
  *    http://localhost:5173"), recorded only when something listens on that
- *    port at the call's end (which gives the pid);
+ *    port at the call's end that the call could have started: under the
+ *    thread's harness, or started at or after the call did. A call that only
+ *    read (ss, ps, a query whose rows hold a URL) is never credited with a
+ *    server already running; one reparented to init is the sweep's to credit;
  *  - a listener that appears under the thread's harness process while a
  *    shell call runs (and for GRACE_MS after the last one ends), polled every
  *    POLL_MS. Listeners already under the harness when the thread's first
@@ -99,6 +102,8 @@ export const LIVE_MS = 10_000
 export const STALE_CALL_MS = 30 * 60_000
 /** How long a row may have nothing (or nothing of its own) listening before it ends: a supervisor's restart gap. */
 export const END_GRACE_MS = 20_000
+/** A slack for ps's start times, which are to the second. */
+const START_SLACK_MS = 2_000
 
 /** What marks a process as one server across restarts: its working directory and its cgroup (a systemd unit). */
 export interface ProcFacts {
@@ -233,6 +238,7 @@ export class ThreadPorts {
   async settle(sessionId: string, callId: string, output: string): Promise<ThreadResource[]> {
     const a = this.active.get(sessionId)
     const command = a?.calls.get(callId) ?? (a?.last?.callId === callId ? a.last.command : '')
+    const callStart = a?.startedAt.get(callId) ?? null
     if (a?.calls.has(callId)) {
       a.calls.delete(callId)
       a.startedAt.delete(callId)
@@ -249,9 +255,13 @@ export class ThreadPorts {
     const scan = await this.deps.scanner.get(0)
     const ports = byPort(scan.listeners)
     const harness = this.deps.harnessPid(sessionId) ?? -1
+    const tree = descendants(scan.parents, [harness])
     for (const ann of announced) {
       const l = ports.get(ann.port)
       if (!l) continue
+      // Only a listener the call could have started: under the harness, or begun at or after the call.
+      const began = scan.started?.get(l.pid)
+      if (!tree.has(l.pid) && (callStart === null || began === undefined || began < callStart - START_SLACK_MS)) continue
       // An announcement from a test run, a typecheck or the gate (a preview
       // server a script started) is the runner's, whatever it printed.
       if (underRunner(this.ancestry(scan, l.pid, harness))) continue

@@ -252,7 +252,8 @@
   that opened it, and `what`, the listening process in plain words from
   `listenerWords` in src/shared/devServerWords.ts, "Bun server" for `bun
   src/server.ts`, which the Dev servers pane titles it by; src/main/server/threadPorts.ts): the server's own
-  "Local: http://localhost:5173" line with a listener behind it, a listener
+  "Local: http://localhost:5173" line with a listener behind it that the
+  call could have started (under the harness, or begun since the call did), a listener
   new under the harness tree (`ss`/`lsof` + `ps`) while a shell call runs,
   or the host-wide sweep (portSweep.ts: 3 s after a shell call settles and
   every 15 s while a harness runs, only listeners not yet decided) that

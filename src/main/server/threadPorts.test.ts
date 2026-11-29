@@ -22,6 +22,7 @@ describe('ThreadPorts', () => {
   let parents: Map<number, number>
   let args: Map<number, string>
   let facts: Map<number, { cwd: string | null; cgroup: string | null }>
+  let started: Map<number, number>
   let now: number
   beforeEach(() => {
     db = openDb(':memory:')
@@ -36,7 +37,8 @@ describe('ThreadPorts', () => {
     parents = new Map([[1, 0], [HARNESS, 1], [150, HARNESS]])
     args = new Map()
     facts = new Map()
-    const scanner = new SharedScanner(async (): Promise<Scan> => ({ listeners: [...listeners], parents: new Map(parents), args: new Map(args) }), () => now)
+    started = new Map()
+    const scanner = new SharedScanner(async (): Promise<Scan> => ({ listeners: [...listeners], parents: new Map(parents), args: new Map(args), started: new Map(started) }), () => now)
     recordedIds = []
     ports = new ThreadPorts({ recorded: (ids) => recordedIds.push(...ids), resources: ledger, environmentId: ME, harnessPid: (id) => (id === 'child' || id === 'root' ? HARNESS : null), scanner, procFacts: async (pid) => facts.get(pid) ?? { cwd: null, cgroup: null }, ownCgroup: '0::/agents.slice/docket.service', home: '/srv/agents/home', now: () => now, log: () => {} })
   })
@@ -68,6 +70,29 @@ describe('ThreadPorts', () => {
     listeners.push({ port: 4100, pid: 202, address: '*', command: 'bun src/server.ts' })
     const rows = await ports.settle('root', 'c1', 'Listening on http://localhost:4100\n')
     expect(rows).toMatchObject([{ identifier: '4100', what: 'Bun server' }])
+  })
+
+  it("never credits a call that only read with another's running server, only one it could have started", async () => {
+    // Another project's `next dev --port 3082`, under init, up for two days.
+    parents.set(2138906, 1)
+    args.set(2138906, 'next dev --port 3082')
+    started.set(2138906, now - 2 * 86_400_000)
+    listeners.push({ port: 3082, pid: 2138906, address: '*', command: 'next-server' })
+    // A read-only query whose rows hold an old row's URL beside "Next.js dev server".
+    call('root', 'c1', "sqlite3 -readonly docket.db \"SELECT * FROM thread_resources WHERE identifier IN ('3090','3081','3082')\"")
+    await flush()
+    now += 1_000
+    const rows = await ports.settle('root', 'c1', 'rU_Sg53qolApN|310230b6|3082|1580872|toolu_01|http://localhost:3082/servers?game=prisons&server=aether&nav=pick3|Next.js dev server|1795761478748\n')
+    expect(rows).toEqual([])
+    expect(ledger.listAll({ kind: 'port' })).toEqual([])
+    // A server the call itself started (nohup'd to init) and announced is still filed.
+    call('root', 'c2', 'nohup bun run dev > /tmp/web.log & sleep 3; cat /tmp/web.log')
+    await flush()
+    now += 3_000
+    parents.set(2700000, 1)
+    started.set(2700000, now - 2_000)
+    listeners.push({ port: 5173, pid: 2700000, address: '*', command: 'node' })
+    expect((await ports.settle('root', 'c2', '  ➜  Local:   http://localhost:5173/\n')).map((r) => r.identifier)).toEqual(['5173'])
   })
 
   it('never records an announcement nothing listens on', async () => {
@@ -174,7 +199,7 @@ describe('ThreadPorts', () => {
     spawnServer(5173, 202)
     now += GRACE_PAST
     await ports.tick()
-    expect(ledger.listAll({ kind: 'port' }).map((r) => [r.identifier, r.pid])).toEqual([['5173', 202], ['5180', 210]])
+    expect(ledger.listAll({ kind: 'port' }).map((r) => [r.identifier, r.pid]).sort()).toEqual([['5173', 202], ['5180', 210]])
     now += END_GRACE_MS
     await ports.tick()
     expect(ledger.listAll({ kind: 'port' }).map((r) => [r.identifier, r.pid])).toEqual([['5173', 202]])
