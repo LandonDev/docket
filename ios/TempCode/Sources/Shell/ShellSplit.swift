@@ -78,11 +78,11 @@ struct ShellSplit<Sidebar: View, Placeholder: View, Destination: View>: View {
                 .id(ShellPaths.identity(of: navigator.detailRoot))
                 .deskColumnGround(.detail, split: pose.isSplit)
                 .modifier(SidebarButtonItem(navigator: navigator, column: .detail))
-                .navigationDestination(for: Route.self) { destination($0).deskColumnGround(.detail, split: pose.isSplit).modifier(SidebarButtonItem(navigator: navigator, column: .detail)) }
+                .navigationDestination(for: Route.self) { destination($0).deskColumnGround(.detail, split: pose.isSplit).modifier(SidebarButtonItem(navigator: navigator, column: .detail, pushed: true, by: "route")) }
                 // At the stack's root, not on Hosts: a push made while Hosts itself was still
                 // arriving (the proof's hook) found no destination and drew the warning glyph.
                 .navigationDestination(for: HostDetailRoute.self) {
-                    HostDetailView(environmentId: $0.environmentId).modifier(SidebarButtonItem(navigator: navigator, column: .detail))
+                    HostDetailView(environmentId: $0.environmentId).modifier(SidebarButtonItem(navigator: navigator, column: .detail, pushed: true, by: "host"))
                 }
                 .agentDetailDestinations() // iPad panel: an agent's route at the root (Desk/PanelAgents.swift)
             }
@@ -216,7 +216,14 @@ struct SidebarButtonItem: ViewModifier {
 
     let navigator: ShellNavigator
     let column: Column
+    /// A page pushed over the column's root: in the desk's detail it draws its own Back after the button
+    /// (`SidebarButtonPlace.drawsBack`).
+    var pushed = false
+    /// DEBUG: who put the button on this page, for the proof's `sidebar.page` note.
+    var by = "shell"
     @Environment(\.tabChrome) private var tabChrome
+    /// Pops this page, for the desk's own Back.
+    @Environment(\.dismiss) private var dismiss
 
     /// A phone and the Duo ask master's rule; the frame is read on an iPad alone.
     private var shows: Bool {
@@ -227,6 +234,10 @@ struct SidebarButtonItem: ViewModifier {
     /// its own, since an inset on the column's stack reaches its root page alone and one foot pinned over the split
     /// went missing on Work's landing list (spike §3). A page shows only while the list does.
     private var foot: Bool { column == .sidebar && FootTabs.shows(chrome: tabChrome, split: navigator.pose.isSplit, sidebarVisible: true) }
+    /// iPad: the desk's pushed detail page hides the system's Back (which stands before every leading item) and draws
+    /// the sidebar button, then Back. The system's edge swipe back goes with its Back; ⌘[ (`deskBack`) and the drawn
+    /// Back pop the page.
+    private var ownBack: Bool { DeskDevice.pad && SidebarButtonPlace.drawsBack(in: column, pushed: pushed, frame: navigator.frame) }
     #if DEBUG
     /// The page this modifier is on is the one its column shows (a page pushed over it disappears): the probe counts
     /// a button only there, so a covered page's toolbar item is never a second one.
@@ -247,9 +258,28 @@ struct SidebarButtonItem: ViewModifier {
                             .accessibilityIdentifier("shell-sidebar-button")
                     }
                 }
+                if ownBack {
+                    // After the sidebar button, in the same leading group: the desk's order.
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Back", icon: .chevronLeft) { dismiss() }
+                            .deskHelp("Back")
+                            .accessibilityIdentifier("desk-back-button")
+                    }
+                }
             }
+            .padOnly { $0.navigationBarBackButtonHidden(ownBack) }
+            // The swipe back the hidden Back would take with it (`DeskSwipeBack`).
+            .padOnly { $0.background { if ownBack { DeskSwipeBack() } } }
+            // The navigator on screen, for a page whose stack's names do not reach it (`SidebarButtonPage`).
+            .padOnly { $0.onAppear { DeskShellFocus.register(navigator) } }
             #if DEBUG
-            .onAppear { pageShown = true }
+            .onAppear {
+                pageShown = true
+                // Every page pushed on the desk's detail says who drew its button, and whose Back it has.
+                if DeskDevice.pad, pushed, column == .detail {
+                    LayoutProbe.note("sidebar.page", "\(by) shows=\(shows ? 1 : 0) back=\(ownBack ? "own" : "system")")
+                }
+            }
             .onDisappear { pageShown = false }
             .onChange(of: pageShown && shows) { was, now in
                 if was != now { SidebarButtonProbe.moved(navigator, column, by: now ? 1 : -1) }
@@ -277,30 +307,113 @@ extension EnvironmentValues {
 /// column (a sheet, a stack of its own).
 private struct SidebarButtonPage: ViewModifier {
     @Environment(\.sidebarButtonColumn) private var column
-    /// The tab's navigator, set over the whole split (RootView): on an iPad's desk a page a screen pushes itself (an
-    /// agent's detail) drew no button, the stack's column not reaching it (council 5a), so the desk asks the rule
-    /// with this one (`SidebarButtonPlace.pageColumn`). Read on an iPad alone.
+    /// The tab's navigator, set over the whole split (RootView). Read on an iPad alone.
     @Environment(ShellNavigator.self) private var navigator: ShellNavigator?
-    /// The column the shell's stack that drew this page named (`deskColumnGround`): the fallback's explicit marker.
+    /// The column the shell's stack that drew this page named (`deskColumnGround`).
     @Environment(\.shellPageColumn) private var marked
     @Environment(\.columnGround) private var ground
 
+    /// The column and navigator this page's button asks, and who found them: the stack's own (`named`); the marker
+    /// with the tab's navigator (`marked`); else, on an iPad, the desk's detail of the shell on screen (`focus`). A page
+    /// pushed by `navigationDestination(item:)` from a detail page reached none of the stack's values in the shot of
+    /// 65f14547b (no `sidebar.page` note, no button), so the last does not read the environment at all.
+    private var found: (navigator: ShellNavigator, column: SidebarButtonItem.Column, by: String)? {
+        if let column { return (column.navigator, column.column, "named") }
+        guard DeskDevice.pad, ground != .popover else { return nil }
+        if let navigator, let marked, let at = SidebarButtonPlace.pageColumn(named: marked, inShell: true, frame: navigator.frame) {
+            return (navigator, at, "marked")
+        }
+        if let shown = DeskShellFocus.focused, let at = SidebarButtonPlace.pageColumn(named: nil, inShell: true, frame: shown.frame) {
+            return (shown, at, "focus")
+        }
+        return nil
+    }
+
     func body(content: Content) -> some View {
-        if let column {
-            content.modifier(SidebarButtonItem(navigator: column.navigator, column: column.column))
-                #if DEBUG
-                .padOnly { $0.onAppear { LayoutProbe.note("sidebar.page", "named.\(column.column.rawValue)") } }
-                #endif
-        } else if DeskDevice.pad, let navigator, let marked, ground != .popover,
-                  let found = SidebarButtonPlace.pageColumn(named: marked, inShell: true, frame: navigator.frame) {
-            content.modifier(SidebarButtonItem(navigator: navigator, column: found))
-                #if DEBUG
-                .onAppear { LayoutProbe.note("sidebar.page", "desk") }
-                #endif
+        if let found {
+            content.modifier(SidebarButtonItem(navigator: found.navigator, column: found.column, pushed: true, by: found.by))
         } else {
             content
+                #if DEBUG
+                .padOnly { $0.onAppear { LayoutProbe.note("sidebar.page", "none ground=\(ground) env=\(navigator != nil ? 1 : 0) marked=\(marked?.rawValue ?? "-")") } }
+                #endif
         }
     }
+}
+
+/// iPad desk: a pushed page that hides the system's Back keeps the navigation controller's swipe back. While the page
+/// is on top it turns the pop gestures on with no delegate (the system's delegate refuses them once Back is hidden),
+/// the content pop of iOS 26 too, and gives each its old state back as the page leaves. On a stack's root it does
+/// nothing.
+private struct DeskSwipeBack: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> Keeper { Keeper() }
+    func updateUIViewController(_ controller: Keeper, context: Context) {}
+
+    final class Keeper: UIViewController {
+        private final class Saved {
+            weak var gesture: UIGestureRecognizer?
+            weak var delegate: (any UIGestureRecognizerDelegate)?
+            let enabled: Bool
+            init(_ gesture: UIGestureRecognizer) {
+                self.gesture = gesture
+                delegate = gesture.delegate
+                enabled = gesture.isEnabled
+            }
+        }
+
+        private var saved: [Saved] = []
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            guard saved.isEmpty, let navigation = navigationController, navigation.viewControllers.count > 1,
+                  let top = navigation.topViewController, isInside(top) else { return }
+            var gestures = [navigation.interactivePopGestureRecognizer]
+            if #available(iOS 26.0, *) { gestures.append(navigation.interactiveContentPopGestureRecognizer) }
+            for gesture in gestures.compactMap({ $0 }) {
+                saved.append(Saved(gesture))
+                gesture.isEnabled = true
+                gesture.delegate = nil
+            }
+        }
+
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            for held in saved {
+                held.gesture?.delegate = held.delegate
+                held.gesture?.isEnabled = held.enabled
+            }
+            saved = []
+        }
+
+        /// This controller is `top` or sits inside it: the page it backs is the one on top.
+        private func isInside(_ top: UIViewController) -> Bool {
+            var at: UIViewController? = self
+            while let current = at {
+                if current === top { return true }
+                at = current.parent
+            }
+            return false
+        }
+    }
+}
+
+/// iPad: the shell's navigators, held weakly, so a page whose stack's environment does not reach it finds the one on
+/// screen (`focused`, RootView's tab). None is focused on the Inbox's own split, so its pages draw no shell button.
+@MainActor
+enum DeskShellFocus {
+    private final class Held {
+        weak var navigator: ShellNavigator?
+        init(_ navigator: ShellNavigator) { self.navigator = navigator }
+    }
+
+    private static var held: [Held] = []
+
+    static func register(_ navigator: ShellNavigator) {
+        held.removeAll { $0.navigator == nil }
+        if !held.contains(where: { $0.navigator === navigator }) { held.append(Held(navigator)) }
+    }
+
+    static var focused: ShellNavigator? { held.lazy.compactMap(\.navigator).first { $0.focused } }
 }
 
 extension View {

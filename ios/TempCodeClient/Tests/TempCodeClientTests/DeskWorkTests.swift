@@ -86,6 +86,12 @@ import Testing
         #expect(ReaderCompanionRule.paneCap(paper: true, frame: .stack) == nil)
     }
 
+    @Test func `a PDF's viewer in the pane is the paper's measure and its margins, the paper itself at 640`() {
+        #expect(ReaderCompanionRule.paneViewer(paper: true, margins: 16, frame: .desk) == 672)
+        #expect(ReaderCompanionRule.paneViewer(paper: false, margins: 16, frame: .desk) == nil)
+        #expect(ReaderCompanionRule.paneViewer(paper: true, margins: 16, frame: .split) == nil)
+    }
+
     @Test func `with no column and no cap the file's column is the whole width from the leading edge`() {
         // Off the desk, and the desk with no room: the old direct path, exactly.
         let whole = ReaderCompanionRule.fileColumn(width: 393, thing: nil, cap: nil)

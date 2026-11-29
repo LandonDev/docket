@@ -50,8 +50,9 @@ struct ItemPage: View {
                     // A key that may only read has no Ask: the host would refuse its words.
                     ItemBodyView(client: client, item: item, ask: client.work.may(.sessionSend) ? { asking = $0 } : nil)
                         .id(item.id)
-                        // In an iPad's desk a paper kind reads at the document measure, centred in the pane.
-                        .deskPaneCap(paper: item.kind == .pdf || item.kind == .document)
+                        // In an iPad's desk a paper kind reads at the document measure, centred in the pane; a PDF's
+                        // stage fills the pane edge to edge under it.
+                        .deskPaneCap(paper: item.kind == .pdf || item.kind == .document, stage: item.kind == .pdf)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .environment(commands)
@@ -411,18 +412,28 @@ extension CanvasItem: @retroactive Identifiable {}
 
 extension View {
     /// The paper's cap in a thread's Item pane on an iPad's desk (`ReaderCompanionRule.paneCap`); off the iPad
-    /// (`DeskDevice.pad`, fixed for the launch) nothing is installed.
+    /// (`DeskDevice.pad`, fixed for the launch) nothing is installed. `stage`: the kind draws the sidebar's ground
+    /// around its paper (a PDF), which then fills the pane.
     @ViewBuilder
-    fileprivate func deskPaneCap(paper: Bool) -> some View {
-        if DeskDevice.pad { modifier(DeskPaneCap(paper: paper)) } else { self }
+    fileprivate func deskPaneCap(paper: Bool, stage: Bool) -> some View {
+        if DeskDevice.pad { modifier(DeskPaneCap(paper: paper, stage: stage)) } else { self }
     }
 }
 
 private struct DeskPaneCap: ViewModifier {
     let paper: Bool
+    let stage: Bool
     @Environment(\.shellFrame) private var frame
 
     func body(content: Content) -> some View {
-        content.frame(maxWidth: ReaderCompanionRule.paneCap(paper: paper, frame: frame) ?? .infinity)
+        // A PDF's pages sit the kit's 16 pt in from its viewer's sides (PdfKitView): its viewer is the measure and both
+        // margins, so the paper is 640, on its own stage carried edge to edge under the pane's row.
+        let cap = stage ? ReaderCompanionRule.paneViewer(paper: paper, margins: Layout.textEdge, frame: frame) : ReaderCompanionRule.paneCap(paper: paper, frame: frame)
+        content
+            .frame(maxWidth: cap ?? .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background {
+                if stage, cap != nil { Surface.sidebar.ignoresSafeArea(.container, edges: .bottom) }
+            }
     }
 }

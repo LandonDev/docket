@@ -9,6 +9,10 @@
  * scripts/ios-sim-proof-local.ts for that set alone): a second turn of edits on "Why does the gateway refuse http for
  * Codex?", Results for the Work thread "Spring LAN check-in", and the Inbox's two states behind `POST /pad`.
  */
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync } from 'node:fs'
+import { createServer } from 'node:net'
+import { join, resolve } from 'node:path'
 import type { AgentEvent } from '../../src/shared/events'
 import type { GithubInboxAuth, GithubInboxRepo } from '../../src/shared/contract-github'
 import { answer, edit, read, sayRows, shell, status, think, todos } from './ios-seeds'
@@ -262,4 +266,41 @@ export function inboxWarnings(snapshot: { repos: GithubInboxRepo[]; auth: Github
   if (snapshot.auth.state !== 'ok' && snapshot.auth.message) out.push(snapshot.auth.message)
   for (const r of snapshot.repos) if (r.error) out.push(`${r.repo}: ${r.error}`)
   return out
+}
+
+/**
+ * The pad set's hosted editor (files-document: Regional trip/Travel memo.tcdoc beside its comments). An isolated
+ * Mac host serves no page a phone can open (`servesPublic`, work/service/config.ts), so the memo's ticket was refused
+ * ("A phone can’t reach this computer’s editor") and Quick Look's sketch of it stood in its place. The server gets the
+ * hosted pages built for it and a loopback origin the simulator reaches, as scripts/e2e-phone-hosted.ts runs it.
+ */
+export function padHostedEnv(hosted: string, port: number): Record<string, string> {
+  return { TC_TEST_HOSTED_DIR: hosted, TEMP_CODE_WORK_PORT: String(port), TEMP_CODE_WORK_PUBLIC_ORIGIN: `http://127.0.0.1:${port}` }
+}
+
+/** Builds the hosted pages into `${dir}/hosted` (or takes `TC_HOSTED_DIR`) and a free port: the env, or why not. */
+export async function padHosted(repo: string, dir: string): Promise<{ env: Record<string, string>; line: string }> {
+  // A run of chosen rows without the document needs no hosted pages; a build kept from an earlier run is used again
+  // (TC_HOSTED_REBUILD=1 builds anew).
+  const rows = (process.env.TC_PAD_ROWS ?? '').split(/\s+/).filter(Boolean)
+  if (rows.length && !rows.includes('files-document')) return { env: {}, line: 'hosted pages not needed by the chosen rows' }
+  let hosted = process.env.TC_HOSTED_DIR ?? ''
+  if (!hosted) {
+    hosted = join(dir, 'hosted')
+    mkdirSync(hosted, { recursive: true })
+  }
+  if (!process.env.TC_HOSTED_DIR && (process.env.TC_HOSTED_REBUILD === '1' || !existsSync(join(hosted, 'guest', 'index.html')))) {
+    const built = spawnSync(process.execPath, [resolve(repo, 'node_modules/vite/bin/vite.js'), 'build', '--config', resolve(repo, 'scripts/hosted.vite.config.ts')], { cwd: repo, stdio: ['ignore', 'ignore', 'inherit'], env: { ...process.env, TEMP_CODE_HOSTED_OUT: hosted } })
+    if (built.status !== 0) return { env: {}, line: 'NOT RUN hosted pages: the build failed; a document opens in Quick Look' }
+  }
+  if (!existsSync(join(hosted, 'guest', 'index.html'))) return { env: {}, line: `NOT RUN hosted pages: ${hosted} holds no guest/index.html` }
+  const port = await new Promise<number>((ok, bad) => {
+    const s = createServer()
+    s.once('error', bad)
+    s.listen(0, '127.0.0.1', () => {
+      const p = (s.address() as { port: number }).port
+      s.close(() => ok(p))
+    })
+  })
+  return { env: padHostedEnv(hosted, port), line: `OK hosted pages from ${hosted} on http://127.0.0.1:${port}` }
 }

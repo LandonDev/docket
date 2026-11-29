@@ -47,6 +47,7 @@ private struct ReaderDesk: ViewModifier {
     #if DEBUG
     /// The owner of the reader's proof facts (`CompanionNotes`).
     @State private var notesOwner = UUID()
+    @Environment(DeskState.self) private var desk: DeskState?
     #endif
 
     func body(content: Content) -> some View {
@@ -59,8 +60,19 @@ private struct ReaderDesk: ViewModifier {
                 if let notes { notes.write(owner: notesOwner) } else { CompanionNotes.release(owner: notesOwner) }
             }
             .onDisappear { CompanionNotes.release(owner: notesOwner) }
+            .task { await launchCompanion() }
             #endif
     }
+
+    #if DEBUG
+    /// `TC_TEST_PANEL=comments|notes|frameNotes|meeting`: once per launch, the window's toggle on for the reader's
+    /// column once the file offers that kind, whatever an earlier row saved. The offer gets up to 3 s to come.
+    private func launchCompanion() async {
+        guard let word = TestHooks.panel, ReaderCompanionRule.Kind(rawValue: word) != nil, let desk, desk.frame.isDesk, TestHooks.once("companion") else { return }
+        for _ in 0..<30 where offer.kind?.rawValue != word { try? await Task.sleep(for: .milliseconds(100)) }
+        if offer.kind?.rawValue == word, !desk.panelWanted { desk.pressCompanion(byKey: true) }
+    }
+    #endif
 }
 
 /// What the file's view offers the reader page (`ReaderCompanionRule.Claim`): what it has to stand beside the file

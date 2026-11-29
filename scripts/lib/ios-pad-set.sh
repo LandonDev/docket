@@ -184,8 +184,8 @@ pad_copy_report() {
 #   <name>-<look>. A framed- row is light alone: it proves arithmetic, not a look.
 # expect: what pad_check.py holds the shot to beyond the rules (pad_expect_file): panel=shown|shut|absent,
 #   section=<panel section>, sidebar=shown|hidden|guest, measure=<PageMeasure>, beside=diff|file (pad_expect_file adds
-#   segment=<the row's segment>: the route a pane or page must show), reader=1,
-#   frame=<frame>, framed=<w>x<h>.
+#   segment=<the row's segment>: the route a pane or page must show), reader=1, companion=beside (the reader's column
+#   stands wherever it has room: the row's TC_TEST_PANEL=comments turns the toggle on), frame=<frame>, framed=<w>x<h>.
 PAD_SET=(
   "panel-agents|thread|Find the slow query|chat||TC_TEST_PANEL=agents|light dark|panel=shown section=agents measure=chat|a chat with agents: the panel on Agents beside it"
   "panel-results|thread|Spring LAN check-in|chat||TC_TEST_PANEL=results;TC_PAD_WAIT=panel.section:results|light dark|panel=shown section=results measure=chat|a Work thread: the panel on Results"
@@ -199,7 +199,7 @@ PAD_SET=(
   "beside-diff-board|thread|Add dark mode to the settings|board||TC_TEST_BESIDE=diff|light dark|beside=diff|a diff over a board, the chat beside"
   "beside-file|thread|Spring LAN check-in|item||TC_TEST_BESIDE=file;TC_ITEM=pdf|light dark|beside=file measure=chat|a file beside its chat at the desktop's share"
   "beside-file-shut|thread|Spring LAN check-in|item||TC_TEST_BESIDE=file;TC_ITEM=pdf;TC_TEST_PANEL=shut|light dark|beside=file panel=shut|a file beside its chat with the panel shut: the paper at about 950 pt"
-  "files-document|work-view||||TC_WORK_VIEW=files;TC_FILES=@folder/Regional trip/Travel memo.tcdoc;TC_PAD_WAIT=reader.ready:1|light dark|reader=1|Files beside a document with its comments"
+  "files-document|work-view||||TC_WORK_VIEW=files;TC_FILES=@folder/Regional trip/Travel memo.tcdoc;TC_TEST_PANEL=comments;TC_PAD_WAIT=reader.ready:1|light dark|reader=1 companion=beside|Files beside a document with its comments"
   "mail|place|||mail-thread|TC_WORK_VIEW=mail;TC_LIFE_FIXTURES=1|light dark|measure=mail|Mail's columns under one bar, a message at its measure"
   "conversation|place|||chat:cosmic:c-dana|TC_WORK_VIEW=messages;TC_LIFE_FIXTURES=1|light dark|measure=chat|a Messages conversation at the chat measure"
   "settings|settings|||||light dark|measure=page|Settings at the page measure"
@@ -254,7 +254,7 @@ pad_split_expect() {
   local out="" kv
   set -f
   for kv in $1; do
-    case "$kv" in panel=*|section=*|sidebar=*|reader=*|beside=*|segment=*) ;; *) out="$out $kv" ;; esac
+    case "$kv" in panel=*|section=*|sidebar=*|reader=*|companion=*|beside=*|segment=*) ;; *) out="$out $kv" ;; esac
   done
   set +f
   echo "${out# }"

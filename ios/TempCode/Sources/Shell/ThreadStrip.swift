@@ -43,21 +43,21 @@ struct ThreadStripView: View {
         let registry = self.model.registry
         if let summary = kept.summary(key: key, thread: thread, registry: registry), let model = kept.strip(key: key, thread: thread, registry: registry) {
             if DeskDevice.pad {
-                // The iPad's desk holds the shelf row where the project had one (`DeskShelfHold`); its state is that
-                // child's, so a phone's and the Duo's strip is the tree it was.
-                DeskShelfHold(project: key, split: pose.isSplit, shelf: !model.shelf.isEmpty, answered: StripShelfStore.answered(registry)) { desk, held in
-                    strip(summary: summary, model: model, desk: desk, held: held)
+                // The iPad's desk holds both rows while the strip has a chip (`DeskStripFrame` reads the frame), so a
+                // phone's and the Duo's strip is the tree it was.
+                DeskStripFrame(split: pose.isSplit, chips: !(model.live.isEmpty && model.shelf.isEmpty)) { desk in
+                    strip(summary: summary, model: model, desk: desk)
                 }
             } else {
-                strip(summary: summary, model: model, desk: false, held: false)
+                strip(summary: summary, model: model, desk: false)
             }
         }
     }
 
     /// The live row, New Thread and the Recent menu, then the shelf row while `ThreadStripRules.shelfRow` says.
-    private func strip(summary: KeptScope.Summary, model: StripModel, desk: Bool, held: Bool) -> some View {
+    private func strip(summary: KeptScope.Summary, model: StripModel, desk: Bool) -> some View {
         let strip = pose.isSplit ? model : model.compact
-        let shelfShown = ThreadStripRules.shelfRow(split: pose.isSplit, desk: desk, shelf: !strip.shelf.isEmpty, held: held)
+        let shelfShown = ThreadStripRules.shelfRow(split: pose.isSplit, desk: desk, shelf: !strip.shelf.isEmpty)
         return VStack(spacing: 0) {
             HStack(spacing: 0) {
                 if !strip.leadsWithNewThread {
@@ -400,82 +400,15 @@ private struct WholeChips: ViewModifier {
     }
 }
 
-/// The iPad desk's `StripShelfMemory` for the app's one window, in memory with UserDefaults behind it. Not observed:
-/// the strip reads it once a visit. Nothing here is reached off the iPad.
-@MainActor
-final class StripShelfStore {
-    static let shared = StripShelfStore()
-
-    private var memory: StripShelfMemory
-    private let defaults: UserDefaults
-
-    init(defaults: UserDefaults = .standard) {
-        self.defaults = defaults
-        memory = StripShelfMemory(data: defaults.data(forKey: StripShelfMemory.key))
-    }
-
-    func had(_ project: String) -> Bool { memory.had(project) }
-
-    /// Every paired host has had a complete thread list this process (`completeLists`), so every host a project spans
-    /// has supplied its roots: the one pass whose empty shelf may clear a remembered yes (`StripShelfVisit`).
-    static func answered(_ registry: ClientRegistry) -> Bool {
-        let hosts = registry.ordered
-        return !hosts.isEmpty && hosts.allSatisfy { $0.completeLists > 0 }
-    }
-
-    /// A yes is written each desk visit that showed the shelf, so the project stays among the newest; a no only when held.
-    func drew(_ project: String, shelf: Bool) {
-        guard shelf || memory.had(project) else { return }
-        memory.drew(project, shelf: shelf)
-        defaults.set(memory.data(), forKey: StripShelfMemory.key)
-    }
-}
-
-/// The iPad's strip around its shelf memory: the desk (`\.shellFrame`, split) and whether the row is held, handed to
-/// the strip each pass. A visit (`StripShelfVisit`) is the project's: held reads the visit only when it is this
-/// project's, else the memory, so a strip reused for another project never draws the last one's row. One callback
-/// takes each pass in order: a new project ends the old visit (its `ending`) and begins its own, then the pass is
-/// seen. Leaving ends the visit.
-private struct DeskShelfHold<Content: View>: View {
-    let project: String
+/// The iPad's strip around its frame: `desk` is the split's desk with a chip in the strip, handed to the strip each pass.
+private struct DeskStripFrame<Content: View>: View {
     let split: Bool
-    /// The uncollapsed model's shelf has a chip.
-    let shelf: Bool
-    /// Every paired host has answered with a complete list (`StripShelfStore.answered`).
-    let answered: Bool
-    @ViewBuilder let content: (_ desk: Bool, _ held: Bool) -> Content
+    /// The strip has a chip, live or on the shelf.
+    let chips: Bool
+    @ViewBuilder let content: (_ desk: Bool) -> Content
     @Environment(\.shellFrame) private var frame
-    @State private var visit: StripShelfVisit?
-
-    private struct Pass: Equatable {
-        var project: String
-        var desk: Bool
-        var shelf: Bool
-        var answered: Bool
-    }
 
     var body: some View {
-        let desk = split && frame.isDesk
-        content(desk, StripShelfVisit.held(visit, project: project) { StripShelfStore.shared.had(project) })
-            .onChange(of: Pass(project: project, desk: desk, shelf: shelf, answered: answered), initial: true) { _, pass in take(pass) }
-            .onDisappear {
-                end()
-                visit = nil
-            }
-    }
-
-    private func take(_ pass: Pass) {
-        if visit?.project != pass.project {
-            end()
-            visit = StripShelfVisit(project: pass.project, remembered: StripShelfStore.shared.had(pass.project))
-        }
-        if visit?.saw(desk: pass.desk, shelf: pass.shelf, answered: pass.answered) == true {
-            StripShelfStore.shared.drew(pass.project, shelf: true)
-        }
-    }
-
-    private func end() {
-        guard let visit, let answer = visit.ending else { return }
-        StripShelfStore.shared.drew(visit.project, shelf: answer)
+        content(split && chips && frame.isDesk)
     }
 }

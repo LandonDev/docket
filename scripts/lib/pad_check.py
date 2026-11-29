@@ -121,7 +121,8 @@ THE NOTES CONTRACT. Each is a flat string in the report's `notes`, written throu
                                         own note (below), judged only where the reader has its 900 pt  ReaderCompanion
   companion          beside|none        the reader's companion stands beside it: beside only in the desk, at 900
                                         of the reader's own width or more, with companion.offered 1 and
-                                        panel.wanted 1; none otherwise             ReaderFrame
+                                        panel.wanted 1 (or the row's companion=beside);
+                                        none otherwise                             ReaderFrame
   companion.offered  1|0                the file has something to stand beside it (comments, notes, tasks)
                                                                                    ReaderFrame
   sheet              none|<name>        the sheet up (the live cycles)             RootView / ThreadScreen
@@ -607,7 +608,9 @@ def check_reader(s, frame):
     if width is None:
         return
     offered = n.get('companion.offered') == '1'
-    wanted = n.get('panel.wanted') == '1'
+    # A row that opens the column (`companion=beside`, its TC_TEST_PANEL=comments) holds it to stand wherever it has
+    # room, whatever an earlier row left the window's toggle at.
+    wanted = n.get('panel.wanted') == '1' or s.expect.get('companion') == 'beside'
     want = 'beside' if frame == 'desk' and width >= COMPANION and offered and wanted else 'none'
     if n.get('companion', 'none') != want:
         why = f"reader {fmt(width)}, {frame}, offered {'1' if offered else '0'}, panel {'1' if wanted else '0'}"

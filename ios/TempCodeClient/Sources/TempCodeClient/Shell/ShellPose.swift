@@ -117,6 +117,13 @@ public enum SidebarButtonPlace: Sendable, Hashable {
     public static func pageColumn(named: Column?, inShell: Bool, frame: ShellFrame) -> Column? {
         named ?? (inShell && frame.isDesk ? .detail : nil)
     }
+
+    /// Whether a page draws its own Back after the sidebar button: in the desk, a page pushed in the detail. The
+    /// system's Back stands before every leading item of the bar, so the desk's order, the sidebar button first and
+    /// Back after it, is drawn by the page itself with the system's Back hidden. Everywhere else the system's Back.
+    public static func drawsBack(in column: Column, pushed: Bool, frame: ShellFrame) -> Bool {
+        frame.isDesk && column == .detail && pushed
+    }
 }
 
 /// Where a change of the split's sidebar came from: the shell's own sidebar button (his press, recorded by the

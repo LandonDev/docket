@@ -23,9 +23,9 @@ Tests/TempCodeClientTests/):
   is kept, when a width settles), `PageMeasureInsets`, `FootTabs`,
   `DeskColumns`, `DeskSides.reveal`, `DeskWidth`, `PanelButtonWords`, and
   `ProbeRules` (the probe's room between the sides and chrome clearance).
-- `Shell/StripShelf.swift`: `StripShelfMemory`, the strip's second row per
-  project (`desk.strip.shelf`). `Shell/DeskColumnGround.swift`: a pushed
-  page's ground by the stack that drew it.
+- `Shell/DeskColumnGround.swift`: a pushed page's ground by the stack that
+  drew it. `ThreadStripRules.shelfRow` (Shell/ThreadStrip.swift): the desk's
+  strip holds both rows.
 - `Shell/DeskKeys.swift`: the key table (`DeskKeys.rows`, one row a line:
   scripts/ios-keys-parity.test.ts reads it from the source), `Flags`,
   `precedence`, `enabled`, `commandEnabled`, `returnAct`, `menus`, `back`,
@@ -94,8 +94,7 @@ belong to the phone and the desk must not change them for it:
   `padSplit`, with the foot), `Shell/InboxView.swift` (its keys and hover),
   `Shell/InboxItemView.swift` (its measure), `Shell/FleetSwitches.swift` (the toast over the detail column),
   `Shell/SearchView.swift` (⌘K's focus), `Shell/ThreadStrip.swift` (its
-  chips for the keys, and `DeskShelfHold`, which holds the remembered second
-  row).
+  chips for the keys, and the second row the desk always holds).
 - `Design/Glass.swift` (`tcBottomBar` capped by `MeasuredBar`),
   `Design/SheetShape.swift` (`measureBoundary()`, and a sheet holds the keys),
   `Design/Pressable.swift` (`DeskPress`, the row's one fill, on the iPad

@@ -6012,10 +6012,9 @@ both sides open (736 pt of thread) give the pager and one side put away
 bar's title slot; the spike (§4) found the strip with its shelf is 72 pt and
 overflows the 54 pt bar into the status bar. The strip keeps its two rows
 over the thread and the panel, and the panel starts under it. In the desk it
-remembers per project whether it had a second row (`StripShelfMemory`,
-`desk.strip.shelf`, 200 projects), so the row is there at first paint where
-it will be; it forgets one only after every paired host's list came in
-whole.
+holds both rows whenever it has a chip (`ThreadStripRules.shelfRow`), the
+second empty until a thread settles, so the thread and the panel never drop
+under his eyes when one does.
 
 **A thread beside its changes.** In the desk, when the window less a
 standing panel holds two panes (`ThreadPose.besideFits`), a file's diff

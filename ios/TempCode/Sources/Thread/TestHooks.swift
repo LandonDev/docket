@@ -153,7 +153,8 @@ enum TestHooks {
     // MARK: end of the Frame piece's hooks.
     // MARK: The iPad's Panel piece: read only inside #if DEBUG callers.
     /// `TC_TEST_PANEL=agents|results|changes|notes|shut`: at launch the thread's panel opens on that section, or
-    /// shuts (`PanelWatch`); nil when unset.
+    /// shuts (`PanelWatch`); `comments|frameNotes|meeting` (and `notes` on a reader) turn the window's toggle on for
+    /// the reader's column (`ReaderDesk`); nil when unset.
     static let panel = env["TC_TEST_PANEL"].flatMap { $0.isEmpty ? nil : $0 }
     // MARK: end of the Panel piece's hooks.
     // MARK: The iPad's Beside piece: read only inside #if DEBUG callers.

@@ -11,7 +11,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { bundleNodeScript } from './lib/bundle-node-script'
 import { seedWorkPerfEditor } from './lib/ios-work-perf-seeds'
-import { seedPadWork } from './lib/ios-pad-seeds'
+import { padHosted, seedPadWork } from './lib/ios-pad-seeds'
 import { seedFilesM3, seedFoldHeld, seedM2, seedM5, seedOutbox2, seedSearchM4, verifyOutbox2, seedReader, seedReview, seedToday, seedVideo, seedWork, seedWorkItems, verifyFilesAsk, verifyMoney, verifyReview, verifyShare, shareProven, verifyWork, verifyWorkItems, type WorkSeedReady } from './lib/ios-work-seeds'
 
 const repo = resolve(import.meta.dir, '..')
@@ -54,7 +54,10 @@ if (process.env.TC_PROOF_SET === 'work' || process.env.TC_PROOF_SET === 'video' 
 const perf = process.env.TC_PROOF_SET === 'perf' || process.env.TC_PROOF_SET === 'work-perf'
 // The digest set seeds between its shots (scripts/lib/ios-digest-seed.ts), on a server with Work's own dirs too.
 const digest = process.env.TC_PROOF_SET === 'digest'
-const server = spawn('node', [out], { cwd: repo, stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, TC_TEST_EXEC_BROKER: broker, ...(perf ? { TC_TEST_PERF_SEEDS: '1', TC_TEST_NO_HARNESS: '1' } : {}), ...(process.env.TC_PROOF_SET === 'work' || process.env.TC_PROOF_SET === 'video' || digest || workPerf ? workEnv() : {}), ...(pad ? { ...workEnv(), TC_TEST_PAD_SEEDS: '1' } : {}) } })
+// The pad set opens a document kept as a file in the hosted editor (files-document): its pages built, and an origin.
+const hosted = pad ? await padHosted(repo, process.env.TC_PROOF_DIR ?? '/tmp/tc-ios-proof') : null
+if (hosted) console.log(`ios-sim-proof-local: ${hosted.line}`)
+const server = spawn('node', [out], { cwd: repo, stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, TC_TEST_EXEC_BROKER: broker, ...(perf ? { TC_TEST_PERF_SEEDS: '1', TC_TEST_NO_HARNESS: '1' } : {}), ...(process.env.TC_PROOF_SET === 'work' || process.env.TC_PROOF_SET === 'video' || digest || workPerf ? workEnv() : {}), ...(pad ? { ...workEnv(), TC_TEST_PAD_SEEDS: '1', ...hosted?.env } : {}) } })
 const ready = await new Promise<{ baseUrl: string; controlUrl: string; environmentId: string; adminKey?: string; pairingLink: string; pairingLinkOperate: string; adminPairing?: string; second?: { pairingLink: string } }>((ok, bad) => {
   let buffer = ''
   const timer = setTimeout(() => bad(new Error('the test server did not come up in 120 s')), 120_000)

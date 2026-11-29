@@ -15,6 +15,7 @@ import {
   inboxWarnings,
   isPadInbox,
   padInbox,
+  padHostedEnv,
   padWorkResults
 } from './lib/ios-pad-seeds'
 import { ITEMS_THREAD_TITLE, M2_JOBS, READER_THREAD_TITLE, REVIEW_MEMO_TITLE, SINGLE_THREAD_TITLE, seedOutbox2, seedReview, seedWorkItems } from './lib/ios-work-seeds'
@@ -152,7 +153,10 @@ describe('the pad set rows', () => {
 describe('the pad set server', () => {
   it('runs the work set seeds and its own, pairs with a key that may act, and posts to the control the cycles use', () => {
     expect(local).toContain("const pad = process.env.TC_PROOF_SET === 'pad'")
-    expect(local).toContain("...(pad ? { ...workEnv(), TC_TEST_PAD_SEEDS: '1' } : {})")
+    expect(local).toContain("...(pad ? { ...workEnv(), TC_TEST_PAD_SEEDS: '1', ...hosted?.env } : {})")
+    // files-document's memo opens in the hosted editor: the pages built and a loopback origin the simulator reaches.
+    expect(local).toContain("const hosted = pad ? await padHosted(repo, ")
+    expect(padHostedEnv('/tmp/p/hosted', 7801)).toEqual({ TC_TEST_HOSTED_DIR: '/tmp/p/hosted', TEMP_CODE_WORK_PORT: '7801', TEMP_CODE_WORK_PUBLIC_ORIGIN: 'http://127.0.0.1:7801' })
     const block = /\nif \(pad\) \{([\s\S]*?)\n\}/.exec(local)?.[1] ?? ''
     for (const call of ['seedWork(', 'seedM2(', 'seedOutbox2(', 'seedWorkItems(', 'seedPadWork(', 'seedReader(', 'seedReview(']) expect(block, call).toContain(call)
     expect(local).toContain('TC_TEST_PAIR_LINK: pad && ready.adminPairing ? ready.adminPairing : ready.pairingLink')

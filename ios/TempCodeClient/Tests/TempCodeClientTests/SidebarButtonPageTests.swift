@@ -24,4 +24,19 @@ import Testing
         #expect(SidebarButtonPlace.pageColumn(named: nil, inShell: true, frame: .stack) == nil)
         #expect(SidebarButtonPlace.pageColumn(named: nil, inShell: false, frame: .desk) == nil)
     }
+
+    @Test func `a pushed detail page in the desk draws the sidebar button, then its own Back`() {
+        #expect(SidebarButtonPlace.drawsBack(in: .detail, pushed: true, frame: .desk))
+        // The column's root has no Back; the sidebar's pages and every other frame keep the system's.
+        #expect(!SidebarButtonPlace.drawsBack(in: .detail, pushed: false, frame: .desk))
+        #expect(!SidebarButtonPlace.drawsBack(in: .sidebar, pushed: true, frame: .desk))
+        #expect(!SidebarButtonPlace.drawsBack(in: .detail, pushed: true, frame: .split))
+        #expect(!SidebarButtonPlace.drawsBack(in: .detail, pushed: true, frame: .stack))
+    }
+
+    @Test func `a page no stack value reaches finds the desk's detail through the shell on screen, and none off the desk`() {
+        #expect(SidebarButtonPlace.pageColumn(named: nil, inShell: true, frame: .desk) == .detail)
+        #expect(SidebarButtonPlace.pageColumn(named: nil, inShell: false, frame: .desk) == nil)
+        #expect(SidebarButtonPlace.pageColumn(named: nil, inShell: true, frame: .split) == nil)
+    }
 }

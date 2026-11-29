@@ -290,7 +290,7 @@ describe('scripts/lib/ios-pad-set.sh', { timeout: 60_000 }, () => {
     const hookKeys = new Set(['TC_TEST_PANEL', 'TC_TEST_BESIDE', 'TC_TEST_WINDOW', 'TC_SIDEBAR', 'TC_ITEM', 'TC_WORK_VIEW', 'TC_FILES', 'TC_LIFE_FIXTURES', 'TC_PAD_INBOX', 'TC_PAD_WAIT'])
     const expectKeys: Record<string, RegExp> = {
       panel: /^(shown|shut|absent)$/, section: /^(agents|results|changes|notes)$/, sidebar: /^(shown|hidden|guest)$/,
-      measure: /^(chat|page|document|mail|column)$/, beside: /^(diff|file)$/, reader: /^1$/, frame: /^(stack|split|desk)$/, framed: /^\d+x\d+$/
+      measure: /^(chat|page|document|mail|column)$/, beside: /^(diff|file)$/, reader: /^1$/, companion: /^beside$/, frame: /^(stack|split|desk)$/, framed: /^\d+x\d+$/
     }
     for (const r of rows) {
       expect(r.what.length, r.name).toBeGreaterThan(10)
@@ -302,7 +302,7 @@ describe('scripts/lib/ios-pad-set.sh', { timeout: 60_000 }, () => {
         expect(hookKeys.has(k), `${r.name}: ${k}`).toBe(true)
         expect(v, `${r.name}: ${k}`).not.toBe('')
       }
-      if (hooks.TC_TEST_PANEL) expect(hooks.TC_TEST_PANEL).toMatch(/^(agents|results|changes|notes|shut)$/)
+      if (hooks.TC_TEST_PANEL) expect(hooks.TC_TEST_PANEL).toMatch(/^(agents|results|changes|notes|shut|comments)$/)
       if (hooks.TC_TEST_BESIDE) expect(hooks.TC_TEST_BESIDE).toMatch(/^(diff|file)$/)
       if (hooks.TC_SIDEBAR) expect(hooks.TC_SIDEBAR).toMatch(/^(shown|hidden|guest)$/)
       if (hooks.TC_PAD_INBOX) expect(hooks.TC_PAD_INBOX).toMatch(/^(healthy|faults)$/)
@@ -353,7 +353,7 @@ describe('scripts/lib/ios-pad-set.sh', { timeout: 60_000 }, () => {
     expect(r.status).toBe(0)
     const lines = r.out.trim().split('\n')
     expect(lines).toContain('shoot panel-agents-light|thread|Find the slow query|chat||panel=agents|files=|window=')
-    expect(lines).toContain('shoot files-document-dark|work-view||||panel=|files=@folder/Regional trip/Travel memo.tcdoc|window=')
+    expect(lines).toContain('shoot files-document-dark|work-view||||panel=comments|files=@folder/Regional trip/Travel memo.tcdoc|window=')
     expect(lines).toContain('shoot framed-1000-light|thread|Find the slow query|chat||panel=agents|files=|window=1000x744')
     expect(lines.some((l) => l.startsWith('shoot framed-1120'))).toBe(false)
     // The a11y look: light, the largest size, the shot, then the size back.
@@ -595,7 +595,7 @@ describe('scripts/lib/ios-pad-set.sh', { timeout: 60_000 }, () => {
         expect(names(size).filter((n) => n.startsWith('beside-')), size).toHaveLength(8)
         const want = expectOf(size)
         expect(want['panel-agents-light'], size).toBe('panel=shown section=agents measure=chat')
-        expect(want['files-document-light'], size).toBe('reader=1')
+        expect(want['files-document-light'], size).toBe('reader=1 companion=beside')
         expect(want['cycle-turn-1'], size).toBe('panel=shown section=agents')
         expect(want['cycle-panel-2'], size).toBe('panel=shut')
       }
@@ -1277,6 +1277,13 @@ describe('scripts/lib/pad_check.py', { timeout: 60_000 }, () => {
     expect(both).toContain('companion: none want beside')
     // A row that does not expect the reader is not held to the note.
     expect(judge('13p', { r: doc('13p', 712, 'none', '0') }).status).toBe(0)
+    // The row opens the column itself (TC_TEST_PANEL=comments): a toggle an earlier row left off does not excuse it at 1056.
+    const opens = { 'files-document-light': 'reader=1 companion=beside' }
+    const shut = with_(doc('13l', 1056, 'none', '1'), { 'panel.wanted': '0' })
+    expect(fails('13l', shut, 'files-document-light', 'reader=1 companion=beside')).toContain('companion: none want beside (reader 1056, desk, offered 1, panel 1)')
+    expect(judge('13l', { 'files-document-light': doc('13l', 1056, 'beside', '1') }, opens).status).toBe(0)
+    // Upright it still has no room, and none is right.
+    expect(judge('13p', { 'files-document-light': doc('13p', 712, 'none', '1') }, opens).status).toBe(0)
   })
 
   it('a run whose every report is skipped judged nothing: exit 2', () => {

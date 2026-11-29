@@ -81,6 +81,13 @@ public enum ReaderCompanionRule {
         return PageMeasure.document.cap
     }
 
+    /// The viewer's width in that pane for a kind that draws its own stage around the paper (a PDF, its pages `margins`
+    /// in from the viewer's sides): the cap and both margins, so the paper itself reads at the measure. The pane's
+    /// ground is that stage edge to edge, so the viewer's edge never shows. nil where `paneCap` is nil.
+    public static func paneViewer(paper: Bool, margins: CGFloat, frame: ShellFrame) -> CGFloat? {
+        paneCap(paper: paper, frame: frame).map { $0 + 2 * margins }
+    }
+
     /// The paper's cap on the reader page: none for the hosted editor; none while a kind's own spread stands its
     /// column, since that kind caps the file itself inside the viewer's width; else the measure, as before.
     public static func pageCap(keepsMeasure: Bool, spreadStands: Bool, measure: CGFloat) -> CGFloat? {
