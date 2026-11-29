@@ -172,18 +172,20 @@ extension Color {
 extension UIColor {
     /// A token as a dynamic colour: its dark or light value by the trait
     /// collection, and `firmer`'s under Increase Contrast. The four colours
-    /// are made once, so resolving one allocates nothing.
-    convenience init(token: TokenValue, firmer: TokenValue? = nil) {
+    /// are made once, so resolving one allocates nothing. Nonisolated:
+    /// SwiftUI resolves colours on its render thread too, where a provider
+    /// tied to the main actor traps.
+    nonisolated convenience init(token: TokenValue, firmer: TokenValue? = nil) {
         let made = [false, true].flatMap { high in
             [false, true].map { dark in UIColor(token.of(dark: dark, highContrast: high, firmer: firmer)) }
         }
-        self.init { traits in
+        self.init { @Sendable traits in
             let high = traits.accessibilityContrast == .high ? 2 : 0
             return made[high + (traits.userInterfaceStyle == .dark ? 1 : 0)]
         }
     }
 
-    convenience init(_ colour: TokenColor) {
+    nonisolated convenience init(_ colour: TokenColor) {
         self.init(red: colour.red, green: colour.green, blue: colour.blue, alpha: colour.alpha)
     }
 }
