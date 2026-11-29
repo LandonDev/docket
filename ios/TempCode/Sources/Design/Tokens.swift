@@ -89,6 +89,9 @@ enum Tint {
     /// A glyph on the accent fill (the composer's Send, a chat's Send): the
     /// accent asset is `primary`, so this is its ink.
     static let onAccent = primaryInk
+    /// A switch's on track: `primary` in light, muted ink in dark, where the
+    /// white thumb would vanish on the near-white primary.
+    static let switchOn = Color(token: TokenValue(dark: TokenValues.mutedForeground.dark, light: TokenValues.primary.light))
     /// The words on a control filled with `fill`: `primaryInk` on the
     /// primary (the accent asset is the primary too), white on a status fill.
     static func ink(on fill: Color) -> Color {

@@ -207,6 +207,8 @@ struct MeetingPlayerBar: View {
                 .contentTransition(.symbolEffect(.replace))
                 .accessibilityIdentifier("meeting-play")
             Slider(value: Binding(get: { min(player.time, max(player.duration, 0)) }, set: { player.scrub(to: $0) }), in: 0...max(player.duration, 1))
+                // The neutral tint's near-white track hides the thumb in dark: the accent keeps it found.
+                .tint(Tint.accent)
                 .accessibilityLabel("Position")
                 .accessibilityValue(mediaClock(player.time))
             Text("\(mediaClock(player.time)) / \(mediaClock(player.duration))")

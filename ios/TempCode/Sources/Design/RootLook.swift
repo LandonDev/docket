@@ -13,6 +13,16 @@ extension View {
         foregroundStyle(Ink.foreground, Ink.muted, Ink.faint)
             .tint(Tint.primary)
             .progressViewStyle(SpinnerStyle())
+            .toggleStyle(NeutralSwitchStyle())
+    }
+}
+
+/// The system's switch, its thumb, drag and VoiceOver kept, tinted neutral:
+/// `primary` in light, muted ink in dark, where the white thumb must still
+/// show on the track.
+struct NeutralSwitchStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Toggle(configuration).toggleStyle(.switch).tint(Tint.switchOn)
     }
 }
 
@@ -69,11 +79,9 @@ struct Spinner: View {
     /// The box at each control size: the system spinner's, so nothing moves.
     static func side(_ size: ControlSize) -> CGFloat {
         switch size {
-        case .mini: 12
-        case .small: 16
+        case .mini, .small: 14
         case .regular: 20
-        case .large: 28
-        case .extraLarge: 36
+        case .large, .extraLarge: 37
         @unknown default: 20
         }
     }
