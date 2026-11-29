@@ -62,7 +62,7 @@ import {
 } from '@shared/session-lifecycle'
 import { isAccountProvider, pickedProviderOf, routedProviderOf, type AccountPins, type AccountProvider, type AccountRoute } from '@shared/accounts'
 import { resolvePin, type ResolvedPin, type RouteOptions } from './accountRouting'
-import type { AwayNotice, LimitWindow, PreambleStamp, UserTextBy } from '@shared/events'
+import type { AwayNotice, LimitWindow, LinkFrom, PreambleStamp, UserTextBy } from '@shared/events'
 import type { UsageWindow } from 'aliax-core'
 import { foldEvent, foldLog, newFoldState, reviveTodo, serializeTodo, toFoldRow } from './folds'
 import { FOLD_VERSION, UNARCHIVE_CHUNK, type FoldRow, type ResumeAfterBootRow } from './db'
@@ -310,6 +310,8 @@ export type StartWithOpts = RunSettings & {
   farWork?: boolean
   /** The most access the asker may give the thread (`newThreadPermission`): a paired key without approve. */
   ceiling?: SessionMeta['permission']
+  /** A thread of another host started this one across a workspace link (remote/crossHostThreads.ts, which checked the link): the stamp its row carries. */
+  linkFrom?: LinkFrom
   /** Who wrote the first message; its user row carries it (events.ts UserTextBySchema). Absent: the app. */
   by?: UserTextBy
   /** Run once the thread exists and before its message (a window's folded steps, createSteps.ts). A failure stops the
@@ -2960,8 +2962,8 @@ export class SessionRegistry {
    *  handoff (link, handoff row, archive) waits for that row too. */
   async startWith(raw: CreateSessionInput, text: string, opts: StartWithOpts = {}): Promise<SessionMeta> {
     if (this.closed) throw new BootStopped()
-    const { routineRunId, farWork, ceiling, before, ...sendOpts } = opts
-    const created = await this.create(raw, { handoff: false, routineRunId, farWork, ceiling, eager: !before })
+    const { routineRunId, farWork, ceiling, before, linkFrom, ...sendOpts } = opts
+    const created = await this.create(raw, { handoff: false, routineRunId, farWork, ceiling, eager: !before, ...(linkFrom ? { linkFrom } : {}) })
     if (this.closed) throw new BootStopped()
     if (before) await before(created)
     if (this.closed) throw new BootStopped()
@@ -3003,7 +3005,7 @@ export class SessionRegistry {
     return after
   }
 
-  async create(raw: CreateSessionInput, internal: { handoff?: boolean; routineRunId?: string; farWork?: boolean; ceiling?: SessionMeta['permission']; eager?: boolean } = {}): Promise<SessionMeta> {
+  async create(raw: CreateSessionInput, internal: { handoff?: boolean; routineRunId?: string; farWork?: boolean; ceiling?: SessionMeta['permission']; eager?: boolean; linkFrom?: LinkFrom } = {}): Promise<SessionMeta> {
     const params = CreateSessionParams.parse(raw)
     const now = Date.now()
     if (params.id && this.store.getSession(params.id)) throw new Error(`session id already taken: ${params.id}`)
@@ -3029,12 +3031,15 @@ export class SessionRegistry {
     // Work workspace, a Work Chat, and any thread a Work thread spawns or
     // starts is a Work thread; a create Work cannot honour is refused, never
     // made as a code thread. A code create gets null and goes on as before.
-    const stamp = stampScope(this.scopeFacts(), {
-      asked: { scope: params.scope, parentId: params.parentId, startedBy: params.startedBy, threadType: params.threadType, workspaceId: params.workspaceId },
+    const stamped = stampScope(this.scopeFacts(), {
+      asked: { scope: params.scope, parentId: params.parentId, startedBy: params.startedBy, threadType: params.threadType, workspaceId: params.workspaceId, fromJob: params.fromJob ?? null },
       project: project ?? null,
       workspace: workspace ?? null,
       enabled: workEnabled(this.store)
     })
+    const stamp = stamped?.scope === 'work' ? stamped : null
+    // The other side of a workspace link the thread came across, stamped once (docs/agents/workspace-links.md).
+    const linkFrom = stamped?.linkFrom ?? internal.linkFrom
     // A Work thread with no project carries its workspace on its own row, its parent's when one made it.
     if (stamp && !project) workspace = stamp.workspace
     // A Work thread runs in its project, in the folder its Work parent gave it, in its workspace, or in Work Chats' own folder: never in a folder a client names.
@@ -3121,6 +3126,7 @@ export class SessionRegistry {
       ...(params.master ? { isMaster: true } : {}),
       // Absent on a code thread, so its row and meta are what they were.
       ...(stamp ? { scope: 'work' as const, ...(internal.routineRunId ? { routineRunId: internal.routineRunId } : {}) } : {}),
+      ...(linkFrom ? { linkFrom } : {}),
       createdAt: now,
       updatedAt: now
     }

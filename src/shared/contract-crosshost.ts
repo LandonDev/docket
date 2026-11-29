@@ -151,6 +151,21 @@ export const ThreadWorkSchema = z.discriminatedUnion('kind', [
 ])
 export type ThreadWork = z.infer<typeof ThreadWorkSchema>
 
+/** A workspace as a link names it (docs/agents/workspace-links.md): its host, its id there, its cross-host link id. */
+export const LinkSideSchema = z.object({ host: z.string().min(1).max(200), workspaceId: z.string().min(1).max(200), linkId: z.string().max(200).nullable().optional() })
+
+/**
+ * A start across a workspace link. `code`: a thread of a job (`from`) starts a code thread in a linked code workspace
+ * here; its message rides here with `firstMessage` empty, so a host from before links refuses it as malformed rather
+ * than start an unmarked thread. `work`: a code thread (`from`) starts a Work thread in a linked job here, `jobId`,
+ * beside `work: {kind: 'start'}`, which carries the message.
+ */
+export const ThreadLinkSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('code'), message: z.string().min(1).max(200_000), from: LinkSideSchema, workspaceId: z.string().min(1).max(200), projectId: z.string().max(200).nullable().optional() }),
+  z.object({ kind: z.literal('work'), from: LinkSideSchema, jobId: z.string().min(1).max(200) })
+])
+export type ThreadLink = z.infer<typeof ThreadLinkSchema>
+
 /** thread.start: app.startThread's fields, plus where on the box the caller works (translated on the Mac). */
 export const ThreadStartArgsSchema = z
   .object({
@@ -173,11 +188,15 @@ export const ThreadStartArgsSchema = z
   /** The caller's project (shared/projectLinks.ts): the far host finds or creates its linked copy and the thread lands in it. */
   project: ProjectLinkFactsSchema.optional(),
   /** Work's ask of this host (above); absent for a code thread's start. */
-  work: ThreadWorkSchema.optional()
+  work: ThreadWorkSchema.optional(),
+  /** A start across a workspace link (above); absent otherwise. */
+  link: ThreadLinkSchema.optional()
   })
   .superRefine((args, ctx) => {
     if (args.work && args.firstMessage !== '') ctx.addIssue({ code: 'custom', path: ['firstMessage'], message: 'a Work call leaves firstMessage empty' })
-    if (!args.work && args.firstMessage.length < 1) ctx.addIssue({ code: 'custom', path: ['firstMessage'], message: 'a thread starts with a message' })
+    if (args.link?.kind === 'code' && (args.work || args.firstMessage !== '')) ctx.addIssue({ code: 'custom', path: ['firstMessage'], message: 'a start across a link leaves firstMessage empty' })
+    if (args.link?.kind === 'work' && args.work?.kind !== 'start') ctx.addIssue({ code: 'custom', path: ['link'], message: "a code thread's start of a Work thread rides work: {kind: 'start'}" })
+    if (!args.work && !args.link && args.firstMessage.length < 1) ctx.addIssue({ code: 'custom', path: ['firstMessage'], message: 'a thread starts with a message' })
   })
 export type ThreadStartArgs = z.infer<typeof ThreadStartArgsSchema>
 

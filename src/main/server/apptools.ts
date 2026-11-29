@@ -16,7 +16,8 @@ import {
 } from '@shared/catalog'
 import type { SessionMeta } from '@shared/events'
 import { WORK_TOOL_SERVER, workToolId } from '@shared/work/tools'
-import { sessionScopeOf } from '@shared/work/ids'
+import { sessionScopeOf, workspaceKindOf } from '@shared/work/ids'
+import type { WorkspaceMeta } from '@shared/domain'
 import type { WorkToolMount } from './work/ctx'
 import { claudeInputOf } from './work/toolInput'
 import {
@@ -119,6 +120,7 @@ import {
   WORK_THREAD_TYPES,
   workHomeOf,
   workHomeOfSession,
+  workspaceOfSession,
   WorkRefused,
   harnessDeniedOf,
   narrowedMethodRefusal
@@ -486,6 +488,8 @@ export interface StartThreadArgs {
   environmentId?: string
   /** From a master: a sibling batch thread this one waits for (carried; the scheduler acts on it). */
   after?: string
+  /** A workspace across a link: a linked code workspace from a Work thread, a linked job from a code thread (docs/agents/workspace-links.md). */
+  workspaceId?: string
 }
 
 /** Create a thread and kick it off exactly as if the user had — same
@@ -522,6 +526,8 @@ export async function appStartThread(
   if (args.context1m && !supportsContext1m(provider, model, info)) {
     return `refused: ${model} does not offer the 1M context window — only Claude models do. Start the thread without context1m, or pick a Claude model.`
   }
+  // Across a workspace link (docs/agents/workspace-links.md): a Work thread into a linked code workspace, a code thread into a linked job.
+  if (args.workspaceId) return startAcrossLink(reg, caller, args, { provider, model, reasoning })
   // Scope follows the starter (work/scope.ts): what a Work thread starts is a
   // Work thread of its own workspace, here or on another host, or nothing.
   // SessionRegistry.create holds the rule; these are its refusals in words.
@@ -641,6 +647,82 @@ export async function appStartThread(
   const detail = created.status === 'queued' ? reg.queuedDetail(thread.id) : null
   const queued = created.status === 'queued' ? (detail ? `queued: ${detail}` : 'queued') : null
   return { threadId: thread.id, title: created.title, ...(queued ? { status: queued } : {}) }
+}
+
+/**
+ * `app_start_thread {workspaceId}`: a start across a workspace link (docs/agents/workspace-links.md). A Work thread
+ * starts a code thread of any type in a linked code workspace, marked, at his New threads access for it; a code
+ * thread starts a Work thread (chat or research) in a linked job. SessionRegistry.create holds the rule here
+ * (work/scope.ts `stampScope`), the far host's own check holds it there; these are the words.
+ */
+async function startAcrossLink(
+  reg: SessionRegistry,
+  caller: SessionMeta,
+  args: StartThreadArgs,
+  run: { provider: ProviderId; model: string; reasoning: SessionMeta['reasoning'] }
+): Promise<{ threadId: string; title: string; host?: string; cwd?: string; status?: string } | string> {
+  const callerNow = reg.get(caller.id) ?? caller
+  const facts = scopeFactsOf(reg)
+  const fromWork = sessionScopeOf(callerNow) === 'work'
+  const home = fromWork ? workHomeOfSession(facts, callerNow) : null
+  if (fromWork && typeof home === 'string') return 'refused: this Work thread has no job to link from, so it starts no threads across a link.'
+  const own = fromWork ? (home as WorkspaceMeta) : workspaceOfSession(facts, callerNow)
+  if (!own) return 'refused: this thread is outside every workspace, so it has no links.'
+  const from = { host: facts.host ?? '', workspaceId: own.id, linkId: own.linkId ?? null }
+  if (!fromWork && !WORK_THREAD_TYPES.includes(args.threadType)) return `refused: a Work thread is a chat or a research thread, not "${args.threadType}".`
+  const far = args.environmentId?.trim()
+  if (far) {
+    if (!crossHost) return 'refused: threads on other hosts are not available here'
+    if (args.seedThreadIds?.length) return 'refused: seedThreadIds cannot ride to another host; put what the thread needs into firstMessage.'
+    const common = { threadType: args.threadType, provider: run.provider, model: run.model, reasoning: run.reasoning, ...(args.context1m ? { context1m: true } : {}), ...(args.title ? { title: args.title } : {}), firstMessage: '', projectId: null, cwd: callerNow.cwd }
+    try {
+      return await crossHost.startThread(
+        callerNow,
+        far,
+        fromWork
+          ? { ...common, link: { kind: 'code', message: args.firstMessage, from, workspaceId: args.workspaceId!, projectId: args.projectId ?? null } }
+          : { ...common, work: { kind: 'start', message: args.firstMessage, sector: null, workspaceLinkId: null, workspaceName: null }, link: { kind: 'work', from, jobId: args.workspaceId! } }
+      )
+    } catch (err) {
+      const why = (err instanceof Error ? err.message : String(err)).replace(/\s+/g, ' ').trim().slice(0, 300)
+      return /offline|out of reach|not connected|no host is linked/i.test(why) ? `refused: ${far} is offline; nothing was started. Retry when it is back.` : `refused: ${why.replace(/^refused: /, '')}`
+    }
+  }
+  const target = reg.listWorkspaces().find((w) => w.id === args.workspaceId)
+  if (!target) return `refused: unknown workspaceId "${args.workspaceId}". app_linked_workspaces names the workspaces linked to this one.`
+  const toWork = workspaceKindOf(target) === 'work'
+  if (fromWork === toWork) return `refused: ${target.name} is ${toWork ? 'a job' : 'a code workspace'}, as this thread's own is; workspaceId names a workspace across a link.`
+  const project = args.projectId ? reg.getProject(args.projectId) : null
+  if (args.projectId && (!project || project.workspaceId !== target.id)) return `refused: project "${args.projectId}" is not a project of ${target.name}.`
+  const seeds = (args.seedThreadIds ?? []).map((id) => reg.get(id))
+  if (seeds.some((s) => !s)) return 'refused: seedThreadIds contains an unknown thread id. app_list_threads shows valid ids.'
+  let thread: SessionMeta
+  try {
+    thread = await reg.startWith(
+      {
+        provider: run.provider,
+        model: run.model,
+        reasoning: run.reasoning,
+        // A thread across a link runs at his New threads access for its workspace, never the caller's grant.
+        ...(args.context1m ? { context1m: true } : {}),
+        threadType: args.threadType,
+        title: args.title,
+        parentId: null,
+        startedBy: caller.id,
+        ...(project ? { projectId: project.id } : { workspaceId: target.id })
+      },
+      args.firstMessage,
+      {
+        attachments: seeds.length ? seeds.map((s) => ({ path: `thread:${s!.id}`, name: s!.title, kind: 'thread' as const, sessionId: s!.id })) : undefined,
+        by: { kind: 'thread', sessionId: caller.id }
+      }
+    )
+  } catch (err) {
+    if (err instanceof WorkRefused) return err.message
+    throw err
+  }
+  const created = reg.get(thread.id) ?? thread
+  return { threadId: thread.id, title: created.title, ...(created.status === 'queued' ? { status: 'queued' } : {}) }
 }
 
 // ── thread notes (threadNotes.ts) ────────────────────────────────────
@@ -989,6 +1071,10 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
             ),
           projectId: z.string().optional().describe("Defaults to this thread's project"),
           environmentId: z.string().optional().describe(hostParamDescription()),
+          workspaceId: z
+            .string()
+            .optional()
+            .describe('A linked workspace (app_linked_workspaces names them): a Work thread starts a code thread there, a code thread a Work thread'),
           planPath: z
             .string()
             .optional()

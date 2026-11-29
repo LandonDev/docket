@@ -577,6 +577,18 @@ export interface EventRow {
   ephemeral?: boolean
 }
 
+/**
+ * Where a thread came from across a workspace link: the workspace on the
+ * other side, on its host. `thread`: a thread of that side started it (a
+ * code thread so made is marked, and fenced as a Work thread is); `owner`:
+ * he opened it from there.
+ */
+export interface LinkFrom {
+  host: string
+  workspaceId: string
+  by: 'thread' | 'owner'
+}
+
 export interface SessionMeta {
   id: string
   parentId: string | null
@@ -698,6 +710,8 @@ export interface SessionMeta {
   scope?: SessionScope
   /** Work: the routine run that started the thread (`sessions.routine_run_id`); absent otherwise. */
   routineRunId?: string | null
+  /** The other side of a workspace link the thread came across (`sessions.link_from`, docs/agents/workspace-links.md), stamped once; absent otherwise. */
+  linkFrom?: LinkFrom
   /** Work: a root's outcome line ("1 mail to send") and its tone, folded by the host from what the thread left him
    *  (work/threads/record.ts); null when there is none; absent on a code thread and a subagent. */
   workOutcome?: ThreadOutcome | null

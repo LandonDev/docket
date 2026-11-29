@@ -530,6 +530,15 @@ public enum Methods {
                     self.attachments = attachments
                 }
             }
+            public struct FromJob: Codable, Hashable, Sendable {
+                public let host: String
+                public let workspaceId: String
+
+                public init(host: String, workspaceId: String) {
+                    self.host = host
+                    self.workspaceId = workspaceId
+                }
+            }
 
             public let id: String?
             public let provider: ProviderId?
@@ -561,8 +570,9 @@ public enum Methods {
             public let send: Send?
             public let scope: SessionScope?
             public let about: ContextChip?
+            public let fromJob: FromJob?
 
-            public init(id: String? = nil, provider: ProviderId? = nil, model: String? = nil, reasoning: Reasoning? = nil, agentType: AgentType? = nil, cwd: String? = nil, title: String? = nil, parentId: Patch<String>? = nil, projectId: Patch<String>? = nil, workspaceId: Patch<String>? = nil, threadType: Patch<ThreadType>? = nil, planPath: String? = nil, permission: PermissionPolicy? = nil, context1m: Bool? = nil, threadRules: ThreadRules? = nil, goal: String? = nil, startedBy: String? = nil, masterId: String? = nil, after: String? = nil, queue: Bool? = nil, master: Bool? = nil, firstMessage: String? = nil, attachments: [Attachment]? = nil, items: [Item]? = nil, mailAdopt: MailAdopt? = nil, bridge: Bridge? = nil, tune: Tune? = nil, send: Send? = nil, scope: SessionScope? = nil, about: ContextChip? = nil) {
+            public init(id: String? = nil, provider: ProviderId? = nil, model: String? = nil, reasoning: Reasoning? = nil, agentType: AgentType? = nil, cwd: String? = nil, title: String? = nil, parentId: Patch<String>? = nil, projectId: Patch<String>? = nil, workspaceId: Patch<String>? = nil, threadType: Patch<ThreadType>? = nil, planPath: String? = nil, permission: PermissionPolicy? = nil, context1m: Bool? = nil, threadRules: ThreadRules? = nil, goal: String? = nil, startedBy: String? = nil, masterId: String? = nil, after: String? = nil, queue: Bool? = nil, master: Bool? = nil, firstMessage: String? = nil, attachments: [Attachment]? = nil, items: [Item]? = nil, mailAdopt: MailAdopt? = nil, bridge: Bridge? = nil, tune: Tune? = nil, send: Send? = nil, scope: SessionScope? = nil, about: ContextChip? = nil, fromJob: FromJob? = nil) {
                 self.id = id
                 self.provider = provider
                 self.model = model
@@ -593,6 +603,7 @@ public enum Methods {
                 self.send = send
                 self.scope = scope
                 self.about = about
+                self.fromJob = fromJob
             }
         }
 

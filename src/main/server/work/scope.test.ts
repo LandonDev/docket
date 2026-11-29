@@ -114,7 +114,8 @@ describe('scope follows the parent', () => {
   })
 
   it('it is refused a code project, a code workspace, another job, and the word "code"', () => {
-    expect(() => stamp({ startedBy: 'work-purdue' }, { project: 'p-repo' })).toThrow(/project "p-repo" is outside it/)
+    // a start into a code workspace its job is not linked to names the missing link (docs/agents/workspace-links.md)
+    expect(() => stamp({ startedBy: 'work-purdue' }, { project: 'p-repo' })).toThrow(/^refused: .* is not linked to purdue; he links them in the job's settings\.$/)
     expect(() => stamp({ parentId: 'work-purdue', threadType: null }, { project: 'p-repo' })).toThrow(WorkRefused)
     expect(() => stamp({ startedBy: 'work-purdue' }, { project: 'p-cosmic' })).toThrow(/its own workspace \(purdue\)/)
     expect(() => stamp({ startedBy: 'work-purdue', workspaceId: 'repo' }, { workspace: 'repo' })).toThrow(WorkRefused)
@@ -218,8 +219,11 @@ describe('the rule is the host\'s own, not a pillar', () => {
   // nothing that can fail the way a pillar can: no pillar, not the registry, not the mount, not the other parts.
   const eager = (file: string): string[] =>
     [...readFileSync(resolve(import.meta.dirname, file), 'utf8').matchAll(/^import (type )?[^\n]*? from '([^']+)'/gm)].filter((m) => !m[1]).map((m) => m[2])
-  it('scope.ts and preamble.ts load only node, the shared types and two host files', () => {
-    expect(eager('scope.ts').sort()).toEqual(['../addons/scope', '../workRoot', '@shared/catalog', '@shared/work', '@shared/work/providers', 'node:fs', 'node:path'])
+  it('scope.ts and preamble.ts load only node, the shared types, two host files and the link rows', () => {
+    // links/rule.ts is pure and links/store.ts reads one table and never throws (docs/agents/workspace-links.md).
+    expect(eager('scope.ts').sort()).toEqual(['../addons/scope', '../workRoot', './links/rule', './links/store', '@shared/catalog', '@shared/work', '@shared/work/providers', 'node:fs', 'node:path'])
+    expect(eager('links/rule.ts')).toEqual([])
+    expect(eager('links/store.ts').sort()).toEqual(['./rule', 'node:crypto'])
     expect(eager('preamble.ts')).toEqual([])
   })
   it('the app tools reach it through orchestration.ts and load nothing else under work/', () => {

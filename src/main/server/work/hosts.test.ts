@@ -21,7 +21,8 @@ import { startWork, type Work } from './ctx'
 import { loadWorkModules, WORK_MODULES, type ToolCtx, type WorkModule } from './modules'
 import { moveRefusal, peerCaps, servePeerWork, hostReadOf } from './peer'
 import { WORK_PREAMBLE_HEADING } from './preamble'
-import { WORK_OFF } from './scope'
+import { setLinkSource, WORK_OFF } from './scope'
+import { addLink, allLinks, ensureLinksRows } from './links/store'
 
 /**
  * Work across two hosts, each a real registry on its own database, joined by
@@ -330,6 +331,61 @@ describe('a Work thread starts a thread on another host', () => {
     await expect(mac.threads.handle('thread.adopt', { caller, args: { sessionId: work.id, masterId: 'box-master' } }, { from: BOX, deadlineAt: Date.now() + 1000 })).rejects.toThrow(/it is a Work thread/)
     expect(mac.registry.get(work.id)?.masterId ?? null).toBeNull()
     void box
+  })
+})
+
+describe('threads across a workspace link, on two hosts', () => {
+  /** A job on the box linked to a code workspace on the Mac: the box's row and the Mac's copy. Both hosts read one source here, the rows of both. */
+  async function linkedPair() {
+    const box = makeHost(BOX, [])
+    const mac = makeHost(MAC, [])
+    actAs(box)
+    const job = await workWorkspace(box, 'purdue')
+    const codeDir = join(mac.dir, 'site')
+    mkdirSync(codeDir, { recursive: true })
+    const code = await mac.registry.createWorkspace(codeDir, 'Site')
+    const project = await mac.registry.createProject(code.id, 'main', 'local')
+    const row = { workHost: BOX, workWorkspaceId: job, workName: 'purdue', workSector: 'purdue', codeHost: MAC, codeWorkspaceId: code.id, codeLinkId: null, codeName: 'Site' }
+    for (const h of [box, mac]) ensureLinksRows(h.db)
+    addLink(box.db, row)
+    setLinkSource({ host: BOX, rows: () => [...allLinks(box.db), ...allLinks(mac.db)] })
+    return { box, mac, job, code, project, row }
+  }
+  afterEach(() => setLinkSource({ host: '', rows: () => [] }))
+
+  it('a Work thread on the box starts a marked code thread in a linked workspace on the Mac, its message inside `link`', async () => {
+    const { box, mac, job, code, project } = await linkedPair()
+    const caller = await box.registry.startWith({ threadType: 'chat', workspaceId: job }, 'go')
+    const started = (await appStartThread(box.registry, box.registry.get(caller.id)!, { threadType: 'implementation', provider: 'claude', firstMessage: 'fix the form', environmentId: MAC, workspaceId: code.id, projectId: project.id })) as { host: string }
+    expect(started.host).toBe(MAC)
+    const far = mac.registry.list().find((s) => s.startedBy === caller.id)!
+    expect(far).toMatchObject({ projectId: project.id, threadType: 'implementation', linkFrom: { host: BOX, workspaceId: job, by: 'thread' } })
+    expect(far.scope).toBeUndefined()
+    expect(sent.get(far.id)?.[0]).toContain('fix the form')
+  })
+
+  it('the Mac refuses a start into a code workspace the job is not linked to, and nothing starts there', async () => {
+    const { box, mac, job } = await linkedPair()
+    const otherDir = join(mac.dir, 'other')
+    mkdirSync(otherDir, { recursive: true })
+    const other = await mac.registry.createWorkspace(otherDir, 'Other')
+    const caller = await box.registry.startWith({ threadType: 'chat', workspaceId: job }, 'go')
+    const answer = await appStartThread(box.registry, box.registry.get(caller.id)!, { threadType: 'chat', provider: 'claude', firstMessage: 'x', environmentId: MAC, workspaceId: other.id })
+    expect(answer).toMatch(/^refused: Other is not linked to the calling job/)
+    expect(mac.registry.list()).toEqual([])
+  })
+
+  it('a code thread on the Mac starts a Work thread in the linked job on the box, stamped with where it came from; an unlinked one is refused', async () => {
+    const { box, mac, job, code } = await linkedPair()
+    actAs(mac)
+    setLinkSource({ host: MAC, rows: () => [...allLinks(box.db), ...allLinks(mac.db)] })
+    const caller = await mac.registry.startWith({ threadType: 'chat', workspaceId: code.id }, 'go')
+    await appStartThread(mac.registry, mac.registry.get(caller.id)!, { threadType: 'research', provider: 'claude', firstMessage: 'what does the job say', environmentId: BOX, workspaceId: job })
+    const far = box.registry.list().find((s) => s.startedBy === caller.id)!
+    expect(far).toMatchObject({ scope: 'work', workspaceId: job, linkFrom: { host: MAC, workspaceId: code.id, by: 'thread' } })
+    const lone = await mac.registry.createWorkspace(join(mac.dir), 'Lone')
+    const loner = await mac.registry.startWith({ threadType: 'chat', workspaceId: lone.id }, 'go')
+    expect(await appStartThread(mac.registry, mac.registry.get(loner.id)!, { threadType: 'chat', provider: 'claude', firstMessage: 'x', environmentId: BOX, workspaceId: job })).toMatch(/is not linked to purdue/)
   })
 })
 

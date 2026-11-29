@@ -144,7 +144,9 @@ export const CreateSessionParams = z.object({
    *  refuses what it cannot honour (work/scope.ts). */
   scope: SessionScopeSchema.optional(),
   /** Work: what the thread is about (a task, a mail, an event or a selection); the host links it in LifeOS. */
-  about: ContextChipSchema.optional()
+  about: ContextChipSchema.optional(),
+  /** His own create from a job into a code workspace it is linked to (Open a code thread…): the thread is listed with the job, not marked (docs/agents/workspace-links.md). */
+  fromJob: z.object({ host: z.string().min(1).max(200), workspaceId: z.string().min(1).max(200) }).optional()
 })
 export type CreateSessionParams = z.infer<typeof CreateSessionParams>
 /** Pre-parse shape (defaults still optional) — what callers construct. */
@@ -1322,6 +1324,8 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
       title: z.string().optional(),
       /** Start it on another host: `mac`, or an environment id (contract-crosshost.ts). */
       environmentId: z.string().optional(),
+      /** A workspace across a link (docs/agents/workspace-links.md): a linked code workspace from a Work thread, a linked job from a code thread. */
+      workspaceId: z.string().optional(),
       /** A master only: the sibling batch thread this one waits for. */
       after: z.string().optional()
     })

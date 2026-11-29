@@ -11,6 +11,7 @@ import { recordFlush, recordSlowFlush, timed } from './stalls'
 import { ftsQuery, THREADS_SQL, TURN_ROW_SQL, TurnIndex, turnText, WORK_ROWS_SQL, type BackfillOptions } from './turnIndex'
 import type { EventReader } from './dbWorkers'
 import { dirname } from 'node:path'
+import type { LinkFrom } from '@shared/events'
 import { encodedBytes, eventsPageAsync, projectRow, seedRowJson, type EventRead, type EventWindow, type RemoteEventRead } from './wire'
 import type { EventsPage } from '@shared/wire'
 import type { AgentEvent, EventRow, Failure, PreambleStamp, SessionMeta, SessionStatus } from '@shared/events'
@@ -356,6 +357,8 @@ export function openDb(path: string): DatabaseSync {
     `ALTER TABLE sessions ADD COLUMN scope TEXT NOT NULL DEFAULT 'code'`,
     // The routine run that started the thread (started_by is a session id and stays null).
     `ALTER TABLE sessions ADD COLUMN routine_run_id TEXT`,
+    // JSON LinkFrom: the other side of a workspace link this thread came across, stamped once (docs/agents/workspace-links.md).
+    `ALTER TABLE sessions ADD COLUMN link_from TEXT`,
     // The LifeOS project this project mirrors.
     `ALTER TABLE projects ADD COLUMN lifeos_project_id TEXT`,
     // What paired the key: 'desktop' | 'phone' (`KeyClient`); NULL for a key from before, a browser's or a bot's.
@@ -539,6 +542,7 @@ interface SessionRowRaw {
   read_at: number | null
   scope: string | null
   routine_run_id: string | null
+  link_from?: string | null
   created_at: number
   updated_at: number
 }
@@ -600,6 +604,7 @@ function toMeta(r: SessionRowRaw): SessionMeta {
     // Work's two fields ride only a row that has them, so a code thread's meta is what it was.
     ...(r.scope === 'work' ? { scope: 'work' as const } : {}),
     ...(r.routine_run_id ? { routineRunId: r.routine_run_id } : {}),
+    ...(r.link_from ? { linkFrom: parseLinkFrom(r.link_from) } : {}),
     createdAt: r.created_at,
     updatedAt: r.updated_at
   }
@@ -678,6 +683,16 @@ type PageRaw = { seq: number; ts: number; payload: string }
 
 /** Settings keyed `<prefix>:<workspace id>` (sessions.ts): a workspace fold carries them to the kept row. */
 const WORKSPACE_SETTING_PREFIXES = ['orchestration-rules', 'thread-defaults', 'turn-pass', 'build'] as const
+
+/** A row's `link_from`, or none when it does not read as one. */
+function parseLinkFrom(json: string): LinkFrom | undefined {
+  try {
+    const v = JSON.parse(json) as Partial<LinkFrom>
+    return typeof v.host === 'string' && typeof v.workspaceId === 'string' && (v.by === 'thread' || v.by === 'owner') ? { host: v.host, workspaceId: v.workspaceId, by: v.by } : undefined
+  } catch {
+    return undefined
+  }
+}
 
 export class Store {
   /** Session search runs on the reader worker while it is up (dbWorkers.ts). */
@@ -825,8 +840,8 @@ export class Store {
     this.turnIndex.markReady(meta.id)
     this
       .stmt(
-        `INSERT INTO sessions (id, parent_id, project_id, workspace_id, thread_type, plan_path, provider, model, reasoning, agent_type, title, cwd, status, archived, pinned, permission, fast, ultrafast, context_1m, busy_since, paused_at, frozen_active_elapsed, thread_rules, native_id, account_current, plan_completed_at, implementation_id, plan_thread_id, started_by, is_master, master_id, after_id, scope, routine_run_id, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO sessions (id, parent_id, project_id, workspace_id, thread_type, plan_path, provider, model, reasoning, agent_type, title, cwd, status, archived, pinned, permission, fast, ultrafast, context_1m, busy_since, paused_at, frozen_active_elapsed, thread_rules, native_id, account_current, plan_completed_at, implementation_id, plan_thread_id, started_by, is_master, master_id, after_id, scope, routine_run_id, link_from, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         meta.id,
@@ -863,6 +878,7 @@ export class Store {
         meta.after ?? null,
         meta.scope === 'work' ? 'work' : 'code',
         meta.routineRunId ?? null,
+        meta.linkFrom ? JSON.stringify(meta.linkFrom) : null,
         meta.createdAt,
         meta.updatedAt
       )

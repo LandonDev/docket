@@ -92,7 +92,12 @@ export const links: WorkModule = {
   },
   start(ctx) {
     const off = onLinksChange(() => ctx.push({ push: 'work.links', links: allLinks(ctx.db) }))
-    const offReach = hostReadOf(ctx)?.onReach?.((from) => void pullLinks(ctx, from))
+    let offReach: (() => void) | undefined
+    try {
+      offReach = hostReadOf(ctx)?.onReach?.((from) => void pullLinks(ctx, from))
+    } catch (err) {
+      ctx.log(`links: no word of hosts coming back (${err instanceof Error ? err.message : String(err)}); the pull runs on its period`)
+    }
     const first = setTimeout(() => void pullLinks(ctx), 10_000)
     const every = setInterval(() => void pullLinks(ctx), LINKS_PULL_MS)
     first.unref?.()

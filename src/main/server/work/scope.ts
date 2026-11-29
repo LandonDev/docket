@@ -2,12 +2,15 @@ import { existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { CATALOG, type ProviderId } from '@shared/catalog'
 import type { ProjectMeta, ThreadType, WorkspaceMeta } from '@shared/domain'
-import type { SessionMeta } from '@shared/events'
+import type { WorkspaceLink } from '@shared/contract-work-links'
+import type { LinkFrom, SessionMeta } from '@shared/events'
 import { NotBuilt, SectorKeySchema, parseWorkSettings, sessionScopeOf, workspaceKindOf, WORK_HOME, WORK_SETTING_KEY, type CanvasSource, type MentionReach, type WorkDesktop, type WorkScope } from '@shared/work'
 import { WORK_PROVIDERS } from '@shared/work/providers'
 import { configureAddonScope } from '../addons/scope'
 import { workRoot } from '../workRoot'
 import type { ScopePart, WorkDeps } from './ctx'
+import { linked, notLinkedWords, type LinkSide } from './links/rule'
+import { allLinks } from './links/store'
 
 /**
  * What a Work thread is (docs/agents/work.md "Scope"). Three things decide
@@ -28,7 +31,35 @@ export interface ScopeFacts {
   workspaces(): WorkspaceMeta[]
   project(id: string): ProjectMeta | null
   session(id: string): SessionMeta | null
+  /** the workspace links this host holds, its own and its copies (links/store.ts); absent: none */
+  links?(): readonly WorkspaceLink[]
+  /** this host's environment id, for the links; absent: the one `setLinkSource` gave */
+  host?: string
 }
+
+/** Where `scopeFactsOf` reads the links: set once at boot by `scopePart`; a test sets its own. */
+let linkSource: { host: string; rows(): readonly WorkspaceLink[] } = { host: '', rows: () => [] }
+export const setLinkSource = (source: typeof linkSource): void => void (linkSource = source)
+const linksOf = (facts: ScopeFacts): readonly WorkspaceLink[] => facts.links?.() ?? linkSource.rows()
+const hostOf = (facts: ScopeFacts): string => facts.host ?? linkSource.host
+
+/**
+ * A thread is fenced as a Work thread is (docs/agents/workspace-links.md "The risk"): a Work thread, and a code
+ * thread a thread of a job started across a link (marked: `linkFrom.by === 'thread'`). Every check that keeps a
+ * thread inside the fence asks this, never the scope alone.
+ */
+export const fenced = (session: Pick<SessionMeta, 'scope' | 'linkFrom'> | null | undefined): boolean =>
+  !!session && (sessionScopeOf(session as SessionMeta) === 'work' || session.linkFrom?.by === 'thread')
+
+/** A code thread a job's thread started across a link: fenced, with its harness held to Work's. */
+export const marked = (session: Pick<SessionMeta, 'scope' | 'linkFrom'> | null | undefined): boolean =>
+  !!session && sessionScopeOf(session as SessionMeta) !== 'work' && session.linkFrom?.by === 'thread'
+
+/** A workspace as a link names it, on this host. */
+export const sideOf = (facts: ScopeFacts, workspace: WorkspaceMeta): LinkSide => ({ host: hostOf(facts), workspaceId: workspace.id, linkId: workspace.linkId ?? null })
+
+/** Whether two workspaces of this host's rows are joined by a link (links/rule.ts `linked`). */
+export const workspacesLinked = (facts: ScopeFacts, a: LinkSide, b: LinkSide): boolean => linked(linksOf(facts), a, b)
 
 /** A refusal the rule words for the caller (a model reads it as its tool's answer). */
 export class WorkRefused extends Error {
@@ -132,7 +163,9 @@ export const OUTSIDE_FENCE = "is outside this Work thread's workspace; a Work th
 export const scopeFactsOf = (registry: { listWorkspaces(): WorkspaceMeta[]; getProject(id: string): ProjectMeta | null; get(id: string): SessionMeta | null | undefined }): ScopeFacts => ({
   workspaces: () => registry.listWorkspaces(),
   project: (id) => registry.getProject(id),
-  session: (id) => registry.get(id) ?? null
+  session: (id) => registry.get(id) ?? null,
+  links: () => linkSource.rows(),
+  host: linkSource.host
 })
 
 /**
@@ -201,6 +234,8 @@ export interface StampInput {
     threadType?: ThreadType | null
     /** The create named this workspace itself (not one the registry found by the cwd). */
     workspaceId?: string | null
+    /** His own create from a job into a linked code workspace (Open a code thread…): the job, on its host. */
+    fromJob?: { host: string; workspaceId: string } | null
   }
   /** The project the create names, resolved. */
   project: ProjectMeta | null
@@ -216,6 +251,14 @@ export interface Stamp {
   workspace: WorkspaceMeta | null
   /** The Work thread this one comes from, when one made it. */
   from: SessionMeta | null
+  /** A Work thread a code thread started across a link: that code workspace. */
+  linkFrom?: LinkFrom
+}
+
+/** A code thread that came across a link: marked (`by: 'thread'`) or his own from the job (`by: 'owner'`). */
+export interface CodeStamp {
+  scope: 'code'
+  linkFrom: LinkFrom
 }
 
 /**
@@ -224,15 +267,28 @@ export interface Stamp {
  * thread's child out of its workspace, would make a Work thing while the
  * switch is off, or asks for a kind of thread Work has none of.
  */
-export function stampScope(facts: ScopeFacts, input: StampInput): Stamp | null {
+export function stampScope(facts: ScopeFacts, input: StampInput): Stamp | CodeStamp | null {
   const { asked, project } = input
+  const row = (id: string | null | undefined): SessionMeta | null => (id ? facts.session(id) : null)
   const work = (id: string | null | undefined): SessionMeta | null => {
-    const s = id ? facts.session(id) : null
+    const s = row(id)
     return s && sessionScopeOf(s) === 'work' ? s : null
   }
-  const from = work(asked.parentId) ?? work(asked.startedBy)
   const named = project ? (facts.workspaces().find((w) => w.id === project.workspaceId) ?? null) : input.workspace
+  const namedIsCode = !!named && workspaceKindOf(named) !== 'work'
+  // A marked code thread's mark follows its parent and its starter, as scope does; once marked, always marked.
+  const markedUp = [row(asked.parentId), row(asked.startedBy)].find((s) => marked(s)) ?? null
+  // Work → code, across a link: only a start (a Work thread's subagent is a Work thread), into a code workspace its job is linked to.
+  const starter = work(asked.startedBy)
+  if (starter && !asked.parentId && namedIsCode && asked.scope !== 'work') {
+    const home = workHomeOfSession(facts, starter)
+    if (typeof home === 'string') throw new WorkRefused(`refused: ${home === 'chat' ? 'a Work Chat' : 'this Work thread'} has no job to link from, so it starts no code threads.`)
+    if (!workspacesLinked(facts, sideOf(facts, home), sideOf(facts, named!))) throw new WorkRefused(notLinkedWords(named!.name, home.name))
+    return { scope: 'code', linkFrom: { host: hostOf(facts), workspaceId: home.id, by: 'thread' } }
+  }
+  const from = work(asked.parentId) ?? starter
   let workspace: WorkspaceMeta | null
+  let linkFrom: LinkFrom | undefined
   if (from) {
     const home = workHomeOfSession(facts, from)
     if (home === 'orphan') throw new WorkRefused('refused: this Work thread has no Work workspace on this host, so it starts no threads.')
@@ -242,18 +298,38 @@ export function stampScope(facts: ScopeFacts, input: StampInput): Stamp | null {
     if (!project && asked.workspaceId && asked.workspaceId !== own?.id) throw new WorkRefused(`refused: a Work thread starts threads only in ${where}.`)
     if (asked.scope === 'code') throw new WorkRefused('refused: a thread a Work thread starts is a Work thread.')
     workspace = own
+    // A Work thread's child keeps where its parent came from.
+    linkFrom = from.linkFrom
   } else if (named && workspaceKindOf(named) === 'work') {
     if (asked.scope === 'code') throw new WorkRefused(`refused: ${named.name} is a Work workspace; its threads are Work threads.`)
+    // Code → Work: a code thread starts a Work thread only in a job its own workspace is linked to.
+    const codeStarter = row(asked.startedBy)
+    if (codeStarter && !asked.parentId) {
+      const its = workspaceOfSession(facts, codeStarter)
+      if (!its || !workspacesLinked(facts, sideOf(facts, its), sideOf(facts, named))) throw new WorkRefused(notLinkedWords(its?.name ?? 'a thread outside every workspace', named.name))
+      linkFrom = { host: hostOf(facts), workspaceId: its.id, by: 'thread' }
+    }
     workspace = named
   } else if (asked.scope === 'work') {
     if (project || asked.workspaceId) throw new WorkRefused(`refused: ${named?.name ?? 'that workspace'} is not a Work workspace. A Work thread lives in a Work workspace or in Work Chats.`)
     workspace = null
-  } else return null
+  } else {
+    if (markedUp?.linkFrom) return { scope: 'code', linkFrom: markedUp.linkFrom }
+    // His own create from a job into a code workspace it is linked to: listed with the job, not marked.
+    if (asked.fromJob && named && !asked.startedBy && !asked.parentId) {
+      const job = asked.fromJob
+      const jobRow = job.host === hostOf(facts) ? facts.workspaces().find((w) => w.id === job.workspaceId) : null
+      const side: LinkSide = jobRow ? sideOf(facts, jobRow) : { host: job.host, workspaceId: job.workspaceId }
+      if (!workspacesLinked(facts, side, sideOf(facts, named))) throw new WorkRefused(notLinkedWords(named.name, jobRow?.name ?? 'that job'))
+      return { scope: 'code', linkFrom: { host: job.host, workspaceId: job.workspaceId, by: 'owner' } }
+    }
+    return null
+  }
   if (!input.enabled) throw new WorkRefused(WORK_OFF)
   // A subagent has no type of its own; a root is a chat or a research thread.
   if (!asked.parentId && !(asked.threadType && WORK_THREAD_TYPES.includes(asked.threadType)))
     throw new WorkRefused(`refused: a Work thread is a chat or a research thread, not ${asked.threadType ? `"${asked.threadType}"` : 'an untyped one'}.`)
-  return { scope: 'work', workspace, from }
+  return { scope: 'work', workspace, from, ...(linkFrom ? { linkFrom } : {}) }
 }
 
 /** A folder name from a workspace's name: no separators, no dots at the ends, never empty. */
@@ -337,6 +413,8 @@ export function ownerDesktops(
 }
 
 export const scopePart: ScopePart = (ctx, deps) => {
+  // The links every scope check across a link reads: this host's own rows and its copies (links/store.ts).
+  setLinkSource({ host: deps.environmentId, rows: () => allLinks(deps.db) })
   const facts = scopeFactsOf(deps.registry)
   // A Work scope's `away` is the Work switch alone: the Code switch never speaks for a Work thread.
   const here = { host: deps.environmentId, away: () => deps.away?.on('work') ?? false }

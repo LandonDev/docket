@@ -42,6 +42,7 @@ import {
   type ThreadStartArgs,
   type ThreadStartResult,
   type ThreadWaitResult,
+  type ThreadLink,
   type ThreadWork,
   type WorkCallResult,
   type WorkHome,
@@ -67,7 +68,8 @@ import { remapper, stripSlash, type HistoryMapping } from '../pathMap'
 import type { SessionRegistry } from '../sessions'
 import type { HostTransport } from './hostLinks'
 import { servePeerCall, type LinkRequest } from './peerCalls'
-import { WORK_OFF, workEnabled } from '../work/scope'
+import { scopeFactsOf, sideOf, WORK_OFF, workEnabled, workspacesLinked } from '../work/scope'
+import { notLinkedWords } from '../work/links/rule'
 import { completedTurn } from '../masterNews'
 
 /**
@@ -449,7 +451,8 @@ export class CrossHostThreads {
           line(`work call ${start.work.module}.${start.work.verb}`)
           return answer
         }
-        const result = start.work ? await this.startWork(caller, start, start.work) : await this.start(caller, start)
+        const result =
+          start.link?.kind === 'code' ? await this.startLinkedCode(caller, start, start.link) : start.work ? await this.startWork(caller, start, start.work) : await this.start(caller, start)
         line(`started ${result.sessionId} in ${result.cwd}${result.cwdNote ? ' (work root)' : ''}${result.scope === 'work' ? ' as a Work thread' : ''}`)
         return result
       }
@@ -757,7 +760,14 @@ export class CrossHostThreads {
    */
   private async startWork(caller: CrossHostCaller, args: ThreadStartArgs, work: Extract<ThreadWork, { kind: 'start' }>): Promise<ThreadStartResult> {
     if (!workEnabled(this.deps.store)) throw new Error(WORK_OFF)
-    const home = this.workHome(work, args.workRoot)
+    // A code thread of another host starts a Work thread here only in a job its workspace is linked to (docs/agents/workspace-links.md).
+    const across = args.link?.kind === 'work' ? args.link : null
+    const job = across ? (this.deps.registry.listWorkspaces?.() ?? []).find((w) => w.id === across.jobId && workspaceKindOf(w) === 'work') : null
+    if (across && !job) throw new Error(`this host has no Work workspace ${across.jobId}`)
+    const facts = { ...scopeFactsOf(this.linkFacts()), host: this.deps.environmentId }
+    if (across && job && !workspacesLinked(facts, across.from, sideOf(facts, job)))
+      throw new Error(notLinkedWords('the calling workspace', job.name))
+    const home = job ? { chat: false as const, workspace: job } : this.workHome(work, args.workRoot)
     if (!home) throw new Error(`this host has no Work workspace for ${work.sector ?? work.workspaceName ?? 'that job'}`)
     this.admitted(caller)
     const thread = await this.deps.registry.startWith(
@@ -776,7 +786,7 @@ export class CrossHostThreads {
         ...(args.masterId ? { masterId: args.masterId } : {})
       },
       work.message,
-      { farWork: true, by: farBy(caller) }
+      { farWork: true, by: farBy(caller), ...(across ? { linkFrom: { host: across.from.host, workspaceId: across.from.workspaceId, by: 'thread' as const } } : {}) }
     )
     const created = this.deps.registry.get(thread.id) ?? thread
     // The row decides: a thread that is not a Work thread here is removed, never left running.
@@ -787,6 +797,50 @@ export class CrossHostThreads {
     this.remember(caller, thread.id)
     this.lastStatus.set(thread.id, thread.status)
     return { sessionId: thread.id, title: created.title, cwd: created.cwd, projectId: null, scope: 'work' }
+  }
+
+  /**
+   * A thread of a job on another host starts a code thread here across a link (docs/agents/workspace-links.md):
+   * in a code workspace of this host the job is linked to, by this host's copy of the links, at his New threads
+   * access for that workspace, marked. Its message came inside `link`, so a host from before links refused it.
+   */
+  private async startLinkedCode(caller: CrossHostCaller, args: ThreadStartArgs, link: Extract<ThreadLink, { kind: 'code' }>): Promise<ThreadStartResult> {
+    const facts = { ...scopeFactsOf(this.linkFacts()), host: this.deps.environmentId }
+    const code = (this.deps.registry.listWorkspaces?.() ?? []).find((w) => w.id === link.workspaceId)
+    if (!code || workspaceKindOf(code) === 'work') throw new Error(`this host has no code workspace ${link.workspaceId}`)
+    if (link.from.host !== caller.environmentId) throw new Error('the start names another host as its job')
+    if (!workspacesLinked(facts, link.from, sideOf(facts, code))) throw new Error(notLinkedWords(code.name, 'the calling job'))
+    const project = link.projectId ? this.deps.registry.listProjects().find((p) => p.id === link.projectId) : null
+    if (link.projectId && (!project || project.workspaceId !== code.id)) throw new Error(`project ${link.projectId} is not a project of ${code.name}`)
+    this.admitted(caller)
+    const thread = await this.deps.registry.startWith(
+      {
+        provider: args.provider,
+        model: args.model,
+        reasoning: args.reasoning,
+        ...(args.context1m ? { context1m: true } : {}),
+        threadType: args.threadType,
+        title: args.title,
+        parentId: null,
+        startedBy: caller.sessionId,
+        ...(project ? { projectId: project.id } : { workspaceId: code.id })
+      },
+      link.message,
+      { by: farBy(caller), linkFrom: { host: link.from.host, workspaceId: link.from.workspaceId, by: 'thread' } }
+    )
+    this.remember(caller, thread.id)
+    this.lastStatus.set(thread.id, thread.status)
+    const created = this.deps.registry.get(thread.id) ?? thread
+    return { sessionId: thread.id, title: created.title, cwd: created.cwd, projectId: project?.id ?? null }
+  }
+
+  /** What the link rule reads here: this host's workspaces, projects and threads. */
+  private linkFacts(): Parameters<typeof scopeFactsOf>[0] {
+    return {
+      listWorkspaces: () => this.deps.registry.listWorkspaces?.() ?? [],
+      getProject: (id) => this.deps.registry.listProjects().find((p) => p.id === id) ?? null,
+      get: (id) => this.deps.registry.get(id)
+    }
   }
 
   /**

@@ -547,7 +547,8 @@ export class CrossHostAgents {
   ): Promise<{ threadId: string; title: string; host: string; cwd: string; projectId: string | null; cwdNote?: string }> {
     const session = this.fresh(caller)
     // A Work thread starts a thread there only as a Work start, which a host from before Work refuses (contract-crosshost.ts).
-    if (isWork(session) && !args.work) throw new WorkRefused('a Work thread starts a thread on another host only as a Work thread')
+    // Or as a start across a workspace link, whose message rides `link` (docs/agents/workspace-links.md).
+    if (isWork(session) && !args.work && args.link?.kind !== 'code') throw new WorkRefused('a Work thread starts a thread on another host only as a Work thread')
     const host = this.resolveHost(session.id, environmentId)
     if (this.children(session.id).length >= CROSS_HOST_MAX_PER_THREAD)
       throw new Error(`this thread already has ${CROSS_HOST_MAX_PER_THREAD} threads on other hosts`)

@@ -275,6 +275,7 @@ export const TOOLS = [
         },
         projectId: { type: 'string', description: "Defaults to this thread's project" },
         environmentId: HOST_PARAM,
+        workspaceId: { type: 'string', description: 'A linked workspace (app_linked_workspaces names them): a Work thread starts a code thread there, a code thread a Work thread' },
         planPath: {
           type: 'string',
           description:
