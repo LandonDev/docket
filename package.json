@@ -1,6 +1,6 @@
 {
   "name": "temp-code",
-  "version": "1.0.408",
+  "version": "1.0.409",
   "description": "An Electron application with React and TypeScript",
   "main": "./out/main/boot.js",
   "author": "Landon Hale",
