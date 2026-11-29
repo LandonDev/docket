@@ -29,7 +29,7 @@ enum DigestHosts {
 struct DigestScreen: View {
     /// Its id among the lists on screen: a notice of Work's shows no banner while it is.
     static let listId = "digest"
-    static let glyph = "newspaper"
+    static let glyph = Icon.newspaper.rawValue
 
     @Environment(AppModel.self) private var model
 
@@ -50,8 +50,7 @@ struct DigestScreen: View {
                         DigestRow(entry: entry, day: section.day, now: now)
                     }
                 } header: {
-                    DayHeader(title: section.title)
-                        .listRowInsets(EdgeInsets())
+                    SectionHeader(section.title)
                 }
             }
             if !screen.silent.isEmpty || !refused.isEmpty {
@@ -64,18 +63,17 @@ struct DigestScreen: View {
                     ForEach(refused, id: \.self) { name in
                         Text(WorkHost.refusedLine(name))
                             .textStep(.meta)
-                            .listRowInsets(Layout.rowInsets)
-                            .listRowSeparator(.hidden)
+                            .tcRow()
                             .accessibilityIdentifier("digest-host-refused")
                     }
                 }
             }
         }
-        .listStyle(.plain)
+        .tcList()
         .overlay {
             if sections.isEmpty && !screen.reading && screen.silent.isEmpty && refused.isEmpty {
                 // One line: the title says since when, and nothing is said twice under it.
-                ContentUnavailableView(DigestModel.emptyLine(now: now), systemImage: Self.glyph)
+                EmptyState(DigestModel.emptyLine(now: now), icon: .newspaper)
             }
         }
         .refreshable { await load(hosts) }
@@ -86,7 +84,7 @@ struct DigestScreen: View {
         // phone kept is marked only once its host answers on this link.
         .task(id: screen.days.filter { $0.seenAt == nil }.map(\.day) + live(hosts).sorted()) { await markSeen(screen.days, live: live(hosts)) }
         .navigationTitle("Digest")
-        .shellTitleDisplay()
+        .tcTitle("Digest")
         .listOnScreen(Self.listId)
         .clashSheet()
         .accessibilityIdentifier("digest")
@@ -111,9 +109,9 @@ struct DigestScreen: View {
     }
 }
 
-/// One tell: the job's dot (a muted ring for a row about no one job), the
-/// title, the detail under it, the time at the end. A row the phone has a
-/// route for is a button; one it has none for is not.
+/// One tell, the desktop's: the job's dot (a faint ring for a row about no one job), the title in medium, the
+/// detail muted under it, the time muted at the end. A navigation row: bare, no rule. A row the phone has a route
+/// for is a button; one it has none for is not.
 private struct DigestRow: View {
     @Environment(ShellNavigator.self) private var navigator
     @Environment(\.shellPose) private var pose
@@ -139,13 +137,13 @@ private struct DigestRow: View {
                 }
             } label: { content }
                 .buttonStyle(.pressable)
-                .listRowInsets(Layout.rowInsets)
+                .tcRow()
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel(spoken)
                 .accessibilityIdentifier("digest-row")
         } else {
             content
-                .listRowInsets(Layout.rowInsets)
+                .tcRow()
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel(spoken)
                 .accessibilityIdentifier("digest-row")
@@ -171,11 +169,11 @@ private struct DigestRow: View {
                 HStack(alignment: .firstTextBaseline) {
                     // The list is the record, and for a row with no screen to open the only place its words show: never cut.
                     Text(row.title)
-                        .textStep(.title)
+                        .textStep(.title, weight: .medium)
                     Spacer(minLength: 8)
-                    // The stamp step in `label`, as the Outbox's stamps: tertiary measured 1.7:1 on white.
+                    // The stamp step, muted: a time is a fact, never faint.
                     Text(DigestModel.when(row, now: now, day: day))
-                        .textStep(.stamp, tint: Color(.label))
+                        .textStep(.stamp)
                 }
                 if let detail = row.detail, !detail.isEmpty {
                     Text(detail)
@@ -186,58 +184,48 @@ private struct DigestRow: View {
         .padding(.vertical, Layout.rowVertical)
         .frame(minHeight: Layout.rowHeight + 8)
         .contentShape(Rectangle())
-        // At the title: the mark column's hidden line is the row's first text, which the list would start it at.
-        .separatorAtTextEdge(Layout.glyphWidth + Layout.markWidth + Layout.rowGap)
     }
 }
 
-/// A day's head on the one gray step, as the Outbox's bands: the words alone.
-private struct DayHeader: View {
-    let title: String
-
-    var body: some View {
-        // Explicit ink, never the hierarchical steps: inside a list's section header those measured 1.7:1 on the
-        // chrome fill in light (the Outbox's BandHeader).
-        Text(title)
-            .textStep(.meta, weight: .semibold, tint: Color(.label))
-            .lineLimit(1)
-            .padding(.horizontal, Layout.textEdge)
-            .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
-            .background(Surface.chrome)
-            .textCase(nil)
-            .accessibilityAddTraits(.isHeader)
-    }
-}
-
-/// The rows' shape while the first read is out.
+/// The first read's wait: a day's heading and four tells laid out from a sample row, drawn as bones.
 private struct DigestSkeleton: View {
     var body: some View {
         Section {
-            ForEach(0..<4, id: \.self) { i in
-                HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
-                    FirstLineMark {
-                        Circle()
-                            .fill(.quaternary)
-                            .frame(width: Layout.dotSize, height: Layout.dotSize)
-                    }
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(i.isMultiple(of: 2) ? "Budget review starts soon" : "A routine finished its run").textStep(.title)
-                        Text("Placeholder detail").textStep(.meta)
-                    }
-                    Spacer(minLength: 8)
-                    Text("8:00 AM").textStep(.stamp)
+            Bones {
+                VStack(spacing: 0) {
+                    ForEach(0..<4, id: \.self) { i in DigestSampleRow(title: DigestSampleRow.titles[i % 2]) }
                 }
-                .padding(.vertical, Layout.rowVertical)
-                .frame(minHeight: Layout.rowHeight + 8)
-                .redacted(reason: .placeholder)
-                .accessibilityHidden(true)
-                .listRowInsets(Layout.rowInsets)
             }
+            .allowsHitTesting(false)
+            // Hidden, as the placeholder was, until the kit's `Bones(label: nil)`.
+            .accessibilityHidden(true)
+            .tcRow()
         } header: {
-            DayHeader(title: "Today")
-                .redacted(reason: .placeholder)
+            Bones { SectionHeader(DigestSampleRow.day) }
                 .accessibilityHidden(true)
-                .listRowInsets(EdgeInsets())
         }
+    }
+}
+
+/// A tell fed fixed words: the sample the digest's bones are drawn from.
+private struct DigestSampleRow: View {
+    static let day = "Today"
+    static let titles = ["Budget review starts soon", "A routine finished its run"]
+    static let detail = "Placeholder detail"
+    static let stamp = "8:00 AM"
+    let title: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
+            FirstLineMark { SectorDot(sector: nil, size: Layout.dotSize) }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).textStep(.title, weight: .medium)
+                Text(Self.detail).textStep(.meta)
+            }
+            Spacer(minLength: 8)
+            Text(Self.stamp).textStep(.stamp)
+        }
+        .padding(.vertical, Layout.rowVertical)
+        .frame(minHeight: Layout.rowHeight + 8)
     }
 }

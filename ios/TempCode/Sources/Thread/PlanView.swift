@@ -1,7 +1,7 @@
 import SwiftUI
 import TempCodeClient
 
-/// The plan file as the page: a set document at body size, streaming in as
+/// The plan file as the page: a set document on the document ladder, streaming in as
 /// the agent writes it. The last text seen paints at once from the plan
 /// cache; a plan with no content yet is one quiet line, never a spinner.
 /// The segment rules live on the thread screen.
@@ -113,8 +113,7 @@ struct PlanPage<Content: View>: View {
             VStack(alignment: .leading, spacing: 0) {
                 if empty {
                     Text(running ? "Writing the plan…" : "No plan yet")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .textStep(.title, tint: Ink.muted)
                         .padding(.top, PlanType.pageTop + 4)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityAddTraits(running ? .updatesFrequently : [])
@@ -125,8 +124,7 @@ struct PlanPage<Content: View>: View {
                     // at the same size until the parse lands a moment later,
                     // so only the styling changes under the reader.
                     Text(String(text.prefix(PlanPages.syncLimit)))
-                        .font(.body)
-                        .lineSpacing(PlanType.lineSpacing)
+                        .transcriptType(PlanType.prose)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
@@ -217,12 +215,10 @@ struct PlanBlockView: View {
         switch block {
         case .paragraph(let text):
             Text(text.inlineStyled(typeSize))
-                .font(.body)
-                .lineSpacing(PlanType.lineSpacing)
+                .transcriptType(PlanType.prose)
         case .heading(let level, let text):
             Text(text.inlineStyled(typeSize))
-                .font(PlanType.heading(level))
-                .tracking(PlanType.tracking(level))
+                .transcriptType(PlanType.heading(level))
                 .padding(.top, first ? 0 : PlanType.spaceAbove(level))
                 .padding(.bottom, PlanType.spaceBelowHeading)
                 .accessibilityAddTraits(.isHeader)
@@ -232,14 +228,13 @@ struct PlanBlockView: View {
             PlanCodeView(text: code)
         case .quote(let text):
             Text(text.inlineStyled(typeSize))
-                .font(.body)
-                .lineSpacing(PlanType.lineSpacing)
-                .foregroundStyle(.secondary)
+                .transcriptType(PlanType.prose)
+                .foregroundStyle(Ink.muted)
                 .padding(.leading, 12)
                 .padding(.vertical, 2)
                 .overlay(alignment: .leading) {
                     Capsule()
-                        .fill(Color(.tertiaryLabel))
+                        .fill(Edge.border)
                         .frame(width: 2)
                 }
         case .rule:
@@ -280,16 +275,17 @@ struct PlanCodeView: View {
                     withAnimation(expanded ? Motion.collapse : (reduceMotion ? Motion.crossFade : Motion.expand)) { expanded.toggle() }
                 }
                 .font(.footnote.weight(.medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Ink.muted)
                 .buttonStyle(.pressable)
                 .frame(minHeight: PlanType.headerHeight)
                 .padding(.horizontal, PlanType.codePadding)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Surface.fill.opacity(0.5), in: RoundedRectangle.corner(Radius.row))
+        .background(Surface.card, in: RoundedRectangle.corner(TranscriptMetrics.bodyRadius))
+        .hairlineBorder(RoundedRectangle.corner(TranscriptMetrics.bodyRadius), color: Edge.border)
         .contextMenu {
-            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = text }
+            Button("Copy", icon: .docOnDoc) { UIPasteboard.general.string = text }
         }
     }
 }
@@ -301,7 +297,7 @@ private struct PlanListView: View {
     /// Inline code scales with the paragraph it sits in.
     @Environment(\.dynamicTypeSize) private var typeSize
     let items: [PlanListItem]
-    @ScaledMetric(relativeTo: .body) private var column: CGFloat = 26
+    @ScaledMetric(relativeTo: .callout) private var column: CGFloat = 26
 
     var body: some View {
         VStack(alignment: .leading, spacing: PlanType.itemGap) {
@@ -313,9 +309,8 @@ private struct PlanListView: View {
                         .padding(.trailing, 8)
                         .frame(width: column, alignment: .trailing)
                     Text(item.text.inlineStyled(typeSize))
-                        .font(.body)
-                        .lineSpacing(PlanType.lineSpacing)
-                        .foregroundStyle(item.checked == true ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
+                        .transcriptType(PlanType.prose)
+                        .foregroundStyle(item.checked == true ? Ink.muted : Ink.foreground)
                 }
                 .padding(.leading, CGFloat(item.depth) * column)
             }
@@ -325,26 +320,25 @@ private struct PlanListView: View {
     @ViewBuilder
     private func marker(_ item: PlanListItem) -> some View {
         if let checked = item.checked {
-            Image(systemName: checked ? "checkmark.circle.fill" : "circle")
-                .font(.subheadline)
-                .foregroundStyle(checked ? AnyShapeStyle(Tint.success) : AnyShapeStyle(.tertiary))
+            Glyph(checked ? .checkmarkCircle : .circle)
+                .foregroundStyle(checked ? Tint.success : Ink.faint)
                 .accessibilityLabel(checked ? "Done" : "To do")
         } else if let number = item.number {
             Text("\(number).")
-                .font(.body)
+                .transcriptType(PlanType.prose)
                 .monospacedDigit()
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Ink.muted)
         } else {
             Text(item.depth == 0 ? "•" : item.depth == 1 ? "◦" : "▪")
-                .font(.body)
-                .foregroundStyle(.secondary)
+                .transcriptType(PlanType.prose)
+                .foregroundStyle(Ink.muted)
                 .accessibilityHidden(true)
         }
     }
 }
 
 /// A pipe table one step down from body, as wide as its content and
-/// scrolling sideways past the page: the header semibold over a hairline,
+/// scrolling sideways past the page: the header medium and muted over a hairline,
 /// a dimmer hairline between rows, none under the last, no vertical rules,
 /// the first column on the text edge. Each cell fills its column and draws
 /// the rule under itself, so the rules run exactly the table's width.
@@ -393,7 +387,8 @@ private struct PlanCell: View {
         // its own, a long one wraps at the cell width.
         let long = text.characters.count > PlanType.cellWrapAfter
         Text(text.inlineStyled(typeSize))
-            .font(header ? PlanType.table.weight(.semibold) : PlanType.table)
+            .font(header ? PlanType.table.weight(.medium) : PlanType.table)
+            .foregroundStyle(header ? Ink.muted : Ink.foreground)
             .monospacedDigit()
             .multilineTextAlignment(alignment == .center ? .center : alignment == .trailing ? .trailing : .leading)
             .fixedSize(horizontal: !long, vertical: true)
@@ -428,9 +423,9 @@ struct ReportScreen: View {
 
     var body: some View {
         PlanPage(key: ThreadCaches.planKey(scope.environmentId, route.sessionId) + "/report", text: route.body, running: false, cache: false)
-            .background(Surface.background)
+            .tcGround()
             .navigationTitle(route.title)
-            .navigationBarTitleDisplayMode(.inline)
+            .tcTitle(route.title)
     }
 }
 

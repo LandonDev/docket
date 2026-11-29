@@ -23,6 +23,7 @@ struct ShellSplit<Sidebar: View, Placeholder: View, Destination: View>: View {
     @ViewBuilder let sidebar: () -> Sidebar
     @ViewBuilder let placeholder: () -> Placeholder
     @ViewBuilder let destination: (Route) -> Destination
+    @Environment(\.shellPose) private var pose
     /// The device partially open (tabletop): the seam sits on the fold.
     @State private var halfOpen = false
     /// Where the window's centre line (the fold) falls in this split's own coordinates.
@@ -47,6 +48,8 @@ struct ShellSplit<Sidebar: View, Placeholder: View, Destination: View>: View {
             }
             // Every page of the column, a screen's own pushes among them, finds its column here (`sidebarButtonPage`).
             .environment(\.sidebarButtonColumn, SidebarButtonColumn(navigator: navigator, column: .sidebar))
+            // The column's ground: beside content it wears the sidebar's; collapsed to the phone's stack it is the page.
+            .environment(\.columnGround, pose.isSplit ? .sidebar : .page)
             .navigationSplitViewColumnWidth(min: sidebarColumn.min, ideal: sidebarColumn.ideal, max: sidebarColumn.max)
             #if DEBUG
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { if probed { LayoutProbe.note("sidebar.width", String(Int($0.rounded()))) } }
@@ -72,6 +75,7 @@ struct ShellSplit<Sidebar: View, Placeholder: View, Destination: View>: View {
                 }
             }
             .environment(\.sidebarButtonColumn, SidebarButtonColumn(navigator: navigator, column: .detail))
+            .environment(\.columnGround, .page)
         }
         // Side by side in every regular pose, as `ShellPose` says: the system's automatic style tiled the upright open Duo
         // already (iw13), and asking for it keeps the rule and the drawing one.
@@ -192,7 +196,7 @@ struct SidebarButtonItem: ViewModifier {
             .toolbar {
                 if shows {
                     ToolbarItem(placement: SidebarButtonPlace.edge(of: column) == .trailing ? .topBarTrailing : .topBarLeading) {
-                        Button(navigator.splitShown ? "Hide Sidebar" : "Show Sidebar", systemImage: "sidebar.leading") { navigator.pressSidebar() }
+                        Button(navigator.splitShown ? "Hide Sidebar" : "Show Sidebar", icon: .sidebarLeading) { navigator.pressSidebar() }
                             .accessibilityIdentifier("shell-sidebar-button")
                     }
                 }
@@ -284,10 +288,10 @@ private struct HingeWatch: UIViewRepresentable {
 /// the list is beside it and the shell never opens a thread the person did
 /// not pick.
 struct DetailPlaceholder: View {
-    let title: LocalizedStringKey
+    let title: String
     let symbol: String
 
     var body: some View {
-        ContentUnavailableView(title, systemImage: symbol)
+        EmptyState(title, icon: Icon(named: symbol))
     }
 }

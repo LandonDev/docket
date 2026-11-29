@@ -38,7 +38,7 @@ struct PatchDiffRoute: Hashable, Codable {
 /// one step down, line numbers dim, adds and deletes tinted as on the
 /// desktop, one sticky header per hunk, each hunk scrolling sideways on its
 /// own under a pinned gutter. Lines the host kept are fetched when the
-/// screen opens behind a shimmer of the height they will take.
+/// screen opens behind bones of the height they will take.
 struct DiffScreen: View {
     private enum Source: Hashable {
         case card(sessionId: String, card: ChangeCard)
@@ -96,13 +96,14 @@ struct DiffScreen: View {
         ZStack(alignment: .top) {
             switch phase {
             case .loading:
-                DiffShimmer(rows: estimate.rows, headers: estimate.headers, metrics: metrics)
+                DiffBones(rows: estimate.rows, headers: estimate.headers, metrics: metrics)
                     .transition(.opacity)
             case .ready(let document, let partial):
                 VStack(spacing: 0) {
                     if partial {
                         DiffNotice(text: "Part of this diff is gone from \(hostName).", error: true) { reload() }
-                            .background(Surface.chrome)
+                            .background(Surface.card)
+                            .overlay(alignment: .bottom) { Hairline() }
                     }
                     DiffBody(document: document, metrics: metrics, current: $current, position: $position)
                 }
@@ -123,7 +124,7 @@ struct DiffScreen: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(Surface.background)
+        .tcGround()
         // The bar draws the principal item; the title is for the back
         // button's history and the screen's accessibility name.
         .navigationTitle(Board.fileName(titlePath))
@@ -143,21 +144,21 @@ struct DiffScreen: View {
                     Button {
                         go(to: current - 1)
                     } label: {
-                        Image(systemName: "chevron.up")
+                        Glyph(.chevronUp, size: .large)
                     }
                     .disabled(current <= 0)
                     .accessibilityLabel("Previous hunk")
                     Spacer()
                     Text("\(current + 1) of \(hunkCount)")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Ink.muted)
                         .numeric(current)
                         .accessibilityLabel("Hunk \(current + 1) of \(hunkCount)")
                     Spacer()
                     Button {
                         go(to: current + 1)
                     } label: {
-                        Image(systemName: "chevron.down")
+                        Glyph(.chevronDown, size: .large)
                     }
                     .disabled(current >= hunkCount - 1)
                     .accessibilityLabel("Next hunk")
@@ -242,7 +243,7 @@ struct DiffScreen: View {
 
     /// A route whose lines are already in hand (a patch, lines, or a card
     /// every edit of which carries its lines) parses before the first
-    /// frame: no shimmer, no fetch. nil when something must be fetched.
+    /// frame: no bones, no fetch. nil when something must be fetched.
     private static func parsed(_ source: Source) -> Phase? {
         if let lastParsed, lastParsed.source == source { return lastParsed.phase }
         let document: DiffDocument
@@ -261,7 +262,7 @@ struct DiffScreen: View {
         return phase
     }
 
-    /// Retry: back to the shimmer and the top, and a new load through the
+    /// Retry: back to the bones and the top, and a new load through the
     /// same task, so leaving the screen cancels it and two taps run once.
     private func reload() {
         phase = .loading
@@ -314,8 +315,8 @@ struct DiffScreen: View {
 
 // MARK: - chrome
 
-/// The file path in two steps on one line: the directory dim, the name in
-/// the title's own color; the head truncates so the name always shows. A
+/// The file path in two steps on one line, in the title recipe: the
+/// directory muted, the name in `foreground`; the head truncates so the name always shows. A
 /// long press copies the whole path.
 private struct DiffTitle: View {
     let path: String
@@ -323,13 +324,13 @@ private struct DiffTitle: View {
     var body: some View {
         let name = Board.fileName(path)
         let directory = String(path.dropLast(name.count))
-        Text("\(Text(directory).foregroundStyle(.tertiary))\(name)")
-            .font(.subheadline.weight(.semibold))
+        Text("\(Text(directory).foregroundStyle(Ink.muted))\(name)")
+            .textStep(.screen)
             .lineLimit(1)
             .truncationMode(.head)
             .accessibilityLabel(path)
             .contextMenu {
-                Button("Copy path", systemImage: "doc.on.doc") {
+                Button("Copy path", icon: .docOnDoc) {
                     UIPasteboard.general.string = path
                 }
             }
@@ -345,8 +346,7 @@ private struct DiffNotice: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: error ? "exclamationmark.triangle" : "doc.text")
-                .font(.footnote)
+            Glyph(error ? .exclamationmarkTriangle : .docText, size: .small)
                 .frame(width: 16)
             Text(text)
                 .font(.footnote)
@@ -355,17 +355,17 @@ private struct DiffNotice: View {
                 PillButton("Retry", action: retry)
             }
         }
-        .foregroundStyle(error ? Tint.destructive : Color(.secondaryLabel))
+        .foregroundStyle(error ? Tint.destructiveText : Ink.muted)
         .padding(.horizontal, 16)
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
 }
 
-/// The shimmer of the rows about to land: a header's slot, then one block
+/// The bones of the rows about to land: a header's slot, then one block
 /// of the estimated height (the rows, and a header for every hunk after
 /// the first), capped at a screen and a half.
-private struct DiffShimmer: View {
+private struct DiffBones: View {
     let rows: Int
     let headers: Int
     let metrics: DiffMetrics
@@ -373,7 +373,7 @@ private struct DiffShimmer: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Color.clear.frame(height: metrics.headerHeight)
-            Shimmer(height: min(CGFloat(rows) * metrics.rowHeight + CGFloat(headers - 1) * metrics.headerHeight, 1_200))
+            Bones.block(height: min(CGFloat(rows) * metrics.rowHeight + CGFloat(headers - 1) * metrics.headerHeight, 1_200))
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
         }
@@ -431,10 +431,10 @@ private struct DiffBody: View {
                                 DiffLineRow(line: line, metrics: metrics, numberWidth: numberWidth, textWidth: textWidth, offset: offset)
                                     .equatable()
                                     .contextMenu {
-                                        Button("Copy line", systemImage: "doc.on.doc") {
+                                        Button("Copy line", icon: .docOnDoc) {
                                             UIPasteboard.general.string = line.text
                                         }
-                                        Button("Copy hunk", systemImage: "doc.on.doc.fill") {
+                                        Button("Copy hunk", icon: .docOnDocFill) {
                                             UIPasteboard.general.string = hunk.unified
                                         }
                                     }
@@ -546,8 +546,10 @@ private struct DiffBody: View {
     }
 }
 
-/// A hunk's sticky row on the one gray step: the file when the document
-/// spans several, the line range, `+n −m` for the hunk.
+/// A hunk's sticky row, the desktop's table header: medium muted words on
+/// the page's own ground (opaque, so lines pass under it when it pins) over
+/// a hairline; the file when the document spans several, the line range,
+/// `+n −m` for the hunk.
 private struct DiffHunkHeader: View {
     let hunk: DiffHunk
     let showFile: Bool
@@ -557,14 +559,14 @@ private struct DiffHunkHeader: View {
         HStack(spacing: 8) {
             if showFile, let file = hunk.file {
                 Text(Board.fileName(file))
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(Ink.muted)
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
             Text(hunk.range)
-                .font(.footnote.weight(showFile ? .regular : .semibold))
-                .foregroundStyle(.secondary)
+                .font(.footnote.weight(showFile ? .regular : .medium))
+                .foregroundStyle(Ink.muted)
                 .monospacedDigit()
                 .lineLimit(1)
             Spacer(minLength: 8)
@@ -573,7 +575,7 @@ private struct DiffHunkHeader: View {
         .padding(.horizontal, 16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .frame(height: height)
-        .background(Surface.chrome)
+        .background(Surface.background)
         .overlay(alignment: .bottom) { Hairline() }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(hunk.accessibilityLabel)
@@ -581,11 +583,11 @@ private struct DiffHunkHeader: View {
     }
 }
 
-/// One line: the number dim and right-aligned, the sign bold in the line's
-/// color, then the text in the pinned-gutter column, clipped and shifted by
+/// One line: the number faint and right-aligned, the sign medium in the
+/// line's ink, then the text in the pinned-gutter column, clipped and shifted by
 /// the hunk's offset. The tint sits behind the whole row, as on the desktop
-/// (FilePreview.tsx): no bar on the leading edge, the sign at medium,
-/// context text in the label colour.
+/// (FilePreview.tsx, `add-bg` and `del-bg`): no bar on the leading edge, the
+/// sign at medium, the text in `foreground`.
 private struct DiffLineRow: View, Equatable {
     let line: DiffLine
     let metrics: DiffMetrics
@@ -594,7 +596,7 @@ private struct DiffLineRow: View, Equatable {
     let offset: CGFloat
 
     var body: some View {
-        let color = DiffPalette.color(line.kind)
+        let wash = DiffPalette.wash(line.kind)
         HStack(spacing: 0) {
             Text(line.number.map { String($0) } ?? "")
                 .foregroundStyle(.tertiary)
@@ -602,7 +604,7 @@ private struct DiffLineRow: View, Equatable {
                 .padding(.leading, 8)
             Text(DiffPalette.sign(line.kind))
                 .fontWeight(.medium)
-                .foregroundStyle(color ?? .clear)
+                .foregroundStyle(DiffPalette.ink(line.kind) ?? .clear)
                 .frame(width: metrics.charWidth + 12)
             Text(line.text)
                 .foregroundStyle(.primary)
@@ -617,8 +619,8 @@ private struct DiffLineRow: View, Equatable {
         // A shape, not a bare Color: a Color background inside a scroll
         // container takes the container's corner rounding on iOS 26.
         .background {
-            if let color {
-                Rectangle().fill(color.opacity(DiffPalette.tint))
+            if let wash {
+                Rectangle().fill(wash)
             }
         }
         .contentShape(Rectangle())

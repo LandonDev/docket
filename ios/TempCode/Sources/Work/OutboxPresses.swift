@@ -591,7 +591,8 @@ struct ElsewhereUndo: Identifiable {
     }
 }
 
-/// One line and Undo on glass (the Outbox's Send, the Files place's Delete).
+/// One line and Undo on glass, the kit's toast (the Outbox's Send, the Files place's Delete): the field corner, the
+/// line in the foreground ink, Undo a ghost button.
 struct UndoCapsule: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     let line: String
@@ -606,24 +607,21 @@ struct UndoCapsule: View {
         let layout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
         layout {
             Text(line)
-                .font(.footnote)
+                .textStep(.meta, tint: Ink.foreground)
                 .lineLimit(large ? 4 : 1)
                 .truncationMode(.tail)
             if !large { Spacer(minLength: 0) }
             if let undo {
                 Button("Undo", action: undo)
                     .keyboardShortcut("z", modifiers: .command)
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.tint)
-                    .frame(minHeight: 44)
-                    .buttonStyle(.pressable)
+                    .tcButton(.ghost, size: .small)
                     .accessibilityIdentifier(identifier)
             }
         }
         .padding(.horizontal, Layout.textEdge)
         .padding(.vertical, large ? Layout.rowVertical : 0)
-        .frame(minHeight: 44)
-        .tcGlass(in: large ? AnyShape(RoundedRectangle(cornerRadius: Radius.field, style: .continuous)) : AnyShape(Capsule()))
+        .frame(minHeight: Layout.hitTarget)
+        .tcToast()
         .padding(.horizontal, ComposerBar.edge)
         .frame(maxWidth: ToastMeasure.maxWidth)
         .frame(maxWidth: .infinity)

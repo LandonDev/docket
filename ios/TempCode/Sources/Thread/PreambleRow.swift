@@ -3,7 +3,7 @@ import TempCodeClient
 import TempCodeContract
 
 /// The project rules a thread's first message opened with, folded to one
-/// line above the brief: "Project rules", then "212 words" quieter. Tap opens the text in
+/// line above the brief: "Project rules", then "212 words". Tap opens the text in
 /// place with a 150 ms cross-fade. A record, not an editor.
 struct PreambleRow: View {
     let stamp: PreambleStamp
@@ -16,22 +16,21 @@ struct PreambleRow: View {
                 withAnimation(Motion.crossFade) { open.toggle() }
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: "chevron.right")
-                        .transcriptType(TranscriptType.detail, weight: .semibold)
-                        .foregroundStyle(.tertiary)
+                    TranscriptGlyph(.chevronRight, side: TranscriptStyle.mark)
+                        .foregroundStyle(.secondary)
                         .rotationEffect(.degrees(open ? 90 : 0))
                     Text("Project rules")
                         .transcriptType(TranscriptType.line)
                         .foregroundStyle(.secondary)
                     Text("\(stamp.words) \(stamp.words == 1 ? "word" : "words")")
                         .transcriptType(TranscriptType.line)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.secondary)
                         .monospacedDigit()
                 }
                 .frame(minHeight: 28)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.pressable)
+            .buttonStyle(.pressableControl)
             .accessibilityLabel("Project rules, \(stamp.words) \(stamp.words == 1 ? "word" : "words")")
             .accessibilityValue(open ? "Expanded" : "Collapsed")
             if open {
@@ -40,7 +39,7 @@ struct PreambleRow: View {
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
                     .padding(.leading, 10)
-                    .overlay(alignment: .leading) { Rectangle().fill(Surface.hairline).frame(width: 1 / scale) }
+                    .overlay(alignment: .leading) { Rectangle().fill(Edge.border).frame(width: 1 / scale) }
                     .transition(.opacity)
             }
         }

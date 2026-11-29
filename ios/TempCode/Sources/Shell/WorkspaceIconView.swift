@@ -31,8 +31,7 @@ struct WorkspaceIconView: View {
                     .frame(width: size, height: size)
                     .foregroundStyle(.secondary)
             } else {
-                Image(systemName: "folder")
-                    .font(TextStep.title.font.weight(.medium))
+                Glyph(.folder)
                     .foregroundStyle(.secondary)
                     .frame(width: size, height: size)
             }

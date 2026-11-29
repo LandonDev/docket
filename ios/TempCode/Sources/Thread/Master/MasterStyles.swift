@@ -4,8 +4,7 @@ import TempCodeContract
 
 /// The pieces the master board shares (docs/IOS-DESIGN.md "Master: the batch
 /// is the hero"): its lengths, a step's mark, the model mark at a row's right,
-/// the pin in a root thread's menu, the body transition and the pill a Menu
-/// can wear. Every color, radius, step and duration is the design kit's.
+/// the pin in a root thread's menu and the body transition. Every color, radius, step and duration is the design kit's.
 
 enum MasterLayout {
     /// The running step's console grows with its lines up to this, then scrolls inside.
@@ -14,44 +13,40 @@ enum MasterLayout {
     static let consolePadding: CGFloat = 10
     /// The board's bar under the segment control: + Thread and the batch's ⋯.
     static let barHeight: CGFloat = 44
-    /// A row's body (tasks, summary) and its separator start under the title.
-    static let bodyInset: CGFloat = Layout.rowTextEdge
     /// The foot's step rows have a mark and no type glyph: the fleet's inset.
     static let stepInset: CGFloat = FleetLayout.textInset
 }
 
-/// A step's state in the mark column: a check once passed, the platform's
-/// spinner while running, the destructive dot once failed, a dashed ring
-/// pending or skipped. Marks cross-fade in a frame that never changes size;
-/// `weight` follows the step name beside it.
+/// A step's state in the mark column, the desktop's status table: a check
+/// once passed, the spinner in `foreground` while running, the ring with a
+/// bang in `destructive` once failed, a dashed ring pending or skipped; the
+/// still marks in `muted`. Marks cross-fade in a frame that never changes
+/// size; `weight` and `dim` are kept for the call's sake (one stroke, one ink).
 struct StepGlyph: View {
     let status: BatchStepStatus
     var weight: Font.Weight = .regular
     var dim = false
     @ScaledMetric(relativeTo: .subheadline) private var column = Layout.markWidth
-    @ScaledMetric(relativeTo: .subheadline) private var dot = Layout.dotSize
 
     var body: some View {
         ZStack {
             switch status {
             case .passed:
-                Image(systemName: "checkmark")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(dim ? AnyShapeStyle(.tertiary) : AnyShapeStyle(Tint.success))
+                Glyph(.checkmark, size: .small)
+                    .foregroundStyle(Ink.muted)
                     .transition(.opacity)
             case .running:
                 ProgressView()
                     .controlSize(.mini)
+                    .tint(Ink.foreground)
                     .transition(.opacity)
             case .failed:
-                Circle()
-                    .fill(Tint.destructive)
-                    .frame(width: dot, height: dot)
+                Glyph(.exclamationmarkCircle, size: .small)
+                    .foregroundStyle(Tint.destructive)
                     .transition(.opacity)
             default:
-                Image(systemName: "circle.dashed")
-                    .font(.caption2.weight(weight))
-                    .foregroundStyle(.tertiary)
+                Glyph(.circleDashed, size: .small)
+                    .foregroundStyle(Ink.muted)
                     .transition(.opacity)
             }
         }
@@ -85,13 +80,13 @@ struct ModelMark: View {
         let rest = [reasoning.isEmpty ? nil : Reasoning(rawValue: reasoning).title, context1m ? "1M" : nil].compactMap { $0 }.joined(separator: " ")
         HStack(spacing: 4) {
             if let hostName {
-                MetaGlyph("desktopcomputer", label: "Host")
+                MetaGlyph(.desktopcomputer, label: "Host")
                 Text(hostName)
             }
             ProviderGlyph(provider: provider)
             Text(ModelName.short(model))
             if !rest.isEmpty {
-                Text(rest).foregroundStyle(.secondary)
+                Text(rest)
             }
         }
         .textStep(.stamp)
@@ -122,7 +117,7 @@ struct MasterPinButton: View {
                     }
                 }
             } label: {
-                Label(pinned ? "Not the master" : "Make master thread", systemImage: pinned ? "crown.slash" : "crown")
+                Label(pinned ? "Not the master" : "Make master thread", icon: pinned ? .crownSlash : .crown)
             }
             .disabled(client.operateBlock != nil)
             .accessibilityHint(client.operateBlock.map { $0.text(now: Date().timeIntervalSince1970 * 1000) } ?? "")
@@ -143,31 +138,5 @@ extension AnyTransition {
         reduced
             ? .opacity
             : .asymmetric(insertion: .opacity.animation(Motion.expandContent), removal: .opacity.animation(Motion.collapse))
-    }
-}
-
-/// The kit's PillButton look as a Menu's label (a Button cannot be one):
-/// footnote medium on the fill capsule, 28 pt tall in a 44 pt hit area.
-struct PillLabel: View {
-    let title: String
-    var systemImage: String?
-
-    var body: some View {
-        HStack(spacing: 5) {
-            if let systemImage {
-                Image(systemName: systemImage)
-                    .font(.footnote.weight(.medium))
-                    .imageScale(.small)
-            }
-            Text(title)
-                .font(.footnote.weight(.medium))
-        }
-        .padding(.leading, systemImage == nil ? 12 : 10)
-        .padding(.trailing, 12)
-        .padding(.vertical, 6)
-        .foregroundStyle(.primary)
-        .background(Surface.fill, in: Capsule())
-        .padding(.vertical, 8)
-        .contentShape(Rectangle())
     }
 }

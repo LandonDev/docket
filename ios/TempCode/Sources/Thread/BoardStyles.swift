@@ -3,8 +3,7 @@ import TempCodeClient
 import TempCodeContract
 
 /// The implementation board's own pieces: the metrics the kit's lengths
-/// derive, the pass wheel's colours, the progress line under the goal and
-/// the todo status glyph. Motion, text steps, radii and tints are the
+/// derive, the progress line under the goal and the todo status glyph. Motion, text steps, radii and tints are the
 /// kit's (Design/); nothing here names a duration or a colour of its own.
 enum BoardMetrics {
     /// The running row's field: the text edge less its own padding, so the
@@ -14,27 +13,14 @@ enum BoardMetrics {
     /// A trace's leading edge: the text column, less a chip's own 8 pt so the
     /// chip's glyph lands on the column.
     static let traceInset: CGFloat = Layout.textEdge + Layout.glyphWidth + Layout.rowGap - 8
+    /// A pass's heading sits as a section's does: 24 above, 8 below.
+    static let headingAbove: CGFloat = 24
+    static let headingBelow: CGFloat = 8
 }
 
-/// Every pass wears a colour, the same one in every thread: pass 1 green,
-/// pass 2 blue, and so on around a wheel of eight
-/// (`ImplementationBoard.passSlot`). The wheel is the desktop's mark tokens
-/// that mean no state: the type tints first, then three kind tints. Amber
-/// and red stay for he is needed and failed.
-enum PassTint {
-    static let wheel: [Color] = [
-        TypeTint.implement, TypeTint.chat, TypeTint.plan, TypeTint.orchestrate,
-        KindTint.pdf, TypeTint.research, KindTint.audio, KindTint.slides,
-    ]
-
-    static func color(_ passNumber: Int) -> Color {
-        wheel[ImplementationBoard.passSlot(passNumber)]
-    }
-}
-
-/// The thin line under the goal: a 3 pt track on the muted step, the done share in the
-/// success tint, the task under way as the same tint at 35 % reaching one
-/// step further. Reads as a shape at a glance; the count beside it is the
+/// The thin line under the goal: a 3 pt track on the muted step, the done
+/// share in `foreground`, the task under way in `faint` reaching one step
+/// further, as the desktop's task donut fills in its ink. Reads as a shape at a glance; the count beside it is the
 /// only number. The fill moves on the row-expand spring (a value change of
 /// a bar: no bounce).
 struct ProgressLine: View {
@@ -47,10 +33,10 @@ struct ProgressLine: View {
             ZStack(alignment: .leading) {
                 Capsule().fill(Surface.muted)
                 Capsule()
-                    .fill(Tint.success.opacity(0.35))
+                    .fill(Ink.faint)
                     .frame(width: max(0, width * progress.workingFraction))
                 Capsule()
-                    .fill(Tint.success)
+                    .fill(Ink.foreground)
                     .frame(width: max(0, width * progress.fraction))
             }
             .animation(reduceMotion ? nil : Motion.expand, value: progress.fraction)
@@ -62,11 +48,11 @@ struct ProgressLine: View {
     }
 }
 
-/// A todo's state in one glyph: an outlined circle pending, the spinner in
-/// the success tint while the harness works on it (a dotted circle when it
-/// is in progress but the thread is not running), a filled check once done.
-/// The stroke follows the weight of the text beside it (medium on the live
-/// row); a state change swaps the glyph with the kit's icon swap: scale
+/// A todo's state in one glyph, the desktop's task mark: a dashed ring
+/// pending, the spinner in `foreground` while the harness works on it (a
+/// ring in `foreground` when it is in progress but the thread is not
+/// running), a ring with a check once done, in `faint` as the desktop's done
+/// task. A state change swaps the glyph with the kit's icon swap: scale
 /// 0.25→1, opacity 0→1, blur 4→0 on a 300 ms spring with no bounce, a
 /// cross-fade under reduced motion.
 struct TodoStatusGlyph: View {
@@ -82,7 +68,6 @@ struct TodoStatusGlyph: View {
                 .id(key)
                 .iconSwapTransition()
         }
-        .font(.subheadline.weight(live ? .medium : .regular))
         .animation(Motion.iconSwap, value: key)
         .frame(width: width)
         .accessibilityHidden(true)
@@ -91,20 +76,19 @@ struct TodoStatusGlyph: View {
     @ViewBuilder private var glyph: some View {
         switch status {
         case .pending:
-            Image(systemName: "circle")
-                .foregroundStyle(.tertiary)
+            Glyph(.circleDashed)
+                .foregroundStyle(Ink.muted)
         case .inProgress:
             if live {
                 ProgressView()
                     .controlSize(.small)
-                    .tint(Tint.success)
             } else {
-                Image(systemName: "circle.dotted")
-                    .foregroundStyle(.secondary)
+                Glyph(.circle)
+                    .foregroundStyle(Ink.foreground)
             }
         case .completed:
-            Image(systemName: "checkmark.circle.fill")
-                .foregroundStyle(Tint.success)
+            Glyph(.checkmarkCircle)
+                .foregroundStyle(Ink.faint)
         }
     }
 }

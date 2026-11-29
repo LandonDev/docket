@@ -30,26 +30,31 @@ struct FilesGoTo: View {
                 // A host that could not look is said beside what the others found, with Try Again.
                 if let note = FilesFound.notSearched(failed) {
                     FailedRead(words: note, retry: { await ask() }, identifier: "files-go-to-failed")
+                        .listRowSeparator(.hidden)
                 }
                 ForEach(rows) { row in
                     Button { open(row) } label: {
-                        FilesRowLabel(symbol: FilesGlyph.of(row.entry.kind), title: ReaderVerbs.title(row.entry.name), fact: row.entry.where?.name ?? "", sector: jobs.count > 1 ? row.job.sector : nil)
+                        FilesRowLabel(icon: FilesGlyph.of(row.entry.kind), tint: FilesGlyph.tint(row.entry.kind), title: ReaderVerbs.title(row.entry.name), fact: row.entry.where?.name ?? "", sector: jobs.count > 1 ? row.job.sector : nil)
                     }
                     .buttonStyle(.pressable)
-                    .listRowInsets(Layout.rowInsets)
+                    .tcRow()
                     .accessibilityIdentifier("files-go-to-row")
                 }
             }
-            .listStyle(.plain)
+            .tcList()
             .overlay {
                 if rows.isEmpty, failed.isEmpty, asking || !current {
-                    ProgressView()
+                    // The names on their way: the rows laid out from a sample, drawn as bones.
+                    Bones(inset: Layout.textEdge) {
+                        ForEach(0..<5, id: \.self) { _ in FilesRowLabel.sample }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 } else if let empty = FilesGoToRules.empty(text: text, rows: rows.count, failed: failed, asking: asking || !current) {
-                    ContentUnavailableView(empty, systemImage: "arrow.forward.circle")
+                    EmptyState(empty, icon: .arrowForwardCircle)
                 }
             }
             .navigationTitle("Go To")
-            .navigationBarTitleDisplayMode(.inline)
+            .tcTitle("Go To")
             .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: "File or folder name")
             .searchFocused($focused)
             .onSubmit(of: .search) { if let first = rows.first { open(first) } }
@@ -57,6 +62,8 @@ struct FilesGoTo: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             }
         }
+        // The system's own detents and sizing, as before; the sheet's look alone.
+        .filesSheetLook()
         .onAppear { focused = true }
         .task(id: text) { await ask() }
         .accessibilityIdentifier("files-go-to-sheet")

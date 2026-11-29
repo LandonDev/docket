@@ -49,6 +49,19 @@ describe('ios/TempCode/project.yml', () => {
     expect(pbxproj.match(/\/\* RootLook\.swift in Sources \*\/ = \{isa = PBXBuildFile/g)?.length).toBe(2)
   })
 
+  it('gives the Live Activity and Save to TempCode the glyphs, their catalog and the kit the share sheet draws with', () => {
+    const activity = yml.match(/^  TempCodeActivity:\n([\s\S]*?)(?=^  [A-Za-z].*:\n)/m)?.[1] ?? ''
+    for (const file of ['Glyphs.swift', 'Glyph.swift', 'Icon.swift']) expect(activity).toContain(`path: Sources/Design/${file}`)
+    expect(activity).toContain('path: Sources/Icons.xcassets')
+    const share = yml.match(/^  TempCodeShare:\n([\s\S]*?)(?=^  [A-Za-z].*:\n)/m)?.[1] ?? ''
+    for (const file of ['Motion.swift', 'Icon.swift', 'Glyph.swift', 'Glyphs.swift', 'Lists.swift', 'Pressable.swift', 'Buttons.swift', 'Glass.swift', 'Controls.swift', 'Bones.swift']) {
+      expect(share).toContain(`path: Sources/Design/${file}`)
+    }
+    expect(share).toContain('path: Sources/Icons.xcassets')
+    // SheetShape.swift notes the app's layout probe, which the extension does not compile.
+    expect(share).not.toContain('path: Sources/Design/SheetShape.swift')
+  })
+
   it('never requires full screen', () => {
     expect(yml).not.toContain('UIRequiresFullScreen')
   })

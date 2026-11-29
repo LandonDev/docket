@@ -64,8 +64,7 @@ struct MasterView: View {
             Hairline()
             List {
                 if rows.isEmpty {
-                    Text("No threads yet")
-                        .textStep(.meta)
+                    EmptyState("No threads yet", icon: .bubbleLeft)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 40)
                         .listRowInsets(EdgeInsets())
@@ -84,10 +83,11 @@ struct MasterView: View {
                                 tasksOpen: $tasksOpen,
                                 fleetSize: rows.count
                             )
+                            // Rows of navigation have no rules between them, and a waiting row
+                            // no wash: its mark is the one loud thing.
                             .listRowInsets(EdgeInsets())
-                            .listRowSeparator(.visible)
-                            .alignmentGuide(.listRowSeparatorLeading) { [inset = MasterLayout.bodyInset] _ in inset }
-                            .listRowBackground(row.status == .waiting ? Surface.needsYou : Color.clear)
+                            .listRowSeparator(.hidden)
+                            .listRowBackground(Color.clear)
                         }
                     } header: {
                         SectionHeader(section.id.label) { CountText(section.rows.count) }
@@ -119,12 +119,10 @@ struct MasterView: View {
                     .listRowInsets(EdgeInsets())
                 }
             }
-            .listStyle(.plain)
+            .tcList()
             .listSectionSpacing(0)
-            .environment(\.defaultMinListRowHeight, Layout.rowHeight)
-            .scrollContentBackground(.hidden)
         }
-        .background(Surface.background)
+        .tcGround()
         .task(id: client.status.transport == .open) { await client.loadBatch(sessionId) }
         .task {
             // The desktop's floor under the push while the board shows.
@@ -266,35 +264,36 @@ private struct MasterBar: View {
         let done = BoardActions.doneRows(rows)
         HStack(spacing: 8) {
             Menu {
-                Button(action: onAdd) { Label("New thread…", systemImage: "plus.bubble") }
+                Button(action: onAdd) { Label("New thread…", icon: .plusBubble) }
                     .disabled(block != nil)
-                Button(action: onAdopt) { Label("Add existing thread…", systemImage: "tray.and.arrow.down") }
+                Button(action: onAdopt) { Label("Add existing thread…", icon: .trayAndArrowDown) }
                     .disabled(block != nil || candidates.isEmpty)
                 if let block { Text(block.text(now: now)) }
             } label: {
-                PillLabel(title: "Thread", systemImage: "plus")
+                HStack(spacing: 6) {
+                    Glyph(.plus, size: .small)
+                    Text("Thread")
+                }
             }
-            .buttonStyle(.pressable)
+            .tcButton(.secondary, size: .small)
             .accessibilityLabel("Add a thread")
             .accessibilityIdentifier("master-add")
             Spacer(minLength: 8)
             Menu {
-                Button(action: onPause) { Label("Pause all", systemImage: "pause") }
+                Button(action: onPause) { Label("Pause all", icon: .pause) }
                     .disabled(pausable.isEmpty || block != nil)
-                Button(action: onResume) { Label("Resume all", systemImage: "play") }
+                Button(action: onResume) { Label("Resume all", icon: .play) }
                     .disabled(paused.isEmpty || block != nil)
                 Divider()
-                Button { onArchive(.done) } label: { Label("Archive done…", systemImage: "archivebox") }
+                Button { onArchive(.done) } label: { Label("Archive done…", icon: .archivebox) }
                     .disabled(done.isEmpty || block != nil)
-                Button { onArchive(.all) } label: { Label("Archive all…", systemImage: "archivebox") }
+                Button { onArchive(.all) } label: { Label("Archive all…", icon: .archivebox) }
                     .disabled(rows.isEmpty || block != nil)
                 if let block { Text(block.text(now: now)) }
             } label: {
-                Image(systemName: "ellipsis")
-                    .font(.body.weight(.medium))
-                    .foregroundStyle(Color.primary)
-                    .frame(width: 36, height: 36)
-                    .tcGlass(in: Circle(), interactive: true)
+                // A quiet control in content: the glyph alone, flat, in a 44 pt touch.
+                Glyph(.ellipsis, size: .large)
+                    .foregroundStyle(Ink.foreground)
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
             }
@@ -304,6 +303,5 @@ private struct MasterBar: View {
         .padding(.horizontal, Layout.textEdge)
         // A minimum: the pills grow with the text size, and the bar with them.
         .frame(minHeight: MasterLayout.barHeight)
-        .background(Surface.chrome)
     }
 }

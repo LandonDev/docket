@@ -32,7 +32,7 @@ struct SearchView: View {
     @State private var workOpening: String?
     @State private var workFailure: String?
     /// Where a head's title starts past the text edge: the glyph column and
-    /// its gap, scaled with the glyph. Hits and separators start here.
+    /// its gap, scaled with the glyph. Hits start here.
     @ScaledMetric(relativeTo: .subheadline) private var glyphEdge = Layout.glyphWidth + Layout.rowGap
     /// Unfolded, the rows sit in a reading measure (`Layout.listMeasure`) instead of running across 951 pt.
     @Environment(\.windowClasses) private var window
@@ -119,51 +119,44 @@ struct SearchView: View {
                         ThreadHeadRow(head: head)
                     }
                     .buttonStyle(.pressable)
-                    .listRowInsets(Layout.rowInsets)
-                    .separatorAtTextEdge(glyphEdge)
-                    .listRowSeparator(.hidden, edges: .top)
+                    .tcRow()
                 case .hit(let hit):
                     Button { open(hit.environmentId, hit.sessionId, seq: hit.seq) } label: {
                         HitRow(hit: hit)
                     }
                     .buttonStyle(.pressable)
+                    .tcRow()
                     .listRowInsets(hitInsets)
                 case .projectHead(let head):
                     ProjectHeadRow(head: head)
+                        .tcRow()
                         .listRowInsets(EdgeInsets())
-                        .listRowSeparator(.hidden)
                 case .file(let file):
                     SearchFileRow(file: file)
-                        .listRowInsets(Layout.rowInsets)
-                        .separatorAtTextEdge(glyphEdge)
+                        .tcRow()
                 case .project(let project):
                     ProjectRow(project: project)
-                        .listRowInsets(Layout.rowInsets)
-                        .separatorAtTextEdge(glyphEdge)
+                        .tcRow()
                 case .note(let note):
                     NoteRow(note: note)
-                        .listRowInsets(Layout.rowInsets)
-                        .separatorAtTextEdge(glyphEdge)
+                        .tcRow()
                 case .more:
                     MoreRow()
-                        .listRowInsets(Layout.rowInsets)
-                        .listRowSeparator(.hidden)
+                        .tcRow()
                 }
             }
             if !answer.isEmpty {
                 if severalHosts, let foot = SearchRows.footLine(answer.hosts) {
                     FootRow(text: foot)
-                        .listRowInsets(Layout.rowInsets)
-                        .listRowSeparator(.hidden)
+                        .tcRow()
                 } else if !severalHosts, let failed = SearchRows.loneFailedLine(answer.hosts) {
                     CauseRow(text: failed)
-                        .listRowInsets(Layout.rowInsets)
-                        .listRowSeparator(.hidden)
+                        .tcRow()
                 }
             }
             }
         }
-        .listStyle(.plain)
+        .tcList()
         .frame(maxWidth: window.horizontal == .regular ? Layout.listMeasure : .infinity)
         .frame(maxWidth: .infinity)
         .modifier(SearchField(query: $query, prompt: prompt))
@@ -183,7 +176,7 @@ struct SearchView: View {
             if scope == .work, workKind != nil {
                 ToolbarItem(placement: .primaryAction) {
                     // Held to one kind: the filled filter says so, and a tap widens to every kind.
-                    Button("All Kinds", systemImage: "line.3.horizontal.decrease.circle.fill") { workKind = nil }
+                    Button("All Kinds", icon: .line3HorizontalDecreaseCircleFill) { workKind = nil }
                 }
             }
         }
@@ -193,6 +186,7 @@ struct SearchView: View {
             Text(workFailure ?? "")
         }
         .navigationTitle("Search")
+        .tcTitle("Search")
         .onAppear {
             if query.isEmpty, let initialQuery { query = initialQuery }
             #if DEBUG
@@ -237,11 +231,7 @@ struct SearchView: View {
             case .failed(let names): SearchStatusLine(SearchStatus.failedLine(names))
             case .noResultsFailed(let names):
                 // The system's no-results view, its spelling hint traded for the computers that never answered.
-                ContentUnavailableView {
-                    Label("No Results for “\(answer.query)”", systemImage: "magnifyingglass")
-                } description: {
-                    Text(SearchStatus.failedLine(names))
-                }
+                EmptyState("No Results for “\(answer.query)”", icon: .magnifyingglass, detail: SearchStatus.failedLine(names))
             case .none: EmptyView()
             }
         }
@@ -258,11 +248,7 @@ struct SearchView: View {
                     .accessibilityLabel("Searching")
             } else if let causes = WorkSearchModel.emptyCauses(rows) {
                 // As the Threads scope does: the spelling hint traded for what kept the search short.
-                ContentUnavailableView {
-                    Label("No Results for “\(work.model.text)”", systemImage: "magnifyingglass")
-                } description: {
-                    Text(causes)
-                }
+                EmptyState("No Results for “\(work.model.text)”", icon: .magnifyingglass, detail: causes)
             } else if rows.contains(where: { $0.id == "nothing" }) {
                 ContentUnavailableView.search(text: work.model.text)
             } else if trimmed.isEmpty {

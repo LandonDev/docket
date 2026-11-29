@@ -147,8 +147,8 @@ final class InboxStore {
     }
 }
 
-/// Each tone's one color; `plain` is the tertiary label, so the word sits
-/// with the rest of the dim line.
+/// Each tone's one color; `plain` is the muted ink, so the word sits
+/// with the rest of the line under the title.
 extension InboxTone {
     var color: Color {
         switch self {
@@ -157,7 +157,7 @@ extension InboxTone {
         case .warning: Tint.warning
         case .destructive: Tint.destructive
         case .violet: Tint.violet
-        case .plain: Color(.tertiaryLabel)
+        case .plain: Ink.muted
         }
     }
 }
@@ -175,7 +175,7 @@ struct InboxAvatar: View {
 
     var body: some View {
         ZStack {
-            Circle().fill(Surface.fill)
+            Circle().fill(Surface.muted)
             Text(String(login.prefix(1)).uppercased())
                 .font(.system(size: size * 0.42, weight: .medium, design: .rounded))
                 .foregroundStyle(.secondary)

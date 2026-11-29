@@ -30,7 +30,7 @@ struct BatchFoot: View {
                     .textStep(.meta)
                 if let blocked {
                     Text(blocked)
-                        .textStep(.meta, tint: Tint.destructive)
+                        .textStep(.meta, tint: Tint.destructiveText)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -68,7 +68,7 @@ private extension View {
 }
 
 /// One step of the batch: the mark, the name (destructive once failed,
-/// primary while running, quiet pending or skipped), a shell step's command
+/// `foreground` while running, muted otherwise), a shell step's command
 /// in mono, the status word of a skipped step, its time, and the control
 /// the console's step carries.
 private struct StepRow: View {
@@ -90,14 +90,13 @@ private struct StepRow: View {
             if step.kind == .shell, let run = step.run, !run.isEmpty {
                 Text(run)
                     .font(.system(.caption2, design: .monospaced))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(Ink.muted)
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
             if !failed, let word = BatchSteps.statusWord(step.status) {
                 Text(word)
                     .textStep(.meta)
-                    .foregroundStyle(.tertiary)
             }
             Spacer(minLength: 8)
             if running, let since = step.startedAt {
@@ -108,10 +107,10 @@ private struct StepRow: View {
             if showsControl {
                 ZStack {
                     if failed {
-                        PillButton("Hide", systemImage: "chevron.up", action: onHide)
+                        PillButton("Hide", icon: .chevronUp, action: onHide)
                             .iconSwapTransition()
                     } else if BatchSteps.stoppable(step) {
-                        PillButton("Stop", systemImage: "stop.fill", action: onStop)
+                        PillButton("Stop", icon: .stop, action: onStop)
                             .disabled(block != nil)
                             .accessibilityHint(block.map { $0.text(now: Date().timeIntervalSince1970 * 1000) } ?? "Stops this step")
                             .iconSwapTransition()
@@ -126,12 +125,11 @@ private struct StepRow: View {
         .accessibilityIdentifier("step-\(step.id)")
     }
 
-    private var nameStyle: AnyShapeStyle {
+    private var nameStyle: Color {
         switch step.status {
-        case .failed: AnyShapeStyle(Tint.destructive)
-        case .running: AnyShapeStyle(.primary)
-        case .pending, .skipped: AnyShapeStyle(.tertiary)
-        default: AnyShapeStyle(.secondary)
+        case .failed: Tint.destructiveText
+        case .running: Ink.foreground
+        default: Ink.muted
         }
     }
 }

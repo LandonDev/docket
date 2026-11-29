@@ -79,20 +79,17 @@ struct OutboxItemScreen: View {
     private var itemBody: some View {
         Group {
             if revoked {
-                ContentUnavailableView("Not Available", systemImage: "key", description: Text(WorkHost.refusedLine(client?.environment.name ?? "The host")))
+                EmptyState("Not Available", icon: .key, detail: WorkHost.refusedLine(client?.environment.name ?? "The host"))
             } else if let item, let client {
                 content(item, client: client)
             } else if let kept {
                 KeptItemView(row: kept, error: loadError, retry: { await load() })
             } else if let loadError {
                 // On a paired host the read can be tried again, as other Work item pages offer; with no host there is nothing to retry.
-                ContentUnavailableView {
-                    Label("Can’t Open This", systemImage: "exclamationmark.triangle")
-                } description: {
-                    Text(loadError)
-                } actions: {
+                EmptyState("Can’t Open This", icon: .exclamationmarkTriangle, detail: loadError) {
                     if client != nil {
                         Button("Try Again") { self.loadError = nil; Task { await load() } }
+                            .tcButton(.secondary, size: .small)
                     }
                 }
             } else {
@@ -159,27 +156,27 @@ struct OutboxItemScreen: View {
         return ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 4) {
-                    // Readable inks at the same steps (as the Outbox's bands): the hierarchical meta and stamp measured
-                    // 3.44:1 and 1.73:1 on white in light; `label` is 21:1 in both themes. The sizes keep the order.
+                    // The desktop's facts line, muted: the job's dot and name, who made it, when it was held.
                     HStack(spacing: 6) {
                         SectorDot(sector: item.sector ?? place.sector, size: 7)
                         Text(place.name)
-                            .textStep(.meta, tint: Color(.label))
+                            .textStep(.meta)
                             .lineLimit(1)
                             .layoutPriority(1)
                         // Who made it: the thread, or a routine's run (the desktop's facts line, "from <thread>").
                         if let maker = maker(item, client: client) {
                             Text(maker)
-                                .textStep(.meta, tint: Color(.label))
+                                .textStep(.meta)
                                 .lineLimit(1)
                         }
                         Text(HeldTime.of(item.createdAt))
-                            .textStep(.stamp, tint: Color(.label))
+                            .textStep(.stamp)
                             .fixedSize()
                     }
-                    // One name: the list row's act (`OutboxModel.title`); the state line under it says the past ("Posted 4:02 PM").
+                    // One name, in the title recipe: the list row's act (`OutboxModel.title`); the state line under it
+                    // says the past ("Posted 4:02 PM").
                     Text(OutboxModel.title(item))
-                        .font(.title3.weight(.semibold))
+                        .textStep(.screen)
                         .fixedSize(horizontal: false, vertical: true)
                     // A mail LifeOS still queues says its age as of this draw ("Queued in LifeOS for 3m"), with no clock
                     // of its own (docs/IOS-DESIGN.md "Clocks"): the host pushes its next word (sent, back in drafts,
@@ -187,10 +184,10 @@ struct OutboxItemScreen: View {
                     if let state = stateLine(item, client: client, now: .now) {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             if let glyph = state.glyph {
-                                Image(systemName: glyph).font(.caption).foregroundStyle(.secondary).frame(width: noteMark).accessibilityHidden(true)
+                                Glyph(Icon(named: glyph), size: .small).foregroundStyle(.secondary).frame(width: noteMark).accessibilityHidden(true)
                             }
                             Text(state.text)
-                                .textStep(.meta, tint: state.failed ? Tint.destructiveText : Color(.label))
+                                .textStep(.meta, tint: state.failed ? Tint.destructiveText : nil)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         .padding(.top, 2)
@@ -200,8 +197,7 @@ struct OutboxItemScreen: View {
                     // timed send's time (`effectLine`).
                     if let effect = OutboxModel.effectLine(item) {
                         Text(effect)
-                            .font(.subheadline)
-                            .foregroundStyle(Color(.label))
+                            .textStep(.title)
                             .fixedSize(horizontal: false, vertical: true)
                             .padding(.top, 4)
                             .accessibilityIdentifier("outbox-effect")
@@ -222,17 +218,18 @@ struct OutboxItemScreen: View {
                     // A held change's next change starts a group: 16pt of space in place of the hairline.
                     if field.gap { Color.clear.frame(height: 16) } else { Hairline() }
                     HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        // The desktop's From, To, Subject: the label muted, the value in the row's step.
                         Text(field.label)
-                            .textStep(.meta, tint: Color(.label))
+                            .textStep(.meta)
                             .frame(width: labelWidth, alignment: .leading)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(field.value)
-                                .font(.body)
+                                .textStep(.title)
                                 .textSelection(.enabled)
                                 .fixedSize(horizontal: false, vertical: true)
                             if let detail = field.detail {
                                 Text(detail)
-                                    .textStep(.meta, tint: Color(.label))
+                                    .textStep(.meta)
                             }
                         }
                         Spacer(minLength: 0)
@@ -244,23 +241,23 @@ struct OutboxItemScreen: View {
                 if let body = view.body {
                     Hairline()
                     Text(body.text)
-                        .font(.body)
+                        .textStep(.title)
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, Layout.textEdge)
                         .padding(.vertical, 16)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                // While a mail is read whole (an Outlook body, a LifeOS reply's quote), one muted bone holds
+                // While a mail is read whole (an Outlook body, a LifeOS reply's quote), one line of bones holds
                 // the place it lands, so a dim Send has a reason on screen.
                 if whole == nil, wholeError == nil, item.kind == .mailSend || item.kind == .officeMailSend {
-                    Text("The mail is still being read")
-                        .textStep(.meta)
-                        .redacted(reason: .placeholder)
-                        .padding(.horizontal, Layout.textEdge)
-                        .padding(.vertical, 16)
-                        .accessibilityLabel("Reading the mail")
-                        .accessibilityIdentifier("outbox-whole-reading")
+                    Bones(label: "Reading the mail") {
+                        Text(verbatim: "The mail is still being read")
+                            .textStep(.meta)
+                    }
+                    .padding(.horizontal, Layout.textEdge)
+                    .padding(.vertical, 16)
+                    .accessibilityIdentifier("outbox-whole-reading")
                 }
                 // What LifeOS puts under a reply goes too: in its place, muted, as a mail client quotes.
                 if let quote = view.quote {
@@ -285,6 +282,7 @@ struct OutboxItemScreen: View {
                 }
             }
         }
+        .tcGround()
         .tcBottomBar {
             // A press whose answer is out or lost offers nothing more until it is read back ("Checking…"); each bar is
             // drawn only for a key the host would let press it (KeyMay), only once this screen has read the item on
@@ -377,22 +375,17 @@ struct OutboxItemScreen: View {
     }
 
     /// Send waits (`ready`) until the whole read and a computer act's picture have come; Discard and Edit do not.
+    /// The bar is pinned over the page, so its buttons are glass (the plan's dock): Send the one primary, Discard in
+    /// the destructive glass at the leading edge, Edit plain glass.
     private func bar(_ item: OutboxItem, client: EnvironmentClient, editable: Bool, ready: Bool) -> some View {
         HStack(spacing: 8) {
             Button("Discard", role: .destructive) { confirmDiscard = item }
-                .font(.body)
-                .foregroundStyle(Tint.destructive)
-                .frame(minHeight: 44)
-                .buttonStyle(.pressable)
+                .tcButton(.floating(.destructive))
                 .accessibilityIdentifier("outbox-discard")
             Spacer(minLength: 0)
             if editable {
                 Button("Edit") { editing = true }
-                    .font(.body.weight(.medium))
-                    .padding(.horizontal, 6)
-                    .frame(minHeight: Layout.rowHeight)
-                    .buttonBorderShape(.capsule)
-                    .tcGlassButton()
+                    .tcButton(.floating(.plain))
                     .accessibilityIdentifier("outbox-edit")
             }
             sendButton(item, client: client)
@@ -407,18 +400,12 @@ struct OutboxItemScreen: View {
     private func timedBar(_ item: OutboxItem, client: EnvironmentClient) -> some View {
         HStack(spacing: 8) {
             Button("Cancel Send") { Task { await cancelSend(item, client: client) } }
-                .font(.body)
-                .frame(minHeight: 44)
-                .buttonStyle(.pressable)
+                .tcButton(.floating(.plain))
                 .accessibilityIdentifier("outbox-cancel-send")
             Spacer(minLength: 0)
             Button("\(item.verb) Now") { Task { await press(item, act: .sendNow) } }
-            .font(.body.weight(.semibold))
-            .padding(.horizontal, 10)
-            .frame(minHeight: Layout.rowHeight)
-            .buttonBorderShape(.capsule)
-            .tcGlassButton(prominent: true)
-            .accessibilityIdentifier("outbox-send-now")
+                .tcButton(.floating(.primary))
+                .accessibilityIdentifier("outbox-send-now")
         }
         .disabled(busy)
         .padding(.horizontal, Layout.textEdge)
@@ -430,9 +417,7 @@ struct OutboxItemScreen: View {
     private func mailTimedBar(_ item: OutboxItem, id: String, client: EnvironmentClient) -> some View {
         HStack(spacing: 8) {
             Button("Cancel Send") { Task { await cancelMail(id, client: client) } }
-                .font(.body)
-                .frame(minHeight: Layout.hitTarget)
-                .buttonStyle(.pressable)
+                .tcButton(.floating(.plain))
                 .accessibilityIdentifier("outbox-mail-cancel")
             Spacer(minLength: 0)
             Menu("Reschedule") {
@@ -441,18 +426,10 @@ struct OutboxItemScreen: View {
                 }
                 Button("Pick a Time…") { rescheduling = true }
             }
-            .font(.body.weight(.medium))
-            .padding(.horizontal, 6)
-            .frame(minHeight: Layout.rowHeight)
-            .buttonBorderShape(.capsule)
-            .tcGlassButton()
+            .tcButton(.floating(.plain))
             .accessibilityIdentifier("outbox-mail-reschedule")
             Button("\(item.verb) Now") { Task { await press(item, act: .mailNow(id: id)) } }
-                .font(.body.weight(.semibold))
-                .padding(.horizontal, 10)
-                .frame(minHeight: Layout.rowHeight)
-                .buttonBorderShape(.capsule)
-                .tcGlassButton(prominent: true)
+                .tcButton(.floating(.primary))
                 .accessibilityIdentifier("outbox-mail-send-now")
         }
         .disabled(busy)
@@ -496,18 +473,11 @@ struct OutboxItemScreen: View {
     private func staleBar(_ item: OutboxItem, client: EnvironmentClient) -> some View {
         HStack(spacing: 8) {
             Button("Discard", role: .destructive) { confirmDiscard = item }
-                .font(.body)
-                .foregroundStyle(Tint.destructive)
-                .frame(minHeight: 44)
-                .buttonStyle(.pressable)
+                .tcButton(.floating(.destructive))
                 .accessibilityIdentifier("outbox-discard")
             Spacer(minLength: 0)
             Button("Ask the Thread Again") { Task { await askAgain(item, client: client) } }
-                .font(.body.weight(.semibold))
-                .padding(.horizontal, 10)
-                .frame(minHeight: Layout.rowHeight)
-                .buttonBorderShape(.capsule)
-                .tcGlassButton(prominent: true)
+                .tcButton(.floating(.primary))
                 .accessibilityIdentifier("outbox-ask-again")
         }
         .disabled(busy)
@@ -535,7 +505,7 @@ struct OutboxItemScreen: View {
                 }
                 if let grant {
                     Section("Send and stop holding") {
-                        Button(grant.label, systemImage: "checkmark.seal") { Task { await sendAndGrant(item, grant: grant, client: client) } }
+                        Button(grant.label, icon: .checkmarkSeal) { Task { await sendAndGrant(item, grant: grant, client: client) } }
                     }
                 }
             } label: {
@@ -543,11 +513,7 @@ struct OutboxItemScreen: View {
             } primaryAction: {
                 send(item)
             }
-            .font(.body.weight(.semibold))
-            .padding(.horizontal, 10)
-            .frame(minHeight: Layout.rowHeight)
-            .buttonBorderShape(.capsule)
-            .tcGlassButton(prominent: true)
+            .tcButton(.floating(.primary))
             .accessibilityIdentifier("outbox-send")
             .accessibilityHint(later ? "Touch and hold to send later" : "Touch and hold to send and stop holding acts like this one")
             // Command-Return is the plain Send on both branches: a menu that also offers Send Later keeps it.
@@ -561,11 +527,7 @@ struct OutboxItemScreen: View {
         } else {
             Button(title) { send(item) }
                 .keyboardShortcut(.return, modifiers: .command)
-                .font(.body.weight(.semibold))
-                .padding(.horizontal, 10)
-                .frame(minHeight: Layout.rowHeight)
-                .buttonBorderShape(.capsule)
-                .tcGlassButton(prominent: true)
+                .tcButton(.floating(.primary))
                 .accessibilityIdentifier("outbox-send")
         }
     }
@@ -670,37 +632,32 @@ struct OutboxItemScreen: View {
     }
 }
 
-/// One note under the effect: its glyph in a fixed column, then the words. Only a send that did not go wears the
-/// destructive mark; out of date, changed and replied are plain words (held is not Needs you).
+/// One note under the effect, the desktop's muted line behind its glyph. Only a send that did not go wears the
+/// destructive ink, on its glyph and its words; out of date, changed and replied are plain words (held is not Needs you).
 private struct NoteLine: View {
     let note: OutboxModel.Note
     @ScaledMetric(relativeTo: .footnote) private var mark: CGFloat = 16
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Group {
-                if note.kind == .failed {
-                    Circle().fill(Tint.destructive).frame(width: Layout.dotSize, height: Layout.dotSize)
-                } else {
-                    Image(systemName: glyph).font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            .frame(width: mark)
-            .accessibilityHidden(true)
+            Glyph(glyph, size: .small)
+                .foregroundStyle(note.kind == .failed ? AnyShapeStyle(Tint.destructive) : AnyShapeStyle(.secondary))
+                .frame(width: mark)
+                .accessibilityHidden(true)
             Text(note.text)
-                .textStep(.meta, tint: note.kind == .failed ? Tint.destructiveText : Color(.label))
+                .textStep(.meta, tint: note.kind == .failed ? Tint.destructiveText : nil)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("outbox-note-\(note.kind.rawValue)")
     }
 
-    private var glyph: String {
+    private var glyph: Icon {
         switch note.kind {
-        case .failed: "exclamationmark.circle"
-        case .stale: "clock.arrow.circlepath"
-        case .changed: "pencil"
-        case .replied: "arrowshape.turn.up.left"
+        case .failed: .exclamationmarkCircle
+        case .stale: .clockArrowCirclepath
+        case .changed: .pencil
+        case .replied: .arrowshapeTurnUpLeft
         }
     }
 }
@@ -719,12 +676,14 @@ struct OutboxPickTimeSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            List {
                 DatePicker("Goes", selection: $at, in: Date.now.addingTimeInterval(300)..., displayedComponents: [.date, .hourAndMinute])
                     .datePickerStyle(.graphical)
+                    .tcRow()
             }
+            .tcList()
             .navigationTitle("Pick a Time")
-            .navigationBarTitleDisplayMode(.inline)
+            .tcTitle("Pick a Time")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
@@ -756,30 +715,42 @@ private struct OutboxEditSheet: View {
     var body: some View {
         let view = OutboxModel.payloadView(item.payload)
         NavigationStack {
-            Form {
+            List {
                 ForEach(view.fields.filter { $0.edit != nil }) { field in
-                    Section(field.label) {
+                    Section {
                         TextField(field.label, text: binding(field.id, field.value), axis: .vertical)
                             .keyboardType(field.edit == .addresses ? .emailAddress : .default)
                             .textInputAutocapitalization(field.edit == .addresses ? .never : .sentences)
                             .autocorrectionDisabled(field.edit == .addresses)
+                            .tcField()
+                            .tcRow()
+                    } header: {
+                        SectionHeader(field.label)
                     }
                 }
                 if let body = view.body, !body.readOnly {
-                    Section("Message") {
+                    Section {
+                        // The editor's own scroll ground cleared, so the field's edge is the only frame (`tcField`).
                         TextEditor(text: binding(body.id, body.text))
+                            .scrollContentBackground(.hidden)
                             .frame(minHeight: 220)
+                            .tcField()
+                            .tcRow()
+                    } header: {
+                        SectionHeader("Message")
                     }
                 }
                 if let error {
                     Section {
                         Text(error)
                             .textStep(.meta, tint: Tint.destructiveText)
+                            .tcRow()
                     }
                 }
             }
+            .tcList()
             .navigationTitle("Edit")
-            .navigationBarTitleDisplayMode(.inline)
+            .tcTitle("Edit")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
@@ -847,7 +818,7 @@ private struct KeptPictureView: View {
                     .resizable()
                     .aspectRatio(aspect(width, height) ?? image.size.width / max(1, image.size.height), contentMode: .fit)
                     .clipShape(RoundedRectangle.fieldCorner)
-                    .overlay { RoundedRectangle.fieldCorner.stroke(Surface.hairline, lineWidth: Hairline.thickness(scale: displayScale)) }
+                    .overlay { RoundedRectangle.fieldCorner.stroke(Edge.border, lineWidth: Hairline.thickness(scale: displayScale)) }
                     .accessibilityLabel("The window as it was read, \(listed.summary)")
             } else {
                 failure
@@ -862,11 +833,12 @@ private struct KeptPictureView: View {
             } else if failed != nil {
                 failure
             } else {
-                // While the whole read comes: the picture's own shape, so nothing moves when it lands.
+                // While the whole read comes: the picture's own shape as a bone, so nothing moves when it lands.
                 RoundedRectangle.fieldCorner
-                    .fill(Surface.fill)
+                    .fill(Bone.fill)
                     .aspectRatio(listedAspect ?? 1.6, contentMode: .fit)
-                    .overlay { ProgressView() }
+                    // Read as the progress it was, while Send waits for the picture.
+                    .accessibilityRepresentation { ProgressView("Loading picture") }
             }
         }
     }
@@ -900,17 +872,16 @@ private struct KeptItemView: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     if let place = row.place {
-                        Text(place).textStep(.meta, tint: Color(.label)).lineLimit(1).layoutPriority(1)
+                        Text(place).textStep(.meta).lineLimit(1).layoutPriority(1)
                     }
-                    Text(HeldTime.of(row.at)).textStep(.stamp, tint: Color(.label)).fixedSize()
+                    Text(HeldTime.of(row.at)).textStep(.stamp).fixedSize()
                 }
                 Text(row.act)
-                    .font(.title3.weight(.semibold))
+                    .textStep(.screen)
                     .fixedSize(horizontal: false, vertical: true)
                 if let about = row.about {
                     Text(about)
-                        .font(.subheadline)
-                        .foregroundStyle(Color(.label))
+                        .textStep(.title)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 4)
                 }
@@ -926,6 +897,7 @@ private struct KeptItemView: View {
             .padding(.top, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .tcGround()
         .accessibilityIdentifier("outbox-item-kept")
     }
 }

@@ -1,100 +1,142 @@
 import SwiftUI
 
-/// Press feedback on every row and button: scale 0.96 in 160 ms ease-out from
-/// the touch down, back the same way on release, interruptible either way.
-/// Touch has no hover state; a pointer (a trackpad or mouse on the open Duo) gets the system's highlight, which
-/// draws under the pointer alone.
-/// Reduced motion dims instead of scaling. The label keeps its own colors.
+/// Press feedback on every row and quiet control, costing nothing at rest.
+/// A row (the default) shows the press wash while held: `foreground` at 12 %
+/// in the row corner, on at once, let go over 60 ms. Inside a `tcRow` the
+/// wash reaches 8 pt past the label's sides, so it stands 8 pt in from the
+/// screen's edges (`Layout.washInset`); anywhere else it is the button's own
+/// bounds. The wash is in the tree only while pressed or letting go. Its hit
+/// area, swipe actions and routing are the button's own, unchanged. A
+/// control that is not a row (`wash: false`, `.pressableControl`) scales to
+/// 0.96 instead, and under reduced motion dims. A pointer (a trackpad on the
+/// open Duo) gets the system's highlight. The label keeps its own colours.
 struct PressableStyle: ButtonStyle {
-    /// Off where the scale would distract (a control inside a scrolling text
-    /// block, a glyph in a dense toolbar): the press dims instead.
-    var scales = true
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The row's wash; off for a control that is not a row.
+    var wash: Bool
+    /// Without the wash: off where the scale would distract (a control inside
+    /// a scrolling text block, a glyph in a dense toolbar), and the press dims.
+    var scales: Bool
+
+    init(wash: Bool = true, scales: Bool = true) {
+        self.wash = wash
+        self.scales = scales
+    }
 
     func makeBody(configuration: Configuration) -> some View {
-        let pressed = configuration.isPressed
-        let scaling = scales && !reduceMotion
-        configuration.label
-            .contentShape(Rectangle())
-            .scaleEffect(pressed && scaling ? Motion.pressScale : 1)
-            .opacity(pressed && !scaling ? Motion.pressDim : 1)
-            .animation(Motion.press, value: pressed)
-            .hoverEffect(.highlight)
+        PressFeedback(pressed: configuration.isPressed, wash: wash, scales: scales) { configuration.label }
     }
 }
 
 extension ButtonStyle where Self == PressableStyle {
-    /// The press every row and button uses.
+    /// A row's press: the wash.
     static var pressable: PressableStyle { PressableStyle() }
-    /// The same press without the scale: a dim only.
-    static var pressableStatic: PressableStyle { PressableStyle(scales: false) }
+    /// A control that is not a row: the scale, a dim under reduced motion.
+    static var pressableControl: PressableStyle { PressableStyle(wash: false) }
+    /// A control that must not move: a dim only.
+    static var pressableStatic: PressableStyle { PressableStyle(wash: false, scales: false) }
 }
 
-/// A small action inside a row (Retry, Pair again, Continue): a capsule on
-/// the fill step, or filled with a tint and its ink (`Tint.ink(on:)`) when it is the one
-/// thing to do, with the same press feedback as everything else. A glyph
-/// sits 2 pt closer to its edge than the text does to the other, so the
-/// pair reads centered. The capsule is 28 pt tall; the hit area is 44 pt.
+extension EnvironmentValues {
+    /// Set by `tcRow`: a pressed wash inside reaches the row's 8 pt inset.
+    @Entry var washReachesRow = false
+}
+
+/// The press as a view of its own, so the look gallery can draw it held.
+struct PressFeedback<Label: View>: View {
+    let pressed: Bool
+    let wash: Bool
+    let scales: Bool
+    let label: Label
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.washReachesRow) private var reachesRow
+
+    init(pressed: Bool, wash: Bool = true, scales: Bool = true, @ViewBuilder label: () -> Label) {
+        self.pressed = pressed
+        self.wash = wash
+        self.scales = scales
+        self.label = label()
+    }
+
+    var body: some View {
+        let scaling = !wash && scales && !reduceMotion
+        label
+            .contentShape(Rectangle())
+            .background {
+                // Mounted only while held, and while it lets go.
+                if wash && pressed {
+                    RoundedRectangle.corner(Radius.row)
+                        .fill(Surface.press)
+                        .padding(.horizontal, reachesRow ? Layout.washInset - Layout.textEdge : 0)
+                        .transition(.asymmetric(insertion: .identity, removal: .opacity))
+                        .allowsHitTesting(false)
+                }
+            }
+            .scaleEffect(pressed && scaling ? Motion.pressScale : 1)
+            .opacity(pressed && !wash && !scaling ? Motion.pressDim : 1)
+            // One animation: the wash letting go, or the scale.
+            .animation(wash ? Motion.washRelease : Motion.press, value: pressed)
+            .hoverEffect(.highlight)
+    }
+}
+
+/// A small action inside a row (Retry, Pair again, Continue): the kit's small
+/// button (`tcButton(_, size: .small)`), secondary, or primary when it is the
+/// one thing to do (a `tint`; `Tint.destructive` makes it the destructive
+/// chip). Its words never wrap; its touch reaches 44 pt.
 struct PillButton: View {
     let title: String
-    var systemImage: String?
+    var icon: Icon?
     var tint: Color?
     let action: () -> Void
 
-    init(_ title: String, systemImage: String? = nil, tint: Color? = nil, action: @escaping () -> Void) {
+    init(_ title: String, icon: Icon? = nil, tint: Color? = nil, action: @escaping () -> Void) {
         self.title = title
-        self.systemImage = systemImage
+        self.icon = icon
         self.tint = tint
         self.action = action
     }
 
+    init(_ title: String, systemImage: String?, tint: Color? = nil, action: @escaping () -> Void) { self.init(title, icon: systemImage.map { Icon(named: $0) }, tint: tint, action: action) } // shim: goes at the Hold
+
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 5) {
-                if let systemImage {
-                    Image(systemName: systemImage)
-                        .font(.footnote.weight(.medium))
-                        .imageScale(.small)
+            HStack(spacing: ButtonMetrics.glyphGap) {
+                if let icon {
+                    Glyph(icon, size: .small)
                 }
                 Text(title)
-                    .font(.footnote.weight(.medium))
                     .lineLimit(1)
             }
-            // A capsule never wraps: beside a row's text that holds layout priority it was squeezed to a letter a line.
+            // Never wraps: beside a row's text that holds layout priority it was squeezed to a letter a line.
             .fixedSize(horizontal: true, vertical: false)
-            .padding(.leading, systemImage == nil ? 12 : 10)
-            .padding(.trailing, 12)
-            .padding(.vertical, 6)
-            .foregroundStyle(tint.map { AnyShapeStyle(Tint.ink(on: $0)) } ?? AnyShapeStyle(.primary))
-            .background(tint ?? Surface.fill, in: Capsule())
-            // The capsule stays 28 pt; the hit area reaches 44 pt around it.
-            .padding(.vertical, 8)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.pressable)
+        .tcButton(kind, size: .small)
+    }
+
+    private var kind: TCButtonKind {
+        guard let tint else { return .secondary }
+        return tint == Tint.destructive ? .destructive : .primary
     }
 }
 
-/// A row-sized control that fills its width: the action at the foot of a
-/// sheet or a card, on the fill step, or filled with the label color when it
-/// is the one thing to do. Its corners are concentric with the sheet's on
-/// iOS 26, never tighter than a field's; at a card's foot it takes the row
-/// corner (`corner: Radius.row`, the card's 12 less its padding). Busy, the
-/// label gives its place to a spinner on a cross-fade and the button keeps
-/// its size.
+/// A control that fills its width: the action at the foot of a card or a
+/// form. Secondary, or the primary when `prominent` (the destructive chip
+/// when also `danger`). Busy, the words give their place to a spinner on a
+/// cross-fade and the button keeps its size. `corner` replaces the ladder's
+/// corner where a card's foot asks for its own.
 struct WideButton: View {
     let title: String
-    var systemImage: String?
+    var icon: Icon?
     var prominent = false
     var busy = false
     var corner: CGFloat?
-    /// A prominent button whose act cannot be undone: the destructive fill.
+    /// A prominent button whose act cannot be undone: the destructive chip.
     var danger = false
     let action: () -> Void
 
-    init(_ title: String, systemImage: String? = nil, prominent: Bool = false, busy: Bool = false, corner: CGFloat? = nil, danger: Bool = false, action: @escaping () -> Void) {
+    init(_ title: String, icon: Icon? = nil, prominent: Bool = false, busy: Bool = false, corner: CGFloat? = nil, danger: Bool = false, action: @escaping () -> Void) {
         self.title = title
-        self.systemImage = systemImage
+        self.icon = icon
         self.prominent = prominent
         self.busy = busy
         self.corner = corner
@@ -102,36 +144,27 @@ struct WideButton: View {
         self.action = action
     }
 
+    init(_ title: String, systemImage: String?, prominent: Bool = false, busy: Bool = false, corner: CGFloat? = nil, danger: Bool = false, action: @escaping () -> Void) { self.init(title, icon: systemImage.map { Icon(named: $0) }, prominent: prominent, busy: busy, corner: corner, danger: danger, action: action) } // shim: goes at the Hold
+
     var body: some View {
         Button(action: action) {
             ZStack {
-                HStack(spacing: 6) {
-                    if let systemImage {
-                        Image(systemName: systemImage)
-                            .font(.subheadline.weight(.semibold))
+                HStack(spacing: ButtonMetrics.glyphGap) {
+                    if let icon {
+                        Glyph(icon)
                     }
                     Text(title)
-                        .font(.subheadline.weight(.semibold))
                 }
                 .opacity(busy ? 0 : 1)
                 if busy {
                     ProgressView()
                         .controlSize(.small)
-                        .tint(prominent ? Color(.systemBackground) : .secondary)
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: Layout.rowHeight)
-            .foregroundStyle(prominent ? AnyShapeStyle(danger ? Tint.onDestructive : Color(.systemBackground)) : AnyShapeStyle(.primary))
-            .background(prominent ? (danger ? Tint.destructive : Color(.label)) : Surface.fill, in: shape)
-            .contentShape(shape)
         }
-        .buttonStyle(.pressable)
+        .tcButton(prominent ? (danger ? .destructive : .primary) : .secondary, fill: true, corner: corner)
         .animation(Motion.crossFade, value: busy)
         .accessibilityLabel(title)
-    }
-
-    private var shape: AnyShape {
-        if let corner { AnyShape(RoundedRectangle.corner(corner)) } else { .concentric(minimum: Radius.field) }
     }
 }
 

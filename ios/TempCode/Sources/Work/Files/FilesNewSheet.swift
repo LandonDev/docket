@@ -14,7 +14,8 @@ struct FilesNewSheet: View {
     let workspaceId: String
     let place: FilePlace
     let at: FolderRef
-    @State private var kind: Methods.WorkFilesMake.Params.Kind = .document
+    private typealias Kind = Methods.WorkFilesMake.Params.Kind
+    @State private var kind: Kind = .document
     @State private var name = ""
     @State private var making = false
     @State private var error: String?
@@ -33,26 +34,27 @@ struct FilesNewSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            List {
                 if canMake {
                     Section {
-                        Picker("Kind", selection: $kind) {
-                            Text("Document").tag(Methods.WorkFilesMake.Params.Kind.document)
-                            Text("Sheet").tag(Methods.WorkFilesMake.Params.Kind.sheet)
-                            Text("Folder").tag(Methods.WorkFilesMake.Params.Kind.folder)
-                        }
-                        .pickerStyle(.segmented)
-                        .accessibilityIdentifier("files-new-kind")
+                        TCSegmented("Kind", selection: $kind, options: [(Kind.document, "Document"), (Kind.sheet, "Sheet"), (Kind.folder, "Folder")])
+                            .accessibilityIdentifier("files-new-kind")
+                            .padding(.top, Layout.headingBelow)
+                            .tcRow()
                         TextField(FilesRules.untitled(kind), text: $name)
                             .submitLabel(.done)
                             .onSubmit { Task { await make() } }
+                            .tcField()
                             .accessibilityIdentifier("files-new-name")
-                    } footer: {
-                        if let error { Text(error).foregroundStyle(Tint.destructiveText) }
+                            .padding(.vertical, Layout.rowVertical)
+                            .tcRow()
+                        if let error {
+                            Text(error).textStep(.meta, tint: Tint.destructiveText).tcRow()
+                        }
                     }
                 }
                 if canMake, let templates, !templates.isEmpty {
-                    Section("From a Template") {
+                    Section {
                         ForEach(templates, id: \.id) { template in
                             NavigationLink {
                                 TemplateFillView(work: client.work, workspaceId: workspaceId, at: at, template: template) { made in
@@ -60,27 +62,38 @@ struct FilesNewSheet: View {
                                     dismiss()
                                 }
                             } label: {
-                                Label(template.name, systemImage: TemplateFill.glyph(template.kind))
+                                Label(template.name, icon: Icon(named: TemplateFill.glyph(template.kind)))
+                                    .labelStyle(.tcGlyph())
                             }
+                            .tcRow()
                             .accessibilityIdentifier("files-new-template")
                         }
+                    } header: {
+                        SectionHeader("From a Template")
                     }
                 }
                 if canUpload {
-                    Section("Upload") {
+                    Section {
                         PhotosPicker(selection: $photo, matching: .any(of: [.images, .videos])) {
-                            Label("From Photos", systemImage: "photo.on.rectangle")
+                            Label("From Photos", icon: .photoOnRectangle)
+                                .labelStyle(.tcGlyph())
                         }
+                        .tcRow()
                         .accessibilityIdentifier("files-upload-photos")
                         Button { importing = true } label: {
-                            Label("From Files", systemImage: "folder")
+                            Label("From Files", icon: .folder)
+                                .labelStyle(.tcGlyph())
                         }
+                        .tcRow()
                         .accessibilityIdentifier("files-upload-files")
+                    } header: {
+                        SectionHeader("Upload")
                     }
                 }
             }
+            .tcList()
             .navigationTitle("New")
-            .navigationBarTitleDisplayMode(.inline)
+            .tcTitle("New")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 if canMake {
@@ -175,7 +188,7 @@ private struct TemplateFillView: View {
     @FocusState private var focus: String?
 
     var body: some View {
-        Form {
+        List {
             if !template.fields.isEmpty {
                 Section {
                     ForEach(Array(template.fields.enumerated()), id: \.element) { index, field in
@@ -185,17 +198,22 @@ private struct TemplateFillView: View {
                             .onSubmit {
                                 if index + 1 < template.fields.count { focus = template.fields[index + 1] } else { Task { await make() } }
                             }
+                            .tcField()
                             .accessibilityIdentifier("template-field")
+                            .padding(.vertical, Layout.rowVertical)
+                            .tcRow()
                     }
-                } footer: {
-                    if let error { Text(error).foregroundStyle(Tint.destructiveText) }
+                    if let error {
+                        Text(error).textStep(.meta, tint: Tint.destructiveText).tcRow()
+                    }
                 }
             } else if let error {
-                Section { Text(error).foregroundStyle(Tint.destructiveText) }
+                Text(error).textStep(.meta, tint: Tint.destructiveText).tcRow()
             }
         }
+        .tcList()
         .navigationTitle(template.name)
-        .navigationBarTitleDisplayMode(.inline)
+        .tcTitle(template.name)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 if making {

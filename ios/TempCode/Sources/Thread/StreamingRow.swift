@@ -101,7 +101,7 @@ struct StreamingAssistantRow: View {
                 .textSelection(.enabled)
                 .padding(.vertical, 6)
                 .contextMenu {
-                    Button("Copy Message", systemImage: "doc.on.doc") { UIPasteboard.general.string = block.text }
+                    Button("Copy Message", icon: .docOnDoc) { UIPasteboard.general.string = block.text }
                 }
                 .onAppear { report() }
         }

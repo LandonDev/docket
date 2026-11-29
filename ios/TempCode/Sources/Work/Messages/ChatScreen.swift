@@ -22,7 +22,8 @@ struct ChatScreen: View {
             ChatConversation(client: client, host: host, workspaceId: workspaceId, chatId: chatId)
                 .id("\(environmentId)|\(workspaceId)|\(chatId)")
         } else {
-            ContentUnavailableView("Conversation Not Here", systemImage: WorkPlace.messages.glyph, description: Text("Its computer is not paired with this iPhone."))
+            EmptyState("Conversation Not Here", icon: WorkPlace.messages.icon, detail: "Its computer is not paired with this iPhone.")
+                .tcGround()
                 .navigationBarTitleDisplayMode(.inline)
         }
     }
@@ -62,7 +63,7 @@ private struct ChatConversation: View {
         content(messages: messages, page: pageQuery)
             .safeAreaInset(edge: .bottom, spacing: 0) { foot(detail: detail) }
             .navigationTitle(detail?.chat.name ?? WorkPlace.messages.title)
-            .navigationBarTitleDisplayMode(.inline)
+            .tcTitle(detail?.chat.name ?? WorkPlace.messages.title)
             .toolbar {
                 if let detail {
                     ToolbarItem(placement: .principal) { title(detail.chat) }
@@ -94,26 +95,25 @@ private struct ChatConversation: View {
     private func content(messages: [ChatMessage], page: PagedQuery<ChatMessage>?) -> some View {
         let oldestFirst = Array(messages.reversed())
         if messages.isEmpty, Self.failed(page) {
-            ContentUnavailableView {
-                Label("Can’t Read This Conversation", systemImage: WorkPlace.messages.glyph)
-            } actions: {
+            EmptyState("Can’t Read This Conversation", icon: WorkPlace.messages.icon) {
                 Button("Try Again") { page?.retryNow() }
+                    .tcButton(.secondary, size: .small)
             }
+            .tcGround()
         } else if messages.isEmpty, Self.loading(host: host, page: page) {
-            ProgressView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // The first read: messages laid out from samples, drawn as bones at the foot where the messages land.
+            ChatBones()
+                .tcGround()
         } else if messages.isEmpty, case .unavailable(let why) = host.phase {
             // LifeOS out of reach is not an empty conversation: say why, as a person's page does.
-            ContentUnavailableView {
-                Label("Can’t Reach LifeOS", systemImage: WorkPlace.messages.glyph)
-            } description: {
-                Text(LifeosDownPress(host: host).line(why))
-            } actions: {
+            EmptyState("Can’t Reach LifeOS", icon: WorkPlace.messages.icon, detail: LifeosDownPress(host: host).line(why)) {
                 // Try Again only for silence; a sign-in opens Connections on the job's computer, as Mail's does (the shared rule).
                 LifeosDownPress(host: host).actions(retry: { await host.prepare() })
             }
+            .tcGround()
         } else if messages.isEmpty {
-            ContentUnavailableView("No Messages Yet", systemImage: WorkPlace.messages.glyph)
+            EmptyState("No Messages Yet", icon: WorkPlace.messages.icon)
+                .tcGround()
         } else {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Layout.rowGap) {
@@ -151,6 +151,7 @@ private struct ChatConversation: View {
             }
             .defaultScrollAnchor(.bottom)
             .scrollDismissesKeyboard(.interactively)
+            .tcGround()
         }
     }
 
@@ -163,12 +164,12 @@ private struct ChatConversation: View {
 
     private func title(_ chat: ChatRow) -> some View {
         VStack(spacing: 0) {
+            // The title recipe, with the conversation's fact under it in the stamp step's muted ink.
             Text(chat.name)
-                .textStep(.title, weight: .semibold)
+                .textStep(.screen)
                 .lineLimit(1)
-            // The stamp's size in the secondary ink: the tertiary step measures 1.7:1 in light (IOS-DESIGN "Inks").
             Text(MessagesRules.chatFact(chat))
-                .textStep(.stamp, tint: Color(.secondaryLabel))
+                .textStep(.stamp)
                 .lineLimit(1)
         }
         .accessibilityElement(children: .combine)
@@ -177,15 +178,15 @@ private struct ChatConversation: View {
     private func menu(_ detail: ChatDetail, store: LifeStore?) -> some View {
         Menu {
             if let store {
-                Button("Mark Unread", systemImage: "envelope.badge") {
+                Button("Mark Unread", icon: .envelopeBadge) {
                     Task { await MessagesReads.mark(store, chatId: chatId, unread: true, host: client.environment.name) }
                 }
             }
             if let link = (detail.link ?? detail.chat.link).flatMap(URL.init(string:)) {
-                Button("Open in \(MessagesRules.app(detail.chat.source))", systemImage: "arrow.up.forward.app") { openURL(link) }
+                Button("Open in \(MessagesRules.app(detail.chat.source))", icon: .arrowUpForwardApp) { openURL(link) }
             }
         } label: {
-            Label("More", systemImage: "ellipsis.circle")
+            Label("More", icon: .ellipsisCircle)
         }
     }
 
@@ -202,13 +203,13 @@ private struct ChatConversation: View {
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: Motion.travel * 3)))
             }
             if let threadDraft { ThreadDraftLine(draft: threadDraft, copyOnly: way != .send, copy: { copy(threadDraft) }, openHeld: openHeld) }
-            if case .copy(let why?)? = way { QuietLine(symbol: "info.circle", text: why) }
+            if case .copy(let why?)? = way { QuietLine(icon: .infoCircle, text: why) }
             if let words = line ?? desk.line ?? recordLine(desk) {
                 // A press still being checked (the record's line after a relaunch) is not a failure: the quiet ink.
                 let checking = line == nil && desk.line == nil && desk.out == nil
                     && client.work.presses.state(host: client.environment.id, ref: ChatPress.ref(workspaceId: workspaceId, chatId: chatId)) == .checking
                 HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
-                    QuietLine(symbol: desk.aside.isEmpty && !checking ? "exclamationmark.circle" : "questionmark.circle", text: words, tint: desk.aside.isEmpty && desk.out == nil && !checking ? Tint.destructiveText : Color(.secondaryLabel))
+                    QuietLine(icon: desk.aside.isEmpty && !checking ? .exclamationmarkCircle : .questionmarkCircle, text: words, tint: desk.aside.isEmpty && desk.out == nil && !checking ? Tint.destructiveText : Ink.muted)
                     Spacer(minLength: 0)
                     if !desk.aside.isEmpty {
                         PillButton("Use Words") { desks.update(key) { $0.useWords() } }
@@ -456,7 +457,7 @@ private struct ChatMessageView: View {
             if head {
                 HStack(alignment: .firstTextBaseline, spacing: Layout.tagGap) {
                     Text(message.who.me ? "You" : message.who.name)
-                        .textStep(.title, weight: .semibold)
+                        .textStep(.title, weight: .medium)
                     Text(TimeFormat.stamp(Int(message.sentAt)))
                         .textStep(.stamp)
                 }
@@ -486,8 +487,8 @@ private struct ChatMessageView: View {
                 layout {
                     if large {
                         // One text, so the reason runs on from the state's word rather than standing in its own column.
-                        (Text(state.words).fontWeight(.medium).foregroundStyle(state.retry ? Tint.destructiveText : Color(.secondaryLabel))
-                            + Text(state.reason.map { " \($0)" } ?? "").foregroundStyle(Color(.secondaryLabel)))
+                        (Text(state.words).fontWeight(.medium).foregroundStyle(state.retry ? Tint.destructiveText : Ink.muted)
+                            + Text(state.reason.map { " \($0)" } ?? "").foregroundStyle(Ink.muted))
                             .textStep(.meta)
                             .fixedSize(horizontal: false, vertical: true)
                     } else {
@@ -511,6 +512,8 @@ private struct ChatMessageView: View {
 private struct ChatFileRow: View {
     /// The file glyph's column grows with the glyph, as the type does.
     @ScaledMetric(relativeTo: .body) private var glyph = Layout.glyphWidth
+    /// The file glyph's own side: the kit's row glyph, scaled as `Glyph()` is.
+    @ScaledMetric(relativeTo: .subheadline) private var glyphSide = GlyphMetrics.row
     let file: ChatFile
     let opening: Bool
     let opens: Bool
@@ -525,13 +528,22 @@ private struct ChatFileRow: View {
                     if opening || !fetchFailed && (file.status == .listed || file.status == .wanted) {
                         ProgressView().controlSize(.small)
                     } else {
-                        Image(systemName: file.status == .failed || fetchFailed ? "exclamationmark.triangle" : "doc")
+                        // Decorative: the note under the name says a failure in words. A plain sized image in a
+                        // row that fixes its column.
+                        let failed = file.status == .failed || fetchFailed
+                        Image(icon: failed ? .exclamationmarkTriangle : .doc)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: glyphSide, height: glyphSide)
+                            .foregroundStyle(failed ? Tint.destructiveText : Ink.muted)
+                            .accessibilityHidden(true)
                     }
                 }
                 .frame(width: glyph)
                 VStack(alignment: .leading, spacing: 2) {
+                    // A file that opens reads as a link, in the link's ink.
                     Text(file.name)
-                        .textStep(.title, tint: opens ? Color.accentColor : nil)
+                        .textStep(.title, tint: opens ? Tint.link : nil)
                         .lineLimit(1)
                     if let note = note {
                         Text(note).textStep(.meta, tint: file.status == .failed || fetchFailed ? Tint.destructiveText : nil).lineLimit(2)
@@ -569,7 +581,7 @@ private struct ThreadDraftLine: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
-            QuietLine(symbol: "doc.text", text: "\(who): “\(MessagesRules.firstWords(draft.text))”")
+            QuietLine(icon: .docText, text: "\(who): “\(MessagesRules.firstWords(draft.text))”")
             Spacer(minLength: 0)
             switch draft {
             case .held(let item):
@@ -589,7 +601,9 @@ private struct ThreadDraftLine: View {
     }
 }
 
-/// Copy where nothing here can send: the composer button's shape, the copy glyph.
+/// Copy where nothing here can send: the composer button's drawing (`ComposerButton`), a solid `primary` circle with
+/// the copy glyph in `primaryInk`, the `muted` step with a muted glyph while off. Solid inside the box's glass, never
+/// glass on glass.
 private struct ChatCopyButton: View {
     let enabled: Bool
     let action: () -> Void
@@ -598,19 +612,46 @@ private struct ChatCopyButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: "doc.on.doc")
-                .font(.subheadline.weight(.semibold))
+            Glyph(.docOnDoc)
                 .dynamicTypeSize(...ComposerMetrics.glyphCap)
-                .foregroundStyle(enabled ? Tint.onAccent : Color(.tertiaryLabel))
+                .foregroundStyle(enabled ? Tint.primaryInk : Ink.muted)
                 .frame(width: side, height: side)
-                .tcGlass(in: Circle(), tint: enabled ? Color.accentColor : nil)
+                .background(enabled ? Tint.primary : Surface.muted, in: Circle())
+                .animation(Motion.crossFade, value: enabled)
                 .padding(ComposerMetrics.hitOutset(side))
                 .contentShape(Rectangle())
                 .padding(-ComposerMetrics.hitOutset(side))
         }
-        .buttonStyle(.pressable)
+        .buttonStyle(.pressableControl)
         .disabled(!enabled)
         .accessibilityLabel("Copy")
+    }
+}
+
+/// A conversation's first read: three messages laid out from samples (the real message view fed fixed words) and
+/// drawn as bones, sitting at the foot where the messages land.
+private struct ChatBones: View {
+    static let samples: [ChatMessage] = [
+        ChatMessage(id: "sample-1", who: ChatWho(name: "A sender", me: false), text: "A message’s first words, about a line long", sentAt: 0),
+        ChatMessage(id: "sample-2", who: ChatWho(name: "You", me: true), text: "A shorter answer", sentAt: 0),
+        ChatMessage(id: "sample-3", who: ChatWho(name: "A sender", me: false), text: "A last message that runs on to a second line of its words", sentAt: 0),
+    ]
+
+    var body: some View {
+        Bones {
+            VStack(alignment: .leading, spacing: Layout.rowGap) {
+                ForEach(Self.samples) { message in
+                    ChatMessageView(
+                        message: message, head: true, reply: { nil }, canUndo: false, canRetry: false,
+                        opening: nil, canOpen: false, undo: { _ in }, retry: { _ in }, open: { _ in }
+                    )
+                }
+            }
+            .padding(.horizontal, Layout.textEdge)
+            .padding(.vertical, Layout.rowGap)
+        }
+        .allowsHitTesting(false)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
     }
 }
 

@@ -26,7 +26,7 @@ struct ReviewSheet: View {
                 if review.rows.isEmpty, review.failure == nil {
                     Text("Nothing waits")
                         .textStep(.meta)
-                        .listRowSeparator(.hidden)
+                        .tcRow()
                 }
                 // A read again that failed over changes on screen: the host's words and Try Again above them, kept
                 // until a read lands.
@@ -42,55 +42,46 @@ struct ReviewSheet: View {
                                 .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                                     // A row only Reject takes (its words say so) has no Accept.
                                     if decides, row.accepts {
-                                        Button("Accept", systemImage: "checkmark") { Task { await decide(row, accept: true) } }
-                                            .tint(Tint.success)
+                                        Button("Accept", icon: .checkmark) { Task { await decide(row, accept: true) } }
+                                            .tcSwipe()
                                     }
                                 }
                                 // No full swipe: a rejected change has no undo.
                                 .swipeActions(edge: .leading, allowsFullSwipe: false) {
                                     if decides {
-                                        Button("Reject", systemImage: "xmark") { Task { await decide(row, accept: false) } }
-                                            .tint(Tint.quiet)
+                                        Button("Reject", icon: .xmark) { Task { await decide(row, accept: false) } }
+                                            .tcSwipe()
                                     }
                                 }
-                                // A plain list draws a hairline over its first row, under the bar: none there.
-                                .listRowSeparator(row.id == review.rows.first?.id ? .hidden : .automatic, edges: .top)
+                                // A table of changes: a hairline under each from the text edge, none under the last.
+                                .tcRow(.ruled)
                                 .rowAppearTransition()
                                 .accessibilityIdentifier("review-change")
                         }
                     } header: {
                         // The agent's reason, once for the changes it made together.
                         if let heading = group.heading {
-                            GroupHeader(heading)
-                                // A plain list dims its section headers, and the header's own secondary came out
-                                // at a third level (1.7:1); primary as the base keeps it at the meta step's grey.
-                                .foregroundStyle(.primary)
-                                .listRowInsets(EdgeInsets())
+                            SectionHeader(heading)
                         }
                     }
-                    .listSectionSeparator(group.id == review.groups.first?.id ? .hidden : .automatic, edges: .top)
                 }
             }
-            .listStyle(.plain)
+            .tcList()
             .overlay {
                 // A failed read with nothing to show: the host's words and Try Again, as the app's other reads.
                 if review.rows.isEmpty, let failure = review.failure {
                     if retrying {
                         ProgressView()
                     } else {
-                        ContentUnavailableView {
-                            Label("Can’t Read the Changes", systemImage: "exclamationmark.triangle")
-                        } description: {
-                            Text(failure)
-                        } actions: {
-                            Button("Try Again") { Task { await retry() } }
+                        EmptyState("Can’t Read the Changes", icon: .exclamationmarkTriangle, detail: failure) {
+                            Button("Try Again") { Task { await retry() } }.tcButton(.secondary, size: .small)
                         }
                     }
                 }
             }
             .animation(Motion.rowLeave, value: review.rows.map(\.id))
             .navigationTitle(review.rows.isEmpty ? "Review Changes" : review.words.capitalized(with: nil))
-            .navigationBarTitleDisplayMode(.inline)
+            .tcTitle(review.rows.isEmpty ? "Review Changes" : review.words.capitalized(with: nil))
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
@@ -114,21 +105,13 @@ struct ReviewSheet: View {
     private var bar: some View {
         HStack(spacing: 8) {
             Button("Reject All") { Task { await decideAll(accept: false) } }
-                .font(.body.weight(.medium))
-                .padding(.horizontal, 6)
-                .frame(minHeight: Layout.rowHeight)
-                .buttonBorderShape(.capsule)
-                .tcGlassButton()
+                .tcButton(.floating(.plain))
                 .accessibilityIdentifier("review-reject-all")
             Spacer(minLength: 0)
             if review.deciding { ProgressView() }
             Button("Accept All") { Task { await decideAll(accept: true) } }
                 .disabled(!review.acceptsAny)
-                .font(.body.weight(.semibold))
-                .padding(.horizontal, 10)
-                .frame(minHeight: Layout.rowHeight)
-                .buttonBorderShape(.capsule)
-                .tcGlassButton(prominent: true)
+                .tcButton(.floating(.primary))
                 .accessibilityIdentifier("review-accept-all")
         }
         .disabled(!decides)
@@ -179,7 +162,7 @@ private struct ReviewChangeRow: View {
                 ChangeLines(old: old, new: new)
             case .cell(let address, let old, let new):
                 // The cell in the label ink, so it reads apart from the reason that heads its group.
-                Text(address).textStep(.meta, weight: .semibold, tint: .primary).monospacedDigit()
+                Text(address).textStep(.meta, weight: .semibold, tint: Ink.foreground).monospacedDigit()
                 ChangeLines(old: old, new: new)
             }
             if let refusal = row.refusal {

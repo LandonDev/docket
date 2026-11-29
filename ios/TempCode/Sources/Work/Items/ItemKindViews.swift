@@ -18,7 +18,7 @@ struct MeetingItemView: View {
             if let meeting, !meeting.segments.isEmpty || !MeetingActions.shown(meeting).isEmpty {
                 MeetingPage(client: client, item: item, initial: meeting, refresh: refresh, reload: reload)
             } else {
-                ContentUnavailableView(meeting?.error ?? "No Transcript Yet", systemImage: "waveform", description: Text(meeting.map { "\($0.status.capitalized)." } ?? "Nothing has been recorded."))
+                EmptyState(meeting?.error ?? "No Transcript Yet", icon: .waveform, detail: meeting.map { "\($0.status.capitalized)." } ?? "Nothing has been recorded.")
             }
         }
         .accessibilityIdentifier("meeting-item")
@@ -55,7 +55,7 @@ private struct MeetingPage: View {
                 if plays {
                     // A recording this key may not read is said in the player's place.
                     if mayPlay { thing } else { RecordingWithheld() }
-                    Divider()
+                    Hairline()
                 }
                 with
             }
@@ -66,11 +66,7 @@ private struct MeetingPage: View {
                     Spacer(minLength: 0)
                     if deciding { ProgressView() }
                     Button(MeetingActions.addWords(waiting.count)) { Task { await decide(waiting.map(\.id), accept: true) } }
-                        .font(.body.weight(.semibold))
-                        .padding(.horizontal, 10)
-                        .frame(minHeight: Layout.rowHeight)
-                        .buttonBorderShape(.capsule)
-                        .tcGlassButton(prominent: true)
+                        .tcButton(.floating(.primary))
                         .disabled(deciding)
                         .accessibilityIdentifier("meeting-add-all")
                 }
@@ -96,7 +92,7 @@ private struct MeetingPage: View {
         return List {
             // His pull failed: the tasks and transcript under it are the last read's.
             if let words = refresh.error {
-                Section { refresh.row(words, reload: reload, identifier: "meeting-refresh-failed") }
+                Section { refresh.row(words, reload: reload, identifier: "meeting-refresh-failed").listRowSeparator(.hidden) }
             }
             if !tasks.isEmpty {
                 Section {
@@ -104,7 +100,7 @@ private struct MeetingPage: View {
                         taskRow(action)
                     }
                 } header: {
-                    GroupHeader("Tasks")
+                    SectionHeader("Tasks")
                 }
             }
             if !shown.segments.isEmpty {
@@ -115,19 +111,21 @@ private struct MeetingPage: View {
                             Button { if player.state == .ready { player.play(from: line.start) } } label: {
                                 segmentLine(line, names: names)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.pressable)
                             .accessibilityHint(player.state == .ready ? "Plays from here" : "")
+                            .tcRow()
                         } else {
                             segmentLine(line, names: names)
                                 .accessibilityElement(children: .combine)
+                                .tcRow()
                         }
                     }
                 } header: {
-                    if !tasks.isEmpty { GroupHeader("Transcript") }
+                    if !tasks.isEmpty { SectionHeader("Transcript") }
                 }
             }
         }
-        .listStyle(.plain)
+        .tcList()
         .animation(Motion.rowLeave, value: tasks.map(\.id))
         .refreshable { await refresh.reread(reload) }
     }
@@ -136,12 +134,12 @@ private struct MeetingPage: View {
     private func segmentLine(_ line: MeetingPhone.Segment, names: [String: String]) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 8) {
-                Text(line.speaker.flatMap { names[$0] } ?? "Someone").textStep(.meta, weight: .semibold, tint: .primary)
-                Text(mediaClock(line.start)).textStep(.stamp, tint: Color(.secondaryLabel))
+                Text(line.speaker.flatMap { names[$0] } ?? "Someone").textStep(.meta, weight: .semibold, tint: Ink.foreground)
+                Text(mediaClock(line.start)).textStep(.stamp)
             }
-            Text(line.text).font(.body).foregroundStyle(.primary)
+            Text(line.text).textStep(.title)
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, Layout.rowVertical)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
     }
@@ -149,11 +147,12 @@ private struct MeetingPage: View {
     private func taskRow(_ action: MeetingActions.Action) -> some View {
         let open = action.state == .proposed
         return HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Image(systemName: open ? "circle" : "checkmark.circle.fill")
-                .foregroundStyle(open ? AnyShapeStyle(.tertiary) : AnyShapeStyle(Tint.success))
+            // The desktop's task marks: waiting a ring in faint, added a ringed check in muted, no green.
+            Glyph(open ? .circle : .checkmarkCircleFill)
+                .foregroundStyle(open ? Ink.faint : Ink.muted)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(action.text).font(.body)
+                Text(action.text).textStep(.title)
                 if let due = action.due { Text("Due \(due)").textStep(.meta) }
             }
             Spacer(minLength: 0)
@@ -169,17 +168,19 @@ private struct MeetingPage: View {
         .accessibilityLabel(open ? "Task, waiting: \(action.text)" : "Task, added: \(action.text)")
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             if open, mayDecide, !deciding {
-                Button("Add", systemImage: "checkmark") { Task { await decide([action.id], accept: true) } }
-                    .tint(Tint.success)
+                Button("Add", icon: .checkmark) { Task { await decide([action.id], accept: true) } }
+                    .tcSwipe()
             }
         }
         // No full swipe: a dropped task has no undo.
         .swipeActions(edge: .leading, allowsFullSwipe: false) {
             if open, mayDecide, !deciding {
-                Button("Drop", systemImage: "xmark") { Task { await decide([action.id], accept: false) } }
-                    .tint(Tint.quiet)
+                Button("Drop", icon: .xmark) { Task { await decide([action.id], accept: false) } }
+                    .tcSwipe()
             }
         }
+        .padding(.vertical, Layout.rowVertical)
+        .tcRow()
         .rowAppearTransition()
         .accessibilityIdentifier("meeting-task")
     }
@@ -230,16 +231,12 @@ struct BrowserItemView: View {
             if let model, let state = model.state {
                 list(state, model: model)
             } else if let model, let failed = model.error {
-                ContentUnavailableView {
-                    Label("Can’t Open This", systemImage: "exclamationmark.triangle")
-                } description: {
-                    Text(failed)
-                } actions: {
+                EmptyState("Can’t Open This", icon: .exclamationmarkTriangle, detail: failed) {
                     // the phone's busy idiom: the spinner in the button's place while the read is out
                     if model.reading > 0 {
                         ProgressView()
                     } else {
-                        Button("Try Again") { Task { await model.read() } }
+                        Button("Try Again") { Task { await model.read() } }.tcButton(.secondary, size: .small)
                     }
                 }
             } else {
@@ -260,6 +257,7 @@ struct BrowserItemView: View {
             if let refreshError = model.refreshError {
                 Section {
                     FailedRead(words: refreshError, retry: { await model.read() }, identifier: "browser-reread-failed", tint: Tint.destructiveText)
+                        .listRowSeparator(.hidden)
                 }
             }
             Section {
@@ -267,45 +265,49 @@ struct BrowserItemView: View {
                 LivePicture(client: client, threadId: item.sessionId, place: client.environment.name)
                     .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
                     .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
             }
             Section {
-                LabeledContent(state.driver == .owner ? "You are driving" : "The agent is driving") {
+                PageRow(state.driver == .owner ? "You are driving" : "The agent is driving") {
                     if client.work.may(.browserDrive) {
                         Button(state.driver == .owner ? "Hand Back" : "Take Over") { Task { await drive(state.driver != .owner, model: model) } }
+                            .tcButton(.secondary, size: .small)
                             .disabled(model.driving)
                             .accessibilityIdentifier("browser-drive")
                     }
                 }
+                .tcRow(.ruled)
                 if let site = state.site {
-                    LabeledContent("Site") { Text(site.name).lineLimit(1) }
+                    PageRow("Site", value: site.name).tcRow(.ruled)
                 }
                 if let needs = state.needs {
-                    Text(needs).foregroundStyle(Tint.warningText)
+                    Text(needs).textStep(.title, tint: Tint.warningText).padding(.vertical, Layout.rowVertical).tcRow(.ruled)
                 }
             }
             if !state.sources.isEmpty {
-                Section("Where the values came from") {
+                Section {
                     ForEach(state.sources, id: \.field) { source in
-                        LabeledContent(source.field, value: source.source)
+                        PageRow(source.field, value: source.source).tcRow(.ruled)
                     }
+                } header: {
+                    SectionHeader("Where the values came from")
                 }
             }
             if let error {
-                Text(error).foregroundStyle(Tint.destructiveText)
+                Text(error).textStep(.meta, tint: Tint.destructiveText).tcRow()
             }
         }
+        .tcList()
         .safeAreaInset(edge: .bottom) {
             if let act = held.first {
                 Button {
                     // A held item opens over the Outbox in its own tab, as the thread's held line opens it (`openHeld`).
                     Task { await navigator.openHeld(.outboxItem(environmentId: client.environment.id, ref: OutboxModel.key(act.ref))) }
                 } label: {
-                    Text(act.summary).lineLimit(1).frame(maxWidth: .infinity)
+                    Text(act.summary).lineLimit(1)
                 }
-                // The primary fill takes its own ink: the system writes white.
-                .foregroundStyle(Tint.primaryInk)
-                .buttonStyle(.glassProminent)
-                .controlSize(.large)
+                // Pinned over the page: the one primary, on glass.
+                .tcButton(.floating(.primary), fill: true)
                 .padding(.horizontal, Layout.textEdge)
                 .padding(.bottom, 8)
                 .accessibilityIdentifier("browser-held")
@@ -349,12 +351,12 @@ struct FormItemView: View {
         ItemLoad(host: client.environment.name, read: { try await client.work.canvas.responses(item.id) }, onRead: { _ in refresh.answered() },
                  onRefreshFailed: { refresh.failed($0) }) { responses, reload in
             if responses.rows.isEmpty {
-                ContentUnavailableView("No Responses", systemImage: "list.bullet.clipboard")
+                EmptyState("No Responses", icon: .listBulletClipboard)
             } else {
                 List {
                     // His pull failed: the responses under it are the last read's.
                     if let words = refresh.error {
-                        Section { refresh.row(words, reload: reload, identifier: "form-refresh-failed") }
+                        Section { refresh.row(words, reload: reload, identifier: "form-refresh-failed").listRowSeparator(.hidden) }
                     }
                     Section {
                         ForEach(Array(responses.rows.enumerated()), id: \.offset) { index, row in
@@ -362,23 +364,24 @@ struct FormItemView: View {
                                 ForEach(Array(responses.columns.enumerated()), id: \.offset) { column, question in
                                     if column < row.count, !row[column].isEmpty {
                                         VStack(alignment: .leading, spacing: 1) {
-                                            Text(question.label).textStep(.meta).foregroundStyle(.secondary)
+                                            Text(question.label).textStep(.meta)
                                             // Submitted as a day and time, as the desktop's column says it; any other answer as given.
-                                            Text(FormWords.cell(row[column], column: column, columns: responses.columns.count, now: .now, calendar: .current)).font(.body)
+                                            Text(FormWords.cell(row[column], column: column, columns: responses.columns.count, now: .now, calendar: .current)).textStep(.title)
                                         }
                                     }
                                 }
                             }
-                            .padding(.vertical, 4)
+                            .padding(.vertical, Layout.pageRowVertical)
                             .accessibilityIdentifier("form-response-\(index)")
+                            // One response a row, a hairline between them, as a table's rows.
+                            .tcRow(.ruled)
                         }
+                        if responses.cut { Text("The newest are shown.").textStep(.meta).padding(.vertical, Layout.rowVertical).tcRow() }
                     } header: {
-                        Text(responses.count == 1 ? "1 response" : "\(responses.count) responses")
-                            .textStep(.meta, weight: .semibold)
-                    } footer: {
-                        if responses.cut { Text("The newest are shown.") }
+                        SectionHeader(responses.count == 1 ? "1 response" : "\(responses.count) responses")
                     }
                 }
+                .tcList()
                 .refreshable { await refresh.reread(reload) }
             }
         }
@@ -426,7 +429,7 @@ struct DashboardItemView: View {
                         Text(failed).textStep(.meta, tint: Tint.destructiveText)
                     } else if let asOf = dashboard.asOf {
                         Text((dashboard.stale ? "Last read " : "As of ") + Date(timeIntervalSince1970: asOf / 1000).formatted(date: .omitted, time: .shortened))
-                            .textStep(.meta).foregroundStyle(.secondary)
+                            .textStep(.meta)
                     }
                     ForEach(Array(dashboard.blocks.enumerated()), id: \.offset) { _, block in
                         if let source = DashSource.of(block), let route = route(source) {
@@ -444,6 +447,7 @@ struct DashboardItemView: View {
                 .padding(Layout.textEdge)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .tcGround()
             .refreshable { await refresh.reread(reread) }
         }
         .accessibilityIdentifier("dashboard-item")
@@ -468,9 +472,9 @@ private struct DashBlockView: View {
     var body: some View {
         switch block {
         case .heading(let heading):
-            Text(heading.text).font(.title3.weight(.semibold))
+            Text(heading.text).textStep(.screen)
         case .text(let words):
-            Text(words.text).font(.body)
+            Text(words.text).textStep(.title)
         case .figures(let figures):
             // Each figure from its top, so a figure with a line under it and one without share their tops.
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), alignment: .topLeading)], alignment: .leading, spacing: 12) {
@@ -478,9 +482,9 @@ private struct DashBlockView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(figure.value ?? "–").font(.title2.weight(.semibold)).monospacedDigit()
                         // Label ink under the number, its line smaller still: the lines step down by size and weight, not ink.
-                        Text(figure.label).textStep(.meta, tint: Color(.label))
+                        Text(figure.label).textStep(.meta, tint: Ink.foreground)
                         // The figure's line under its number reads at the 4.5:1 floor (baseline w39), as the Outbox's stamps do.
-                        if let sub = figure.sub { Text(sub).textStep(.stamp, tint: Color(.label)) }
+                        if let sub = figure.sub { Text(sub).textStep(.stamp, tint: Ink.foreground) }
                     }
                 }
             }
@@ -504,14 +508,14 @@ private struct DashBlockView: View {
                                         .offset(x: proxy.size.width * zero)
                                 }
                                 // One series is the neutral (DESIGN.md: chart-neutral, the foreground at 30 %), never a hue.
-                                Capsule().fill(.tertiary)
+                                Capsule().fill(Ink.foreground.opacity(0.3))
                                     .frame(width: width, height: 8)
                                     .offset(x: bar.value < 0 ? proxy.size.width * zero - width : proxy.size.width * zero)
                             }
                             .frame(height: 8)
                         }
                         .frame(height: 8)
-                        Text(bar.value.formatted()).textStep(.stamp, tint: Color(.label))
+                        Text(bar.value.formatted()).textStep(.stamp, tint: Ink.foreground)
                     }
                 }
             }
@@ -525,7 +529,7 @@ private struct DashBlockView: View {
                         ForEach(Array(table.rows.enumerated()), id: \.offset) { _, row in
                             GridRow {
                                 ForEach(Array(row.enumerated()), id: \.offset) { column, cell in
-                                    Text(cell).textStep(.meta, tint: Color(.label)).monospacedDigit()
+                                    Text(cell).textStep(.meta, tint: Ink.foreground).monospacedDigit()
                                         .gridColumnAlignment(column < table.numeric.count && table.numeric[column] ? .trailing : .leading)
                                 }
                             }
@@ -554,18 +558,20 @@ struct HistoryItemView: View {
                 NavigationLink {
                     CompareView(client: client, source: source, versionId: version.id, versions: ids, names: history.names, restored: reload)
                         .navigationTitle(version.label ?? Date(timeIntervalSince1970: version.at / 1000).formatted(date: .abbreviated, time: .shortened))
-                        .navigationBarTitleDisplayMode(.inline)
+                        .tcTitle(version.label ?? Date(timeIntervalSince1970: version.at / 1000).formatted(date: .abbreviated, time: .shortened))
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(version.label ?? Date(timeIntervalSince1970: version.at / 1000).formatted(date: .abbreviated, time: .shortened)).textStep(.title)
                         if !version.by.isEmpty {
-                            Text(version.by.map { history.names[$0] ?? $0 }.joined(separator: ", ")).textStep(.meta).foregroundStyle(.secondary)
+                            Text(version.by.map { history.names[$0] ?? $0 }.joined(separator: ", ")).textStep(.meta)
                         }
                     }
+                    .padding(.vertical, Layout.rowVertical)
                 }
+                .tcRow()
                 .accessibilityIdentifier("history-version")
             }
-            .listStyle(.plain)
+            .tcList()
             .navigationDestination(item: $testCompare) { versionId in
                 CompareView(client: client, source: source, versionId: versionId, versions: ids, names: history.names, restored: reload)
                     .sidebarButtonPage()
@@ -609,16 +615,16 @@ private struct CompareView: View {
             List {
                 Section {
                     ForEach(compare.diff.rows, id: \.id) { row in
-                        changeText(row).font(.body).padding(.vertical, 2)
+                        changeText(row).textStep(.title).padding(.vertical, Layout.rowVertical).tcRow()
                     }
                 } header: {
                     if let counts = HistoryRestore.counts(added: stats.added, removed: stats.removed, changed: stats.changed) {
-                        Text(counts).textStep(.meta).monospacedDigit()
+                        SectionHeader(counts)
                     }
                 }
             }
-            .listStyle(.plain)
-            .overlay { if compare.diff.rows.isEmpty { ContentUnavailableView("No Changes", systemImage: "equal") } }
+            .tcList()
+            .overlay { if compare.diff.rows.isEmpty { EmptyState("No Changes", icon: .equal) } }
         }
         .id(generation)
         .toolbar {
@@ -705,15 +711,27 @@ struct MailItemView: View {
                 List {
                     Section {
                         LabeledContent("To", value: (message.to ?? []).map(\.shown).joined(separator: ", "))
-                        if let subject = message.subject { LabeledContent("Subject", value: subject) }
+                            // The row step's size; the system's labeled content keeps its value in the muted ink.
+                            .font(.subheadline)
+                            .frame(minHeight: Layout.rowHeight)
+                            .tcRow(.ruled)
+                        if let subject = message.subject {
+                            LabeledContent("Subject", value: subject)
+                                .font(.subheadline)
+                                .frame(minHeight: Layout.rowHeight)
+                                .tcRow(.ruled)
+                        }
                     }
-                    Section { Text(message.text ?? message.snippet ?? "").font(.body) }
+                    Section {
+                        Text(message.text ?? message.snippet ?? "").textStep(.title).padding(.vertical, Layout.pageRowVertical).tcRow()
+                    }
                     if doc.row.status == .sent {
                         ForEach(proposals, id: \.id) { proposal in
-                            ProposalLine(client: client, proposal: proposal)
+                            ProposalLine(client: client, proposal: proposal).tcRow()
                         }
                     }
                 }
+                .tcList()
                 .task(id: doc.row.status == .sent) {
                     guard doc.row.status == .sent else { return }
                     proposals = (try? await client.work.proposals(forDraft: draftId)) ?? []
@@ -721,7 +739,7 @@ struct MailItemView: View {
             }
             .accessibilityIdentifier("mail-item")
         } else {
-            ContentUnavailableView("This mail opens in Mail.", systemImage: Symbol.mail)
+            EmptyState("This mail opens in Mail.", icon: Icon(named: Symbol.mail))
         }
     }
 }
@@ -734,16 +752,17 @@ private struct ProposalLine: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(proposal.line).textStep(.meta).foregroundStyle(.secondary)
+            Text(proposal.line).textStep(.meta)
             Spacer(minLength: 8)
             if added {
-                Text("Added").textStep(.meta).foregroundStyle(.secondary)
+                Text("Added").textStep(.meta)
             } else if client.work.may(.rulesAdd) {
                 Button("Add Rule") {
                     Task {
                         if (try? await client.work.addRule(proposal.workspaceId, text: proposal.text, proposalId: proposal.id)) != nil { added = true }
                     }
                 }
+                .tcButton(.secondary, size: .small)
                 .accessibilityIdentifier("proposal-add")
             }
         }

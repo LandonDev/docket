@@ -35,16 +35,18 @@ struct MediaImage: View {
                     .clipShape(.rowCorner)
                     .hairlineBorder(RoundedRectangle.rowCorner, color: TranscriptStyle.imageOutline)
                     .contextMenu {
-                        Button("Copy Image", systemImage: "doc.on.doc") { UIPasteboard.general.image = image }
+                        Button("Copy Image", icon: .docOnDoc) { UIPasteboard.general.image = image }
                     }
                     .accessibilityLabel(name)
             } else if failed || path == nil {
-                Label(name, systemImage: "photo")
+                Label(name, icon: .photo)
+                    .labelStyle(.tcGlyph(.small))
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Ink.muted)
                     .lineLimit(1)
             } else {
-                Shimmer(height: 120)
+                // The picture on its way: one bone block of its room.
+                Bones.block(height: 120)
                     .frame(maxWidth: 200)
             }
         }

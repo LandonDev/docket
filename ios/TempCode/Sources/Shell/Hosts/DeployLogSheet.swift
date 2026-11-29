@@ -74,7 +74,7 @@ struct DeployLogSheet: View {
                 }
             }
             .navigationTitle(card?.title ?? "Deploy")
-            .navigationBarTitleDisplayMode(.inline)
+            .tcTitle(card?.title ?? "Deploy")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }

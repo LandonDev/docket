@@ -2,35 +2,25 @@ import SwiftUI
 import TempCodeContract
 
 /// The desktop's thread type glyphs, labels and tints
-/// (src/renderer/src/surfaces/threads/bits.tsx) in SF Symbols, and the
-/// fleet's agent glyphs. Outline is the default; fill marks the active
-/// state. A glyph's stroke follows the weight of the text beside it (the
-/// symbol weight is the stroke), and its size follows Dynamic Type with
-/// that text.
+/// (src/renderer/src/surfaces/threads/bits.tsx) as its Hugeicons drawings
+/// (`Icon`), and the fleet's agent glyphs. One stroke everywhere; a glyph's
+/// size follows Dynamic Type with the text beside it (`Glyph`).
 extension ThreadType {
+    /// The desktop's type glyph (surfaces/threads/bits.tsx), by its `Icon` name:
+    /// nonisolated, for code off the main actor that reads it as data.
     nonisolated var symbol: String {
         switch self {
-        case .chat: "bubble.left"
+        case .chat, .unknown: "bubble.left"
         case .planning: "map"
         case .projectPlan: "flag.checkered"
         case .implementation: "checklist"
-        case .orchestration: "arrow.triangle.branch"
+        case .orchestration: "tc.type.orchestrate"
         case .research: "binoculars"
-        case .unknown: "bubble.left"
         }
     }
 
-    /// The filled variant, for the active state (the selected segment, the open thread's chip).
-    nonisolated var filledSymbol: String {
-        switch self {
-        case .chat, .unknown: "bubble.left.fill"
-        case .planning: "map.fill"
-        case .projectPlan: "flag.checkered"
-        case .implementation: "checklist.checked"
-        case .orchestration: "arrow.triangle.branch"
-        case .research: "binoculars.fill"
-        }
-    }
+    /// The type's glyph.
+    var icon: Icon { Icon(named: symbol) }
 
     nonisolated var label: String {
         switch self {
@@ -71,6 +61,7 @@ extension ThreadType {
 }
 
 extension AgentType {
+    /// The desktop's role glyph, by its `Icon` name.
     nonisolated var symbol: String {
         switch self {
         case .orchestrator: "person.2"
@@ -80,6 +71,9 @@ extension AgentType {
         case .unknown: "person"
         }
     }
+
+    /// The role's glyph.
+    var icon: Icon { Icon(named: symbol) }
 
     nonisolated var label: String {
         switch self {
@@ -93,9 +87,11 @@ extension AgentType {
 }
 
 /// A thread's type, tinted, in the glyph column. `weight` is the weight of
-/// the title beside it; `active` swaps in the fill, and the caller changes
-/// it inside `withAnimation(Motion.crossFade)` for the 150 ms swap. (This
-/// file also builds into the Live Activity extension, which has no Motion.)
+/// the title beside it, kept for the call's sake (one stroke everywhere).
+/// `active` (the selected segment, the open thread's chip) shows by ink, never
+/// by a second drawing: the glyph keeps its tint and the caller's text its
+/// weight. (This file also builds into the Live Activity extension, which has
+/// no Motion.)
 struct TypeGlyph: View {
     let type: ThreadType?
     var weight: Font.Weight = .regular
@@ -104,51 +100,45 @@ struct TypeGlyph: View {
 
     var body: some View {
         let type = type ?? .chat
-        Image(systemName: active ? type.filledSymbol : type.symbol)
-            .font(.subheadline.weight(weight))
+        Glyph(type.icon, weight: weight, label: type.label)
             .foregroundStyle(type.tint)
             .frame(width: width)
-            .contentTransition(.symbolEffect(.replace))
-            .accessibilityLabel(type.label)
     }
 }
 
-/// A subagent's role in the glyph column, in the tertiary step so the
-/// root's tint stays the loud one. `weight` is the weight of the title beside it.
+/// A subagent's role in the glyph column, muted so the type's tint stays the
+/// loud one. `weight` is the weight of the title beside it.
 struct AgentGlyph: View {
     let type: AgentType
     var weight: Font.Weight = .regular
     @ScaledMetric(relativeTo: .subheadline) private var width = Layout.glyphWidth
 
     var body: some View {
-        Image(systemName: type.symbol)
-            .font(.subheadline.weight(weight))
-            .foregroundStyle(.tertiary)
+        Glyph(type.icon, weight: weight, label: type.label)
+            .foregroundStyle(Ink.muted)
             .frame(width: width)
-            .accessibilityLabel(type.label)
     }
 }
 
-/// A glyph beside meta text (a branch, a worktree, a host): footnote size,
-/// the text's weight, the text's color unless a tint is given.
+/// A glyph beside meta text (a branch, a worktree, a host): the small size,
+/// the meta ink unless a tint is given.
 struct MetaGlyph: View {
-    let systemName: String
+    let icon: Icon
     var weight: Font.Weight = .regular
     var tint: Color?
     var label: String
 
-    init(_ systemName: String, weight: Font.Weight = .regular, tint: Color? = nil, label: String) {
-        self.systemName = systemName
+    init(_ icon: Icon, weight: Font.Weight = .regular, tint: Color? = nil, label: String) {
+        self.icon = icon
         self.weight = weight
         self.tint = tint
         self.label = label
     }
 
+    init(_ systemName: String, weight: Font.Weight = .regular, tint: Color? = nil, label: String) { self.init(Icon(named: systemName), weight: weight, tint: tint, label: label) } // shim: goes at the Hold
+
     var body: some View {
-        Image(systemName: systemName)
-            .font(.footnote.weight(weight))
-            .imageScale(.small)
-            .foregroundStyle(tint.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.tertiary))
-            .accessibilityLabel(label)
+        Glyph(icon, size: .small, weight: weight, label: label)
+            .foregroundStyle(tint ?? Ink.muted)
     }
 }

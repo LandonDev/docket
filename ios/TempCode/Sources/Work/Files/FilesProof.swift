@@ -55,10 +55,12 @@ enum FilesProof {
         }
     }
 
-    /// A 600 × 400 picture in the app's own blue, as PNG bytes.
+    /// A 600 × 400 picture in one blue, as PNG bytes: a photo's own colour, not the app's. The literal is the
+    /// light value of the `systemBlue` this fixture drew before the look pass (0, 122, 255), fixed in both
+    /// themes so the proof uploads the same bytes in either.
     private static func picture() -> Data? {
         UIGraphicsImageRenderer(size: CGSize(width: 600, height: 400)).image { context in
-            UIColor.systemBlue.setFill()
+            UIColor(red: 0, green: 122 / 255, blue: 1, alpha: 1).setFill()
             context.fill(CGRect(x: 0, y: 0, width: 600, height: 400))
         }.pngData()
     }

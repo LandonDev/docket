@@ -52,27 +52,28 @@ struct ShareLinkSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            List {
                 if let refused {
-                    Section { Text(refused).foregroundStyle(.secondary) }
+                    Section { GuestNote(words: refused) }
                 } else if let made {
                     switch made {
                     case .address(let url, _): GuestAddressSection(address: url)
-                    case .again: Section { Text(ShareRules.againWords).foregroundStyle(.secondary) }
+                    case .again: Section { GuestNote(words: ShareRules.againWords) }
                     }
                 } else if let late {
                     // Kept from an answer no screen showed: named, since the item may have several links.
                     GuestAddressSection(address: late.address, footer: "\(late.whose). This address shows once.")
                 } else if phase == .made {
                     // A lost answer read back as made: the link is in the list below, its address shown nowhere.
-                    Section { Text(ShareRules.againWords).foregroundStyle(.secondary) }
+                    Section { GuestNote(words: ShareRules.againWords) }
                 } else {
                     form
                 }
                 if refused == nil { linkRows }
             }
+            .tcList()
             .navigationTitle("Share")
-            .navigationBarTitleDisplayMode(.inline)
+            .tcTitle("Share")
             .toolbar { toolbar }
             .onAppear { focused = made == nil && refused == nil }
         }
@@ -102,30 +103,40 @@ struct ShareLinkSheet: View {
                 .textContentType(.name)
                 .submitLabel(.done)
                 .focused($focused)
+                .tcField()
                 .accessibilityIdentifier("guest-name")
+                .padding(.top, Layout.headingBelow)
+                .padding(.bottom, Layout.rowVertical)
+                .tcRow()
             if source.roles.count > 1 {
-                Picker("Can", selection: $draft.role) {
-                    ForEach(source.roles, id: \.self) { Text($0.title).tag($0) }
+                TCSegmented("Can", selection: $draft.role, options: source.roles.map { ($0, $0.title) })
+                    .padding(.vertical, Layout.rowVertical)
+                    .tcRow()
+            }
+            PageRow("Ends") {
+                Picker("Ends", selection: $days) {
+                    ForEach(ShareRules.ends, id: \.self) { days in
+                        Text(ShareRules.expiresAt(days: days).formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())).tag(days)
+                    }
                 }
-                .pickerStyle(.segmented)
+                .labelsHidden()
             }
-            Picker("Ends", selection: $days) {
-                ForEach(ShareRules.ends, id: \.self) { days in
-                    Text(ShareRules.expiresAt(days: days).formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())).tag(days)
+            .tcRow()
+            // What the form's last press came to, or the job's rule, under the form.
+            Group {
+                if phase == .checking {
+                    Text(ShareRules.checkingWords).textStep(.meta)
+                } else if case .refused(let words)? = phase {
+                    Text(words).textStep(.meta, tint: Tint.destructiveText)
+                } else if case .cut(let words)? = phase {
+                    Text(words).textStep(.meta)
+                } else if let error {
+                    Text(error).textStep(.meta, tint: Tint.destructiveText)
+                } else if purdue {
+                    Text(ShareRules.purdueLine).textStep(.meta)
                 }
             }
-        } footer: {
-            if phase == .checking {
-                Text(ShareRules.checkingWords)
-            } else if case .refused(let words)? = phase {
-                Text(words).foregroundStyle(Tint.destructiveText)
-            } else if case .cut(let words)? = phase {
-                Text(words)
-            } else if let error {
-                Text(error).foregroundStyle(Tint.destructiveText)
-            } else if purdue {
-                Text(ShareRules.purdueLine)
-            }
+            .tcRow()
         }
         // While a lost Create is read back, the form keeps what that press sent: a change now would be dropped.
         .disabled(phase == .checking)
@@ -135,21 +146,22 @@ struct ShareLinkSheet: View {
     /// The item's live links: nothing at all while there are none.
     @ViewBuilder private var linkRows: some View {
         if links == nil, listError == nil {
-            Section { ProgressView().frame(maxWidth: .infinity) }
+            Section { ProgressView().frame(maxWidth: .infinity, minHeight: Layout.rowHeight).tcRow() }
         } else if !live.isEmpty || listError != nil {
             Section {
-                ForEach(live, id: \.id) { row($0) }
+                ForEach(live, id: \.id) { row($0).tcRow(.ruled) }
                 if let listError {
                     HStack {
-                        Text(listError).foregroundStyle(Tint.destructiveText)
+                        Text(listError).textStep(.meta, tint: Tint.destructiveText)
                         Spacer()
-                        Button("Try Again") { Task { await load() } }
+                        Button("Try Again") { Task { await load() } }.tcButton(.secondary, size: .small)
                     }
+                    .frame(minHeight: Layout.rowHeight)
+                    .tcRow()
                 }
+                if let pressError { Text(pressError).textStep(.meta, tint: Tint.destructiveText).tcRow() }
             } header: {
-                Text("Links")
-            } footer: {
-                if let pressError { Text(pressError).foregroundStyle(Tint.destructiveText) }
+                SectionHeader("Links")
             }
         }
     }
@@ -157,16 +169,14 @@ struct ShareLinkSheet: View {
     private func row(_ link: GuestLinkRow) -> some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(link.name).lineLimit(1)
+                Text(link.name).textStep(.title).lineLimit(1)
                 Text(ShareRules.facts(link, roles: source.roles.count))
                     .textStep(.meta)
-                    .foregroundStyle(.secondary)
                     .monospacedDigit()
                 // His last Replace Address on this link, while it has words: Checking, then what came of it.
                 if let replaced = host.work.rekeyLine(link.id) {
                     Text(replaced)
                         .textStep(.meta)
-                        .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -177,7 +187,7 @@ struct ShareLinkSheet: View {
                 // One press on the sheet at a time: a second link's More waits until the first's answer has landed.
                 Menu {
                     if host.work.mayReplace(link.id) {
-                        Button("Replace Address…", systemImage: "arrow.triangle.2.circlepath") { replacing = link }
+                        Button("Replace Address…", icon: .arrowTriangle2Circlepath) { replacing = link }
                     }
                     if source.roles.count > 1, host.work.may(.guestsSetRole) {
                         Picker("Can", selection: Binding(get: { GuestLinkDraft.Role(rawValue: link.role.rawValue) ?? .view }, set: { role in Task { await setRole(link, role) } })) {
@@ -186,10 +196,10 @@ struct ShareLinkSheet: View {
                     }
                     if host.work.may(.guestsRevoke) {
                         Divider()
-                        Button("Revoke…", systemImage: "xmark.circle", role: .destructive) { revoking = link }
+                        Button("Revoke…", icon: .xmarkCircle, role: .destructive) { revoking = link }
                     }
                 } label: {
-                    Image(systemName: GlassMetrics.moreSymbol)
+                    Glyph(GlassMetrics.moreIcon)
                         .frame(minWidth: Layout.rowHeight, minHeight: Layout.rowHeight)
                         .contentShape(Rectangle())
                 }
@@ -374,12 +384,36 @@ struct GuestAddressSection: View {
 
     var body: some View {
         Section {
-            Text(address).font(.callout.monospaced()).textSelection(.enabled).accessibilityIdentifier("guest-url")
-            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = address }
-            if let url = URL(string: address) { ShareLink("Share", item: url) }
-        } footer: {
-            Text(footer)
+            // The address is data: monospaced, in the row's ink, selectable.
+            Text(address)
+                .font(.callout.monospaced())
+                .foregroundStyle(Ink.foreground)
+                .textSelection(.enabled)
+                .accessibilityIdentifier("guest-url")
+                .padding(.top, Layout.headingBelow)
+                .tcRow()
+            // One row each, as the form had them: a kit button the row's full width.
+            Button("Copy", icon: .docOnDoc) { UIPasteboard.general.string = address }
+                .tcButton(.secondary, fill: true)
+                .padding(.vertical, Layout.rowVertical)
+                .tcRow()
+            if let url = URL(string: address) {
+                ShareLink("Share", item: url)
+                    .tcButton(.secondary, fill: true)
+                    .padding(.vertical, Layout.rowVertical)
+                    .tcRow()
+            }
+            Text(footer).textStep(.meta).tcRow()
         }
+    }
+}
+
+/// One line the sheet says in place of the form: refused, or the address shown once already.
+private struct GuestNote: View {
+    let words: String
+
+    var body: some View {
+        Text(words).textStep(.meta).padding(.top, Layout.headingBelow).tcRow()
     }
 }
 
@@ -394,11 +428,12 @@ struct NewAddressSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            List {
                 GuestAddressSection(address: address, footer: "\(name.isEmpty && title.isEmpty ? "" : "\(GuestAttempts.Unseen.whose(name: name, title: title)). ")This address shows once. The one before opens nothing now.")
             }
+            .tcList()
             .navigationTitle("New Address")
-            .navigationBarTitleDisplayMode(.inline)
+            .tcTitle("New Address")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }

@@ -17,6 +17,7 @@
     "perf:host": "bun scripts/perf/host.ts",
     "icons": "bun scripts/make-icons.ts",
     "gen:swift": "bun scripts/gen-swift-contract.ts",
+    "gen:ios-icons": "bun scripts/gen-ios-icons.ts",
     "check:swift-contract": "bun scripts/gen-swift-contract.ts --check",
     "gen:swift-computer": "bun scripts/gen-swift-computer.ts",
     "gen:ios-tokens": "bun scripts/gen-ios-tokens.ts",

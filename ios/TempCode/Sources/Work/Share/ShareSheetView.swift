@@ -17,15 +17,16 @@ struct ShareSheetView: View {
         NavigationStack(path: $path) {
             Group {
                 if model.picks.isEmpty {
-                    ContentUnavailableView("Nothing to Save", systemImage: "doc", description: Text(model.unreadWords ?? ""))
+                    EmptyState("Nothing to Save", icon: .doc, detail: model.unreadWords ?? "")
                 } else if model.ordered.isEmpty {
-                    ContentUnavailableView("No Jobs", systemImage: "folder", description: Text("Turn Work on in Docket and add a job."))
+                    EmptyState("No Jobs", icon: .folder, detail: "Turn Work on in Docket and add a job.")
                 } else {
                     form
                 }
             }
+            .tcGround()
             .navigationTitle("Save to Docket")
-            .navigationBarTitleDisplayMode(.inline)
+            .tcTitle("Save to Docket")
             .toolbar {
                 // Once Save is pressed the files are in the queue and the app sends what is left: Done alone closes.
                 if model.phase == .picking && !model.picks.isEmpty {
@@ -59,23 +60,26 @@ struct ShareSheetView: View {
                     ForEach(model.earlier) { item in
                         ShareRefusedRow(item: item, trying: model.trying.contains(item.id), retry: { Task { await model.retry(item) } }, discard: { model.discard(item) })
                             .swipeActions(edge: .trailing) {
-                                Button("Discard", systemImage: "trash", role: .destructive) { model.discard(item) }
+                                Button("Discard", icon: .trash, role: .destructive) { model.discard(item) }
                             }
+                            .tcRow()
                     }
                 } header: {
-                    Text("Not saved")
+                    SectionHeader("Not saved")
                 }
             }
             Section {
                 what
-            } footer: {
+                    .padding(.vertical, Layout.rowVertical)
+                    .tcRow()
                 let unread = model.unreadWords
                 let refused = refusedWords
                 if unread != nil || refused != nil {
                     VStack(alignment: .leading, spacing: 2) {
-                        if let unread { Text(unread) }
-                        if let refused { Text(refused).foregroundStyle(Tint.destructiveText) }
+                        if let unread { Text(unread).textStep(.meta) }
+                        if let refused { Text(refused).textStep(.meta, tint: Tint.destructiveText) }
                     }
+                    .tcRow()
                 }
             }
             Section {
@@ -83,13 +87,14 @@ struct ShareSheetView: View {
                     Button { model.choose(target) } label: {
                         ShareWorkspaceRow(target: target, showsHost: model.severalHosts, checked: target.id == model.target?.id)
                     }
+                    .buttonStyle(.pressable)
                     .accessibilityAddTraits(target.id == model.target?.id ? .isSelected : [])
                     .accessibilityIdentifier("share-workspace")
+                    .tcRow()
                 }
+                if case .waiting(let words) = model.phase { Text(words).textStep(.meta).tcRow() }
             } header: {
-                Text("Job")
-            } footer: {
-                if case .waiting(let words) = model.phase { Text(words) }
+                SectionHeader("Job")
             }
             if let folder = model.folder, let target = model.target {
                 Section {
@@ -97,12 +102,13 @@ struct ShareSheetView: View {
                         FolderLabel(name: folder.name)
                     }
                     .accessibilityIdentifier("share-folder")
+                    .tcRow()
                 } header: {
-                    Text("Folder")
+                    SectionHeader("Folder")
                 }
             }
         }
-        .listStyle(.insetGrouped)
+        .tcList()
         .disabled(model.phase != .picking && model.earlier.isEmpty)
     }
 
@@ -165,9 +171,8 @@ struct ShareSheetView: View {
                 .accessibilityLabel("Saving")
                 .accessibilityIdentifier("share-progress")
         case .saved:
-            Image(systemName: "checkmark")
-                .fontWeight(.semibold)
-                .foregroundStyle(.tint)
+            Glyph(.checkmark)
+                .foregroundStyle(Ink.foreground)
                 .transition(reduceMotion ? .opacity : .scale(scale: 0.25).combined(with: .opacity))
                 .accessibilityLabel("Saved")
                 .accessibilityIdentifier("share-saved")
@@ -201,33 +206,36 @@ private struct ShareWorkspaceRow: View {
             SectorDot(sector: target.workspace.sector)
                 .frame(width: Layout.glyphWidth)
             VStack(alignment: .leading, spacing: 2) {
-                // The label ink as a colour: `.primary` is hierarchical, and inside a Button it is the tint. A
-                // colour overrides the list's disabled ink, so the row dims itself with the rest while it saves.
-                Text(target.workspace.name).foregroundStyle(isEnabled ? Color.primary : Color.secondary)
+                // An ink, not the button's tint: the row reads in foreground, and in muted with the rest while it saves.
+                Text(target.workspace.name).textStep(.title, tint: isEnabled ? Ink.foreground : Ink.muted)
                 if showsHost { Text(target.host.name).textStep(.meta) }
             }
             Spacer(minLength: 8)
+            // The chosen job: the tick at the end, as a choice row's (`PageRow(checked:)`).
             if checked {
-                Image(systemName: "checkmark")
-                    .fontWeight(.semibold)
-                    .foregroundStyle(.tint)
+                Glyph(.checkmark)
+                    .foregroundStyle(Ink.foreground)
                     .accessibilityHidden(true)
             }
         }
+        .frame(minHeight: Layout.rowHeight)
         .contentShape(Rectangle())
     }
 }
 
-/// A folder's row: the glyph in the secondary ink, as the Files screen's rows have it.
+/// A folder's row: the glyph in the folder kind's tint, as the Files screen's rows have it.
 private struct FolderLabel: View {
     let name: String
 
     var body: some View {
-        Label {
-            Text(name)
-        } icon: {
-            Image(systemName: "folder").foregroundStyle(.secondary)
+        HStack(spacing: Layout.rowGap) {
+            Glyph(.folder)
+                .foregroundStyle(KindTint.folder)
+                .frame(width: Layout.glyphWidth)
+                .accessibilityHidden(true)
+            Text(name).textStep(.title)
         }
+        .frame(minHeight: Layout.rowHeight)
     }
 }
 
@@ -240,11 +248,10 @@ private struct PickMark: View {
             if let thumbnail = pick.thumbnail {
                 Image(uiImage: thumbnail).resizable().scaledToFill()
             } else {
-                Image(systemName: pick.kind == .video ? "film" : pick.kind == .photo ? "photo" : "doc")
-                    .font(.title3)
-                    .foregroundStyle(.secondary)
+                Glyph(pick.kind == .video ? .film : pick.kind == .photo ? .photo : .doc, size: .large)
+                    .foregroundStyle(pick.kind == .video ? KindTint.video : pick.kind == .photo ? KindTint.image : Ink.muted)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Surface.fill)
+                    .background(Surface.muted)
             }
         }
         .frame(width: ShareMetrics.mark, height: ShareMetrics.mark)
@@ -266,7 +273,7 @@ struct ShareRefusedRow: View {
     var body: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(item.name).lineLimit(1)
+                Text(item.name).textStep(.title).lineLimit(1)
                 Text(item.words ?? "The host did not take it.").textStep(.meta, tint: Tint.destructiveText)
             }
             Spacer(minLength: 8)
@@ -274,14 +281,13 @@ struct ShareRefusedRow: View {
                 ProgressView()
             } else if item.canRetry {
                 Button("Try Again", action: retry)
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
+                    .tcButton(.secondary, size: .small)
             } else {
                 Button("Discard", role: .destructive, action: discard)
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
+                    .tcButton(.destructive, size: .small)
             }
         }
+        .frame(minHeight: Layout.rowHeight)
         .accessibilityIdentifier("share-earlier")
     }
 }
@@ -300,26 +306,28 @@ private struct ShareFolderList: View {
         List {
             if let folders {
                 if folders.isEmpty {
-                    Text("No folders here").textStep(.meta).listRowSeparator(.hidden)
+                    Text("No folders here").textStep(.meta).frame(minHeight: Layout.rowHeight).tcRow()
                 }
                 ForEach(folders, id: \.self) { child in
                     NavigationLink(value: child) { FolderLabel(name: child.name) }
+                        .tcRow()
                 }
             } else if let failure {
                 ShareFailedRead(words: failure, retry: { await read() })
-                    .listRowSeparator(.hidden)
+                    .tcRow()
             } else {
                 // The level is on its way: one row with a spinner, where the folders will be.
                 HStack(spacing: Layout.rowGap) {
                     ProgressView()
                     Text("Reading \(folder.name)").textStep(.meta)
                 }
-                .listRowSeparator(.hidden)
+                .frame(minHeight: Layout.rowHeight)
+                .tcRow()
             }
         }
-        .listStyle(.plain)
+        .tcList()
         .navigationTitle(folder.name)
-        .navigationBarTitleDisplayMode(.inline)
+        .tcTitle(folder.name)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button("Choose") {
@@ -369,8 +377,7 @@ private struct ShareFailedRead: View {
                         reading = false
                     }
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+                .tcButton(.secondary, size: .small)
             }
         }
         .padding(.vertical, Layout.rowVertical)

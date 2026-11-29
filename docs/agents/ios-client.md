@@ -37,10 +37,27 @@
   `Tint`, `TypeTint`, `KindTint`, `SectorTint`, `Wash`, `Bone`) as dynamic
   colours that take `input` for a hairline and muted for faint ink under
   Increase Contrast (`TokenColor`, `TokenValue` in the client package's
-  Design/TokenColor.swift). The older names (`Surface.chrome`, `.raised`,
-  `.hairline`, `.fill`, `Tint.quiet`, the `*Text` tints) point at tokens until
-  the kit's sweep moves their call sites. TokenValues.swift is compiled into
-  the app, the Live Activity and the share extension (scripts/ios-project.test.ts).
+  Design/TokenColor.swift). The older names `Surface.chrome`, `.raised`,
+  `.hairline` and `.fill` are shims on `card`, `popover`, `Edge.border` and
+  `muted`; `Tint.quiet` is muted ink and the `*Text` tints are the status
+  tokens. TokenValues.swift is compiled into the app, the Live Activity and
+  the share extension (scripts/ios-project.test.ts).
+- The phone's glyphs are the desktop's, written once too: `bun run
+  gen:ios-icons` (scripts/gen-ios-icons.ts) reads the name map in
+  scripts/lib/ios-icons.ts (`IOS_ICONS`: each SF Symbol name the app drew to
+  a `@hugeicons/core-free-icons` drawing, the desktop's own choice first;
+  `IOS_ICON_EXTRAS`: our own names, `tc.*`, and shapes drawn on the same 24
+  grid where the package has none) and writes a template SVG an icon into
+  ios/TempCode/Sources/Icons.xcassets (a 24 grid, literal black paint, the
+  1.5 stroke, vector kept) and the `Icon` enum into Design/Icon.swift, its
+  raw value the old symbol name; `--sheet <file.html>` also writes a contact
+  sheet of each name beside its drawing, and `--check` writes nothing and
+  fails on a difference, as scripts/ios-icons.test.ts does (it also holds
+  that every name has a drawing and a Swift case of its own). A symbol
+  name the map lacks is added there and generated, never drawn with
+  `systemName:`; `IOS_SYSTEM_SYMBOLS` lists the few iOS draws itself (the
+  keyboard's dismiss key), each with its reason. The catalog is in the app,
+  the Live Activity and the share extension.
 - Each root sets the look once (Design/RootLook.swift `rootLook()`): RootView,
   outermost so every sheet takes it, and the share extension's hosting
   controller. A presentation starts its own styles (the look gallery's
@@ -61,13 +78,50 @@
   useHtmlRenderTheme.ts (`HtmlRenderTheme.phone`), and a scheme change
   reaches a loaded page as a message, never a reload.
 - `TC_TEST_ROUTE=look` opens the DEBUG look gallery (Design/LookGallery.swift)
-  over everything, with no host: the system's controls under the neutral
-  tint, a tab bar and bar buttons, the buttons the tint fills, the spinner
-  beside the system's at each size. The system writes white on a prominent
-  button's fill; on the near-white primary that vanishes, so
-  `tcGlassButton(prominent:)` and each `.borderedProminent` or
-  `.glassProminent` call site write `Tint.primaryInk`, and a filled
-  `PillButton` takes `Tint.ink(on:)`. UITests/LookTests.swift opens its menu and alert and keeps a
+  over everything, with no host, one page a shot by `TC_TEST_SEGMENT`:
+  `system` (the default: the system's controls under the neutral tint, a tab
+  bar and bar buttons, the spinner at each size), `buttons` (every
+  `tcButton` kind at rest, held, disabled and busy), `rows` (headings, bare
+  and ruled rows, the chosen row on the sidebar's ground, `PageRow`, groups,
+  a field), `marks` (the status table, type and role glyphs, glyph sizes),
+  `waits` (bones, empty states, a toast) and `icons`, `icons-2`.
+  `TC_PROOF_SET=look` in scripts/ios-sim-proof.sh shoots each page in both
+  themes and all but the icons at the largest text size, unpaired. The kit
+  draws a held state through views of their own (`PressFeedback`,
+  `TCButtonBody(pressed:)`) so the gallery can show it still. The system
+  writes white on a prominent fill; on the near-white primary that
+  vanishes, so the kit's primary writes `Tint.primaryInk` (`tcButton`,
+  `tcGlassButton(prominent:)`).
+- The kit (Design/, the build "The phone wears the desktop's look") is what
+  every screen draws with: `Glyph` and `Icon`, `tcTitle` (the bar's own
+  inline title in the title recipe, through `UINavigationBar`'s appearance
+  set by `BarTitle.apply()` from `Caret.accent()`, so principal items and
+  title menus keep working), `tcList`, `tcRow`, `tcGround`, `tcGroup`,
+  `SectionHeader`, `GroupHeader`, `PageRow`, `tcField`, `tcSwipe`,
+  `tcButton`, `tcToast`, `TCSegmented`, `Bones`, `EmptyState` and the status
+  table (`StatusMark` in the client package, drawn by `StatusDot`).
+  `\.columnGround` says which ground a column wears: `ShellSplit` sets the
+  sidebar column's to `.sidebar` in a split pose and `.page` otherwise,
+  `tcSheet` sets `.popover` inside every sheet along with the root look.
+  `TitleBar.leading` (Design/Lists.swift, false) is one switch that would
+  draw every title as an item at the bar's leading edge instead. The
+  standard each piece draws is docs/IOS-DESIGN.md "Visual system"; the old
+  call shapes the kit keeps while screens move carry `// shim: goes at the
+  Hold`.
+- scripts/ios-look-guard.test.ts holds the look: no system colour, SF
+  Symbol (but `IOS_SYSTEM_SYMBOLS`), grouped list, large title,
+  `ContentUnavailableView` but the search form, glass or a `Material`
+  outside Design/, bordered button, redaction or `Shimmer(` in any Swift
+  file of the app, the share extension or the Live Activity. A comment, and
+  a line that carries `// shim: goes at the Hold`, are not read.
+  scripts/lib/ios-look-pending.ts names what it skips: `PENDING`, the
+  folders and files of a piece not yet brought over, each line deleted by
+  its piece as it lands; and `EXCEPTIONS`, the places that keep a pattern on
+  purpose, each with its reason: the bones' own redaction (Design/Bones.swift),
+  Control Center's SF Symbols (Activity/CaptureControls.swift) and the DEBUG
+  activity gallery's stand-in for the lock screen's material
+  (Push/ActivityGallery.swift). The guard fails on a pending path that no
+  longer exists. UITests/LookTests.swift opens its menu and alert and keeps a
   screenshot of each (`xcodebuild test-without-building
   -only-testing:TempCodeUITests/LookTests`, under the lease; `xcrun
   xcresulttool export attachments` takes the PNGs out).

@@ -31,7 +31,7 @@ struct ArchiveBatchSheet: View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 12) {
                 Text(copy.title)
-                    .font(.title3.weight(.semibold))
+                    .textStep(.screen)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(copy.body)
                     .textStep(.meta)
@@ -42,7 +42,7 @@ struct ArchiveBatchSheet: View {
                 }
                 if let error {
                     Text(error)
-                        .textStep(.meta, tint: Tint.destructive)
+                        .textStep(.meta, tint: Tint.destructiveText)
                 } else if let block {
                     Text(block.text(now: Date().timeIntervalSince1970 * 1000))
                         .textStep(.meta)

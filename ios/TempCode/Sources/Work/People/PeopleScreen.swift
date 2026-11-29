@@ -32,8 +32,10 @@ struct PeopleScreen: View {
         Group {
             switch reach {
             case .unavailable(let why):
-                ContentUnavailableView(WorkPlace.people.title, systemImage: WorkPlace.people.glyph, description: Text(why))
+                EmptyState(WorkPlace.people.title, icon: WorkPlace.people.icon, detail: why)
+                    .tcGround()
                     .navigationTitle(WorkPlace.people.title)
+                    .tcTitle(WorkPlace.people.title)
             case .whole(let environmentId):
                 if let client = model.registry.client(environmentId) {
                     PeopleList(host: WorkLifeHost.every(client), sectors: LifeReach.sectors(pick: shown, offered: offered), jobs: offered,
@@ -173,9 +175,7 @@ private struct PersonRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.pressable)
-        .listRowInsets(Layout.rowInsets)
-        // At the name: the dot's hidden line is the row's first text, which the list would start it at.
-        .separatorAtTextEdge(Layout.glyphWidth + Layout.markWidth + Layout.rowGap)
+        // The kit's bare row (`tcRow`, no rule), with the selected step in a split pose.
         .placeSelected(selected)
         // Dragged onto a Work thread's box on the open Duo, the person is its chip there.
         .modifier(ChipDragSource(chip: RowChips.person(id: person.id, name: person.name)))

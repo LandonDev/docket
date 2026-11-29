@@ -19,26 +19,8 @@ extension SizeClass {
     }
 }
 
-extension TitleDisplay {
-    var mode: NavigationBarItem.TitleDisplayMode {
-        switch self {
-        case .large: .large
-        case .inline: .inline
-        }
-    }
-}
-
 extension View {
-    /// A list screen's title in the pose's mode: large, inline on the short stack.
-    func shellTitleDisplay() -> some View {
-        modifier(ShellTitleDisplay())
-    }
-}
-
-private struct ShellTitleDisplay: ViewModifier {
-    @Environment(\.shellPose) private var pose
-
-    func body(content: Content) -> some View {
-        content.navigationBarTitleDisplayMode(pose.titleDisplay.mode)
-    }
+    /// The old pose-driven title mode, now inline in every pose: a screen takes `.tcTitle` beside its
+    /// `.navigationTitle` instead.
+    func shellTitleDisplay() -> some View { navigationBarTitleDisplayMode(.inline) } // shim: goes at the Hold
 }

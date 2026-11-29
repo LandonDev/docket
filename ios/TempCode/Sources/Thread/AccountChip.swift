@@ -3,8 +3,8 @@ import TempCodeClient
 import TempCodeContract
 
 /// The account a thread spends from, in the header's subtitle: a dot in the
-/// account's colour and its short name (a Meta key's own name), or "Auto"
-/// one step dimmer. Tap opens the menu sheet (AccountMenu.swift). Nothing
+/// account's colour and its short name in medium (a Meta key's own name), or
+/// "Auto" in regular. Tap opens the menu sheet (AccountMenu.swift). Nothing
 /// renders for a provider the gateway does not route. docs/IOS-DESIGN.md
 /// "The account chip and menu".
 struct AccountChip: View {
@@ -27,7 +27,7 @@ struct AccountChip: View {
                     }
                     Text(label ?? "Auto")
                         .transcriptType(TranscriptType.detail, weight: label == nil ? .regular : .medium)
-                        .foregroundStyle(label == nil ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.secondary))
+                        .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
                 // The header's bar sets the height; the touch reaches 44 pt both ways around the words.
@@ -57,11 +57,12 @@ struct AccountChip: View {
     }
 }
 
-/// The dot's colour: the profile's `#rrggbb` from Aliax, else tertiary.
+/// The dot's colour: the profile's `#rrggbb` from Aliax (his own pick, drawn as
+/// he set it), else the muted ink.
 enum AccountColor {
     static func of(_ name: String?, in accounts: ProviderAccounts?) -> Color {
         guard let name, let hex = accounts?.profiles.first(where: { $0.name == name })?.color, let color = Color(accountHex: hex) else {
-            return Color(.tertiaryLabel)
+            return Ink.muted
         }
         return color
     }

@@ -1,15 +1,21 @@
 import ActivityKit
 import SwiftUI
+import TempCodeClient
 import TempCodeContract
+import UIKit
 import WidgetKit
 
 /// The Live Activity's presentation, shared by the extension (the lock
 /// screen and the Dynamic Island) and the app (the DEBUG gallery that
 /// screenshots every state). The desktop's running row, in the design doc's
 /// tokens: the type glyph tinted, the title, the elapsed time in tabular
-/// digits, a status mark with the task (or the word, once the thread is no
-/// longer working), and a thin tally bar with `3/7` when the thread has a
-/// list. Color only where it means something.
+/// digits, the desktop's status mark with the task (or the word, once the
+/// thread is no longer working), and a thin tally bar with `3/7` when the
+/// thread has a list. Color only where it means something. The lock screen
+/// keeps the system's material and its hierarchical inks; the island is
+/// always black and takes the dark tokens (`ActivityPlace`). Every glyph is
+/// a template asset of the extension's own catalog at an explicit size: an
+/// image larger than its presentation can stop the activity starting.
 ///
 /// No `.animation` modifier anywhere here: WidgetKit drives a Live
 /// Activity's updates with its own transition and ignores view-level
@@ -27,7 +33,7 @@ struct ThreadActivityCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             ActivityTitleRow(attributes: attributes, state: state)
-            ActivityStatusLine(type: attributes.threadType, state: state)
+            ActivityStatusLine(state: state)
                 .padding(.leading, indent)
             if state.hasTasks {
                 ActivityTally(type: attributes.threadType, state: state)
@@ -49,8 +55,11 @@ enum ActivityMetrics {
     static let lineHeight: CGFloat = 18
     /// The compact trailing clock's room: `1:02:33` fits, shrinking a little before it would clip.
     static let compactClockWidth: CGFloat = 60
-    /// The status mark's frame.
-    static let markWidth: CGFloat = 14
+    /// The status mark's frame, the desktop's 14 pt column.
+    static let markWidth: CGFloat = Layout.markWidth
+    /// A glyph in the island's compact and minimal regions: the row glyph's 16 pt, fixed, since those
+    /// regions do not grow with the text and an image past their size can stop the activity starting.
+    static let islandGlyph: CGFloat = GlyphMetrics.row
     /// A group card's rows: three fit the lock screen's 160 pt; past three, two and "and N more".
     static let cardRows = 3
     /// The expanded island's rows.
@@ -61,43 +70,44 @@ enum ActivityMetrics {
 struct ActivityTitleRow: View {
     let attributes: ThreadActivityAttributes
     let state: ThreadActivityAttributes.ContentState
+    @Environment(\.activityPlace) private var place
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            TypeGlyph(type: attributes.threadType, weight: .semibold)
+            ActivityTypeGlyph(type: attributes.threadType)
             Text(state.title ?? attributes.title)
                 .font(.subheadline.weight(.semibold))
                 .lineLimit(1)
             Spacer(minLength: 8)
             ActivityElapsedText(state: state)
                 .font(.footnote)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(place.secondary)
         }
     }
 }
 
 /// The status mark and one line beside it. Working: the task alone (the
 /// spinner already says working, and the desktop row never spells it).
-/// Paused and waiting: the word, colored, then the task or the reason.
-/// Finished, failed and stopped: the word alone. One line, never taller.
+/// Paused and waiting: the word in the mark's ink, then the task or the
+/// reason. Finished, failed and stopped: the word alone. One line, never taller.
 struct ActivityStatusLine: View {
-    let type: ThreadType
     let state: ThreadActivityAttributes.ContentState
+    @Environment(\.activityPlace) private var place
 
     var body: some View {
         HStack(spacing: 6) {
-            PhaseMark(phase: state.phase, type: type)
+            PhaseMark(phase: state.phase)
             if state.phase != .working {
                 Text(state.phase.word)
                     .font(.footnote.weight(.medium))
-                    .foregroundStyle(state.phase.wordStyle)
+                    .foregroundStyle(place.ink(state.phase))
                     .lineLimit(1)
                     .contentTransition(.opacity)
             }
             if let line = state.line {
                 Text(line)
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(place.secondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .contentTransition(.opacity)
@@ -114,14 +124,15 @@ struct ActivityStatusLine: View {
 struct ActivityTally: View {
     let type: ThreadType
     let state: ThreadActivityAttributes.ContentState
+    @Environment(\.activityPlace) private var place
 
     var body: some View {
         HStack(spacing: 8) {
-            TallyBar(fraction: state.fraction, tint: state.phase.tallyTint(for: type))
+            TallyBar(fraction: state.fraction, fill: place.tally(state.phase, type: type), track: place.track)
             Text(state.tally ?? "")
                 .font(.caption2)
                 .monospacedDigit()
-                .foregroundStyle(state.phase == .finished && state.allDone ? AnyShapeStyle(Tint.success) : AnyShapeStyle(.secondary))
+                .foregroundStyle(state.phase == .finished && state.allDone ? AnyShapeStyle(place.success) : place.secondary)
                 .contentTransition(.numericText())
         }
         .accessibilityElement(children: .ignore)
@@ -131,14 +142,15 @@ struct ActivityTally: View {
 
 struct TallyBar: View {
     let fraction: Double
-    let tint: Color
+    let fill: AnyShapeStyle
+    let track: AnyShapeStyle
 
     var body: some View {
         GeometryReader { geometry in
             ZStack(alignment: .leading) {
-                Capsule().fill(.quaternary)
+                Capsule().fill(track)
                 Capsule()
-                    .fill(tint)
+                    .fill(fill)
                     .frame(width: max(ActivityMetrics.barHeight, geometry.size.width * fraction))
             }
         }
@@ -146,35 +158,57 @@ struct TallyBar: View {
     }
 }
 
-/// The desktop StatusDot's marks: a spinner while working, the pause mark,
-/// a colored dot for waiting, failed and done, and the still square for a
-/// thread whose harness is gone.
+/// The desktop's status table (Design/StatusDot.swift) in the activity:
+/// the system's spinner in the primary ink while working; needs you in
+/// warning; failed in destructive; paused and stopped quiet in the secondary
+/// ink; done the check in success, since a settled activity still shows how
+/// it ended. Each a template asset in a 14 pt frame.
 struct PhaseMark: View {
     let phase: ThreadActivityAttributes.Phase
-    let type: ThreadType
+    @Environment(\.activityPlace) private var place
 
     var body: some View {
         ZStack {
-            switch phase {
-            case .working:
+            if let icon = phase.icon {
+                Image(icon: icon)
+                    .resizable()
+                    .scaledToFit()
+                    .foregroundStyle(place.ink(phase))
+            } else {
                 ProgressView()
                     .controlSize(.mini)
-                    .tint(type.tint)
-            case .paused:
-                Image(systemName: "pause.fill")
-                    .font(.caption2)
-                    .foregroundStyle(Tint.warning)
-            case .waiting, .finished, .failed:
-                Circle()
-                    .fill(phase.dotTint(for: type))
-                    .frame(width: 7, height: 7)
-            case .stopped:
-                RoundedRectangle(cornerRadius: 1, style: .continuous)
-                    .fill(Tint.quiet)
-                    .frame(width: 6, height: 6)
+                    .tint(place.primary)
             }
         }
         .frame(width: ActivityMetrics.markWidth, height: ActivityMetrics.markWidth)
+    }
+}
+
+/// A thread's type glyph in its type's tint, in the 20 pt glyph column,
+/// scaling with the title beside it (the app's `TypeGlyph`, in the place's tint).
+struct ActivityTypeGlyph: View {
+    let type: ThreadType
+    @Environment(\.activityPlace) private var place
+    @ScaledMetric(relativeTo: .subheadline) private var width = Layout.glyphWidth
+
+    var body: some View {
+        Glyph(type.icon)
+            .foregroundStyle(place.tint(type))
+            .frame(width: width)
+            .accessibilityLabel(type.label)
+    }
+}
+
+/// A glyph at a fixed size, for the island's compact and minimal regions.
+struct ActivityGlyph: View {
+    let icon: Icon
+    var side: CGFloat = ActivityMetrics.islandGlyph
+
+    var body: some View {
+        Image(icon: icon)
+            .resizable()
+            .scaledToFit()
+            .frame(width: side, height: side)
     }
 }
 
@@ -200,24 +234,28 @@ struct ActivityElapsedText: View {
 struct ActivityCompactLeading: View {
     let type: ThreadType
     let state: ThreadActivityAttributes.ContentState
+    @Environment(\.activityPlace) private var place
 
     var body: some View {
         if state.phase.isSettled {
-            PhaseMark(phase: state.phase, type: type)
+            PhaseMark(phase: state.phase)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(state.phase.word)
         } else {
-            TypeGlyph(type: type, weight: .semibold)
+            ActivityGlyph(icon: type.icon)
+                .foregroundStyle(place.tint(type))
+                .accessibilityLabel(type.label)
         }
     }
 }
 
 /// Compact trailing: the tally when the thread has a list, else the clock,
 /// bounded so an hour-long thread's `1:02:33` shrinks instead of clipping;
-/// the phase colors it once the thread stops working.
+/// the phase inks it once the thread stops working.
 struct ActivityCompactTrailing: View {
     let type: ThreadType
     let state: ThreadActivityAttributes.ContentState
+    @Environment(\.activityPlace) private var place
 
     var body: some View {
         Group {
@@ -232,27 +270,25 @@ struct ActivityCompactTrailing: View {
         }
         .font(.caption2.weight(.medium))
         .monospacedDigit()
-        .foregroundStyle(state.phase.wordStyle)
+        .foregroundStyle(place.ink(state.phase))
         .lineLimit(1)
     }
 }
 
-/// Minimal: the status dot, in the type's tint while it works; the still
-/// square for a stopped thread.
+/// Minimal: the type glyph in its tint while the thread works, else the mark
+/// of its state.
 struct ActivityMinimal: View {
     let type: ThreadType
     let state: ThreadActivityAttributes.ContentState
+    @Environment(\.activityPlace) private var place
 
     var body: some View {
         Group {
-            if state.phase == .stopped {
-                RoundedRectangle(cornerRadius: 1, style: .continuous)
-                    .fill(Tint.quiet)
-                    .frame(width: 6, height: 6)
+            if state.phase == .working {
+                ActivityGlyph(icon: type.icon)
+                    .foregroundStyle(place.tint(type))
             } else {
-                Circle()
-                    .fill(state.phase.dotTint(for: type))
-                    .frame(width: 8, height: 8)
+                PhaseMark(phase: state.phase)
             }
         }
         .accessibilityElement(children: .ignore)
@@ -267,7 +303,7 @@ struct ActivityExpandedBottom: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            ActivityStatusLine(type: type, state: state)
+            ActivityStatusLine(state: state)
             if state.hasTasks { ActivityTally(type: type, state: state) }
         }
         .padding(.horizontal, 4)
@@ -303,6 +339,7 @@ struct ThreadActivityLockScreen: View {
 struct ThreadActivityGroupCard: View {
     let attributes: ThreadActivityAttributes
     let state: ThreadActivityAttributes.ContentState
+    @Environment(\.activityPlace) private var place
     @ScaledMetric(relativeTo: .subheadline) private var indent = ActivityMetrics.indent
 
     var body: some View {
@@ -320,7 +357,7 @@ struct ThreadActivityGroupCard: View {
             if total > shown.count {
                 Text(ThreadActivityText.more(total - shown.count))
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(place.secondary)
                     .padding(.leading, indent)
                     .contentTransition(.numericText())
             }
@@ -328,7 +365,7 @@ struct ThreadActivityGroupCard: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
         .activityBackgroundTint(nil)
-        .activitySystemActionForegroundColor(state.groupTint)
+        .activitySystemActionForegroundColor(state.groupTint(place))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(ThreadActivityText.groupLabel(state.counts, total: total, host: attributes.host))
     }
@@ -339,20 +376,21 @@ struct ActivityGroupCardRow: View {
     let row: ThreadActivityRow
     let state: ThreadActivityAttributes.ContentState
     let indent: CGFloat
+    @Environment(\.activityPlace) private var place
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                TypeGlyph(type: row.threadType, weight: .semibold)
+                ActivityTypeGlyph(type: row.threadType)
                 Text(row.title ?? "")
                     .font(.footnote.weight(.semibold))
                     .lineLimit(1)
                 Spacer(minLength: 8)
                 ActivityElapsedText(state: state)
                     .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(place.secondary)
             }
-            ActivityStatusLine(type: row.threadType, state: state)
+            ActivityStatusLine(state: state)
                 .padding(.leading, indent)
         }
         .accessibilityElement(children: .combine)
@@ -369,13 +407,13 @@ struct ActivityGroupLeading: View {
         let counts = state.counts
         HStack(spacing: 4) {
             if counts.working > 0 {
-                PhaseMark(phase: .working, type: state.leadType)
+                PhaseMark(phase: .working)
                 Text("\(counts.working)")
             } else if counts.paused > 0 {
-                PhaseMark(phase: .paused, type: state.leadType)
+                PhaseMark(phase: .paused)
                 Text("\(counts.paused)")
             } else {
-                PhaseMark(phase: state.phase, type: state.leadType)
+                PhaseMark(phase: state.phase)
             }
         }
         .font(.caption2.weight(.semibold))
@@ -386,29 +424,30 @@ struct ActivityGroupLeading: View {
     }
 }
 
-/// Compact trailing for a group: how many threads need the person, in the
-/// needs-you color with the raised hand, whenever one does; otherwise the
+/// Compact trailing for a group: how many threads need the person, the
+/// needs-you mark and the count in warning, whenever one does; otherwise the
 /// longest-running thread's clock.
 struct ActivityGroupTrailing: View {
     let state: ThreadActivityAttributes.ContentState
+    @Environment(\.activityPlace) private var place
 
     var body: some View {
         let waiting = state.counts.waiting
         Group {
             if waiting > 0 {
                 HStack(spacing: 3) {
-                    Image(systemName: "hand.raised.fill")
+                    ActivityGlyph(icon: .tcStatusNeedsYou, side: ActivityMetrics.markWidth)
                     Text("\(waiting)")
                         .contentTransition(.numericText())
                 }
-                .foregroundStyle(Tint.warning)
+                .foregroundStyle(place.warning)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(waiting) \(waiting == 1 ? "needs" : "need") you")
             } else {
                 ActivityElapsedText(state: state.longestRunning)
                     .frame(maxWidth: ActivityMetrics.compactClockWidth)
                     .minimumScaleFactor(0.8)
-                    .foregroundStyle(state.phase.wordStyle)
+                    .foregroundStyle(place.ink(state.phase))
             }
         }
         .font(.caption2.weight(.medium))
@@ -417,27 +456,27 @@ struct ActivityGroupTrailing: View {
     }
 }
 
-/// Minimal for a group: the raised hand while anyone needs the person, else
-/// the count of threads at work in the lead thread's tint; once nothing
-/// runs, the final state's mark.
+/// Minimal for a group: the needs-you mark while anyone needs the person,
+/// else the count of threads at work in the lead thread's tint (quiet when
+/// all of them are held); once nothing runs, the final state's mark.
 struct ActivityGroupMinimal: View {
     let state: ThreadActivityAttributes.ContentState
+    @Environment(\.activityPlace) private var place
 
     var body: some View {
         let counts = state.counts
         Group {
             if counts.waiting > 0 {
-                Image(systemName: "hand.raised.fill")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(Tint.warning)
+                ActivityGlyph(icon: .tcStatusNeedsYou)
+                    .foregroundStyle(place.warning)
             } else if state.phase.isLive {
                 Text("\(counts.working + counts.paused)")
                     .font(.caption.weight(.semibold))
                     .monospacedDigit()
-                    .foregroundStyle(counts.working > 0 ? state.leadType.tint : Tint.warning)
+                    .foregroundStyle(counts.working > 0 ? AnyShapeStyle(place.tint(state.leadType)) : place.secondary)
                     .contentTransition(.numericText())
             } else {
-                PhaseMark(phase: state.phase, type: state.leadType)
+                PhaseMark(phase: state.phase)
             }
         }
         .accessibilityElement(children: .ignore)
@@ -467,6 +506,7 @@ struct ActivityGroupHeadline: View {
 struct ActivityGroupExpandedBottom: View {
     let attributes: ThreadActivityAttributes
     let state: ThreadActivityAttributes.ContentState
+    @Environment(\.activityPlace) private var place
 
     var body: some View {
         let rows = state.threads ?? []
@@ -483,7 +523,7 @@ struct ActivityGroupExpandedBottom: View {
             if total > shown.count {
                 Text(ThreadActivityText.more(total - shown.count))
                     .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(place.secondary)
                     .padding(.leading, ActivityMetrics.markWidth + 6)
             }
         }
@@ -494,10 +534,11 @@ struct ActivityGroupExpandedBottom: View {
 
 struct ActivityGroupIslandRow: View {
     let row: ThreadActivityRow
+    @Environment(\.activityPlace) private var place
 
     var body: some View {
         HStack(spacing: 6) {
-            PhaseMark(phase: row.phase, type: row.threadType)
+            PhaseMark(phase: row.phase)
             Text(row.title ?? "")
                 .font(.footnote.weight(.semibold))
                 .lineLimit(1)
@@ -506,7 +547,7 @@ struct ActivityGroupIslandRow: View {
             if let detail = ThreadActivityText.rowDetail(phase: row.phase, task: row.task, reason: row.reason) {
                 Text(detail)
                     .font(.caption)
-                    .foregroundStyle(row.phase == .working ? AnyShapeStyle(.secondary) : row.phase.wordStyle)
+                    .foregroundStyle(place.ink(row.phase))
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .contentTransition(.opacity)
@@ -529,8 +570,8 @@ extension ThreadActivityAttributes.ContentState {
         return (rows.first(where: { $0.phase == .working }) ?? rows.first)?.threadType ?? .chat
     }
 
-    /// The keyline and the system action color: needs-you while anyone waits, else the lead thread's type.
-    var groupTint: Color { counts.waiting > 0 ? Tint.warning : leadType.tint }
+    /// The keyline and the system action color: warning while anyone waits, else the lead thread's type, in the place's inks.
+    func groupTint(_ place: ActivityPlace) -> Color { counts.waiting > 0 ? place.warning : place.tint(leadType) }
 
     /// The longest-running thread's clock as a state ActivityElapsedText reads.
     var longestRunning: Self {
@@ -540,38 +581,98 @@ extension ThreadActivityAttributes.ContentState {
     }
 }
 
-// MARK: - colors
+// MARK: - marks and inks
 
 extension ThreadActivityAttributes.Phase {
-    /// The status word's style: secondary while working or stopped, colored where the phase carries meaning.
-    var wordStyle: AnyShapeStyle {
+    /// The desktop's drawing for the phase's mark; nil while working, which is the spinner.
+    var icon: Icon? {
         switch self {
-        case .working, .stopped: AnyShapeStyle(.secondary)
-        case .paused, .waiting: AnyShapeStyle(Tint.warning)
-        case .finished: AnyShapeStyle(Tint.success)
-        case .failed: AnyShapeStyle(Tint.destructive)
+        case .working: nil
+        case .paused: .pause
+        case .waiting: .tcStatusNeedsYou
+        case .finished: .checkmarkCircle
+        case .failed: .exclamationmarkCircle
+        case .stopped: .square
+        }
+    }
+}
+
+/// Where a view of the activity draws. The lock screen keeps the system's
+/// material and its hierarchical inks, which the system dims for Always-On;
+/// the island is always on black, so it takes the dark tokens in either theme.
+/// The island's regions set it with `islandLook()`.
+enum ActivityPlace: Sendable {
+    case lockScreen
+    case island
+
+    /// Text that matters, and the working spinner.
+    var primary: AnyShapeStyle { self == .island ? AnyShapeStyle(IslandInk.foreground) : AnyShapeStyle(.primary) }
+    /// Text that supports it, the clock, and the quiet marks.
+    var secondary: AnyShapeStyle { self == .island ? AnyShapeStyle(IslandInk.muted) : AnyShapeStyle(.secondary) }
+    /// The tally's track.
+    var track: AnyShapeStyle { self == .island ? AnyShapeStyle(IslandInk.track) : AnyShapeStyle(.quaternary) }
+    var warning: Color { self == .island ? IslandInk.warning : Tint.warning }
+    var destructive: Color { self == .island ? IslandInk.destructive : Tint.destructive }
+    var success: Color { self == .island ? IslandInk.success : Tint.success }
+
+    /// A thread type's tint.
+    func tint(_ type: ThreadType) -> Color { self == .island ? IslandInk.tint(type) : type.tint }
+
+    /// A phase's mark and word: needs you in warning, failed in destructive,
+    /// done in success; working, paused and stopped quiet in the secondary ink.
+    func ink(_ phase: ThreadActivityAttributes.Phase) -> AnyShapeStyle {
+        switch phase {
+        case .working, .paused, .stopped: secondary
+        case .waiting: AnyShapeStyle(warning)
+        case .finished: AnyShapeStyle(success)
+        case .failed: AnyShapeStyle(destructive)
         }
     }
 
-    /// The dot's color: the thread's type while it works, warning while it waits or pauses, destructive failed, success done, secondary stopped.
-    func dotTint(for type: ThreadType) -> Color {
-        switch self {
-        case .working: type.tint
-        case .paused, .waiting: Tint.warning
-        case .finished: Tint.success
-        case .failed: Tint.destructive
-        case .stopped: Tint.quiet
+    /// The tally bar's fill: the type's tint while the thread is live and not held, the phase's ink otherwise.
+    func tally(_ phase: ThreadActivityAttributes.Phase, type: ThreadType) -> AnyShapeStyle {
+        switch phase {
+        case .working, .waiting: AnyShapeStyle(tint(type))
+        case .paused, .finished, .failed, .stopped: ink(phase)
+        }
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var activityPlace: ActivityPlace = .lockScreen
+}
+
+extension View {
+    /// An island region's content: the island's place and its foreground ink.
+    func islandLook() -> some View {
+        environment(\.activityPlace, .island)
+            .foregroundStyle(IslandInk.foreground)
+    }
+}
+
+/// The dark tokens, outright: the island ignores the theme.
+enum IslandInk {
+    static let foreground = dark(TokenValues.foreground)
+    static let muted = dark(TokenValues.mutedForeground)
+    /// The tally's track, the desktop's `muted` ground.
+    static let track = dark(TokenValues.muted)
+    static let warning = dark(TokenValues.warning)
+    static let destructive = dark(TokenValues.destructive)
+    static let success = dark(TokenValues.success)
+
+    /// A thread type's tint in the dark theme (Glyphs.swift `ThreadType.tint`).
+    static func tint(_ type: ThreadType) -> Color {
+        switch type {
+        case .chat: dark(TokenValues.typeChat)
+        case .planning, .projectPlan: dark(TokenValues.typePlanning)
+        case .implementation: dark(TokenValues.typeImplementation)
+        case .orchestration: dark(TokenValues.typeOrchestration)
+        case .research: dark(TokenValues.typeResearch)
+        case .unknown: muted
         }
     }
 
-    /// The tally bar's fill: the type's tint while live, the outcome's once settled.
-    func tallyTint(for type: ThreadType) -> Color {
-        switch self {
-        case .working, .waiting: type.tint
-        case .paused: Tint.warning
-        case .finished: Tint.success
-        case .failed: Tint.destructive
-        case .stopped: Tint.quiet
-        }
+    private static func dark(_ token: TokenValue) -> Color {
+        Color(uiColor: UIColor(token.dark))
     }
 }

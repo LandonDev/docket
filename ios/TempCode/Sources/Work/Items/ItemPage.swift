@@ -43,7 +43,7 @@ struct ItemPage: View {
         VStack(spacing: 0) {
             if let item {
                 header(item)
-                Divider()
+                Hairline()
                 ReaderFrame(client: client, item: item, commands: commands, file: $file, sheet: $sheet) {
                     // A key that may only read has no Ask: the host would refuse its words.
                     ItemBodyView(client: client, item: item, ask: client.work.may(.sessionSend) ? { asking = $0 } : nil)
@@ -52,7 +52,7 @@ struct ItemPage: View {
                 }
                 .environment(commands)
             } else {
-                ContentUnavailableView("Nothing Open", systemImage: "rectangle.on.rectangle")
+                EmptyState("Nothing Open", icon: .rectangleOnRectangle)
             }
         }
         .sheet(item: $asking) { chip in
@@ -106,14 +106,14 @@ struct ItemPage: View {
                     // The thread's tab order, the desktop's tab row (`work.canvas.reorder`): the shown item moves.
                     if client.work.may(.canvasReorder) {
                         Section {
-                            Button("Move Up", systemImage: "arrow.up") { move(item, by: -1) }
+                            Button("Move Up", icon: .arrowUp) { move(item, by: -1) }
                                 .disabled(items.first?.id == item.id)
-                            Button("Move Down", systemImage: "arrow.down") { move(item, by: 1) }
+                            Button("Move Down", icon: .arrowDown) { move(item, by: 1) }
                                 .disabled(items.last?.id == item.id)
                         }
                     }
                 } label: {
-                    Image(systemName: "square.on.square")
+                    Glyph(.squareOnSquare)
                         .frame(minWidth: Layout.hitTarget, minHeight: Layout.hitTarget)
                 }
                 .accessibilityLabel("Switch item, \(items.count) open")
@@ -128,7 +128,7 @@ struct ItemPage: View {
                     // The reader page's own rows (Work/Reader): one menu for a file wherever it shows.
                     ReaderMoreRows(verbs: ReaderVerbs.of(item, facts(item))) { run($0, on: item) }
                 } label: {
-                    Image(systemName: GlassMetrics.moreSymbol)
+                    Glyph(GlassMetrics.moreIcon)
                         .frame(minWidth: Layout.hitTarget, minHeight: Layout.hitTarget)
                 }
                 .accessibilityLabel("More")
@@ -227,7 +227,7 @@ struct ItemBodyView: View {
         case .mail(let draftId):
             MailItemView(client: client, item: item, draftId: draftId)
         case .unavailable(let words):
-            ContentUnavailableView(item.title, systemImage: "desktopcomputer", description: Text(words))
+            EmptyState(item.title, icon: .desktopcomputer, detail: words)
         }
     }
 }
@@ -255,23 +255,28 @@ struct AskSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    ItemChip(chip: chip)
-                        .listRowSeparator(.hidden)
-                    if let quote = chip.quote, !quote.isEmpty {
-                        Text(quote).textStep(.meta).foregroundStyle(.secondary).lineLimit(4)
-                    }
-                    TextField("Ask about it", text: $text, axis: .vertical)
-                        .lineLimit(2...10)
-                        .focused($focused)
-                        .accessibilityIdentifier("ask-text")
-                } footer: {
-                    if let error { Text(error).foregroundStyle(Tint.destructiveText) }
+            List {
+                ItemChip(chip: chip)
+                    .padding(.top, Layout.headingBelow)
+                    .tcRow()
+                if let quote = chip.quote, !quote.isEmpty {
+                    Text(quote).textStep(.meta).lineLimit(4).tcRow()
+                }
+                TextField("Ask about it", text: $text, axis: .vertical)
+                    .lineLimit(2...10)
+                    .focused($focused)
+                    .padding(.vertical, Layout.rowVertical)
+                    .tcField()
+                    .accessibilityIdentifier("ask-text")
+                    .padding(.vertical, Layout.rowVertical)
+                    .tcRow()
+                if let error {
+                    Text(error).textStep(.meta, tint: Tint.destructiveText).tcRow()
                 }
             }
+            .tcList()
             .navigationTitle("Ask")
-            .navigationBarTitleDisplayMode(.inline)
+            .tcTitle("Ask")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
@@ -350,12 +355,8 @@ struct ItemLoad<Value, Content: View>: View {
                     round += 1
                 }
             } else if let error {
-                ContentUnavailableView {
-                    Label("Can’t Open This", systemImage: "exclamationmark.triangle")
-                } description: {
-                    Text(error)
-                } actions: {
-                    Button("Try Again") { self.error = nil; round += 1 }
+                EmptyState("Can’t Open This", icon: .exclamationmarkTriangle, detail: error) {
+                    Button("Try Again") { self.error = nil; round += 1 }.tcButton(.secondary, size: .small)
                 }
             } else if let loading {
                 loading()

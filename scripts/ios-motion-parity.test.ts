@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { DUR, EASE_DRAWER, EASE_EXIT, EASE_IN_OUT, EASE_OUT, EASE_SWAP, FOLD_HOLD_MS, MARK, REVEAL, SHIMMER, SPINNER_TURN, SPRING_GLIDE, SPRING_LAYOUT, springEasing } from "../src/renderer/src/lib/ease";
+import { BONES, DUR, EASE_DRAWER, EASE_EXIT, EASE_IN_OUT, EASE_OUT, EASE_SWAP, FOLD_HOLD_MS, MARK, REVEAL, SHIMMER, SPINNER_TURN, SPRING_GLIDE, SPRING_LAYOUT, springEasing } from "../src/renderer/src/lib/ease";
 import { WORD_HOLD_MS } from "../src/renderer/src/lib/heldWord";
 import { COPIED_MS } from "../src/renderer/src/lib/clipboard";
 import { STALE_WATCH_MS } from "../src/shared/watch";
@@ -104,5 +104,14 @@ describe("the phone's motion values", () => {
     expect([offsetOf(left, 1), offsetOf(left, 2)]).toEqual([phone.markGather, phone.markPart]);
     expect([offsetOf(right, 1), offsetOf(right, 2)]).toEqual([phone.markLagGather, phone.markLagPart]);
     expect(phone.spinnerTurn).toBe(Number(SPINNER_TURN.timing.duration) / 1000);
+  });
+
+  it("take the bones' times: the hold, the spread, the sweep's cap, and Skullet's slow sweep", () => {
+    expect(phone.bonesHold).toBe(BONES.holdMs / 1000);
+    expect(phone.bonesSpread).toBe(BONES.spreadMs / 1000);
+    expect(phone.bonesSweepCap).toBe(BONES.sweepCapMs / 1000);
+    // components/bones.css asks Skullet's `slow` shimmer, a 4000 ms sweep (skullet's own table, not exported).
+    expect(readFileSync(resolve(ROOT, "src/renderer/src/components/bones.css"), "utf8")).toMatch(/--skullet-speed:\s*slow/);
+    expect(phone.bonesSweep).toBe(4);
   });
 });

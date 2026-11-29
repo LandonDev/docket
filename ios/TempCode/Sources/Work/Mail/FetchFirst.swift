@@ -22,12 +22,9 @@ struct FetchFirst<Content: View>: View {
             case .ready:
                 content()
             case .failed(let words):
-                ContentUnavailableView {
-                    Label(ReaderVerbs.title(of: item), systemImage: "exclamationmark.triangle")
-                } description: {
-                    Text(words)
-                } actions: {
+                EmptyState(ReaderVerbs.title(of: item), icon: .exclamationmarkTriangle, detail: words) {
                     Button("Try Again") { Task { await fetch() } }
+                        .tcButton(.secondary, size: .small)
                 }
             }
         }

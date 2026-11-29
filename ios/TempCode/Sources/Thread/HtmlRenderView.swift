@@ -9,7 +9,7 @@ import WebKit
 /// the host measured it (then as the page reports itself). It does not take
 /// touches: the transcript scrolls over it and a tap pushes the page full
 /// screen, where it scrolls, its links open in Safari and Share hands out
-/// the file. A shimmer of the final height holds the place while it loads.
+/// the file. A bone of the final height holds the place while it loads.
 struct HtmlRenderRow: View {
     let render: HtmlRender
     let client: EnvironmentClient
@@ -33,11 +33,11 @@ struct HtmlRenderRow: View {
     var body: some View {
         NavigationLink(value: HtmlRenderRoute(render: render)) {
             if failed {
-                QuietLine(symbol: "exclamationmark.triangle", text: "Couldn't load \(render.title)")
+                QuietLine(icon: .exclamationmarkTriangle, text: "Couldn't load \(render.title)")
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 ZStack(alignment: .top) {
-                    if !painted { Shimmer(height: height) }
+                    if !painted { Bones.block(height: height) }
                     if let html {
                         PageWebView(html: html, render: render, theme: .phone(scheme), interactive: false, onPainted: {
                             withAnimation(Motion.crossFade) { painted = true }
@@ -92,10 +92,9 @@ struct HtmlRenderScreen: View {
                 .ignoresSafeArea(edges: .bottom)
             }
             if failed {
-                ContentUnavailableView {
-                    Label("Couldn't load the page", systemImage: "exclamationmark.triangle")
-                } actions: {
+                EmptyState("Couldn't load the page", icon: .exclamationmarkTriangle) {
                     Button("Try Again") { Task { await load() } }
+                        .tcButton(.secondary, size: .small)
                 }
             } else if !painted {
                 ProgressView()
@@ -104,7 +103,7 @@ struct HtmlRenderScreen: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Surface.background)
         .navigationTitle(render.title)
-        .navigationBarTitleDisplayMode(.inline)
+        .tcTitle(render.title)
         .toolbar {
             if let file = html.flatMap({ HtmlPages.shared.file(for: render, html: $0) }) {
                 ToolbarItem(placement: .topBarTrailing) {

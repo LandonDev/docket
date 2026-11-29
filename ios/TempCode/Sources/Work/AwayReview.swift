@@ -32,7 +32,7 @@ struct AwayMenuItem: View {
                     Text(item.title)
                     if let tally = item.tally { Text(tally) }
                 } icon: {
-                    Image(systemName: Self.glyph(item.kind))
+                    Image(icon: Self.glyph(item.kind))
                 }
             }
             .disabled(!client.work.may(.awaySet))
@@ -42,11 +42,11 @@ struct AwayMenuItem: View {
 
     /// The kind's glyph, as the tab its threads live in draws it: Home's house for Code, Work's briefcase; the
     /// moon for an older host's one switch.
-    private static func glyph(_ kind: AwayKinds.Kind?) -> String {
+    private static func glyph(_ kind: AwayKinds.Kind?) -> Icon {
         switch kind {
-        case .code: "house"
-        case .work: "briefcase"
-        case nil: "moon"
+        case .code: .house
+        case .work: .briefcase
+        case nil: .moon
         }
     }
 }
@@ -89,8 +89,7 @@ struct AwayEndNote: View {
         let clients = model.registry.ordered
         if !AwayEnds.ended(clients).isEmpty {
             QuietNote(text: "Away ended. " + (OutboxModel.awayLine(AwayEnds.counts(clients)) ?? "Nothing waits for you."), action: ("Review", { reviewing = true }))
-                .listRowInsets(Layout.rowInsets)
-                .listRowSeparator(.hidden)
+                .tcRow()
                 .accessibilityIdentifier("away-ended")
                 .sheet(isPresented: $reviewing, onDismiss: { for client in clients { client.work.reviewedAway() } }) {
                     AwayReviewSheet()
@@ -129,17 +128,17 @@ struct AwayReviewSheet: View {
                 if let span = span(ends) {
                     Text(span)
                         .textStep(.meta)
-                        .listRowSeparator(.hidden)
-                        .listRowBackground(Color.clear)
+                        .padding(.vertical, Layout.rowVertical)
+                        .tcRow()
                 }
                 if !held.isEmpty {
-                    Section("Held") { ForEach(held) { heldRow($0) } }
+                    Section { ForEach(held) { heldRow($0) } } header: { SectionHeader("Held") }
                 }
                 if !failed.isEmpty {
-                    Section("Failed") { ForEach(failed) { heldRow($0) } }
+                    Section { ForEach(failed) { heldRow($0) } } header: { SectionHeader("Failed") }
                 }
                 if !decided.isEmpty {
-                    Section("Decided without you") {
+                    Section {
                         ForEach(decided, id: \.thread.sessionId) { row in
                             Button {
                                 dismiss()
@@ -157,15 +156,19 @@ struct AwayReviewSheet: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.pressable)
+                            .tcRow()
                         }
+                    } header: {
+                        SectionHeader("Decided without you")
                     }
                 }
                 if reading || !written.isEmpty || !unread.isEmpty {
-                    Section("Written on your files") {
+                    Section {
                         if reading {
                             ProgressView()
                                 .frame(maxWidth: .infinity, minHeight: Layout.rowHeight)
                                 .accessibilityLabel("Reading what was written")
+                                .tcRow()
                         }
                         ForEach(written, id: \.result.id) { row in
                             HStack(spacing: 12) {
@@ -182,35 +185,37 @@ struct AwayReviewSheet: View {
                                     Text("Undone").textStep(.stamp)
                                 } else if row.result.undo != nil {
                                     Button(row.result.undo?.label ?? "Undo") { Task { await undo(row) } }
-                                        .font(.footnote.weight(.medium))
-                                        .foregroundStyle(.tint)
-                                        .rowActionHit()
-                                        .buttonStyle(.pressable)
+                                        .tcButton(.secondary, size: .small)
                                         .disabled(undoing.contains(row.result.id))
                                 }
                             }
+                            .padding(.vertical, Layout.rowVertical)
                             .frame(minHeight: Layout.rowHeight)
+                            .tcRow(.ruled)
                         }
                         // A partial read says so, by host, in the house failed row: Try Again reads the hosts that
                         // did not answer, the row and its spinner staying until they do.
                         if !reading, let line = OutboxModel.unreadLine(unread.map { id in clients.first { $0.environment.id == id }?.environment.name ?? "A host" }) {
                             FailedRead(words: line, retry: { await reread(ends) }, identifier: "away-unread", insets: nil, tint: Tint.destructiveText)
                         }
+                    } header: {
+                        SectionHeader("Written on your files")
                     }
                 }
                 if !reading, unread.isEmpty, held.isEmpty, failed.isEmpty, decided.isEmpty, written.isEmpty {
                     Text("Nothing happened while you were away.")
                         .textStep(.meta)
-                        .listRowSeparator(.hidden)
+                        .padding(.vertical, Layout.rowVertical)
+                        .tcRow()
                 }
                 Section {
                 } footer: {
-                    Text("Away never sends a held item.")
+                    Text("Away never sends a held item.").textStep(.meta)
                 }
             }
-            .listStyle(.insetGrouped)
+            .tcList()
             .navigationTitle("While You Were Away")
-            .navigationBarTitleDisplayMode(.inline)
+            .tcTitle("While You Were Away")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
@@ -230,8 +235,7 @@ struct AwayReviewSheet: View {
             Task { await navigator.openHeld(.outboxItem(environmentId: entry.environmentId, ref: OutboxModel.key(entry.item.ref))) }
         } label: {
             HStack(spacing: Layout.rowGap) {
-                Image(systemName: WorkGlyph.of(entry.item.kind))
-                    .font(.footnote)
+                Glyph(WorkGlyph.icon(entry.item.kind))
                     .foregroundStyle(.secondary)
                     .frame(width: glyph)
                 Text(entry.item.summary)
@@ -246,6 +250,7 @@ struct AwayReviewSheet: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.pressable)
+        .tcRow()
     }
 
     /// "5:40 PM to 9:55 PM": the widest stretch any host was away.

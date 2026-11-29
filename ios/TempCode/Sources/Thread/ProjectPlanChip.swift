@@ -131,20 +131,19 @@ struct ProjectPlanChip: View {
         let label = Group {
             if inBar {
                 // A bar item with a symbol: the vertical rail leaves a title-only item out.
-                Label(text, systemImage: "flag.checkered")
+                Label(text, icon: .flagCheckered)
                     .numeric(done)
             } else {
                 HStack(spacing: 4) {
-                    Image(systemName: "flag.checkered")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(Tint.violet)
+                    Glyph(.flagCheckered, size: .small)
+                        .foregroundStyle(TypeTint.plan)
                     Text(text)
                         .textStep(.stamp)
                         .numeric(done)
                 }
                 .padding(.horizontal, 8)
                 .frame(height: height)
-                .background(Surface.fill, in: Capsule())
+                .background(Surface.muted, in: Capsule())
                 .frame(minHeight: Layout.rowHeight)
                 .contentShape(Rectangle())
             }
@@ -208,19 +207,19 @@ struct ProjectPlanChip: View {
         Button {
             start(.planning, state)
         } label: {
-            Label(ProjectPlan.planLabel(next: next?.index), systemImage: "map")
+            Label(ProjectPlan.planLabel(next: next?.index), icon: .map)
         }
         .disabled(locked || next == nil || plan == nil)
         Button {
             start(.orchestration, state)
         } label: {
-            Label(ProjectPlan.orchestrateLabel(next: next?.index), systemImage: "arrow.triangle.branch")
+            Label(ProjectPlan.orchestrateLabel(next: next?.index), icon: .arrowTriangleBranch)
         }
         .disabled(locked || next == nil || plan == nil)
         Button {
             revising = true
         } label: {
-            Label("Revise the plan", systemImage: "pencil")
+            Label("Revise the plan", icon: .pencil)
         }
         .disabled(locked || state.sessionId == nil)
         Button {
@@ -230,7 +229,7 @@ struct ProjectPlanChip: View {
                 failure = model.error
             }
         } label: {
-            Label(state.pinned ? "Stop keeping as the project's plan" : "Keep as the project's plan", systemImage: state.pinned ? "pin.slash" : "pin")
+            Label(state.pinned ? "Stop keeping as the project's plan" : "Keep as the project's plan", icon: state.pinned ? .pinSlash : .pin)
         }
         .disabled(locked)
     }
@@ -268,7 +267,7 @@ struct ProjectPlanMenuItem: View {
                     Text("Project Plan")
                     if state.pinned, total > 0 { Text("\(done) of \(total) milestones done") }
                 } icon: {
-                    Image(systemName: "flag.checkered")
+                    Image(icon: .flagCheckered)
                 }
             }
         }

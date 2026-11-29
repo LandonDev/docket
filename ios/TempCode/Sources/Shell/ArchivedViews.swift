@@ -18,21 +18,18 @@ struct ArchivedThreadsView: View {
                 }
             } header: {
                 if let project {
-                    ProjectHeaderRow(project: project)
-                        .padding(.horizontal, Layout.textEdge)
-                        .textCase(nil)
-                        .listRowInsets(EdgeInsets())
+                    ProjectSectionHeader(project: project)
                 }
             }
         }
-        .listStyle(.plain)
+        .tcList()
         .overlay {
             if threads.isEmpty {
-                ContentUnavailableView("No Archived Threads", systemImage: "archivebox")
+                EmptyState("No Archived Threads", icon: .archivebox)
             }
         }
         .navigationTitle("Archived")
-        .navigationBarTitleDisplayMode(.inline)
+        .tcTitle("Archived")
     }
 }
 
@@ -55,29 +52,25 @@ struct ArchivedProjectsView: View {
                             DimRow(group.archivedCount == 1 ? "1 archived" : "\(group.archivedCount) archived")
                         }
                         .buttonStyle(.pressable)
-                        .listRowInsets(Layout.rowInsets)
+                        .tcRow()
                     }
                     if group.threads.isEmpty, group.archivedCount == 0 {
                         DimRow("No threads")
-                            .listRowInsets(Layout.rowInsets)
-                            .listRowSeparator(.hidden)
+                            .tcRow()
                     }
                 } header: {
-                    ProjectHeaderRow(project: group.project)
-                        .padding(.horizontal, Layout.textEdge)
-                        .textCase(nil)
-                        .listRowInsets(EdgeInsets())
+                    ProjectSectionHeader(project: group.project)
                 }
             }
         }
-        .listStyle(.plain)
+        .tcList()
         .overlay {
             if groups.isEmpty {
-                ContentUnavailableView("No Archived Projects", systemImage: "archivebox")
+                EmptyState("No Archived Projects", icon: .archivebox)
             }
         }
         .navigationTitle("Archived projects")
-        .navigationBarTitleDisplayMode(.inline)
+        .tcTitle("Archived projects")
     }
 }
 
@@ -94,7 +87,7 @@ struct ThreadButton: View {
             ThreadRow(row: model)
         }
         .buttonStyle(.pressable)
-        .listRowInsets(Layout.rowInsets)
+        .tcRow()
         .modifier(RowActionsIfKnown(client: client, sessionId: sessionId))
     }
 }
@@ -110,5 +103,19 @@ private struct RowActionsIfKnown: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+/// A project over its threads in a plain list: the one heading the lists
+/// share, with the worktree mark and the branch it runs on.
+struct ProjectSectionHeader: View {
+    let project: ProjectMeta
+
+    var body: some View {
+        let branch = project.branch.flatMap { $0.isEmpty ? nil : $0 }
+        SectionHeader(project.name, branch: branch, worktree: project.mode == .worktree)
+            // One stop for VoiceOver, as the project's header row was: the name, the worktree mark and the branch.
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
     }
 }

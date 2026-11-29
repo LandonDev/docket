@@ -38,13 +38,6 @@ import Testing
         #expect(ShellPose.of(horizontal: nil, vertical: nil, size: .zero) == .stack(short: false))
     }
 
-    @Test func `titles are inline only on the short stack`() {
-        #expect(ShellPose.stack(short: true).titleDisplay == .inline)
-        #expect(ShellPose.stack(short: false).titleDisplay == .large)
-        #expect(ShellPose.split(sidebar: .tiled).titleDisplay == .large)
-        #expect(ShellPose.split(sidebar: .overlay).titleDisplay == .large)
-    }
-
     @Test func `isSplit, isStack and isOverlay`() {
         #expect(ShellPose.split(sidebar: .tiled).isSplit)
         #expect(!ShellPose.split(sidebar: .tiled).isStack)

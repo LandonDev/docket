@@ -12,7 +12,7 @@ struct NoteRow: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
-            MetaGlyph("note.text", label: "Note")
+            MetaGlyph(.noteText, label: "Note")
                 .frame(width: glyphWidth)
             VStack(alignment: .leading, spacing: 2) {
                 Text(note.title)

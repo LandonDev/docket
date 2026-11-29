@@ -40,10 +40,9 @@ struct MasterRowView: View {
         let tally = MasterBoard.tally(todos: todos, tasks: meta?.tasks)
         let dim = row.status == .queued || row.status == .idle || row.status == .stopped || row.status == .done
         let open = tasksOpen[row.key] ?? MasterBoard.tasksOpenByDefault(row.status)
-        let label = MasterRowLabel(row: row, what: what, agents: agents, agentsLinked: row.environmentId == nil || client != nil, agentsHost: client?.environment.id, extra: extra, tally: tally, foldable: foldable, open: open, dim: dim, live: live, hostName: hostName, reasoning: meta?.reasoning.rawValue ?? "", context1m: meta?.context1m ?? false) { toggle(open) }
+        let label = MasterRowLabel(row: row, what: what, agents: agents, agentsLinked: row.environmentId == nil || client != nil, agentsHost: client?.environment.id, extra: extra, tally: tally, foldable: foldable, open: open, dim: dim, offline: row.linkDown, live: live, hostName: hostName, reasoning: meta?.reasoning.rawValue ?? "", context1m: meta?.context1m ?? false) { toggle(open) }
 
         linked(label)
-            .opacity(row.linkDown ? 0.6 : 1)
             .modifier(RowActions(row: row, client: client))
             .onAppear {
                 guard let client, Fleet.loadsTranscript(status: row.status, fleetSize: fleetSize) else { return }
@@ -95,6 +94,8 @@ private struct MasterRowLabel: View {
     let foldable: Bool
     let open: Bool
     let dim: Bool
+    /// Its host's link is down: the title reads muted (text is never an opacity); the marks keep their state.
+    let offline: Bool
     let live: Bool
     let hostName: String?
     let reasoning: String
@@ -166,8 +167,7 @@ private struct MasterRowLabel: View {
 
     private var title: some View {
         Text(row.title.isEmpty ? "Untitled" : row.title)
-            .textStep(.title, weight: weight)
-            .foregroundStyle(dim ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
+            .textStep(.title, weight: weight, tint: dim || offline ? Ink.muted : Ink.foreground)
     }
 
     private var typeWord: some View {
@@ -214,7 +214,7 @@ private struct AgentLines: View {
                 Text(tail)
                     .textStep(.meta)
                     .monospacedDigit()
-                    .foregroundStyle(agents.moreWaiting > 0 ? AnyShapeStyle(Tint.warning) : AnyShapeStyle(.tertiary))
+                    .foregroundStyle(agents.moreWaiting > 0 ? Tint.warningText : Ink.muted)
                     .lineLimit(1)
                     .frame(minHeight: 24)
             }
@@ -246,10 +246,9 @@ private struct AgentLineLabel: View {
     var body: some View {
         HStack(spacing: 6) {
             AgentStatusMark(status: line.status)
-            MetaGlyph(line.agentType.symbol, label: line.agentType.label)
+            MetaGlyph(line.agentType.icon, label: line.agentType.label)
             Text(line.title.isEmpty ? "Subagent" : line.title)
                 .textStep(.meta)
-                .foregroundStyle(.secondary)
                 .lineLimit(1)
             if let what = line.what, !what.text.isEmpty {
                 // The state's word medium in its tone, its detail regular after it.
@@ -260,7 +259,6 @@ private struct AgentLineLabel: View {
                 if let detail = what.detail {
                     Text(detail)
                         .textStep(.meta)
-                        .foregroundStyle(.tertiary)
                         .lineLimit(1)
                 }
             }
@@ -271,11 +269,11 @@ private struct AgentLineLabel: View {
         .contentShape(Rectangle())
     }
 
-    private func tone(_ tone: Fleet.Tone) -> AnyShapeStyle {
+    private func tone(_ tone: Fleet.Tone) -> Color {
         switch tone {
-        case .warning: AnyShapeStyle(Tint.warning)
-        case .danger: AnyShapeStyle(Tint.destructive)
-        case .muted: AnyShapeStyle(.tertiary)
+        case .warning: Tint.warningText
+        case .danger: Tint.destructiveText
+        case .muted: Ink.muted
         }
     }
 }
@@ -292,9 +290,8 @@ private struct TallyButton: View {
             HStack(spacing: 4) {
                 CountText(tally.text, step: .stamp)
                 if foldable {
-                    Image(systemName: "chevron.right")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.tertiary)
+                    Glyph(.chevronRight, size: .small)
+                        .foregroundStyle(Ink.muted)
                         .rotationEffect(.degrees(open ? 90 : 0))
                         .animation(Motion.crossFade, value: open)
                 }
@@ -309,9 +306,9 @@ private struct TallyButton: View {
     }
 }
 
-/// An implementation's tasks under its row: done ones quiet with a check,
-/// the one in progress with the spinner while the thread works, the rest
-/// with an open ring.
+/// An implementation's tasks under its row: done ones faint with a check,
+/// the one in progress with the spinner in `foreground` while the thread
+/// works, the rest muted with an open ring (the desktop's task marks).
 private struct TaskList: View {
     let todos: [TodoItem]
     let dim: Bool
@@ -336,24 +333,27 @@ private struct TaskList: View {
     private func mark(_ todo: TodoItem) -> some View {
         switch todo.status {
         case .completed:
-            Image(systemName: "checkmark")
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(.tertiary)
+            Image(icon: .checkmark)
+                .resizable()
+                .scaledToFit()
+                .foregroundStyle(Ink.faint)
         case .inProgress where !dim:
             ProgressView()
                 .controlSize(.mini)
+                .tint(Ink.foreground)
         default:
-            Circle()
-                .strokeBorder(.tertiary, lineWidth: 1.5)
-                .frame(width: 9, height: 9)
+            Image(icon: .circle)
+                .resizable()
+                .scaledToFit()
+                .foregroundStyle(Ink.muted)
         }
     }
 
-    private func style(_ todo: TodoItem) -> AnyShapeStyle {
+    private func style(_ todo: TodoItem) -> Color {
         switch todo.status {
-        case .completed: AnyShapeStyle(.tertiary)
-        case .inProgress where !dim: AnyShapeStyle(.primary)
-        default: AnyShapeStyle(.secondary)
+        case .completed: Ink.faint
+        case .inProgress where !dim: Ink.foreground
+        default: Ink.muted
         }
     }
 }
@@ -371,19 +371,19 @@ private struct RowActions: ViewModifier {
             content
                 .threadRowActions(client: client, meta: meta) {
                     if meta.status == .queued {
-                        Button { act { try await client.start(meta.id) } } label: { Label("Start now", systemImage: "play") }
+                        Button { act { try await client.start(meta.id) } } label: { Label("Start now", icon: .play) }
                             .disabled(block != nil)
-                        Button { act { try await client.setArchived(meta.id, true) } } label: { Label("Remove from queue", systemImage: "xmark") }
+                        Button { act { try await client.setArchived(meta.id, true) } } label: { Label("Remove from queue", icon: .xmark) }
                             .disabled(block != nil)
                     } else {
                         if ThreadBatch.hasRunningTurn(meta) {
-                            Button { act { _ = try await client.sessionBatch(.pause, ids: [meta.id]) } } label: { Label("Pause", systemImage: "pause") }
+                            Button { act { _ = try await client.sessionBatch(.pause, ids: [meta.id]) } } label: { Label("Pause", icon: .pause) }
                                 .disabled(block != nil)
-                            Button { act { try await client.stop(meta.id) } } label: { Label("Stop", systemImage: "stop") }
+                            Button { act { try await client.stop(meta.id) } } label: { Label("Stop", icon: .stop) }
                                 .disabled(block != nil)
                         }
                         if meta.status == .paused || meta.status == .stopped {
-                            Button { act { try await client.resume(meta.id) } } label: { Label("Resume", systemImage: "play") }
+                            Button { act { try await client.resume(meta.id) } } label: { Label("Resume", icon: .play) }
                                 .disabled(block != nil)
                         }
                     }

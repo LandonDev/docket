@@ -1,15 +1,70 @@
 #if DEBUG
 import SwiftUI
+import TempCodeClient
+import TempCodeContract
 
 /// DEBUG only: the look gallery, opened over everything with
-/// `TC_TEST_ROUTE=look`. Its first page holds the system's own controls
-/// under the neutral tint (a slider, a stepper, the two date pickers, a
-/// switch, a field's caret, a menu with its tick, an alert, a tab bar and bar
-/// buttons), the buttons the tint fills, and the spinner beside the system's
-/// at each control size, so
-/// one shot in each theme shows what the palette does to the parts the
-/// system draws. UITests/LookTests.swift opens the menu and the alert.
+/// `TC_TEST_ROUTE=look`, one page a shot picked by `TC_TEST_SEGMENT`
+/// (scripts/ios-sim-proof.sh's `look` set):
+/// - `system` (the default): the system's own controls under the neutral
+///   tint (a slider, a stepper, the two date pickers, a switch, a field's
+///   caret, a menu with its tick, an alert, a tab bar and bar buttons) and
+///   the spinner at each control size. UITests/LookTests.swift opens the
+///   menu and the alert.
+/// - `buttons`: every `tcButton` kind at rest, held, disabled and busy, the
+///   floating ones over content, `PillButton`, `WideButton`, `TCSegmented`.
+/// - `rows`: headings, bare and ruled rows at rest and held, the chosen row
+///   on the sidebar's ground, `PageRow`'s three forms, groups, a field.
+/// - `marks`: the status table, the type and role glyphs, the glyph sizes.
+/// - `waits`: bones from a sample and a block, both empty states, a toast.
+/// - `icons`, `icons-2`: the whole icon set, half a page each.
 struct LookGallery: View {
+    static let page = ProcessInfo.processInfo.environment["TC_TEST_SEGMENT"].flatMap { $0.isEmpty ? nil : $0 } ?? "system"
+
+    var body: some View {
+        TabView {
+            Tab("Look", image: Icon.squareGrid2x2.assetName) {
+                NavigationStack {
+                    LookPage(page: Self.page)
+                        .navigationTitle("Look")
+                        .tcTitle("Look")
+                        .toolbar {
+                            // The system's bar buttons with our glyphs.
+                            ToolbarItem(placement: .topBarLeading) {
+                                Button("Settings", icon: .gearshape) {}
+                            }
+                            ToolbarItem(placement: .topBarTrailing) {
+                                Button("Flag", icon: .flagCheckered) {}
+                            }
+                        }
+                }
+            }
+            Tab("Other", image: Icon.tray.assetName) {
+                Text("Other")
+            }
+        }
+        .accessibilityIdentifier("look-gallery")
+    }
+}
+
+private struct LookPage: View {
+    let page: String
+
+    var body: some View {
+        switch page {
+        case "buttons": ButtonsPage()
+        case "rows": RowsPage()
+        case "marks": MarksPage()
+        case "waits": WaitsPage()
+        case "icons": IconsPage(half: 0)
+        case "icons-2": IconsPage(half: 1)
+        default: SystemPage()
+        }
+    }
+}
+
+/// The system's controls under the neutral tint (F1's page, kept for LookTests).
+private struct SystemPage: View {
     @State private var level = 0.4
     @State private var count = 3
     @State private var day = Date(timeIntervalSince1970: 1_795_000_000)
@@ -20,80 +75,81 @@ struct LookGallery: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        TabView {
-            Tab("Look", systemImage: "paintpalette") {
-                NavigationStack {
-                    page
-                        .navigationTitle("Look")
-                        .navigationBarTitleDisplayMode(.inline)
-                        .toolbar {
-                            // The system's bar buttons draw their symbols monochrome (RootLook.swift).
-                            ToolbarItem(placement: .topBarLeading) {
-                                Button("Settings", systemImage: "gearshape") {}
-                            }
-                            ToolbarItem(placement: .topBarTrailing) {
-                                Button("Flag", systemImage: "flag") {}
-                            }
-                        }
+        List {
+            Section {
+                Slider(value: $level).tcRow(.ruled)
+                Slider(value: $level).tint(Tint.accent).tcRow(.ruled)
+                Stepper("Count \(count)", value: $count).tcRow(.ruled)
+                DatePicker("Day", selection: $day, displayedComponents: .date).tcRow(.ruled)
+                PageRow("Switch", detail: "The system's switch, tinted neutral") {
+                    Toggle("Switch", isOn: $on).labelsHidden()
                 }
-            }
-            Tab("Other", systemImage: "tray") {
-                Text("Other")
-            }
-        }
-        .accessibilityIdentifier("look-gallery")
-    }
-
-    private var page: some View {
-        Form {
-            Section("Controls") {
-                Slider(value: $level)
-                Slider(value: $level).tint(Tint.accent)
-                Stepper("Count \(count)", value: $count)
-                DatePicker("Day", selection: $day, displayedComponents: .date)
-                Toggle("Switch", isOn: $on)
-                TextField("Field", text: $text).focused($focused).accessibilityIdentifier("look-field")
+                .tcRow(.ruled)
+                TextField("Field", text: $text)
+                    .focused($focused)
+                    .tcField()
+                    .accessibilityIdentifier("look-field")
+                    .tcRow()
                 Picker("Menu", selection: $choice) {
                     ForEach(["One", "Two", "Three"], id: \.self) { Text($0) }
                 }
                 .pickerStyle(.menu)
                 .accessibilityIdentifier("look-menu")
+                .tcRow(.ruled)
                 Button("Show an alert") { alert = true }
+                    .tcButton(.secondary)
                     .accessibilityIdentifier("look-alert")
+                    .tcRow()
+            } header: {
+                SectionHeader("Controls")
             }
-            Section("Filled by the tint") {
-                // The system writes white on a prominent fill; on the near-white primary the call sites write its ink.
-                HStack {
-                    Button("Prominent") {}.foregroundStyle(Tint.primaryInk).buttonStyle(.borderedProminent)
-                    Button("Glass") {}.foregroundStyle(Tint.primaryInk).buttonStyle(.glassProminent)
-                    Button("Bordered") {}.buttonStyle(.bordered)
-                }
-                HStack {
-                    Button("Kit") {}.tcGlassButton(prominent: true)
-                    Button("Warning") {}.tcGlassButton(prominent: true).tint(Tint.warning)
-                    Button("Delete") {}.tcGlassButton(prominent: true).tint(Tint.destructive)
-                }
-                HStack {
-                    PillButton("Accent pill", tint: .accentColor) {}
-                    PillButton("Plain pill") {}
-                }
-                Text("Accent words").foregroundStyle(Color.accentColor)
-            }
-            Section("Spinner beside the system's") {
+            Section {
                 ForEach([ControlSize.mini, .small, .regular, .large], id: \.self) { size in
-                    HStack(spacing: 16) {
+                    // The kit's spinner beside the system's, each in its bounds, so the footprints compare.
+                    HStack(spacing: Layout.textEdge) {
                         ProgressView().controlSize(size).border(Edge.input)
                         ProgressView().progressViewStyle(.circular).controlSize(size).border(Edge.input)
                         ProgressView().controlSize(size).tint(Tint.success)
                         Text(String(describing: size)).textStep(.meta)
                     }
+                    .tcRow()
                 }
-                ProgressView(value: 0.4)
+                ProgressView(value: 0.4).tcRow()
+            } header: {
+                SectionHeader("Spinner beside the system's")
             }
-            Section("Graphical date") {
-                DatePicker("Day", selection: $day, displayedComponents: .date).datePickerStyle(.graphical)
+            Section {
+                // The system's own buttons under the neutral tint, beside the kit's, for the proof to compare.
+                HStack(spacing: Layout.rowGap) {
+                    Button("Prominent") {}.foregroundStyle(Tint.primaryInk).buttonStyle(.borderedProminent)
+                    Button("Bordered") {}.buttonStyle(.bordered)
+                    Button("Kit") {}.tcButton(.primary, size: .small)
+                }
+                .tcRow()
+                HStack(spacing: Layout.rowGap) {
+                    Button("Glass") {}.buttonStyle(.glass)
+                    Button("Prominent") {}.foregroundStyle(Tint.primaryInk).buttonStyle(.glassProminent)
+                    Button("Kit") {}.tcButton(.floating(.primary), size: .small)
+                }
+                .tcRow()
+                HStack(spacing: Layout.rowGap) {
+                    Text("Accent words").foregroundStyle(Color.accentColor)
+                    Text("Tint.accent").foregroundStyle(Tint.accent)
+                    Text("Tint.link").foregroundStyle(Tint.link)
+                }
+                .tcRow()
+            } header: {
+                SectionHeader("The system's buttons beside the kit's")
+            }
+            Section {
+                DatePicker("Day", selection: $day, displayedComponents: .date)
+                    .datePickerStyle(.graphical)
+                    .tcRow()
+            } header: {
+                SectionHeader("Graphical date")
             }
         }
+        .tcList()
         .alert("An alert", isPresented: $alert) {
             Button("Delete", role: .destructive) {}
             Button("Keep") {}
@@ -101,6 +157,319 @@ struct LookGallery: View {
         } message: {
             Text("Its words and buttons under the neutral tint.")
         }
+    }
+}
+
+private enum LookScope: Hashable { case all, unread, mine }
+
+private struct ButtonsPage: View {
+    @State private var scope = LookScope.all
+    private let kinds: [(TCButtonKind, String)] = [(.primary, "Primary"), (.secondary, "Secondary"), (.destructive, "Delete"), (.ghost, "Ghost")]
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Layout.textEdge) {
+                GroupHeader("In content: rest, held, disabled")
+                ForEach(kinds.indices, id: \.self) { i in
+                    let kind = kinds[i].0
+                    let words = kinds[i].1
+                    HStack(spacing: Layout.rowGap) {
+                        Button(words) {}.tcButton(kind)
+                        TCButtonBody(kind: kind, pressed: true) { Text(words) }
+                        Button(words) {}.tcButton(kind).disabled(true)
+                    }
+                    HStack(spacing: Layout.rowGap) {
+                        Button(words) {}.tcButton(kind, size: .small)
+                        TCButtonBody(kind: kind, size: .small, pressed: true) { Text(words) }
+                        Button(words) {}.tcButton(kind, size: .small).disabled(true)
+                    }
+                }
+                GroupHeader("Full width, busy")
+                WideButton("Approve", icon: .checkmark, prominent: true) {}
+                WideButton("Approve", prominent: true, busy: true) {}
+                WideButton("Deny") {}
+                WideButton("Discard", prominent: true, danger: true) {}
+                GroupHeader("Pills")
+                HStack(spacing: Layout.rowGap) {
+                    PillButton("Retry", icon: .arrowClockwise) {}
+                    PillButton("Continue", tint: Tint.primary) {}
+                    PillButton("Stop", tint: Tint.destructive) {}
+                }
+                GroupHeader("Segmented")
+                TCSegmented("Scope", selection: $scope, options: [(.all, "All"), (.unread, "Unread"), (.mine, "Mine")])
+                GroupHeader("Floating, over content")
+                ZStack(alignment: .bottom) {
+                    VStack(alignment: .leading, spacing: ButtonMetrics.glyphGap) {
+                        ForEach(0..<6, id: \.self) { n in
+                            Text("Content scrolls under what floats, line \(n + 1).").textStep(.title)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(Layout.textEdge)
+                    .tcGroup()
+                    HStack(spacing: Layout.rowGap) {
+                        Button("Cancel") {}.tcButton(.floating(.plain))
+                        Button("Discard") {}.tcButton(.floating(.destructive))
+                        Button("Send") {}.tcButton(.floating(.primary), fill: true)
+                    }
+                    .padding(Layout.washInset)
+                }
+                HStack(spacing: Layout.rowGap) {
+                    Button("Small") {}.tcButton(.floating(.plain), size: .small)
+                    Button("Small") {}.tcButton(.floating(.primary), size: .small)
+                    Button("Off") {}.tcButton(.floating(.primary), size: .small).disabled(true)
+                }
+            }
+            .padding(.horizontal, Layout.textEdge)
+            .padding(.bottom, Layout.emptyPadding)
+        }
+        .tcGround()
+    }
+}
+
+private struct RowsPage: View {
+    @State private var on = true
+    @State private var name = "Docket"
+
+    var body: some View {
+        List {
+            Section {
+                LookRow(title: "A bare row at rest", pressed: false).tcRow()
+                LookRow(title: "The same row, held", pressed: true).tcRow()
+                LookRow(title: "Rows of navigation have no rules", pressed: false).tcRow()
+            } header: {
+                SectionHeader("docket", branch: "main", worktree: true) {
+                    Glyph(.plus).foregroundStyle(Ink.muted)
+                }
+            }
+            Section {
+                LookRow(title: "Chosen, beside content", pressed: false).tcRow(.selected(true))
+                LookRow(title: "Not chosen", pressed: false).tcRow(.selected(false))
+            } header: {
+                SectionHeader("On the sidebar's ground")
+            }
+            .environment(\.columnGround, .sidebar)
+            Section {
+                PageRow("Notify this phone", detail: "Approvals, questions, errors and finished work") {
+                    Toggle("Notify this phone", isOn: $on).labelsHidden()
+                }
+                .tcRow(.ruled)
+                PageRow("Computers", value: "5", chevron: true).tcRow(.ruled)
+                PageRow("System", checked: true).tcRow(.ruled)
+                PageRow("Dark", checked: false).tcRow(.ruled)
+            } header: {
+                GroupHeader("Settings rows")
+            }
+            Section {
+                TextField("Name", text: $name).tcField().tcRow()
+                VStack(alignment: .leading, spacing: ButtonMetrics.glyphGap) {
+                    Text("A group on a page").textStep(.title)
+                    Text("card, a hairline, the field corner").textStep(.meta)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(Layout.textEdge)
+                .tcGroup()
+                .tcRow()
+                VStack(alignment: .leading, spacing: ButtonMetrics.glyphGap) {
+                    Text("A group on the sidebar").textStep(.title)
+                    Text("sidebar-group, no edge").textStep(.meta)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(Layout.textEdge)
+                .tcGroup()
+                .environment(\.columnGround, .sidebar)
+                .padding(.vertical, Layout.washInset)
+                .background(Surface.sidebar)
+                .tcRow()
+            } header: {
+                GroupHeader("Fields and groups")
+            }
+        }
+        .tcList()
+    }
+}
+
+/// A navigation row drawn with the press as it is held or at rest.
+private struct LookRow: View {
+    let title: String
+    let pressed: Bool
+
+    var body: some View {
+        PressFeedback(pressed: pressed) {
+            HStack(spacing: Layout.rowGap) {
+                StatusDot(status: .idle)
+                TypeGlyph(type: .chat)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).textStep(.title)
+                    Text("claude-fable-5 · 3 of 7").textStep(.meta)
+                }
+                Spacer(minLength: Layout.rowGap)
+                Text("2m").textStep(.stamp)
+            }
+            .padding(.vertical, Layout.rowVertical)
+            .frame(minHeight: Layout.rowHeight)
+        }
+    }
+}
+
+private struct MarksPage: View {
+    private let statuses: [SessionStatus] = [.running, .starting, .waiting, .error, .paused, .queued, .stopped, .watching, .done, .idle]
+    private let types: [ThreadType] = [.chat, .planning, .projectPlan, .implementation, .orchestration, .research]
+    private let agents: [AgentType] = [.orchestrator, .implementer, .reviewer, .explorer]
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(statuses, id: \.rawValue) { status in
+                    HStack(spacing: Layout.rowGap) {
+                        StatusDot(status: status)
+                        Text(status.rawValue).textStep(.title)
+                        Spacer()
+                        Text(StatusMark.label(status: status)).textStep(.meta)
+                    }
+                    .frame(minHeight: Layout.rowHeight)
+                    .tcRow(.ruled)
+                }
+                HStack(spacing: Layout.rowGap) {
+                    StatusDot(status: .idle, planReady: true)
+                    Text("plan ready").textStep(.title)
+                }
+                .frame(minHeight: Layout.rowHeight)
+                .tcRow(.ruled)
+            } header: {
+                SectionHeader("The status table")
+            }
+            Section {
+                ForEach(types.indices, id: \.self) { i in
+                    HStack(spacing: Layout.rowGap) {
+                        TypeGlyph(type: types[i])
+                        Text(types[i].label).textStep(.title)
+                    }
+                    .frame(minHeight: Layout.rowHeight)
+                    .tcRow(.ruled)
+                }
+                ForEach(agents.indices, id: \.self) { i in
+                    HStack(spacing: Layout.rowGap) {
+                        AgentGlyph(type: agents[i])
+                        Text(agents[i].label).textStep(.title)
+                    }
+                    .frame(minHeight: Layout.rowHeight)
+                    .tcRow(.ruled)
+                }
+                HStack(spacing: Layout.rowGap) {
+                    HostMark(host: .github).frame(width: GlyphMetrics.row, height: GlyphMetrics.row)
+                    HostMark(host: .gitlab).frame(width: GlyphMetrics.row, height: GlyphMetrics.row)
+                    HostMark(host: .bitbucket)
+                    Text("Hosts").textStep(.title)
+                }
+                .frame(minHeight: Layout.rowHeight)
+                .tcRow()
+            } header: {
+                SectionHeader("Types, roles, hosts")
+            }
+            Section {
+                HStack(alignment: .firstTextBaseline, spacing: ButtonMetrics.glyphGap) {
+                    Glyph(.folder)
+                    Text("Row, beside a title").textStep(.title)
+                }
+                .tcRow()
+                HStack(alignment: .firstTextBaseline, spacing: ButtonMetrics.glyphGap) {
+                    MetaGlyph(.arrowTriangleBranch, label: "Branch")
+                    Text("Small, beside a second line").textStep(.meta)
+                }
+                .tcRow()
+                HStack(alignment: .firstTextBaseline, spacing: ButtonMetrics.glyphGap) {
+                    Glyph(.clock, size: .card)
+                    Text("Card, beside a card's line").font(.caption)
+                }
+                .tcRow()
+                HStack(alignment: .firstTextBaseline, spacing: ButtonMetrics.glyphGap) {
+                    Glyph(.tray, size: .large)
+                    Text("Large, an empty state's mark").textStep(.title)
+                }
+                .tcRow()
+                Label("A label in content", icon: .pencil)
+                    .labelStyle(.tcGlyph(.small))
+                    .textStep(.meta)
+                    .tcRow()
+            } header: {
+                SectionHeader("Glyph sizes")
+            }
+        }
+        .tcList()
+    }
+}
+
+private struct WaitsPage: View {
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                SectionHeader("Bones from a sample")
+                Bones(inset: Layout.textEdge) {
+                    ForEach(0..<4, id: \.self) { _ in LookRow(title: "Index the archive", pressed: false) }
+                }
+                SectionHeader("A block")
+                Bones.block(height: Gallery.block)
+                    .padding(.horizontal, Layout.textEdge)
+                SectionHeader("Empty")
+                EmptyState("No threads yet", icon: .bubbleLeft, detail: "Start one from the composer.")
+                    .frame(height: Gallery.empty)
+                EmptyState("Couldn’t load", icon: .exclamationmarkTriangle, detail: "The host did not answer.") {
+                    Button("Retry") {}.tcButton(.secondary, size: .small)
+                }
+                .frame(height: Gallery.emptyWithAction)
+                SectionHeader("A toast")
+                HStack(spacing: Layout.rowGap) {
+                    Text("Archived “Index the archive”").textStep(.title)
+                    Spacer(minLength: Layout.rowGap)
+                    Button("Undo") {}.tcButton(.ghost, size: .small)
+                }
+                .padding(.horizontal, ButtonMetrics.toastPadding)
+                .frame(minHeight: ButtonMetrics.toast)
+                .tcToast()
+                .padding(.horizontal, Layout.textEdge)
+            }
+            .padding(.bottom, Layout.emptyPadding)
+        }
+        .tcGround()
+    }
+}
+
+/// The gallery's own boxes.
+private enum Gallery {
+    static let block: CGFloat = 120
+    static let empty: CGFloat = 220
+    static let emptyWithAction: CGFloat = 240
+}
+
+private struct IconsPage: View {
+    let half: Int
+    private let columns = [GridItem(.adaptive(minimum: 72), spacing: Layout.rowGap)]
+
+    private var icons: [Icon] {
+        let all = Icon.allCases
+        let middle = (all.count + 1) / 2
+        return Array(half == 0 ? all[..<middle] : all[middle...])
+    }
+
+    var body: some View {
+        ScrollView {
+            LazyVGrid(columns: columns, spacing: Layout.rowGap) {
+                ForEach(icons, id: \.self) { icon in
+                    VStack(spacing: ButtonMetrics.segmentInset) {
+                        Glyph(icon)
+                        Text(icon.rawValue)
+                            .font(.caption2)
+                            .foregroundStyle(Ink.muted)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.6)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: Layout.rowHeight)
+                }
+            }
+            .padding(Layout.textEdge)
+        }
+        .tcGround()
     }
 }
 

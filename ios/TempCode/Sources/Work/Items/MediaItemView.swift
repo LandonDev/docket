@@ -26,7 +26,7 @@ struct MediaItemView: View {
             if let version = view.versions.max(by: { $0.n < $1.n }) {
                 switch version.state {
                 case .failed:
-                    ContentUnavailableView(version.name, systemImage: "exclamationmark.triangle", description: Text(version.error ?? "The host could not read this file."))
+                    EmptyState(version.name, icon: .exclamationmarkTriangle, detail: version.error ?? "The host could not read this file.")
                 case .ready, .probing, .preparing, .unknown:
                     switch MediaPick.of(version.plays, ready: version.state == .ready, canRead: canRead) {
                     case .segments(let initSegment, let count, let table):
@@ -54,11 +54,11 @@ struct MediaItemView: View {
                             Preparing(reload: reload)
                         }
                     case .none:
-                        ContentUnavailableView(version.name, systemImage: "desktopcomputer", description: Text("This file opens on the computer."))
+                        EmptyState(version.name, icon: .desktopcomputer, detail: "This file opens on the computer.")
                     }
                 }
             } else {
-                ContentUnavailableView("Nothing to Show", systemImage: "photo")
+                EmptyState("Nothing to Show", icon: .photo)
             }
         }
         .accessibilityIdentifier("media-item")
@@ -72,7 +72,7 @@ private struct Preparing: View {
     var body: some View {
         VStack(spacing: 12) {
             ProgressView()
-            Text("Preparing for the phone").textStep(.meta).foregroundStyle(.secondary)
+            Text("Preparing for the phone").textStep(.meta)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         // Every two seconds until the host's answer replaces this view: a task runs once per appearance,
@@ -139,12 +139,8 @@ private struct VideoVersionView: View {
             Group {
                 if let failure {
                     // A download or a player that fails says why, with Try Again; the notes and the comment field stay.
-                    ContentUnavailableView {
-                        Label("Can’t Play This", systemImage: "exclamationmark.triangle")
-                    } description: {
-                        Text(failure)
-                    } actions: {
-                        Button("Try Again", action: retry)
+                    EmptyState("Can’t Play This", icon: .exclamationmarkTriangle, detail: failure) {
+                        Button("Try Again", action: retry).tcButton(.secondary, size: .small)
                     }
                     .accessibilityIdentifier("media-failed")
                 } else if let player {
@@ -163,13 +159,14 @@ private struct VideoVersionView: View {
                         } else {
                             ProgressView()
                         }
-                        Text("Loading video").textStep(.meta).foregroundStyle(.secondary)
+                        Text("Loading video").textStep(.meta)
                     }
                 }
             }
             .aspectRatio(16 / 9, contentMode: .fit)
             .frame(maxWidth: .infinity)
-            .background(Color.black)
+            // The desktop's media ground (`--media-ground`, the stage): the frame's own colours on it.
+            .background(Surface.sidebar)
     }
 
     private var comments: some View {
@@ -183,20 +180,22 @@ private struct VideoVersionView: View {
                             Text(mediaClock(table.frameStart(note.anchor.frame ?? 0)))
                                 .textStep(.stamp)
                                 .monospacedDigit()
-                                .foregroundStyle(.secondary)
                                 .frame(width: 44, alignment: .leading)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(MediaNoteBy.name(note.by)).textStep(.meta, weight: .medium)
-                                Text(note.body).textStep(.title).foregroundStyle(note.state == .suggested ? .secondary : .primary)
+                                // A suggested note reads in muted until it is his.
+                                Text(note.body).textStep(.title, tint: note.state == .suggested ? Ink.muted : nil)
                             }
                         }
+                        .padding(.vertical, Layout.rowVertical)
                     }
                     .buttonStyle(.pressable)
+                    .tcRow()
                 }
             }
-            .listStyle(.plain)
+            .tcList()
             .overlay {
-                if notes.isEmpty { Text("No comments").textStep(.meta).foregroundStyle(.secondary) }
+                if notes.isEmpty { Text("No comments").textStep(.meta) }
             }
             if client.work.may(.mediaNote) {
                 // The steer field's shape (AgentDetailScreen): a field on the chrome step and a round send, both 44 pt to touch.
@@ -209,15 +208,15 @@ private struct VideoVersionView: View {
                         .padding(.horizontal, 12)
                         .padding(.vertical, 7)
                         .frame(minHeight: Layout.rowHeight)
-                        .background(Surface.chrome, in: RoundedRectangle.fieldCorner)
+                        .background(Surface.card, in: RoundedRectangle.fieldCorner)
                         .hairlineBorder(RoundedRectangle.fieldCorner)
                         .accessibilityIdentifier("media-comment")
                     Button { Task { await post() } } label: {
+                        // The composer's send: a solid `primary` circle with the `primaryInk` glyph, `muted` while off.
+                        let off = empty || posting || player == nil
                         ZStack {
-                            Circle().fill(Color(.label)).opacity(empty || posting ? 0.3 : 1)
-                            Image(systemName: "arrow.up")
-                                .font(.subheadline.weight(.bold))
-                                .foregroundStyle(Color(.systemBackground))
+                            Circle().fill(off ? Surface.muted : Tint.primary)
+                            Glyph(.arrowUp).foregroundStyle(off ? Ink.muted : Tint.primaryInk)
                         }
                         .frame(width: 28, height: 28)
                         .frame(width: Layout.rowHeight, height: Layout.rowHeight)
@@ -324,7 +323,7 @@ private struct PictureView: View {
                 }
                 .gesture(MagnifyGesture().onChanged { zoom = min(4, max(1, $0.magnification)) })
             } else if let failure {
-                ContentUnavailableView("Can’t Show This", systemImage: "exclamationmark.triangle", description: Text(failure))
+                EmptyState("Can’t Show This", icon: .exclamationmarkTriangle, detail: failure)
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -368,7 +367,7 @@ private struct TokenPicture: View {
             if let image {
                 Image(uiImage: image).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let failure {
-                ContentUnavailableView("Can’t Show This", systemImage: "exclamationmark.triangle", description: Text(failure))
+                EmptyState("Can’t Show This", icon: .exclamationmarkTriangle, detail: failure)
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }

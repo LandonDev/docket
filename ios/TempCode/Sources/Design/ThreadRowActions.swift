@@ -7,9 +7,9 @@ import TempCodeContract
 /// Rename, Pin, the caller's own rows, and Archive. Every action goes out
 /// as its RPC and the `sessions` push brings the row's new state; a key
 /// that cannot act sees the actions disabled with the reason as the menu's
-/// first line. The swipe tints are the system's (orange pin, gray archive,
-/// blue restore) and their glyphs filled, so the gestures read the same as
-/// Mail's; the menu's glyphs are outline, like every menu's.
+/// first line. Both swipes take the one neutral fill (`tcSwipe`) under the
+/// system's white glyph; the glyphs are the desktop's outlines, in the swipes
+/// and the menu alike.
 ///
 /// `menu` is the slot for a sibling's rows (Start now on a queued thread,
 /// Resume on a stopped one): they render after Pin and before the Divider
@@ -31,18 +31,18 @@ struct ThreadRowActions<Rows: View>: ViewModifier {
                 Button {
                     act { try await client.setPinned(meta.id, !meta.pinned) }
                 } label: {
-                    Label(meta.pinned ? "Unpin" : "Pin", systemImage: meta.pinned ? "pin.slash.fill" : "pin.fill")
+                    Label(meta.pinned ? "Unpin" : "Pin", icon: meta.pinned ? .pinSlash : .pin)
                 }
-                .tint(Tint.warning)
+                .tcSwipe()
                 .disabled(block != nil)
             }
             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                 Button {
                     act { try await archive() }
                 } label: {
-                    Label(meta.archived ? "Unarchive" : "Archive", systemImage: meta.archived ? "tray.and.arrow.up.fill" : "archivebox.fill")
+                    Label(meta.archived ? "Unarchive" : "Archive", icon: meta.archived ? .trayAndArrowUp : .archivebox)
                 }
-                .tint(meta.archived ? Tint.info : Color(.systemGray))
+                .tcSwipe()
                 .disabled(block != nil)
             }
             .contextMenu {
@@ -52,13 +52,13 @@ struct ThreadRowActions<Rows: View>: ViewModifier {
                 Button {
                     renaming = true
                 } label: {
-                    Label("Rename…", systemImage: "pencil")
+                    Label("Rename…", icon: .pencil)
                 }
                 .disabled(block != nil)
                 Button {
                     act { try await client.setPinned(meta.id, !meta.pinned) }
                 } label: {
-                    Label(meta.pinned ? "Unpin" : "Pin", systemImage: meta.pinned ? "pin.slash" : "pin")
+                    Label(meta.pinned ? "Unpin" : "Pin", icon: meta.pinned ? .pinSlash : .pin)
                 }
                 .disabled(block != nil)
                 menu
@@ -66,7 +66,7 @@ struct ThreadRowActions<Rows: View>: ViewModifier {
                 Button(role: meta.archived ? nil : .destructive) {
                     act { try await archive() }
                 } label: {
-                    Label(meta.archived ? "Unarchive" : "Archive", systemImage: meta.archived ? "tray.and.arrow.up" : "archivebox")
+                    Label(meta.archived ? "Unarchive" : "Archive", icon: meta.archived ? .trayAndArrowUp : .archivebox)
                 }
                 .disabled(block != nil)
             }

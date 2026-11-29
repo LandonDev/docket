@@ -50,10 +50,9 @@ struct ClickerScreen: View {
 
     var body: some View {
         content
-            .background(Surface.background)
+            .tcGround()
             .navigationTitle(model.show?.name ?? "")
-            .navigationBarTitleDisplayMode(.inline)
-            .tcNavigationBar()
+            .tcTitle(model.show?.name ?? "")
             .toolbar {
                 // The ended page has its own Done: the bar's would say it twice.
                 if let onDone, !model.ended {
@@ -66,7 +65,7 @@ struct ClickerScreen: View {
                         Menu {
                             more(show)
                         } label: {
-                            Image(systemName: GlassMetrics.moreSymbol)
+                            Image(icon: GlassMetrics.moreIcon)
                         }
                         .accessibilityLabel("More")
                         .accessibilityIdentifier("clicker-more")
@@ -89,10 +88,8 @@ struct ClickerScreen: View {
     @ViewBuilder
     private var content: some View {
         if model.ended {
-            ContentUnavailableView {
-                Label("The Show Ended", systemImage: "play.rectangle")
-            } actions: {
-                Button("Done") { close() }
+            EmptyState("The Show Ended", icon: .playRectangle) {
+                Button("Done") { close() }.tcButton(.secondary, size: .small)
             }
         } else if let show = model.show {
             GeometryReader { proxy in
@@ -121,12 +118,8 @@ struct ClickerScreen: View {
             .contentShape(Rectangle())
             .simultaneousGesture(swipe)
         } else if let failure = model.failure {
-            ContentUnavailableView {
-                Label("Can’t Reach the Show", systemImage: "exclamationmark.triangle")
-            } description: {
-                Text(failure)
-            } actions: {
-                Button("Try Again") { Task { await model.load() } }
+            EmptyState("Can’t Reach the Show", icon: .exclamationmarkTriangle, detail: failure) {
+                Button("Try Again") { Task { await model.load() } }.tcButton(.secondary, size: .small)
             }
         } else {
             ProgressView()
@@ -146,7 +139,7 @@ struct ClickerScreen: View {
                     } else {
                         Text(notes)
                             .transcriptType(ClickerMetrics.notesType(notesSize))
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(Ink.foreground)
                     }
                 }
             }
@@ -185,12 +178,13 @@ struct ClickerScreen: View {
             }
             countLine(show)
             Button { press(.previous) } label: {
-                Label("Previous", systemImage: "chevron.left")
+                Label("Previous", icon: .chevronLeft)
+                    .labelStyle(.tcGlyph())
                     .font(.headline)
                     .frame(maxWidth: .infinity, minHeight: ClickerMetrics.previousBand)
                     // On the first slide it looks unavailable and keeps its place; a press there still ticks.
-                    .foregroundStyle(show.isFirst ? HierarchicalShapeStyle.tertiary : .primary)
-                    .background(Surface.fill, in: RoundedRectangle.corner(Radius.field))
+                    .foregroundStyle(show.isFirst ? Ink.faint : Ink.foreground)
+                    .background(Surface.muted, in: RoundedRectangle.corner(Radius.field))
             }
             .buttonStyle(.pressable)
             .padding(.bottom, ClickerMetrics.bandGap - ClickerMetrics.gap)
@@ -198,13 +192,13 @@ struct ClickerScreen: View {
             .accessibilityIdentifier("clicker-previous")
             Button { press(.next) } label: {
                 VStack(spacing: ClickerMetrics.gap) {
-                    Image(systemName: "chevron.right")
+                    Glyph(.chevronRight, size: .large)
                     Text("Next")
                 }
                 .font(.largeTitle.weight(.semibold))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .foregroundStyle(show.isLast ? HierarchicalShapeStyle.tertiary : .primary)
-                .background(Surface.fill, in: RoundedRectangle.corner(Radius.field))
+                .foregroundStyle(show.isLast ? Ink.faint : Ink.foreground)
+                .background(Surface.muted, in: RoundedRectangle.corner(Radius.field))
             }
             .buttonStyle(.pressable)
             .frame(height: nextHeight)
@@ -224,7 +218,7 @@ struct ClickerScreen: View {
             if show.blank {
                 // A state he must not miss: the room sees black. The label ink, not the meta grey.
                 Text("Blank")
-                    .textStep(.meta, weight: .semibold, tint: .primary)
+                    .textStep(.meta, weight: .semibold, tint: Ink.foreground)
             }
             Spacer(minLength: 0)
             if let startedAt = show.startedAt {
@@ -243,17 +237,17 @@ struct ClickerScreen: View {
 
     @ViewBuilder
     private func more(_ show: ClickerShow) -> some View {
-        Button("Larger Text", systemImage: "textformat.size.larger") {
+        Button("Larger Text", icon: .textformatSizeLarger) {
             notesSize = min(ClickerMetrics.notesLargest, notesSize + ClickerMetrics.notesStep)
         }
         .disabled(notesSize >= ClickerMetrics.notesLargest)
-        Button("Smaller Text", systemImage: "textformat.size.smaller") {
+        Button("Smaller Text", icon: .textformatSizeSmaller) {
             notesSize = max(ClickerMetrics.notesSmallest, notesSize - ClickerMetrics.notesStep)
         }
         .disabled(notesSize <= ClickerMetrics.notesSmallest)
-        Button(show.blank ? "Unblank" : "Blank", systemImage: show.blank ? "rectangle" : "rectangle.fill") { press(.blank) }
+        Button(show.blank ? "Unblank" : "Blank", icon: show.blank ? .rectangle : .rectangleFill) { press(.blank) }
         Divider()
-        Button("End Show…", systemImage: "stop.fill", role: .destructive) { ending = true }
+        Button("End Show…", icon: .stopFill, role: .destructive) { ending = true }
     }
 
     /// Left steps on, right steps back: the horizontal travel must lead.

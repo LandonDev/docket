@@ -23,6 +23,7 @@ struct RelayedHostRow: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(client.environment.name)
+                    .textStep(.title)
                     .lineLimit(1)
                 PresenceLine { now in
                     guard let presence else { return "through \(carrierName)" }
@@ -32,7 +33,8 @@ struct RelayedHostRow: View {
             .layoutPriority(1)
             Spacer(minLength: Layout.rowGap)
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, 6)
+        .frame(minHeight: Layout.rowHeight)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("relayed-row")
     }
@@ -63,6 +65,7 @@ struct RelayedHostDetailView: View {
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         ConnectionStatusText(name: environment.name, status: status)
+                            .textStep(.title)
                             .lineLimit(2)
                         PresenceLine { now in
                             guard !held, let presence else { return nil }
@@ -76,39 +79,45 @@ struct RelayedHostDetailView: View {
                             .transition(.opacity)
                     }
                 }
+                .padding(.vertical, Layout.pageRowVertical)
+                .frame(minHeight: Layout.rowHeight)
                 .animation(Motion.crossFade, value: status.transport)
                 .accessibilityIdentifier("host-status")
-            } footer: {
-                Text("Reached through \(carrier.name) while \(environment.name) is awake and linked to it.")
+                .tcRow()
+                SectionNote("Reached through \(carrier.name) while \(environment.name) is awake and linked to it.")
             }
 
             // 2. Computer: its facts. The name is the computer's own hostname, so it is not edited here.
             Section {
-                LabeledContent("Name", value: environment.name)
-                LabeledContent("Through", value: carrier.name)
-                LabeledContent("ID") {
+                PageRow("Name", value: environment.name)
+                    .tcRow(.ruled)
+                PageRow("Through", value: carrier.name)
+                    .tcRow(.ruled)
+                PageRow("ID") {
                     Text(environment.id)
                         .font(.footnote.monospaced())
+                        .foregroundStyle(Ink.muted)
                         .textSelection(.enabled)
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
+                .tcRow(.ruled)
                 if let version {
-                    LabeledContent("Version") {
-                        Text(version)
-                            .monospacedDigit()
-                    }
+                    PageRow("Version", value: version)
+                        .monospacedDigit()
+                        .tcRow(.ruled)
                 }
                 if let hello = status.lastHello {
-                    LabeledContent("Contract", value: "\(hello.contract)")
+                    PageRow("Contract", value: "\(hello.contract)")
+                        .monospacedDigit()
+                        .tcRow(.ruled)
                 }
+                SectionNote("Uses \(carrier.name)\u{2019}s key, \u{201C}\(carrier.keyName)\u{201D}. Forgetting \(carrier.name) forgets this computer with it.")
             } header: {
-                Text("Computer")
-            } footer: {
-                Text("Uses \(carrier.name)\u{2019}s key, \u{201C}\(carrier.keyName)\u{201D}. Forgetting \(carrier.name) forgets this computer with it.")
+                SectionHeader("Computer")
             }
         }
-        .listStyle(.insetGrouped)
+        .tcList()
     }
 
     /// The presence row's build first (the carrier's view of the host), else the lane's own hello.

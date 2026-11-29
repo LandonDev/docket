@@ -7,11 +7,10 @@ import UIKit
 /// on the open Duo (`placePick`) and the list's top row kept by its route (`placeTop`). The caller keeps
 /// its own rows, filter and words; the frame owns no data.
 ///
-/// States: the first load draws the rows' shape, redacted, never a centred spinner in an empty list;
-/// empty is `ContentUnavailableView` with the caller's words; a read that failed keeps what shows and adds
-/// one line with Try Again above it.
+/// States: the first load draws the rows' shape as bones, never a centred spinner in an empty list;
+/// empty is the kit's `EmptyState` with the caller's words; a read that failed keeps what shows and adds
+/// one line with Try Again above it. The list is plain on the column's ground, the title inline.
 struct WorkPlaceScreen<Rows: View>: View {
-    @Environment(\.shellPose) private var pose
     let place: WorkPlace
     /// The job the route narrows the place to; with the place, it names the list's memory.
     var job: String?
@@ -38,8 +37,7 @@ struct WorkPlaceScreen<Rows: View>: View {
     var refresh: (() async -> Void)?
     /// What the open Duo picks for the detail when nothing is picked; nil for a list that picks nothing.
     var pick: PlacePick?
-    /// The title inline in every pose: a place whose rows can land while its push still moves (Connections) would
-    /// otherwise lose a large title scrolled past it.
+    /// Kept for its callers: every title is inline now (`tcTitle`), in every pose.
     var inlineTitle = false
     @ViewBuilder let rows: () -> Rows
 
@@ -57,10 +55,10 @@ struct WorkPlaceScreen<Rows: View>: View {
                 rows()
             }
         }
-        .listStyle(.plain)
+        .tcList()
         .overlay {
             if !loading, ids.isEmpty, failure == nil {
-                ContentUnavailableView(empty.title, systemImage: place.glyph, description: empty.line.map { Text($0) })
+                EmptyState(empty.title, icon: place.icon, detail: empty.line)
             }
         }
         .refreshing(refresh)
@@ -71,7 +69,7 @@ struct WorkPlaceScreen<Rows: View>: View {
             }
         }
         .navigationTitle(place.title)
-        .navigationBarTitleDisplayMode(inlineTitle ? .inline : pose.titleDisplay.mode)
+        .tcTitle(place.title)
         .placeTop(route, ids: tops ?? ids)
         .placePick(route, ids: ids, pick: pick)
         .listOnScreen("place.\(place.rawValue)")
@@ -125,7 +123,7 @@ extension View {
         modifier(PlaceTop(route: ShellPaths.identity(of: list), ids: ids))
     }
 
-    /// The row the detail shows wears the selected fill, in the split poses only: there is no beside in a stack.
+    /// The row the detail shows wears the selected step, in the split poses only: there is no beside in a stack.
     func placeSelected(_ selected: Bool) -> some View {
         modifier(PlaceSelected(selected: selected))
     }
@@ -245,7 +243,7 @@ private struct PlaceSelected: ViewModifier {
     let selected: Bool
 
     func body(content: Content) -> some View {
-        content.listRowBackground(pose.isSplit && selected ? Surface.groupSelected : nil)
+        content.tcRow(.selected(pose.isSplit && selected))
     }
 }
 
@@ -294,35 +292,47 @@ struct FailedRead: View {
         }
         .padding(.vertical, Layout.rowVertical)
         .frame(minHeight: Layout.rowHeight)
-        .listRowInsets(insets)
+        .failedReadRow(insets)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(identifier)
     }
 }
 
-/// The first load: the rows' shape (the mark slot, a title, a line under it, the stamp), redacted, so the
-/// list arrives in its own layout rather than behind a spinner.
+/// The first load: six of a place's rows laid out from a sample (the mark slot, a title, a line under it, the
+/// stamp) and drawn as bones, so the list arrives in its own layout rather than behind a spinner.
 private struct PlaceholderRows: View {
     var body: some View {
-        ForEach(0..<6, id: \.self) { _ in
-            HStack(spacing: Layout.rowGap) {
-                Image(systemName: "circle.fill")
-                    .font(.footnote)
-                    .frame(width: Layout.glyphWidth + Layout.markWidth)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("A place’s row title").textStep(.title)
-                    Text("Its line under the title").textStep(.meta)
-                }
-                Spacer(minLength: Layout.rowGap)
-                Text("9:41 AM").textStep(.stamp)
+        Bones {
+            VStack(spacing: 0) {
+                ForEach(0..<6, id: \.self) { _ in PlaceSampleRow() }
             }
-            .padding(.vertical, Layout.rowVertical)
-            .frame(minHeight: Layout.rowHeight + 8)
-            .listRowInsets(Layout.rowInsets)
         }
-        .redacted(reason: .placeholder)
         .allowsHitTesting(false)
+        // Hidden, as the placeholder was, until the kit's `Bones(label: nil)`: no extra "Loading" stop.
         .accessibilityHidden(true)
+        .tcRow()
+    }
+}
+
+/// A place's row fed fixed words: the sample its bones are drawn from.
+private struct PlaceSampleRow: View {
+    static let title = "A place’s row title"
+    static let line = "Its line under the title"
+    static let stamp = "9:41 AM"
+
+    var body: some View {
+        HStack(spacing: Layout.rowGap) {
+            Glyph(.circle)
+                .frame(width: Layout.glyphWidth + Layout.markWidth)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(Self.title).textStep(.title)
+                Text(Self.line).textStep(.meta)
+            }
+            Spacer(minLength: Layout.rowGap)
+            Text(Self.stamp).textStep(.stamp)
+        }
+        .padding(.vertical, Layout.rowVertical)
+        .frame(minHeight: Layout.rowHeight + 8)
     }
 }
 
@@ -343,24 +353,42 @@ struct JobFilter: View {
                 }
             }
         } label: {
-            // Filled while the list is narrowed: per job it always is, so the glyph stays plain there.
-            Label("Job", systemImage: pick == nil || !all ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+            // One drawing in both states (a glyph has no filled twin): narrowed, the `muted` step fills behind it, so
+            // the bar shows the filter is on. The value says it to VoiceOver.
+            Image(icon: .line3HorizontalDecreaseCircle)
+                .padding(4)
+                .background(Circle().fill(narrowed ? Surface.muted : Color.clear))
         }
+        .accessibilityLabel("Job")
         .accessibilityValue(pick.flatMap { id in jobs.first { $0.id == id }?.name } ?? "All Jobs")
         .accessibilityIdentifier("place-job-filter")
     }
 
+    /// The list is narrowed to one job by his pick (per job it always is, and the cue would never leave).
+    private var narrowed: Bool { all && pick != nil }
+
     /// A menu draws its items' images as templates: the dot keeps its sector's hue as an image of its own colour.
     private static func dot(_ sector: String?) -> Image {
         let hue = UIColor(Tint.sector(sector))
-        guard let symbol = UIImage(systemName: "circle.fill")?.withTintColor(hue, renderingMode: .alwaysOriginal) else {
-            return Image(systemName: "circle.fill")
+        guard let dot = UIImage(icon: .circleFill)?.withTintColor(hue, renderingMode: .alwaysOriginal) else {
+            return Image(icon: .circleFill)
         }
-        return Image(uiImage: symbol)
+        return Image(uiImage: dot)
     }
 }
 
 private extension View {
+    /// FailedRead's row: the house row (`tcRow`) where it takes the house insets; under a disclosure or a
+    /// sheet's own rows (nil) it keeps the list's insets and only clears the cell and its rule.
+    @ViewBuilder
+    func failedReadRow(_ insets: EdgeInsets?) -> some View {
+        if insets != nil {
+            tcRow()
+        } else {
+            listRowBackground(Color.clear).listRowSeparator(.hidden)
+        }
+    }
+
     @ViewBuilder
     func refreshing(_ action: (() async -> Void)?) -> some View {
         if let action {

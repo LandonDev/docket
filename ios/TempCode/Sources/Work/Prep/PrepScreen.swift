@@ -19,7 +19,7 @@ struct PrepScreen: View {
             PrepPageView(client: client, workspaceId: workspaceId, eventId: eventId)
                 .id("\(environmentId)|\(workspaceId)|\(eventId)")
         } else {
-            ContentUnavailableView("Meeting Not Here", systemImage: "calendar", description: Text("Its job’s computer is not paired with this iPhone."))
+            EmptyState("Meeting Not Here", icon: .calendar, detail: "Its job’s computer is not paired with this iPhone.")
                 .navigationBarTitleDisplayMode(.inline)
         }
     }
@@ -48,7 +48,7 @@ private struct PrepPageView: View {
     var body: some View {
         content
             .navigationTitle(page?.event.title ?? "Meeting")
-            .navigationBarTitleDisplayMode(.inline)
+            .tcTitle(page?.event.title ?? "Meeting")
             .toolbar {
                 if let page {
                     ToolbarItem(placement: .primaryAction) { verb(page) }
@@ -71,6 +71,8 @@ private struct PrepPageView: View {
                 Section {
                     Text(PrepRules.whenLine(page.event, now: now, calendar: .current))
                         .textStep(.meta)
+                        .padding(.vertical, Layout.rowVertical)
+                        .tcRow()
                     if let line {
                         stateLine(line, retry: lineRead)
                     } else if let words = PrepRules.problemWords(page.problems) {
@@ -86,16 +88,13 @@ private struct PrepPageView: View {
                 }
                 facts(page)
             }
-            .listStyle(.insetGrouped)
+            .tcList()
             .scrollDismissesKeyboard(.interactively)
         } else if let failure = readError {
-            ContentUnavailableView {
-                Label("Can’t Read This Meeting", systemImage: "calendar")
-            } description: {
-                Text(failure)
-            } actions: {
+            EmptyState("Can’t Read This Meeting", icon: .calendar, detail: failure) {
                 // The spinner in the error's place while it reads, then the page or the new reason.
                 Button("Try Again") { self.readError = nil; Task { await read() } }
+                    .tcButton(.secondary, size: .small)
             }
         } else {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -115,10 +114,14 @@ private struct PrepPageView: View {
             lines("Agreed", brief.agreed)
         } else if PrepRules.briefWorks(page, now: now) {
             Section {
-                ForEach(0..<3, id: \.self) { _ in Text("A line the brief will hold").textStep(.title) }
+                Bones(label: "Preparing the brief") {
+                    VStack(alignment: .leading, spacing: Layout.rowVertical) {
+                        ForEach(0..<3, id: \.self) { _ in Text(verbatim: "A line the brief will hold").textStep(.title) }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .tcRow()
             }
-            .redacted(reason: .placeholder)
-            .accessibilityLabel("Preparing the brief")
         }
     }
 
@@ -132,10 +135,14 @@ private struct PrepPageView: View {
             lines("Open Questions", after.questions)
         }
         if !page.drafts.isEmpty {
-            Section("Mail") {
+            Section {
                 ForEach(page.drafts, id: \.outboxId) { draft in
                     LineRow(title: PrepRules.draftLine(draft), line: "Waits in the Outbox", trail: nil, open: { navigator.open(.place(.outbox)) })
+                        .padding(.vertical, Layout.rowVertical)
+                        .tcRow()
                 }
+            } header: {
+                SectionHeader("Mail")
             }
         }
     }
@@ -143,39 +150,53 @@ private struct PrepPageView: View {
     /// The facts LifeOS gives: last time, who is coming, the open tasks, the files and links.
     @ViewBuilder private func facts(_ page: PrepPagePhone) -> some View {
         if let last = page.last {
-            Section(PrepRules.lastLabel(last, calendar: .current)) {
-                ForEach(Array((last.decided + last.open).enumerated()), id: \.offset) { _, line in Text(line.text).textStep(.title) }
-                ForEach(last.tasks, id: \.id) { task in LineRow(title: task.title, line: PrepRules.taskLine(task), trail: nil, open: nil) }
+            Section {
+                ForEach(Array((last.decided + last.open).enumerated()), id: \.offset) { _, line in Text(line.text).textStep(.title).padding(.vertical, Layout.rowVertical).tcRow() }
+                ForEach(last.tasks, id: \.id) { task in LineRow(title: task.title, line: PrepRules.taskLine(task), trail: nil, open: nil).padding(.vertical, Layout.rowVertical).tcRow() }
+            } header: {
+                SectionHeader(PrepRules.lastLabel(last, calendar: .current))
             }
         }
         if !page.people.isEmpty {
             Section {
                 ForEach(page.people, id: \.name) { person in
                     LineRow(title: person.name, line: PrepRules.personLine(person), trail: person.declined == true ? "Declined" : person.mail.map { TimeFormat.stamp(Int($0.at)) }, open: route(person).map { route in { navigator.open(route) } })
+                        .padding(.vertical, Layout.rowVertical)
+                        .tcRow()
                 }
             } header: {
-                Text("People")
+                SectionHeader("People")
             } footer: {
-                if let more = PrepRules.moreWords(page.morePeople) { Text(more) }
+                if let more = PrepRules.moreWords(page.morePeople) { Text(more).textStep(.meta) }
             }
         }
         if !page.tasks.isEmpty {
-            Section("Tasks") {
+            Section {
                 ForEach(page.tasks, id: \.id) { task in
                     LineRow(title: task.title, line: PrepRules.taskLine(task), trail: task.dueAt.map { TimeFormat.stamp(Int($0)) }, open: nil)
+                        .padding(.vertical, Layout.rowVertical)
+                        .tcRow()
                 }
+            } header: {
+                SectionHeader("Tasks")
             }
         }
         let files = page.files + (page.doc.brief?.files ?? [])
         if !files.isEmpty {
-            Section("Files and Links") {
+            Section {
                 ForEach(Array(files.enumerated()), id: \.offset) { _, file in
-                    if let url = file.url.flatMap(URL.init(string:)) {
-                        Link(destination: url) { LineRow(title: file.title, line: url.host(), trail: nil, open: nil) }
-                    } else {
-                        LineRow(title: file.title, line: nil, trail: nil, open: nil)
+                    Group {
+                        if let url = file.url.flatMap(URL.init(string:)) {
+                            Link(destination: url) { LineRow(title: file.title, line: url.host(), trail: nil, open: nil) }
+                        } else {
+                            LineRow(title: file.title, line: nil, trail: nil, open: nil)
+                        }
                     }
+                    .padding(.vertical, Layout.rowVertical)
+                    .tcRow()
                 }
+            } header: {
+                SectionHeader("Files and Links")
             }
         }
     }
@@ -183,9 +204,9 @@ private struct PrepPageView: View {
     @ViewBuilder private func lines(_ title: String?, _ lines: [PrepLine]) -> some View {
         if !lines.isEmpty {
             Section {
-                ForEach(Array(lines.enumerated()), id: \.offset) { _, line in Text(line.text).textStep(.title) }
+                ForEach(Array(lines.enumerated()), id: \.offset) { _, line in Text(line.text).textStep(.title).padding(.vertical, Layout.rowVertical).tcRow() }
             } header: {
-                if let title { Text(title) }
+                if let title { SectionHeader(title) }
             }
         }
     }
@@ -196,6 +217,8 @@ private struct PrepPageView: View {
         Section {
             if let file = page.notesFile {
                 LineRow(title: file.title, line: file.error, trail: nil, open: nil)
+                    .padding(.vertical, Layout.rowVertical)
+                    .tcRow()
             }
             TextField("Notes", text: Binding(
                 get: { desk?.text ?? kept },
@@ -208,13 +231,14 @@ private struct PrepPageView: View {
             .lineLimit(3...)
             .focused($notesFocused)
             .disabled(!client.work.may(.prepNotes))
+            .workFieldRow()
             .accessibilityIdentifier("prep-notes")
         } header: {
-            Text("Notes")
+            SectionHeader("Notes")
         } footer: {
             if let words = desk?.line {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(words)
+                    Text(words).textStep(.meta)
                     if words == PrepNotesDesk.changedLine {
                         PillButton("Keep Mine") { Task { await save(force: true) } }
                     }
@@ -231,7 +255,7 @@ private struct PrepPageView: View {
             Section {
                 ForEach(tasks, id: \.id) { task in suggestion(task, mayFile: mayFile) }
             } header: {
-                Text("To Do")
+                SectionHeader("To Do")
             } footer: {
                 if mayFile, !PrepTicks.open(tasks).isEmpty {
                     let count = ticks.toFile(tasks).count
@@ -245,9 +269,7 @@ private struct PrepPageView: View {
                         Spacer(minLength: Layout.rowGap)
                         if count > 0 {
                             Button(PrepRules.addLabel(count)) { Task { await file(ticks.toFile(tasks)) } }
-                                // The primary fill takes its own ink: the system writes white.
-                                .foregroundStyle(Tint.primaryInk)
-                                .buttonStyle(.borderedProminent)
+                                .tcButton(.primary, size: .small)
                                 .disabled(ticks.filing)
                                 .accessibilityIdentifier("prep-add-tasks")
                         }
@@ -264,9 +286,8 @@ private struct PrepPageView: View {
             withAnimation(reduceMotion ? nil : Motion.fast) { ticks.toggle(task.id) }
         } label: {
             HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
-                Image(systemName: ticked ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(ticked ? Color.accentColor : .secondary)
-                    .contentTransition(.symbolEffect(.replace))
+                // The Outbox's tick at a row's size: a `primary` disc with the check, else the muted ring.
+                OutboxTick(on: ticked, side: 18)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(task.title).textStep(.title)
                     if let why = ticks.failed[task.id] {
@@ -281,6 +302,8 @@ private struct PrepPageView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.pressable)
+        .padding(.vertical, Layout.rowVertical)
+        .tcRow()
         .disabled(filed || !mayFile || ticks.filing)
         .sensoryFeedback(.selection, trigger: ticked)
         .accessibilityAddTraits(ticked ? .isSelected : [])
@@ -318,16 +341,16 @@ private struct PrepPageView: View {
     private func more(_ page: PrepPagePhone) -> some View {
         Menu {
             if PrepRules.thread(page) != nil {
-                Button("Open Thread", systemImage: "bubble.left") { openThread(page) }
+                Button("Open Thread", icon: .bubbleLeft) { openThread(page) }
             }
             if page.doc.brief != nil, !PrepRules.isOver(page.event, now: now, calendar: .current), !PrepRules.briefWorks(page, now: now), client.work.may(.prepBrief) {
-                Button("Prepare Again", systemImage: "arrow.clockwise") { Task { await start(follow: false, restart: true) } }
+                Button("Prepare Again", icon: .arrowClockwise) { Task { await start(follow: false, restart: true) } }
             }
             if !showsNotes(page), client.work.may(.prepNotes) {
-                Button("Add Notes", systemImage: "square.and.pencil") { writing = true; notesFocused = true }
+                Button("Add Notes", icon: .squareAndPencil) { writing = true; notesFocused = true }
             }
         } label: {
-            Label("More", systemImage: "ellipsis.circle")
+            Label("More", icon: .ellipsisCircle)
         }
         .accessibilityIdentifier("prep-more")
     }

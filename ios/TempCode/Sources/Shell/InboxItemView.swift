@@ -55,15 +55,15 @@ struct InboxItemView: View {
             .padding(.bottom, 32)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .background(Surface.background)
+        .tcGround()
         .navigationTitle(isPullRequest ? "Pull Request" : "Issue")
-        .navigationBarTitleDisplayMode(.inline)
+        .tcTitle(isPullRequest ? "Pull Request" : "Issue")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     if let url = URL(string: item.url) { openURL(url) }
                 } label: {
-                    Label("Open on GitHub", systemImage: "safari")
+                    Label("Open on GitHub", icon: .safari)
                 }
             }
             .highVisibility()
@@ -85,30 +85,29 @@ struct InboxItemView: View {
                 InboxAvatar(url: avatar, login: author, size: avatarSize)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(author.isEmpty ? "GitHub" : author)
-                        .textStep(.title, weight: .semibold)
+                        .textStep(.title, weight: .medium)
                         .lineLimit(1)
                     Text("\(item.repo) #\(item.number)")
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
+                        .textStep(.meta)
                         .lineLimit(1)
                         .truncationMode(.middle)
                     // The computer it came from, with two or more: the list's rows leave it to this screen.
                     if model.registry.ordered.count > 1 {
                         Text(client.environment.name)
-                            .font(.caption)
-                            .foregroundStyle(.tertiary)
+                            .textStep(.meta)
                             .lineLimit(1)
                     }
                 }
                 Spacer(minLength: 8)
                 AgoText(InboxModel.ms(item.updatedAt))
             }
+            // The item's title in the one title recipe.
             Text(item.title)
-                .font(.title3.weight(.semibold))
+                .textStep(.screen)
                 .textSelection(.enabled)
             HStack(spacing: 8) {
                 Text(status?.text ?? (item.state == .open ? "Open" : item.state.rawValue.capitalized))
-                    .foregroundStyle(status?.tone.color ?? (item.state == .open ? Tint.success : Color(.tertiaryLabel)))
+                    .foregroundStyle(status?.tone.color ?? (item.state == .open ? Tint.success : Ink.muted))
                     .lineLimit(1)
                     .layoutPriority(1)
                 if isPullRequest, !head.isEmpty, !base.isEmpty {
@@ -137,7 +136,7 @@ struct InboxItemView: View {
                 if details.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Text("No description.")
                         .font(.body)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.secondary)
                 } else {
                     MarkdownText(text: details.body)
                         .textSelection(.enabled)
@@ -148,7 +147,7 @@ struct InboxItemView: View {
             } else if failed {
                 InboxLoadFailed(text: "Couldn't load this from \(client.environment.name).") { retry() }
             } else {
-                Shimmer(height: 72)
+                Bones.block(height: 72)
             }
         }
         .transition(.opacity)
@@ -166,7 +165,7 @@ struct InboxItemView: View {
                 if diffFailed {
                     InboxLoadFailed(text: "The changes could not be loaded.") { retry() }
                 } else {
-                    Shimmer(height: 88)
+                    Bones.block(height: 88)
                 }
             }
         }
@@ -230,7 +229,7 @@ private struct InboxLoadFailed: View {
     }
 }
 
-/// Label names as small capsules on the fill step. Their GitHub colors stay
+/// Label names as small capsules on the muted step. Their GitHub colors stay
 /// on GitHub: here color means state, nothing else.
 private struct InboxLabels: View {
     let labels: [String]
@@ -243,7 +242,7 @@ private struct InboxLabels: View {
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
-                    .background(Surface.fill, in: Capsule())
+                    .background(Surface.muted, in: Capsule())
             }
         }
     }
@@ -298,7 +297,7 @@ private struct InboxConversation: View {
             Hairline()
             HStack(spacing: 6) {
                 Text("Conversation")
-                    .textStep(.meta, weight: .semibold)
+                    .textStep(.heading)
                 Text("\(count)")
                     .textStep(.stamp)
             }
@@ -307,8 +306,7 @@ private struct InboxConversation: View {
             }
             if thread.truncated {
                 Text("Older comments are on GitHub.")
-                    .font(.footnote)
-                    .foregroundStyle(.tertiary)
+                    .textStep(.meta)
             }
         }
     }
@@ -332,7 +330,7 @@ private struct InboxCommentView: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(comment.author.isEmpty ? "GitHub" : comment.author)
-                        .font(.footnote.weight(.semibold))
+                        .font(.footnote.weight(.medium))
                         .lineLimit(1)
                     if let verdict = InboxModel.reviewVerdict(comment.state) {
                         Text(verdict.text)
@@ -343,8 +341,7 @@ private struct InboxCommentView: View {
                     }
                     if comment.resolved {
                         Text("Resolved")
-                            .font(.footnote)
-                            .foregroundStyle(.tertiary)
+                            .textStep(.meta)
                             .lineLimit(1)
                             .layoutPriority(1)
                     }
@@ -354,7 +351,7 @@ private struct InboxCommentView: View {
                 if !comment.path.isEmpty {
                     Text(comment.line.map { "\(comment.path):\($0)" } ?? comment.path)
                         .font(.system(.caption, design: .monospaced))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.head)
                 }
@@ -391,14 +388,13 @@ private struct InboxChanges: View {
             Hairline()
             HStack(spacing: 6) {
                 Text("Changes")
-                    .textStep(.meta, weight: .semibold)
+                    .textStep(.heading)
                 Text(changes.count == 1 ? "1 file" : "\(changes.count) files")
                     .textStep(.stamp)
             }
             if changes.isEmpty {
                 Text("No file changes.")
-                    .font(.footnote)
-                    .foregroundStyle(.tertiary)
+                    .textStep(.meta)
             } else {
                 VStack(spacing: 0) {
                     if changes.count > 1 {
@@ -418,20 +414,18 @@ private struct InboxChanges: View {
                         } trailing: {
                             if change.binary {
                                 Text("Binary")
-                                    .font(.caption)
-                                    .foregroundStyle(.tertiary)
+                                    .textStep(.stamp)
                             } else {
                                 ChangeStat(adds: change.additions, dels: change.deletions)
                             }
                         }
                     }
                 }
-                .groupCard()
+                .tcGroup()
             }
             if diff.truncated {
                 Text("The rest of the patch is on GitHub.")
-                    .font(.footnote)
-                    .foregroundStyle(.tertiary)
+                    .textStep(.meta)
             }
         }
     }

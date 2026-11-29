@@ -4,8 +4,8 @@ import TempCodeContract
 
 /// The desktop's implementation board in one column, Reminders meets a build
 /// log: the goal with a thin progress line under it (and the plan it came
-/// from), one header per pass in its colour once there are two, the todos
-/// with the running row bright and open, the changes grouped by todo, what
+/// from), one heading per pass once there are two, the todos with the
+/// running row bright and open, the changes grouped by todo, what
 /// needs the user inline, the host's landing lines, the closing report, and
 /// the fleet when the thread spawned agents. A queued build draws the goal
 /// and the host's one line, nothing else.
@@ -138,7 +138,7 @@ private struct GoalHeader: View {
                     HStack(spacing: 10) {
                         ProgressLine(progress: progress)
                         Text(progress.label)
-                            .textStep(.stamp, tint: progress.complete ? Tint.success : nil)
+                            .textStep(.stamp, tint: progress.complete ? Ink.foreground : nil)
                             .numeric(progress.label)
                             .layoutPriority(1)
                     }
@@ -161,21 +161,20 @@ private struct PlanLine: View {
         let title = plan.title.isEmpty ? "a plan" : plan.title
         NavigationLink(value: ThreadScreenRoute(sessionId: plan.id)) {
             HStack(spacing: 6) {
-                Image(systemName: "map")
-                    .font(.footnote.weight(.regular))
-                    .foregroundStyle(Tint.violet)
+                Glyph(.map, size: .small)
+                    .foregroundStyle(TypeTint.plan)
                 Text("Planned in \(title)")
                     .textStep(.meta)
                     .lineLimit(1)
                 if plan.archived {
                     Text("Archived")
-                        .textStep(.meta, tint: Color(.tertiaryLabel))
+                        .textStep(.meta)
                 }
             }
             .frame(maxWidth: .infinity, minHeight: Layout.rowHeight, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.pressable)
+        .buttonStyle(.pressableControl)
         .padding(.vertical, (30 - Layout.rowHeight) / 2)
         .accessibilityLabel("Planned in \(title)")
         .accessibilityHint("Opens the planning thread")
@@ -219,7 +218,7 @@ private struct EmptyBoard: View {
             if loading {
                 ProgressView()
             } else {
-                ContentUnavailableView("No Tasks Yet", systemImage: "checklist")
+                EmptyState("No Tasks Yet", icon: .checklist)
             }
             Spacer()
         }
@@ -285,7 +284,6 @@ private struct RoundSection: View {
                 OutcomeRows(items: round.outcomes, client: client)
             }
         }
-        .padding(.top, showsPass ? 8 : 0)
         .padding(.bottom, 8)
     }
 
@@ -300,48 +298,41 @@ private struct RoundSection: View {
     }
 }
 
-/// A pass's row on the chrome step: its colour as the dot, its number, the
-/// request that opened it dim, and a settled pass's count. The current pass
-/// leaves its count to the progress line.
+/// A pass's heading, the desktop's pass line: "Pass 2" medium in
+/// `foreground`, the request that opened it muted, and a settled pass's
+/// count. No band and no colour: the number names the pass. The current
+/// pass leaves its count to the progress line.
 private struct PassHeader: View {
     let round: RoundData
     let showsRequest: Bool
-    @ScaledMetric(relativeTo: .footnote) private var dot = Layout.dotSize
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Circle()
-                .fill(PassTint.color(round.passNumber))
-                .frame(width: dot, height: dot)
-                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 2 }
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
             Text("Pass \(round.passNumber)")
-                .textStep(.meta, weight: .semibold)
+                .textStep(.meta, weight: .medium, tint: Ink.foreground)
             if showsRequest {
-                // The kit's three steps have no tertiary footnote; this pair stays written out.
                 Text(round.headerText)
-                    .font(.footnote)
-                    .foregroundStyle(.tertiary)
+                    .textStep(.meta)
                     .lineLimit(1)
             }
             Spacer(minLength: 8)
             if !round.isCurrent, !round.todos.isEmpty {
                 Text("\(round.done)/\(round.todos.count)")
-                    .font(.footnote)
-                    .monospacedDigit()
-                    .foregroundStyle(.tertiary)
+                    .textStep(.stamp)
             }
         }
         .padding(.horizontal, Layout.textEdge)
-        .frame(maxWidth: .infinity, minHeight: 30)
-        .background(Surface.chrome)
+        .padding(.top, BoardMetrics.headingAbove)
+        .padding(.bottom, BoardMetrics.headingBelow)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
 }
 
 /// A todo: status glyph, the content, the duration once done, a chevron when
-/// there is a trace to open. The running row is the bright one, on a faint
-/// field in the success tint; done rows step down to secondary, pending to
-/// tertiary, so the eye lands on the work under way. The colour change rides
+/// there is a trace to open. The running row is the bright one, medium in
+/// `foreground` on the `muted` field; the rest read muted, so the eye lands
+/// on the work under way. The colour change rides
 /// the 150 ms cross-fade; the weight change stays a snap.
 private struct TodoRowView: View {
     let todo: TodoItem
@@ -362,7 +353,7 @@ private struct TodoRowView: View {
                     .alignmentGuide(.firstTextBaseline) { [baselineDrop] in $0[VerticalAlignment.center] + baselineDrop }
                 Text(todo.content)
                     .font(.subheadline.weight(live ? .medium : .regular))
-                    .foregroundStyle(live ? Color(.label) : todo.status == .completed ? Color(.secondaryLabel) : Color(.tertiaryLabel))
+                    .foregroundStyle(live ? Ink.foreground : Ink.muted)
                     .animation(Motion.crossFade, value: todo.status)
                     .lineLimit(open ? nil : 2)
                     .multilineTextAlignment(.leading)
@@ -379,9 +370,8 @@ private struct TodoRowView: View {
                         .textStep(.stamp)
                 }
                 if hasTrace {
-                    Image(systemName: "chevron.right")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.tertiary)
+                    Glyph(.chevronRight, size: .small)
+                        .foregroundStyle(Ink.muted)
                         .rotationEffect(.degrees(open ? 90 : 0))
                         .animation(reduceMotion ? nil : Motion.expand, value: open)
                 }
@@ -389,12 +379,12 @@ private struct TodoRowView: View {
             .padding(.horizontal, BoardMetrics.fieldPadding)
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, minHeight: Layout.rowHeight, alignment: .leading)
-            .background(live ? Tint.success.opacity(0.06) : .clear, in: RoundedRectangle.fieldCorner)
+            .background(live ? Surface.muted : .clear, in: RoundedRectangle.fieldCorner)
             .animation(Motion.crossFade, value: live)
             .padding(.horizontal, BoardMetrics.fieldInset)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.pressable)
+        .buttonStyle(.pressableControl)
         .accessibilityLabel("\(todo.content), \(todo.status == .completed ? "done" : todo.status == .inProgress ? "in progress" : "pending")")
         .accessibilityHint(hasTrace ? (open ? "Hides what it did" : "Shows what it did") : "")
     }

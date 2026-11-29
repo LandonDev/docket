@@ -2,8 +2,9 @@ import SwiftUI
 import TempCodeClient
 
 /// The type and spacing of a set document: the plan page and the research
-/// report. Headings step down from `title` to `headline`, each with more
-/// space above than below; prose is `body` with a 4 pt lead; mono is one
+/// report, on the desktop's document ladder (`TranscriptType.document…`):
+/// prose 16 on 24, headings 20, 17 and 16, weight and ink making the
+/// hierarchy, each heading with more space above than below; mono is one
 /// step down (`callout`), the same step inline code takes in the transcript.
 /// Lives beside the plan screen so the design foundations can lift it.
 enum PlanType {
@@ -19,27 +20,16 @@ enum PlanType {
     static let gap: CGFloat = 12
     /// Between the items of one list.
     static let itemGap: CGFloat = 6
-    /// Extra lead for prose lines, on top of the font's own.
-    static let lineSpacing: CGFloat = 4
+    /// Prose: 16 on 24, its line box the token's.
+    static let prose = TranscriptType.document
 
-    static func heading(_ level: Int) -> Font {
+    /// A heading's token, with its weight and tracking: 20 semibold, 17
+    /// semibold, then 16 medium for every deeper level.
+    static func heading(_ level: Int) -> TypeSpec {
         switch level {
-        case 1: .title.weight(.bold)
-        case 2: .title2.weight(.semibold)
-        case 3: .title3.weight(.semibold)
-        default: .headline
-        }
-    }
-
-    /// Large headings tighten by about −0.02 em of their point size: title
-    /// (28 pt) −0.5, title2 (22 pt) −0.4, title3 (20 pt) −0.3 (a touch under
-    /// the rule, next to body); headline and body 0.
-    static func tracking(_ level: Int) -> CGFloat {
-        switch level {
-        case 1: -0.5
-        case 2: -0.4
-        case 3: -0.3
-        default: 0
+        case 1: TranscriptType.documentH1
+        case 2: TranscriptType.documentH2
+        default: TranscriptType.documentH3
         }
     }
 

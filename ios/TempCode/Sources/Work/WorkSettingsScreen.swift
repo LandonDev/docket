@@ -20,10 +20,12 @@ struct WorkSettingsScreen: View {
             if hosts.isEmpty {
                 // Still asking a computer: the switch's shape; else none has Work.
                 if model.registry.ordered.contains(where: { !SettingsView.settled($0.status) }) {
-                    Section { SettingsPlaceholderRows(labels: ["Work"], toggles: true) }
+                    Section { SettingsPlaceholderRows(labels: ["Work"], toggles: true).tcRow() }
                 } else {
                     Text("No computer has Work yet.")
                         .textStep(.meta)
+                        .padding(.vertical, Layout.rowVertical)
+                        .tcRow()
                 }
             }
             // One digest across computers, under the first Work computer's switch: the section writes every one with Work on.
@@ -32,9 +34,9 @@ struct WorkSettingsScreen: View {
                 WorkHostSection(client: client, named: hosts.count > 1, digestHosts: client.environment.id == on.first?.environment.id ? on : [], gateRow: client.environment.id == hosts.first?.environment.id)
             }
         }
-        .listStyle(.insetGrouped)
+        .tcList()
         .navigationTitle("Work")
-        .navigationBarTitleDisplayMode(.inline)
+        .tcTitle("Work")
         .accessibilityIdentifier("work-settings")
     }
 }
@@ -72,23 +74,26 @@ private struct WorkHostSection: View {
         Section {
             Toggle("Work", isOn: Binding(get: { work.isOn }, set: { on in Task { await flip(on) } }))
                 .disabled(!work.may(.workSet) || switching)
+                .tcRow(.ruled)
             if gateRow {
                 // This phone's, not the computer's: turning it off asks the check once, and a failure leaves it on.
                 let gates = PressGates.shared
                 Toggle(isOn: Binding(get: { gates.on }, set: { on in Task { await gates.setOn(on) } })) {
-                    Text(PressGate.settingTitle(sensor: gates.sensor))
-                    Text("This phone")
+                    // The settings anatomy in the switch's own label: the title, one muted line under it.
+                    Text(PressGate.settingTitle(sensor: gates.sensor)).textStep(.title)
+                    Text("This phone").textStep(.meta)
                 }
+                .tcRow(.ruled)
                 .accessibilityIdentifier("work-press-gate")
             }
             if work.isOn {
-                LabeledContent("LifeOS", value: lifeosWords(work.lifeos))
+                PageRow("LifeOS", value: lifeosWords(work.lifeos)).tcRow(.ruled)
             }
         } header: {
-            if named { Text(client.environment.name) }
+            if named { SectionHeader(client.environment.name) }
         } footer: {
             let lines = footerLines(work)
-            if !lines.isEmpty { Text(lines.joined(separator: "\n")) }
+            if !lines.isEmpty { Text(lines.joined(separator: "\n")).textStep(.meta) }
         }
         .task(id: "\(work.isOn)-\(work.guestsRev)") { await load() }
         // Whether a passcode is set, and the sensor's name, as the phone is now.
@@ -100,16 +105,18 @@ private struct WorkHostSection: View {
         }
         if work.isOn {
             if guests == nil, !guestsAnswered, !GuestLinksElsewhere.ids.contains(client.environment.id) {
-                Section("Guest links") { SettingsPlaceholderRows(labels: ["Guest link"]) }
+                Section { SettingsPlaceholderRows(labels: ["Guest link"]).tcRow() } header: { SectionHeader("Guest links") }
             }
             if let guests {
-                Section("Guest links") {
+                Section {
                     if let failure = guests.failure {
                         failed(failure)
                     } else if let links = guests.value {
-                        if links.isEmpty { Text("No guest links").textStep(.meta) }
-                        ForEach(links, id: \.id) { link in guestRow(link, work: work) }
+                        if links.isEmpty { Text("No guest links").textStep(.meta).padding(.vertical, Layout.rowVertical).tcRow() }
+                        ForEach(links, id: \.id) { link in guestRow(link, work: work).padding(.vertical, Layout.rowVertical).tcRow(.ruled) }
                     }
+                } header: {
+                    SectionHeader("Guest links")
                 }
                 // The new address itself, once, with Copy and Share: the guest link sheet's last step. It waits in memory
                 // by its attempt key (`GuestAttempts.unseen`) from the host's answer until this sheet closes, so Back
@@ -130,14 +137,14 @@ private struct WorkHostSection: View {
                     Text("\(link.name)’s current address stops opening.")
                 }
             }
-            Section("Things threads may send on their own") {
+            Section {
                 switch grants {
                 case .reading:
-                    SettingsPlaceholderRows(labels: ["A thing threads may send"])
+                    SettingsPlaceholderRows(labels: ["A thing threads may send"]).tcRow()
                 case .failed(let failure):
                     failed(failure)
                 case .loaded(let grants):
-                    if grants.isEmpty { Text("Nothing yet").textStep(.meta) }
+                    if grants.isEmpty { Text("Nothing yet").textStep(.meta).padding(.vertical, Layout.rowVertical).tcRow() }
                     ForEach(grants, id: \.id) { grant in
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 2) {
@@ -146,24 +153,25 @@ private struct WorkHostSection: View {
                             }
                             Spacer(minLength: 8)
                             if work.may(.outboxUngrant) {
-                                // A grouped list keeps the system highlight: nothing in it scales on press.
+                                // The desktop's ghost: plain words with the press wash, no confirm (the next held item asks again).
                                 Button("Remove") { Task { await remove(grant) } }
-                                    .font(.footnote.weight(.medium))
-                                    .foregroundStyle(Tint.destructive)
-                                    .rowActionHit()
-                                    .buttonStyle(.borderless)
+                                    .tcButton(.ghost, size: .small)
                             }
                         }
+                        .padding(.vertical, Layout.rowVertical)
+                        .tcRow(.ruled)
                     }
                 }
+            } header: {
+                SectionHeader("Things threads may send on their own")
             }
             if let failure = rules.failure {
-                Section("Tools") { failed(failure) }
+                Section { failed(failure) } header: { SectionHeader("Tools") }
             } else if rules.value == nil {
-                Section("Tools") { SettingsPlaceholderRows(labels: ["A tool", "A tool"]) }
+                Section { SettingsPlaceholderRows(labels: ["A tool", "A tool"]).tcRow() } header: { SectionHeader("Tools") }
             } else if let rules = rules.value {
                 ForEach(rules.filter { !$0.lifeos }, id: \.addonId) { card in
-                    Section(card.name) {
+                    Section {
                         ForEach(card.tools, id: \.tool) { row in
                             // A tool with no rule yet is held until he answers; no choice shows as made, so Held can be picked too.
                             Picker(selection: Binding<String?>(get: { row.rule?.rawValue }, set: { value in if let value { Task { await set(card, row.tool, value) } } })) {
@@ -179,7 +187,10 @@ private struct WorkHostSection: View {
                                 }
                             }
                             .disabled(!work.may(.outboxSetRules))
+                            .tcRow(.ruled)
                         }
+                    } header: {
+                        SectionHeader(card.name)
                     }
                 }
             }
@@ -202,6 +213,8 @@ private struct WorkHostSection: View {
             Spacer(minLength: 8)
             PillButton("Try Again") { Task { await load() } }
         }
+        .padding(.vertical, Layout.rowVertical)
+        .tcRow()
     }
 
     /// A link: who it is for and what, the role and when it ends (or that it ended), and its actions.
@@ -212,7 +225,8 @@ private struct WorkHostSection: View {
             VStack(alignment: .leading, spacing: 2) {
                 // Who, then what, told apart by step; the role and its end, then "open now" in its own weight.
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(link.name).textStep(.title).lineLimit(1).layoutPriority(1)
+                    // An ended link reads muted: the ink says it, never an opacity of the text.
+                    Text(link.name).textStep(.title, tint: ended ? Ink.muted : nil).lineLimit(1).layoutPriority(1)
                     Text(link.title).textStep(.meta).lineLimit(1)
                 }
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -227,7 +241,6 @@ private struct WorkHostSection: View {
                     Text(replaced).textStep(.meta).fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .opacity(ended ? 0.5 : 1)
             Spacer(minLength: 8)
             // While New Address is out on this link (his check, then the host; or still out on return), a spinner in
             // the menu's place.
@@ -239,13 +252,14 @@ private struct WorkHostSection: View {
             } else if !ended, work.may(.guestsRekey) || work.may(.guestsRevoke) {
                 Menu {
                     if work.mayReplace(link.id) {
-                        Button("New Address…", systemImage: "arrow.triangle.2.circlepath") { replacing = link }
+                        Button("New Address…", icon: .arrowTriangle2Circlepath) { replacing = link }
                     }
                     if work.may(.guestsRevoke) {
-                        Button("Revoke…", systemImage: "xmark.circle", role: .destructive) { revoking = link }
+                        Button("Revoke…", icon: .xmarkCircle, role: .destructive) { revoking = link }
                     }
                 } label: {
-                    Image(systemName: GlassMetrics.moreSymbol)
+                    Glyph(Icon(named: GlassMetrics.moreSymbol))
+                        .foregroundStyle(.secondary)
                         .frame(minWidth: Layout.rowHeight, minHeight: Layout.rowHeight)
                 }
                 .accessibilityLabel("Actions for \(link.name)’s link")
@@ -391,6 +405,7 @@ private struct DigestSettingsSection: View {
                     Text("Arrives at").textStep(.title)
                 }
                 .disabled(!maySet)
+                .tcRow(.ruled)
                 refusal(.time)
                 ForEach(DigestModel.settingsGroups, id: \.self) { group in
                     Picker(selection: Binding(get: { DigestModel.level(settings, group) }, set: { level in Task { await write(.group(group), levels: [group.rawValue: level]) } })) {
@@ -401,6 +416,7 @@ private struct DigestSettingsSection: View {
                         Text(Self.groupName(group)).textStep(.title)
                     }
                     .disabled(!maySet)
+                    .tcRow(.ruled)
                     refusal(.group(group))
                 }
             } else if let readFailure {
@@ -409,13 +425,15 @@ private struct DigestSettingsSection: View {
                     Spacer(minLength: 8)
                     PillButton("Try Again") { Task { await read() } }
                 }
+                .padding(.vertical, Layout.rowVertical)
+                .tcRow()
             } else {
-                SettingsPlaceholderRows(labels: ["Arrives at"] + DigestModel.settingsGroups.map(Self.groupName))
+                SettingsPlaceholderRows(labels: ["Arrives at"] + DigestModel.settingsGroups.map(Self.groupName)).tcRow()
             }
         } header: {
-            Text("Digest")
+            SectionHeader("Digest")
         } footer: {
-            Text("One set for every computer with Work on.")
+            Text("One set for every computer with Work on.").textStep(.meta)
         }
         .task(id: hosts.map(\.environment.id)) { await read() }
     }
@@ -434,6 +452,7 @@ private struct DigestSettingsSection: View {
             ForEach(lines.sorted { $0.key < $1.key }, id: \.key) { line in
                 Text(hosts.count > 1 ? "\(line.key): \(line.value)" : line.value)
                     .textStep(.meta, tint: Tint.destructiveText)
+                    .tcRow()
             }
         }
     }

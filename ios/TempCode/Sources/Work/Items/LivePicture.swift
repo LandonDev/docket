@@ -141,10 +141,11 @@ struct LivePicture: View {
 
     private var picture: some View {
         ZStack {
-            RoundedRectangle.fieldCorner.fill(Surface.fill)
+            // The desktop's stage under the picture, which keeps its own colours.
+            RoundedRectangle.fieldCorner.fill(Surface.sidebar)
             DisplayLayer(view: layer.view, holds: !layer.full)
             if waitsForTap {
-                PillButton("Watch", systemImage: "play.fill") {
+                PillButton("Watch", icon: .playFill) {
                     asked = true
                     follow()
                 }
@@ -155,7 +156,7 @@ struct LivePicture: View {
         }
         .aspectRatio(aspect, contentMode: .fit)
         .clipShape(RoundedRectangle.fieldCorner)
-        .overlay { RoundedRectangle.fieldCorner.stroke(Surface.hairline, lineWidth: Hairline.thickness(scale: displayScale)) }
+        .overlay { RoundedRectangle.fieldCorner.stroke(Edge.border, lineWidth: Hairline.thickness(scale: displayScale)) }
         .contentShape(RoundedRectangle.fieldCorner)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .onTapGesture {
@@ -295,12 +296,13 @@ private struct FullScreenLive: View {
                 .ignoresSafeArea(.keyboard)
                 .onGeometryChange(for: CGSize.self) { $0.size } action: { turned($0) }
             if video.phase == .opening, video.frames == 0 {
-                ProgressView().tint(.white)
+                // Dark is set for the whole cover: the root's spinner turns in its light ink on the black.
+                ProgressView()
             }
         }
         .overlay(alignment: .topTrailing) {
             Button("Done") { dismiss() }
-                .tcGlassButton()
+                .tcButton(.floating(.plain))
                 .padding(Layout.textEdge)
                 .accessibilityIdentifier("live-done")
         }
@@ -345,7 +347,7 @@ private struct FullScreenLive: View {
                             iconButton("doc.on.doc", label: "Copy", id: "live-copy") { copy() }
                         }
                         Button("Hand Back") { drive(tile, owner: false) }
-                            .tcGlassButton(prominent: true)
+                            .tcButton(.floating(.primary))
                             .accessibilityIdentifier("live-hand-back")
                     } else {
                         if !tile.idle, client.work.may(.computerStop) {
@@ -353,13 +355,11 @@ private struct FullScreenLive: View {
                         }
                         if tile.drivable, client.work.may(.computerDrive) {
                             Button("Take Over") { drive(tile, owner: true) }
-                                .tcGlassButton()
+                                .tcButton(.floating(.plain))
                                 .accessibilityIdentifier("live-take-over")
                         }
                     }
                 }
-                .controlSize(.large)
-                .buttonBorderShape(.capsule)
                 .disabled(pressing)
             }
         }
@@ -368,9 +368,15 @@ private struct FullScreenLive: View {
     }
 
     private func iconButton(_ glyph: String, label: String, id: String, run: @escaping () -> Void) -> some View {
-        Button(action: run) { Image(systemName: glyph) }
-            .tcGlassButton()
-            .buttonBorderShape(.circle)
+        Button(action: run) {
+            // The keyboard's own dismiss key stays the system's drawing (IOS_SYSTEM_SYMBOLS); every other is ours.
+            if glyph == "keyboard.chevron.compact.down" {
+                Image(systemName: "keyboard.chevron.compact.down")
+            } else {
+                Image(icon: Icon(named: glyph))
+            }
+        }
+        .tcButton(.floating(.plain))
             .accessibilityLabel(label)
             .accessibilityIdentifier(id)
     }

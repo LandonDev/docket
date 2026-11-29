@@ -15,14 +15,14 @@ struct LifeViewScreen: View {
         case mail, tasks, agenda, projects
         var id: String { rawValue }
         var title: String { rawValue.capitalized }
-        var symbol: String {
+        var icon: Icon {
             switch self {
             // The Work list's glyph for each place, so a place has one glyph wherever it is named; Projects its own,
             // apart from Files' folder.
-            case .mail: WorkPlace.mail.glyph
-            case .tasks: WorkPlace.tasks.glyph
-            case .agenda: WorkPlace.agenda.glyph
-            case .projects: "square.stack.3d.up"
+            case .mail: WorkPlace.mail.icon
+            case .tasks: WorkPlace.tasks.icon
+            case .agenda: WorkPlace.agenda.icon
+            case .projects: .squareStack3dUp
             }
         }
     }
@@ -38,18 +38,17 @@ struct LifeViewScreen: View {
         Group {
             switch host.phase {
             case .loading:
+                // The session signing in: an act in flight, not rows on their way (the kit's screens draw their own).
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .tcGround()
             case .unavailable(let words):
                 let down = LifeosDownPress(host: host)
-                ContentUnavailableView {
-                    Label(words, systemImage: view.symbol)
-                } description: {
-                    // A sign-in this key may not open on the host is mended on a computer that manages it.
-                    if let elsewhere = down.elsewhere { Text(elsewhere) }
-                } actions: {
+                // A sign-in this key may not open on the host is mended on a computer that manages it: the one line.
+                EmptyState(words, icon: view.icon, detail: down.elsewhere) {
                     down.actions(retry: { await host.prepare() })
                 }
+                .tcGround()
             case .ready:
                 if let store = host.store, let scene = host.scene {
                     screen
@@ -62,12 +61,15 @@ struct LifeViewScreen: View {
             }
         }
         .navigationTitle(view.title)
-        .navigationBarTitleDisplayMode(.inline)
+        .tcTitle(view.title)
         .sheet(item: $host.sheet) { presented in
             if let store = host.store, let scene = host.scene {
                 LifeSheetView(presented.sheet)
                     .sheetPage(facing: presented.side, size: presented.sheet.size)
                     .lifeChrome(store: store, scene: scene)
+                    // A presentation starts its own styles: the root's three inks, neutral tint, spinner and switch again
+                    // (`tcSheet` carries them for our own sheets; the kit's sheet keeps its own presentation, `sheetPage`).
+                    .rootLook()
             }
         }
         .sheet(item: $host.starting) { chip in
@@ -99,8 +101,23 @@ struct LifeViewScreen: View {
                 // On the open Duo, Mail's two pages share one bar, and its own items already fill the trailing edge:
                 // a fifth there is folded by the system into a second "…". Waiting On sits by the title instead.
                 ToolbarItem(placement: pose.isSplit ? .topBarLeading : .primaryAction) {
-                    Button("Waiting On", systemImage: host.waitingOn ? "hourglass.circle.fill" : Symbol.waiting) {
+                    // One drawing in both states (a glyph has no filled twin). On shows to the eye as the glyph in the
+                    // foreground ink on a solid `muted` disc (solid inside the bar's glass); at rest it is the muted
+                    // glyph alone. The trait says it to VoiceOver.
+                    Button {
                         host.waitingOn.toggle()
+                    } label: {
+                        Label {
+                            Text("Waiting On")
+                        } icon: {
+                            Image(icon: .hourglass)
+                                .resizable()
+                                .scaledToFit()
+                                .frame(width: GlyphMetrics.row, height: GlyphMetrics.row)
+                                .foregroundStyle(host.waitingOn ? Ink.foreground : Ink.muted)
+                                .padding(WaitingOnMark.inset)
+                                .background(host.waitingOn ? Surface.muted : Color.clear, in: Circle())
+                        }
                     }
                     .accessibilityAddTraits(host.waitingOn ? .isSelected : [])
                     .accessibilityIdentifier("mail-waiting-on")
@@ -132,10 +149,16 @@ struct LifeViewScreen: View {
                 ProjectsList(sector: sector)
                     .projectDestinations()
             } else {
-                ContentUnavailableView("No Sector", systemImage: "folder")
+                EmptyState("No Sector", icon: .folder)
+                    .tcGround()
             }
         }
     }
+}
+
+/// The Waiting On bar control's disc: the glyph's row size with this much round it.
+private enum WaitingOnMark {
+    static let inset: CGFloat = 6
 }
 
 extension ContextChip: @retroactive Identifiable {
@@ -157,20 +180,23 @@ struct StartThreadSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            List {
                 Section {
                     ItemChip(chip: chip)
-                        .listRowSeparator(.hidden)
+                        .padding(.vertical, Layout.rowVertical)
+                        .tcRow()
                     TextField(ask == nil ? "What should it do?" : "Ask about this mail", text: $text, axis: .vertical)
                         .lineLimit(3...12)
                         .focused($focused)
+                        .workFieldRow()
                         .accessibilityIdentifier("start-thread-text")
                 } footer: {
-                    if let error { Text(error).foregroundStyle(Tint.destructiveText) }
+                    if let error { Text(error).textStep(.meta, tint: Tint.destructiveText) }
                 }
             }
+            .tcList()
             .navigationTitle(ask == nil ? "New Thread" : "Ask")
-            .navigationBarTitleDisplayMode(.inline)
+            .tcTitle(ask == nil ? "New Thread" : "Ask")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
@@ -220,7 +246,7 @@ struct StartThreadSheet: View {
     }
 }
 
-/// An item chip in a composer box: 28 pt, radius 8, the fill, the kind's glyph and its label.
+/// An item chip in a composer box: 28 pt, the row corner, the `muted` step, the kind's glyph in muted and its label.
 struct ItemChip: View {
     let chip: ContextChip
     var onRemove: (() -> Void)?
@@ -230,18 +256,19 @@ struct ItemChip: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: Self.symbol(chip.kind))
+            Glyph(Self.icon(chip.kind), size: .small)
                 .foregroundStyle(.secondary)
-                .imageScale(.small)
             Text(chip.label)
                 .textStep(.meta)
                 .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
             if let onRemove {
                 // The × reaches 44 pt around it without making the chip taller.
-                Button("Remove", systemImage: "xmark", action: onRemove)
-                    .labelStyle(.iconOnly)
-                    .imageScale(.small)
-                    .foregroundStyle(.secondary)
+                Button(action: onRemove) {
+                    Glyph(.xmark, size: .small)
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.pressableControl)
+                .accessibilityLabel("Remove")
                     // The hit shape reaches 44 pt around the glyph; the layout keeps the glyph's own size, so the ×
                     // never overlaps the label at large sizes.
                     .contentShape(Rectangle().inset(by: -(Layout.rowHeight - StripMetrics.glyph) / 2))
@@ -249,26 +276,31 @@ struct ItemChip: View {
         }
         .padding(.horizontal, 8)
         .frame(minHeight: height)
-        .background(Surface.fill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(Surface.muted, in: .corner(Radius.row))
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("item-chip")
     }
 
+    /// The kind's glyph to draw.
+    static func icon(_ kind: ContextChip.Kind) -> Icon { Icon(named: symbol(kind)) }
+
+    /// The kind's glyph by name, for callers that keep names (ComposerMentions wraps it in `Icon(named:)`).
     static func symbol(_ kind: ContextChip.Kind) -> String {
         switch kind {
-        case .task: Symbol.tasks
+        // The desktop's chip glyphs (work/canvas/ComposerChips.tsx `CHIP_GLYPH`), by their names in the icon table.
+        case .task: "tc.kind.task"
         case .mail: Symbol.mail
         case .event: Symbol.agenda
         case .project: "briefcase"
         case .person: "person"
-        case .doc: "doc.text"
+        case .doc: "tc.kind.doc"
         case .file: "doc"
         case .msform: "list.bullet.rectangle"
-        case .item: "square.stack"
-        case .held: "tray.and.arrow.up"
+        case .item: "tc.kind.template"
+        case .held: WorkGlyph.outbox
         case .routine: "clock"
         case .card: "rectangle.split.3x1"
-        case .chat: "bubble.left.and.bubble.right"
+        case .chat: "tc.kind.chat"
         case .selection, .unknown: "text.quote"
         }
     }
@@ -307,8 +339,8 @@ struct LifeosDownPress {
     @ViewBuilder func actions(retry: @escaping () async -> Void) -> some View {
         switch press {
         case .wait: ProgressView()
-        case .tryAgain: Button("Try Again") { Task { await retry() } }
-        case .open(let label): Button(label) { Task { await openSignIn() } }
+        case .tryAgain: Button("Try Again") { Task { await retry() } }.tcButton(.secondary, size: .small)
+        case .open(let label): Button(label) { Task { await openSignIn() } }.tcButton(.secondary, size: .small)
         case .none: EmptyView()
         }
     }

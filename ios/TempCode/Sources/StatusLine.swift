@@ -39,13 +39,14 @@ struct StatusLine: View {
                             Button("Retry") { Task { await client.retry() } }
                                 .font(.footnote.weight(.medium))
                                 .buttonStyle(.plain)
-                                .foregroundStyle(Color.accentColor)
+                                .foregroundStyle(.primary)
                         }
                     }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 6)
                     .frame(maxWidth: .infinity)
-                    .background(Surface.chrome)
+                    .background(Surface.card)
+                    .overlay(alignment: .bottom) { Hairline() }
                     .transition(.opacity)
                     .accessibilityIdentifier("status-line")
                 }

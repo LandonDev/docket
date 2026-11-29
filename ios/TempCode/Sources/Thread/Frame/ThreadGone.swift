@@ -10,7 +10,7 @@ struct GoneLine: View {
     var body: some View {
         VStack {
             HStack(spacing: 8) {
-                Image(systemName: "minus.circle")
+                Glyph(.minusCircle, size: .small)
                 Text(reason)
             }
             .font(.footnote)

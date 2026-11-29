@@ -30,13 +30,13 @@ struct PlanAction: View {
         Group {
             switch state {
             case .waiting:
-                PillButton("Start", systemImage: "play.fill") {
+                PillButton("Start", icon: .play) {
                     if let block = client.operateBlock { blocked = block } else { onStart() }
                 }
                 .accessibilityHint("Start building this plan")
                 .accessibilityIdentifier("plan-start")
             case .started(let buildId, let title?, let type):
-                PillButton(title, systemImage: (type ?? .implementation).symbol) { onOpen(buildId) }
+                PillButton(title, icon: (type ?? .implementation).icon) { onOpen(buildId) }
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .frame(maxWidth: 200, alignment: .trailing)

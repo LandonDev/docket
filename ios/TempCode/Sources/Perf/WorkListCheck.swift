@@ -179,7 +179,7 @@ struct WorkListFixture: View {
     var body: some View {
         WorkPlaceScreen(place: .files, job: "work-checks", ids: check.ids, loading: check.rows.isEmpty, empty: PlaceEmpty(title: "No Files")) {
             ForEach(check.rows) { row in
-                FilesRowLabel(symbol: row.symbol, title: row.title, fact: row.fact)
+                FilesRowLabel(icon: Icon(named: row.symbol), title: row.title, fact: row.fact)
                     .listRowInsets(Layout.rowInsets)
                     .modifier(ListRowProbe(key: row.id, check: check))
             }

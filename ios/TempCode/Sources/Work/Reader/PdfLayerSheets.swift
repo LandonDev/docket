@@ -86,35 +86,44 @@ struct PdfMarkSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    Text("“\(mark.text)”")
-                        .textStep(.meta)
-                        .lineLimit(4)
-                        .accessibilityLabel("Highlighted: \(mark.text)")
-                    if layer.acts {
-                        TextField("Add a note", text: $note, axis: .vertical)
-                            .lineLimit(2...8)
-                            .focused($focused)
-                            .disabled(layer.busy)
-                            .onChange(of: note) { error = nil }
-                            .accessibilityIdentifier("pdf-mark-note")
-                    } else if let words = mark.note, !words.isEmpty {
-                        Text(words)
-                    }
-                } footer: {
-                    if let error { Text(error).foregroundStyle(Tint.destructiveText) }
+            List {
+                Text("“\(mark.text)”")
+                    .textStep(.meta)
+                    .lineLimit(4)
+                    .accessibilityLabel("Highlighted: \(mark.text)")
+                    .padding(.top, Layout.headingBelow)
+                    .tcRow()
+                if layer.acts {
+                    TextField("Add a note", text: $note, axis: .vertical)
+                        .lineLimit(2...8)
+                        .focused($focused)
+                        .disabled(layer.busy)
+                        .onChange(of: note) { error = nil }
+                        .padding(.vertical, Layout.rowVertical)
+                        .tcField()
+                        .accessibilityIdentifier("pdf-mark-note")
+                        .padding(.vertical, Layout.rowVertical)
+                        .tcRow()
+                } else if let words = mark.note, !words.isEmpty {
+                    Text(words).textStep(.title).tcRow()
+                }
+                if let error {
+                    Text(error).textStep(.meta, tint: Tint.destructiveText).tcRow()
                 }
                 if layer.acts {
-                    Section {
-                        Button("Remove Highlight", role: .destructive) { Task { await remove() } }
-                            .disabled(layer.busy)
-                            .accessibilityIdentifier("pdf-mark-remove")
-                    }
+                    // Set apart from the note, as its own section was.
+                    // The row's full width to press, as its own row had.
+                    Button("Remove Highlight", role: .destructive) { Task { await remove() } }
+                        .tcButton(.destructive, fill: true)
+                        .disabled(layer.busy)
+                        .accessibilityIdentifier("pdf-mark-remove")
+                        .padding(.top, Layout.headingAbove)
+                        .tcRow()
                 }
             }
+            .tcList()
             .navigationTitle("Highlight")
-            .navigationBarTitleDisplayMode(.inline)
+            .tcTitle("Highlight")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(layer.acts ? "Cancel" : "Done") { dismiss() } }
                 if layer.acts {
@@ -174,19 +183,24 @@ struct PdfFieldSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    control
-                } footer: {
+            List {
+                control
+                    .frame(minHeight: Layout.rowHeight)
+                    .padding(.top, Layout.headingBelow)
+                    .tcRow()
+                // Where the value came from, and why it is not his to fill here, under the control; no row when neither.
+                if PdfFields.source(field) != nil || !PdfFields.fills(field) || error != nil {
                     VStack(alignment: .leading, spacing: 4) {
-                        if let source = PdfFields.source(field) { Text(source) }
-                        if !PdfFields.fills(field) { Text("Sign this on your computer.") }
-                        if let error { Text(error).foregroundStyle(Tint.destructiveText) }
+                        if let source = PdfFields.source(field) { Text(source).textStep(.meta) }
+                        if !PdfFields.fills(field) { Text("Sign this on your computer.").textStep(.meta) }
+                        if let error { Text(error).textStep(.meta, tint: Tint.destructiveText) }
                     }
+                    .tcRow()
                 }
             }
+            .tcList()
             .navigationTitle(field.label)
-            .navigationBarTitleDisplayMode(.inline)
+            .tcTitle(field.label)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(fills ? "Cancel" : "Done") { dismiss() } }
                 if fills {
@@ -206,19 +220,11 @@ struct PdfFieldSheet: View {
                 if proposed, layer.acts {
                     HStack(spacing: 8) {
                         Button("Reject") { Task { await review(accept: false) } }
-                            .font(.body.weight(.medium))
-                            .padding(.horizontal, 6)
-                            .frame(minHeight: Layout.rowHeight)
-                            .buttonBorderShape(.capsule)
-                            .tcGlassButton()
+                            .tcButton(.floating(.plain))
                             .accessibilityIdentifier("pdf-field-reject")
                         Spacer(minLength: 0)
                         Button("Accept") { Task { await review(accept: true) } }
-                            .font(.body.weight(.semibold))
-                            .padding(.horizontal, 10)
-                            .frame(minHeight: Layout.rowHeight)
-                            .buttonBorderShape(.capsule)
-                            .tcGlassButton(prominent: true)
+                            .tcButton(.floating(.primary))
                             .accessibilityIdentifier("pdf-field-accept")
                     }
                     .disabled(layer.busy || changed)
@@ -251,7 +257,7 @@ struct PdfFieldSheet: View {
                     .onChange(of: text) { error = nil }
                     .accessibilityIdentifier("pdf-field-text")
             } else {
-                Text(text.isEmpty ? "Empty" : text).foregroundStyle(text.isEmpty ? .secondary : .primary)
+                Text(text.isEmpty ? "Empty" : text).textStep(.title, tint: text.isEmpty ? Ink.muted : Ink.foreground)
             }
         }
     }

@@ -409,13 +409,13 @@ private struct DraftRow: View {
                         Text(type.label)
                         Text(type.hint)
                     } icon: {
-                        Image(systemName: type == threadType ? "checkmark" : type.symbol)
+                        Image(icon: type == threadType ? .checkmark : type.icon)
                     }
                 }
             }
         } label: {
             HStack(spacing: TranscriptMetrics.wordGap) {
-                Image(systemName: threadType.symbol)
+                Glyph(threadType.icon, size: .small)
                     .foregroundStyle(threadType.tint)
                 Text(threadType.label)
             }
@@ -431,8 +431,9 @@ private struct DraftRow: View {
             setMaster(!master)
         } label: {
             HStack(spacing: TranscriptMetrics.wordGap) {
-                Image(systemName: master ? "checkmark.square.fill" : "square")
-                    .foregroundStyle(master ? Color.accentColor : Color(.secondaryLabel))
+                // On: the ticked box in foreground; off: the bare box in muted. One drawing a state, never a fill.
+                Glyph(master ? .checkmarkSquareFill : .square, size: .small)
+                    .foregroundStyle(master ? Ink.foreground : Ink.muted)
                 Text("Master thread")
             }
             .rowHit()
@@ -449,7 +450,7 @@ private struct DraftRow: View {
                     setHost(copy.id)
                 } label: {
                     if copy.id == current?.id {
-                        Label(copy.client.environment.name, systemImage: "checkmark")
+                        Label(copy.client.environment.name, icon: .checkmark)
                     } else {
                         Text(copy.client.environment.name)
                     }
@@ -458,13 +459,13 @@ private struct DraftRow: View {
             if !newCopyHosts.isEmpty {
                 Section {
                     ForEach(newCopyHosts, id: \.environment.id) { client in
-                        Button("New copy on \(client.environment.name)", systemImage: "plus") { newCopy(client) }
+                        Button("New copy on \(client.environment.name)", icon: .plus) { newCopy(client) }
                     }
                 }
             }
         } label: {
             HStack(spacing: TranscriptMetrics.wordGap) {
-                Image(systemName: "desktopcomputer")
+                Glyph(.desktopcomputer, size: .small)
                 if showsName {
                     Text(current?.client.environment.name ?? "")
                 }

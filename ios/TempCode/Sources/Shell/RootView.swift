@@ -167,7 +167,7 @@ struct RootView: View {
     /// The tabs and the modifiers up to the root's sheets: the first part of `body`'s chain.
     private var shell: some View {
         TabView(selection: selection) {
-            Tab("Home", systemImage: "house", value: AppTab.home) {
+            Tab("Home", image: Icon.house.assetName, value: AppTab.home) {
                 ShellSplit(navigator: home) {
                     HomeView(slots: shellSlots)
                 } placeholder: {
@@ -179,7 +179,7 @@ struct RootView: View {
                 .environment(home)
             }
             if showsWork {
-                Tab("Work", systemImage: "briefcase", value: AppTab.work) {
+                Tab("Work", image: Icon.briefcase.assetName, value: AppTab.work) {
                     ShellSplit(navigator: work) {
                         WorkListView()
                     } placeholder: {
@@ -193,7 +193,7 @@ struct RootView: View {
                     .environment(work)
                 }
             }
-            Tab("Inbox", systemImage: "tray", value: AppTab.inbox) {
+            Tab("Inbox", image: Icon.tray.assetName, value: AppTab.inbox) {
                 // The Inbox keeps its own split over one typed path (InboxScreen, plan 3).
                 InboxScreen(path: $inboxPath)
             }
@@ -448,7 +448,7 @@ struct RootView: View {
                 ThreadScreen(client: client, sessionId: sessionId, targetSeq: seq)
             } else {
                 // A tap for a host forgotten since: say so, never a blank column.
-                ContentUnavailableView("Thread Not Here", systemImage: "bubble.left")
+                EmptyState("Thread Not Here", icon: .bubbleLeft)
             }
         case .workspace(let key):
             WorkspaceScreen(key: key, slots: shellSlots)

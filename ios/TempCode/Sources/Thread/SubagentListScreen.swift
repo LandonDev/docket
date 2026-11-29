@@ -32,18 +32,18 @@ struct SubagentListScreen: View {
             .padding(.bottom, 24)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .background(Surface.background)
+        .tcGround()
         .navigationTitle("Agents")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
                 VStack(spacing: 1) {
                     Text("Agents")
-                        .font(.headline)
+                        .textStep(.screen)
                     if let root, !root.title.isEmpty {
                         Text(root.title)
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Ink.muted)
                             .lineLimit(1)
                     }
                 }

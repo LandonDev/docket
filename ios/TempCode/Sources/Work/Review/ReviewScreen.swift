@@ -151,7 +151,7 @@ struct ReviewScreen: View {
             }
             ForEach(lines.hours, id: \.self) { ReviewLine(words: $0) }
         } header: {
-            SectionHeader("Hours").listRowInsets(EdgeInsets())
+            SectionHeader("Hours")
         } footer: {
             // The header's zero insets and the text edge's pad, so the note starts where the bands and lines do.
             Text(WeekReview.hoursNote).textStep(.meta).padding(.horizontal, Layout.textEdge).listRowInsets(EdgeInsets())
@@ -180,7 +180,7 @@ struct ReviewScreen: View {
                 }
             }
         } header: {
-            SectionHeader("Shipped").listRowInsets(EdgeInsets())
+            SectionHeader("Shipped")
         }
     }
 
@@ -223,7 +223,7 @@ struct ReviewScreen: View {
                 }
             }
         } header: {
-            SectionHeader("Slipped").listRowInsets(EdgeInsets())
+            SectionHeader("Slipped")
         }
     }
 
@@ -244,13 +244,13 @@ struct ReviewScreen: View {
         )
         .swipeActions(edge: .leading, allowsFullSwipe: false) {
             if let kind, hows.contains(.now) {
-                Button(WeekReview.settleWords(kind, .now)) { press(merged, row, .now) }.tint(Tint.success)
+                Button(WeekReview.settleWords(kind, .now)) { press(merged, row, .now) }.tcSwipe()
             }
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             if let kind, !hows.isEmpty {
                 Button(WeekReview.settleWords(kind, .drop), role: .destructive) { press(merged, row, .drop) }
-                Button(WeekReview.settleWords(kind, .later)) { press(merged, row, .later) }.tint(Tint.info)
+                Button(WeekReview.settleWords(kind, .later)) { press(merged, row, .later) }.tcSwipe()
             }
         }
         .contextMenu {
@@ -284,8 +284,8 @@ struct ReviewScreen: View {
                 ForEach(weeks, id: \.from) { Text(ReviewDesk.weekName($0, now: now, tz: view.tz)).tag($0) }
             }
             Section {
-                Button("Previous Week", systemImage: "chevron.left") { store.step(by: -1) }
-                Button("Next Week", systemImage: "chevron.right") { store.step(by: 1) }
+                Button("Previous Week", icon: .chevronLeft) { store.step(by: -1) }
+                Button("Next Week", icon: .chevronRight) { store.step(by: 1) }
                     .disabled(store.week.from >= this.from)
             }
         } label: {
@@ -365,9 +365,7 @@ private struct ReviewHoursRow: View {
         }
         .padding(.vertical, Layout.rowVertical)
         .frame(minHeight: Layout.rowHeight + 8)
-        .listRowInsets(Layout.rowInsets)
-        // At the name: the mark column's hidden line is the row's first text, which the list would start it at.
-        .separatorAtTextEdge(Layout.glyphWidth + Layout.markWidth + Layout.rowGap)
+        .tcRow()
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("review-hours")
     }
@@ -378,7 +376,7 @@ private struct ReviewHoursRow: View {
     /// The total, or the muted word for none.
     private var figure: some View {
         Text(total ?? nothing)
-            .textStep(total == nil ? .meta : .title, weight: total == nil ? .regular : .semibold, tint: total == nil ? Color(.secondaryLabel) : nil)
+            .textStep(total == nil ? .meta : .title, weight: total == nil ? .regular : .medium, tint: total == nil ? Ink.muted : nil)
             .monospacedDigit()
     }
 
@@ -417,8 +415,7 @@ private struct ReviewRowView: View {
                 content
             }
         }
-        .listRowInsets(Layout.rowInsets)
-        .separatorAtTextEdge(Layout.glyphWidth + Layout.markWidth + Layout.rowGap)
+        // The row's tcRow, with the selected step in the split poses.
         .placeSelected(selected)
         .accessibilityElement(children: .combine)
         .accessibilityLabel([job, title, detail].compactMap { $0 }.joined(separator: ", "))
@@ -435,7 +432,7 @@ private struct ReviewRowView: View {
                 }
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).textStep(.title, tint: muted ? Color(.secondaryLabel) : nil).lineLimit(2)
+                Text(title).textStep(.title, tint: muted ? Ink.muted : nil).lineLimit(2)
                 if let detail, !detail.isEmpty { Text(detail).textStep(.meta).lineLimit(typeSize.isAccessibilitySize ? 2 : 1) }
             }
             Spacer(minLength: 0)
@@ -454,8 +451,7 @@ private struct ReviewLine: View {
     var body: some View {
         Text(words).textStep(.meta, tint: tint)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .listRowInsets(Layout.rowInsets)
-            .listRowSeparator(.hidden)
+            .tcRow()
     }
 }
 
@@ -472,7 +468,7 @@ private struct ReviewFold: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.pressable)
-        .listRowInsets(Layout.rowInsets)
+        .tcRow()
         .accessibilityIdentifier("review-fold")
     }
 }

@@ -71,7 +71,7 @@ struct ReaderMoreRows: View {
     }
 
     private func row(_ verb: ReaderVerb) -> some View {
-        Button(verb.title, systemImage: verb.symbol) { run(verb) }
+        Button(verb.title, icon: Icon(named: verb.symbol)) { run(verb) }
             .accessibilityIdentifier("reader-\(verb.rawValue)")
     }
 }
@@ -89,7 +89,7 @@ struct ReaderLoading: View {
 
     var body: some View {
         RoundedRectangle.inlineCorner
-            .fill(Surface.raised)
+            .fill(Surface.card)
             .overlay {
                 if let picture {
                     Image(uiImage: picture).resizable().scaledToFit()
@@ -104,7 +104,7 @@ struct ReaderLoading: View {
                         .progressViewStyle(.linear)
                         .frame(width: ReaderMetrics.bar)
                     if let words {
-                        Text(words).textStep(.meta).foregroundStyle(.secondary).monospacedDigit()
+                        Text(words).textStep(.meta).monospacedDigit()
                     }
                 }
                 .padding(.bottom, picture == nil ? 0 : ReaderMetrics.stampInset)
@@ -112,7 +112,8 @@ struct ReaderLoading: View {
             .frame(maxWidth: ReaderMetrics.measure)
             .padding(Layout.textEdge)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Surface.chrome)
+            // The desktop's stage (`--stage`, the sidebar's ground) under the paper.
+            .background(Surface.sidebar)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(words ?? "Loading")
             .accessibilityValue(progress.map { Text($0, format: .percent.precision(.fractionLength(0))) } ?? Text(""))

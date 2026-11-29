@@ -140,9 +140,9 @@ private struct FleetGoal: View {
 
     private var tone: Color {
         switch status {
-        case .waiting?: Tint.warning
-        case .error?: Tint.destructive
-        default: Color(.secondaryLabel)
+        case .waiting?: Tint.warningText
+        case .error?: Tint.destructiveText
+        default: Ink.muted
         }
     }
 }

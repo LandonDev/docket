@@ -29,14 +29,14 @@ struct PagePreview: View {
             PdfPages(data: data, filmstrip: false, onAsk: nil)
         }
         .environment(commands)
-        .background(Surface.chrome)
+        // The desktop's stage (`--stage`, the sidebar's ground) under the pages.
+        .background(Surface.sidebar)
         .navigationTitle("Page Preview")
-        .navigationBarTitleDisplayMode(.inline)
-        .tcNavigationBar()
+        .tcTitle("Page Preview")
         .toolbar(.hidden, for: .tabBar)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Print", systemImage: "printer") { if let pages { Self.print(pages, name: item.title) } }
+                Button("Print", icon: .printer) { if let pages { Self.print(pages, name: item.title) } }
                     .disabled(pages == nil)
                     .accessibilityIdentifier("preview-print")
             }

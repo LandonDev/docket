@@ -73,13 +73,13 @@ struct FilesPlaceScreen: View {
         }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button("Go To", systemImage: "arrow.forward.circle") { goingTo = true }
+                Button("Go To", icon: .arrowForwardCircle) { goingTo = true }
                     .keyboardShortcut("p", modifiers: .command)
                     .accessibilityIdentifier("files-go-to")
             }
             if !savedMenu(shown).isEmpty {
                 ToolbarItem(placement: .primaryAction) {
-                    Menu("Saved Searches", systemImage: "text.magnifyingglass") {
+                    Menu("Saved Searches", icon: .textMagnifyingglass) {
                         ForEach(savedMenu(shown), id: \.search.id) { run in
                             Button(shown.count > 1 ? "\(run.search.name) (\(run.job.name))" : run.search.name) { query = ""; saved = run }
                         }
@@ -90,7 +90,7 @@ struct FilesPlaceScreen: View {
             if shown.count == 1, let one = bands.first, let folder = FilesRules.workspaceFolder(one.client.work.files.places[one.job.workspaceId]?.value ?? []),
                FilesNewSheet.offers(folder, caps: one.client.work.files.caps) {
                 ToolbarItem(placement: .primaryAction) {
-                    Button("New", systemImage: "plus") { making = one.job }
+                    Button("New", icon: .plus) { making = one.job }
                         .keyboardShortcut("n", modifiers: .command)
                         .accessibilityIdentifier("files-new")
                 }
@@ -256,29 +256,32 @@ private struct UploadRows: View {
         if let folder = band.folder {
             ForEach(band.uploads) { upload in
                 UploadRow(upload: upload) { band.files.dismissUpload(band.job.workspaceId, folder.root, id: upload.id) }
-                    .listRowInsets(Layout.rowInsets)
+                    .tcRow()
             }
         }
     }
 }
 
-/// A job's name over its places, led by its sector's dot.
+/// A job's name over its places, led by its sector's dot: the kit's section heading (`SectionHeader`), footnote
+/// medium in muted, 24 pt above it, on the column's ground so rows pass under it cleanly, never a gray band.
 struct JobHeader: View {
     let job: FilesRoot.Job
+    @Environment(\.columnGround) private var ground
 
-    // Built as the Outbox's band: the dot at the text edge with the name after it, never hung in the margin.
+    // The dot at the text edge with the name after it, never hung in the margin.
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
+        HStack(alignment: .firstTextBaseline, spacing: ButtonMetrics.glyphGap) {
             SectorDot(sector: job.sector, size: 7)
             Text(job.name)
-                .textStep(.meta, weight: .semibold, tint: Color(.label))
+                .textStep(.heading)
                 .lineLimit(1)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, Layout.textEdge)
-        .padding(.vertical, Layout.rowVertical)
+        .padding(.top, Layout.headingAbove)
+        .padding(.bottom, Layout.headingBelow)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Surface.chrome)
+        .background(ground.color)
         .textCase(nil)
         .accessibilityAddTraits(.isHeader)
         .listRowInsets(EdgeInsets())
@@ -298,10 +301,10 @@ private struct PlaceRow: View {
         Button {
             navigator.open(.folder(environmentId: band.client.environment.id, workspaceId: band.job.workspaceId, placeId: place.id, at: place.root, title: title, through: through?.host))
         } label: {
-            FilesRowLabel(symbol: through == nil ? FilesGlyph.of(place) : "desktopcomputer", title: title, fact: fact, dimmed: FilesRules.isDown(place))
+            FilesRowLabel(icon: through == nil ? FilesGlyph.of(place) : .desktopcomputer, title: title, fact: fact, dimmed: FilesRules.isDown(place))
         }
         .buttonStyle(.pressable)
-        .listRowInsets(Layout.rowInsets)
+        .tcRow()
         .id("\(band.job.id)|\(place.id)")
         .accessibilityIdentifier("files-place-\(place.id)")
     }
@@ -322,10 +325,10 @@ private struct FarDownRow: View {
 
     var body: some View {
         Button(action: retry) {
-            FilesRowLabel(symbol: "desktopcomputer", title: name, fact: "Not reachable", dimmed: true)
+            FilesRowLabel(icon: .desktopcomputer, title: name, fact: "Not reachable", dimmed: true)
         }
         .buttonStyle(.pressable)
-        .listRowInsets(Layout.rowInsets)
+        .tcRow()
         .accessibilityHint(words)
         .accessibilityIdentifier("files-far-down")
     }
@@ -353,9 +356,9 @@ private struct FoundRows: View {
         } header: {
             if let saved {
                 SectionHeader(saved.search.name) {
-                    Button("Clear", systemImage: "xmark.circle.fill", action: clear)
+                    Button("Clear", icon: .xmarkCircleFill, action: clear)
                         .labelStyle(.iconOnly)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Ink.muted)
                         .frame(minWidth: Layout.rowHeight)
                         .accessibilityIdentifier("files-saved-clear")
                 }
@@ -405,11 +408,11 @@ struct FileRow: View {
         let route = route
         let opening = client.work.files.opening[FilesRules.openingTag(entry.key)]
         Button { if let route { navigator.open(route) } } label: {
-            FilesRowLabel(symbol: FilesGlyph.of(entry.kind), title: ReaderVerbs.title(entry.name), fact: FilesRules.fact(entry, inLens: inLens), bold: entry.fresh == true, sector: sector, progress: opening)
+            FilesRowLabel(icon: FilesGlyph.of(entry.kind), tint: FilesGlyph.tint(entry.kind), title: ReaderVerbs.title(entry.name), fact: FilesRules.fact(entry, inLens: inLens), bold: entry.fresh == true, sector: sector, progress: opening)
         }
         .buttonStyle(.pressable)
         .disabled(route == nil)
-        .listRowInsets(Layout.rowInsets)
+        // `placeSelected` is the row's one `tcRow`: its insets, no rule, and the selected step in the split poses.
         .placeSelected(route != nil && navigator.detailRoot == route)
         .accessibilityAddTraits(route != nil && navigator.detailRoot == route ? .isSelected : [])
         .accessibilityIdentifier("files-row-\(entry.name)")
@@ -417,10 +420,13 @@ struct FileRow: View {
 }
 
 /// The house list row as Files draws it: the glyph in the 28 pt mark slot, the name, one fact as the stamp. A
-/// fresh file (a thread made it and he has not opened it) carries its name in semibold. While a file of another
-/// computer is copied in to open, a bar under the name follows the bytes.
+/// file's glyph wears its kind's tint (`KindTint`, the desktop's `KindGlyph`), the glyph alone, never its words;
+/// a place's glyph is muted. A fresh file (a thread made it and he has not opened it) carries its name in
+/// semibold. A place that does not answer reads its name in muted and its glyph in faint, its state as the stamp.
+/// While a file of another computer is copied in to open, a bar under the name follows the bytes.
 struct FilesRowLabel: View {
-    let symbol: String
+    let icon: Icon
+    var tint: Color = Ink.muted
     let title: String
     let fact: String
     var bold = false
@@ -430,13 +436,16 @@ struct FilesRowLabel: View {
     @ScaledMetric(relativeTo: .subheadline) private var mark: CGFloat = 28
     @Environment(\.dynamicTypeSize) private var typeSize
 
+    /// The row fed fixed words: the sample a folder's bones are drawn from.
+    static var sample: FilesRowLabel {
+        FilesRowLabel(icon: .doc, title: "Spring budget.pdf", fact: "5:40 PM")
+    }
+
     var body: some View {
         HStack(spacing: Layout.rowGap + 2) {
-            Image(systemName: symbol)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+            Glyph(icon)
+                .foregroundStyle(dimmed ? Ink.faint : tint)
                 .frame(width: mark, height: mark)
-                .opacity(dimmed ? 0.5 : 1)
                 .overlay(alignment: .topLeading) {
                     if let sector {
                         Circle().fill(Tint.sector(sector)).frame(width: Layout.dotSize, height: Layout.dotSize).accessibilityHidden(true)
@@ -445,10 +454,9 @@ struct FilesRowLabel: View {
             VStack(alignment: .leading, spacing: Layout.rowVertical) {
                 // At accessibility sizes the whole name wraps, so two files that differ at the end are told apart.
                 Text(title)
-                    .textStep(.title, weight: bold ? .semibold : .regular)
+                    .textStep(.title, weight: bold ? .semibold : .regular, tint: dimmed ? Ink.muted : nil)
                     .lineLimit(typeSize.isAccessibilitySize ? 4 : 1)
                     .truncationMode(.middle)
-                    .opacity(dimmed ? 0.5 : 1)
                 if let progress {
                     ProgressView(value: progress)
                         .progressViewStyle(.linear)
@@ -457,9 +465,8 @@ struct FilesRowLabel: View {
             }
             Spacer(minLength: Layout.rowGap)
             if !fact.isEmpty, progress == nil {
-                // In the secondary label ink at full strength, a down place's state too: the tertiary stamp read
-                // at about 2:1 (baseline f04), and the row's half strength is its name's alone.
-                Text(fact).textStep(.stamp, tint: Color(.secondaryLabel)).lineLimit(1).monospacedDigit()
+                // A fact (a time, a count, a down place's state) reads in muted at full strength, never faint.
+                Text(fact).textStep(.stamp, tint: Ink.muted).lineLimit(1).monospacedDigit()
             }
         }
         .frame(minHeight: Layout.rowHeight)
@@ -476,9 +483,8 @@ struct UploadRow: View {
 
     var body: some View {
         HStack(spacing: Layout.rowGap + 2) {
-            Image(systemName: upload.failed == nil ? "arrow.up.circle" : "exclamationmark.circle")
-                .font(.subheadline)
-                .foregroundStyle(upload.failed == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(Tint.destructive))
+            Glyph(upload.failed == nil ? .arrowUpCircle : .exclamationmarkCircle)
+                .foregroundStyle(upload.failed == nil ? Ink.muted : Tint.destructive)
                 .frame(width: mark, height: mark)
             VStack(alignment: .leading, spacing: Layout.rowVertical) {
                 Text(upload.name).textStep(.title).lineLimit(1).truncationMode(.middle)
@@ -489,7 +495,7 @@ struct UploadRow: View {
                 }
             }
             if upload.failed != nil {
-                Button("Dismiss", action: dismiss).font(.footnote).rowActionHit()
+                Button("Dismiss", action: dismiss).tcButton(.ghost, size: .small)
             }
         }
         .frame(minHeight: Layout.rowHeight)
@@ -502,50 +508,62 @@ struct UploadRow: View {
 struct FilesFailed: View {
     let title: String
     let message: String
-    var symbol = "exclamationmark.triangle"
+    var icon: Icon = .exclamationmarkTriangle
     let retry: () -> Void
 
     var body: some View {
-        ContentUnavailableView {
-            Label(title, systemImage: symbol)
-        } description: {
-            Text(FilesRules.sentence(message))
-        } actions: {
-            Button("Try Again", action: retry)
+        EmptyState(title, icon: icon, detail: FilesRules.sentence(message)) {
+            Button("Try Again", action: retry).tcButton(.secondary, size: .small)
         }
     }
 }
 
-/// Each kind's glyph, the desktop's in SF Symbols.
+/// Each kind's glyph, the desktop's (`KIND_ICON`), and its tint (`KIND_TINT`).
 enum FilesGlyph {
-    static func of(_ kind: FileEntry.Kind) -> String {
+    static func of(_ kind: FileEntry.Kind) -> Icon {
         switch kind {
-        case .folder: "folder"
-        case .document: "doc.text"
-        case .sheet: "tablecells"
-        case .deck: "rectangle.on.rectangle"
-        case .pdf: "doc.richtext"
-        case .picture: "photo"
-        case .video: "film"
-        case .audio: "waveform"
-        case .text: "doc.plaintext"
-        case .archive: "archivebox"
-        case .form: "checklist"
-        case .other, .unknown: "doc"
+        case .folder: .folder
+        case .document: .docText
+        case .sheet: .tablecells
+        case .deck: .rectangleOnRectangle
+        case .pdf: .docRichtext
+        case .picture: .photo
+        case .video: .film
+        case .audio: .waveform
+        case .text: .docPlaintext
+        case .archive: .archivebox
+        case .form: .checklist
+        case .other, .unknown: .doc
         }
     }
 
-    static func of(_ place: FilePlace) -> String {
+    /// The kind's tint on its glyph alone; archive, a form and any other file have none of their own and stay muted.
+    static func tint(_ kind: FileEntry.Kind) -> Color {
+        switch kind {
+        case .folder: KindTint.folder
+        case .document: KindTint.doc
+        case .sheet: KindTint.sheet
+        case .deck: KindTint.slides
+        case .pdf: KindTint.pdf
+        case .picture: KindTint.image
+        case .video: KindTint.video
+        case .audio: KindTint.audio
+        case .text: KindTint.text
+        case .archive, .form, .other, .unknown: Ink.muted
+        }
+    }
+
+    static func of(_ place: FilePlace) -> Icon {
         switch place.kind {
-        case .recent: "clock"
-        case .starred: "star"
-        case .mail: "envelope"
-        case .lifeos: "doc.text"
-        case .onedrive: "cloud"
-        case .teams: "person.2"
-        case .drive: "externaldrive"
-        case .trash: "trash"
-        default: "folder"
+        case .recent: .clock
+        case .starred: .star
+        case .mail: .envelope
+        case .lifeos: .docText
+        case .onedrive: .cloud
+        case .teams: .person2
+        case .drive: .externaldrive
+        case .trash: .trash
+        default: .folder
         }
     }
 }

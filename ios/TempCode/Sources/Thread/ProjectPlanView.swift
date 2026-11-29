@@ -294,10 +294,10 @@ private struct ProgressTrack: View {
     var body: some View {
         GeometryReader { proxy in
             Capsule()
-                .fill(Surface.fill)
+                .fill(Surface.muted)
                 .overlay(alignment: .leading) {
                     Capsule()
-                        .fill(Tint.success)
+                        .fill(Ink.foreground)
                         .frame(width: proxy.size.width * CGFloat(done) / CGFloat(max(total, 1)))
                 }
         }
@@ -322,7 +322,7 @@ private struct MilestoneRow: View {
     let onTick: () -> Void
     let onToggle: () -> Void
 
-    @ScaledMetric(relativeTo: .body) private var column = ProjectPlanType.checkboxColumn
+    @ScaledMetric(relativeTo: .callout) private var column = ProjectPlanType.checkboxColumn
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Where the title starts: the checkbox column, the ordinal column and its gap.
@@ -357,9 +357,8 @@ private struct MilestoneRow: View {
                         .controlSize(.small)
                         .iconSwapTransition()
                 } else {
-                    Image(systemName: done ? "checkmark.circle.fill" : "circle")
-                        .font(ProjectPlanType.checkboxGlyph)
-                        .foregroundStyle(done ? AnyShapeStyle(Tint.success) : AnyShapeStyle(Color(.tertiaryLabel)))
+                    Glyph(done ? .checkmarkCircle : .circle)
+                        .foregroundStyle(done ? Ink.foreground : Ink.muted)
                         .id(done)
                         .iconSwapTransition()
                 }
@@ -394,19 +393,19 @@ private struct MilestoneRow: View {
         VStack(alignment: .leading, spacing: ProjectPlanType.detailGap) {
             Text(milestone.title)
                 .font(ProjectPlanType.titleFont)
-                .foregroundStyle(done ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
+                .foregroundStyle(done ? Ink.muted : Ink.foreground)
                 .animation(Motion.crossFade, value: done)
             if let scope = milestone.scope {
                 Text(scope)
                     .font(ProjectPlanType.detailFont)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Ink.muted)
                     .lineLimit(expanded ? nil : 1)
             }
             if expanded {
                 Group {
                     if let doneWhen = milestone.doneWhen {
                         (Text("Done when ").font(ProjectPlanType.detailLabelFont) + Text(doneWhen).font(ProjectPlanType.detailFont))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Ink.muted)
                     }
                     let chips = ProjectPlan.dependencyChips(milestone.dependencies)
                     if !chips.isEmpty {
@@ -431,15 +430,15 @@ private struct DependencyChips: View {
             HStack(spacing: ProjectPlanType.chipGap) {
                 Text("Depends on")
                     .font(ProjectPlanType.chipFont)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Ink.muted)
                 ForEach(chips, id: \.self) { chip in
                     Text(chip)
                         .font(ProjectPlanType.chipFont)
                         .monospacedDigit()
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Ink.muted)
                         .padding(.horizontal, ProjectPlanType.chipPadding)
                         .frame(height: height)
-                        .background(Surface.fill, in: Capsule())
+                        .background(Surface.muted, in: Capsule())
                 }
             }
         }
@@ -452,7 +451,7 @@ private struct DependencyChips: View {
 // MARK: - the options card
 
 /// After `status: complete`: what to do with the plan. Four rows in the
-/// group card; blocked (a read key, the socket down) disables them and the
+/// kit's group (`card` with a hairline on a page); blocked (a read key, the socket down) disables them and the
 /// footer says why; the last refusal reads there too.
 private struct ProjectPlanCard: View {
     let done: Int
@@ -475,31 +474,31 @@ private struct ProjectPlanCard: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
                 Text("The plan is complete")
-                    .textStep(.title, weight: .semibold)
+                    .textStep(.title, weight: .medium)
                 Spacer(minLength: 12)
             }
             .padding(.horizontal, ProjectPlanType.cardInset)
             .frame(minHeight: ProjectPlanType.cardRowMinHeight)
             Hairline()
             CardAction(
-                systemName: "map",
-                tint: Tint.violet,
+                icon: .map,
+                tint: TypeTint.plan,
                 title: ProjectPlan.planLabel(next: next?.index),
                 busy: busy == .plan,
                 disabled: locked || next == nil || !canStart
             ) { if let next { onPlan(next) } }
             Hairline(inset: ProjectPlanType.cardInset + ProjectPlanType.glyphColumn + Layout.rowGap)
             CardAction(
-                systemName: "arrow.triangle.branch",
-                tint: Tint.warning,
+                icon: .arrowTriangleBranch,
+                tint: TypeTint.orchestrate,
                 title: ProjectPlan.orchestrateLabel(next: next?.index),
                 busy: busy == .orchestrate,
                 disabled: locked || next == nil || !canStart
             ) { if let next { onOrchestrate(next) } }
             Hairline(inset: ProjectPlanType.cardInset + ProjectPlanType.glyphColumn + Layout.rowGap)
             CardAction(
-                systemName: "pencil",
-                tint: Color(.secondaryLabel),
+                icon: .pencil,
+                tint: Ink.muted,
                 title: "Revise the plan",
                 busy: busy == .revise,
                 disabled: locked,
@@ -507,8 +506,8 @@ private struct ProjectPlanCard: View {
             )
             Hairline(inset: ProjectPlanType.cardInset + ProjectPlanType.glyphColumn + Layout.rowGap)
             CardAction(
-                systemName: pinned ? "pin.slash" : "pin",
-                tint: pinned ? Color(.secondaryLabel) : Tint.info,
+                icon: pinned ? .pinSlash : .pin,
+                tint: Ink.muted,
                 title: pinned ? "Stop keeping as the project's plan" : "Keep as the project's plan",
                 busy: busy == .pin,
                 disabled: locked || !canPin,
@@ -516,13 +515,13 @@ private struct ProjectPlanCard: View {
             )
             if let footer {
                 Text(footer)
-                    .textStep(.meta, tint: isBlocked ? nil : Tint.destructive)
+                    .textStep(.meta, tint: isBlocked ? nil : Tint.destructiveText)
                     .padding(.horizontal, ProjectPlanType.cardInset)
                     .padding(.top, 8)
                     .padding(.bottom, ProjectPlanType.cardInset)
             }
         }
-        .groupCard(radius: ProjectPlanType.cardRadius)
+        .tcGroup()
         .accessibilityElement(children: .contain)
     }
 }
@@ -530,7 +529,7 @@ private struct ProjectPlanCard: View {
 /// One option: the glyph in its column (a small spinner while that action
 /// runs), the title and a one-line detail. Scales on press.
 private struct CardAction: View {
-    let systemName: String
+    let icon: Icon
     let tint: Color
     let title: String
     let busy: Bool
@@ -546,10 +545,9 @@ private struct CardAction: View {
                             .controlSize(.small)
                             .iconSwapTransition()
                     } else {
-                        Image(systemName: systemName)
-                            .font(.subheadline)
+                        Glyph(icon)
                             .foregroundStyle(tint)
-                            .id(systemName)
+                            .id(icon)
                             .iconSwapTransition()
                     }
                 }
@@ -642,11 +640,10 @@ struct MilestoneStartSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            List {
                 Section {
                     HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        Image(systemName: type.symbol)
-                            .font(.subheadline)
+                        Glyph(type.icon)
                             .foregroundStyle(type.tint)
                             .frame(width: ProjectPlanType.glyphColumn)
                         VStack(alignment: .leading, spacing: ProjectPlanType.detailGap) {
@@ -654,35 +651,40 @@ struct MilestoneStartSheet: View {
                                 Text("M\(milestone.index)")
                                     .font(.footnote.weight(.medium))
                                     .monospacedDigit()
-                                    .foregroundStyle(.tertiary)
+                                    .foregroundStyle(Ink.muted)
                                 Text(milestone.title)
-                                    .font(.body)
+                                    .textStep(.title)
                             }
                             if let scope = milestone.scope {
                                 Text(scope)
                                     .font(.footnote)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(Ink.muted)
                                     .lineLimit(2)
                             }
                             if let doneWhen = milestone.doneWhen {
                                 (Text("Done when ").font(ProjectPlanType.detailLabelFont) + Text(doneWhen).font(.footnote))
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(Ink.muted)
                             }
                         }
                     }
+                    .padding(.vertical, 8)
                     .accessibilityElement(children: .combine)
+                    .tcRow()
                 }
                 Section {
                     ModelReasoningRows(client: client, choice: choice)
+                        .tcRow(.ruled)
                 } footer: {
                     if let error {
                         Text(error)
-                            .foregroundStyle(Tint.destructive)
+                            .textStep(.meta, tint: Tint.destructiveText)
+                            .padding(.horizontal, Layout.textEdge)
                     }
                 }
             }
+            .tcList()
             .navigationTitle(kind == .planning ? "Plan the milestone" : "Orchestrate the milestone")
-            .navigationBarTitleDisplayMode(.inline)
+            .tcTitle(kind == .planning ? "Plan the milestone" : "Orchestrate the milestone")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }

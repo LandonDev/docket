@@ -17,7 +17,9 @@ struct SyncSection: View {
         Section {
             if !allowed || extras.sync.forbidden {
                 Text("Agent settings and agents’ memory")
-                    .foregroundStyle(.secondary)
+                    .textStep(.title, tint: Ink.muted)
+                    .frame(minHeight: Layout.rowHeight)
+                    .tcRow(.ruled)
             } else if !extras.syncLoaded {
                 LookingRow()
             } else {
@@ -34,6 +36,7 @@ struct SyncSection: View {
                             canSync: canSync(peer, sync: extras.sync)
                         ) { syncNow(peer.id) }
                     }
+                    .tcRow(.ruled)
                 }
                 if let conflicts = extras.sync.memory?.conflicts, !conflicts.isEmpty {
                     DisclosureGroup(SyncWords.conflictsTitle(conflicts.count)) {
@@ -44,17 +47,19 @@ struct SyncSection: View {
                                     Text(SyncWords.conflictLine(conflict, now: tick.timeIntervalSince1970 * 1000))
                                         .textStep(.meta)
                                 }
-                                .padding(.vertical, 2)
+                                .padding(.vertical, 6)
                             }
+                            .tcRow(.ruled)
                         }
                     }
+                    .textStep(.title)
+                    .tcRow(.ruled)
                 }
                 RowErrorLine(message: $actionError)
             }
+            SectionNote(lines: footer(allowed: allowed && !extras.sync.forbidden))
         } header: {
-            Text("Sync")
-        } footer: {
-            FooterText(lines: footer(allowed: allowed && !extras.sync.forbidden))
+            SectionHeader("Sync")
         }
     }
 
@@ -123,6 +128,7 @@ struct SyncPeerRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(name)
+                        .textStep(.title)
                         .lineLimit(1)
                     if !connected {
                         Text("Not connected")
@@ -141,7 +147,8 @@ struct SyncPeerRow: View {
                 .animation(Motion.crossFade, value: syncing)
                 .disabled(!canSync || syncing)
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, Layout.pageRowVertical)
+        .frame(minHeight: Layout.rowHeight)
     }
 
     private func line(_ text: String) -> some View {

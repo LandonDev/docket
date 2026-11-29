@@ -12,10 +12,11 @@ struct DriftMark: View {
     var body: some View {
         let behind = DriftLine.behind(master: MasterReleaseWatcher.shared.release?.release, running: client.status.lastHello?.build?.release)
         if let behind, let mark = DriftLine.mark(behind: behind) {
+            // A count he reads: muted, never faint.
             Text(mark)
                 .font(.footnote)
                 .monospacedDigit()
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(Ink.muted)
                 .lineLimit(1)
                 .fixedSize()
                 .accessibilityLabel(DriftLine.accessibilityLabel(behind: behind))
@@ -24,8 +25,8 @@ struct DriftMark: View {
 }
 
 /// Build: how the computer stands against the newest release, and for a box
-/// the update that brings it up (the glossary's Update… for Deploy master). The computer's own version
-/// stays in the Computer section; the footer names the
+/// the update that brings it up (the glossary's Update… for Deploy master) on its own row. The computer's
+/// own version stays in the Computer section; the closing note names the
 /// gap and the fix (or why it is out of reach) in at most two lines.
 struct HostBuildSection: View {
     let client: EnvironmentClient
@@ -45,11 +46,10 @@ struct HostBuildSection: View {
         let installed = extras.deploy?.installed == true
         let canDeploy = !isMac && open && admin && installed && (phase == .idle || phase == .done)
         Section {
-            // How the computer stands, said once: the footer adds only the versions and the fix when it is behind.
-            LabeledContent("Updates") {
-                Text(DriftLine.value(build: build, master: watcher.release))
-                    .monospacedDigit()
-            }
+            // How the computer stands, said once: the note adds only the versions and the fix when it is behind.
+            PageRow("Updates", value: DriftLine.value(build: build, master: watcher.release))
+            .monospacedDigit()
+            .tcRow(.ruled)
             .alert("Update \(client.environment.name)?", isPresented: $confirming) {
                 Button("Cancel", role: .cancel) {}
                 Button("Update", role: .destructive) { deploy() }
@@ -64,18 +64,22 @@ struct HostBuildSection: View {
             }
             if !isMac {
                 Button("Update…") { confirming = true }
+                    .tcButton(.secondary, fill: true)
                     .disabled(!canDeploy)
                     .accessibilityIdentifier("deploy-master")
+                    .padding(.vertical, Layout.pageRowVertical)
+                    .tcRow()
                 if let job {
                     let card = HostJobCard.deploy(status: job, text: extras.log.text, hostName: client.environment.name, linkUp: open, deployedVersion: build?.version)
                     if card.visible {
                         DeployJobRow(card: card) { showLog = true }
+                            .tcRow(.ruled)
                     }
                 }
                 RowErrorLine(message: $actionError)
             }
-        } footer: {
-            FooterText(lines: footer(build: build, isMac: isMac, admin: admin, open: open, installed: installed, canDeploy: canDeploy))
+            // No heading: its one row names it.
+            SectionNote(lines: footer(build: build, isMac: isMac, admin: admin, open: open, installed: installed, canDeploy: canDeploy))
         }
     }
 
@@ -134,14 +138,15 @@ struct DeployJobRow: View {
                     }
                 }
                 Spacer(minLength: Layout.rowGap)
-                Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.tertiary)
+                Glyph(.chevronRight, size: .small)
+                    .foregroundStyle(Ink.faint)
                     .accessibilityHidden(true)
             }
+            .padding(.vertical, Layout.pageRowVertical)
+            .frame(minHeight: Layout.rowHeight)
             .contentShape(Rectangle())
         }
-        .tint(.primary)
+        .buttonStyle(.pressable)
         .accessibilityElement(children: .combine)
         .accessibilityHint("Shows the deploy log")
     }
@@ -153,9 +158,8 @@ struct DeployJobRow: View {
 
     @ViewBuilder private var mark: some View {
         if let ending = card.ending {
-            // Regular weight: the title beside it is regular too.
-            Image(systemName: ending.failed ? "xmark" : "checkmark")
-                .font(.footnote)
+            // One stroke, beside the regular title.
+            Glyph(ending.failed ? .xmark : .checkmark, size: .small)
                 .foregroundStyle(ending.failed ? Tint.destructive : Tint.success)
         } else {
             ProgressView().controlSize(.mini)

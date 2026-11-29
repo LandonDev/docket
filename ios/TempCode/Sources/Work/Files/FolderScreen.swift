@@ -53,7 +53,7 @@ struct FolderScreen: View {
             switch listing {
             case .failed(let message)?:
                 if let place, FilesRules.isDown(place), let words = FilesRules.stateWords(place) {
-                    FilesFailed(title: words, message: message, symbol: FilesGlyph.of(place)) { Task { await retry() } }
+                    FilesFailed(title: words, message: message, icon: FilesGlyph.of(place)) { Task { await retry() } }
                 } else {
                     FilesFailed(title: "Can’t Open \(title)", message: message) { Task { await retry() } }
                 }
@@ -62,7 +62,7 @@ struct FolderScreen: View {
                 // its row, alone in an empty folder, over the search's empty result in a filtered one.
                 if rows.isEmpty, uploads.isEmpty, shown.failed == nil {
                     if query.isEmpty {
-                        ContentUnavailableView(emptyTitle, systemImage: place.map { FilesGlyph.of($0) } ?? "folder")
+                        EmptyState(emptyTitle, icon: place.map { FilesGlyph.of($0) } ?? .folder)
                     } else {
                         ContentUnavailableView.search(text: query)
                     }
@@ -79,22 +79,27 @@ struct FolderScreen: View {
                     list(shown, rows: rows)
                 }
             case .reading?, nil:
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                // The folder's rows on their way: the house row laid out from a sample, drawn as bones.
+                Bones(inset: Layout.textEdge) {
+                    ForEach(0..<8, id: \.self) { _ in FilesRowLabel.sample }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
         }
+        .tcGround()
         .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
+        .tcTitle(title)
         .searchable(text: $query, prompt: "Search \(title)")
         .toolbar {
             if gridOffered {
                 ToolbarItem(placement: .secondaryAction) {
-                    Button(grid ? "View as List" : "View as Icons", systemImage: grid ? "list.bullet" : "square.grid.2x2") { grid.toggle() }
+                    Button(grid ? "View as List" : "View as Icons", icon: grid ? .listBullet : .squareGrid2x2) { grid.toggle() }
                         .accessibilityIdentifier("files-grid")
                 }
             }
             if let place, through == nil, FilesNewSheet.offers(place, caps: files.caps) {
                 ToolbarItem(placement: .primaryAction) {
-                    Button("New", systemImage: "plus") { making = true }
+                    Button("New", icon: .plus) { making = true }
                         .keyboardShortcut("n", modifiers: .command)
                         .accessibilityIdentifier("files-new")
                 }
@@ -149,11 +154,11 @@ struct FolderScreen: View {
             }
             if rows.isEmpty, !query.trimmingCharacters(in: .whitespaces).isEmpty {
                 ContentUnavailableView.search(text: query)
-                    .listRowSeparator(.hidden)
+                    .tcRow()
             }
             foot(shown)
         }
-        .listStyle(.plain)
+        .tcList()
         .refreshable { await files.list(workspaceId, at, through: through, press: true) }
     }
 
@@ -167,12 +172,11 @@ struct FolderScreen: View {
         if let place, place.state.state == .asleep, let at = shown.asOf ?? place.state.at {
             Text("\(place.host.isEmpty ? place.name : place.host) is asleep. As of \(FilesRules.changedWords(Int(at))).")
                 .textStep(.meta)
-                .listRowInsets(Layout.rowInsets)
-                .listRowSeparator(.hidden)
+                .tcRow()
         }
         ForEach(uploads) { upload in
             UploadRow(upload: upload) { files.dismissUpload(workspaceId, at, id: upload.id) }
-                .listRowInsets(Layout.rowInsets)
+                .tcRow()
         }
     }
 
@@ -181,7 +185,7 @@ struct FolderScreen: View {
     @ViewBuilder private func foot(_ shown: FilesHost.Listing) -> some View {
         if shown.next != nil {
             if files.loadingMore(workspaceId, at) {
-                ProgressView().frame(maxWidth: .infinity).listRowSeparator(.hidden)
+                ProgressView().frame(maxWidth: .infinity).tcRow()
             } else if let failed = shown.moreFailed {
                 FailedRead(words: failed, retry: { await files.more(workspaceId, at) }, identifier: "files-more-failed")
                     .listRowSeparator(.hidden)
@@ -199,15 +203,15 @@ struct FolderScreen: View {
             .contextMenu { menu(entry) }
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                 if offers(.trash, entry) {
-                    Button("Delete", systemImage: "trash", role: .destructive) { trash(entry) }
+                    Button("Delete", icon: .trash, role: .destructive) { trash(entry) }
                 } else if place?.kind == .trash, client.work.may(.filesRestore) {
-                    Button("Put Back", systemImage: "arrow.uturn.backward") { putBack(entry) }.tint(Tint.info)
+                    Button("Put Back", icon: .arrowUturnBackward) { putBack(entry) }.tcSwipe()
                 }
             }
             .swipeActions(edge: .leading) {
                 if starOffered(entry) {
-                    Button(entry.starred == true ? "Unstar" : "Star", systemImage: entry.starred == true ? "star.slash" : "star") { Task { await star(entry) } }
-                        .tint(Tint.warning)
+                    Button(entry.starred == true ? "Unstar" : "Star", icon: entry.starred == true ? .starSlash : .star) { Task { await star(entry) } }
+                        .tcSwipe()
                 }
             }
         if let folder = entry.folder, let target = home(of: entry), through == nil {
@@ -216,7 +220,7 @@ struct FolderScreen: View {
             }
         } else if entry.folder == nil, entry.ref != nil, let spot {
             row.draggable(FileDrag(environmentId: spot.environmentId, workspaceId: workspaceId, placeId: home(of: entry)?.id ?? placeId, folder: at, through: through, entry: entry, chip: through == nil ? chip(of: entry) : nil)) {
-                FilesRowLabel(symbol: FilesGlyph.of(entry.kind), title: ReaderVerbs.title(entry.name), fact: "")
+                FilesRowLabel(icon: FilesGlyph.of(entry.kind), tint: FilesGlyph.tint(entry.kind), title: ReaderVerbs.title(entry.name), fact: "")
             }
         } else {
             row
@@ -226,26 +230,26 @@ struct FolderScreen: View {
     /// The row's menu, shared by the list and the grid: only what its place does for this key.
     @ViewBuilder private func menu(_ entry: FileEntry) -> some View {
         if place?.kind == .trash {
-            if client.work.may(.filesRestore) { Button("Put Back", systemImage: "arrow.uturn.backward") { putBack(entry) } }
+            if client.work.may(.filesRestore) { Button("Put Back", icon: .arrowUturnBackward) { putBack(entry) } }
         } else {
             if starOffered(entry) {
-                Button(entry.starred == true ? "Unstar" : "Star", systemImage: entry.starred == true ? "star.slash" : "star") { Task { await star(entry) } }
+                Button(entry.starred == true ? "Unstar" : "Star", icon: entry.starred == true ? .starSlash : .star) { Task { await star(entry) } }
             }
             if through == nil, client.work.may(.sessionSend), let chip = chip(of: entry) {
-                Button("Add to Thread…", systemImage: "text.bubble") { adding = chip }
+                Button("Add to Thread…", icon: .textBubble) { adding = chip }
             }
             if offers(.rename, entry) {
-                Button("Rename…", systemImage: "pencil") { newName = entry.name; renaming = entry }
+                Button("Rename…", icon: .pencil) { newName = entry.name; renaming = entry }
             }
             if offers(.move, entry), let spot {
-                Button("Move…", systemImage: "folder") { desk.choosing = .init(verb: .move, entries: [entry], from: spot.at(home(of: entry))) }
+                Button("Move…", icon: .folder) { desk.choosing = .init(verb: .move, entries: [entry], from: spot.at(home(of: entry))) }
             }
             if mayCopy(entry), let spot {
-                Button("Copy…", systemImage: "doc.on.doc") { desk.choosing = .init(verb: .copy, entries: [entry], from: spot.at(home(of: entry))) }
+                Button("Copy…", icon: .docOnDoc) { desk.choosing = .init(verb: .copy, entries: [entry], from: spot.at(home(of: entry))) }
             }
             if offers(.trash, entry) {
                 Divider()
-                Button("Delete", systemImage: "trash", role: .destructive) { trash(entry) }
+                Button("Delete", icon: .trash, role: .destructive) { trash(entry) }
             }
         }
     }
@@ -367,6 +371,7 @@ struct FilesGrid<Actions: View, Head: View, Foot: View>: View {
             }
             .padding(Layout.textEdge)
         }
+        .tcGround()
     }
 }
 
@@ -379,7 +384,8 @@ private struct FilesTile: View {
         let picture = client.work.files.thumbs[FilesHost.thumbKey(entry)].flatMap(UIImage.init(data:))
         VStack(spacing: Layout.rowVertical) {
             ZStack {
-                RoundedRectangle.rowCorner.fill(Surface.chrome)
+                // The desktop's tile: the stage (`--stage`, the sidebar's ground) with a hairline, the picture in its own colours.
+                RoundedRectangle.rowCorner.fill(Surface.sidebar)
                 if let picture {
                     Image(uiImage: picture)
                         .resizable()
@@ -387,12 +393,12 @@ private struct FilesTile: View {
                         .clipShape(.rowCorner)
                         .transition(.opacity)
                 } else {
-                    Image(systemName: FilesGlyph.of(entry.kind))
-                        .font(.title2)
-                        .foregroundStyle(.secondary)
+                    Glyph(FilesGlyph.of(entry.kind), size: .large)
+                        .foregroundStyle(FilesGlyph.tint(entry.kind))
                 }
             }
             .frame(width: edge, height: edge)
+            .hairlineBorder(RoundedRectangle.rowCorner)
             .animation(Motion.base, value: picture != nil)
             // Our own two endings dropped, as the reader's bar names the file (`ReaderVerbs.title`).
             Text(ReaderVerbs.title(entry.name))

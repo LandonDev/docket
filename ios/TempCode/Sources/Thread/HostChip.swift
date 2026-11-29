@@ -2,7 +2,7 @@ import SwiftUI
 import TempCodeClient
 
 /// The host a thread runs on, in the header's subtitle: a dot in the host's
-/// tone, the host's glyph and its name, on the fill step with row corners. Shown only with more
+/// tone, the host's glyph and its name, on `muted` with row corners. Shown only with more
 /// than one host paired (the header's rule). Tap shows the host's state line.
 /// The phone offers no move: `session.move` is the Mac's own local RPC, which
 /// no remote key can call.
@@ -27,7 +27,7 @@ struct HostChip: View {
                 }
                 .padding(.horizontal, 7)
                 .padding(.vertical, 2)
-                .background(Surface.fill, in: .rowCorner)
+                .background(Surface.muted, in: .rowCorner)
                 .frame(minWidth: 44, minHeight: 28)
                 .contentShape(Rectangle())
             }
@@ -98,9 +98,8 @@ struct MovedLine: View {
                         Text("Moved to \(destination.name)")
                             .textStep(.meta)
                         Spacer(minLength: 8)
-                        Image(systemName: "chevron.right")
-                            .font(.caption2.weight(.regular))
-                            .foregroundStyle(.tertiary)
+                        Glyph(.chevronRight, size: .small)
+                            .foregroundStyle(.secondary)
                     }
                     .padding(.horizontal, Layout.textEdge)
                     .frame(maxWidth: .infinity, minHeight: Layout.rowHeight)

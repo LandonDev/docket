@@ -2,7 +2,7 @@ import SwiftUI
 import TempCodeClient
 import TempCodeContract
 
-/// The research board: the report pin on top as the one raised surface, the
+/// The research board: the report pin on top as the one card, the
 /// coverage line under it, then one section per angle with its queries and
 /// the sources they surfaced streaming in beneath, Safari-reading-list rows
 /// that open the page in the app. A source arriving after the board has
@@ -112,9 +112,9 @@ struct SourcesView: View {
 
 // MARK: - the report pin
 
-/// The deliverable, pinned: title, its state as a dot or a spinner, and the
-/// one-line summary while it is being written. The only raised surface on
-/// the board. Tap opens the report full screen.
+/// The deliverable, pinned: title, its state as a still mark or a spinner,
+/// and the one-line summary while it is being written. The only card on the
+/// board (`card` with a hairline, flat as all content). Tap opens the report.
 private struct ReportPin: View {
     let report: Report
     let running: Bool
@@ -124,9 +124,8 @@ private struct ReportPin: View {
     var body: some View {
         Button(action: open) {
             HStack(alignment: .top, spacing: 12) {
-                Image(systemName: "doc.text")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Tint.cyan)
+                Glyph(.docText)
+                    .foregroundStyle(TypeTint.research)
                     .frame(width: Layout.glyphWidth)
                     .padding(.top, 1)
                     .accessibilityHidden(true)
@@ -144,9 +143,8 @@ private struct ReportPin: View {
                     }
                 }
                 Spacer(minLength: 8)
-                Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.tertiary)
+                Glyph(.chevronRight, size: .small)
+                    .foregroundStyle(Ink.muted)
                     .padding(.top, 3)
                     .accessibilityHidden(true)
             }
@@ -154,7 +152,7 @@ private struct ReportPin: View {
             .padding(.leading, 14)
             .padding(.trailing, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .raised(radius: Radius.field)
+            .tcGroup()
         }
         .buttonStyle(.pressable)
         .accessibilityLabel("\(report.title ?? "Report"), \(stateText)")
@@ -162,8 +160,8 @@ private struct ReportPin: View {
     }
 
     private var mark: ReportState.Mark {
-        if report.isComplete { return liveAngles > 0 ? .spinner : .dot(Tint.success) }
-        return running ? .spinner : .dot(Color(.tertiaryLabel))
+        if report.isComplete { return liveAngles > 0 ? .spinner : .done }
+        return running ? .spinner : .stopped
     }
 
     private var stateText: String {
@@ -171,12 +169,14 @@ private struct ReportPin: View {
     }
 }
 
-/// The report's state line, on the pin and in the report's lede: a dot or
+/// The report's state line, on the pin and in the report's lede: the status
+/// table's still mark (complete a check, stopped a square, both muted) or
 /// the mini spinner in the mark column, cross-fading, then the words.
 struct ReportState: View {
     enum Mark: Equatable {
         case spinner
-        case dot(Color)
+        case done
+        case stopped
     }
 
     let mark: Mark
@@ -189,16 +189,22 @@ struct ReportState: View {
                 case .spinner:
                     ProgressView()
                         .controlSize(.mini)
+                        .tint(Ink.foreground)
                         .transition(.opacity)
-                case .dot(let color):
-                    Circle()
-                        .fill(color)
-                        .frame(width: Layout.dotSize, height: Layout.dotSize)
+                case .done:
+                    Glyph(.checkmark, size: .small)
+                        .foregroundStyle(Ink.muted)
+                        .transition(.opacity)
+                case .stopped:
+                    Glyph(.square, size: .small)
+                        .foregroundStyle(Ink.muted)
                         .transition(.opacity)
                 }
             }
             .frame(width: Layout.markWidth, height: Layout.markWidth)
             .animation(Motion.crossFade, value: mark)
+            // The words say the state; the mark beside them is decoration.
+            .accessibilityHidden(true)
             Text(text)
                 .textStep(.meta)
                 .numeric(text)
@@ -209,24 +215,23 @@ struct ReportState: View {
 
 // MARK: - the board
 
-/// Nothing boarded and no report: the type's glyph and what is happening.
+/// Nothing boarded and no report: the spinner and what is happening while
+/// it searches or loads, else the empty state with the type's glyph.
 private struct EmptyBoard: View {
     let running: Bool
     let loading: Bool
 
     var body: some View {
-        VStack(spacing: 10) {
-            Image(systemName: "binoculars")
-                .font(.title2)
-                .foregroundStyle(.tertiary)
-                .accessibilityHidden(true)
-            HStack(spacing: 8) {
-                if running || loading {
+        Group {
+            if running || loading {
+                HStack(spacing: 8) {
                     ProgressView()
                         .controlSize(.small)
+                    Text(loading ? "Loading" : "Searching")
+                        .textStep(.meta)
                 }
-                Text(loading ? "Loading" : running ? "Searching" : "No sources yet")
-                    .textStep(.meta)
+            } else {
+                EmptyState("No sources yet", icon: .binoculars)
             }
         }
         .frame(maxWidth: .infinity)
@@ -234,7 +239,7 @@ private struct EmptyBoard: View {
     }
 }
 
-/// One angle: its name and what it is doing on the gray step, then each
+/// One angle: its name and what it is doing as a section's heading, then each
 /// query with the sources it surfaced beneath, hairlines inset to the text.
 private struct AngleSection: View {
     let angle: ResearchAngle
@@ -291,9 +296,8 @@ private struct QueryRow: View {
 
     var body: some View {
         HStack(spacing: Layout.rowGap) {
-            Image(systemName: "magnifyingglass")
-                .font(.footnote)
-                .foregroundStyle(.tertiary)
+            Glyph(.magnifyingglass, size: .small)
+                .foregroundStyle(Ink.muted)
                 .frame(width: icon)
                 .accessibilityHidden(true)
             Text(query)
@@ -359,10 +363,10 @@ private struct SourceRowView: View {
         .buttonStyle(.pressable)
         .disabled(url == nil)
         .contextMenu {
-            Button("Copy Link", systemImage: "link") { UIPasteboard.general.string = source.url }
+            Button("Copy Link", icon: .link) { UIPasteboard.general.string = source.url }
             if let url {
-                Button("Open in Safari", systemImage: "safari") { openURL(url) }
-                ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up") }
+                Button("Open in Safari", icon: .safari) { openURL(url) }
+                ShareLink(item: url) { Label("Share", icon: .squareAndArrowUp) }
             }
         } preview: {
             SourcePreview(source: source, host: host)
@@ -401,7 +405,7 @@ private struct SourcePreview: View {
         }
         .padding(16)
         .frame(width: 320, alignment: .leading)
-        .background(Surface.background)
+        .background(Surface.popover)
     }
 }
 
@@ -425,10 +429,10 @@ struct SiteIcon: View {
                     .interpolation(.high)
                     .scaledToFit()
             } else {
-                Surface.fill
+                Surface.muted
                 Text(host.prefix(1).uppercased())
                     .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Ink.muted)
             }
         }
         .frame(width: size, height: size)

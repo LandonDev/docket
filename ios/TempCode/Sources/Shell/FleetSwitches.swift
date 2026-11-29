@@ -31,7 +31,7 @@ struct FleetSwitchRows: View {
             Button(role: action == .stop ? .destructive : nil) {
                 FleetSwitches.shared.request(action, client: client, scope: scope)
             } label: {
-                Label(ThreadBatch.label(action), systemImage: ThreadBatch.symbol(action))
+                Label(ThreadBatch.label(action), icon: Icon(named: ThreadBatch.symbol(action)))
             }
             .disabled(block != nil || counts[action, default: 0] == 0)
         }
@@ -184,8 +184,9 @@ struct FleetConfirmSheet: View {
         let resources: Int? = pending.action == .archiveDone ? client.resources.countHeld(by: targets.map(\.id)) : nil
         let copy = ThreadBatch.confirm(pending.action, count: targets.count, scope: pending.scope, resources: resources, queued: queued)
         return VStack(alignment: .leading, spacing: 8) {
+            // The sheet's title in the one title recipe.
             Text(copy.title)
-                .font(.title3.weight(.semibold))
+                .textStep(.screen)
                 .contentTransition(.numericText())
                 .animation(Motion.numeric, value: targets.count)
                 .fixedSize(horizontal: false, vertical: true)
@@ -199,8 +200,8 @@ struct FleetConfirmSheet: View {
                     Text(clause)
                         .textStep(.meta)
                 }
-                .padding(12)
-                .groupCard()
+                .padding(CardMetrics.padding.leading)
+                .tcGroup()
                 .padding(.top, 8)
             }
             // Nothing to act on: the title says so, and Cancel is the one way out.
@@ -312,8 +313,8 @@ final class FleetToastCenter {
     }
 }
 
-/// The fleet switches' outcome, floating above the tab bar on a glass card:
-/// the count in semibold ("Paused 14"), and under it, when anything failed,
+/// The fleet switches' outcome, floating above the tab bar as the kit's
+/// toast (`tcToast`: glass, 12 pt corners): the count in medium ("Paused 14"), and under it, when anything failed,
 /// "1 failed: Search (harness not responding)" in the destructive tint. A
 /// whole-call failure is the one line in the destructive tint. Tap to dismiss.
 struct FleetToastLine: View {
@@ -330,7 +331,7 @@ struct FleetToastLine: View {
                 Text(note)
             case .batch(let toast):
                 Text(toast.headline)
-                    .fontWeight(.semibold)
+                    .fontWeight(.medium)
                 if let failure = toast.failureLine {
                     Text(failure)
                         .foregroundStyle(Tint.destructive)
@@ -343,7 +344,7 @@ struct FleetToastLine: View {
         .padding(.horizontal, Layout.textEdge)
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-        .tcGlass(in: RoundedRectangle.sheetCorner)
+        .tcToast()
         .padding(.horizontal, ComposerBar.edge)
         // Full width to 440 pt, then centered: a glass line across the unfolded display reads as a bar.
         .frame(maxWidth: ToastMeasure.maxWidth)
@@ -423,7 +424,7 @@ struct RowStateActions: View {
             Button {
                 act { try await client.start(meta.id) }
             } label: {
-                Label("Start now", systemImage: "play")
+                Label("Start now", icon: .play)
             }
             .disabled(block != nil)
         }
@@ -431,7 +432,7 @@ struct RowStateActions: View {
             Button {
                 act { try await client.resume(meta.id) }
             } label: {
-                Label("Resume", systemImage: "arrow.clockwise")
+                Label("Resume", icon: .arrowClockwise)
             }
             .disabled(block != nil)
         }

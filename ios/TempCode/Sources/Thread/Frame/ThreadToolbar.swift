@@ -53,12 +53,10 @@ struct AgentsButton: View {
                 ProgressView().controlSize(.mini)
             }
         case .queued?:
-            Image(systemName: "circle.dashed")
-                .font(.footnote)
-                .foregroundStyle(Tint.quiet)
+            Glyph(.circleDashed, size: .small)
+                .foregroundStyle(Ink.muted)
         case nil:
-            Image(systemName: "person.2")
-                .font(.body.weight(.regular))
+            Glyph(.person2, size: .large)
         }
     }
 }
@@ -94,7 +92,7 @@ struct ThreadMenu: View {
                 switch item {
                 case .rename: renameItem
                 case .account:
-                    Button { showAccount = true } label: { Label("Account…", systemImage: "person.crop.circle") }
+                    Button { showAccount = true } label: { Label("Account…", icon: .personCropCircle) }
                 case .pin: pinItem
                 case .master: MasterPinButton(client: client, session: session, onFailure: onFailure)
                 case .fleet: fleetSection
@@ -105,10 +103,10 @@ struct ThreadMenu: View {
                 }
             }
             if root, session.scope == .work {
-                Button { showResults = true } label: { Label("Results", systemImage: "arrow.uturn.backward.circle") }
+                Button { showResults = true } label: { Label("Results", icon: .arrowUturnBackwardCircle) }
             }
         } label: {
-            Image(systemName: GlassMetrics.moreSymbol)
+            Glyph(.ellipsis, size: .large)
                 .frame(minWidth: 44, minHeight: 44)
         }
         .buttonStyle(.pressableStatic)
@@ -151,7 +149,7 @@ struct ThreadMenu: View {
         Button {
             showResources = true
         } label: {
-            Label("Resources…", systemImage: "shippingbox")
+            Label("Resources…", icon: .shippingbox)
         }
     }
 
@@ -164,7 +162,7 @@ struct ThreadMenu: View {
 
     @ViewBuilder private var renameItem: some View {
         Button(action: onRename) {
-            Label("Rename…", systemImage: "pencil")
+            Label("Rename…", icon: .pencil)
         }
         .disabled(block != nil)
     }
@@ -173,7 +171,7 @@ struct ThreadMenu: View {
         Button {
             act { try await client.setPinned(session.id, !session.pinned) }
         } label: {
-            Label(session.pinned ? "Unpin" : "Pin", systemImage: session.pinned ? "pin.slash" : "pin")
+            Label(session.pinned ? "Unpin" : "Pin", icon: session.pinned ? .pinSlash : .pin)
         }
         .disabled(block != nil)
     }
@@ -189,7 +187,7 @@ struct ThreadMenu: View {
                 }
             }
         } label: {
-            Label(session.archived ? "Unarchive" : "Archive", systemImage: session.archived ? "tray.and.arrow.up" : "archivebox")
+            Label(session.archived ? "Unarchive" : "Archive", icon: session.archived ? .trayAndArrowUp : .archivebox)
         }
         .disabled(block != nil)
     }

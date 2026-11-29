@@ -6,7 +6,7 @@ import TempCodeContract
 /// at radius 8, 12 in, the summary in the line type at medium beside the red
 /// glyph, the likely cause muted 2 pt under it, and at most three actions
 /// this key can take on the summary's text edge, each sized to its label:
-/// the first solid, the rest quiet, Retry last. Continue on another model
+/// the first the `primary` chip, the rest `secondary` chips, Retry last. Continue on another model
 /// opens the composer's model menu and continues on the pick
 /// (`session.continue` with the model). The words are the host's
 /// (failureKind.ts); nothing here reads the error text.
@@ -39,8 +39,7 @@ struct FailureCard: View {
             .filter { $0.id != .pickModel || client.session(sessionId) != nil }
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: TranscriptMetrics.glyphGap) {
-                Image(systemName: "exclamationmark.triangle")
-                    .transcriptFont(TranscriptType.line, weight: .medium)
+                TranscriptGlyph(.exclamationmarkCircle)
                     .foregroundStyle(Tint.destructive)
                     .frame(width: TranscriptMetrics.glyphSlot)
                 Text(failure.summary)
@@ -64,7 +63,6 @@ struct FailureCard: View {
                     } else {
                         // As many on a line as fit, 8 pt apart, the next line under it (the desktop's flex-wrap); each as wide as its label, a label longer than the line wrapping inside its button.
                         FlowLayout(spacing: TranscriptMetrics.glyphGap) { actionButtons(actions) }
-                        .controlSize(.small)
                         .disabled(busy || pending != nil || block != nil)
                         if let block {
                             Text(block.text(now: Date().timeIntervalSince1970 * 1000))
@@ -77,7 +75,7 @@ struct FailureCard: View {
                 if let outcome {
                     Text(outcome)
                         .transcriptType(TranscriptType.detail)
-                        .foregroundStyle(outcomeIsError ? Tint.destructive : Color.secondary)
+                        .foregroundStyle(outcomeIsError ? Tint.destructive : Ink.muted)
                         .padding(.top, TranscriptMetrics.glyphGap)
                 }
             }
@@ -85,8 +83,8 @@ struct FailureCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(TranscriptMetrics.tableInset)
-        .background(Surface.chrome, in: .rowCorner)
-        .hairlineBorder(RoundedRectangle.rowCorner)
+        .background(Surface.card, in: .rowCorner)
+        .hairlineBorder(RoundedRectangle.rowCorner, color: Edge.border)
         .animation(Motion.crossFade, value: outcome)
         .onChange(of: busy) { _, now in
             if now { pending = nil }
@@ -185,14 +183,14 @@ struct FailureCard: View {
 }
 
 private extension View {
-    /// The card's first action is solid; the rest are quiet, in the label colour.
+    /// The card's first action is the solid `primary` chip, the rest `secondary` chips: the
+    /// desktop's small raised buttons, flat in the transcript.
     @ViewBuilder
     func failureAction(solid: Bool) -> some View {
         if solid {
-            // The primary fill takes its own ink: the system writes white.
-            buttonStyle(.borderedProminent).foregroundStyle(Tint.primaryInk)
+            tcButton(.primary, size: .small)
         } else {
-            buttonStyle(.bordered).tint(.primary)
+            tcButton(.secondary, size: .small)
         }
     }
 }

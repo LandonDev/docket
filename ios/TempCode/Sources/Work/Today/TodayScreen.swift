@@ -96,7 +96,6 @@ struct TodayScreen: View {
                 sectionRows(section)
             } header: {
                 SectionHeader(section.title)
-                    .listRowInsets(EdgeInsets())
             }
         case .lifeos(let down):
             Section {
@@ -192,15 +191,15 @@ struct TodayScreen: View {
         )
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             ForEach(acts, id: \.label) { verb in
-                Button(verb.label, systemImage: Self.glyph(verb.press)) { act(row, verb.press) }
-                    .tint(.accentColor)
+                Button(verb.label, icon: Self.glyph(verb.press)) { act(row, verb.press) }
+                    .tcSwipe()
             }
         }
         .contextMenu {
             // The tick, then the row's own verbs (at most two), the swipe's same set: three at most on a Due row.
-            if let tick { Button("Done", systemImage: "checkmark.circle") { act(row, tick) } }
+            if let tick { Button("Done", icon: .checkmarkCircle) { act(row, tick) } }
             ForEach(acts, id: \.label) { verb in
-                Button(verb.label, systemImage: Self.glyph(verb.press)) { act(row, verb.press) }
+                Button(verb.label, icon: Self.glyph(verb.press)) { act(row, verb.press) }
             }
         }
     }
@@ -496,16 +495,16 @@ struct TodayScreen: View {
         return words.isEmpty ? "\(name) could not read this" : words
     }
 
-    static func glyph(_ press: TodayPress) -> String {
+    static func glyph(_ press: TodayPress) -> Icon {
         switch press {
-        case .done: "checkmark.circle"
-        case .tomorrow: "sunrise"
-        case .nudge: "arrowshape.turn.up.right"
-        case .dismiss: "xmark"
-        case .markRead: "envelope.open"
-        case .prepare: "sparkles"
-        case .resolve: "calendar.badge.exclamationmark"
-        case .openProject: "folder"
+        case .done: .checkmarkCircle
+        case .tomorrow: .sunrise
+        case .nudge: .arrowshapeTurnUpRight
+        case .dismiss: .xmark
+        case .markRead: .envelopeOpen
+        case .prepare: .sparkles
+        case .resolve: .calendarBadgeExclamationmark
+        case .openProject: .folder
         }
     }
 
@@ -543,8 +542,9 @@ struct TodayUndo: Equatable {
 // MARK: - the row
 
 /// Today's row on the house grid: the lead in the mark slot (a task's tick, else the job's dot), the title and its
-/// line, and the trailing fact with its live line under it. Late is said in the warning ink; a row that is over
-/// is muted. VoiceOver reads the job first.
+/// line, and the trailing fact with its live line under it. A navigation row: bare, no rule. Late is said in the
+/// destructive ink, the desktop's one colour on Today (amber is only for what needs him); a row that is over is
+/// muted. VoiceOver reads the job first.
 struct TodayRowView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     let row: TodayRow
@@ -564,9 +564,7 @@ struct TodayRowView: View {
                 content
             }
         }
-        .listRowInsets(Layout.rowInsets)
-        // At the title: the dot's hidden line is the row's first text, which the list would start it at.
-        .separatorAtTextEdge(Layout.glyphWidth + Layout.markWidth + Layout.rowGap)
+        // The row's tcRow, with the selected step in the split poses.
         .placeSelected(selected)
         .rowInitProbe(work: row.key)
         .launchTodayRow(row)
@@ -605,7 +603,7 @@ struct TodayRowView: View {
             lead
             VStack(alignment: .leading, spacing: 2) {
                 Text(row.title)
-                    .textStep(.title, tint: row.past ? Color(.secondaryLabel) : nil)
+                    .textStep(.title, tint: row.past ? Ink.muted : nil)
                     .lineLimit(stacked ? 3 : 1)
                 if let detail = row.detail {
                     Text(detail)
@@ -625,18 +623,19 @@ struct TodayRowView: View {
         }
     }
 
-    /// The trailing fact and its live line: late in the warning ink, the live line in the label's ink.
+    /// The trailing fact and its live line: the fact muted, late in the destructive ink, the live line medium in
+    /// the foreground ink ("Leave 5:10 PM", "in 25 min", "Now"), the desktop's one live line.
     @ViewBuilder
     private func times(alignment: HorizontalAlignment) -> some View {
         if row.when != nil || row.whenLine != nil {
             VStack(alignment: alignment, spacing: 2) {
                 if let when = row.when {
                     Text(when)
-                        .textStep(.stamp, tint: row.late ? Tint.warningText : Color(.label))
+                        .textStep(.stamp, tint: row.late ? Tint.destructiveText : nil)
                 }
                 if let line = row.whenLine {
                     Text(line)
-                        .textStep(.stamp, weight: .medium, tint: Color(.label))
+                        .textStep(.stamp, weight: .medium, tint: Ink.foreground)
                 }
             }
             .lineLimit(1)
@@ -646,12 +645,11 @@ struct TodayRowView: View {
     @ViewBuilder
     private var lead: some View {
         if case .tick? = row.lead {
+            // The desktop's round checkbox: a ring in the muted ink he can press, faint where he cannot.
             if let tick {
                 Button(action: tick) {
-                    Image(systemName: "circle")
-                        .font(TextStep.title.font.weight(.light))
-                        .imageScale(.large)
-                        .foregroundStyle(.tertiary)
+                    Glyph(.circle)
+                        .foregroundStyle(.secondary)
                         .frame(minWidth: Layout.rowHeight, minHeight: Layout.rowHeight)
                         .contentShape(Rectangle())
                 }
@@ -659,10 +657,8 @@ struct TodayRowView: View {
                 .accessibilityHidden(true)
                 .frame(width: Layout.glyphWidth + Layout.markWidth)
             } else {
-                Image(systemName: "circle")
-                    .font(TextStep.title.font.weight(.light))
-                    .imageScale(.large)
-                    .foregroundStyle(.quaternary)
+                Glyph(.circle)
+                    .foregroundStyle(.tertiary)
                     .frame(width: Layout.glyphWidth + Layout.markWidth)
             }
         } else {
@@ -723,7 +719,7 @@ struct TodayLine: View {
         .padding(.leading, Layout.glyphWidth + Layout.markWidth + Layout.rowGap)
         .padding(.vertical, Layout.rowVertical)
         .frame(minHeight: Layout.rowHeight)
-        .listRowInsets(Layout.rowInsets)
+        .tcRow()
         .accessibilityElement(children: .contain)
     }
 }
@@ -736,41 +732,56 @@ struct TodayFold: View {
     var body: some View {
         Button(action: action) {
             Text(words)
-                .textStep(.meta, weight: .medium, tint: Color(.secondaryLabel))
+                .textStep(.meta, weight: .medium, tint: Ink.muted)
                 .padding(.leading, Layout.glyphWidth + Layout.markWidth + Layout.rowGap)
                 .frame(maxWidth: .infinity, minHeight: Layout.rowHeight, alignment: .leading)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.pressable)
-        .listRowInsets(Layout.rowInsets)
+        .tcRow()
         .accessibilityIdentifier("today-fold")
     }
 }
 
-/// A section that has not answered yet: three rows in its rows' shape, redacted.
+/// A section that has not answered yet: three of its rows laid out from a sample and drawn as bones.
 struct TodayBones: View {
     let tick: Bool
 
     var body: some View {
-        ForEach(0..<3, id: \.self) { _ in
-            HStack(spacing: Layout.rowGap) {
-                Image(systemName: tick ? "circle" : "circle.fill")
-                    .font(.footnote)
-                    .frame(width: Layout.glyphWidth + Layout.markWidth)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("A row of the day").textStep(.title)
-                    Text("Its line under it").textStep(.meta)
-                }
-                Spacer(minLength: Layout.rowGap)
-                Text("9:41 AM").textStep(.stamp)
+        Bones {
+            VStack(spacing: 0) {
+                ForEach(0..<3, id: \.self) { _ in TodaySampleRow(tick: tick) }
             }
-            .padding(.vertical, Layout.rowVertical)
-            .frame(minHeight: Layout.rowHeight + 8)
-            .listRowInsets(Layout.rowInsets)
         }
-        .redacted(reason: .placeholder)
         .allowsHitTesting(false)
+        // Hidden, as the placeholder was, until the kit's `Bones(label: nil)`: a section waiting adds no "Loading" stop.
         .accessibilityHidden(true)
+        .tcRow()
+    }
+}
+
+/// Today's row fed fixed words, the lead a tick or the job's dot: the sample its bones are drawn from.
+private struct TodaySampleRow: View {
+    static let title = "A row of the day"
+    static let line = "Its line under it"
+    static let stamp = "9:41 AM"
+    let tick: Bool
+
+    var body: some View {
+        HStack(spacing: Layout.rowGap) {
+            Group {
+                if tick { Glyph(.circle) } else { SectorDot(sector: nil) }
+            }
+            .frame(width: Layout.glyphWidth + Layout.markWidth)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(Self.title).textStep(.title)
+                Text(Self.line).textStep(.meta)
+            }
+            Spacer(minLength: Layout.rowGap)
+            Text(Self.stamp).textStep(.stamp)
+        }
+        .padding(.vertical, Layout.rowVertical)
+        .frame(minHeight: Layout.rowHeight + 8)
     }
 }
 

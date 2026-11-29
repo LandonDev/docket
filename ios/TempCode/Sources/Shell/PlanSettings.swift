@@ -12,46 +12,58 @@ struct PlanSettingsSection: View {
 
     var body: some View {
         Section {
-            Toggle("Start the build when a plan is done", isOn: field(\.autoImplement))
-                .accessibilityIdentifier("plans-auto-implement")
-            Toggle("Archive the plan's thread once the build starts", isOn: field(\.archiveAfterStart))
+            PageRow("Start the build when a plan is done") {
+                Toggle("Start the build when a plan is done", isOn: field(\.autoImplement))
+                    .labelsHidden()
+                    .accessibilityIdentifier("plans-auto-implement")
+            }
+            .tcRow(.ruled)
+            PageRow("Archive the plan's thread once the build starts") {
+                Toggle("Archive the plan's thread once the build starts", isOn: field(\.archiveAfterStart))
+                    .labelsHidden()
+            }
+            .tcRow(.ruled)
             modelRow
-            Picker("Build effort", selection: field(\.implementReasoning)) {
-                Text(SettingsCopy.sameAsPlan).tag(PlanSettings.ImplementReasoning.none)
-                let ladder = PlanBuild.ladder(model: draft.implementModel, catalog: model.catalog)
-                ForEach(ladder, id: \.rawValue) { level in
-                    Text(level.label).tag(PlanSettings.ImplementReasoning(rawValue: level.rawValue))
+            PageRow("Build effort") {
+                Picker("Build effort", selection: field(\.implementReasoning)) {
+                    Text(SettingsCopy.sameAsPlan).tag(PlanSettings.ImplementReasoning.none)
+                    let ladder = PlanBuild.ladder(model: draft.implementModel, catalog: model.catalog)
+                    ForEach(ladder, id: \.rawValue) { level in
+                        Text(level.label).tag(PlanSettings.ImplementReasoning(rawValue: level.rawValue))
+                    }
+                    // A saved level off the model's ladder (or one this build does not know) stays a choice.
+                    if draft.implementReasoning != .none, !ladder.contains(where: { $0.rawValue == draft.implementReasoning.rawValue }) {
+                        Text(Reasoning(rawValue: draft.implementReasoning.rawValue).label).tag(draft.implementReasoning)
+                    }
                 }
-                // A saved level off the model's ladder (or one this build does not know) stays a choice.
-                if draft.implementReasoning != .none, !ladder.contains(where: { $0.rawValue == draft.implementReasoning.rawValue }) {
-                    Text(Reasoning(rawValue: draft.implementReasoning.rawValue).label).tag(draft.implementReasoning)
-                }
+                .pickerStyle(.menu)
+                .labelsHidden()
             }
-            .pickerStyle(.menu)
-            Picker("Build context", selection: field(\.implementContext)) {
-                Text(SettingsCopy.sameAsPlan).tag(PlanSettings.ImplementContext.none)
-                Text("1M").tag(PlanSettings.ImplementContext._1m)
-                Text("200k").tag(PlanSettings.ImplementContext._200k)
-                if case .unknown(let word) = draft.implementContext {
-                    Text(word).tag(draft.implementContext)
+            .tcRow(.ruled)
+            PageRow("Build context") {
+                Picker("Build context", selection: field(\.implementContext)) {
+                    Text(SettingsCopy.sameAsPlan).tag(PlanSettings.ImplementContext.none)
+                    Text("1M").tag(PlanSettings.ImplementContext._1m)
+                    Text("200k").tag(PlanSettings.ImplementContext._200k)
+                    if case .unknown(let word) = draft.implementContext {
+                        Text(word).tag(draft.implementContext)
+                    }
                 }
+                .pickerStyle(.menu)
+                .labelsHidden()
             }
-            .pickerStyle(.menu)
+            .tcRow(.ruled)
             if !draft.follows {
                 FollowRow { withAnimation(Motion.expand) { model.plans?.useGlobal() } }
                     .accessibilityIdentifier("plans-use-global")
             }
-        } header: {
-            Text("Plans")
-        } footer: {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("\(SettingsCopy.plansFooter) \(SettingsCopy.source(follows: draft.follows, hasGlobal: draft.global != nil))")
-                if model.failed == .plans, let error = model.saveError {
-                    Text(error)
-                        .foregroundStyle(Tint.destructive)
-                        .rowAppearTransition()
-                }
+            SectionNote("\(SettingsCopy.plansFooter) \(SettingsCopy.source(follows: draft.follows, hasGlobal: draft.global != nil))")
+            if model.failed == .plans, let error = model.saveError {
+                SectionNote(error, tint: Tint.destructive)
+                    .rowAppearTransition()
             }
+        } header: {
+            SectionHeader("Plans")
         }
     }
 
@@ -76,7 +88,9 @@ struct PlanSettingsSection: View {
                 }
             }
             .pickerStyle(.navigationLink)
+            .font(TextStep.title.font)
             .accessibilityIdentifier("plans-build-model")
+            .tcRow(.ruled)
         } else {
             ValueRow(label: "Build model", value: draft.implementModel.isEmpty ? SettingsCopy.sameAsPlan : draft.implementModel, loading: true)
         }

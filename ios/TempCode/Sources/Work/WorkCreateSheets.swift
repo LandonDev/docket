@@ -20,6 +20,7 @@ private struct WorkHostPicker: View {
             Picker("Host", selection: $hostId) {
                 ForEach(hosts, id: \.environment.id) { Text($0.environment.name).tag($0.environment.id) }
             }
+            .tcRow(.ruled)
         }
     }
 }
@@ -42,10 +43,11 @@ struct NewWorkWorkspaceSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            List {
                 Section {
                     TextField("Name", text: $name)
                         .textInputAutocapitalization(.words)
+                        .workFieldRow()
                         .accessibilityIdentifier("new-work-name")
                     Picker("Sector", selection: $sector) {
                         Text("None").tag(String?.none)
@@ -54,13 +56,15 @@ struct NewWorkWorkspaceSheet: View {
                                 .tag(String?.some(sector.key))
                         }
                     }
+                    .tcRow(.ruled)
                     WorkHostPicker(hosts: hosts, hostId: $hostId)
                 } footer: {
-                    if let error { Text(error).foregroundStyle(Tint.destructiveText) }
+                    if let error { Text(error).textStep(.meta, tint: Tint.destructiveText) }
                 }
             }
+            .tcList()
             .navigationTitle("New Job")
-            .navigationBarTitleDisplayMode(.inline)
+            .tcTitle("New Job")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
@@ -108,19 +112,21 @@ struct NewWorkChatSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            List {
                 Section {
                     TextField("What should it do?", text: $text, axis: .vertical)
                         .lineLimit(4...12)
                         .focused($focused)
+                        .workFieldRow()
                         .accessibilityIdentifier("new-work-chat-text")
                     WorkHostPicker(hosts: hosts, hostId: $hostId)
                 } footer: {
-                    if let error { Text(error).foregroundStyle(Tint.destructiveText) }
+                    if let error { Text(error).textStep(.meta, tint: Tint.destructiveText) }
                 }
             }
+            .tcList()
             .navigationTitle("New Chat")
-            .navigationBarTitleDisplayMode(.inline)
+            .tcTitle("New Chat")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {

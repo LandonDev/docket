@@ -21,7 +21,7 @@ struct ProjectSettingsMenuItem: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        Button("Project settings…", systemImage: "slider.horizontal.3") {
+        Button("Project settings…", icon: .sliderHorizontal3) {
             let registry = app.registry
             let hosts = registry.ordered.map { (environmentId: $0.environment.id, projects: $0.projects) }
             presenter.target = ProjectLinks.target(for: project, on: client.environment.id, hosts: hosts) { registry.platform($0) }
@@ -140,7 +140,7 @@ struct ProjectSettingsSheet: View {
         NavigationStack(path: $path) {
             content
                 .navigationTitle(project?.name ?? "Project")
-                .navigationBarTitleDisplayMode(.inline)
+                .tcTitle(project?.name ?? "Project")
                 .navigationDestination(for: PreambleScope.self) { PreambleEditor(client: client, scope: $0) }
                 .toolbar {
                     if !isWork {
@@ -195,9 +195,12 @@ struct ProjectSettingsSheet: View {
                 .padding(Layout.textEdge)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if model.loading {
-            ProgressView()
-                .controlSize(.regular)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // The rows on their way, in their own shape: the rules' two rows, then the review switch's.
+            List {
+                SettingsPlaceholderRows(labels: ["This project", "Workspace default", "Review before merge"], look: .ruled)
+            }
+            .tcList()
+            .scrollDisabled(true)
         } else if let error = model.loadError {
             VStack(spacing: 12) {
                 Text(error)
@@ -210,8 +213,8 @@ struct ProjectSettingsSheet: View {
         } else {
             List {
                 if let reason = target.saveReason(client.adminBlock, hostName: hostName, now: Date().timeIntervalSince1970 * 1000) {
-                    Section {} footer: {
-                        Text(reason)
+                    Section {
+                        SectionNote(reason)
                     }
                 }
                 if let project, isWork {
@@ -219,35 +222,29 @@ struct ProjectSettingsSheet: View {
                     // is on the desktop's sheet only, so the phone's holds Rules alone.
                     Section {
                         NavigationLink(value: PreambleScope.project(projectId: project.id, workspaceId: project.workspaceId)) {
-                            LabeledContent("Rules") {
-                                Text(TempCodeClient.PreambleRow.summary(project: project, workspace: workspace))
-                                    .foregroundStyle(.secondary)
-                            }
+                            PageRow("Rules", value: TempCodeClient.PreambleRow.summary(project: project, workspace: workspace))
                         }
                         .accessibilityIdentifier("preamble-project")
+                        .tcRow(.ruled)
                     } header: {
-                        Text("Rules read before the first message")
+                        SectionHeader("Rules read before the first message")
                     }
                 } else if let project {
                     Section {
                         NavigationLink(value: PreambleScope.project(projectId: project.id, workspaceId: project.workspaceId)) {
-                            LabeledContent("This project") {
-                                Text(TempCodeClient.PreambleRow.summary(project: project, workspace: workspace))
-                                    .foregroundStyle(.secondary)
-                            }
+                            PageRow("This project", value: TempCodeClient.PreambleRow.summary(project: project, workspace: workspace))
                         }
                         .accessibilityIdentifier("preamble-project")
+                        .tcRow(.ruled)
                         if let workspace {
                             NavigationLink(value: PreambleScope.workspace(workspaceId: workspace.id)) {
-                                LabeledContent("Workspace default") {
-                                    Text(TempCodeClient.PreambleRow.summary(workspace: workspace))
-                                        .foregroundStyle(.secondary)
-                                }
+                                PageRow("Workspace default", value: TempCodeClient.PreambleRow.summary(workspace: workspace))
                             }
                             .accessibilityIdentifier("preamble-workspace")
+                            .tcRow(.ruled)
                         }
                     } header: {
-                        Text("Rules read before the first message")
+                        SectionHeader("Rules read before the first message")
                     }
                 }
                 if model.review != nil, !isWork {
@@ -259,12 +256,12 @@ struct ProjectSettingsSheet: View {
                         .disabled(readOnly)
                 }
                 if !readOnly, let footer = target.footer(hostName: hostName) {
-                    Section {} footer: {
-                        Text(footer)
+                    Section {
+                        SectionNote(footer)
                     }
                 }
             }
-            .listStyle(.insetGrouped)
+            .tcList()
             .scrollDismissesKeyboard(.interactively)
         }
     }

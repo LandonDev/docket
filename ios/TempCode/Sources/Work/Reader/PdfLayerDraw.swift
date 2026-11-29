@@ -11,10 +11,11 @@ import UIKit
 /// changed: what leaves is the host's export.
 @MainActor
 enum PdfLayerDraw {
-    /// Tints on paper keep their light values in both appearances: the page is white in dark too.
+    /// Tints on paper keep their light values in both appearances: the page is white in dark too. The added tint is
+    /// the desktop's add wash (`--add-bg`) and the words its foreground, each at its light value.
     private static let wash = UIColor(white: 0, alpha: 0.14)
-    private static let added = UIColor.systemGreen.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light)).withAlphaComponent(0.22)
-    private static let ink = UIColor.label.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light))
+    private static let added = UIColor(TokenValues.addBg.light)
+    private static let ink = UIColor(TokenValues.foreground.light)
 
     static func apply(_ layer: PdfPhoneView, to view: PDFView) {
         guard let document = view.document else { return }

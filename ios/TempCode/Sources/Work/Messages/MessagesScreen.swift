@@ -33,8 +33,10 @@ struct MessagesScreen: View {
         Group {
             switch reach {
             case .unavailable(let why):
-                ContentUnavailableView(WorkPlace.messages.title, systemImage: WorkPlace.messages.glyph, description: Text(why))
+                EmptyState(WorkPlace.messages.title, icon: WorkPlace.messages.icon, detail: why)
+                    .tcGround()
                     .navigationTitle(WorkPlace.messages.title)
+                    .tcTitle(WorkPlace.messages.title)
             case .whole(let environmentId):
                 if let client = model.registry.client(environmentId) {
                     MessagesList(
@@ -118,11 +120,11 @@ private struct MessagesList: View {
                 .onAppear { if row.id == rows.last?.id { pages.forEach { $0.loadMore() } } }
                 .swipeActions(edge: .leading) {
                     if let store {
-                        Button(row.unread ? "Mark Read" : "Mark Unread", systemImage: row.unread ? "envelope.open" : "envelope.badge") {
+                        Button(row.unread ? "Mark Read" : "Mark Unread", icon: row.unread ? .envelopeOpen : .envelopeBadge) {
                             let unread = row.unread
                             Task { await MessagesReads.mark(store, chatId: row.id, unread: !unread, host: host.client.environment.name) }
                         }
-                        .tint(Color.accentColor)
+                        .tcSwipe()
                     }
                 }
             }
@@ -130,7 +132,7 @@ private struct MessagesList: View {
             // spinner while one reads (`MessagesRules.nextPages`).
             switch MessagesRules.nextPages(pages.map { (waiting: $0.isLoadingMore, failed: $0.more.last?.hasFailed == true) }) {
             case .reading:
-                ProgressView().frame(maxWidth: .infinity).listRowSeparator(.hidden)
+                ProgressView().frame(maxWidth: .infinity).tcRow()
             case .failed:
                 FailedRead(words: MessagesRules.moreFailed, retry: { retryMore(pages) }, identifier: "messages-more-failed", tint: Tint.destructiveText)
                     .listRowSeparator(.hidden)
@@ -194,11 +196,14 @@ private struct MessagesList: View {
     }
 }
 
-/// One conversation's row: the job's dot on All Jobs, the route's glyph, who (semibold while unread), the last words
-/// under it, and the time.
+/// One conversation's row, bare on the ground: the job's dot on All Jobs, the route's glyph in muted, who (medium in
+/// foreground while unread, regular at rest), the last words under it in muted, and the time: a muted stamp, medium
+/// in foreground while unread (the desktop's weight rule; no accent).
 struct ChatRowView: View {
     /// The route glyph's column grows with the glyph it holds, so at the largest sizes it never runs into the name.
     @ScaledMetric(relativeTo: .footnote) private var glyph = Layout.glyphWidth
+    /// The route glyph's own side: the kit's small glyph, scaled with the footnote as `Glyph(size: .small)` is.
+    @ScaledMetric(relativeTo: .footnote) private var glyphSide = GlyphMetrics.small
     @Environment(\.dynamicTypeSize) private var typeSize
     let row: ChatRow
     /// The job's sector, when the list holds every job's rows.
@@ -218,13 +223,18 @@ struct ChatRowView: View {
                         .fill(job.map { Tint.sector($0) } ?? .clear)
                         .frame(width: Layout.dotSize, height: Layout.dotSize)
                         .frame(width: Layout.markWidth)
-                    Image(systemName: ChatGlyph.of(row.source))
-                        .textStep(.meta)
+                    // A plain sized image: the row fixes the column and the words say the route, so it is decorative.
+                    Image(icon: ChatGlyph.icon(row.source))
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: glyphSide, height: glyphSide)
+                        .foregroundStyle(Ink.muted)
                         .frame(width: glyph)
+                        .accessibilityHidden(true)
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(row.name)
-                        .textStep(.title, weight: row.unread ? .semibold : .regular)
+                        .textStep(.title, weight: row.unread ? .medium : .regular)
                         .lineLimit(large ? 3 : 1)
                     Text(MessagesRules.rowLine(row))
                         .textStep(.meta)
@@ -241,7 +251,7 @@ struct ChatRowView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.pressable)
-        .listRowInsets(Layout.rowInsets)
+        // The kit's row (`tcRow`, with the selected step in a split pose) through the place's own modifier.
         .placeSelected(selected)
         .rowInitProbe(work: row.id)
         .accessibilityElement(children: .combine)
@@ -251,8 +261,7 @@ struct ChatRowView: View {
 
     private var stamp: some View {
         Text(TimeFormat.stamp(Int(row.lastAt)))
-            // A read row's time in the secondary label's ink: the stamp step's own tertiary measured 1.7:1 on white.
-            .textStep(.stamp, weight: row.unread ? .semibold : .regular, tint: row.unread ? Color.accentColor : Color(.secondaryLabel))
+            .textStep(.stamp, weight: row.unread ? .medium : .regular, tint: row.unread ? Ink.foreground : nil)
             .lineLimit(1)
     }
 
@@ -261,6 +270,8 @@ struct ChatRowView: View {
 
 /// A conversation's route glyph. No brand marks: a channel's number sign for Slack, the rest by what they are.
 enum ChatGlyph {
+    static func icon(_ source: ChatSource) -> Icon { Icon(named: of(source)) }
+
     static func of(_ source: ChatSource) -> String {
         switch source {
         case .slack: "number"

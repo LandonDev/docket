@@ -33,8 +33,7 @@ struct WorkspaceScreen: View {
             }
             if let note = lifeosNote {
                 QuietNote(text: note)
-                    .listRowInsets(Layout.rowInsets)
-                    .listRowSeparator(.hidden)
+                    .tcRow()
             }
             // A Work workspace's Mail, Tasks, Agenda, Projects and Routines (milestone 47), then its house rules.
             if let lead, lead.workspace.kind == .work {
@@ -42,7 +41,7 @@ struct WorkspaceScreen: View {
             }
             // A Work workspace's house rules: one row that opens the page (milestone 39's wire).
             if let lead, lead.workspace.kind == .work {
-                WorkViewRow(title: "House Rules", symbol: "list.bullet.rectangle",
+                WorkViewRow(title: "House Rules", icon: .listBulletRectangle,
                             route: .houseRules(environmentId: lead.client.environment.id, workspaceId: lead.workspace.id), id: "house-rules-row")
             }
             if let screen {
@@ -51,19 +50,19 @@ struct WorkspaceScreen: View {
                         card: card, selected: pose.isSplit && card.holdsShown, cues: cues, slots: slots,
                         showsBranch: lead?.workspace.kind != .work, newThread: presenter.compose
                     )
+                        .tcRow()
                         .listRowInsets(EdgeInsets(top: cardGap / 2, leading: Layout.textEdge, bottom: cardGap / 2, trailing: Layout.textEdge))
-                        .listRowSeparator(.hidden)
-                        .listRowBackground(Color.clear)
                 }
                 if !screen.chats.isEmpty {
                     // Under cards or a Work workspace's view rows; the Chats entry is chats alone.
                     if screen.showsChatsFold {
+                        // The desktop's group heading: 13 medium, muted, sentence case.
                         Text("Chats")
-                            .textStep(.meta, weight: .semibold)
+                            .textStep(.heading)
                             .accessibilityAddTraits(.isHeader)
+                            .tcRow()
                             // A card carries half the gap below it; a plain row carries none.
                             .listRowInsets(EdgeInsets(top: screen.projects.isEmpty ? foldGap : foldGap - cardGap / 2, leading: Layout.textEdge, bottom: 0, trailing: Layout.textEdge))
-                            .listRowSeparator(.hidden)
                     }
                     ForEach(screen.chats) { row in
                         ShellRowView(row: row, cue: ShellCues.cue(for: row, in: cues))
@@ -80,18 +79,18 @@ struct WorkspaceScreen: View {
                         .buttonStyle(.pressable)
                         // Straight after the cards it starts a new group, as the Chats fold does.
                         .padding(.top, screen.chats.isEmpty && !screen.projects.isEmpty && archived.id == screen.archivedProjects.first?.id ? foldGap - cardGap / 2 : 0)
-                        .listRowInsets(Layout.rowInsets)
+                        .tcRow()
                     }
                 }
             }
             // Under a Work workspace's view rows the note is the list's last row, where its chats would start.
             if let lead, screen?.emptyNoteIsRow == true {
                 QuietNote(text: "No threads here yet.", action: ("New thread", { presenter.compose(lead.client, lead.workspace, nil) }))
+                    .tcRow()
                     .listRowInsets(EdgeInsets(top: foldGap, leading: Layout.textEdge, bottom: 0, trailing: Layout.textEdge))
-                    .listRowSeparator(.hidden)
             }
         }
-        .listStyle(.plain)
+        .tcList()
         .overlay {
             if screen?.isEmpty ?? true, screen?.emptyNoteIsRow != true {
                 if let lead {
@@ -107,17 +106,21 @@ struct WorkspaceScreen: View {
                         // The failed row is all there is to say.
                         EmptyView()
                     case .empty(let away):
-                        ContentUnavailableView("No Work Chats", systemImage: "bubble.left.and.bubble.right",
-                                               description: away.isEmpty ? nil : Text("Not connected to \(WorkSearch.nameInLine(ComputersState.names(away)))."))
+                        if away.isEmpty {
+                            EmptyState("No Work Chats", icon: .bubbleLeftAndBubbleRight)
+                        } else {
+                            EmptyState("No Work Chats", icon: .bubbleLeftAndBubbleRight,
+                                       detail: "Not connected to \(WorkSearch.nameInLine(ComputersState.names(away))).")
+                        }
                     }
                 } else if screen == nil {
-                    ContentUnavailableView("Workspace Not Found", systemImage: "folder")
+                    EmptyState("Workspace Not Found", icon: .folder)
                 }
             }
         }
         .needsYouCues(rows, into: $cues)
         .navigationTitle(title(screen))
-        .shellTitleDisplay()
+        .tcTitle(title(screen))
         // The desktop's breadcrumb popover: the title is a menu of every workspace and the Chats
         // entry, the current one checked, in both shapes (one tap to switch a workspace folded too).
         // Omitted with one entry: a menu of one is a dead chevron.
@@ -125,14 +128,14 @@ struct WorkspaceScreen: View {
         .toolbar {
             if key == HomeSections.workChatsKey, mayStartWorkChat {
                 ToolbarItem(placement: .primaryAction) {
-                    Button("New Chat", systemImage: "square.and.pencil") { newWorkChat = true }
+                    Button("New Chat", icon: .squareAndPencil) { newWorkChat = true }
                         .accessibilityIdentifier("new-work-chat")
                 }
                 .highVisibility()
             }
             if let lead {
                 ToolbarItem(placement: .primaryAction) {
-                    Button("New Thread", systemImage: "square.and.pencil") { presenter.compose(lead.client, lead.workspace, nil) }
+                    Button("New Thread", icon: .squareAndPencil) { presenter.compose(lead.client, lead.workspace, nil) }
                 }
                 .highVisibility()
             }
@@ -237,7 +240,7 @@ private struct WorkspaceTitleMenu: ViewModifier {
                             navigator.sidebarPath = [.workspace(key: entry.id)]
                         } label: {
                             if entry.id == key {
-                                Label(name(entry), systemImage: "checkmark")
+                                Label(name(entry), icon: .checkmark)
                             } else {
                                 Text(name(entry))
                             }

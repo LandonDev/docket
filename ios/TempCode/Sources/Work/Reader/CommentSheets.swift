@@ -17,25 +17,31 @@ struct CommentSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    Text("“\(quote)”")
-                        .textStep(.meta)
-                        .lineLimit(4)
-                        .accessibilityLabel("On: \(quote)")
-                    TextField("Comment", text: $text, axis: .vertical)
-                        .lineLimit(2...8)
-                        .focused($focused)
-                        // Locked while the post is on its way: the words sent are the words he sees.
-                        .disabled(posting)
-                        .onChange(of: text) { error = nil }
-                        .accessibilityIdentifier("comment-text")
-                } footer: {
-                    if let error { Text(error).foregroundStyle(Tint.destructiveText) }
+            List {
+                Text("“\(quote)”")
+                    .textStep(.meta)
+                    .lineLimit(4)
+                    .accessibilityLabel("On: \(quote)")
+                    .padding(.top, Layout.headingBelow)
+                    .tcRow()
+                TextField("Comment", text: $text, axis: .vertical)
+                    .lineLimit(2...8)
+                    .focused($focused)
+                    // Locked while the post is on its way: the words sent are the words he sees.
+                    .disabled(posting)
+                    .onChange(of: text) { error = nil }
+                    .padding(.vertical, Layout.rowVertical)
+                    .tcField()
+                    .accessibilityIdentifier("comment-text")
+                    .padding(.vertical, Layout.rowVertical)
+                    .tcRow()
+                if let error {
+                    Text(error).textStep(.meta, tint: Tint.destructiveText).tcRow()
                 }
             }
+            .tcList()
             .navigationTitle("Comment")
-            .navigationBarTitleDisplayMode(.inline)
+            .tcTitle("Comment")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
@@ -83,6 +89,7 @@ struct CommentsSheet: View {
     /// Try Again's read is on its way.
     @State private var retrying = false
     @FocusState private var focused: Bool
+    @Environment(\.columnGround) private var ground
 
     private var words: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -96,16 +103,16 @@ struct CommentsSheet: View {
                             .accessibilityAddTraits(.isHeader)
                             .frame(maxWidth: .infinity, minHeight: Layout.rowHeight, alignment: .leading)
                             .padding(.horizontal, Layout.textEdge)
-                        Divider()
+                        Hairline()
                     }
-                    .background(Surface.background)
+                    .background(ground.color)
                 }
                 .accessibilityIdentifier("comments-page")
         } else {
             NavigationStack {
                 list
                     .navigationTitle("Comments")
-                    .navigationBarTitleDisplayMode(.inline)
+                    .tcTitle("Comments")
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
                     }
@@ -126,7 +133,7 @@ struct CommentsSheet: View {
                     // A small list's empty state is one quiet line, not a whole-screen view.
                     Text("No comments")
                         .textStep(.meta)
-                        .listRowSeparator(.hidden)
+                        .tcRow()
                         .accessibilityIdentifier("comments-empty")
                 }
                 ForEach(comments.open) { thread in row(thread) }
@@ -135,23 +142,18 @@ struct CommentsSheet: View {
                         ForEach(comments.resolved) { thread in row(thread) }
                     } header: {
                         SectionHeader("Resolved")
-                            .listRowInsets(EdgeInsets())
                     }
                 }
             }
-            .listStyle(.plain)
+            .tcList()
             .overlay {
                 // A failed read with nothing to show: the host's words and Try Again, as the app's other reads.
                 if comments.open.isEmpty, comments.resolved.isEmpty, let failure = comments.failure {
                     if retrying {
                         ProgressView()
                     } else {
-                        ContentUnavailableView {
-                            Label("Can’t Read Comments", systemImage: "exclamationmark.triangle")
-                        } description: {
-                            Text(failure)
-                        } actions: {
-                            Button("Try Again") { Task { await retry() } }
+                        EmptyState("Can’t Read Comments", icon: .exclamationmarkTriangle, detail: failure) {
+                            Button("Try Again") { Task { await retry() } }.tcButton(.secondary, size: .small)
                         }
                     }
                 }
@@ -177,15 +179,17 @@ struct CommentsSheet: View {
         } label: {
             CommentThreadRow(thread: thread)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
         .swipeActions(edge: .trailing) {
             if canWrite {
-                Button(thread.resolved ? "Reopen" : "Resolve", systemImage: thread.resolved ? "arrow.uturn.backward" : "checkmark") {
+                Button(thread.resolved ? "Reopen" : "Resolve", icon: thread.resolved ? .arrowUturnBackward : .checkmark) {
                     Task { await resolve(thread) }
                 }
-                .tint(thread.resolved ? Tint.quiet : Tint.success)
+                .tcSwipe()
             }
         }
+        // Threads read apart: a hairline under each from the text edge, none under the last.
+        .tcRow(.ruled)
         .accessibilityIdentifier("comment-thread")
     }
 
@@ -198,11 +202,11 @@ struct CommentsSheet: View {
                         .lineLimit(1)
                     Spacer(minLength: 8)
                     // His own press: the words, if any, become a new comment.
-                    Button("Stop Replying", systemImage: "xmark") { self.replyingTo = nil }
+                    Button("Stop Replying", icon: .xmark) { self.replyingTo = nil }
                         .disabled(sending)
                         .labelStyle(.iconOnly)
                         .imageScale(.small)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Ink.muted)
                         .frame(minWidth: Layout.rowHeight, minHeight: Layout.rowHeight)
                         .contentShape(Rectangle())
                 }
@@ -218,20 +222,20 @@ struct CommentsSheet: View {
                     .padding(.horizontal, 12)
                     .padding(.vertical, 7)
                     .frame(minHeight: 36)
-                    .background(Surface.chrome, in: RoundedRectangle.fieldCorner)
+                    .background(Surface.card, in: RoundedRectangle.fieldCorner)
                     .hairlineBorder(RoundedRectangle.fieldCorner)
                     // The field's last line sits level with the send mark beside it.
                     .padding(.bottom, 4)
                     .onChange(of: text) { error = nil }
                     .accessibilityIdentifier("comments-field")
                 Button { Task { await send() } } label: {
+                    // The composer's send: a solid `primary` circle with the `primaryInk` glyph, `muted` while off.
+                    let off = words.isEmpty || sending
                     ZStack {
                         Circle()
-                            .fill(Color(.label))
-                            .opacity(words.isEmpty || sending ? 0.3 : 1)
-                        Image(systemName: "arrow.up")
-                            .font(.subheadline.weight(.bold))
-                            .foregroundStyle(Color(.systemBackground))
+                            .fill(off ? Surface.muted : Tint.primary)
+                        Glyph(.arrowUp)
+                            .foregroundStyle(off ? Ink.muted : Tint.primaryInk)
                     }
                     .frame(width: 28, height: 28)
                     // The mark stays 28 pt; the hit area reaches 44 pt around it.

@@ -2,34 +2,14 @@ import SwiftUI
 import TempCodeClient
 import TempCodeContract
 
-/// A quiet placeholder of the body's final height while it is fetched.
+// shim: goes at the Hold. The old placeholder, kept so callers in other pieces' files
+// (MediaImage, DiffScreen) compile until they draw `Bones.block(height:)` themselves;
+// it draws the kit's bone.
 struct Shimmer: View {
     let height: CGFloat
-    @State private var phase: CGFloat = -1
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        RoundedRectangle.rowCorner
-            .fill(TranscriptStyle.control)
-            .frame(maxWidth: .infinity)
-            .frame(height: height)
-            .overlay {
-                if !reduceMotion {
-                    GeometryReader { proxy in
-                        LinearGradient(colors: [.clear, Surface.background.opacity(0.35), .clear], startPoint: .leading, endPoint: .trailing)
-                            .frame(width: proxy.size.width * 0.6)
-                            .offset(x: phase * proxy.size.width)
-                    }
-                    .clipShape(.rowCorner)
-                    // The sweep rides on the gradient alone, never on the row's layout.
-                    .animation(.linear(duration: 1.2).repeatForever(autoreverses: false), value: phase)
-                }
-            }
-            .onAppear {
-                guard !reduceMotion else { return }
-                phase = 1
-            }
-            .accessibilityLabel("Loading")
+        Bones.block(height: height)
     }
 }
 
@@ -54,16 +34,16 @@ extension ToolItem {
         }
     }
 
-    /// The desktop's activity icons (`ActivityPhaseIcon`, lucide) in SF Symbols.
-    var chipGlyph: String {
+    /// The desktop's activity icons (`ActivityPhaseIcon`).
+    var chipGlyph: Icon {
         switch chipKind {
-        case .edit: "pencil.line"
-        case .read: "doc.text"
-        case .search: "magnifyingglass"
-        case .command: "terminal"
-        case .subagent: "person.2"
-        case .web: "globe"
-        case .tool: display?.app != nil ? "puzzlepiece.extension" : "wrench"
+        case .edit: .pencilLine
+        case .read: .docText
+        case .search: .magnifyingglass
+        case .command: .terminal
+        case .subagent: .person2
+        case .web: .globe
+        case .tool: display?.app != nil ? .puzzlepieceExtension : .wrench
         }
     }
 

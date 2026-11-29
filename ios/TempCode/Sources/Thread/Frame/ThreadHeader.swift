@@ -42,7 +42,7 @@ struct ThreadHeader: View {
             } else if let shellTitle {
                 // The bar names the project; the strip's chip says the thread and its state.
                 Text(shellTitle)
-                    .font(.headline)
+                    .textStep(.screen)
                     .lineLimit(1)
                     .truncationMode(.tail)
             } else if compactHeight {
@@ -77,7 +77,7 @@ struct ThreadHeader: View {
     private var titleText: some View {
         ZStack {
             Text(title)
-                .font(.headline)
+                .textStep(.screen)
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .id(title)
@@ -132,8 +132,8 @@ struct HeaderMark: View {
 }
 
 /// The subtitle's parts side by side, 8 pt apart, told apart by their own
-/// weight and color (the type tinted at medium weight, the agent's role in
-/// secondary, the host and "Master" in tertiary), never by a dot between them.
+/// weight (the type and a status word in medium, the rest regular, all in the
+/// muted ink: a type's tint colours its glyph, never words), never by a dot between them.
 private struct HeaderParts: View {
     let client: EnvironmentClient
     let session: SessionMeta
@@ -158,20 +158,20 @@ struct HeaderPartView: View {
     var body: some View {
         switch part {
         case .host(let name):
-            Text(name).foregroundStyle(.tertiary)
+            Text(name)
         case .master:
-            Text("Master").foregroundStyle(.tertiary)
+            Text("Master")
         case .type(let type):
-            Text(type.label).fontWeight(.medium).foregroundStyle(type.tint)
+            Text(type.label).fontWeight(.medium)
         case .agent(let agent):
             Text(agent.label)
         case .account:
             AccountChip(client: client, session: session)
         case .words(let words, let detail):
             HStack(spacing: 6) {
-                Text(words)
+                Text(words).fontWeight(detail == nil ? .regular : .medium)
                 if let detail {
-                    Text(detail).foregroundStyle(.tertiary)
+                    Text(detail)
                 }
             }
         }
@@ -191,7 +191,7 @@ struct InlineTitleField: View {
 
     var body: some View {
         TextField("Title", text: $draft)
-            .font(.headline)
+            .textStep(.screen)
             .multilineTextAlignment(.center)
             .submitLabel(.done)
             .textInputAutocapitalization(.sentences)

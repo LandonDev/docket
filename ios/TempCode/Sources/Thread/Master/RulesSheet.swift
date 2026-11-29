@@ -39,24 +39,32 @@ struct RulesSheet: View {
         let problem = RulesEdit.stepsProblem(steps)
         let block = client.operateBlock
         NavigationStack {
-            Form {
+            List {
                 if steps.contains(where: { $0.kind == .land }) {
-                    Section("Branches land") {
-                        Picker("Branches land", selection: $land) {
-                            Text("As they finish").tag(BatchLand.asTheyFinish)
-                            Text("All at once").tag(BatchLand.allAtOnce)
-                        }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
+                    Section {
+                        TCSegmented("Branches land", selection: $land, options: [(BatchLand.asTheyFinish, "As they finish"), (BatchLand.allAtOnce, "All at once")])
+                            .padding(.vertical, 8)
+                            .tcRow()
+                    } header: {
+                        SectionHeader("Branches land")
                     }
                 }
                 Section {
+                    // The heading and Edit as the section's first row, not its header: a plain list
+                    // pins a header, and Edit scrolls away with the steps as it did in the Form.
+                    SectionHeader("Steps, in order") {
+                        EditButton()
+                            .font(.footnote)
+                    }
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
                     ForEach(steps, id: \.id) { step in
                         StepEditRow(
                             number: (steps.firstIndex { $0.id == step.id } ?? 0) + 1,
                             step: step,
                             name: Binding(get: { step.name }, set: { steps = RulesEdit.rename(steps, id: step.id, to: $0) })
                         )
+                        .tcRow(.ruled)
                     }
                     .onMove { from, to in steps = RulesEdit.move(steps, from: from, to: to) }
                     .onDelete { offsets in steps = RulesEdit.remove(steps, ids: Set(offsets.map { steps[$0].id })) }
@@ -71,70 +79,85 @@ struct RulesSheet: View {
                             }
                         }
                     } label: {
-                        Label("Add a step…", systemImage: "plus")
+                        Label {
+                            Text("Add a step…")
+                        } icon: {
+                            Glyph(.plus)
+                        }
                     }
                     .disabled(shell != nil)
-                } header: {
-                    HStack {
-                        Text("Steps, in order")
-                        Spacer()
-                        EditButton()
-                            .font(.footnote)
-                    }
+                    .tcRow()
                 }
                 if shell != nil {
-                    Section("Shell command") {
+                    Section {
                         TextField("Name, e.g. Smoke test", text: shellField(\.name))
+                            .tcField()
+                            .tcRow()
                         TextField("Command, exit 0 passes", text: shellField(\.run), axis: .vertical)
                             .font(.system(.body, design: .monospaced))
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
+                            .tcField()
+                            .tcRow()
                         TextField("Directory, default the project", text: shellField(\.cwd))
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
+                            .tcField()
+                            .tcRow()
                         HStack {
                             Button("Cancel") { shell = nil }
-                                .buttonStyle(.borderless)
+                                .tcButton(.ghost, size: .small)
                             Spacer()
                             Button("Add") {
                                 if let draft = shell { steps = RulesEdit.add(.shell, to: steps, shell: draft) }
                                 shell = nil
                             }
-                            .buttonStyle(.borderless)
-                            .font(.body.weight(.semibold))
+                            .tcButton(.primary, size: .small)
                             .disabled(!RulesEdit.shellDraftValid(shell ?? RulesEdit.ShellDraft()))
                         }
+                        .tcRow()
+                    } header: {
+                        SectionHeader("Shell command")
                     }
                 }
-                Section("When the threads are done") {
+                Section {
                     Picker("Then", selection: $then) {
                         Text("Notify you").tag(BatchThen.notify)
                         Text("Archive the threads").tag(BatchThen.archiveChildren)
                     }
                     .pickerStyle(.menu)
+                    .tcRow(.ruled)
+                } header: {
+                    SectionHeader("When the threads are done")
                 }
                 Section {
                     TextField("One line on what this batch is for", text: $summary)
+                        .tcField()
+                        .tcRow()
                 } header: {
-                    Text("Summary")
+                    SectionHeader("Summary")
                 } footer: {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(MasterBoard.rulesSentence(rules))
                         if let problem {
-                            Text(problem).foregroundStyle(Tint.destructive)
+                            Text(problem).foregroundStyle(Tint.destructiveText)
                         }
                         if let block {
                             Text(block.text(now: Date().timeIntervalSince1970 * 1000))
                         }
                         if let error {
-                            Text(error).foregroundStyle(Tint.destructive)
+                            Text(error).foregroundStyle(Tint.destructiveText)
                         }
                     }
+                    .textStep(.meta)
+                    .padding(.horizontal, Layout.textEdge)
+                    .padding(.top, 8)
                 }
             }
+            .tcList()
             .environment(\.editMode, $editing)
             .navigationTitle("Rules")
-            .navigationBarTitleDisplayMode(.inline)
+            .tcTitle("Rules")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
@@ -195,7 +218,7 @@ private struct StepEditRow: View {
                 if let line = RulesEdit.stepLine(step, under: name) {
                     Text(line)
                         .font(step.kind == .shell ? .system(.caption2, design: .monospaced) : .caption2)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(Ink.muted)
                         .lineLimit(1)
                 }
             }

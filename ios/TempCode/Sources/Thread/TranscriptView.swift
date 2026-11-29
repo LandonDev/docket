@@ -143,8 +143,9 @@ struct TranscriptView: View {
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
             }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
+            // The column's ground, no rules; each row keeps its own gap insets (`RowGap`) in place of
+            // `tcRow`'s text edge, so a row does no more than it did.
+            .tcList()
             .environment(\.defaultMinListRowHeight, 0)
             .environment(scrollState)
             .environment(\.revealDrain, revealDrain)
@@ -1083,7 +1084,7 @@ private struct EmptyTranscript: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             } else {
-                ContentUnavailableView("No Messages Yet", systemImage: "bubble.left.and.bubble.right")
+                EmptyState("No Messages Yet", icon: .bubbleLeftAndBubbleRight)
             }
             Spacer()
         }
@@ -1141,13 +1142,11 @@ private struct JumpPill: View {
     var body: some View {
         Button(action: jump) {
             HStack(spacing: 5) {
-                Image(systemName: "arrow.down")
-                    .font(.footnote.weight(.medium))
-                    .imageScale(.small)
+                Glyph(.arrowDown, size: .small)
                 Text("Jump to latest")
                     .font(.footnote.weight(.medium))
             }
-            .foregroundStyle(Color.primary)
+            .foregroundStyle(Ink.foreground)
             .padding(.leading, 12)
             .padding(.trailing, 14)
             .padding(.vertical, 8)

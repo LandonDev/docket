@@ -26,15 +26,12 @@ struct PlaysScreen: View {
                 if shown.isEmpty {
                     if let refreshError {
                         // A read that failed over nothing shown is never "No Plays": the failure, with Try Again.
-                        ContentUnavailableView {
-                            Label("Can’t Read Plays", systemImage: "exclamationmark.triangle")
-                        } description: {
-                            Text(refreshError)
-                        } actions: {
+                        EmptyState("Can’t Read Plays", icon: .exclamationmarkTriangle, detail: refreshError) {
                             Button("Try Again") { Task { await load() } }
+                                .tcButton(.secondary, size: .small)
                         }
                     } else {
-                        ContentUnavailableView("No Plays", systemImage: "play.square.stack")
+                        EmptyState("No Plays", icon: .playSquareStack)
                     }
                 } else {
                     List {
@@ -46,28 +43,27 @@ struct PlaysScreen: View {
                             if PlayRun.runsHere(play), work.may(.playStart) {
                                 Button { running = play } label: { PlayRowView(play: play) }
                                     .buttonStyle(.pressable)
+                                    .tcRow()
                                     .accessibilityHint("Opens Run")
                             } else {
                                 PlayRowView(play: play)
+                                    .tcRow()
                             }
                         }
                     }
-                    .listStyle(.plain)
+                    .tcList()
                 }
             } else if let error {
-                ContentUnavailableView {
-                    Label("Can’t Read Plays", systemImage: "exclamationmark.triangle")
-                } description: {
-                    Text(error)
-                } actions: {
+                EmptyState("Can’t Read Plays", icon: .exclamationmarkTriangle, detail: error) {
                     Button("Try Again") { self.error = nil; Task { await load() } }
+                        .tcButton(.secondary, size: .small)
                 }
             } else {
                 ProgressView()
             }
         }
         .navigationTitle("Plays")
-        .navigationBarTitleDisplayMode(.inline)
+        .tcTitle("Plays")
         .task(id: work.playsRev[workspace.id] ?? 0) { await load() }
         .refreshable { await load() }
         .sheet(item: $running) { play in
@@ -96,9 +92,10 @@ private struct PlayRowView: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(play.name).textStep(.title).lineLimit(1)
             if let takes = PlayRun.takesLine(play.takes) {
-                Text(takes).textStep(.meta).foregroundStyle(.secondary).lineLimit(1)
+                Text(takes).textStep(.meta).lineLimit(1)
             }
         }
+        .padding(.vertical, Layout.rowVertical)
         .frame(maxWidth: .infinity, minHeight: Layout.rowHeight, alignment: .leading)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
@@ -124,32 +121,39 @@ private struct PlayRunSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            List {
                 Section {
                     Text(play.instructions)
                         .textStep(.meta)
-                        .foregroundStyle(.secondary)
                         .lineLimit(6)
+                        .tcRow()
                 }
                 if PlayRun.asksText(play) {
-                    Section("Text") {
+                    Section {
                         TextField("Paste or type what it works from", text: $text, axis: .vertical)
                             .lineLimit(3...8)
                             .focused($typing)
+                            .tcField()
+                            .tcRow()
                             .accessibilityIdentifier("play-text")
+                    } header: {
+                        SectionHeader("Text")
                     }
                 }
                 if PlayRun.asksDate(play) {
                     Section {
-                        DatePicker("Date", selection: $date, displayedComponents: .date)
+                        // The system's labelled picker: one name for VoiceOver.
+                        DatePicker(selection: $date, displayedComponents: .date) { Text("Date").textStep(.title) }
+                            .tcRow()
                     }
                 }
                 if let error {
-                    Section { Text(error).foregroundStyle(Tint.destructiveText) }
+                    Section { Text(error).textStep(.meta, tint: Tint.destructiveText).tcRow() }
                 }
             }
+            .tcList()
             .navigationTitle(play.name)
-            .navigationBarTitleDisplayMode(.inline)
+            .tcTitle(play.name)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {

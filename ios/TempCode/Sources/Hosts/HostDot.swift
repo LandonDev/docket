@@ -9,7 +9,7 @@ extension HostTone {
         case .fresh: Tint.success
         case .stale: Tint.success.opacity(0.5)
         case .busy: Tint.warning
-        case .away: Color(.tertiaryLabel)
+        case .away: Ink.faint
         case .refused: Tint.destructive
         case .locked: Tint.warning
         case .asleep: Tint.quiet
@@ -53,7 +53,7 @@ struct HostGlyph: View {
 
     var body: some View {
         if ProjectPairs.showsHost(hostCount: app.registry.ordered.count), let client = app.registry.client(environmentId) {
-            MetaGlyph(HostKind(platform: app.registry.platform(environmentId)).symbol, tint: .secondary, label: "On \(client.environment.name)")
+            MetaGlyph(Icon(named: HostKind(platform: app.registry.platform(environmentId)).symbol), tint: Ink.muted, label: "On \(client.environment.name)")
         }
     }
 }

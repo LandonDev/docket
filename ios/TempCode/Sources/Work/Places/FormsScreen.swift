@@ -28,15 +28,12 @@ struct FormsScreen: View {
                 if ours.isEmpty, ms.isEmpty {
                     if let refreshError {
                         // A read that failed over nothing shown is never "No Forms": the failure, with Try Again.
-                        ContentUnavailableView {
-                            Label("Can’t Read Forms", systemImage: "exclamationmark.triangle")
-                        } description: {
-                            Text(refreshError)
-                        } actions: {
+                        EmptyState("Can’t Read Forms", icon: .exclamationmarkTriangle, detail: refreshError) {
                             Button("Try Again") { Task { await load() } }
+                                .tcButton(.secondary, size: .small)
                         }
                     } else {
-                        ContentUnavailableView("No Forms", systemImage: "checklist")
+                        EmptyState("No Forms", icon: .checklist)
                     }
                 } else {
                     List {
@@ -52,33 +49,30 @@ struct FormsScreen: View {
                             Section {
                                 ForEach(ours, id: \.id) { row in ourRow(row) }
                             } header: {
-                                if both { Text("Docket").textStep(.meta, weight: .semibold) }
+                                if both { SectionHeader("Docket") }
                             }
                         }
                         if !ms.isEmpty {
                             Section {
                                 ForEach(ms, id: \.formId) { row in msRow(row) }
                             } header: {
-                                if both { Text("Microsoft").textStep(.meta, weight: .semibold) }
+                                if both { SectionHeader("Microsoft") }
                             }
                         }
                     }
-                    .listStyle(.plain)
+                    .tcList()
                 }
             } else if let error {
-                ContentUnavailableView {
-                    Label("Can’t Read Forms", systemImage: "exclamationmark.triangle")
-                } description: {
-                    Text(error)
-                } actions: {
+                EmptyState("Can’t Read Forms", icon: .exclamationmarkTriangle, detail: error) {
                     Button("Try Again") { self.error = nil; Task { await load() } }
+                        .tcButton(.secondary, size: .small)
                 }
             } else {
                 ProgressView()
             }
         }
         .navigationTitle("Forms")
-        .navigationBarTitleDisplayMode(.inline)
+        .tcTitle("Forms")
         .task(id: work.msformsRev[workspace.id] ?? 0) { await load() }
         .refreshable { await load() }
         .sensoryFeedback(.impact(weight: .light), trigger: done)
@@ -90,6 +84,7 @@ struct FormsScreen: View {
     private func ourRow(_ row: FormListPhoneRow) -> some View {
         let presses = FormsList.presses(row, mayClose: work.may(.formsClose), mayReopen: work.may(.formsReopen))
         return FormRowView(title: row.title, stamp: FormsList.stamp(row), busy: pressing == row.id)
+            .tcRow()
             .swipeActions(edge: .trailing) { pressButtons(presses) { press in Task { await setOurs(row, press) } } }
             .contextMenu { pressButtons(presses) { press in Task { await setOurs(row, press) } } }
             .accessibilityActions { pressButtons(presses) { press in Task { await setOurs(row, press) } } }
@@ -115,10 +110,11 @@ struct FormsScreen: View {
             }
         }
         .buttonStyle(.pressable)
+        .tcRow()
         .swipeActions(edge: .trailing) { pressButtons(presses) { press in Task { await setMs(row, press) } } }
         .contextMenu {
             if let url = MsForms.url(row) {
-                Button("Open in Forms", systemImage: "safari") { openURL(url) }
+                Button("Open in Forms", icon: .safari) { openURL(url) }
             }
             pressButtons(presses) { press in Task { await setMs(row, press) } }
         }
@@ -129,9 +125,9 @@ struct FormsScreen: View {
         ForEach(presses, id: \.self) { press in
             switch press {
             case .close:
-                Button("Close", systemImage: "stop.circle") { run(.close) }.tint(Tint.warning)
+                Button("Close", icon: .stopCircle) { run(.close) }.tcSwipe()
             case .reopen:
-                Button("Reopen", systemImage: "arrow.counterclockwise.circle") { run(.reopen) }.tint(Tint.info)
+                Button("Reopen", icon: .arrowCounterclockwiseCircle) { run(.reopen) }.tcSwipe()
             }
         }
     }
@@ -215,10 +211,10 @@ private struct FormRowView: View {
             if busy {
                 ProgressView().controlSize(.small)
             } else {
-                // Muted in the secondary label ink: the stamp step's own tertiary sits closer to the text and would win.
-                Text(stamp).textStep(.stamp, tint: Color(.secondaryLabel)).monospacedDigit()
+                Text(stamp).textStep(.stamp).monospacedDigit()
             }
         }
+        .padding(.vertical, Layout.rowVertical)
         .frame(minHeight: Layout.rowHeight)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
@@ -248,11 +244,11 @@ struct MsFormAnswersScreen: View {
                     .refreshable { await load(client) }
                     .toolbar { ToolbarItem(placement: .primaryAction) { menu(client) } }
             } else {
-                ContentUnavailableView("Not Connected", systemImage: "wifi.slash")
+                EmptyState("Not Connected", icon: .wifiSlash)
             }
         }
         .navigationTitle(form?.title ?? "Answers")
-        .navigationBarTitleDisplayMode(.inline)
+        .tcTitle(form?.title ?? "Answers")
         .sensoryFeedback(.impact(weight: .light), trigger: done)
         .accessibilityIdentifier("msform-answers")
     }
@@ -271,38 +267,37 @@ struct MsFormAnswersScreen: View {
                                 ForEach(Array(answers.columns.enumerated()), id: \.offset) { column, question in
                                     if column < row.count, !row[column].isEmpty {
                                         VStack(alignment: .leading, spacing: 1) {
-                                            Text(question.label).textStep(.meta).foregroundStyle(.secondary)
-                                            Text(row[column]).font(.body)
+                                            Text(question.label).textStep(.meta)
+                                            Text(row[column]).textStep(.title)
                                         }
                                     }
                                 }
                             }
-                            .padding(.vertical, 4)
+                            .padding(.vertical, Layout.rowVertical)
+                            .tcRow(.ruled)
                             .accessibilityIdentifier("msform-answer-\(index)")
                         }
                     } header: {
-                        Text(FormsList.stamp(form)).textStep(.meta, weight: .semibold)
+                        SectionHeader(FormsList.stamp(form))
                     } footer: {
                         VStack(alignment: .leading, spacing: 2) {
-                            if let line = FormsList.readLine(answers) { Text(line) }
-                            if answers.cut { Text("The newest are shown.") }
+                            if let line = FormsList.readLine(answers) { Text(line).textStep(.meta) }
+                            if answers.cut { Text("The newest are shown.").textStep(.meta) }
                         }
+                        .padding(.top, Layout.rowVertical)
                     }
                 }
             }
-            .listStyle(.plain)
+            .tcList()
             .overlay {
                 if answers.rows.isEmpty {
-                    ContentUnavailableView("No Answers Yet", systemImage: "checklist", description: answers.none ? nil : FormsList.readLine(answers).map { Text($0) })
+                    EmptyState("No Answers Yet", icon: .checklist, detail: answers.none ? nil : FormsList.readLine(answers))
                 }
             }
         } else if let error {
-            ContentUnavailableView {
-                Label("Can’t Read Answers", systemImage: "exclamationmark.triangle")
-            } description: {
-                Text(error)
-            } actions: {
+            EmptyState("Can’t Read Answers", icon: .exclamationmarkTriangle, detail: error) {
                 Button("Try Again") { self.error = nil; Task { await load(client) } }
+                    .tcButton(.secondary, size: .small)
             }
         } else {
             ProgressView()
@@ -313,15 +308,15 @@ struct MsFormAnswersScreen: View {
         let presses = form.map { FormsList.presses($0, mayClose: client.work.may(.msformsClose), mayReopen: client.work.may(.msformsReopen)) } ?? []
         return Menu {
             if let form, let url = MsForms.url(form) {
-                Button("Open in Forms", systemImage: "safari") { openURL(url) }
+                Button("Open in Forms", icon: .safari) { openURL(url) }
             }
             ForEach(presses, id: \.self) { press in
-                Button(press == .close ? "Close" : "Reopen", systemImage: press == .close ? "stop.circle" : "arrow.counterclockwise.circle") {
+                Button(press == .close ? "Close" : "Reopen", icon: press == .close ? .stopCircle : .arrowCounterclockwiseCircle) {
                     Task { await set(client, press) }
                 }
             }
         } label: {
-            if pressing { ProgressView() } else { Label("More", systemImage: "ellipsis") }
+            if pressing { ProgressView() } else { Label("More", icon: .ellipsis) }
         }
         .disabled(form == nil || pressing)
         .accessibilityIdentifier("msform-more")

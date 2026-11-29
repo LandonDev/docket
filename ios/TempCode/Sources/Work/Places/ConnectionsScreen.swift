@@ -106,7 +106,6 @@ struct ConnectionsScreen: View {
                     }
                 } header: {
                     SectionHeader("Ending Soon")
-                        .listRowInsets(EdgeInsets())
                 }
             }
             ForEach(sections, id: \.group) { section in
@@ -115,7 +114,7 @@ struct ConnectionsScreen: View {
                         ConnectionRowView(title: row.title, line: row.line, word: Connections.word(row.state), state: row.state, busy: revealing == row.id)
                             .id(row.id)
                             .contextMenu { revealButton(row, clients) }
-                            .swipeActions(edge: .trailing) { revealButton(row, clients) }
+                            .swipeActions(edge: .trailing) { revealButton(row, clients).tcSwipe() }
                             .accessibilityActions { revealButton(row, clients) }
                     }
                 } header: {
@@ -123,7 +122,6 @@ struct ConnectionsScreen: View {
                     // the row would read as the band above's.
                     if section.headed || !ending.isEmpty || section.group != sections.first?.group {
                         SectionHeader(section.group)
-                            .listRowInsets(EdgeInsets())
                     }
                 }
             }
@@ -146,7 +144,7 @@ struct ConnectionsScreen: View {
         if Connections.reveals(row), let client = clients.first(where: { $0.environment.id == row.hostId }), client.work.may(.reveal),
            // Settings → Connections there: the host asks admin for a Settings target (reveal.ts), beyond reveal.
            client.environment.caps.contains(.admin) {
-            Button("Open on \(client.environment.name)", systemImage: "desktopcomputer") {
+            Button("Open on \(client.environment.name)", icon: .desktopcomputer) {
                 Task { await reveal(row, client) }
             }
         }
@@ -164,8 +162,8 @@ struct ConnectionsScreen: View {
     }
 }
 
-/// One connection: its title, the host's one line under it, its state's word trailing (Broken and Needs you in their
-/// inks, Ready muted).
+/// One connection, a settings row: its title, the host's one line under it, its state's word trailing (Broken and
+/// Needs you in their inks at medium, Ready muted), a hairline between neighbours.
 private struct ConnectionRowView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     let title: String
@@ -179,27 +177,26 @@ private struct ConnectionRowView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).textStep(.title).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
                 // The host's line whole: its last words are often the fix.
-                if let line { Text(line).textStep(.meta).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                if let line { Text(line).textStep(.meta).fixedSize(horizontal: false, vertical: true) }
             }
             Spacer(minLength: 8)
             if busy {
                 ProgressView().controlSize(.small)
             } else if let word {
-                Text(word).textStep(.stamp, weight: state == .working ? .regular : .semibold, tint: tint)
+                Text(word).textStep(.stamp, weight: state == .working ? .regular : .medium, tint: tint)
             }
         }
         .padding(.vertical, Layout.rowVertical)
         .frame(minHeight: Layout.rowHeight)
         .contentShape(Rectangle())
-        // The house row's insets, so its text edge and the headers' band line up with every other Work place.
-        .listRowInsets(Layout.rowInsets)
+        // The house row, ruled: its text edge and the headings line up with every other Work place.
+        .tcRow(.ruled)
         .accessibilityElement(children: .combine)
     }
 
     private var tint: Color? {
         switch state {
-        // Muted, never the stamp step's own tertiary (1.7:1 on white).
-        case .working: Color(.secondaryLabel)
+        case .working: Ink.muted
         case .needsYou: Tint.warningText
         case .broken, .unknown: Tint.destructiveText
         }

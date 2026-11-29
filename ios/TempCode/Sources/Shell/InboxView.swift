@@ -36,73 +36,77 @@ struct InboxView: View {
                 FailedRead(words: InboxModel.failedLine(host, several: clients.count > 1), retry: {
                     if let client = clients.first(where: { $0.environment.id == host.environmentId }) { await read(client, animated: false, again: true) }
                 }, identifier: "inbox-failed", press: "Retry")
-                .listRowBackground(Surface.chrome)
+                .tcRow()
             }
             ForEach(notices, id: \.self) { notice in
                 Text(notice)
                     .textStep(.meta)
                     .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
-                    .listRowInsets(Layout.rowInsets)
-                    .listRowBackground(Surface.chrome)
+                    .tcRow()
             }
             ForEach(entries) { entry in
                 let unread = store.isUnread(entry)
+                let key = InboxModel.key(environmentId: entry.environmentId, item: entry.item)
                 Button { open(entry) } label: {
                     InboxRow(entry: entry, unread: unread, status: InboxModel.status(of: entry.item, viewer: store.snapshot(for: entry.environmentId)?.viewer))
                 }
-                .tag(InboxModel.key(environmentId: entry.environmentId, item: entry.item))
+                .tag(key)
                 .buttonStyle(.pressable)
-                .listRowInsets(Layout.rowInsets)
+                // In the split the row its column shows sits on the selected step.
+                .tcRow(.selected(split && selected == key))
                 .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                     Button {
                         toggleRead(entry, unread: unread)
                     } label: {
-                        Label(unread ? "Read" : "Unread", systemImage: unread ? "envelope.open" : "envelope.badge")
+                        Label(unread ? "Read" : "Unread", icon: unread ? .envelopeOpen : .envelopeBadge)
                     }
-                    .tint(Tint.info)
+                    .tcSwipe()
                 }
                 .swipeActions(edge: .leading, allowsFullSwipe: false) {
                     Button {
                         openOnGitHub(entry)
                     } label: {
-                        Label("GitHub", systemImage: "safari")
+                        Label("GitHub", icon: .safari)
                     }
-                    .tint(Color(.systemGray))
+                    .tcSwipe()
                 }
                 .contextMenu {
                     Button {
                         openOnGitHub(entry)
                     } label: {
-                        Label("Open on GitHub", systemImage: "safari")
+                        Label("Open on GitHub", icon: .safari)
                     }
                     Button {
                         UIPasteboard.general.url = URL(string: entry.item.url)
                     } label: {
-                        Label("Copy Link", systemImage: "link")
+                        Label("Copy Link", icon: .link)
                     }
                     Divider()
                     Button {
                         toggleRead(entry, unread: unread)
                     } label: {
-                        Label(unread ? "Mark as Read" : "Mark as Unread", systemImage: unread ? "envelope.open" : "envelope.badge")
+                        Label(unread ? "Mark as Read" : "Mark as Unread", icon: unread ? .envelopeOpen : .envelopeBadge)
                     }
                 }
             }
         }
-        .listStyle(.plain)
+        .tcList()
         .refreshable { await refresh(clients) }
         .overlay {
             switch InboxModel.overlay(reads, hasRows: !entries.isEmpty, hasNotices: !notices.isEmpty) {
             case .spinner: ProgressView()
-            case .empty: ContentUnavailableView(InboxModel.emptyTitle, systemImage: "tray")
+            case .empty: EmptyState(InboxModel.emptyTitle, icon: .tray)
             case .offline: Text(InboxModel.offlineLine).textStep(.meta)
             case .none: EmptyView()
             }
         }
         .navigationTitle("Inbox")
-        .shellTitleDisplay()
+        .tcTitle("Inbox")
         .task(id: openKey(clients)) { await load(clients) }
     }
+
+    /// The item the split's detail column shows, by its key.
+    private var selected: String? { InboxColumns.split(path).selected?.key }
 
     /// The sidebar's selection, read off the path; a pick clears the detail column.
     private var selection: Binding<String?> {
@@ -213,10 +217,10 @@ struct InboxView: View {
 }
 
 /// One row, the way Mail lays a message out: the author's picture, the
-/// title (semibold while unread) with the time trailing in the stamp step,
-/// then a dim line with the kind, the author, the repository and number,
-/// what the item waits on in the one color that means it, and the host
-/// when there are several. The separator starts at the title.
+/// title (medium while unread, the desktop's weight rule) with the time
+/// trailing in the stamp step, then a muted line with the kind, the author,
+/// the repository and number, and what the item waits on in the one color
+/// that means it. Bare, no rule between rows.
 struct InboxRow: View {
     let entry: InboxEntry
     let unread: Bool
@@ -227,7 +231,7 @@ struct InboxRow: View {
 
     var body: some View {
         let item = entry.item
-        let weight: Font.Weight = unread ? .semibold : .regular
+        let weight: Font.Weight = unread ? .medium : .regular
         HStack(alignment: .top, spacing: gap) {
             InboxAvatar(url: item.author?.avatarUrl ?? "", login: item.author?.login ?? "", size: avatarSize)
                 .padding(.top, 1)
@@ -244,7 +248,6 @@ struct InboxRow: View {
         }
         .padding(.vertical, 10)
         .frame(minHeight: Layout.rowHeight)
-        .separatorAtTextEdge(avatarSize + gap)
         // VoiceOver hears the whole row (title, author, repository, checks, time); unread is its value.
         .accessibilityElement(children: .combine)
         .accessibilityValue(unread ? "New" : "")
@@ -288,7 +291,7 @@ private struct InboxRowMeta: View {
     @ViewBuilder private var who: some View {
         let item = entry.item
         let isPr = item.kind == .pr
-        MetaGlyph(isPr ? "arrow.triangle.pull" : "circle.circle", weight: weight, label: isPr ? "Pull request" : "Issue")
+        MetaGlyph(isPr ? .arrowTrianglePull : .circleCircle, weight: weight, label: isPr ? "Pull request" : "Issue")
         if let author = item.author?.login, !author.isEmpty {
             Text(author)
                 .foregroundStyle(.secondary)
@@ -296,7 +299,7 @@ private struct InboxRowMeta: View {
                 .layoutPriority(1)
         }
         Text("\(InboxRow.repoName(item.repo)) #\(item.number)")
-            .foregroundStyle(.tertiary)
+            .foregroundStyle(.secondary)
             .lineLimit(1)
             .truncationMode(.middle)
     }

@@ -12,54 +12,66 @@ struct ReviewSettingsSection: View {
 
     var body: some View {
         Section {
-            Toggle("Review before merge", isOn: Binding(
-                get: { draft.beforeMerge },
-                set: { on in withAnimation(Motion.expand) { edit { $0.beforeMerge = on } } }
-            ))
-            .accessibilityIdentifier("review-before-merge")
+            PageRow("Review before merge") {
+                Toggle("Review before merge", isOn: Binding(
+                    get: { draft.beforeMerge },
+                    set: { on in withAnimation(Motion.expand) { edit { $0.beforeMerge = on } } }
+                ))
+                .labelsHidden()
+                .accessibilityIdentifier("review-before-merge")
+            }
+            .tcRow(.ruled)
             if draft.beforeMerge {
                 reviewerRow
                 let ladder = Reviewers.ladder(provider: draft.provider, model: draft.model, catalog: model.catalog)
                 if ladder.count > 1 {
                     // The saved level stays a choice even when the model's ladder lacks it.
                     let levels = ladder.contains(draft.reasoning) ? ladder : [draft.reasoning] + ladder
-                    Picker("Effort", selection: field(\.reasoning)) {
-                        ForEach(levels, id: \.rawValue) { level in
-                            Text(level.label).tag(level)
+                    PageRow("Effort") {
+                        Picker("Effort", selection: field(\.reasoning)) {
+                            ForEach(levels, id: \.rawValue) { level in
+                                Text(level.label).tag(level)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .labelsHidden()
+                    }
+                    .tcRow(.ruled)
+                }
+                PageRow("Stop the merge for") {
+                    Picker("Stop the merge for", selection: field(\.blockOn)) {
+                        Text("Confirmed defects").tag(ReviewSettings.BlockOn.confirmed)
+                        Text("Any finding").tag(ReviewSettings.BlockOn.any)
+                        if case .unknown(let word) = draft.blockOn {
+                            Text(word).tag(draft.blockOn)
                         }
                     }
                     .pickerStyle(.menu)
+                    .labelsHidden()
                 }
-                Picker("Stop the merge for", selection: field(\.blockOn)) {
-                    Text("Confirmed defects").tag(ReviewSettings.BlockOn.confirmed)
-                    Text("Any finding").tag(ReviewSettings.BlockOn.any)
-                    if case .unknown(let word) = draft.blockOn {
-                        Text(word).tag(draft.blockOn)
+                .tcRow(.ruled)
+                PageRow("Wait at most") {
+                    Picker("Wait at most", selection: field(\.maxMinutes)) {
+                        ForEach(Reviewers.minuteChoices(current: draft.maxMinutes), id: \.self) { minutes in
+                            Text("\(minutes) min").tag(minutes)
+                        }
                     }
+                    .pickerStyle(.menu)
+                    .labelsHidden()
                 }
-                .pickerStyle(.menu)
-                Picker("Wait at most", selection: field(\.maxMinutes)) {
-                    ForEach(Reviewers.minuteChoices(current: draft.maxMinutes), id: \.self) { minutes in
-                        Text("\(minutes) min").tag(minutes)
-                    }
-                }
-                .pickerStyle(.menu)
+                .tcRow(.ruled)
             }
             if !draft.follows {
                 FollowRow { withAnimation(Motion.expand) { model.review?.useGlobal() } }
                     .accessibilityIdentifier("review-use-global")
             }
-        } header: {
-            Text("Reviews")
-        } footer: {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("\(SettingsCopy.reviewsFooter) \(SettingsCopy.source(follows: draft.follows, hasGlobal: draft.scope.global != nil))")
-                if model.failed == .review, let error = model.saveError {
-                    Text(error)
-                        .foregroundStyle(Tint.destructive)
-                        .rowAppearTransition()
-                }
+            SectionNote("\(SettingsCopy.reviewsFooter) \(SettingsCopy.source(follows: draft.follows, hasGlobal: draft.scope.global != nil))")
+            if model.failed == .review, let error = model.saveError {
+                SectionNote(error, tint: Tint.destructive)
+                    .rowAppearTransition()
             }
+        } header: {
+            SectionHeader("Reviews")
         }
     }
 
@@ -90,7 +102,9 @@ struct ReviewSettingsSection: View {
                 }
             }
             .pickerStyle(.navigationLink)
+            .font(TextStep.title.font)
             .accessibilityIdentifier("review-reviewer")
+            .tcRow(.ruled)
         } else {
             ValueRow(label: "Review model", value: Reviewers.modelLabel(provider: draft.provider, model: draft.model, catalog: nil), loading: true)
         }

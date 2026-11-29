@@ -35,6 +35,8 @@ struct NeutralSwitchStyle: ToggleStyle {
 /// before the first window, so a field needs no tint of its own.
 enum Caret {
     static func accent() {
+        // The bar's own title in the title recipe, set in the same once-before-the-first-window place.
+        BarTitle.apply()
         let accent = UIColor(token: TokenValues.accent)
         UITextField.appearance().tintColor = accent
         UITextView.appearance().tintColor = accent

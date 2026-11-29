@@ -32,12 +32,11 @@ struct ResourcesSheet: View {
                         // Nothing listed yet: the spinner until the host answers, then the fact.
                         Group {
                             if client.resources.bySession[sessionId] != nil {
-                                ContentUnavailableView("No Resources", systemImage: "shippingbox")
+                                EmptyState("No Resources", icon: .shippingbox)
                             } else if client.resources.failedLoads.contains(sessionId) {
-                                ContentUnavailableView {
-                                    Label("Couldn't Load Resources", systemImage: "shippingbox")
-                                } actions: {
+                                EmptyState("Couldn't Load Resources", icon: .shippingbox) {
                                     Button("Retry") { Task { await client.resources.load(client, sessionId: sessionId) } }
+                                        .tcButton(.secondary, size: .small)
                                 }
                             } else {
                                 ProgressView()
@@ -59,7 +58,7 @@ struct ResourcesSheet: View {
                                     .transition(.opacity)
                                 }
                             }
-                            .groupCard()
+                            .tcGroup()
                             .padding(.horizontal, Layout.textEdge)
                         }
                         // A key that may not remove sees no Remove all (the desktop's dialog has no Remove for it).
@@ -68,7 +67,7 @@ struct ResourcesSheet: View {
                                 Spacer()
                                 Button("Remove all") { confirmingAll = true }
                                     .font(.footnote.weight(.medium))
-                                    .foregroundStyle(Tint.destructive)
+                                    .foregroundStyle(Tint.destructiveText)
                                     .frame(minWidth: 44, minHeight: 44)
                                     .buttonStyle(.pressable)
                             }
@@ -79,7 +78,7 @@ struct ResourcesSheet: View {
                     if let failure {
                         Text(failure)
                             .font(.footnote)
-                            .foregroundStyle(Tint.destructive)
+                            .foregroundStyle(Tint.destructiveText)
                             .padding(.horizontal, Layout.textEdge)
                             .padding(.top, 12)
                     }
@@ -87,9 +86,8 @@ struct ResourcesSheet: View {
                 .padding(.bottom, 24)
                 .animation(appeared ? Motion.rowLeave : nil, value: rows.map(\.id))
             }
-            .background(Surface.background)
             .navigationTitle("Resources")
-            .navigationBarTitleDisplayMode(.inline)
+            .tcTitle("Resources")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
@@ -175,16 +173,18 @@ struct ResourceRow: View {
 
     var body: some View {
         let trailing = trailing
+        // A row waiting on its host or already gone reads muted; text is never an opacity.
+        let quiet = trailing == .waiting || trailing == .removed
         HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
-            MetaGlyph(ResourceWords.symbol(row.kind), label: ResourceWords.kindLabel(row.kind))
+            MetaGlyph(Icon(named: ResourceWords.symbol(row.kind)), label: ResourceWords.kindLabel(row.kind))
                 .frame(width: Layout.glyphWidth)
             VStack(alignment: .leading, spacing: 2) {
                 Text(row.label)
-                    .textStep(.title)
+                    .textStep(.title, tint: quiet ? Ink.muted : nil)
                     .lineLimit(1)
                 Text(row.identifier)
                     .font(.footnote.monospaced())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Ink.muted)
                     .lineLimit(1)
                     .truncationMode(.middle)
                 if let state = ResourceWords.rowState(row, waiting: trailing == .waiting) {
@@ -199,7 +199,7 @@ struct ResourceRow: View {
                 case .remove:
                     Button("Remove", action: remove)
                         .font(.footnote.weight(.medium))
-                        .foregroundStyle(Tint.destructive)
+                        .foregroundStyle(Tint.destructiveText)
                         .frame(minWidth: 44, minHeight: 44)
                         .buttonStyle(.pressable)
                         .transition(.opacity)
@@ -220,7 +220,6 @@ struct ResourceRow: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .frame(minHeight: Layout.rowHeight)
-        .opacity(trailing == .waiting || trailing == .removed ? 0.5 : 1)
         .accessibilityElement(children: .contain)
     }
 }
@@ -254,7 +253,7 @@ struct ArchiveWithResourcesSheet: View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Archive \(target.meta.title.isEmpty ? "this thread" : target.meta.title)?")
-                    .font(.title3.weight(.semibold))
+                    .textStep(.screen)
                     .fixedSize(horizontal: false, vertical: true)
                 VStack(alignment: .leading, spacing: 8) {
                     Toggle(isOn: $remove) {
@@ -267,7 +266,7 @@ struct ArchiveWithResourcesSheet: View {
                                 .textStep(.stamp)
                             Text(row.label)
                                 .font(.caption2.monospaced())
-                                .foregroundStyle(.tertiary)
+                                .foregroundStyle(Ink.muted)
                                 .lineLimit(1)
                                 .truncationMode(.middle)
                         }
@@ -275,12 +274,12 @@ struct ArchiveWithResourcesSheet: View {
                     }
                 }
                 .padding(12)
-                .groupCard()
+                .tcGroup()
                 .padding(.top, 8)
                 if let failure {
                     Text(failure)
                         .font(.footnote)
-                        .foregroundStyle(Tint.destructive)
+                        .foregroundStyle(Tint.destructiveText)
                 }
                 WideButton(busy ? "Archiving…" : "Archive", prominent: true) { archive() }
                     .disabled(busy || client.operateBlock != nil)

@@ -13,8 +13,8 @@ import UIKit
 /// place's frame, pushed, scrolled and counted, then popped), the repeating
 /// tasks alive (`TickLedger`) and the Work cache's size and protection; under
 /// them is iOS's own scroll hitch measure from MetricKit, when it has sent
-/// one. Settings' grammar:
-/// an inset grouped list, no glyphs, one sentence of footer.
+/// one. Settings' grammar: the desktop's Page rows, a heading over each
+/// group, each check's Run a row in its place, one closing sentence.
 struct DiagnosticsScreen: View {
     @Environment(AppModel.self) private var model
     @State private var scroll: PerfReport?
@@ -35,93 +35,103 @@ struct DiagnosticsScreen: View {
         ScrollViewReader { proxy in
         List {
             Section {
-                LabeledContent("Thread") {
-                    Text(title ?? "None")
-                        .lineLimit(1)
-                }
+                fact("Thread", title ?? "None")
                 if let failure {
                     InlineFieldError(message: failure)
+                        .padding(.vertical, 6)
+                        .tcRow()
                         .rowAppearTransition()
                 }
-            } footer: {
-                Text(title == nil ? "Open a thread, then come back here." : "Both checks run on the thread you last opened.")
+                SectionNote(title == nil ? "Open a thread, then come back here." : "Both checks run on the thread you last opened.")
             }
 
+            // Each check's run is a row of its own, first in its group, as the act the facts under it answer.
             Section {
                 Button("Run Scroll Check") { start(.scrollCheck) }
+                    .tcButton(.secondary, fill: true)
                     .disabled(title == nil)
+                    .padding(.vertical, Layout.pageRowVertical)
+                    .tcRow()
                 if let scroll {
-                    LabeledContent("Late Frames", value: DiagnosticsText.late(scroll.late, of: scroll.frames.count))
-                    LabeledContent("Longest Frame", value: DiagnosticsText.ms(scroll.frames.worst))
-                    LabeledContent("Hitch Time", value: DiagnosticsText.hitch(scroll.hitchMsPerS))
-                    LabeledContent("Main Thread", value: DiagnosticsText.ms(scroll.cpuMs.p95))
+                    fact("Late Frames", DiagnosticsText.late(scroll.late, of: scroll.frames.count))
+                    fact("Longest Frame", DiagnosticsText.ms(scroll.frames.worst))
+                    fact("Hitch Time", DiagnosticsText.hitch(scroll.hitchMsPerS))
+                    fact("Main Thread", DiagnosticsText.ms(scroll.cpuMs.p95))
                 }
+                SectionNote("Smooth is under 1% late, no frame over 34 ms, under 5 ms of hitches per second and 4 ms of main thread in most frames.")
             } header: {
-                Text("Scrolling")
-            } footer: {
-                Text("Smooth is under 1% late, no frame over 34 ms, under 5 ms of hitches per second and 4 ms of main thread in most frames.")
+                SectionHeader("Scrolling")
             }
 
             Section {
                 Button("Run Typing Check") { start(.typingCheck) }
+                    .tcButton(.secondary, fill: true)
                     .disabled(title == nil)
+                    .padding(.vertical, Layout.pageRowVertical)
+                    .tcRow()
                 if let typing {
-                    LabeledContent("Key to Screen", value: DiagnosticsText.ms(typing.keyWallMs.p95))
-                    LabeledContent("Slowest Key", value: DiagnosticsText.ms(typing.keyWallMs.worst))
+                    fact("Key to Screen", DiagnosticsText.ms(typing.keyWallMs.p95))
+                    fact("Slowest Key", DiagnosticsText.ms(typing.keyWallMs.worst))
                 }
+                SectionNote("Smooth is 17 ms for most keys and 34 ms for the slowest, not counting the keyboard's own delay.")
             } header: {
-                Text("Typing")
-            } footer: {
-                Text("Smooth is 17 ms for most keys and 34 ms for the slowest, not counting the keyboard's own delay.")
+                SectionHeader("Typing")
             }
 
             Section {
-                LabeledContent("First Frame", value: DiagnosticsText.mark(LaunchClock.marks.firstFrameMs))
-                LabeledContent("Cached Row", value: DiagnosticsText.mark(LaunchClock.marks.cachedRowMs))
+                fact("First Frame", DiagnosticsText.mark(LaunchClock.marks.firstFrameMs))
+                fact("Cached Row", DiagnosticsText.mark(LaunchClock.marks.cachedRowMs))
                 Button("Run List Check") { listing = true }
+                    .tcButton(.secondary, fill: true)
                     .disabled(listCheck.running)
+                    .padding(.vertical, Layout.pageRowVertical)
+                    .tcRow()
                 if let list = listCheck.report {
                     if let note = list.note {
                         InlineFieldError(message: "The check did not run: \(note).")
+                            .padding(.vertical, 6)
+                            .tcRow()
                     } else {
-                        LabeledContent("Rows Built", value: DiagnosticsText.rows(list))
-                        if let misses = DiagnosticsText.listMisses(list) { LabeledContent("Rebuilt", value: misses) }
-                        LabeledContent("Late Frames", value: DiagnosticsText.late(list.late, of: list.frames))
-                        LabeledContent("Hitch Time", value: DiagnosticsText.hitch(list.hitchMsPerS))
+                        fact("Rows Built", DiagnosticsText.rows(list))
+                        if let misses = DiagnosticsText.listMisses(list) { fact("Rebuilt", misses) }
+                        fact("Late Frames", DiagnosticsText.late(list.late, of: list.frames))
+                        fact("Hitch Time", DiagnosticsText.hitch(list.hitchMsPerS))
                     }
                 }
-                LabeledContent("Repeating Tasks", value: DiagnosticsText.clocks(TickLedger.names))
-                LabeledContent("Work Cache", value: DiagnosticsText.size(WorkCacheFile.bytes()))
-                LabeledContent("Protection", value: DiagnosticsText.protection(WorkCacheFile.protection()))
+                fact("Repeating Tasks", DiagnosticsText.clocks(TickLedger.names))
+                fact("Work Cache", DiagnosticsText.size(WorkCacheFile.bytes()))
+                fact("Protection", DiagnosticsText.protection(WorkCacheFile.protection()))
+                SectionNote("Times from this launch's start. The list check scrolls 1,000 sample files.")
             } header: {
-                Text("Work Checks")
-            } footer: {
-                Text("Times from this launch's start. The list check scrolls 1,000 sample files.")
+                SectionHeader("Work Checks")
             }
             .id(Self.workChecks)
 
             Section {
-                LabeledContent("Display", value: DiagnosticsText.display(maxFramesPerSecond: screenRate, medianMs: (scroll ?? typing)?.frames.p50))
-                LabeledContent("Scroll Hitches", value: hitch.map { DiagnosticsText.hitch($0.msPerSecond) } ?? "No Report Yet")
+                fact("Display", DiagnosticsText.display(maxFramesPerSecond: screenRate, medianMs: (scroll ?? typing)?.frames.p50))
+                fact("Scroll Hitches", hitch.map { DiagnosticsText.hitch($0.msPerSecond) } ?? "No Report Yet")
+                SectionNote(iosFooter(hitch))
             } header: {
-                Text("From iOS")
-            } footer: {
-                Text(iosFooter(hitch))
+                SectionHeader("From iOS")
             }
 
             // The wire version this app speaks; the app's own version is Settings' Diagnostics row.
             Section {
-                LabeledContent("Contract", value: "\(contractVersion)")
-                    .monospacedDigit()
+                fact("Contract", "\(contractVersion)")
             }
 
             if let shared {
                 Section {
-                    ShareLink("Share Report", item: shared)
+                    ShareLink(item: shared) {
+                        Label("Share Report", icon: .squareAndArrowUp)
+                    }
+                    .tcButton(.secondary, fill: true)
+                    .padding(.vertical, Layout.headingAbove)
+                    .tcRow()
                 }
             }
         }
-        .listStyle(.insetGrouped)
+        .tcList()
         #if DEBUG
         // The access proof's `diagnostics` route: Work Checks at the top, below the fold at the largest text size.
         .task {
@@ -133,7 +143,7 @@ struct DiagnosticsScreen: View {
         }
         .monospacedDigit()
         .navigationTitle("Diagnostics")
-        .navigationBarTitleDisplayMode(.inline)
+        .tcTitle("Diagnostics")
         .animation(Motion.rowAppear, value: failure)
         .navigationDestination(item: $running) { key in
             if let client = model.registry.client(key.environmentId) {
@@ -153,6 +163,12 @@ struct DiagnosticsScreen: View {
     }
 
     private static let workChecks = "work-checks"
+
+    /// One measured fact: the settings row with its value in muted at the end, a hairline under it.
+    private func fact(_ title: String, _ value: String) -> some View {
+        PageRow(title, value: value)
+            .tcRow(.ruled)
+    }
 
     private var screenRate: Int {
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first

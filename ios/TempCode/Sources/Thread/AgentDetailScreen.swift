@@ -38,12 +38,11 @@ struct AgentDetailScreen: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .background(Surface.background)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        .tcGround()
+        .tcBottomBar(fade: false) {
             AgentSendBar(client: client, agentId: agentId, session: session)
                 .frame(maxWidth: ReadingMeasure.cap + 2 * ReadingMeasure.edge)
                 .frame(maxWidth: .infinity)
-                .background(.bar)
         }
         .toolbar {
             ToolbarItem(placement: .principal) {
@@ -105,12 +104,12 @@ private struct AgentTitle: View {
     var body: some View {
         VStack(spacing: 1) {
             Text(agent.map { $0.title.isEmpty ? "Subagent" : $0.title } ?? "Subagent")
-                .font(.headline)
+                .textStep(.screen)
                 .lineLimit(1)
             if let agent {
                 Text(agent.agentType.label)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Ink.muted)
             }
         }
         .accessibilityElement(children: .combine)
@@ -161,14 +160,15 @@ private struct AgentIdentity: View {
             .padding(.vertical, 10)
             Hairline(inset: FleetLayout.textInset)
         }
-        .background(Surface.background)
         .accessibilityElement(children: .combine)
     }
 }
 
 /// The one-line field under the transcript (the desktop detail's footer):
 /// "Steer this agent…" while it runs, "Send to this agent…" once it is idle,
-/// one filled button that sends. A stopped agent reads "Resume to send"
+/// one solid `primary` circle that sends, as the composer's: the field
+/// solid on `card` with the `input` edge, pinned at the foot over the bar's
+/// one backing. A stopped agent reads "Resume to send"
 /// and a queued one "Starts when its turn comes", both off. While the key
 /// cannot act or the host is away, the field carries the reason in place
 /// of its placeholder: a read-only key or a halt at once, a dropped link
@@ -217,19 +217,17 @@ private struct AgentSendBar: View {
                     .padding(.horizontal, 12)
                     .padding(.vertical, 7)
                     .frame(minHeight: 36)
-                    .background(Surface.chrome, in: RoundedRectangle.fieldCorner)
-                    .hairlineBorder(RoundedRectangle.fieldCorner)
+                    .background(Surface.card, in: RoundedRectangle.fieldCorner)
+                    .hairlineBorder(RoundedRectangle.fieldCorner, color: Edge.input)
                     .onChange(of: text) { failure = nil }
                     .onSubmit { send() }
                     .accessibilityLabel(held ?? (live ? "Steer this agent" : "Send to this agent"))
                 Button(action: send) {
                     ZStack {
                         Circle()
-                            .fill(Color(.label))
-                            .opacity(enabled ? 1 : 0.3)
-                        Image(systemName: "arrow.up")
-                            .font(.subheadline.weight(.bold))
-                            .foregroundStyle(Color(.systemBackground))
+                            .fill(enabled ? Tint.primary : Surface.muted)
+                        Glyph(.arrowUp)
+                            .foregroundStyle(enabled ? Tint.primaryInk : Ink.muted)
                     }
                     .frame(width: TranscriptMetrics.composerControl, height: TranscriptMetrics.composerControl)
                     // The 28 pt circle's touch is the 44 pt square around it.

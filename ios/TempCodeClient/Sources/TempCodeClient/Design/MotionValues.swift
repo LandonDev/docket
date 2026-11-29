@@ -177,4 +177,32 @@ public enum MotionValues {
     public static let pressDim: Double = 0.6
     /// A glyph trading state: a spring of this duration with no bounce.
     public static let iconSwap: Double = 0.3
+    /// A pressed row's wash shows at once and lets go over this.
+    public static let washRelease: Double = 0.06
+
+    // MARK: Bones (BONES in lib/ease.ts; Skullet's sweep)
+
+    /// `BONES.holdMs`: bones wait this long before they show, so a fast answer shows none.
+    public static let bonesHold: Double = 0.15
+    /// `BONES.spreadMs`: rows land top-down across this.
+    public static let bonesSpread: Double = 0.32
+    /// `BONES.sweepCapMs`: bones that have stood this long go still.
+    public static let bonesSweepCap: Double = 20
+    /// Skullet's slow shimmer: one sweep across a region per period.
+    public static let bonesSweep: Double = 4
+    /// The sweep's band leans this many degrees from upright.
+    public static let bonesLean: Double = 20
+
+    /// When row `index` of `count` lands, after the bones show: top-down,
+    /// evenly across `bonesSpread`, the first at once. Under reduced motion
+    /// every row lands at once.
+    public static func boneLanding(index: Int, count: Int, reduced: Bool) -> Double {
+        guard !reduced, count > 1, index > 0 else { return 0 }
+        return bonesSpread * Double(min(index, count - 1)) / Double(count - 1)
+    }
+
+    /// What is left of the sweep's life after `elapsed` seconds of standing: none once it reaches the cap.
+    public static func sweepLeft(elapsed: Double) -> Double {
+        max(0, bonesSweepCap - max(0, elapsed))
+    }
 }

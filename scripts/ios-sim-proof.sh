@@ -7,6 +7,11 @@
 #   TC_TEST_PAIR_LINK="https://host/pair#XXXXX-XXXXX" TC_TEST_PAIR_NAME="The box" scripts/ios-sim-proof.sh
 #
 # TC_PROOF_SET picks the shots:
+#   look    The kit's look gallery (DEBUG, TC_TEST_ROUTE=look; Design/LookGallery.swift), one page a shot picked by
+#           TC_TEST_SEGMENT: system (the system's own controls under the neutral tint), buttons, rows, marks (the
+#           status table, the type and role glyphs, the glyph sizes), waits (bones, empty states, the toast, the
+#           spinner) and the whole icon set (icons, icons-2), each in light and dark, then all but the icons at the
+#           largest text size. It needs no host: run it unpaired.
 #   video   Live video against the local server (bun scripts/ios-sim-proof-local.ts, TC_PROOF_SET=video): a Work
 #           thread's browser item playing the box engine's recorded stream, full screen, Home's Computers row and
 #           its list, the list's full screen watching and driving, light and dark; judged from the app's probe and
@@ -2633,7 +2638,26 @@ digest_set() {
   appearance light
 }
 
+# The kit's gallery, page by page (see the header): both themes, then the largest text size.
+LOOK_PAGES="system buttons rows marks waits icons icons-2"
+look_set() {
+  xcrun simctl ui "$TC_SIM_UDID" content_size large >/dev/null
+  for mode in light dark; do
+    appearance "$mode"
+    for page in $LOOK_PAGES; do
+      shot "look-$page-$mode" look "" "$page"
+    done
+  done
+  appearance light
+  xcrun simctl ui "$TC_SIM_UDID" content_size "$A11Y_SIZE" >/dev/null
+  for page in system buttons rows marks waits; do
+    shot "look-$page-a11y" look "" "$page"
+  done
+  xcrun simctl ui "$TC_SIM_UDID" content_size large >/dev/null
+}
+
 case "$SET" in
+  look) look_set ;;
   video) video_set ;;
   digest) digest_set ;;
   duo) duo_set ;;

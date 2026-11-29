@@ -21,16 +21,15 @@ struct StepConsole: View {
                     if let label = progress.label {
                         Text(label)
                             .textStep(.meta)
-                            .foregroundStyle(.tertiary)
                             .lineLimit(1)
                     }
                 }
                 if let fraction = progress.fraction {
                     GeometryReader { geometry in
                         ZStack(alignment: .leading) {
-                            Capsule().fill(Color(.quaternarySystemFill))
+                            Capsule().fill(Surface.muted)
                             Capsule()
-                                .fill(failed ? Tint.destructive : Color(.secondaryLabel))
+                                .fill(failed ? Tint.destructive : Ink.foreground)
                                 .frame(width: geometry.size.width * fraction)
                         }
                     }
@@ -44,14 +43,14 @@ struct StepConsole: View {
                     VStack(alignment: .leading, spacing: 0) {
                         if lines.isEmpty {
                             Text(failed ? "No output" : "Starting…")
-                                .foregroundStyle(.tertiary)
+                                .foregroundStyle(Ink.muted)
                         } else {
                             Text(lines.joined(separator: "\n"))
                                 .transaction { $0.animation = nil }
                         }
                         if failed, !step.detail.isEmpty {
                             Text(step.detail)
-                                .foregroundStyle(Tint.destructive)
+                                .foregroundStyle(Tint.destructiveText)
                                 .padding(.top, 4)
                         }
                         Color.clear
@@ -59,13 +58,13 @@ struct StepConsole: View {
                             .id("tail")
                     }
                     .font(.system(.caption2, design: .monospaced))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Ink.muted)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(MasterLayout.consolePadding)
                 }
                 .frame(minHeight: MasterLayout.consoleMinHeight, maxHeight: MasterLayout.consoleMaxHeight)
-                .background(Surface.chrome, in: RoundedRectangle.fieldCorner)
+                .background(Surface.muted, in: RoundedRectangle.fieldCorner)
                 .onScrollGeometryChange(for: Bool.self) { geometry in
                     geometry.contentOffset.y + geometry.containerSize.height >= geometry.contentSize.height - 8
                 } action: { _, atBottom in

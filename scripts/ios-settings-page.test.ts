@@ -1,0 +1,104 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { describe, expect, it } from 'vitest'
+
+/**
+ * Settings, a project's settings, Diagnostics and the Computers pages on the phone wear the desktop's Page
+ * anatomy (docs/IOS-DESIGN.md "Visual system", rule 5): plain lists on the column's ground, each row a
+ * `PageRow` (its title, one muted line, one control) with a hairline from the text edge, a `SectionHeader`
+ * over each group, and a group's closing sentence as a `SectionNote` row, never a plain list's footer (which
+ * pins to the screen's foot). The app has no unit test target on the box, so this reads the Swift.
+ */
+const SRC = resolve(import.meta.dirname, '../ios/TempCode/Sources')
+const read = (path: string) => readFileSync(resolve(SRC, path), 'utf8')
+
+const PAGES = [
+  'Shell/SettingsView.swift',
+  'Shell/PlanSettings.swift',
+  'Shell/ReviewSettings.swift',
+  'Shell/ProjectSettingsSheet.swift',
+  'Shell/DiagnosticsScreen.swift',
+  'Shell/HostsView.swift',
+  'Shell/AddEnvironmentSheet.swift',
+  'Shell/Hosts/HostBuildRow.swift',
+  'Shell/Hosts/MacBridgeRows.swift',
+  'Shell/Hosts/MacDevicesSection.swift',
+  'Shell/Hosts/RelayedHostRow.swift',
+  'Shell/Hosts/SyncLines.swift',
+]
+
+/** Code with comments cut, so a sentence about a footer does not count as one. */
+const code = (path: string) =>
+  read(path)
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\/\/.*$/gm, '')
+
+describe("the phone's settings pages", () => {
+  it('have no grouped list, Form, LabeledContent or section footer', () => {
+    for (const page of PAGES) {
+      const text = code(page)
+      expect(text, page).not.toMatch(/\.listStyle\(/)
+      expect(text, page).not.toMatch(/\bForm\s*\{/)
+      expect(text, page).not.toMatch(/\bLabeledContent\b/)
+      expect(text, page).not.toMatch(/\}\s*footer:\s*\{/)
+    }
+  })
+
+  it('put every List on the kit ground and every screen title in the title recipe', () => {
+    for (const page of ['Shell/SettingsView.swift', 'Shell/ProjectSettingsSheet.swift', 'Shell/DiagnosticsScreen.swift', 'Shell/HostsView.swift', 'Shell/AddEnvironmentSheet.swift', 'Shell/Hosts/RelayedHostRow.swift']) {
+      const text = code(page)
+      const lists = text.match(/\bList\s*\{/g)?.length ?? 0
+      expect(text.match(/\.tcList\(\)/g)?.length ?? 0, page).toBeGreaterThanOrEqual(lists)
+      expect(text, page).not.toMatch(/navigationBarTitleDisplayMode/)
+    }
+  })
+
+  it("lays Settings out as the comps' page: three groups under headings, the version as Diagnostics' value", () => {
+    const text = code('Shell/SettingsView.swift')
+    const headings = [...text.matchAll(/SectionHeader\("([^"]+)"\)/g)].map((m) => m[1])
+    expect(headings).toEqual(['Notifications', 'Appearance', 'About'])
+    // The registration word and the sentence are the row's line, so the switch's combined element reads them.
+    expect(text).toMatch(/PageRow\("Notify this phone", detail: \[pushWord\(push\), pushDetail\(push\)\]/)
+    expect(text).toMatch(/PageRow\(choice\.label, checked: appearance == choice\)/)
+    expect(text).toMatch(/PageRow\("Diagnostics", value: AppVersion\.line\)/)
+    // The bones stand for Away's value while a computer has not answered; never a redaction.
+    expect(text).not.toMatch(/\.redacted\(/)
+  })
+
+  it('closes a group with a SectionNote row that pads itself onto the text edge', () => {
+    const styles = code('Shell/SettingsStyles.swift')
+    expect(styles).toMatch(/struct SectionNote: View/)
+    expect(styles).toMatch(/\.textStep\(\.meta, tint: tint\)[\s\S]*?\.tcRow\(\)/)
+  })
+
+  it('keeps amber for what waits on him and the swipes neutral but for the destructive ones', () => {
+    // A paused bridge call is a muted mark in the status table, not amber.
+    expect(code('Shell/Hosts/MacBridgeRows.swift')).not.toMatch(/Tint\.warning/)
+    const hosts = code('Shell/HostsView.swift')
+    expect(hosts).toMatch(/Button\("Sign In Again", icon: \.key\) \{ pairingAgain = client\.environment \}\s*\.tcSwipe\(\)/)
+    expect(hosts).not.toMatch(/Tint\.warning/)
+    expect(code('Shell/Hosts/MacDevicesSection.swift')).toMatch(/Button\("Shut Down", icon: \.power\) \{ shutDown\(sim\) \}\s*\.tcSwipe\(\)/)
+  })
+
+  it('keeps each act a row of its own and reads the connecting spinner and the fix apart', () => {
+    const detail = code('Shell/HostsView.swift')
+    // A link connecting again after a failed try still offers Retry Now: no `else` ties the fix to the spinner.
+    expect(detail).toMatch(/if status\.transport == \.connecting \{[\s\S]*?\n\s*\}\s*\}[\s\S]*?\.accessibilityIdentifier\("host-status"\)[\s\S]*?if let fix = HostFix\.fix\(for: status\)/)
+    expect(detail).not.toMatch(/\} else if let fix = HostFix\.fix/)
+    expect(code('Shell/Hosts/HostBuildRow.swift')).toMatch(/Button\("Update…"\) \{ confirming = true \}\s*\.tcButton\(\.secondary, fill: true\)/)
+    const diagnostics = code('Shell/DiagnosticsScreen.swift')
+    for (const run of ['Run Scroll Check', 'Run Typing Check', 'Run List Check']) {
+      expect(diagnostics).toMatch(new RegExp(`Button\\("${run}"\\)[^\\n]*\\n\\s*\\.tcButton\\(\\.secondary, fill: true\\)`))
+    }
+    expect(diagnostics).not.toMatch(/SectionHeader\("[^"]+"\) \{/)
+    // Run List Check keeps its place after the launch marks.
+    expect(diagnostics.indexOf('Cached Row')).toBeLessThan(diagnostics.indexOf('Run List Check'))
+  })
+
+  it('draws a loading section as one Bones region', () => {
+    const styles = code('Shell/SettingsStyles.swift')
+    const placeholder = styles.slice(styles.indexOf('struct SettingsPlaceholderRows'), styles.indexOf('struct SectionNote'))
+    expect(placeholder.match(/\bBones\b/g)?.length).toBe(1)
+    expect(placeholder).toMatch(/Bones \{\s*ForEach/)
+  })
+})

@@ -32,14 +32,16 @@ enum Surface {
     static let scrim = Color(token: TokenValues.scrim)
     /// The needs-you row: warning at 8 %.
     static let needsYou = Tint.warning.opacity(0.08)
+    /// A pressed row or quiet control: foreground at 12 %, drawn by `PressableStyle`.
+    static let press = Ink.foreground.opacity(0.12)
 
     /// The phone's older names, kept for their call sites until the kit's
     /// sweep moves them: section headers, fields and the composer bar on the
     /// card step; what floats on the popover; a hairline; what a chip sits on.
-    static let chrome = card
-    static let raised = popover
-    static let hairline = Edge.border
-    static let fill = muted
+    static let chrome = card // shim: goes at the Hold
+    static let raised = popover // shim: goes at the Hold
+    static let hairline = Edge.border // shim: goes at the Hold
+    static let fill = muted // shim: goes at the Hold
 }
 
 /// Three inks and no more; text is never an opacity of `foreground`. The root
@@ -89,13 +91,16 @@ enum Tint {
     /// A glyph on the accent fill (the composer's Send, a chat's Send): the
     /// accent asset is `primary`, so this is its ink.
     static let onAccent = primaryInk
+    /// A swipe action's one neutral fill, under the system's white glyph:
+    /// muted ink in light, the secondary step in dark.
+    static let swipe = Color(token: TokenValue(dark: TokenValues.secondary.dark, light: TokenValues.mutedForeground.light))
     /// A switch's on track: `primary` in light, muted ink in dark, where the
     /// white thumb would vanish on the near-white primary.
     static let switchOn = Color(token: TokenValue(dark: TokenValues.mutedForeground.dark, light: TokenValues.primary.light))
     /// The words on a control filled with `fill`: `primaryInk` on the
     /// primary (the accent asset is the primary too), white on a status fill.
     static func ink(on fill: Color) -> Color {
-        fill == primary || fill == .accentColor ? primaryInk : .white
+        fill == primary ? primaryInk : fill == destructive ? onDestructive : .white
     }
     /// Status as small text. The desktop's status colours already read
     /// 4.5:1 on every ground in both themes, so these are the same tokens.
@@ -160,6 +165,11 @@ enum Wash {
 enum Bone {
     static let fill = Color(token: TokenValues.skeleton)
     static let sheen = Color(token: TokenValues.skeletonSheen)
+    /// The sweep's band: half its region's width, never under 80 pt, and tall
+    /// enough past the region's diagonal to cover it leaning.
+    static let bandShare: CGFloat = 0.5
+    static let bandLeast: CGFloat = 80
+    static let bandReach: CGFloat = 1.2
 }
 
 extension Color {
@@ -315,8 +325,19 @@ private struct TextStepModifier: ViewModifier {
     let weight: Font.Weight
     let tint: Color?
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.boneLayer) private var bone
 
     func body(content: Content) -> some View {
+        // A real row takes the step as it always did; only a sample under `Bones` draws its bar.
+        if bone == .none {
+            styled(content)
+        } else {
+            styled(content).modifier(BoneBar(style: step.uiTextStyle, layer: bone, typeSize: typeSize))
+        }
+    }
+
+    @ViewBuilder
+    private func styled(_ content: Content) -> some View {
         let styled = content.font(step.font.weight(weight)).foregroundStyle(tint ?? step.ink)
         switch step {
         case .screen:
@@ -326,6 +347,43 @@ private struct TextStepModifier: ViewModifier {
             styled
         case .stamp:
             styled.monospacedDigit()
+        }
+    }
+}
+
+extension TextStep {
+    var uiTextStyle: UIFont.TextStyle {
+        switch self {
+        case .screen: .headline
+        case .title: .subheadline
+        case .meta, .heading: .footnote
+        case .stamp: .caption1
+        }
+    }
+}
+
+/// Under `Bones`, a line of text in a text step is a bar from its cap height
+/// to its baseline with the inline corner, in `skeleton` (or opaque, for the
+/// sweep's mask); the words keep their place and are not drawn.
+private struct BoneBar: ViewModifier {
+    let style: UIFont.TextStyle
+    let layer: BoneLayer
+    let typeSize: DynamicTypeSize
+
+    func body(content: Content) -> some View {
+        switch layer {
+        case .none:
+            content
+        case .bones, .mask:
+            let font = UIFont.preferredFont(forTextStyle: style, compatibleWith: UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(typeSize)))
+            content
+                .hidden()
+                .overlay(alignment: .topLeading) {
+                    RoundedRectangle.corner(Radius.inline)
+                        .fill(layer == .mask ? Color.black : Bone.fill)
+                        .frame(height: font.capHeight)
+                        .padding(.top, max(0, font.ascender - font.capHeight))
+                }
         }
     }
 }
@@ -361,6 +419,49 @@ enum Layout {
     /// A reading measure for a list of hits at regular width (Search): a 951 pt
     /// row would run a snippet across the whole display.
     static let listMeasure: CGFloat = 720
+    /// A pressed or selected row's wash stands this far in from the screen's edges.
+    static let washInset: CGFloat = 8
+    /// Above a section's heading, and under it to the first row.
+    static let headingAbove: CGFloat = 24
+    static let headingBelow: CGFloat = 8
+    /// A settings row's (`PageRow`) vertical padding, and the gap between its words and its control.
+    static let pageRowVertical: CGFloat = 10
+    static let pageRowGap: CGFloat = 12
+    /// A field's words from its edge.
+    static let fieldPadding: CGFloat = 12
+    /// An empty state's room around its words, and between its title, its line and its button.
+    static let emptyPadding: CGFloat = 32
+    static let emptyGap: CGFloat = 6
+    static let emptyActionGap: CGFloat = 12
+}
+
+/// Home's furniture lengths (Shell/HomeStyles.swift).
+enum HomeMetrics {
+    /// A project's sub-header: this far below what precedes it, at least this tall.
+    static let projectHeaderTop: CGFloat = 10
+    static let projectHeader: CGFloat = 36
+}
+
+/// The button ladder (`tcButton`): 44 pt tall at the field corner, 32 pt at
+/// the row corner; the words this far from the sides; a small button's touch
+/// reaching 44 pt.
+enum ButtonMetrics {
+    static let regular: CGFloat = 44
+    static let small: CGFloat = 32
+    static let regularPadding: CGFloat = 16
+    static let smallPadding: CGFloat = 12
+    static let glyphGap: CGFloat = 6
+    /// The raised button's lip of light along its top inside edge.
+    static let lip: CGFloat = 1
+    /// A disabled button, the desktop's 50 %.
+    static let disabled: Double = 0.5
+    /// A small button's touch reaches this far above and below it.
+    static let smallOutset: CGFloat = (Layout.hitTarget - small) / 2
+    /// The segmented control: its track's padding around the pill.
+    static let segmentInset: CGFloat = 2
+    /// A toast's height and its words from its sides.
+    static let toast: CGFloat = 44
+    static let toastPadding: CGFloat = 16
 }
 
 /// The project card's lengths (the desktop's `ProjectCardView`): 12 × 8 in,
@@ -430,11 +531,11 @@ struct Hairline: View {
     var body: some View {
         switch axis {
         case .horizontal:
-            Surface.hairline
+            Edge.border
                 .frame(height: Self.thickness(scale: scale))
                 .padding(.leading, inset)
         case .vertical:
-            Surface.hairline
+            Edge.border
                 .frame(width: Self.thickness(scale: scale))
                 .padding(.top, inset)
         }
@@ -449,22 +550,17 @@ extension View {
     }
 
     /// A one-pixel ring in `separator` (or `color`) just inside `shape`.
-    func hairlineBorder(_ shape: some InsettableShape, color: Color = Surface.hairline) -> some View {
+    func hairlineBorder(_ shape: some InsettableShape, color: Color = Edge.border) -> some View {
         modifier(HairlineBorder(shape: shape, color: color))
     }
 
     /// The grouped-list look where it fits: a card on the chrome step with
     /// field corners and a hairline ring. Rows inside separate with
     /// `Hairline(inset:)` at the text edge; chips inside use `Radius.inside`.
-    func groupCard(radius: CGFloat = Radius.field) -> some View {
-        background(Surface.chrome, in: RoundedRectangle.corner(radius))
-            .hairlineBorder(RoundedRectangle.corner(radius))
-    }
+    func groupCard(radius: CGFloat = Radius.field) -> some View { background(Surface.card, in: RoundedRectangle.corner(radius)).hairlineBorder(RoundedRectangle.corner(radius)) } // shim: goes at the Hold
 
-    /// A layer that floats (a pill over the transcript, a card over content):
-    /// the raised surface, a hairline ring, and in light mode two soft shadows
-    /// with an offset (a tight one for the edge, a wide one for the lift).
-    /// Dark mode keeps the ring only.
+    /// A layer that floats and is not glass (a card over content): the
+    /// popover ground, a hairline ring and the overlay shadow in both themes.
     func raised(radius: CGFloat = Radius.field) -> some View {
         modifier(Raised(radius: radius))
     }
@@ -476,21 +572,49 @@ private struct HairlineBorder<S: InsettableShape>: ViewModifier {
     @Environment(\.displayScale) private var scale
 
     func body(content: Content) -> some View {
-        content.overlay(shape.strokeBorder(color, lineWidth: 1 / scale))
+        content.overlay(shape.strokeBorder(color, lineWidth: 1 / scale).allowsHitTesting(false))
     }
 }
 
 private struct Raised: ViewModifier {
     let radius: CGFloat
-    @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
         content
-            .background(Surface.raised, in: RoundedRectangle.corner(radius))
+            .background(Surface.popover, in: RoundedRectangle.corner(radius))
             .hairlineBorder(RoundedRectangle.corner(radius))
-            .shadow(color: .black.opacity(scheme == .dark ? 0 : 0.06), radius: 1, y: 1)
-            .shadow(color: .black.opacity(scheme == .dark ? 0 : 0.08), radius: 12, y: 4)
+            .shadow(color: OverlayShadow.near.color, radius: OverlayShadow.near.radius, y: OverlayShadow.near.y)
+            .shadow(color: OverlayShadow.far.color, radius: OverlayShadow.far.radius, y: OverlayShadow.far.y)
     }
+}
+
+/// The desktop's `--shadow-overlay`, the one shadow a floating layer casts,
+/// as two SwiftUI shadows: a tight one for the edge and a wide one for the
+/// lift. CSS's negative spread has no SwiftUI form, so each blur is the
+/// CSS blur less its spread, halved, and each colour a little lighter.
+struct OverlayShadow {
+    let color: Color
+    let radius: CGFloat
+    let y: CGFloat
+
+    /// `0 2px 6px -2px`: black 30 % in dark, slate 10 % in light.
+    static let near = OverlayShadow(color: Color(token: TokenValue(dark: TokenColor(0x000000, alpha: 0.24), light: TokenColor(0x0f172a, alpha: 0.08))), radius: 2, y: 2)
+    /// `0 8px 24px -8px` in dark (black 50 %), `0 12px 32px -12px` in light (slate 22 %).
+    static let far = OverlayShadow(color: Color(token: TokenValue(dark: TokenColor(0x000000, alpha: 0.36), light: TokenColor(0x0f172a, alpha: 0.16))), radius: 8, y: 10)
+}
+
+/// The desktop's raised button (`--raise-*` in index.css), on the phone: a
+/// 1 pt lip of light along the top inside edge and a hairline edge around
+/// it, per kind and theme. No drop: nothing docked casts a shadow.
+enum Raise {
+    static let primaryLip = Color(token: TokenValue(dark: TokenColor(0xffffff, alpha: 0.95), light: TokenColor(0xffffff, alpha: 0.14)))
+    static let secondaryLip = Color(token: TokenValue(dark: TokenColor(0xffffff, alpha: 0.12), light: TokenColor(0xffffff, alpha: 0.9)))
+    static let destructiveLip = Color(token: TokenValue(dark: TokenColor(0xffffff, alpha: 0.16), light: TokenColor(0xffffff, alpha: 0.16)))
+    /// Black 40 % in dark; the primary mixed 40 % toward black in light.
+    static let primaryEdge = Color(token: TokenValue(dark: TokenColor(0x000000, alpha: 0.4), light: TokenColor(0x0d0e12)))
+    static let secondaryEdge = Color(token: TokenValue(dark: TokenColor(0x000000, alpha: 0.35), light: TokenColor(0x000000, alpha: 0.06)))
+    /// Black 35 % in dark; the destructive mixed 30 % toward black in light.
+    static let destructiveEdge = Color(token: TokenValue(dark: TokenColor(0x000000, alpha: 0.35), light: TokenColor(0x821414)))
 }
 
 /// The transcript's type, the desktop's ladder on iOS text styles

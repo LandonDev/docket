@@ -192,14 +192,14 @@ struct FilesMoveSheet: View {
             List {
                 ForEach(places, id: \.id) { place in
                     NavigationLink(value: MoveTarget(place: place, folder: place.root, title: place.name)) {
-                        FilesRowLabel(symbol: FilesGlyph.of(place), title: place.name, fact: FilesRules.placeFact(place), dimmed: FilesRules.isDown(place))
+                        FilesRowLabel(icon: FilesGlyph.of(place), title: place.name, fact: FilesRules.placeFact(place), dimmed: FilesRules.isDown(place))
                     }
-                    .listRowInsets(Layout.rowInsets)
+                    .tcRow()
                 }
             }
-            .listStyle(.plain)
+            .tcList()
             .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
+            .tcTitle(title)
             .navigationDestination(for: MoveTarget.self) { target in
                 MoveFolderList(desk: desk, choosing: choosing, target: target) { dismiss() }
             }
@@ -207,7 +207,9 @@ struct FilesMoveSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             }
         }
+        // The detents it always had, medium and large in every pose; the sheet's look on top.
         .presentationDetents([.medium, .large])
+        .filesSheetLook()
         .accessibilityIdentifier("files-move-sheet")
     }
 }
@@ -240,37 +242,37 @@ private struct MoveFolderList: View {
             ForEach(folders, id: \.key) { entry in
                 if let folder = entry.folder {
                     NavigationLink(value: MoveTarget(place: target.place, folder: folder, title: entry.name)) {
-                        FilesRowLabel(symbol: "folder", title: entry.name, fact: "")
+                        FilesRowLabel(icon: .folder, tint: KindTint.folder, title: entry.name, fact: "")
                     }
-                    .listRowInsets(Layout.rowInsets)
+                    .tcRow()
                 }
             }
         }
-        .listStyle(.plain)
+        .tcList()
         .overlay {
             if listing?.value == nil, case .failed(let message)? = listing {
                 FilesFailed(title: "Can’t Open \(target.title)", message: message) { Task { await files.list(choosing.from.workspaceId, target.folder, press: true) } }
             } else if listing?.value == nil {
-                ProgressView()
+                // The folders on their way: the rows laid out from a sample, drawn as bones.
+                Bones(inset: Layout.textEdge) {
+                    ForEach(0..<5, id: \.self) { _ in FilesRowLabel.sample }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
         }
         .navigationTitle(target.title)
-        .navigationBarTitleDisplayMode(.inline)
+        .tcTitle(target.title)
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: Layout.rowVertical) {
                 if let refusal {
                     Text(refusal).textStep(.meta).multilineTextAlignment(.center)
                 } else {
-                    Button {
+                    // Pinned at the sheet's foot over the folders: the one primary, on glass.
+                    Button(choosing.verb == .copy ? "Copy Here" : "Move Here") {
                         done()
                         desk.change(choosing.verb, choosing.entries, from: choosing.from, to: target.place, folder: target.folder)
-                    } label: {
-                        Text(choosing.verb == .copy ? "Copy Here" : "Move Here").frame(maxWidth: .infinity)
                     }
-                    // The primary fill takes its own ink: the system writes white.
-                    .foregroundStyle(Tint.primaryInk)
-                    .buttonStyle(.glassProminent)
-                    .controlSize(.large)
+                    .tcButton(.floating(.primary), fill: true)
                     .accessibilityIdentifier("files-move-here")
                 }
             }

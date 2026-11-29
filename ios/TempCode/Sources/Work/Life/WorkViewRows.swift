@@ -6,8 +6,7 @@ import TempCodeContract
 /// The head of a Work workspace's screen (milestone 47): Mail, Tasks,
 /// Agenda and Projects (the projects plan's milestone 8) on the Home row
 /// grid, then Money (All of Work on the iPhone's M5a), then Files (the files pillar's F9), then Plays and Routines (M5b), then its forms, each opening its
-/// screen. While LifeOS is out of reach the four LifeOS rows sit at half
-/// strength.
+/// screen. While LifeOS is out of reach the four LifeOS rows read muted.
 struct WorkViewRows: View {
     let client: EnvironmentClient
     let workspace: WorkspaceMeta
@@ -16,17 +15,16 @@ struct WorkViewRows: View {
 
     var body: some View {
         ForEach(LifeViewScreen.Kind.allCases) { view in
-            WorkViewRow(title: view.title, symbol: view.symbol, route: route(view.rawValue), id: "work-view-\(view.rawValue)")
-                .opacity(dimmed ? 0.5 : 1)
+            WorkViewRow(title: view.title, icon: view.icon, route: route(view.rawValue), id: "work-view-\(view.rawValue)", quiet: dimmed)
         }
         // Money beside Projects: this job's ledger, a page of its own (Work/Money), never a place for every job.
-        WorkViewRow(title: "Money", symbol: "dollarsign.circle", route: route("money"), id: "work-view-money")
+        WorkViewRow(title: "Money", icon: .dollarsignCircle, route: route("money"), id: "work-view-money")
         // Files narrowed to this job: the Work tab's place, so its folders push in the sidebar column.
-        WorkViewRow(title: "Files", symbol: "folder", route: .place(.files, job: ProjectPairs.key(client.environment.id, workspace)), id: "work-view-files")
+        WorkViewRow(title: "Files", icon: .folder, route: .place(.files, job: ProjectPairs.key(client.environment.id, workspace)), id: "work-view-files")
         // The job's repeated work, started with one press (M5b): his plays, then the routines that run on their own.
-        WorkViewRow(title: "Plays", symbol: "play.square.stack", route: route("plays"), id: "work-view-plays")
-        WorkViewRow(title: "Routines", symbol: "clock.arrow.circlepath", route: route("routines"), id: "work-view-routines")
-        WorkViewRow(title: "Forms", symbol: "list.clipboard", route: route("forms"), id: "work-view-forms")
+        WorkViewRow(title: "Plays", icon: .playSquareStack, route: route("plays"), id: "work-view-plays")
+        WorkViewRow(title: "Routines", icon: .clock, route: route("routines"), id: "work-view-routines")
+        WorkViewRow(title: "Forms", icon: .listClipboard, route: route("forms"), id: "work-view-forms")
     }
 
     private func route(_ view: String) -> Route {
@@ -34,35 +32,43 @@ struct WorkViewRows: View {
     }
 }
 
-/// One row of a Work workspace's head, on the Home row grid (WorkspaceEntryRow):
-/// the glyph in the 28 pt mark slot, the name, no chevron; every row pushes.
+/// One row of a Work workspace's head, on the Home row grid (WorkspaceEntryRow): the glyph in muted in the 20 pt
+/// mark column, the name in the row step at rest weight (muted while `quiet`), no chevron, no rule; every row pushes.
 struct WorkViewRow: View {
     @Environment(ShellNavigator.self) private var navigator
     let title: String
-    let symbol: String
+    let icon: Icon
     let route: Route
     let id: String
-    @ScaledMetric(relativeTo: .subheadline) private var icon: CGFloat = 28
+    /// LifeOS out of reach: the row reads muted, as an away workspace does.
+    var quiet = false
+    @ScaledMetric(relativeTo: .subheadline) private var mark: CGFloat = Layout.glyphWidth
+
+    init(title: String, icon: Icon, route: Route, id: String, quiet: Bool = false) {
+        self.title = title
+        self.icon = icon
+        self.route = route
+        self.id = id
+        self.quiet = quiet
+    }
 
     var body: some View {
         Button { navigator.open(route) } label: {
-            HStack(spacing: Layout.rowGap + 2) {
-                Image(systemName: symbol)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .frame(width: icon, height: icon)
+            HStack(spacing: Layout.rowGap) {
+                Glyph(icon)
+                    .foregroundStyle(Ink.muted)
+                    .frame(width: mark, height: mark)
                 Text(title)
-                    .textStep(.title, weight: .medium)
+                    .textStep(.title, tint: quiet ? Ink.muted : nil)
                     .lineLimit(1)
-                Spacer(minLength: 8)
+                Spacer(minLength: Layout.rowGap)
             }
-            .padding(.vertical, 8)
-            .frame(minHeight: Layout.rowHeight + 8)
+            .padding(.vertical, Layout.rowVertical)
+            .frame(minHeight: Layout.rowHeight)
             .contentShape(Rectangle())
-            .separatorAtTextEdge(icon + Layout.rowGap + 2)
         }
         .buttonStyle(.pressable)
-        .listRowInsets(Layout.rowInsets)
+        .tcRow()
         .accessibilityAddTraits(.isLink)
         .accessibilityIdentifier(id)
     }
@@ -84,8 +90,10 @@ struct WorkViewScreen: View {
                     // The host's real state, a Mac's locked screen or a key without approve (`KeyMay.lifeosRefusal`), and
                     // no Try Again the host would refuse every time; a locked Mac's page opens once it unlocks (the
                     // lane is observed).
-                    ContentUnavailableView(refusal, systemImage: kind.symbol)
+                    EmptyState(refusal, icon: kind.icon)
+                        .tcGround()
                         .navigationTitle(kind.title)
+                        .tcTitle(kind.title)
                 } else {
                     LifeViewScreen(host: WorkLifeHost.of(client, workspace: workspace), view: kind, project: project)
                 }
@@ -101,7 +109,8 @@ struct WorkViewScreen: View {
                 RoutinesScreen(client: client, workspace: workspace)
             }
         } else {
-            ContentUnavailableView("Job Not Found", systemImage: "folder")
+            EmptyState("Job Not Found", icon: .folder)
+                .tcGround()
         }
     }
 }

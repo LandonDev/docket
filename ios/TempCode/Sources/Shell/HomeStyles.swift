@@ -21,25 +21,24 @@ struct ProjectHeaderRow<Trailing: View>: View {
     }
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: ButtonMetrics.glyphGap) {
             Text(project.name)
-                .textStep(.meta, weight: .semibold)
+                .textStep(.meta, weight: .medium)
                 .lineLimit(1)
             if project.mode == .worktree {
-                MetaGlyph("arrow.triangle.pull", weight: .semibold, label: "Worktree")
+                MetaGlyph(.arrowTrianglePull, weight: .medium, label: "Worktree")
             }
             if let branch = project.branch, !branch.isEmpty {
                 Text(branch)
-                    .font(TextStep.meta.font)
-                    .foregroundStyle(.tertiary)
+                    .textStep(.meta)
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
-            Spacer(minLength: 8)
+            Spacer(minLength: Layout.rowGap)
             trailing
         }
-        .padding(.top, 10)
-        .frame(minHeight: 36)
+        .padding(.top, HomeMetrics.projectHeaderTop)
+        .frame(minHeight: HomeMetrics.projectHeader)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }
@@ -56,9 +55,9 @@ struct DimRow: View {
     init(_ text: String) { self.text = text }
 
     var body: some View {
+        // A count that pushes is a fact: muted, never faint.
         Text(text)
-            .font(TextStep.meta.font)
-            .foregroundStyle(.tertiary)
+            .textStep(.meta)
             .frame(maxWidth: .infinity, minHeight: Layout.rowHeight, alignment: .leading)
     }
 }
@@ -77,14 +76,10 @@ struct QuietNote: View {
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             if let action {
-                // The pressable style keeps the label's own color, so the action names its tint itself.
-                Button(action: action.run) {
-                    Text(action.title)
-                        .font(TextStep.meta.font.weight(.medium))
-                        .foregroundStyle(.tint)
-                        .frame(minHeight: Layout.rowHeight)
-                }
-                .buttonStyle(.pressable)
+                // A quiet action: the ghost button's words in foreground, their edge on the text edge.
+                Button(action.title, action: action.run)
+                    .tcButton(.ghost, size: .small)
+                    .padding(.trailing, -ButtonMetrics.smallPadding)
             }
         }
         .frame(minHeight: Layout.rowHeight)
@@ -92,21 +87,18 @@ struct QuietNote: View {
 }
 
 /// The plus at the end of a workspace or project header: a new thread there.
-/// 44 pt to the touch, 30 pt to the eye; the stroke follows the semibold
-/// name beside it.
+/// The row glyph in muted, 44 pt to the touch.
 struct NewThreadButton: View {
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: "plus")
-                .font(TextStep.title.font.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .frame(width: 30, height: 30)
-                .frame(width: Layout.rowHeight, height: Layout.rowHeight)
+            Glyph(.plus)
+                .foregroundStyle(Ink.muted)
+                .frame(width: Layout.hitTarget, height: Layout.hitTarget)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.pressable)
+        .buttonStyle(.pressableControl)
         .accessibilityLabel("New thread")
     }
 }
@@ -114,20 +106,26 @@ struct NewThreadButton: View {
 /// A header's trailing menu (a host's or a project's): the ellipsis in the
 /// same 44 pt target as the plus beside it.
 struct HeaderMenu<Content: View>: View {
-    let systemImage: String
+    let icon: Icon
     let label: String
-    @ViewBuilder let content: () -> Content
+    let content: () -> Content
+
+    init(icon: Icon, label: String, @ViewBuilder content: @escaping () -> Content) {
+        self.icon = icon
+        self.label = label
+        self.content = content
+    }
+
+    init(systemImage name: String, label: String, @ViewBuilder content: @escaping () -> Content) { self.init(icon: Icon(named: name), label: label, content: content) } // shim: goes at the Hold
 
     var body: some View {
         Menu(content: content) {
-            Image(systemName: systemImage)
-                .font(TextStep.title.font.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .frame(width: 30, height: 30)
-                .frame(width: Layout.rowHeight, height: Layout.rowHeight)
+            Glyph(icon)
+                .foregroundStyle(Ink.muted)
+                .frame(width: Layout.hitTarget, height: Layout.hitTarget)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.pressable)
+        .buttonStyle(.pressableControl)
         .accessibilityLabel(label)
     }
 }

@@ -127,20 +127,19 @@ struct ThreadStripView: View {
             let project = lead.projectId.flatMap { id in client.projects.first { $0.id == id } }
             Button { presenter.compose(client, workspace, project) } label: {
                 if words {
-                    Label("New Thread", systemImage: "square.and.pencil")
+                    Label("New Thread", icon: .squareAndPencil)
                         .labelStyle(.titleAndIcon)
                         .transcriptType(TranscriptType.line, weight: .medium)
                         .padding(.horizontal, StripMetrics.chipPadding)
                 } else {
-                    Image(systemName: "square.and.pencil")
-                        .transcriptFont(TranscriptType.line, weight: .medium)
+                    Glyph(.squareAndPencil, size: .small)
                         .frame(width: TranscriptMetrics.hitArea)
                         .accessibilityLabel("New Thread")
                 }
             }
             .frame(minHeight: TranscriptMetrics.hitArea)
             .contentShape(Rectangle())
-            .buttonStyle(.pressable)
+            .buttonStyle(.pressableControl)
             .foregroundStyle(.secondary)
             // In words it leads the row where the first chip would sit.
             .padding(.leading, words ? Layout.textEdge / 2 : 0)
@@ -172,7 +171,7 @@ private struct RecentMenu: View {
             Section {
                 ForEach(shelf) { chip in
                     Button { open(chip) } label: {
-                        Label(chip.meta.title.isEmpty ? "Untitled" : chip.meta.title, systemImage: (chip.meta.threadType ?? .chat).symbol)
+                        Label(chip.meta.title.isEmpty ? "Untitled" : chip.meta.title, icon: (chip.meta.threadType ?? .chat).icon)
                     }
                 }
             }
@@ -180,12 +179,11 @@ private struct RecentMenu: View {
                 Button {
                     navigator.detailStack.append(Route.archivedThreads(environmentId: copy.environmentId, projectId: copy.projectId))
                 } label: {
-                    Label(label(copy, many: archived.count > 1), systemImage: "archivebox")
+                    Label(label(copy, many: archived.count > 1), icon: .archivebox)
                 }
             }
         } label: {
-            Image(systemName: "clock")
-                .transcriptFont(TranscriptType.line, weight: .medium)
+            Glyph(.clock, size: .small)
                 .frame(width: TranscriptMetrics.hitArea, height: TranscriptMetrics.hitArea)
                 .contentShape(Rectangle())
         }
@@ -256,17 +254,17 @@ private struct StripChipView: View {
                 if look.master {
                     Text("Master")
                         .transcriptType(type)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.secondary)
                         .fixedSize()
                 }
                 HostGlyph(environmentId: chip.environmentId)
             }
             .padding(.horizontal, onShelf ? StripMetrics.shelfPadding : StripMetrics.chipPadding)
             .frame(height: onShelf ? shelfHeight : height)
-            .background(chip.selected ? Surface.fill : .clear, in: .rowCorner)
+            .background(chip.selected ? Surface.muted : .clear, in: .rowCorner)
             .contentShape(.rowCorner)
         }
-        .buttonStyle(.pressableStatic)
+        .buttonStyle(.pressableControl)
         .accessibilityLabel(accessibilityLabel(title))
         .accessibilityAddTraits(chip.selected ? .isSelected : [])
     }
@@ -276,9 +274,7 @@ private struct StripChipView: View {
         let slot = onShelf ? shelfGlyphSlot : glyphSlot
         switch glyph {
         case .type(let type):
-            Image(systemName: type.symbol)
-                .transcriptFont(onShelf ? TranscriptType.detail : TranscriptType.line)
-                .imageScale(.small)
+            Glyph(type.icon, size: .card)
                 .foregroundStyle(type.tint)
                 .frame(width: slot, height: slot)
                 .accessibilityHidden(true)

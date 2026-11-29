@@ -141,16 +141,13 @@ struct OutboxRequestSheet: View {
         NavigationStack {
             Group {
                 if revoked {
-                    ContentUnavailableView("Not Available", systemImage: "key", description: Text(WorkHost.refusedLine(client.environment.name)))
+                    EmptyState("Not Available", icon: .key, detail: WorkHost.refusedLine(client.environment.name))
                 } else if let request {
                     content(drawn(request))
                 } else if let loadError {
-                    ContentUnavailableView {
-                        Label("Can’t Open This", systemImage: "exclamationmark.triangle")
-                    } description: {
-                        Text(loadError)
-                    } actions: {
+                    EmptyState("Can’t Open This", icon: .exclamationmarkTriangle, detail: loadError) {
                         Button("Try Again") { self.loadError = nil; Task { await load() } }
+                            .tcButton(.secondary, size: .small)
                     }
                 } else {
                     ProgressView()
@@ -158,7 +155,7 @@ struct OutboxRequestSheet: View {
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Close", systemImage: "xmark") { dismiss() }
+                    Button("Close", icon: .xmark) { dismiss() }
                         .accessibilityIdentifier("outbox-request-close")
                 }
             }
@@ -275,22 +272,22 @@ struct OutboxRequestSheet: View {
             Section {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(RequestSheetModel.head(request, ticked: held))
-                        .font(.title3.weight(.semibold))
+                        .textStep(.screen)
                         .fixedSize(horizontal: false, vertical: true)
                         .contentTransition(.opacity)
                         .accessibilityIdentifier("outbox-request-head")
                     Text(thread.map { "You asked in \($0): “\(request.quote)”" } ?? "You asked: “\(request.quote)”")
-                        .textStep(.meta, tint: Color(.label))
+                        .textStep(.meta, tint: Ink.foreground)
                         .fixedSize(horizontal: false, vertical: true)
                     if let closed = RequestSheetModel.closedLine(request, time: { HeldTime.of($0) }) {
                         Text(closed)
-                            .textStep(.meta, tint: Color(.label))
+                            .textStep(.meta)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if checkingPress {
-                        // Not a failure: the label's ink, until the request is read back.
+                        // Not a failure: the muted ink, until the request is read back.
                         Text(PressState.checking.line ?? "Checking…")
-                            .textStep(.meta, tint: Color(.label))
+                            .textStep(.meta)
                     } else if let pressError {
                         Text(pressError)
                             .textStep(.meta, tint: Tint.destructiveText)
@@ -298,11 +295,12 @@ struct OutboxRequestSheet: View {
                     }
                     if !client.work.may(.outboxDecide) {
                         Text(ActionBlock.noApprove.text(now: 0))
-                            .textStep(.meta, tint: Color(.label))
+                            .textStep(.meta)
                     }
                 }
                 .padding(.vertical, 4)
                 .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets(top: 8, leading: Layout.textEdge, bottom: 12, trailing: Layout.textEdge))
             }
             Section {
@@ -312,7 +310,7 @@ struct OutboxRequestSheet: View {
                 }
             }
         }
-        .listStyle(.plain)
+        .tcList()
         .animation(reduceMotion ? nil : Motion.base, value: phase)
     }
 
@@ -381,6 +379,7 @@ struct OutboxRequestSheet: View {
         }
     }
 
+    /// A foot button, pinned under the sheet's list, so glass: the press the one primary, Not Now and Done plain.
     private func wide(_ title: String, prominent: Bool, identifier: String, busy: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             ZStack {
@@ -393,11 +392,8 @@ struct OutboxRequestSheet: View {
                     }
                 }
             }
-            .font(.body.weight(prominent ? .semibold : .medium))
-            .frame(maxWidth: .infinity, minHeight: Layout.rowHeight)
         }
-        .buttonBorderShape(.capsule)
-        .tcGlassButton(prominent: prominent)
+        .tcButton(.floating(prominent ? .primary : .plain), fill: true)
         // The spinner has no words: the button keeps its name and says what it is doing.
         .accessibilityLabel(title)
         .accessibilityValue(busy ? (checkingPress ? "Checking" : "Sending") : "")
@@ -496,11 +492,14 @@ private struct RequestRowView: View {
         // While a press waits, the rows it does not take step back; once it is over every row reads at full ink.
         .opacity(phase == .left && !closed ? 0.45 : 1)
         .padding(.vertical, 2)
+        // The tick's hit area reaches into the text edge, so the row keeps its own insets; bare, no rule.
         .listRowInsets(EdgeInsets(top: 0, leading: Layout.textEdge - (Layout.rowHeight - tickSize) / 2, bottom: 0, trailing: Layout.textEdge))
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
         .accessibilityElement(children: .contain)
     }
 
-    /// Not sent, in the failure's ink and dot; "May have gone" is not a failure and reads in the meta ink.
+    /// Not sent, in the failure's ink and glyph; "May have gone" is not a failure and reads in the meta ink.
     private static func failed(_ result: (ok: Bool, text: String)?) -> Bool {
         result?.ok == false && result?.text != RequestSheetModel.mayHaveGone
     }
@@ -513,17 +512,15 @@ private struct RequestRowView: View {
                 ProgressView().controlSize(.small)
             case .done:
                 if Self.failed(result) {
-                    Circle().fill(Tint.destructive).frame(width: Layout.dotSize, height: Layout.dotSize)
+                    Glyph(.exclamationmarkCircle, size: .small).foregroundStyle(Tint.destructive)
                 } else if result?.ok == false {
-                    Image(systemName: "questionmark.circle").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                    Glyph(.questionmarkCircle, size: .small).foregroundStyle(.secondary)
                 } else {
-                    Image(systemName: "checkmark").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                    Glyph(.checkmark, size: .small).foregroundStyle(.secondary)
                 }
             default:
-                Image(systemName: ticked ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: tickSize))
-                    .foregroundStyle(ticked ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
-                    .contentTransition(.symbolEffect(.replace))
+                // The Outbox's own tick: a `primary` disc with the check, else the muted ring.
+                OutboxTick(on: ticked)
             }
         }
         .frame(width: tickSize, height: tickSize)
@@ -549,11 +546,11 @@ private struct RequestRowDetail: View {
                 VStack(alignment: .leading, spacing: 0) {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(OutboxModel.title(item))
-                            .font(.title3.weight(.semibold))
+                            .textStep(.screen)
                             .fixedSize(horizontal: false, vertical: true)
                         // One line: a timed send's time, else the host's sentence.
                         if let effect = OutboxModel.scheduledLine(item) ?? OutboxModel.effectLine(item) {
-                            Text(effect).font(.subheadline).foregroundStyle(Color(.label)).fixedSize(horizontal: false, vertical: true)
+                            Text(effect).textStep(.title).fixedSize(horizontal: false, vertical: true)
                         }
                         if row.changed {
                             if let viewError {
@@ -561,13 +558,13 @@ private struct RequestRowDetail: View {
                                 FailedRead(words: "Not opened: \(viewError)", retry: { await readRow() }, identifier: "outbox-request-row-failed", insets: nil, tint: Tint.destructiveText)
                             } else {
                                 Text(current.receipt == nil ? "Reading it as it stands now…" : "Changed since asked. Tick it to include it as it stands now.")
-                                    .textStep(.meta, tint: Color(.label))
+                                    .textStep(.meta)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                         }
                         ForEach(OutboxModel.notes(item, held: { HeldTime.of($0) })) { note in
                             Text(note.text)
-                                .textStep(.meta, tint: note.kind == .failed ? Tint.destructiveText : Color(.label))
+                                .textStep(.meta, tint: note.kind == .failed ? Tint.destructiveText : nil)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
@@ -576,10 +573,10 @@ private struct RequestRowDetail: View {
                     ForEach(view.fields) { field in
                         if field.gap { Color.clear.frame(height: 16) } else { Hairline() }
                         HStack(alignment: .firstTextBaseline, spacing: 12) {
-                            Text(field.label).textStep(.meta, tint: Color(.label)).frame(width: labelWidth, alignment: .leading)
+                            Text(field.label).textStep(.meta).frame(width: labelWidth, alignment: .leading)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(field.value).font(.body).fixedSize(horizontal: false, vertical: true)
-                                if let detail = field.detail { Text(detail).textStep(.meta, tint: Color(.label)) }
+                                Text(field.value).textStep(.title).fixedSize(horizontal: false, vertical: true)
+                                if let detail = field.detail { Text(detail).textStep(.meta) }
                             }
                             Spacer(minLength: 0)
                         }
@@ -590,7 +587,7 @@ private struct RequestRowDetail: View {
                     if let body = view.body {
                         Hairline()
                         Text(body.text)
-                            .font(.body)
+                            .textStep(.title)
                             .fixedSize(horizontal: false, vertical: true)
                             .padding(.horizontal, Layout.textEdge)
                             .padding(.vertical, 16)
@@ -605,6 +602,7 @@ private struct RequestRowDetail: View {
                 }
             }
         }
+        .tcGround()
         .navigationBarTitleDisplayMode(.inline)
         .task { await readRow() }
         .accessibilityIdentifier("outbox-request-row")
@@ -646,15 +644,13 @@ struct OutboxRequestInline: View {
             if let request = open {
                 Button { OutboxRequestCenter.shared.open(environmentId: target.environment.id, id: id) } label: {
                     HStack(alignment: .top, spacing: Layout.rowGap) {
-                        Image(systemName: "checklist")
-                            .font(.footnote)
+                        Glyph(.checklist, size: .small)
                             .foregroundStyle(.secondary)
                             .frame(width: Layout.markWidth)
                             .padding(.top, 1)
                         VStack(alignment: .leading, spacing: 3) {
                             Text(RequestSheetModel.askedHead(request))
-                                .font(.subheadline.weight(.medium))
-                                .foregroundStyle(.primary)
+                                .textStep(.title, weight: .medium)
                                 .fixedSize(horizontal: false, vertical: true)
                             Text("You asked: “\(request.quote)”")
                                 .textStep(.meta)
@@ -663,12 +659,11 @@ struct OutboxRequestInline: View {
                         Spacer(minLength: 0)
                         // What the tap does, in his word: the sheet is where he reviews and presses.
                         Text("Review")
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(.tint)
+                            .textStep(.title, weight: .medium)
                     }
                     .padding(12)
                     .contentShape(Rectangle())
-                    .overlay { RoundedRectangle.fieldCorner.stroke(Surface.hairline, lineWidth: Hairline.thickness(scale: displayScale)) }
+                    .overlay { RoundedRectangle.fieldCorner.stroke(Edge.border, lineWidth: Hairline.thickness(scale: displayScale)) }
                 }
                 .buttonStyle(.pressable)
                 .accessibilityElement(children: .combine)
@@ -677,11 +672,11 @@ struct OutboxRequestInline: View {
                 // Over, or not readable with this key: one muted line where the call was.
                 let line = read.flatMap { r in r.state == .open ? nil : RequestSheetModel.resultsHead(r) ?? RequestSheetModel.closedLine(r, time: { HeldTime.of($0) }) } ?? "Asked for your press in the Outbox"
                 HStack(spacing: Layout.rowGap) {
-                    Image(systemName: "checklist").font(.caption).foregroundStyle(.secondary).frame(width: Layout.markWidth)
-                    Text(line).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                    Glyph(.checklist, size: .small).foregroundStyle(.secondary).frame(width: Layout.markWidth)
+                    Text(line).textStep(.meta).lineLimit(1)
                     Spacer(minLength: 0)
                 }
-                .frame(minHeight: 28)
+                .frame(minHeight: TranscriptMetrics.line)
             }
         }
         .padding(.horizontal, inTable ? TranscriptMetrics.tableInset : 0)

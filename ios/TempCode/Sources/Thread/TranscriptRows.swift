@@ -3,7 +3,7 @@ import TempCodeClient
 import TempCodeContract
 
 /// Every row kind in its mobile form, the desktop's `AgentTranscript` row
-/// by row: the user's words in a bordered field, the agent's answer as the
+/// by row: the user's words in a bubble on `card`, the agent's answer as the
 /// page, the work between two paragraphs as one group (`ActionGroup`: a
 /// lone step as its row, more under one line that opens onto a table), cards for what needs the
 /// user, an agent's published page as the page itself (`HtmlRenderRow`),
@@ -74,7 +74,7 @@ private struct ItemRow: View {
 // MARK: - user
 
 /// The person's words as the desktop draws them (transcript/UserMessage.tsx):
-/// a bubble at the column's trailing edge on the chrome fill, radius 12,
+/// a bubble at the column's trailing edge on `card`, radius 12,
 /// padded 12 × 8, at most 85 % of the column (`UserTurnLayout`), no
 /// outline, in the prose type; attachments above the text. A long prompt
 /// folds at six lines and opens on tap; Copy is in the context menu. The
@@ -145,7 +145,7 @@ struct UserTurnRow: View {
             }
         }
         .padding(TranscriptMetrics.bubblePadding)
-        .background(Surface.chrome, in: RoundedRectangle.corner(TranscriptMetrics.bubbleRadius))
+        .background(Surface.card, in: RoundedRectangle.corner(TranscriptMetrics.bubbleRadius))
         .contentShape(RoundedRectangle.corner(TranscriptMetrics.bubbleRadius))
         .onTapGesture {
             guard folds else { return }
@@ -153,7 +153,7 @@ struct UserTurnRow: View {
         }
         .contextMenu {
             if !turn.text.isEmpty {
-                Button("Copy Message", systemImage: "doc.on.doc") { UIPasteboard.general.string = turn.text }
+                Button("Copy Message", icon: .docOnDoc) { UIPasteboard.general.string = turn.text }
             }
         }
     }
@@ -193,7 +193,11 @@ private struct AttachmentWrap: View {
             if !others.isEmpty {
                 FlowLayout(spacing: 6) {
                     ForEach(Array(others.enumerated()), id: \.offset) { _, attachment in
-                        Label(attachment.name, systemImage: attachment.kind == .thread ? "text.bubble" : "doc")
+                        Label {
+                            Text(attachment.name)
+                        } icon: {
+                            TranscriptGlyph(attachment.kind == .thread ? .textBubble : .doc)
+                        }
                             .transcriptType(TranscriptType.line)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
@@ -234,7 +238,7 @@ struct AssistantRow: View {
 
 // MARK: - edits
 
-/// A file change stands alone, the desktop's `EditRow`: a bordered card,
+/// A file change stands alone, the desktop's `EditRow`: the 8 pt frame,
 /// the icon in its 20 pt box, the file name leading (basename medium, the
 /// directory dim), a live verb while the call runs, then the `+n −m`
 /// diffstat in success and destructive, tabular. No chevron: every row
@@ -268,8 +272,7 @@ struct EditRow: View {
                         ProgressView()
                             .controlSize(.mini)
                     } else {
-                        Image(systemName: removed ? "trash" : card.edits.first.map { $0.name == "Write" } == true ? "doc.badge.plus" : "pencil.line")
-                            .font(.caption.weight(.medium))
+                        TranscriptGlyph(removed ? .trash : card.edits.first.map { $0.name == "Write" } == true ? .docBadgePlus : .pencilLine)
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -283,7 +286,7 @@ struct EditRow: View {
                     }
                     Text(card.fileName)
                         .font(.subheadline.weight(.medium))
-                        .foregroundStyle(failed ? Tint.destructive : .primary)
+                        .foregroundStyle(failed ? Tint.destructive : Ink.foreground)
                         .strikethrough(removed)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -291,14 +294,14 @@ struct EditRow: View {
                     if let directory {
                         Text(directory)
                             .font(.footnote)
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .truncationMode(.head)
                     }
                     if card.editCount > 1 {
                         Text("×\(card.editCount)")
                             .font(.footnote)
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(.secondary)
                             .monospacedDigit()
                     }
                 }
@@ -310,7 +313,7 @@ struct EditRow: View {
                 } else if removed {
                     Text("deleted")
                         .font(.footnote.weight(.medium))
-                        .foregroundStyle(Tint.destructive.opacity(0.8))
+                        .foregroundStyle(Tint.destructiveText)
                 } else {
                     ChangeStat(adds: card.adds, dels: card.dels)
                 }
@@ -319,7 +322,7 @@ struct EditRow: View {
             .frame(minHeight: 36)
             .contentShape(.corner(TranscriptStyle.blockRadius))
         }
-        .buttonStyle(.pressable)
+        .buttonStyle(.pressableControl)
         .transcriptBlock(tint: failed ? Tint.destructive.opacity(0.3) : nil)
         .accessibilityLabel("\(running ? "Editing" : "Edited") \(card.fileName), \(card.adds) added, \(card.dels) removed")
     }
@@ -351,18 +354,18 @@ struct ChangeStat: View {
 
 // MARK: - cards
 
-/// The only raised surface in the transcript: hairline, warning tint at 8 %
-/// while undecided, the one gray step once decided.
+/// The desktop's question card frame, the transcript's one card that asks:
+/// `card` with a hairline, the 12 pt corner, 12 pt in. It is flat and the same
+/// decided or not; while he is needed the card's own mark says so in amber.
 struct ThreadCard<Content: View>: View {
-    let tinted: Bool
     @ViewBuilder let content: Content
 
     var body: some View {
         content
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(12)
-            .background(tinted ? Surface.needsYou : Surface.chrome, in: .fieldCorner)
-            .hairlineBorder(RoundedRectangle.fieldCorner, color: tinted ? Tint.warning.opacity(0.35) : Surface.hairline)
+            .background(Surface.card, in: .fieldCorner)
+            .hairlineBorder(RoundedRectangle.fieldCorner, color: Edge.border)
     }
 }
 
@@ -421,11 +424,10 @@ struct ApprovalCard: View {
     var body: some View {
         let decided = decided
         let detail = ApprovalDetail.of(approval.request)
-        ThreadCard(tinted: decided == nil) {
+        ThreadCard {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
-                    Image(systemName: symbol(decided))
-                        .transcriptType(TranscriptType.line, weight: .medium)
+                    TranscriptGlyph(symbol(decided))
                         .foregroundStyle(tint(decided))
                         .frame(width: 18)
                         .accessibilityHidden(true)
@@ -447,7 +449,7 @@ struct ApprovalCard: View {
                         .padding(.horizontal, 8)
                         .padding(.vertical, 6)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(TranscriptStyle.wash, in: .rowCorner)
+                        .background(TranscriptStyle.control, in: .rowCorner)
                 case .file(let path, let added, let more)?:
                     Text("Write \(path)")
                         .transcriptType(TranscriptType.prose)
@@ -460,7 +462,7 @@ struct ApprovalCard: View {
                             .padding(.horizontal, 8)
                             .padding(.vertical, 6)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(TranscriptStyle.wash, in: .rowCorner)
+                            .background(TranscriptStyle.control, in: .rowCorner)
                     }
                 case .fields(let entries)?:
                     Text(approval.request.title ?? approval.request.toolName)
@@ -471,9 +473,9 @@ struct ApprovalCard: View {
                             ForEach(Array(entries.enumerated()), id: \.offset) { _, entry in
                                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                                     Text(entry.0)
-                                        .foregroundStyle(.tertiary)
-                                    Text(entry.1)
                                         .foregroundStyle(.secondary)
+                                    Text(entry.1)
+                                        .foregroundStyle(.primary)
                                         .lineLimit(2)
                                 }
                                 .transcriptType(TranscriptType.line)
@@ -502,11 +504,11 @@ struct ApprovalCard: View {
         CardDecision.heading(allowed: decided, auto: approval.auto, choices: approval.request.choices)
     }
 
-    private func symbol(_ decided: Bool?) -> String {
+    private func symbol(_ decided: Bool?) -> Icon {
         switch decided {
-        case nil: "shield"
-        case true?: "checkmark.shield"
-        case false?: "xmark.shield"
+        case nil: .shield
+        case true?: .checkmarkShield
+        case false?: .xmarkShield
         }
     }
 
@@ -548,12 +550,11 @@ struct QuestionCard: View {
         let block = client.operateBlock
         let readOnly = resolved || block != nil
         let specs = question.request.questions
-        ThreadCard(tinted: !resolved) {
+        ThreadCard {
             VStack(alignment: .leading, spacing: TranscriptMetrics.Gap.block) {
                 HStack(alignment: .firstTextBaseline, spacing: TranscriptMetrics.glyphGap) {
-                    Image(systemName: "questionmark.circle")
-                        .transcriptFont(TranscriptType.prose, weight: .medium)
-                        .foregroundStyle(resolved ? Color(.secondaryLabel) : Tint.warning)
+                    TranscriptGlyph(.questionmarkCircle)
+                        .foregroundStyle(resolved ? Ink.muted : Tint.warning)
                         .accessibilityHidden(true)
                     Text(specs.first?.header.flatMap { $0.isEmpty ? nil : $0 } ?? "Question")
                         .transcriptType(TranscriptType.prose, weight: .medium)
@@ -596,7 +597,7 @@ struct QuestionCard: View {
                                 .lineLimit(1...4)
                                 .padding(.horizontal, TranscriptMetrics.glyphGap)
                                 .frame(minHeight: TranscriptMetrics.composerControl)
-                                .background(Surface.background, in: .rowCorner)
+                                .tcField()
                                 .disabled(readOnly)
                         }
                     }
@@ -675,10 +676,10 @@ private struct OptionRow: View {
             .padding(.horizontal, TranscriptMetrics.glyphGap)
             .padding(.vertical, TranscriptMetrics.wordGap)
             .frame(maxWidth: .infinity, minHeight: TranscriptMetrics.composerControl, alignment: .leading)
-            .background(picked ? Surface.fill : Color.clear, in: .rowCorner)
+            .background(picked ? Surface.muted : Color.clear, in: .rowCorner)
             .contentShape(.rowCorner)
         }
-        .buttonStyle(.pressable)
+        .buttonStyle(.pressableControl)
         .disabled(!enabled)
         .animation(Motion.crossFade, value: picked)
         .accessibilityAddTraits(picked ? .isSelected : [])
@@ -690,14 +691,25 @@ private struct OptionRow: View {
 /// One quiet line in the transcript's line type: glyph and text in the
 /// secondary step; errors in the destructive text tint.
 struct QuietLine: View {
-    let symbol: String
+    let icon: Icon
     let text: String
-    var tint: Color = Color(.secondaryLabel)
+    var tint: Color = Ink.muted
+
+    init(icon: Icon, text: String, tint: Color = Ink.muted) {
+        self.icon = icon
+        self.text = text
+        self.tint = tint
+    }
+
+    // shim: goes at the Hold. A glyph's old name, for callers in other pieces' files
+    // (Shell/DraftComposer, Work/Messages/ChatScreen) until they pass an `Icon`.
+    init(symbol: String, text: String, tint: Color = Ink.muted) {
+        self.init(icon: Icon(named: symbol), text: text, tint: tint)
+    }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: TranscriptMetrics.glyphGap) {
-            Image(systemName: symbol)
-                .transcriptFont(TranscriptType.line)
+            TranscriptGlyph(icon)
                 .frame(width: TranscriptMetrics.glyphSlot)
                 .accessibilityHidden(true)
             Text(text)
@@ -732,8 +744,7 @@ struct SystemRow: View {
                 NoticeLine(lead: "Stopped") { StepStateMark(state: .stopped) }
             } else {
                 HStack(alignment: .firstTextBaseline, spacing: TranscriptMetrics.glyphGap) {
-                    Image(systemName: "exclamationmark.circle")
-                        .transcriptFont(TranscriptType.line)
+                    TranscriptGlyph(.exclamationmarkCircle)
                         .foregroundStyle(Tint.destructive)
                         .frame(width: TranscriptMetrics.glyphSlot)
                         .accessibilityHidden(true)
@@ -759,15 +770,15 @@ struct SystemRow: View {
         case .turnPass, .agentSpawned, .agentReport, .planHandoff, .backgroundTask:
             HostStep(line: line, client: client)
         case .goal:
-            NoticeLine(symbol: "target", lead: line.detail.map { "Goal \($0)" } ?? "Goal", details: [line.text], wrap: true)
+            NoticeLine(icon: .target, lead: line.detail.map { "Goal \($0)" } ?? "Goal", details: [line.text], wrap: true)
         case .status:
             if line.notice != nil {
                 NoticeRow(line: line, client: client, sessionId: sessionId)
             } else {
-                NoticeLine(symbol: "info.circle", lead: line.text, wrap: true)
+                NoticeLine(icon: .infoCircle, lead: line.text, wrap: true)
             }
         case .unknown:
-            NoticeLine(symbol: "questionmark.circle", lead: line.text, wrap: true)
+            NoticeLine(icon: .questionmarkCircle, lead: line.text, wrap: true)
         }
     }
 }

@@ -42,7 +42,8 @@ enum OutboxEntries {
 /// The Outbox in prototype A's order (docs/IOS-DESIGN.md "Work on the phone"): Asked in threads (a thread's open
 /// request, one row each, which opens its sheet), Not sent, Starts soon, a band per thread by the job's rail order,
 /// then Scheduled. A row opens the item; swiping it offers Send and Discard, and so does its context menu. A failed
-/// send carries the destructive dot and its reason. Held is not Needs you: nothing here wears the warning colour.
+/// send draws its kind's glyph and its reason in the destructive ink. Held is not Needs you: nothing here wears the
+/// warning colour. A plain list on the column's ground; the headings are the desktop's, never a gray band.
 struct OutboxScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(ShellNavigator.self) private var navigator
@@ -97,21 +98,20 @@ struct OutboxScreen: View {
                     ForEach(band.rows) { row in KeptRow(row: row) }
                 } header: {
                     BandHeader(title: band.place, job: nil, sector: nil, dot: false)
-                        .listRowInsets(EdgeInsets())
                 }
             }
         }
-        .listStyle(.plain)
+        .tcList()
         .overlay {
             switch OutboxModel.emptyState(bandsEmpty: sections.isEmpty && kept.isEmpty, anyReading: workHosts.contains { OutboxModel.stillReading(listed: $0.work.listed, listError: $0.work.listError, requestsRead: $0.work.requestsRead, open: TodayFeed.open($0)) }, anyFailed: !failed.isEmpty) {
             case .reading?: ProgressView()
-            case .nothingHeld?: ContentUnavailableView("Nothing Held", systemImage: WorkGlyph.outbox)
+            case .nothingHeld?: EmptyState("Nothing Held", icon: WorkGlyph.outboxIcon)
             case nil: EmptyView()
             }
         }
         .refreshable { for client in workHosts { await client.work.refreshOutbox() } }
         .navigationTitle(selecting.on ? OutboxScreen.selectTitle(selecting.selection.count) : "Outbox")
-        .shellTitleDisplay()
+        .tcTitle(selecting.on ? OutboxScreen.selectTitle(selecting.selection.count) : "Outbox")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 if selecting.on {
@@ -235,7 +235,6 @@ struct OutboxScreen: View {
                 all: selecting.on && !ticks.isEmpty ? (selecting.selection.allTicked(ticks) ? "Deselect All" : "Select All") : nil,
                 selectAll: { selecting.selection.toggleAll(ticks) }
             )
-            .listRowInsets(EdgeInsets())
         }
     }
 
@@ -269,7 +268,8 @@ enum OutboxPick {
 }
 
 /// The list's foot while he selects on a phone: Clear, and Send N…, which opens the summary sheet. On the open Duo
-/// the summary is the detail column itself, so there is no foot.
+/// the summary is the detail column itself, so there is no foot. Pinned over the list, so glass: Send N… the one
+/// primary, Clear plain glass.
 private struct SelectFoot: ViewModifier {
     let on: Bool
     let count: Int
@@ -280,22 +280,14 @@ private struct SelectFoot: ViewModifier {
         if on {
             content.tcBottomBar {
                 HStack(spacing: 8) {
-                    // A glass capsule of its own, as Send's: plain words over the scroll edge read over the row behind.
+                    // Glass of its own, as Send's: plain words over the scroll edge read over the row behind.
                     Button("Clear", action: clear)
-                        .font(.body)
-                        .padding(.horizontal, 10)
-                        .frame(minHeight: Layout.rowHeight)
-                        .buttonBorderShape(.capsule)
-                        .tcGlassButton()
+                        .tcButton(.floating(.plain))
                         .disabled(count == 0)
                         .accessibilityIdentifier("outbox-select-clear")
                     Spacer(minLength: 0)
                     Button("Send \(count)…", action: review)
-                        .font(.body.weight(.semibold))
-                        .padding(.horizontal, 10)
-                        .frame(minHeight: Layout.rowHeight)
-                        .buttonBorderShape(.capsule)
-                        .tcGlassButton(prominent: true)
+                        .tcButton(.floating(.primary))
                         .disabled(count == 0)
                         .accessibilityIdentifier("outbox-select-review")
                 }
@@ -319,18 +311,17 @@ private struct KeptRow: View {
         Button { navigator.open(.outboxItem(environmentId: row.environmentId, ref: row.ref)) } label: {
             let large = typeSize.isAccessibilitySize
             HStack(alignment: large ? .firstTextBaseline : .center, spacing: Layout.rowGap) {
-                Image(systemName: WorkGlyph.of(OutboxItem.Kind(rawValue: row.kind)))
-                    .font(.footnote)
+                Glyph(WorkGlyph.icon(OutboxItem.Kind(rawValue: row.kind)))
                     .foregroundStyle(.secondary)
                     .frame(width: Layout.glyphWidth + Layout.markWidth)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(row.act).textStep(.title).lineLimit(large ? 3 : 1)
                     if let about = row.about { Text(about).textStep(.meta).lineLimit(large ? 3 : 1) }
-                    if large { Text(HeldTime.of(row.at)).textStep(.stamp, tint: Color(.label)) }
+                    if large { Text(HeldTime.of(row.at)).textStep(.stamp) }
                 }
                 if !large {
                     Spacer(minLength: 8)
-                    Text(HeldTime.of(row.at)).textStep(.stamp, tint: Color(.label))
+                    Text(HeldTime.of(row.at)).textStep(.stamp)
                 }
             }
             .padding(.vertical, Layout.rowVertical)
@@ -338,7 +329,7 @@ private struct KeptRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.pressable)
-        .listRowInsets(Layout.rowInsets)
+        .tcRow()
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("outbox-row-kept")
     }
@@ -357,19 +348,18 @@ private struct AskedRow: View {
         let large = typeSize.isAccessibilitySize
         Button { OutboxRequestCenter.shared.open(environmentId: entry.environmentId, id: request.id) } label: {
             HStack(alignment: large ? .firstTextBaseline : .center, spacing: Layout.rowGap) {
-                Image(systemName: "checklist")
-                    .font(.footnote)
+                Glyph(.checklist)
                     .foregroundStyle(.secondary)
                     .frame(width: Layout.glyphWidth + Layout.markWidth)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(RequestSheetModel.askedHead(request)).textStep(.title).lineLimit(large ? 3 : 1)
                     if let thread { Text(thread).textStep(.meta).lineLimit(large ? 3 : 1) }
-                    if large { Text(HeldTime.of(request.createdAt)).textStep(.stamp, tint: Color(.label)) }
+                    if large { Text(HeldTime.of(request.createdAt)).textStep(.stamp) }
                 }
                 if !large {
                     Spacer(minLength: 8)
                     Text(HeldTime.of(request.createdAt))
-                        .textStep(.stamp, tint: Color(.label))
+                        .textStep(.stamp)
                 }
             }
             .padding(.vertical, Layout.rowVertical)
@@ -377,15 +367,15 @@ private struct AskedRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.pressable)
-        .listRowInsets(Layout.rowInsets)
+        .tcRow()
         .accessibilityElement(children: .combine)
         .accessibilityHint("Opens what the thread asked for")
         .accessibilityIdentifier("outbox-asked")
     }
 }
 
-/// One held item: the kind's glyph in the mark column (the destructive dot for a failed one), what it does, its
-/// target or its failure, and one trailing word (when it goes, when its event starts, Out of date, Changed, else
+/// One held item: the kind's glyph in the mark column (in the destructive ink for a failed one, the desktop's), what
+/// it does, its target or its failure, and one trailing word (when it goes, when its event starts, Out of date, Changed, else
 /// when it was held).
 private struct OutboxRow: View {
     @Environment(ShellNavigator.self) private var navigator
@@ -428,19 +418,18 @@ private struct OutboxRow: View {
             // a failed send's reason is read whole rather than cut to a few letters beside a stamp.
             let large = typeSize.isAccessibilitySize
             HStack(alignment: large ? .firstTextBaseline : .center, spacing: Layout.rowGap) {
-                // The mark column holds one mark: his tick while he selects, the destructive dot for a failed send,
-                // else the kind's glyph.
+                // The mark column holds one mark: his tick while he selects, else the kind's glyph, in the
+                // destructive ink for a failed send.
                 Group {
                     if case .open(let on)? = tick {
                         OutboxTick(on: on)
                     } else if failed {
-                        Circle()
-                            .fill(Tint.destructive)
-                            .frame(width: Layout.dotSize, height: Layout.dotSize)
+                        Glyph(WorkGlyph.icon(item.kind))
+                            .foregroundStyle(Tint.destructive)
+                            .accessibilityElement(children: .ignore)
                             .accessibilityLabel("Failed")
                     } else {
-                        Image(systemName: WorkGlyph.of(item.kind))
-                            .font(.footnote)
+                        Glyph(WorkGlyph.icon(item.kind))
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -468,23 +457,22 @@ private struct OutboxRow: View {
         .buttonStyle(.pressable)
         // While he selects, a row that takes no tick steps back.
         .opacity(tick == .closed ? 0.45 : 1)
-        .listRowInsets(Layout.rowInsets)
-        // The item the detail shows, beside the list on the open Duo.
+        // The row's tcRow: the item the detail shows wears the selected step, beside the list on the open Duo.
         .placeSelected(tick == nil && navigator.detailRoot.flatMap(OutboxPick.row) == entry.id)
         .rowInitProbe(work: entry.id)
         // Dragged onto a Work thread's box on the open Duo, the held act is its chip there.
         .modifier(ChipDragSource(chip: RowChips.held(item)))
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             if pressable, tick == nil {
-                Button("Discard", systemImage: "trash", role: .destructive, action: discard)
+                Button("Discard", icon: .trash, role: .destructive, action: discard)
                 sendButton
-                    .tint(.accentColor)
+                    .tcSwipe()
             }
         }
         .contextMenu {
             if pressable, tick == nil {
                 sendButton
-                Button("Discard", systemImage: "trash", role: .destructive, action: discard)
+                Button("Discard", icon: .trash, role: .destructive, action: discard)
             }
         }
         .accessibilityElement(children: .combine)
@@ -503,9 +491,9 @@ private struct OutboxRow: View {
         let title = OutboxModel.pressWord(item, fallback: "Send")
         return Group {
             if OutboxModel.sendsFromDetailOnly(item.kind) || item.state == .live {
-                Button("\(title)…", systemImage: OutboxModel.pressGlyph(item.kind)) { navigator.open(OutboxPick.route(entry)) }
+                Button("\(title)…", icon: Icon(named: OutboxModel.pressGlyph(item.kind))) { navigator.open(OutboxPick.route(entry)) }
             } else {
-                Button(title, systemImage: OutboxModel.pressGlyph(item.kind)) { Task { await OutboxPresses.shared.send(entry) } }
+                Button(title, icon: Icon(named: OutboxModel.pressGlyph(item.kind))) { Task { await OutboxPresses.shared.send(entry) } }
             }
         }
     }
@@ -515,21 +503,29 @@ private struct OutboxRow: View {
     private var words: (title: String, line: String?) { OutboxModel.rowWords(item) }
 }
 
-/// A section's head on the one gray step: a thread band's sector dot, its title, its job after it; or the section's
-/// own name (Asked in threads, Not sent, Starts soon, Scheduled). The dot is the only colour on it, and it carries no
-/// count: the rows are the count.
 extension OutboxRow {
-    /// The stamp step in `label`, as the Outbox's other stamps: tertiary measured 1.7:1 on white. A time that is a
-    /// deadline (Starts soon) is the one word in the title's weight.
+    /// The trailing word in the stamp step, muted. A time that is a deadline (an event's start, Starts soon) is the
+    /// one word in the foreground ink at medium weight, as the desktop draws it.
     fileprivate func stamp(_ side: (text: String, strong: Bool)?) -> some View {
-        Text(side?.text ?? HeldTime.of(item.createdAt))
-            .textStep(side?.strong == true ? .meta : .stamp, weight: side?.strong == true ? .semibold : .regular, tint: Color(.label))
+        let strong = side?.strong == true
+        return Text(side?.text ?? HeldTime.of(item.createdAt))
+            .textStep(strong ? .meta : .stamp, weight: strong ? .medium : .regular, tint: strong ? Ink.foreground : nil)
             .lineLimit(1)
     }
 }
 
+/// A section's heading, the desktop's: a thread band's sector dot, its title in medium foreground, its job muted
+/// after it; or the section's own name (Asked in threads, Not sent, Starts soon, Scheduled) in the heading step. The
+/// kit's `SectionHeader` recipe (24 pt above, 8 below, opaque on the column's ground so rows pass under it when it
+/// pins) with the dot it has no slot for. The dot is the only colour on it, and it carries no count: the rows are the
+/// count.
+
 private struct BandHeader: View {
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.columnGround) private var ground
+    /// The kit's heading space: 24 pt above, 8 below (`SectionHeader`).
+    private static let above: CGFloat = 24
+    private static let below: CGFloat = 8
     let title: String
     let job: String?
     let sector: String?
@@ -547,23 +543,28 @@ private struct BandHeader: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 if dot { SectorDot(sector: sector, size: 7) }
                 // Explicit inks, never the hierarchical steps: inside a list's section header those nest under the
-                // header's own dimming and measured 1.7:1 and 1.3:1 on the chrome fill in light. `label` keeps 18.8:1
-                // (light) and 17:1 (dark) on it. The title at semibold, the job after it at regular: the job gives way
-                // first when the width runs out.
-                Text(title)
-                    .textStep(.meta, weight: .semibold, tint: Color(.label))
-                    .lineLimit(large ? 3 : 1)
-                    .layoutPriority(1)
+                // header's own dimming. A thread's title in medium foreground, the job after it muted, as the desktop's
+                // band; a section's own name in the heading step. The job gives way first when the width runs out.
+                Group {
+                    if dot {
+                        Text(title).textStep(.meta, weight: .medium, tint: Ink.foreground)
+                    } else {
+                        Text(title).textStep(.heading)
+                    }
+                }
+                .lineLimit(large ? 3 : 1)
+                .layoutPriority(1)
                 if let job {
                     Text(job)
-                        .textStep(.meta, tint: Color(.label))
+                        .textStep(.meta, tint: Ink.muted)
                         .lineLimit(large ? 3 : 1)
                 }
             }
             if !large { Spacer(minLength: 0) }
             if let all {
                 Button(all, action: selectAll)
-                    .font(.footnote.weight(.semibold))
+                    .font(TextStep.meta.font.weight(.medium))
+                    .foregroundStyle(Ink.foreground)
                     .lineLimit(1)
                     .fixedSize()
                     .buttonStyle(.pressable)
@@ -572,10 +573,12 @@ private struct BandHeader: View {
                     .accessibilityIdentifier("outbox-select-all")
             }
         }
-        .padding(.vertical, large ? Layout.rowVertical : 0)
         .padding(.horizontal, Layout.textEdge)
-        .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
-        .background(Surface.chrome)
+        .padding(.top, Self.above)
+        .padding(.bottom, Self.below)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(ground == .sidebar ? Surface.sidebar : Surface.background)
+        .listRowInsets(EdgeInsets())
         .textCase(nil)
         .accessibilityElement(children: all == nil ? .combine : .contain)
         .accessibilityAddTraits(.isHeader)

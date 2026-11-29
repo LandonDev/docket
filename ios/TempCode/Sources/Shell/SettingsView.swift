@@ -26,11 +26,12 @@ enum Appearance: String, CaseIterable {
     }
 }
 
-/// Settings, from the Home navigation bar, as Apple's own Settings lays it
-/// out: the computers, Work, Away, notifications and the appearance, then
-/// Diagnostics with the app's version as its value. Inset grouped, one sentence
-/// of footer where a row needs explaining. The words are the Settings 2
-/// glossary's: a computer, never a host.
+/// Settings, from the Home navigation bar, in the desktop's Page anatomy: a
+/// row's title, one muted line under it where the row needs one, one control
+/// at its end; a heading over each group; hairlines between the rows from the
+/// text edge. The computers, Work and Away; Notifications; Appearance; About
+/// with Diagnostics, the app's version as its value. The words are the
+/// Settings 2 glossary's: a computer, never a host.
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
@@ -45,38 +46,32 @@ struct SettingsView: View {
     var body: some View {
         let clients = model.registry.ordered
         let push = model.registry.push
+        let summary = HostsSummary.text(clients)
         List {
             Section {
                 NavigationLink(value: Route.hosts) {
-                    // The computer's name wraps under the label at accessibility sizes instead of truncating.
-                    if typeSize.isAccessibilitySize {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Computers")
-                            HostsSummary(clients: clients)
-                        }
+                    // The computer's name wraps under the title at accessibility sizes instead of truncating; with no
+                    // computer the line under the title says how to add one. The link draws its own chevron.
+                    if typeSize.isAccessibilitySize || clients.isEmpty {
+                        PageRow("Computers", detail: clients.isEmpty ? "Sign this phone in to a computer to see its threads here." : summary, value: clients.isEmpty ? summary : nil)
                     } else {
-                        HStack(spacing: Layout.rowGap) {
-                            Text("Computers")
-                            Spacer(minLength: Layout.rowGap)
-                            HostsSummary(clients: clients)
-                        }
+                        PageRow("Computers", value: summary)
                     }
                 }
+                .monospacedDigit()
                 .accessibilityIdentifier("hosts-row")
-            } footer: {
-                if clients.isEmpty { Text("Sign this phone in to a computer to see its threads here.") }
-            }
+                .tcRow(.ruled)
 
-            // Work (milestone 46): each computer's switch, LifeOS, grants and tool rules. It holds its place, in the
-            // row's shape, until a computer has answered.
-            if !clients.isEmpty {
-                Section {
+                // Work (milestone 46): each computer's switch, LifeOS, grants and tool rules. It holds its place, in the
+                // row's shape, until a computer has answered.
+                if !clients.isEmpty {
                     switch WorkRowState.of(clients.map { (answered: $0.work.settings != nil, settled: Self.settled($0.status)) }) {
                     case .shown:
-                        NavigationLink(value: Route.workSettings) { Text("Work") }
+                        NavigationLink(value: Route.workSettings) { PageRow("Work") { EmptyView() } }
                             .accessibilityIdentifier("work-settings-row")
+                            .tcRow(.ruled)
                     case .waiting:
-                        SettingsPlaceholderRows(labels: ["Work"])
+                        SettingsPlaceholderRows(labels: ["Work"], look: .ruled)
                     case .hidden:
                         EmptyView()
                     }
@@ -86,73 +81,82 @@ struct SettingsView: View {
                         AwaySettingsScreen().sidebarButtonPage()
                     } label: {
                         let word = AwayWords.summary(clients.map(Self.awaySection))
-                        LabeledContent("Away") {
-                            Text(word ?? "Off")
-                                .redacted(reason: word == nil ? .placeholder : [])
-                                .accessibilityHidden(word == nil)
+                        PageRow("Away") {
+                            if let word {
+                                Text(word)
+                                    .textStep(.title, tint: Ink.muted)
+                                    .lineLimit(1)
+                            } else {
+                                Bones { Text("Off").textStep(.title) }
+                                    .fixedSize()
+                                    // The link's name stands alone while its value is out (the kit's `Bones(label: nil)` replaces this).
+                                    .accessibilityHidden(true)
+                            }
                         }
                     }
                     .accessibilityIdentifier("away-settings-row")
+                    .tcRow(.ruled)
                 }
             }
 
             Section {
-                // One row: the switch, with the registration's state beside it only when the switch cannot say it.
-                Toggle(isOn: pushBinding) {
-                    HStack(spacing: Layout.rowGap) {
-                        Text("Notifications")
-                        Spacer(minLength: Layout.rowGap)
-                        if let word = pushWord(push) {
-                            Text(word)
-                                .foregroundStyle(.secondary)
-                                .contentTransition(.opacity)
-                        }
-                    }
-                    .animation(Motion.crossFade, value: pushWord(push))
+                // One row: the switch, and under the title the registration's state when the switch cannot say it,
+                // then what the switch does or what stands in its way. Both are the row's line, so the switch's
+                // combined element reads them.
+                PageRow("Notify this phone", detail: [pushWord(push), pushDetail(push)].compactMap { $0 }.joined(separator: "\n")) {
+                    Toggle("Notify this phone", isOn: pushBinding)
+                        .labelsHidden()
+                        .accessibilityIdentifier("push-row")
                 }
-                .accessibilityIdentifier("push-row")
+                .animation(Motion.crossFade, value: pushWord(push))
+                .tcRow(.ruled)
                 if push.enabled, push.permission == .denied {
-                    Button("Allow in Settings") { openSystemSettings() }
-                }
-            } footer: {
-                Text(pushFooter(push))
-            }
-
-            Section {
-                Picker("Appearance", selection: $appearance) {
-                    ForEach(Appearance.allCases, id: \.self) { choice in
-                        Text(choice.label).tag(choice)
+                    Button { openSystemSettings() } label: {
+                        PageRow("Allow in Settings", chevron: true)
                     }
+                    .buttonStyle(.pressable)
+                    .tcRow(.ruled)
                 }
-                .pickerStyle(.inline)
-                .labelsHidden()
             } header: {
-                Text("Appearance")
-            } footer: {
-                Text("System follows the phone's setting.")
+                SectionHeader("Notifications")
             }
 
             Section {
-                // The app's version is the row's value, as Apple's About rows put it: the first thing to read off a
-                // screenshot when a computer says the app is too old, and clear of the tab bar (the council's round 1).
-                // The contract it speaks is on Diagnostics.
+                // A choice in a set: the tick at the end of the chosen row, as the desktop's Appearance page has it.
+                ForEach(Appearance.allCases, id: \.self) { choice in
+                    Button { appearance = choice } label: {
+                        PageRow(choice.label, checked: appearance == choice)
+                    }
+                    .buttonStyle(.pressable)
+                    .tcRow(.ruled)
+                }
+                SectionNote("System follows the phone's setting.")
+            } header: {
+                SectionHeader("Appearance")
+            }
+
+            Section {
+                // The app's version is the row's value: the first thing to read off a screenshot when a computer says
+                // the app is too old, and clear of the tab bar (the council's round 1). The contract it speaks is on
+                // Diagnostics.
                 NavigationLink {
                     DiagnosticsScreen().sidebarButtonPage()
                 } label: {
-                    LabeledContent("Diagnostics") {
-                        Text(AppVersion.line)
-                            .monospacedDigit()
-                    }
+                    PageRow("Diagnostics", value: AppVersion.line)
+                        .monospacedDigit()
                 }
                 .accessibilityIdentifier("diagnostics-row")
+                .tcRow(.ruled)
+            } header: {
+                SectionHeader("About")
             }
         }
-        .listStyle(.insetGrouped)
+        .tcList()
         .navigationTitle("Settings")
-        .navigationBarTitleDisplayMode(.inline)
+        .tcTitle("Settings")
         .navigationDestination(isPresented: $showsDiagnostics) { DiagnosticsScreen().sidebarButtonPage() }
         #if DEBUG
-        // The proof's `diagnostics` route (RootView): Settings opens straight onto Diagnostics and its Work Checks.
+        // The proof's `diagnostics` route: Settings opens straight onto Diagnostics and its Work Checks.
         .task { if ProcessInfo.processInfo.environment["TC_TEST_ROUTE"] == "diagnostics" { showsDiagnostics = true } }
         #endif
     }
@@ -189,8 +193,8 @@ struct SettingsView: View {
         return NotificationWords.beside(push.summary)
     }
 
-    /// One sentence under the row: what the switch does, or what stands in its way.
-    private func pushFooter(_ push: PushRegistrar) -> String {
+    /// The one muted line under the row: what the switch does, or what stands in its way.
+    private func pushDetail(_ push: PushRegistrar) -> String {
         guard push.enabled else { return "Approvals, questions, errors and finished work from every computer." }
         if push.permission == .denied { return "Notifications for Docket are turned off in the phone's Settings." }
         if let error = push.tokenError { return "The phone could not register for push: \(sentence(error))" }
@@ -225,9 +229,9 @@ struct AwaySettingsScreen: View {
                 AwayComputerSection(client: client, named: clients.count > 1, last: client.environment.id == clients.last?.environment.id)
             }
         }
-        .listStyle(.insetGrouped)
+        .tcList()
         .navigationTitle("Away")
-        .navigationBarTitleDisplayMode(.inline)
+        .tcTitle("Away")
         .accessibilityIdentifier("away-settings")
     }
 }
@@ -252,36 +256,36 @@ private struct AwayComputerSection: View {
             switch SettingsView.awaySection(client) {
             case .switches:
                 ForEach(switches) { item in
-                    Toggle(isOn: Binding(get: { item.on }, set: { on in Task { await flip(item.kind, on) } })) {
-                        Text(AwayWords.title(item.kind))
-                        if let tally = item.tally { Text(tally) }
+                    let title = AwayWords.title(item.kind)
+                    PageRow(title, detail: item.tally) {
+                        Toggle(title, isOn: Binding(get: { item.on }, set: { on in Task { await flip(item.kind, on) } }))
+                            .labelsHidden()
+                            .disabled(!work.may(.awaySet))
+                            .accessibilityIdentifier("away-settings-\(item.id)")
                     }
-                    .disabled(!work.may(.awaySet))
-                    .accessibilityIdentifier("away-settings-\(item.id)")
+                    .tcRow(.ruled)
                 }
             case .unreachable:
-                Text(ConnectionSentence.text(name: client.environment.name, status: client.status, now: .now))
-                    .textStep(.meta)
+                SectionNote(ConnectionSentence.text(name: client.environment.name, status: client.status, now: .now))
             case .unsupported:
-                Text("Away needs a newer Docket on \(nameInLine(client.environment.name)).")
-                    .textStep(.meta)
+                SectionNote("Away needs a newer Docket on \(nameInLine(client.environment.name)).")
             case .failed:
-                HStack(spacing: Layout.rowGap) {
+                HStack(spacing: Layout.pageRowGap) {
                     Text("\(nameAtStart(client.environment.name)) did not answer.")
                         .textStep(.meta, tint: Tint.destructiveText)
-                    Spacer(minLength: Layout.rowGap)
-                    // A grouped list keeps the system highlight: a plain button, no press scale.
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     Button("Retry") { Task { await work.readAway() } }
-                        .buttonStyle(.borderless)
+                        .tcButton(.secondary, size: .small)
                 }
+                .padding(.vertical, Layout.pageRowVertical)
+                .tcRow(.ruled)
             case .waiting:
-                SettingsPlaceholderRows(labels: [AwayWords.title(.code)], toggles: true)
+                SettingsPlaceholderRows(labels: [AwayWords.title(.code)], toggles: true, look: .ruled)
             }
-        } header: {
-            if named { Text(client.environment.name) }
-        } footer: {
             let lines = (SettingsView.awaySection(client).answered && !work.may(.awaySet) ? ["This phone may not change Away on \(nameInLine(client.environment.name))."] : []) + (last ? [AwayWords.footer] : [])
-            if !lines.isEmpty { Text(lines.joined(separator: "\n")) }
+            SectionNote(lines: lines)
+        } header: {
+            if named { SectionHeader(client.environment.name) }
         }
     }
 
@@ -292,16 +296,12 @@ private struct AwayComputerSection: View {
     }
 }
 
-/// The trailing half of the Computers row: the single computer's name, or
-/// the count. Each one's state is on the Computers list, said once there.
-private struct HostsSummary: View {
-    let clients: [EnvironmentClient]
-
-    var body: some View {
-        Text(clients.isEmpty ? "None" : clients.count == 1 ? clients[0].environment.name : "\(clients.count)")
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-            .monospacedDigit()
+/// The Computers row's value: the single computer's name, or the count.
+/// Each one's state is on the Computers list, said once there.
+enum HostsSummary {
+    @MainActor
+    static func text(_ clients: [EnvironmentClient]) -> String {
+        clients.isEmpty ? "None" : clients.count == 1 ? clients[0].environment.name : "\(clients.count)"
     }
 }
 

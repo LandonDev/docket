@@ -25,7 +25,9 @@ struct MacDevicesSection: View {
                 let ids = report.simulators.map(\.udid) + report.phones.map(\.udid)
                 if ids.isEmpty {
                     Text("No simulators")
-                        .foregroundStyle(.tertiary)
+                        .textStep(.title, tint: Ink.muted)
+                        .frame(minHeight: Layout.rowHeight)
+                        .tcRow(.ruled)
                 }
                 Group {
                     ForEach(report.simulators, id: \.udid) { sim in
@@ -38,18 +40,16 @@ struct MacDevicesSection: View {
                 .animation(painted ? Motion.rowAppear : nil, value: ids)
                 .onAppear { painted = true }
             } else if let error = state?.error {
-                Text(error)
-                    .textStep(.meta, tint: Tint.destructive)
+                SectionNote(error, tint: Tint.destructive)
             } else {
                 LookingRow()
             }
             RowErrorLine(message: $actionError)
-        } header: {
-            Text(host.local ? "Devices" : "Devices on \(host.name)")
-        } footer: {
             if let report = state?.report {
-                FooterText(lines: footer(report))
+                SectionNote(lines: footer(report))
             }
+        } header: {
+            SectionHeader(host.local ? "Devices" : "Devices on \(host.name)")
         }
     }
 
@@ -65,20 +65,21 @@ struct MacDevicesSection: View {
     private func simulatorRow(_ sim: Simulator, busy: Bool, canAct: Bool) -> some View {
         DeviceRow(name: sim.name, state: DeviceWords.simulatorState(sim), busy: busy, holder: sim.holder, route: route(for: sim.holder))
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                Button("Delete", systemImage: "trash") { deleting = sim }
+                Button("Delete", icon: .trash) { deleting = sim }
                     .tint(Tint.destructive)
                     .disabled(!canAct)
                 if sim.state == .booted {
-                    Button("Shut Down", systemImage: "power") { shutDown(sim) }
+                    Button("Shut Down", icon: .power) { shutDown(sim) }
+                        .tcSwipe()
                         .disabled(!canAct)
                 }
             }
             .contextMenu {
                 if sim.state == .booted {
-                    Button("Shut Down", systemImage: "power") { shutDown(sim) }
+                    Button("Shut Down", icon: .power) { shutDown(sim) }
                         .disabled(!canAct)
                 }
-                Button("Delete", systemImage: "trash", role: .destructive) { deleting = sim }
+                Button("Delete", icon: .trash, role: .destructive) { deleting = sim }
                     .disabled(!canAct)
             }
             // On the row it confirms: a header scrolls away and takes its alert with it.
@@ -92,18 +93,20 @@ struct MacDevicesSection: View {
                 Text(DeviceWords.deleteConfirm(sim).body)
             }
             .rowAppearTransition()
+            .tcRow(.ruled)
     }
 
     @ViewBuilder
     private func phoneRow(_ phone: Phone, canAct: Bool) -> some View {
         DeviceRow(name: phone.name, state: DeviceWords.phoneState(phone), busy: false, holder: phone.holder, route: route(for: phone.holder))
             .contextMenu {
-                Button("Open in Xcode", systemImage: "hammer") {
+                Button("Open in Xcode", icon: .hammer) {
                     act { try await $0.openXcode(mac: host.environmentId) }
                 }
                 .disabled(!canAct)
             }
             .rowAppearTransition()
+            .tcRow(.ruled)
     }
 
     /// The holder's thread, when its host is paired here (absent host: the answering one).
@@ -132,7 +135,7 @@ struct MacDevicesSection: View {
 
 /// A device: the dot (a spinner while an action is out for it), the name,
 /// under it what the device is doing in the meta step with what it is after
-/// it in tertiary, and who holds it trailing in the footnote's tertiary; a
+/// it, and who holds it trailing in the meta step; a
 /// row whose holder is reachable pushes that thread.
 struct DeviceRow: View {
     let name: String
@@ -171,7 +174,8 @@ struct DeviceRow: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, 6)
+        .frame(minHeight: Layout.rowHeight)
         // The line already is the spoken phrase; the combined element reads it once.
         .accessibilityElement(children: .combine)
     }
@@ -182,6 +186,7 @@ struct DeviceRow: View {
     private func facts(stacked: Bool) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(name)
+                .textStep(.title)
                 .lineLimit(stacked ? nil : 1)
             Text(state.spoken)
                 .textStep(.meta)
@@ -192,11 +197,10 @@ struct DeviceRow: View {
         .fixedSize(horizontal: !stacked, vertical: stacked)
     }
 
-    /// Secondary, not tertiary: the holder is a fact he reads, in both themes.
+    /// Muted, not faint: the holder is a fact he reads, in both themes.
     private var holderText: some View {
         Text(holder.map(DeviceWords.holder) ?? "")
-            .font(.footnote)
-            .foregroundStyle(.secondary)
+            .textStep(.meta)
             .fixedSize(horizontal: false, vertical: true)
     }
 }

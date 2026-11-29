@@ -16,13 +16,13 @@ struct NoticeRow: View {
                 if let review = notice.review {
                     ReviewCard(review: review, resolved: line.reviewResolved, client: client, sessionId: sessionId)
                 } else {
-                    NoticeLine(symbol: "checklist", lead: notice.message, wrap: true)
+                    NoticeLine(icon: .checklist, lead: notice.message, wrap: true)
                 }
             case .gate:
                 if let gate = notice.gate {
                     GateCard(gate: gate)
                 } else {
-                    NoticeLine(symbol: "checkmark.seal", lead: notice.message, wrap: true)
+                    NoticeLine(icon: .checkmarkSeal, lead: notice.message, wrap: true)
                 }
             case .batch:
                 BatchLine(message: notice.message)
@@ -34,10 +34,10 @@ struct NoticeRow: View {
                 // Decided, answered, allowed or skipped while the person was away: the message says which.
                 AwayLine(notice: notice)
             case .unknown:
-                NoticeLine(symbol: "info.circle", lead: notice.message, wrap: true)
+                NoticeLine(icon: .infoCircle, lead: notice.message, wrap: true)
             }
         } else {
-            NoticeLine(symbol: "info.circle", lead: line.text, wrap: true)
+            NoticeLine(icon: .infoCircle, lead: line.text, wrap: true)
         }
     }
 }
@@ -66,19 +66,18 @@ struct ReviewCard: View {
         let block = client.approveBlock
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: symbol)
-                    .transcriptFont(TranscriptType.line, weight: held ? .medium : .regular)
+                TranscriptGlyph(symbol)
                     .foregroundStyle(tint)
                     .frame(width: 16)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(ReviewText.lead(review, label: ModelName.short(review.model)))
                         .transcriptType(TranscriptType.prose, weight: .medium)
-                        .foregroundStyle(held ? Color.primary : Color.secondary)
+                        .foregroundStyle(held ? Ink.foreground : Ink.muted)
                     let detail = ReviewText.detail(review, resolved: resolved)
                     if !detail.isEmpty {
                         Text(detail)
                             .transcriptType(TranscriptType.line)
-                            .foregroundStyle(held ? Color.secondary : Color(.tertiaryLabel))
+                            .foregroundStyle(Ink.muted)
                             .lineLimit(2)
                     }
                 }
@@ -109,10 +108,9 @@ struct ReviewCard: View {
                         .foregroundStyle(.secondary)
                 } else {
                     Button { confirming = true } label: {
-                        Text(busy ? "Merging…" : "Merge anyway").frame(maxWidth: .infinity)
+                        Text(busy ? "Merging…" : "Merge anyway")
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.regular)
+                    .tcButton(.secondary, fill: true)
                     .disabled(busy || block != nil)
                     .confirmationDialog(ReviewText.confirmTitle(review), isPresented: $confirming, titleVisibility: .visible) {
                         Button("Merge anyway") { merge() }
@@ -135,11 +133,11 @@ struct ReviewCard: View {
         .accessibilityElement(children: .contain)
     }
 
-    private var symbol: String {
-        if held { return "exclamationmark.triangle" }
+    private var symbol: Icon {
+        if held { return .exclamationmarkTriangle }
         switch review.outcome {
-        case .pass, .skipped, .mergedAnyway, .held: return "checkmark"
-        case .timeout, .failed, .unknown: return "circle.dashed"
+        case .pass, .skipped, .mergedAnyway, .held: return .checkmark
+        case .timeout, .failed, .unknown: return .circleDashed
         }
     }
 
@@ -147,7 +145,7 @@ struct ReviewCard: View {
         if held { return Tint.destructive }
         switch review.outcome {
         case .pass, .skipped, .mergedAnyway, .held: return Tint.success
-        case .timeout, .failed, .unknown: return Color(.secondaryLabel)
+        case .timeout, .failed, .unknown: return Ink.muted
         }
     }
 
@@ -185,11 +183,11 @@ struct ReviewFindingRow: View {
             .foregroundStyle(.secondary)
             .padding(.horizontal, 4)
             .padding(.vertical, 1)
-            .background(Surface.fill, in: RoundedRectangle.inlineCorner)
+            .background(Surface.muted, in: RoundedRectangle.inlineCorner)
         if finding.verdict == .plausible {
             Text("plausible")
                 .transcriptType(TranscriptType.detail)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.secondary)
         }
     }
 
@@ -201,9 +199,8 @@ struct ReviewFindingRow: View {
 
     @ViewBuilder private var chevron: some View {
         if hasScenario {
-            Image(systemName: "chevron.right")
-                .transcriptFont(TranscriptType.detail, weight: .semibold)
-                .foregroundStyle(.tertiary)
+            TranscriptGlyph(.chevronRight, side: TranscriptStyle.mark)
+                .foregroundStyle(.secondary)
                 .rotationEffect(.degrees(open ? 90 : 0))
         }
     }
@@ -238,11 +235,11 @@ struct ReviewFindingRow: View {
                 }
             }
             .padding(.leading, 10)
-            .overlay(alignment: .leading) { Rectangle().fill(Surface.hairline).frame(width: 1 / scale) }
+            .overlay(alignment: .leading) { Rectangle().fill(Edge.border).frame(width: 1 / scale) }
             .frame(minHeight: TranscriptMetrics.line)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.pressable)
+        .buttonStyle(.pressableControl)
         .disabled(!hasScenario)
         .accessibilityLabel("\(ReviewText.location(finding)), \(finding.summary)")
         .accessibilityValue(hasScenario ? (open ? "Expanded" : "Collapsed") : "")
@@ -260,9 +257,9 @@ struct ReviewerChip: View {
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
-                .background(Surface.fill, in: Capsule())
+                .background(Surface.muted, in: Capsule())
         }
-        .buttonStyle(.pressable)
+        .buttonStyle(.pressableControl)
         .accessibilityLabel("Open the review thread")
     }
 }
@@ -278,18 +275,17 @@ private struct FoldLine: View {
             withAnimation(reduceMotion ? Motion.crossFade : (open ? Motion.collapse : Motion.expand)) { open.toggle() }
         } label: {
             HStack(spacing: 6) {
-                Image(systemName: "chevron.right")
-                    .transcriptFont(TranscriptType.detail, weight: .semibold)
-                    .foregroundStyle(.tertiary)
+                TranscriptGlyph(.chevronRight, side: TranscriptStyle.mark)
+                    .foregroundStyle(.secondary)
                     .rotationEffect(.degrees(open ? 90 : 0))
                 Text(label)
                     .transcriptType(TranscriptType.line)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
             }
             .frame(minHeight: TranscriptMetrics.line)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.pressable)
+        .buttonStyle(.pressableControl)
         .accessibilityValue(open ? "Expanded" : "Collapsed")
     }
 }
@@ -308,21 +304,20 @@ struct GateCard: View {
         let lines = GateText.lineCount(gate.log)
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: gate.ok ? "checkmark" : "exclamationmark.triangle")
-                    .transcriptFont(TranscriptType.line, weight: gate.ok ? .regular : .medium)
+                TranscriptGlyph(gate.ok ? .checkmark : .exclamationmarkTriangle)
                     .foregroundStyle(gate.ok ? Tint.success : Tint.destructive)
                     .frame(width: 16)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(GateText.lead(gate))
                         .transcriptType(TranscriptType.prose, weight: .medium)
-                        .foregroundStyle(gate.ok ? Color.secondary : Color.primary)
+                        .foregroundStyle(gate.ok ? Ink.muted : Ink.foreground)
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        MetaGlyph("arrow.triangle.branch", label: "Branch")
+                        TranscriptGlyph(.arrowTriangleBranch, side: TranscriptStyle.mark, label: "Branch")
                         Text(gate.branch)
-                            .foregroundStyle(gate.ok ? Color(.tertiaryLabel) : Color.secondary)
+                            .foregroundStyle(Ink.muted)
                         if let tail = GateText.tail(gate) {
                             Text(tail)
-                                .foregroundStyle(gate.ok ? Color(.tertiaryLabel) : Tint.destructive)
+                                .foregroundStyle(gate.ok ? Ink.muted : Tint.destructive)
                                 .padding(.leading, 4)
                         }
                     }
@@ -343,7 +338,7 @@ struct GateCard: View {
                             .fixedSize(horizontal: true, vertical: false)
                     }
                     .padding(.leading, 10)
-                    .overlay(alignment: .leading) { Rectangle().fill(Surface.hairline).frame(width: 1 / scale) }
+                    .overlay(alignment: .leading) { Rectangle().fill(Edge.border).frame(width: 1 / scale) }
                     .transition(.asymmetric(insertion: .opacity.animation(Motion.expandContent), removal: .opacity.animation(Motion.collapse)))
                 }
             }
@@ -363,11 +358,11 @@ struct BatchLine: View {
 
     var body: some View {
         if let merged = message.firstMatch(of: /^Merged by the batch: (.*)$/.dotMatchesNewlines()) {
-            NoticeLine(symbol: "arrow.triangle.merge", lead: "Merged by the batch", details: [String(merged.1)], inTable: inTable)
+            NoticeLine(icon: .arrowTriangleMerge, lead: "Merged by the batch", details: [String(merged.1)], inTable: inTable)
         } else if let done = message.firstMatch(of: /^Batch done: (.*)$/.dotMatchesNewlines()) {
             NoticeLine(lead: "Batch done", details: [String(done.1)], inTable: inTable) { StepStateMark(state: .done) }
         } else {
-            NoticeLine(symbol: "arrow.triangle.merge", lead: message, wrap: true, inTable: inTable)
+            NoticeLine(icon: .arrowTriangleMerge, lead: message, wrap: true, inTable: inTable)
         }
     }
 }
@@ -377,7 +372,7 @@ struct AccountGoneLine: View {
     let message: String
 
     var body: some View {
-        NoticeLine(symbol: "person.2", lead: message, wrap: true)
+        NoticeLine(icon: .person2, lead: message, wrap: true)
     }
 }
 
@@ -409,7 +404,7 @@ struct PlanHandoffRow: View {
         }
         if let build {
             NavigationLink(value: ThreadScreenRoute(sessionId: build.id)) { row }
-                .buttonStyle(.pressable)
+                .buttonStyle(.pressableControl)
         } else {
             row
         }

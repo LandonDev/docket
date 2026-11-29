@@ -59,6 +59,8 @@ struct InboxScreen: View {
         return NavigationSplitView(columnVisibility: .constant(.all)) {
             InboxView(path: $path, split: true)
                 .navigationSplitViewColumnWidth(min: 320, ideal: 360, max: 420)
+                // The list stands beside the item: the sidebar's ground, where its open row keeps the selected step.
+                .environment(\.columnGround, .sidebar)
         } detail: {
             NavigationStack(path: Binding(
                 get: { columns.detail },
@@ -68,7 +70,7 @@ struct InboxScreen: View {
                     if let selected = columns.selected {
                         destination(selected)
                     } else {
-                        ContentUnavailableView("Select an item", systemImage: "tray")
+                        EmptyState("Select an item", icon: .tray)
                     }
                 }
                 .navigationDestination(for: InboxRoute.self) { destination($0) }

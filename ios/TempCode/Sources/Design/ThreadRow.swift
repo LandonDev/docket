@@ -4,7 +4,7 @@ import TempCodeContract
 
 /// The one row shape every list shares: 44 pt minimum, the status dot or
 /// spinner, the tinted type glyph at the title's weight, the title
-/// (semibold while unseen) with one muted word after it when the thread is
+/// (medium while unseen) with one muted word after it when the thread is
 /// a master, a dim line with the model and the tasks or activity (or the
 /// host's verdict in destructive when the thread failed) that cross-fades
 /// without changing height, the time trailing in tabular digits that roll.
@@ -27,8 +27,8 @@ struct ThreadRow<Accessory: View>: View {
         self.accessory = accessory()
     }
 
-    /// The weight of the title, and of every glyph beside it.
-    private var weight: Font.Weight { row.emphasized ? .semibold : .regular }
+    /// The weight of the title, and of every glyph beside it: medium while unseen.
+    private var weight: Font.Weight { row.emphasized ? .medium : .regular }
 
     var body: some View {
         HStack(alignment: .center, spacing: gap) {
@@ -56,9 +56,8 @@ struct ThreadRow<Accessory: View>: View {
             HStack(spacing: 6) {
                 accessory
                 if row.pinned {
-                    Image(systemName: "pin.fill")
-                        .font(.caption2.weight(weight))
-                        .foregroundStyle(.tertiary)
+                    Glyph(.pin, size: .small)
+                        .foregroundStyle(Ink.muted)
                         .accessibilityLabel("Pinned")
                 }
                 ThreadRowTime(row: row)
@@ -79,10 +78,10 @@ extension ThreadRow where Accessory == EmptyView {
     }
 }
 
-/// The model in the quiet step, then the tasks or activity in secondary (a
-/// watching row's word medium before its detail), or
-/// the host's verdict on a failed turn in destructive: two texts told apart
-/// by their color and an 8 pt gap, never joined with a dot. The variable
+/// The model, then the tasks or activity (a watching row's word medium
+/// before its detail), or the host's verdict on a failed turn in
+/// destructive: two texts in muted (each is a fact) told apart by an 8 pt
+/// gap, never joined with a dot. The variable
 /// half cross-fades when it changes (2 pt of blur) and the line never
 /// changes height, so rows in one list share one.
 struct ThreadRowSecondLine: View {
@@ -92,7 +91,7 @@ struct ThreadRowSecondLine: View {
     var body: some View {
         HStack(spacing: 8) {
             Text(model)
-                .textStep(.meta, tint: Color(.tertiaryLabel))
+                .textStep(.meta)
                 .lineLimit(1)
                 .layoutPriority(1)
             switch line {

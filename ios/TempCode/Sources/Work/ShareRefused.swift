@@ -85,9 +85,8 @@ struct ShareRefusedSection: View {
             Section {
                 ForEach(items) { item in
                     HStack(spacing: Layout.rowGap + 2) {
-                        Image(systemName: "arrow.up.doc")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                        Glyph(.arrowUpDoc)
+                            .foregroundStyle(Ink.muted)
                             .frame(width: mark, height: mark)
                             .accessibilityHidden(true)
                         ShareRefusedRow(item: item, trying: refused.trying.contains(item.id), retry: { Task { await refused.retry(item, client: client) } }, discard: { refused.discard(item) })
@@ -95,12 +94,12 @@ struct ShareRefusedSection: View {
                     .padding(.vertical, Layout.rowVertical)
                     .frame(minHeight: Layout.rowHeight)
                     .swipeActions(edge: .trailing) {
-                        Button("Discard", systemImage: "trash", role: .destructive) { refused.discard(item) }
+                        Button("Discard", icon: .trash, role: .destructive) { refused.discard(item) }
                     }
-                    .listRowInsets(Layout.rowInsets)
+                    .tcRow()
                 }
             } header: {
-                Text("Not saved").textStep(.meta, weight: .semibold)
+                SectionHeader("Not saved")
             }
         }
     }

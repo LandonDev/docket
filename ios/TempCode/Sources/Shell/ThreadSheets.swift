@@ -4,10 +4,11 @@ import TempCodeContract
 
 // The sheets that make or name a thread: Start a build from a plan, New
 // thread from a workspace or a project, Rename. Each is the system sheet
-// at medium and large, 16 pt corners, Cancel on the left and the one
-// confirming verb on the right, off until the form is valid. The type is a
-// grouped list with the type's glyph and the desktop's one-line hint; the
-// model and reasoning rows open the host's catalog (ComposerStyles.swift).
+// at medium and large, 16 pt corners, on the popover ground (`tcSheet`),
+// Cancel on the left and the one confirming verb on the right, off until the
+// form is valid. Each form is a plain list (`tcList`) of bare rows; the type
+// is an inline picker with the type's glyph and the desktop's one-line hint;
+// the model and reasoning rows open the host's catalog (ComposerStyles.swift).
 
 /// The model row and the reasoning row of a sheet, over the catalog: each
 /// a native-looking value row whose menu is the same one the composer's
@@ -58,7 +59,7 @@ struct ModelReasoningRows: View {
 }
 
 /// A row's value as the system draws a menu picker's: the value in
-/// secondary, the up-down chevron in the tertiary step beside it.
+/// muted, the up-down chevron beside it in the faint ink (it may be missed).
 private struct ValueChevron: View {
     let text: String
 
@@ -67,8 +68,7 @@ private struct ValueChevron: View {
             Text(text)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
-            Image(systemName: "chevron.up.chevron.down")
-                .font(.caption2.weight(.medium))
+            Glyph(.chevronUpChevronDown, size: .small)
                 .foregroundStyle(.tertiary)
         }
         .contentShape(Rectangle())
@@ -92,35 +92,29 @@ extension PermissionPolicy {
     }
 }
 
-/// One thread type as a row of the grouped list: the glyph tinted and
-/// stroked to the label's weight, the label, the desktop's hint. The list
-/// draws the check.
+/// One thread type as a row of the list: the glyph tinted, the label in the
+/// row's step, the desktop's hint muted under it. The list draws the check.
 struct ThreadTypeRow: View {
     let type: ThreadType
 
     var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: type.symbol)
-                .font(.body.weight(.regular))
-                .foregroundStyle(type.tint)
-                .frame(width: 24)
+        HStack(spacing: Layout.rowGap) {
+            TypeGlyph(type: type)
             VStack(alignment: .leading, spacing: 2) {
                 Text(type.label)
-                    .font(.body)
-                    .foregroundStyle(.primary)
+                    .textStep(.title)
                 Text(type.hint)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .textStep(.meta)
                     .lineLimit(2)
             }
             Spacer(minLength: 0)
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, Layout.rowVertical)
         .accessibilityElement(children: .combine)
     }
 }
 
-/// The type list: a grouped section of ThreadTypeRows with the system's
+/// The type list: a section of ThreadTypeRows with the system's
 /// check on the chosen one (an inline picker, so the rows highlight and
 /// read as a list and not as buttons).
 private struct ThreadTypeList: View {
@@ -131,11 +125,14 @@ private struct ThreadTypeList: View {
         Section {
             Picker("Type", selection: $type) {
                 ForEach(types, id: \.rawValue) { candidate in
-                    ThreadTypeRow(type: candidate).tag(candidate)
+                    ThreadTypeRow(type: candidate)
+                        .tag(candidate)
+                        .tcRow()
                 }
             }
             .pickerStyle(.inline)
             .labelsHidden()
+            .tcRow()
         }
     }
 }
@@ -180,16 +177,18 @@ struct StartBuildSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            List {
                 ThreadTypeList(types: [.implementation, .orchestration], type: $type)
                 Section {
                     ModelReasoningRows(client: client, choice: choice)
+                        .tcRow(.ruled)
                 } footer: {
                     SheetFooter(error: error, hint: nil)
                 }
             }
+            .tcList()
             .navigationTitle("Start building")
-            .navigationBarTitleDisplayMode(.inline)
+            .tcTitle("Start building")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
@@ -273,7 +272,7 @@ struct NewThreadSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            List {
                 ThreadTypeList(types: Self.types, type: $type)
                 Section {
                     Picker("Project", selection: $projectId) {
@@ -283,7 +282,9 @@ struct NewThreadSheet: View {
                         }
                     }
                     .pickerStyle(.menu)
+                    .tcRow(.ruled)
                     ModelReasoningRows(client: client, choice: choice)
+                        .tcRow(.ruled)
                     if client.environment.allows(.approve) {
                         Picker("Permission mode", selection: $permission) {
                             ForEach(PermissionPolicy.choices, id: \.rawValue) { policy in
@@ -291,6 +292,7 @@ struct NewThreadSheet: View {
                             }
                         }
                         .pickerStyle(.menu)
+                        .tcRow(.ruled)
                     }
                 } footer: {
                     SheetFooter(error: error, hint: nil)
@@ -299,14 +301,19 @@ struct NewThreadSheet: View {
                     // The desktop draft row's name, in step: empty leaves the host to name it.
                     TextField("Name this thread", text: $title)
                         .onChange(of: title) { if title.count > Self.titleMax { title = String(title.prefix(Self.titleMax)) } }
+                        .tcField()
+                        .tcRow()
                     if prefilled {
                         TextField("First message", text: $message, axis: .vertical)
                             .lineLimit(1...4)
+                            .tcField()
+                            .tcRow()
                     }
                 }
             }
+            .tcList()
             .navigationTitle("New thread")
-            .navigationBarTitleDisplayMode(.inline)
+            .tcTitle("New thread")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
@@ -369,19 +376,22 @@ struct RenameSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            List {
                 Section {
                     TextField("Title", text: $title)
                         .focused($focused)
                         .submitLabel(.done)
                         .onSubmit { if valid { Task { await save() } } }
                         .onChange(of: title) { error = nil }
+                        .tcField()
+                        .tcRow()
                 } footer: {
                     SheetFooter(error: error, hint: client.operateBlock.map { $0.text(now: Date().timeIntervalSince1970 * 1000) })
                 }
             }
+            .tcList()
             .navigationTitle("Rename")
-            .navigationBarTitleDisplayMode(.inline)
+            .tcTitle("Rename")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }

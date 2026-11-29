@@ -25,23 +25,20 @@ struct HouseRulesScreen: View {
             if let page, let client {
                 list(page, client: client)
             } else if let error {
-                ContentUnavailableView {
-                    Label("Can’t Read House Rules", systemImage: "exclamationmark.triangle")
-                } description: {
-                    Text(error)
-                } actions: {
+                EmptyState("Can’t Read House Rules", icon: .exclamationmarkTriangle, detail: error) {
                     Button("Try Again") { self.error = nil; Task { await load() } }
+                        .tcButton(.secondary, size: .small)
                 }
             } else {
                 ProgressView()
             }
         }
         .navigationTitle("House Rules")
-        .navigationBarTitleDisplayMode(.inline)
+        .tcTitle("House Rules")
         .toolbar {
             if canWrite, page != nil {
                 ToolbarItem(placement: .primaryAction) {
-                    Button("Add Rule", systemImage: "plus") { editing = RuleEdit(rule: nil, proposal: nil) }
+                    Button("Add Rule", icon: .plus) { editing = RuleEdit(rule: nil, proposal: nil) }
                         .accessibilityIdentifier("rules-add")
                 }
                 if page?.rules.isEmpty == false {
@@ -61,18 +58,25 @@ struct HouseRulesScreen: View {
         return List {
             if let voice {
                 Section {
-                    Toggle("Write in My Voice", isOn: Binding(get: { voice }, set: { on in Task { await setVoice(on, client: client) } }))
-                        .disabled(!client.work.may(.workspaceSet))
-                        .accessibilityIdentifier("rules-voice")
+                    // The system's labelled switch: one name for VoiceOver, the whole row its hit area.
+                    Toggle(isOn: Binding(get: { voice }, set: { on in Task { await setVoice(on, client: client) } })) {
+                        Text("Write in My Voice").textStep(.title)
+                    }
+                    .disabled(!client.work.may(.workspaceSet))
+                    .accessibilityIdentifier("rules-voice")
+                    .tcRow(.ruled)
                 }
             }
             if !proposals.isEmpty {
-                Section("Proposed") {
+                Section {
                     ForEach(proposals, id: \.id) { proposal in
                         ProposalRow(proposal: proposal, canWrite: canWrite,
                                     add: { editing = RuleEdit(rule: nil, proposal: proposal) },
                                     decide: { to in Task { await decide(proposal, to: to, client: client) } })
+                            .tcRow(.ruled)
                     }
+                } header: {
+                    SectionHeader("Proposed")
                 }
             }
             Section {
@@ -80,8 +84,7 @@ struct HouseRulesScreen: View {
                     Toggle(isOn: Binding(get: { rule.on }, set: { on in Task { await run(client) { try await client.work.editRule(rule.id, on: on) } } })) {
                         Button { editing = RuleEdit(rule: rule, proposal: nil) } label: {
                             Text(rule.text)
-                                .font(.body)
-                                .foregroundStyle(rule.on ? .primary : .secondary)
+                                .textStep(.title, tint: rule.on ? nil : Ink.muted)
                                 .multilineTextAlignment(.leading)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -89,6 +92,8 @@ struct HouseRulesScreen: View {
                         .disabled(!canWrite)
                     }
                     .disabled(!canWrite)
+                    .padding(.vertical, Layout.rowVertical)
+                    .tcRow(.ruled)
                 }
                 .onDelete(perform: canWrite ? { offsets in
                     let ids = offsets.map { page.rules[$0].id }
@@ -101,12 +106,12 @@ struct HouseRulesScreen: View {
                     Task { await run(client) { try await client.work.orderRules(workspaceId, ids: ids) } }
                 } : nil)
             } header: {
-                if !proposals.isEmpty { Text("Rules") }
+                if !proposals.isEmpty { SectionHeader("Rules") }
             } footer: {
-                if page.rules.isEmpty { Text("No house rules yet.") }
+                if page.rules.isEmpty { Text("No house rules yet.").textStep(.meta) }
             }
         }
-        .listStyle(.insetGrouped)
+        .tcList()
     }
 
     private func load() async {
@@ -168,16 +173,15 @@ private struct ProposalRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(proposal.text)
-                .font(.body)
+                .textStep(.title)
                 .fixedSize(horizontal: false, vertical: true)
             Button {
                 withAnimation(reduceMotion ? Motion.crossFade : Motion.expand) { open.toggle() }
             } label: {
                 HStack(spacing: 4) {
                     Text(proposal.edits.count == 1 ? "From 1 edit" : "From \(proposal.edits.count) edits")
-                    Image(systemName: "chevron.right")
+                    Glyph(.chevronRight, size: .small)
                         .rotationEffect(.degrees(open ? 90 : 0))
-                        .imageScale(.small)
                 }
                 .textStep(.meta)
                 // The words keep their size; the hit area reaches 44 pt, as a row's text action does.
@@ -203,7 +207,7 @@ private struct ProposalRow: View {
                 }
             }
             if canWrite {
-                // Pills, not glass: a row is content, and glass never sits on a row.
+                // Solid chips, not glass: a row is content, and glass never sits on a row. Dismiss is plain words.
                 HStack(spacing: 8) {
                     PillButton("Add Rule…", action: add)
                     if proposal.state == .open {
@@ -211,15 +215,11 @@ private struct ProposalRow: View {
                     }
                     Spacer(minLength: 0)
                     Button("Dismiss", role: .destructive) { decide(.dismissed) }
-                        .font(.footnote.weight(.medium))
-                        .foregroundStyle(.secondary)
-                        .frame(minHeight: Layout.rowHeight)
-                        .contentShape(Rectangle())
-                        .buttonStyle(.pressable)
+                        .tcButton(.ghost, size: .small)
                 }
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, Layout.rowVertical)
     }
 
     /// The edit as one paragraph: what he took out struck through, what he put in underlined.
@@ -246,17 +246,19 @@ private struct RuleEditSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            List {
                 Section {
                     TextField("Rule", text: $text, axis: .vertical)
                         .lineLimit(2...6)
+                        .workFieldRow()
                         .accessibilityIdentifier("rule-text")
                 } footer: {
-                    if let error { Text(error).foregroundStyle(Tint.destructiveText) } else if text.count >= 250 { Text("One line, at most 300 characters.") }
+                    if let error { Text(error).textStep(.meta, tint: Tint.destructiveText) } else if text.count >= 250 { Text("One line, at most 300 characters.").textStep(.meta) }
                 }
             }
+            .tcList()
             .navigationTitle(edit.rule == nil ? "Add Rule" : "Edit Rule")
-            .navigationBarTitleDisplayMode(.inline)
+            .tcTitle(edit.rule == nil ? "Add Rule" : "Edit Rule")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {

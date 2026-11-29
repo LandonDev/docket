@@ -190,13 +190,13 @@ struct ComposerBar: View {
         let _ = PerfCounters.bump(.composerBarBody)
         VStack(alignment: .leading, spacing: 6) {
             if let failure {
-                QuietLine(symbol: "exclamationmark.circle", text: failure, tint: Tint.destructiveText)
+                QuietLine(icon: .exclamationmarkCircle, text: failure, tint: Tint.destructiveText)
                     .transition(.opacity)
             } else if holding {
-                QuietLine(symbol: ComposerButton.symbol(.queue), text: ComposerIntent.queue.label)
+                QuietLine(icon: ComposerButton.icon(.queue), text: ComposerIntent.queue.label)
                     .transition(.opacity)
             } else if queuedNote {
-                QuietLine(symbol: ComposerButton.symbol(.queue), text: "Queued for the next turn")
+                QuietLine(icon: ComposerButton.icon(.queue), text: "Queued for the next turn")
                     .transition(.opacity)
             }
             if !uploads.isEmpty {
@@ -436,10 +436,11 @@ struct ComposerBar: View {
     }
 }
 
-/// The box's one button, the desktop's `SendButton`: a 28 pt circle on
-/// prominent glass (the accent; the label color for Pause), the glyph what
-/// a tap does, trading on the icon swap in the same frame so nothing moves
-/// around it. Off, it is plain glass with a quiet glyph. Mid-turn with
+/// The box's one button, the desktop's `SendButton`: a 28 pt solid `primary`
+/// circle with the glyph in `primaryInk` (inside the box's glass it is solid,
+/// never glass on glass), the glyph what a tap does, trading on the icon swap
+/// in the same frame so nothing moves around it. Off, it is the `muted` step
+/// with a muted glyph. Mid-turn with
 /// text a press held past the system's long press turns the steer into a
 /// queue: the queue glyph shows until release, and release queues; a
 /// finger that slides away lets go of both. Its touch reaches 44 pt.
@@ -462,24 +463,18 @@ struct ComposerButton: View {
     private var outset: CGFloat { ComposerMetrics.hitOutset(side) }
 
     /// The glyph for an intent: the desktop's arrow, corner, list-plus and pause.
-    static func symbol(_ intent: ComposerIntent) -> String {
+    static func icon(_ intent: ComposerIntent) -> Icon {
         switch intent {
-        case .send: "arrow.up"
-        case .steer: "arrow.turn.down.right"
-        case .queue: "text.badge.plus"
-        case .pause: "pause.fill"
+        case .send: .arrowUp
+        case .steer: .arrowTurnDownRight
+        case .queue: .textBadgePlus
+        case .pause: .pauseFill
         }
     }
 
-    private var tint: Color? {
-        guard enabled else { return nil }
-        return intent == .pause ? Color(.label) : Color.accentColor
-    }
+    private var fill: Color { enabled ? Tint.primary : Surface.muted }
 
-    private var glyphColor: Color {
-        guard enabled else { return Color(.tertiaryLabel) }
-        return intent == .pause ? Color(.systemBackground) : Tint.onAccent
-    }
+    private var glyphColor: Color { enabled ? Tint.primaryInk : Ink.muted }
 
     var body: some View {
         ZStack {
@@ -488,8 +483,7 @@ struct ComposerButton: View {
                     .controlSize(.small)
                     .transition(Motion.iconSwap(reduced: reduced))
             } else {
-                Image(systemName: Self.symbol(intent))
-                    .font(.subheadline.weight(.semibold))
+                Glyph(Self.icon(intent))
                     .dynamicTypeSize(...ComposerMetrics.glyphCap)
                     .foregroundStyle(glyphColor)
                     .id(intent)
@@ -497,7 +491,7 @@ struct ComposerButton: View {
             }
         }
         .frame(width: side, height: side)
-        .tcGlass(in: Circle(), tint: tint)
+        .background(fill, in: Circle())
         .animation(reduced ? Motion.iconFade : Motion.iconSwap, value: intent)
         .animation(reduced ? Motion.iconFade : Motion.iconSwap, value: busy)
         .animation(Motion.crossFade, value: enabled)
@@ -586,10 +580,9 @@ struct ComposerBox<Trailing: View>: View {
         HStack(alignment: .bottom, spacing: ComposerMetrics.gap) {
             if canAttach {
                 Button(action: onAttach) {
-                    Image(systemName: "plus")
-                        .font(.body.weight(.medium))
+                    Glyph(.plus)
                         .dynamicTypeSize(...ComposerMetrics.glyphCap)
-                        .foregroundStyle(attachEnabled ? Color.primary : Color(.tertiaryLabel))
+                        .foregroundStyle(attachEnabled ? Ink.muted : Ink.faint)
                         .frame(width: side, height: side)
                         .padding(ComposerMetrics.hitOutset(side))
                         .contentShape(Rectangle())
@@ -605,7 +598,7 @@ struct ComposerBox<Trailing: View>: View {
                     // The reason whole, wrapping at any text size: a field's prompt is cut to one line.
                     Text(blocked)
                         .transcriptType(TranscriptType.prose)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else {

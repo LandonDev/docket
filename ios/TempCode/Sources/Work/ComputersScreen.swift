@@ -72,11 +72,10 @@ struct ComputersScreen: View {
                 Section {} footer: {
                     Text("Not connected to \(WorkSearch.nameInLine(ComputersState.names(away))).")
                         .textStep(.meta)
-                        .foregroundStyle(.secondary)
                 }
             }
         }
-        .listStyle(.insetGrouped)
+        .tcList()
         .overlay {
             if tiles.isEmpty, machines.isEmpty {
                 // A failed read is its row above, a first read waits, hosts all away are named, and an idle list names
@@ -87,16 +86,15 @@ struct ComputersScreen: View {
                 case .reading:
                     ProgressView()
                 case .away(let names):
-                    ContentUnavailableView("Not Connected to \(WorkSearch.nameInLine(ComputersState.names(names)))", systemImage: ComputersGlyph.row)
+                    EmptyState("Not Connected to \(WorkSearch.nameInLine(ComputersState.names(names)))", icon: Icon(named: ComputersGlyph.row))
                 case .idle(let away):
-                    ContentUnavailableView("No Computer in Use", systemImage: ComputersGlyph.row,
-                                           description: away.isEmpty ? nil : Text("Not connected to \(WorkSearch.nameInLine(ComputersState.names(away)))."))
+                    EmptyState("No Computer in Use", icon: Icon(named: ComputersGlyph.row),
+                               detail: away.isEmpty ? nil : "Not connected to \(WorkSearch.nameInLine(ComputersState.names(away))).")
                 }
             }
         }
         .navigationTitle("Computers")
-        // The pose's title, as the places beside it in the Work list's foot (Review, the Digest, Connections).
-        .shellTitleDisplay()
+        .tcTitle("Computers")
         .accessibilityIdentifier("computers")
         #if DEBUG
         .onChange(of: tiles.count, initial: true) { _, count in LayoutProbe.note("computerTiles", "\(count)") }
@@ -117,7 +115,7 @@ private struct WinvmRow: View {
         HStack(spacing: Layout.rowGap) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Windows VM").textStep(.title, weight: .medium)
-                Text(WinvmWords.line(state)).textStep(.meta).foregroundStyle(.secondary).lineLimit(2)
+                Text(WinvmWords.line(state)).textStep(.meta).lineLimit(2)
                 if let error = error ?? state.error {
                     Text(error).textStep(.meta, tint: Tint.destructiveText).lineLimit(3)
                 }
@@ -127,12 +125,13 @@ private struct WinvmRow: View {
                 ProgressView()
             } else if let press = WinvmWords.press(state), client.work.may(press == .wake ? .winvmWake : .winvmSleep) {
                 Button(press == .wake ? "Wake" : "Sleep") { Task { await run(press) } }
-                    .buttonStyle(.bordered)
-                    .buttonBorderShape(.capsule)
+                    .tcButton(.secondary, size: .small)
                     .accessibilityIdentifier("winvm-\(press == .wake ? "wake" : "sleep")")
             }
         }
+        .padding(.vertical, Layout.rowVertical)
         .frame(minHeight: Layout.rowHeight)
+        .tcRow()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("winvm-row")
     }
@@ -176,7 +175,8 @@ private struct ComputerTileView: View {
             .buttonStyle(.pressable)
             .accessibilityIdentifier("computer-tile-title")
         }
-        .listRowInsets(EdgeInsets(top: 12, leading: Layout.textEdge, bottom: 12, trailing: Layout.textEdge))
+        .padding(.vertical, 12)
+        .tcRow()
         .accessibilityIdentifier("computer-tile")
     }
 

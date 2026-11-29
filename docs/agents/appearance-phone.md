@@ -1,83 +1,69 @@
 # The phone in light: what was checked, and what is left
 
-The phone was checked in light, not redesigned (the plan of 2026-11-19).
+The phone was checked in light on 2026-11-19, before it took the desktop's
+look.
 A helper on the Mac ran the simulator proof's shell, threads and work sets
 headless on an iPhone 17 Pro (iOS 27.0) and read the 66 light shots; ratios
 are measured from the PNGs. Work screens 30 to 46 were read from a sheet of
 thumbnails, not one by one: they showed only the patterns below, and a small
 item on one of them could have been missed. Floors: text 4.5:1, a glyph 3:1.
 
-## Fixed
+## Closed: the desktop's values
 
-Row 12. `Tint.warningText` and `Tint.destructiveText`
-(ios/TempCode/Sources/Design/Tokens.swift) were the system's
-increased-contrast orange and red in light, which measure 4.1:1 on
-`Surface.group`, under the 4.5:1 their own comment claimed. Light is now a
-step darker (`#b04a00`, `#c8102e`: 4.9:1 and 5.3:1 there). Dark keeps the
-system's. Parse-checked on the box; not built or shot again.
+Rows 1 to 19 were left for the owner. The build "The phone wears the
+desktop's look" answers them on his behalf: the phone takes the desktop's
+tokens in both themes (docs/IOS-DESIGN.md "Visual system", "Colour"), read
+from src/renderer/src/index.css by scripts/gen-ios-tokens.ts into
+Design/TokenValues.swift and held there by scripts/ios-token-parity.test.ts.
+The desktop's lib/tokenContrast.test.ts holds the same values to its
+contrast contract. What that does to each group of rows:
 
-The Outbox's band headers (w50; Work/OutboxScreen.swift `BandHeader`). The
-workspace name and the count used the hierarchical meta and stamp steps,
-which inside a list's section header nest under its dimming: 1.7:1 and
-1.3:1 on `Surface.chrome` in light. Both now draw in `Color(.label)` through
-`textStep`'s `tint`, keeping their two type steps (meta semibold, stamp):
-18.8:1 in light and 17:1 in dark on the chrome fill. `secondaryLabel` would
-measure only 3.3:1 there in light. The held detail's meta and stamps, the
-Home row's count and each Outbox row's time draw the same way; the rule is
-written once in docs/IOS-DESIGN.md "Work on the phone" ("Inks"). Rows 3 and 13
-(the stamp and meta steps everywhere else) stay the owner's call.
-Parse-checked on the box; not shot.
-
-Every other band title (`SectionHeader`, Design/SectionHeader.swift): Today's
-sections, Money's, the Work list's Jobs, Files', Connections', Review's and
-the comment sheets', and Home's, search's and the thread boards'. The same
-nesting drew Work's at about RGB 179,178,184 on the 243,242,248 band in light,
-about 1.9:1 (council 13, Opus 5.1, read from iw12's ax-01 and m5-04). Home's
-bands, outside a list, drew the meta step's own secondary, which was the owner's
-call under rows 3 and 13; the band title is one component, so it took the label
-ink there too. A `tint` on SectionHeader would give Work's lists alone the label
-ink if he wants Home's back. The
-title now draws in `Color(.label)` like the Outbox's, at its own step (meta
-semibold). A branch name beside it stays tertiary, as a stamp. Parse-checked
-on the box; not shot.
-
-## Settled: the desktop's values (the phone-look plan, F1)
-
-Rows 1 to 19 were left for the owner. The plan "The phone wears the desktop's
-look" settles them on his behalf: the phone takes the desktop's tokens in both
-themes, read from src/renderer/src/index.css by scripts/gen-ios-tokens.ts into
-Design/TokenValues.swift and held there by scripts/ios-token-parity.test.ts
-(docs/agents/ios-client.md). What that does to each group of rows:
-
-- **The label roles** (rows 1 to 7, 13, 15). The root sets the desktop's three
-  inks as SwiftUI's primary, secondary and tertiary styles, so `.secondary`
-  is `muted-foreground` (`#545860` light, 7.1:1 on white) and `.tertiary` is
-  `faint-foreground` (`#777a82`, 4.3:1 on white). `TextStep.meta` and
-  `TextStep.stamp` name `Ink.muted` outright, and a stamp is now `caption`
-  (12 pt) rather than `caption2` (11 pt). A `.tertiary` that carries a fact
-  still reads under 4.5:1 on white; the piece that owns its screen moves it to
-  muted. `Tint.quiet` is `Ink.muted`.
-- **A status word in a fill's colour** (rows 8 to 12, 14, 16, 18). The
-  desktop's status colours already read 4.5:1 on every ground in both themes
-  (lib/tokenContrast.test.ts), so `Tint.success`, `.warning`, `.info` and
-  `.destructive` are those tokens and the `*Text` tints are the same values.
-  A pass's dot (row 16) takes a wheel of the type and kind tints, which reach
-  3:1 as marks; amber and red stay for needed and failed.
+- **The label roles** (rows 1 to 7, 13, 15). The root sets the desktop's
+  three inks as SwiftUI's primary, secondary and tertiary styles, so
+  `.secondary` is `muted-foreground` (`#545860` light, 7.1:1 on white) and
+  `.tertiary` is `faint-foreground` (`#777a82`, 4.3:1 on white), kept for
+  what may be missed. The meta, heading and stamp steps name `Ink.muted`
+  outright, and a stamp is `caption` (12 pt), not `caption2`. Each surface
+  moved a `.tertiary` that carried a fact to muted. `Tint.quiet` is
+  `Ink.muted`.
+- **Headings** (rows 2, 4, 5, and the band titles once fixed by hand). No
+  list has a gray band now. `SectionHeader` is the desktop's heading:
+  `footnote` medium in `Ink.muted`, named outright, so a list's header no
+  longer dims it a step. No heading draws in `Color(.label)` any more.
+- **A status word in a fill's colour** (rows 8 to 12, 14, 18). `Tint.success`,
+  `.warning`, `.info` and `.destructive` are the desktop's tokens, which read
+  4.5:1 on every ground in both themes, and the `*Text` tints are the same
+  values. Discard (row 18) is destructive glass in the Outbox's bars and plain
+  `foreground` words in a transcript's held line.
+- **The pass dot** (row 16). The board draws no pass colour, as the
+  desktop's does not; "Pass 2" names the pass.
 - **Shared values** (rows 17, 19). The Purdue dot is the desktop's
   `--sector-purdue`. The accent asset is `primary` (near-black in light,
   near-white in dark), so alerts, menus and work-kit's ink are neutral; a
-  caret and a selection take `accent` (`#0d63d3` light).
+  caret and a selection take `accent` (`#0d63d3` light), a link `link`
+  (`#0a55b8`). Undo is plain `foreground` words; Post and Send write
+  `primaryInk` on `primary`.
 
-Rows 20 to 22 are in work-kit and wait for its `LifeLook` (the plan's S6).
+## Left
 
-One check in the work set failed that is not a colour: "Away went on and off
-from the phone (never on)". The slides check did not run (no python-pptx on
-the Mac).
+- **Rows 20 to 22**, in work-kit's LifeKitUI: a mail avatar's initials, the
+  mail sector menu, a task's open circle and its late date. The root's inks
+  and the neutral accent reach the kit's screens, so row 21's menu no longer
+  draws a secondary of blue. The avatar's `.secondary` on `.quaternary`, the
+  open circle's `.tertiary` and `Color.late` wait for `LifeLook`, the
+  kit's own look value (the plan's S6), which lands last with the work-kit
+  pin.
+- **Not measured again.** None of the new look's light shots has been read
+  for contrast; the ratios above are the tokens', not the screens'.
+- One check in the work set failed that is not a colour: "Away went on and
+  off from the phone (never on)". The slides check did not run (no
+  python-pptx on the Mac).
 
-## The findings
+## The findings, as read on 2026-11-19
 
-Paths are under ios/TempCode/Sources. "Smallest fix" is the helper's; each
-changes light only.
+Paths are under ios/TempCode/Sources, and the sources are as they stood
+then; many of those files have changed. "Smallest fix" is the helper's;
+each changes light only.
 
 | # | Shot | Element | Ink / ground | Ratio | Source (current) | Smallest fix |
 |---|---|---|---|---|---|---|

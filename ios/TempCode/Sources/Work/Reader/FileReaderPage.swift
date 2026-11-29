@@ -83,7 +83,8 @@ struct FileReaderPage: View {
             .padding(.top, immersive ? max(0, restingTop - proxy.safeAreaInsets.top) : 0)
             .onChange(of: proxy.safeAreaInsets.top, initial: true) { _, top in if !immersive { restingTop = top } }
         }
-            .background(Surface.chrome)
+            // The desktop's stage (`--stage`, the sidebar's ground) under the page, the slide, the picture.
+            .background(Surface.sidebar)
             // Its list read once as the page shows: pushes sent while the phone was away were lost, and a file the desktop
             // already had open was seated with no push, so a list held from before would read the item as gone.
             .task { await client.work.canvas.load(item.sessionId) }
@@ -96,8 +97,7 @@ struct FileReaderPage: View {
             .environment(\.readerTap, ReaderVerbs.immerses(item) ? { withAnimation(Motion.base) { immersive.toggle() } } : nil)
             .environment(\.readerImmersive, immersive)
             .navigationTitle(ReaderVerbs.title(of: live ?? item))
-            .navigationBarTitleDisplayMode(.inline)
-            .tcNavigationBar()
+            .tcTitle(ReaderVerbs.title(of: live ?? item))
             .toolbar(.hidden, for: .tabBar)
             .toolbar(immersive ? .hidden : .automatic, for: .navigationBar)
             .toolbar {
@@ -105,14 +105,14 @@ struct FileReaderPage: View {
                 // leading edge beside Ask and More), and a long one keeps its extension.
                 ToolbarItem(placement: .principal) {
                     Text(ReaderVerbs.title(of: live ?? item))
-                        .font(.headline)
+                        .textStep(.screen)
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .accessibilityAddTraits(.isHeader)
                 }
                 if askTarget != nil {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button("Ask", systemImage: "bubble.left") { ask() }
+                        Button("Ask", icon: .bubbleLeft) { ask() }
                             .accessibilityIdentifier("reader-ask")
                     }
                 }
@@ -124,7 +124,7 @@ struct FileReaderPage: View {
                             Menu {
                                 ReaderMoreRows(verbs: verbs, run: run)
                             } label: {
-                                Image(systemName: GlassMetrics.moreSymbol)
+                                Image(icon: GlassMetrics.moreIcon)
                             }
                             .accessibilityLabel("More")
                             .accessibilityIdentifier("item-more")

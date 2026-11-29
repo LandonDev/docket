@@ -123,10 +123,14 @@ targets:
     platform: iOS
     sources:
       - path: Activity
-      # The app's tokens and type glyphs, so the banner is the strip's.
+      # The app's tokens and type glyphs, so the banner is the strip's: the glyphs are the desktop's drawings
+      # (Icon, Glyph and the icon catalog, which an extension must hold in its own bundle).
       - path: Sources/Design/Tokens.swift
       - path: Sources/Design/TokenValues.swift
       - path: Sources/Design/Glyphs.swift
+      - path: Sources/Design/Glyph.swift
+      - path: Sources/Design/Icon.swift
+      - path: Sources/Icons.xcassets
     dependencies:
       # Tokens.swift reads the shared transcript type and lengths.
       - package: TempCodeClient
@@ -185,10 +189,23 @@ targets:
       - path: ShareExtension
       # The sheet, compiled into the app too, where its proofs open it.
       - path: Sources/Work/Share
-      # The app's tokens, its root look (inks, tint, spinner) and the sector dot.
+      # The app's tokens, its root look (inks, tint, spinner, the bar's title) and the sector dot, and the kit
+      # the sheet draws with: glyphs and the icon catalog, lists and rows, buttons, glass, empty states, bones.
+      # Never SheetShape.swift (its proof note is the app's): the sheet is the extension's own root.
       - path: Sources/Design/Tokens.swift
       - path: Sources/Design/TokenValues.swift
       - path: Sources/Design/RootLook.swift
+      - path: Sources/Design/Motion.swift
+      - path: Sources/Design/Icon.swift
+      - path: Sources/Design/Glyph.swift
+      - path: Sources/Design/Glyphs.swift
+      - path: Sources/Design/Lists.swift
+      - path: Sources/Design/Pressable.swift
+      - path: Sources/Design/Buttons.swift
+      - path: Sources/Design/Glass.swift
+      - path: Sources/Design/Controls.swift
+      - path: Sources/Design/Bones.swift
+      - path: Sources/Icons.xcassets
       - path: Sources/Work/WorkStyles.swift
     dependencies:
       - package: TempCodeClient

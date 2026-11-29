@@ -60,7 +60,7 @@ struct TurnLineRow: View {
         }
         .contextMenu {
             if !look.saying, !end.answer.isEmpty {
-                Button("Copy Answer", systemImage: "doc.on.doc") { UIPasteboard.general.string = end.answer }
+                Button("Copy Answer", icon: .docOnDoc) { UIPasteboard.general.string = end.answer }
             }
         }
     }
@@ -195,7 +195,7 @@ private final class MarkLoopView: UIView {
         super.init(frame: frame)
         isUserInteractionEnabled = false
         for (dot, loop) in zip(dots, Motion.markDots) {
-            dot.backgroundColor = .label
+            dot.backgroundColor = UIColor(token: TokenValues.foreground)
             dot.bounds.size = CGSize(width: Motion.markDot, height: Motion.markDot)
             dot.layer.cornerRadius = Motion.markDot / 2
             // At rest whenever nothing animates it.
@@ -292,7 +292,7 @@ private final class ShimmerBandView: UIView {
     required init?(coder: NSCoder) { return nil }
 
     private func tint() {
-        let ink = UIColor.label.resolvedColor(with: traitCollection)
+        let ink = UIColor(token: TokenValues.foreground).resolvedColor(with: traitCollection)
         let clear = ink.withAlphaComponent(0).cgColor
         band.colors = [clear, ink.cgColor, ink.cgColor, clear]
     }

@@ -3,8 +3,9 @@ import TempCodeClient
 import TempCodeContract
 
 /// A project on its workspace's screen, the desktop's project card
-/// (`ProjectCardView` in chrome/WorkspaceSessions.tsx): one container on the
-/// group fill, the name and its last-active time with the project's menu,
+/// (`ProjectCardView` in chrome/WorkspaceSessions.tsx): one group (`tcGroup`:
+/// the card with its hairline on a page, the group step with no edge on the
+/// sidebar), the name and its last-active time with the project's menu,
 /// the branch line, then the read-only lines of `ProjectCards.card` and the
 /// quiet count line. A line opens its thread; anywhere else opens the
 /// project. A long press holds the same menu as the ellipsis. The fill
@@ -20,6 +21,7 @@ struct ProjectCardView: View {
     /// A Work project's card has no branch line: it has no branch (milestone 8 of the projects plan).
     var showsBranch = true
     let newThread: (EnvironmentClient, WorkspaceMeta, ProjectMeta?) -> Void
+    @Environment(\.columnGround) private var ground
     @ScaledMetric(relativeTo: .caption) private var branchGap = CardMetrics.branchGap
     @ScaledMetric(relativeTo: .caption) private var linesGap = CardMetrics.linesGap
 
@@ -54,11 +56,12 @@ struct ProjectCardView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
             Button { navigator.openProject(card.id) } label: { Color.clear }
-                .buttonStyle(CardFillStyle(selected: selected))
+                .buttonStyle(CardFillStyle(selected: selected, ground: ground))
                 .accessibilityLabel(card.accessibilityLabel)
                 .accessibilityHint("Opens the project")
         }
-        .contentShape(.contextMenuPreview, RoundedRectangle.rowCorner)
+        .tcGroup()
+        .contentShape(.contextMenuPreview, RoundedRectangle.fieldCorner)
         .contextMenu { ProjectMenuContent(project: card.project, slots: slots, newThread: newThread) }
         .task(id: card.id) {
             // The menu's Project Plan row reads the plan's state; ask once per project.
@@ -84,12 +87,11 @@ struct ProjectCardView: View {
             Menu {
                 ProjectMenuContent(project: card.project, slots: slots, newThread: newThread)
             } label: {
-                Image(systemName: "ellipsis")
-                    .transcriptFont(TranscriptType.line, weight: .semibold)
+                Glyph(.ellipsis, size: .small)
                     .foregroundStyle(.secondary)
                     .contentShape(Rectangle().inset(by: -CardMetrics.menuSlop))
             }
-            .buttonStyle(.pressableStatic)
+            .buttonStyle(.pressableControl)
             .accessibilityLabel("\(card.name) menu")
         }
         .frame(minHeight: CardMetrics.nameLine)
@@ -98,8 +100,7 @@ struct ProjectCardView: View {
     private var branchLine: some View {
         HStack(spacing: CardMetrics.glyphGap) {
             HStack(spacing: CardMetrics.gap) {
-                Image(systemName: "arrow.triangle.branch")
-                    .transcriptFont(TranscriptType.detail)
+                Glyph(.arrowTriangleBranch, size: .card)
                     .accessibilityHidden(true)
                 Text(card.branch)
                     .transcriptType(TranscriptType.detail)
@@ -122,19 +123,29 @@ struct ProjectCardView: View {
     }
 }
 
-/// The card's fill: the group step at rest, a step further while pressed,
-/// the selected step while its project holds the thread beside it.
+/// What the card's own press draws over its group: nothing at rest, one
+/// gray step while pressed, the selected step while its project holds the
+/// thread beside it (the split). On the sidebar's ground the steps are the
+/// group's own; on a page the step is `muted`. Steps at once, never animated.
 private struct CardFillStyle: ButtonStyle {
     let selected: Bool
+    let ground: ColumnGround
 
     func makeBody(configuration: Configuration) -> some View {
-        let fill = configuration.isPressed ? Surface.groupPressed : selected ? Surface.groupSelected : Surface.group
-        RoundedRectangle.rowCorner
-            .fill(fill)
-            .contentShape(RoundedRectangle.rowCorner)
+        RoundedRectangle.fieldCorner
+            .fill(fill(pressed: configuration.isPressed))
+            .contentShape(RoundedRectangle.fieldCorner)
             .hoverEffectDisabled()
     }
+
+    private func fill(pressed: Bool) -> Color {
+        let sidebar = ground == .sidebar
+        if pressed { return sidebar ? Surface.groupPressed : Surface.muted }
+        if selected { return sidebar ? Surface.groupSelected : Surface.muted }
+        return .clear
+    }
 }
+
 
 /// One line of the card: a needs-you or failed root with its detail under
 /// it, a master's block, or a working, paused or unread root. A line opens
@@ -292,9 +303,11 @@ extension CardThreadLine where Trailing == EmptyView {
     }
 }
 
-/// The card's status mark in a 12 pt column: the phone's vocabulary
-/// (`StatusDot`) at the card's size. `still` draws working as a dot, for a
-/// line under its master's, so a block has one moving mark.
+/// The card's status mark in a 12 pt column: the desktop's status table
+/// (`StatusMark`) at the card's size. Needs you and failed are the loud
+/// two; paused, queued, stopped, watching and plan ready are quiet glyphs in
+/// muted ink; done and idle draw nothing. `still` draws working as a dot,
+/// for a line under its master's, so a block has one moving mark.
 struct CardMark: View {
     let state: CardState?
     var still = false
@@ -321,18 +334,13 @@ struct CardMark: View {
                 } else {
                     ProgressView().controlSize(.mini)
                 }
-            case .watching?: Circle().fill(Tint.info).frame(width: dot, height: dot)
-            case .waiting?: Circle().fill(Tint.warning).frame(width: dot, height: dot)
-            case .failed?: Circle().fill(Tint.destructive).frame(width: dot, height: dot)
-            case .queued?: Circle().fill(Tint.quiet).frame(width: dot, height: dot)
-            case .planReady?: Circle().fill(Tint.violet).frame(width: dot, height: dot)
-            case .paused?:
-                Image(systemName: "pause.fill")
-                    .transcriptFont(type)
-                    .imageScale(.small)
-                    .foregroundStyle(Tint.warning)
-            case .stopped?:
-                RoundedRectangle.corner(Radius.mark).fill(Tint.quiet).frame(width: dot, height: dot)
+            case .watching?: glyph(.circle, Ink.muted)
+            case .waiting?: glyph(.tcStatusNeedsYou, Tint.warning)
+            case .failed?: glyph(.exclamationmarkCircle, Tint.destructive)
+            case .queued?: glyph(.circleDashed, Ink.muted)
+            case .planReady?: glyph(.tcStatusPlanReady, Ink.muted)
+            case .paused?: glyph(.pause, Ink.muted)
+            case .stopped?: glyph(.square, Ink.muted)
             case .idle?, .done?, nil:
                 EmptyView()
             }
@@ -340,6 +348,11 @@ struct CardMark: View {
         .frame(width: column, height: column)
         .accessibilityHidden(label.isEmpty)
         .accessibilityLabel(label)
+    }
+
+    private func glyph(_ icon: Icon, _ tint: Color) -> some View {
+        Glyph(icon, size: .card)
+            .foregroundStyle(tint)
     }
 
     private var label: String {
@@ -364,11 +377,9 @@ private struct CardTypeGlyph: View {
 
     var body: some View {
         let type = type ?? .chat
-        Image(systemName: type.symbol)
-            .transcriptFont(TranscriptType.detail)
-            .imageScale(.small)
+        Glyph(type.icon, size: .card)
             .foregroundStyle(type.tint)
-            .frame(width: column)
+            .frame(width: column, height: column)
             .accessibilityLabel(type.label)
     }
 }

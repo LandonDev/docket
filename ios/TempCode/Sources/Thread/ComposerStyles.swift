@@ -3,9 +3,8 @@ import TempCodeClient
 import TempCodeContract
 
 // The pieces the composer, the cards and the sheets share: the catalog
-// choice, the model and reasoning menus, the chip that opens them, and the
-// full-width card button. Nothing here names a color or a duration of its
-// own; every value comes from Tokens and Motion.
+// choice and the model and reasoning menus. Nothing here names a color or a
+// duration of its own; every value comes from Tokens and Motion.
 
 /// A provider and model as one choice in the catalog picker.
 struct ModelKey: Hashable {
@@ -162,7 +161,7 @@ struct ModelMenu<Content: View>: View {
                             onPick?(key)
                         } label: {
                             if key == choice.key {
-                                Label(model.label, systemImage: "checkmark")
+                                Label(model.label, icon: .checkmark)
                             } else {
                                 Text(model.label)
                             }
@@ -177,7 +176,7 @@ struct ModelMenu<Content: View>: View {
                             choice.pick(level)
                         } label: {
                             if level == choice.reasoning {
-                                Label(level.label, systemImage: "checkmark")
+                                Label(level.label, icon: .checkmark)
                             } else {
                                 Text(level.label)
                             }
@@ -204,7 +203,7 @@ struct ReasoningMenu<Content: View>: View {
                     choice.pick(level)
                 } label: {
                     if level == choice.reasoning {
-                        Label(level.label, systemImage: "checkmark")
+                        Label(level.label, icon: .checkmark)
                     } else {
                         Text(level.label)
                     }
@@ -214,36 +213,6 @@ struct ReasoningMenu<Content: View>: View {
             label
         }
         .menuOrder(.fixed)
-    }
-}
-
-/// A chip that opens a menu: the value in footnote medium, the up-down
-/// chevron at the same weight, on the fill step with the row radius. The
-/// chip's own press feedback is the menu's highlight; nothing scales twice.
-struct MenuChip: View {
-    let text: String
-    var symbol: String? = nil
-    var enabled = true
-
-    var body: some View {
-        HStack(spacing: 4) {
-            if let symbol {
-                Image(systemName: symbol)
-                    .font(.caption2.weight(.medium))
-            }
-            Text(text)
-                .lineLimit(1)
-            Image(systemName: "chevron.up.chevron.down")
-                .font(.caption2.weight(.medium))
-                .opacity(enabled ? 1 : 0)
-        }
-        .font(.footnote.weight(.medium))
-        .foregroundStyle(enabled ? Color.primary : Color.secondary)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .frame(minHeight: 26)
-        .background(Surface.fill, in: RoundedRectangle.rowCorner)
-        .contentShape(RoundedRectangle.rowCorner)
     }
 }
 

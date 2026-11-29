@@ -17,9 +17,6 @@ enum FleetLayout {
     /// Where a row's text and its hairline start: the text edge, the mark's
     /// column and the gap after it (40 pt).
     static let textInset: CGFloat = Layout.textEdge + Layout.markWidth + Layout.rowGap
-    /// The needs-you field sits this far in from the screen edge and pads
-    /// its content by the same amount, so the text keeps the text edge.
-    static let fieldInset: CGFloat = Layout.textEdge / 2
 }
 
 // MARK: - routes
@@ -71,8 +68,7 @@ struct ProviderGlyph: View {
             case .muse:
                 FilledPaths(paths: [Self.meta], box: 24)
             default:
-                Image(systemName: "cpu")
-                    .font(.caption2)
+                Glyph(.cpu, size: .small)
             }
         }
         .frame(width: size, height: size)
@@ -126,73 +122,39 @@ private nonisolated struct FilledShape: Shape {
     }
 }
 
-/// What leads an agent row (the desktop's StatusGlyph), in the kit's mark
-/// column scaled with the title: the spinner while live, the info dot
-/// watching, the warning dot waiting, the destructive dot failed, the pause
-/// mark paused, a dashed ring queued, a still square once the harness is
-/// gone, and a check once settled. Marks cross-fade in a frame that never
-/// changes size; `weight` is the weight of the title beside it.
+/// What leads an agent row (the desktop's StatusGlyph and its status
+/// table), in the kit's mark column scaled with the title: the spinner in
+/// `foreground` while live; needs you the dot in a ring in `warning`;
+/// failed the ring with a bang in `destructive`; watching a ring, paused
+/// the pause mark, queued a dashed ring, stopped a square and settled a
+/// check, all in `muted`. Marks cross-fade in a frame that never changes
+/// size; `weight` is kept for the call's sake (one stroke everywhere).
 struct AgentStatusMark: View {
     let status: SessionStatus
     var weight: Font.Weight = .regular
     @ScaledMetric(relativeTo: .subheadline) private var column = Layout.markWidth
-    @ScaledMetric(relativeTo: .subheadline) private var dot = Layout.dotSize
 
     var body: some View {
+        // The kit's status table (`StatusMark`, `StatusDot`'s drawings and inks),
+        // and a muted check once settled, where a thread row shows nothing.
+        let mark = StatusMark.of(status: status)
         ZStack {
-            switch mark {
-            case .spinner:
+            if mark == .spinner {
                 ProgressView()
                     .controlSize(.mini)
+                    .tint(Ink.foreground)
                     .transition(.opacity)
-            case .dot(let color):
-                Circle()
-                    .fill(color)
-                    .frame(width: dot, height: dot)
-                    .transition(.opacity)
-            case .paused:
-                Image(systemName: "pause.fill")
-                    .font(.caption2.weight(weight))
-                    .foregroundStyle(Tint.warning)
-                    .transition(.opacity)
-            case .queued:
-                Image(systemName: "circle.dashed")
-                    .font(.caption2.weight(weight))
-                    .foregroundStyle(Tint.quiet)
-                    .transition(.opacity)
-            case .stopped:
-                // The harness is gone: a still square, the quiet opposite of the spinner.
-                RoundedRectangle.corner(Radius.mark)
-                    .fill(Tint.quiet)
-                    .frame(width: dot - 1, height: dot - 1)
-                    .transition(.opacity)
-            case .check:
-                Image(systemName: "checkmark")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(Tint.success)
+            } else if let icon = mark == .none ? Optional(Icon.checkmark) : StatusDot.icon(of: mark) {
+                Image(icon: icon)
+                    .resizable()
+                    .scaledToFit()
+                    .foregroundStyle(mark == .none ? Ink.muted : StatusDot.ink(of: mark.tone))
                     .transition(.opacity)
             }
         }
         .frame(width: column, height: column)
         .animation(Motion.crossFade, value: mark)
         .accessibilityLabel(label)
-    }
-
-    private enum Mark: Equatable {
-        case spinner, dot(Color), paused, queued, stopped, check
-    }
-
-    private var mark: Mark {
-        switch status {
-        case .running, .starting: .spinner
-        case .watching: .dot(Tint.info)
-        case .waiting: .dot(Tint.warning)
-        case .error: .dot(Tint.destructive)
-        case .paused: .paused
-        case .queued: .queued
-        case .stopped: .stopped
-        case .idle, .done, .unknown: .check
-        }
     }
 
     private var label: String {
@@ -213,8 +175,8 @@ struct AgentStatusMark: View {
 
 /// Provider mark, role, model and effort, plus the worktree when the agent
 /// has one and the host when it is not the root's: one dim line in groups
-/// 8 pt apart, each led by its own glyph, the effort a step quieter after
-/// the model. No dots between them.
+/// 8 pt apart, each led by its own glyph, all in the meta step's muted
+/// ink. No dots between them.
 struct AgentMetaLine: View {
     let agent: SessionMeta
     var branch: String?
@@ -225,16 +187,15 @@ struct AgentMetaLine: View {
         HStack(spacing: 8) {
             HStack(spacing: 4) {
                 ProviderGlyph(provider: agent.provider)
-                MetaGlyph(agent.agentType.symbol, label: agent.agentType.label)
+                MetaGlyph(agent.agentType.icon, label: agent.agentType.label)
                 Text(ModelName.short(agent.model))
                 if !agent.reasoning.rawValue.isEmpty {
                     Text(agent.reasoning.label)
-                        .foregroundStyle(.tertiary)
                 }
             }
             if let branch {
                 HStack(spacing: 3) {
-                    MetaGlyph("arrow.triangle.branch", label: "Worktree")
+                    MetaGlyph(.arrowTriangleBranch, label: "Worktree")
                     Text(branch)
                 }
             }
@@ -254,7 +215,7 @@ struct AgentMetaLine: View {
 /// up"; empty and settled takes the same room. `override` (a remote host's
 /// transport line) wins over the agent's own line. A line with a detail is
 /// the state's word, medium in its tone, then the detail, regular and
-/// secondary: two texts that swap together.
+/// muted: two texts that swap together.
 struct ActivityLine: View {
     let line: Fleet.Line
     let live: Bool
@@ -274,11 +235,11 @@ struct ActivityLine: View {
     }
 
     private var tone: Color {
-        if overridden != nil || line.text.isEmpty { return Color(.tertiaryLabel) }
+        if overridden != nil || line.text.isEmpty { return Ink.muted }
         return switch line.tone {
-        case .warning: Tint.warning
-        case .danger: Tint.destructive
-        case .muted: Color(.secondaryLabel)
+        case .warning: Tint.warningText
+        case .danger: Tint.destructiveText
+        case .muted: Ink.muted
         }
     }
 
@@ -304,7 +265,7 @@ struct ActivityLine: View {
                     if let detail {
                         Text(detail)
                             .font(TextStep.meta.font)
-                            .foregroundStyle(Color(.secondaryLabel))
+                            .foregroundStyle(Ink.muted)
                     }
                 }
                 .id(key)
@@ -334,20 +295,20 @@ struct AgentStatsLine: View {
             }
             if stats.tasksTotal > 0 {
                 HStack(spacing: 3) {
-                    MetaGlyph("checklist", label: "Tasks")
+                    MetaGlyph(.checklist, label: "Tasks")
                     Text("\(stats.tasksDone)/\(stats.tasksTotal)")
                 }
             }
             if let pct = stats.contextPercent {
                 HStack(spacing: 3) {
-                    MetaGlyph("gauge.with.dots.needle.33percent", tint: pct >= 85 ? Tint.warning : nil, label: "Context")
+                    MetaGlyph(.gaugeWithDotsNeedle33percent, tint: pct >= 85 ? Tint.warning : nil, label: "Context")
                     Text("\(pct)%")
-                        .foregroundStyle(pct >= 85 ? Tint.warning : Color(.tertiaryLabel))
+                        .foregroundStyle(pct >= 85 ? Tint.warningText : Ink.muted)
                 }
             }
         }
         .font(.caption)
-        .foregroundStyle(.tertiary)
+        .foregroundStyle(Ink.muted)
         .lineLimit(1)
         .numeric(stats)
         .accessibilityElement(children: .combine)
@@ -355,8 +316,7 @@ struct AgentStatsLine: View {
 }
 
 /// Elapsed over cost, trailing-aligned, every digit tabular and rolling as
-/// it changes. Deliberately `caption`, one step above the kit's stamp:
-/// `caption2 tertiary` fails the contrast floor on the needs-you tint.
+/// it changes, both muted: a time and a cost are facts.
 struct AgentFigures: View {
     let elapsedMs: Int?
     let cost: Double?
@@ -365,12 +325,12 @@ struct AgentFigures: View {
         VStack(alignment: .trailing, spacing: 2) {
             if let elapsedMs {
                 Text(TimeFormat.duration(ms: elapsedMs))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Ink.muted)
                     .numeric(elapsedMs / 1000)
             }
             if let cost {
                 Text(cost, format: .currency(code: "USD").precision(.fractionLength(2)))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(Ink.muted)
                     .numeric(cost)
             }
         }
@@ -383,9 +343,8 @@ struct AgentFigures: View {
 // MARK: - the row
 
 /// One subagent: mark, title with the figures on its line, the meta, the
-/// activity line, the stats. A waiting row sits on the needs-you tint in a
-/// rounded field inset from the edge; every row keeps its text at the text
-/// edge. A live row's figures tick on their own one-second clock; nothing
+/// activity line, the stats. A waiting row is bare like the rest: its mark
+/// is the one loud thing. Every row keeps its text at the text edge. A live row's figures tick on their own one-second clock; nothing
 /// else in the row re-renders on the tick. A remote agent's row names its
 /// host and, while that host is not open (`hostLine`), shows the host's
 /// transport line in place of its activity; any row whose host is away
@@ -406,7 +365,6 @@ struct AgentRow: View {
         let emphasized = live || meta.status == .waiting || meta.status == .error || meta.status == .stopped
         let line = Fleet.line(status: meta.status, items: items, compacting: child?.fold.board.compacting ?? false, activity: meta.activity, statusDetail: meta.statusDetail)
         let stats = Fleet.stats(items: items, tasks: meta.tasks, board: child?.fold.board, context: meta.context)
-        let waiting = meta.status == .waiting
         let away = hostLine != nil
         let cost = child?.fold.board.cost
         NavigationLink(value: AgentDetailRoute(environmentId: agent.environmentId, agentId: meta.id, parentCwd: parentCwd)) {
@@ -417,7 +375,7 @@ struct AgentRow: View {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(meta.title.isEmpty ? "Subagent" : meta.title)
                             .font(TextStep.title.font.weight(emphasized ? .medium : .regular))
-                            .foregroundStyle(emphasized ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+                            .foregroundStyle(emphasized ? Ink.foreground : Ink.muted)
                             .lineLimit(1)
                         Spacer(minLength: 8)
                         if live, !away {
@@ -437,13 +395,10 @@ struct AgentRow: View {
                 }
             }
             .padding(.vertical, 10)
-            .padding(.horizontal, FleetLayout.fieldInset)
-            .background(waiting ? Surface.needsYou : .clear, in: RoundedRectangle.rowCorner)
-            .padding(.horizontal, FleetLayout.fieldInset)
+            .padding(.horizontal, Layout.textEdge)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.pressable)
-        .animation(Motion.crossFade, value: waiting)
+        .buttonStyle(.pressableControl)
         .onAppear {
             guard Fleet.loadsTranscript(status: meta.status, fleetSize: fleetSize) else { return }
             Task { await client.openThread(meta.id) }
@@ -460,8 +415,8 @@ struct AgentRow: View {
 // MARK: - the sections
 
 /// The fleet in its groups, Running, Waiting, Queued, Done, each under the
-/// kit's section header with its word alone; hairlines between rows, inset to
-/// the text edge. Rows that change group move with the kit's row motion,
+/// kit's section header with its word alone; no rules between rows, as
+/// every list of navigation. Rows that change group move with the kit's row motion,
 /// and nothing moves on the first non-empty paint. `clients` is keyed by
 /// host id, as are the host names (shown on remote rows) and the transport
 /// lines of hosts that are not open. Meant for a LazyVStack.
@@ -489,11 +444,7 @@ struct FleetSections: View {
             // The word alone, as the desktop's board sections read: the rows are the count.
             SectionHeader(section.group.title)
                 .rowAppearTransition()
-            ForEach(Array(section.agents.enumerated()), id: \.element.id) { index, agent in
-                if index > 0 {
-                    Hairline(inset: FleetLayout.textInset)
-                        .transition(.opacity)
-                }
+            ForEach(section.agents, id: \.id) { agent in
                 if let client = clients[agent.environmentId] {
                     AgentRow(agent: agent, client: client, fleetSize: agents.count, parentCwd: parentCwd, hostLine: hostLines[agent.environmentId])
                         .rowAppearTransition()
@@ -503,7 +454,7 @@ struct FleetSections: View {
     }
 }
 
-/// The rows alone, in rank order with hairlines between them, for a board
+/// The rows alone, in rank order, for a board
 /// that has its own header over them (the implementation board's Agents
 /// section). Every agent is local to `client`.
 struct FleetRows: View {
@@ -513,10 +464,7 @@ struct FleetRows: View {
 
     var body: some View {
         let ranked = Fleet.sort(agents).map { Fleet.Agent(meta: $0, environmentId: client.environment.id, remote: false) }
-        ForEach(Array(ranked.enumerated()), id: \.element.id) { index, agent in
-            if index > 0 {
-                Hairline(inset: FleetLayout.textInset)
-            }
+        ForEach(ranked, id: \.id) { agent in
             AgentRow(agent: agent, client: client, fleetSize: ranked.count, parentCwd: parentCwd)
         }
     }
@@ -538,18 +486,10 @@ struct FleetEmpty: View {
     let text: String
 
     var body: some View {
-        VStack(spacing: 6) {
-            Image(systemName: "person.2")
-                .font(.title3)
-                .foregroundStyle(.tertiary)
-            Text(text)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.top, 48)
-        .padding(.horizontal, Layout.textEdge * 2)
+        EmptyState(text, icon: .person2)
+            .frame(maxWidth: .infinity)
+            .padding(.top, 48)
+            .padding(.horizontal, Layout.textEdge * 2)
     }
 }
 
@@ -560,7 +500,7 @@ struct FleetUnpairedNote: View {
 
     var body: some View {
         HStack(spacing: 5) {
-            MetaGlyph("desktopcomputer", label: "Host")
+            MetaGlyph(.desktopcomputer, label: "Host")
             Text(count == 1 ? "1 agent runs on a host this phone is not paired with" : "\(count) agents run on hosts this phone is not paired with")
         }
         .textStep(.meta)

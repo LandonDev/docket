@@ -273,10 +273,10 @@ Read the file a task touches before changing that subject.
   [docs/agents/renderer-over-time.md](docs/agents/renderer-over-time.md)
 - **The shape that scales** — profiling, checkpoints, the running cap and the
   stats worker. [docs/agents/shape-that-scales.md](docs/agents/shape-that-scales.md)
-- **The iOS contract** — `ios/TempCodeContract` is generated from zod by
-  `bun run gen:swift`; never edit Generated/. [docs/agents/ios-contract.md](docs/agents/ios-contract.md)
-- **The iOS client** — ios/TempCodeClient and ios/TempCode, docs/IOS-DESIGN.md,
-  Work, Outbox requests, sim proofs. [docs/agents/ios-client.md](docs/agents/ios-client.md)
+- **The iOS contract** — `bun run gen:swift` makes `ios/TempCodeContract` from zod;
+  never edit Generated/. [docs/agents/ios-contract.md](docs/agents/ios-contract.md)
+- **The iOS client** — ios/TempCodeClient and ios/TempCode, docs/IOS-DESIGN.md, the look
+  (the kit in Design/, `gen:ios-tokens`, `gen:ios-icons`, the look guard), Work, sim proofs. [docs/agents/ios-client.md](docs/agents/ios-client.md)
 - **Read and unread** — the host owns a thread's read mark
   (`sessions.read_at`, `SessionMeta.readAt`; `session.markRead` and
   `session.markUnread`), laid over each client's map; masters, the dot, the Dock badge.
@@ -289,8 +289,8 @@ Read the file a task touches before changing that subject.
   file from the Files place on that page with Ask finding or starting its thread (`FileAsk`), Save to
   TempCode (the share extension `TempCodeShare`, `ShareInbox`, `ShareUploader`), and the clicker's screen.
   [docs/agents/work-phone-files.md](docs/agents/work-phone-files.md)
-- **Native chat source research** — what native chat apps do that the phone's
-  transcript could use (docs/research/native-chat-rendering.md). [docs/agents/native-chat-source-research.md](docs/agents/native-chat-source-research.md)
+- **Native chat source research** — what native chat apps do that the phone
+  could use. [docs/agents/native-chat-source-research.md](docs/agents/native-chat-source-research.md)
 - **The menu bar** — src/shared/menuTree.ts is the menu as data.
   [docs/agents/menu-bar.md](docs/agents/menu-bar.md)
 - **The fleet switches** — Pause, Resume, Stop and Archive done over a scope

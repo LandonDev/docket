@@ -43,13 +43,25 @@ struct HomeView: View {
             } else if clients.isEmpty {
                 NoHostsView()
             } else {
+                // The desktop's rail: the Chats entry first, then one heading over the workspaces and one over
+                // the computers, every row bare (`tcRow`), no rules between them.
+                let chats = home.entries.filter(\.isChats)
+                let workspaces = home.entries.filter { !$0.isChats }
                 List {
                     hostLines(home.hosts)
                     AwayEndNote()
+                    if !chats.isEmpty {
+                        Section {
+                            ForEach(chats) { entry in
+                                WorkspaceEntryRow(entry: entry, hint: hints[entry.id])
+                                    .launchRow(entry) // the launch's first and first cached row on screen (Perf/LaunchFrames.swift)
+                            }
+                        }
+                    }
                     Section {
-                        ForEach(home.entries) { entry in
+                        ForEach(workspaces) { entry in
                             WorkspaceEntryRow(entry: entry, hint: hints[entry.id])
-                                .launchRow(entry) // the launch's first and first cached row on screen (Perf/LaunchFrames.swift)
+                                .launchRow(entry)
                         }
                         // A host whose only workspaces are Work's lists nothing here and is not empty.
                         if home.entries.isEmpty && home.work.isEmpty {
@@ -57,16 +69,22 @@ struct HomeView: View {
                                 NothingRow(host: host)
                             }
                         }
+                    } header: {
+                        if !workspaces.isEmpty {
+                            SectionHeader("Workspaces")
+                        }
                     }
                     if clients.count > 1 {
                         Section {
                             ForEach(clients, id: \.environment.id) { client in
                                 HostFootRow(client: client, slots: slots)
                             }
+                        } header: {
+                            SectionHeader("Computers")
                         }
                     }
                 }
-                .listStyle(.plain)
+                .tcList()
                 .listSectionSpacing(10)
                 .animation(painted ? Motion.rowAppear : nil, value: eventKey(home.hosts))
                 .task(id: LaunchKey(shell: clients.first?.hasShell == true, workspaces: clients.first?.workspaces.count ?? 0)) { await performLaunch(clients) }
@@ -78,7 +96,7 @@ struct HomeView: View {
             }
         }
         .navigationTitle("Home")
-        .shellTitleDisplay()
+        .tcTitle("Home")
         .toolbar {
             // With one host there is no host row at the foot, so its menu sits here.
             if clients.count == 1, let client = clients.first, let hostMenu = slots.hostMenu {
@@ -86,13 +104,13 @@ struct HomeView: View {
                     Menu {
                         hostMenu(client)
                     } label: {
-                        Image(systemName: GlassMetrics.moreSymbol)
+                        Image(icon: .ellipsis)
                     }
                     .accessibilityLabel(client.environment.name)
                 }
             }
             ToolbarItem(placement: .primaryAction) {
-                Button("Settings", systemImage: "gearshape") { navigator.open(.settings) }
+                Button("Settings", icon: .gearshape) { navigator.open(.settings) }
             }
             .highVisibility()
         }
@@ -121,14 +139,13 @@ struct HomeView: View {
                 ForEach(shown) { host in
                     if host.status, let client = model.registry.client(host.environmentId) {
                         HostStatusRow(client: client, trailing: slots.hostTrailing?(client)) { pairingAgain = client.environment }
-                            .listRowInsets(EdgeInsets(top: 4, leading: Layout.textEdge, bottom: 4, trailing: Layout.textEdge))
-                            .listRowSeparator(.hidden)
+                            .tcRow()
+                            .listRowInsets(EdgeInsets(top: Layout.rowGap / 2, leading: Layout.textEdge, bottom: Layout.rowGap / 2, trailing: Layout.textEdge))
                             .transition(painted ? Motion.appear(reduced: reduceMotion) : .identity)
                     }
                     ForEach(host.notes) { note in
                         QuietNote(text: note.text)
-                            .listRowInsets(Layout.rowInsets)
-                            .listRowSeparator(.hidden)
+                            .tcRow()
                             .transition(painted ? Motion.appear(reduced: reduceMotion) : .identity)
                     }
                 }
@@ -178,10 +195,12 @@ struct HomeView: View {
     }
 }
 
-/// One workspace row: the mark at 28 pt, the name, and its state. A busy
-/// workspace says what runs on the line under its name; any other state is
-/// the one mark at the trailing edge. The whole row pushes; a long press
-/// offers New Thread. Home's rows and the Work list's jobs and Work Chats.
+/// One workspace row, the desktop rail's: the mark in the 20 pt glyph column,
+/// the name (medium while something in it is new to him, muted while every
+/// host of it is away), and its state. A busy workspace says what runs on
+/// the line under its name; any other state is the one quiet mark at the
+/// trailing edge. Bare at rest, no rule under it. The whole row pushes; a
+/// long press offers New Thread. Home's rows and the Work list's jobs and Work Chats.
 struct WorkspaceEntryRow: View {
     @Environment(AppModel.self) private var model
     @Environment(NewThreadPresenter.self) private var presenter
@@ -189,16 +208,16 @@ struct WorkspaceEntryRow: View {
     let entry: HomeSections.Entry
     /// What tells this row from a same-named one (`HomeSections.nameHints`): a computer's name or a folder.
     var hint: String? = nil
-    @ScaledMetric(relativeTo: .subheadline) private var icon: CGFloat = 28
+    @ScaledMetric(relativeTo: .subheadline) private var icon: CGFloat = Layout.glyphWidth
 
     var body: some View {
         Button { navigator.open(.workspace(key: entry.id)) } label: {
-            HStack(spacing: Layout.rowGap + 2) {
+            HStack(spacing: Layout.rowGap) {
                 mark
                     .frame(width: icon, height: icon)
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 1) {
                     Text(name)
-                        .textStep(.title, weight: .medium)
+                        .textStep(.title, weight: loud ? .medium : .regular, tint: offline ? Ink.muted : nil)
                         .lineLimit(1)
                     if let hint {
                         Text(hint)
@@ -210,29 +229,35 @@ struct WorkspaceEntryRow: View {
                         WorkingLine(running: running)
                     }
                 }
-                Spacer(minLength: 8)
+                Spacer(minLength: Layout.rowGap)
                 if let status = entry.status, !status.isBusy {
                     RailMark(status: status)
                 }
             }
-            .padding(.vertical, 8)
-            .frame(minHeight: Layout.rowHeight + 8)
+            .padding(.vertical, Layout.rowVertical)
+            .frame(minHeight: Layout.rowHeight)
             .contentShape(Rectangle())
-            .separatorAtTextEdge(icon + Layout.rowGap + 2)
         }
         .buttonStyle(.pressable)
-        .listRowInsets(Layout.rowInsets)
-        .opacity(offline ? 0.5 : 1)
+        .tcRow()
         .contextMenu {
             if let lead {
-                Button("New Thread", systemImage: "square.and.pencil") { presenter.compose(lead.client, lead.workspace, nil) }
+                Button("New Thread", icon: .squareAndPencil) { presenter.compose(lead.client, lead.workspace, nil) }
             }
         }
         .accessibilityElement(children: .combine)
     }
 
-    /// With two or more hosts, a row whose every host is down sits under the
-    /// offline tint, as the desktop's rail rows do.
+    /// The desktop's weight rule: medium while unread or waiting on him, regular at rest.
+    private var loud: Bool {
+        switch entry.status {
+        case .unread?, .needsYou?: true
+        default: false
+        }
+    }
+
+    /// With two or more hosts, a row whose every host is down reads quiet
+    /// (muted words), as the desktop's rail rows do.
     private var offline: Bool {
         guard model.registry.ordered.count > 1 else { return false }
         return entry.environmentIds.allSatisfy { model.registry.client($0)?.status.transport != .open }
@@ -260,9 +285,18 @@ struct WorkspaceEntryRow: View {
         } else if let lead {
             WorkspaceIconView(client: lead.client, workspace: lead.workspace, size: icon)
         } else {
-            Image(systemName: "bubble.left.and.bubble.right")
-                .font(TextStep.title.font.weight(.medium))
+            Glyph(.bubbleLeftAndBubbleRight)
                 .foregroundStyle(.secondary)
+        }
+    }
+}
+
+extension HomeSections.Entry {
+    /// The Chats entries, which lead Home above the Workspaces heading.
+    var isChats: Bool {
+        switch kind {
+        case .workspace: false
+        case .chats, .workChats: true
         }
     }
 }
@@ -289,18 +323,19 @@ private struct NothingRow: View {
                     .frame(maxWidth: .infinity, minHeight: Layout.rowHeight)
             }
         }
-        .listRowInsets(Layout.rowInsets)
-        .listRowSeparator(.hidden)
+        .tcRow()
     }
 }
 
-/// With two or more hosts, one row per host at the foot, as the desktop's
-/// host rows sit above Settings: the host's glyph, its name with the relay
-/// line under it, its connection dot, the drift mark; a tap opens its menu.
+/// With two or more hosts, one row per host under the Computers heading, as
+/// the desktop's host rows sit above Settings: the host's glyph, its name
+/// (muted while it is away) with the relay line under it, the drift mark and
+/// its connection dot at the end; a tap opens its menu.
 private struct HostFootRow: View {
     @Environment(AppModel.self) private var model
     let client: EnvironmentClient
     let slots: HomeSlots
+    @ScaledMetric(relativeTo: .subheadline) private var glyph: CGFloat = Layout.glyphWidth
 
     var body: some View {
         Group {
@@ -311,24 +346,27 @@ private struct HostFootRow: View {
                 label
             }
         }
-        .listRowInsets(Layout.rowInsets)
-        .listRowSeparator(.hidden)
+        .tcRow()
     }
 
     private var label: some View {
         HStack(spacing: Layout.rowGap) {
-            MetaGlyph(HostKind(platform: model.registry.platform(client.environment.id)).symbol, tint: .secondary, label: "")
-                .frame(width: Layout.markWidth)
+            Glyph(Icon(named: HostKind(platform: model.registry.platform(client.environment.id)).symbol))
+                .foregroundStyle(.secondary)
+                .frame(width: glyph)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text(client.environment.name)
-                    .textStep(.meta, tint: Color(.secondaryLabel))
+                    .textStep(.title, tint: client.status.transport == .open ? nil : Ink.muted)
                     .lineLimit(1)
                 slots.hostSubline?(client)
             }
-            ConnectionDot(status: client.status, relay: client.relayState)
-            Spacer(minLength: 8)
+            Spacer(minLength: Layout.rowGap)
             slots.hostTrailing?(client)
+            ConnectionDot(status: client.status, relay: client.relayState)
+                .frame(width: Layout.markWidth)
         }
+        .padding(.vertical, Layout.rowVertical)
         .frame(minHeight: Layout.rowHeight)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
@@ -341,15 +379,9 @@ struct NoHostsView: View {
     @State private var adding = false
 
     var body: some View {
-        ContentUnavailableView {
-            Label("No Computers", systemImage: "desktopcomputer")
-        } description: {
-            Text("Pair a Mac or the box to see its threads.")
-        } actions: {
+        EmptyState("No Computers", icon: .desktopcomputer, detail: "Pair a Mac or the box to see its threads.") {
             Button("Add a Computer") { adding = true }
-                // The primary fill takes its own ink: the system writes white.
-                .foregroundStyle(Tint.primaryInk)
-                .buttonStyle(.borderedProminent)
+                .tcButton(.primary)
         }
         .sheet(isPresented: $adding) { AddEnvironmentSheet() }
     }

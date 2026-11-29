@@ -22,7 +22,8 @@ struct PersonScreen: View {
             PersonPageView(client: client, host: host, workspaceId: workspaceId, sector: sector, personId: personId)
                 .id("\(environmentId)|\(workspaceId)|\(personId)")
         } else {
-            ContentUnavailableView("Person Not Here", systemImage: WorkPlace.people.glyph, description: Text("Their job’s computer is not paired with this iPhone."))
+            EmptyState("Person Not Here", icon: WorkPlace.people.icon, detail: "Their job’s computer is not paired with this iPhone.")
+                .tcGround()
                 .navigationBarTitleDisplayMode(.inline)
         }
     }
@@ -72,6 +73,7 @@ private struct PersonPageView: View {
         // LifeOS saying it holds no such person (merged, deleted) closes the kept page: "Can’t Find This Person".
         let page = PeopleRules.shownPage(answer: answer, kept: shown)
         let stale = PeopleRules.refreshLine(kept: page != nil, failing: Self.failing(query))
+        let title = missing ? WorkPlace.people.title : page?.person.name ?? name ?? WorkPlace.people.title
         content(page: page, waiting: Self.waiting(phase: host.phase, query: query), stale: stale, links: mine, retry: {
             if host.store == nil { Task { await host.prepare() } } else { query?.retryNow() }
         })
@@ -95,8 +97,8 @@ private struct PersonPageView: View {
             .onChange(of: missing) { _, missing in
                 if missing { shown = nil }
             }
-            .navigationTitle(missing ? WorkPlace.people.title : page?.person.name ?? name ?? WorkPlace.people.title)
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(title)
+            .tcTitle(title)
             .toolbar {
                 if let page {
                     ToolbarItemGroup(placement: .primaryAction) { verbs(page.person) }
@@ -108,6 +110,9 @@ private struct PersonPageView: View {
                     LifeSheetView(presented.sheet)
                         .sheetPage(facing: presented.side, size: presented.sheet.size)
                         .lifeChrome(store: store, scene: scene)
+                        // A presentation starts its own styles: the root's three inks, neutral tint, spinner and switch again
+                        // (`tcSheet` carries them for our own sheets; the kit's sheet keeps its own presentation, `sheetPage`).
+                        .rootLook()
                 }
             }
             .sheet(item: $host.starting) { chip in StartThreadSheet(host: host, chip: chip) }
@@ -144,40 +149,52 @@ private struct PersonPageView: View {
                         }
                         .textSelection(.enabled)
                         .accessibilityElement(children: .combine)
+                        .pageRow()
                     }
                     let notes = page.person.notes.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !notes.isEmpty { Text(notes).textStep(.title) }
+                    if !notes.isEmpty { Text(notes).textStep(.title).pageRow() }
                 }
                 let sections = PeopleRules.sections(page, links: links, answered: answered)
                 ForEach(sections, id: \.self) { section in
-                    Section(section.title) { rows(section, page: page, links: links) }
+                    Section {
+                        rows(section, page: page, links: links)
+                    } header: {
+                        SectionHeader(section.title)
+                    }
                 }
                 if sections.isEmpty {
-                    Section { Text("Nothing is open with \(page.person.name) here.").textStep(.meta) }
+                    Section { Text("Nothing is open with \(page.person.name) here.").textStep(.meta).pageRow() }
                 }
             }
-            .listStyle(.insetGrouped)
+            .tcList()
         } else {
             switch waiting {
             case .loading:
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                // The page on its way: its section rows laid out from a sample, drawn as bones.
+                Bones {
+                    VStack(spacing: 0) {
+                        ForEach(0..<5, id: \.self) { _ in LineRow.sample.padding(.vertical, Layout.rowVertical) }
+                    }
+                    .padding(.horizontal, Layout.textEdge)
+                }
+                .allowsHitTesting(false)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .tcGround()
             case .missing:
-                ContentUnavailableView("Can’t Find This Person", systemImage: WorkPlace.people.glyph)
+                EmptyState("Can’t Find This Person", icon: WorkPlace.people.icon)
+                    .tcGround()
             case .unavailable(let why):
-                ContentUnavailableView {
-                    Label("Can’t Reach LifeOS", systemImage: WorkPlace.people.glyph)
-                } description: {
-                    Text(LifeosDownPress(host: host).line(why))
-                } actions: {
-                    // Try Again only for silence; a sign-in opens Connections on the job's computer, as Mail's does (the shared rule).
+                // Try Again only for silence; a sign-in opens Connections on the job's computer, as Mail's does (the shared rule).
+                EmptyState("Can’t Reach LifeOS", icon: WorkPlace.people.icon, detail: LifeosDownPress(host: host).line(why)) {
                     LifeosDownPress(host: host).actions(retry: { retry() })
                 }
+                .tcGround()
             case .failed:
-                ContentUnavailableView {
-                    Label("Can’t Read This Person", systemImage: WorkPlace.people.glyph)
-                } actions: {
+                EmptyState("Can’t Read This Person", icon: WorkPlace.people.icon) {
                     Button("Try Again", action: retry)
+                        .tcButton(.secondary, size: .small)
                 }
+                .tcGround()
             }
         }
     }
@@ -190,40 +207,45 @@ private struct PersonPageView: View {
                     host.open(.thread(id: mail.id))
                     navigator.open(.workView(environmentId: client.environment.id, workspaceId: workspaceId, view: "mail"))
                 }
+                .pageRow()
             }
         case .coming, .recent:
             ForEach(section == .coming ? page.coming : page.recent) { event in
                 LineRow(title: event.title, line: event.location, trail: TimeFormat.stamp(Int(event.startsAt))) {
                     navigator.open(.prep(environmentId: client.environment.id, workspaceId: workspaceId, eventId: event.id))
                 }
+                .pageRow()
             }
         case .asked, .waiting:
             ForEach(page.tasks.filter { $0.relation == section.rawValue }) { task in
                 LineRow(title: task.title, line: nil, trail: task.dueAt.map { TimeFormat.stamp(Int($0)) }) {
                     host.present(.task(id: task.id), facing: .trailing)
                 }
+                .pageRow()
             }
         case .shared:
             ForEach(page.shared, id: \.id) { item in
                 let link = links.first { $0.source.id == item.id }
                 LineRow(title: item.title, line: link.map { PeopleRules.linkWords($0, calendar: .current) }, trail: nil, open: nil)
+                    .pageRow()
             }
         case .answered:
             ForEach(answered, id: \.formId) { form in
                 LineRow(title: form.title, line: nil, trail: form.at.map { TimeFormat.stamp(Int($0)) }) {
                     navigator.open(.workView(environmentId: client.environment.id, workspaceId: workspaceId, view: "forms"))
                 }
+                .pageRow()
             }
         }
     }
 
     @ViewBuilder private func verbs(_ person: PersonPage.Person) -> some View {
         if let address = person.emails.first, client.work.may(.lifeosJwt) {
-            Button("Write", systemImage: "square.and.pencil") { host.present(.compose(.new(to: [address])), facing: .trailing) }
+            Button("Write", icon: .squareAndPencil) { host.present(.compose(.new(to: [address])), facing: .trailing) }
                 .accessibilityIdentifier("person-write")
         }
         if client.work.may(.sessionCreate) {
-            Button("New Thread", systemImage: "plus.bubble") {
+            Button("New Thread", icon: .plusBubble) {
                 host.startThread(about: ChipWords.lifeos(.person, table: .people, id: person.id, label: person.name), in: workspaceId)
             }
             .accessibilityIdentifier("person-thread")
@@ -284,8 +306,12 @@ private struct PersonPageView: View {
     }
 }
 
-/// A row of a page's section: a title, one muted line, a trailing stamp; a button when it opens something.
+/// A row of a page's section: a title (medium while unread), one muted line, a muted trailing stamp; a button when it
+/// opens something. Its caller gives it a row's breath and the kit's row (`pageRow()` here; Prep the same by hand).
 struct LineRow: View {
+    /// Fixed words its bones are drawn from.
+    static var sample: LineRow { LineRow(title: "A row’s title in the section", line: "Its line under the title", trail: "9:41 AM", open: nil) }
+
     @Environment(\.dynamicTypeSize) private var typeSize
     let title: String
     let line: String?
@@ -306,7 +332,7 @@ struct LineRow: View {
         HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
             VStack(alignment: .leading, spacing: 2) {
                 // At accessibility sizes the words wrap further, so a long subject is read whole.
-                Text(title).textStep(.title, weight: strong ? .semibold : .regular).lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
+                Text(title).textStep(.title, weight: strong ? .medium : .regular).lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
                 if let line, !line.isEmpty { Text(line).textStep(.meta).lineLimit(typeSize.isAccessibilitySize ? 4 : 2) }
             }
             Spacer(minLength: Layout.rowGap)
@@ -314,5 +340,12 @@ struct LineRow: View {
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+    }
+}
+
+private extension View {
+    /// A person's page's row: a row's breath above and below, the kit's bare row with no rule.
+    func pageRow() -> some View {
+        padding(.vertical, Layout.rowVertical).tcRow()
     }
 }

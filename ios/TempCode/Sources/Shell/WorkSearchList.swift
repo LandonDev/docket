@@ -27,28 +27,27 @@ struct WorkSearchRows: View {
             switch row {
             case .heading(_, let label):
                 SectionHeader(label) { EmptyView() }
+                    .tcRow()
                     .listRowInsets(EdgeInsets())
-                    .listRowSeparator(.hidden)
             case .hit(_, let hit, let host):
                 hitRow(hit, host: host)
-                    .listRowInsets(Layout.rowInsets)
+                    .tcRow()
             case .all(_, let kind, let label):
                 Button { narrow(kind) } label: {
                     Text(label)
-                        .textStep(.meta, weight: .semibold, tint: Color.accentColor)
+                        .textStep(.meta, weight: .medium, tint: Tint.link)
                         .frame(maxWidth: .infinity, minHeight: Layout.rowHeight, alignment: .leading)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.pressable)
-                .listRowInsets(Layout.rowInsets)
+                .tcRow()
             case .widen:
                 // The phone's Work scope is never held to one job, so it never offers to widen.
                 EmptyView()
             case .note(_, let text, let cause):
                 if cause, !causesSpoken {
                     CauseRow(text: text)
-                        .listRowInsets(Layout.rowInsets)
-                        .listRowSeparator(.hidden)
+                        .tcRow()
                 }
             }
         }
@@ -63,9 +62,8 @@ struct WorkSearchRows: View {
             Button { open(target, hit: hit, client: client) } label: { label }
                 .buttonStyle(.pressable)
                 .disabled(opening != nil)
-                .separatorAtTextEdge(WorkHitRow.textEdge)
         } else {
-            label.separatorAtTextEdge(WorkHitRow.textEdge)
+            label
         }
     }
 
@@ -102,15 +100,11 @@ struct WorkHitRow: View {
     @ScaledMetric(relativeTo: .subheadline) private var glyph = Layout.glyphWidth
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    /// Where the title starts: the glyph column and its gap. The separator starts here.
-    static let textEdge = Layout.glyphWidth + Layout.rowGap
-
     private var fact: String? { hit.snippet ?? hit.detail }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
-            Image(systemName: Self.glyph(hit.kind))
-                .font(TextStep.meta.font.weight(.medium))
+            Glyph(Self.glyph(hit.kind))
                 .foregroundStyle(.secondary)
                 .frame(width: glyph)
                 .accessibilityHidden(true)
@@ -144,24 +138,24 @@ struct WorkHitRow: View {
         .accessibilityValue(opening ? "Opening" : "")
     }
 
-    /// One SF Symbol a kind, the same as the place it opens in where there is one.
-    static func glyph(_ kind: String) -> String {
+    /// One glyph a kind, the same as the place it opens in where there is one; a held thing is the Outbox's mark.
+    static func glyph(_ kind: String) -> Icon {
         switch kind {
-        case "person": "person.crop.circle"
-        case "mail": "envelope"
-        case "message": "bubble.left"
-        case "chat": "bubble.left.and.bubble.right"
-        case "task", "card": "checkmark.circle"
-        case "event": "calendar"
-        case "file": "doc"
-        case "doc": "doc.text"
-        case "project": "square.stack"
-        case "thread": "text.bubble"
-        case "held": WorkGlyph.outbox
-        case "routine": "clock.arrow.circlepath"
-        case "money", "receipt": "dollarsign.circle"
-        case "msform": "list.bullet.rectangle"
-        default: "square.on.square"
+        case "person": .personCropCircle
+        case "mail": .envelope
+        case "message": .bubbleLeft
+        case "chat": .bubbleLeftAndBubbleRight
+        case "task", "card": .checkmarkCircle
+        case "event": .calendar
+        case "file": .doc
+        case "doc": .docText
+        case "project": .squareStack
+        case "thread": .textBubble
+        case "held": .tcOutbox
+        case "routine": .clockArrowCirclepath
+        case "money", "receipt": .dollarsignCircle
+        case "msform": .listBulletRectangle
+        default: .squareOnSquare
         }
     }
 }

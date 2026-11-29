@@ -12,7 +12,7 @@ import TempCodeContract
 
 /// Allow and Deny under an approval, Run now and Skip under a computer step
 /// held for the Mac (`CardDecision`, by the request's `choices`). Allow is
-/// the prominent one, in the accent; Deny is quiet. A decision shows at once (the client records it
+/// the prominent one, the solid `primary` chip; Deny is the secondary chip. A decision shows at once (the client records it
 /// before the wire) and the card settles in 200 ms ease-out when the
 /// buttons leave; a refusal rolls the decision back and says so in one
 /// quiet line that the next decision clears.
@@ -47,7 +47,7 @@ struct ApprovalActions: View {
                 }
             }
             if let failure {
-                QuietLine(symbol: "arrow.uturn.backward", text: failure)
+                QuietLine(icon: .arrowUturnBackward, text: failure)
                     .transition(.opacity)
             }
         }
@@ -106,7 +106,7 @@ struct QuestionActions: View {
                 }
             }
             if let failure {
-                QuietLine(symbol: "arrow.uturn.backward", text: failure)
+                QuietLine(icon: .arrowUturnBackward, text: failure)
                     .transition(.opacity)
             }
         }

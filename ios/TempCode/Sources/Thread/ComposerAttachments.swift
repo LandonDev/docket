@@ -141,8 +141,8 @@ struct DraftPhotoStrip: View {
     }
 }
 
-/// One photo: the thumbnail (the fill step until it is decoded), the bar in
-/// the accent while it travels and in the destructive tint once it failed
+/// One photo: the thumbnail (`muted` until it is decoded), the bar in
+/// `primary` while it travels and in the destructive tint once it failed
 /// (`bar` nil: none), the remove control with a 44 pt touch, and Retry on a
 /// tap of a failed one (its context menu too).
 private struct AttachmentChip: View {
@@ -155,12 +155,8 @@ private struct AttachmentChip: View {
     let count: Int
     let onRemove: () -> Void
     let onRetry: () -> Void
-    @Environment(\.colorScheme) private var scheme
 
     private var size: CGFloat { PhotoUpload.thumbnailPoints }
-
-    /// A 10 % outline in the scheme's ink, so a light photo still has an edge.
-    private var outline: Color { (scheme == .dark ? Color.white : Color.black).opacity(0.1) }
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
@@ -170,27 +166,27 @@ private struct AttachmentChip: View {
                         .resizable()
                         .scaledToFill()
                 } else {
-                    Surface.fill
+                    Surface.muted
                 }
             }
             .frame(width: size, height: size)
             .overlay(alignment: .bottomLeading) {
                 if let bar {
                     Rectangle()
-                        .fill(failed == nil ? Color.accentColor : Tint.destructive)
+                        .fill(failed == nil ? Tint.primary : Tint.destructive)
                         .frame(width: failed == nil ? size * bar : size, height: 2)
                         .animation(Motion.numeric, value: sent)
                 }
             }
             .clipShape(RoundedRectangle.rowCorner)
-            .hairlineBorder(RoundedRectangle.rowCorner, color: outline)
+            // The image outline, so a light photo still has an edge.
+            .hairlineBorder(RoundedRectangle.rowCorner, color: TranscriptStyle.imageOutline)
             .onTapGesture { if failed != nil { onRetry() } }
             Button(action: onRemove) {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.body)
-                    .foregroundStyle(Color(.label))
+                Glyph(.xmarkCircleFill)
+                    .foregroundStyle(Ink.foreground)
                     .padding(2)
-                    .background(Surface.chrome, in: Circle())
+                    .background(Surface.popover, in: Circle())
                     .padding(4)
                     // The glyph sits in the corner; its touch is the corner's 44 pt square.
                     .frame(minWidth: Layout.rowHeight, minHeight: Layout.rowHeight, alignment: .topTrailing)
@@ -201,9 +197,9 @@ private struct AttachmentChip: View {
         }
         .contextMenu {
             if failed != nil {
-                Button("Retry", systemImage: "arrow.clockwise", action: onRetry)
+                Button("Retry", icon: .arrowClockwise, action: onRetry)
             }
-            Button("Remove", systemImage: "xmark", role: .destructive, action: onRemove)
+            Button("Remove", icon: .xmark, role: .destructive, action: onRemove)
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(label)

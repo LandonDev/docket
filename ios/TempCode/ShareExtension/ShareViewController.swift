@@ -13,7 +13,8 @@ final class ShareViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .systemGroupedBackground
+        // A sheet's ground (`popover`), as every sheet in the app rests on.
+        view.backgroundColor = UIColor(token: TokenValues.popover)
         Caret.accent()
         // The desktop's spinner, in the foreground ink, while the other app lends the files.
         let spinner = SpinnerView()
@@ -40,8 +41,9 @@ final class ShareViewController: UIViewController {
         let model = ShareSheetModel(inbox: ShareInbox(root: root), root: root, keys: ShareKeys.group, picks: loaded.picks, unread: loaded.unread)
         self.model = model
         let sheet = ShareSheetView(model: model, cancel: { [weak self] in self?.finish(saved: false) }, done: { [weak self] in self?.finish(saved: true) })
-        // Its own root: the inks, the tint and the spinner, as the app's RootView sets them.
-        let host = UIHostingController(rootView: sheet.rootLook())
+        // Its own root: the inks, the tint and the spinner, as the app's RootView sets them, on a sheet's ground
+        // (`tcSheet` does this in the app; the extension compiles no SheetShape).
+        let host = UIHostingController(rootView: sheet.rootLook().environment(\.columnGround, .popover))
         addChild(host)
         host.view.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(host.view)

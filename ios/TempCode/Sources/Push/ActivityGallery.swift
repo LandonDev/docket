@@ -107,9 +107,7 @@ struct ActivityGalleryView: View {
                 ForEach(samples, id: \.label) { sample in
                     VStack(alignment: .leading, spacing: 10) {
                         Text(sample.label)
-                            .font(.caption2)
-                            .foregroundStyle(.tertiary)
-                            .textCase(.uppercase)
+                            .textStep(.heading)
                         LockScreenFrame {
                             ThreadActivityLockScreen(attributes: sample.attributes, state: sample.state)
                         }
@@ -124,11 +122,13 @@ struct ActivityGalleryView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 24)
         }
-        .background(Color(.systemBackground))
+        .tcGround()
     }
 }
 
-/// The lock screen's banner material, at the width the lock screen gives it.
+/// The lock screen's banner material, at the width the lock screen gives it:
+/// the system's own material stands in for the system's (rule 11), over the
+/// card step so it reads on the plain ground.
 private struct LockScreenFrame<Content: View>: View {
     @ViewBuilder let content: Content
 
@@ -136,7 +136,7 @@ private struct LockScreenFrame<Content: View>: View {
         content
             .frame(width: 361)
             .background(.regularMaterial, in: RoundedRectangle.corner(Radius.liveActivity))
-            .background(RoundedRectangle.corner(Radius.liveActivity).fill(Color(.secondarySystemBackground)))
+            .background(RoundedRectangle.corner(Radius.liveActivity).fill(Surface.card))
     }
 }
 
@@ -154,7 +154,7 @@ private struct IslandExpandedFrame: View {
                     Spacer(minLength: 8)
                     ActivityElapsedText(state: state.longestRunning)
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(IslandInk.muted)
                         .padding(.trailing, 4)
                 }
                 ActivityGroupExpandedBottom(attributes: attributes, state: state)
@@ -168,7 +168,7 @@ private struct IslandExpandedFrame: View {
     private var single: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                TypeGlyph(type: attributes.threadType, weight: .semibold)
+                ActivityTypeGlyph(type: attributes.threadType)
                     .padding(.leading, 4)
                 Text(state.title ?? attributes.title)
                     .font(.subheadline.weight(.semibold))
@@ -176,7 +176,7 @@ private struct IslandExpandedFrame: View {
                 Spacer(minLength: 8)
                 ActivityElapsedText(state: state)
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(IslandInk.muted)
                     .padding(.trailing, 4)
             }
             ActivityExpandedBottom(type: attributes.threadType, state: state)
@@ -186,11 +186,12 @@ private struct IslandExpandedFrame: View {
 }
 
 private extension View {
-    /// The expanded island's black and its insets.
+    /// The expanded island's black, its insets and its dark tokens.
     func islandExpanded() -> some View {
         padding(.horizontal, 16)
             .padding(.top, 14)
             .padding(.bottom, 16)
+            .islandLook()
             .frame(width: 371)
             .background(Color.black, in: RoundedRectangle.corner(Radius.island))
             .environment(\.colorScheme, .dark)
@@ -213,6 +214,7 @@ private struct IslandCompactFrame: View {
             }
             .padding(.trailing, 14)
         }
+        .islandLook()
         .frame(width: 236, height: 37)
         .background(Color.black, in: Capsule())
         .environment(\.colorScheme, .dark)
@@ -227,6 +229,7 @@ private struct IslandMinimalFrame: View {
         Group {
             if state.isGroup { ActivityGroupMinimal(state: state) } else { ActivityMinimal(type: attributes.threadType, state: state) }
         }
+            .islandLook()
             .frame(width: 37, height: 37)
             .background(Color.black, in: Capsule())
             .environment(\.colorScheme, .dark)

@@ -33,17 +33,16 @@ enum MatchEmphasis {
 
 /// The thread a group of hits belongs to: its type glyph at the title's
 /// weight, the title, the host trailing when there are several. The 12 pt
-/// above is the air between groups; the row's top hairline is hidden so a
-/// group starts on air, not a rule.
+/// above is the air between groups: a group starts on air, never a rule.
 struct ThreadHeadRow: View {
     let head: SearchRow.ThreadHead
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
-            TypeGlyph(type: head.type, weight: .semibold)
+            TypeGlyph(type: head.type, weight: .medium)
             Text(head.title)
-                .textStep(.title, weight: .semibold)
+                .textStep(.title, weight: .medium)
                 .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
             Spacer(minLength: 8)
             if let host = head.host {
@@ -69,7 +68,7 @@ struct HitRow: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             if hit.isNote {
-                MetaGlyph("note.text", label: "Notes")
+                MetaGlyph(.noteText, label: "Notes")
             }
             Text(MatchEmphasis.attributed(hit.snippet, matches: hit.matches, step: .meta))
                 .foregroundStyle(.primary)
@@ -84,8 +83,8 @@ struct HitRow: View {
     }
 }
 
-/// The project a group of file lines belongs to: the section band on the
-/// chrome step, with the host trailing when there are several.
+/// The project a group of file lines belongs to: the lists' one heading,
+/// with the host trailing when there are several.
 struct ProjectHeadRow: View {
     let head: SearchRow.ProjectHead
 
@@ -110,9 +109,8 @@ struct SearchFileRow: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
-            Image(systemName: "doc.text")
-                .font(.footnote)
-                .foregroundStyle(.tertiary)
+            Glyph(.docText, size: .small)
+                .foregroundStyle(.secondary)
                 .frame(width: glyphWidth)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
@@ -124,7 +122,7 @@ struct SearchFileRow: View {
                         .truncationMode(.head)
                     if file.newer {
                         Text("Newer")
-                            .textStep(.meta, tint: Color(.tertiaryLabel))
+                            .textStep(.meta)
                             .layoutPriority(1)
                     }
                 }
@@ -160,9 +158,8 @@ struct ProjectRow: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
-            Image(systemName: "folder")
-                .font(.subheadline)
-                .foregroundStyle(.tertiary)
+            Glyph(.folder)
+                .foregroundStyle(.secondary)
                 .frame(width: glyphWidth)
                 .accessibilityHidden(true)
             Text(MatchEmphasis.attributed(project.name, matches: project.matches, step: .title))
@@ -175,7 +172,7 @@ struct ProjectRow: View {
                     .truncationMode(.middle)
             }
             if project.worktree {
-                MetaGlyph("arrow.triangle.pull", label: "Worktree")
+                MetaGlyph(.arrowTrianglePull, label: "Worktree")
             }
             Spacer(minLength: 8)
             if let host = project.host {

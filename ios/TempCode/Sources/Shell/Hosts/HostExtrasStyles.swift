@@ -3,7 +3,7 @@ import TempCodeClient
 
 /// The few pieces the host detail's Activity sections share (Build, Mac
 /// bridge, Devices, Sync). None of them is a Design/ concern: each is a
-/// grouped-list row part built from the kit's tokens and motion.
+/// settings row part of a `tcList`, built from the kit's tokens and motion.
 
 /// A command, a path or a log line: mono one step down from the row's title,
 /// one line, cut at the tail, selectable.
@@ -60,7 +60,7 @@ struct DeviceDot: View {
         switch tone {
         case .on: Tint.success
         case .between: Tint.warning
-        case .off: Color(.tertiaryLabel)
+        case .off: Ink.faint
         }
     }
 }
@@ -77,28 +77,16 @@ struct RowErrorLine: View {
             Label {
                 Text(message)
             } icon: {
-                Image(systemName: "exclamationmark.circle")
+                Glyph(.exclamationmarkCircle, size: .small)
             }
-            .font(TextStep.meta.font)
-            .foregroundStyle(Tint.destructive)
+            .textStep(.meta, tint: Tint.destructive)
+            .padding(.vertical, 6)
+            .tcRow()
             .rowAppearTransition()
             .task(id: message) {
                 try? await Task.sleep(for: .seconds(Self.holdSeconds))
                 guard !Task.isCancelled else { return }
                 withAnimation(Motion.rowLeave) { self.message = nil }
-            }
-        }
-    }
-}
-
-/// A section footer of one or two lines: the sentences `FooterLines` joined.
-struct FooterText: View {
-    let lines: [String]
-
-    var body: some View {
-        if !lines.isEmpty {
-            VStack(alignment: .leading, spacing: 4) {
-                ForEach(lines, id: \.self) { Text($0) }
             }
         }
     }
@@ -110,7 +98,9 @@ struct LookingRow: View {
         HStack(spacing: Layout.rowGap) {
             MarkColumn(key: 0) { ProgressView().controlSize(.mini) }
             Text("Looking…")
-                .foregroundStyle(.secondary)
+                .textStep(.title, tint: Ink.muted)
         }
+        .frame(minHeight: Layout.rowHeight)
+        .tcRow(.ruled)
     }
 }

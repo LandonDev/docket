@@ -17,7 +17,7 @@ struct ClashScreen: View {
             ClashPage(client: client, clashId: clashId)
                 .id("\(environmentId)|\(clashId)")
         } else {
-            ContentUnavailableView("Clash Not Here", systemImage: "calendar.badge.exclamationmark", description: Text("Its computer is not paired with this iPhone."))
+            EmptyState("Clash Not Here", icon: .calendarBadgeExclamationmark, detail: "Its computer is not paired with this iPhone.")
                 .navigationBarTitleDisplayMode(.inline)
         }
     }
@@ -54,7 +54,7 @@ private struct ClashPage: View {
     var body: some View {
         content
             .navigationTitle(clash.map(ClashRules.title) ?? "Clash")
-            .navigationBarTitleDisplayMode(.inline)
+            .tcTitle(clash.map(ClashRules.title) ?? "Clash")
             .sheet(item: $step) { step in
                 if let clash {
                     ClashAnswerSheet(client: client, clash: clash, step: step) { words in
@@ -91,33 +91,34 @@ private struct ClashPage: View {
                 side(clash.a, clash: clash)
                 side(clash.b, clash: clash)
                 if let line = driveLine(clash) {
-                    Section("Drive") { Text(line).textStep(.title) }
+                    Section { Text(line).textStep(.title).tcRow() } header: { SectionHeader("Drive") }
                 }
                 if client.work.may(.clashesWaive) {
                     Section {
+                        // The row's full width is the press, as the list's own action was.
                         Button("This Is Fine") { Task { await waive() } }
+                            .tcButton(.secondary, fill: true)
                             .disabled(waiving)
+                            .padding(.top, Layout.rowGap * 2)
+                            .tcRow()
                             .accessibilityIdentifier("clash-fine")
                     }
                 }
             }
-            .listStyle(.insetGrouped)
+            .tcList()
         } else if let failure = readError {
             // The first read failed: nothing is known of the clash, so it is never said to be gone.
-            ContentUnavailableView {
-                Label("Can’t Read This Clash", systemImage: "calendar.badge.exclamationmark")
-            } description: {
-                Text(failure)
-            } actions: {
+            EmptyState("Can’t Read This Clash", icon: .calendarBadgeExclamationmark, detail: failure) {
                 // The spinner in the failure's place while it reads, then the clash or the new reason.
                 Button("Try Again") {
                     self.readError = nil
                     read = false
                     Task { await load() }
                 }
+                .tcButton(.secondary, size: .small)
             }
         } else if read {
-            ContentUnavailableView("No Longer a Clash", systemImage: "checkmark.circle")
+            EmptyState("No Longer a Clash", icon: .checkmarkCircle)
         } else {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -127,22 +128,26 @@ private struct ClashPage: View {
     private func side(_ side: ClashSide, clash: ClashPhoneRow) -> some View {
         Section {
             VStack(alignment: .leading, spacing: 2) {
-                Text(side.title).textStep(.title, weight: .semibold)
+                Text(side.title).textStep(.title, weight: .medium)
                 Text(ClashRules.timeLine(side, calendar: .current)).textStep(.meta)
                 if let place = side.location ?? side.place, !place.isEmpty { Text(place).textStep(.meta).lineLimit(2) }
             }
+            .padding(.vertical, Layout.rowVertical)
+            .tcRow(.ruled)
             .accessibilityElement(children: .combine)
             if side.endsAt > now, client.work.may(.clashesAnswer) {
                 ForEach(ClashRules.ways(side), id: \.self) { way in
                     Button(way.label) { step = Step(way: way, side: side) }
+                        .font(TextStep.title.font)
+                        .frame(maxWidth: .infinity, minHeight: Layout.rowHeight, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .buttonStyle(.pressable)
+                        .tcRow(.ruled)
                         .accessibilityIdentifier("clash-\(way.rawValue)")
                 }
             }
         } header: {
-            HStack(spacing: Layout.tagGap) {
-                Circle().fill(Tint.sector(side.sector)).frame(width: Layout.dotSize, height: Layout.dotSize)
-                Text(jobName(side))
-            }
+            DotHeading(title: jobName(side), sector: side.sector)
         }
     }
 
@@ -224,28 +229,36 @@ private struct ClashAnswerSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            List {
                 Section {
-                    Text(step.side.title).textStep(.title, weight: .semibold)
-                    Text(ClashRules.timeLine(step.side, calendar: .current)).textStep(.meta)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(step.side.title).textStep(.title, weight: .medium)
+                        Text(ClashRules.timeLine(step.side, calendar: .current)).textStep(.meta)
+                    }
+                    .padding(.vertical, Layout.rowVertical)
+                    .tcRow()
                 } footer: {
-                    Text(step.way.words)
+                    Text(step.way.words).textStep(.meta)
                 }
                 if step.way == .propose {
-                    Section("New Time") {
-                        DatePicker("Starts", selection: $start)
-                        DatePicker("Ends", selection: $end, in: start...)
+                    Section {
+                        DatePicker("Starts", selection: $start).tcRow(.ruled)
+                        DatePicker("Ends", selection: $end, in: start...).tcRow(.ruled)
+                    } header: {
+                        SectionHeader("New Time")
                     }
                 }
                 Section {
                     TextField(step.way == .decline ? "Note to the organizer" : "Note", text: $note, axis: .vertical)
                         .lineLimit(2...6)
+                        .workFieldRow()
                 } footer: {
-                    if let line { Text(line).foregroundStyle(Tint.destructiveText) }
+                    if let line { Text(line).textStep(.meta, tint: Tint.destructiveText) }
                 }
             }
+            .tcList()
             .navigationTitle(step.way.label)
-            .navigationBarTitleDisplayMode(.inline)
+            .tcTitle(step.way.label)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {

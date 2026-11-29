@@ -4,7 +4,9 @@ import TempCodeClient
 /// Every sheet's presentation in one place (docs/IOS-DESIGN.md "Sheets on
 /// the iPhone Duo"). The rule is the client package's `SheetRules.shape`;
 /// this is its SwiftUI half: detents, sizing, the radius, the drag
-/// indicator and the horizontal-bars opt-in. No sheet writes a detent, a
+/// indicator and the horizontal-bars opt-in, and inside it the `popover`
+/// ground and the root look (inks, tint, spinner), which a presentation
+/// does not inherit. No sheet writes a detent, a
 /// radius or a sizing itself; it names its kind.
 extension EnvironmentValues {
     /// The window's size classes, published once at the root (RootView). A
@@ -31,6 +33,10 @@ private struct SheetShapeModifier: ViewModifier {
     func body(content: Content) -> some View {
         let shape = SheetRules.shape(kind, in: window)
         content
+            // A presentation starts its own styles: the root look again, on the popover ground.
+            .rootLook()
+            .environment(\.columnGround, .popover)
+            .presentationBackground(Surface.popover)
             .modifier(HorizontalBars(on: shape.horizontalBars))
             .presentationDetents(detents(shape))
             // One adapter type for every sizing: a branch per case would give the

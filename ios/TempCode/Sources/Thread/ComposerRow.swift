@@ -95,7 +95,7 @@ struct ComposerRowView: View {
         if let waiting {
             Text(waiting)
                 .transcriptType(TranscriptType.detail)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .fixedSize(horizontal: !truncates, vertical: false)
@@ -119,7 +119,7 @@ struct ComposerRowView: View {
 
     /// The catalog's asks failed over an open link, the retry after 2 s too
     /// (`CatalogLoad.failed`): the words in the row's detail type, then Retry,
-    /// the one action, in the accent; its touch reaches 44 pt. While its ask
+    /// the one action, in medium `foreground`; its touch reaches 44 pt. While its ask
     /// is out the line holds and a spinner takes Retry's place.
     private func failedLine(truncates: Bool, retrying: Bool) -> some View {
         HStack(spacing: TranscriptMetrics.wordGap) {
@@ -131,7 +131,7 @@ struct ComposerRowView: View {
             ZStack {
                 Button("Retry") { Task { await choice.retry(client) } }
                     .fontWeight(.medium)
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(Ink.foreground)
                     .fixedSize()
                     .rowHit()
                     .padding(.horizontal, ComposerMetrics.rowHitOutset)
@@ -155,7 +155,9 @@ struct ComposerRowView: View {
         let label = HStack(spacing: TranscriptMetrics.wordGap) {
             ProviderGlyph(provider: choice.key.provider)
             if fit.modelName {
+                // The desktop's row: the model's name in medium, its effort regular.
                 Text(choice.modelLabel)
+                    .fontWeight(.medium)
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .fixedSize(horizontal: !truncates, vertical: false)
@@ -187,8 +189,7 @@ struct ComposerRowView: View {
 
     private func mode(_ current: PermissionPolicy, fit: ComposerRow.Fit) -> some View {
         let label = HStack(spacing: TranscriptMetrics.wordGap) {
-            Image(systemName: current.symbol)
-                .transcriptFont(TranscriptType.detail)
+            Glyph(current.rowIcon, size: .small)
             if fit.modeLabel {
                 Text(current.label)
                     .transcriptType(TranscriptType.detail)
@@ -208,7 +209,7 @@ struct ComposerRowView: View {
                                 Text(policy.label)
                                 Text(PermissionWords.hint(policy))
                             } icon: {
-                                Image(systemName: policy == current ? "checkmark" : policy.symbol)
+                                Image(icon: policy == current ? .checkmark : policy.rowIcon)
                             }
                         }
                     }
@@ -251,7 +252,7 @@ private struct MeterView: View {
     let meter: ComposerRow.Meter
     let showsPercent: Bool
 
-    private var ink: Color { meter.tone == .warning ? Tint.warning : Color(.secondaryLabel) }
+    private var ink: Color { meter.tone == .warning ? Tint.warning : Ink.muted }
 
     var body: some View {
         HStack(spacing: TranscriptMetrics.wordGap) {
@@ -289,7 +290,7 @@ extension View {
     func quietMenu() -> some View {
         menuStyle(.button)
             .buttonStyle(.plain)
-            .tint(Color(.secondaryLabel))
+            .tint(Ink.muted)
     }
 
     /// A row control's touch reaches 44 pt tall while it lays out at the row's 24.
@@ -298,5 +299,16 @@ extension View {
             .padding(.vertical, ComposerMetrics.rowHitOutset)
             .contentShape(Rectangle())
             .padding(.vertical, -ComposerMetrics.rowHitOutset)
+    }
+}
+
+private extension PermissionPolicy {
+    /// The mode's glyph in the row and its menu, the desktop's AccessPicker icons.
+    var rowIcon: Icon {
+        switch self {
+        case .safe, .unknown: .lock
+        case .edits: .pencil
+        case .auto: .lockOpen
+        }
     }
 }

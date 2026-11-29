@@ -50,15 +50,11 @@ struct HostedItemView: View {
                     fallback
                 } else {
                     // The bar already names the file, and the host's words say where it opens.
-                    ContentUnavailableView("Can’t Open Here", systemImage: "desktopcomputer", description: Text(refusal))
+                    EmptyState("Can’t Open Here", icon: .desktopcomputer, detail: refusal)
                 }
             } else if failed {
-                ContentUnavailableView {
-                    Label("This page cannot be reached right now", systemImage: "wifi.exclamationmark")
-                } description: {
-                    Text("\(client.environment.name) did not answer.")
-                } actions: {
-                    Button("Try Again") { failed = false; again() }
+                EmptyState("This page cannot be reached right now", icon: .wifiExclamationmark, detail: "\(client.environment.name) did not answer.") {
+                    Button("Try Again") { failed = false; again() }.tcButton(.secondary, size: .small)
                 }
             } else {
                 ZStack {
@@ -151,7 +147,7 @@ struct HostedFormatRow: View {
                 } label: {
                     HStack(spacing: 4) {
                         Text(state.style ?? "Style").lineLimit(1)
-                        Image(systemName: "chevron.up.chevron.down").imageScale(.small).foregroundStyle(.secondary)
+                        Glyph(.chevronUpChevronDown, size: .small).foregroundStyle(Ink.muted)
                     }
                     .frame(minHeight: slot)
                     .padding(.horizontal, Layout.textEdge)
@@ -160,19 +156,20 @@ struct HostedFormatRow: View {
                 .accessibilityLabel("Style")
                 .accessibilityValue(state.style ?? "")
                 .accessibilityIdentifier("format-style")
-                Divider().frame(maxHeight: slot / 2)
+                Hairline(axis: .vertical).frame(maxHeight: slot / 2)
             }
             mark("bold", label: "Bold", on: state.bold) { frame.run(.bold) }
             mark("italic", label: "Italic", on: state.italic) { frame.run(.italic) }
-            Divider().frame(maxHeight: slot / 2)
+            Hairline(axis: .vertical).frame(maxHeight: slot / 2)
             ForEach(HostedList.allCases, id: \.self) { list in
                 mark(list.symbol, label: list.title, on: state.list == list) { frame.run(.list(list)) }
             }
             Spacer(minLength: 0)
         }
-        .tint(.primary)
-        .background(.bar)
-        .overlay(alignment: .top) { Divider() }
+        .tint(Ink.foreground)
+        // Pinned above the keyboard, outside the page: glass, the lit marks solid on it.
+        .tcGlass(in: Rectangle())
+        .overlay(alignment: .top) { Hairline() }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Format")
         .accessibilityIdentifier("format-row")
@@ -181,12 +178,13 @@ struct HostedFormatRow: View {
     /// One press of the row: a glyph in a 44 pt slot, on the selected fill while the caret's words have it.
     private func mark(_ symbol: String, label: String, on: Bool, run: @escaping () -> Void) -> some View {
         Button(action: run) {
-            Image(systemName: symbol)
+            Glyph(Icon(named: symbol))
+                .foregroundStyle(Ink.foreground)
                 .frame(width: slot, height: slot)
-                .background(on ? Surface.groupSelected : .clear, in: RoundedRectangle(cornerRadius: Radius.row, style: .continuous))
+                .background(on ? Surface.groupSelected : .clear, in: RoundedRectangle.corner(Radius.row))
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressableControl)
         .accessibilityLabel(label)
         .accessibilityAddTraits(on ? .isSelected : [])
         .accessibilityIdentifier("format-\(symbol)")
@@ -488,10 +486,10 @@ final class AskingWebView: WKWebView {
         var actions: [UIAction] = []
         // With no thread beside the page there is no Ask.
         if onAsk != nil {
-            actions.append(UIAction(title: "Ask", image: UIImage(systemName: "bubble.left")) { [weak self] _ in self?.picked(.ask) })
+            actions.append(UIAction(title: "Ask", image: UIImage(icon: .bubbleLeft)) { [weak self] _ in self?.picked(.ask) })
         }
         if onComment != nil {
-            actions.append(UIAction(title: "Comment", image: UIImage(systemName: "text.bubble")) { [weak self] _ in self?.picked(.comment) })
+            actions.append(UIAction(title: "Comment", image: UIImage(icon: .textBubble)) { [weak self] _ in self?.picked(.comment) })
         }
         guard !actions.isEmpty else { return }
         builder.insertChild(UIMenu(options: .displayInline, children: actions), atStartOfMenu: .standardEdit)

@@ -18,40 +18,84 @@ struct InlineFieldError: View {
             Text(message)
                 .font(.footnote)
         } icon: {
-            // The glyph's stroke matches the regular footnote beside it.
-            Image(systemName: "exclamationmark.circle")
-                .font(.footnote)
+            Glyph(.exclamationmarkCircle, size: .small)
         }
         .foregroundStyle(Tint.destructive)
         .accessibilityIdentifier("field-error")
     }
 }
 
-/// A section's rows while its first read is out: the rows' own shape,
-/// redacted, so the section holds its place instead of arriving late and
-/// pushing the screen down (docs/IOS-DESIGN.md "Settings"). `labels` are
-/// the words the rows will carry, so the bones are the right length; one
-/// "Loading" for VoiceOver stands for all of them.
+/// A section's rows while its first read is out: the rows' own shape as
+/// bones (`PageRow` from a sample), so the section holds its place instead
+/// of arriving late and pushing the screen down (docs/IOS-DESIGN.md
+/// "Settings"). `labels` are the words the rows will carry, so the bones are
+/// the right length; one region, so one "Loading" for VoiceOver stands for all of them.
 struct SettingsPlaceholderRows: View {
     let labels: [String]
     /// A trailing switch's shape (Away, Work's switches) in place of a value.
     var toggles = false
+    /// The row look each bone row takes in a `tcList` (Settings' rows are `.ruled`); nil leaves the rows as they
+    /// are, for a list not yet on the kit's rows.
+    var look: RowLook? = nil
 
     var body: some View {
-        ForEach(Array(labels.enumerated()), id: \.offset) { index, label in
-            Group {
+        if let look {
+            region.tcRow(look)
+        } else {
+            region
+        }
+    }
+
+    /// Every sample row in one `Bones` region: one sweep, one "Loading", the rows landing top-down. In a `List` the
+    /// region is one row.
+    private var region: some View {
+        Bones {
+            ForEach(Array(labels.enumerated()), id: \.offset) { _, label in
                 if toggles {
                     // The system's own switch, off and still: the row is the shape it will be.
-                    Toggle(isOn: .constant(false)) { Text(label) }
-                        .disabled(true)
+                    PageRow(label) {
+                        Toggle(label, isOn: .constant(false))
+                            .labelsHidden()
+                            .disabled(true)
+                    }
                 } else {
-                    LabeledContent(label) { Text("Value") }
+                    PageRow(label, value: "Value")
                 }
             }
-            .redacted(reason: .placeholder)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(verbatim: index == 0 ? "Loading" : ""))
-            .accessibilityHidden(index > 0)
+        }
+    }
+}
+
+/// A section's closing sentences: the desktop's muted line under a group, as
+/// a bare row after the section's rows (a plain list's footer would pin to
+/// the screen's foot). Meta step, one sentence a line; `tint` for a refusal.
+/// Nothing at all when there are no lines.
+struct SectionNote: View {
+    let lines: [String]
+    var tint: Color?
+
+    init(_ text: String, tint: Color? = nil) {
+        lines = [text]
+        self.tint = tint
+    }
+
+    init(lines: [String], tint: Color? = nil) {
+        self.lines = lines
+        self.tint = tint
+    }
+
+    var body: some View {
+        if !lines.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(lines, id: \.self) { line in
+                    Text(line)
+                        .textStep(.meta, tint: tint)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 6)
+            .tcRow()
         }
     }
 }

@@ -29,7 +29,7 @@ struct MoneyScreen: View {
     var body: some View {
         content
             .navigationTitle("Money")
-            .navigationBarTitleDisplayMode(.inline)
+            .tcTitle("Money")
             .toolbar { ToolbarItem(placement: .primaryAction) { spanMenu } }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 Group {
@@ -64,18 +64,15 @@ struct MoneyScreen: View {
         case .list:
             if let read, let shown { list(read, shown) }
         case .empty:
-            ContentUnavailableView("No Money Yet", systemImage: "dollarsign.circle", description: Text("A receipt you scan for \(workspace.name) waits here."))
+            EmptyState("No Money Yet", icon: .dollarsignCircle, detail: "A receipt you scan for \(workspace.name) waits here.")
         case .failed:
-            ContentUnavailableView {
-                Label("Can’t Read Money", systemImage: "dollarsign.circle")
-            } description: {
-                Text(failure ?? "")
-            } actions: {
+            EmptyState("Can’t Read Money", icon: .dollarsignCircle, detail: failure ?? "") {
                 Button("Try Again") { Task { await load() } }
+                    .tcButton(.secondary, size: .small)
             }
         case .bones:
             List { MoneyBones() }
-                .listStyle(.plain)
+                .tcList()
         }
     }
 
@@ -91,7 +88,7 @@ struct MoneyScreen: View {
                 Section {
                     ForEach(shown.waiting, id: \.id) { waitingRow($0) }
                 } header: {
-                    SectionHeader("To Confirm").listRowInsets(EdgeInsets())
+                    SectionHeader("To Confirm")
                 }
             }
             owedSection("Owed to You", shown.owedToHim)
@@ -114,10 +111,10 @@ struct MoneyScreen: View {
                     }
                 }
             } header: {
-                SectionHeader(span.label).listRowInsets(EdgeInsets())
+                SectionHeader(span.label)
             }
         }
-        .listStyle(.plain)
+        .tcList()
         .animation(reduceMotion ? nil : Motion.rowLeave, value: shown.waiting.map(\.id) + shown.owedToHim.map(\.sig) + shown.heOwes.map(\.sig))
     }
 
@@ -140,8 +137,8 @@ struct MoneyScreen: View {
             }
         }
         .contextMenu {
-            if !reading, may { Button("Review", systemImage: "checkmark.circle") { confirming = item } }
-            if !reading, work.may(.moneyDrop) { Button("Discard", systemImage: "trash", role: .destructive) { Task { await drop(item) } } }
+            if !reading, may { Button("Review", icon: .checkmarkCircle) { confirming = item } }
+            if !reading, work.may(.moneyDrop) { Button("Discard", icon: .trash, role: .destructive) { Task { await drop(item) } } }
         }
         .accessibilityIdentifier("money-waiting")
     }
@@ -152,7 +149,7 @@ struct MoneyScreen: View {
             Section {
                 ForEach(rows, id: \.sig) { owedRow($0) }
             } header: {
-                SectionHeader(title).listRowInsets(EdgeInsets())
+                SectionHeader(title)
             }
         }
     }
@@ -170,11 +167,11 @@ struct MoneyScreen: View {
         )
         .swipeActions(edge: .leading, allowsFullSwipe: false) {
             if canPay {
-                Button("Paid") { Task { await pay(row, key: key) } }.tint(Tint.success)
+                Button("Paid") { Task { await pay(row, key: key) } }.tcSwipe()
             }
         }
         .contextMenu {
-            if canPay { Button("Paid", systemImage: "checkmark") { Task { await pay(row, key: key) } } }
+            if canPay { Button("Paid", icon: .checkmark) { Task { await pay(row, key: key) } } }
         }
         .accessibilityActions {
             if canPay { Button("Paid") { Task { await pay(row, key: key) } } }
@@ -197,11 +194,11 @@ struct MoneyScreen: View {
                 Text("Year").tag(MoneyPage.Span.Kind.year)
             }
             Section {
-                Button("Previous", systemImage: "chevron.left") { span = span.step(-1) }
-                Button("Next", systemImage: "chevron.right") { span = span.step(1) }
+                Button("Previous", icon: .chevronLeft) { span = span.step(-1) }
+                Button("Next", icon: .chevronRight) { span = span.step(1) }
             }
         } label: {
-            Label("Span", systemImage: "calendar")
+            Label("Span", icon: .calendar)
         }
         .accessibilityIdentifier("money-span")
     }
@@ -286,7 +283,8 @@ struct MoneyCapsule: Equatable {
 }
 
 /// One line of the page: a glyph or nothing in the mark slot, the title and one line under it, the amount trailing
-/// in tabular figures. A spinner stands in the mark slot while its thing works.
+/// in tabular figures (money in, the desktop's "+", in the success ink). A spinner stands in the mark slot while its
+/// thing works. A bare row, no rule.
 struct MoneyRow: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     var glyph: String?
@@ -306,7 +304,7 @@ struct MoneyRow: View {
                 content
             }
         }
-        .listRowInsets(Layout.rowInsets)
+        .tcRow()
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(open == nil ? [] : .isButton)
     }
@@ -317,7 +315,7 @@ struct MoneyRow: View {
                 if busy {
                     ProgressView().controlSize(.small)
                 } else if let glyph {
-                    Image(systemName: glyph).font(TextStep.title.font).foregroundStyle(.secondary)
+                    Glyph(Icon(named: glyph)).foregroundStyle(.secondary)
                 }
             }
             .frame(width: Layout.glyphWidth + Layout.markWidth)
@@ -361,7 +359,7 @@ private struct MoneyFigures: View {
             if !stacked { Spacer(minLength: 0) }
         }
         .padding(.vertical, Layout.rowVertical)
-        .listRowInsets(Layout.rowInsets)
+        .tcRow()
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("money-figures")
     }
@@ -369,7 +367,7 @@ private struct MoneyFigures: View {
     private func figure(_ label: String, _ cents: Double) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(label).textStep(.meta)
-            Text(MoneyPage.money(cents)).textStep(.title, weight: .semibold).monospacedDigit()
+            Text(MoneyPage.money(cents)).textStep(.title, weight: .medium).monospacedDigit()
         }
     }
 }
@@ -387,15 +385,22 @@ private struct MoneyLine: View {
     }
 }
 
-/// The first read's shape, redacted: the figures and three rows, never a centred spinner.
+/// The first read's shape as bones: the figures and three rows laid out from samples, never a centred spinner.
 private struct MoneyBones: View {
+    static let sums = MoneyReadPhone.Sums(in: 0, out: 0, net: 0, owedToHim: 0, heOwes: 0)
+    static let title = "Placeholder seller"
+    static let detail = "Nov 20, Travel"
+    static let amount = "$00.00"
+
     var body: some View {
-        Group {
-            MoneyFigures(sums: MoneyReadPhone.Sums(in: 0, out: 0, net: 0, owedToHim: 0, heOwes: 0))
-            ForEach(0..<3, id: \.self) { _ in MoneyRow(title: "Placeholder seller", detail: "Nov 20, Travel", amount: "$00.00") }
+        Bones(label: "Loading money") {
+            VStack(spacing: 0) {
+                MoneyFigures(sums: Self.sums)
+                ForEach(0..<3, id: \.self) { _ in MoneyRow(title: Self.title, detail: Self.detail, amount: Self.amount) }
+            }
         }
-        .redacted(reason: .placeholder)
-        .accessibilityLabel("Loading money")
+        .allowsHitTesting(false)
+        .tcRow()
     }
 }
 
@@ -428,22 +433,25 @@ private struct MoneyAcceptSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            List {
                 if item.picture, !pictureFailed {
                     Section {
-                        ZStack {
-                            Surface.fill
+                        // The receipt keeps its own colours; the muted step shows round a page that does not fill the box.
+                        Group {
                             if let picture {
-                                Image(uiImage: picture).resizable().scaledToFit()
+                                ZStack {
+                                    Surface.muted
+                                    Image(uiImage: picture).resizable().scaledToFit()
+                                }
                             } else {
-                                ProgressView()
+                                Bones.block(height: Layout.rowHeight * 5)
                             }
                         }
                         .frame(maxWidth: .infinity)
                         .frame(height: Layout.rowHeight * 5)
                         .clipShape(RoundedRectangle.rowCorner)
                         .accessibilityLabel("Receipt")
-                        .listRowInsets(Layout.rowInsets)
+                        .tcRow()
                     }
                 }
                 Section {
@@ -451,34 +459,38 @@ private struct MoneyAcceptSheet: View {
                         Text("$").foregroundStyle(.secondary).accessibilityHidden(true)
                         TextField("Amount", text: $amount, prompt: Text("0.00"))
                             .keyboardType(.decimalPad)
-                            .foregroundStyle(amount.isEmpty || ReceiptAmount.cents(amount) != nil ? Color.primary : Tint.destructiveText)
+                            .foregroundStyle(amount.isEmpty || ReceiptAmount.cents(amount) != nil ? Ink.foreground : Tint.destructiveText)
                             .accessibilityIdentifier("money-accept-amount")
                     }
+                    .workFieldRow()
                     if let day = date.flatMap(ReceiptDay.date) {
                         DatePicker("Date", selection: Binding(get: { day }, set: { date = ReceiptDay.string($0) }), in: ReceiptDay.first...Date.now, displayedComponents: .date)
+                            .tcRow(.ruled)
                     } else {
                         Button("Add Date") { date = ReceiptDay.string(.now) }
+                            .tcButton(.secondary, size: .small, fill: true)
+                            .tcRow()
                     }
-                    Picker("Money", selection: $way) {
-                        Text("Out").tag(MoneyAcceptFields.Way.out)
-                        Text("In").tag(MoneyAcceptFields.Way.`in`)
-                    }
-                    .pickerStyle(.segmented)
+                    TCSegmented("Money", selection: $way, options: [(.out, "Out"), (.`in`, "In")])
+                        .padding(.vertical, Layout.rowVertical)
+                        .tcRow()
                 }
                 Section {
-                    TextField("Who", text: $who).textInputAutocapitalization(.words)
-                    TextField("For", text: $what)
+                    TextField("Who", text: $who).textInputAutocapitalization(.words).workFieldRow()
+                    TextField("For", text: $what).workFieldRow()
                     Picker("Category", selection: $category) {
                         Text("None").tag(String?.none)
                         ForEach(Array(Set(categories + [category].compactMap { $0 })).sorted(), id: \.self) { Text($0).tag(String?.some($0)) }
                     }
+                    .tcRow(.ruled)
                 } footer: {
-                    if let problem { Text(problem).foregroundStyle(Tint.destructiveText) }
+                    if let problem { Text(problem).textStep(.meta, tint: Tint.destructiveText) }
                 }
             }
+            .tcList()
             .disabled(saving)
             .navigationTitle(MoneyPage.waitingName(item))
-            .navigationBarTitleDisplayMode(.inline)
+            .tcTitle(MoneyPage.waitingName(item))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {

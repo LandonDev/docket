@@ -12,8 +12,8 @@ import TempCodeContract
 /// Queued with the host's reason and Start now. Nothing else: what the
 /// thread does is the transcript's working line. While empty, a locked
 /// relayed host's one line. One row, 28 pt at least (it grows with a large text size), in the detail type on the
-/// transcript's column edges, its actions small glass capsules at the
-/// trailing edge. Between states and as it empties only opacity moves, over
+/// transcript's column edges, its actions small floating glass buttons at the
+/// trailing edge (the one to do is the prominent `primary` glass). Between states and as it empties only opacity moves, over
 /// `fast` (at once under reduced motion); the outgoing row stays inert
 /// while it fades. BottomDock decides whether the slot takes room.
 struct WorkingStripView: View {
@@ -100,22 +100,23 @@ struct WorkingStripView: View {
                 }
             }
         } actions: {
-            StripButton(acting == .stop ? ComposerSlot.stopping : "Stop", systemImage: "stop.fill") {
+            StripButton(acting == .stop ? ComposerSlot.stopping : "Stop", icon: .stopFill) {
                 run(.stop) { try await client.stop(sessionId) }
             }
         }
     }
 
-    /// The words of a held state: its glyph, the title at medium weight
-    /// unless the mark already says it (`StripWords.drawn`), the detail in
-    /// secondary, then an optional stamp in tertiary tabular digits.
+    /// The words of a held state: its status mark in muted (the desktop's
+    /// table: paused two bars, stopped a square, queued a dashed ring), the
+    /// title at medium weight unless the mark already says it
+    /// (`StripWords.drawn`), the detail and an optional stamp in muted, the
+    /// stamp in tabular digits.
     /// VoiceOver hears the state word first either way.
-    private func words(_ words: StripWords, symbol: String, tint: Color, stamp: String? = nil, markSaysIt: Bool = false) -> some View {
+    private func words(_ words: StripWords, icon: Icon, stamp: String? = nil, markSaysIt: Bool = false) -> some View {
         let drawn = words.drawn(markSaysIt: markSaysIt)
         return HStack(alignment: .firstTextBaseline, spacing: TranscriptMetrics.wordGap) {
-            Image(systemName: symbol)
-                .transcriptFont(TranscriptType.detail, weight: .medium)
-                .foregroundStyle(tint)
+            Glyph(icon, size: .small)
+                .foregroundStyle(Ink.muted)
                 .accessibilityLabel(words.title)
                 .accessibilityHidden(drawn.title != nil)
             if let title = drawn.title {
@@ -133,7 +134,7 @@ struct WorkingStripView: View {
                 Text(stamp)
                     .transcriptType(TranscriptType.detail)
                     .monospacedDigit()
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
                     .layoutPriority(1)
             }
         }
@@ -144,16 +145,16 @@ struct WorkingStripView: View {
         ComposerSlot.elapsedMs(slot, sentAt: nil, busySince: nil, frozen: chrome.frozen, now: 0).map { TimeFormat.duration(ms: $0) }
     }
 
-    /// Paused: the glyph in the warning tint, the frozen time, the batch
+    /// Paused: the quiet mark, the frozen time, the batch
     /// on a master, then Stop and Continue.
     private var pausedRow: some View {
         row {
-            words(.paused(batch: chrome.pausedBatch), symbol: "pause.fill", tint: Tint.warning, stamp: frozen)
+            words(.paused(batch: chrome.pausedBatch), icon: .pause, stamp: frozen)
         } actions: {
-            StripButton("Stop", systemImage: "stop.fill") {
+            StripButton("Stop", icon: .stopFill) {
                 run(.stop) { try await client.stop(sessionId) }
             }
-            StripButton(acting == .resume ? "Continuing…" : "Continue", systemImage: "play.fill", tint: Tint.warning) {
+            StripButton(acting == .resume ? "Continuing…" : "Continue", icon: .playFill, prominent: true) {
                 run(.resume) { try await client.resume(sessionId) }
             }
         }
@@ -163,9 +164,9 @@ struct WorkingStripView: View {
     /// transcript (the host's one resume path for a dead harness).
     private var stoppedRow: some View {
         row {
-            words(.stopped, symbol: "stop.fill", tint: Color.secondary, stamp: frozen, markSaysIt: true)
+            words(.stopped, icon: .square, stamp: frozen, markSaysIt: true)
         } actions: {
-            StripButton(acting == .resume ? "Resuming…" : "Resume", systemImage: "arrow.clockwise", tint: Color.accentColor) {
+            StripButton(acting == .resume ? "Resuming…" : "Resume", icon: .arrowClockwise, prominent: true) {
                 run(.resume) { try await client.resume(sessionId) }
             }
         }
@@ -175,9 +176,9 @@ struct WorkingStripView: View {
     /// cap, memory) after the word; Start now runs it ahead.
     private var queuedRow: some View {
         row {
-            words(chrome.queued ?? StripWords(title: "Queued"), symbol: "clock", tint: Color.secondary, markSaysIt: true)
+            words(chrome.queued ?? StripWords(title: "Queued"), icon: .circleDashed, markSaysIt: true)
         } actions: {
-            StripButton(acting == .start ? "Starting…" : "Start now", systemImage: "play.fill") {
+            StripButton(acting == .start ? "Starting…" : "Start now", icon: .playFill) {
                 run(.start) { try await client.start(sessionId) }
             }
         }
@@ -209,44 +210,34 @@ struct WorkingStripView: View {
     }
 }
 
-/// A small glass button in the status line: a glyph and a word on the
-/// system's glass at the small control size, filled in its tint when it is
-/// the one thing to do; a 44 pt touch around it.
+/// A small glass button in the slot over the composer, pinned outside the
+/// content: a glyph and a word on the kit's floating glass at the small size,
+/// the prominent `primary` glass when it is the one thing to do; a 44 pt
+/// touch around it.
 private struct StripButton: View {
     let title: String
-    let systemImage: String
-    var tint: Color?
+    let icon: Icon
+    var prominent = false
     let action: () -> Void
 
-    init(_ title: String, systemImage: String, tint: Color? = nil, action: @escaping () -> Void) {
+    init(_ title: String, icon: Icon, prominent: Bool = false, action: @escaping () -> Void) {
         self.title = title
-        self.systemImage = systemImage
-        self.tint = tint
+        self.icon = icon
+        self.prominent = prominent
         self.action = action
     }
 
     var body: some View {
         Button(action: action) {
-            Label(title, systemImage: systemImage)
-                .transcriptFont(TranscriptType.detail, weight: .semibold)
-                .labelStyle(StripLabelStyle())
+            // The glyph beside the word, 4 pt apart; the button reads its title.
+            HStack(spacing: TranscriptMetrics.wordGap) {
+                Glyph(icon, size: .small)
+                    .accessibilityHidden(true)
+                Text(title)
+            }
         }
-        .tcGlassButton(prominent: tint != nil)
-        .tint(tint)
-        .buttonBorderShape(.capsule)
-        .controlSize(.small)
-        // The capsule lays out in the 28 pt slot; the touch reaches 44 pt.
-        .touchOutset(8)
-    }
-}
-
-/// The glyph a size down beside the word, 4 pt apart.
-private struct StripLabelStyle: LabelStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 4) {
-            configuration.icon
-                .imageScale(.small)
-            configuration.title
-        }
+        // The small button carries its own 44 pt touch: no outset past it, so a tap
+        // on the composer's top edge is the composer's.
+        .tcButton(.floating(prominent ? .primary : .plain), size: .small)
     }
 }

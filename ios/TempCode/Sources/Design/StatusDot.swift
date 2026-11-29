@@ -2,93 +2,70 @@ import SwiftUI
 import TempCodeClient
 import TempCodeContract
 
-/// What leads a thread row, in a 14 pt column. The desktop's `StatusDot`
-/// colors: waiting is warning, error destructive, starting and watching
-/// info; a running thread (or a settled root whose subagents still work)
-/// shows the spinner, a paused one the pause mark, a stopped one a still
-/// square, a queued one the quiet dot, idle and done nothing. Dot, spinner
-/// and mark cross-fade over 150 ms; the column never moves and scales with
-/// the title's Dynamic Type. The dot is a static cue too: VoiceOver reads
-/// it as the state, and an empty column is hidden from it.
+/// What leads a thread row, in a 14 pt column: the desktop's status table
+/// (`StatusMark` in the client package). Working and starting show the
+/// spinner in `foreground`; needs you is a dot in a ring in `warning`; failed
+/// a ring with a bang in `destructive`; paused, queued, stopped, watching and
+/// plan ready their quiet marks in `muted`; done and idle nothing. Marks
+/// cross-fade over 120 ms in one mounted view; the column never moves and scales with the
+/// title's Dynamic Type. VoiceOver reads the state, and an empty column is
+/// hidden from it.
 struct StatusDot: View {
     let status: SessionStatus
     /// The row is live: the spinner leads whatever the status says.
     var running = false
-    /// The stroke of the pause mark follows the title beside it.
+    /// The weight of the title beside it, kept for the call's sake (one stroke everywhere).
     var weight: Font.Weight = .regular
+    /// A plan written and not yet built: the page, short of a live thread, a question or a failure.
+    var planReady = false
     @ScaledMetric(relativeTo: .subheadline) private var column = Layout.markWidth
-    @ScaledMetric(relativeTo: .subheadline) private var dot = Layout.dotSize
 
     var body: some View {
+        let mark = StatusMark.of(status: status, running: running, planReady: planReady)
+        let still = StatusDot.icon(of: mark)
         ZStack {
-            switch mark {
-            case .spinner:
+            // The still marks are one mounted view: a status push changes its drawing and ink on a
+            // cross-fade, never inserts or removes it. Only the spinner comes and goes.
+            Image(icon: still ?? .circle)
+                .resizable()
+                .scaledToFit()
+                .foregroundStyle(StatusDot.ink(of: mark.tone))
+                .contentTransition(.opacity)
+                .opacity(still == nil ? 0 : 1)
+            if mark == .spinner {
                 ProgressView()
                     .controlSize(.mini)
+                    .tint(Ink.foreground)
                     .transition(.opacity)
-            case .dot(let color):
-                Circle()
-                    .fill(color)
-                    .frame(width: dot, height: dot)
-                    .transition(.opacity)
-            case .paused:
-                Image(systemName: "pause.fill")
-                    .font(.caption2.weight(weight))
-                    .foregroundStyle(Tint.warning)
-                    .transition(.opacity)
-            case .stopped:
-                // The harness is gone: a still square, the quiet opposite of the spinner.
-                RoundedRectangle.corner(Radius.mark)
-                    .fill(Tint.quiet)
-                    .frame(width: dot - 1, height: dot - 1)
-                    .transition(.opacity)
-            case .empty:
-                EmptyView()
             }
         }
         .frame(width: column, height: column)
         .animation(Motion.crossFade, value: mark)
-        .accessibilityHidden(mark == .empty)
-        .accessibilityLabel(accessibilityLabel)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(StatusMark.label(status: status, running: running, planReady: planReady))
+        .accessibilityHidden(mark == .none)
     }
 
-    private enum Mark: Equatable {
-        case spinner
-        case dot(Color)
-        case paused
-        case stopped
-        case empty
-    }
-
-    private var mark: Mark {
-        if running { return .spinner }
-        return switch status {
-        case .running: .spinner
-        case .starting, .watching: .dot(Tint.info)
-        case .waiting: .dot(Tint.warning)
-        case .error: .dot(Tint.destructive)
-        case .paused: .paused
-        case .stopped: .stopped
-        // Created, not booted (the host's `queued`): a dot with no urgency.
-        case .queued: .dot(Tint.quiet)
-        case .idle, .done, .unknown: .empty
+    /// The desktop's drawing for each still mark.
+    static func icon(of mark: StatusMark) -> Icon? {
+        switch mark {
+        case .needsYou: .tcStatusNeedsYou
+        case .failed: .exclamationmarkCircle
+        case .paused: .pause
+        case .queued: .circleDashed
+        case .stopped: .square
+        case .watching: .circle
+        case .planReady: .tcStatusPlanReady
+        case .spinner, .none: nil
         }
     }
 
-    private var accessibilityLabel: String {
-        switch mark {
-        case .spinner: StatusWord.working
-        case .paused: "Paused"
-        case .stopped: "Stopped"
-        case .empty: ""
-        case .dot:
-            switch status {
-            case .waiting: "Needs you"
-            case .error: "Failed"
-            case .queued: "Queued"
-            case .watching: "Watching"
-            default: "Starting"
-            }
+    static func ink(of tone: StatusMark.Tone) -> Color {
+        switch tone {
+        case .foreground: Ink.foreground
+        case .warning: Tint.warning
+        case .destructive: Tint.destructive
+        case .muted: Ink.muted
         }
     }
 }

@@ -99,7 +99,7 @@ struct MarkdownBlocksView: View {
                         .padding(.vertical, 2)
                         .overlay(alignment: .leading) {
                             Capsule()
-                                .fill(TranscriptStyle.control)
+                                .fill(TranscriptStyle.edge)
                                 .frame(width: 2)
                         }
                 case .rule:
@@ -198,19 +198,20 @@ struct CodeBlock: View {
                         .frame(minHeight: TranscriptMetrics.tableRow)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.pressable)
+                .buttonStyle(.pressableControl)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .transcriptBlock()
         .contextMenu {
-            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = code.text }
+            Button("Copy", icon: .docOnDoc) { UIPasteboard.general.string = code.text }
         }
     }
 }
 
-/// A pipe table: header row semibold, rows parted by hairlines, scrolling
-/// sideways when the columns outgrow the phone.
+/// A pipe table in the desktop's 8 pt frame: the header in medium muted on no
+/// fill, the cells in the line type, tabular, 8 pt above and below, rows parted
+/// by the system's divider, scrolling sideways when the columns outgrow the phone.
 private struct MarkdownTable: View {
     /// Inline code scales with the paragraph it sits in.
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -223,10 +224,10 @@ private struct MarkdownTable: View {
                     GridRow {
                         ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
                             Text(cell.inlineStyled(typeSize))
-                                .transcriptType(TranscriptType.line, weight: index == 0 ? .semibold : .regular)
+                                .transcriptType(TranscriptType.line, weight: index == 0 ? .medium : .regular)
                                 .monospacedDigit()
                                 .foregroundStyle(index == 0 ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
-                                .padding(.vertical, 7)
+                                .padding(.vertical, TranscriptMetrics.bodyGap)
                                 .gridColumnAlignment(.leading)
                         }
                     }
@@ -242,7 +243,7 @@ private struct MarkdownTable: View {
 }
 
 extension AttributedString {
-    /// Inline code in the code type on the desktop's wash, so a `name`
+    /// Inline code in the code type on `muted`, so a `name`
     /// sits in the line instead of standing out of it; the rest keeps the
     /// paragraph's font. The code type scales with the view's Dynamic Type
     /// as the paragraph around it does. (A run's background has no radius
@@ -254,7 +255,7 @@ extension AttributedString {
         let code = TranscriptType.code.scaledFont(typeSize)
         for run in styled.runs where run.inlinePresentationIntent?.contains(.code) == true {
             styled[run.range].font = code
-            styled[run.range].backgroundColor = Color(.tertiarySystemFill)
+            styled[run.range].backgroundColor = Surface.muted
         }
         return styled
     }
@@ -274,9 +275,8 @@ private struct ListItemRow: View {
         let (checked, text) = Self.checklist(item)
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             if let checked {
-                Image(systemName: checked ? "checkmark.circle.fill" : "circle")
-                    .font(.footnote)
-                    .foregroundStyle(checked ? Tint.success : Color(.tertiaryLabel))
+                TranscriptGlyph(checked ? .checkmarkCircleFill : .circle, label: checked ? "Done" : "To do")
+                    .foregroundStyle(checked ? Tint.success : Ink.faint)
                     .frame(minWidth: 18)
             } else {
                 Text(ordered ? "\(index + 1)." : "•")

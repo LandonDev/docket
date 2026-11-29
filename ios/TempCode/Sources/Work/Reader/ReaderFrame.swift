@@ -48,7 +48,7 @@ struct ReaderFrame<Content: View>: View {
             if let review = own?.review, (own?.waiting ?? 0) > 0, !immersive {
                 // The deck's row with no buttons: how many wait, and a tap lists them.
                 DeckReviewRow(words: review.words, decides: false, open: { sheet = .review }) { _ in }
-                Divider()
+                Hairline()
             }
             // A document with comments: beside them on the open Duo, above them on a table. The document keeps its
             // place in the tree either way, so a fold never loads the hosted page again.

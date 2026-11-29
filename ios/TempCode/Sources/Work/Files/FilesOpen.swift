@@ -63,11 +63,11 @@ struct FileItemScreen: View {
                 ReaderLoading(aspect: entry.kind == .deck ? ReaderMetrics.slideAspect : ReaderMetrics.paperAspect, progress: copied)
                     .padding(Layout.textEdge)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Surface.chrome)
+                    .background(Surface.sidebar)
             }
         }
         .navigationTitle(ReaderVerbs.title(entry.name))
-        .navigationBarTitleDisplayMode(.inline)
+        .tcTitle(ReaderVerbs.title(entry.name))
         .task(id: round) {
             // Seated once: back from a thread or Page Preview it asks nothing again (no second ticket, no tab reopened).
             guard item == nil else { return }
@@ -146,8 +146,9 @@ struct FileQuickLookScreen: View {
             }
             foot
         }
+        .tcGround()
         .navigationTitle(ReaderVerbs.title(entry.name))
-        .navigationBarTitleDisplayMode(.inline)
+        .tcTitle(ReaderVerbs.title(entry.name))
         .quickLookPreview($shown)
         .onChange(of: shown) { if shown == nil, player == nil { drop() } }
         .task { await files.seen(workspaceId, entry) }
@@ -186,6 +187,7 @@ struct FileQuickLookScreen: View {
                             tries[page, default: 0] += 1
                         }
                     } else {
+                        // The host draws the page on this ask: an act in flight, the root's spinner.
                         ProgressView()
                     }
                 }
@@ -260,11 +262,10 @@ struct FileQuickLookScreen: View {
 
     private var facts: some View {
         VStack(spacing: 12) {
-            Image(systemName: FilesGlyph.of(entry.kind))
-                .font(.largeTitle)
-                .foregroundStyle(.secondary)
+            Glyph(FilesGlyph.of(entry.kind), size: .large)
+                .foregroundStyle(FilesGlyph.tint(entry.kind))
             Text(ReaderVerbs.title(entry.name))
-                .font(.title3.weight(.semibold))
+                .textStep(.screen)
                 .multilineTextAlignment(.center)
                 .lineLimit(3)
             factLine
@@ -312,7 +313,7 @@ struct FileQuickLookScreen: View {
             case .facts(let host):
                 Text(host.isEmpty ? "Open it on your computer." : "On \(host)").textStep(.meta)
                 if let office {
-                    WideButton(office.app.title, systemImage: "arrow.up.forward.app", prominent: true) { open(office) }
+                    WideButton(office.app.title, icon: .arrowUpForwardApp, prominent: true) { open(office) }
                         .accessibilityIdentifier("files-open-office")
                         .transition(.opacity)
                 }
@@ -329,7 +330,7 @@ struct FileQuickLookScreen: View {
             if reading {
                 ProgressView().frame(minHeight: 44)
             } else {
-                WideButton(plays ? "Play" : "Open the Original", systemImage: plays ? "play.fill" : "eye", prominent: true) {
+                WideButton(plays ? "Play" : "Open the Original", icon: plays ? .playFill : .eye, prominent: true) {
                     readTask = Task { await openOriginal() }
                 }
                 .accessibilityIdentifier("files-open-original")

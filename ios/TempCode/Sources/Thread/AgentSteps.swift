@@ -15,7 +15,7 @@ import TempCodeContract
 /// verb then target like a call: the lead muted and regular whatever the
 /// tone says (a failure is the glyph's to say), the first detail in the
 /// primary step, the rest the muted run.
-struct NoticeLine<Glyph: View>: View {
+struct NoticeLine<Mark: View>: View {
     enum Tone { case muted, strong, destructive }
 
     let lead: String
@@ -27,7 +27,7 @@ struct NoticeLine<Glyph: View>: View {
     var trailing: StepStateMark.State?
     /// The line opens what it holds: nil draws no chevron; false points right, true turns down.
     var chevron: Bool?
-    @ViewBuilder let glyph: () -> Glyph
+    @ViewBuilder let glyph: () -> Mark
     @Environment(\.noticeStep) private var step
     /// The glyph's slot grows with the text, as the glyph does, so the gap to the first letter stays open.
     @ScaledMetric(relativeTo: .footnote) private var slot = TranscriptMetrics.glyphSlot
@@ -51,9 +51,8 @@ struct NoticeLine<Glyph: View>: View {
                     .padding(.leading, TranscriptMetrics.afterValue)
             }
             if let chevron {
-                Image(systemName: "chevron.right")
-                    .transcriptFont(TranscriptType.detail, weight: .semibold)
-                    .foregroundStyle(.tertiary)
+                Glyph(.chevronRight, size: .small)
+                    .foregroundStyle(.secondary)
                     .rotationEffect(.degrees(chevron ? 90 : 0))
                     .animation(Motion.base, value: chevron)
                     .frame(height: TranscriptMetrics.glyphLine)
@@ -82,22 +81,36 @@ struct NoticeLine<Glyph: View>: View {
     }
 }
 
-extension NoticeLine where Glyph == NoticeSymbol {
-    /// A line led by an SF Symbol in the secondary step.
+extension NoticeLine where Mark == NoticeSymbol {
+    /// A line led by one of our glyphs in the muted step.
+    init(icon: Icon?, lead: String, details: [String] = [], tone: Tone = .muted, wrap: Bool = false, inTable: Bool = false) {
+        self.init(lead: lead, details: details, tone: tone, wrap: wrap, inTable: inTable) { NoticeSymbol(icon: icon, tone: tone) }
+    }
+
+    // shim: goes at the Hold
     init(symbol: String?, lead: String, details: [String] = [], tone: Tone = .muted, wrap: Bool = false, inTable: Bool = false) {
-        self.init(lead: lead, details: details, tone: tone, wrap: wrap, inTable: inTable) { NoticeSymbol(name: symbol, tone: tone) }
+        self.init(icon: symbol.map { Icon(named: $0) }, lead: lead, details: details, tone: tone, wrap: wrap, inTable: inTable)
     }
 }
 
-/// A notice's chrome glyph: an SF Symbol sized to the slot, in the line's tone.
+/// A notice's chrome glyph: one of ours at the small size, in the line's tone.
 struct NoticeSymbol: View {
-    let name: String?
+    let icon: Icon?
     var tone: NoticeLine<NoticeSymbol>.Tone = .muted
 
+    init(icon: Icon?, tone: NoticeLine<NoticeSymbol>.Tone = .muted) {
+        self.icon = icon
+        self.tone = tone
+    }
+
+    // shim: goes at the Hold
+    init(name: String?, tone: NoticeLine<NoticeSymbol>.Tone = .muted) {
+        self.init(icon: name.map { Icon(named: $0) }, tone: tone)
+    }
+
     var body: some View {
-        if let name {
-            Image(systemName: name)
-                .transcriptFont(TranscriptType.detail)
+        if let icon {
+            Glyph(icon, size: .small)
                 .foregroundStyle(tone == .destructive ? AnyShapeStyle(Tint.destructive) : AnyShapeStyle(.secondary))
                 .accessibilityHidden(true)
         }
@@ -126,10 +139,11 @@ extension EnvironmentValues {
 // MARK: - a state, still
 
 /// An agent's state as one still glyph in the 14 pt slot, the desktop's
-/// `StatusMark … still`: working is a dot, never a spinner (the working line
-/// is the transcript's one moving mark); watching the info dot, waiting
-/// the amber dot, failed the red cross, paused the pause mark, queued a
-/// dashed ring, stopped a still square, settled a check. A change of state
+/// `StatusMark … still`: working is a dot in `foreground`, never a spinner
+/// (the working line is the transcript's one moving mark); needs you the
+/// dot in a ring in `warning`, failed the ring with a bang in `destructive`;
+/// watching a ring, paused the pause mark, queued a dashed ring, stopped a
+/// square and settled a check, all in `muted`. A change of state
 /// cross-fades in place.
 struct StepStateMark: View {
     enum State: Hashable { case working, watching, waiting, failed, paused, queued, stopped, done }
@@ -138,29 +152,14 @@ struct StepStateMark: View {
     var body: some View {
         ZStack {
             switch state {
-            case .working: dot(.secondary)
-            case .watching: dot(Tint.info)
-            case .waiting: dot(Tint.warning)
-            case .failed:
-                Image(systemName: "xmark")
-                    .transcriptFont(TranscriptType.detail, weight: .semibold)
-                    .foregroundStyle(Tint.destructive)
-            case .paused:
-                Image(systemName: "pause.fill")
-                    .transcriptFont(TranscriptType.detail)
-                    .foregroundStyle(Tint.warning)
-            case .queued:
-                Image(systemName: "circle.dashed")
-                    .transcriptFont(TranscriptType.detail)
-                    .foregroundStyle(Tint.quiet)
-            case .stopped:
-                RoundedRectangle.corner(Radius.mark)
-                    .fill(Tint.quiet)
-                    .frame(width: TranscriptMetrics.stepDot, height: TranscriptMetrics.stepDot)
-            case .done:
-                Image(systemName: "checkmark")
-                    .transcriptFont(TranscriptType.detail, weight: .medium)
-                    .foregroundStyle(Tint.success)
+            case .working: dot(Ink.foreground)
+            case .waiting: mark(.tcStatusNeedsYou, Tint.warning)
+            case .failed: mark(.exclamationmarkCircle, Tint.destructive)
+            case .watching: mark(.circle, Ink.muted)
+            case .paused: mark(.pause, Ink.muted)
+            case .queued: mark(.circleDashed, Ink.muted)
+            case .stopped: mark(.square, Ink.muted)
+            case .done: mark(.checkmark, Ink.muted)
             }
         }
         .transition(.opacity)
@@ -170,8 +169,12 @@ struct StepStateMark: View {
         .accessibilityLabel(Self.word(state))
     }
 
-    private func dot(_ style: some ShapeStyle) -> some View {
-        Circle().fill(style).frame(width: TranscriptMetrics.stepDot, height: TranscriptMetrics.stepDot)
+    private func dot(_ ink: Color) -> some View {
+        Circle().fill(ink).frame(width: TranscriptMetrics.stepDot, height: TranscriptMetrics.stepDot)
+    }
+
+    private func mark(_ icon: Icon, _ ink: Color) -> some View {
+        Glyph(icon, size: .small).foregroundStyle(ink)
     }
 
     static func word(_ state: State) -> String {
@@ -255,7 +258,7 @@ struct AgentStepLine: View {
             .accessibilityLabel("\(verb) \(batch ? "the batch" : name.full)")
         if let found {
             NavigationLink(value: ThreadScreenRoute(sessionId: found.session.id, environmentId: found.client.environment.id)) { line }
-                .buttonStyle(.pressable)
+                .buttonStyle(.pressableControl)
         } else {
             line
         }
@@ -277,13 +280,13 @@ struct SpawnChildLine: View {
         let found = agentSession(id, home: client, registry: app.registry)
         let session = found?.session
         let title = AgentTitle.of(id, titleOf: { _ in session?.title }, inputTitle: name?.title, task: name?.task)
-        let line = ActionLine(glyph: ActionGlyph(look: .symbol("person.2")), verb: "Spawned", object: title.title, inTable: inTable, trailing: session.map { StepStateMark.of($0.status) })
+        let line = ActionLine(glyph: ActionGlyph(look: .icon(.person2)), verb: "Spawned", object: title.title, inTable: inTable, trailing: session.map { StepStateMark.of($0.status) })
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Spawned \(title.full)")
             .accessibilityValue(session.map { StepStateMark.word(StepStateMark.of($0.status)) } ?? "")
         if let found {
             NavigationLink(value: ThreadScreenRoute(sessionId: found.session.id, environmentId: found.client.environment.id)) { line }
-                .buttonStyle(.pressable)
+                .buttonStyle(.pressableControl)
         } else {
             line
         }
@@ -334,7 +337,7 @@ struct HostStep: View {
             case .planHandoff:
                 PlanHandoffRow(line: line, client: client, inTable: inTable)
             case .turnPass:
-                NoticeLine(symbol: "arrow.trianglehead.2.clockwise", lead: "Pass", details: [line.text], inTable: inTable)
+                NoticeLine(icon: .arrowTrianglehead2Clockwise, lead: "Pass", details: [line.text], inTable: inTable)
             default:
                 notice
             }
@@ -353,10 +356,10 @@ struct HostStep: View {
             } else if notice.kind == .away {
                 AwayLine(notice: notice, inTable: inTable)
             } else {
-                NoticeLine(symbol: "info.circle", lead: notice.message, wrap: true, inTable: inTable)
+                NoticeLine(icon: .infoCircle, lead: notice.message, wrap: true, inTable: inTable)
             }
         } else {
-            NoticeLine(symbol: "info.circle", lead: line.text, wrap: true, inTable: inTable)
+            NoticeLine(icon: .infoCircle, lead: line.text, wrap: true, inTable: inTable)
         }
     }
 
@@ -389,7 +392,7 @@ struct GateStep: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.pressable)
+            .buttonStyle(.pressableControl)
             .disabled(!opens)
             .accessibilityValue(opens ? (open ? "Expanded" : "Collapsed") : "")
             if open {
@@ -424,7 +427,7 @@ struct ReviewStep: View {
         }
         if let reviewerId = review.reviewerId, client.session(reviewerId) != nil {
             NavigationLink(value: ThreadScreenRoute(sessionId: reviewerId)) { line }
-                .buttonStyle(.pressable)
+                .buttonStyle(.pressableControl)
                 .accessibilityHint("Opens the review thread")
         } else {
             line
@@ -438,13 +441,13 @@ struct AwayLine: View {
     var inTable = false
 
     var body: some View {
-        let symbol: String? = switch notice.away?.kind {
-        case .question?: "questionmark.circle"
-        case .allowed?: "lock.open"
-        case .approval?: "lock"
+        let icon: Icon? = switch notice.away?.kind {
+        case .question?: .questionmarkCircle
+        case .allowed?: .lockOpen
+        case .approval?: .lock
         default: nil
         }
-        NoticeLine(symbol: symbol, lead: notice.message, wrap: true, inTable: inTable)
+        NoticeLine(icon: icon, lead: notice.message, wrap: true, inTable: inTable)
     }
 }
 
@@ -493,7 +496,7 @@ struct CompactionLine: View {
                 .accessibilityLabel("Compacting context")
                 .accessibilityAddTraits(.updatesFrequently)
             case .done:
-                NoticeLine(symbol: "arrow.down.right.and.arrow.up.left", lead: "Context compacted", details: figures)
+                NoticeLine(icon: .arrowDownRightAndArrowUpLeft, lead: "Context compacted", details: figures)
             case .failed:
                 NoticeLine(lead: "Compaction failed", details: [compaction.error ?? ""], tone: .strong, wrap: true) {
                     StepStateMark(state: .failed)

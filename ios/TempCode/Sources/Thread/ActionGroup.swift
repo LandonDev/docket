@@ -134,9 +134,9 @@ struct ActionGroup: View {
         return Button {
             TranscriptFollow.resize(follow) { take(open: !open) }
         } label: {
-            ActionLine(glyph: ActionGlyph(look: .symbol(group.kind.symbol)), verb: phrase, adds: self.group.adds, dels: self.group.dels, failed: self.group.failed, chevron: open)
+            ActionLine(glyph: ActionGlyph(look: .icon(group.kind.icon)), verb: phrase, adds: self.group.adds, dels: self.group.dels, failed: self.group.failed, chevron: open)
         }
-        .buttonStyle(.pressable)
+        .buttonStyle(.pressableControl)
         .accessibilityLabel(phrase)
         .accessibilityValue(open ? "Expanded" : "Collapsed")
         .accessibilityHint(open ? "Hides the steps" : "Shows the steps")
@@ -164,7 +164,7 @@ struct ActionGroup: View {
     private func table(_ rows: [ThreadEntry], lone: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(rows.enumerated()), id: \.element.key) { index, entry in
-                ActionStep(entry: entry, inTable: !lone, settled: group.settled, client: client, sessionId: sessionId) {
+                ActionStep(entry: entry, inTable: !lone, settled: group.settled, client: client, sessionId: sessionId, hairline: Hairline.thickness(scale: scale)) {
                     fold.decide()
                     if let hand = fold.hand { hands.set(group.key, open: hand) }
                     awaitingBottom = false
@@ -181,7 +181,7 @@ struct ActionGroup: View {
         .clipShape(.corner(lone ? 0 : TranscriptMetrics.tableRadius))
         .overlay {
             RoundedRectangle.corner(TranscriptMetrics.tableRadius)
-                .strokeBorder(Surface.hairline, lineWidth: Hairline.thickness(scale: scale))
+                .strokeBorder(Edge.border, lineWidth: Hairline.thickness(scale: scale))
                 .opacity(lone ? 0 : 1)
                 .animation(reduced ? Motion.fast : Motion.base, value: lone)
                 .allowsHitTesting(false)
@@ -211,7 +211,7 @@ private struct StepLanding: ViewModifier {
 /// One step of a group, or a lone one: a call's line and the body it opens
 /// onto, a thought as "Thought" (no duration) opening onto its words. In a
 /// table the body is the row's lower part under one hairline, 12 pt in, 8 pt
-/// above and below; alone it is a card (radius 8, the chrome fill, 12 pt
+/// above and below; alone it is a card (radius 8, `card` with a hairline, 12 pt
 /// in). An edit's caret pushes the diff screen instead.
 struct ActionStep: View {
     let entry: ThreadEntry
@@ -220,6 +220,9 @@ struct ActionStep: View {
     var settled = true
     let client: EnvironmentClient
     let sessionId: String
+    /// The group's hairline, from the display scale it already reads: a lone body's edge.
+    /// A stray step (no group) passes none and its body has no edge, as before.
+    var hairline: CGFloat?
     /// The person opened a body: the group is theirs from now on.
     var onHand: () -> Void = {}
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -228,7 +231,7 @@ struct ActionStep: View {
         Group {
             switch entry.item {
             case .thinking(let block):
-                ThoughtStep(block: block, inTable: inTable, onHand: onHand)
+                ThoughtStep(block: block, inTable: inTable, hairline: hairline, onHand: onHand)
             case .tool(let tool) where WaitSteps.isWait(tool):
                 // A wait is no row of its own: each agent it returned on is a step.
                 StepRows(items: WaitSteps.outcomes(tool), inTable: inTable) { outcome in
@@ -240,7 +243,7 @@ struct ActionStep: View {
                     SpawnChildLine(id: id, name: FoldedStep.spawnedNames(tool).first { $0.id == id }?.name, inTable: inTable, client: client)
                 }
             case .tool(let tool):
-                ToolStep(tool: tool, inTable: inTable, settled: settled, client: client, sessionId: sessionId, onHand: onHand)
+                ToolStep(tool: tool, inTable: inTable, settled: settled, client: client, sessionId: sessionId, hairline: hairline, onHand: onHand)
             case .system(let line):
                 HostStep(line: line, inTable: inTable, client: client)
             default:
@@ -259,6 +262,7 @@ private struct ToolStep: View {
     let settled: Bool
     let client: EnvironmentClient
     let sessionId: String
+    let hairline: CGFloat?
     let onHand: () -> Void
     @Environment(\.transcriptCwd) private var cwd
     @State private var open: Bool
@@ -269,12 +273,13 @@ private struct ToolStep: View {
     @State private var failed = false
     @State private var attempt = 0
 
-    init(tool: ToolItem, inTable: Bool, settled: Bool, client: EnvironmentClient, sessionId: String, onHand: @escaping () -> Void) {
+    init(tool: ToolItem, inTable: Bool, settled: Bool, client: EnvironmentClient, sessionId: String, hairline: CGFloat?, onHand: @escaping () -> Void) {
         self.tool = tool
         self.inTable = inTable
         self.settled = settled
         self.client = client
         self.sessionId = sessionId
+        self.hairline = hairline
         self.onHand = onHand
         _open = State(initialValue: TestHooks.open == "chip" && tool.output.isOmitted)
     }
@@ -297,7 +302,7 @@ private struct ToolStep: View {
                 NavigationLink(value: DiffRoute(sessionId: sessionId, card: Board.wholeChange(path: path, edits: [tool]))) {
                     lineView(row, chevron: false)
                 }
-                .buttonStyle(.pressable)
+                .buttonStyle(.pressableControl)
             } else {
                 Button {
                     if !open { onHand() }
@@ -305,7 +310,7 @@ private struct ToolStep: View {
                 } label: {
                     lineView(row, chevron: open)
                 }
-                .buttonStyle(.pressable)
+                .buttonStyle(.pressableControl)
                 .accessibilityValue(open ? "Expanded" : "Collapsed")
                 // A Work thread's call the host held (milestone 46): the held line, which opens in place.
                 if let held = heldLine {
@@ -313,7 +318,7 @@ private struct ToolStep: View {
                 }
                 if open {
                     StepBody(tool: tool, whole: whole, loading: loading, failed: failed, command: row.opens == .command) { attempt += 1 }
-                        .modifier(BodyFrame(inTable: inTable))
+                        .modifier(BodyFrame(inTable: inTable, hairline: hairline))
                         .transition(.asymmetric(insertion: .opacity.animation(Motion.expandContent), removal: .opacity.animation(Motion.collapse)))
                 }
             }
@@ -359,6 +364,7 @@ private struct ToolStep: View {
 private struct ThoughtStep: View {
     let block: TextBlock
     let inTable: Bool
+    let hairline: CGFloat?
     let onHand: () -> Void
     @State private var open = false
     @Environment(\.transcriptFollow) private var follow
@@ -369,15 +375,15 @@ private struct ThoughtStep: View {
                 if !open { onHand() }
                 TranscriptFollow.resize(follow) { open.toggle() }
             } label: {
-                ActionLine(glyph: ActionGlyph(look: .symbol(ActivityGroup.Kind.think.symbol)), verb: "Thought", chevron: open, inTable: inTable)
+                ActionLine(glyph: ActionGlyph(look: .icon(ActivityGroup.Kind.think.icon)), verb: "Thought", chevron: open, inTable: inTable)
             }
-            .buttonStyle(.pressable)
+            .buttonStyle(.pressableControl)
             .accessibilityLabel(open ? "Hide thought" : "Thought")
             .accessibilityValue(open ? "Expanded" : "Collapsed")
             if open {
                 MarkdownView(seq: block.seq, text: block.text, dim: true)
                     .textSelection(.enabled)
-                    .modifier(BodyFrame(inTable: inTable))
+                    .modifier(BodyFrame(inTable: inTable, hairline: hairline))
                     .transition(.asymmetric(insertion: .opacity.animation(Motion.expandContent), removal: .opacity.animation(Motion.collapse)))
             }
         }
@@ -387,6 +393,8 @@ private struct ThoughtStep: View {
 /// Where an open body sits: under one hairline in a table, else a card.
 private struct BodyFrame: ViewModifier {
     let inTable: Bool
+    /// The group's hairline width; nil draws no edge.
+    let hairline: CGFloat?
 
     func body(content: Content) -> some View {
         if inTable {
@@ -399,7 +407,12 @@ private struct BodyFrame: ViewModifier {
             content
                 .padding(TranscriptMetrics.bodyInset)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Surface.chrome, in: .corner(TranscriptMetrics.bodyRadius))
+                .background(Surface.card, in: .corner(TranscriptMetrics.bodyRadius))
+                .overlay {
+                    if let hairline {
+                        RoundedRectangle.corner(TranscriptMetrics.bodyRadius).strokeBorder(Edge.border, lineWidth: hairline)
+                    }
+                }
                 .padding(.bottom, TranscriptMetrics.wordGap)
         }
     }
@@ -450,22 +463,26 @@ private struct StepBody: View {
                                 .foregroundStyle(.secondary)
                             Text("Retry")
                                 .fontWeight(.medium)
-                                .foregroundStyle(Color.accentColor)
+                                .foregroundStyle(Ink.foreground)
                         }
                         .transcriptType(TranscriptType.line)
                         .frame(maxWidth: .infinity, minHeight: TranscriptMetrics.line, alignment: .leading)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.pressable)
+                    .buttonStyle(.pressableControl)
                     .transition(.opacity)
                 } else if loading || whole == nil {
-                    Shimmer(height: min(CGFloat(omitted.lines) * TranscriptMetrics.line, TranscriptMetrics.outputCap))
+                    Bones.block(height: min(CGFloat(omitted.lines) * TranscriptMetrics.line, TranscriptMetrics.outputCap))
                 }
             case .none:
                 if tool.status != .running { noOutput }
             }
             if let reauth = tool.reauth {
-                Label("Reconnect \(reauth.app)", systemImage: "arrow.clockwise")
+                Label {
+                    Text("Reconnect \(reauth.app)")
+                } icon: {
+                    TranscriptGlyph(.arrowClockwise)
+                }
                     .transcriptType(TranscriptType.line, weight: .medium)
                     .foregroundStyle(Tint.warningText)
             }
@@ -475,7 +492,7 @@ private struct StepBody: View {
     private var noOutput: some View {
         Text("No output")
             .transcriptType(TranscriptType.line)
-            .foregroundStyle(.tertiary)
+            .foregroundStyle(.secondary)
     }
 
     /// The row the host sent whole, once fetched, else what the fold has.
@@ -536,7 +553,7 @@ private struct OutputBox: View {
         ScrollView(.vertical) {
             Text(text)
                 .transcriptType(TranscriptType.rowCode)
-                .foregroundStyle(failed ? Tint.destructive : .primary)
+                .foregroundStyle(failed ? Tint.destructive : Ink.foreground)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(TranscriptMetrics.bodyGap)
@@ -546,7 +563,7 @@ private struct OutputBox: View {
         .scrollBounceBehavior(.basedOnSize)
         .hairlineBorder(RoundedRectangle.corner(TranscriptMetrics.bodyRadius))
         .contextMenu {
-            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = text }
+            Button("Copy", icon: .docOnDoc) { UIPasteboard.general.string = text }
         }
     }
 }

@@ -30,7 +30,6 @@ struct ResearchReportScreen: View {
                 .frame(maxWidth: ReadingMeasure.documentCap, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .background(Surface.background)
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
             .tcNavigationBar(visible: false)
@@ -70,14 +69,13 @@ private struct ReportLede: View {
         let cited = sources > 0 ? "\(sources) source\(sources == 1 ? "" : "s")" : nil
         VStack(alignment: .leading, spacing: 8) {
             Text(report.title ?? "Report")
-                .font(.title.weight(.bold))
-                .tracking(-0.5)
+                .transcriptType(TranscriptType.documentH1)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 12) {
-                ReportState(mark: report.isComplete ? .dot(Tint.success) : running ? .spinner : .dot(Color(.tertiaryLabel)), text: ReportStateWord.of(complete: report.isComplete, running: running))
+                ReportState(mark: report.isComplete ? .done : running ? .spinner : .stopped, text: ReportStateWord.of(complete: report.isComplete, running: running))
                 if let cited {
                     HStack(spacing: 4) {
-                        MetaGlyph("link", label: "Sources")
+                        MetaGlyph(.link, label: "Sources")
                         Text(cited)
                             .textStep(.meta)
                             .numeric(cited)
@@ -86,8 +84,8 @@ private struct ReportLede: View {
             }
             if let summary = report.summary, !summary.isEmpty {
                 Text(summary)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .transcriptType(TranscriptType.document)
+                    .foregroundStyle(Ink.muted)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 2)
             }
@@ -130,14 +128,15 @@ private struct ReportBody: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        // Links in a Text draw in the tint: the research cyan, for the superscripts and the prose's own links alike.
-        .tint(Tint.cyan)
+        // Links in a Text draw in the tint: the link ink, for the superscripts and the prose's own links alike.
+        .tint(Tint.link)
     }
 }
 
 /// How this screen styles the citation runs the pass linked by scheme: a
-/// resolved number is a cyan semibold superscript that opens its page; a
-/// number the report never lists is the same superscript, dim, with no link.
+/// resolved number is a semibold superscript in the link ink that opens its
+/// page; a number the report never lists is the same superscript, muted,
+/// with no link.
 enum ReportStyle {
     static func superscripts(_ document: MarkdownDocument) -> MarkdownDocument {
         let blocks = document.blocks.map { block -> RenderedBlock in
@@ -165,7 +164,7 @@ enum ReportStyle {
             // Scoped to SwiftUI's attributes: UIKit's scope names font, baselineOffset and foregroundColor too.
             styled[range].swiftUI.font = .caption.weight(.semibold)
             styled[range].swiftUI.baselineOffset = 4
-            styled[range].swiftUI.foregroundColor = resolved ? Tint.cyan : Color(.tertiaryLabel)
+            styled[range].swiftUI.foregroundColor = resolved ? Tint.link : Ink.muted
             if !resolved { styled[range].link = nil }
         }
         return styled
@@ -219,9 +218,9 @@ private struct CitationRow: View {
         .buttonStyle(.pressable)
         .disabled(url == nil)
         .contextMenu {
-            Button("Copy Link", systemImage: "link") { UIPasteboard.general.string = citation.url }
+            Button("Copy Link", icon: .link) { UIPasteboard.general.string = citation.url }
             if let url {
-                ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up") }
+                ShareLink(item: url) { Label("Share", icon: .squareAndArrowUp) }
             }
         }
         .accessibilityLabel("Source \(citation.number), \(citation.title ?? host)")

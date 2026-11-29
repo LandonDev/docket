@@ -20,12 +20,11 @@ struct NotesButton: View {
         let doc = client.notes[sessionId]?.doc
         let unread = Notes.unread(updatedAt: doc?.updatedAt, readAt: readAt == 0 ? nil : readAt)
         Button { showing = true } label: {
-            Image(systemName: "note.text")
-                .font(.body.weight(.regular))
+            Glyph(.noteText, size: .large)
                 .overlay(alignment: .topTrailing) {
                     if unread {
                         Circle()
-                            .fill(Color(.secondaryLabel))
+                            .fill(Ink.foreground)
                             .frame(width: NotesStyles.dot, height: NotesStyles.dot)
                             .offset(x: 3, y: -2)
                             .transition(.identity)
@@ -95,20 +94,19 @@ struct NotesSheet: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .background(Surface.background)
             .navigationTitle("Notes")
-            .navigationBarTitleDisplayMode(.inline)
+            .tcTitle("Notes")
             .tcNavigationBar(visible: false)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Menu {
-                        Button("Copy as brief", systemImage: "doc.on.doc") {
+                        Button("Copy as brief", icon: .docOnDoc) {
                             UIPasteboard.general.string = Notes.brief(current, title: client.session(sessionId)?.title ?? "Untitled")
                             copied += 1
                         }
                         .disabled(doc == nil || Notes.isEmpty(current))
                     } label: {
-                        Image(systemName: GlassMetrics.moreSymbol)
+                        Glyph(GlassMetrics.moreIcon, size: .large)
                     }
                     .accessibilityLabel("More")
                 }
@@ -116,7 +114,7 @@ struct NotesSheet: View {
                     if readOnly, let block {
                         Text(block.text(now: Date().timeIntervalSince1970 * 1000))
                             .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Ink.muted)
                             .lineLimit(1)
                             .minimumScaleFactor(0.85)
                     } else if editor.editing {
@@ -154,19 +152,13 @@ struct NotesSheet: View {
         }
     }
 
-    /// The fetch failed and nothing is held: one line, the reason, Retry.
+    /// The fetch failed and nothing is held: the kit's empty state, the
+    /// reason as its line, Retry.
     private func failed(_ error: ActionError?) -> some View {
-        VStack(spacing: 8) {
-            Text("Couldn't load notes")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-            if let message = error?.message, !message.isEmpty {
-                Text(message)
-                    .font(.footnote)
-                    .foregroundStyle(.tertiary)
-                    .multilineTextAlignment(.center)
-            }
-            PillButton("Retry") { Task { _ = await client.loadNotes(sessionId, refresh: true) } }
+        let message = error?.message
+        return EmptyState("Couldn't load notes", icon: .exclamationmarkTriangle, detail: message?.isEmpty == false ? message : nil) {
+            Button("Retry") { Task { _ = await client.loadNotes(sessionId, refresh: true) } }
+                .tcButton(.secondary, size: .small)
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, NotesStyles.inset)
@@ -194,7 +186,7 @@ struct NotesSheet: View {
                 HStack(spacing: 12) {
                     Text(theirs ? "The thread updated the notes meanwhile" : "Not saved")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Ink.muted)
                         .lineLimit(1)
                     Spacer(minLength: 8)
                     if theirs {
@@ -203,15 +195,17 @@ struct NotesSheet: View {
                 }
                 .padding(.horizontal, NotesStyles.inset)
                 .padding(.vertical, 8)
-                .background(.bar)
+                .background(Surface.popover)
+                .overlay(alignment: .top) { Hairline() }
             }
         }
     }
 }
 
-/// The five sections as a page: headings in `.headline`, bodies through the
-/// plan page's block stack (PlanBlockView, PlanType's spacing), an empty
-/// section folded to its heading in tertiary, extras after. Keyed by heading
+/// The five sections as a page: headings on the document ladder's second
+/// step, bodies through the plan page's block stack (PlanBlockView,
+/// PlanType's spacing), an empty section folded to its heading in faint,
+/// extras after. Keyed by heading
 /// so a push replaces a body in place and the reader's section stays anchored.
 private struct NotesDocument: View {
     let display: ParsedNotes
@@ -245,7 +239,7 @@ private struct NotesDocument: View {
     }
 }
 
-/// One section: the heading, tertiary while empty, and the body cross-fading
+/// One section: the heading, faint while empty, and the body cross-fading
 /// in when it changes. Nothing else moves.
 private struct NotesSectionView: View {
     let section: NoteSection
@@ -256,8 +250,8 @@ private struct NotesSectionView: View {
         let empty = section.body.isEmpty
         VStack(alignment: .leading, spacing: NotesStyles.headingGap) {
             Text(section.heading)
-                .font(.headline)
-                .foregroundStyle(empty ? Color(.tertiaryLabel) : Color(.label))
+                .transcriptType(TranscriptType.documentH2)
+                .foregroundStyle(empty ? Ink.faint : Ink.foreground)
                 .animation(painted ? Motion.crossFade : nil, value: empty)
             if !empty {
                 NotesBody(text: section.body, key: key)
@@ -294,15 +288,14 @@ private struct NotesBody: View {
                 .transition(.opacity.animation(Motion.crossFade))
             } else {
                 Text(String(text.prefix(PlanPages.syncLimit)))
-                    .font(.body)
-                    .lineSpacing(PlanType.lineSpacing)
+                    .transcriptType(PlanType.prose)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .transition(.opacity.animation(Motion.crossFade))
             }
         }
     }
 
-    /// A heading inside a body never outranks its section's `.headline`.
+    /// A heading inside a body never outranks its section's heading.
     private static func clamped(_ block: PlanBlock) -> PlanBlock {
         if case .heading(let level, let text) = block { return .heading(max(level, 4), text) }
         return block

@@ -68,14 +68,13 @@ struct OutboxSummary: View {
         let discard = GroupPress(ticked, act: .discard(reason: nil))
         Group {
             if rows.isEmpty {
-                ContentUnavailableView("Nothing Selected", systemImage: "checklist")
+                EmptyState("Nothing Selected", icon: .checklist)
             } else {
                 List {
                     Section {
                         VStack(alignment: .leading, spacing: 6) {
                             Text(send?.head ?? discard?.head ?? "Nothing selected")
-                                .font(.title3.weight(.semibold))
-                                .foregroundStyle(ticked.isEmpty ? .secondary : .primary)
+                                .textStep(.screen, tint: ticked.isEmpty ? Ink.muted : Ink.foreground)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .contentTransition(.opacity)
                                 .accessibilityIdentifier("outbox-summary-head")
@@ -87,6 +86,7 @@ struct OutboxSummary: View {
                         }
                         .padding(.vertical, 4)
                         .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
                         .listRowInsets(EdgeInsets(top: 8, leading: Layout.textEdge, bottom: 12, trailing: Layout.textEdge))
                     }
                     Section {
@@ -100,7 +100,7 @@ struct OutboxSummary: View {
                         }
                     }
                 }
-                .listStyle(.plain)
+                .tcList()
                 .animation(reduceMotion ? nil : Motion.base, value: ticked.map(\.id))
             }
         }
@@ -125,14 +125,12 @@ struct OutboxSummary: View {
         .accessibilityIdentifier("outbox-summary")
     }
 
+    /// Pinned at the foot, so glass: Discard N in the destructive glass, Send N the one primary.
     @ViewBuilder
     private func foot(send: GroupPress?, discard: GroupPress?) -> some View {
         HStack(spacing: 8) {
             Button("Discard \(discard?.entries.count ?? 0)", role: .destructive) { confirmDiscard = true }
-                .font(.body)
-                .foregroundStyle(Tint.destructive)
-                .frame(minHeight: Layout.rowHeight)
-                .buttonStyle(.pressable)
+                .tcButton(.floating(.destructive))
                 .disabled(discard == nil)
                 .accessibilityIdentifier("outbox-summary-discard")
             Spacer(minLength: 0)
@@ -144,11 +142,7 @@ struct OutboxSummary: View {
                     if busy { ProgressView() }
                 }
             }
-            .font(.body.weight(.semibold))
-            .padding(.horizontal, 10)
-            .frame(minHeight: Layout.rowHeight)
-            .buttonBorderShape(.capsule)
-            .tcGlassButton(prominent: true)
+            .tcButton(.floating(.primary))
             .disabled(send == nil)
             .accessibilityIdentifier("outbox-summary-send")
         }
@@ -214,21 +208,42 @@ private struct SummaryRow: View {
         // A row he left out steps back; it stays, so he can tick it again.
         .opacity(ticked ? 1 : 0.45)
         .padding(.vertical, 2)
+        // The tick's hit area reaches into the text edge, so the row keeps its own insets; bare, no rule.
         .listRowInsets(EdgeInsets(top: 0, leading: Layout.textEdge - Layout.rowGap, bottom: 0, trailing: Layout.textEdge))
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
         .accessibilityElement(children: .contain)
     }
 }
 
-/// A row's tick while he selects: the filled check in the tint, else the empty ring, at the body's text size.
+/// A row's tick while he selects, the desktop's checkbox: ticked, a `primary` disc with the check in its ink (a fill
+/// behind the glyph, never a second drawing); else the empty ring in the muted ink. It grows with the text.
 struct OutboxTick: View {
     let on: Bool
+    @ScaledMetric private var side: CGFloat
+
+    /// `side`: the tick's box at the default text size (22 beside a list's rows, less inside a row's own line).
+    init(on: Bool, side: CGFloat = 22) {
+        self.on = on
+        _side = ScaledMetric(wrappedValue: side, relativeTo: .title3)
+    }
 
     var body: some View {
-        Image(systemName: on ? "checkmark.circle.fill" : "circle")
-            .font(.title2)
-            .foregroundStyle(on ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
-            .contentTransition(.symbolEffect(.replace))
-            .accessibilityHidden(true)
+        ZStack {
+            if on {
+                Circle()
+                    .fill(Tint.primary)
+                    .frame(width: side * 0.82, height: side * 0.82)
+                Glyph(.checkmark, size: .small)
+                    .foregroundStyle(Tint.primaryInk)
+            } else {
+                Glyph(.circle, size: .large)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(width: side, height: side)
+        .glyphSwap(value: on)
+        .accessibilityHidden(true)
     }
 }
 
@@ -241,7 +256,7 @@ struct OutboxSummarySheet: View {
             OutboxSummary(inSheet: true)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Close", systemImage: "xmark") { dismiss() }
+                        Button("Close", icon: .xmark) { dismiss() }
                             .accessibilityIdentifier("outbox-summary-close")
                     }
                 }

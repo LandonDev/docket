@@ -77,16 +77,24 @@ enum DiffMotion {
     }
 }
 
-/// The desktop's line tints (FilePreview.tsx `bg-success/10`,
-/// `bg-destructive/10`): the `success` and `destructive` tokens at 10 %
-/// behind the line and the sign at medium in the token.
+/// The desktop's diff colours: the `add-bg` and `del-bg` washes behind a
+/// line (`Wash`, from the tokens) and the sign at medium in the readable
+/// status ink, the same in the thread's diff and the Inbox's.
 enum DiffPalette {
-    static let tint: Double = 0.10
-
-    static func color(_ kind: DiffLine.Kind) -> Color? {
+    /// Behind an added or removed line; nil for context.
+    static func wash(_ kind: DiffLine.Kind) -> Color? {
         switch kind {
-        case .add: Tint.success
-        case .del: Tint.destructive
+        case .add: Wash.add
+        case .del: Wash.del
+        case .context: nil
+        }
+    }
+
+    /// The sign's ink; nil for context, which has no sign.
+    static func ink(_ kind: DiffLine.Kind) -> Color? {
+        switch kind {
+        case .add: Tint.successText
+        case .del: Tint.destructiveText
         case .context: nil
         }
     }

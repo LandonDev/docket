@@ -41,15 +41,14 @@ struct ShowingRow: View {
         Button { open = true } label: {
             Label {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(ShowRows.title(computer: client.environment.name))
+                    Text(ShowRows.title(computer: client.environment.name)).textStep(.title)
                     Text(ShowRows.detail(live))
                         .textStep(.meta)
-                        .foregroundStyle(.secondary)
                         .monospacedDigit()
                         .lineLimit(1)
                 }
             } icon: {
-                Image(systemName: "av.remote")
+                Glyph(.avRemote)
             }
         }
         .accessibilityIdentifier("showing-row")

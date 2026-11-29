@@ -19,20 +19,20 @@ struct AddToThreadSheet: View {
         NavigationStack {
             Group {
                 if threads.isEmpty {
-                    ContentUnavailableView("No Open Threads", systemImage: "bubble.left.and.bubble.right")
+                    EmptyState("No Open Threads", icon: .bubbleLeftAndBubbleRight)
                 } else {
                     List(threads, id: \.id) { meta in
                         Button { add(to: meta.id) } label: {
                             ThreadRow(row: ThreadRowModel(session: meta))
                         }
                         .buttonStyle(.pressable)
-                        .listRowInsets(Layout.rowInsets)
+                        .tcRow()
                     }
-                    .listStyle(.plain)
+                    .tcList()
                 }
             }
             .navigationTitle("Add to Thread")
-            .navigationBarTitleDisplayMode(.inline)
+            .tcTitle("Add to Thread")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }

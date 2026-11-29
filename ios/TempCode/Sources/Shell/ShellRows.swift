@@ -7,25 +7,29 @@ import TempCodeContract
 /// workspace screen's project card is ProjectCardView.swift). The rules behind them are the client package's
 /// `HomeSections`; nothing here decides what shows.
 
-/// The desktop rail's one mark per workspace: the pause glyph, a warning
-/// dot for needs you, an info dot for unread. Working has no mark of its
-/// own: the working line under the name leads with the spinner.
+/// The desktop rail's one mark per workspace, from its status table: the
+/// pause bars in muted ink, the needs-you ring in warning (the one loud
+/// mark), the 6 pt unread dot in foreground. Working has no mark of its own:
+/// the working line under the name leads with the spinner.
 struct RailMark: View {
     let status: RailStatus
     @ScaledMetric(relativeTo: .subheadline) private var column = Layout.markWidth
-    @ScaledMetric(relativeTo: .subheadline) private var dot = Layout.dotSize
+    @ScaledMetric(relativeTo: .subheadline) private var dot = RailMark.unreadDot
+
+    /// The desktop's unread dot.
+    static let unreadDot: CGFloat = 6
 
     var body: some View {
         ZStack {
             switch status {
             case .paused:
-                Image(systemName: "pause.fill")
-                    .font(.caption2)
-                    .foregroundStyle(Tint.warning)
+                Glyph(.pause, size: .small)
+                    .foregroundStyle(Ink.muted)
             case .needsYou:
-                Circle().fill(Tint.warning).frame(width: dot, height: dot)
+                Glyph(.tcStatusNeedsYou, size: .small)
+                    .foregroundStyle(Tint.warning)
             case .unread:
-                Circle().fill(Tint.info).frame(width: dot, height: dot)
+                Circle().fill(Ink.foreground).frame(width: dot, height: dot)
             case .busy:
                 ProgressView().controlSize(.mini)
             }
@@ -58,8 +62,9 @@ struct WorkingLine: View {
                     .textStep(.meta)
                     .lineLimit(1)
                 if running.count > 1 {
+                    // A count is a fact: muted, never faint.
                     CountText("+\(running.count - 1)", step: .meta)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.secondary)
                         .fixedSize()
                 }
             }
@@ -70,7 +75,9 @@ struct WorkingLine: View {
 
 /// One thread row of a level, or the dim row for the settled children left
 /// out. A thread that needs the user reads its cue as the second line
-/// ("Approve: run bun test") and a waiting one sits on the warning tint.
+/// ("Approve: run bun test") and its mark is the one loud thing on the row;
+/// the row itself is bare. In the split the row the detail shows sits on the
+/// selected step.
 struct ShellRowView: View {
     @Environment(AppModel.self) private var model
     @Environment(ShellNavigator.self) private var navigator
@@ -86,8 +93,7 @@ struct ShellRowView: View {
                     ThreadRow(row: rowModel(item, depth: depth)) { HostGlyph(environmentId: env) }
                 }
                 .buttonStyle(.pressable)
-                .listRowInsets(Layout.rowInsets)
-                .listRowBackground(background(env, item))
+                .tcRow(.selected(isShown(env, item)))
                 // Start now on a queued root, Resume on a stopped one (thread iOS 20).
                 .threadRowActions(client: client, meta: item.meta) {
                     RowStateActions(client: client, meta: item.meta)
@@ -99,17 +105,16 @@ struct ShellRowView: View {
                         .padding(.leading, Layout.rowTextEdge + Layout.indent)
                 }
                 .buttonStyle(.pressable)
-                .listRowInsets(Layout.rowInsets)
+                .tcRow()
             }
         }
     }
 
-    /// In the split, the row whose thread is the detail root sits on the fill,
-    /// so the sidebar says what the detail shows; a waiting thread keeps the
-    /// needs-you tint. Nothing in compact: there is no beside.
-    private func background(_ environmentId: String, _ item: ThreadItem) -> Color? {
-        if pose.isSplit, navigator.isOpen(environmentId: environmentId, sessionId: item.id) { return Surface.fill }
-        return item.meta.status == .waiting ? Surface.needsYou : nil
+    /// In the split, the row whose thread is the detail root sits on the
+    /// selected step, so the sidebar says what the detail shows. Nothing in
+    /// compact: there is no beside.
+    private func isShown(_ environmentId: String, _ item: ThreadItem) -> Bool {
+        pose.isSplit && navigator.isOpen(environmentId: environmentId, sessionId: item.id)
     }
 
     private func rowModel(_ item: ThreadItem, depth: Int) -> ThreadRowModel {
@@ -204,7 +209,7 @@ struct ProjectMenuContent: View {
         let meta = project.project
         if let client = model.registry.client(project.environmentId) {
             if let workspace = client.workspaces.first(where: { $0.id == meta.workspaceId }) {
-                Button("New Thread", systemImage: "square.and.pencil") { newThread(client, workspace, meta) }
+                Button("New Thread", icon: .squareAndPencil) { newThread(client, workspace, meta) }
             }
             if let settings = slots.projectSettings {
                 Divider()
@@ -260,3 +265,4 @@ final class NewThreadPresenter {
         }
     }
 }
+

@@ -188,7 +188,8 @@ struct MeetingPlayerBar: View {
             if player.video, let avPlayer = player.player {
                 VideoPlayer(player: avPlayer)
                     .aspectRatio(16 / 9, contentMode: .fit)
-                    .background(Color.black)
+                    // The desktop's media ground (`--media-ground`, the stage).
+                    .background(Surface.sidebar)
                     .accessibilityIdentifier("meeting-video")
             } else {
                 audio
@@ -198,14 +199,15 @@ struct MeetingPlayerBar: View {
 
     private var audio: some View {
         HStack(spacing: 12) {
-            Button(player.playing ? "Pause" : "Play", systemImage: player.playing ? "pause.fill" : "play.fill") { player.toggle() }
-                .labelStyle(.iconOnly)
-                .font(.title3)
-                .frame(width: Layout.rowHeight, height: Layout.rowHeight)
-                .contentShape(Rectangle())
-                .buttonStyle(.pressable)
-                .contentTransition(.symbolEffect(.replace))
-                .accessibilityIdentifier("meeting-play")
+            Button { player.toggle() } label: {
+                Glyph(player.playing ? .pause : .play, size: .large)
+                    .glyphSwap(value: player.playing)
+                    .frame(width: Layout.rowHeight, height: Layout.rowHeight)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.pressableControl)
+            .accessibilityLabel(player.playing ? "Pause" : "Play")
+            .accessibilityIdentifier("meeting-play")
             Slider(value: Binding(get: { min(player.time, max(player.duration, 0)) }, set: { player.scrub(to: $0) }), in: 0...max(player.duration, 1))
                 // The neutral tint's near-white track hides the thumb in dark: the accent keeps it found.
                 .tint(Tint.accent)
@@ -214,7 +216,6 @@ struct MeetingPlayerBar: View {
             Text("\(mediaClock(player.time)) / \(mediaClock(player.duration))")
                 .textStep(.stamp)
                 .monospacedDigit()
-                .foregroundStyle(.secondary)
                 .fixedSize()
         }
         .padding(.horizontal, Layout.textEdge)

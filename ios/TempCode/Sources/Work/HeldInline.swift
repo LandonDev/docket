@@ -57,9 +57,10 @@ struct HeldInline: View {
                     .accessibilityHint(open ? "Closes the held act" : "Shows the held act")
                 }
                 if counting {
+                    // Plain words, the desktop's ghost: medium in the foreground ink, never the accent.
                     Button("Undo") { presses.undo() }
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.tint)
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(Ink.foreground)
                         // The line stays 28 pt; the hit area reaches 44 around the word.
                         .frame(minHeight: 28)
                         .contentShape(Rectangle().inset(by: -8))
@@ -92,8 +93,7 @@ struct HeldInline: View {
     /// The line itself: the Outbox glyph, where the act stands, and the act in his words.
     private func lineLabel(pending: Bool, checking: Bool) -> some View {
         HStack(spacing: Layout.rowGap) {
-            Image(systemName: WorkGlyph.outbox)
-                .font(.caption)
+            Glyph(WorkGlyph.outboxIcon, size: .small)
                 .foregroundStyle(.secondary)
                 .frame(width: Layout.markWidth)
             // A failed send leads with the list's "Not sent" or "May have gone", never "Held" (`OutboxModel.inlineLead`).
@@ -126,14 +126,11 @@ struct HeldInline: View {
             }
             if client.work.may(.outboxSend) {
                 HStack(spacing: 8) {
+                    // The desktop's verb bar: Discard plain words at the start, Edit a secondary chip, the verb the one
+                    // solid primary. Solid, not glass: the opened act is content in the transcript.
                     Button("Discard", role: .destructive) { confirmDiscard = item }
-                        .font(.footnote.weight(.medium))
-                        .foregroundStyle(Tint.destructive)
-                        .frame(minHeight: Layout.rowHeight)
-                        .contentShape(Rectangle())
-                        .buttonStyle(.pressable)
+                        .tcButton(.ghost, size: .small)
                     Spacer(minLength: 0)
-                    // Pills, not glass: the opened act is content in the transcript, and glass never sits on content.
                     if OutboxModel.editable(item.kind) {
                         // Edit is the detail's own sheet: the item over the Outbox, as a notice opens it.
                         PillButton("Edit") { Task { await navigator.openHeld(.outboxItem(environmentId: entry.environmentId, ref: OutboxModel.key(item.ref))) } }
@@ -145,9 +142,10 @@ struct HeldInline: View {
                     } else if OutboxModel.inlineOpens(item) {
                         // A failed send's reason and "Check Sent first", a LifeOS reply's quote and a computer act's
                         // picture show only in the detail: "Send Again…" or the verb opens it, never sends from here.
-                        PillButton("\(verb)…", tint: .accentColor) { Task { await navigator.openHeld(.outboxItem(environmentId: entry.environmentId, ref: OutboxModel.key(item.ref))) } }
+                        // The kit's pill in the primary: one line at its own width, so the verb never wraps beside Edit.
+                        PillButton("\(verb)…", tint: Tint.primary) { Task { await navigator.openHeld(.outboxItem(environmentId: entry.environmentId, ref: OutboxModel.key(item.ref))) } }
                     } else {
-                        PillButton(verb, tint: .accentColor) { Task { line = await OutboxPresses.shared.send(entry, quiet: true) } }
+                        PillButton(verb, tint: Tint.primary) { Task { line = await OutboxPresses.shared.send(entry, quiet: true) } }
                     }
                 }
                 .padding(.top, 2)
@@ -161,7 +159,7 @@ struct HeldInline: View {
         .padding(inTable ? 0 : 12)
         .padding(.bottom, inTable ? 8 : 0)
         .overlay {
-            if !inTable { RoundedRectangle.fieldCorner.stroke(Surface.hairline, lineWidth: Hairline.thickness(scale: displayScale)) }
+            if !inTable { RoundedRectangle.fieldCorner.stroke(Edge.border, lineWidth: Hairline.thickness(scale: displayScale)) }
         }
     }
 }

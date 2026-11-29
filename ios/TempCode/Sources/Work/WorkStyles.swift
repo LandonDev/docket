@@ -30,6 +30,30 @@ struct SectorDot: View {
     }
 }
 
+/// A list section's heading led by a job's dot: the kit's `SectionHeader` recipe (the heading step, 24 pt above and 8
+/// below, opaque on the column's ground so rows pass under it when it pins) with the dot it has no slot for.
+struct DotHeading: View {
+    let title: String
+    let sector: String?
+    @Environment(\.columnGround) private var ground
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Layout.tagGap) {
+            SectorDot(sector: sector, size: Layout.dotSize)
+            Text(title).textStep(.heading).lineLimit(1)
+        }
+        .padding(.horizontal, Layout.textEdge)
+        .padding(.top, 24)
+        .padding(.bottom, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(ground == .sidebar ? Surface.sidebar : Surface.background)
+        .listRowInsets(EdgeInsets())
+        .textCase(nil)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+}
+
 /// The mark column, its mark centred on the first line of a title-step text: a hidden line of that step
 /// gives the column the title's first baseline and its line's height. A row that uses it aligns on
 /// `.firstTextBaseline` and puts its separator back at the title (`separatorAtTextEdge`), since the hidden
@@ -47,10 +71,17 @@ struct FirstLineMark<Mark: View>: View {
 }
 
 enum WorkGlyph {
-    /// The Outbox's own glyph: Home's row, the empty list.
-    static let outbox = "paperplane"
+    /// The Outbox's own glyph, the desktop's Outbox mark: Home's row, the empty list. A name, for the
+    /// places that keep names; `outboxIcon` draws it.
+    static let outbox = Icon.tcOutbox.rawValue
+    static let outboxIcon = Icon.tcOutbox
 
-    /// What a held act does, as one SF Symbol.
+    /// What a held act does, as one glyph.
+    static func icon(_ kind: OutboxItem.Kind) -> Icon {
+        Icon(named: of(kind))
+    }
+
+    /// What a held act does, as one glyph's name (`Icon`'s raw value).
     static func of(_ kind: OutboxItem.Kind) -> String {
         switch kind {
         case .mailSend, .officeMailSend: "envelope"
@@ -66,7 +97,7 @@ enum WorkGlyph {
         case .addonCall: "puzzlepiece.extension"
         case .officeEdit, .googleEdit: "doc.text"
         case .fileAct: "doc"
-        case .unknown: "paperplane"
+        case .unknown: outbox
         }
     }
 }
@@ -90,6 +121,12 @@ enum HeldTime {
 }
 
 extension View {
+    /// A form's field as a list row (Work's sheets that were `Form`s): the kit's field edge, a row's breath above and
+    /// below it, the house row with no rule.
+    func workFieldRow() -> some View {
+        tcField().padding(.vertical, Layout.rowVertical).tcRow()
+    }
+
     /// A text action in a row (Undo, Remove): the word keeps its size, the hit area reaches 44 pt.
     func rowActionHit() -> some View {
         frame(minWidth: Layout.rowHeight, minHeight: Layout.rowHeight).contentShape(Rectangle())

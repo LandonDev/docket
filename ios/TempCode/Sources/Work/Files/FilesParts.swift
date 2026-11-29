@@ -40,3 +40,15 @@ private struct FilesUndoInset: ViewModifier {
             .animation(Motion.base, value: pending)
     }
 }
+
+extension View {
+    /// A Files sheet whose presentation keeps the system's own policy (Go To) or its own detents (Move…): the
+    /// look `tcSheet` gives every sheet (the root look, the popover ground, the sheet corner) with no detent or
+    /// sizing of the kit's.
+    func filesSheetLook() -> some View {
+        rootLook()
+            .environment(\.columnGround, .popover)
+            .presentationBackground(Surface.popover)
+            .presentationCornerRadius(Radius.sheet)
+    }
+}

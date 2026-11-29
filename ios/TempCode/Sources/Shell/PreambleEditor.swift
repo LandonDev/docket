@@ -4,7 +4,7 @@ import TempCodeContract
 
 /// The preamble as its own screen, pushed from the project settings sheet:
 /// Edit and Preview segments in the bar, the whole height for the text, and
-/// a panel on the chrome step at the bottom with the switch, the live word
+/// a panel on the card step at the bottom with the switch, the live word
 /// count, the variables and "Use workspace default". Save is the bar's
 /// trailing item; a key without admin reads but cannot save.
 struct PreambleEditor: View {
@@ -95,18 +95,14 @@ struct PreambleEditor: View {
             }
         }
         .animation(Motion.crossFade, value: mode)
-        .background(Surface.background)
+        .tcGround()
         .safeAreaInset(edge: .bottom, spacing: 0) { panel }
         .navigationTitle(isProject ? "Preamble" : "Workspace preamble")
-        .navigationBarTitleDisplayMode(.inline)
+        .tcTitle(isProject ? "Preamble" : "Workspace preamble")
         .toolbar {
             ToolbarItem(placement: .principal) {
-                Picker("Mode", selection: $mode) {
-                    Text("Edit").tag(Mode.edit)
-                    Text("Preview").tag(Mode.preview)
-                }
-                .pickerStyle(.segmented)
-                .frame(width: 168)
+                TCSegmented("Mode", selection: $mode, options: [(Mode.edit, "Edit"), (Mode.preview, "Preview")])
+                    .frame(width: 168)
                 .accessibilityIdentifier("preamble-mode")
             }
             ToolbarItem(placement: .confirmationAction) {
@@ -171,7 +167,7 @@ struct PreambleEditor: View {
             VStack(alignment: .leading, spacing: 12) {
                 if own == nil, let fallback, let workspace {
                     Text("Empty: threads take the workspace default (\(Preamble.wordCount(fallback)) words\(workspace.preambleEnabled == false ? ", switched off" : ""))")
-                        .textStep(.stamp)
+                        .textStep(.meta)
                 }
                 if let text {
                     MarkdownView(seq: Self.previewSeq, text: Preamble.substitute(text, vars: sampleVars))
@@ -183,7 +179,7 @@ struct PreambleEditor: View {
                         .padding(.top, 40)
                 }
             }
-            .padding(.horizontal, 20)
+            .padding(.horizontal, Layout.textEdge)
             .padding(.vertical, 16)
         }
         .accessibilityIdentifier("preamble-preview")
@@ -198,38 +194,34 @@ struct PreambleEditor: View {
     private var panel: some View {
         VStack(spacing: 0) {
             Hairline()
-            VStack(alignment: .leading, spacing: 10) {
-                Toggle(isOn: $draft.enabled) {
-                    LabeledContent("Apply to new threads") {
-                        Text(stateWord)
-                            .numeric(draft.words)
-                            .foregroundStyle(.secondary)
-                    }
+            VStack(alignment: .leading, spacing: 8) {
+                // The settings row's anatomy: the title, the count or Off under it (read with the switch), the switch.
+                PageRow("Apply to new threads", detail: stateWord) {
+                    Toggle("Apply to new threads", isOn: $draft.enabled)
+                        .labelsHidden()
+                        .disabled(readOnly)
+                        .accessibilityIdentifier("preamble-apply")
                 }
-                .disabled(readOnly)
-                .accessibilityIdentifier("preamble-apply")
                 if isProject, draft.normalized != nil {
                     Button("Use workspace default") { draft.text = "" }
-                        .font(.footnote.weight(.medium))
-                        .buttonStyle(.pressable)
+                        .tcButton(.ghost, size: .small)
                         .disabled(readOnly)
                 }
                 Text(variables)
-                    .textStep(.stamp)
+                    .textStep(.meta)
                 if let error {
                     Text(error)
-                        .font(.footnote)
-                        .foregroundStyle(Tint.destructive)
+                        .textStep(.meta, tint: Tint.destructive)
                         .transition(Motion.appear(reduced: reduceMotion))
                 } else if let block = client.adminBlock {
                     Text(block.text(now: Date().timeIntervalSince1970 * 1000))
-                        .textStep(.stamp)
+                        .textStep(.meta)
                 }
             }
             .padding(.horizontal, Layout.textEdge)
-            .padding(.vertical, 12)
+            .padding(.bottom, 12)
         }
-        .background(Surface.chrome)
+        .background(Surface.card)
         .animation(Motion.crossFade, value: error)
     }
 

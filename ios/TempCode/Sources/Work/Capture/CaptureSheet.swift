@@ -58,12 +58,13 @@ struct CaptureSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            List {
                 Section {
                     TextField("Note", text: $note.text, axis: .vertical)
                         .lineLimit(CaptureMetrics.lines)
                         .focused($typing)
                         .disabled(note.dictation.isBusy || note.saving)
+                        .workFieldRow()
                         .accessibilityIdentifier("capture-text")
                 }
                 Section {
@@ -75,25 +76,31 @@ struct CaptureSheet: View {
                                 .tag(String?.some(sector.key))
                         }
                     }
+                    .tcRow(.ruled)
                     .accessibilityIdentifier("capture-sector")
-                    Toggle("Start Thread", isOn: $note.start)
+                    // The system's labelled switch: one name for VoiceOver, the whole row its hit area.
+                    Toggle(isOn: $note.start) { Text("Start Thread").textStep(.title) }
+                        .tcRow(.ruled)
                 } footer: {
-                    if let error = note.error { Text(error).foregroundStyle(Tint.destructiveText) }
+                    if let error = note.error { Text(error).textStep(.meta, tint: Tint.destructiveText) }
                 }
                 if !picks.isEmpty || reading > 0 || queued != nil || !unread.isEmpty || filesError != nil {
                     filesSection
                 }
                 Section {
                     if receipts {
-                        Button("Scan Receipt", systemImage: "doc.viewfinder") { CaptureDesk.shared.scanReceipt() }
+                        Button("Scan Receipt", icon: .docViewfinder) { CaptureDesk.shared.scanReceipt() }
+                            .tcRow(.ruled)
                             .accessibilityIdentifier("capture-receipt")
                     }
                     if !targets.isEmpty {
                         PhotosPicker(selection: $photos, matching: .images, photoLibrary: .shared()) {
-                            Label("Add Photos", systemImage: "photo.on.rectangle")
+                            Label("Add Photos", icon: .photoOnRectangle)
                         }
+                        .tcRow(.ruled)
                         .accessibilityIdentifier("capture-photos")
-                        Button("Add Files", systemImage: "doc") { importing = true }
+                        Button("Add Files", icon: .doc) { importing = true }
+                            .tcRow(.ruled)
                             .accessibilityIdentifier("capture-files")
                     }
                 }
@@ -105,10 +112,12 @@ struct CaptureSheet: View {
                         .padding(CaptureMetrics.barPadding)
                 }
                 .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
                 .listRowInsets(EdgeInsets())
             }
+            .tcList()
             .navigationTitle("Capture")
-            .navigationBarTitleDisplayMode(.inline)
+            .tcTitle("Capture")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
@@ -155,10 +164,11 @@ struct CaptureSheet: View {
         Section {
             ForEach(picks) { pick in
                 PickRow(pick: pick)
-                    .swipeActions { Button("Remove", systemImage: "minus.circle", role: .destructive) { picks.removeAll { $0.id == pick.id } } }
+                    .tcRow(.ruled)
+                    .swipeActions { Button("Remove", icon: .minusCircle, role: .destructive) { picks.removeAll { $0.id == pick.id } } }
             }
             if reading > 0 {
-                ProgressView().frame(maxWidth: .infinity)
+                ProgressView().frame(maxWidth: .infinity).tcRow()
             }
             if !picks.isEmpty, targets.count > 1 {
                 Picker("Job", selection: Binding(get: { target?.id }, set: { job = $0 })) {
@@ -167,17 +177,18 @@ struct CaptureSheet: View {
                             .tag(String?.some(target.id))
                     }
                 }
+                .tcRow(.ruled)
                 .accessibilityIdentifier("capture-job")
             }
         } footer: {
             if let filesError {
-                Text(filesError).foregroundStyle(Tint.destructiveText)
+                Text(filesError).textStep(.meta, tint: Tint.destructiveText)
             } else if let line = CaptureRules.failedLine(unpicked: unread, unqueued: picks.filter { unqueued.contains($0.id) }.map(\.name), files: picks.count) {
-                Text(line).foregroundStyle(Tint.destructiveText)
+                Text(line).textStep(.meta, tint: Tint.destructiveText)
             } else if let queued {
-                Text(queued)
+                Text(queued).textStep(.meta)
             } else if !picks.isEmpty, targets.count == 1, let target {
-                Text("To \(target.workspace.name).")
+                Text("To \(target.workspace.name).").textStep(.meta)
             }
         }
     }
@@ -276,11 +287,11 @@ private struct PickRow: View {
                     .frame(width: CaptureMetrics.thumb, height: CaptureMetrics.thumb)
                     .clipShape(.rect(cornerRadius: Radius.row))
             } else {
-                Image(systemName: "doc")
+                Glyph(.doc)
                     .foregroundStyle(.secondary)
                     .frame(width: CaptureMetrics.thumb)
             }
-            Text(pick.name).lineLimit(1).truncationMode(.middle)
+            Text(pick.name).textStep(.title).lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 8)
             Text(FilesRules.size(Int64(pick.size))).textStep(.stamp)
         }
@@ -357,7 +368,7 @@ struct CaptureSheetHost: ViewModifier {
 /// may file a note, receive a receipt or take a file (KeyMay): never a press the host refuses.
 struct CaptureButton: View {
     var body: some View {
-        Button("Capture", systemImage: "plus") { CaptureDesk.shared.open(.typed) }
+        Button("Capture", icon: .plus) { CaptureDesk.shared.open(.typed) }
             .accessibilityIdentifier("capture")
     }
 
@@ -383,10 +394,10 @@ struct HoldToTalk: View {
     var body: some View {
         VStack(spacing: CaptureMetrics.labelGap) {
             ZStack {
-                Circle().fill(listening ? Tint.destructive : Surface.fill)
-                Image(systemName: "mic.fill")
-                    .font(.title2)
-                    .foregroundStyle(listening ? Tint.onDestructive : Color.primary)
+                // Listening is a fill behind the glyph (the destructive disc), never a second drawing.
+                Circle().fill(listening ? Tint.destructive : Surface.secondary)
+                Glyph(.mic, size: .large)
+                    .foregroundStyle(listening ? Tint.onDestructive : Ink.foreground)
             }
             .frame(width: CaptureMetrics.button, height: CaptureMetrics.button)
             .scaleEffect(held && !reduceMotion ? CaptureMetrics.heldScale : 1)
@@ -424,7 +435,7 @@ struct HoldToTalk: View {
                 Button("Open Settings") {
                     if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                 }
-                .font(TextStep.meta.font.weight(.semibold))
+                .tcButton(.secondary, size: .small)
             }
         case .refused:
             Text("This iPhone can’t transcribe speech on its own.").textStep(.meta)

@@ -49,6 +49,15 @@ enum Motion {
     static let press: Animation = out(MotionValues.press)
     /// Under reduced motion the pressed control dims to this instead of scaling.
     static let pressDim = MotionValues.pressDim
+    /// A pressed row's wash letting go; it shows with no animation at all.
+    static let washRelease: Animation = out(MotionValues.washRelease)
+
+    // MARK: Bones
+
+    /// Bones wait this long before they show (`BONES.holdMs`).
+    static let bonesHold: Duration = .milliseconds(Int(MotionValues.bonesHold * 1000))
+    /// A row of bones fading in as it lands.
+    static let boneLand: Animation = fast
 
     // MARK: Segments and sheets
 
@@ -228,9 +237,19 @@ extension View {
     }
 
     /// `Motion.iconSwap`, reading reduced motion itself. Pair it with
-    /// `.id(systemName)` on the glyph inside a `ZStack`.
+    /// `.id(icon)` on the glyph inside a `ZStack`, or use `.glyphSwap(value:)`.
     func iconSwapTransition() -> some View {
         modifier(MotionTransition(kind: .iconSwap))
+    }
+
+    /// A glyph trading state in place (`Glyph(on ? .pause : .play).glyphSwap(value: on)`):
+    /// one view whose drawing cross-fades on `Motion.iconFade` (the same under
+    /// Reduce Motion: no travel, no scale); nothing is mounted or removed per
+    /// toggle and the slot never moves. In place of the symbol replace
+    /// transition, which a template image does not have.
+    func glyphSwap<V: Hashable>(value: V) -> some View {
+        contentTransition(.opacity)
+            .animation(Motion.iconFade, value: value)
     }
 }
 

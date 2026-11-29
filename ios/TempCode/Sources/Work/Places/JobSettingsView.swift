@@ -10,15 +10,18 @@ struct JobSettingsSection: View {
     var body: some View {
         let jobs = client.workspaces.filter { $0.kind == .work }
         if client.work.isOn, !jobs.isEmpty, client.work.may(.workspaceGet) {
-            Section("Jobs") {
+            Section {
                 ForEach(jobs, id: \.id) { job in
                     NavigationLink {
                         JobSettingsView(client: client, workspace: job)
                     } label: {
-                        Label { Text(job.name) } icon: { SectorDot(sector: job.sector) }
+                        Label { Text(job.name).textStep(.title) } icon: { SectorDot(sector: job.sector) }
                     }
+                    .tcRow(.ruled)
                     .accessibilityIdentifier("work-settings-job")
                 }
+            } header: {
+                SectionHeader("Jobs")
             }
         }
     }
@@ -26,7 +29,7 @@ struct JobSettingsSection: View {
 
 /// A job's settings, read only: the model its threads start on, its effort, whether it learns his writing from his sent
 /// mail, the Windows VM, the computers its threads may use. Its one press is "Open on <computer>", which opens Settings
-/// → Work there. While the read is out the rows hold their shape.
+/// → Work there. While the read is out the rows hold their shape. The settings anatomy: `PageRow`s, ruled.
 struct JobSettingsView: View {
     @Environment(AppModel.self) private var model
     let client: EnvironmentClient
@@ -39,16 +42,18 @@ struct JobSettingsView: View {
         List {
             if let settings {
                 Section {
-                    LabeledContent("Model", value: settings.model ?? "Default")
-                    if let reasoning = settings.reasoning { LabeledContent("Effort", value: reasoning.capitalized) }
-                    LabeledContent("Learn how I write from my sent mail", value: settings.voice ? "On" : "Off")
-                    if let vm = settings.windowsVm { LabeledContent("Windows VM", value: vm ? "On" : "Off") }
+                    PageRow("Model", value: settings.model ?? "Default").tcRow(.ruled)
+                    if let reasoning = settings.reasoning { PageRow("Effort", value: reasoning.capitalized).tcRow(.ruled) }
+                    PageRow("Learn how I write from my sent mail", value: settings.voice ? "On" : "Off").tcRow(.ruled)
+                    if let vm = settings.windowsVm { PageRow("Windows VM", value: vm ? "On" : "Off").tcRow(.ruled) }
                 }
                 if !settings.mayUseDesktop.isEmpty {
-                    Section("Computers its threads may use") {
+                    Section {
                         ForEach(settings.mayUseDesktop, id: \.self) { id in
-                            Text(model.registry.client(id)?.environment.name ?? id)
+                            PageRow(model.registry.client(id)?.environment.name ?? id).tcRow(.ruled)
                         }
+                    } header: {
+                        SectionHeader("Computers its threads may use")
                     }
                 }
                 // Settings → Work on the computer: the host asks admin for a Settings target (reveal.ts), beyond reveal.
@@ -57,27 +62,30 @@ struct JobSettingsView: View {
                         Button {
                             Task { await reveal() }
                         } label: {
-                            HStack {
-                                Text("Open on \(client.environment.name)")
-                                if revealing { Spacer(); ProgressView() }
+                            PageRow("Open on \(client.environment.name)") {
+                                if revealing { ProgressView() }
                             }
                         }
+                        .buttonStyle(.pressable)
                         .disabled(revealing)
+                        .tcRow()
                         .accessibilityIdentifier("job-settings-reveal")
                     }
                 }
             } else if let error {
                 Section {
-                    Text(error).textStep(.meta, tint: Tint.destructiveText)
+                    Text(error).textStep(.meta, tint: Tint.destructiveText).tcRow()
                     Button("Try Again") { self.error = nil; Task { await load() } }
+                        .tcButton(.secondary, size: .small)
+                        .tcRow()
                 }
             } else {
-                Section { SettingsPlaceholderRows(labels: ["Model", "Effort", "Learn how I write from my sent mail"]) }
+                Section { SettingsPlaceholderRows(labels: ["Model", "Effort", "Learn how I write from my sent mail"]).tcRow() }
             }
         }
-        .listStyle(.insetGrouped)
+        .tcList()
         .navigationTitle(workspace.name)
-        .navigationBarTitleDisplayMode(.inline)
+        .tcTitle(workspace.name)
         .task { await load() }
         .accessibilityIdentifier("job-settings")
     }

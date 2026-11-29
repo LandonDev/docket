@@ -5,7 +5,7 @@ import TempCodeContract
 /// A Work workspace's routines and watches (milestone 47, the phone-canvas
 /// page; M5b's Run Now and last runs): two bands, each row its name with the
 /// trigger in plain words under it and when it next runs as the stamp; a watch
-/// carries the watching dot, a paused one the pause glyph. A tap unfolds its
+/// carries the watching ring, a paused one the pause glyph. A tap unfolds its
 /// last runs, a run that started a thread opening it. Run Now is the leading
 /// swipe and the context menu; Pause or Resume the trailing swipe.
 struct RoutinesScreen: View {
@@ -33,42 +33,35 @@ struct RoutinesScreen: View {
                 if bands.routines.isEmpty, bands.watches.isEmpty {
                     if let refreshError {
                         // A read that failed over nothing shown is never "No Routines": the failure, with Try Again.
-                        ContentUnavailableView {
-                            Label("Can’t Read Routines", systemImage: "exclamationmark.triangle")
-                        } description: {
-                            Text(refreshError)
-                        } actions: {
-                            Button("Try Again") { Task { await load() } }
+                        EmptyState("Can’t Read Routines", icon: .exclamationmarkTriangle, detail: refreshError) {
+                            Button("Try Again") { Task { await load() } }.tcButton(.secondary, size: .small)
                         }
                     } else {
-                        ContentUnavailableView("No Routines", systemImage: "clock.arrow.circlepath")
+                        EmptyState("No Routines", icon: .clockArrowCirclepath)
                     }
                 } else {
                     List {
                         if let refreshError {
                             // The failed-read row of every Work place, over what the last read showed.
-                            Section { FailedRead(words: refreshError, retry: { await load() }, tint: Tint.destructiveText) }
+                            Section { FailedRead(words: refreshError, retry: { await load() }, tint: Tint.destructiveText).listRowSeparator(.hidden) }
                         }
                         let both = RoutineBands.headed(bands)
                         band("Routines", bands.routines, headed: both)
                         band("Watches", bands.watches, headed: both)
                     }
-                    .listStyle(.plain)
+                    .tcList()
                 }
             } else if let error {
-                ContentUnavailableView {
-                    Label("Can’t Read Routines", systemImage: "exclamationmark.triangle")
-                } description: {
-                    Text(error)
-                } actions: {
-                    Button("Try Again") { self.error = nil; Task { await load() } }
+                EmptyState("Can’t Read Routines", icon: .exclamationmarkTriangle, detail: error) {
+                    Button("Try Again") { self.error = nil; Task { await load() } }.tcButton(.secondary, size: .small)
                 }
             } else {
-                ProgressView()
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .tcGround()
         .navigationTitle("Routines")
-        .navigationBarTitleDisplayMode(.inline)
+        .tcTitle("Routines")
         .task(id: work.canvas.routinesRev[workspace.id] ?? 0) { await load() }
         .refreshable { await load() }
         .sensoryFeedback(.impact(weight: .light), trigger: done)
@@ -86,24 +79,25 @@ struct RoutinesScreen: View {
                         RoutineRowView(row: row, running: running.contains(row.id))
                         .swipeActions(edge: .leading) {
                             if runsNow(row) {
-                                Button("Run Now", systemImage: "play.fill") { Task { await runNow(row) } }.tint(Tint.info)
+                                Button("Run Now", icon: .playFill) { Task { await runNow(row) } }.tcSwipe()
                             }
                         }
                         .swipeActions(edge: .trailing) {
                             if !row.ended, work.may(.routinesPause) {
-                                Button(row.enabled ? "Pause" : "Resume", systemImage: row.enabled ? "pause" : "play") { Task { await pause(row) } }
-                                    .tint(row.enabled ? Tint.warning : Tint.info)
+                                Button(row.enabled ? "Pause" : "Resume", icon: row.enabled ? .pause : .play) { Task { await pause(row) } }
+                                    .tcSwipe()
                             }
                         }
                         .contextMenu {
                             if runsNow(row) {
-                                Button("Run Now", systemImage: "play.fill") { Task { await runNow(row) } }
+                                Button("Run Now", icon: .playFill) { Task { await runNow(row) } }
                             }
                         }
                     }
+                    .tcRow()
                 }
             } header: {
-                if headed { SectionHeader(title).listRowInsets(EdgeInsets()) }
+                if headed { SectionHeader(title) }
             }
         }
     }
@@ -113,14 +107,14 @@ struct RoutinesScreen: View {
     @ViewBuilder private func runList(_ row: RoutinePhoneRow) -> some View {
         let fold = RoutineRuns.fold(failed: runFailed[row.id], kept: runs[row.id])
         if fold.reading {
-            ProgressView().frame(maxWidth: .infinity, alignment: .leading)
+            ProgressView().frame(maxWidth: .infinity, alignment: .leading).tcRow()
         }
         if let failed = fold.failed {
             // The failed-read row of every Work place: the words, and Try Again, which reads this routine's runs again.
             FailedRead(words: failed, retry: { await readRuns(row.id) }, identifier: "routine-runs-failed", insets: nil)
         }
         if fold.noneYet {
-            Text("None yet").textStep(.meta).foregroundStyle(.secondary)
+            Text("None yet").textStep(.meta).frame(minHeight: Layout.rowHeight).tcRow()
         }
         ForEach(fold.runs, id: \.id) { run in
             if let sessionId = run.sessionId {
@@ -131,8 +125,9 @@ struct RoutinesScreen: View {
                 }
                 .buttonStyle(.pressable)
                 .accessibilityAddTraits(.isLink)
+                .tcRow()
             } else {
-                RunRowView(run: run)
+                RunRowView(run: run).tcRow()
             }
         }
     }
@@ -206,33 +201,33 @@ private struct RoutineRowView: View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
+                    // The status table's still marks: paused a pause, watching a ring, both muted.
                     if !row.enabled, !row.ended {
-                        Image(systemName: "pause.fill").imageScale(.small).foregroundStyle(.secondary)
+                        Glyph(.pause, size: .small).foregroundStyle(Ink.muted)
                     } else if row.kind == .watch, !row.ended {
-                        Circle().fill(Tint.info).frame(width: 7, height: 7).accessibilityLabel("Watching")
+                        Glyph(.circle, size: .small, label: "Watching").foregroundStyle(Ink.muted)
                     }
-                    Text(row.name).textStep(.title)
+                    // An ended routine reads in muted words, never at half strength.
+                    Text(row.name).textStep(.title, tint: row.ended ? Ink.muted : nil)
                 }
-                Text(row.words).textStep(.meta).foregroundStyle(.secondary).lineLimit(2)
+                Text(row.words).textStep(.meta).lineLimit(2)
             }
             Spacer(minLength: 8)
             if running {
                 ProgressView().controlSize(.small).accessibilityLabel("Running")
             } else {
-                Text(RoutineBands.stamp(row)).textStep(.stamp, tint: Color(.secondaryLabel)).monospacedDigit()
+                Text(RoutineBands.stamp(row)).textStep(.stamp).monospacedDigit()
             }
         }
-        .opacity(row.ended ? 0.5 : 1)
         .frame(minHeight: Layout.rowHeight)
         .accessibilityElement(children: .combine)
     }
 }
 
-/// One run: its mark (a spinner while it works, the destructive dot when it failed), its outcome, when it fired.
+/// One run: its mark (a spinner while it works, the destructive ring when it failed), its outcome, when it fired.
 private struct RunRowView: View {
     let run: RoutineRunPhone
     @ScaledMetric(relativeTo: .footnote) private var mark: CGFloat = 16
-    @ScaledMetric(relativeTo: .footnote) private var dot: CGFloat = 7
 
     var body: some View {
         let state = RoutineRuns.mark(run)
@@ -240,9 +235,9 @@ private struct RunRowView: View {
             Group {
                 switch state {
                 case .working: ProgressView().controlSize(.mini)
-                case .failed: Circle().fill(Tint.destructive).frame(width: dot, height: dot)
-                case .waiting: Image(systemName: "questionmark.circle").imageScale(.small).foregroundStyle(.secondary)
-                case .done: Image(systemName: "checkmark").imageScale(.small).foregroundStyle(.secondary)
+                case .failed: Glyph(.exclamationmarkCircle, size: .small).foregroundStyle(Tint.destructive)
+                case .waiting: Glyph(.questionmarkCircle, size: .small).foregroundStyle(Ink.muted)
+                case .done: Glyph(.checkmark, size: .small).foregroundStyle(Ink.muted)
                 }
             }
             .frame(width: mark)
@@ -250,7 +245,7 @@ private struct RunRowView: View {
                 .textStep(.meta, tint: state == .failed ? Tint.destructiveText : nil)
                 .lineLimit(2)
             Spacer(minLength: 8)
-            Text(RoutineRuns.when(run)).textStep(.stamp, tint: Color(.secondaryLabel)).monospacedDigit()
+            Text(RoutineRuns.when(run)).textStep(.stamp).monospacedDigit()
         }
         .frame(minHeight: Layout.rowHeight)
         .contentShape(Rectangle())

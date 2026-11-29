@@ -22,7 +22,6 @@ struct SegmentBar: View {
     var itemTitle: String?
     let onSelect: (ThreadSegment) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorScheme) private var scheme
     /// The needs-you dot and its gap from the label, scaling with the label.
     @ScaledMetric(relativeTo: .subheadline) private var dotSize: CGFloat = 6
     @ScaledMetric(relativeTo: .subheadline) private var dotGap: CGFloat = 4
@@ -89,19 +88,21 @@ struct SegmentBar: View {
         }
     }
 
-    /// The selection: a capsule on the raised step with a soft offset
-    /// shadow in light, the step alone in dark (a solid surface inside the
-    /// glass, never glass on glass).
     private func title(_ segment: ThreadSegment) -> String {
         segment == .item ? ItemLabel.short(itemTitle ?? segment.title) : segment.title
     }
+
+    /// The selection: a flat capsule inside the glass track (never glass on
+    /// glass) with no shadow, as the comps draw the chosen tab on the glass tab bar:
+    /// `foreground` at the press wash's 12 %, which reads on the glass in both
+    /// themes where a gray step would match it in one.
+    static let pillFill = Ink.foreground.opacity(0.12)
 
     private var pill: some View {
         GeometryReader { geometry in
             let rect = SegmentRules.pillRect(progress: progress, count: segments.count, size: geometry.size, inset: Self.inset)
             Capsule()
-                .fill(Surface.raised)
-                .shadow(color: .black.opacity(scheme == .dark ? 0 : 0.12), radius: 2, y: 1)
+                .fill(Self.pillFill)
                 .frame(width: rect.width, height: rect.height)
                 .offset(x: rect.minX, y: rect.minY)
         }

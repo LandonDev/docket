@@ -23,26 +23,26 @@ struct ResultsSheet: View {
                     let rest = results.filter { !($0.undo != nil && $0.undoneAt == nil) }
                     List {
                         if !canUndo.isEmpty {
-                            Section("Can undo") { ForEach(canUndo, id: \.id) { row($0) } }
+                            Section { ForEach(canUndo, id: \.id) { row($0) } } header: { SectionHeader("Can undo") }
                         }
                         if !rest.isEmpty {
-                            Section("Can’t undo") { ForEach(rest, id: \.id) { row($0) } }
+                            Section { ForEach(rest, id: \.id) { row($0) } } header: { SectionHeader("Can’t undo") }
                         }
                     }
-                    .listStyle(.insetGrouped)
+                    .tcList()
                     .overlay {
                         if results.isEmpty {
-                            ContentUnavailableView("Nothing Written Yet", systemImage: "arrow.uturn.backward", description: Text("What this thread changes on your files shows here."))
+                            EmptyState("Nothing Written Yet", icon: .arrowUturnBackward, detail: "What this thread changes on your files shows here.")
                         }
                     }
                 } else if let error {
-                    ContentUnavailableView("Can’t Read Results", systemImage: "exclamationmark.triangle", description: Text(error))
+                    EmptyState("Can’t Read Results", icon: .exclamationmarkTriangle, detail: error)
                 } else {
                     ProgressView()
                 }
             }
             .navigationTitle("Results")
-            .navigationBarTitleDisplayMode(.inline)
+            .tcTitle("Results")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
@@ -57,7 +57,7 @@ struct ResultsSheet: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(result.summary)
                     .textStep(.title)
-                    .strikethrough(result.undoneAt != nil, color: .secondary)
+                    .strikethrough(result.undoneAt != nil, color: Ink.muted)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     if let account = result.account { Text(account).textStep(.meta).lineLimit(1) }
@@ -69,14 +69,13 @@ struct ResultsSheet: View {
                 Text("Undone").textStep(.stamp)
             } else if let undo = result.undo, client.work.may(.outboxUndo) {
                 Button(undo.label ?? "Undo") { Task { await run(result) } }
-                    .font(.footnote.weight(.medium))
-                    .foregroundStyle(.tint)
-                    .rowActionHit()
-                    .buttonStyle(.pressable)
+                    .tcButton(.secondary, size: .small)
                     .disabled(undoing.contains(result.id))
             }
         }
+        .padding(.vertical, Layout.rowVertical)
         .frame(minHeight: Layout.rowHeight)
+        .tcRow(.ruled)
     }
 
     private func load() async {

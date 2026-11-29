@@ -111,7 +111,7 @@ struct MentionPanel: View {
                             .frame(minHeight: Layout.rowHeight, alignment: .leading)
                     }
                     if let note = ask.note {
-                        QuietLine(symbol: "exclamationmark.circle", text: note)
+                        QuietLine(icon: .exclamationmarkCircle, text: note)
                             .padding(.horizontal, Layout.textEdge)
                             .padding(.vertical, Layout.rowVertical)
                     }
@@ -137,7 +137,7 @@ private struct MentionRow: View {
     var body: some View {
         Button(action: action) {
             HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
-                Image(systemName: ItemChip.symbol(hit.chip.kind))
+                Glyph(Icon(named: ItemChip.symbol(hit.chip.kind)))
                     .foregroundStyle(.secondary)
                     .frame(width: glyph)
                 VStack(alignment: .leading, spacing: 0) {
@@ -173,16 +173,15 @@ struct SentChipRow: View {
         FlowLayout(spacing: StripMetrics.chipGap * 3, lineSpacing: StripMetrics.chipGap * 3) {
             ForEach(Array(chips.enumerated()), id: \.offset) { _, chip in
                 HStack(spacing: StripMetrics.chipGap * 3) {
-                    Image(systemName: ItemChip.symbol(chip.kind))
-                        .imageScale(.small)
+                    Glyph(Icon(named: ItemChip.symbol(chip.kind)), size: .small)
                         .foregroundStyle(.secondary)
                     Text(chip.label)
-                        .textStep(.meta, tint: .primary)
+                        .textStep(.meta, tint: Ink.foreground)
                         .lineLimit(1)
                 }
                 .padding(.horizontal, StripMetrics.shelfPadding)
                 .frame(minHeight: StripMetrics.chip)
-                .background(Surface.fill, in: RoundedRectangle.corner(Radius.row))
+                .background(Surface.muted, in: RoundedRectangle.corner(Radius.row))
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("\(chip.noun.capitalizedFirst), \(chip.label)")
             }

@@ -40,11 +40,13 @@ struct AddThreadSheet: View {
     var body: some View {
         let block = client.operateBlock
         NavigationStack {
-            Form {
+            List {
                 Section {
                     TextField("What this thread should do, and what done looks like.", text: $brief, axis: .vertical)
                         .lineLimit(3...8)
                         .focused($focused)
+                        .tcField()
+                        .tcRow()
                 }
                 Section {
                     Picker("Type", selection: $type) {
@@ -53,9 +55,12 @@ struct AddThreadSheet: View {
                         }
                     }
                     .pickerStyle(.navigationLink)
+                    .tcRow(.ruled)
                     ModelReasoningRows(client: client, choice: choice)
+                        .tcRow(.ruled)
                     if offers1m {
                         Toggle("1M context", isOn: $context1m)
+                            .tcRow(.ruled)
                     }
                     Picker("After", selection: $after) {
                         Text("Nothing, start now").tag(String?.none)
@@ -64,16 +69,23 @@ struct AddThreadSheet: View {
                         }
                     }
                     .pickerStyle(.menu)
+                    .tcRow(.ruled)
                 } footer: {
-                    if let error {
-                        Text(error).foregroundStyle(Tint.destructive)
-                    } else if let block {
-                        Text(block.text(now: Date().timeIntervalSince1970 * 1000))
+                    Group {
+                        if let error {
+                            Text(error).foregroundStyle(Tint.destructiveText)
+                        } else if let block {
+                            Text(block.text(now: Date().timeIntervalSince1970 * 1000))
+                        }
                     }
+                    .textStep(.meta)
+                    .padding(.horizontal, Layout.textEdge)
+                    .padding(.top, 8)
                 }
             }
+            .tcList()
             .navigationTitle(master.title.isEmpty ? "Add a thread to the batch" : "Add a thread to \(master.title)")
-            .navigationBarTitleDisplayMode(.inline)
+            .tcTitle(master.title.isEmpty ? "Add a thread to the batch" : "Add a thread to \(master.title)")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }

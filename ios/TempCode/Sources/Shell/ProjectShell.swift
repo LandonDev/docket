@@ -43,7 +43,7 @@ struct ProjectShell: View {
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ContentUnavailableView("Project Not Found", systemImage: "folder")
+                EmptyState("Project Not Found", icon: .folder)
             }
         }
         .background(Surface.background)
@@ -86,7 +86,7 @@ private struct ShellDraft: View {
                     .frame(maxWidth: .infinity)
             }
         .navigationTitle(scope.name)
-        .navigationBarTitleDisplayMode(.inline)
+        .tcTitle(scope.name)
         // As on a thread: outside the split the tab bar gives the composer the screen's foot.
         .toolbar(pose.isSplit ? .automatic : .hidden, for: .tabBar)
         .toolbar {
@@ -102,7 +102,7 @@ private struct ShellDraft: View {
                         Menu {
                             ProjectMenuContent(project: project, slots: slots, newThread: presenter.compose)
                         } label: {
-                            Image(systemName: GlassMetrics.moreSymbol)
+                            Image(icon: .ellipsis)
                         }
                         .accessibilityLabel("\(project.project.name) menu")
                     }

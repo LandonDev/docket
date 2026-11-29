@@ -26,17 +26,19 @@ struct ReceiptSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            List {
                 // Recovery comes first: while a scan is held, nothing else shows, so nothing can take its place.
                 if receipt.unkept != nil {
                     Section {
-                        Button("Try Again", systemImage: "arrow.clockwise") { _ = receipt.keepAgain() }
+                        Button("Try Again", icon: .arrowClockwise) { _ = receipt.keepAgain() }
+                            .tcRow(.ruled)
                             .accessibilityIdentifier("receipt-keep-again")
                         Button(role: .destructive) { receipt.dropUnkept() } label: {
-                            Label("Discard Scan", systemImage: "trash").foregroundStyle(Tint.destructiveText)
+                            Label("Discard Scan", icon: .trash).foregroundStyle(Tint.destructiveText)
                         }
+                        .tcRow(.ruled)
                     } footer: {
-                        Text(notKept).foregroundStyle(Tint.destructiveText)
+                        Text(notKept).textStep(.meta, tint: Tint.destructiveText)
                     }
                 } else if let draft = receipt.current {
                     Section {
@@ -47,15 +49,17 @@ struct ReceiptSheet: View {
                                 Text("$").foregroundStyle(.secondary).accessibilityHidden(true)
                                 TextField("Amount", text: $receipt.amount, prompt: Text("0.00"))
                                     .keyboardType(.decimalPad)
-                                    .foregroundStyle(receipt.amountValid ? Color.primary : Tint.destructiveText)
+                                    .foregroundStyle(receipt.amountValid ? Ink.foreground : Tint.destructiveText)
                                     .accessibilityIdentifier("receipt-amount")
                             }
+                            .tcField()
                         }
-                        // The "$" is the row's first text: without this the separator would start under it, not the picture.
-                        .separatorAtTextEdge(0)
+                        .padding(.vertical, Layout.rowVertical)
+                        .tcRow()
                         date
                         TextField("Seller", text: $receipt.seller)
                             .textInputAutocapitalization(.words)
+                            .workFieldRow()
                             .accessibilityIdentifier("receipt-seller")
                     }
                     Section {
@@ -63,25 +67,30 @@ struct ReceiptSheet: View {
                             Text("None").tag(String?.none)
                             ForEach(receipt.categories, id: \.self) { Text($0).tag(String?.some($0)) }
                         }
+                        .tcRow(.ruled)
                         .accessibilityIdentifier("receipt-category")
                         job
+                            .tcRow(.ruled)
                     } footer: {
-                        if let problem = receipt.problem { Text(problem).foregroundStyle(Tint.destructiveText) }
+                        if let problem = receipt.problem { Text(problem).textStep(.meta, tint: Tint.destructiveText) }
                     }
                     Section {
-                        Button("Scan Another", systemImage: "doc.viewfinder") { ReceiptFlow.scan(camera: $scanning, take: add) }
+                        Button("Scan Another", icon: .docViewfinder) { ReceiptFlow.scan(camera: $scanning, take: add) }
+                            .tcRow(.ruled)
                         // One colour: the glyph takes the destructive tint with its words.
                         Button(role: .destructive) { discarding = true } label: {
-                            Label("Discard Receipt", systemImage: "trash").foregroundStyle(Tint.destructiveText)
+                            Label("Discard Receipt", icon: .trash).foregroundStyle(Tint.destructiveText)
                         }
+                        .tcRow(.ruled)
                     }
                 }
             }
+            .tcList()
             .disabled(receipt.saving)
             // "Filed in …" when another receipt keeps the sheet up; Home shows it once the sheet closes.
             .fleetToastInset()
             .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
+            .tcTitle(title)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
@@ -119,9 +128,12 @@ struct ReceiptSheet: View {
     private var date: some View {
         if let day = receipt.date.flatMap(ReceiptDay.date) {
             DatePicker("Date", selection: Binding(get: { day }, set: { receipt.date = ReceiptDay.string($0) }), in: ReceiptDay.first...Date.now, displayedComponents: .date)
+                .tcRow(.ruled)
                 .accessibilityIdentifier("receipt-date")
         } else {
             Button("Add Date") { receipt.date = ReceiptDay.string(.now) }
+                .tcButton(.secondary, size: .small, fill: true)
+                .tcRow()
                 .accessibilityIdentifier("receipt-date")
         }
     }
@@ -131,7 +143,7 @@ struct ReceiptSheet: View {
     private var job: some View {
         let choices = receipt.choices
         if choices.isEmpty {
-            LabeledContent("Job") {
+            PageRow("Job") {
                 if receipt.finding { ProgressView() }
             }
         } else {
@@ -184,19 +196,18 @@ struct ReceiptSheet: View {
 }
 
 /// The scan as the photos strip draws a photo: 56 pt at the row radius with a
-/// hairline in the separator's ink (stronger under Increase Contrast), the fill step until it is drawn. A PDF
-/// shows its first page.
+/// hairline in the border's ink, the muted step round a page that does not fill the box. A PDF shows its first page.
 private struct ReceiptPicture: View {
     let draft: ReceiptDraft
     let receipt: Receipt
     @State private var image: UIImage?
     private var size: CGFloat { PhotoUpload.thumbnailPoints }
-    private var outline: Color { Surface.hairline }
+    private var outline: Color { Edge.border }
 
     var body: some View {
         // The whole page fitted inside the box, the fill behind it: a square crop would cut the seller's name off.
         ZStack {
-            Surface.fill
+            Surface.muted
             if let image {
                 Image(uiImage: image)
                     .resizable()

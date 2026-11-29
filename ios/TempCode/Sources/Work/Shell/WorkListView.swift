@@ -33,19 +33,17 @@ struct WorkListView: View {
                 SectionHeader("Jobs") {
                     // Each entry only where some host's key may do it (KeyMay): never a press the host refuses.
                     if clients.contains(where: { $0.work.isOn && $0.work.may(.workspaceCreate) }) {
-                        Button("New Job", systemImage: "plus") { addingWork = true }
+                        Button("New Job", icon: .plus) { addingWork = true }
                             .labelStyle(.iconOnly)
-                            .font(TextStep.meta.font.weight(.semibold))
-                            // An explicit ink, as the band's title: the hierarchical secondary nests a step dimmer
+                            // An explicit ink, as the heading's title: the hierarchical secondary nests a step dimmer
                             // inside a section header and drew this, the phone's one way to make a job, near 1.9:1.
-                            .foregroundStyle(Color(.secondaryLabel))
+                            .foregroundStyle(Ink.muted)
                             .frame(minWidth: Layout.rowHeight, minHeight: Layout.rowHeight)
                             .contentShape(Rectangle())
                             .buttonStyle(.pressable)
                             .accessibilityIdentifier("new-work-workspace")
                     }
                 }
-                .listRowInsets(EdgeInsets())
             }
             Section {
                 if let chats = list.chats { WorkspaceEntryRow(entry: chats) }
@@ -56,17 +54,16 @@ struct WorkListView: View {
                 }
             }
         }
-        .listStyle(.plain)
-        .listSectionSpacing(10)
+        .tcList()
         .navigationTitle("Work")
-        .shellTitleDisplay()
+        .tcTitle("Work")
         .toolbar {
             // Capture (Work/Capture): one sheet for a note typed or said, a receipt, a photo or a file.
             if CaptureButton.offered(clients) {
                 ToolbarItem(placement: .primaryAction) { CaptureButton() }
             }
             ToolbarItem(placement: .primaryAction) {
-                Button("Work Settings", systemImage: "gearshape") { navigator.open(.workSettings) }
+                Button("Work Settings", icon: .gearshape) { navigator.open(.workSettings) }
             }
             .highVisibility()
         }
@@ -87,9 +84,9 @@ struct WorkListView: View {
     }
 }
 
-/// A place's row on the Work list: its glyph in the 28 pt mark slot, its
-/// name, and what waits there as a plain stamp. Held is not Needs you, so a
-/// count is never amber. Today's row says the day on a second line
+/// A place's row on the Work list: its glyph in the mark column the job rows use, its
+/// name at rest weight, and what waits there as a muted stamp. Held is not Needs you, so a
+/// count is never amber. A navigation row: bare, no rule. Today's row says the day on a second line
 /// (`TodayModel.workListLine`: "Budget sync at 2:00 PM", else what is due), never the
 /// Outbox's count beside it.
 struct WorkPlaceRow: View {
@@ -99,18 +96,17 @@ struct WorkPlaceRow: View {
     var count = 0
     /// The line under the name; only Today's row has one.
     var line: String?
-    @ScaledMetric(relativeTo: .subheadline) private var icon: CGFloat = 28
+    @ScaledMetric(relativeTo: .subheadline) private var icon: CGFloat = Layout.glyphWidth
 
     var body: some View {
         Button { navigator.open(.place(place)) } label: {
-            HStack(spacing: Layout.rowGap + 2) {
-                Image(systemName: place.glyph)
-                    .font(TextStep.title.font.weight(.medium))
+            HStack(spacing: Layout.rowGap) {
+                Glyph(place.icon)
                     .foregroundStyle(.secondary)
                     .frame(width: icon, height: icon)
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 1) {
                     Text(place.title)
-                        .textStep(.title, weight: .medium)
+                        .textStep(.title)
                     if let line {
                         Text(line)
                             .textStep(.meta)
@@ -120,19 +116,18 @@ struct WorkPlaceRow: View {
                 }
                 Spacer(minLength: 8)
                 if count > 0 {
-                    // The stamp step in `label`: the hierarchical tertiary measured 1.7:1 on white (IOS-DESIGN "Work on the phone").
+                    // The stamp step, muted: a count is a fact, never faint.
                     Text(count, format: .number)
-                        .textStep(.stamp, tint: Color(.label))
+                        .textStep(.stamp)
                         .contentTransition(.numericText())
                 }
             }
-            .padding(.vertical, 8)
-            .frame(minHeight: Layout.rowHeight + 8)
+            .padding(.vertical, Layout.rowVertical)
+            .frame(minHeight: Layout.rowHeight)
             .contentShape(Rectangle())
-            .separatorAtTextEdge(icon + Layout.rowGap + 2)
         }
         .buttonStyle(.pressable)
-        .listRowInsets(Layout.rowInsets)
+        .tcRow()
         .animation(Motion.numeric, value: count)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(count > 0 ? "\(place.title), \(count) \(place == .outbox ? "held" : "waiting")" : [place.title, line].compactMap { $0 }.joined(separator: ", "))
@@ -159,7 +154,10 @@ extension WorkPlace {
         }
     }
 
-    /// One SF Symbol a place, the same wherever the place is named.
+    /// One glyph a place, the same wherever the place is named.
+    var icon: Icon { Icon(named: glyph) }
+
+    /// The place's glyph by name (`Icon`'s raw value), for the places that keep names.
     var glyph: String {
         switch self {
         case .today: "sun.max"

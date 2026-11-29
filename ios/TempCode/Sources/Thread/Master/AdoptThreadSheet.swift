@@ -36,9 +36,8 @@ struct AdoptThreadSheet: View {
                                     .fixedSize()
                                 Spacer(minLength: 8)
                                 if selected.contains(meta.id) {
-                                    Image(systemName: "checkmark")
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(Color.accentColor)
+                                    Glyph(.checkmark)
+                                        .foregroundStyle(Ink.foreground)
                                         .transition(.opacity)
                                 }
                             }
@@ -48,6 +47,7 @@ struct AdoptThreadSheet: View {
                         .buttonStyle(.pressable)
                         .animation(Motion.crossFade, value: selected.contains(meta.id))
                         .accessibilityAddTraits(selected.contains(meta.id) ? .isSelected : [])
+                        .tcRow(.ruled)
                     }
                 } footer: {
                     VStack(alignment: .leading, spacing: 4) {
@@ -55,18 +55,22 @@ struct AdoptThreadSheet: View {
                             Text("Nothing to add: every root thread of this project is in a batch or is a master.")
                         }
                         ForEach(refusals, id: \.self) { line in
-                            Text(line).foregroundStyle(Tint.destructive)
+                            Text(line).foregroundStyle(Tint.destructiveText)
                         }
                         if let error {
-                            Text(error).foregroundStyle(Tint.destructive)
+                            Text(error).foregroundStyle(Tint.destructiveText)
                         } else if let block {
                             Text(block.text(now: Date().timeIntervalSince1970 * 1000))
                         }
                     }
+                    .textStep(.meta)
+                    .padding(.horizontal, Layout.textEdge)
+                    .padding(.top, 8)
                 }
             }
+            .tcList()
             .navigationTitle("Add existing threads")
-            .navigationBarTitleDisplayMode(.inline)
+            .tcTitle("Add existing threads")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }

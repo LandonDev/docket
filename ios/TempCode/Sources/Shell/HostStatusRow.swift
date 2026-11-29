@@ -4,8 +4,8 @@ import TempCodeClient
 /// One notice at the top of Home for a host that is not plainly connected:
 /// its name, what is happening, and the one action that helps (Retry, or
 /// Sign In Again when the key was refused). Under the name, the words without
-/// it (`ConnectionFact`, the desktop's `linkFact`). A field on the chrome step with the
-/// capsule inside it; never a blank screen. `trailing` is a sibling's mark
+/// it (`ConnectionFact`, the desktop's `linkFact`). One group (`tcGroup`: the card with
+/// its hairline on a page) with the pill inside it; never a blank screen. `trailing` is a sibling's mark
 /// (the deploy drift), between the words and the pill.
 struct HostStatusRow: View {
     let client: EnvironmentClient
@@ -33,10 +33,10 @@ struct HostStatusRow: View {
                 }
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
+        .padding(.horizontal, CardMetrics.padding.leading)
+        .padding(.vertical, Layout.rowGap)
         .frame(maxWidth: .infinity, minHeight: Layout.rowHeight, alignment: .leading)
-        .background(Surface.chrome, in: RoundedRectangle.fieldCorner)
+        .tcGroup()
         .accessibilityElement(children: .contain)
     }
 
@@ -49,7 +49,7 @@ struct HostStatusRow: View {
                 .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
             VStack(alignment: .leading, spacing: 1) {
                 Text(client.environment.name)
-                    .textStep(.meta, weight: .semibold)
+                    .textStep(.title, weight: .medium)
                     .lineLimit(1)
                 // The line above names the computer: the words without the name, the desktop's `linkFact`.
                 Text(ConnectionFact.text(for: status))

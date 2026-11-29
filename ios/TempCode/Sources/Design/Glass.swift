@@ -1,123 +1,86 @@
 import SwiftUI
 
-// Liquid Glass, behind one availability check. On iOS 26 and later every
-// helper here is the system's glass (`glassEffect`, the glass button
-// styles, `GlassEffectContainer`, `safeAreaBar` with its scroll edge
-// effect), which already follows Reduce Transparency and Increase
-// Contrast. Before iOS 26 the same call draws the thin material with a
-// hairline ring, opaque on the chrome step under Reduce Transparency and
-// with a full-strength ring under Increase Contrast. No screen writes
-// `#available(iOS 26.0, *)` itself; it names these.
+// Liquid Glass, in one place. Every helper here is the system's glass
+// (`glassEffect`, `GlassEffectContainer`, `safeAreaBar` with its scroll edge
+// effect), which already follows Reduce Transparency and Increase Contrast.
+// No screen writes `glassEffect`, a glass button style or a `Material`; it
+// names these, or `tcButton(.floating(…))` and `tcToast()`.
 //
-// Glass is for the functional layer that floats over content: the chat
-// bar, the segment switcher, a floating pill, toolbar buttons. Never glass
-// on glass, and never glass on a row or a card inside the content.
+// Glass is for what floats over content or is pinned outside it: the chat
+// bar, the segment switcher over a transcript, a floating pill, a dock and
+// its buttons, a toast. Flat is everything that holds content and scrolls
+// with it. Never glass on glass: inside a glass bar a chosen segment or a
+// filled control is solid.
 
 extension View {
-    /// The view on glass in `shape` (a capsule by default). `tint` colors
-    /// the glass for the one thing to do; `interactive` lets it respond to
-    /// touch (scale and shimmer) on iOS 26, for a control that is its own
-    /// button.
+    /// The view on glass in `shape` (a capsule by default). `tint` colours the
+    /// glass for the one thing to do; `interactive` lets it answer touch (it
+    /// swells and brightens), for a control that is its own button.
     func tcGlass<S: Shape>(in shape: S = Capsule(), tint: Color? = nil, interactive: Bool = false) -> some View {
-        modifier(GlassSurface(shape: shape, tint: tint, interactive: interactive))
+        glassEffect(Glass.regular.tint(tint).interactive(interactive), in: shape)
     }
 
-    /// A glass button: the system's `.glass` style on iOS 26, else the
-    /// pressable style on the thin material. `prominent` is
-    /// `.glassProminent` (filled in the tint) for the one action that
-    /// matters. Shape it with `.buttonBorderShape` (circle or capsule).
-    @ViewBuilder
-    func tcGlassButton(prominent: Bool = false) -> some View {
-        if #available(iOS 26.0, *) {
-            if prominent {
-                // The system writes white on the tint; on the near-white primary it is the primary's ink.
-                buttonStyle(.glassProminent).foregroundStyle(Tint.primaryInk)
-            } else {
-                buttonStyle(.glass)
-            }
-        } else {
-            buttonStyle(FallbackGlassButtonStyle(prominent: prominent))
-        }
-    }
+    /// The system's glass button style; `prominent` is `.glassProminent` in the tint.
+    func tcGlassButton(prominent: Bool = false) -> some View { modifier(GlassButtonShim(prominent: prominent)) } // shim: goes at the Hold
 
     /// Names the view inside a `TCGlassContainer` so glass that appears and
     /// leaves morphs into its neighbour instead of fading on its own.
-    @ViewBuilder
     func tcGlassID<ID: Hashable & Sendable>(_ id: ID, in namespace: Namespace.ID) -> some View {
-        if #available(iOS 26.0, *) {
-            glassEffectID(id, in: namespace)
-        } else {
-            self
-        }
+        glassEffectID(id, in: namespace)
     }
 
     /// The bar that floats at the screen's bottom edge over scrolling
-    /// content: `safeAreaBar` on iOS 26, so the content scrolls under it
-    /// behind the soft scroll edge effect and no divider is drawn, with the
-    /// app's own soft edge under it (`BottomEdgeFade`) so text passing
-    /// beneath the glass never competes with the field; before iOS 26 a
-    /// `safeAreaInset` on the bar material. `fade: false` for a bar that
-    /// draws the edge itself (the thread's dock, under its chat column only).
-    @ViewBuilder
+    /// content: `safeAreaBar`, so the content scrolls under it behind the soft
+    /// scroll edge effect and no divider is drawn, with the app's own soft
+    /// edge under it (`BottomEdgeFade`) so text passing beneath the glass
+    /// never competes with the field. `fade: false` for a bar that draws the
+    /// edge itself (the thread's dock, under its chat column only).
     func tcBottomBar<Bar: View>(fade: Bool = true, @ViewBuilder _ bar: () -> Bar) -> some View {
-        if #available(iOS 26.0, *) {
-            safeAreaBar(edge: .bottom, spacing: 0) {
-                bar().background(alignment: .top) { if fade { BottomEdgeFade() } }
-            }
-            .scrollEdgeEffectStyle(.soft, for: .bottom)
-        } else {
-            safeAreaInset(edge: .bottom, spacing: 0) {
-                bar().background(.bar)
-            }
+        safeAreaBar(edge: .bottom, spacing: 0) {
+            bar().background(alignment: .top) { if fade { BottomEdgeFade() } }
         }
+        .scrollEdgeEffectStyle(.soft, for: .bottom)
+    }
+
+    /// The navigation bar: the system's, transparent over the content with its
+    /// glass buttons and the scroll edge effect under them. `visible` is kept
+    /// for its callers; the system's bar needs no ground of ours.
+    func tcNavigationBar(visible: Bool = true) -> some View {
+        _ = visible
+        return self
     }
 }
 
-extension View {
-    /// The navigation bar: on iOS 26 the system's, transparent over the
-    /// content with its glass buttons and the scroll edge effect under
-    /// them; before that the background step, always shown when `visible`
-    /// (a screen whose content starts under the bar), else only once
-    /// content scrolls beneath it.
-    @ViewBuilder
-    func tcNavigationBar(visible: Bool = true) -> some View {
-        if #available(iOS 26.0, *) {
-            self
-        } else if visible {
-            toolbarBackground(Surface.background, for: .navigationBar)
-                .toolbarBackground(.visible, for: .navigationBar)
+/// `tcGlassButton`'s two forms. The system writes white on the tint; on the
+/// near-white primary it is the primary's ink.
+private struct GlassButtonShim: ViewModifier {
+    let prominent: Bool
+
+    func body(content: Content) -> some View {
+        if prominent {
+            content.buttonStyle(.glassProminent).foregroundStyle(Tint.primaryInk)
         } else {
-            toolbarBackground(Surface.background, for: .navigationBar)
+            content.buttonStyle(.glass)
         }
     }
 }
 
 extension Shape where Self == AnyShape {
     /// A corner concentric with the container it sits in (a sheet, the
-    /// screen's own corners) and never tighter than `minimum`:
-    /// `ConcentricRectangle` on iOS 26, the `minimum` corner before.
+    /// screen's own corners) and never tighter than `minimum`.
     static func concentric(minimum: CGFloat) -> AnyShape {
-        if #available(iOS 26.0, *) {
-            AnyShape(ConcentricRectangle(corners: .concentric(minimum: .fixed(minimum)), isUniform: true))
-        } else {
-            AnyShape(RoundedRectangle.corner(minimum))
-        }
+        AnyShape(ConcentricRectangle(corners: .concentric(minimum: .fixed(minimum)), isUniform: true))
     }
 }
 
-/// Glass siblings that sit close together blend and morph as one surface
-/// (`GlassEffectContainer` on iOS 26; a plain stack of thin material
-/// before). `spacing` is how near two pieces must be to merge.
+/// Glass siblings that sit close together blend and morph as one surface.
+/// `spacing` is how near two pieces must be to merge.
 struct TCGlassContainer<Content: View>: View {
     var spacing: CGFloat = GlassMetrics.mergeSpacing
     @ViewBuilder let content: Content
 
     var body: some View {
-        if #available(iOS 26.0, *) {
-            GlassEffectContainer(spacing: spacing) { content }
-        } else {
-            content
-        }
+        GlassEffectContainer(spacing: spacing) { content }
     }
 }
 
@@ -134,6 +97,7 @@ struct BottomEdgeFade: View {
     /// and the bar's own height is backed whole (`DockBacking.solid`: the
     /// dock while its slot takes room, so the slot's words have their own band).
     var solid = false
+    @Environment(\.columnGround) private var ground
 
     var body: some View {
         Group {
@@ -143,7 +107,7 @@ struct BottomEdgeFade: View {
                         .frame(height: Self.lead)
                     ZStack {
                         Rectangle().fill(.ultraThinMaterial)
-                        Surface.background.opacity(0.85)
+                        ground.color.opacity(GlassMetrics.fadeGround)
                     }
                 }
             } else {
@@ -156,11 +120,11 @@ struct BottomEdgeFade: View {
         .accessibilityHidden(true)
     }
 
-    /// The material under `mask` and the background stepping to 85 % with it.
+    /// The material under `mask` and the column's ground stepping to 85 % with it.
     private func ramp(_ mask: LinearGradient) -> some View {
         ZStack {
             Rectangle().fill(.ultraThinMaterial).mask(mask)
-            Surface.background.opacity(0.85).mask(mask)
+            ground.color.opacity(GlassMetrics.fadeGround).mask(mask)
         }
     }
 }
@@ -169,55 +133,10 @@ struct BottomEdgeFade: View {
 enum GlassMetrics {
     /// Two glass pieces closer than this merge inside a container.
     static let mergeSpacing: CGFloat = 8
+    /// How much of the column's ground the soft edge under a bar lays over its material.
+    static let fadeGround = 0.85
 
-    /// The More menu's glyph: the bare ellipsis on iOS 26, where the toolbar's
-    /// glass already draws the circle; the circled one before.
-    static var moreSymbol: String {
-        if #available(iOS 26.0, *) { "ellipsis" } else { "ellipsis.circle" }
-    }
-}
-
-private struct GlassSurface<S: Shape>: ViewModifier {
-    let shape: S
-    let tint: Color?
-    let interactive: Bool
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.displayScale) private var scale
-
-    func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            content.glassEffect(Glass.regular.tint(tint).interactive(interactive), in: shape)
-        } else {
-            content
-                .background {
-                    if reduceTransparency {
-                        shape.fill(tint ?? Surface.chrome)
-                    } else {
-                        shape.fill(.ultraThinMaterial)
-                        if let tint { shape.fill(tint.opacity(0.85)) }
-                    }
-                }
-                .overlay(shape.stroke(contrast == .increased ? Color(.label).opacity(0.5) : Surface.hairline, lineWidth: 1 / scale))
-        }
-    }
-}
-
-/// Before iOS 26: the glass button's look on the thin material, pressed the
-/// way every button here is (scale 0.96 from the touch down).
-private struct FallbackGlassButtonStyle: ButtonStyle {
-    let prominent: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .foregroundStyle(prominent ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
-            .tcGlass(tint: prominent ? Color.accentColor : nil)
-            .contentShape(Capsule())
-            .scaleEffect(configuration.isPressed && !reduceMotion ? Motion.pressScale : 1)
-            .opacity(configuration.isPressed && reduceMotion ? Motion.pressDim : 1)
-            .animation(Motion.press, value: configuration.isPressed)
-    }
+    /// The More menu's glyph: the bare ellipsis, the toolbar's glass draws the circle.
+    static let moreSymbol = "ellipsis"
+    static let moreIcon = Icon.ellipsis
 }

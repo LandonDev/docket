@@ -28,46 +28,42 @@ struct HostsView: View {
                     }
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                         // No destructive role here: a destructive swipe action slides the row
-                        // out at once, and this one only asks.
-                        Button("Forget", systemImage: "trash") { forgetting = client.environment }
+                        // out at once, and this one only asks. Forget keeps the destructive fill; the rest is neutral.
+                        Button("Forget", icon: .trash) { forgetting = client.environment }
                             .tint(Tint.destructive)
-                        Button("Sign In Again", systemImage: "key") { pairingAgain = client.environment }
-                            .tint(Tint.warning)
+                        Button("Sign In Again", icon: .key) { pairingAgain = client.environment }
+                            .tcSwipe()
                     }
                     .contextMenu {
-                        Button("Sign In Again", systemImage: "key") { pairingAgain = client.environment }
-                        Button("Forget", systemImage: "trash", role: .destructive) { forgetting = client.environment }
+                        Button("Sign In Again", icon: .key) { pairingAgain = client.environment }
+                        Button("Forget", icon: .trash, role: .destructive) { forgetting = client.environment }
                     }
                     .accessibilityIdentifier("environment-row")
+                    .tcRow()
                     // Thread 29: the computers reached through this one (the Mac through the box).
                     ForEach(model.registry.relayed(via: client.environment.id), id: \.environment.id) { relayed in
                         NavigationLink(value: HostDetailRoute(environmentId: relayed.environment.id)) {
                             RelayedHostRow(client: relayed, carrierName: client.environment.name)
                         }
+                        .tcRow()
                     }
                 }
             }
         }
-        .listStyle(.insetGrouped)
+        .tcList()
         .overlay {
             if clients.isEmpty {
-                ContentUnavailableView {
-                    Label("No Computers", systemImage: "desktopcomputer")
-                } description: {
-                    Text("Sign this phone in to a computer to see its threads here.")
-                } actions: {
+                EmptyState("No Computers", icon: .desktopcomputer, detail: "Sign this phone in to a computer to see its threads here.") {
                     Button("Add a Computer") { adding = true }
-                        // The primary fill takes its own ink: the system writes white.
-                        .foregroundStyle(Tint.primaryInk)
-                        .buttonStyle(.borderedProminent)
+                        .tcButton(.primary)
                 }
             }
         }
         .navigationTitle("Computers")
-        .navigationBarTitleDisplayMode(.inline)
+        .tcTitle("Computers")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button("Add a Computer", systemImage: "plus") { adding = true }
+                Button("Add a Computer", icon: .plus) { adding = true }
             }
         }
         .sheet(isPresented: $adding) { AddEnvironmentSheet() }
@@ -110,13 +106,12 @@ struct HostRow: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(client.environment.name)
+                    .textStep(.title)
                     .lineLimit(1)
-                // The meta step's footnote; destructive only when the state
-                // waits on the person, else the step's own secondary.
+                // The meta step; destructive only when the state waits on the person, else the step's own muted.
                 ZStack(alignment: .leading) {
                     Text(line)
-                        .font(TextStep.meta.font)
-                        .foregroundStyle(HostFix.waitsOnUser(status) ? AnyShapeStyle(Tint.destructive) : AnyShapeStyle(HierarchicalShapeStyle.secondary))
+                        .textStep(.meta, tint: HostFix.waitsOnUser(status) ? Tint.destructive : nil)
                         .lineLimit(1)
                         .id(line)
                         .swapTransition()
@@ -126,7 +121,8 @@ struct HostRow: View {
             Spacer(minLength: Layout.rowGap)
             DriftMark(client: client)
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, 6)
+        .frame(minHeight: Layout.rowHeight)
         .animation(Motion.crossFade, value: line)
         .accessibilityElement(children: .combine)
     }
@@ -162,13 +158,13 @@ struct HostDetailView: View {
             }
         }
         .navigationTitle(client?.environment.name ?? "")
-        .navigationBarTitleDisplayMode(.inline)
+        .tcTitle(client?.environment.name ?? "")
         // iOS 27 sometimes drops the title of a pushed destination whose body swaps
         // views; the principal item draws it either way (the title stays for the back button).
         .toolbar {
             ToolbarItem(placement: .principal) {
                 Text(client?.environment.name ?? "")
-                    .font(.headline)
+                    .textStep(.screen)
                     .lineLimit(1)
                     .accessibilityAddTraits(.isHeader)
             }
@@ -183,23 +179,38 @@ struct HostDetailView: View {
         let status = client.status
         let push = model.registry.push
         List {
-            // 1. Status: the state, the one action that fixes it, and why.
+            // 1. Status: the state with why under it, the spinner while it connects, and its own row for the one
+            // action that fixes it. The two are read apart: a link connecting again after a failed try still offers
+            // Retry Now.
             Section {
-                HStack(spacing: Layout.rowGap) {
-                    ConnectionDot(status: status, relay: client.relayState)
-                        .frame(width: Layout.markWidth)
-                        .accessibilityHidden(true)
-                    ConnectionStatusText(name: environment.name, status: status)
-                        .lineLimit(2)
-                    Spacer(minLength: Layout.rowGap)
+                HStack(spacing: Layout.pageRowGap) {
+                    HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
+                        ConnectionDot(status: status, relay: client.relayState)
+                            .frame(width: Layout.markWidth)
+                            .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 2) {
+                            ConnectionStatusText(name: environment.name, status: status)
+                                .textStep(.title)
+                                .lineLimit(2)
+                            if let explanation = HostFix.explanation(for: status) {
+                                Text(explanation)
+                                    .textStep(.meta)
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     if status.transport == .connecting {
                         ProgressView()
                             .controlSize(.small)
                             .transition(.opacity)
                     }
                 }
+                .padding(.vertical, Layout.pageRowVertical)
+                .frame(minHeight: Layout.rowHeight)
                 .animation(Motion.crossFade, value: status.transport)
                 .accessibilityIdentifier("host-status")
+                .tcRow()
                 if let fix = HostFix.fix(for: status) {
                     Button(fix.title) {
                         switch fix {
@@ -209,10 +220,9 @@ struct HostDetailView: View {
                             pairingAgain = environment
                         }
                     }
-                }
-            } footer: {
-                if let explanation = HostFix.explanation(for: status) {
-                    Text(explanation)
+                    .tcButton(.secondary, fill: true)
+                    .padding(.bottom, Layout.pageRowVertical)
+                    .tcRow()
                 }
             }
 
@@ -229,55 +239,66 @@ struct HostDetailView: View {
                 ForEach(Capability.extras(holding: environment.caps), id: \.rawValue) { capability in
                     rightsRow(title: capability.title, detail: capability.detail, held: true)
                 }
+                SectionNote("What \u{201C}\(environment.keyName)\u{201D} may do on \(environment.name). To change it, sign in again with a new link.")
             } header: {
-                Text("This phone may")
-            } footer: {
-                Text("What \u{201C}\(environment.keyName)\u{201D} may do on \(environment.name). To change it, sign in again with a new link.")
+                SectionHeader("This phone may")
             }
 
             // 4. Computer: its facts.
             Section {
-                LabeledContent("Name") {
+                PageRow("Name", detail: "The name is this phone's own for it.") {
                     TextField("Name", text: $name)
+                        .textStep(.title)
                         .multilineTextAlignment(.trailing)
                         .submitLabel(.done)
                         .onSubmit { rename(environment) }
                 }
-                LabeledContent("Address", value: environment.host)
-                LabeledContent("ID") {
+                .tcRow(.ruled)
+                PageRow("Address", value: environment.host)
+                    .tcRow(.ruled)
+                PageRow("ID") {
                     Text(environment.id)
                         .font(.footnote.monospaced())
+                        .foregroundStyle(Ink.muted)
                         .textSelection(.enabled)
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
+                .tcRow(.ruled)
                 // Older computers send no build; the row shows only when the hello carried one.
                 if let build = status.lastHello?.build {
-                    LabeledContent("Version") {
-                        Text(HostBuildLine.text(build))
-                            .monospacedDigit()
-                    }
+                    PageRow("Version", value: HostBuildLine.text(build))
+                        .monospacedDigit()
+                        .tcRow(.ruled)
                 }
                 if let hello = status.lastHello {
-                    LabeledContent("Contract", value: "\(hello.contract)")
+                    PageRow("Contract", value: "\(hello.contract)")
+                        .monospacedDigit()
+                        .tcRow(.ruled)
                 }
-                LabeledContent("Notifications", value: HostPushWord.text(enabled: push.enabled, failure: push.failures[environment.id], status: push.statuses[environment.id]))
-                LabeledContent("Signed In", value: Date(timeIntervalSince1970: environment.addedAt / 1000), format: .dateTime.day().month().year())
+                PageRow("Notifications", value: HostPushWord.text(enabled: push.enabled, failure: push.failures[environment.id], status: push.statuses[environment.id]))
+                    .tcRow(.ruled)
+                PageRow("Signed In", value: Date(timeIntervalSince1970: environment.addedAt / 1000).formatted(.dateTime.day().month().year()))
+                    .tcRow(.ruled)
             } header: {
-                Text("Computer")
-            } footer: {
-                Text("The name is this phone's own for it.")
+                SectionHeader("Computer")
             }
 
-            // 5. Sign In Again and Forget.
+            // 5. Sign In Again and Forget: the page's two acts, solid, at its foot.
             Section {
-                Button("Sign In Again") { pairingAgain = environment }
-                    .accessibilityIdentifier("pair-again")
-                Button("Forget This Computer", role: .destructive) { forgetting = environment }
-                    .accessibilityIdentifier("forget-host")
+                VStack(spacing: Layout.rowGap) {
+                    Button("Sign In Again") { pairingAgain = environment }
+                        .tcButton(.secondary, fill: true)
+                        .accessibilityIdentifier("pair-again")
+                    Button("Forget This Computer", role: .destructive) { forgetting = environment }
+                        .tcButton(.destructive, fill: true)
+                        .accessibilityIdentifier("forget-host")
+                }
+                .padding(.vertical, Layout.headingAbove)
+                .tcRow()
             }
         }
-        .listStyle(.insetGrouped)
+        .tcList()
         .background { ActivityPollers(client: client) } // the Activity sections' loops, outlive any row (Shell/Hosts)
         .scrollDismissesKeyboard(.interactively)
         .sheet(item: $pairingAgain) { AddEnvironmentSheet(replacing: $0) }
@@ -288,25 +309,27 @@ struct HostDetailView: View {
         .onDisappear { rename(environment) }
     }
 
-    /// One level of "This phone may", or a setup right: its words, dim when the key does not hold it, and a check when it does.
+    /// One level of "This phone may", or a setup right: its title, muted when the key does not hold it, its one line
+    /// under it, and the tick when it does.
     private func rightsRow(title: String, detail: String, held: Bool) -> some View {
-        HStack(spacing: Layout.rowGap) {
+        HStack(spacing: Layout.pageRowGap) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .foregroundStyle(held ? Color.primary : Color.secondary)
+                    .textStep(.title, tint: held ? nil : Ink.muted)
                 Text(detail)
-                    .font(TextStep.meta.font)
-                    .foregroundStyle(held ? AnyShapeStyle(HierarchicalShapeStyle.secondary) : AnyShapeStyle(HierarchicalShapeStyle.tertiary))
+                    .textStep(.meta)
             }
-            Spacer(minLength: Layout.rowGap)
-            Image(systemName: "checkmark")
-                .font(.body.weight(.semibold))
-                .foregroundStyle(.tint)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Glyph(.checkmark)
+                .foregroundStyle(Ink.foreground)
                 .opacity(held ? 1 : 0)
                 .accessibilityHidden(true)
         }
+        .padding(.vertical, Layout.pageRowVertical)
+        .frame(minHeight: Layout.rowHeight)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(held ? .isSelected : [])
+        .tcRow(.ruled)
     }
 
     /// This phone's name for the computer; an emptied field gives it its own name back.

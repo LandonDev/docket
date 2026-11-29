@@ -40,7 +40,7 @@ struct AccountMenu: View {
                 }
             }
             .navigationTitle("Account")
-            .navigationBarTitleDisplayMode(.inline)
+            .tcTitle("Account")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
@@ -70,12 +70,7 @@ struct AccountMenu: View {
                         .lineLimit(1)
                 }
                 if scopes.count > 1 {
-                    Picker("Scope", selection: $scopeKind) {
-                        ForEach(scopes) { kind in
-                            Text(kind.title).tag(kind)
-                        }
-                    }
-                    .pickerStyle(.segmented)
+                    TCSegmented("Scope", selection: $scopeKind, options: scopes.map { ($0, $0.title) })
                 }
                 ReasonLine(text: reason ?? blockLine, tone: reason == nil ? .secondary : reasonTone)
             }
@@ -97,17 +92,16 @@ struct AccountMenu: View {
                                 .buttonStyle(.pressable)
                             }
                         }
-                        .listRowInsets(Layout.rowInsets)
-                        .separatorAtTextEdge(Layout.markWidth + Layout.rowGap)
+                        // A choice in a set: a hairline between neighbours from the text edge.
+                        .tcRow(.ruled)
                     }
                 }
-                .listStyle(.plain)
-                .scrollContentBackground(.hidden)
+                .tcList()
             }
             if scopeKind == .thread, scope.current != nil {
                 HStack {
                     Spacer()
-                    PillButton("Route automatically", systemImage: "arrow.triangle.2.circlepath") { reroute(session.id) }
+                    PillButton("Route automatically", icon: .arrowTriangle2Circlepath) { reroute(session.id) }
                 }
                 .padding(.horizontal, Layout.textEdge)
                 .padding(.bottom, 16)
@@ -221,12 +215,10 @@ private struct AccountRow: View {
                         .lineLimit(1)
                 case .gone:
                     Text("Gone from this host")
-                        .font(.footnote)
-                        .foregroundStyle(.tertiary)
+                        .textStep(.meta)
                 }
             }
-            Image(systemName: "checkmark")
-                .font(.subheadline.weight(.medium))
+            Glyph(.checkmark)
                 .foregroundStyle(.primary)
                 .frame(width: 20, height: 20)
                 .opacity(checked ? 1 : 0)
@@ -244,7 +236,7 @@ private struct AccountRow: View {
     @ViewBuilder private var mark: some View {
         if case .account(_, _, let color, _) = row.kind {
             Circle()
-                .fill(color.flatMap(Color.init(accountHex:)) ?? Color(.tertiaryLabel))
+                .fill(color.flatMap(Color.init(accountHex:)) ?? Ink.muted)
                 .frame(width: Layout.dotSize, height: Layout.dotSize)
         } else {
             Color.clear
@@ -280,7 +272,7 @@ private struct HeadroomBar: View {
     var body: some View {
         GeometryReader { track in
             ZStack(alignment: .leading) {
-                Capsule().fill(Surface.fill)
+                Capsule().fill(Surface.muted)
                 Capsule()
                     .fill(tone)
                     .frame(width: track.size.width * look.fraction)
@@ -292,7 +284,7 @@ private struct HeadroomBar: View {
 
     private var tone: Color {
         switch look.tone {
-        case .none: Color(.tertiaryLabel)
+        case .none: Ink.muted
         case .success: Tint.success
         case .warning: Tint.warning
         case .destructive: Tint.destructive

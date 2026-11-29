@@ -37,15 +37,12 @@ struct AddEnvironmentSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            List {
                 Section {
-                    Picker("Method", selection: $method) {
-                        ForEach(Method.allCases) { Text($0.rawValue).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets())
-                    .accessibilityIdentifier("pair-method")
+                    TCSegmented("Method", selection: $method, options: Method.allCases.map { ($0, $0.rawValue) })
+                        .accessibilityIdentifier("pair-method")
+                        .padding(.vertical, 8)
+                        .tcRow()
                 }
 
                 Section {
@@ -61,6 +58,7 @@ struct AddEnvironmentSheet: View {
                                 .focused($focus, equals: .link)
                                 .onSubmit { submit() }
                                 .accessibilityIdentifier("pair-link")
+                                .tcField()
                             if link.isEmpty {
                                 PasteButton(payloadType: String.self) { strings in
                                     // Whichever thread hands the payload over, the state changes on the main actor.
@@ -71,13 +69,16 @@ struct AddEnvironmentSheet: View {
                                         if PairingLink(text) != nil { submit() }
                                     }
                                 }
+                                // The system's own control (it draws the pasteboard's consent); its glyph and shape are its own.
                                 .labelStyle(.iconOnly)
-                                .buttonBorderShape(.capsule)
                                 .controlSize(.small)
+                                .frame(minHeight: Layout.rowHeight)
                                 .transition(.opacity)
                             }
                         }
                         .animation(Motion.crossFade, value: link.isEmpty)
+                        .padding(.vertical, 4)
+                        .tcRow()
                     case .key:
                         TextField("Address", text: $origin)
                             .textInputAutocapitalization(.never)
@@ -88,6 +89,9 @@ struct AddEnvironmentSheet: View {
                             .focused($focus, equals: .origin)
                             .onSubmit { focus = .key }
                             .accessibilityIdentifier("pair-origin")
+                            .tcField()
+                            .padding(.vertical, 4)
+                            .tcRow()
                         SecureField("Key", text: $key)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
@@ -95,20 +99,25 @@ struct AddEnvironmentSheet: View {
                             .focused($focus, equals: .key)
                             .onSubmit { submit() }
                             .accessibilityIdentifier("pair-key")
+                            .tcField()
+                            .padding(.vertical, 4)
+                            .tcRow()
                     }
                     if let error {
                         InlineFieldError(message: error)
+                            .padding(.vertical, 6)
+                            .tcRow()
                             .rowAppearTransition()
                     }
-                } footer: {
-                    Text(hint)
+                    SectionNote(hint)
                         .contentTransition(.opacity)
                         .animation(Motion.crossFade, value: hint)
                 }
             }
+            .tcList()
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle(replacing == nil ? "Add a Computer" : "Sign In Again")
-            .navigationBarTitleDisplayMode(.inline)
+            .tcTitle(replacing == nil ? "Add a Computer" : "Sign In Again")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }

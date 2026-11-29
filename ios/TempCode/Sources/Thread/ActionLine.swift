@@ -4,7 +4,7 @@ import TempCodeContract
 
 /// The one line every step of the agent's work draws, the desktop's
 /// `ActionLine` on the step grid (transcript/stepLine.ts): the 14 pt glyph
-/// slot, 8 pt to the verb in the secondary ink, the object in primary (it
+/// slot, 8 pt to the verb in the muted ink, the object in primary (it
 /// truncates first), the counts 4 pt apart in tabular digits (+n in green,
 /// −m in red, a todo tally muted, a failed count red), and the chevron 8 pt
 /// after the last value, turning 90° over `base` when the row opens a body.
@@ -55,9 +55,8 @@ struct ActionLine: View {
                     .padding(.leading, TranscriptMetrics.afterValue - TranscriptMetrics.wordGap)
             }
             if let chevron {
-                Image(systemName: "chevron.right")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.tertiary)
+                TranscriptGlyph(.chevronRight, side: TranscriptStyle.mark)
+                    .foregroundStyle(.secondary)
                     .rotationEffect(.degrees(chevron ? 90 : 0))
                     .animation(Motion.base, value: chevron)
                     .padding(.leading, TranscriptMetrics.afterValue - TranscriptMetrics.wordGap)
@@ -88,8 +87,7 @@ struct StepCounts: View {
                 if dels > 0 { Text("−\(dels)").foregroundStyle(Tint.destructiveText) }
                 if failed > 0 {
                     HStack(spacing: TranscriptMetrics.wordGap) {
-                        Image(systemName: "xmark.circle.fill")
-                            .imageScale(.small)
+                        TranscriptGlyph(.xmarkCircleFill, side: TranscriptStyle.mark)
                         Text("\(failed)")
                     }
                     .foregroundStyle(Tint.destructiveText)
@@ -106,26 +104,27 @@ struct StepCounts: View {
 /// What a step's glyph slot holds. A running step is the still 6 pt dot:
 /// the working line under the turn is the transcript's one moving mark.
 struct ActionGlyph: View {
-    enum Look: Equatable { case symbol(String), running, failed }
+    /// `symbol` is a glyph's old name arriving as data (a sibling's line names one); it draws
+    /// through `Icon(named:)`, the same drawing as `.icon`.
+    enum Look: Equatable { case icon(Icon), symbol(String), running, failed }
     let look: Look
 
     var body: some View {
         switch look {
-        case .symbol(let name):
-            Image(systemName: name)
-                .font(.caption)
+        case .icon(let icon):
+            TranscriptGlyph(icon)
                 .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
+        case .symbol(let name):
+            TranscriptGlyph(Icon(named: name))
+                .foregroundStyle(.secondary)
         case .running:
             Circle()
                 .fill(.secondary)
                 .frame(width: TranscriptMetrics.stepDot, height: TranscriptMetrics.stepDot)
                 .accessibilityLabel("Working")
         case .failed:
-            Image(systemName: "xmark")
-                .font(.caption2.weight(.semibold))
+            TranscriptGlyph(.xmark, side: TranscriptStyle.mark, label: "Failed")
                 .foregroundStyle(Tint.destructive)
-                .accessibilityLabel("Failed")
         }
     }
 }
@@ -135,29 +134,29 @@ extension ActionRow {
     var look: ActionGlyph.Look {
         if failed { return .failed }
         if running { return .running }
-        return .symbol(symbol)
+        return .icon(icon)
     }
 
-    /// The desktop's tool glyphs (lucide) in SF Symbols.
-    var symbol: String {
-        if agent { return "person.2" }
+    /// The desktop's tool glyphs, by what the step did.
+    var icon: Icon {
+        if agent { return .person2 }
         switch glyph {
-        case .delete: return "trash"
-        case .app: return "square.grid.2x2"
+        case .delete: return .trash
+        case .app: return .squareGrid2x2
         case .kind(let kind):
             switch kind {
-            case .run: return "terminal"
-            case .read: return "doc.text"
-            case .list: return "folder"
-            case .write: return "doc.badge.plus"
-            case .edit, .patch: return "pencil.line"
-            case .search, .glob: return "magnifyingglass"
-            case .fetch, .web: return "globe"
-            case .todo: return "checklist"
-            case .question: return "questionmark.bubble"
-            case .skill: return "sparkles"
-            case .mcp: return connector == nil ? "wrench" : "puzzlepiece.extension"
-            case .tool: return connector == nil ? "wrench" : "puzzlepiece.extension"
+            case .run: return .terminal
+            case .read: return .docText
+            case .list: return .folder
+            case .write: return .docBadgePlus
+            case .edit, .patch: return .pencilLine
+            case .search, .glob: return .magnifyingglass
+            case .fetch, .web: return .globe
+            case .todo: return .checklist
+            case .question: return .questionmarkBubble
+            case .skill: return .sparkles
+            case .mcp: return connector == nil ? .wrench : .puzzlepieceExtension
+            case .tool: return connector == nil ? .wrench : .puzzlepieceExtension
             }
         }
     }
@@ -165,14 +164,14 @@ extension ActionRow {
 
 extension ActivityGroup.Kind {
     /// The group line's glyph: the work it did most.
-    var symbol: String {
+    var icon: Icon {
         switch self {
-        case .edit: "pencil.line"
-        case .research: "magnifyingglass"
-        case .run: "terminal"
-        case .agents: "person.2"
-        case .other: "wrench"
-        case .think: "sparkles"
+        case .edit: .pencilLine
+        case .research: .magnifyingglass
+        case .run: .terminal
+        case .agents: .person2
+        case .other: .wrench
+        case .think: .sparkles
         }
     }
 }

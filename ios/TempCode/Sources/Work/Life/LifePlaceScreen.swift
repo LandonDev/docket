@@ -32,9 +32,10 @@ struct LifePlaceScreen: View {
         Group {
             switch reach {
             case .unavailable(let why):
-                ContentUnavailableView(view.title, systemImage: view.symbol, description: Text(why))
+                EmptyState(view.title, icon: view.icon, detail: why)
+                    .tcGround()
                     .navigationTitle(view.title)
-                    .navigationBarTitleDisplayMode(.inline)
+                    .tcTitle(view.title)
             case .whole(let environmentId):
                 if let client = model.registry.client(environmentId) {
                     let host = WorkLifeHost.every(client)

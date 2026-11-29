@@ -84,7 +84,7 @@ private struct PdfLayered: View {
                 DeckReviewRow(words: PdfFields.waitingWords(layer.waiting.count), busy: layer.busy, decides: layer.acts && client.work.may(.pdfReview)) { accept in
                     Task { await reviewAll(layer, accept: accept) }
                 }
-                Divider()
+                Hairline()
             }
             PdfPages(
                 data: data,
@@ -199,7 +199,7 @@ struct SlidesItemView: View {
                     DeckReviewRow(words: loaded.deck.changes.count == 1 ? "1 change" : "\(loaded.deck.changes.count) changes", busy: deciding) { accept in
                         Task { await decide(accept, rev: loaded.rev, reload: reload) }
                     }
-                    Divider()
+                    Hairline()
                 }
                 pages(loaded)
                     .id(loaded.key)
@@ -296,8 +296,8 @@ struct DeckReviewRow: View {
                 Button(action: open) {
                     HStack(spacing: 4) {
                         // A press, so the label's ink: the meta step's grey read as a caption and was missed.
-                        Text(words).textStep(.meta, weight: .medium, tint: .primary).monospacedDigit()
-                        Image(systemName: "chevron.right").imageScale(.small).foregroundStyle(.tertiary)
+                        Text(words).textStep(.meta, weight: .medium, tint: Ink.foreground).monospacedDigit()
+                        Glyph(.chevronRight, size: .small).foregroundStyle(Ink.faint)
                     }
                     .frame(minHeight: Layout.rowHeight)
                     .contentShape(Rectangle())
@@ -305,20 +305,19 @@ struct DeckReviewRow: View {
                 .buttonStyle(.pressable)
                 .accessibilityIdentifier("review-open")
             } else {
-                Text(words).textStep(.meta).foregroundStyle(.secondary).monospacedDigit()
+                Text(words).textStep(.meta).monospacedDigit()
             }
             Spacer(minLength: 8)
             if busy {
-                ProgressView()
+                ProgressView().controlSize(.small)
             } else if decides {
-                // The kit's row action: a compact capsule whose tap target reaches 44 pt, Accept the one tinted.
+                // The kit's small buttons, whose tap target reaches 44 pt: Accept the one primary.
                 PillButton("Reject") { decide(false) }
                     .accessibilityIdentifier("review-reject")
-                PillButton("Accept", tint: .accentColor) { decide(true) }
+                PillButton("Accept", tint: Tint.primary) { decide(true) }
                     .accessibilityIdentifier("review-accept")
             }
         }
-        .controlSize(.small)
         .padding(.horizontal, Layout.textEdge)
         .frame(minHeight: 44)
         .accessibilityIdentifier("review-row")
@@ -372,7 +371,7 @@ struct PdfPages: View {
             if onAsk != nil { commands?.ask = { askNow() } }
             view.selectionActions = { [weak view] in
                 guard let view, layer?.acts == true, view.currentSelection?.string?.isEmpty == false else { return [] }
-                return [UIAction(title: "Highlight", image: UIImage(systemName: "highlighter")) { _ in highlightNow() }]
+                return [UIAction(title: "Highlight", image: UIImage(icon: .highlighter)) { _ in highlightNow() }]
             }
         }
         .onDisappear {
@@ -437,7 +436,7 @@ struct PdfPages: View {
         .overlay(alignment: .topTrailing) {
             // The reader page has Ask in its bar; in a thread's Item segment the viewer carries it.
             if onAsk != nil, commands?.ownsAsk != true {
-                Button("Ask", systemImage: "bubble.left") { askNow() }
+                Button("Ask", icon: .bubbleLeft) { askNow() }
                     .labelStyle(.iconOnly)
                     .frame(width: Layout.hitTarget, height: Layout.hitTarget)
                     .tcGlass(in: Circle(), interactive: true)
@@ -719,8 +718,8 @@ private struct DeckFilmstrip: View {
             // Hidden in a show: the slide stays whole, with the mark that says so at its foot, clear of its title
             // (a dimmed slide read as a grey tile in dark).
             if hidden.contains(number) {
-                Image(systemName: "eye.slash.fill")
-                    .font(.caption2)
+                // A mark on the slide's own picture: white on a dark disc, whatever the slide's colours.
+                Glyph(.eyeSlashFill, size: .card)
                     // The thumbnail is a fixed 48 pt: at the largest text sizes the mark would cover the slide.
                     .dynamicTypeSize(...DynamicTypeSize.large)
                     .foregroundStyle(.white)
@@ -734,7 +733,7 @@ private struct DeckFilmstrip: View {
         .hairlineBorder(RoundedRectangle.inlineCorner)
         .overlay {
             // The slide that shows: a ring in the accent, the same shape as the thumbnail.
-            if number == page { RoundedRectangle.inlineCorner.strokeBorder(Color.accentColor, lineWidth: 2) }
+            if number == page { RoundedRectangle.inlineCorner.strokeBorder(Tint.accent, lineWidth: 2) }
         }
         .task(id: number) { draw(number) }
     }

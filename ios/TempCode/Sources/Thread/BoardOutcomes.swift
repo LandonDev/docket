@@ -28,9 +28,9 @@ struct OutcomeRows: View {
     }
 }
 
-/// One gate run: "Typecheck passed on <branch>" with a check in the success
-/// tint, or the failure in the destructive tint with its error count or
-/// failed step. A failed run opens its last 20 lines on a tap, the shape of
+/// One gate run: "Typecheck passed on <branch>" behind a muted check, or
+/// the failure behind the ring with a bang, its words in the destructive
+/// ink with its error count or failed step (the desktop's status table). A failed run opens its last 20 lines on a tap, the shape of
 /// a tool chip's body; a passed one never expands.
 struct GateRow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -53,7 +53,7 @@ struct GateRow: View {
                 } label: {
                     line
                 }
-                .buttonStyle(.pressable)
+                .buttonStyle(.pressableControl)
                 .accessibilityHint(open ? "Hides the gate's last lines" : "Shows the gate's last lines")
                 if open {
                     Text(GateLine.tail(gate.log, lines: 20))
@@ -62,7 +62,7 @@ struct GateRow: View {
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(8)
-                        .background(Surface.chrome, in: RoundedRectangle.rowCorner)
+                        .background(Surface.muted, in: RoundedRectangle.rowCorner)
                         .padding(.top, 4)
                         .transition(.asymmetric(insertion: .opacity.animation(Motion.expandContent), removal: .opacity.animation(Motion.collapse)))
                 }
@@ -72,12 +72,11 @@ struct GateRow: View {
 
     private var line: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: gate.ok ? "checkmark.circle" : "xmark.circle")
-                .font(.footnote.weight(.regular))
-                .foregroundStyle(gate.ok ? Tint.success : Tint.destructive)
+            Glyph(gate.ok ? .checkmark : .exclamationmarkCircle, size: .small)
+                .foregroundStyle(gate.ok ? Ink.muted : Tint.destructive)
                 .frame(width: 16)
             Text(GateLine.text(gate))
-                .textStep(.meta, tint: gate.ok ? nil : Tint.destructive)
+                .textStep(.meta, tint: gate.ok ? nil : Tint.destructiveText)
                 .multilineTextAlignment(.leading)
             Spacer(minLength: 8)
             AgoText(gate.at)
@@ -89,8 +88,8 @@ struct GateRow: View {
 }
 
 /// One review verdict: the glyph by outcome, the desktop ReviewCard's lead
-/// and summary, when it landed. A held review sits on the needs-you field
-/// with its findings as plain rows under it and a pill to the reviewer
+/// and summary, when it landed. A held review sits in the desktop's
+/// question-card frame (`card`, a hairline, its mark amber) with its findings as plain rows under it and a pill to the reviewer
 /// thread; the phone never offers Merge anyway (`review.override` needs the
 /// approve capability and is off the phone's wire), so the summary says
 /// "merge held" and the desktop holds the override.
@@ -109,7 +108,8 @@ struct ReviewRow: View {
         if held {
             content
                 .padding(12)
-                .background(Surface.needsYou, in: RoundedRectangle.fieldCorner)
+                .background(Surface.card, in: RoundedRectangle.fieldCorner)
+                .hairlineBorder(RoundedRectangle.fieldCorner, color: Edge.border)
         } else {
             content
                 .frame(minHeight: 32)
@@ -119,8 +119,7 @@ struct ReviewRow: View {
     private var content: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: symbol)
-                    .font(.footnote.weight(held ? .medium : .regular))
+                Glyph(icon, size: .small)
                     .foregroundStyle(tint)
                     .frame(width: 16)
                 VStack(alignment: .leading, spacing: 2) {
@@ -165,26 +164,25 @@ struct ReviewRow: View {
         .padding(.leading, 24)
     }
 
-    private var symbol: String {
+    /// The status table's marks: settled a check, held the needs-you ring
+    /// (amber while it holds the merge), a review that never answered the
+    /// dashed ring. Only a held merge is loud.
+    private var icon: Icon {
         switch review.outcome {
-        case .pass, .skipped, .mergedAnyway: "checkmark.circle"
-        case .held: "exclamationmark.circle"
-        case .timeout, .failed, .unknown: "circle.dotted"
+        case .pass, .skipped, .mergedAnyway: .checkmark
+        case .held: .tcStatusNeedsYou
+        case .timeout, .failed, .unknown: .circleDashed
         }
     }
 
     private var tint: Color {
-        switch review.outcome {
-        case .pass, .skipped: Tint.success
-        case .held: review.merged ? Color(.secondaryLabel) : Tint.warning
-        case .mergedAnyway, .timeout, .failed, .unknown: Color(.secondaryLabel)
-        }
+        review.outcome == .held && !review.merged ? Tint.warning : Ink.muted
     }
 }
 
 /// A finding's three lines: where (mono, trimmed in the middle), what, and
-/// how it fails. Blocking findings read in the step's full colours; minor
-/// ones step every line down.
+/// how it fails. A blocking finding's what is `foreground`; a minor one
+/// reads muted throughout.
 struct FindingRow: View {
     let finding: ReviewFinding
     let strong: Bool
@@ -193,15 +191,14 @@ struct FindingRow: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(finding.location)
                 .font(.system(.caption2, design: .monospaced))
-                .foregroundStyle(strong ? .secondary : .tertiary)
+                .foregroundStyle(Ink.muted)
                 .lineLimit(1)
                 .truncationMode(.middle)
             Text(finding.summary)
-                .textStep(.meta, tint: strong ? nil : Color(.tertiaryLabel))
+                .textStep(.meta, tint: strong ? Ink.foreground : nil)
                 .lineLimit(2)
             Text(finding.scenario)
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
+                .textStep(.stamp)
                 .lineLimit(2)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -219,31 +216,21 @@ struct ReviewFinding: Hashable {
     var location: String { line.map { "\(file):\($0)" } ?? file }
 }
 
-/// The kit's pill as a push: the reviewer thread, so the person can read the
-/// findings in their context. `PillButton` runs an action; a route needs a
-/// `NavigationLink`, so the label repeats the pill's shape (28 pt capsule on
-/// the fill step, a 44 pt hit area).
+/// The reviewer thread as a push, so the person can read the findings in
+/// their context: a small secondary chip (a route needs a `NavigationLink`,
+/// which the kit's button style draws as it draws a button).
 private struct ReviewerPill: View {
     let reviewer: SessionMeta
 
     var body: some View {
         NavigationLink(value: ThreadScreenRoute(sessionId: reviewer.id)) {
-            HStack(spacing: 5) {
-                Image(systemName: "checklist")
-                    .font(.footnote.weight(.medium))
-                    .imageScale(.small)
+            HStack(spacing: 6) {
+                Glyph(.checklist, size: .small)
                 Text("Reviewer")
-                    .font(.footnote.weight(.medium))
             }
-            .padding(.leading, 10)
-            .padding(.trailing, 12)
-            .padding(.vertical, 6)
-            .foregroundStyle(.primary)
-            .background(Surface.fill, in: Capsule())
-            .padding(.vertical, 8)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.pressable)
+        .tcButton(.secondary, size: .small)
+        .padding(.vertical, 4)
         .accessibilityLabel("Reviewer")
         .accessibilityHint("Opens the reviewer thread")
     }

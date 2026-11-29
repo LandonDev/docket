@@ -8,18 +8,17 @@ enum ProjectPlanType {
     // MARK: rows
 
     static let rowMinHeight: CGFloat = Layout.rowHeight
-    /// The checkbox column: thread 9's list-marker column, scaled with
-    /// `.body`, so the ordinals and the plan's numbered items share an edge.
+    /// The checkbox column: the plan page's list-marker column, so the
+    /// ordinals and the plan's numbered items share an edge.
     static let checkboxColumn: CGFloat = 26
-    /// The checkbox glyph matches the body title, regular weight.
-    static let checkboxGlyph: Font = .body
     static let checkboxHit: CGFloat = 44
     static let ordinalGap: CGFloat = 8
-    static let titleFont: Font = .body
-    /// Scope and done-when: one step down, secondary.
+    /// A row's title, the row step (`TextStep.title`).
+    static let titleFont: Font = TextStep.title.font
+    /// Scope and done-when: one step down, muted.
     static let detailFont: Font = .footnote
-    /// The "Done when" label at the same step, semibold.
-    static let detailLabelFont: Font = .footnote.weight(.semibold)
+    /// The "Done when" label at the same step, medium.
+    static let detailLabelFont: Font = .footnote.weight(.medium)
     /// Between the second lines.
     static let detailGap: CGFloat = 4
     static let rowVertical: CGFloat = 8
@@ -33,14 +32,13 @@ enum ProjectPlanType {
     // MARK: dependency chips
 
     static let chipFont: Font = .caption2
-    /// Scaled with `.caption2`.
+    /// Scaled with `.caption2`; a chip on the `muted` step.
     static let chipHeight: CGFloat = 20
     static let chipPadding: CGFloat = 8
     static let chipGap: CGFloat = 6
 
     // MARK: the options card
 
-    static let cardRadius: CGFloat = Radius.field
     static let cardInset: CGFloat = 12
     static let cardRowMinHeight: CGFloat = Layout.rowHeight
     /// Over the page's block gap, between the last section and the card.

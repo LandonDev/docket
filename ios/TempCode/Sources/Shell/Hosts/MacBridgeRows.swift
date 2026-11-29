@@ -24,46 +24,46 @@ struct MacBridgeSection: View {
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             if call.status != .paused {
                                 // No destructive role: that slides the row out before the Mac answers.
-                                Button("Stop", systemImage: "stop.fill") { stop(call) }
+                                Button("Stop", icon: .stopFill) { stop(call) }
                                     .tint(Tint.destructive)
                                     .disabled(!canStop)
                             }
                         }
                         .contextMenu {
                             if call.status != .paused {
-                                Button("Stop", systemImage: "stop.fill", role: .destructive) { stop(call) }
+                                Button("Stop", icon: .stopFill, role: .destructive) { stop(call) }
                                     .disabled(!canStop)
                             }
                         }
                         .rowAppearTransition()
+                        .tcRow(.ruled)
                 }
                 .animation(painted ? Motion.rowAppear : nil, value: calls.map(\.id))
                 RowErrorLine(message: $actionError)
-                LabeledContent("Running") {
-                    CountText("\(host.running) of \(host.maxRunning)", step: .title)
-                }
-                // After the first paint, rows that come and go travel; the first report lands still.
-                .onAppear { painted = true }
-                LabeledContent("Threads") {
-                    CountText("\(host.threads) of \(host.maxThreads)", step: .title)
-                }
-                LabeledContent {
+                PageRow("Running") { count("\(host.running) of \(host.maxRunning)") }
+                    .tcRow(.ruled)
+                    // After the first paint, rows that come and go travel; the first report lands still.
+                    .onAppear { painted = true }
+                PageRow("Threads") { count("\(host.threads) of \(host.maxThreads)") }
+                    .tcRow(.ruled)
+                PageRow("Load", detail: MacBridgeWords.holdingLine(activity.load)) {
                     Text(MacBridgeWords.loadValue(activity.load))
+                        .textStep(.title, tint: Ink.muted)
                         .numeric(activity.load.load)
-                } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Load")
-                        if let holding = MacBridgeWords.holdingLine(activity.load) {
-                            Text(holding).textStep(.meta)
-                        }
-                    }
                 }
+                .tcRow(.ruled)
+                SectionNote(lines: footer(host: host, hasStoppable: calls.contains { $0.status != .paused }))
             } header: {
-                Text("On \(mac.environment.name)")
-            } footer: {
-                FooterText(lines: footer(host: host, hasStoppable: calls.contains { $0.status != .paused }))
+                SectionHeader("On \(mac.environment.name)")
             }
         }
+    }
+
+    /// A count at a row's end: muted, rolling when it changes.
+    private func count(_ text: String) -> some View {
+        Text(text)
+            .textStep(.title, tint: Ink.muted)
+            .numeric(text)
     }
 
     private func footer(host: MacBridgeActivityHost, hasStoppable: Bool) -> [String] {
@@ -105,18 +105,20 @@ struct MacCallRow: View {
                 second
             }
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, 6)
+        .frame(minHeight: Layout.rowHeight)
         .accessibilityElement(children: .combine)
     }
 
+    /// The status table's quiet marks: paused is muted (amber is for what waits on him alone).
     @ViewBuilder private var mark: some View {
         switch call.status {
         case .running:
             ProgressView().controlSize(.mini)
         case .held:
-            MetaGlyph("hourglass", label: "Waiting")
+            MetaGlyph(.hourglass, label: "Waiting")
         case .paused, .unknown:
-            MetaGlyph("pause", tint: Tint.warning, label: "Paused")
+            MetaGlyph(.pause, label: "Paused")
         }
     }
 
