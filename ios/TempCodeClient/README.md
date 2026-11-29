@@ -499,9 +499,10 @@ backoff) runs on the injected `SocketClock`, and the test moves a
 `ManualClock` past it and awaits the timer itself (its task, or its sleeper on the clock); never a real sleep
 and a check. A wait proves that something happens; a negative check reads
 once, after the clock has moved past the moment it would have happened.
-`TC_TEST_NO_HARNESS=1 bun run ios:test:client` keeps the test server's
-seeded threads from booting CLIs (an agent shell's 8 GiB call cap kills a
-run that boots them).
+The test server starts no provider CLI: its seeded threads have idle
+handles, and no warm harness or catalog probe runs (scripts/lib/noHarness.ts;
+`TC_TEST_NO_HARNESS=0` boots real ones, which an agent shell's 8 GiB call cap
+kills).
 
 Both `ios:test` and `ios:test:client` run in the release gate
 (scripts/release.ts). Without the live environment the `LiveServerTests`

@@ -867,8 +867,8 @@
   presentation frame, `TC_TEST_GROUP_GLIDE`): heights and rows in steps,
   one way, the rows above still for a reader up and the rows under still
   at the bottom, the group never over the row under it (the tap's glide is
-  `ListGlide`, docs/IOS-DESIGN.md "Groups"); `TC_TEST_NO_HARNESS=1` keeps the
-  test server's seeded threads from booting CLIs; the 2026-11-05 baseline
+  `ListGlide`, docs/IOS-DESIGN.md "Groups"); the test server starts no
+  provider CLI (see "No CLI under the test server" below); the 2026-11-05 baseline
   and why the transcript stays a `List` are in docs/IOS-DESIGN.md
   "Performance"), or
   `TC_PROOF_SET=box TC_TEST_THREADS="a|b" scripts/ios-sim-proof.sh` with
@@ -915,6 +915,29 @@
   makes any set shoot whole in one theme: each shot's file says so
   (`home.forced-dark.png`) and `$OUT/appearance.txt` records it
   (scripts/ios-proof-appearance.test.ts).
+
+## No CLI under the test server
+
+scripts/ios-client-test-server.ts starts no `claude`, `codex`, `muse` or other provider CLI, in every set and in
+`ios:test:client`. Until 2026-11-29 only the perf, work, video, digest, work-perf, pad and keys sets set
+`TC_TEST_NO_HARNESS`; every other set booted a real harness behind each seeded thread (77 `claude` and 19 `codex`
+in 100 s on the box, 55 `claude` under one server on the Mac), and even the flagged sets ran the catalog probes
+(`codex app-server`, `muse serve`, grok, pi, omp, opencode) on both hosts. Each such child loads every MCP server
+of the machine's ~/.claude.json or ~/.codex/config.toml, and the server's gateway, holding no saved account, gives
+it the machine's own login (aliax-core's `claudeCredential` and `codexCredential` fall back to the Keychain and
+~/.codex/auth.json). scripts/lib/noHarness.ts, the server's first import, sets three locks while
+`TC_TEST_NO_HARNESS` is 1, the default:
+- a fence on node:child_process (scripts/lib/cliFence.ts): a provider CLI's start runs a stand-in that exits 127
+  and logs `[no-harness] refused …`. A bare `--version` or `--help` still runs (Settings' installed rows). Bun's
+  builtins do not take the patch, so the fence holds under node alone, which is what the proofs run;
+- `TEMP_CODE_WARM_HARNESS=0` and `TEMP_CODE_NO_PROVIDER_CLI=1`, which skips the catalog probes and codex's tier
+  probe (`providerCliOff`, src/main/server/drivers/catalogProbe.ts);
+- an idle handle behind every built-in driver (`idleDrivers`).
+Seeded rows keep the states the seeds give them; no proof shoots a model picker, so the empty probed lists show
+nowhere. `TC_TEST_NO_HARNESS=0` brings real CLIs back. scripts/lib/cliFence.test.ts holds the fence in a node
+child and the server's first import; catalogProbe.test.ts holds the seam. The soak host (scripts/lib/soakHost.ts)
+sets `TEMP_CODE_NO_PROVIDER_CLI` too. scripts/capture-swift-fixtures.ts still boots real harnesses for its few
+threads (a run by hand on the box).
 
 ## Work on the phone (milestone 46)
 

@@ -2,6 +2,7 @@ import { homedir } from 'node:os'
 import { CATALOG } from '@shared/catalog'
 import { harnessEnv, resolveBinary } from './binaries'
 import { AppServerConn } from './codex'
+import { providerCliOff } from './catalogProbe'
 
 /**
  * Which service tiers (priority, ultrafast) the installed codex CLI offers
@@ -96,6 +97,7 @@ export function startCodexTiers(store: SettingsStore): Promise<void> {
 export const codexTiersReady = (): Promise<void> => ready
 
 export function probeCodexTiers(store: SettingsStore): Promise<void> {
+  if (providerCliOff()) return Promise.resolve()
   if (inflight) return inflight
   inflight = (async () => {
     const answer = await withTimeout(readTiersFromCli(), PROBE_TIMEOUT_MS)

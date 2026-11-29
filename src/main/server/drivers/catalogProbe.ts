@@ -39,10 +39,18 @@ export function seamedProbes(env: NodeJS.ProcessEnv = process.env): Partial<Reco
   }
 }
 
+/**
+ * `TEMP_CODE_NO_PROVIDER_CLI=1`: a test host that starts no provider CLI to learn a catalog (the iOS proof's
+ * test server, scripts/lib/noHarness.ts). The probed providers keep empty lists and codex its cached tiers;
+ * each probe here, and codex's tier probe, boots the CLI's agent with every MCP server of its config.
+ */
+export const providerCliOff = (env: NodeJS.ProcessEnv = process.env): boolean => env.TEMP_CODE_NO_PROVIDER_CLI === '1'
+
 let inflight: Promise<void> | null = null
 let probedOnce = false
 
 export function probeCatalogs(refresh = false): Promise<void> {
+  if (providerCliOff()) return Promise.resolve()
   if (inflight) return inflight
   if (probedOnce && !refresh) return Promise.resolve()
   const seam = seamedProbes()

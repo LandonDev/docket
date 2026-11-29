@@ -50,7 +50,8 @@
  * every running thread DAY_HISTORY_ROWS of history and streams them all (DAY_PROFILE).
  *
  * No thread has a harness: the registry's boot, send and liveness sweep are
- * stood in for, so nothing spawns a CLI or flips a seeded row to stopped.
+ * stood in for, and no warm harness or catalog probe starts, so nothing spawns
+ * a CLI or flips a seeded row to stopped.
  *
  * As a process (scripts/soak-host.ts) it prints ONE JSON line on stdout with
  * the address, the seeded ids and an operate key, then runs the load until
@@ -174,6 +175,8 @@ export async function startSoakHost(scene: SoakScene = 'board', opts: { history?
   const profile = profileOf(scene)
   const root = mkdtempSync(join(tmpdir(), 'tc-soak-host-'))
   process.env.TEMP_CODE_WARM_HARNESS = '0'
+  // No catalog probe either: each boots a provider CLI's agent with the machine's MCP servers (catalogProbe.ts).
+  process.env.TEMP_CODE_NO_PROVIDER_CLI = '1'
   configure({
     dataDir: join(root, 'aliax'),
     fetch: async (url) => {

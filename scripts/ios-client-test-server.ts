@@ -71,11 +71,11 @@
  * turn of edits on "Why does the gateway refuse http for Codex?" (scripts/lib/ios-pad-seeds.ts). Every other set
  * runs without it, so their seeds are as they were.
  *
- * TC_TEST_NO_HARNESS=1 swaps every built-in driver for an idle in-process
- * handle (no CLI is spawned at a create's eager boot or a send), for a run
- * that only reads what the seeds and the control panel write: the
- * transcript, stream and scroll sets. Without it each seeded thread boots
- * a real CLI, several GiB together.
+ * No provider CLI runs under this server (TC_TEST_NO_HARNESS, on unless set to 0; scripts/lib/noHarness.ts):
+ * every built-in driver starts an idle in-process handle, no warm harness or catalog probe starts, and any other
+ * start of `claude`, `codex`, `muse` and the rest is refused. Every set reads only what the seeds and the control
+ * panel write. TC_TEST_NO_HARNESS=0 boots a real CLI behind each seeded thread, several GiB together, each with
+ * the machine's MCP servers and, through a gateway with no saved account, the machine's own login.
  *
  * The seeds of the 2026-10-21/22 features (a master's batch mid-run, the
  * queued and stopped rows, a paused master, the project plan, notes, the
@@ -97,6 +97,8 @@
  * the unreachable one is refused 503.
  * TC_TEST_NO_RELAY=1 (the work set) seeds none: each would serve this server's Work again.
  */
+// First: decides TC_TEST_NO_HARNESS and fences provider CLIs before any server module loads.
+import { idleDrivers, noHarness } from './lib/noHarness'
 import { createServer, request as httpRequest, Server as HttpServer } from 'node:http'
 import { execFileSync, fork, spawn, type Serializable } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
@@ -110,7 +112,6 @@ import type { ExecBrokerLink } from '../src/main/server/execBroker'
 import { brokerPort, type BrokerPortLike } from '../src/main/server/execBrokerWire'
 import { failAnswers } from '../src/main/server/answerSeams'
 import { BUILT_IN_DRIVERS } from '../src/main/server/drivers'
-import type { DriverHandle } from '../src/main/server/drivers/types'
 import { emitLiveEdit } from '../src/main/server/livediff'
 import { playScenarios, scenarioLength, uniqueScenarioIds } from './lib/soakScenarios'
 import { MacDevices } from '../src/main/server/devices/hostDevices'
@@ -255,14 +256,8 @@ writeFileSync(
 writeFileSync(join(deployDir, 'exit'), '0\n')
 process.env.TEMP_CODE_DEPLOY_DIR = deployDir
 process.env.TEMP_CODE_E2E_SEED = '1'
-if (process.env.TC_TEST_NO_HARNESS === '1') {
-  process.env.TEMP_CODE_WARM_HARNESS = '0'
-  // An idle handle per thread: sends are stored by the registry and go nowhere.
-  const idle = async (): Promise<DriverHandle> => ({ send: async () => {}, interrupt: () => {}, alive: () => true, dispose: async () => {} })
-  for (const id of Object.keys(BUILT_IN_DRIVERS) as (keyof typeof BUILT_IN_DRIVERS)[]) {
-    BUILT_IN_DRIVERS[id] = { ...BUILT_IN_DRIVERS[id], start: idle }
-  }
-}
+// No CLI behind any thread unless TC_TEST_NO_HARNESS=0 asks for one (scripts/lib/noHarness.ts); the second host inherits it.
+if (noHarness) idleDrivers(BUILT_IN_DRIVERS)
 // The host's id is made in its data dir before the boot, so the fake devices gatherer can carry it.
 const environmentId = loadEnvironmentId(root)
 // Helper children from a small process of their own, as the app's host runs

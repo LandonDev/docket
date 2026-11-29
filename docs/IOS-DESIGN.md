@@ -4807,9 +4807,9 @@ keyboard action. Every animated change has a static cue as well.
   does a change that leaves a reader at the bottom behind; its fade check
   reads each block's plain text through the streaming markdown, as the row
   does, and fails when a block's text is rewritten mid-stream (its fade
-  would start over). The test server's
-  `TC_TEST_NO_HARNESS=1` keeps its seeded threads from booting CLIs (several
-  GiB, past the host's per-call cap).
+  would start over). The test server starts no provider CLI
+  (scripts/lib/noHarness.ts; booting them took several GiB, past the host's
+  per-call cap).
 - **Baseline, 2026-11-05** (iPhone 17 Pro simulator on iOS 27.0, 60 Hz; the
   Mac's load average 50 to 700 from four agents, so frame times are an
   upper bound, never a budget). "Before A4" is the tree with keyed rows
