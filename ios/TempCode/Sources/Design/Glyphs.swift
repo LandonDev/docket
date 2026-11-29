@@ -59,13 +59,13 @@ extension ThreadType {
 
     var tint: Color {
         switch self {
-        case .chat: Tint.info
-        case .planning: Tint.violet
-        case .projectPlan: Tint.violet
-        case .implementation: Tint.success
-        case .orchestration: Tint.warning
-        case .research: Tint.cyan
-        case .unknown: Color(.secondaryLabel)
+        case .chat: TypeTint.chat
+        case .planning: TypeTint.plan
+        case .projectPlan: TypeTint.plan
+        case .implementation: TypeTint.implement
+        case .orchestration: TypeTint.orchestrate
+        case .research: TypeTint.research
+        case .unknown: Ink.muted
         }
     }
 }

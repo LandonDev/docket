@@ -2,63 +2,187 @@ import SwiftUI
 import TempCodeClient
 import UIKit
 
-/// The visual system of docs/IOS-DESIGN.md: system colors by meaning, three
-/// text steps, the radius ladder, hairlines, and the few lengths every row shares.
-/// Nothing else in the app names a color, a radius, a font step or a row
-/// inset; it names these.
-enum Tint {
-    /// Chat type, starting and watching dots.
-    static let info = Color(.systemBlue)
-    /// Implementation type, `+n`, completed.
-    static let success = Color(.systemGreen)
-    /// Orchestration type, waiting, paused, the needs-you tint.
-    static let warning = Color(.systemOrange)
-    /// Errors, `−m`, failed tools.
-    static let destructive = Color(.systemRed)
-    /// Planning type.
-    static let violet = Color(.systemPurple)
-    /// Research type.
-    static let cyan = Color(.systemCyan)
-    /// A state with no urgency: the queued dot, the stopped square.
-    static let quiet = Color(.systemGray2)
-    /// A glyph on a destructive fill (the voice note's listening mic): white in both modes.
-    static let onDestructive = Color(.white)
-    /// A glyph on the accent fill (the composer's Send, a chat's Copy): white in both modes.
-    static let onAccent = Color(.white)
-    /// Warning and destructive as small text on a group fill. In light mode
-    /// they are a step darker than the system's increased-contrast orange and
-    /// red, which measure 4.1:1 on `Surface.group`: these reach 4.9:1 and
-    /// 5.3:1 there, and more on white. Dark mode keeps the system's own.
-    static let warningText = legible(.systemOrange, light: UIColor(red: 0.690, green: 0.290, blue: 0, alpha: 1))
-    static let destructiveText = legible(.systemRed, light: UIColor(red: 0.784, green: 0.063, blue: 0.180, alpha: 1))
-    /// Success as text: words a change adds. The system's green is 2.2:1 on white; this reaches 5.1:1 there.
-    static let successText = legible(.systemGreen, light: UIColor(red: 0.098, green: 0.490, blue: 0.220, alpha: 1))
+/// The visual system of docs/IOS-DESIGN.md: the desktop's colours by role,
+/// the text steps, the radius ladder, hairlines, and the few lengths every row
+/// shares. Nothing else in the app names a color, a radius, a font step or a
+/// row inset; it names these. Every colour is a token of the desktop's
+/// index.css with its value in each theme (TokenValues.swift, written by
+/// scripts/gen-ios-tokens.ts); under Increase Contrast a hairline takes
+/// `input` and faint ink takes muted.
+enum Surface {
+    /// The ground of a page.
+    static let background = Color(token: TokenValues.background)
+    /// The ground of a column that stands beside content (the open Duo's sidebar).
+    static let sidebar = Color(token: TokenValues.sidebar)
+    /// A region inside a page.
+    static let card = Color(token: TokenValues.card)
+    /// A sheet, or a floating layer that is not glass.
+    static let popover = Color(token: TokenValues.popover)
+    /// A track, inline code, a chosen row on a page.
+    static let muted = Color(token: TokenValues.muted)
+    /// The secondary button's fill.
+    static let secondary = Color(token: TokenValues.secondary)
+    /// A container on the rail's ground (a project card, a workspace row):
+    /// its resting step, the pressed step one further, the selected step.
+    /// Never animated.
+    static let group = Color(token: TokenValues.sidebarGroup)
+    static let groupPressed = Color(token: TokenValues.sidebarGroupHover)
+    static let groupSelected = Color(token: TokenValues.sidebarGroupSelected)
+    /// The dim behind a dialog or a sheet.
+    static let scrim = Color(token: TokenValues.scrim)
+    /// The needs-you row: warning at 8 %.
+    static let needsYou = Tint.warning.opacity(0.08)
 
-    private static func legible(_ base: UIColor, light: UIColor) -> Color {
-        Color(UIColor { traits in
-            traits.userInterfaceStyle == .dark ? base.resolvedColor(with: traits) : light
-        })
+    /// The phone's older names, kept for their call sites until the kit's
+    /// sweep moves them: section headers, fields and the composer bar on the
+    /// card step; what floats on the popover; a hairline; what a chip sits on.
+    static let chrome = card
+    static let raised = popover
+    static let hairline = Edge.border
+    static let fill = muted
+}
+
+/// Three inks and no more; text is never an opacity of `foreground`. The root
+/// sets them as SwiftUI's primary, secondary and tertiary styles.
+enum Ink {
+    /// Text that matters.
+    static let foreground = Color(token: TokenValues.foreground)
+    /// Text that supports it, and any small text that carries a fact (a time,
+    /// a count): 4.5:1 on every ground.
+    static let muted = Color(token: TokenValues.mutedForeground)
+    /// What may be missed: a placeholder, a line number, a done task.
+    static let faint = Color(token: TokenValues.faintForeground, firmer: TokenValues.mutedForeground)
+}
+
+/// Every hairline, and a field's edge.
+enum Edge {
+    static let border = Color(token: TokenValues.border, firmer: TokenValues.input)
+    static let input = Color(token: TokenValues.input)
+}
+
+enum Tint {
+    /// The one primary action: near-white in dark, near-black in light. The
+    /// app's AccentColor asset holds the same pair.
+    static let primary = Color(token: TokenValues.primary)
+    /// Words and glyphs on `primary`.
+    static let primaryInk = Color(token: TokenValues.primaryForeground)
+    /// A caret, a selection, a focused field's edge.
+    static let accent = Color(token: TokenValues.accent)
+    /// A link's words.
+    static let link = Color(token: TokenValues.link)
+    /// He is needed, and nothing else.
+    static let warning = Color(token: TokenValues.warning)
+    /// Parked on someone else.
+    static let waiting = Color(token: TokenValues.waiting)
+    /// Failed, removed, `−m`.
+    static let destructive = Color(token: TokenValues.destructive)
+    /// Added, passed, `+n`.
+    static let success = Color(token: TokenValues.success)
+    /// Informs.
+    static let info = Color(token: TokenValues.info)
+    static let violet = Color(token: TokenValues.threadViolet)
+    static let cyan = Color(token: TokenValues.threadCyan)
+    /// A state with no urgency: the queued dot, the stopped square.
+    static let quiet = Ink.muted
+    /// A glyph on a destructive fill (the voice note's listening mic).
+    static let onDestructive = Color(token: TokenValues.destructiveForeground)
+    /// A glyph on the accent fill (the composer's Send, a chat's Send): the
+    /// accent asset is `primary`, so this is its ink.
+    static let onAccent = primaryInk
+    /// The words on a control filled with `fill`: `primaryInk` on the
+    /// primary (the accent asset is the primary too), white on a status fill.
+    static func ink(on fill: Color) -> Color {
+        fill == primary || fill == .accentColor ? primaryInk : .white
+    }
+    /// Status as small text. The desktop's status colours already read
+    /// 4.5:1 on every ground in both themes, so these are the same tokens.
+    static let warningText = warning
+    static let destructiveText = destructive
+    static let successText = success
+}
+
+/// A thread's type, on its glyph alone: never a status, a title, a fill or an edge.
+enum TypeTint {
+    static let chat = Color(token: TokenValues.typeChat)
+    static let plan = Color(token: TokenValues.typePlanning)
+    static let implement = Color(token: TokenValues.typeImplementation)
+    static let orchestrate = Color(token: TokenValues.typeOrchestration)
+    static let research = Color(token: TokenValues.typeResearch)
+}
+
+/// A file's kind, on its glyph alone.
+enum KindTint {
+    static let doc = Color(token: TokenValues.kindDoc)
+    static let sheet = Color(token: TokenValues.kindSheet)
+    static let slides = Color(token: TokenValues.kindSlides)
+    static let pdf = Color(token: TokenValues.kindPdf)
+    static let image = Color(token: TokenValues.kindImage)
+    static let video = Color(token: TokenValues.kindVideo)
+    static let audio = Color(token: TokenValues.kindAudio)
+    static let text = Color(token: TokenValues.kindText)
+    static let folder = Color(token: TokenValues.kindFolder)
+}
+
+/// A LifeOS sector's dot, LifeOS's six hues; any other key draws the quiet ink.
+enum SectorTint {
+    static let cosmic = Color(token: TokenValues.sectorCosmic)
+    static let hypixel = Color(token: TokenValues.sectorHypixel)
+    static let purdue = Color(token: TokenValues.sectorPurdue)
+    static let ref = Color(token: TokenValues.sectorRef)
+    static let unify = Color(token: TokenValues.sectorUnify)
+    static let life = Color(token: TokenValues.sectorLife)
+
+    static func of(_ key: String?) -> Color {
+        switch key {
+        case "cosmic": cosmic
+        case "hypixel": hypixel
+        case "purdue": purdue
+        case "ref": ref
+        case "unify": unify
+        case "life": life
+        default: Tint.quiet
+        }
     }
 }
 
-enum Surface {
-    /// Content.
-    static let background = Color(.systemBackground)
-    /// Section headers, fields, the composer bar: the one gray step.
-    static let chrome = Color(.secondarySystemBackground)
-    /// Sheets and cards that float.
-    static let raised = Color(.tertiarySystemBackground)
-    static let hairline = Color(.separator)
-    /// The needs-you row: warning at 8 %.
-    static let needsYou = Tint.warning.opacity(0.08)
-    /// What a chip or a pill sits on: one quiet step on either background.
-    static let fill = Color(.tertiarySystemFill)
-    /// A container resting on the list (the workspace screen's project card):
-    /// one step from the background in either mode, the pressed step one
-    /// further, the selected step between them. Never animated.
-    static let group = Color(.systemGray6)
-    static let groupPressed = Color(.systemGray4)
-    static let groupSelected = Color(.systemGray5)
+/// The washes behind a line: a diff's added and removed lines, a selection.
+enum Wash {
+    static let add = Color(token: TokenValues.addBg)
+    static let addSoft = Color(token: TokenValues.addBgSoft)
+    static let del = Color(token: TokenValues.delBg)
+    static let selection = Color(token: TokenValues.selBg)
+}
+
+/// A loading bone and the sweep that crosses it.
+enum Bone {
+    static let fill = Color(token: TokenValues.skeleton)
+    static let sheen = Color(token: TokenValues.skeletonSheen)
+}
+
+extension Color {
+    /// A token as a colour that follows the theme, taking `firmer` under Increase Contrast.
+    init(token: TokenValue, firmer: TokenValue? = nil) {
+        self.init(uiColor: UIColor(token: token, firmer: firmer))
+    }
+}
+
+extension UIColor {
+    /// A token as a dynamic colour: its dark or light value by the trait
+    /// collection, and `firmer`'s under Increase Contrast. The four colours
+    /// are made once, so resolving one allocates nothing.
+    convenience init(token: TokenValue, firmer: TokenValue? = nil) {
+        let made = [false, true].flatMap { high in
+            [false, true].map { dark in UIColor(token.of(dark: dark, highContrast: high, firmer: firmer)) }
+        }
+        self.init { traits in
+            let high = traits.accessibilityContrast == .high ? 2 : 0
+            return made[high + (traits.userInterfaceStyle == .dark ? 1 : 0)]
+        }
+    }
+
+    convenience init(_ colour: TokenColor) {
+        self.init(red: colour.red, green: colour.green, blue: colour.blue, alpha: colour.alpha)
+    }
 }
 
 /// The radius ladder, and the arithmetic that keeps nested corners
@@ -128,29 +252,56 @@ extension Shape where Self == RoundedRectangle {
     static var inlineCorner: RoundedRectangle { corner(Radius.inline) }
 }
 
-/// The three text steps and no more. A title is `subheadline` in `label`;
-/// meta is `footnote` in `secondaryLabel`; a stamp (a time, a count, a cost)
-/// is `caption2` in `tertiaryLabel` with tabular digits. Weight carries the
-/// seen state and emphasis; size never does.
+/// The desktop's type ladder at touch size (docs/IOS-DESIGN.md "Visual
+/// system"), each step naming its ink outright. `screen` is the one title
+/// recipe (a screen, a sheet, an item): `headline` semibold, tracked −0.01 of
+/// its size. A row's `title` is `subheadline` in foreground; `meta`, a second
+/// line, is `footnote` in muted; a group's `heading` is `footnote` medium in
+/// muted; a `stamp` (a time, a count, a cost) is `caption` in muted with
+/// tabular digits. Weight and ink carry the hierarchy; size never jumps.
 enum TextStep {
+    case screen
     case title
     case meta
+    case heading
     case stamp
 
     var font: Font {
         switch self {
+        case .screen: .headline
         case .title: .subheadline
-        case .meta: .footnote
-        case .stamp: .caption2
+        case .meta, .heading: .footnote
+        case .stamp: .caption
         }
+    }
+
+    /// The step's own weight, which a caller's weight replaces.
+    var weight: Font.Weight {
+        switch self {
+        case .screen: .semibold
+        case .heading: .medium
+        case .title, .meta, .stamp: .regular
+        }
+    }
+
+    var ink: Color {
+        switch self {
+        case .screen, .title: Ink.foreground
+        case .meta, .heading, .stamp: Ink.muted
+        }
+    }
+
+    /// Tracking as a share of the point size (the desktop's em).
+    var tracking: CGFloat {
+        self == .screen ? -0.01 : 0
     }
 }
 
 extension View {
-    /// One of the three text steps, at a weight. `tint` replaces the step's
-    /// color and nothing else (a failure summary in destructive).
-    func textStep(_ step: TextStep, weight: Font.Weight = .regular, tint: Color? = nil) -> some View {
-        modifier(TextStepModifier(step: step, weight: weight, tint: tint))
+    /// One of the text steps, at a weight (the step's own when nil). `tint`
+    /// replaces the step's ink and nothing else (a failure summary in destructive).
+    func textStep(_ step: TextStep, weight: Font.Weight? = nil, tint: Color? = nil) -> some View {
+        modifier(TextStepModifier(step: step, weight: weight ?? step.weight, tint: tint))
     }
 }
 
@@ -158,22 +309,18 @@ private struct TextStepModifier: ViewModifier {
     let step: TextStep
     let weight: Font.Weight
     let tint: Color?
-
-    private var color: AnyShapeStyle {
-        if let tint { return AnyShapeStyle(tint) }
-        return switch step {
-        case .title: AnyShapeStyle(.primary)
-        case .meta: AnyShapeStyle(.secondary)
-        case .stamp: AnyShapeStyle(.tertiary)
-        }
-    }
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     func body(content: Content) -> some View {
+        let styled = content.font(step.font.weight(weight)).foregroundStyle(tint ?? step.ink)
         switch step {
-        case .title, .meta:
-            content.font(step.font.weight(weight)).foregroundStyle(color)
+        case .screen:
+            let size = UIFont.preferredFont(forTextStyle: .headline, compatibleWith: UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(typeSize))).pointSize
+            styled.tracking(step.tracking * size)
+        case .title, .meta, .heading:
+            styled
         case .stamp:
-            content.font(step.font.weight(weight)).monospacedDigit().foregroundStyle(color)
+            styled.monospacedDigit()
         }
     }
 }

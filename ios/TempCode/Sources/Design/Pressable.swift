@@ -31,7 +31,7 @@ extension ButtonStyle where Self == PressableStyle {
 }
 
 /// A small action inside a row (Retry, Pair again, Continue): a capsule on
-/// the fill step, or filled with a tint and white text when it is the one
+/// the fill step, or filled with a tint and its ink (`Tint.ink(on:)`) when it is the one
 /// thing to do, with the same press feedback as everything else. A glyph
 /// sits 2 pt closer to its edge than the text does to the other, so the
 /// pair reads centered. The capsule is 28 pt tall; the hit area is 44 pt.
@@ -65,7 +65,7 @@ struct PillButton: View {
             .padding(.leading, systemImage == nil ? 12 : 10)
             .padding(.trailing, 12)
             .padding(.vertical, 6)
-            .foregroundStyle(tint == nil ? AnyShapeStyle(.primary) : AnyShapeStyle(.white))
+            .foregroundStyle(tint.map { AnyShapeStyle(Tint.ink(on: $0)) } ?? AnyShapeStyle(.primary))
             .background(tint ?? Surface.fill, in: Capsule())
             // The capsule stays 28 pt; the hit area reaches 44 pt around it.
             .padding(.vertical, 8)

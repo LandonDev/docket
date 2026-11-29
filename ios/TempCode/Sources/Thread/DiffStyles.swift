@@ -77,8 +77,9 @@ enum DiffMotion {
     }
 }
 
-/// The desktop's line tints (FilePreview.tsx): success and destructive at
-/// 10 % behind the line and the sign at medium in the color.
+/// The desktop's line tints (FilePreview.tsx `bg-success/10`,
+/// `bg-destructive/10`): the `success` and `destructive` tokens at 10 %
+/// behind the line and the sign at medium in the token.
 enum DiffPalette {
     static let tint: Double = 0.10
 

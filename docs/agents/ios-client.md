@@ -22,6 +22,45 @@
   font size or row height under ios/TempCode/Sources/{Thread,Shell,Design}
   outside Tokens.swift and Motion.swift against a per-file allow-list that
   only shrinks (`IOS_LITERAL_GUARD_PRINT=1` prints the tally).
+- The phone's colours are the desktop's tokens, written once too:
+  `bun run gen:ios-tokens` (scripts/gen-ios-tokens.ts) reads both theme
+  blocks of src/renderer/src/index.css with the renderer's own colour maths
+  (lib/colourMath.ts: var() followed through each theme, `color-mix` toward
+  transparent, oklch and hsl to sRGB) and writes
+  ios/TempCode/Sources/Design/TokenValues.swift (one `TokenValue`, dark and
+  light, per token, by its index.css name) and the app's two colour assets:
+  `AccentColor` as `primary` (the system's tint: alerts, menus, work-kit's
+  `Color.ink`) and `LaunchGround` as `background` (`UILaunchScreen.UIColorName`
+  in project.yml and the tracked Info.plist). scripts/ios-token-parity.test.ts
+  fails when any of the three differs from what the generator would write.
+  Tokens.swift gives the values the phone's names (`Surface`, `Ink`, `Edge`,
+  `Tint`, `TypeTint`, `KindTint`, `SectorTint`, `Wash`, `Bone`) as dynamic
+  colours that take `input` for a hairline and muted for faint ink under
+  Increase Contrast (`TokenColor`, `TokenValue` in the client package's
+  Design/TokenColor.swift). The older names (`Surface.chrome`, `.raised`,
+  `.hairline`, `.fill`, `Tint.quiet`, the `*Text` tints) point at tokens until
+  the kit's sweep moves their call sites. TokenValues.swift is compiled into
+  the app, the Live Activity and the share extension (scripts/ios-project.test.ts).
+- Each root sets the look once (Design/RootLook.swift `rootLook()`): RootView,
+  outermost so every sheet takes it, and the share extension's hosting
+  controller. It sets the three inks as SwiftUI's primary, secondary and
+  tertiary styles, the `primary` tint, and `SpinnerStyle`: the desktop's
+  spinner (a 72 % arc, one turn in 0.9 s, in the tint, turned by Core
+  Animation on the media clock so every spinner is in phase) for every
+  indeterminate `ProgressView`, at the system's box for its `.controlSize`,
+  read by VoiceOver as the system's indicator; a determinate one keeps the
+  system's bar. `Caret.accent()` (the app's init, the share's `viewDidLoad`)
+  gives every text field and text view the accent caret and selection. An
+  agent's HTML page takes the same tokens as the desktop's
+  useHtmlRenderTheme.ts (`HtmlRenderTheme.phone`), and a scheme change
+  reaches a loaded page as a message, never a reload.
+- `TC_TEST_ROUTE=look` opens the DEBUG look gallery (Design/LookGallery.swift)
+  over everything, with no host: the system's controls under the neutral
+  tint, the buttons the tint fills, the spinner beside the system's at each
+  size. UITests/LookTests.swift opens its menu and alert and keeps a
+  screenshot of each (`xcodebuild test-without-building
+  -only-testing:TempCodeUITests/LookTests`, under the lease; `xcrun
+  xcresulttool export attachments` takes the PNGs out).
 - `ios/TempCodeClient` (Swift 6 package on the contract package) is the
   phone's connection runtime: `TempCodeSocket` mirrors the desktop supervisor
   (ticket, hello checked against the paired id and contract, jittered backoff

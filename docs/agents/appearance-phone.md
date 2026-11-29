@@ -41,23 +41,34 @@ title now draws in `Color(.label)` like the Outbox's, at its own step (meta
 semibold). A branch name beside it stays tertiary, as a stamp. Parse-checked
 on the box; not shot.
 
-## Left for the owner
+## Settled: the desktop's values (the phone-look plan, F1)
 
-The rest comes from three things, and each is a design choice about the
-phone's light look, not a slip in one value:
+Rows 1 to 19 were left for the owner. The plan "The phone wears the desktop's
+look" settles them on his behalf: the phone takes the desktop's tokens in both
+themes, read from src/renderer/src/index.css by scripts/gen-ios-tokens.ts into
+Design/TokenValues.swift and held there by scripts/ios-token-parity.test.ts
+(docs/agents/ios-client.md). What that does to each group of rows:
 
-- **Apple's own label roles.** `TextStep.meta` is the system's secondary
-  label (3.2:1 to 3.9:1) and `TextStep.stamp` its tertiary (1.7:1 to 1.8:1):
-  rows 1 to 7 and 13. A fix is a light value for each step (`#636366`,
-  `#6e6e73`), which flattens the two steps toward each other.
-- **A status word in a fill's colour.** Words and counts drawn in
-  `Tint.success`, `.warning`, `.info` and `.destructive` (the system's green,
-  orange, blue and red): rows 8 to 11, 14, 16 and 18. A fix is a text tint
-  beside each fill tint, as warning and destructive already have, and its use
-  where the colour is a word.
-- **Shared values.** The Purdue sector dot (row 17) is LifeOS's hue, as on
-  the desktop, where it is a named exception. The accent (row 19) is the
-  system's blue. Rows 20 to 22 are in work-kit, which this work did not touch.
+- **The label roles** (rows 1 to 7, 13, 15). The root sets the desktop's three
+  inks as SwiftUI's primary, secondary and tertiary styles, so `.secondary`
+  is `muted-foreground` (`#545860` light, 7.1:1 on white) and `.tertiary` is
+  `faint-foreground` (`#777a82`, 4.3:1 on white). `TextStep.meta` and
+  `TextStep.stamp` name `Ink.muted` outright, and a stamp is now `caption`
+  (12 pt) rather than `caption2` (11 pt). A `.tertiary` that carries a fact
+  still reads under 4.5:1 on white; the piece that owns its screen moves it to
+  muted. `Tint.quiet` is `Ink.muted`.
+- **A status word in a fill's colour** (rows 8 to 12, 14, 16, 18). The
+  desktop's status colours already read 4.5:1 on every ground in both themes
+  (lib/tokenContrast.test.ts), so `Tint.success`, `.warning`, `.info` and
+  `.destructive` are those tokens and the `*Text` tints are the same values.
+  A pass's dot (row 16) takes a wheel of the type and kind tints, which reach
+  3:1 as marks; amber and red stay for needed and failed.
+- **Shared values** (rows 17, 19). The Purdue dot is the desktop's
+  `--sector-purdue`. The accent asset is `primary` (near-black in light,
+  near-white in dark), so alerts, menus and work-kit's ink are neutral; a
+  caret and a selection take `accent` (`#0d63d3` light).
+
+Rows 20 to 22 are in work-kit and wait for its `LifeLook` (the plan's S6).
 
 One check in the work set failed that is not a colour: "Away went on and off
 from the phone (never on)". The slides check did not run (no python-pptx on

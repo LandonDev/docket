@@ -19,6 +19,7 @@
     "gen:swift": "bun scripts/gen-swift-contract.ts",
     "check:swift-contract": "bun scripts/gen-swift-contract.ts --check",
     "gen:swift-computer": "bun scripts/gen-swift-computer.ts",
+    "gen:ios-tokens": "bun scripts/gen-ios-tokens.ts",
     "check:swift-computer": "bun scripts/gen-swift-computer.ts --check",
     "check:bundle": "bun scripts/check-bundle-size.ts",
     "bundle:map": "bun scripts/bundle-map.ts",

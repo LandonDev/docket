@@ -78,7 +78,9 @@ targets:
         CFBundleDisplayName: Docket
         CFBundleShortVersionString: "0.1"
         CFBundleVersion: "1"
-        UILaunchScreen: {}
+        # The launch screen is the page's ground in each theme (LaunchGround, written by gen-ios-tokens.ts).
+        UILaunchScreen:
+          UIColorName: LaunchGround
         # The outer display: portrait and both landscapes, never upside-down; the inner display ignores the key.
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
@@ -123,6 +125,7 @@ targets:
       - path: Activity
       # The app's tokens and type glyphs, so the banner is the strip's.
       - path: Sources/Design/Tokens.swift
+      - path: Sources/Design/TokenValues.swift
       - path: Sources/Design/Glyphs.swift
     dependencies:
       # Tokens.swift reads the shared transcript type and lengths.
@@ -182,8 +185,10 @@ targets:
       - path: ShareExtension
       # The sheet, compiled into the app too, where its proofs open it.
       - path: Sources/Work/Share
-      # The app's tokens and the sector dot.
+      # The app's tokens, its root look (inks, tint, spinner) and the sector dot.
       - path: Sources/Design/Tokens.swift
+      - path: Sources/Design/TokenValues.swift
+      - path: Sources/Design/RootLook.swift
       - path: Sources/Work/WorkStyles.swift
     dependencies:
       - package: TempCodeClient
@@ -225,6 +230,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.landon.tempcode.ios.uitests
         TEST_TARGET_NAME: TempCode
+        # The runner's plist is Xcode's own; without one the target cannot be signed or run.
+        GENERATE_INFOPLIST_FILE: YES
         # XCTest's overrides are nonisolated; the app's main-actor default would clash.
         SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
 schemes:

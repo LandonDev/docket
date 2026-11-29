@@ -7,6 +7,10 @@ struct TempCodeApp: App {
     @State private var model = AppModel()
     @Environment(\.scenePhase) private var scenePhase
 
+    init() {
+        Caret.accent()
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()

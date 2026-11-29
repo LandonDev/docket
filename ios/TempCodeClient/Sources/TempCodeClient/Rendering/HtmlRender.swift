@@ -152,8 +152,9 @@ public struct HtmlRender: Hashable, Sendable {
 // MARK: - theme
 
 /// The variables a page styles against, `htmlRenderTheme`, built from the
-/// phone's own colours so a page sits on the transcript as it does on the
-/// desktop's thread. Colours are CSS strings the app resolves from its tokens.
+/// desktop's tokens (the app's TokenValues, as useHtmlRenderTheme.ts reads
+/// them from index.css) so a page sits on the transcript as it does on the
+/// desktop's thread. Colours are CSS strings (`TokenColor.css`).
 public struct HtmlRenderTheme: Hashable, Sendable {
     public struct Tokens: Hashable, Sendable {
         public var background, foreground, accent, link, success, warning, danger, info, violet, cyan, busy: String

@@ -5,7 +5,7 @@ import WebKit
 
 /// A page an agent published with `html_render`, the desktop's
 /// `HtmlRenderRow`: the page itself on the transcript, borderless and as
-/// wide as the reply, themed from the phone's own colours and as tall as
+/// wide as the reply, themed with the desktop's tokens and as tall as
 /// the host measured it (then as the page reports itself). It does not take
 /// touches: the transcript scrolls over it and a tap pushes the page full
 /// screen, where it scrolls, its links open in Safari and Share hands out
@@ -185,21 +185,22 @@ final class HtmlPages {
 // MARK: - the web view
 
 extension HtmlRenderTheme {
-    /// The phone's colours as the page's variables: the transcript's
-    /// background, the label colour, the system tints.
+    /// The desktop's tokens as the page's variables, the ones
+    /// useHtmlRenderTheme.ts reads from index.css: the page's ground and ink,
+    /// the accent, the page's own link blue, the status colours, and the
+    /// palette's busy series. A change of scheme reaches a loaded page as a
+    /// message (`updateScript`), never a reload.
     static func phone(_ scheme: ColorScheme) -> HtmlRenderTheme {
-        let traits = UITraitCollection(userInterfaceStyle: scheme == .dark ? .dark : .light)
-        func css(_ color: UIColor) -> String {
-            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-            color.resolvedColor(with: traits).getRed(&r, green: &g, blue: &b, alpha: &a)
-            return "rgb(\(Int((r * 255).rounded())) \(Int((g * 255).rounded())) \(Int((b * 255).rounded())))"
-        }
+        let dark = scheme == .dark
+        func css(_ token: TokenValue) -> String { token.of(dark: dark).css }
         let tokens = Tokens(
-            background: css(.systemBackground), foreground: css(.label), accent: css(.systemBlue), link: css(.link),
-            success: css(.systemGreen), warning: css(.systemOrange), danger: css(.systemRed), info: css(.systemBlue),
-            violet: css(.systemPurple), cyan: css(.systemCyan), busy: css(.systemPink)
+            background: css(TokenValues.background), foreground: css(TokenValues.foreground),
+            accent: css(TokenValues.accent), link: css(TokenValues.linkColor),
+            success: css(TokenValues.success), warning: css(TokenValues.warning), danger: css(TokenValues.destructive),
+            info: css(TokenValues.info), violet: css(TokenValues.threadViolet), cyan: css(TokenValues.threadCyan),
+            busy: css(TokenValues.pageBusy)
         )
-        return HtmlRenderTheme(tokens: tokens, dark: scheme == .dark)
+        return HtmlRenderTheme(tokens: tokens, dark: dark)
     }
 }
 

@@ -1,0 +1,49 @@
+import XCTest
+
+/// The look gallery's controls (Sources/Design/LookGallery.swift) in the theme
+/// the simulator wears: the page, its menu open on its tick, and its alert,
+/// each kept as a screenshot. No host is needed.
+final class LookTests: XCTestCase {
+    override func setUp() {
+        continueAfterFailure = false
+    }
+
+    @MainActor
+    func testControlsUnderTheNeutralTint() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["TC_TEST_ROUTE"] = "look"
+        app.launch()
+        let menu = app.buttons["look-menu"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 60), "the look gallery never appeared")
+        sleep(2)
+        keep(app, "look-controls")
+
+        menu.tap()
+        sleep(1)
+        keep(app, "look-menu")
+        app.buttons["Three"].firstMatch.tap()
+        sleep(1)
+
+        app.buttons["look-alert"].tap()
+        XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 10), "the alert never showed")
+        sleep(1)
+        keep(app, "look-alert")
+        app.alerts.firstMatch.buttons["Cancel"].tap()
+        sleep(1)
+
+        app.swipeUp()
+        sleep(1)
+        keep(app, "look-lower")
+        app.swipeUp()
+        sleep(1)
+        keep(app, "look-bottom")
+    }
+
+    @MainActor
+    private func keep(_ app: XCUIApplication, _ name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+}

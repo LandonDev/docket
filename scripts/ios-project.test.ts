@@ -7,7 +7,8 @@ import { describe, expect, it } from 'vitest'
  * build; these pins keep the iPhone Duo's contract (docs/IOS-DESIGN.md
  * "iPhone Duo"): the outer display's orientations, the 18.0 target, the
  * iPhone family alone, and no UIRequiresFullScreen (Apple honours it, and
- * it would only shrink the app without opting it out of resizing).
+ * it would only shrink the app without opting it out of resizing), and
+ * which target compiles the shared design files.
  */
 const yml = readFileSync(resolve(import.meta.dirname, '../ios/TempCode/project.yml'), 'utf8')
 
@@ -32,10 +33,20 @@ describe('ios/TempCode/project.yml', () => {
     expect(existsSync(resolve(import.meta.dirname, '../ios/TempCode/Sources/Assets.xcassets/AppIcon.appiconset/AppIcon.png'))).toBe(true)
   })
 
-  it('links the shared tokens to the client package in the Live Activity', () => {
+  it('links the shared tokens and their generated values to the client package in the Live Activity', () => {
     const activity = yml.match(/^  TempCodeActivity:\n([\s\S]*?)(?=^  [A-Za-z].*:\n)/m)?.[1] ?? ''
     expect(activity).toContain('path: Sources/Design/Tokens.swift')
+    expect(activity).toContain('path: Sources/Design/TokenValues.swift')
     expect(activity).toMatch(/dependencies:\n[\s\S]*?- package: TempCodeClient\n\s+product: TempCodeClient/)
+  })
+
+  it("compiles the tokens and the root look (inks, tint, spinner) into Save to TempCode, and the tracked project says so", () => {
+    const share = yml.match(/^  TempCodeShare:\n([\s\S]*?)(?=^  [A-Za-z].*:\n)/m)?.[1] ?? ''
+    for (const file of ['Tokens.swift', 'TokenValues.swift', 'RootLook.swift']) expect(share).toContain(`path: Sources/Design/${file}`)
+    const pbxproj = readFileSync(resolve(import.meta.dirname, '../ios/TempCode/TempCode.xcodeproj/project.pbxproj'), 'utf8')
+    // One build file per target that compiles it: the app, the Live Activity and the share extension for the values; the app and the share for the root look.
+    expect(pbxproj.match(/\/\* TokenValues\.swift in Sources \*\/ = \{isa = PBXBuildFile/g)?.length).toBe(3)
+    expect(pbxproj.match(/\/\* RootLook\.swift in Sources \*\/ = \{isa = PBXBuildFile/g)?.length).toBe(2)
   })
 
   it('never requires full screen', () => {
@@ -89,7 +100,13 @@ describe('ios/TempCode/project.yml', () => {
     expect(readFileSync(resolve(import.meta.dirname, '../ios/TempCode/ShareExtension/ShareExtension.entitlements'), 'utf8')).toContain('<string>group.dev.landon.tempcode</string>')
   })
 
-  it('keeps the launch screen the Duo prepare page asks for', () => {
-    expect(yml).toContain('UILaunchScreen: {}')
+  it("keeps the launch screen the Duo prepare page asks for, on the page's ground in both themes", () => {
+    expect(yml).toMatch(/\n {8}UILaunchScreen:\n {10}UIColorName: LaunchGround\n/)
+    const plist = readFileSync(resolve(import.meta.dirname, '../ios/TempCode/Info.plist'), 'utf8')
+    expect(plist).toMatch(/<key>UILaunchScreen<\/key>\s*<dict>\s*<key>UIColorName<\/key>\s*<string>LaunchGround<\/string>\s*<\/dict>/)
+    const set = JSON.parse(readFileSync(resolve(import.meta.dirname, '../ios/TempCode/Sources/Assets.xcassets/LaunchGround.colorset/Contents.json'), 'utf8'))
+    expect(set.colors).toHaveLength(2)
+    expect(set.colors[0].appearances).toBeUndefined()
+    expect(set.colors[1].appearances).toEqual([{ appearance: 'luminosity', value: 'dark' }])
   })
 })

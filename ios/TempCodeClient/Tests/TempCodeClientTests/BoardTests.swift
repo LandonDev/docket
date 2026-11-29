@@ -115,6 +115,7 @@ import TempCodeContract
         #expect(ImplementationBoard.passColor(1) == "#10b981")
         #expect(ImplementationBoard.passColor(9) == "#10b981")
         #expect(ImplementationBoard.passColor(2) == "#0ea5e9")
+        #expect([1, 2, 8, 9, 0].map(ImplementationBoard.passSlot) == [0, 1, 7, 0, 0])
 
         let finished = first + rows([
             todoWrite("t4", [("B", "completed")]),

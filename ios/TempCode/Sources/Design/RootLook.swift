@@ -1,0 +1,160 @@
+import SwiftUI
+import TempCodeClient
+import UIKit
+
+extension View {
+    /// What a root sets once for everything under it (the app's `RootView`,
+    /// the share extension's sheet): the three inks as SwiftUI's primary,
+    /// secondary and tertiary styles, so a `.secondary` lands on muted and a
+    /// `.tertiary` on faint; the neutral tint; and the desktop's spinner as
+    /// every indeterminate `ProgressView`. Text input takes the accent for its
+    /// caret and selection (`Caret.accent`).
+    func rootLook() -> some View {
+        foregroundStyle(Ink.foreground, Ink.muted, Ink.faint)
+            .tint(Tint.primary)
+            .progressViewStyle(SpinnerStyle())
+    }
+}
+
+/// A caret and a selection in the accent, in every text field and text view
+/// the app or the share extension makes: UIKit's appearance proxy, set once
+/// before the first window, so a field needs no tint of its own.
+enum Caret {
+    static func accent() {
+        let accent = UIColor(token: TokenValues.accent)
+        UITextField.appearance().tintColor = accent
+        UITextView.appearance().tintColor = accent
+        UISearchTextField.appearance().tintColor = accent
+    }
+}
+
+/// The desktop's spinner (components/ui/spinner.tsx) as the root's
+/// `ProgressViewStyle`. It draws the indeterminate form alone; a determinate
+/// `ProgressView(value:)` keeps the system's bar in the tint. VoiceOver reads
+/// it as the system's progress indicator.
+struct SpinnerStyle: ProgressViewStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        if configuration.fractionCompleted == nil {
+            SpinnerBody(configuration: configuration)
+        } else {
+            ProgressView(configuration).progressViewStyle(.linear)
+        }
+    }
+}
+
+private struct SpinnerBody: View {
+    let configuration: ProgressViewStyleConfiguration
+    @Environment(\.controlSize) private var controlSize
+
+    var body: some View {
+        VStack(spacing: Spinner.labelGap) {
+            Spinner(side: Spinner.side(controlSize))
+            if let label = configuration.label {
+                label.foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityRepresentation {
+            ProgressView(configuration).progressViewStyle(.circular)
+        }
+    }
+}
+
+/// A 72 % arc of an r = 9 circle on a 24 grid, stroke 2 with round caps, in
+/// the tint, one turn in 0.9 s, linear. Core Animation turns it, on the
+/// media clock, so every spinner on screen is in the same phase and the main
+/// thread does no work per frame; it stops when it leaves the window.
+struct Spinner: View {
+    let side: CGFloat
+
+    /// The box at each control size: the system spinner's, so nothing moves.
+    static func side(_ size: ControlSize) -> CGFloat {
+        switch size {
+        case .mini: 12
+        case .small: 16
+        case .regular: 20
+        case .large: 28
+        case .extraLarge: 36
+        @unknown default: 20
+        }
+    }
+
+    /// Between the arc and a label under it.
+    static let labelGap: CGFloat = 8
+
+    var body: some View {
+        SpinnerArc()
+            .frame(width: side, height: side)
+            .accessibilityHidden(true)
+    }
+}
+
+private struct SpinnerArc: UIViewRepresentable {
+    func makeUIView(context: Context) -> SpinnerView { SpinnerView() }
+    func updateUIView(_ view: SpinnerView, context: Context) {}
+}
+
+final class SpinnerView: UIView {
+    private let arc = CAShapeLayer()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        arc.fillColor = nil
+        arc.lineCap = .round
+        arc.strokeEnd = 0.72
+        layer.addSublayer(arc)
+        registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitAccessibilityContrast.self]) { (view: SpinnerView, _) in
+            view.paint()
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let side = min(bounds.width, bounds.height)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        arc.bounds = CGRect(x: 0, y: 0, width: side, height: side)
+        arc.position = CGPoint(x: bounds.midX, y: bounds.midY)
+        arc.lineWidth = side * 2 / 24
+        arc.path = UIBezierPath(ovalIn: arc.bounds.insetBy(dx: side * 3 / 24, dy: side * 3 / 24)).cgPath
+        CATransaction.commit()
+    }
+
+    override func tintColorDidChange() {
+        super.tintColorDidChange()
+        paint()
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        paint()
+        if window == nil {
+            arc.removeAnimation(forKey: Self.turn)
+        } else if arc.animation(forKey: Self.turn) == nil {
+            arc.add(Self.turning(), forKey: Self.turn)
+        }
+    }
+
+    private func paint() {
+        arc.strokeColor = tintColor.resolvedColor(with: traitCollection).cgColor
+    }
+
+    private static let turn = "turn"
+
+    /// One turn, started where the media clock says, so spinners added at
+    /// different times still turn together.
+    private static func turning() -> CABasicAnimation {
+        let period = MotionValues.spinnerTurn
+        let turn = CABasicAnimation(keyPath: "transform.rotation.z")
+        turn.fromValue = 0
+        turn.toValue = 2 * Double.pi
+        turn.duration = period
+        turn.repeatCount = .infinity
+        turn.timeOffset = CACurrentMediaTime().truncatingRemainder(dividingBy: period)
+        turn.isRemovedOnCompletion = false
+        return turn
+    }
+}

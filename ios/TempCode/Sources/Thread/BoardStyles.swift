@@ -16,22 +16,23 @@ enum BoardMetrics {
     static let traceInset: CGFloat = Layout.textEdge + Layout.glyphWidth + Layout.rowGap - 8
 }
 
-/// Every pass wears a colour, the same one in every thread and on the
-/// desktop (`ImplementationBoard.passColors`): pass 1 green, pass 2 sky, and
-/// so on around the wheel.
+/// Every pass wears a colour, the same one in every thread: pass 1 green,
+/// pass 2 blue, and so on around a wheel of eight
+/// (`ImplementationBoard.passSlot`). The wheel is the desktop's mark tokens
+/// that mean no state: the type tints first, then three kind tints. Amber
+/// and red stay for he is needed and failed.
 enum PassTint {
-    static func color(_ passNumber: Int) -> Color {
-        color(hex: ImplementationBoard.passColor(passNumber))
-    }
+    static let wheel: [Color] = [
+        TypeTint.implement, TypeTint.chat, TypeTint.plan, TypeTint.orchestrate,
+        KindTint.pdf, TypeTint.research, KindTint.audio, KindTint.slides,
+    ]
 
-    /// "#10b981" → a colour.
-    private static func color(hex: String) -> Color {
-        let value = UInt64(hex.dropFirst(), radix: 16) ?? 0
-        return Color(red: Double((value >> 16) & 0xff) / 255, green: Double((value >> 8) & 0xff) / 255, blue: Double(value & 0xff) / 255)
+    static func color(_ passNumber: Int) -> Color {
+        wheel[ImplementationBoard.passSlot(passNumber)]
     }
 }
 
-/// The thin line under the goal: a 3 pt track, the done share in the
+/// The thin line under the goal: a 3 pt track on the muted step, the done share in the
 /// success tint, the task under way as the same tint at 35 % reaching one
 /// step further. Reads as a shape at a glance; the count beside it is the
 /// only number. The fill moves on the row-expand spring (a value change of
@@ -44,7 +45,7 @@ struct ProgressLine: View {
         GeometryReader { geo in
             let width = geo.size.width
             ZStack(alignment: .leading) {
-                Capsule().fill(Color(.quaternarySystemFill))
+                Capsule().fill(Surface.muted)
                 Capsule()
                     .fill(Tint.success.opacity(0.35))
                     .frame(width: max(0, width * progress.workingFraction))

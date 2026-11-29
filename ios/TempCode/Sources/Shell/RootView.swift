@@ -288,6 +288,11 @@ struct RootView: View {
                 Color.clear.onAppear { projectSettings.target = nil }
             }
         }
+        #if DEBUG
+        .lookGalleryRoute(model.launchRoute)
+        #endif
+        // Outermost, so every sheet above takes the inks, the tint and the spinner too.
+        .rootLook()
     }
 
     /// A notification's or Live Activity's link: the thread it names, or Home for a group activity's card.

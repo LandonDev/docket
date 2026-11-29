@@ -90,7 +90,12 @@ public struct ImplementationBoard: Sendable, Hashable {
     public static let passColors = ["#10b981", "#0ea5e9", "#8b5cf6", "#f59e0b", "#f43f5e", "#06b6d4", "#84cc16", "#d946ef"]
 
     public static func passColor(_ passNumber: Int) -> String {
-        passColors[max(0, passNumber - 1) % passColors.count]
+        passColors[passSlot(passNumber)]
+    }
+
+    /// Where a pass sits on the wheel, 0 to 7: pass 1 and pass 9 share the first slot.
+    public static func passSlot(_ passNumber: Int) -> Int {
+        max(0, passNumber - 1) % passColors.count
     }
 
     public static func build(_ fold: ThreadFold, running: Bool) -> ImplementationBoard {
