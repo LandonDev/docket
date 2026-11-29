@@ -78,7 +78,10 @@ his default mail identity when the setting is empty.
 
 A scope that should hold a key: every workspace with a `sector` (a Work
 workspace's is set when it is made; a code workspace links with
-`work.lifeos.link {workspaceId, sector | null}`, admin), and the Work Chats
+`work.lifeos.link {workspaceId, sector | null}`, admin), a code workspace
+linked to jobs, whose key holds every linked job's sector and none of its
+own, `work.lifeos.link` refused while it has a link (`keySectorsOf`,
+[workspace-links.md](workspace-links.md)), and the Work Chats
 (`"~work"`, every sector `sectors:list` names). For each, on the host that
 holds the scope's add-ons (`storeSync.homeFor(scope) === null`), a pass:
 mints `bots:mint {name, sectors, client: 'tempcode', draftOnly: true}`

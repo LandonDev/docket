@@ -80,6 +80,12 @@ program), Full access "Works on its own" (changes files and runs programs withou
 ends on "Sending, posting and sharing always wait for your press.": the hold above, which no mode
 loosens. The defaults and the pick rules are the ones above; only the words change.
 
+## Across a workspace link
+
+A thread started across a link (`app_start_thread {workspaceId}`, apptools.ts `startAcrossLink`, and the far
+host's `startLinkedCode`) names no mode: it runs at his New threads access for its own workspace, never the
+starter's grant ([workspace-links.md](workspace-links.md)).
+
 ## The model: the same rule
 
 A new thread's provider, model and effort follow the same shape as its access. His New threads set
