@@ -105,7 +105,7 @@ struct ReviewCard: View {
                 } else if let block, !block.isTransient {
                     Text(block.text(now: Date().timeIntervalSince1970 * 1000))
                         .transcriptType(TranscriptType.line)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Ink.muted)
                 } else {
                     Button { confirming = true } label: {
                         Text(busy ? "Merging…" : "Merge anyway")
@@ -122,7 +122,7 @@ struct ReviewCard: View {
                     } else if let block {
                         Text(block.text(now: Date().timeIntervalSince1970 * 1000))
                             .transcriptType(TranscriptType.line)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Ink.muted)
                     }
                 }
             }
@@ -180,27 +180,27 @@ struct ReviewFindingRow: View {
     @ViewBuilder private var location: some View {
         Text(ReviewText.location(finding))
             .transcriptType(TranscriptType.rowCode)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Ink.muted)
             .padding(.horizontal, 4)
             .padding(.vertical, 1)
             .background(Surface.muted, in: RoundedRectangle.inlineCorner)
         if finding.verdict == .plausible {
             Text("plausible")
                 .transcriptType(TranscriptType.detail)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Ink.muted)
         }
     }
 
     private var summary: some View {
         Text(finding.summary)
             .transcriptType(TranscriptType.prose)
-            .foregroundStyle(strong ? .primary : .secondary)
+            .foregroundStyle(strong ? Ink.foreground : Ink.muted)
     }
 
     @ViewBuilder private var chevron: some View {
         if hasScenario {
             TranscriptGlyph(.chevronRight, side: TranscriptStyle.mark)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Ink.muted)
                 .rotationEffect(.degrees(open ? 90 : 0))
         }
     }
@@ -229,7 +229,7 @@ struct ReviewFindingRow: View {
                 if open {
                     Text(finding.failure_scenario)
                         .transcriptType(TranscriptType.line)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Ink.muted)
                         .textSelection(.enabled)
                         .transition(.asymmetric(insertion: .opacity.animation(Motion.expandContent), removal: .opacity.animation(Motion.collapse)))
                 }
@@ -254,7 +254,7 @@ struct ReviewerChip: View {
         NavigationLink(value: ThreadScreenRoute(sessionId: reviewerId)) {
             Text("Review thread")
                 .transcriptType(TranscriptType.line)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Ink.muted)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
                 .background(Surface.muted, in: Capsule())
@@ -276,11 +276,11 @@ private struct FoldLine: View {
         } label: {
             HStack(spacing: 6) {
                 TranscriptGlyph(.chevronRight, side: TranscriptStyle.mark)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Ink.muted)
                     .rotationEffect(.degrees(open ? 90 : 0))
                 Text(label)
                     .transcriptType(TranscriptType.line)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Ink.muted)
             }
             .frame(minHeight: TranscriptMetrics.line)
             .contentShape(Rectangle())
@@ -332,7 +332,7 @@ struct GateCard: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         Text(gate.log.trimmingCharacters(in: .whitespacesAndNewlines))
                             .transcriptType(TranscriptType.rowCode)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Ink.muted)
                             .lineSpacing(2)
                             .textSelection(.enabled)
                             .fixedSize(horizontal: true, vertical: false)

@@ -261,6 +261,7 @@ struct InboxRow: View {
     var body: some View {
         let item = entry.item
         let weight: Font.Weight = unread ? .medium : .regular
+        let failing = InboxRow.failing(status, item: item)
         HStack(alignment: .top, spacing: gap) {
             InboxAvatar(url: item.author?.avatarUrl ?? "", login: item.author?.login ?? "", size: avatarSize)
                 .padding(.top, 1)
@@ -272,7 +273,8 @@ struct InboxRow: View {
                         .textStep(.title, weight: weight)
                         .lineLimit(nil)
                         .fixedSize(horizontal: false, vertical: true)
-                    InboxRowMeta(entry: entry, weight: weight, status: status)
+                    if let failing { failure(failing) }
+                    InboxRowMeta(entry: entry, weight: weight, status: failing == nil ? status : nil)
                     AgoText(entry.updatedMs)
                 } else {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -282,7 +284,8 @@ struct InboxRow: View {
                         Spacer(minLength: 0)
                         AgoText(entry.updatedMs)
                     }
-                    InboxRowMeta(entry: entry, weight: weight, status: status)
+                    if let failing { failure(failing) }
+                    InboxRowMeta(entry: entry, weight: weight, status: failing == nil ? status : nil)
                 }
             }
         }
@@ -291,6 +294,19 @@ struct InboxRow: View {
         // VoiceOver hears the whole row (title, author, repository, checks, time); unread is its value.
         .accessibilityElement(children: .combine)
         .accessibilityValue(unread ? "New" : "")
+    }
+
+    /// A failing check (a destructive state on an open item): the outcome the row says on its own line.
+    static func failing(_ status: InboxStatus?, item: GithubInboxItem) -> InboxStatus? {
+        guard let status, status.tone == .destructive, item.state == .open else { return nil }
+        return status
+    }
+
+    /// The failure rule: the failure mark leading, the outcome in the destructive ink, directly under the title
+    /// and never at the end of the source line. A row without a failure keeps its anatomy.
+    private func failure(_ status: InboxStatus) -> some View {
+        FailureWords(status.text, lineLimit: typeSize.isAccessibilitySize ? nil : 1)
+            .font(TextStep.meta.font)
     }
 
     /// The name after the owner: one owner is the common case, and the phone has no room for it.
@@ -359,22 +375,13 @@ private struct InboxRowMeta: View {
             .truncationMode(.middle)
     }
 
-    /// A failing check (a destructive state on an open item) leads with the small failure mark, its words in the
-    /// destructive ink; every other state is its word in its tone.
+    /// The state's word in its tone. A failing check is not here: the row says it under the title (`InboxRow`).
     @ViewBuilder private var what: some View {
         if let status {
-            let failing = status.tone == .destructive && entry.item.state == .open
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                if failing {
-                    Glyph(.exclamationmarkCircle, size: .small)
-                        .foregroundStyle(Tint.destructive)
-                        .accessibilityHidden(true)
-                }
-                Text(status.text)
-                    .foregroundStyle(failing ? Tint.destructiveText : status.tone.color)
-                    .lineLimit(1)
-            }
-            .layoutPriority(1)
+            Text(status.text)
+                .foregroundStyle(status.tone.color)
+                .lineLimit(1)
+                .layoutPriority(1)
         }
     }
 }

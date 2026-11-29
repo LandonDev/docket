@@ -194,9 +194,11 @@ its last-active time in 12 tabular after it, then the ellipsis; the branch
 line 12/16 2 pt under it: the branch glyph and the branch (else "local
 checkout"), then "worktree" or "local". Then lines in 12/16 on 24 pt, in
 this order: needs you and failed roots (their mark, type glyph and title,
-the reason under the title in muted: the approval's or the question's text
-or the failure's summary, never the state again, since the ring alone is
-loud), master blocks (the
+the reason under the title, never the state again: the approval's or the
+question's text in muted, a failure's summary in `Tint.destructiveText`
+under the failure ring; at accessibility sizes the title and the reason
+wrap whole at word boundaries and the host glyph drops before it takes a
+word), master blocks (the
 master's line with the batch's done tally, its working subagents in the
 fleet's words, its marked batch threads one step in with working as a still
 dot, "N queued"; the master's line carries the block's one moving mark,
@@ -544,14 +546,17 @@ unread mark, no badge, no dot) with the time trailing as `AgoText` in the
 stamp step, then a meta line: the kind glyph (`MetaGlyph`, its stroke the
 title's weight), the author, the repository's name with the number muted, the
 one word the item waits on in the color that means it (Changes requested
-warning, Checks failing destructive, Approved success, Your review info,
-Merged violet, Closed destructive for a pull request, Draft and an issue's
-Closed plain); never the host, which cut the repository and itself on a
-phone's width (the item's screen names it under the repository when there are
-several); at accessibility
-sizes the title wraps and the time takes its own line under the source
-line. The author, the repository and the number are muted; Your review is
-warning, Approved muted, Merged violet, never link blue. Nothing else is
+and Your review warning, Approved muted, Merged violet, Closed destructive
+for a pull request, Draft and an issue's Closed plain; never link blue). A
+pull request with failing checks says so on its own line directly under
+the title: the failure mark first, then "Checks failing" in
+`Tint.destructiveText`, in the row and on the item, and its source line
+keeps only the author, the repository and the number; never the host, which
+cut the repository and itself on a phone's width (the item's screen names
+it under the repository when there are several). At accessibility sizes
+the title wraps, the author, then the repository and number, then the
+state each take their own line whole, and the time sits below them. The
+author, the repository and the number name `Ink.muted` outright. Nothing else is
 colored. Rows are bare, with no rules between them, and the hosts' notices
 are one quiet group of 13 pt lines over the list, never a gray band. Rows sort newest
 first across every host, as the desktop does, with no sections; one item two
@@ -576,9 +581,10 @@ each host's read came to (`InboxModel.overlay` over `InboxModel.HostRead`),
 never from its having been asked: the spinner while any host
 that holds nothing may still answer (connecting, or its read out), and a
 notice line never hides it; a read that failed with nothing held (no snapshot,
-or one with no rows, `InboxModel.holds`) is one line in `Tint.destructiveText`
-naming every failed computer ("Couldn't read the inbox on Mac and MacBook
-Air.") with one Retry that reads them all again; the computers whose key
+or one with no rows, `InboxModel.holds`) is one row (`InboxFailedLine`): the
+failure mark, one line in `Tint.destructiveText` naming every failed
+computer ("Couldn't read the inbox on Mac and MacBook Air.") and one compact
+Retry that reads them all again, a spinner while the reads are out; the computers whose key
 cannot refresh share one muted line that names them;
 which stays, its spinner turning, while its Retry reads, and only while that
 computer's link is open: Retry never asks a closed link, and once the last
@@ -741,7 +747,7 @@ the thread and its state, the composer's row the model, the slot above the
 composer the time, so nothing is said twice. **A subagent's screen and a
 bare chat** (outside every workspace) keep the thread's own header, the way
 Messages and Notes title a screen: back, the title from the bar's leading
-edge (the header is the bar's principal item, laid from its leading edge), and under it one
+edge (the header is the bar's `topBarLeading` item, capped by `ThreadTitleRoom`), and under it one
 quiet line read off `ThreadHeaderLine` (client package,
 `Rendering/ThreadFrame.swift`): the status mark, the type label in muted
 medium, never tinted (a subagent's role instead; "Master" first on a
@@ -1043,8 +1049,9 @@ without animation. The list behind it dismisses the keyboard interactively.
 **The composer's `@` in a Work thread.** Typing `@` at the start of a word opens a
 list over the box on the same glass as the box, its own shape: up to four and a half
 rows show and the rest scroll. A row is the kind's glyph in the glyph column, the
-thing's name in the title step (two lines at most), and its fact and time in the meta
-step under it; the whole row is the 44 pt press. Loading… with a small spinner before
+thing's name in the title step (two lines at most) with its time a trailing stamp on
+the first line, and its fact (a sender, a place, a path) in the meta step under it,
+never joined with a dot; the whole row is the 44 pt press. Loading… with a small spinner before
 the first answer, No Matches when nothing does, and one quiet line for what could not
 be searched. The list appears and leaves with no motion (a key opens and closes it),
 and its rows never empty under the typing: the last answer stays, cut to what still
@@ -1562,16 +1569,21 @@ the package's `ToolPhrase`, `GroupPhrase` and `ActionRow` (tested). Row kinds an
   changes it at once.
 - **Steps**: every row sits on one grid (`ActionLine`, the package's
   `ActionRow`, the desktop's actionModel.ts): the 14 pt glyph slot, 8 pt to
-  the verb (muted), the object (`foreground`, truncating first; a path in
-  the middle), counts 4 pt apart in tabular digits (+n success, −m
-  destructive, a todo update's `3/7` muted, a failed count red), the
-  chevron 8 pt after the last value turning 90° over 0.18 s. Stand-in
+  the verb in `Ink.muted` by name, the object (`foreground`, truncating
+  first; a path in the middle), counts 4 pt apart in tabular digits (+n
+  success, −m destructive, a todo update's `3/7` muted, a failed count red),
+  the chevron 8 pt after the last value, in faint, turning 90° over 0.18 s.
+  Every fact word of a transcript line (the verb, counts, paths, commands,
+  the working and closing words, notices, review lines) is `Ink.muted` by
+  name, never the hierarchical secondary, which inside a button's label
+  steps down to faint; only the chevron is faint. Stand-in
   objects fold into the verb ("Ran a command"); a connector's call reads
   as the connector's name with the tool in sentence case. A running step
   draws the still 6 pt dot (the working line is the transcript's one
   moving mark); a step whose turn is over (a Stop cut it) draws settled. A
   row's open body inside the table is its lower part under one hairline
-  (12 pt in, 8 pt above and below); alone it is a card (radius 8, `card`
+  (12 pt in, 8 pt above and below), scrolling on the table's ground between
+  the row rules with no frame of its own; alone it is a card (radius 8, `card`
   with a hairline, 12 pt in). A command's body is the command in mono over its
   whole output in a box capped at 320 pt that scrolls inside itself (no
   "N more lines"; Copy in its menu); any other call's is its input as key
@@ -1893,8 +1905,10 @@ Writer set one:
   the context menu. A table is the transcript's: `card` with a hairline at
   8 pt, the header medium in muted over a hairline, hairlines between rows,
   none under the last, no vertical rules, its cells wrapping inside the
-  16 pt text edges with 12 pt of padding, never scrolling sideways (a very
-  wide table wraps narrow columns). A quote is prose in muted behind a
+  16 pt text edges with 12 pt of padding, never scrolling sideways: a
+  leading column whose cells are all short (16 characters or fewer, its
+  header's too) takes its own width, the last column takes the rest, and
+  any other wraps in what is left. A quote is prose in muted behind a
   2 pt `Edge.border` bar; a rule is a `Hairline` with 6 pt each side.
 - **Lists** hang: the marker sits in a 26 pt column (scaled with the
   body), the text starts after it and wraps to its own edge, each depth
@@ -2056,7 +2070,8 @@ phone is not paired with"), not tappable: pairing is in Settings.
 **Subagent list** (`Thread/SubagentListScreen.swift`,
 `SubagentListScreen(client:rootSessionId:)`): the desktop's right-side
 subagent panel as a screen, pushed from a thread's toolbar button. Title
-"Agents" in the title recipe over the thread's name, then the same grouped rows across
+"Agents" in the title recipe over the thread's name, at the bar's leading edge (a `topBarLeading` item up to
+`Layout.barTitleMax`; centred on an iPad), then the same grouped rows across
 hosts, live, nothing to pull. Fleets of twelve read as four short lists.
 
 **Agent detail** (`Thread/AgentDetailScreen.swift`), pushed from any
@@ -2449,7 +2464,6 @@ with the large detent for the keyboard on the phone, centered unfolded; see
 "iPhone Duo"), a plain list on the sheet's ground: a `TCSegmented`
 Sign-In Link / Key, the field (`tcField(focused:invalid:)`: invalid while a
 refusal stands or the words are not a sign-in link) with the system's paste button at its trailing edge while
-
 empty (a pasted link that reads cleanly is redeemed at once; a typed one is
 recognised, a note naming the computer it signs in to, and submitted with
 Return or Add), and the refusal under the field, footnote in destructive
@@ -2762,13 +2776,16 @@ milestone 46 built, where it lives now:
 - **The held detail** reads as the act, exactly as it will go: the place
   line (dot, workspace, "from <thread>" or "from a routine", time), the
   list row's act as the title (the title recipe; one name, `OutboxModel.title`),
+  set in the bar after Back, never under the job line, however the item
+  opened (a notice, a row, Today),
   a timed send's "Scheduled for Wed 8:00 AM" with the `clock` glyph as its
   one line (`OutboxModel.scheduledLine`; its From says as whom), else the
   host's one sentence of what the press does that its fields do not say
   (`effect`, subheadline in `foreground`; `effectLine` gives none for a timed
   send, so no sentence under its time can say the opposite), then the notes that apply, one
-  line each in meta with a glyph in a 16 pt column: "Not sent. <why>" (the
-  destructive dot, its words in the destructive ink: the only colour),
+  line each in meta with a glyph in a 16 pt column: a failed send's reason
+  alone (`OutboxModel.failureLine`) beside the failure mark, in
+  `Tint.destructiveText`, the only colour ("Not sent." is VoiceOver's),
   "Out of date. <why>" (`clock.arrow.circlepath`), "The thread rewrote this
   at 9:20 AM." or "You changed this at …" (`pencil`), "Dana Lee wrote back
   at 8:12 AM, after this was made: “…”" (`arrowshape.turn.up.left`); then
@@ -2886,7 +2903,8 @@ milestone 46 built, where it lives now:
 - **The digest** (docs/agents/work-digest.md "The phone") is a pushed list
   (the sidebar in the split poses), reached from a **Digest** row at the Work
   list's foot (the `newspaper` glyph, no count) and from the day's
-  notice. Sections by day, newest first, under the kit's day headings:
+  notice. Sections by day, newest first, under the kit's day headings, each
+  its section's first row, so the first opens where every list does (as Archived's):
   "Since the digest", "Today, 8:00 AM", "Yesterday", then dates. A row has
   no mark column: the title in medium at the text edge, the detail in meta
   under it (both whole, never cut: the list is the record), the time as a
@@ -2894,7 +2912,9 @@ milestone 46 built, where it lives now:
   and the time trail on the title's first line, the line under it at the row's full width, as the Inbox's rows do ("by
   2:00 PM" for a row whose clock was ahead when it was told and its words do
   not already say, a day that is not today named; else when it was told, its
-  day named only when it is not the day of the row's heading). The dot is the only colour; no counts,
+  day named only when it is not the day of the row's heading). The dot is the only colour but for a
+  failure: a failed check, a refused send or a missed mail leads with the failure mark and its cause in
+  `Tint.destructiveText`, a title's "Not sent: " dropped (VoiceOver keeps it whole). No counts,
   no chips. A row the phone has no screen for is not a button. Loading is
   bones from a sample tell; empty is the `EmptyState` "Nothing Since Oct 24"; VoiceOver says a row's job before its title; a host that did not answer is
   one meta line at the foot with Try Again, which reads that host again (the failed-read row), each
@@ -2962,14 +2982,16 @@ milestone 46 built, where it lives now:
   (the field radius, no fill: held is not Needs you) with Discard, Edit
   (the item's detail) and Send. Send waits its five seconds on the line
   itself ("Sending … Undo"). A failed send shows the failure mark in the
-  glyph column and leads with the list's "Not sent"
-  ("May have gone" when the host could not confirm it), never "Held", and its
+  glyph column with no "Not sent" beside it (the mark says it; "May have
+  gone" keeps its words when the host could not confirm it), never "Held", and its
   "Send Again…" opens the item, where the reason and "Check Sent first"
   stand: nothing sends from the line (`OutboxModel.inlineLead`,
   `inlineOpens`). Once decided the line reads "Was held" and opens nothing.
 - **Results**: a Work thread's menu has Results, a document sheet in two
   groups, Can undo (each with Undo or the pillar's own words) and Can't
-  undo; an undone row stays, struck through, with "Undone".
+  undo; an undone row stays, struck through, with "Undone". Each row's time
+  is a trailing tabular stamp on the title's line, beside a 64 pt slot for
+  Undo or Undone; at accessibility sizes it sits under the detail.
 - **Settings → Work**: a tool with no rule reads "Not set" until he picks.
   On the host that serves LifeOS's documents, **Guest links**: who and
   what, the role and when it ends ("open now" while the guest is on it),
@@ -2994,7 +3016,7 @@ What milestone 47 added (approved pages `phone-life.html` and
 - **A Work workspace's screen** leads with Mail, Tasks, Agenda,
   Projects and Routines on the Home row grid, then House Rules. While its
   host is signed out of LifeOS or cannot reach it, the four LifeOS rows sit
-  at half strength under the one status line.
+  in muted under the one status line.
 - **Mail, Tasks and Agenda are LifeOS's own screens** (work-kit's
   LifeKitUI), narrowed to the workspace's sector, so no sector dot shows.
   A job's page shows that job's rows alone, never another sector's.
@@ -3008,7 +3030,8 @@ What milestone 47 added (approved pages `phone-life.html` and
   why ("No computer that holds a job is online."). Agenda's rows carry the
   host's marks: when to leave, and a clash in the warning ink under the place.
   They keep LifeOS's type ladder (body and subheadline), beside the app's
-  15/13/11 list ladder, as the approved page draws them. Their sheets are
+  15/13/12 list ladder, as the approved page draws them, and wear the
+  page's colours through `LifeLook` ("What stays"). Their sheets are
   LifeOS's. Send in their composer goes to the host (the hold, for a
   thread's draft); Start Thread leads the task, event and mail menus.
 - **Projects** (the projects plan's milestone 8) is LifeOS's own list and
@@ -3468,10 +3491,10 @@ Teams) as LifeOS holds it, the desktop's Messages view on the phone (docs/agents
 - **The list** (Work/Messages/MessagesScreen.swift) sits in the sidebar column on `WorkPlaceScreen`, with the
   job filter in the bar. One row a conversation, unread first, then the newest: the route's glyph alone in the mark
   column (`number` for Slack, `gamecontroller` Discord, `message` iMessage, `person.3` Teams; no brand marks) in
-  muted, the name (medium while unread, regular at rest), the last words under it ("You:" for his own, a group's
-  writer by first name) and the time trailing on the name's line as the stamp, muted at rest and medium in the
-  foreground ink while unread, with the job's dot beside it (All Jobs only); at accessibility sizes the time takes
-  its own line. No count, no badge: unread is the weight and the stamp's ink. Rows are
+  muted, led while unread by the 6 pt `foreground` dot (both on the name's first line), the name (medium while
+  unread, regular at rest), the last words under it ("You:" for his own, a group's writer by first name) and the
+  time trailing on the name's line as a muted stamp, the job's dot before it (All Jobs only); at accessibility
+  sizes the time takes its own line. No count, no badge: unread is the weight and the dot. Rows are
   bare (`tcRow`), with no rule between them. A leading swipe marks it read or unread (LifeOS's own mark); a
   refusal keeps the mark and says so in the house toast with why ("Not marked read: …", `MessagesRules.markFailed`),
   as More's Mark Unread in a conversation does.
@@ -3494,7 +3517,9 @@ Teams) as LifeOS holds it, the desktop's Messages view on the phone (docs/agents
   check runs (`PressGates`), then the undo capsule waits five seconds ("Sending to Dana Lee", Undo) in which the
   host hears nothing; going to the background or losing the link puts the words back and says why. Then one
   `work.messages.send` with a fresh attempt key, written to `PressLedger` first. LifeOS's own row then shows
-  under his words: "Sending" with Undo inside LifeOS's undo time, "Not sent." with its reason and Try Again (the
+  under his words: "Sending" with Undo inside LifeOS's undo time; a failed send is the failure mark and its reason
+  ("Slack did not answer") in `Tint.destructiveText` beside Try Again, "Not sent." drawn only when there is no
+  reason (VoiceOver hears it first either way) (the
   owner's check again). A refusal puts his words back before what he typed since. A lost answer reads
   "Checking…" and is read back by the key on the next link (`work.messages.attempt`, which sends nothing): sent,
   never got (the words come back to send again by his press), refused, or "May have gone", whose words wait aside
@@ -3532,7 +3557,6 @@ People is a place of the Work tab, after Agenda in the Work list (docs/agents/wo
   once a fresh read lands.
   At accessibility sizes a row's name wraps, and on a person's page a row's title and line span it with the stamp
   on its own line; an address keeps one line, never hyphenated inside it, shrinking to fit
-
   whole (to half its size, then its middle gives way), in the list and on the page.
 - **The bar** holds Write (LifeKitUI's own composer to their first address; its send is held like every send) and
   New Thread (the house's sheet with their person chip, in the job).
@@ -3597,8 +3621,9 @@ led by its job's dot, the job filter in the bar, the whole width and its two pag
 - **The bar's title** is the kit screen's own, at the leading edge, drawn inside LifeKitUI's chrome so nothing
   draws over it: the mailbox ("Inbox"), "Waiting on" in that view, the month for Agenda (its year only when it is
   not this year's), the sector's tasks, "Projects". The loading and signed-out pages keep the place's name.
-- **Waiting on** is one bar item, the hourglass, one drawing in both states, on the chosen disc (`foreground` at
-  12 %) while its view shows, and the title names the view: the place swaps to LifeKitUI's Waiting on
+- **Waiting on** is one bar item, the hourglass as a plain image (the bar drops a `Label` icon's background), one
+  drawing in both states, on the chosen disc (`tcChosen`) while its view shows, and the title names the view: the
+  place swaps to LifeKitUI's Waiting on
   list and back, with no motion, and a fold keeps which one shows. Its rows' Nudge opens the thread that drafts
   the follow-up; Dismiss has the shared undo capsule. Nudge shows only for a key that may start the thread.
 - **Ask** sits in an open mail's bar (in More on the cover), only for a key that may make a mail chat. It opens
@@ -3634,7 +3659,6 @@ desktop's weekly review on the phone (docs/agents/work-review.md "The phone"). O
   trailing edge), five a job, then "3 more". A row opens its task, mail or held item.
 - **Slipped**: each job's open rows (title, the detail the desktop says, the job's dot at the trailing edge, the
   settle spinner in its place while a press works), tasks due before the week behind "12
-
   older", rows a kept week saw dealt with since behind their own fold, muted and with no presses. The three
   presses are the desktop's, named for the kind (Done, Nudge, Open, Follow up; Next week; Drop, Stop waiting,
   Discard, None needed): the leading swipe is the first, the trailing swipe the other two, all three in the
@@ -3703,7 +3727,9 @@ near, or a health or ending-soon check failed (its Try Again is inside; a comput
 - **Connections**: a section a group, in the desktop's order, "Ending Soon" first when an end is within two weeks;
   the first group draws no heading when its one row says the group's name ("LifeOS" over "LifeOS", `Section.headed`); a
   row's title, the host's line under it whole (its last words are often the fix), its word trailing ("Ready" muted, "Needs you" in the warning ink,
-  "Broken" in the destructive ink, both medium). A row that does not work offers "Open on <computer>" in its swipe
+  medium). A broken connection, or one whose check failed, leads with the failure mark and its reason (the fix,
+  "Open OneDrive", among it) in `Tint.destructiveText`, with no trailing word: VoiceOver hears "Broken" as the
+  value. A signed-out LifeOS is a quiet row. A row that does not work offers "Open on <computer>" in its swipe
   and context menu. A Work host whose checks did not come back is named in the one line over the rows, never "Nothing
   to Check" (`Connections.missedLine`): not connected, did not answer (its kept rows "Showing what it said at 2:10
   PM."), or did not say what ends soon; the list reads again when a host's link opens or drops, a recent check
@@ -3751,14 +3777,18 @@ puts them.
   deck's row, under a slide that shows the change, keeps Reject, and Accept
   as the one primary button. A key that may not act reads the count and has no
   buttons. The count is in the label ink, medium: it is a press.
-- **The body** runs edge to edge on the desktop's stage (`--stage`, the
-  sidebar's ground, `Surface.sidebar`): the hosted editor at full width, PDF
-  pages, a deck one slide to a page, a picture, a video. Each keeps its own
-  colours; only the ground around it is ours.
+- **The body** runs edge to edge on the desktop's stage, one token
+  everywhere (`--stage`, the sidebar's ground, `Surface.sidebar`, PDFKit's
+  well included): PDF pages, a deck one slide to a page, a picture, a video.
+  The hosted editor sits on `Surface.background`, and so does the band
+  under the bar, as on every pushed screen; the stage stops at the bar.
+  Each keeps its own colours; only the ground around it is ours.
   In a wide column a paper kind keeps the 640 pt reading measure, centred;
   the hosted editor keeps the whole width.
 - **A deck**: the slide at the column's width in its own shape, the glass
-  page stamp ("4 of 12") at the slide's foot, the slide's speaker notes under
+  page stamp ("4 of 12": `Ink.foreground` words on a solid `Surface.popover`
+  capsule with a hairline, never glass, so it reads over white paper in
+  dark) at the slide's foot, the slide's speaker notes under
   it (the meta step in the label colour, the 640 pt measure, scrolling on
   their own, starting at the slide's own left edge where a wide column
   leaves the slide narrower than itself; "No notes" in the muted ink for
@@ -3810,7 +3840,10 @@ semibold) and when (`AgoText`) on one line, the words under it; replies are
 set in by the 16 pt indent and nothing else. The bottom bar holds one field
 ("Add a comment", starting at the text edge with the quote and the comments;
 a tap on a thread turns it to "Reply" with a "Replying to …" line and its
-close) and the 28 pt send mark in a 44 pt target. Words in
+close) and the composer's send control, both in one `CommentDock`: one
+glass box at the field corner with the solid `primary` send inside it, as
+Messages' reply dock (a video's "Comment at this frame" is the same dock
+drawn as a `tcField`, since it sits over the thread's own glass composer). Words in
 the field keep their target: a tap on another thread, or the thread
 resolving, moves only an empty field; his press on the close turns a reply
 into a new comment. The field is locked while a post is on its way. Swipe:
@@ -3822,7 +3855,6 @@ cannot act reads the threads and has no field.
 **Review Changes** (a document sheet titled with the count, "3 Changes"): one
 row a change, each its own ruled row with a settings row's padding, so two
 never run together. A document's row is the block's old words struck through in
-
 `Tint.destructiveText` and its new ones underlined in `Tint.successText`
 (`ChangeText`, which the history compare draws with too); a sheet's row leads
 with the cell ("C4", meta semibold, tabular; "'Q3 Plan'!C4" where the changes
@@ -3904,9 +3936,8 @@ The Duo: the page lays out by its container's size class. Its route, its
 page, an open sheet and typed words hold through a fold. Folded on its side
 the deck shows no notes (the rule above).
 
-Held in dark, and listed for the owner: the glass page stamp over white paper
-reads at about 2:1 in the dark appearance (it did before this page). One line
-flips it: the stamp taking the light scheme where it sits on paper.
+The page stamp is the solid popover capsule above, so it reads over white
+paper in both appearances.
 
 ## The clicker
 
@@ -4101,8 +4132,10 @@ system colours.
   which reads 4.5:1 on every ground. What is out of reach, asleep or off
   reads muted, never at half strength.
 - A status colour never fills a surface above 10 %. A type or kind tint
-  colours a glyph, never words. Amber means he is needed and nothing else:
-  late is `destructive`; connecting, reconnecting, paired, locked, asleep,
+  colours a glyph, never words. Amber means he is needed and nothing else,
+  but for the desktop's own exception: the composer's context meter turns
+  amber from 85 %, as the desktop's does. Otherwise late is `destructive`;
+  connecting, reconnecting, paired, locked, asleep,
   queued and paused are quiet (muted ink, the quiet dot, the neutral
   spinner). The `*Text` tints
   (`Tint.warningText`, `.destructiveText`, `.successText`) are the same
@@ -4240,12 +4273,18 @@ folder, an agent's name over its host and role, a chat's name over its
 service and job, a file's name in the reader) draws it in a
 `topBarLeading` item with no glass behind, at most `Layout.barTitleMax`
 (240 pt) wide so a long one truncates before it pushes the bar's buttons,
-and takes no `tcTitle`. The thread's own header (its rename in place) is
-its principal item, laid from the leading edge.
+and takes no `tcTitle`. A thread's own header (its title over its line,
+its rename in place) is the bar's `topBarLeading` item too, after Back
+whatever trails, its ideal width capped at the room the bar leaves
+(`ThreadTitleRoom`: the screen less Back and the widest trailing group),
+so every thread's title, a Work thread's and the Agents list's included,
+sits at the leading edge. On an iPad the Agents title stays centred. A
+sheet whose middle holds a control of its own (the preamble editor's Edit
+and Preview) keeps its title leading with `tcTitle(_:leading: true)`.
 
 Bar buttons are the system's glass, with our glyphs. A bar control that
 chooses a view or turns a filter on shows its chosen state with a disc of
-`foreground` at 12 % behind its glyph (`.tcChosen(_:)`, solid, never glass
+`foreground` at 12 %, 34 pt, centred behind its glyph (`.tcChosen(_:)`, solid, never glass
 on glass), and the title names the view. The tab bar is the system's glass
 `TabView`, its glyphs ours (`Tab(_:image:value:)` on an `Icon`'s asset);
 its chosen pill is the system's own, its chosen ink `foreground`, never
@@ -4271,11 +4310,17 @@ row on a settings page (Work settings' Jobs) is bare. A `Form` becomes
 `List { }.tcList()` of such rows; one kept for a control that needs it says
 why in a comment.
 
-`tcList()` sets the list's minimum header height to 0, so a heading adds
-nothing to its own 24 pt. A plain list still pads above its first section
-header, so a list that must open with its heading 24 pt under the bar
-draws the heading as the section's first row
-(`SectionHeader(…).listRowInsets(EdgeInsets()).tcRow()`, as Archived does).
+Every list opens with its first line at one height, heading or row.
+`tcList()` sets the minimum header height to 0 and the gap between
+sections to `Layout.sectionGap` (12 pt), and a heading inside a list pads
+only the rest of its 24 pt above (`headingAbove − sectionGap`), so the
+opening heading sits where an opening row's words do and every later
+heading still has its whole 24 pt.
+
+A plain list's section footer is never the system's footer band (black in
+dark): a footer is a `SectionNote` or takes `.tcFooter()`, which paints the
+column's ground edge to edge and pads itself to the text edge
+(`.tcRow(.full)`, no inset), reaching a point up over the rule above it.
 
 A group that needs a name gets the desktop's heading: `footnote` medium in
 `muted`, sentence case, 24 pt above and 8 pt below, on the text edge.
@@ -4413,7 +4458,8 @@ the destructive chip's in `Tint.onDestructive`. A label sits on one line
 when it fits, else it wraps between words and grows the button; it never
 shrinks and never breaks inside a word. `size: .small` is 32 pt at the row
 corner, its touch 44 pt; `fill: true` takes the container's width; a
-disabled button draws at half strength; a spinner inside turns in the
+disabled button draws at half strength; its words keep 10 pt (6 pt when
+small) above and below as they grow; a spinner inside turns in the
 words' ink. `TCButtonRow { … }` lays buttons that sit side by side (Allow
 and Deny, Cancel and Delete) in a row while each fits on one line, else
 stacks them one a line at full width, and always stacks them at an
@@ -4437,8 +4483,9 @@ in light a 0.5 pt `border` rim so the glass does not vanish on white. The
 thread's switcher draws its own pill to follow the pager, on the same
 numbers (`SegmentMetrics`, `.tcFloatingTrack()`). A field
 (`.tcField(focused:invalid:)`) is a 1 pt `input` edge on no fill at the
-field corner, 12 pt in, 44 pt tall; the caller passes its own focus, and
-the edge is `accent` while focused and `destructive` while what it holds
+field corner, 12 pt in, 44 pt tall. A focused field shows the accent edge:
+every screen that owns a focus binding passes it (`focused:`), and the
+edge is `accent` while focused and `destructive` while what it holds
 cannot be taken (a refused code, a bad address). Its prompt is faint. Menus, alerts, confirmation dialogs, date pickers, the search
 field, pull to refresh, the paste button, the keyboard and the share sheet
 are the system's.
@@ -4510,9 +4557,14 @@ from VoiceOver.
 The same rules hold for every mark column, a thread's or not:
 
 - The mark column holds the thing's kind glyph in muted, or a status mark.
-- A failed thing shows the desktop's failure mark (`.exclamationmarkCircle`
-  in `destructive`) in the mark column and its reason in
-  `Tint.destructiveText` under the title; its kind glyph never turns red.
+- A failed thing leads with the desktop's failure mark
+  (`.exclamationmarkCircle` in `destructive`) in the mark column, and its
+  reason reads `Tint.destructiveText` under the title; its kind glyph never
+  turns red, and the state word ("Not sent.", "Broken", "Failed") is never
+  set beside the mark: the mark says it, and VoiceOver still hears it. Two
+  of the desktop's own forms stand: the usage-limit card's title in
+  `foreground` beside its red ring, and an action line's trailing error
+  count.
 - A job's sector dot is identity, not state: it never sits in a mark
   column or on a glyph's corner. It sits beside the job's name, or trails
   beside the time, and only where jobs mix on the page. The one exception
@@ -4545,7 +4597,8 @@ Three ways to wait, each the desktop's.
   motion parity test.
 - **The spinner** for an act in flight or a wait with no shape: the
   desktop's arc as the root's `ProgressViewStyle` (`SpinnerStyle`), which
-  draws the indeterminate form alone, honours `.controlSize` and reads to
+  draws the indeterminate form alone, honours `.controlSize`, scales with
+  the text beside it as every mark does, and reads to
   VoiceOver as the system's indicator; a determinate `ProgressView(value:)`
   keeps the system's bar in the tint. A page that loads from the cache in
   well under a second (a board, the fleet, Notes) keeps the spinner.
@@ -4584,6 +4637,25 @@ a video, a web page, a designed mail, a map, a receipt; an image's outline
 is black or white at 10 %. The lock screen's Live Activity keeps the
 system's material and its hierarchical inks (the system dims by them); the
 island is always on black, so it takes the dark tokens in both themes.
+
+The shared kit's screens (Mail, Tasks, Agenda, Projects, and the two sheets
+that hold the kit's content) wear the page's colours through work-kit's
+`LifeLook`, set once by `lifeHostLook()` beside `.lifeHostEnvironment()` in
+`ShellSplit`, outside both navigators so a mail thread hoisted onto the
+shell's stack wears it, and again on the kit's two sheets
+(LifeViewScreen, PersonScreen), since a presentation starts its own
+environment. `LifeLook.docket` (Work/Life/WorkLifeHost.swift) names each
+role: the page `Surface.background`, a row `Surface.card`, a sheet
+`Surface.popover`, the hairline `Edge.border`, late `Tint.destructive`,
+warning words `Tint.warning` (only where he is needed, a clash line), a
+switch on `Tint.switchOn`, a chosen row `Surface.muted`, the inks
+`Ink.foreground` and `Ink.muted`, the kit's one faint ink `Ink.muted` too
+(it carries facts as well as placeholders, so every fact reads 4.5:1), the
+accent `Tint.primary`, the shell's band `Surface.sidebar` and the press
+`Surface.muted`. The first `lifeHostLook()` also hands the same look to the
+ledger's own tokens (`LifeLook.use`). An unset look draws the kit's own
+colours, so LifeOS's own app does not change. The kit keeps its own type
+ladder; a mail's HTML, a designed mail's paper and the map keep theirs.
 
 The Live Activity and the share extension compile the kit's tokens, glyphs
 and icon catalog, and the Live Activity links `TempCodeClient` for its

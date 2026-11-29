@@ -17,14 +17,14 @@ struct PreambleRow: View {
             } label: {
                 HStack(spacing: 6) {
                     TranscriptGlyph(.chevronRight, side: TranscriptStyle.mark)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Ink.muted)
                         .rotationEffect(.degrees(open ? 90 : 0))
                     Text("Project rules")
                         .transcriptType(TranscriptType.line)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Ink.muted)
                     Text("\(stamp.words) \(stamp.words == 1 ? "word" : "words")")
                         .transcriptType(TranscriptType.line)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Ink.muted)
                         .monospacedDigit()
                 }
                 .frame(minHeight: 28)
@@ -36,7 +36,7 @@ struct PreambleRow: View {
             if open {
                 Text(stamp.text)
                     .transcriptType(TranscriptType.line)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Ink.muted)
                     .textSelection(.enabled)
                     .padding(.leading, 10)
                     .overlay(alignment: .leading) { Rectangle().fill(Edge.border).frame(width: 1 / scale) }

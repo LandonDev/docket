@@ -94,7 +94,11 @@
   title recipe as an item at the bar's leading edge, the bar's own title
   drawn clear by `BarTitle.apply()` from `Caret.accent()`; `tcTitle(_:menu:)`
   makes the whole title a menu's label with a muted chevron, in place of
-  `toolbarTitleMenu`), `tcList`, `tcRow`, `tcGround`, `tcGroup`,
+  `toolbarTitleMenu`; `tcTitle(_:leading: true)` keeps a sheet's title
+  leading when its middle holds a control), `tcList` (its sections
+  `Layout.sectionGap` apart, so every list opens at one height), `tcRow`
+  (`.plain`, `.ruled`, `.selected`, `.full`), `tcFooter`, `SectionNote`,
+  `tcGround`, `tcGroup`,
   `SectionHeader`, `GroupHeader`, `PageRow`, `tcField(focused:invalid:)`,
   `tcSwipe(_:)` (the neutral fill, or `.destructive`), `tcButton`,
   `TCButtonRow`, `tcChosen`, `tcToast`, `TCSegmented` (`.content` or
@@ -1192,7 +1196,7 @@ threads (a run by hand on the box).
   `seedSearchM4`, `seedM5` (scripts/lib/ios-work-seeds.ts).
 - Tasks, Agenda and Away by kind (M1c of "All of Work on the iPhone"). Tasks and Agenda
   are places of the Work tab (`WorkPlace.shipped`), drawn by Work/Life/LifePlaceScreen.swift
-  as LifeKitUI's own screen in the detail. Overdue task dates use Today’s warning ink.
+  as LifeKitUI's own screen in the detail. It wears the page's colours through `LifeLook.docket` (an overdue date in `Tint.destructive`, the kit's faint ink `Ink.muted`; docs/agents/work-kit.md).
   Mail, Tasks and Agenda take the wide detail (`ShellPaths.lifePlaces`). The client package's `LifeReach` (Work/Life/LifeReach.swift,
   LifeReachTests) decides where they read: the whole LifeOS session (`work.lifeos.jwt {}`)
   signed by the Work home when the phone knows it, else the first open host that holds a

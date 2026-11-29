@@ -47,16 +47,16 @@ contrast contract. What that does to each group of rows:
   caret and a selection take `accent` (`#0d63d3` light), a link `link`
   (`#0a55b8`). Undo is plain `foreground` words; Post and Send write
   `primaryInk` on `primary`.
+- **Rows 20 to 22**, in work-kit's LifeKitUI (a mail avatar's initials, the
+  mail sector menu, a task's open circle and its late date), are closed too:
+  the kit's screens and sheets take Docket's paint through `LifeLook.docket`
+  (docs/IOS-DESIGN.md "What stays"), its three inks Docket's with the faint
+  one taking `Ink.muted`, its late `Tint.destructive` and its accent the
+  neutral `primary`, so row 21's menu no longer draws a secondary of blue.
+  Not measured from shots.
 
 ## Left
 
-- **Rows 20 to 22**, in work-kit's LifeKitUI: a mail avatar's initials, the
-  mail sector menu, a task's open circle and its late date. The root's inks
-  and the neutral accent reach the kit's screens, so row 21's menu no longer
-  draws a secondary of blue. The avatar's `.secondary` on `.quaternary`, the
-  open circle's `.tertiary` and `Color.late` wait for `LifeLook`, the
-  kit's own look value (the plan's S6), which lands last with the work-kit
-  pin.
 - **Not measured again.** None of the new look's light shots has been read
   for contrast; the ratios above are the tokens', not the screens'.
 - One check in the work set failed that is not a colour: "Away went on and

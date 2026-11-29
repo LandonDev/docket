@@ -112,6 +112,7 @@ private struct PersonPageView: View {
                     LifeSheetView(presented.sheet)
                         .sheetPage(facing: presented.side, size: presented.sheet.size)
                         .lifeChrome(store: store, scene: scene)
+                        .lifeHostLook()
                         // A presentation starts its own styles: the root's three inks, neutral tint, spinner and switch again
                         // (`tcSheet` carries them for our own sheets; the kit's sheet keeps its own presentation, `sheetPage`).
                         .rootLook()

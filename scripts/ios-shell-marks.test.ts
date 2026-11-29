@@ -58,6 +58,12 @@ describe("a failure on the shell's lists", () => {
     expect(card).toMatch(/reason\(t, kind: \.waiting\) \{ CardSubline\(text: subline, host:/);
   });
 
+  it("puts an Inbox row's failing check under the title, never at the end of the source line", () => {
+    const inbox = read("Shell/InboxView.swift");
+    expect(inbox).toMatch(/if let failing \{ failure\(failing\) \}\s+InboxRowMeta\(entry: entry, weight: weight, status: failing == nil \? status : nil\)/);
+    expect(block(inbox, "private struct InboxRowMeta")).not.toMatch(/exclamationmarkCircle/);
+  });
+
   it("leads its words with the failure mark", () => {
     const words = block(read("Shell/ShellRows.swift"), "struct FailureWords");
     expect(words).toMatch(/Glyph\(\.exclamationmarkCircle, size: \.small\)\s+\.foregroundStyle\(Tint\.destructive\)/);

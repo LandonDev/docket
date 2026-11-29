@@ -56,8 +56,10 @@ struct LifeViewScreen: View {
                     screen
                         .foot()
                         // The kit screen's own title (Inbox, Waiting on, the month), at the bar's leading edge where
-                        // every title is drawn: the bar's own is clear (`TitleBar.leading`).
-                        .modifier(KitTitle(title: kitTitle(scene), beside: view == .tasks))
+                        // every title is drawn: the bar's own is clear (`TitleBar.leading`). Mail's mailbox and account
+                        // pickers hang under it with the chevron right after the words; the kit hangs none of its own.
+                        .modifier(KitTitle(title: kitTitle(scene), mailbox: view == .mail && !host.waitingOn, beside: view == .tasks))
+                        .environment(\.lifeHostTitles, true)
                         .lifeChrome(store: store, scene: scene)
                         // Mail's outcomes go to this capsule only while it is on screen (`MailPresses.say`).
                         .task(id: ObjectIdentifier(scene)) { await MailPresses.shared.footShown(scene) }
@@ -71,6 +73,7 @@ struct LifeViewScreen: View {
                 LifeSheetView(presented.sheet)
                     .sheetPage(facing: presented.side, size: presented.sheet.size)
                     .lifeChrome(store: store, scene: scene)
+                    .lifeHostLook()
                     // A presentation starts its own styles: the root's three inks, neutral tint, spinner and switch again
                     // (`tcSheet` carries them for our own sheets; the kit's sheet keeps its own presentation, `sheetPage`).
                     .rootLook()
@@ -164,14 +167,18 @@ struct LifeViewScreen: View {
     }
 }
 
-/// A kit screen's title at the bar's leading edge. `beside`: the kit puts a control in the bar's middle (Tasks' Today
-/// and All), so the title keeps the bar's item gap from it: the kit's title recipe with 8 pt after the words.
+/// A kit screen's title at the bar's leading edge: Mail's with the kit's `MailboxMenu` under it; beside a control the
+/// kit puts in the bar's middle (Tasks' Today and All), the kit's title recipe with the bar's 8 pt item gap after the
+/// words; the rest plain.
 private struct KitTitle: ViewModifier {
     let title: String
+    let mailbox: Bool
     let beside: Bool
 
     func body(content: Content) -> some View {
-        if beside {
+        if mailbox {
+            content.tcTitle(title) { MailboxMenu() }
+        } else if beside {
             content
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {

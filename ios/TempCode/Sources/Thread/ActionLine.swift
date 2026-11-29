@@ -38,7 +38,7 @@ struct ActionLine: View {
             .padding(.trailing, TranscriptMetrics.glyphGap - TranscriptMetrics.wordGap)
             if !verb.isEmpty {
                 Text(verb)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Ink.muted)
                     .lineLimit(1)
                     .fixedSize(horizontal: !object.isEmpty, vertical: false)
             }
@@ -56,7 +56,7 @@ struct ActionLine: View {
             }
             if let chevron {
                 TranscriptGlyph(.chevronRight, side: TranscriptStyle.mark)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Ink.muted)
                     .rotationEffect(.degrees(chevron ? 90 : 0))
                     .animation(Motion.base, value: chevron)
                     .padding(.leading, TranscriptMetrics.afterValue - TranscriptMetrics.wordGap)
@@ -82,7 +82,7 @@ struct StepCounts: View {
     var body: some View {
         if tally != nil || adds > 0 || dels > 0 || failed > 0 {
             HStack(spacing: TranscriptMetrics.wordGap) {
-                if let tally { Text(tally).foregroundStyle(.secondary) }
+                if let tally { Text(tally).foregroundStyle(Ink.muted) }
                 if adds > 0 { Text("+\(adds)").foregroundStyle(Tint.successText) }
                 if dels > 0 { Text("−\(dels)").foregroundStyle(Tint.destructiveText) }
                 if failed > 0 {
@@ -113,10 +113,10 @@ struct ActionGlyph: View {
         switch look {
         case .icon(let icon):
             TranscriptGlyph(icon)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Ink.muted)
         case .symbol(let name):
             TranscriptGlyph(Icon(named: name))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Ink.muted)
         case .running:
             Circle()
                 .fill(.secondary)

@@ -58,12 +58,15 @@ struct DigestScreen: View {
                 DigestSkeleton()
             }
             ForEach(sections) { section in
+                // The day's heading is the section's first row, as Archived's is: the list's first thing is the first
+                // heading itself, at the height every list opens on.
                 Section {
+                    SectionHeader(section.title)
+                        .listRowInsets(EdgeInsets())
+                        .tcRow()
                     ForEach(section.entries) { entry in
                         DigestRow(entry: entry, day: section.day, now: now)
                     }
-                } header: {
-                    SectionHeader(section.title)
                 }
             }
             if !screen.silent.isEmpty || !refused.isEmpty {
@@ -203,6 +206,10 @@ private struct DigestRow: View {
 private struct DigestSkeleton: View {
     var body: some View {
         Section {
+            Bones { SectionHeader(DigestSampleRow.day) }
+                .accessibilityHidden(true)
+                .listRowInsets(EdgeInsets())
+                .tcRow()
             Bones {
                 VStack(spacing: 0) {
                     ForEach(0..<4, id: \.self) { i in DigestSampleRow(title: DigestSampleRow.titles[i % 2]) }
@@ -212,9 +219,6 @@ private struct DigestSkeleton: View {
             // Hidden, as the placeholder was, until the kit's `Bones(label: nil)`.
             .accessibilityHidden(true)
             .tcRow()
-        } header: {
-            Bones { SectionHeader(DigestSampleRow.day) }
-                .accessibilityHidden(true)
         }
     }
 }

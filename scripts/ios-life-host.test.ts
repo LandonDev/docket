@@ -10,6 +10,7 @@ import { allIcons } from './lib/ios-icons'
  * the names the icon table draws, and stay names (`ItemChip.symbol` is read as a String by ComposerMentions).
  */
 const WORK = resolve(import.meta.dirname, '../ios/TempCode/Sources/Work')
+const SHELL_SPLIT = resolve(import.meta.dirname, '../ios/TempCode/Sources/Shell/ShellSplit.swift')
 const read = (path: string) => readFileSync(resolve(WORK, path), 'utf8')
 
 /** The lines from a kit sheet's `LifeSheetView` to the end of its modifiers. */
@@ -52,9 +53,12 @@ describe("Work's LifeOS screens", () => {
     expect(source).toContain('case .mail: host.waitingOn ? "Waiting on" : scene.mail.box.title')
     expect(source).toContain('case .agenda: AgendaCalendar.title(for: scene.agenda.day, now: Date(), calendar: .autoupdatingCurrent)')
     const ready = source.slice(source.indexOf('case .ready:'), source.indexOf('.lifeChrome(store: store, scene: scene)', source.indexOf('case .ready:')))
-    expect(ready).toContain('.modifier(KitTitle(title: kitTitle(scene), beside: view == .tasks))')
+    expect(ready).toContain('.modifier(KitTitle(title: kitTitle(scene), mailbox: view == .mail && !host.waitingOn, beside: view == .tasks))')
     // Beside the kit's Today and All, the title keeps the bar's item gap.
     expect(source).toContain('.padding(.trailing, KitTitleGap.beside)')
+    // The kit hangs no title menu of its own: Mail's pickers sit under this title.
+    expect(ready).toContain('.environment(\\.lifeHostTitles, true)')
+    expect(source).toContain('content.tcTitle(title) { MailboxMenu() }')
     // One title: none drawn over the kit's from outside it.
     expect(source).not.toContain('.navigationTitle(view.title)\n        .tcTitle(view.title)')
   })
@@ -97,6 +101,42 @@ describe("Work's LifeOS screens", () => {
 
   it("breaks a chat's fact at its comma at large sizes", () => {
     expect(read('Messages/ChatScreen.swift')).toContain('Text(large ? fact.replacingOccurrences(of: ", ", with: ",\\n") : fact)')
+  })
+
+  it.each(['Life/LifeViewScreen.swift', 'People/PersonScreen.swift'])('%s paints its kit sheet with the look', (path) => {
+    expect(kitSheet(read(path))).toContain('.lifeHostLook()')
+  })
+
+  it("sets the look beside the host's environment, outside both navigators", () => {
+    const split = readFileSync(SHELL_SPLIT, 'utf8')
+    expect(split).toContain('.lifeHostEnvironment()\n        .lifeHostLook()\n')
+    // After the split view's closing brace: the sidebar's and the detail's stacks both sit inside it.
+    expect(split.indexOf('.lifeHostLook()')).toBeGreaterThan(split.indexOf('} detail: {'))
+  })
+
+  it("gives every role of the kit's look a desktop token", () => {
+    const host = read('Life/WorkLifeHost.swift')
+    const look = host.slice(host.indexOf('static let docket = LifeLook('))
+    const roles = {
+      page: 'Surface.background',
+      row: 'Surface.card',
+      raised: 'Surface.popover',
+      hairline: 'Edge.border',
+      late: 'Tint.destructive',
+      warningText: 'Tint.warning',
+      switchOn: 'Tint.switchOn',
+      selection: 'Surface.muted',
+      foreground: 'Ink.foreground',
+      mutedInk: 'Ink.muted',
+      faintInk: 'Ink.muted',
+      accent: 'Tint.primary',
+      shell: 'Surface.sidebar',
+      pressed: 'Surface.muted',
+    }
+    for (const [role, token] of Object.entries(roles)) expect(look).toContain(`${role}: ${token}`)
+    // The ledger's own tokens take the same look, once, before the first kit screen draws.
+    expect(host).toContain('private static let docketInstalled: Void = LifeLook.use(docket)')
+    expect(host).toContain('LifeLook.installDocket()\n        return lifeLook(LifeLook.docket)')
   })
 
   it("draws an item chip's kinds with the desktop's chip glyphs, kept as names", () => {

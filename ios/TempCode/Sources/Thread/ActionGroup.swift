@@ -444,7 +444,7 @@ private struct StepBody: View {
             if let input = inputText {
                 Text(input)
                     .transcriptType(TranscriptType.rowCode)
-                    .foregroundStyle(command ? .primary : .secondary)
+                    .foregroundStyle(command ? Ink.foreground : Ink.muted)
                     .textSelection(.enabled)
                     .lineLimit(command ? nil : 12)
                     .fixedSize(horizontal: false, vertical: true)
@@ -495,7 +495,7 @@ private struct StepBody: View {
     private var noOutput: some View {
         Text("No output")
             .transcriptType(TranscriptType.line)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Ink.muted)
     }
 
     /// The row the host sent whole, once fetched, else what the fold has.

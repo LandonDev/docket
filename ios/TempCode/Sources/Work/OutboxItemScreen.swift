@@ -175,11 +175,8 @@ struct OutboxItemScreen: View {
                             .textStep(.stamp)
                             .fixedSize()
                     }
-                    // One name, in the title recipe: the list row's act (`OutboxModel.title`); the state line under it
-                    // says the past ("Posted 4:02 PM").
-                    Text(OutboxModel.title(item))
-                        .textStep(.screen)
-                        .fixedSize(horizontal: false, vertical: true)
+                    // The act's one name (`OutboxModel.title`) is the bar's title, after Back (`tcTitle` below); the
+                    // state line here says the past ("Posted 4:02 PM").
                     // A mail LifeOS still queues says its age as of this draw ("Queued in LifeOS for 3m"), with no clock
                     // of its own (docs/IOS-DESIGN.md "Clocks"): the host pushes its next word (sent, back in drafts,
                     // gone), which draws the line again.
@@ -285,6 +282,9 @@ struct OutboxItemScreen: View {
             }
         }
         .tcGround()
+        // The act names the page in the bar's leading slot, after Back, drawn once.
+        .navigationTitle(OutboxModel.title(item))
+        .tcTitle(OutboxModel.title(item))
         .tcBottomBar {
             // A press whose answer is out or lost offers nothing more until it is read back ("Checking…"); each bar is
             // drawn only for a key the host would let press it (KeyMay), only once this screen has read the item on
@@ -907,9 +907,6 @@ private struct KeptItemView: View {
                     }
                     Text(HeldTime.of(row.at)).textStep(.stamp).fixedSize()
                 }
-                Text(row.act)
-                    .textStep(.screen)
-                    .fixedSize(horizontal: false, vertical: true)
                 if let about = row.about {
                     Text(about)
                         .textStep(.title)
@@ -929,6 +926,9 @@ private struct KeptItemView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .tcGround()
+        // The act names the page in the bar, as the item's own page does once read.
+        .navigationTitle(row.act)
+        .tcTitle(row.act)
         .accessibilityIdentifier("outbox-item-kept")
     }
 }

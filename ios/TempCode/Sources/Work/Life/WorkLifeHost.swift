@@ -582,6 +582,50 @@ extension View {
     func lifeHostEnvironment() -> some View {
         modifier(LifeHostEnvironment())
     }
+
+    /// LifeKitUI's grounds and marks in the desktop's tokens (`LifeLook`): set beside `lifeHostEnvironment()`, outside
+    /// both navigators, so a mail thread hoisted onto the shell's stack wears it, and again inside the two sheets that
+    /// host the kit's content (a presentation starts its own environment).
+    func lifeHostLook() -> some View {
+        LifeLook.installDocket()
+        return lifeLook(LifeLook.docket)
+    }
+}
+
+extension LifeLook {
+    /// Docket's paint for the kit: the page and its rows on `background` and `card`, a sheet on `popover`, every
+    /// hairline `border`, late in `destructive` (an overdue stamp, "Not sent", an error), amber `warning` only for
+    /// the kit's words that say he is needed (a clash line), an on switch in `switch-on`, a chosen row on `muted`.
+    /// The ledger's own tokens take the same look (`LifeLook.use`): its three inks are ours, its tint our neutral
+    /// `primary` (the commit button, the filled tick, the unread dot: the app's accent asset is `primary` too, and the
+    /// ledger names no link), its band and sidebar ground our `sidebar`, its pressed wash and event block our `muted`.
+    /// The kit keeps LifeOS's type ladder.
+    static let docket = LifeLook(
+        page: Surface.background,
+        row: Surface.card,
+        raised: Surface.popover,
+        hairline: Edge.border,
+        late: Tint.destructive,
+        warningText: Tint.warning,
+        switchOn: Tint.switchOn,
+        selection: Surface.muted,
+        foreground: Ink.foreground,
+        mutedInk: Ink.muted,
+        // Ledger has one faint ink for placeholders and small facts alike (a waiting row's subject and age, a
+        // header's "to" and time), so muted wins: every fact in the kit reads 4.5:1.
+        faintInk: Ink.muted,
+        accent: Tint.primary,
+        shell: Surface.sidebar,
+        pressed: Surface.muted
+    )
+
+    /// Hands `docket` to the ledger's tokens once, before the first kit screen draws: the shell sets the look
+    /// (`lifeHostLook`) above every navigator, so its first body runs before any of LifeKitUI's.
+    static func installDocket() {
+        _ = docketInstalled
+    }
+
+    private static let docketInstalled: Void = LifeLook.use(docket)
 }
 
 private struct LifeHostEnvironment: ViewModifier {

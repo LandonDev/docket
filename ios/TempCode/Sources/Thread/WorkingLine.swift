@@ -140,7 +140,7 @@ private struct LineWords: Equatable {
         } else {
             Text(words)
                 .transcriptType(TranscriptType.line)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Ink.muted)
         }
     }
 }
@@ -256,9 +256,9 @@ struct WorkingText: View {
 
     private var base: Text {
         if let verb, let object {
-            return Text("\(Text(verb).foregroundStyle(.secondary)) \(Text(object).foregroundStyle(.primary))")
+            return Text("\(Text(verb).foregroundStyle(Ink.muted)) \(Text(object).foregroundStyle(.primary))")
         }
-        return Text(words).foregroundStyle(.secondary)
+        return Text(words).foregroundStyle(Ink.muted)
     }
 }
 
@@ -377,11 +377,11 @@ private struct WatchingLine: View {
                     .padding(.trailing, TranscriptMetrics.glyphGap)
                     .accessibilityHidden(true)
                 Text("\(Text("Watching").fontWeight(.medium)) \(Text(age == nil ? subject : "\(subject),"))")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Ink.muted)
                     .lineLimit(1)
                 if let age {
                     Text(age)
-                        .foregroundStyle(WatchWords.isStale(meta, nowMs: nowMs) ? AnyShapeStyle(Tint.warningText) : AnyShapeStyle(.secondary))
+                        .foregroundStyle(WatchWords.isStale(meta, nowMs: nowMs) ? AnyShapeStyle(Tint.warningText) : AnyShapeStyle(Ink.muted))
                         .numeric(age)
                         .padding(.leading, TranscriptMetrics.wordGap)
                         .layoutPriority(1)

@@ -100,8 +100,9 @@ runs the same guard on its own lock.
 
 ## Bumping the pin
 
-The pin is `e54d3cb26fa394572bd5acf4dc0af4146fe68aca` (v101: every wait through
-`Wait`, word samples for every wait with words). It keeps `WORK_KIT_API` at 3. The pin needs a signed Docket release.
+The pin is `ed074c5ae399e2d067b091f97ef4ce263b228d44` (v120: LifeOS's ledger look in LifeKitUI, and `LifeLook`
+with `HostPalette`, so the phone's kit screens wear Docket's colours). Its JavaScript is v101's unchanged: every
+change since e54d3cb is Swift. It keeps `WORK_KIT_API` at 3. The pin needs a signed Docket release.
 
 A bump changes five pin files in one commit: `package.json`, `bun.lock`,
 `ios/TempCode/project.yml`, the tracked `ios/TempCode/TempCode.xcodeproj/project.pbxproj`,
@@ -118,3 +119,18 @@ run `bun install` again; after the merge, `bun install --frozen-lockfile` in the
 main checkout. While iterating, rsync work-kit's `src` into a node_modules of
 your own (never the main checkout's link) as with aliax-core, then commit, bump
 and install for real.
+
+## The phone's paint for LifeKitUI
+
+LifeKitUI takes a host's paint through `LifeLook` (work-kit's `swift/Sources/LifeKitUI/Design/LifeLook.swift`):
+a role each for the page ground, the row ground, a sheet's raised ground, the hairline, late, warning text,
+switch-on and selection, each optional, an unset one drawing what the kit always drew (LifeOS sets none). The
+phone sets `LifeLook.docket` (Work/Life/WorkLifeHost.swift: `background`, `card`, `popover`, `border`,
+`destructive`, `warning`, `switch-on`, `muted`) through `lifeHostLook()` beside `lifeHostEnvironment()` in
+ShellSplit, outside both navigators so a hoisted mail thread wears it, and again on the two sheets that hold the
+kit's content. The first `lifeHostLook()` also hands the look to the ledger's own tokens once (`LifeLook.use`, work-kit's
+`HostPalette`): paper, card, shell, the three inks (the kit's one faint ink takes `Ink.muted`, since it carries facts as well as placeholders), the tint, hairline, ring, the washes, late, warning, switch-on
+and a sheet's body, so the ledger's screens wear Docket's colours wherever they name a token. Amber is only for the kit's words that say he is needed (a clash line); an overdue stamp is late and
+reads `destructive`. The phone draws each kit screen's title itself at the bar's leading edge and sets `lifeHostTitles`, so
+Mail hangs no title menu of its own and its `MailboxMenu` sits under the phone's title (LifeViewScreen `KitTitle`). The kit keeps LifeOS's type ladder; a mail's HTML, a designed mail's paper and the map keep their
+own colours. scripts/ios-life-host.test.ts holds the wiring.
