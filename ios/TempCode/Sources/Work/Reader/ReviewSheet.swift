@@ -104,8 +104,11 @@ struct ReviewSheet: View {
 
     private var bar: some View {
         HStack(spacing: 8) {
-            Button("Reject All") { Task { await decideAll(accept: false) } }
-                .tcButton(.floating(.plain))
+            // Quiet glass, its words destructive: it discards every pending edit.
+            Button { Task { await decideAll(accept: false) } } label: {
+                Text("Reject All").foregroundStyle(Tint.destructiveText)
+            }
+            .tcButton(.floating(.plain))
                 .accessibilityIdentifier("review-reject-all")
             Spacer(minLength: 0)
             if review.deciding { ProgressView() }

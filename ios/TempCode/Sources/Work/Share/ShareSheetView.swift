@@ -128,10 +128,23 @@ struct ShareSheetView: View {
             HStack(spacing: 12) {
                 PickMark(pick: pick)
                 VStack(alignment: .leading, spacing: 2) {
-                    TextField("Name", text: $model.name)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .accessibilityIdentifier("share-name")
+                    if model.phase == .picking {
+                        TextField("Name", text: $model.name)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .accessibilityIdentifier("share-name")
+                    } else {
+                        // Locked once saving starts: read-only words in muted, an explicit ink the list's disabled
+                        // dimming cannot halve, so the name reads beside the progress or the reason (4.5:1 and up).
+                        Text(model.name)
+                            .font(.body)
+                            .foregroundStyle(Ink.muted)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .accessibilityLabel("Name")
+                            .accessibilityValue(model.name)
+                            .accessibilityIdentifier("share-name")
+                    }
                     Text(FilesRules.size(Int64(pick.size))).textStep(.meta).monospacedDigit()
                 }
             }

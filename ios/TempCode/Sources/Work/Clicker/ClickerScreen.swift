@@ -172,10 +172,17 @@ struct ClickerScreen: View {
     private func controls(_ show: ClickerShow, nextHeight: CGFloat?) -> some View {
         VStack(spacing: ClickerMetrics.gap) {
             if let refusal = model.refusal {
-                Text(refusal)
-                    .textStep(.meta, tint: Tint.destructiveText)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityIdentifier("clicker-refusal")
+                // The failure mark, then the reason in the destructive text ink.
+                HStack(alignment: .firstTextBaseline, spacing: ButtonMetrics.glyphGap) {
+                    Glyph(.exclamationmarkCircle, size: .small)
+                        .foregroundStyle(Tint.destructive)
+                        .accessibilityHidden(true)
+                    Text(refusal)
+                        .textStep(.meta, tint: Tint.destructiveText)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("clicker-refusal")
             }
             countLine(show)
             Button { press(.previous) } label: {
