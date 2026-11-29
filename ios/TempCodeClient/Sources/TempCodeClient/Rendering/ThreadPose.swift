@@ -66,10 +66,36 @@ public enum ThreadPose {
     /// Size class first (Apple's rule: a 678 pt folded-landscape column is
     /// compact and never two-pane), then the bounds for the column the
     /// shell's sidebar leaves.
-    public static func mode(segments: Int, regularWidth: Bool, width: CGFloat) -> ThreadLayoutMode {
+    ///
+    /// In the desk (`frame`) the line is `Desk.twoPane`, the desktop's 680 at the iPad's type size: both sides
+    /// open leave the 13-inch a 736 pt thread and the pager; one side away gives two real panes.
+    public static func mode(segments: Int, regularWidth: Bool, width: CGFloat, frame: ShellFrame = .split) -> ThreadLayoutMode {
         if segments < 2 { return .single }
-        if regularWidth, width >= twoPaneMinWidth { return .twoPane }
+        if regularWidth, width >= twoPaneLine(frame: frame) { return .twoPane }
         return .pager
+    }
+
+    /// The body width two panes start at: `twoPaneMinWidth`, or the desk's own line.
+    public static func twoPaneLine(frame: ShellFrame) -> CGFloat {
+        frame.isDesk ? Desk.twoPane : twoPaneMinWidth
+    }
+
+    /// The columns of a pane beside the chat in the desk, the desktop's share: a diff or a file takes the body
+    /// less a `Desk.chatBeside` chat. The pane never goes under `minHero`; the chat gives way to keep it, down
+    /// to `minChat`; the hairline between them is counted. nil when the body cannot hold both floors, and the
+    /// diff pushes or the file pages as it does on the phone. The Duo's band is not asked: the desk has no fold.
+    public static func besideColumns(width: CGFloat, hairline: CGFloat) -> TwoPaneColumns? {
+        let chat = floor(min(Desk.chatBeside, width - hairline - minHero))
+        guard chat >= minChat else { return nil }
+        return TwoPaneColumns(hero: width - hairline - chat, gap: hairline, chat: chat)
+    }
+
+    /// Whether a diff may open beside the chat: the frame is the desk and the body, with the sidebar away
+    /// (opening it is a wide route, `ShellPaths.wide`), holds two panes. Asked of the window's own width less a
+    /// standing panel, never of the body's width now, so the answer cannot turn on the room it makes.
+    public static func besideFits(frame: ShellFrame, window: CGFloat, panelShown: Bool) -> Bool {
+        guard frame.isDesk else { return false }
+        return window - (panelShown ? Desk.panel : 0) >= Desk.twoPane
     }
 
     /// Whether the segment bar shows. Never in `.single` (nothing to pick)

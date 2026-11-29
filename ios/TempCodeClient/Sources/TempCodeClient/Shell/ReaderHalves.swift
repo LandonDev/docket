@@ -30,4 +30,13 @@ public enum ReaderHalves {
             with: CGRect(x: band.maxX, y: 0, width: trailing, height: size.height)
         )
     }
+
+    /// The desk's case, where there is no fold: a reader whose own width, before its paper's cap, is
+    /// `Desk.companion` stands what goes with the file in a trailing column the panel's width, the viewer
+    /// taking the rest less the hairline between them. nil anywhere else: the file keeps its one column and
+    /// its companion stays behind its button.
+    public static func companion(width: CGFloat, hairline: CGFloat, frame: ShellFrame) -> (thing: CGFloat, with: CGFloat)? {
+        guard frame.isDesk, width >= Desk.companion else { return nil }
+        return (width - hairline - Desk.panel, Desk.panel)
+    }
 }

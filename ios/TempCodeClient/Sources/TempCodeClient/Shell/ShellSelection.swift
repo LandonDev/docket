@@ -53,13 +53,23 @@ public extension ShellPaths {
     /// Mail, Tasks and Agenda (a job's or every job's), an open file (a document with its comments, a deck with its
     /// notes) whether a thread or Files opened it, and a thread with a file beside its chat (`hasItem`: the thread
     /// at the route has an open item).
-    static func wide(of route: Route?, hasItem: Bool = false) -> Bool {
+    ///
+    /// In the desk (`frame`) the window holds the list and the file or the mail side by side, so those keep the
+    /// sidebar as he left it. Two things stay wide there, because three things across need the room: a thread with
+    /// a file beside its chat, and a thread with a diff open beside it (`beside`, the thread's passing state).
+    static func wide(of route: Route?, hasItem: Bool = false, frame: ShellFrame = .split, beside: Bool = false) -> Bool {
+        if frame.isDesk {
+            switch route {
+            case .thread?, .project(_, .some, _)?: return hasItem || beside
+            default: return false
+            }
+        }
         switch route {
-        case .workView(_, _, let view)?: wideViews.contains(view)
-        case .place(let place, _)?: lifePlaces.contains(place)
-        case .file?, .filesFile?: true
-        case .thread?, .project(_, .some, _)?: hasItem
-        default: false
+        case .workView(_, _, let view)?: return wideViews.contains(view)
+        case .place(let place, _)?: return lifePlaces.contains(place)
+        case .file?, .filesFile?: return true
+        case .thread?, .project(_, .some, _)?: return hasItem
+        default: return false
         }
     }
 }

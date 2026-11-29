@@ -77,7 +77,11 @@ public enum ThreadSegment: String, CaseIterable, Identifiable, Sendable {
 
     /// A Work thread with an open item (milestone 47): a thread that is its transcript alone gains
     /// the item as its hero, Item and Chat; a thread with a hero of its own keeps it.
-    public static func segments(for kind: ThreadKind, hasItems: Bool) -> [ThreadSegment] {
+    ///
+    /// In the desk (`frame`) an orchestration thread is its log alone, as on the desktop: its agents stand in
+    /// the panel, so the Fleet page would say them twice. The split and the stack keep the pager's Fleet.
+    public static func segments(for kind: ThreadKind, hasItems: Bool, frame: ShellFrame = .split) -> [ThreadSegment] {
+        if frame.isDesk, kind == .orchestration { return [.log] }
         let plain = segments(for: kind)
         guard hasItems, plain == [.chat], kind != .subagent else { return plain }
         return [.item, .chat]
@@ -192,7 +196,8 @@ public struct ThreadPhase: Equatable, Sendable {
         switch kind {
         case .implementation: hasBoard ? .board : .chat
         case .planning, .projectPlan: planHasContent ? .plan : .chat
-        case .orchestration: hasAgents ? .fleet : .log
+        // The desk's orchestration thread has no Fleet page (its agents are the panel's).
+        case .orchestration: hasAgents && segments.contains(.fleet) ? .fleet : .log
         case .research: hasSources ? .sources : .chat
         case .master, .subagent, .chat, .other: segments.first ?? .chat
         }
