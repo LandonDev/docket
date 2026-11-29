@@ -20,6 +20,13 @@ final class LookTests: XCTestCase {
         sleep(2)
         keep(app, "look-controls")
 
+        // The caret: the field focused, then let go with Return so the keyboard leaves the rest in view.
+        app.textFields["look-field"].tap()
+        sleep(1)
+        keep(app, "look-caret")
+        app.typeText("\n")
+        sleep(1)
+
         menu.tap()
         sleep(1)
         keep(app, "look-menu")

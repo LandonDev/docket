@@ -26,8 +26,18 @@ struct LookGallery: View {
                         .navigationTitle("Look")
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar {
+                            // The system's bar buttons, each under its own tint: inherited, foreground, label, accent.
+                            ToolbarItem(placement: .topBarLeading) {
+                                Button("Inherited", systemImage: "gearshape") {}
+                            }
                             ToolbarItem(placement: .topBarTrailing) {
-                                Button("Settings", systemImage: "gearshape") {}
+                                Button("Foreground", systemImage: "star") {}.tint(Ink.foreground)
+                            }
+                            ToolbarItem(placement: .topBarTrailing) {
+                                Button("Label", systemImage: "bell") {}.tint(Color(.label))
+                            }
+                            ToolbarItem(placement: .topBarTrailing) {
+                                Button("Accent", systemImage: "flag") {}.tint(Tint.accent)
                             }
                         }
                 }
@@ -48,7 +58,7 @@ struct LookGallery: View {
                 Stepper("Count \(count)", value: $count)
                 DatePicker("Day", selection: $day, displayedComponents: .date)
                 Toggle("Switch", isOn: $on)
-                TextField("Field", text: $text).focused($focused)
+                TextField("Field", text: $text).focused($focused).accessibilityIdentifier("look-field")
                 Picker("Menu", selection: $choice) {
                     ForEach(["One", "Two", "Three"], id: \.self) { Text($0) }
                 }
@@ -100,18 +110,20 @@ struct LookGallery: View {
         } message: {
             Text("Its words and buttons under the neutral tint.")
         }
-        .onAppear { focused = true }
     }
 }
 
-/// `TC_TEST_LOOK_TINT=asset` tints the gallery with the AccentColor asset in
-/// place of the root's `Tint.primary`, to compare how the system's bars take each.
+/// `TC_TEST_LOOK_TINT` tints the gallery's tab bar and page in place of the
+/// root's `Tint.primary`, to compare how the system's bars take each:
+/// `asset` (the AccentColor asset), `foreground`, `label`, `accent`.
 private struct LookTintProbe: ViewModifier {
     func body(content: Content) -> some View {
-        if ProcessInfo.processInfo.environment["TC_TEST_LOOK_TINT"] == "asset" {
-            content.tint(Color.accentColor)
-        } else {
-            content
+        switch ProcessInfo.processInfo.environment["TC_TEST_LOOK_TINT"] {
+        case "asset": content.tint(Color.accentColor)
+        case "foreground": content.tint(Ink.foreground)
+        case "label": content.tint(Color(.label))
+        case "accent": content.tint(Tint.accent)
+        default: content
         }
     }
 }
