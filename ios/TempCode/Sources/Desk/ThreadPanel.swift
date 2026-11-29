@@ -107,7 +107,7 @@ struct ThreadPanel: View {
 
 /// The 44 pt head: one glyph button a listed section, the chosen one on the kit's selected fill, then the chosen
 /// section's name as text; Notes' own controls at the trailing end while Notes is shown. No second header follows.
-private struct PanelHead: View {
+struct PanelHead: View {
     let client: EnvironmentClient
     let rootSessionId: String
     let notes: NotesEditor?
@@ -156,7 +156,9 @@ struct PanelButton: View {
         let home = PanelHome.root(of: sessionId, client: client, registry: app.registry)
         let waiting = PanelFleetRead.waiting(of: home.session, client: PanelHome.client(home, fallback: client, registry: app.registry), registry: app.registry)
         let dot = PanelSections.needsYouDot(panelShown: shown, agentsWaiting: waiting)
-        DeskToggleGlyph(PanelGlyph.panel, on: shown, label: dot ? "Panel, an agent needs you" : "Panel", size: .large, dot: dot) {
+        // Pressed and named from what is on screen: with a docked guest in its place the panel is not shown, the button
+        // says Show Panel, and its press brings the panel back (`DeskSides.pressPanel`).
+        DeskToggleGlyph(PanelGlyph.panel, on: shown, label: PanelButtonWords.label(shown: shown, agentWaits: dot), size: .large, dot: dot) {
             desk?.pressPanel()
         }
         .accessibilityIdentifier("thread-panel")
@@ -182,6 +184,9 @@ struct PanelBeside<Thread: View>: View {
     let sessionId: String
     /// The screen's notes keeper, shared with its Notes sheet; nil: the panel keeps its own.
     var notes: PanelNotesKeeper? = nil
+    /// Beside: a diff pushed over its thread draws a panel of its own (its Changes, its file chosen) and makes its own
+    /// offer, never the root's sections, seed or pick (Desk/DiffBeside.swift `PushedChanges`); nil for every other screen.
+    var pushed: PushedChanges? = nil
     @ViewBuilder let thread: Thread
     @Environment(DeskState.self) private var desk: DeskState?
     @Environment(\.shellFrame) private var frame
@@ -203,9 +208,15 @@ struct PanelBeside<Thread: View>: View {
             thread
             Color.clear
                 .overlay(alignment: .leading) {
-                    if mounted, let found, let home {
-                        ThreadPanel(client: rootClient, rootSessionId: home.session, chosenAgent: chosenAgent, notes: keeper.editor(for: home, client: rootClient))
-                            .id(found.key)
+                    if mounted, pushed != nil || found != nil {
+                        Group {
+                            if let pushed {
+                                PushedChangesPanel(pushed: pushed)
+                            } else if let found, let home {
+                                ThreadPanel(client: rootClient, rootSessionId: home.session, chosenAgent: chosenAgent, notes: keeper.editor(for: home, client: rootClient))
+                                    .id(found.key)
+                            }
+                        }
                             .offset(x: slide.offset)
                             .opacity(slide.opacity)
                             // Leaving, it is drawn over the thread and takes no touch.
@@ -219,10 +230,15 @@ struct PanelBeside<Thread: View>: View {
         .background {
             // The root and the facts, in the desk alone: outside it nothing is read and nothing is offered.
             if frame.isDesk {
-                PanelHomeReader(client: client, sessionId: sessionId) { now in if found != now { found = now } }
-                if let found, let home {
-                    PanelWatch(client: rootClient, thread: home, seed: chosenAgent == nil ? nil : .agents)
-                        .id(found.key)
+                if pushed != nil {
+                    // A pushed diff's own offer: the root's visit, seed and pick are the thread's, left as they were.
+                    PushedPanelOffer()
+                } else {
+                    PanelHomeReader(client: client, sessionId: sessionId) { now in if found != now { found = now } }
+                    if let found, let home {
+                        PanelWatch(client: rootClient, thread: home, seed: chosenAgent == nil ? nil : .agents)
+                            .id(found.key)
+                    }
                 }
             }
         }

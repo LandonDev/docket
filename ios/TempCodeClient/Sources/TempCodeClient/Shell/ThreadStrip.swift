@@ -450,4 +450,14 @@ public enum ThreadStripRules {
     public static func showsRecent(split: Bool, shelf: Bool, archived: Bool) -> Bool {
         archived || (!split && shelf)
     }
+
+    /// Whether the strip holds its shelf row: split, while it has a chip; in the desk (`desk`, an iPad's) also while
+    /// `held`: the project had a shelf when last drawn (`StripShelfMemory`, read at first paint), or the row has shown
+    /// this visit. The shelf's roots arrive with the catch-up and move as a thread is seen or a turn ends, and nothing
+    /// says they have all arrived, so a row that followed them alone came late under the thread (council 5a); held, it
+    /// is there from first paint where it was before and never folds mid-visit, and a project with no shelf draws one
+    /// row.
+    public static func shelfRow(split: Bool, desk: Bool, shelf: Bool, held: Bool) -> Bool {
+        split && (shelf || (desk && held))
+    }
 }

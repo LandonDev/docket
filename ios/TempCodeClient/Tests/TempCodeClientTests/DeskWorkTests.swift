@@ -69,6 +69,23 @@ import Testing
         #expect(ReaderCompanionRule.verbs(verbs, frame: .desk, claim: notes) == verbs)
     }
 
+    @Test func `the reader is ready once its current viewer has drawn, never after a failure or a refusal`() {
+        #expect(ReaderCompanionRule.paintReady(drawn: true, failed: false, refused: false))
+        #expect(!ReaderCompanionRule.paintReady(drawn: false, failed: false, refused: false))
+        // Drawn, then failed: the page shows the failure, not the paint.
+        #expect(!ReaderCompanionRule.paintReady(drawn: true, failed: true, refused: false))
+        #expect(!ReaderCompanionRule.paintReady(drawn: true, failed: false, refused: true))
+    }
+
+    @Test func `a paper kind beside a chat reads at the document measure in the desk alone`() {
+        #expect(ReaderCompanionRule.paneCap(paper: true, frame: .desk) == 640)
+        // A sheet, a deck, a picture take the pane.
+        #expect(ReaderCompanionRule.paneCap(paper: false, frame: .desk) == nil)
+        // The Duo and the phone: the pane as it was.
+        #expect(ReaderCompanionRule.paneCap(paper: true, frame: .split) == nil)
+        #expect(ReaderCompanionRule.paneCap(paper: true, frame: .stack) == nil)
+    }
+
     @Test func `with no column and no cap the file's column is the whole width from the leading edge`() {
         // Off the desk, and the desk with no room: the old direct path, exactly.
         let whole = ReaderCompanionRule.fileColumn(width: 393, thing: nil, cap: nil)
@@ -208,16 +225,18 @@ import Testing
     }
 }
 
-/// One read of a thread's Results for the panel's offer, its list and the sheet (Desk/PanelResults.swift).
+/// One read of a thread's Results for the panel's offer and its list (Desk/PanelResults.swift), stamped by the
+/// revision and the host link's generation.
 @Suite struct ReadRevisionTests {
-    @Test func `the first ask reads, a second for the same revision joins it`() {
+    private typealias Stamp = ReadRevision.Stamp
+
+    @Test func `the first ask reads, a second for the same stamp joins it`() {
         var revision = ReadRevision()
-        do { let got = revision.ask(3); #expect(got) }
-        do { let got = revision.ask(3); #expect(!got) }
+        do { let got = revision.ask(Stamp(rev: 3, link: 1)); #expect(got) }
+        do { let got = revision.ask(Stamp(rev: 3, link: 1)); #expect(!got) }
         do { let got = revision.landed(ok: true); #expect(!got) }
-        #expect(revision.applied == 3)
-        // At that revision already: no read.
-        do { let got = revision.ask(3); #expect(!got) }
+        #expect(revision.applied == Stamp(rev: 3, link: 1))
+        do { let got = revision.ask(Stamp(rev: 3, link: 1)); #expect(!got) }
     }
 
     @Test func `a push while a read is out queues exactly one more`() {
@@ -225,32 +244,89 @@ import Testing
         do { let got = revision.ask(1); #expect(got) }
         do { let got = revision.ask(2); #expect(!got) }
         do { let got = revision.ask(3); #expect(!got) }
-        // The read for 1 lands: one more, for 3, the newest.
         do { let got = revision.landed(ok: true); #expect(got) }
-        #expect(revision.reading == 3)
+        #expect(revision.reading == Stamp(rev: 3))
         do { let got = revision.landed(ok: true); #expect(!got) }
-        #expect(revision.applied == 3)
+        #expect(revision.applied == Stamp(rev: 3))
     }
 
-    @Test func `a failed read applies nothing and the next ask reads again`() {
+    @Test func `the link coming up while an offline read fails reads again at the same revision`() {
+        // The review's case: the read of revision 0 went out before the link was up and fails; the link comes up
+        // (generation 1) while it is out. The failed read queues the new generation's read.
+        var revision = ReadRevision()
+        do { let got = revision.ask(Stamp(rev: 0, link: 0)); #expect(got) }
+        do { let got = revision.ask(Stamp(rev: 0, link: 1)); #expect(!got) }
+        do { let got = revision.landed(ok: false); #expect(got) }
+        #expect(revision.reading == Stamp(rev: 0, link: 1))
+        do { let got = revision.landed(ok: true); #expect(!got) }
+        #expect(revision.applied == Stamp(rev: 0, link: 1))
+    }
+
+    @Test func `a failure with nothing newer asked stops, and the next ask reads again`() {
         var revision = ReadRevision()
         do { let got = revision.ask(5); #expect(got) }
         do { let got = revision.landed(ok: false); #expect(!got) }
         #expect(revision.applied == nil)
         #expect(revision.reading == nil)
         do { let got = revision.ask(5); #expect(got) }
-        // A failure never loops on its own, even with a newer revision asked meanwhile.
-        do { let got = revision.ask(6); #expect(!got) }
-        do { let got = revision.landed(ok: false); #expect(!got) }
-        do { let got = revision.ask(6); #expect(got) }
     }
 
-    @Test func `an older revision never undoes a newer one`() {
+    @Test func `an older stamp never undoes a newer one, and a new generation outranks any revision`() {
         var revision = ReadRevision()
         do { let got = revision.ask(4); #expect(got) }
         do { let got = revision.landed(ok: true); #expect(!got) }
         do { let got = revision.ask(2); #expect(!got) }
-        #expect(revision.requested == 4)
+        #expect(revision.requested == Stamp(rev: 4))
+        #expect(Stamp(rev: 0, link: 2) > Stamp(rev: 9, link: 1))
+    }
+}
+
+/// Only a key's latest ask lands, and nothing is kept for a key with nothing in flight (FilesHost).
+@Suite struct LatestAskTests {
+    @Test func `an earlier ask answering late lands nothing`() {
+        var asks = LatestAsk<String>()
+        let launch = asks.next("job")
+        let reconnect = asks.next("job")
+        #expect(!asks.isLatest("job", launch))
+        #expect(asks.isLatest("job", reconnect))
+        let other = asks.next("other")
+        #expect(asks.isLatest("other", other))
+        #expect(asks.isLatest("job", reconnect))
+    }
+
+    @Test func `a finished ask keeps nothing, and the launch read landing after it still lands nothing`() {
+        var asks = LatestAsk<String>()
+        let launch = asks.next("job")
+        let reconnect = asks.next("job")
+        asks.finish("job", reconnect)
+        #expect(asks.count == 0)
+        // The launch read answers last: it was never the latest, and the finished one is gone.
+        #expect(!asks.isLatest("job", launch))
+        asks.finish("job", launch)
+        #expect(asks.count == 0)
+        // A new ask after both: a newer ticket than either, from the one serial.
+        let again = asks.next("job")
+        #expect(again > reconnect && asks.isLatest("job", again))
+    }
+
+    @Test func `a refused host clears every ask in flight`() {
+        var asks = LatestAsk<String>()
+        let a = asks.next("a")
+        _ = asks.next("b")
+        asks.clear()
+        #expect(asks.count == 0)
+        #expect(!asks.isLatest("a", a))
+    }
+}
+
+/// A page's ground in an iPad's shell is its drawing stack's column (Shell/ShellSplit.swift).
+@Suite struct DeskColumnGroundTests {
+    @Test func `the sidebar's ground only in the sidebar's stack beside content`() {
+        #expect(DeskColumnGround.sidebar(column: .sidebar, split: true))
+        // A sidebar route pushed on the detail's stack (the strip's archived list) is a detail page.
+        #expect(!DeskColumnGround.sidebar(column: .detail, split: true))
+        // Collapsed to a stack: every page is the page.
+        #expect(!DeskColumnGround.sidebar(column: .sidebar, split: false))
     }
 }
 

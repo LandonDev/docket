@@ -455,6 +455,10 @@ enum DeskColumnsProbe {
             return
         }
         let windowTop = window.safeAreaInsets.top
+        // The sidebar's span while it shows (read first: the detail's room is measured against it), and the panel's own
+        // measured bounds (its `panel.frame` note, written while it stands and gone when it leaves).
+        var sidebarSpan: ClosedRange<CGFloat>?
+        let panelSpan = LayoutProbe.noted("panel.frame").flatMap(Self.span(ofRect:))
         for (column, name) in [(UISplitViewController.Column.primary, "sidebar"), (.secondary, "detail")] {
             guard let navigation = navigation(of: split.viewController(for: column)), let view = navigation.view,
                   view.window != nil, !view.isHidden else {
@@ -469,21 +473,24 @@ enum DeskColumnsProbe {
                 clear(name)
                 continue
             }
+            // The room between the sides (`ProbeRules.room`): the detail's span less what the visible sidebar and the
+            // panel's measured bounds cover; the sidebar's own span is its room.
+            let span = frame.minX...max(frame.minX, frame.maxX)
+            let room = name == "detail" ? ProbeRules.room(column: span, sidebar: sidebarSpan, panel: panelSpan) : span
+            if name == "sidebar" { sidebarSpan = span }
             if name == "detail" {
                 LayoutProbe.note("tabs.band", points(max(0, frame.minY + view.safeAreaInsets.top - windowTop)))
-                // The detail's width is the room between the sides: the panel stands inside the detail column.
-                let panel: CGFloat = LayoutProbe.noted("panel.shown") == "1" ? Desk.panel : 0
-                LayoutProbe.note("detail.width", points(frame.width - panel))
+                LayoutProbe.note("detail.width", points(room.upperBound - room.lowerBound))
             } else {
                 LayoutProbe.note("sidebar.width", points(frame.width))
             }
             let bar = navigation.navigationBar.convert(navigation.navigationBar.bounds, to: window)
             LayoutProbe.note("bar.bottom.\(name)", points(bar.maxY))
-            if let top = navigation.topViewController?.view, let scroll = firstScroll(in: top, window: window) {
-                LayoutProbe.note("content.top.\(name)", points(firstContentTop(scroll, in: window)))
-                // Its parts, for a list that starts under a field or the bar's edge (the Search tab's first result):
-                // the line the list keeps (its top plus its whole adjusted inset) and its first row's own top.
+            if let top = navigation.topViewController?.view, let scroll = firstScroll(in: top, window: window, room: room) {
+                // Two values (pad_check.py --explain): the chrome clearance, judged against the bar or the lowest row of
+                // chrome, and the first drawn row, which says what was drawn. Then the list's whole adjusted line.
                 let visibleTop = scroll.convert(CGPoint(x: 0, y: scroll.bounds.minY), to: window).y
+                LayoutProbe.note("content.top.\(name)", points(ProbeRules.clearance(visibleTop: visibleTop, safeTop: scroll.safeAreaInsets.top)))
                 LayoutProbe.note("inset.top.\(name)", points(visibleTop + scroll.adjustedContentInset.top))
                 if let row = firstRowTop(scroll, in: window) { LayoutProbe.note("row.top.\(name)", points(row)) } else { LayoutProbe.clear("row.top.\(name)") }
             } else {
@@ -509,19 +516,15 @@ enum DeskColumnsProbe {
 
     private static func points(_ value: CGFloat) -> String { String(Int(value.rounded())) }
 
-    /// What a person sees as the column's first content, in the window. The line where content may start is the scroll
-    /// view's top plus the safe area it is given (a bar, and a band if one were left, are safe area; a list's own
-    /// content inset is not: a chat anchored at its foot keeps its rows low on purpose, and a transcript keeps a top
-    /// inset yet draws its first row high). The first row on screen, if higher, is where the eye meets content. Never
-    /// above the scroll view's own visible top: a row scrolled under the chrome starts where it shows.
-    private static func firstContentTop(_ scroll: UIScrollView, in window: UIWindow) -> CGFloat {
-        let visibleTop = scroll.convert(CGPoint(x: 0, y: scroll.bounds.minY), to: window).y
-        let line = visibleTop + scroll.safeAreaInsets.top
-        return max(visibleTop, min(firstRowTop(scroll, in: window) ?? line, line))
+    /// A frame note ("x,y,width,height") as its horizontal span.
+    private static func span(ofRect note: String) -> ClosedRange<CGFloat>? {
+        let parts = note.split(separator: ",").compactMap { Double($0) }
+        guard parts.count == 4, parts[2] > 0 else { return nil }
+        return CGFloat(parts[0])...CGFloat(parts[0] + parts[2])
     }
 
-    /// The top of the highest row on screen (a list's cell, a scroll view's content), in the window, unclamped; nil
-    /// with none.
+    /// The top of the highest drawn row, in the window, unclamped; nil with none: a list's highest visible cell, or a
+    /// plain scroll view's content origin (its content's own top: the hosting view inside spans more than the content).
     private static func firstRowTop(_ scroll: UIScrollView, in window: UIWindow) -> CGFloat? {
         let visibleTop = scroll.convert(CGPoint(x: 0, y: scroll.bounds.minY), to: window).y
         let rows: [UIView]
@@ -530,8 +533,7 @@ enum DeskColumnsProbe {
         } else if let table = scroll as? UITableView {
             rows = table.visibleCells
         } else {
-            // A scroll view's own content; its indicators are thin and off to the side.
-            rows = scroll.subviews.filter { $0.bounds.width > scroll.bounds.width / 2 }
+            return scroll.contentSize.height > 0 ? scroll.convert(CGPoint.zero, to: window).y : nil
         }
         let shown = rows.filter { !$0.isHidden && $0.alpha > 0 && $0.bounds.height > 0 }
             .map { $0.convert($0.bounds, to: window) }
@@ -562,16 +564,17 @@ enum DeskColumnsProbe {
     /// The first scroll view, breadth first, that holds rows up and down (`ProbeRules.holdsRows`: never a horizontal
     /// pager, however tall; the search goes on inside it), that is on screen in the window, and whose every ancestor
     /// up to the column's page is shown.
-    private static func firstScroll(in view: UIView, window: UIWindow) -> UIScrollView? {
+    private static func firstScroll(in view: UIView, window: UIWindow, room: ClosedRange<CGFloat>) -> UIScrollView? {
         var queue: [UIView] = [view]
         while !queue.isEmpty {
             let next = queue.removeFirst()
             // A hidden or clear view hides all it holds: nothing under it is searched.
             guard !next.isHidden, next.alpha > 0 else { continue }
             if let scroll = next as? UIScrollView,
-               ProbeRules.holdsRows(contentSize: scroll.contentSize, bounds: scroll.bounds.size, paging: scroll.isPagingEnabled),
-               scroll.convert(scroll.bounds, to: window).intersects(window.bounds) {
-                return scroll
+               ProbeRules.holdsRows(contentSize: scroll.contentSize, bounds: scroll.bounds.size, paging: scroll.isPagingEnabled) {
+                let frame = scroll.convert(scroll.bounds, to: window)
+                // In the room between the sides (never the panel's own list) and on screen.
+                if frame.intersects(window.bounds), ProbeRules.inRoom(minX: frame.minX, maxX: frame.maxX, room: room) { return scroll }
             }
             queue.append(contentsOf: next.subviews)
         }

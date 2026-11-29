@@ -177,8 +177,14 @@ public final class WorkHost: CaptureHost {
     /// drops puts Away's read back to waiting: what this host said before counts again only once the next connect's
     /// `away.get` answers (the council's round 4).
     public internal(set) var linked = false {
-        didSet { if oldValue, !linked { awayRead = .waiting } }
+        didSet {
+            if oldValue, !linked { awayRead = .waiting }
+            if !oldValue, linked { linkUps &+= 1 }
+        }
     }
+    /// How many times this host's link has come up: a read made before it came up is of another generation
+    /// (`ReadRevision.Stamp`).
+    public private(set) var linkUps = 0
 
     /// This key, as the host judges its presses (KeyMay.swift).
     public var key: KeyMay {

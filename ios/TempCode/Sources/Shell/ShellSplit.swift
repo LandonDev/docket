@@ -47,8 +47,10 @@ struct ShellSplit<Sidebar: View, Placeholder: View, Destination: View>: View {
                 // where the system's toggle stood (`SidebarButtonItem`): his press is its action, never guessed from
                 // the binding's timing (`ShellNavigator.pressSidebar`).
                 sidebar()
+                    // iPad: the root names its column too, so a page its screens push themselves inherits the marker.
+                    .deskColumnGround(.sidebar, split: pose.isSplit)
                     .modifier(SidebarButtonItem(navigator: navigator, column: .sidebar))
-                    .navigationDestination(for: Route.self) { destination($0).modifier(SidebarButtonItem(navigator: navigator, column: .sidebar)) }
+                    .navigationDestination(for: Route.self) { destination($0).deskColumnGround(.sidebar, split: pose.isSplit).modifier(SidebarButtonItem(navigator: navigator, column: .sidebar)) }
             }
             // Every page of the column, a screen's own pushes among them, finds its column here (`sidebarButtonPage`).
             .environment(\.sidebarButtonColumn, SidebarButtonColumn(navigator: navigator, column: .sidebar))
@@ -74,8 +76,9 @@ struct ShellSplit<Sidebar: View, Placeholder: View, Destination: View>: View {
                 // A new root is a new screen; the same root through a fold is the same one, and a
                 // project's shell is one screen whichever thread it shows.
                 .id(ShellPaths.identity(of: navigator.detailRoot))
+                .deskColumnGround(.detail, split: pose.isSplit)
                 .modifier(SidebarButtonItem(navigator: navigator, column: .detail))
-                .navigationDestination(for: Route.self) { destination($0).modifier(SidebarButtonItem(navigator: navigator, column: .detail)) }
+                .navigationDestination(for: Route.self) { destination($0).deskColumnGround(.detail, split: pose.isSplit).modifier(SidebarButtonItem(navigator: navigator, column: .detail)) }
                 // At the stack's root, not on Hosts: a push made while Hosts itself was still
                 // arriving (the proof's hook) found no destination and drew the warning glyph.
                 .navigationDestination(for: HostDetailRoute.self) {
@@ -265,16 +268,35 @@ struct SidebarButtonColumn {
 
 extension EnvironmentValues {
     @Entry var sidebarButtonColumn: SidebarButtonColumn? = nil
+    /// iPad only: the shell column whose stack drew this page, set by that stack's destination (`deskColumnGround`)
+    /// and inherited by the pages a screen pushes itself; nil outside the shell's stacks (a sheet keeps nil-or-popover).
+    @Entry var shellPageColumn: SidebarButtonPlace.Column? = nil
 }
 
 /// The shell's sidebar button on a page a screen pushes itself, in the column it is pushed in; nothing outside a split's
 /// column (a sheet, a stack of its own).
 private struct SidebarButtonPage: ViewModifier {
     @Environment(\.sidebarButtonColumn) private var column
+    /// The tab's navigator, set over the whole split (RootView): on an iPad's desk a page a screen pushes itself (an
+    /// agent's detail) drew no button, the stack's column not reaching it (council 5a), so the desk asks the rule
+    /// with this one (`SidebarButtonPlace.pageColumn`). Read on an iPad alone.
+    @Environment(ShellNavigator.self) private var navigator: ShellNavigator?
+    /// The column the shell's stack that drew this page named (`deskColumnGround`): the fallback's explicit marker.
+    @Environment(\.shellPageColumn) private var marked
+    @Environment(\.columnGround) private var ground
 
     func body(content: Content) -> some View {
         if let column {
             content.modifier(SidebarButtonItem(navigator: column.navigator, column: column.column))
+                #if DEBUG
+                .padOnly { $0.onAppear { LayoutProbe.note("sidebar.page", "named.\(column.column.rawValue)") } }
+                #endif
+        } else if DeskDevice.pad, let navigator, let marked, ground != .popover,
+                  let found = SidebarButtonPlace.pageColumn(named: marked, inShell: true, frame: navigator.frame) {
+            content.modifier(SidebarButtonItem(navigator: navigator, column: found))
+                #if DEBUG
+                .onAppear { LayoutProbe.note("sidebar.page", "desk") }
+                #endif
         } else {
             content
         }
@@ -338,5 +360,24 @@ struct DetailPlaceholder: View {
     var body: some View {
         // It centres itself and has no scroll content: no measure (the pad set's empty shot expects none).
         EmptyState(title, icon: Icon(named: symbol))
+    }
+}
+
+extension View {
+    /// Work piece, iPad only: a page pushed onto a column's stack names the column that shows it, by the stack whose
+    /// destination drew it (never the route's ordinary column: the strip's archived list is pushed on the detail's
+    /// stack). Its ground (`DeskColumnGround.of`): the sidebar's beside content in the sidebar's stack, the page in
+    /// the detail's. And its marker (`\.shellPageColumn`), which a page the screen pushes itself inherits from it, so
+    /// the sidebar button's fallback knows the column for certain. A stack's own environment does not reach its pushed
+    /// pages (council 5a), so a page pushed into the desk's sidebar wore the page's ground, and the kit draws a chosen
+    /// row's step only on the sidebar's (IOS-DESIGN "Grounds"). Off the iPad (`DeskDevice.pad`) nothing is installed.
+    @ViewBuilder
+    fileprivate func deskColumnGround(_ column: SidebarButtonPlace.Column, split: Bool) -> some View {
+        if DeskDevice.pad {
+            environment(\.columnGround, DeskColumnGround.sidebar(column: column, split: split) ? .sidebar : .page)
+                .environment(\.shellPageColumn, column)
+        } else {
+            self
+        }
     }
 }

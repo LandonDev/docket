@@ -317,3 +317,24 @@ public enum NotesHandoff {
         return sameClient ? .keep : .retarget
     }
 }
+
+/// A line the panel's narrow rows draw at an accessibility size, given a break after each slash of a path: the
+/// Needs-you row's `rm -rf ios/TempCodeClient/.build` broke inside a name ("TempCodeClient/.buil" / "d") with no
+/// space to break at (council 5a). The break is U+200B, a zero-width space, for the drawn words alone; what
+/// VoiceOver reads keeps the line as it was.
+public enum PathBreaks {
+    public static let mark: Character = "\u{200B}"
+
+    /// `text` with a break after every slash that runs into a name (never between two slashes, never before a space).
+    public static func atSlashes(_ text: String) -> String {
+        var out = ""
+        out.reserveCapacity(text.count)
+        var previous: Character?
+        for character in text {
+            if previous == "/", character != "/", !character.isWhitespace { out.append(mark) }
+            out.append(character)
+            previous = character
+        }
+        return out
+    }
+}

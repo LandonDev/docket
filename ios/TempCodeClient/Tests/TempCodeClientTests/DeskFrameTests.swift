@@ -176,6 +176,9 @@ import Testing
         #expect(sides.pressSidebar() == .guest(true))
         #expect(sides.shown.sidebar)
         #expect(!sides.list)
+        // The Panel button brings the panel back in the guest's place; a second press shuts it.
+        sides.pressPanel()
+        #expect(sides.shown == .init(sidebar: false, sidebarOver: false, panel: true, detail: 712))
         sides.pressPanel()
         #expect(sides.shown == .init(sidebar: false, sidebarOver: false, panel: false, detail: 1032))
     }
@@ -199,11 +202,16 @@ import Testing
         #expect(sides.shown == .init(sidebar: true, sidebarOver: false, panel: false, detail: 712))
         sides.picked()
         #expect(sides.shown == .init(sidebar: false, sidebarOver: false, panel: true, detail: 712))
-        // The Panel button shuts the panel a docked guest stands in for, and the list is his own again.
+        // The Panel button answers what is on screen: with the guest docked the panel is hidden, so a press brings
+        // it back in the guest's place; his toggle stays on and the guest goes. It never turns a hidden panel off.
         #expect(sides.pressSidebar() == .guest(true))
         sides.pressPanel()
-        #expect(!sides.panel)
+        #expect(sides.panel)
         #expect(!sides.guest)
+        #expect(sides.shown == .init(sidebar: false, sidebarOver: false, panel: true, detail: 712))
+        // Pressed again, with the panel standing, it shuts, and the list has its place back.
+        sides.pressPanel()
+        #expect(!sides.panel)
         #expect(sides.shown == .init(sidebar: true, sidebarOver: false, panel: false, detail: 712))
     }
 

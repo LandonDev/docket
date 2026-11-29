@@ -49,36 +49,87 @@ public struct KeptModels<Model: AnyObject> {
     }
 }
 
-/// One read of a revisioned list for every place that shows it (the panel's Results offer, its list, the sheet): the
-/// revision asked for and the one the rows on screen were read at. A second ask for a revision already being read
-/// joins that read; a push while a read is out queues one more, run when the first lands, so rows read before the
-/// push never stand for it. A failed read applies nothing, and the next ask reads again.
+/// One read of a revisioned list for every place that shows it (the panel's Results offer, its list): the stamp
+/// asked for and the one the rows on screen were read at. A stamp is the list's revision and the link's generation
+/// (how many times the host's link has come up), so a link coming up is a new stamp even at the same revision. A
+/// second ask for a stamp already being read joins that read; an ask for a newer stamp while a read is out queues one
+/// more, run when the first lands, whether the first read failed or not, so a read made before the link came up never
+/// stands for the link that did. A failed read applies nothing; with nothing newer asked, the next ask reads again.
 public struct ReadRevision: Equatable, Sendable {
-    /// The newest revision asked for.
-    public private(set) var requested: Int?
-    /// The revision the rows shown were read at.
-    public private(set) var applied: Int?
-    /// The revision the read out now asked for; nil with none out.
-    public private(set) var reading: Int?
+    /// A list's revision and the host link's generation.
+    public struct Stamp: Comparable, Hashable, Sendable {
+        public var rev: Int
+        public var link: Int
+
+        public init(rev: Int, link: Int = 0) {
+            self.rev = rev
+            self.link = link
+        }
+
+        public static func < (a: Stamp, b: Stamp) -> Bool { (a.link, a.rev) < (b.link, b.rev) }
+    }
+
+    /// The newest stamp asked for.
+    public private(set) var requested: Stamp?
+    /// The stamp the rows shown were read at.
+    public private(set) var applied: Stamp?
+    /// The stamp the read out now asked for; nil with none out.
+    public private(set) var reading: Stamp?
 
     public init() {}
 
-    /// Asks for `rev`: true when a read must start now; false when one is out (it runs again on landing if `rev` is
-    /// newer) or the rows are already at it.
-    public mutating func ask(_ rev: Int) -> Bool {
-        requested = max(requested ?? rev, rev)
+    /// Asks for `stamp`: true when a read must start now; false when one is out (a newer stamp runs again when it
+    /// lands) or the rows are already at it.
+    public mutating func ask(_ stamp: Stamp) -> Bool {
+        requested = max(requested ?? stamp, stamp)
         guard reading == nil, applied != requested else { return false }
         reading = requested
         return true
     }
 
-    /// The read out landed (`ok`) or failed: true when another must start now, for a revision asked since it began.
+    /// Asks for a revision alone, the link's generation 0.
+    public mutating func ask(_ rev: Int) -> Bool { ask(Stamp(rev: rev)) }
+
+    /// The read out landed (`ok`) or failed: true when another must start now, for a newer stamp asked since it began.
     public mutating func landed(ok: Bool) -> Bool {
         guard let read = reading else { return false }
         reading = nil
         if ok { applied = read }
-        guard ok, let wanted = requested, wanted != read else { return false }
+        guard let wanted = requested, wanted > read else { return false }
         reading = wanted
         return true
     }
+}
+
+/// Only a key's latest ask may land: each ask takes a ticket from one serial that only grows, and a key's ticket is
+/// kept only while its request can still publish (`finish` drops it), so a read made before the link came up that
+/// answers late never lands over the one made after, and nothing is kept for a key with nothing in flight.
+public struct LatestAsk<Key: Hashable & Sendable>: Sendable {
+    private var serial = 0
+    private var tickets: [Key: Int] = [:]
+
+    public init() {}
+
+    /// A new ask for `key`: its ticket.
+    public mutating func next(_ key: Key) -> Int {
+        serial &+= 1
+        tickets[key] = serial
+        return serial
+    }
+
+    /// Whether `ticket` is still the latest ask for `key`: only then does its answer land.
+    public func isLatest(_ key: Key, _ ticket: Int) -> Bool {
+        tickets[key] == ticket
+    }
+
+    /// The ask with `ticket` is over (landed, failed or cancelled): its key keeps nothing if it was the latest.
+    public mutating func finish(_ key: Key, _ ticket: Int) {
+        if tickets[key] == ticket { tickets[key] = nil }
+    }
+
+    /// The key was refused (a revoked host): nothing in flight lands.
+    public mutating func clear() { tickets = [:] }
+
+    /// The keys with an ask in flight.
+    public var count: Int { tickets.count }
 }

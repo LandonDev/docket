@@ -105,10 +105,15 @@ public final class FilesHost {
 
     /// Moves when the host refuses the key (`revoked`): a read that left before answers into nothing.
     @ObservationIgnored private var generation = 0
+    /// Each job's places and far computers read in flight: only the latest ask's answer lands.
+    @ObservationIgnored private var placesAsks = LatestAsk<String>()
+    @ObservationIgnored private var farAsks = LatestAsk<String>()
 
     /// The host refused the key: every place, listing and far desktop read of it goes.
     func revoked() {
         generation += 1
+        placesAsks.clear()
+        farAsks.clear()
         places = [:]
         placesFailed = [:]
         listings = [:]
@@ -132,11 +137,15 @@ public final class FilesHost {
     // MARK: - reads
 
     /// The workspace's places. A read that fails while places are shown keeps them and its reason
-    /// (`placesFailed`), until a read answers.
+    /// (`placesFailed`), until a read answers. A read whose task was cancelled lands nothing (its asker reads again).
     public func loadPlaces(_ workspaceId: String) async {
         let asked = generation
+        // Only the latest ask for a job's places lands: a read made before the link came up that answers late (its
+        // failure) never lands over the read made after.
+        let ticket = placesAsks.next(workspaceId)
+        defer { placesAsks.finish(workspaceId, ticket) }
         let read = await WorkRead.of { try await self.wire.request(Methods.WorkFilesPlaces.self, .init(workspaceId: workspaceId)).places }
-        guard asked == generation else { return }
+        guard !Task.isCancelled, asked == generation, placesAsks.isLatest(workspaceId, ticket) else { return }
         placesFailed[workspaceId] = places[workspaceId]?.value == nil ? nil : read.failure
         if read.failure != nil, places[workspaceId]?.value != nil { return }
         places[workspaceId] = read
@@ -460,9 +469,12 @@ public final class FilesHost {
     // MARK: - a computer reached through the workspace's host
 
     /// The computers the workspace may use other than its own host, each asked through it for its places
-    /// (`work.files.across`): one that does not answer keeps its name and the host's words.
+    /// (`work.files.across`): one that does not answer keeps its name and the host's words. Only the latest ask
+    /// lands, and none whose task was cancelled.
     public func loadFar(_ workspaceId: String) async {
         let asked = generation
+        let ticket = farAsks.next(workspaceId)
+        defer { farAsks.finish(workspaceId, ticket) }
         let read = await WorkRead.of { () -> [FarDesktop] in
             let ids = try await self.wire.request(Methods.WorkWorkspaceGet.self, .init(workspaceId: workspaceId)).mayUseDesktop.filter { $0 != self.environmentId }
             var found: [FarDesktop] = []
@@ -476,7 +488,7 @@ public final class FilesHost {
             }
             return found
         }
-        guard asked == generation else { return }
+        guard !Task.isCancelled, asked == generation, farAsks.isLatest(workspaceId, ticket) else { return }
         if case .failed = read, far[workspaceId]?.value != nil { return }
         far[workspaceId] = read
     }

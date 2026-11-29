@@ -363,6 +363,26 @@ import Testing
 
     // MARK: - the proof's note
 
+    @Test func `the note is terminal once decided: diff, file, pushed or none; pending only while undecided`() {
+        // The launch hook still waiting: pending, whatever stands.
+        #expect(BesideRules.note(frame: .desk, hookWaiting: true, paneOpen: false, paneDrawn: false, hero: nil, mode: .single) == "pending")
+        // The hook opened the diff as a push (no room): pushed.
+        #expect(BesideRules.note(frame: .desk, pushed: true, paneOpen: false, paneDrawn: false, hero: nil, mode: .single) == "pushed")
+        // The hook gave up, or nothing asked: none.
+        #expect(BesideRules.note(frame: .desk, hookWaiting: false, paneOpen: false, paneDrawn: false, hero: nil, mode: .single) == "none")
+        // A file the size pages (no room for two panes): none.
+        #expect(BesideRules.note(frame: .desk, paneOpen: false, paneDrawn: false, hero: .item, mode: .pager) == "none")
+        // Drawn beats waiting.
+        #expect(BesideRules.note(frame: .desk, hookWaiting: true, paneOpen: true, paneDrawn: true, hero: nil, mode: .single) == "diff")
+    }
+
+    @Test func `the size decides pane or push: the upright 13-inch with its panel pushes, landscape stands`() {
+        // 1,032 less a standing 320 pt panel is 712, under the 800 pt floor: the diff is the push, noted pushed.
+        #expect(BesideRules.open(frame: .desk, window: 1032, panelShown: true) == .push)
+        #expect(BesideRules.open(frame: .desk, window: 1376, panelShown: true) == .beside)
+        #expect(BesideRules.open(frame: .desk, window: 1032, panelShown: false) == .beside)
+    }
+
     @Test func `a diff open but not yet drawn is noted pending, never diff`() {
         #expect(BesideRules.note(frame: .desk, paneOpen: true, paneDrawn: false, hero: nil, mode: .single) == "pending")
         #expect(BesideRules.note(frame: .desk, paneOpen: true, paneDrawn: false, hero: .item, mode: .twoPane) == "pending")
@@ -392,18 +412,165 @@ import Testing
         }
     }
 
+    @Test func `the launch hook's clock counts only time its target is on screen`() {
+        var clock = BesideRules.HookClock()
+        #expect(clock.remaining(at: 0) == nil)
+        clock.shown(true, at: 100)
+        #expect(clock.remaining(at: 100) == 30)
+        // Hidden at 20 s of showing, back 15 s later: the 15 s hidden do not count.
+        clock.shown(false, at: 120)
+        #expect(clock.remaining(at: 135) == nil)
+        #expect(!clock.expired(at: 135))
+        clock.shown(true, at: 135)
+        #expect(clock.elapsed(at: 135) == 20)
+        #expect(clock.remaining(at: 140) == 5)
+        #expect(!clock.expired(at: 145))
+        #expect(clock.expired(at: 145.1))
+        // Shown again while shown changes nothing.
+        clock.shown(true, at: 140)
+        #expect(clock.elapsed(at: 140) == 25)
+    }
+
+    @Test func `only the screen the launch opened, at the front of the selected tab, is the hook's target`() {
+        func target(_ performs: Bool = true, _ focused: Bool = true, _ onScreen: Bool = true, _ pushed: Bool = false, _ route: String? = "box:t1",
+                    launch: String? = "box:t1") -> Bool {
+            BesideRules.isLaunchTarget(performsLaunchAction: performs, tabFocused: focused, onScreen: onScreen, pushedOver: pushed, routeThread: route,
+                                       launchThread: launch, thread: "box:t1")
+        }
+        // Another thread opened later in the selected tab meets the rest of the test but was not the launch's.
+        #expect(!target(launch: "box:t9"))
+        #expect(!target(launch: nil))
+        #expect(target())
+        #expect(!target(false))
+        #expect(!target(true, false))
+        #expect(!target(true, true, false))
+        #expect(!target(true, true, true, true))
+        #expect(!target(true, true, true, false, "box:t2"))
+        #expect(!target(true, true, true, false, nil))
+    }
+
+    // MARK: - the sides under a pushed diff
+
+    @Test func `a pushed diff keeps the upright desk's sides: the panel stands, the list stays away`() {
+        // The thread stands upright with its panel: one side at a time, the panel resting, the list away.
+        let thread = DeskSides(list: true, panel: true, offered: true, guest: false, width: 1032)
+        #expect(thread.shown.panel)
+        #expect(!thread.shown.sidebar)
+        #expect(thread.shown.detail == 712)
+        // The diff pushed over it offers the thread's panel: the same sides, the same 712 pt column.
+        let pushed = DeskSides(list: true, panel: true, offered: BesideRules.pushedDiffOffersPanel(frame: .desk), guest: false, width: 1032)
+        #expect(pushed.shown == thread.shown)
+        // What it did before: a page that offered no panel brought the list back and dropped the panel.
+        let before = DeskSides(list: true, panel: true, offered: false, guest: false, width: 1032)
+        #expect(before.shown.sidebar)
+        #expect(!before.shown.panel)
+        #expect(before.shown.detail != thread.shown.detail || before.shown.sidebar != thread.shown.sidebar)
+    }
+
+    @Test func `in landscape a pushed diff keeps both sides as the thread had them`() {
+        let thread = DeskSides(list: true, panel: true, offered: true, guest: false, width: 1376)
+        let pushed = DeskSides(list: true, panel: true, offered: BesideRules.pushedDiffOffersPanel(frame: .desk), guest: false, width: 1376)
+        #expect(pushed.shown == thread.shown)
+        #expect(!BesideRules.pushedDiffOffersPanel(frame: .split))
+    }
+
+    @Test func `the pushed diff's file is its Changes row in the panel's spelling`() {
+        #expect(BesideRules.chosenFile(path: "/repo/src/a.swift", root: "/repo") == "src/a.swift")
+        #expect(BesideRules.chosenFile(path: "./src/a.swift", root: "/repo") == "src/a.swift")
+        #expect(BesideRules.chosenFile(path: "src//a.swift", root: nil) == "src/a.swift")
+        let files = ThreadChanges.files([ThreadChanges.Edit(path: "/repo/src/a.swift", additions: 2, deletions: 1, seq: 4)], root: "/repo")
+        #expect(files.first?.path == BesideRules.chosenFile(path: "src/a.swift", root: "/repo"))
+    }
+
+    // MARK: - the pushed diff's own panel
+
+    @Test func `the pushed diff's Changes keeps its file even when the source lists none`() {
+        let active = ThreadChanges.File(path: "src/b.swift", additions: 3, deletions: 1, seq: 9)
+        #expect(BesideRules.pushedFiles([], active: active) == [active])
+        let a = ThreadChanges.File(path: "src/a.swift", additions: 1, deletions: 0, seq: 2)
+        let c = ThreadChanges.File(path: "src/c.swift", additions: 1, deletions: 0, seq: 5)
+        #expect(BesideRules.pushedFiles([a, c], active: active).map(\.path) == ["src/a.swift", "src/b.swift", "src/c.swift"])
+        // Already listed: the list as the source has it, never twice.
+        let listed = ThreadChanges.File(path: "src/b.swift", additions: 5, deletions: 2, seq: 11)
+        #expect(BesideRules.pushedFiles([a, listed], active: active) == [a, listed])
+    }
+
+    @Test func `a pick in the pushed diff's panel replaces the push at every width and keeps a same-file model`() throws {
+        final class Model {}
+        var slot = BesideSlot<String, Model>()
+        slot.tap("a.ts", answer: .push, make: Model.init)
+        let first = try #require(slot.pushed?.model)
+        // Another file: replaced in the push, never moved to a pane, whatever the window now holds.
+        slot.replacePush("b.ts", make: Model.init)
+        #expect(slot.pane == nil)
+        #expect(slot.pushed?.diff == "b.ts")
+        #expect(slot.pushed?.model !== first)
+        // The same file again: its model stays.
+        let second = try #require(slot.pushed?.model)
+        slot.replacePush("b.ts", make: Model.init)
+        #expect(slot.pushed?.model === second)
+    }
+
+    @Test func `a pane moving from one navigator to another tells both, each once`() {
+        final class Nav {}
+        let a = Nav(), b = Nav()
+        #expect(BesideRules.navigatorsToTell(leaving: ObjectIdentifier(a), joining: ObjectIdentifier(b)) == [ObjectIdentifier(a), ObjectIdentifier(b)])
+        #expect(BesideRules.navigatorsToTell(leaving: ObjectIdentifier(a), joining: ObjectIdentifier(a)) == [ObjectIdentifier(a)])
+        #expect(BesideRules.navigatorsToTell(leaving: nil, joining: ObjectIdentifier(b)) == [ObjectIdentifier(b)])
+        #expect(BesideRules.navigatorsToTell(leaving: ObjectIdentifier(a), joining: nil) == [ObjectIdentifier(a)])
+    }
+
+    // MARK: - the item a launch asks for
+
+    @Test func `the asked item is picked by kind, then by title, and waited for when absent`() {
+        let items = [("doc", "Spring LAN floor plan"), ("pdf", "Sign-up sheet"), ("pdf", "Seating")]
+        func pick(_ want: String?) -> String? {
+            BesideRules.pickItem(items, want: want, kind: { $0.0 }, title: { $0.1 })?.1
+        }
+        #expect(pick("pdf") == "Sign-up sheet")
+        #expect(pick("floor") == "Spring LAN floor plan")
+        #expect(pick(nil) == "Spring LAN floor plan")
+        #expect(pick("") == "Spring LAN floor plan")
+        // No kind of that name: a title that holds it.
+        #expect(pick("sheet") == "Sign-up sheet")
+        // Asked and not there yet: nothing, never another item.
+        #expect(pick("deck") == nil)
+        #expect(BesideRules.pickItem([("doc", "A")], want: "pdf", kind: { $0.0 }, title: { $0.1 }) == nil)
+    }
+
+
     // MARK: - the ledger
 
-    @Test func `the ledger answers per navigator and per thread, and forgets a pane taken back`() {
+    private final class Thing {}
+
+    @Test func `two screens of one thread in one navigator: one leaving never takes back the other's pane`() {
+        let navigator = Thing(), visible = Thing(), hidden = Thing()
+        let owner = ObjectIdentifier(navigator)
         var ledger = BesideRules.Ledger()
-        ledger.set(true, owner: 1, environmentId: "box", sessionId: "t1")
-        #expect(ledger.isOpen(owner: 1, environmentId: "box", sessionId: "t1"))
+        // The visible screen opens its pane; a second screen of the same thread (restored at launch) says it has none.
+        ledger.set(true, owner: owner, environmentId: "box", sessionId: "t1", holder: ObjectIdentifier(visible))
+        ledger.set(false, owner: owner, environmentId: "box", sessionId: "t1", holder: ObjectIdentifier(hidden))
+        #expect(ledger.isOpen(owner: owner, environmentId: "box", sessionId: "t1"))
+        // Both open, then one leaves: still open; the last leaves: closed.
+        ledger.set(true, owner: owner, environmentId: "box", sessionId: "t1", holder: ObjectIdentifier(hidden))
+        ledger.set(false, owner: owner, environmentId: "box", sessionId: "t1", holder: ObjectIdentifier(visible))
+        #expect(ledger.isOpen(owner: owner, environmentId: "box", sessionId: "t1"))
+        ledger.set(false, owner: owner, environmentId: "box", sessionId: "t1", holder: ObjectIdentifier(hidden))
+        #expect(!ledger.isOpen(owner: owner, environmentId: "box", sessionId: "t1"))
+        #expect(ledger == BesideRules.Ledger())
+    }
+
+    @Test func `the ledger answers per navigator and per thread, and forgets a pane taken back`() {
+        let navigator = Thing(), other = Thing(), screen = Thing()
+        var ledger = BesideRules.Ledger()
+        ledger.set(true, owner: ObjectIdentifier(navigator), environmentId: "box", sessionId: "t1", holder: ObjectIdentifier(screen))
+        #expect(ledger.isOpen(owner: ObjectIdentifier(navigator), environmentId: "box", sessionId: "t1"))
         // Another tab's navigator, another host, another thread: not open.
-        #expect(!ledger.isOpen(owner: 2, environmentId: "box", sessionId: "t1"))
-        #expect(!ledger.isOpen(owner: 1, environmentId: "mac", sessionId: "t1"))
-        #expect(!ledger.isOpen(owner: 1, environmentId: "box", sessionId: "t2"))
-        ledger.set(false, owner: 1, environmentId: "box", sessionId: "t1")
-        #expect(!ledger.isOpen(owner: 1, environmentId: "box", sessionId: "t1"))
+        #expect(!ledger.isOpen(owner: ObjectIdentifier(other), environmentId: "box", sessionId: "t1"))
+        #expect(!ledger.isOpen(owner: ObjectIdentifier(navigator), environmentId: "mac", sessionId: "t1"))
+        #expect(!ledger.isOpen(owner: ObjectIdentifier(navigator), environmentId: "box", sessionId: "t2"))
+        ledger.set(false, owner: ObjectIdentifier(navigator), environmentId: "box", sessionId: "t1", holder: ObjectIdentifier(screen))
+        #expect(!ledger.isOpen(owner: ObjectIdentifier(navigator), environmentId: "box", sessionId: "t1"))
         #expect(ledger == BesideRules.Ledger())
     }
 }

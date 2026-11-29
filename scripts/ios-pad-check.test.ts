@@ -287,7 +287,7 @@ describe('scripts/lib/ios-pad-set.sh', { timeout: 60_000 }, () => {
       'orchestration', 'beside-diff-chat', 'beside-diff-board', 'beside-file', 'files-document', 'mail', 'conversation', 'settings',
       'pull-request', 'held-item', 'agent-detail', 'search', 'empty', 'inbox', 'inbox-faults']) expect(names).toContain(want)
     expect(rows.some((r) => r.looks.includes('a11y'))).toBe(true)
-    const hookKeys = new Set(['TC_TEST_PANEL', 'TC_TEST_BESIDE', 'TC_TEST_WINDOW', 'TC_SIDEBAR', 'TC_ITEM', 'TC_WORK_VIEW', 'TC_FILES', 'TC_LIFE_FIXTURES', 'TC_PAD_INBOX'])
+    const hookKeys = new Set(['TC_TEST_PANEL', 'TC_TEST_BESIDE', 'TC_TEST_WINDOW', 'TC_SIDEBAR', 'TC_ITEM', 'TC_WORK_VIEW', 'TC_FILES', 'TC_LIFE_FIXTURES', 'TC_PAD_INBOX', 'TC_PAD_WAIT'])
     const expectKeys: Record<string, RegExp> = {
       panel: /^(shown|shut|absent)$/, section: /^(agents|results|changes|notes)$/, sidebar: /^(shown|hidden|guest)$/,
       measure: /^(chat|page|document|mail|column)$/, beside: /^(diff|file)$/, reader: /^1$/, frame: /^(stack|split|desk)$/, framed: /^\d+x\d+$/
@@ -306,6 +306,8 @@ describe('scripts/lib/ios-pad-set.sh', { timeout: 60_000 }, () => {
       if (hooks.TC_TEST_BESIDE) expect(hooks.TC_TEST_BESIDE).toMatch(/^(diff|file)$/)
       if (hooks.TC_SIDEBAR) expect(hooks.TC_SIDEBAR).toMatch(/^(shown|hidden|guest)$/)
       if (hooks.TC_PAD_INBOX) expect(hooks.TC_PAD_INBOX).toMatch(/^(healthy|faults)$/)
+      // A row's wait on a note the app writes: <note>:<value>.
+      if (hooks.TC_PAD_WAIT) expect(hooks.TC_PAD_WAIT).toMatch(/^[a-z.]+:[a-z0-9]+$/)
       expect(Boolean(hooks.TC_TEST_WINDOW), r.name).toBe(framed)
       if (framed) {
         expect(hooks.TC_TEST_WINDOW).toMatch(/^\d+x\d+$/)
@@ -363,11 +365,402 @@ describe('scripts/lib/ios-pad-set.sh', { timeout: 60_000 }, () => {
   })
 
   it('pad_verdict holds every shot the set names: none taken is a failure for each, written beside the shots', () => {
-    const r = sourced('pad_resolve && mkdir -p "$OUT/shots/minip/layout" && pad_verdict; echo "rc=$?"', { TC_PAD: 'minip' })
+    const r = sourced('pad_resolve && mkdir -p "$OUT/shots/11l/layout" && pad_verdict; echo "rc=$?"', { TC_PAD: '11l' })
     expect(r.out).toContain('PAD FAIL panel-agents-light report: none want a layout report (the set names this shot)')
     expect(r.out).toContain('PAD FAIL cycle-turn-2 report: none')
     expect(r.out).toContain('rc=1')
-    expect(readFileSync(join(r.outDir, 'shots', 'minip', 'pad-check.txt'), 'utf8')).toContain('pad minip: 0 PASS, 53 FAIL')
+    expect(readFileSync(join(r.outDir, 'shots', '11l', 'pad-check.txt'), 'utf8')).toMatch(/pad 11l: 0 PASS, \d+ FAIL/)
+  })
+
+  describe('TC_PAD_ROWS', () => {
+    const rows = (env: Record<string, string> = {}) => sourced('pad_resolve && pad_shot_names', { TC_PAD: '13l', ...env }).out.trim().split('\n')
+
+    it('unset, empty or blank runs the whole set and both cycles', () => {
+      const whole = rows()
+      expect(whole.length).toBeGreaterThan(50)
+      expect(rows({ TC_PAD_ROWS: '' })).toEqual(whole)
+      expect(rows({ TC_PAD_ROWS: '  ' })).toEqual(whole)
+      const r = sourced('pad_resolve && pad_picked cycle-turn && pad_picked cycle-panel && pad_picked search && echo all; pad_expect_file "$OUT.tsv"; wc -l < "$OUT.tsv"', { TC_PAD: '13l', TC_PAD_ROWS: '' })
+      expect(r.out.trim().split('\n')).toEqual(['all', String(whole.length + 6)])
+    })
+
+    it('two names shoot those two rows in each of their looks, and no cycle', () => {
+      expect(rows({ TC_PAD_ROWS: 'orchestration  search' })).toEqual(['orchestration-light', 'orchestration-dark', 'orchestration-a11y', 'search-light', 'search-dark'])
+      const r = sourced(`
+        look() { :; }; textsize() { :; }
+        shoot() { echo "shoot $1"; echo '{}' > "$(xcrun simctl get_app_container a b data)/Documents/layout-report.json"; }
+        pad_resolve && pad_shots shoot look textsize
+        pad_picked cycle-turn || echo no-turn; pad_picked cycle-panel || echo no-panel
+        pad_expect_file "$OUT.tsv"; cut -f1 "$OUT.tsv"`, { TC_PAD: '13p', TC_PAD_ROWS: 'search empty' })
+      expect(r.status).toBe(0)
+      expect(r.out.trim().split('\n')).toEqual([
+        'shoot search-light', 'shoot search-dark', 'shoot empty-light', 'shoot empty-dark', 'no-turn', 'no-panel',
+        'search-light', 'search-dark', 'empty-light', 'empty-dark'
+      ])
+    })
+
+    it('a cycle named alone runs that cycle and shoots no row; its stops are the only ones judged', () => {
+      expect(rows({ TC_PAD_ROWS: 'cycle-panel' })).toEqual([''])
+      const r = sourced('pad_resolve && pad_picked cycle-panel && ! pad_picked cycle-turn && echo only-panel; pad_expect_file "$OUT.tsv"; cut -f1 "$OUT.tsv"', { TC_PAD: '13l', TC_PAD_ROWS: 'cycle-panel' })
+      expect(r.out.trim().split('\n')).toEqual(['only-panel', 'cycle-panel-1', 'cycle-panel-2', 'cycle-panel-3'])
+      const both = sourced('pad_resolve && pad_expect_file "$OUT.tsv"; cut -f1 "$OUT.tsv"', { TC_PAD: '13l', TC_PAD_ROWS: 'cycle-turn mail' }).out.trim().split('\n')
+      expect(both).toEqual(['mail-light', 'mail-dark', 'cycle-turn-1', 'cycle-turn-2', 'cycle-turn-3'])
+    })
+
+    it('an unknown name is refused before any launch: one line, exit 2, no simulator asked', () => {
+      const r = sourced('pad_resolve', { TC_PAD: '13l', TC_PAD_ROWS: 'search panel-agnets mail nope' })
+      expect(r.status).toBe(2)
+      expect(r.out).toBe('')
+      expect(r.err.split('\n')).toHaveLength(1)
+      expect(r.err).toContain('unknown TC_PAD_ROWS name(s): panel-agnets nope')
+      expect(r.calls).toBe('')
+      // Without TC_PAD there is no pad axis to name rows of.
+      expect(sourced('pad_resolve && echo fine', { TC_PAD_ROWS: 'nope' }).out.trim()).toBe('fine')
+    })
+
+    it('a selection that expands to no shot and no cycle at this size is refused before any launch', () => {
+      // framed-1120 needs a window of 1,120 and the 13-inch upright is 1,032 wide.
+      const r = sourced('pad_resolve', { TC_PAD: '13p', TC_PAD_ROWS: 'framed-1120' })
+      expect(r.status).toBe(2)
+      expect(r.err.split('\n')).toHaveLength(1)
+      expect(r.err).toContain('TC_PAD_ROWS framed-1120 names no shot and no cycle at TC_PAD=13p')
+      expect(r.calls).toBe('')
+      // With one row it can shoot, or a cycle, the selection stands; on the landscape the framed row fits.
+      expect(sourced('pad_resolve && pad_shot_names', { TC_PAD: '13p', TC_PAD_ROWS: 'framed-1120 search' }).out.trim().split('\n')).toEqual(['search-light', 'search-dark'])
+      expect(sourced('pad_resolve && pad_shot_names', { TC_PAD: '13p', TC_PAD_ROWS: 'framed-1120 cycle-turn' }).status).toBe(0)
+      expect(sourced('pad_resolve && pad_shot_names', { TC_PAD: '13l', TC_PAD_ROWS: 'framed-1120' }).out.trim()).toBe('framed-1120-light')
+    })
+
+    it('the verdict fails only the rows the run named', () => {
+      const r = sourced('pad_resolve && mkdir -p "$OUT/shots/13l/layout" && pad_verdict; echo "rc=$?"', { TC_PAD: '13l', TC_PAD_ROWS: 'search cycle-turn' })
+      expect(r.out).toContain('PAD FAIL search-light report: none')
+      expect(r.out).toContain('PAD FAIL cycle-turn-3 report: none')
+      expect(r.out).not.toContain('mail-light')
+      expect(r.out).not.toContain('cycle-panel')
+      expect(r.out).toContain('pad 13l: 0 PASS, 5 FAIL')
+      expect(r.out).toContain('rc=1')
+    })
+
+    it('the proof runs a cycle only when it is named', () => {
+      const proof = readFileSync(resolve(scripts, 'ios-sim-proof.sh'), 'utf8')
+      expect(proof).toContain('if pad_cycle_runs cycle-turn; then pad_turn_cycle launch_app snap control || failed=1; fi')
+      expect(proof).toContain('if pad_cycle_runs cycle-panel; then pad_panel_cycle launch_app snap control pad_press || failed=1; fi')
+    })
+  })
+
+  describe('a row that waits on a note of the app', () => {
+    // The proof's own launch and snap, as fakes: each launch writes the report the attempt's script says, and logs itself.
+    const body = (attempts: string, want = '', hooks = '', launchRc = '0') => `
+      docs="$(xcrun simctl get_app_container a b data)/Documents"
+      n=0
+      IFS='|' read -ra A <<< '${attempts}'
+      launch() { n=$((n + 1)); echo "launch $n $*"; [ -f "$docs/layout-report.json" ] && echo "STALE report at launch $n"
+        i=$((n - 1)); [ "$i" -lt "\${#A[@]}" ] || i=$((\${#A[@]} - 1))
+        printf '{"notes":{%s}}' "\${A[$i]}" > "$docs/layout-report.json"; return ${launchRc}; }
+      snap() { echo "snap $1"; }
+      echo '{"notes":{"old":"report"}}' > "$docs/layout-report.json"
+      ${hooks}
+      pad_resolve && pad_launch_wait launch snap "$1" thread "Why" chat "" ; rc=$?
+      echo "rc=$rc"`
+    const run = (script: string, env: Record<string, string> = {}) => sourced(script.replace('"$1"', 'row-light'), { TC_PAD: '13l', ...env })
+
+    it('parses <note>:<value> with both parts non-empty, and holds every row of the set to it', () => {
+      const ok = sourced('pad_wait_parse "reader.ready:1" && echo "$PAD_WAIT_NOTE|$PAD_WAIT_VALUES"; pad_wait_parse "beside:diff file pushed" && echo "$PAD_WAIT_NOTE|$PAD_WAIT_VALUES"')
+      expect(ok.out.trim().split('\n')).toEqual(['reader.ready|1', 'beside|diff file pushed'])
+      for (const bad of ['reader.ready', ':1', 'reader.ready:', 'reader.ready:  ', 'reader ready:1', '']) {
+        expect(sourced(`pad_wait_parse '${bad}' && echo parsed`).out, bad).toBe('')
+      }
+      for (const row of setRows()) {
+        const spec = row.hooks.split(';').find((kv) => kv.startsWith('TC_PAD_WAIT='))
+        if (spec) expect(sourced(`pad_wait_parse '${spec.slice('TC_PAD_WAIT='.length)}' && echo ok`).out.trim(), row.name).toBe('ok')
+        // A beside row has its wait without writing one: the terminal values.
+        if (row.hooks.includes('TC_TEST_BESIDE=')) expect(sourced('pad_resolve && TC_TEST_BESIDE=diff pad_waits_for', { TC_PAD: '13l' }).out.trim()).toBe('beside diff file pushed none')
+      }
+    })
+
+    it('a malformed TC_PAD_WAIT fails the row before any launch', () => {
+      const r = run(body('', '', 'export TC_PAD_WAIT=reader.ready'), {})
+      expect(r.out).toContain('rc=2')
+      expect(r.out).not.toContain('launch 1')
+      expect(r.err).toContain("TC_PAD_WAIT 'reader.ready' is not <note>:<value>")
+    })
+
+    it('a wait that comes at once is one launch, a pass, one shot; the last process is stopped and the old report cleared first', () => {
+      const r = run(body('"beside":"file","item.ready":"1"', '', 'export TC_TEST_BESIDE=file'))
+      expect(r.out).toContain('launch 1 thread Why chat')
+      expect(r.out).not.toContain('launch 2')
+      expect(r.out).not.toContain('STALE')
+      expect(r.out).toContain('snap row-light')
+      expect(r.out).toContain('rc=0')
+      expect(r.calls).toContain(`simctl terminate PAD-13-UDID dev.landon.tempcode.ios`)
+    })
+
+    it('pushed and none are terminal answers for a beside row; pending never is', () => {
+      expect(run(body('"beside":"pushed"', '', 'export TC_TEST_BESIDE=diff')).out).toContain('rc=0')
+      expect(run(body('"beside":"none","item.ready":"1"', '', 'export TC_TEST_BESIDE=file')).out).toContain('rc=0')
+      const r = run(body('"beside":"pending"', '', 'export TC_TEST_BESIDE=diff'))
+      expect(r.out).toContain('launch 2')
+      expect(r.out).toContain('rc=1')
+    })
+
+    it('a wait that fails twice fails the row, and the final screenshot is still taken as evidence', () => {
+      const r = run(body('"reader.ready":"0"', '', 'export TC_PAD_WAIT=reader.ready:1'))
+      expect(r.out.match(/^launch \d/gm)).toHaveLength(2)
+      expect(r.out).toContain('snap row-light')
+      expect(r.out).toContain('rc=1')
+      expect(r.err).toContain('the notes did not come: reader.ready')
+      expect(r.err).toContain('13l/row-light: FAILED: never read reader.ready (launched twice)')
+    })
+
+    it('a launch that fails is a failed attempt: twice, the row fails and its shot is kept', () => {
+      const r = run(body('"reader.ready":"1"', '', 'export TC_PAD_WAIT=reader.ready:1', '1'))
+      expect(r.out.match(/^launch \d/gm)).toHaveLength(2)
+      expect(r.out).toContain('snap row-light')
+      expect(r.out).toContain('rc=1')
+      expect(r.err).toContain('the launch failed')
+    })
+
+    it('a second attempt that lands passes; each attempt resets the row\'s panel preferences and stops the old process', () => {
+      const r = run(body('"reader.ready":"0"|"reader.ready":"1"', '', 'export TC_PAD_WAIT=reader.ready:1'))
+      expect(r.out.match(/^launch \d/gm)).toHaveLength(2)
+      expect(r.out).toContain('rc=0')
+      expect(r.out).not.toContain('STALE')
+      expect(r.calls.match(/defaults delete dev.landon.tempcode.ios desk.panel.shown/g)).toHaveLength(2)
+      expect(r.calls.match(/simctl terminate/g)).toHaveLength(2)
+    })
+
+    it('a wait for a layout this size cannot hold is not made: the panel waits only in the desk', () => {
+      const wait = (size: string) => sourced('pad_resolve && TC_PAD_WAIT=panel.section:results pad_waits_for; echo "rc=$?"', { TC_PAD: size })
+      expect(wait('13l').out.trim().split('\n')).toEqual(['panel.section results', 'rc=0'])
+      expect(wait('13p').out).toContain('panel.section results')
+      for (const small of ['11p', 'minip']) expect(wait(small).out.trim(), small).toBe('rc=0')
+      // The reader releases its notes outside the desk: its readiness waits in the desk alone.
+      expect(sourced('pad_resolve && TC_PAD_WAIT=reader.ready:1 pad_waits_for', { TC_PAD: 'minip' }).out.trim()).toBe('')
+      expect(sourced('pad_resolve && TC_PAD_WAIT=reader.ready:1 pad_waits_for', { TC_PAD: '13p' }).out.trim()).toBe('reader.ready 1')
+      // pad_launch_wait says so with its own status, 3, and shoots nothing itself.
+      const r = sourced('pad_resolve; launch() { echo launched; }; snap() { echo snapped; }; TC_PAD_WAIT=panel.section:results pad_launch_wait launch snap n r t s o; echo "rc=$?"', { TC_PAD: '11p' })
+      expect(r.out.trim()).toBe('rc=3')
+    })
+
+    it('the proof\'s pad_shot is the lib\'s wait, and an unknown TC_PAD_MAIL is refused', () => {
+      const proof = readFileSync(resolve(scripts, 'ios-sim-proof.sh'), 'utf8')
+      expect(proof).toContain('pad_launch_wait launch_app snap "$@" || rc=$?')
+      expect(proof).not.toMatch(/^pad_wait_note\(\)/m)
+      const r = sourced('pad_resolve', { TC_PAD: '13l', TC_PAD_MAIL: 'soon' })
+      expect(r.status).toBe(2)
+      expect(r.err).toBe('ios-sim-proof: unknown TC_PAD_MAIL soon (legacy hosted)')
+      expect(sourced('pad_resolve && echo ok', { TC_PAD: '13l', TC_PAD_MAIL: 'hosted' }).out.trim()).toBe('ok')
+    })
+  })
+
+  describe('a size under 1,000 pt is a split: no desk, so no desk-only rows, expectations or waits', () => {
+    const names = (size: string, env: Record<string, string> = {}) => sourced('pad_resolve && pad_shot_names', { TC_PAD: size, ...env }).out.trim().split('\n')
+    const expectOf = (size: string) => {
+      const lines = sourced('pad_resolve && pad_expect_file "$OUT.tsv" && cat "$OUT.tsv"', { TC_PAD: size }).out.trim().split('\n')
+      return Object.fromEntries(lines.map((l) => { const i = l.indexOf('\t'); return [l.slice(0, i), l.slice(i + 1)] })) as Record<string, string>
+    }
+
+    it.each(['11p', 'minip'])('%s: no beside row, no cycle, no panel or reader expectation; the split\'s own rows are still shot and judged', (size) => {
+      const shot = names(size)
+      expect(shot.some((n) => n.startsWith('beside-'))).toBe(false)
+      for (const kept of ['panel-agents-light', 'orchestration-a11y', 'files-document-dark', 'mail-light', 'settings-light', 'search-dark', 'empty-light']) expect(shot, kept).toContain(kept)
+      const want = expectOf(size)
+      expect(Object.keys(want).some((k) => k.startsWith('beside-') || k.startsWith('cycle-'))).toBe(false)
+      // Each kept row loses only what the desk meets: the panel, its section, the guest, the reader; measures stay.
+      expect(want['panel-agents-light']).toBe('measure=chat')
+      expect(want['panel-shut-dark']).toBe('measure=chat')
+      expect(want['panel-guest-light']).toBe('')
+      expect(want['orchestration-light']).toBe('')
+      expect(want['files-document-light']).toBe('')
+      expect(want['settings-light']).toBe('measure=page')
+      expect(want['mail-dark']).toBe('measure=mail')
+      expect(Object.keys(want)).toHaveLength(shot.length)
+    })
+
+    it('the set prints one line naming what it skipped, and nothing at a size with a desk', () => {
+      const line = sourced('pad_resolve && pad_skipped_line', { TC_PAD: '11p' })
+      expect(line.out.trim().split('\n')).toHaveLength(1)
+      expect(line.out).toContain('11p is a split (834 pt, under 1000)')
+      expect(line.out).toContain('skipped rows: beside-diff-chat beside-diff-board beside-file beside-file-shut; cycles: cycle-turn cycle-panel;')
+      expect(line.out).toContain('desk-only expectations dropped from:')
+      expect(line.out).toContain('files-document')
+      expect(sourced('pad_resolve && pad_skipped_line', { TC_PAD: '13p' }).out).toBe('')
+      expect(sourced('pad_resolve && pad_skipped_line', { TC_PAD: '11l' }).out).toBe('')
+      // Named rows only: the line names what the run would have taken.
+      expect(sourced('pad_resolve && pad_skipped_line', { TC_PAD: 'minip', TC_PAD_ROWS: 'beside-file search' }).out).toContain('skipped rows: beside-file; cycles: none;')
+    })
+
+    it('the desk keeps all of it: every beside row, both cycles, the panel and reader expectations', () => {
+      for (const size of ['13p', '11l', 'minil']) {
+        expect(names(size).filter((n) => n.startsWith('beside-')), size).toHaveLength(8)
+        const want = expectOf(size)
+        expect(want['panel-agents-light'], size).toBe('panel=shown section=agents measure=chat')
+        expect(want['files-document-light'], size).toBe('reader=1')
+        expect(want['cycle-turn-1'], size).toBe('panel=shown section=agents')
+        expect(want['cycle-panel-2'], size).toBe('panel=shut')
+      }
+      expect(sourced('pad_resolve && pad_cycle_runs cycle-turn && pad_cycle_runs cycle-panel && echo both', { TC_PAD: '11l' }).out.trim()).toBe('both')
+      expect(sourced('pad_resolve && pad_cycle_runs cycle-turn || echo no', { TC_PAD: 'minip' }).out.trim()).toBe('no')
+    })
+
+    it('the shoot loop takes none of the omitted rows, and no wait is made for a desk-only note', () => {
+      const r = sourced(`
+        look() { :; }; textsize() { :; }
+        shoot() { echo "shoot $1"; echo '{}' > "$(xcrun simctl get_app_container a b data)/Documents/layout-report.json"; }
+        pad_resolve && pad_shots shoot look textsize`, { TC_PAD: '11p' })
+      const shot = r.out.trim().split('\n').filter((l) => l.startsWith('shoot '))
+      expect(shot.some((l) => l.includes('beside-'))).toBe(false)
+      expect(shot).toContain('shoot files-document-light')
+      const wait = (env: string) => sourced(`pad_resolve && ${env} pad_waits_for; echo "rc=$?"`, { TC_PAD: '11p' }).out.trim()
+      expect(wait('TC_TEST_BESIDE=diff')).toBe('rc=0')
+      expect(wait('TC_TEST_BESIDE=file')).toContain('item.ready 1')
+      expect(wait('TC_PAD_WAIT=reader.ready:1')).toBe('rc=0')
+      // The files-document row is shot plainly there: pad_launch_wait has no wait to make.
+      const plain = sourced('pad_resolve; launch() { echo launched; }; snap() { echo snapped; }; TC_PAD_WAIT=reader.ready:1 pad_launch_wait launch snap n r t s o; echo "rc=$?"', { TC_PAD: 'minip' })
+      expect(plain.out.trim()).toBe('rc=3')
+    })
+
+    it('a selection of desk-only rows alone at a split is refused before any launch', () => {
+      for (const named of ['beside-file', 'cycle-turn', 'cycle-panel beside-diff-chat']) {
+        const r = sourced('pad_resolve', { TC_PAD: '11p', TC_PAD_ROWS: named })
+        expect(r.status, named).toBe(2)
+        expect(r.err.split('\n'), named).toHaveLength(1)
+        expect(r.err).toContain('names no shot and no cycle at TC_PAD=11p')
+      }
+      expect(sourced('pad_resolve && echo ok', { TC_PAD: '11p', TC_PAD_ROWS: 'beside-file settings' }).out.trim()).toBe('ok')
+    })
+  })
+
+  describe('a pushed or file row waits for its own evidence', () => {
+    const waits = (size: string, env: string) => sourced(`pad_resolve && ${env} pad_waits_for`, { TC_PAD: size }).out.trim().split('\n')
+
+    it('a diff with no room to stand is the push: it waits for the pushed page\'s notes; with room it does not', () => {
+      expect(waits('13p', 'TC_TEST_BESIDE=diff')).toEqual(['beside diff file pushed none', 'pushed.diff *', 'pushed.panel changes'])
+      expect(waits('13l', 'TC_TEST_BESIDE=diff')).toEqual(['beside diff file pushed none'])
+      // The panel shut leaves 1,032: the pane fits, so no push to wait for.
+      expect(waits('13p', 'TC_TEST_PANEL=shut TC_TEST_BESIDE=diff')).toEqual(['beside diff file pushed none'])
+    })
+
+    it('a file waits for the Item page\'s file to have loaded, pane or page', () => {
+      for (const size of ['13l', '13p']) expect(waits(size, 'TC_TEST_BESIDE=file'), size).toEqual(['beside diff file pushed none', 'item.ready 1'])
+    })
+
+    const row = (attempts: string, hooks: string) => sourced(`
+      docs="$(xcrun simctl get_app_container a b data)/Documents"
+      IFS='~' read -ra A <<< '${attempts}'
+      n=0
+      launch() { n=$((n + 1)); i=$((n - 1)); [ "$i" -lt "\${#A[@]}" ] || i=$((\${#A[@]} - 1)); printf '{"notes":{%s}}' "\${A[$i]}" > "$docs/layout-report.json"; }
+      snap() { echo "snap $1"; }
+      ${hooks}
+      pad_resolve && pad_launch_wait launch snap row-light thread Why chat ""; echo "rc=$?"`, { TC_PAD: '13p' })
+
+    it('a pushed row whose report holds only the thread\'s beside=pushed fails; with the page\'s notes it passes', () => {
+      const thread = row('"beside":"pushed"', 'export TC_TEST_BESIDE=diff')
+      expect(thread.out).toContain('rc=1')
+      expect(thread.out).toContain('snap row-light')
+      expect(thread.err).toContain('never read beside pushed.diff pushed.panel')
+      const page = row('"beside":"pushed","pushed.diff":"ios-chat|src/gateway.ts","pushed.panel":"changes"', 'export TC_TEST_BESIDE=diff')
+      expect(page.out).toContain('rc=0')
+    })
+
+    it('a file row whose report lacks item.ready fails its wait; with it, it passes', () => {
+      expect(row('"beside":"file"', 'export TC_TEST_BESIDE=file').out).toContain('rc=1')
+      expect(row('"beside":"file","item.ready":"0"', 'export TC_TEST_BESIDE=file').out).toContain('rc=1')
+      expect(row('"beside":"none","item.ready":"1"', 'export TC_TEST_BESIDE=file').out).toContain('rc=0')
+    })
+  })
+
+  describe('the screenshot, the copy and the launch keep their status in an OR-list', () => {
+    const proof = resolve(scripts, 'ios-sim-proof.sh')
+    // snap and shot as the proof defines them, run against stubs: the extraction keeps the test on the real text.
+    const harness = (body: string, set = 'pad', env: Record<string, string> = {}) => sourced(`
+      eval "$(sed -n '/^snap() {/,/^}/p' "${proof}")"
+      eval "$(sed -n '/^shot() {/,/^}/p' "${proof}")"
+      POSE=""; FORCED=""; SET=${set}; SETTLE=0
+      docs="$(xcrun simctl get_app_container a b data)/Documents"
+      pad_resolve
+      ${body}`, { TC_PAD: '13p', ...env })
+    const screenshot = (rc: number) => `xcrun() { if [ "$2" = io ]; then return ${rc}; fi; command xcrun "$@"; }`
+    const withReport = 'echo \'{"notes":{}}\' > "$docs/layout-report.json"'
+
+    it('a screenshot that fails fails the snap, even called as the left side of an OR-list', () => {
+      const r = harness(`${screenshot(7)}; ${withReport}; r=0; snap row-light || r=$?; echo "r=$r"`)
+      expect(r.out).toContain('r=1')
+      expect(r.err).toContain('13p/row-light: the screenshot failed')
+    })
+
+    it('a report that cannot be copied fails the pad set\'s snap, and only the pad set\'s', () => {
+      const none = `${screenshot(0)}; rm -f "$docs/layout-report.json"; r=0; snap row-light || r=$?; echo "r=$r"`
+      expect(harness(none, 'pad').out).toContain('r=1')
+      expect(harness(none, 'shell').out).toContain('r=0')
+      expect(harness(`${screenshot(0)}; ${withReport}; r=0; snap row-light || r=$?; echo "r=$r"`).out).toContain('r=0')
+    })
+
+    it('a launch that fails fails the row after its shot is taken, in the no-wait path too', () => {
+      const r = harness(`snap() { echo "snap $1"; }; launch_app() { echo "launch $*"; return 3; }; pad_stop_app() { return 0; }
+        r=0; shot row-light thread Why chat "" || r=$?; echo "r=$r"`)
+      expect(r.out).toContain('launch thread Why chat')
+      expect(r.out).toContain('snap row-light')
+      expect(r.out).toContain('r=3')
+      expect(r.err).toContain('row-light: the launch failed (3)')
+    })
+
+    it('a screenshot that fails after a good launch fails the shot', () => {
+      const r = harness(`snap() { echo "snap $1"; return 5; }; launch_app() { return 0; }; pad_stop_app() { return 0; }
+        r=0; shot row-light thread Why chat "" || r=$?; echo "r=$r"`)
+      expect(r.out).toContain('r=5')
+    })
+  })
+
+  describe('cleanup that fails admits no stale report', () => {
+    const running = (pattern: string) => `xcrun() { if [ "$4" = launchctl ]; then ${pattern}; return 0; fi; command xcrun "$@"; }`
+
+    it('a process that outlives its termination stops the row before any launch', () => {
+      const alive = running('echo "UIKitApplication:dev.landon.tempcode.ios[1234] 0 1"')
+      const r = sourced(`${alive}; pad_resolve; pad_stop_app; echo "rc=$?"`, { TC_PAD: '13l', TC_PAD_STOP_TRIES: '3' })
+      expect(r.out.trim()).toBe('rc=1')
+      expect(r.err).toContain('the last launch\'s process is still running after 3 looks')
+      expect(r.calls).toContain('simctl terminate PAD-13-UDID dev.landon.tempcode.ios')
+    })
+
+    it('a process that is gone after a look or two is confirmed gone', () => {
+      // The looks are counted in a file: each runs in a command substitution, where a variable would not survive.
+      const r = sourced(`mkdir -p "$OUT"; : > "$OUT/looks"
+        xcrun() { if [ "$4" = launchctl ]; then echo x >> "$OUT/looks"; [ "$(wc -l < "$OUT/looks")" -gt 2 ] || echo "UIKitApplication:dev.landon.tempcode.ios[9] 0 1"; return 0; fi; command xcrun "$@"; }
+        pad_resolve; pad_stop_app; echo "rc=$? looks=$(wc -l < "$OUT/looks" | tr -d ' ')"`, { TC_PAD: '13l' })
+      expect(r.out.trim()).toBe('rc=0 looks=3')
+    })
+
+    it('a report that cannot be removed is a failed clear, said once', () => {
+      const r = sourced(`docs="$(xcrun simctl get_app_container a b data)/Documents"
+        mkdir -p "$docs/layout-report.json"
+        pad_resolve; pad_clear_report; echo "rc=$?"`, { TC_PAD: '13l' })
+      expect(r.out.trim()).toBe('rc=1')
+      expect(r.err).toContain("the last launch's layout report could not be removed")
+      expect(sourced('pad_resolve; pad_clear_report; echo "rc=$?"', { TC_PAD: '13l' }).out.trim()).toBe('rc=0')
+    })
+
+    it('a row that cannot clear the old launch does not launch over it, and still fails with its shot kept', () => {
+      const r = sourced(`
+        launch() { echo "launch $*"; }; snap() { echo "snap $1"; }
+        pad_stop_app() { return 1; }
+        pad_resolve && TC_TEST_BESIDE=file pad_launch_wait launch snap row-light thread Why chat ""; echo "rc=$?"`, { TC_PAD: '13l' })
+      expect(r.out).not.toContain('launch thread')
+      expect(r.out).toContain('snap row-light')
+      expect(r.out).toContain('rc=1')
+      expect(r.err).toContain('the old launch is not cleared; not launching over it')
+    })
+
+    it('the shoot loop skips a look it could not clear, and fails', () => {
+      const r = sourced(`
+        look() { :; }; textsize() { :; }
+        shoot() { echo "shoot $1"; }
+        pad_stop_app() { return 1; }
+        pad_resolve && pad_shots shoot look textsize; echo "rc=$?"`, { TC_PAD: '13l', TC_PAD_ROWS: 'search' })
+      expect(r.out).not.toContain('shoot ')
+      expect(r.out).toContain('rc=1')
+      expect(r.err).toContain('search-light: the old launch is not cleared; the row is not shot')
+    })
   })
 
   it('the turn cycle: three stops, turned there and back, the report read at each, held by --cycle', () => {
@@ -436,7 +829,7 @@ function with_(r: Report, notes: Notes, more: Partial<Report> = {}): Report {
 }
 
 /** Writes the reports (and an expectation file) into a folder and runs the checker on it. */
-function judge(size: string, reports: Record<string, Report | string>, wants?: Record<string, string>) {
+function judge(size: string, reports: Record<string, Report | string>, wants?: Record<string, string>, extra: string[] = [], env: Record<string, string> = {}) {
   const dir = scratch('tc-pad-judge-')
   const layout = join(dir, 'layout')
   mkdirSync(layout)
@@ -446,11 +839,11 @@ function judge(size: string, reports: Record<string, Report | string>, wants?: R
     writeFileSync(join(dir, 'expect.tsv'), Object.entries(wants).map(([k, v]) => `${k}\t${v}`).join('\n') + '\n')
     args.push('--expect', join(dir, 'expect.tsv'))
   }
-  const done = spawnSync('python3', args, { encoding: 'utf8' })
+  const done = spawnSync('python3', [...args, ...extra], { encoding: 'utf8', env: { ...process.env, TC_PAD_MAIL: '', ...env } })
   return { status: done.status, out: done.stdout + done.stderr }
 }
-function fails(size: string, r: Report, name = 'shot-light', wants?: string) {
-  const done = judge(size, { [name]: r }, wants === undefined ? undefined : { [name]: wants })
+function fails(size: string, r: Report, name = 'shot-light', wants?: string, extra: string[] = []) {
+  const done = judge(size, { [name]: r }, wants === undefined ? undefined : { [name]: wants }, extra)
   expect(done.status, done.out).toBe(1)
   return done.out
 }
@@ -524,6 +917,80 @@ describe('scripts/lib/pad_check.py', { timeout: 60_000 }, () => {
     expect(fails('13l', with_(r, { 'content.top.detail': '136' }))).toContain('content.top.detail: 136 want 82 (bar.bottom.detail)')
   })
 
+  it('content.top is the chrome clearance: judged against the bar\'s or the strip\'s foot, and row.top is never judged', () => {
+    const r = good('13l')
+    // Wherever the first row was drawn, a shot with the right clearance passes (a short chat anchored at its foot).
+    for (const row of ['82', '600', '1000', '0']) expect(judge('13l', { 'shot-light': with_(r, { 'row.top.detail': row, 'inset.top.detail': '82' }) }).status, row).toBe(0)
+    // A wrong clearance fails and says what was drawn, for the person reading the line.
+    expect(fails('13l', with_(r, { 'content.top.detail': '136', 'row.top.detail': '600' }))).toContain('content.top.detail: 136 want 82 (bar.bottom.detail; first row at 600)')
+    // Under a strip: the strip's foot, 136 or 168 as measured, 96 under the bar alone.
+    expect(judge('13l', { 'shot-light': with_(r, { 'strip.bottom': '136', 'content.top.detail': '136', 'row.top.detail': '900' }) }).status).toBe(0)
+    expect(judge('13l', { 'shot-light': with_(r, { 'bar.bottom.detail': '96', 'content.top.detail': '96' }) }).status).toBe(0)
+  })
+
+  it('detail.width is the room between the sides: 736 with both, 1056 with one, 1376 with neither at 13 landscape', () => {
+    const none = with_(good('13l'), { 'sidebar.wanted': '0', 'sidebar.shown': '0', 'panel.wanted': '0', 'panel.shown': '0', 'detail.width': '1376', 'measure.left': '304', 'measure.right': '1072', 'dock.left': '288', 'dock.right': '1088' })
+    expect(judge('13l', { 'shot-light': none }).status).toBe(0)
+    // The sidebar's frame covers the column's leading 320 but the note still said 1376: it is 320 too wide.
+    expect(fails('13l', with_(good('13l'), { 'detail.width': '1056' }))).toContain('PAD FAIL shot-light detail.width: 1056 want 736')
+    expect(fails('13l', with_(none, { 'detail.width': '1056' }))).toContain('detail.width: 1056 want 1376')
+  })
+
+  describe('Mail: an explicit legacy switch, not a skip', () => {
+    // Today's Mail: work-kit's own split, its content on its own bar 64 pt under the detail's, and no measure note.
+    const legacy = () => {
+      const mail = with_(good('13l'), { 'content.top.detail': '146' })
+      for (const k of ['measure.kind', 'measure.left', 'measure.right', 'dock.left', 'dock.right']) delete mail.notes[k]
+      return mail
+    }
+
+    it('holds the named fixture rows to their own bar and no measure while --mail is legacy (the default)', () => {
+      const today = judge('13l', { 'mail-light': legacy(), 'mail-dark': legacy() }, { 'mail-light': 'measure=mail', 'mail-dark': 'measure=mail' })
+      expect(today.status, today.out).toBe(0)
+      expect(judge('13l', { 'mail-light': legacy() }, { 'mail-light': 'measure=mail' }, ['--mail', 'legacy']).status).toBe(0)
+      // Its content on the detail's bar, with no own bar under it, is not today's Mail.
+      expect(fails('13l', with_(legacy(), { 'content.top.detail': '82' }), 'mail-light', 'measure=mail')).toContain("Mail's own bar until hosted Mail (--mail legacy)")
+    })
+
+    it('needs the detail\'s content and bar notes: a sidebar report alone does not stand in', () => {
+      const noDetail = legacy()
+      delete noDetail.notes['content.top.detail']
+      expect(fails('13l', noDetail, 'mail-light', 'measure=mail')).toContain('PAD FAIL mail-light content.top.detail: no note want')
+      const noBar = legacy()
+      delete noBar.notes['bar.bottom.detail']
+      expect(fails('13l', noBar, 'mail-dark', 'measure=mail')).toContain('PAD FAIL mail-dark bar.bottom.detail: no note want')
+    })
+
+    it('fails on any measure note, whole or orphaned: the hosted form landed, or the probe is half there', () => {
+      expect(fails('13l', with_(legacy(), { 'measure.kind': 'mail' }), 'mail-light', 'measure=mail')).toContain('measure notes: measure.kind want none while Mail is legacy')
+      const orphan = with_(legacy(), { 'measure.left': '16', 'dock.right': '736' })
+      expect(fails('13l', orphan, 'mail-light', 'measure=mail')).toContain('measure notes: measure.left, dock.right want none while Mail is legacy')
+    })
+
+    it('reaches only the two named rows: any other row keeps its measure, Mail-prefixed or not', () => {
+      const other = with_(good('13l'), {})
+      delete other.notes['measure.kind']
+      expect(fails('13l', other, 'conversation-light', 'measure=chat')).toContain('measure.kind: no note want chat')
+      expect(fails('13l', other, 'mail-a11y', 'measure=mail')).toContain('measure.kind: no note want mail')
+      expect(fails('13l', legacy(), 'mailbox-light', 'measure=mail')).toContain('measure.kind: no note want mail')
+    })
+
+    it('--mail hosted (or TC_PAD_MAIL=hosted) ends the exception: Mail holds to its 680 pt measure like every other row', () => {
+      const hosted = with_(good('13l'), { 'measure.kind': 'mail', 'measure.left': '28', 'measure.right': '708', 'dock.left': '12', 'dock.right': '724' })
+      expect(judge('13l', { 'mail-light': hosted }, { 'mail-light': 'measure=mail' }, ['--mail', 'hosted']).status).toBe(0)
+      expect(judge('13l', { 'mail-light': hosted }, { 'mail-light': 'measure=mail' }, [], { TC_PAD_MAIL: 'hosted' }).status).toBe(0)
+      // Legacy refuses the same report; hosted refuses the legacy one (its content sits 64 pt low and it has no measure).
+      expect(fails('13l', hosted, 'mail-light', 'measure=mail')).toContain('measure notes:')
+      expect(fails('13l', legacy(), 'mail-light', 'measure=mail', ['--mail', 'hosted'])).toContain('measure.kind: no note want mail')
+    })
+
+    it('a bad --mail value is exit 2', () => {
+      expect(judge('13l', { x: good('13l') }, undefined, ['--mail', 'both']).status).toBe(2)
+      expect(judge('13l', { x: good('13l') }, undefined, ['--mail']).status).toBe(2)
+      expect(judge('13l', { x: good('13l') }, undefined, [], { TC_PAD_MAIL: 'soon' }).status).toBe(2)
+    })
+  })
+
   it('skips the shot made before the app is paired, and counts it neither way', () => {
     const done = judge('13l', { '00-pairing': with_(good('13l'), { frame: 'stack', tabs: 'system' }), 'shot-light': good('13l') })
     expect(done.status, done.out).toBe(0)
@@ -594,7 +1061,7 @@ describe('scripts/lib/pad_check.py', { timeout: 60_000 }, () => {
 
   it('beside: ThreadPose.besideColumns where besideFits, the chat giving way to keep the pane', () => {
     // The 13-inch on its side, a wide route (the list away), the panel open: 1,056 of body, a 420 chat.
-    const wide = with_(good('13l'), { 'sidebar.wanted': '0', 'sidebar.shown': '0', 'detail.width': '1056', beside: 'file', 'beside.width': '635.5', 'chat.width': '420', 'measure.left': '652', 'measure.right': '1040', 'dock.left': '636', 'dock.right': '1056' })
+    const wide = with_(good('13l'), { 'sidebar.wanted': '0', 'sidebar.shown': '0', 'detail.width': '1056', beside: 'file', 'item.ready': '1', 'beside.width': '635.5', 'chat.width': '420', 'measure.left': '652', 'measure.right': '1040', 'dock.left': '636', 'dock.right': '1056' })
     expect(judge('13l', { 'beside-file-light': wide }, { 'beside-file-light': 'beside=file measure=chat' }).out).toContain('PASS')
     expect(fails('13l', with_(wide, { 'beside.width': '700' }))).toContain('PAD FAIL shot-light beside.width: 700 want 635.5')
     expect(fails('13l', with_(wide, { 'beside.width': '755.5', 'chat.width': '300' }))).toContain('PAD FAIL shot-light chat.width: 300 want 420')
@@ -605,12 +1072,41 @@ describe('scripts/lib/pad_check.py', { timeout: 60_000 }, () => {
     // The 11-inch with both sides: 570 of body holds no 320 pane beside a 360 chat.
     expect(fails('11l', with_(good('11l'), { beside: 'diff', 'beside.width': '320', 'chat.width': '249.5' }))).toContain('PAD FAIL shot-light beside: diff want none: 570 of body cannot hold a 320 pane and a 360 chat')
     // Upright with the panel open the window less the panel is 712: no room, the diff pushes, its screen judged as itself.
-    expect(fails('13p', with_(good('13p'), { beside: 'diff', 'beside.width': '291.5', 'chat.width': '420' }))).toContain('PAD FAIL shot-light beside: diff want none: besideFits is false (desk, window 1032)')
-    const pushed = with_(good('13p'), { 'measure.kind': 'column', 'measure.left': '0', 'measure.right': '712' })
+    expect(fails('13p', with_(good('13p'), { beside: 'diff', 'beside.width': '291.5', 'chat.width': '420' }))).toContain('PAD FAIL shot-light beside: diff want pushed: besideFits is false (desk, window 1032)')
+    const pushed = with_(good('13p'), { beside: 'pushed', 'panel.section': 'changes', 'pushed.diff': 'ios-chat|src/gateway.ts', 'pushed.panel': 'changes', 'measure.kind': 'column', 'measure.left': '0', 'measure.right': '712' })
     expect(judge('13p', { 'beside-diff-chat-light': pushed }, { 'beside-diff-chat-light': 'beside=diff measure=chat' }).status).toBe(0)
     // Upright with the panel shut: 1,032 holds two panes.
     const shut = with_(good('13p'), { 'panel.wanted': '0', 'panel.shown': '0', 'sidebar.wanted': '0', 'detail.width': '1032', beside: 'diff', 'beside.width': '611.5', 'chat.width': '420', 'measure.left': '628', 'measure.right': '1016', 'dock.left': '612', 'dock.right': '1032' })
     expect(judge('13p', { s: shut }, { s: 'beside=diff measure=chat' }).status).toBe(0)
+  })
+
+
+  it('beside is terminal: the pane where the window less the panel holds 800 pt, pushed where it does not, never pending', () => {
+    const wants = (name: string) => ({ [name]: 'beside=diff' })
+    // 13 upright with the panel standing: 1032 - 320 = 712 < 800, so the hook pushed.
+    const pushed = with_(good('13p'), { beside: 'pushed', 'panel.section': 'changes', 'pushed.diff': 'ios-chat|src/gateway.ts', 'pushed.panel': 'changes', 'measure.kind': 'column', 'measure.left': '0', 'measure.right': '712' })
+    expect(judge('13p', { b: pushed }, wants('b')).status).toBe(0)
+    expect(fails('13p', with_(pushed, { beside: 'none' }), 'b', 'beside=diff')).toContain('PAD FAIL b beside: none want pushed (besideFits: desk, window 1032)')
+    // A file the size pages reads none, not pushed.
+    const paged = with_(pushed, { beside: 'none', 'item.ready': '1' })
+    expect(judge('13p', { b: paged }, { b: 'beside=file' }).status).toBe(0)
+    expect(fails('13p', pushed, 'b', 'beside=file')).toContain('beside: pushed want none (besideFits: desk, window 1032)')
+    expect(fails('13p', with_(pushed, { beside: 'diff', 'beside.width': '291.5', 'chat.width': '420' }), 'b', 'beside=diff')).toContain('beside: diff want pushed')
+    // With the panel shut the same window has 1032 >= 800: the pane stands, and pushed is now the wrong answer.
+    const shutNotes = { 'panel.wanted': '0', 'panel.shown': '0', 'sidebar.wanted': '0', 'detail.width': '1032' }
+    expect(fails('13p', with_(good('13p'), { ...shutNotes, beside: 'pushed' }), 'b', 'beside=diff')).toContain('beside: pushed want diff (besideFits: desk, window 1032)')
+    // With room, none is the hook that never found its edit within 30 s: a failure for either row.
+    expect(fails('13l', with_(good('13l'), { 'sidebar.wanted': '0', 'sidebar.shown': '0', 'detail.width': '1056' }), 'b', 'beside=file')).toContain('beside: none want file (besideFits: desk, window 1376)')
+    // 13 landscape: 1376 - 320 = 1056 >= 800, the pane; pushed there fails.
+    const wide = with_(good('13l'), { 'sidebar.wanted': '0', 'sidebar.shown': '0', 'detail.width': '1056', beside: 'pushed' })
+    expect(fails('13l', wide, 'b', 'beside=file')).toContain('beside: pushed want file (besideFits: desk, window 1376)')
+    // Under 1,000 pt the frame is a split, not the desk: pushed too.
+    expect(judge('11p', { b: with_(good('11p'), { beside: 'pushed', 'pushed.diff': 'ios-chat|src/gateway.ts' }) }, wants('b')).status).toBe(0)
+    expect(fails('11p', good('11p'), 'b', 'beside=diff')).toContain('beside: none want pushed')
+    expect(judge('11p', { b: with_(good('11p'), { 'item.ready': '1' }) }, { b: 'beside=file' }).status).toBe(0)
+    // Pending is never terminal; a row that asked for no pane is not pushed.
+    expect(fails('13l', with_(good('13l'), { beside: 'pending' }))).toContain('PAD FAIL shot-light beside: pending want diff, file, pushed or none')
+    expect(fails('13l', with_(good('13l'), { beside: 'pushed' }), 's', 'measure=chat')).toContain('beside: pushed want none (the row asked for no pane)')
   })
 
   it('the 999/1000 and 1119/1120 boundaries, through framed reports', () => {
@@ -662,6 +1158,133 @@ describe('scripts/lib/pad_check.py', { timeout: 60_000 }, () => {
     expect(fails('13l', good('13l'), 's', 'reader=1')).toContain("PAD FAIL s reader.width: no note want the reader's width")
   })
 
+
+  describe('beside at the 13-inch upright: the window less a standing panel decides, and the route shows what is open', () => {
+    // The panel standing: 1,032 - 320 = 712 < 800, so a push is right. The panel shut: 1,032 >= 800, the pane fits.
+    const standing = (extra: Notes = {}, route: Record<string, unknown> = {}): Report => {
+      const r = with_(good('13p'), extra)
+      return { ...r, route: { ...r.route, ...route } }
+    }
+    const shutNotes = { 'panel.wanted': '0', 'panel.shown': '0', 'sidebar.wanted': '0', 'detail.width': '1032' }
+    const paneShut = (extra: Notes = {}, route: Record<string, unknown> = {}) =>
+      standing({ ...shutNotes, beside: 'file', 'item.ready': '1', 'beside.width': '611.5', 'chat.width': '420', 'measure.left': '628', 'measure.right': '1016', 'dock.left': '612', 'dock.right': '1032', ...extra }, { segment: 'item', ...route })
+
+    it('panel standing: no pane, a diff pushes and a file pages; the pane there is a failure', () => {
+      const pane = standing({ beside: 'diff', 'beside.width': '291.5', 'chat.width': '420' })
+      expect(fails('13p', pane, 'beside-diff-chat-light', 'beside=diff segment=chat')).toContain('beside: diff want pushed (besideFits: desk, window 1032)')
+      expect(fails('13p', pane, 'beside-file-light', 'beside=file segment=item')).toContain('beside: diff want none (besideFits: desk, window 1032)')
+      // The push needs no route under it: the pushed diff screen writes `pushed` itself.
+      const pushed = standing({ beside: 'pushed', 'panel.section': 'changes', 'pushed.diff': 'ios-chat|src/gateway.ts', 'pushed.panel': 'changes', 'measure.kind': 'column', 'measure.left': '0', 'measure.right': '712' }, { thread: undefined, segment: undefined })
+      expect(judge('13p', { 'beside-diff-chat-light': pushed }, { 'beside-diff-chat-light': 'beside=diff segment=chat' }).status).toBe(0)
+    })
+
+    it('panel shut (beside-file-shut): 1,032 pt holds the pane, and it stands on the item', () => {
+      const done = judge('13p', { 'beside-file-shut-light': paneShut() }, { 'beside-file-shut-light': 'beside=file panel=shut segment=item' })
+      expect(done.status, done.out).toBe(0)
+      // Paged (none) is wrong where the pane fits.
+      expect(fails('13p', paneShut({ beside: 'none' }), 'beside-file-shut-light', 'beside=file panel=shut segment=item')).toContain('beside: none want file (besideFits: desk, window 1032)')
+    })
+
+    it('a pushed diff in the desk draws its thread\'s panel on Changes, and the list stays as it was', () => {
+      const pushedNotes = { beside: 'pushed', 'panel.section': 'changes', 'pushed.diff': 'ios-chat|src/gateway.ts', 'pushed.panel': 'changes', 'measure.kind': 'column', 'measure.left': '0', 'measure.right': '712' }
+      const want = { 'beside-diff-chat-light': 'beside=diff segment=chat' }
+      expect(judge('13p', { 'beside-diff-chat-light': standing(pushedNotes) }, want).status).toBe(0)
+      // The panel on Agents is the page before the diff drew its own.
+      expect(fails('13p', standing({ ...pushedNotes, 'panel.section': 'agents' }), 'beside-diff-chat-light', 'beside=diff segment=chat')).toContain('panel.section: agents want changes')
+      // The page offers the panel.
+      expect(fails('13p', standing({ ...pushedNotes, 'panel.offered': '0' }), 'beside-diff-chat-light', 'beside=diff segment=chat')).toContain('panel.offered')
+      // The list is the root's: upright with the panel standing it stays away (DeskSides), and swapping it back fails.
+      expect(fails('13p', standing({ ...pushedNotes, 'sidebar.shown': '1', 'detail.width': '392' }), 'beside-diff-chat-light', 'beside=diff segment=chat')).toContain('sidebar.shown: 1 want 0 (DeskSides at 1032)')
+      // Under 1,000 pt there is no desk and no panel to draw.
+      expect(judge('11p', { b: with_(good('11p'), { beside: 'pushed', 'pushed.diff': 'ios-chat|src/gateway.ts' }) }, { b: 'beside=diff' }).status).toBe(0)
+    })
+
+    it('the push is judged on the pushed page\'s own evidence: the thread\'s beside=pushed under it is not the page', () => {
+      const want = { 'beside-diff-chat-light': 'beside=diff segment=chat' }
+      const threadOnly = standing({ beside: 'pushed', 'panel.section': 'changes', 'measure.kind': 'column', 'measure.left': '0', 'measure.right': '712' })
+      const out = fails('13p', threadOnly, 'beside-diff-chat-light', 'beside=diff segment=chat')
+      expect(out).toContain("pushed.diff: no note want <thread>|<file> from the pushed diff screen")
+      expect(out).toContain('pushed.panel: no note want changes')
+      const base = { beside: 'pushed', 'panel.section': 'changes', 'pushed.diff': 'ios-chat|src/gateway.ts', 'pushed.panel': 'changes', 'measure.kind': 'column', 'measure.left': '0', 'measure.right': '712' }
+      expect(judge('13p', { 'beside-diff-chat-light': standing(base) }, want).status).toBe(0)
+      expect(fails('13p', standing({ ...base, 'pushed.diff': '  ' }), 'beside-diff-chat-light', 'beside=diff segment=chat')).toContain('pushed.diff:')
+      // A path with no thread, or a thread with no path, is not the page's evidence.
+      for (const bad of ['src/gateway.ts', 'ios-chat|', '|src/gateway.ts']) expect(fails('13p', standing({ ...base, 'pushed.diff': bad }), 'beside-diff-chat-light', 'beside=diff segment=chat'), bad).toContain('pushed.diff:')
+      expect(fails('13p', standing({ ...base, 'pushed.panel': 'agents' }), 'beside-diff-chat-light', 'beside=diff segment=chat')).toContain('pushed.panel: agents want changes')
+    })
+
+    it('a file row needs item.ready 1, pane or page; absent fails', () => {
+      const want = 'beside=file panel=shut segment=item'
+      const pane = (ready: string) => paneShut({ 'item.ready': ready })
+      expect(judge('13p', { 'beside-file-shut-light': pane('1') }, { 'beside-file-shut-light': want }).status).toBe(0)
+      expect(fails('13p', pane('0'), 'beside-file-shut-light', want)).toContain("item.ready: '0' want 1 (the Item page's file has loaded)")
+      // Both fixtures ask for a PDF: a report with the right route and beside value but no readiness is an empty viewer.
+      const absent = paneShut()
+      delete absent.notes['item.ready']
+      expect(fails('13p', absent, 'beside-file-shut-light', want)).toContain("item.ready: no note want 1 (the Item page's file has loaded)")
+    })
+
+    it('a board with no diff open fails whatever the size wants (beside-diff-board-dark once passed)', () => {
+      const board = standing({}, { segment: 'board', thread: 'ios-impl' })
+      // No room: the push is `pushed`; a board reading none is not it.
+      expect(fails('13p', board, 'beside-diff-board-dark', 'beside=diff segment=board')).toContain('beside: none want pushed')
+      // Room: the pane is `diff` with its widths; a board reading none is not it either.
+      expect(fails('13p', with_(board, shutNotes), 'beside-diff-board-dark', 'beside=diff segment=board panel=shut')).toContain('beside: none want diff')
+    })
+
+    it('a pane or a page names its route: the thread, and the row\'s own segment', () => {
+      const shut = 'beside=file panel=shut segment=item'
+      expect(fails('13p', paneShut({}, { segment: 'chat' }), 'beside-file-shut-light', shut)).toContain("route.segment: 'chat' want item (the row's own: a file open on it)")
+      expect(fails('13p', paneShut({}, { thread: undefined }), 'beside-file-shut-light', shut)).toContain('route.thread: no thread want the thread the file is open on')
+      // A diff pane over the board stands on the board.
+      const diffPane = standing({ ...shutNotes, beside: 'diff', 'beside.width': '611.5', 'chat.width': '420', 'measure.left': '628', 'measure.right': '1016', 'dock.left': '612', 'dock.right': '1032' }, { segment: 'board' })
+      expect(judge('13p', { 'beside-diff-board-light': diffPane }, { 'beside-diff-board-light': 'beside=diff segment=board panel=shut' }).status).toBe(0)
+      expect(fails('13p', with_(diffPane, {}), 'beside-diff-board-light', 'beside=diff segment=chat panel=shut')).toContain('route.segment')
+    })
+
+    it('a file paged by the size is the Item page with its file loaded: segment item and item.ready 1', () => {
+      const paged = (extra: Notes = {}, route: Record<string, unknown> = {}) => standing({ beside: 'none', 'item.ready': '1', ...extra }, { segment: 'item', ...route })
+      const want = 'beside=file segment=item'
+      expect(judge('13p', { 'beside-file-light': paged() }, { 'beside-file-light': want }).status).toBe(0)
+      expect(fails('13p', paged({ 'item.ready': '0' }), 'beside-file-light', want)).toContain("item.ready: '0' want 1 (the Item page's file has loaded)")
+      // The chat segment reading none is the page before the file, not the file.
+      expect(fails('13p', paged({}, { segment: 'chat' }), 'beside-file-light', want)).toContain("route.segment: 'chat' want item")
+    })
+
+    it('the expectation file hands a beside row its segment, and no other row', () => {
+      const r = sourced('pad_resolve && pad_expect_file "$OUT.tsv" && cat "$OUT.tsv"', { TC_PAD: '13p' }).out.trim().split('\n')
+      expect(r).toContain('beside-diff-board-dark\tbeside=diff segment=board')
+      expect(r).toContain('beside-diff-chat-light\tbeside=diff measure=chat segment=chat')
+      expect(r).toContain('beside-file-shut-dark\tbeside=file panel=shut segment=item')
+      expect(r.filter((l) => l.includes('segment=')).every((l) => l.startsWith('beside-'))).toBe(true)
+    })
+  })
+
+  it('a document row holds reader.ready 1 at every size, and the companion only where the reader has its 900 pt', () => {
+    const doc = (size: string, width: number, companion: string, ready?: string) =>
+      with_(good(size), { 'reader.width': String(width), companion, 'companion.offered': '1', ...(ready === undefined ? {} : { 'reader.ready': ready }) })
+    const wants = { 'files-document-light': 'reader=1' }
+    // 13 upright: the sidebar hidden, 712 beside the panel: the reader has 712 < 900, so no companion, and that is right.
+    expect(judge('13p', { 'files-document-light': doc('13p', 712, 'none', '1') }, wants).status).toBe(0)
+    // Landscape: 1056 of its own, the companion stands.
+    expect(judge('13l', { 'files-document-light': doc('13l', 1056, 'beside', '1') }, wants).status).toBe(0)
+    // The document has not drawn: the report is of the page before it.
+    expect(fails('13p', doc('13p', 712, 'none', '0'), 'files-document-light', 'reader=1')).toContain("PAD FAIL files-document-light reader.ready: '0' want 1 (the document has drawn)")
+    expect(fails('13p', doc('13p', 712, 'none'), 'files-document-light', 'reader=1')).toContain('reader.ready: no note want 1 (the document has drawn)')
+    // Not drawn and the companion missing at 1056: both are named.
+    const both = fails('13l', doc('13l', 1056, 'none', '0'), 'files-document-light', 'reader=1')
+    expect(both).toContain('reader.ready')
+    expect(both).toContain('companion: none want beside')
+    // A row that does not expect the reader is not held to the note.
+    expect(judge('13p', { r: doc('13p', 712, 'none', '0') }).status).toBe(0)
+  })
+
+  it('a run whose every report is skipped judged nothing: exit 2', () => {
+    const done = judge('13l', { '00-pairing-light': good('13l') })
+    expect(done.status).toBe(2)
+    expect(done.out).toContain('nothing to judge')
+  })
+
   it('a shot the set names with no report fails; a turn\'s far stop is held at the turned window', () => {
     const done = judge('13l', { a: good('13l') }, { a: '', 'settings-light': 'measure=page' })
     expect(done.status).toBe(1)
@@ -679,7 +1302,8 @@ describe('scripts/lib/pad_check.py', { timeout: 60_000 }, () => {
     expect(explain.status).toBe(0)
     for (const note of ['frame', 'tabs', 'tabs.band', 'content.top.<col>', 'bar.bottom.<col>', 'sidebar.wanted', 'sidebar.shown', 'sidebar.width',
       'sidebar.over', 'sidebar.guest', 'panel.wanted', 'panel.shown', 'panel.width', 'panel.section', 'detail.width', 'measure.kind', 'measure.left',
-      'measure.right', 'dock.left', 'dock.right', 'beside', 'beside.width', 'chat.width', 'framed', 'framed.size', 'chrome.bottom', 'companion', 'companion.offered']) expect(explain.stdout).toMatch(new RegExp(`^  ${note.replace(/[.<>]/g, '\\$&')} `, 'm'))
+      'measure.right', 'dock.left', 'dock.right', 'beside', 'beside.width', 'chat.width', 'framed', 'framed.size', 'chrome.bottom', 'companion', 'companion.offered',
+      'row.top.<col>', 'inset.top.<col>', 'panel.frame', 'reader.width', 'reader.ready']) expect(explain.stdout).toMatch(new RegExp(`^  ${note.replace(/[.<>]/g, '\\$&')} `, 'm'))
   })
 
   describe('--cycle', () => {

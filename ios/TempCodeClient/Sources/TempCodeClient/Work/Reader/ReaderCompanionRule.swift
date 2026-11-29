@@ -67,6 +67,20 @@ public enum ReaderCompanionRule {
         return ((region - cap) / 2, cap)
     }
 
+    /// The proof's `reader.ready`: the current viewer has drawn its page, and has not since failed or been refused.
+    /// Whether the companion stands is its own note (`companion`), judged by size.
+    public static func paintReady(drawn: Bool, failed: Bool, refused: Bool) -> Bool {
+        drawn && !failed && !refused
+    }
+
+    /// The paper's width in a thread's Item pane in the desk: a paper kind (a PDF, a document) reads at the document
+    /// measure, centred, as the comps draw it, however wide the pane; a sheet, a deck, a picture or a video takes the
+    /// pane. nil (the pane) outside the desk, where the pane is as it was.
+    public static func paneCap(paper: Bool, frame: ShellFrame) -> CGFloat? {
+        guard paper, frame.isDesk else { return nil }
+        return PageMeasure.document.cap
+    }
+
     /// The paper's cap on the reader page: none for the hosted editor; none while a kind's own spread stands its
     /// column, since that kind caps the file itself inside the viewer's width; else the measure, as before.
     public static func pageCap(keepsMeasure: Bool, spreadStands: Bool, measure: CGFloat) -> CGFloat? {

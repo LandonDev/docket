@@ -155,9 +155,13 @@ public struct DeskSides: Sendable, Hashable {
 
     /// His press on the Panel button: shut when it shows, else open, on a screen with nothing to show too
     /// (the screen opens it on Notes for the visit: `offered` comes back true for the caller to keep). No
-    /// button goes dead. Shutting the panel gives the list its place back.
+    /// button goes dead. Shutting the panel gives the list its place back. The button answers what is on screen:
+    /// while a docked guest stands in the panel's place the panel is not shown, so a press brings it back there (the
+    /// guest goes, his toggle stays on); it never turns off a panel he cannot see.
     public mutating func pressPanel() {
-        if shown.panel || (panelWanted && guest) {
+        if panelWanted && guest && !shown.panel {
+            guest = false
+        } else if shown.panel {
             panel = false
             guest = false
         } else {

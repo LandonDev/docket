@@ -108,6 +108,15 @@ public enum SidebarButtonPlace: Sendable, Hashable {
     }
 
     public static func edge(of column: Column) -> Edge { column == .sidebar ? .trailing : .leading }
+
+    /// The column of a page a screen pushes itself (an agent's detail, a diff, a report, the agents list): the one its
+    /// stack names, else, in the desk, the detail, since the desk pushes a screen's own pages only there. So a page
+    /// pushed in the desk keeps the button first and Back after it, whether the list shows or not, even when the
+    /// stack's name does not reach it. Off the desk a page with no name is outside a split's column (a sheet, a stack
+    /// of its own): none.
+    public static func pageColumn(named: Column?, inShell: Bool, frame: ShellFrame) -> Column? {
+        named ?? (inShell && frame.isDesk ? .detail : nil)
+    }
 }
 
 /// Where a change of the split's sidebar came from: the shell's own sidebar button (his press, recorded by the

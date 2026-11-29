@@ -469,11 +469,15 @@ snap() {
     fi
     pose_check "$OUT/shots/$POSE/$name$FORCED.png" "$OUT/layout/$POSE/$name.json" "$name" "$OUT/layout/$POSE/$name.pose.json"
   elif [ -n "$PAD" ]; then
+    # Each status is kept and returned: the caller may be an OR-list, where errexit is off and a lost status is a
+    # passing row. The pad set fails on a report it cannot copy; the other sets under TC_PAD keep their old leniency.
+    local rc=0
     mkdir -p "$OUT/$PAD_SHOTS"
-    xcrun simctl io "$TC_SIM_UDID" screenshot --type png "$OUT/$PAD_SHOTS/$name$FORCED.png" >/dev/null 2>&1
+    xcrun simctl io "$TC_SIM_UDID" screenshot --type png "$OUT/$PAD_SHOTS/$name$FORCED.png" >/dev/null 2>&1 || { echo "ios-sim-proof: $PAD/$name$FORCED: the screenshot failed" >&2; rc=1; }
     # This launch's layout report beside its shot, before restore removes the app (the reports keep their names).
-    pad_copy_report "$name" || true
+    pad_copy_report "$name" || { [ "$SET" = pad ] && rc=1; }
     echo "ios-sim-proof: $PAD/$name$FORCED"
+    return $rc
   else
     xcrun simctl io "$TC_SIM_UDID" screenshot --type png "$OUT/shots/$name$FORCED.png" >/dev/null 2>&1
     # Each shot's layout report beside it (layout/<shot>.json), before restore removes the app: what
@@ -496,9 +500,15 @@ shot() {
     docs=$(xcrun simctl get_app_container "$TC_SIM_UDID" "$BUNDLE" data 2>/dev/null || true)
     [ -n "$docs" ] && rm -f "$docs"/Documents/pose-*.json "$docs/Documents/transcript-report.json" "$docs/Documents/layout-report.json"
   fi
-  # Under the iPad axis too: the report copied beside a shot is this launch's.
-  [ -z "$PAD" ] || pad_clear_report
-  launch_app "$route" "$thread" "$segment" "$open"
+  # Under the iPad axis too: the report copied beside a shot is this launch's, so the old process is gone and its
+  # report removed, both confirmed, before the launch.
+  if [ -n "$PAD" ] && ! { pad_stop_app && pad_clear_report; }; then
+    echo "ios-sim-proof: $name: the old launch is not cleared; not launching over it" >&2
+    return 1
+  fi
+  # The launch's status is kept past the screenshot (the evidence) and returned: this may run in an OR-list.
+  local launched=0 shot_rc=0
+  launch_app "$route" "$thread" "$segment" "$open" || launched=$?
   if [ "${TC_PROOF_PROFILE:-}" = 1 ] && [ "$name" = long-scrolled ]; then
     proof_pid=$(pgrep -f "/CoreSimulator/Devices/$TC_SIM_UDID/data/Containers/Bundle/Application/.*/TempCode.app/TempCode" | head -1)
     if [ -n "$proof_pid" ]; then
@@ -506,7 +516,12 @@ shot() {
     fi
   fi
   sleep "$settle"
-  snap "$name"
+  snap "$name" || shot_rc=$?
+  if [ "$launched" -ne 0 ]; then
+    echo "ios-sim-proof: $name: the launch failed ($launched)" >&2
+    return "$launched"
+  fi
+  return "$shot_rc"
 }
 # The launch alone, for a set that shoots several times in one run (transcript, stream).
 #   launch_app <route> [thread part] [segment] [open]
@@ -2751,38 +2766,22 @@ pad_press() {
 # or chose a section says nothing about the next.
 pad_shot() {
   [ -z "${TC_PAD_INBOX:-}" ] || control /pad "{\"inbox\":\"$TC_PAD_INBOX\"}" >/dev/null
-  xcrun simctl spawn "$TC_SIM_UDID" defaults delete "$BUNDLE" desk.panel.shown >/dev/null 2>&1 || true
-  xcrun simctl spawn "$TC_SIM_UDID" defaults delete "$BUNDLE" desk.panel.sections >/dev/null 2>&1 || true
-  if [ -n "${TC_TEST_BESIDE:-}" ]; then
-    # A pane is drawn once the list has stepped away: shoot when the app says so (`beside` is diff or file; it
-    # reads `pending` until then), or after the wait where the window has no room and the push is the right answer.
-    pad_clear_report
-    launch_app "${2:-}" "${3:-}" "${4:-}" "${5:-}"
-    sleep "$SETTLE"
-    pad_wait_note beside "diff file" 20 || echo "ios-sim-proof: $PAD/$1: no pane drawn (the beside note never read diff or file)" >&2
-    sleep 2
-    snap "$1"
-    return
-  fi
-  shot "$@"
-}
-# Waits up to <seconds> for a note of the running app's layout report to read one of <values>.
-pad_wait_note() {
-  local note=$1 values=$2 limit=$(( $3 * 2 )) i=0 docs value
-  docs=$(pad_container) || return 1
-  while [ "$i" -lt "$limit" ]; do
-    value=$(python3 -c 'import json,sys; print((json.load(open(sys.argv[1])).get("notes") or {}).get(sys.argv[2], ""))' "$docs/Documents/layout-report.json" "$note" 2>/dev/null || true)
-    if [ -n "$value" ]; then case " $values " in *" $value "*) return 0 ;; esac; fi
-    sleep 0.5
-    i=$((i + 1))
-  done
-  return 1
+  # A row that waits on a note of the app (TC_TEST_BESIDE, TC_PAD_WAIT) is pad_launch_wait's: stop, clear, reset,
+  # launch, wait, once more, the shot taken as evidence either way, a failed wait a failed row (scripts/lib/ios-pad-set.sh).
+  # 3 is a row with nothing to wait for here (its layout is not one this size holds), and shoots as any other.
+  local rc=0
+  pad_launch_wait launch_app snap "$@" || rc=$?
+  case "$rc" in
+    3) pad_reset_prefs; shot "$@" ;;
+    *) return "$rc" ;;
+  esac
 }
 pad_set() {
   local failed=0
+  pad_skipped_line
   pad_shots pad_shot appearance pad_textsize || failed=1
-  pad_turn_cycle launch_app snap control || failed=1
-  pad_panel_cycle launch_app snap control pad_press || failed=1
+  if pad_cycle_runs cycle-turn; then pad_turn_cycle launch_app snap control || failed=1; fi
+  if pad_cycle_runs cycle-panel; then pad_panel_cycle launch_app snap control pad_press || failed=1; fi
   pad_verdict || failed=1
   return $failed
 }

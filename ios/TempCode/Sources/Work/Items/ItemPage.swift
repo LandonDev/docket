@@ -21,7 +21,8 @@ struct ItemPage: View {
     /// Print is reading its pages: a spinner stands in More's place.
     @State private var printing = false
     /// More's Find reaches the kind's viewer through these; the viewer keeps its own Ask here.
-    @State private var commands = ReaderCommands(ownsAsk: false)
+    /// On an iPad the pane's own row carries Ask (`header`), so the kind draws none over its page.
+    @State private var commands = ReaderCommands(ownsAsk: DeskDevice.pad)
     /// The shown item's comments and the changes that wait on it (`ReaderFrame` fills it).
     @State private var file: ReaderFile?
     @State private var sheet: ReaderSheet?
@@ -33,7 +34,8 @@ struct ItemPage: View {
     private var testItem: CanvasItem? {
         #if DEBUG
         guard let want = TestHooks.item else { return nil }
-        return items.first { $0.kind.rawValue == want } ?? items.first { $0.title.localizedCaseInsensitiveContains(want) }
+        // One picker with the Beside launch hook (`BesideRules.pickItem`), so both name the same item.
+        return BesideRules.pickItem(items, want: want, kind: { $0.kind.rawValue }, title: { $0.title })
         #else
         return nil
         #endif
@@ -48,6 +50,8 @@ struct ItemPage: View {
                     // A key that may only read has no Ask: the host would refuse its words.
                     ItemBodyView(client: client, item: item, ask: client.work.may(.sessionSend) ? { asking = $0 } : nil)
                         .id(item.id)
+                        // In an iPad's desk a paper kind reads at the document measure, centred in the pane.
+                        .deskPaneCap(paper: item.kind == .pdf || item.kind == .document)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .environment(commands)
@@ -73,6 +77,11 @@ struct ItemPage: View {
             Button("OK", role: .cancel) {}
         } message: { Text(failure ?? "") }
         .accessibilityIdentifier("item-page")
+        #if DEBUG
+        // iPad's proof: `item.ready` 1 once the shown item's first page or web view has drawn, bound to that item; its
+        // viewer's failure or leaving clears it, and the page's leaving releases the note.
+        .padOnly { $0.modifier(ItemPaintNote(item: item?.id)) }
+        #endif
         // The hosted editor's ticket is asked the moment an item is the one to show.
         .onChange(of: item?.id, initial: true) { if let item { client.work.canvas.warmTicket(item) } }
         #if DEBUG
@@ -93,11 +102,25 @@ struct ItemPage: View {
         }
     }
 
+    /// Ask from the pane's row (iPad): what the kind has picked (a selection, else its page), else the file itself.
+    private func ask(_ item: CanvasItem) {
+        if let picked = commands.ask { picked() } else { asking = ChipWords.item(item) }
+    }
+
     private func header(_ item: CanvasItem) -> some View {
         HStack(spacing: 8) {
             // The shown item's name is the segment's label already: the row never says it again. With several, the
             // switch is a glyph beside More, its menu the items by name with the shown one ticked.
             Spacer(minLength: 8)
+            if DeskDevice.pad, client.work.may(.sessionSend) {
+                // Ask in the pane's own row, beside the switch and More, never floating over the page (iPad).
+                Button { ask(item) } label: {
+                    Glyph(.bubbleLeft)
+                        .frame(minWidth: Layout.hitTarget, minHeight: Layout.hitTarget)
+                }
+                .accessibilityLabel("Ask")
+                .accessibilityIdentifier("item-ask")
+            }
             if items.count > 1 {
                 Menu {
                     Picker("Item", selection: Binding(get: { item.id }, set: { selected = $0 })) {
@@ -385,3 +408,21 @@ struct ItemLoad<Value, Content: View>: View {
 
 /// The guest link sheet is keyed by the item it shares.
 extension CanvasItem: @retroactive Identifiable {}
+
+extension View {
+    /// The paper's cap in a thread's Item pane on an iPad's desk (`ReaderCompanionRule.paneCap`); off the iPad
+    /// (`DeskDevice.pad`, fixed for the launch) nothing is installed.
+    @ViewBuilder
+    fileprivate func deskPaneCap(paper: Bool) -> some View {
+        if DeskDevice.pad { modifier(DeskPaneCap(paper: paper)) } else { self }
+    }
+}
+
+private struct DeskPaneCap: ViewModifier {
+    let paper: Bool
+    @Environment(\.shellFrame) private var frame
+
+    func body(content: Content) -> some View {
+        content.frame(maxWidth: ReaderCompanionRule.paneCap(paper: paper, frame: frame) ?? .infinity)
+    }
+}

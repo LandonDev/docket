@@ -21,7 +21,11 @@ Tests/TempCodeClientTests/):
   scripts/ios-pad-check.test.ts holds the two equal.
 - `Shell/DeskShell.swift`: `DeskSidebar` (what the split is told, which write
   is kept, when a width settles), `PageMeasureInsets`, `FootTabs`,
-  `DeskColumns`, `DeskSides.reveal`, `DeskWidth`.
+  `DeskColumns`, `DeskSides.reveal`, `DeskWidth`, `PanelButtonWords`, and
+  `ProbeRules` (the probe's room between the sides and chrome clearance).
+- `Shell/StripShelf.swift`: `StripShelfMemory`, the strip's second row per
+  project (`desk.strip.shelf`). `Shell/DeskColumnGround.swift`: a pushed
+  page's ground by the stack that drew it.
 - `Shell/DeskKeys.swift`: the key table (`DeskKeys.rows`, one row a line:
   scripts/ios-keys-parity.test.ts reads it from the source), `Flags`,
   `precedence`, `enabled`, `commandEnabled`, `returnAct`, `menus`, `back`,
@@ -30,35 +34,43 @@ Tests/TempCodeClientTests/):
   dot, `PanelToggle`, `PanelMemory`), `Rendering/PanelRules.swift`
   (`PanelBar`, `PanelCue`, `PanelOffers`, `PanelVisits`, `PanelFleet`,
   `PanelSlide`, `PagerSettle`, `PanelRoot`, `PanelChangesRead`,
-  `TranscriptMeasure`), `Rendering/ThreadChanges.swift` and its fold adapter
+  `TranscriptMeasure`, `PathBreaks`), `Rendering/ThreadChanges.swift` and its fold adapter
   `ThreadChanges+Fold.swift`.
 - `Rendering/BesideRules.swift`: where an edit row's diff goes, the pane's
-  columns and place, the wait, the board's one line.
+  columns and place, the wait, the board's one line; the pushed diff's panel
+  (`pushedDiffOffersPanel`, `pushedFiles`, `chosenFile`); the launch hook's
+  target, item and clock (`isLaunchTarget`, `pickItem`, `HookClock`).
 - `Work/Reader/ReaderCompanionRule.swift`: the companion's place, More's
-  verbs, the page's cap, `Claim`. `Work/Items/PictureZoom.swift`,
+  verbs, the page's cap, a paper's cap in a thread's Item pane (`paneCap`),
+  `reader.ready` (`paintReady`), `Claim`. `Work/Items/PictureZoom.swift`,
   `Support/KeptModels.swift` (`KeptModels`, `ReadRevision`).
 - `Support/ThisDevice.swift`: the device's words.
 - Rules that took one more argument, defaulting to the old answer:
   `ShellPaths.wide(…, frame:, beside:)` (Shell/ShellSelection.swift),
   `ThreadPose.twoPaneLine`, `besideColumns`, `besideFits`,
   `ThreadFrame.segments(…, frame:)`, `ReaderHalves.companion`,
-  `SidebarButtonPlace.shows(…, frame:)`, `SidebarColumn.of(…, desk:)`.
+  `SidebarButtonPlace.shows(…, frame:)` and `.pageColumn` (a page pushed in
+  the desk keeps the button before Back), `SidebarColumn.of(…, desk:)`.
 
 **The views**, every new one in ios/TempCode/Sources/Desk/:
 
 | File | What it holds |
 | --- | --- |
-| DeskEnvironment.swift | `DeskDevice.pad` (the one read of the idiom, once a launch), `\.shellFrame`, `\.tabChrome`, `\.pageMeasure`, `DeskState` over `DeskSides` |
+| DeskDevice.swift | `DeskDevice.pad` (the one read of the idiom, once a launch) and the two modifiers that branch on it, `padOnly` and `offPad` |
+| DeskEnvironment.swift | `\.shellFrame`, `\.tabChrome`, `\.pageMeasure`, `DeskState` over `DeskSides` |
+| DeskToggleGlyph.swift | `DeskToggleGlyph` (the one toggle glyph of the panel's head, the Panel button and a reader's Panel button), `deskRowSelected`, `PanelMetrics` |
 | SidebarTabBar.swift | the tab foot, `TabFoot.enabled`, `sidebarFoot` |
 | TabBarHidden.swift | the one tab-bar policy: `tabBarChrome(hidden:)` on a screen, `tabRootChrome()` on a tab's content |
-| PageMeasureModifier.swift | `.pageMeasure(_:in:)`, `.pageRowInsets(_:)` |
-| ThreadPanel.swift | `ThreadPanel`, its head, `PanelButton`, `PanelBeside` and `PanelRow`, `PanelGlyph` (the head's glyphs, one table), `PanelGround` (`Surface.sidebar`), `\.inPanel` |
+| PageMeasureModifier.swift | `.pageMeasure(_:in:)` over `PageMeasureInsets.Holder` |
+| ThreadPanel.swift | `ThreadPanel`, its head, `PanelButton`, `PanelBeside` and `PanelRow`, `PanelGlyph` (the head's glyphs, one table), `PanelGround` (`Surface.sidebar`); the column sets `\.columnGround` to `.sidebar` for the kit's rows |
 | PanelStore.swift | `PanelStore.shared`, a `PanelSlot` a thread, `PanelWatch` (the leaf that gathers the facts), `PanelHomeReader` |
 | PanelAgents.swift, PanelChanges.swift, PanelNotes.swift, PanelResults.swift | the four sections; `.agentDetailDestinations()`; `ResultsModel` |
-| DiffBeside.swift | the pane beside the chat, `BesideState`, `BesideLedger`, `BesideWatch`, `\.diffOpener`, `\.boardCardLine` |
+| DiffBeside.swift | the pane beside the chat, `BesideState`, `BesideLedger`, `BesideWatch`, `\.diffOpener`, `\.boardCardLine`; a pushed diff's own panel on Changes |
 | ReaderCompanion.swift | the reader's companion column, `CompanionButton`, `CompanionLayout` |
-| DeskCommands.swift | the scene's menus, `DeskKeyBoard`, `DeskKeyFlags.current`, the composer's Return, `HardwareKeyboard` |
-| ListKeys.swift, RowHover.swift | ↑ ↓ Return in a list; the hover fill |
+| DeskCommands.swift | the scene's menus, `DeskKeyBoard`, `DeskKeyFlags.current`, the composer's Return and its ⌘Return key command (`composerSendKey`), the lists' key commands (`DeskListKeys`), `HardwareKeyboard` |
+| ListKeys.swift | `.listKeys`: a list's rows for the window's ↑ ↓ Return, its mark (`ListMark`, a `RowMark` a row) |
+| ListMarks.swift | the row of the list beside the detail that the detail belongs to |
+| RowHover.swift | `deskRow`, `deskCardRow` (a row's states for its one fill), `deskHelp` |
 
 **The hooks** in existing files. Each is a few lines, because the files
 belong to the phone and the desk must not change them for it:
@@ -76,16 +88,20 @@ belong to the phone and the desk must not change them for it:
   would); neither writes his saved toggle.
 - `Shell/ShellSplit.swift`: the write rule, the sidebar column's desk width,
   the sidebar button's place, the foot on every sidebar page, the agent
-  route at the detail stack's root, the sidebar notes.
+  route at the detail stack's root, the sidebar notes, and each pushed page's
+  ground and column marker (`deskColumnGround`, `\.shellPageColumn`).
 - `Shell/InboxScreen.swift` (on an iPad one adaptive split at every width,
   `padSplit`, with the foot), `Shell/InboxView.swift` (its keys and hover),
   `Shell/InboxItemView.swift` (its measure), `Shell/FleetSwitches.swift` (the toast over the detail column),
   `Shell/SearchView.swift` (⌘K's focus), `Shell/ThreadStrip.swift` (its
-  chips for the keys).
+  chips for the keys, and `DeskShelfHold`, which holds the remembered second
+  row).
 - `Design/Glass.swift` (`tcBottomBar` capped by `MeasuredBar`),
-  `Design/SheetShape.swift` (`MeasureBoundary`, and a sheet holds the keys),
-  `Design/Pressable.swift` (no highlight under a row that draws its own),
-  `Design/Tokens.swift` (`Surface.hover`).
+  `Design/SheetShape.swift` (`measureBoundary()`, and a sheet holds the keys),
+  `Design/Pressable.swift` (`DeskPress`, the row's one fill, on the iPad
+  alone),
+  `Design/Tokens.swift` (`Surface.hover`), `Design/Lists.swift`
+  (`MeasuredHeaderInset`: a section header steps in by the measure's extra).
 - `Thread/ThreadScreen.swift`: `PanelBeside` round the thread, the pane
   beside the chat, the Panel button, `cue`, `openEdit(seq:)`, the pager's
   settle; `Thread/TranscriptView.swift` (the rows' measure),
@@ -96,12 +112,16 @@ belong to the phone and the desk must not change them for it:
   `Thread/FleetStyles.swift` (`AgentRowLink`, `FleetGather(narrow:)`),
   `Thread/TranscriptRows.swift` and `Thread/ImplementationBoardView.swift`
   (the one action for an edit row, the board's one line),
-  `Thread/Composer.swift` (Return), `Thread/Frame/ThreadToolbar.swift`
+  `Thread/Composer.swift` (`composerReturn`, `composerReturnKeys`), `Thread/Frame/ThreadToolbar.swift`
   (More's Results as a cue).
 - Work's readers (`Work/Reader/FileReaderPage.swift`, `ReaderSpread.swift`,
   `ReaderFrame.swift`, `CommentSheets.swift`, `Work/Items/PdfItemView.swift`,
-  `MediaItemView.swift`, `ItemKindViews.swift`) and every measured screen
-  (`.pageMeasure` on Settings, Hosts, Work's pages, a conversation).
+  `MediaItemView.swift`, `ItemKindViews.swift`), the Item pane
+  (`Work/Items/ItemPage.swift`: Ask in the pane's row, the paper's cap,
+  `item.ready`; `PdfItemView.swift`, `HostedItemView.swift`), Files
+  (`Work/Files/FilesScreen.swift`: each job's read in its own task, again at
+  its host's link-up) and every measured screen (`.pageMeasure` on
+  Settings, Hosts, Work's pages, a conversation).
 - `Shell/LayoutProbe.swift` (`DeskColumnsProbe`: the band and each
   column's bar and first content) and `Thread/TestHooks.swift` (the launch
   hooks below), DEBUG only.
@@ -121,9 +141,10 @@ belong to the phone and the desk must not change them for it:
   and held equal by scripts/lib/proof_compare.py (stable report fields and
   named stills).
 - **The desk stands on an iPad alone.** `DeskDevice.pad` gates every
-  wrapper, key, pointer fill and pane: a phone and the Duo make no desk state
-  at all (RootView makes no `DeskState` or `DeskKeyBoard` there), each wrapper
-  installs nothing, and the phone's tree is the base's; on an iPad it stays mounted at every size, so crossing 1,000 pt
+  wrapper, key, pointer fill and pane (`padOnly`, and `offPad` for what master
+  does on a phone): a phone and the Duo take master's own paths and make no
+  desk state at all (RootView makes no `DeskState` or `DeskKeyBoard` there).
+  On an iPad each wrapper stays mounted at every size, so crossing 1,000 pt
   or compact never changes a view's identity (the draft, the focus, the
   reader's row, a hosted web view). Never branch a view on `frame.isDesk`
   where the branch holds state; pass the frame as a value.
@@ -162,7 +183,9 @@ proof forwards each as `SIMCTL_CHILD_<name>` (scripts/ios-sim-proof.sh
   on that section at launch, or shut.
 - `TC_TEST_BESIDE=diff|file`: the thread's first edit opens beside the chat
   through the one action (a push where the window has no room), or its item
-  stands beside the chat.
+  stands beside the chat. Only the screen the launch opened acts, and it
+  waits up to 30 s of shown time for the thread's edits or item, then notes
+  `none` (`BesideRules.isLaunchTarget`, `HookClock`).
 - `TC_TEST_WINDOW=<w>x<h>`: the root framed at that size inside the window,
   for the arithmetic at 1,000 and 1,120; its shots are named `framed-…` and
   prove no real window.
@@ -173,7 +196,7 @@ proof forwards each as `SIMCTL_CHILD_<name>` (scripts/ios-sim-proof.sh
   (`pad_press` in scripts/ios-sim-proof.sh). The proof sets it under
   `TC_PAD`.
 - `TC_TEST_HARDWARE_KEYBOARD=1`: the app takes a hardware keyboard as
-  attached, so the list helper takes focus.
+  attached (`HardwareKeyboard.assumed`).
 - `TC_TEST_DESK_FLAGS=returnSends,settingsKey` (either or both): the launch
   runs under the key flags a test proves.
 - `TC_TEST_KEYLOG=<path>`: each Return the composer's field hears is a line
@@ -206,13 +229,35 @@ env DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer TC_PAD=13l TC_SIM_U
 ```
 
 `TC_PAD` works with any set (`shell`, `threads`, `work`, `settings`); under
-it every report is held by `pad_check.py <size> shots/<size>`. `hinge -d
+it every report is held by `pad_check.py <size> shots/<size>`. Each
+`xcodebuild` runs `TC_PROOF_JOBS` jobs (6 unless said). `hinge -d
 <udid> orient` turns an iPad with no window; a SpringBoard restart puts it
 back to portrait, so the proof turns it after each boot. Long runs go
 through the shell tool's background mode. Split View, Slide Over and a
 windowed scene need the Simulator's window, so a child with computer tools
 shoots them under the idle rule (two minutes with no input); nothing
 headless makes a real window.
+
+**Reshoots and waits.** `TC_PAD_ROWS="<row> <row> …"` shoots only the named
+rows of `PAD_SET` (and `cycle-turn`, `cycle-panel`) and judges only them. The
+proof refuses an unknown name, or a selection with nothing to shoot at the
+size, before the first launch. A row that waits on a note of the app (a
+`TC_TEST_BESIDE` row waits for a terminal `beside`, `diff file pushed none`;
+a row's `TC_PAD_WAIT=<note>:<value>`, as files-document's `reader.ready:1`)
+makes two attempts. Each one stops the old process, clears the report and
+resets the panel preferences. A wait that never comes fails the row and keeps
+its last shot. A launch that fails, a screenshot that fails and a report that
+cannot be copied each fail the row. Each attempt confirms the old process gone
+and its report removed before it launches. The proof makes no wait for a layout
+the size cannot hold. Under 1,000 pt (11-inch and mini upright) the shell is a
+split with no desk: the set leaves out the `beside-*` rows and both cycles and
+drops the panel, reader and pane parts of the other rows' expectations, and
+prints one line saying so. A pushed diff row waits for the pushed page's own
+notes (`pushed.diff`, `pushed.panel`), and the PDF file rows for `item.ready`.
+pad_check.py decides which `beside` value the size wants (`besideFits`).
+`TC_PAD_MAIL` (`legacy`, the default, or `hosted`) is its `--mail`: until the
+hosted form lands in the pin, the checker holds the two Mail fixture rows to
+work-kit's own Mail.
 
 **The keys set.** `TC_PROOF_SET=keys` under `TC_PAD` runs
 ios/TempCode/UITests/KeysTests.swift through `xcodebuild test` with no window:
@@ -261,10 +306,8 @@ a route, and name what it scrolls in: `in: .list` (the default) or
 `in: .scrollView`. The detail runs under the sidebar, whose width is its
 leading safe inset, and on iPadOS 27.0 a `List` takes the larger of that
 inset and its margin while a `ScrollView` adds them, so the kit counts the
-inset in for a list alone (`PageMeasureInsets.side`). A row that sets its own
-insets takes `.pageRowInsets`, and a failed read `FailedRead`'s
-`measured: true`; a row that keeps the list's insets needs neither. `tcBottomBar` caps itself; another dock
-caps with `PageMeasureInsets.barCap`. Then a row in IOS-DESIGN.md's measure
+inset in for a list alone (`PageMeasureInsets.side`). `tcBottomBar` caps
+itself; another dock caps with `PageMeasureInsets.barCap`. Then a row in IOS-DESIGN.md's measure
 table and, for a screen the pad set shoots, `measure=page` on its row.
 
 ## Not built
@@ -284,10 +327,16 @@ Each left out for a reason the plan gives:
   its diff, landing on a thread no one picked.
 - Any change to what a screen says or does, and any release.
 
-Built but not on: Return to send (`DeskKeys.Flags.returnSends`, until the
-keys set's `return` part proves it; ⌘Return sends meanwhile, and ⌘, for
-Settings is on), and Mail under one bar (work-kit's branch
-`ipad-hosted-mail`, which lands with the pin's move; until then Mail keeps
-its doubled bars). Not done: the strip in the bar (its shelf overflows the
+Built but not on: Return to send (`DeskKeys.Flags.returnSends`, off until
+the keys set's `return` part proves it; ⌘Return sends meanwhile; ⌘, for
+Settings is on by default, `settingsKey`).
+
+A known gap: Mail on the iPad still draws work-kit's own split view under
+Docket's bar, a second bar and sidebar button in the detail column. The
+hosted form is built on work-kit's branch `ipad-hosted-mail-main` (a44d62a,
+not pushed, in /srv/agents/work/work-kit-ipad-hosted): `\.lifeHosted`, set
+by Docket's `LifeViewScreen` in the desk, draws the list and the thread as
+two columns in Docket's stack under its one bar. It lands with a move of the
+work-kit pin. Not done: the strip in the bar (its shelf overflows the
 bar), the list over the thread (docked instead), and Pencil beyond what the
 system gives.

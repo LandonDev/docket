@@ -54,7 +54,7 @@ private struct ReaderDesk: ViewModifier {
             .environment(\.readerRoom, room)
             .environment(offer)
             #if DEBUG
-            .onChange(of: room.map { CompanionNotes(width: $0.width, stands: offer.stands, offered: offer.kind != nil) }, initial: true) { _, notes in
+            .onChange(of: room.map { CompanionNotes(width: $0.width, stands: offer.stands, offered: offer.kind != nil, drawn: offer.drawn) }, initial: true) { _, notes in
                 // Out of the desk the facts go; in it they are this page's.
                 if let notes { notes.write(owner: notesOwner) } else { CompanionNotes.release(owner: notesOwner) }
             }
@@ -73,6 +73,10 @@ final class CompanionOffer {
     var stands: Bool { claim.stands }
     /// The page's paper cap is lifted for a kind that stands its own column.
     var spreadStands: Bool { claim.spreadStands }
+    #if DEBUG
+    /// The file's view has drawn its first page (the hosted editor's paint): the proof's `reader.ready`.
+    var drawn = false
+    #endif
 
     func offer(_ kind: ReaderCompanionRule.Kind, stands: Bool, ownsLayout: Bool, by owner: UUID) {
         var next = claim
@@ -325,19 +329,74 @@ nonisolated struct CompanionNotes: Equatable {
     var width: CGFloat
     var stands: Bool
     var offered: Bool
+    /// The file's view has drawn its first page (`CompanionOffer.drawn`): the reader is ready to shoot
+    /// (`reader.ready`, the pad set's wait for files-document), with its companion beside it or not.
+    var drawn: Bool
 
-    static let keys = ["reader.width", "companion", "companion.offered"]
+    static let keys = ["reader.width", "companion", "companion.offered", "reader.ready"]
 
     /// Owned by the reader page that writes them (`PadOwnedNotes`), so the next screen's report never carries them.
     @MainActor func write(owner: UUID) {
         PadOwnedNotes.note("reader.width", "\(Int(width.rounded()))", owner: owner)
         PadOwnedNotes.note("companion", stands ? "beside" : "none", owner: owner)
         PadOwnedNotes.note("companion.offered", offered ? "1" : "0", owner: owner)
+        // The document has drawn, whether or not its companion stands (that is `companion`, judged by size).
+        PadOwnedNotes.note("reader.ready", drawn ? "1" : "0", owner: owner)
     }
 
     /// The reader left the screen, or its window left the desk: its facts go with it.
     @MainActor static func release(owner: UUID) {
         for key in keys { PadOwnedNotes.release(key, owner: owner) }
     }
+}
+#endif
+
+#if DEBUG
+/// The proof's paint of the item a thread shows (iPad only): the item whose viewer (a PDF's first page laid out,
+/// the hosted editor's own paint message) last said it drew.
+@MainActor @Observable
+final class ItemPaint {
+    private(set) var drawn: String?
+
+    func mark(_ item: String, drawn now: Bool) {
+        if now { drawn = item } else if drawn == item { drawn = nil }
+    }
+}
+
+/// What a viewer reports its paint through: the paint and the item it was made for, so a viewer of an item shown
+/// before, reporting late, never marks the one shown now.
+struct ItemDrawn {
+    let item: String
+    let paint: ItemPaint
+
+    func mark(_ drawn: Bool) { paint.mark(item, drawn: drawn) }
+}
+
+extension EnvironmentValues {
+    /// Set by an iPad's item page alone (`ItemPaintNote`); nil elsewhere, where a viewer reports nothing.
+    @Entry var itemDrawn: ItemDrawn? = nil
+}
+
+/// An iPad item page's `item.ready`: 1 once the item shown has drawn, 0 while it has not, released when the page
+/// has no item or leaves. Its state lives here, made only where the iPad branch adds it.
+struct ItemPaintNote: ViewModifier {
+    let item: String?
+    @State private var paint = ItemPaint()
+    @State private var owner = UUID()
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.itemDrawn, item.map { ItemDrawn(item: $0, paint: paint) })
+            .onChange(of: ItemReady(item: item, drawn: item != nil && paint.drawn == item), initial: true) { _, now in
+                if now.item == nil { PadOwnedNotes.release("item.ready", owner: owner) } else { PadOwnedNotes.note("item.ready", now.drawn ? "1" : "0", owner: owner) }
+            }
+            .onDisappear { PadOwnedNotes.release("item.ready", owner: owner) }
+    }
+}
+
+/// The item shown and whether its viewer has drawn: the proof's `item.ready`.
+private struct ItemReady: Equatable {
+    let item: String?
+    let drawn: Bool
 }
 #endif

@@ -886,8 +886,10 @@
   a hand run (docs/release-gate.md). `TC_PAD=13l|13p|11l|11p|minil|minip` is
   the iPad's axis on every set, as `TC_DUO_POSE` is the Duo's ("Docket Pad
   13", "11" or "mini" on iOS 27.0, from `scripts/ios-pad-check.sh --create`),
-  and `TC_PROOF_SET=pad` the desk's own shots and live cycles, held by
-  scripts/lib/pad_check.py (docs/agents/ipad-layout.md). The `features` set
+  `TC_PROOF_SET=pad` the desk's own shots and live cycles, held by
+  scripts/lib/pad_check.py (`TC_PAD_ROWS` reshoots chosen rows), and
+  `TC_PROOF_SET=keys` hardware keys through
+  ios/TempCode/UITests/KeysTests.swift (docs/agents/ipad-layout.md). The `features` set
   shoots the screens the 2026-10-22 batch added (the master's board and
   rules, the project plan, notices, failures, the account menu, resources,
   queued and stopped roots, the gate row, Home's fleet confirm). The `actions` set

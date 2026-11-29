@@ -46,7 +46,7 @@ struct ResultsList: View {
                 List {
                     // A shared list whose last read failed: its rows stay, said once, and none of them offers Undo.
                     if model.stale, let error = model.error {
-                        FailedRead(words: error, retry: { await model.read(rev: model.client.work.resultsRev) }, identifier: "results-failed", tint: Tint.destructiveText)
+                        FailedRead(words: error, retry: { await model.read(model.stamp) }, identifier: "results-failed", tint: Tint.destructiveText)
                     }
                     if !canUndo.isEmpty {
                         Section { ForEach(canUndo, id: \.id) { row($0) } } header: { SectionHeader("Can undo") }
@@ -68,7 +68,9 @@ struct ResultsList: View {
             }
         }
         // Every place that shows the list asks on open and on each push; one read serves every place asking at once.
-        .task(id: model.client.work.resultsRev) { await model.read(rev: model.client.work.resultsRev) }
+        // A read made before the host's link was up failed: the link coming up asks again (ReadRevision reads after a
+        // failure).
+        .task(id: model.stamp) { await model.read(model.stamp) }
     }
 
     private func row(_ result: WorkResult) -> some View {
@@ -147,10 +149,13 @@ final class ResultsModel {
         }
     }
 
-    /// Asks for the results at `rev` (the host's `resultsRev`): a read already out for it is the one every caller
-    /// waits on, and a push while it is out reads once more when it lands (`ReadRevision`).
-    func read(rev: Int) async {
-        if revision.ask(rev) {
+    /// The host's stamp now: its Results revision and its link's generation. A task keyed on it asks again when
+    /// either moves, and the link coming up is a new read even at the same revision.
+    var stamp: ReadRevision.Stamp { ReadRevision.Stamp(rev: client.work.resultsRev, link: client.work.linkUps) }
+
+    /// Asks for the results at `stamp`: one read a stamp for every place asking (the panel's offer and its list).
+    func read(_ stamp: ReadRevision.Stamp) async {
+        if revision.ask(stamp) {
             reading = Task {
                 while true {
                     let ok = await fetch()

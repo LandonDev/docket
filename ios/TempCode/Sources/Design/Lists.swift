@@ -347,6 +347,11 @@ struct SectionHeader<Trailing: View>: View {
             trailing.alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + cap / 2 }
         }
         .padding(.horizontal, Layout.textEdge)
+        #if !TC_SHARE_EXTENSION
+        // On an iPad's measured page the rows stand at the measure (the list's content margins) but a section's
+        // header does not take them: it steps in by the measure's extra itself (0 off a measured page).
+        .padOnly { $0.modifier(MeasuredHeaderInset()) }
+        #endif
         .padding(.top, Layout.headingAbove - sectionGap)
         .padding(.bottom, Layout.headingBelow)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -357,6 +362,18 @@ struct SectionHeader<Trailing: View>: View {
         .accessibilityAddTraits(.isHeader)
     }
 }
+
+#if !TC_SHARE_EXTENSION
+/// The iPad's: a section header on a measured page steps in by the measure's extra (`pageMeasureExtra`,
+/// Desk/PageMeasureModifier.swift), so it starts on the rows' edge.
+private struct MeasuredHeaderInset: ViewModifier {
+    @Environment(\.pageMeasureExtra) private var extra
+
+    func body(content: Content) -> some View {
+        content.padding(.horizontal, extra)
+    }
+}
+#endif
 
 extension SectionHeader where Trailing == EmptyView {
     init(_ title: String, branch: String? = nil, worktree: Bool = false) {

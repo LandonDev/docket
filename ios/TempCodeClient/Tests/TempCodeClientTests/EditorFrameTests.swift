@@ -63,7 +63,7 @@ import TempCodeContract
         #expect(ran.isEmpty, "nothing goes before the page says what it offers")
         #expect(!frame.drawn)
         frame.receive(try json(#"{"kind":"drawn","v":1,"offers":{"format":true,"find":false,"undo":true}}"#))
-        #expect(frame.drawn)
+        #expect(frame.drawn && frame.painted)
         frame.run(.bold)
         frame.run(.search("bus"))
         frame.run(.style("Title"))
@@ -76,10 +76,10 @@ import TempCodeContract
         #expect(!frame.canRedo)
         // A new page in the same view starts again.
         frame.reset()
-        #expect(!frame.drawn && !frame.formatRow && !frame.canUndo)
-        // A page from before the bridge shows once it has loaded.
+        #expect(!frame.drawn && !frame.painted && !frame.formatRow && !frame.canUndo)
+        // A page from before the bridge shows once it has loaded, but never said it drew: an iPad's proof waits on.
         frame.loaded()
-        #expect(frame.drawn)
+        #expect(frame.drawn && !frame.painted)
     }
 
     @MainActor @Test func `a find answer is kept and heard`() throws {

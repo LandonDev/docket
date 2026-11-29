@@ -98,8 +98,12 @@ struct InboxScreen: View {
             listColumn
         } detail: {
             detailColumn
+                // The system's toggle is the split's: refused on the detail's stack as well as on each column's root
+                // page, so an empty detail (no item yet) never brings it back beside the shell's own button.
+                .toolbar(removing: .sidebarToggle)
         }
         .navigationSplitViewStyle(.balanced)
+        .toolbar(removing: .sidebarToggle)
         .fleetToastInset()
         .outboxUndoFallback()
     }
@@ -177,11 +181,19 @@ private struct InboxSidebarButton: ViewModifier {
     @Environment(\.shellPose) private var pose
     @Environment(\.shellFrame) private var frame
 
+    private var shows: Bool { SidebarButtonPlace.shows(in: column, pose: pose, sidebarShown: shown, frame: frame) }
+
     func body(content: Content) -> some View {
         content
             .toolbar(removing: .sidebarToggle)
+            #if DEBUG
+            // Where the shell's own button stands on this page (`inbox.button.<column>`), so a second glyph in a shot
+            // reads as ours or the system's.
+            .onAppear { LayoutProbe.note("inbox.button.\(column.rawValue)", shows ? "1" : "0") }
+            .onChange(of: shows) { _, now in LayoutProbe.note("inbox.button.\(column.rawValue)", now ? "1" : "0") }
+            #endif
             .toolbar {
-                if SidebarButtonPlace.shows(in: column, pose: pose, sidebarShown: shown, frame: frame) {
+                if shows {
                     ToolbarItem(placement: SidebarButtonPlace.edge(of: column) == .trailing ? .topBarTrailing : .topBarLeading) {
                         Button(shown ? "Hide Sidebar" : "Show Sidebar", icon: .sidebarLeading) { shown.toggle() }
                             .deskHelp(shown ? "Hide Sidebar" : "Show Sidebar")

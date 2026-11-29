@@ -26,6 +26,12 @@ struct HostedItemView: View {
     @Environment(ReaderCommands.self) private var commands: ReaderCommands?
     @Environment(\.hostedFallback) private var fallback
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    #if DEBUG
+    /// An iPad reader page's offer (nil elsewhere): told when the page has drawn, for the proof.
+    @Environment(CompanionOffer.self) private var deskOffer: CompanionOffer?
+    /// A thread's item page's paint report on an iPad (nil elsewhere): told the same, for `item.ready`.
+    @Environment(\.itemDrawn) private var itemDrawn
+    #endif
     @State private var url: URL?
     @State private var failed = false
     /// A file's host said why it does not open here: its words, and nothing to try again.
@@ -91,6 +97,22 @@ struct HostedItemView: View {
                 .holdsDeskKeys(.hostedEditor, while: frame.state.editing)
             }
         }
+        #if DEBUG
+        // iPad's proof (on an iPad alone): the current viewer's page said it drew, for the reader's `reader.ready`
+        // (Desk/ReaderCompanion.swift) and the item page's `item.ready`: the bridge's own message (`painted`), never the
+        // fallback that shows a silent page once loaded. Bound to this round's viewer; a failure, a refusal or leaving
+        // clears it.
+        .padOnly {
+            $0.onChange(of: HostedPaint(round: round, ready: ReaderCompanionRule.paintReady(drawn: frame.painted, failed: failed, refused: refusal != nil)), initial: true) { _, now in
+                deskOffer?.drawn = now.ready
+                itemDrawn?.mark(now.ready)
+            }
+            .onDisappear {
+                deskOffer?.drawn = false
+                itemDrawn?.mark(false)
+            }
+        }
+        #endif
         .task(id: round) {
             // Back on screen with its page still loaded (from Page Preview, a swipe back): no new ticket, which nothing would redeem.
             guard url == nil else { return }
@@ -257,6 +279,14 @@ final class HostedWebPool {
 
 /// The web view: the pool's, loading the ticket's address once there is one. The page's messages come in through
 /// two handlers (the frame's and the pass's), only from the ticket's own origin in the main frame.
+#if DEBUG
+/// The proof's paint: this round's viewer, and whether it has drawn (iPad only).
+private struct HostedPaint: Equatable {
+    let round: Int
+    let ready: Bool
+}
+#endif
+
 private struct HostedWebView: UIViewRepresentable {
     let url: URL?
     let frame: HostedFrame
@@ -289,6 +319,8 @@ private struct HostedWebView: UIViewRepresentable {
 
     func updateUIView(_ view: AskingWebView, context: Context) {
         update(view, context.coordinator)
+        // iPad: beside a chat the dock's soft edge is the chat's alone (Desk/DiffBeside.swift).
+        if DeskDevice.pad { view.scrollView.bottomEdgeEffect.isHidden = context.environment.besideColumn }
     }
 
     /// The controller holds its handlers: let them go with the view.

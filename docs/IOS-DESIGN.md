@@ -5723,10 +5723,11 @@ or a glyph.
 
 **Nothing changes on the phone or the Duo.** Every rule below starts at a
 window 1,000 pt wide, above the open Duo's 951, and the desk's views are
-installed only on an iPad: `DeskDevice.pad` (Desk/DeskEnvironment.swift) is
-read once per launch and gates every wrapper, key, pointer fill and pane, so
-a phone and the Duo make no desk state at all (RootView makes no `DeskState`
-and no `DeskKeyBoard` there) and their view tree is the base's. Layout itself is still decided by the window's
+installed only on an iPad: `DeskDevice.pad` (Desk/DeskDevice.swift) is read
+once per launch and gates every wrapper, key, pointer fill and pane, through
+`padOnly` and `offPad` where a view needs both forms, so a phone and the Duo
+take master's own paths and make no desk state at all (RootView makes no
+`DeskState` and no `DeskKeyBoard` there). Layout itself is still decided by the window's
 width and size classes alone, never by the idiom. The rules are pure, in
 the client package (`Shell/DeskFrame.swift`, `Shell/DeskShell.swift`,
 `Shell/DeskKeys.swift`, `Rendering/PanelSections.swift`,
@@ -5799,17 +5800,25 @@ visibility as it is built, shown and resized:
 The sidebar button stands at the leading end of the detail's bar in both
 states in the desk (`SidebarButtonPlace.shows(…, frame:)`), where the Panel
 button stands at the trailing end: one place to look, and a sidebar page's
-bar keeps Back, its title and its own buttons. In the split it moves as
-"One split, both shapes" says.
+bar keeps Back, its title and its own buttons. A page pushed in the desk
+keeps the button before Back, a page a screen pushes itself too
+(`SidebarButtonPlace.pageColumn`). In the split it moves as "One split, both
+shapes" says. The list beside the detail says where he is: the row the
+detail belongs to (its workspace, its place, its job) takes the kit's
+selected step (`ListMark.holder`, Desk/ListMarks.swift). A page pushed in
+the sidebar column stands on the sidebar's ground, whichever stack drew it
+(`DeskColumnGround`), so its open row is marked too (Messages, the Outbox,
+a Files folder, People, Today).
 
 ### The tab foot
 
 On an iPad at a regular width the system floats its tab bar as a pill over
 the top and keeps a band for it above every column. There the system's bar
 is hidden and the same tabs, with the phone's glyphs, labels and order, stand
-in a glass capsule at the foot of the sidebar column (Desk/SidebarTabBar.swift),
-the chosen tab on the selected fill with its glyph filled, 50 pt targets,
-VoiceOver's tab trait and its "2 of 4". `TabView`, its selection and the
+in a glass capsule at the foot of the sidebar column (Desk/SidebarTabBar.swift):
+each tab its `Icon` over its label, the chosen one in `foreground` on the
+pill the system's bar draws for it (`Surface.press`), the rest muted, 50 pt
+targets, the tab bar trait to VoiceOver. `TabView`, its selection and the
 navigators stay as they are: a press in the foot sets the selection the
 system's bar did, so Work's press-again rule, its day entry and every notice
 route are untouched. A compact iPad window shows the phone's bottom bar. The
@@ -5827,7 +5836,8 @@ The spike (§1 to §3) found what holds. The hide goes on each tab's content
 `toolbarVisibility(.hidden, for: .tabBar)` on the `TabView` itself or
 `.tabViewStyle(.tabBarOnly)` does nothing on iPadOS 27, and the controller's
 `setTabBarHidden` leaves the band until something navigates. Every screen's
-own tab-bar call goes through one policy, `tabBarChrome(hidden:)`. The foot
+own tab-bar call goes through one policy, `tabBarChrome(hidden:)`, which on
+a phone is master's own `.toolbar(…, for: .tabBar)`. The foot
 is a copy on every page of the sidebar column (`sidebarFoot`, a bottom
 inset through `SidebarButtonItem`) and on the Inbox's list (on an iPad the
 Inbox is one adaptive split at every width, `padSplit` in
@@ -5861,14 +5871,18 @@ runs under the sidebar, whose width is its leading safe inset, and on iPadOS
 27.0 a `List` takes the larger of a side's safe inset and its margin while a
 `ScrollView` takes their sum, so the screen names what it scrolls in (`in:
 .list`, the default, or `.scrollView`) and the kit counts the inset in for a
-list (`PageMeasureInsets.side`). The modifier publishes
-the measure for its rows (`.pageRowInsets`, for a row that sets its own
-insets) and caps `tcBottomBar` to
-the column and its edges (`PageMeasureInsets.barCap`). A wrapper round every
+list (`PageMeasureInsets.side`). The margin is the measure's extra alone:
+a kit row keeps its own 16 pt text edge inside its cell, and a section
+header, which a list's margins do not move, steps in by the same extra
+(`MeasuredHeaderInset` in Design/Lists.swift), so in a column narrower than
+the measure rows and headers stand 16 pt in, as a scroll page's content
+does. The modifier publishes the measure
+(`\.pageMeasure`) and caps `tcBottomBar` to the column and its edges
+(`PageMeasureInsets.barCap`). A wrapper round every
 route would also inset work-kit's lists, carousels and a diff's gutter, so
 there is none; the Inbox's pull request measures its own `ScrollView`.
-`tcSheet` is a boundary (`MeasureBoundary`): a sheet never inherits a page's
-measure. A chat and a document hold their measure at every width, as
+`tcSheet` is a boundary (`measureBoundary()`): a sheet never inherits a
+page's measure. A chat and a document hold their measure at every width, as
 before; a page and a mail only in the desk. A chat's rows set their own
 insets and so lose a `List`'s margins: in the desk they carry the extra
 themselves (`TranscriptMeasure.rowExtra`), read once per pass from the
@@ -5902,10 +5916,12 @@ inside it stays clear of it.
   glyph button a section (the desktop's glyph for each, from one table,
   `PanelGlyph`), the chosen one on `Surface.groupSelected`, the fill the
   palette makes for a chosen row on that ground, each named in its label
-  and to the pointer; then the section's rows from the 16 pt edge, clear on
-  the column's ground, a list's group headers words on it with no band
-  (`\.inPanel`). No card, no second header, no border round a section. While Notes shows, its Edit and
-  Copy as Brief stand at the head's trailing end.
+  and to the pointer (`DeskToggleGlyph`, the one toggle glyph every panel
+  switch uses); then the section's rows from the 16 pt edge in the kit's
+  rows, drawn for the sidebar's ground (`\.columnGround` is `.sidebar` in the
+  column). No card, no second header, no border round a section. While Notes
+  shows, its controls stand at the head's trailing end: Copy as brief in a
+  More menu, then Edit or Done.
 - **Sections** (`PanelSections.sections`), in the desktop's order, each only
   when it has something: **Agents** (the Agents screen's own list,
   needs-you first), **Results** (a Work thread with results: what the
@@ -5915,8 +5931,8 @@ inside it stays clear of it.
   Notes sheet draws, with its edit). Notes is listed whenever the column is
   drawn, so the first note always has its button; notes alone never draw a
   column nothing else asked for.
-- **Changes' rows** (`ThreadChanges.files`): one a file, its name then its
-  folder in the footnote step and its counts on one line, summed over the
+- **Changes' rows** (`ThreadChanges.files`): one a file, its name, its
+  folder small and faint after it and its counts on one line, summed over the
   thread's edits as the board sums them, ordered by path as the desktop's
   Changes is; a failed edit counts nothing; Claude's absolute paths and
   Codex's relative ones are one file; edits under `.temp-code/` are left out.
@@ -5933,7 +5949,10 @@ inside it stays clear of it.
   for the visit (`PanelVisits`).
 - **The bar.** A Panel button (`PanelGlyph.panel`) at the bar's trailing
   edge, apart from the group, on the selected fill while the panel shows:
-  the mirror of the sidebar button. In the desk the bar's Agents and Notes
+  the mirror of the sidebar button. It says what is on screen, never his
+  toggle (`PanelButtonWords`): with the list docked as a guest in the
+  panel's place it reads Show Panel, and a press brings the panel back; it
+  never turns off a panel he cannot see. In the desk the bar's Agents and Notes
   buttons go, since the head holds both (`PanelBar`); the Panel button
   carries the needs-you dot (`Tint.warning`) while the panel is shut and an
   agent waits on any paired host (`PanelFleet`). A way in to a section (the
@@ -5992,7 +6011,11 @@ both sides open (736 pt of thread) give the pager and one side put away
 **The strip stays its own row.** The plan put the project's strip in the
 bar's title slot; the spike (§4) found the strip with its shelf is 72 pt and
 overflows the 54 pt bar into the status bar. The strip keeps its two rows
-over the thread and the panel, and the panel starts under it.
+over the thread and the panel, and the panel starts under it. In the desk it
+remembers per project whether it had a second row (`StripShelfMemory`,
+`desk.strip.shelf`, 200 projects), so the row is there at first paint where
+it will be; it forgets one only after every paired host's list came in
+whole.
 
 **A thread beside its changes.** In the desk, when the window less a
 standing panel holds two panes (`ThreadPose.besideFits`), a file's diff
@@ -6016,14 +6039,24 @@ closes it. A pane that has not yet been drawn waits up to 650 ms
 side); a pane that loses its room becomes the push of the same diff. The
 chat's list and dock are one subtree the pane never re-creates: the pane is
 an optional first slot beside the transcript, or an overlay on the hero's
-page. Without the room the diff pushes as before. The pane is the thread's
+page. Without the room the diff is pushed; in the desk the pushed page
+keeps the thread's panel standing beside it (`BesideRules.pushedDiffOffersPanel`),
+on a Changes list of its own with its file chosen and always listed
+(`pushedFiles`, `chosenFile`), so upright the reading column does not jump
+and the list does not come up unasked. A pick there replaces the diff in the
+same push, and the thread under it keeps its own panel pick for Back. The
+pane is the thread's
 passing state (`BesideState`, per screen), never saved; `BesideLedger`
 tells the navigator which thread is wide. Edits inside a transcript's
 grouped step, and an agent's detail's Changes, still push.
 
 **A thread beside its file.** The Item beside the chat takes the same share
-in the desk (`BesideRules.columns`): a document at 1,376 pt reads at about
-955 pt with the panel shut and 635 with it open.
+in the desk (`BesideRules.columns`): at 1,376 pt the pane is about 955 pt
+with the panel shut and 635 with it open. A paper kind (a PDF, a document)
+reads at the 640 pt document measure, centred in the pane; a sheet, a deck,
+a picture or a video takes the pane (`ReaderCompanionRule.paneCap`). Ask
+stands in the pane's own row beside the switch and More, never over the
+page.
 
 The rest of the thread screen keeps its shape: the segment bar in the
 pager, the 640 pt plan, the dock.
@@ -6050,16 +6083,20 @@ pager, the 640 pt plan, the dock.
   comes or goes or the window turns. Shut means hidden: the notes go back
   under the file, the comments back to More. The companion lives on the
   reader page alone; a thread's Item segment has none.
-- **Mail under one bar** is built, not landed. work-kit's iPad form is its
-  own `NavigationSplitView`, so inside Docket's detail Mail draws a second
-  bar and a second sidebar button. On the work-kit branch `ipad-hosted-mail`
-  (4075925, not pushed) LifeKitUI gains `\.lifeHosted`, which Docket sets on
-  Mail in the desk (`LifeViewScreen`): `SplitForm.columns` draws the list
-  (350 pt), a hairline and the thread as two columns in Docket's stack, the
-  message capped at 680, and hands the mailbox menu, Waiting On, Compose,
-  Archive, Ask, Reply and More to Docket's one bar. It lands with the pin's
-  move; until then Mail keeps its doubled bars. Tasks and Agenda keep
-  work-kit's desk forms, now with the sidebar beside them.
+- **Mail: a known gap.** On the iPad Mail still draws work-kit's own split
+  view under Docket's bar: its iPad form is a `NavigationSplitView`, so the
+  detail column holds a second bar and a second sidebar button, and the
+  message is not capped at 680. The fix is built and not landed: work-kit's
+  branch `ipad-hosted-mail-main` (a44d62a, not pushed, in
+  /srv/agents/work/work-kit-ipad-hosted) gives LifeKitUI a hosted form under
+  `\.lifeHosted`, the list (350 pt), a hairline and the thread as two
+  columns in the host's stack, the message at 680 pt and the bar's items in
+  the host's one bar. Docket's side (setting the flag in `LifeViewScreen`)
+  lands with a move of the work-kit pin. Tasks and Agenda keep work-kit's
+  desk forms, now with the sidebar beside them.
+- **Files' places** read each job in its own task, and again when that
+  job's host links up; only the latest answer for a job lands, and a read
+  that was cancelled lands nothing (Work/Files/FilesScreen.swift).
 - **Messages, People, the Outbox, Today** were already a list beside a
   detail on the shell's split; in the desk the detail reads at its measure,
   a conversation's dock on the same edges.
@@ -6150,25 +6187,38 @@ moves. A key never animates what it moves (`Motion.withoutAnimation`). The
 eight shortcuts that existed stay (`DeskKeys.existing`). The composer's
 Return goes through `DeskKeys.returnAct` on the field's own key event, key
 down only: marked text and an open mention list are left to the system, and
-a held Return that sent is swallowed. The list helper's ↑ and ↓ move a mark
-(`ListMove`, held at the ends) drawn as the selected fill; the list takes
-focus only with a hardware keyboard attached (`GCKeyboard`); only the plain
-keys are its own, so ⌘Return and ⇧↓ stay a shortcut's or the system's.
+a held Return that sent is swallowed; ⌘Return is the composer's own key
+command (`composerSendKey`), which UIKit asks before the field. The run of
+2026-11-29 saw no hardware Return, ⇧Return or ⌘Return reach the field's own
+handler, which is why `returnSends` stays off. The lists' ↑, ↓ and Return
+are the window's key commands (`DeskListKeys`), handed to one list (the
+newest on screen, or the one he last touched or pointed at), so a list
+needs no focus and answers with no tap first; text input keeps its arrows
+and Return before any key command, and the keys stand down while a field,
+the search field or a mention list holds them (`ListMove.keysGoToList`).
+↑ and ↓ move a mark (`ListMove`, held at the ends) drawn as the selected
+fill; only an arrow marks a row, and a touch takes the mark away. Only the
+plain keys are the lists', so ⇧↓ stays the system's.
 
 ### Pointer
 
 A row under the pointer takes the desktop's hover fill (`Surface.hover`,
-the foreground at 5 %, the desktop's `--chrome-hover`), at once, in the
-shape of its selected fill (`.rowHover`, Desk/RowHover.swift). Rows opt in:
+the foreground at 5 %, the desktop's `--chrome-hover`), at once. A row says
+its states with `deskRow` (`deskCardRow` for a project card, in its own
+shape; Desk/RowHover.swift), and the iPad's press style (`DeskPress`,
+Design/Pressable.swift) draws its one fill, pressed over selected over
+marked over hovered (`RowFill`), in the kit's row inset and corner. Rows
+opt in:
 Home's workspaces, Work's places and jobs, the sidebar's threads and "more"
 rows, project cards, the Inbox's items, Search's results, the views of a
-Work workspace's head, the panel's Agents and Changes. A row that does turns
-the system's highlight off at its own edge (`\.rowOwnsHover`, which
-`PressableStyle` reads) and the buttons inside it keep theirs. The
+Work workspace's head, the panel's Agents and Changes. A row that does
+draws its own hover, so the system's highlight stands aside there; the
+buttons inside it keep theirs. The
 transcript's rows never opt in; Settings' rows keep the system's. Bar buttons, glass buttons and fields keep
 the system's pointer effects; the panel head's buttons and the foot's tabs
 give the pointer their shape, and every glyph-only button names itself to
-the pointer (`.help`) as it does to VoiceOver. A secondary click opens the
+the pointer (`deskHelp`, `.help` on the iPad alone) as it does to
+VoiceOver. A secondary click opens the
 context menus a long press opens. Pencil gets what the system gives:
 Scribble in every field, taps and scrolls.
 
@@ -6201,13 +6251,16 @@ scripts/lib/pad_check.py holds every report to the size's window, frame,
 tabs, sides and measures (`shots/<size>/pad-check.txt`). It is resolved
 before Work's parts default to the folded Duo, and refused beside a Duo
 pose. scripts/lib/ios-pad-set.sh holds the size table, the turn, the report
-copy, the `pad` set's rows as data and the two live cycles.
+copy, the `pad` set's rows as data and the two live cycles. Each
+`xcodebuild` of the proof runs `TC_PROOF_JOBS` jobs (6 unless said), since a
+proof shares the Mac with other builds.
 
 **The `pad` set** (`TC_PROOF_SET=pad`, under `TC_PAD`) shoots what only the
 desk has: the panel on each section, shut, absent on a plain chat, and with
 the list as its guest; an orchestration thread; a diff beside a chat and
-over a board; a file beside a chat at its share; Files beside a document
-with its comments; Mail; a conversation, Settings, a pull request and a
+over a board; a file beside a chat at its share, with the panel open and
+shut (`beside-file-shut`, the paper at about 950 pt); Files beside a
+document with its comments; Mail as it stands; a conversation, Settings, a pull request and a
 held item at the measure; an agent's detail with the panel; the Search tab;
 the empty detail; a healthy Inbox and its host faults once
 (`TC_PAD_INBOX=healthy|faults`, the test server's `POST /pad`); light and
@@ -6220,8 +6273,14 @@ own (scripts/lib/ios-pad-seeds.ts, `TC_TEST_PAD_SEEDS=1`), and
 scripts/ios-pad-seeds.test.ts holds each row to a seeded thread with what
 its shot needs.
 
+**Running the set.** `TC_PAD_ROWS` shoots chosen rows, `TC_PAD_WAIT` makes
+a row wait for a note, and `TC_PAD_MAIL` holds the Mail rows to work-kit's
+form as it stands. A failed wait, launch or screenshot fails its row, and
+under 1,000 pt the rows and cycles that need the desk are left out
+(docs/agents/ipad-layout.md "Reshoots and waits").
+
 **Two live cycles**, as the Duo's fold cycle: one launch of "Find the slow
-query" with a typed draft, its Notes sheet up, the panel on Agents and a
+query" with a typed draft, its Resources sheet up, the panel on Agents and a
 turn streaming; then the device turned to the other orientation and back
 (`pad_turn_cycle`), and the panel shut and opened by a press
 (`pad_panel_cycle`, the word `panel` in Documents/pad-command). `pad_check.py
@@ -6242,12 +6301,22 @@ ends on Xcode 27.1, so the set stops it 20 s after the suite's last line.
 
 **The notes contract** is pad_check.py's header (`pad_check.py --explain`):
 each note the probe writes inside `#if DEBUG` (`frame`, `tabs`,
-`tabs.band`, `content.top.<col>` and `bar.bottom.<col>`, `strip.bottom`,
-`segments.bottom` and `chrome.bottom`, the lowest row of chrome under the
-detail's bar and where its content must start, `sidebar.*`, `guest.place`,
-`panel.*`, `detail.width`, `measure.kind` and its edges, `dock.*`, `beside`,
-`reader.width`, `companion`, `companion.offered`, `sheet`), its values and
-the view that writes it. On an iPad a note belongs to the view on screen
+`tabs.band`, `bar.bottom.<col>`, `strip.bottom`, `segments.bottom`,
+`chrome.bottom`, `content.top.<col>`, `row.top.<col>`, `sidebar.*`,
+`guest.place`, `panel.*`, `detail.width`, `measure.kind` and its edges,
+`dock.*`, `beside`, `pushed.diff`, `pushed.panel`, `item.ready`,
+`reader.width`, `reader.ready`, `companion`, `companion.offered`, `sheet`),
+its values and the view that writes it. `content.top` is chrome clearance,
+where the column's content may start (the scroll view's visible top plus
+its safe area, held to the lowest bar, strip or segment bar); `row.top` is
+the first drawn row, quoted in a failure and never judged, since a short
+chat sits low on purpose. `detail.width` is the room between the sides
+that show. `beside` is terminal: `diff` or `file` (the pane stands),
+`pushed` (no room: the diff is the push) or `none`; `pending` fails. A
+pushed row needs the pushed page's own `pushed.diff` (thread and file) and,
+in the desk, `pushed.panel` on changes. A file row needs `item.ready` 1 and
+a reader row `reader.ready` 1, each written once a real first page has
+drawn. On an iPad a note belongs to the view on screen
 (`PadOwnedNotes`; `.padNotes(_:)` for a set of them, `.padRowFoot(_:)` for a
 row of chrome): it goes when that view leaves, so no screen's notes ride
 into the next one's report. "Band back" is the column's navigation controller

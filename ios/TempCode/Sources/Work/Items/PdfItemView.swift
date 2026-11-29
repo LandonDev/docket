@@ -352,6 +352,10 @@ struct PdfPages: View {
     @Environment(ReaderCommands.self) private var commands: ReaderCommands?
     @Environment(\.readerTap) private var tap
     @Environment(\.readerImmersive) private var immersive
+    #if DEBUG
+    /// A thread's item page's paint report (iPad only; nil elsewhere): the first page has laid out, for `item.ready`.
+    @Environment(\.itemDrawn) private var itemDrawn
+    #endif
 
     var body: some View {
         // A deck with notes: on the open Duo the slide and its strip stand on the leading page and the notes on the
@@ -436,6 +440,10 @@ struct PdfPages: View {
             self.pages = pages
             self.aspect = aspect
         }
+        #if DEBUG
+        // Only an iPad's item page hands a report (`itemDrawn`); elsewhere the viewer carries none.
+        .reportsFirstPage(itemDrawn)
+        #endif
         .overlay(alignment: .bottom) {
             // One page needs no count.
             if pages > 1 {
@@ -559,6 +567,17 @@ private struct PdfKitView: UIViewRepresentable {
     /// A tap on a highlight or a field; nil while there is no layer.
     var onPick: ((PdfLayerPick) -> Void)?
     let onPage: (_ page: Int, _ pages: Int, _ aspect: CGFloat) -> Void
+    #if DEBUG
+    /// An iPad item page's paint report: true once a real first page has laid out at a size, false when the viewer
+    /// goes. nil elsewhere.
+    var firstPage: ((Bool) -> Void)?
+
+    func reportsFirstPage(_ report: ItemDrawn?) -> PdfKitView {
+        var kit = self
+        kit.firstPage = report.map { report in { drawn in report.mark(drawn) } }
+        return kit
+    }
+    #endif
 
     func makeCoordinator() -> Coordinator { Coordinator(onPage: onPage) }
 
@@ -581,6 +600,9 @@ private struct PdfKitView: UIViewRepresentable {
         let document = PDFDocument(data: data)
         view.document = document
         context.coordinator.onTap = onTap
+        #if DEBUG
+        context.coordinator.firstPage = firstPage
+        #endif
         context.coordinator.watch(view, start: document.flatMap { start($0.pageCount) })
         draw(view, context.coordinator)
         return view
@@ -589,6 +611,8 @@ private struct PdfKitView: UIViewRepresentable {
     func updateUIView(_ view: PDFView, context: Context) {
         context.coordinator.onTap = onTap
         draw(view, context.coordinator)
+        // iPad: beside a chat the dock's soft edge is the chat's alone (Desk/DiffBeside.swift).
+        if DeskDevice.pad { hidesFootEdge(view, context.environment.besideColumn) }
     }
 
     /// The layer drawn once per revision, never on every update.
@@ -602,6 +626,9 @@ private struct PdfKitView: UIViewRepresentable {
 
     static func dismantleUIView(_ view: PDFView, coordinator: Coordinator) {
         coordinator.stopWatching()
+        #if DEBUG
+        coordinator.firstPage?(false)
+        #endif
     }
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
@@ -614,6 +641,10 @@ private struct PdfKitView: UIViewRepresentable {
         var fields: Set<String> = []
         /// The page-change observer, removed when the viewer goes.
         private var watching: (any NSObjectProtocol)?
+        #if DEBUG
+        var firstPage: ((Bool) -> Void)?
+        private var firstReported = false
+        #endif
         init(onPage: @escaping (Int, Int, CGFloat) -> Void) { self.onPage = onPage }
 
         func stopWatching() {
@@ -651,6 +682,14 @@ private struct PdfKitView: UIViewRepresentable {
             let index = view.currentPage.map { document.index(for: $0) } ?? 0
             let box = (view.currentPage ?? document.page(at: 0))?.bounds(for: .mediaBox) ?? .zero
             onPage(index + 1, max(1, document.pageCount), box.height > 0 ? box.width / box.height : ReaderMetrics.slideAspect)
+            #if DEBUG
+            // A real first page: the document has one, the viewer shows it, and has a size to show it at (the count
+            // above is clamped to one, so it proves nothing).
+            if let firstPage, !firstReported, document.pageCount > 0, view.currentPage != nil, !view.bounds.isEmpty {
+                firstReported = true
+                firstPage(true)
+            }
+            #endif
         }
 
         /// A tap on one of his highlights or a field opens it; any other tap on the page, not on a link and not one

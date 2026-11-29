@@ -2,7 +2,7 @@
 to the plan "The iPad gets a layout of its own" and to the pure rules of
 ios/TempCodeClient/Sources/TempCodeClient/Shell/DeskFrame.swift, whose arithmetic it mirrors line for line.
 
-    python3 scripts/lib/pad_check.py <size> <folder> [--expect <file>]
+    python3 scripts/lib/pad_check.py <size> <folder> [--expect <file>] [--mail hosted|legacy]
     python3 scripts/lib/pad_check.py --cycle <folder> <prefix> [--draft <chars>]
     python3 scripts/lib/pad_check.py --explain        the notes contract below, for the Swift side
     python3 scripts/lib/pad_check.py --lengths        the lengths this file uses, as JSON (the parity test)
@@ -11,7 +11,14 @@ ios/TempCodeClient/Sources/TempCodeClient/Shell/DeskFrame.swift, whose arithmeti
 (`Documents/layout-report.json` as ios-pad-set.sh's `pad_copy_report` copied it), or holds a `layout/` folder of
 them. `--expect` is the set's expectation file (ios-pad-set.sh `pad_expect_file`): one line a shot,
 `<shot><TAB><key>=<value> …`; every shot it names must have a report. One line a shot, PASS or one line a failure
-(`PAD FAIL <shot> <note>: <got> want <want>`); exit 1 on any failure, 2 on a bad call or no report at all.
+(`PAD FAIL <shot> <note>: <got> want <want>`); exit 1 on any failure, 2 on a bad call, no report at all, or
+reports that are all skipped (a run that judged nothing never passes).
+
+`--mail legacy` (the default, or TC_PAD_MAIL) holds the named fixture rows `mail-light` and `mail-dark` to today's
+Mail: work-kit's own split with a bar of its own 64 pt under the detail's and no measure. They must carry the detail's
+`content.top.detail` and `bar.bottom.detail`, and any measure note (`measure.kind`, `measure.left`, `measure.right`,
+`dock.left`, `dock.right`) fails. `--mail hosted` ends the exception: Mail is then held to `measure=mail` like every
+other row. Switch it when the hosted form lands in the pin, not before.
 
 `--cycle` holds a live cycle's stops (`<prefix>-1.json`, `<prefix>-2.json`, …, ios-pad-set.sh's
 `pad_turn_cycle` and `pad_panel_cycle`) to what must come through it: the route, the draft's length, the open
@@ -28,10 +35,22 @@ THE NOTES CONTRACT. Each is a flat string in the report's `notes`, written throu
                                         reserves above its bar: 0 when no band is left (54 under the system's
                                         pill). Not the bar's top: with the band gone the bar still draws its own
                                         10 pt below the column's top (the spike's section 1)    the column's root (the detail's)
-  content.top.<col>  <pt>               the first content a person sees, in the window: the highest row on screen,
-                                        no lower than the scroll view's top plus its safe area, no higher
-                                        than its visible top; absent where nothing in the column scrolls (an
-                                        empty detail)                              each column's root
+  content.top.<col>  <pt>               the chrome clearance: where the column's content may start, in the window
+                                        (`ProbeRules.clearance`): the scroll view's visible top plus its safe area,
+                                        so the bar's foot, or the strip's or segment bar's when the list sits under
+                                        them. No row plays a part. A band the system's tab bar leaves is safe area,
+                                        so it raises this and fails. The checker holds it from 8 pt above to 16 pt
+                                        below the lowest of bar.bottom.<col>, and for the detail chrome.bottom,
+                                        strip.bottom and segments.bottom. Read from the first vertical scroll view
+                                        (never a horizontal pager) on screen whose middle lies in the room between
+                                        the sides, never the panel's own list; absent where nothing in the column
+                                        scrolls (an empty detail)  each column's root
+  row.top.<col>      <pt>               the top of the first drawn row, in the window: a list's highest visible
+                                        cell, or a plain scroll view's content origin. Never judged: a short chat
+                                        anchored at its foot draws its first row low on purpose. The checker only
+                                        quotes it in a content.top failure ("first row at …")  each column's root
+  inset.top.<col>    <pt>               the scroll view's visible top plus its whole adjusted inset. Informational,
+                                        never judged                               each column's root
   strip.bottom       <pt>               a project's strip of threads, a row of its own under the detail's bar:
                                         its foot in the window; 0 once it is gone  ProjectShell
   segments.bottom    <pt>               the pager's segment bar (Board, Chat, …) under the strip: its foot in the
@@ -56,16 +75,50 @@ THE NOTES CONTRACT. Each is a flat string in the report's `notes`, written throu
   panel.shown        1|0                the panel's column is on screen            ThreadPanel
   panel.width        <pt>               its width                                  ThreadPanel
   panel.section      agents|results|changes|notes|none                             ThreadPanel
-  detail.width       <pt>               the detail column's width, between the sides ShellSplit
+  detail.width       <pt>               the room between the sides, measured: the detail column's span less the
+                                        part the visible sidebar's frame covers (none where a docked sidebar already
+                                        displaces it; on iPadOS 26 the column runs under the floating sidebar) and
+                                        less the part the panel's own bounds (panel.frame) cover; a panel mid-move
+                                        takes what it covers now. The checker holds it to DeskSides.shown: 736 with
+                                        both sides, 1056 with one, 1376 with neither at 13 landscape. Every x below
+                                        ("the detail's space") runs from this room's leading edge
+                                                                                   LayoutProbe (DeskColumnsProbe)
+  panel.frame        <x,y,w,h>          the panel's measured frame, in whole points, while it stands and gone when it
+                                        leaves; detail.width reads it. Informational  ThreadPanel
   measure.kind       chat|page|document|mail|column  the screen's PageMeasure      .pageMeasure(_:)
-  measure.left       <pt>               the rows' real leading edge, in the detail's space   .pageMeasure(_:)
+  measure.left       <pt>               the rows' leading edge, in the detail's space (a chat page beside a hero
+                                        or a pane adds its page's origin there: `pageMeasureOrigin`)  .pageMeasure(_:)
   measure.right      <pt>               the rows' real trailing edge, in the detail's space  .pageMeasure(_:)
   dock.left          <pt>               the dock's box's leading edge, detail's space        tcBottomBar
   dock.right         <pt>               its trailing edge                                    tcBottomBar
-  beside             none|pending|diff|file  the pane beside the chat (pending: asked for, not yet drawn)                   ThreadScreen
+  beside             none|pending|diff|file|pushed  the pane beside the chat. Terminal: diff or file (the pane
+                                        stands), pushed (the open diff is the push: no room), none (nothing beside:
+                                        none asked, a file the size pages, or the launch hook gave up after 30 s).
+                                        Room is ThreadPose.besideFits: the desk, and the window less a standing
+                                        panel at 800 pt or more. With room a row wants its pane (diff or file; none
+                                        is the hook that never found its edit, a failure); without it a diff row
+                                        wants pushed and a file row none. pending only while undecided and fails
+                                        in a report. A pane, or a file paged by the size, also needs the
+                                        thread on the route and the row's own `route.segment` (chat, board, item):
+                                        the right value on a list or a board with nothing open fails. A push needs
+                                        the pushed diff screen's own `pushed`, and in the desk its thread's panel
+                                        beside it: panel.shown 1, panel.offered 1, panel.section changes, the list as
+                                        DeskSides gives it from the same wanted states (hidden upright)  ThreadScreen
   beside.width       <pt>               the pane's width                           ThreadScreen
   chat.width         <pt>               the chat's width beside it                 ThreadScreen
+  item.ready         1|0                the Item page's file has drawn its first page (ItemPage, PdfItemView,
+                                        HostedItemView; DEBUG, iPad). A file row (the PDF fixtures), pane or paged,
+                                        needs 1: a report without it fails  ItemPage
+  pushed.diff        <thread>|<file>    written by the pushed diff screen alone, once it has drawn, and released
+                                        when it leaves: the diff's session id and the file's path as the panel
+                                        spells it. A pushed row needs both parts; the thread's own `beside: pushed`
+                                        under the push is not the page  DiffBeside
+  pushed.panel       changes            the section the pushed page's own panel stands on, once drawn; a pushed row
+                                        in the desk needs changes                  DiffBeside
   reader.width       <pt>               a reader's own width before its paper cap  ReaderFrame
+  reader.ready       1|0                the file's view has drawn its first page; a row that expects the reader
+                                        (`reader=1`) fails unless it reads 1. The companion's standing is its
+                                        own note (below), judged only where the reader has its 900 pt  ReaderCompanion
   companion          beside|none        the reader's companion stands beside it: beside only in the desk, at 900
                                         of the reader's own width or more, with companion.offered 1 and
                                         panel.wanted 1; none otherwise             ReaderFrame
@@ -105,6 +158,14 @@ TOL = 1                 # within a point
 CONTENT_ABOVE = 8
 CONTENT_BELOW = 16
 BEFORE_PAIRING = '00-pairing'  # ios-sim-proof.sh's first launch, shot before the pairing link is taken
+# An explicit exception (`--mail legacy`, the default; `--mail hosted` ends it): until work-kit's hosted Mail lands in
+# the pin (the plan's "work-kit's hosted form"), Mail in the detail is work-kit's own split, with a bar of its own
+# under the detail's and no 680 pt measure. The two named fixture rows are held to exactly that: their first content on
+# their own bar's foot (64 pt under the detail's bar), the detail's content and bar notes present, no measure note.
+MAIL_ROWS = ('mail-light', 'mail-dark')
+MAIL_OWN_BAR = 64
+MAIL_MEASURE_KEYS = ('measure.kind', 'measure.left', 'measure.right', 'dock.left', 'dock.right')
+MAIL_MODES = ('legacy', 'hosted')
 
 # TC_PAD: the window's points, and the other orientation of the same simulator (the turn cycle).
 SIZES = {
@@ -195,13 +256,17 @@ def beside_fits(frame, window, panel_shown):
 # ---- Reading a report.
 
 class Shot:
-    def __init__(self, name, report, size, expect):
-        self.name, self.r, self.size, self.expect = name, report, size, expect
+    def __init__(self, name, report, size, expect, mail='legacy'):
+        self.name, self.r, self.size, self.expect, self.mail = name, report, size, expect, mail
         self.notes = report.get('notes') or {}
         self.problems = []
 
     def fail(self, note, got, want):
         self.problems.append(f'PAD FAIL {self.name} {note}: {got} want {want}')
+
+    def legacy_mail(self):
+        """Today's Mail: a named fixture row while `--mail legacy` holds."""
+        return self.mail == 'legacy' and self.name in MAIL_ROWS
 
     def text(self, key):
         return self.notes.get(key)
@@ -288,6 +353,11 @@ def check_shot(s):
         # A column whose bar shows but where nothing scrolls (an empty detail) has no first content to judge; at least
         # one column must have both.
         cols = [c for c in ('sidebar', 'detail', 'panel') if f'content.top.{c}' in n]
+        if s.legacy_mail():
+            # Mail's own bar is judged against the detail's: a sidebar report alone must not stand in for it.
+            for k in ('content.top.detail', 'bar.bottom.detail'):
+                if k not in n:
+                    s.fail(k, 'no note', "Mail's detail content and bar (legacy Mail judges its own bar against them)")
         if not cols:
             s.fail('content.top', 'no note for any column', 'each column\'s first content against its bar')
         # Rows of chrome of the detail's own under its bar (the spike's two rows): content starts at the lowest foot.
@@ -299,8 +369,12 @@ def check_shot(s):
                 foot, key = max(rows)
                 if foot > 0 and (bottom is None or foot > bottom):
                     want, said = foot, key
+                if s.legacy_mail() and want is not None:
+                    want, said = want + MAIL_OWN_BAR, f"{said} + Mail's own bar until hosted Mail (--mail legacy)"
             if top is not None and want is not None and not want - CONTENT_ABOVE <= top <= want + CONTENT_BELOW:
-                s.fail(f'content.top.{c}', fmt(top), f'{fmt(want)} ({said})')
+                row = s.num(f'row.top.{c}', need=False)
+                seen = '' if row is None else f'; first row at {fmt(row)}'
+                s.fail(f'content.top.{c}', fmt(top), f'{fmt(want)} ({said}{seen})')
     detail = width
     room_beside = False
     if frame == 'desk':
@@ -378,22 +452,28 @@ def check_beside(s, frame, detail, room, scale):
     n, e = s.notes, s.expect
     beside = n.get('beside', 'none')
     if beside == 'pending':
-        # A pane was asked for and never drew: the list did not step away (BesideRules: pending until drawn).
-        s.fail('beside', 'pending', 'diff or file drawn (the list never stepped away)')
+        # The hook never decided: no edit or item came, or the list never stepped away (BesideRules: pending only while undecided).
+        s.fail('beside', 'pending', 'diff, file, pushed or none (the hook never decided)')
         return
-    if beside not in ('none', 'diff', 'file'):
-        s.fail('beside', repr(beside), 'none, diff or file')
+    if beside not in ('none', 'diff', 'file', 'pushed'):
+        s.fail('beside', repr(beside), 'none, diff, file or pushed')
         return
     want = e.get('beside')
     if want:
-        # With no room the pane is the push: beside must read none, and the pushed screen is judged as itself.
-        expected = want if room else 'none'
+        # Room for two panes (besideFits): the pane stands, as the row asked. No room: a diff is the push, and a file
+        # is paged by the size (BesideRules.note: pushed, and none).
+        expected = want if room else ('pushed' if want == 'diff' else 'none')
         if beside != expected:
             s.fail('beside', beside, f'{expected} (besideFits: {frame}, window {fmt(width_of(s))})')
-    if beside == 'none':
+            return
+    elif beside == 'pushed':
+        s.fail('beside', 'pushed', 'none (the row asked for no pane)')
+        return
+    check_open(s, want, beside, room)
+    if beside in ('none', 'pushed'):
         return
     if not room:
-        s.fail('beside', beside, f'none: besideFits is false ({frame}, window {fmt(width_of(s))})')
+        s.fail('beside', beside, f'pushed: besideFits is false ({frame}, window {fmt(width_of(s))})')
         return
     pane, chat = s.num('beside.width'), s.num('chat.width')
     if pane is None or chat is None:
@@ -404,6 +484,58 @@ def check_beside(s, frame, detail, room, scale):
         return
     s.near('beside.width', pane, cols[0])
     s.near('chat.width', chat, cols[1])
+
+
+def check_pushed_page(s, frame):
+    """The push is judged on the pushed page's own evidence, never on the thread's `beside: pushed` under it (the thread
+    writes that as soon as its slot changes): `pushed.diff`, which only the pushed diff screen writes, naming the file it
+    shows (the thread and file the push marked), and, in the desk, `pushed.panel`, the section its own panel stands on."""
+    diff = s.text('pushed.diff')
+    thread, _, path = (diff or '').partition('|')
+    if not thread.strip() or not path.strip():
+        s.fail('pushed.diff', 'no note' if diff is None else repr(diff), "<thread>|<file> from the pushed diff screen (the thread's own `beside: pushed` is not the page)")
+    if frame == 'desk' and s.text('pushed.panel') != 'changes':
+        s.fail('pushed.panel', s.text('pushed.panel') or 'no note', "changes (the pushed page's own panel)")
+    check_pushed_panel(s, frame)
+
+
+def check_pushed_panel(s, frame):
+    """A diff pushed in the desk draws its thread's panel beside it, on Changes with its file chosen (DeskPushedDiff):
+    upright the panel stays and the diff takes the rest, and the list stays where the thread had it (check_sides holds
+    sidebar.shown to DeskSides from the same wanted states, so it is the root's). Outside the desk (a split) there is no panel."""
+    if frame != 'desk':
+        return
+    if s.flag('panel.shown', need=False) is not True:
+        s.fail('panel.shown', s.text('panel.shown') or 'no note', "1 (a pushed diff draws its thread's panel)")
+        return
+    if s.flag('panel.offered', need=False) is not True:
+        s.fail('panel.offered', s.text('panel.offered') or 'no note', '1 (the pushed page offers the panel)')
+    if s.text('panel.section') != 'changes':
+        s.fail('panel.section', s.text('panel.section') or 'no note', 'changes (the pushed diff\'s panel)')
+
+
+def check_open(s, want, beside, room):
+    """A beside row passes only when its report says what it names is open: the right value of `beside` alone is not
+    enough (a board with no diff read `none` and once passed). A pane (room) or a file paged by the size (no room) is the
+    thread's own route on the row's own segment (`segment=` of the row: chat, board, item); the push is the pushed diff
+    screen's own `beside: pushed`, which only that screen writes, and needs nothing under it. A paged file is the Item
+    page, so its file must have loaded: `item.ready`, judged where the Item page writes it."""
+    if not want:
+        return
+    if beside == 'pushed':
+        check_pushed_page(s, s.notes.get('frame'))
+        return
+    route = s.r.get('route') or {}
+    if not route.get('thread'):
+        s.fail('route.thread', 'no thread', f'the thread the {want} is open on (a list alone shows no {want})')
+        return
+    segment = s.expect.get('segment')
+    if segment and route.get('segment') != segment:
+        s.fail('route.segment', repr(route.get('segment')), f'{segment} (the row\'s own: a {want} open on it)')
+    # Both file fixtures ask for a PDF: its first page has drawn, or the shot is of an empty viewer. Absent fails too.
+    ready = s.notes.get('item.ready')
+    if want == 'file' and ready != '1':
+        s.fail('item.ready', 'no note' if ready is None else repr(ready), "1 (the Item page's file has loaded)")
 
 
 def width_of(s):
@@ -422,6 +554,12 @@ def check_measure(s, frame, detail, room):
     n, e = s.notes, s.expect
     kind = n.get('measure.kind')
     want_kind = e.get('measure')
+    if s.legacy_mail():
+        # Today's Mail draws no measure; a measure note, whole or orphaned, means the hosted form landed: run --mail hosted.
+        found = [k for k in MAIL_MEASURE_KEYS if k in n]
+        if found:
+            s.fail('measure notes', ', '.join(found), 'none while Mail is legacy (pass --mail hosted once hosted Mail lands)')
+        return
     pushed = bool(e.get('beside')) and not room
     if want_kind and not pushed:
         if kind is None:
@@ -458,6 +596,9 @@ def check_reader(s, frame):
     file has something to stand there and his panel toggle is on; an iPad has no fold, so outside the desk it never
     stands (ReaderHalves places it only on a fold's band)."""
     n = s.notes
+    if s.expect.get('reader') == '1' and n.get('reader.ready') != '1':
+        # The document drew: the shot is of the paper and not of the page before it. (The companion is judged below.)
+        s.fail('reader.ready', repr(n.get('reader.ready')) if 'reader.ready' in n else 'no note', "1 (the document has drawn)")
     if 'reader.width' not in n:
         if s.expect.get('reader') == '1':
             s.fail('reader.width', 'no note', 'the reader\'s width')
@@ -501,7 +642,7 @@ def read_expect(path):
     return rows
 
 
-def run_size(size, folder, expect_path):
+def run_size(size, folder, expect_path, mail='legacy'):
     if size not in SIZES:
         print(f'pad_check: unknown size {size} ({" ".join(SIZES)})', file=sys.stderr)
         return 2
@@ -529,7 +670,7 @@ def run_size(size, folder, expect_path):
             lines.append(f'PAD FAIL {name} report: unreadable want a JSON object')
             failed += 1
             continue
-        s = Shot(name, r, size, expect.get(name, {}))
+        s = Shot(name, r, size, expect.get(name, {}), mail)
         check_shot(s)
         if s.problems:
             lines.extend(s.problems)
@@ -538,7 +679,11 @@ def run_size(size, folder, expect_path):
             lines.append(f'pad {size} {name} PASS ({s.notes.get("frame")}, tabs {s.notes.get("tabs")})')
     print('\n'.join(lines))
     skipped = sum(1 for name in names if name.startswith(BEFORE_PAIRING))
-    print(f'pad {size}: {len(set(names) | set(expect)) - failed - skipped} PASS, {failed} FAIL')
+    judged = len(set(names) | set(expect)) - skipped
+    print(f'pad {size}: {judged - failed} PASS, {failed} FAIL')
+    if judged == 0:
+        print(f'pad_check: nothing to judge in {d} (every report skipped): a run that judged nothing never passes', file=sys.stderr)
+        return 2
     return 1 if failed else 0
 
 
@@ -622,15 +767,25 @@ def main(argv):
         elif len(args) != 3:
             return usage()
         return run_cycle(args[1], args[2], draft)
+    mail = os.environ.get('TC_PAD_MAIL') or 'legacy'
+    if '--mail' in args:
+        i = args.index('--mail')
+        if i + 1 >= len(args):
+            return usage()
+        mail = args[i + 1]
+        del args[i:i + 2]
+    if mail not in MAIL_MODES:
+        print(f'pad_check: --mail {mail!r} is not {" or ".join(MAIL_MODES)}', file=sys.stderr)
+        return 2
     if len(args) == 2:
-        return run_size(args[0], args[1], None)
+        return run_size(args[0], args[1], None, mail)
     if len(args) == 4 and args[2] == '--expect':
-        return run_size(args[0], args[1], args[3])
+        return run_size(args[0], args[1], args[3], mail)
     return usage()
 
 
 def usage():
-    print('usage: pad_check.py <size> <folder> [--expect <file>] | --cycle <folder> <prefix> [--draft <chars>] | --explain | --lengths', file=sys.stderr)
+    print('usage: pad_check.py <size> <folder> [--expect <file>] [--mail hosted|legacy] | --cycle <folder> <prefix> [--draft <chars>] | --explain | --lengths', file=sys.stderr)
     return 2
 
 

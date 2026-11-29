@@ -17,7 +17,11 @@ struct PanelChanges: View {
     let client: EnvironmentClient
     let rootSessionId: String
     let slot: PanelSlot
+    /// Reads the root's files into the slot as it shows; false for a pushed diff's own list, filled by its page.
+    var reads = true
     @Environment(\.panelOpenEdit) private var openEdit
+    /// Beside: the file whose diff is pushed over the thread, its row chosen (`\.panelChosenFile`); nil elsewhere.
+    @Environment(\.panelChosenFile) private var chosenFile
 
     var body: some View {
         let _ = PerfCounters.bump(.panelSectionBody)
@@ -25,7 +29,7 @@ struct PanelChanges: View {
         // The kit's list on the column's ground (the panel's: the sidebar's), each file a row from the text edge.
         List {
             ForEach(files) { file in
-                ChangeFileRow(file: file, open: openEdit.map { open in { open(file.seq) } })
+                ChangeFileRow(file: file, chosen: file.path == chosenFile, open: openEdit.map { open in { open(file.seq) } })
             }
         }
         .tcList()
@@ -34,6 +38,7 @@ struct PanelChanges: View {
         .listKeys(files.map(\.id)) { id in if let file = files.first(where: { $0.id == id }) { openEdit?(file.seq) } }
         // Shown: read again now, so a turn that ended while another section showed is counted.
         .onAppear {
+            guard reads else { return }
             let now = ThreadChanges.files(in: client.thread(rootSessionId)?.value.fold ?? ThreadState().fold, root: client.session(rootSessionId)?.cwd)
             if slot.changes != now { slot.changes = now }
         }
@@ -44,6 +49,8 @@ struct PanelChanges: View {
 /// edit rows read; a kit row (`tcRow`) with the kit's press.
 private struct ChangeFileRow: View {
     let file: ThreadChanges.File
+    /// The file whose diff the thread's column shows (a pushed diff), as an agent's row is chosen beside its detail.
+    var chosen = false
     let open: (() -> Void)?
 
     var body: some View {
@@ -69,7 +76,8 @@ private struct ChangeFileRow: View {
         }
         .buttonStyle(.pressable)
         // The row's one fill: pressed, selected, the keys' mark or the pointer's (Desk/RowHover.swift), the iPad's alone.
-        .deskRow(file.id)
+        .deskRow(file.id, selected: chosen)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
         .disabled(open == nil)
         .accessibilityLabel("\(file.name), \(file.folder.isEmpty ? "" : "in \(file.folder), ")\(file.additions) added, \(file.deletions) removed")
         .accessibilityHint("Opens the diff")

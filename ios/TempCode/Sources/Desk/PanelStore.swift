@@ -291,11 +291,13 @@ struct PanelWatch: View {
             .task { await launchPanel() }
             #endif
             // The count the panel offers Results by comes from the desk's one Results model (`ResultsModel.shared`), the
-            // read the section itself shows: never a second request.
-            .task(id: work ? client.work.resultsRev : -1) {
+            // read the section itself shows: one read a stamp (the revision and the link's generation), never a second
+            // request. A read made before the host's link came up stands for nothing after it: the new generation
+            // reads again even if that first read is still out and fails (`ReadRevision`, Work piece).
+            .task(id: work ? ReadRevision.Stamp(rev: client.work.resultsRev, link: client.work.linkUps) : nil) {
                 guard work else { return }
                 let model = ResultsModel.shared(client, sessionId: rootId)
-                await model.read(rev: client.work.resultsRev)
+                await model.read(model.stamp)
                 results = model.count ?? 0
             }
     }

@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 
 // A thread beside its changes, in the iPad's desk (docs/IOS-DESIGN.md "iPad"): a diff opened from an edit row
 // stands in a leading pane beside the chat instead of pushing over it, a file beside its chat takes the same
@@ -87,6 +88,90 @@ public enum BesideRules {
         return sides
     }
 
+    /// The proof's launch hook (`TC_TEST_BESIDE`) holds this long for its thread's edits or item to arrive: time its
+    /// target screen stands on screen (`HookClock`); past it the hook gives up and notes `none`.
+    public static let hookLimit: TimeInterval = 30
+
+    /// The launch hook's target: the thread the launch route opened (`launchThread`, recorded once by the root), its
+    /// screen at the front of the selected tab's detail (no push over it, the tab's route naming it) and on screen. No
+    /// other screen acts, another thread opened later included.
+    public static func isLaunchTarget(performsLaunchAction: Bool, tabFocused: Bool, onScreen: Bool, pushedOver: Bool,
+                                      routeThread: String?, launchThread: String?, thread: String) -> Bool {
+        performsLaunchAction && tabFocused && onScreen && !pushedOver && routeThread == thread && launchThread == thread
+    }
+
+    /// The hook's clock, on the monotonic uptime the caller passes: only time its target stands on screen counts, so a
+    /// thread hidden for a while is not spent by the wait; its deadline is `hookLimit` of shown time.
+    public struct HookClock: Equatable, Sendable {
+        public private(set) var spent: TimeInterval = 0
+        public private(set) var shownSince: TimeInterval?
+
+        public init() {}
+
+        /// The target came on screen (`on`) or left it, at `now`.
+        public mutating func shown(_ on: Bool, at now: TimeInterval) {
+            if on {
+                if shownSince == nil { shownSince = now }
+            } else if let since = shownSince {
+                spent += max(0, now - since)
+                shownSince = nil
+            }
+        }
+
+        public func elapsed(at now: TimeInterval) -> TimeInterval {
+            spent + (shownSince.map { max(0, now - $0) } ?? 0)
+        }
+
+        public func expired(at now: TimeInterval) -> Bool {
+            elapsed(at: now) > BesideRules.hookLimit
+        }
+
+        /// How long until the deadline while the target shows; nil while hidden (the clock stands still).
+        public func remaining(at now: TimeInterval) -> TimeInterval? {
+            shownSince == nil ? nil : max(0, BesideRules.hookLimit - elapsed(at: now))
+        }
+    }
+
+    /// A diff pushed over its thread in the desk draws the thread's panel, as an agent's detail does: the page offers
+    /// a panel (`DeskSides.offered`), so the side that stood beside the thread (the panel, upright) stays, the list does
+    /// not come back, and nothing on the leading edge moves. Off the desk a pushed diff is master's page.
+    public static func pushedDiffOffersPanel(frame: ShellFrame) -> Bool {
+        frame.isDesk
+    }
+
+    /// The pushed diff's own Changes list: the files of the diff's source thread, with the active file kept in it even
+    /// when the source lists none (its edits not loaded, or a board or Work thread whose panel offers no Changes), in
+    /// the panel's order.
+    public static func pushedFiles(_ files: [ThreadChanges.File], active: ThreadChanges.File) -> [ThreadChanges.File] {
+        guard !files.contains(where: { $0.path == active.path }) else { return files }
+        return (files + [active]).sorted { a, b in
+            let la = a.path.lowercased(), lb = b.path.lowercased()
+            return la == lb ? a.path < b.path : la < lb
+        }
+    }
+
+    /// Who must hear a pane's registration move: the navigator it leaves and the one it joins, each once.
+    public static func navigatorsToTell(leaving: ObjectIdentifier?, joining: ObjectIdentifier?) -> [ObjectIdentifier] {
+        var tell: [ObjectIdentifier] = []
+        if let leaving { tell.append(leaving) }
+        if let joining, joining != leaving { tell.append(joining) }
+        return tell
+    }
+
+    /// The Changes row a pushed diff marks chosen: its file in the panel's own spelling (`ThreadChanges.files`, relative
+    /// to the thread's folder), so `a.swift`, `./a.swift` and `<root>/a.swift` are one row.
+    public static func chosenFile(path: String, root: String?) -> String? {
+        ThreadChanges.files([ThreadChanges.Edit(path: path, additions: 0, deletions: 0, seq: 0)], root: root).first?.path
+    }
+
+    /// The item a launch asks for (`TC_TEST_ITEM`, a kind's raw value or a part of a title), as `ItemPage` picks its own:
+    /// the first of that kind, else the first whose title holds it; with nothing asked, the first item. nil while the
+    /// asked item is not there yet, so a hook waits for it rather than taking another.
+    public static func pickItem<Item>(_ items: [Item], want: String?, kind: (Item) -> String, title: (Item) -> String) -> Item? {
+        guard let want, !want.isEmpty else { return items.first }
+        return items.first { kind($0) == want } ?? items.first { title($0).localizedCaseInsensitiveContains(want) }
+    }
+
     /// Where the chat's rows start and end in the detail's own space, for the proof's `measure.left`/`measure.right`
     /// (pad_check.py --explain): a chat page `chat` wide beginning `origin` points in (after a pane or a hero and its
     /// hairline), its rows `inset` in from each side of the page.
@@ -150,13 +235,17 @@ public enum BesideRules {
         return ThreadPose.columns(width: width, hairline: hairline, division: division, fit: fit)
     }
 
-    /// The proof's `beside` note: the diff's pane, a file at the share beside its chat, or nothing beside.
-    /// `diff` and `file` are written only once the pane is DRAWN, so the proof can wait for one before it shoots; a
-    /// diff open but not yet drawn (the list still stepping away) is `pending`.
-    public static func note(frame: ShellFrame, paneOpen: Bool, paneDrawn: Bool, hero: ThreadSegment?, mode: ThreadLayoutMode) -> String {
+    /// The proof's `beside` note, terminal once decided: `diff` (the diff's pane drawn beside the chat), `file` (the
+    /// file beside its chat at the share), `pushed` (the open diff pushed: the window had no room), `none` (nothing
+    /// beside: none asked, a file the size pages, or the launch hook gave up); `pending` only while undecided (the
+    /// launch hook still waiting, or a pane open and not yet drawn). The pushed screen notes `pushed` itself while it
+    /// shows (`besidePushedNote`); this rule says so too while the thread screen still does.
+    public static func note(frame: ShellFrame, hookWaiting: Bool = false, pushed: Bool = false, paneOpen: Bool, paneDrawn: Bool,
+                            hero: ThreadSegment?, mode: ThreadLayoutMode) -> String {
         guard frame.isDesk else { return "none" }
         if paneDrawn { return "diff" }
-        if paneOpen { return "pending" }
+        if pushed { return "pushed" }
+        if paneOpen || hookWaiting { return "pending" }
         return mode == .twoPane && hero == .item ? "file" : "none"
     }
 
@@ -169,22 +258,30 @@ public enum BesideRules {
 
     /// Which open panes make a route wide (`ShellNavigator.beside`): each thread screen with a pane open says so for
     /// its own navigator while it is on screen, and takes it back as it leaves.
+    /// Each screen (`holder`) says only for itself: two screens of one thread in one navigator (a stack the launch
+    /// restored and the route it opened, a thread pushed over itself) never undo each other, so a screen leaving
+    /// cannot take back the pane another still shows.
     public struct Ledger: Equatable, Sendable {
-        private var open: Set<String> = []
+        private struct Key: Hashable, Sendable {
+            let owner: ObjectIdentifier
+            let environmentId: String
+            let sessionId: String
+        }
+
+        private var open: [Key: Set<ObjectIdentifier>] = [:]
 
         public init() {}
 
-        private static func key(owner: Int, environmentId: String, sessionId: String) -> String {
-            "\(owner)|\(environmentId)|\(sessionId)"
+        /// `owner` is the navigator, `holder` the screen's own pane state: identities, never hashes.
+        public mutating func set(_ isOpen: Bool, owner: ObjectIdentifier, environmentId: String, sessionId: String, holder: ObjectIdentifier) {
+            let key = Key(owner: owner, environmentId: environmentId, sessionId: sessionId)
+            var holders = open[key] ?? []
+            if isOpen { holders.insert(holder) } else { holders.remove(holder) }
+            open[key] = holders.isEmpty ? nil : holders
         }
 
-        public mutating func set(_ isOpen: Bool, owner: Int, environmentId: String, sessionId: String) {
-            let key = Self.key(owner: owner, environmentId: environmentId, sessionId: sessionId)
-            if isOpen { open.insert(key) } else { open.remove(key) }
-        }
-
-        public func isOpen(owner: Int, environmentId: String, sessionId: String) -> Bool {
-            open.contains(Self.key(owner: owner, environmentId: environmentId, sessionId: sessionId))
+        public func isOpen(owner: ObjectIdentifier, environmentId: String, sessionId: String) -> Bool {
+            open[Key(owner: owner, environmentId: environmentId, sessionId: sessionId)] != nil
         }
     }
 }
@@ -236,6 +333,16 @@ public struct BesideSlot<Diff: Hashable, Model: AnyObject> {
             return
         }
         open = Open(diff: diff, model: make(), at: at)
+    }
+
+    /// A pick in the pushed diff's own panel: the open diff is replaced in the push, at every width, never moved to a
+    /// pane (which would pop the page under him); the same diff keeps its model, its place and its hunk.
+    public mutating func replacePush(_ diff: Diff, make: () -> Model) {
+        if let current = open, current.diff == diff {
+            open?.at = .push
+            return
+        }
+        open = Open(diff: diff, model: make(), at: .push)
     }
 
     /// The pane's close: the open diff ends. A pushed one is left to its Back.

@@ -785,6 +785,10 @@ struct RootView: View {
             let candidates = client.currentSessions.filter { $0.parentId == nil }
             let wanted = model.launchThread.map { needle in candidates.filter { $0.title.localizedCaseInsensitiveContains(needle) } } ?? candidates
             if let session = wanted.first ?? candidates.first {
+                #if DEBUG
+                // Beside: the launch's thread is the pad proof's hook target, its one owner (Desk/DiffBeside.swift).
+                BesideLaunch.shared.target = "\(environmentId):\(session.id)"
+                #endif
                 home.open(.thread(environmentId: environmentId, sessionId: session.id, seq: TestHooks.targetSeq))
                 if let next = TestHooks.targetSeqNext {
                     // The second hit names a row of the same thread, whose screen stays mounted.
@@ -805,6 +809,9 @@ struct RootView: View {
                   let project = client.projects.first(where: { $0.id == session.projectId }),
                   let workspace = client.workspaces.first(where: { $0.id == project.workspaceId }) else { return }
             home.open(.workspace(key: ProjectPairs.key(environmentId, workspace)))
+            #if DEBUG
+            BesideLaunch.shared.target = "\(environmentId):\(session.id)"
+            #endif
             home.open(.thread(environmentId: environmentId, sessionId: session.id, seq: nil))
         case "project":
             // A project card's tap: the workspace in the sidebar, the project's shell on its landing

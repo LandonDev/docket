@@ -21,6 +21,8 @@ struct FilesPlaceScreen: View {
     let job: String?
     @State private var pick: String?
     @State private var query = ""
+    /// Each job's saved searches read in flight: only the latest ask's answer lands.
+    @State private var asks = SearchesAsks()
     @State private var found: FilesFound?
     /// A saved search running in the list in place of the places.
     @State private var saved: SavedRun?
@@ -104,13 +106,29 @@ struct FilesPlaceScreen: View {
             }
         }
         .onChange(of: query) { if !query.isEmpty { saved = nil } }
-        .task(id: shown.map(\.id)) {
-            await load(bands)
-            #if DEBUG
-            await FilesProof.walk(jobs: shown, registry: model.registry, navigator: navigator)
-            if let words = TestHooks.filesQuery, query.isEmpty, TestHooks.once("files-query") { query = words }
-            #endif
+        // Each job reads in its own task, as all of them did in one when the jobs shown change, and again when its
+        // host's link comes up: a read made at launch before the link was up failed with "Reconnecting…" and
+        // stayed failed until a press (the pad set's second launch, 29 Nov). One job's link coming up cancels no
+        // other job's read, and a read its own next one cancelled lands nothing.
+        .background {
+            ForEach(bands) { band in
+                Color.clear.task(id: JobRead(job: band.id, link: band.client.work.linkUps, shown: shown.map(\.id))) { await load([band]) }
+            }
         }
+        #if DEBUG
+        .task(id: bands.map { "\($0.id)#\($0.client.work.linkUps)" }) {
+            // The proof's walk and query once the reads are in, as they ran after them: a read that failed before
+            // the link came up waits for the one after (each runs once, `TestHooks.once`).
+            var waited = 0
+            while bands.contains(where: { $0.places == nil }) || Self.failure(bands) != nil, waited < 100, !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(100))
+                waited += 1
+            }
+            guard !Task.isCancelled else { return }
+            if Self.failure(bands) == nil { await FilesProof.walk(jobs: shown, registry: model.registry, navigator: navigator) }
+            if let words = TestHooks.filesQuery, query.isEmpty, TestHooks.once("files-query") { query = words }
+        }
+        #endif
         .task(id: SearchKey(query: query, jobs: shown.map(\.id), saved: saved?.search.id)) { await search(shown) }
         .accessibilityIdentifier("files")
     }
@@ -127,7 +145,12 @@ struct FilesPlaceScreen: View {
             }
         }
         for band in bands {
-            searches[band.job.id] = (try? await band.client.work.files.searches(band.job.workspaceId)) ?? searches[band.job.id] ?? []
+            // A read cancelled, or overtaken by a newer ask for the job, lands nothing.
+            guard !Task.isCancelled else { return }
+            let ticket = asks.latest.next(band.id)
+            let read = try? await band.client.work.files.searches(band.job.workspaceId)
+            if !Task.isCancelled, asks.latest.isLatest(band.id, ticket) { searches[band.job.id] = read ?? searches[band.job.id] ?? [] }
+            asks.latest.finish(band.id, ticket)
         }
     }
 
@@ -178,6 +201,18 @@ struct FilesPlaceScreen: View {
         if failed.count == 1 { return bands.count == 1 ? first.1 : "\(first.0): \(first.1)" }
         return "\(failed.map(\.0).joined(separator: ", ")) did not answer."
     }
+}
+
+/// What one job's read waits on: the job, its host's link generation (`WorkHost.linkUps`) and the jobs shown.
+nonisolated private struct JobRead: Equatable {
+    let job: String
+    let link: Int
+    let shown: [String]
+}
+
+/// The saved searches' asks, out of the view's observed state: a ticket taken redraws nothing.
+@MainActor private final class SearchesAsks {
+    var latest = LatestAsk<String>()
 }
 
 /// A job shown, with its host.

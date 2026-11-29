@@ -140,6 +140,37 @@ import Testing
         #expect(ProbeRules.columnKeys("detail") == ["bar.bottom.detail", "content.top.detail", "detail.width", "tabs.band"])
     }
 
+    @Test func `the detail's room is its span less what the visible sidebar and the panel's own bounds cover`() {
+        // 13-inch landscape, the column 0...1376 under a floating 320 pt sidebar, the panel standing at 1056.
+        let both = ProbeRules.room(column: 0...1376, sidebar: 0...320, panel: 1056...1376)
+        #expect(both == 320...1056)
+        #expect(ProbeRules.room(column: 0...1376, sidebar: 0...320, panel: nil) == 320...1376)
+        #expect(ProbeRules.room(column: 0...1376, sidebar: nil, panel: 1056...1376) == 0...1056)
+        // A docked sidebar already displaces the detail: nothing more is taken.
+        #expect(ProbeRules.room(column: 320...1376, sidebar: 0...320, panel: nil) == 320...1376)
+        // A panel mid-move takes what it covers now, not its nominal 320.
+        #expect(ProbeRules.room(column: 0...1376, sidebar: 0...320, panel: 1200...1520) == 320...1200)
+        // A panel off the column takes nothing; a room never turns inside out.
+        #expect(ProbeRules.room(column: 0...1376, sidebar: nil, panel: 1400...1720) == 0...1376)
+        #expect(ProbeRules.room(column: 0...400, sidebar: 0...320, panel: 300...620) == 320...320)
+        // The panel's own list lies outside it; the transcript's inside; a list under the floating sidebar too.
+        #expect(!ProbeRules.inRoom(minX: 1056, maxX: 1376, room: both))
+        #expect(ProbeRules.inRoom(minX: 320, maxX: 1056, room: both))
+        #expect(ProbeRules.inRoom(minX: 0, maxX: 1376, room: 320...1376))
+    }
+
+    @Test func `content may start at the list's top under its chrome, whatever its rows do, and a band fails`() {
+        // A page under the bar (Settings), a conversation anchored at its foot: the bar's foot.
+        #expect(ProbeRules.clearance(visibleTop: 0, safeTop: 96) == 96)
+        // A short transcript at its foot, its first cell at 600: the list starts at 82.
+        #expect(ProbeRules.clearance(visibleTop: 82, safeTop: 0) == 82)
+        // A transcript under the strip, scrolled or not: the strip's foot.
+        #expect(ProbeRules.clearance(visibleTop: 102, safeTop: 34) == 136)
+        // The system's band is safe area: it raises the line, and the checker fails it against the bar.
+        #expect(ProbeRules.clearance(visibleTop: 0, safeTop: 150) == 150)
+        #expect(ProbeRules.clearance(visibleTop: 40, safeTop: -4) == 40)
+    }
+
     // MARK: - the measure
 
     @Test func `outside the desk the measure sets no margin and caps no bar`() {
@@ -180,6 +211,7 @@ import Testing
         // The detail runs under a 320 pt sidebar: a list's cards start 152 into the detail, not on its edge.
         #expect(PageMeasureInsets.side(152, safe: 320) == 472)
         #expect(PageMeasureInsets.side(152, safe: 0) == 152)
+        #expect(PageMeasureInsets.side(0, safe: 0) == 0)
         #expect(PageMeasureInsets.side(152, safe: -4) == 152)
         #expect(PageMeasureInsets.side(nil, safe: 320) == nil)
         // A scroll view adds its margin to the safe inset itself.
@@ -187,20 +219,31 @@ import Testing
         #expect(PageMeasureInsets.side(nil, safe: 320, holder: .scrollView) == nil)
     }
 
-    @Test func `a list narrower than its measure keeps its own 16 pt edge each side, and the margin grows from there`() {
-        func side(_ width: CGFloat, safe: CGFloat = 0) -> CGFloat? {
-            PageMeasureInsets.side(PageMeasureInsets.scrollMargin(.page, width: width, frame: .desk), safe: safe)
+    @Test func `under its measure a list's rows and headings stand on the same 16 pt edge as a scroll page's`() {
+        func margin(_ width: CGFloat) -> CGFloat? { PageMeasureInsets.scrollMargin(.page, width: width, frame: .desk) }
+        func side(_ width: CGFloat, safe: CGFloat = 0, holder: PageMeasureInsets.Holder = .list) -> CGFloat? {
+            PageMeasureInsets.side(margin(width), safe: safe, holder: holder)
         }
-        // 13-inch upright: a 712 pt column under the sidebar, and the same column with the sidebar away.
-        #expect(side(712) == 16)
-        #expect(side(712, safe: 320) == 336)
-        #expect(side(736) == 16)
-        // Equal at 784 (the page's 720 and its edges), wider past it.
+        // 13-inch upright: the 712 pt detail beside a docked list. No extra margin: a kit row's own 16 pt text edge is
+        // the edge, as a ScrollView page's 16 pt padding is; the heading steps in by the same extra (0), so both 16 in.
+        #expect(side(712) == 0)
+        #expect(side(712, holder: .scrollView) == 0)
+        #expect((margin(712) ?? 0) + PageMeasure.edge == 16)
+        #expect(side(736) == 0)
         #expect(side(784) == 16)
+        // Landscape, the detail under the floating 320 pt sidebar: the rows' margin counts its inset in, the heading's
+        // extra does not (the list insets a header row by its safe area itself): both land on 320 + 152 + 16.
         #expect(side(1056) == 152)
         #expect(side(1056, safe: 320) == 472)
-        // A scroll view keeps its own edge in its content: its margin is the measure's alone.
-        #expect(PageMeasureInsets.side(0, safe: 320, holder: .scrollView) == 0)
+        #expect(margin(1056) == 152)
+        #expect(side(1056, safe: 320, holder: .scrollView) == 152)
+    }
+
+    @Test func `the Panel button says what is on screen, never his toggle`() {
+        #expect(PanelButtonWords.label(shown: true, agentWaits: false) == "Hide Panel")
+        // A docked guest stands in the panel's place: the panel is not shown, so the button offers to show it.
+        #expect(PanelButtonWords.label(shown: false, agentWaits: false) == "Show Panel")
+        #expect(PanelButtonWords.label(shown: false, agentWaits: true) == "Show Panel, an agent needs you")
     }
 
     // MARK: - the list beside the detail shows where he is

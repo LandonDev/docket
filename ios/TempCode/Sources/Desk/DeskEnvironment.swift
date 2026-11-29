@@ -68,7 +68,8 @@ final class DeskState {
     }
 
     /// His press on the Panel button (or ⇧⌘R). On a screen with nothing to show it opens the panel for the
-    /// visit: `openedForVisit` moves and the screen shows Notes.
+    /// visit: `openedForVisit` moves and the screen shows Notes. With a docked guest in the panel's place it brings
+    /// the panel back there (the guest goes; his saved toggle is unchanged), never turning off a hidden panel.
     func pressPanel(byKey: Bool = false) {
         var sides = sides(list: true)
         sides.pressPanel()

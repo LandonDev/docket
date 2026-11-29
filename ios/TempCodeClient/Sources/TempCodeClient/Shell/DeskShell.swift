@@ -63,11 +63,12 @@ public enum PageMeasureInsets {
     public enum Holder: Sendable { case list, scrollView }
 
     /// One side's scroll margin: the measure's `margin`, with that side's safe inset counted in for a `List`. nil
-    /// stays nil: the system's own. A `List`'s margin replaces its own edge, so it never goes under the edge
-    /// (`PageMeasure.edge`): a column narrower than the measure (Settings in a 712 pt column) keeps 16 pt each side,
-    /// and from there the margin grows with the room (equal at 784 pt for a page).
+    /// stays nil: the system's own. The margin is the measure's extra alone: a kit row (`tcRow`) keeps its own 16 pt
+    /// text edge inside its cell, and a section header steps in by the same extra (`MeasuredHeaderInset`), so in a
+    /// column narrower than the measure (Settings in a 712 pt column) the rows and the headers both stand 16 pt in,
+    /// as a ScrollView page's content does, and from 784 pt (a page) both move in together.
     public static func side(_ margin: CGFloat?, safe: CGFloat, holder: Holder = .list) -> CGFloat? {
-        margin.map { holder == .list ? max(PageMeasure.edge, $0) + max(0, safe) : $0 }
+        margin.map { holder == .list ? max(0, $0) + max(0, safe) : $0 }
     }
 }
 
@@ -204,6 +205,34 @@ public enum ProbeRules {
         maxX - minX > 0 && maxX > 0 && minX < windowWidth
     }
 
+    /// The room between the sides, in the window: the detail column's measured span less the part the VISIBLE
+    /// sidebar covers (on iPadOS 26 and later the detail runs under a floating sidebar; a docked one already displaces
+    /// it, and then nothing is taken) and less the part the panel's own measured bounds cover (so a panel mid-move
+    /// takes what it covers now). `detail.width` is this room's width, the measure notes' x run from its leading edge,
+    /// and the probe reads the detail's content only from a scroll view whose middle lies in it (never the panel's
+    /// own list). A side not on screen is nil.
+    public static func room(column: ClosedRange<CGFloat>, sidebar: ClosedRange<CGFloat>?, panel: ClosedRange<CGFloat>?) -> ClosedRange<CGFloat> {
+        var lower = column.lowerBound
+        var upper = column.upperBound
+        if let sidebar, sidebar.overlaps(column) { lower = min(upper, max(lower, sidebar.upperBound)) }
+        if let panel, panel.overlaps(column) { upper = max(lower, min(upper, panel.lowerBound)) }
+        return lower...upper
+    }
+
+    /// A scroll view belongs to the room: its middle lies in it.
+    public static func inRoom(minX: CGFloat, maxX: CGFloat, room: ClosedRange<CGFloat>) -> Bool {
+        room.contains((minX + maxX) / 2)
+    }
+
+    /// Chrome clearance: where the column's content may start, in the window. The scroll view's visible top plus the
+    /// safe area it is given: under the bar, the strip or the segment bar, whatever its rows do (a short chat anchored
+    /// at its foot, a transcript scrolled under the strip). A band the system's tab bar leaves is safe area, so it
+    /// raises this line and fails against the bar; a gap the screen draws as its own inset is its content's, and the
+    /// first drawn row (`row.top`) says it.
+    public static func clearance(visibleTop: CGFloat, safeTop: CGFloat) -> CGFloat {
+        visibleTop + max(0, safeTop)
+    }
+
     /// The notes a column's probe writes, cleared when the column, or the whole split, is not on screen.
     public static func columnKeys(_ name: String) -> [String] {
         var keys = ["bar.bottom.\(name)", "content.top.\(name)", "\(name).width"]
@@ -245,4 +274,13 @@ extension FootTabs {
     /// The foot's tabs show their labels under their glyphs, as the system's bar does, except at an accessibility
     /// text size: there each tab is its glyph alone, its name read by VoiceOver and shown large on a long press.
     public static func showsLabels(accessibilitySize: Bool) -> Bool { !accessibilitySize }
+}
+
+/// The Panel button's words, from what is on screen (`DeskState.panelShown`), never from his toggle: with a docked
+/// guest in the panel's place the panel is not shown, so the button says Show Panel and its press brings it back.
+public enum PanelButtonWords {
+    public static func label(shown: Bool, agentWaits: Bool) -> String {
+        let words = shown ? "Hide Panel" : "Show Panel"
+        return agentWaits ? "\(words), an agent needs you" : words
+    }
 }

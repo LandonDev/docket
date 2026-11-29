@@ -232,6 +232,14 @@ struct ActivityLine: View {
     var override: String?
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Set in the desk's panel alone (Desk/PanelAgents.swift): there, at an accessibility size, a path breaks after
+    /// its slashes rather than inside a name (`PathBreaks`). Read on an iPad alone.
+    @Environment(\.agentPick) private var pick
+
+    /// The words as drawn: in the panel at an accessibility size with a break after each slash of a path.
+    private func drawn(_ text: String) -> String {
+        DeskDevice.pad && pick != nil && typeSize.isAccessibilitySize ? PathBreaks.atSlashes(text) : text
+    }
 
     private var overridden: String? {
         guard let override, !override.isEmpty else { return nil }
@@ -275,13 +283,13 @@ struct ActivityLine: View {
                 .font(TextStep.meta.font)
                 .hidden()
             if !shown.isEmpty {
-                let word = Text(shown)
+                let word = Text(drawn(shown))
                     .italic(starting)
                     .font(TextStep.meta.font.weight(detail == nil ? .regular : .medium))
                     .foregroundStyle(tone)
                 Group {
                     if let detail {
-                        Text("\(word) \(Text(detail).font(TextStep.meta.font).foregroundStyle(Ink.muted))")
+                        Text("\(word) \(Text(drawn(detail)).font(TextStep.meta.font).foregroundStyle(Ink.muted))")
                     } else {
                         word
                     }

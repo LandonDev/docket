@@ -104,10 +104,6 @@ struct ThreadScreen: View {
     /// presents its own sheet with a fresh editor, as it always did.
     @State private var notesKeeper: PanelNotesKeeper?
     @State private var notesEditor: NotesEditor?
-    #if DEBUG
-    /// The proof's `TC_TEST_BESIDE` acted.
-    @State private var besideSeeded = false
-    #endif
 
     /// The frame as this screen's rules read it: the window's on an iPad; on a phone and the Duo (fixed at launch) the
     /// environment is never read and every rule takes a frame that is not the desk, so each answers as on master.
@@ -207,7 +203,7 @@ struct ThreadScreen: View {
             // every screen's: the principal slot centred a short title whenever the trailing side was narrow.
             ToolbarItem(placement: .topBarLeading) {
                 ThreadHeader(client: client, session: session, fallbackTitle: lastTitle, hostName: hostName, shellTitle: shellTitle, renaming: $renaming, draft: $draftTitle, onCommit: commitRename, onBeginRename: { beginRename(session) })
-                    .modifier(ThreadTitleRoom(barWidth: barWidth, renaming: renaming))
+                    .modifier(ThreadTitleRoom(barWidth: barWidth, renaming: renaming, reserve: frame.isDesk ? ThreadTitleRoom.deskReserve : 0))
             }
             .sharedBackgroundVisibility(.hidden)
             ToolbarItem(placement: .topBarTrailing) {
@@ -330,27 +326,18 @@ struct ThreadScreen: View {
             }
         }
         #if DEBUG
-        // The pad proof's `TC_TEST_BESIDE=diff|file`: the thread's first edit, or its first item, beside the chat. In the
-        // desk alone: off it the fold is never read and nothing is opened; the frame is in the trigger, so the hook runs
-        // when a desk first appears.
-        // It waits for the desk's own placed frame and width (the root's `place`), which can trail the environment's
-        // frame: both are in the trigger, so it runs again when they arrive.
-        .onChange(of: TestHooks.beside == nil || besideSeeded || !frame.isDesk ? "" : "\(frame.rawValue)|\(desk?.frame.rawValue ?? "")|\(desk?.width ?? 0)|\(watched.fold.lastSeq)|\(watched.isLoading)|\(items.count)", initial: true) {
-            guard let word = TestHooks.beside, !besideSeeded, frame.isDesk, let desk, desk.frame == frame, desk.width > 0, let beside else { return }
-            if word == "diff", let tool = current.fold.items.lazy.compactMap({ entry -> ToolItem? in
-                guard case .tool(let tool) = entry.item, Board.editPath(tool) != nil else { return nil }
-                return tool
-            }).first, let path = Board.editPath(tool) {
-                // Through the one action a tap takes. The trigger can fire before `onAppear`: the screen is attached first,
-                // and the hook counts as done only once the diff is open, beside or pushed.
-                beside.attach(client: client, sessionId: sessionId, clientOf: { [registry = app.registry] in registry.client($0) }, desk: desk, navigator: navigator, onScreen: true)
-                beside.open(EditPush(environmentId: client.environment.id, route: DiffRoute(sessionId: sessionId, card: Board.wholeChange(path: path, edits: [tool]))))
-                besideSeeded = beside.slot.open != nil
-            } else if word == "file", let first = items.first {
-                besideSeeded = true
-                model.itemId = first.id
-            }
-        }
+        // The pad proof's `TC_TEST_BESIDE=diff|file`: the thread's first edit, or its asked item, beside the chat. Its one
+        // owner and its clock are `BesideLaunch`; the hook is an iPad-only modifier (Desk/DiffBeside.swift), so a phone and
+        // the Duo have none of it.
+        .besideLaunchHook(client: client, sessionId: sessionId, performsLaunchAction: performsLaunchAction, visible: model.visible, frame: frame,
+                          open: { path, tool in
+                              guard let beside, let desk else { return false }
+                              // Through the one action a tap takes. The trigger can fire before `onAppear`: attached first.
+                              beside.attach(client: client, sessionId: sessionId, clientOf: { [registry = app.registry] in registry.client($0) }, desk: desk, navigator: navigator, onScreen: true)
+                              beside.open(EditPush(environmentId: client.environment.id, route: DiffRoute(sessionId: sessionId, card: Board.wholeChange(path: path, edits: [tool]))))
+                              return beside.slot.open != nil
+                          },
+                          select: { model.itemId = $0 })
         #endif
         .onChange(of: session?.title, initial: true) {
             if let title = session?.title, !title.isEmpty { lastTitle = title }
@@ -728,7 +715,8 @@ struct ThreadScreen: View {
         }
         // The pad proof's Beside notes (pad_check.py --explain), owned while this screen is on screen in the desk and
         // gone when it leaves, the desk goes or the pane closes (Frame's `padNotes`).
-        .padNotes(frame.isDesk ? besideNotes(hero: segments.first, paneOpen: beside?.pane != nil, paneDrawn: pane != nil, mode: mode, columns: columns) : nil)
+        // Written by the screen on screen alone, so a hidden screen of the same thread never overwrites them.
+        .padNotes(frame.isDesk && model.visible ? besideNotes(hero: segments.first, paneOpen: beside?.pane != nil, paneDrawn: pane != nil, mode: mode, columns: columns) : nil)
         // Where the body starts on screen: the composer's edges are checked against the column from here.
         .layoutProbeFrame("body.frame")
         #endif
@@ -867,7 +855,10 @@ struct ThreadScreen: View {
     #if DEBUG
     /// The Beside notes in the desk: which pane stands, and its and the chat's widths while one does.
     private func besideNotes(hero: ThreadSegment?, paneOpen: Bool, paneDrawn: Bool, mode: ThreadLayoutMode, columns: TwoPaneColumns) -> [String: String] {
-        let note = BesideRules.note(frame: frame, paneOpen: paneOpen, paneDrawn: paneDrawn, hero: hero, mode: mode)
+        // Terminal once decided (`BesideRules.note`): `pending` while the launch hook still waits, `pushed` while the open
+        // diff is the push (the pushed screen keeps saying so, `BesidePushedNote`).
+        let note = BesideRules.note(frame: frame, hookWaiting: BesideLaunch.shared.waiting, pushed: beside?.slot.pushed != nil,
+                                    paneOpen: paneOpen, paneDrawn: paneDrawn, hero: hero, mode: mode)
         // The widths only once something stands beside the chat: `pending` has none.
         guard note == "diff" || note == "file" else { return ["beside": note] }
         return ["beside": note, "beside.width": String(Int(columns.hero.rounded())), "chat.width": String(Int(columns.chat.rounded()))]
@@ -911,11 +902,16 @@ struct ThreadScreen: View {
                        width: CGFloat, mode: ThreadLayoutMode, columns: TwoPaneColumns, pane: EditPush?) -> some View {
         let twoPane = mode == .twoPane
         let chatInset = twoPane ? max(0, pagerBottom - bodyBottom) : 0
+        // iPad, two panes: the pager runs past the home indicator and `chatInset` can read 0 (the body's foot measured
+        // there too), so the chat page lost the window's bottom inset the lone chat keeps and its last row sat under
+        // the dock's fade (council 5a). It pads back at least that.
+        let chatFoot = DeskDevice.pad && twoPane ? max(chatInset, windowSafeBottom) : chatInset
         let cardLine = BesideRules.cardIsLine(frame: frame, mode: mode) ? beside : nil
         // One page alone (an orchestration's log in the desk): a pane stands beside it, never over it.
         let lone = segments.count == 1
         #if DEBUG
         let _ = LayoutProbe.note("chatInset", String(Int(chatInset.rounded())))
+        let _ = DeskDevice.pad ? LayoutProbe.note("chatFoot", String(Int(chatFoot.rounded()))) : ()
         #endif
         return ScrollView(.horizontal) {
             // Top-aligned: in two-pane the hero runs under the dock, and the chat must not centre against it.
@@ -939,8 +935,10 @@ struct ThreadScreen: View {
                             // A hero beside the chat runs to the window's foot under the dock's clear side: it stops at
                             // the home indicator (its scroll and anything pinned to its foot, a deck's page count), and
                             // the dock's soft edge is the chat's alone, never laid over the hero.
-                            .safeAreaPadding(.bottom, hero ? (twoPane ? windowSafeBottom : 0) : chatInset)
+                            .safeAreaPadding(.bottom, hero ? (twoPane ? windowSafeBottom : 0) : chatFoot)
                             .scrollEdgeEffectHidden(twoPane && hero, for: .bottom)
+                            // A UIKit scroller inside the hero (PDFKit's, a web view's) does the same (`hidesFootEdge`).
+                            .environment(\.besideColumn, twoPane && hero)
                             // A lone page gives the pane its column and reads beside it.
                             .padding(.leading, lone && pane != nil ? columns.hero + columns.gap : 0)
                             .overlay(alignment: .leading) {
@@ -986,6 +984,9 @@ struct ThreadScreen: View {
         // into an offscreen pass each frame for the same pixels.
         .clipShape(SideClip())
         .ignoresSafeArea(twoPane ? [.container, .keyboard] : [], edges: .bottom)
+        // iPad: the pager's own bottom edge would lie over the hero, its paper and its page count; each chat page keeps
+        // its transcript's.
+        .besidePagerEdge(hidden: twoPane || pane != nil)
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { pagerBottom = $0 }
         // The segment bar's pill rides on this: the offset in pages, every frame of a swipe. In a split the
         // sidebar's safe area reaches the scroll view as a leading content inset, so page 0 sits at -inset.

@@ -225,6 +225,9 @@ struct InlineTitleField: View {
 struct ThreadTitleRoom: ViewModifier {
     let barWidth: CGFloat
     let renaming: Bool
+    /// More of the bar held by others: in the iPad's desk the sidebar button before the title and the Panel button
+    /// after the trailing group (`deskReserve`); 0 on a phone and the Duo.
+    var reserve: CGFloat = 0
 
     /// Back's glass with its margin and gap, measured in the bar.
     static let leadingReserve: CGFloat = 72
@@ -232,9 +235,11 @@ struct ThreadTitleRoom: ViewModifier {
     static let trailingReserve: CGFloat = 160
     /// A title never narrower than two touch widths, so its first word reads.
     static let minimum = Layout.hitTarget * 2
+    /// The desk's sidebar button and Panel button, each a touch target in its own glass with the gap between glasses.
+    static let deskReserve = 2 * (Layout.hitTarget + GlassMetrics.mergeSpacing)
 
     func body(content: Content) -> some View {
-        let room = max(Self.minimum, barWidth - Self.leadingReserve - (renaming ? 0 : Self.trailingReserve))
+        let room = max(Self.minimum, barWidth - Self.leadingReserve - reserve - (renaming ? 0 : Self.trailingReserve))
         CappedWidth(room: room, fill: renaming) { content }
     }
 }

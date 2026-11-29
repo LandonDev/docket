@@ -166,6 +166,9 @@ public enum HostedCommand: Equatable, Sendable {
 public final class HostedFrame {
     /// The page has drawn its first paint: the web view fades in.
     public private(set) var drawn = false
+    /// The page itself said it drew (the bridge's `drawn`), never the fallback that shows a silent page anyway
+    /// (`loaded`): what an iPad's proof calls ready.
+    public private(set) var painted = false
     public private(set) var offers = HostedOffers.none
     public private(set) var state = HostedEditState.idle
     public private(set) var found: HostedFound?
@@ -182,6 +185,7 @@ public final class HostedFrame {
         case .drawn(let said)?:
             offers = said
             drawn = true
+            painted = true
         case .state(let said)?:
             if state != said { state = said }
         case .found(let said)?:
@@ -201,6 +205,7 @@ public final class HostedFrame {
     /// A new page in the same view (a fresh ticket): nothing of the last one stands.
     public func reset() {
         drawn = false
+        painted = false
         offers = .none
         state = .idle
         found = nil

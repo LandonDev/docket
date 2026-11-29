@@ -358,3 +358,17 @@ import Testing
         #expect(NotesHandoff.forSheet(held: true, sameClient: false, busy: false, panelHeld: true) == .fresh)
     }
 }
+
+@Suite struct PathBreaksTests {
+    @Test func `a path breaks after its slashes, never inside a name`() {
+        let z = "\u{200B}"
+        #expect(PathBreaks.atSlashes("rm -rf ios/TempCodeClient/.build") == "rm -rf ios/\(z)TempCodeClient/\(z).build")
+        #expect(PathBreaks.atSlashes("https://a/b") == "https://\(z)a/\(z)b")
+    }
+
+    @Test func `words with no path, a trailing slash and a slash before a space are left alone`() {
+        #expect(PathBreaks.atSlashes("Waiting for approval") == "Waiting for approval")
+        #expect(PathBreaks.atSlashes("src/") == "src/")
+        #expect(PathBreaks.atSlashes("a / b") == "a / b")
+    }
+}
