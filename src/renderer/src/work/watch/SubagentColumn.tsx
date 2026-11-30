@@ -74,14 +74,7 @@ export function SubagentColumn({
       data-child-host={environmentId}
       className={`flex min-h-0 min-w-0 flex-1 flex-col outline-none ${byKey ? "" : "z-fade-in"}`}
     >
-      {claimed ? null : (
-        <div data-watch-head className="flex h-8 shrink-0 items-center gap-1.5 border-b border-border bg-background pr-3 pl-1.5">
-          <WatchBack onBack={onBack} className="@max-[680px]/split:hidden" />
-          <span data-watch-title className="min-w-0 truncate text-[13px] font-medium text-foreground">
-            {meta?.title || "Untitled"}
-          </span>
-        </div>
-      )}
+      {claimed ? null : <WatchHead title={meta?.title || "Untitled"} onBack={onBack} />}
       {loading ? (
         <div className="flex min-h-0 flex-1 flex-col" data-transcript-loading={session?.load?.phase ?? "loading"}>
           {session?.load ? <LoadLine name={block.name} load={session.load} onRetry={() => sessionStore.retryLoad(id)} /> : null}
@@ -94,6 +87,18 @@ export function SubagentColumn({
           <ChildThread session={session} actions={actions} focusComposer={byKey} rootRef={rootRef} onOpenFile={onOpenFile} onOpenDiff={onOpenDiff} onOpenSession={onOpenSession} />
         </ViewBackContext.Provider>
       )}
+    </div>
+  );
+}
+
+/** The column's head, 32px, level with the kind's bar: Back (yielding to the tab row's under `NARROW_FOLD`), then the title at 13px medium. */
+export function WatchHead({ title, onBack }: { title: string; onBack: (byKey: boolean) => void }) {
+  return (
+    <div data-watch-head className="flex h-8 shrink-0 items-center gap-1.5 border-b border-border bg-background pr-3 pl-1.5">
+      <WatchBack onBack={onBack} className="@max-[680px]/split:hidden" />
+      <span data-watch-title className="min-w-0 truncate text-[13px] font-medium text-foreground">
+        {title}
+      </span>
     </div>
   );
 }

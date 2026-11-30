@@ -1,0 +1,138 @@
+// A preview frame for `bun run ui:preview src/renderer/src/work/watch/SubagentView.preview.tsx#SubagentViewPreview --width 864`:
+// a Work thread with subagents at work on its sheet, and a subagent shown in the thread's chat place
+// (docs/DESIGN.md "A subagent in a Work thread"): the real seat and the real sheet body on the sheet testkit's grid,
+// the agents' ops laid as the host would and their touches heard (`prepare` in the fixtures), the column the real
+// head over a stand-in transcript and the house composer.
+import type { SheetMutationJson } from "@shared/contract-work-sheets";
+import type { CanvasItem, CanvasKind } from "@shared/work";
+import type { WorkingThing } from "@shared/work/working";
+import { Composer } from "../../chrome/Composer";
+import { composerFixtureBase } from "../../chrome/Composer.fixtures";
+import { defineChunk } from "../../lib/lazyChunk";
+import type { ShownSubagent } from "../../lib/subagentPort";
+import { sessionStore } from "../../lib/tcserver/store";
+import { workCanvasChunk } from "../../surfaces/chunks";
+import { ChatFooter } from "../../surfaces/threads/chatSlots";
+import { SurfaceSkeleton } from "../../surfaces/SurfaceSkeleton";
+import { CanvasSeat } from "../canvas/CanvasSeat";
+import type { CanvasBodyProps, CanvasKindDef } from "../canvas/kind";
+import { CANVAS } from "../canvas/registry";
+import { applyCanvasPush, resetCanvasStore, setWatch } from "../canvas/store";
+import * as SheetBody from "../sheets/SheetBody";
+import { BUDGET } from "../sheets/SheetBody.preview.fixtures";
+import { resetSheetSyncs } from "../sheets/sync";
+import { fakeGrid, fakeSheetHost, sheetView, type FakeGrid, type FakeSheetHost } from "../sheets/testkit";
+import { WatchHead } from "./SubagentColumn";
+import { applyTouch, resetTouches } from "./touches";
+import { startWatch } from "./watchSeat";
+
+export type WatchMoment = "thread" | "two" | "following" | "left" | "nofile" | "finished" | "narrow" | "loading";
+
+void workCanvasChunk.load();
+
+const KID = "preview-kid";
+const SIB = "preview-sib";
+/** What each moment's host and grid are, for its fixture's `prepare` to land the agents' ops on. */
+const stages = new Map<WatchMoment, { host: FakeSheetHost; grid: FakeGrid; pane: string; sheet: string; notes: string }>();
+
+const set = (row: number, col: number, v: number | string): SheetMutationJson => ({ id: "sheet.mutation.set-range-values", params: { unitId: "book", subUnitId: "budget", cellValue: { [row]: { [col]: { v } } } } });
+
+function row(id: string, pane: string, title: string, agentType: string, status: string, things: WorkingThing[]) {
+  sessionStore.adopt({ id, parentId: pane, environmentId: "local", status, archived: false, workspaceId: "ws", projectId: null, scope: "work", title, agentType, working: { things }, createdAt: 0, updatedAt: 0 } as never);
+}
+
+/** After the first render: once the grid is up, each agent's op lands on it and its touch reaches the seat. */
+export async function landAgents(moment: WatchMoment): Promise<void> {
+  const stage = stages.get(moment);
+  if (!stage || moment === "nofile" || moment === "loading") return;
+  for (let i = 0; i < 40 && !stage.grid.listening(); i++) await new Promise((done) => setTimeout(done, 10));
+  const touch = (by: string, item: string, seq: number) => applyTouch("local", { push: "work.touch", pane: stage.pane, by, ref: `r-${item}`, item, effect: "write", seq, at: 0 });
+  if (moment !== "finished") {
+    stage.host.land([set(3, 3, 425), set(3, 4, 5950)], `agent:local:${KID}`);
+    touch(KID, stage.sheet, 1);
+  }
+  if (moment === "two" || moment === "thread" || moment === "following") {
+    stage.host.land([set(6, 3, 60), set(6, 4, 2520)], `agent:local:${SIB}`);
+    touch(SIB, stage.sheet, 2);
+  }
+  if (moment === "thread") touch(SIB, stage.notes, 3);
+  await new Promise((done) => setTimeout(done, 20));
+}
+
+export function SubagentViewPreview({ moment = "following" }: { moment?: WatchMoment }) {
+  resetCanvasStore();
+  resetSheetSyncs();
+  resetTouches();
+  const pane = `preview-watch-${moment}`;
+  const sheet = `${pane}-budget`;
+  const notes = `${pane}-notes`;
+  const items: CanvasItem[] = [
+    { id: sheet, sessionId: pane, workspaceId: "ws", kind: "sheet" as CanvasKind, title: "Nationals travel budget.xlsx", source: { at: "lifeos", table: "sheets", id: "budget" }, state: "open", position: 0, rev: 0, createdAt: 0, updatedAt: 0 },
+    { id: notes, sessionId: pane, workspaceId: "ws", kind: "document" as CanvasKind, title: "Travel notes", source: { at: "lifeos", table: "docs", id: "notes" }, state: "open", position: 1, rev: 0, createdAt: 0, updatedAt: 0 },
+  ];
+  const host = fakeSheetHost({ ...sheetView({ store: "tcsheet", mode: "writes", name: "Nationals travel budget.xlsx" }), itemId: sheet }, BUDGET);
+  const grid = fakeGrid({ columns: 7 });
+  stages.set(moment, { host, grid, pane, sheet, notes });
+
+  sessionStore.adopt({ id: pane, parentId: null, environmentId: "local", status: "running", archived: false, workspaceId: "ws", projectId: null, scope: "work", title: "Nationals travel", createdAt: 0, updatedAt: 0 } as never);
+  const onSheet: WorkingThing = { ref: `r-${sheet}`, kind: "sheet", item: sheet, effect: "write" };
+  row(KID, pane, "Rate the flights", "implementer", moment === "finished" ? "done" : "running", moment === "nofile" ? [] : [onSheet]);
+  row(SIB, pane, "Price the meals", "explorer", "running", moment === "two" || moment === "following" ? [onSheet] : [{ ref: `r-${notes}`, kind: "document", item: notes, effect: "write" }, onSheet]);
+
+  const deps = { host, grid };
+  const module = {
+    Body: (props: CanvasBodyProps) => <SheetBody.Body {...(props as CanvasBodyProps<undefined>)} {...deps} />,
+    Bar: (props: CanvasBodyProps) => <SheetBody.Bar {...(props as CanvasBodyProps<undefined>)} {...deps} />,
+  };
+  const chunk = defineChunk(`preview-watch-sheet-${moment}`, () => Promise.resolve(module));
+  void chunk.load();
+  const kinds: Record<CanvasKind, CanvasKindDef> = { ...CANVAS, sheet: { ...CANVAS.sheet, chunk: chunk as never } };
+  applyCanvasPush({ sessionId: pane, items, opened: sheet });
+
+  const shown = moment !== "thread" && moment !== "two";
+  const child: ShownSubagent | null = shown ? { id: KID, environmentId: "local", byKey: false, from: null } : null;
+  if (moment === "left") setWatch(pane, { ...startWatch(KID, false, true), following: false, picked: `r-${sheet}` });
+  if (moment === "narrow") setWatch(pane, startWatch(KID, true, true));
+  const composer = <Composer {...composerFixtureBase} sessionId={child ? KID : pane} />;
+  return (
+    <div className="flex h-[560px] w-full overflow-hidden rounded-xl border border-border">
+      <CanvasSeat
+        session={{ id: pane, environmentId: "local" }}
+        kinds={kinds}
+        watch={child ? { child, column: (back) => <Column moment={moment} composer={composer} onBack={back} /> } : undefined}
+      >
+        <div className="flex min-h-0 flex-1 flex-col justify-end">
+          <ChatFooter slots={{ transcript: <Transcript lines={THREAD_LINES} />, strip: null, composer }} />
+        </div>
+      </CanvasSeat>
+    </div>
+  );
+}
+
+const THREAD_LINES = ["Spawned Rate the flights", "Spawned Price the meals", "Two agents are filling in the budget. I'll check the totals when they finish."];
+const KID_LINES = ["Read Nationals travel budget.xlsx", "Wrote D4:E4 on Budget", "The flights are $425 a seat on the group fare, so the line comes to $5,950."];
+
+/** The transcript's place: a few of its lines, as the column would show them. */
+function Transcript({ lines }: { lines: readonly string[] }) {
+  return (
+    <div className="flex flex-col gap-3 px-4 pb-4 text-[15px] leading-6">
+      {lines.map((line) => (
+        <div key={line} className={line.startsWith("Spawned") || line.startsWith("Read") || line.startsWith("Wrote") ? "text-[13px] text-muted-foreground" : "text-foreground"}>
+          {line}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** The subagent's column as SubagentColumn draws it: the real head over its transcript and composer, or its bones. */
+function Column({ moment, composer, onBack }: { moment: WatchMoment; composer: React.ReactNode; onBack: (byKey: boolean) => void }) {
+  return (
+    <div data-watch-column={KID} className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <WatchHead title="Rate the flights" onBack={onBack} />
+      <div className="flex min-h-0 flex-1 flex-col justify-end">
+        {moment === "loading" ? <SurfaceSkeleton kind="transcript" label="Loading thread" /> : <ChatFooter slots={{ transcript: <Transcript lines={moment === "nofile" ? KID_LINES.slice(2) : KID_LINES} />, strip: null, composer }} />}
+      </div>
+    </div>
+  );
+}

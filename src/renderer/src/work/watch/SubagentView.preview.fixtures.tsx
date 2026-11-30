@@ -1,0 +1,16 @@
+// Fixtures for `bun run ui:preview src/renderer/src/work/watch/SubagentView.preview.tsx#SubagentViewPreview --width 864`
+// (the seat's also at 680 and 500: `--shot-widths 864,680,500,400`). Each lands its agents' ops once the grid is up.
+import { landAgents, type WatchMoment } from "./SubagentView.preview";
+
+const moment = (name: string, at: WatchMoment) => ({ name, props: { moment: at }, prepare: () => landAgents(at) });
+
+export default [
+  moment("The thread, subagents at work: busy tabs, their faces in the bar, their outlines in the sheet", "thread"),
+  moment("Two agents on one sheet", "two"),
+  moment("A subagent on its sheet, following: its cells tinted, its own outline unnamed", "following"),
+  moment("He took over: Follow at the tab row's end", "left"),
+  moment("A subagent with no file: its transcript alone", "nofile"),
+  moment("A finished subagent: its file as it left it", "finished"),
+  moment("The narrow pane: folded on the file, Back leading the tab row", "narrow"),
+  moment("A subagent's rows still loading", "loading"),
+];
