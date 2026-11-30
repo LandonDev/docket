@@ -37,6 +37,12 @@ interface Pane {
   items: Map<string, Map<string, Touch>>;
   /** item → agent → its newest write there, kept apart so a read after it moves neither the dot nor Follow's place */
   wrote: Map<string, Map<string, Touch>>;
+  /** the watch has answered once: its names are the start's */
+  answered: boolean;
+  /** `by ref` of things with no item the window asked the names of again, once each */
+  named: Set<string>;
+  /** `by ref` → the newest write with a place but no item (a document written by path), until its item is known (`seatRef`) */
+  places: Map<string, Touch>;
   /** `by ref` → when it was last written, kept for Follow's dwell (`DWELL_MS`) and no longer */
   writes: Map<string, number>;
   /** an item and the agents at work on it, one line each, items in the pane's touch order (`busyOf`) */
@@ -103,6 +109,7 @@ function ask(pane: Pane, on: boolean): void {
       (answer) => {
         if (!on || panes.get(keyOf(pane.env, pane.id)) !== pane) return;
         pane.names = answer.names;
+        pane.answered = true;
         emit(keyOf(pane.env, pane.id));
       },
       () => undefined,
@@ -114,7 +121,7 @@ export function watchPane(env: string, paneId: string): () => void {
   const key = keyOf(env, paneId);
   let pane = panes.get(key);
   if (!pane) {
-    pane = { env, id: paneId, watchers: 0, seq: -1, names: [], items: new Map(), wrote: new Map(), writes: new Map(), busy: "", writing: "", timer: null };
+    pane = { env, id: paneId, watchers: 0, seq: -1, names: [], items: new Map(), wrote: new Map(), places: new Map(), answered: false, named: new Set(), writes: new Map(), busy: "", writing: "", timer: null };
     panes.set(key, pane);
   }
   const held = pane;
@@ -148,6 +155,8 @@ export function applyTouch(env: string, push: WorkingPush, now = Date.now()): vo
       pane.wrote.set(push.item, wrote);
     }
     for (const listener of itemListeners.get(`${keyOf(env, push.pane)}\n${push.item}`) ?? []) listener(touch);
+  } else if (push.effect === "write" && push.where) {
+    pane.places.set(`${push.by} ${push.ref}`, touch);
   }
   if (CHANGES.has(push.effect)) {
     for (const [key, at] of pane.writes) if (now - at >= DWELL_MS) pane.writes.delete(key);
@@ -167,6 +176,22 @@ export function onItemTouch(env: string, paneId: string, item: string, listener:
     set.delete(listener);
     if (set.size === 0) itemListeners.delete(key);
   };
+}
+
+/**
+ * A thing of an agent's record now has its item (the seat answered it, or the record names it): the place a write by path
+ * left under its ref becomes the item's, unless the agent wrote there since. Follow then finds it (`touchOf`).
+ */
+export function seatRef(env: string, paneId: string, by: string, ref: string, item: string): void {
+  const pane = panes.get(keyOf(env, paneId));
+  const key = `${by} ${ref}`;
+  const touch = pane?.places.get(key);
+  if (!pane || !touch) return;
+  pane.places.delete(key);
+  const wrote = pane.wrote.get(item) ?? new Map<string, Touch>();
+  if ((wrote.get(by)?.at ?? -Infinity) > touch.at) return;
+  wrote.set(by, touch);
+  pane.wrote.set(item, wrote);
 }
 
 /** Where an agent last wrote in an item (a document's block, a deck's slide), else its newest touch there, or null: a read after a write leaves Follow's place on the write. */
@@ -235,6 +260,19 @@ export function busyOf(key: string): Map<string, string[]> {
 const NO_NAMES: readonly WatchName[] = [];
 /** The names of the pane's things with no item, as the watch answered them. */
 export const namesOf = (env: string, paneId: string): readonly WatchName[] => panes.get(keyOf(env, paneId))?.names ?? NO_NAMES;
+/**
+ * A record gained things with no item and no name since the watch began (the watch answers names as it starts): the
+ * pane asks the watch again, which answers them, at most once a thing. The subscription stands as it was.
+ */
+export function askNames(env: string, paneId: string, by: string, refs: readonly string[]): void {
+  const pane = panes.get(keyOf(env, paneId));
+  if (!pane || pane.watchers === 0 || !pane.answered) return;
+  const fresh = refs.filter((ref) => !pane.named.has(`${by} ${ref}`) && !pane.names.some((n) => n.by === by && n.ref === ref));
+  if (!fresh.length) return;
+  for (const ref of fresh) pane.named.add(`${by} ${ref}`);
+  ask(pane, true);
+}
+
 /** `namesOf`, live. */
 export function useWatchNames(env: string, paneId: string): readonly WatchName[] {
   return useSyncExternalStore(subscribe(keyOf(env, paneId)), () => namesOf(env, paneId));

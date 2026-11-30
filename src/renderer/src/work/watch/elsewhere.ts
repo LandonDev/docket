@@ -23,6 +23,14 @@ export type SeatCopy = NonNullable<WatchSeatAnswer["copy"]>;
 const known = new Map<string, string>();
 /** The copy facts of each item, by `env item`, shared by every view of it, so siblings on one copy agree on its date; null for a file of this computer. */
 const copies = new Map<string, SeatCopy | null>();
+/**
+ * How many times each item's copy was read again, by `env item`: a successful Retry here, or a later copy another
+ * window's Retry made (found when the item's rev moved). The pane's key carries it, so the item's body mounts again on
+ * the new bytes; not `item.rev`, which a move or a reopen raises too.
+ */
+const reread = new Map<string, number>();
+/** The item rev each thing's copy facts were last asked at, by `env child ref`. */
+const askedAt = new Map<string, number>();
 const asking = new Set<string>();
 const listeners = new Set<() => void>();
 const keyOf = (env: string, child: string, ref: string): string => `${env}\n${child}\n${ref}`;
@@ -34,11 +42,13 @@ const emit = (): void => {
   for (const listener of listeners) listener();
 };
 
-/** What a seat answered of a thing: its copy, or null for a file of this computer. */
-export function noteSeat(env: string, child: string, ref: string, answer: WatchSeatAnswer): void {
+/** What a seat answered of a thing: its copy, or null for a file of this computer. `fresh`: the answer to his Retry. */
+export function noteSeat(env: string, child: string, ref: string, answer: WatchSeatAnswer, fresh = false): void {
   const item = `${env}\n${answer.item.id}`;
+  const was = copies.get(item);
   known.set(keyOf(env, child, ref), item);
   copies.set(item, answer.copy ?? null);
+  if (answer.copy && (fresh || (was && answer.copy.at > was.at))) reread.set(item, (reread.get(item) ?? 0) + 1);
   emit();
 }
 
@@ -50,7 +60,7 @@ export function askSeat(env: string, child: string, ref: string, fresh = false):
     .linkOf(env)
     .request<WatchSeatAnswer>("work.watch.seat", { sessionId: child, ref, ...(fresh ? { fresh } : {}) })
     .then((answer) => {
-      noteSeat(env, child, ref, answer);
+      noteSeat(env, child, ref, answer, fresh);
       return answer;
     })
     .finally(() => asking.delete(key));
@@ -59,18 +69,31 @@ export function askSeat(env: string, child: string, ref: string, fresh = false):
 /** The copy a thing a seat answered is, or null: its item's, the same for every view of it. */
 export const seatCopyOf = (env: string, child: string, ref: string): SeatCopy | null => copyOf(keyOf(env, child, ref));
 
-/** The copy a shown thing is, asked once for the window when its tab came from the pane (the record named its item). */
-export function useSeatCopy(env: string, child: string | null, ref: string | null): SeatCopy | null {
+const subscribe = (listener: () => void): (() => void) => (listeners.add(listener), () => listeners.delete(listener));
+
+/**
+ * The copy a shown thing is, asked once for the window when its tab came from the pane (the record named its item), and
+ * again (not fresh) when a copy's item rev moves: another window's Retry wrote new bytes and a new date.
+ */
+export function useSeatCopy(env: string, child: string | null, ref: string | null, rev = 0): SeatCopy | null {
   const key = child && ref ? keyOf(env, child, ref) : "";
-  const copy = useSyncExternalStore(
-    (listener) => (listeners.add(listener), () => listeners.delete(listener)),
-    () => (key ? copyOf(key) : null),
-  );
+  const copy = useSyncExternalStore(subscribe, () => (key ? copyOf(key) : null));
   useEffect(() => {
-    if (!child || !ref || known.has(key) || asking.has(key)) return;
+    if (!child || !ref || asking.has(key)) return;
+    if (known.has(key) && (askedAt.get(key) === rev || !copyOf(key))) return;
+    askedAt.set(key, rev);
     void askSeat(env, child, ref).catch(() => undefined);
-  }, [env, child, ref, key]);
+  }, [env, child, ref, key, rev]);
   return copy;
+}
+
+/** How many times a shown thing's copy was read again: a key for its pane. 0 for a file of this computer. */
+export function useReread(env: string, child: string | null, ref: string | null): number {
+  const key = child && ref ? keyOf(env, child, ref) : "";
+  return useSyncExternalStore(subscribe, () => {
+    const item = key ? known.get(key) : undefined;
+    return item ? (reread.get(item) ?? 0) : 0;
+  });
 }
 
 /** The holder's environment in this window, its name, and whether its link is down now; null where it is not one of this window's computers. */
@@ -161,6 +184,8 @@ export function useRefused(env: string, child: string | null, ref: string | null
 export function resetElsewhere(): void {
   known.clear();
   copies.clear();
+  reread.clear();
+  askedAt.clear();
   asking.clear();
   refused.clear();
   holders.clear();

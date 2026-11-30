@@ -89,8 +89,11 @@ export function OpenFailed({
   why,
   onRetry,
   instead,
+  name,
 }: {
   kind: CanvasKind;
+  /** the file's own name where it is known before it opens (a subagent's thing with no tab yet): said in the kind's place */
+  name?: string | undefined;
   why?: string | undefined;
   /** absent where trying again cannot help (a file he must export first); its promise, where it gives one, is the read again under way */
   onRetry?: (() => void | Promise<unknown>) | undefined;
@@ -122,7 +125,7 @@ export function OpenFailed({
   return (
     <Empty data-canvas-failed>
       <EmptyHeader>
-        <EmptyTitle>{`Couldn't open this ${kindNoun(kind)}`}</EmptyTitle>
+        <EmptyTitle>{name ? `Couldn't open ${name}` : `Couldn't open this ${kindNoun(kind)}`}</EmptyTitle>
         {said ? <EmptyDescription>{said}</EmptyDescription> : null}
       </EmptyHeader>
       {retry ? (

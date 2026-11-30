@@ -26,14 +26,14 @@ import { useOpening, type Opening } from "./fileDrop";
 import { itemVerbsFor } from "./itemVerbs";
 import { CANVAS, kindDefOf } from "./registry";
 import { reorderItems, selectItem, setFolded, setWatch, showOpened, useCanvas, useKeptState, useWatchState, watchOf } from "./store";
-import { askSeat, elsewhereLine, retryCopy, useHolder, useRefused, useSeatCopy, withCopyLine } from "../watch/elsewhere";
-import { OpenFailed } from "./FetchState";
+import { askSeat, elsewhereLine, retryCopy, useHolder, useReread, useRefused, useSeatCopy, withCopyLine } from "../watch/elsewhere";
+import { kindNoun, OpenFailed } from "./FetchState";
 import { ItemSkeleton } from "./ItemBones";
 import { fold, heldThings, leave, pick, rejoin, settled, startWatch, watchEntries, type WatchEntry } from "../watch/watchSeat";
 import { rejoined, useWatchShown } from "../watch/follow";
 import { FollowButton, WatchBack } from "../watch/WatchControls";
 import { hasRecord } from "../watch/record";
-import { barAgentsOf, busyOf, pruneItems, useBusyKey, useWatchNames, useWatchPane, useWritingKey } from "../watch/touches";
+import { askNames, barAgentsOf, busyOf, pruneItems, seatRef, useBusyKey, useWatchNames, useWatchPane, useWritingKey } from "../watch/touches";
 // Where a child opens: in place in a mounted Work seat (the port's rule, installed as this chunk loads).
 import "../watch/route";
 import { PARKED } from "../../lib/parked";
@@ -142,29 +142,28 @@ export function CanvasSeat({
   const shown = watching ? (entry?.item ?? null) : (view.items.find((item) => item.id === view.selected) ?? view.items[0] ?? null);
   // His wheel, press or key in the file leaves Follow; the view stays where he put it (the store's state: what it followed).
   const touched = (): void => {
-    owedSeat.current = null;
     const now = watchOf(sessionId);
     if (now?.following) setWatch(sessionId, leave(now, now.followed, entries.find((e) => e.ref === now.followed)));
   };
-  // A rejoin to a thing with no tab yet, owed until the seat answers its item (`Unseated`); his takeover drops it.
-  const owedSeat = useRef<{ child: string; ref: string } | null>(null);
-  const follow = (next: NonNullable<typeof watching>): void => {
-    const was = watchOf(sessionId);
-    setWatch(sessionId, next);
-    owedSeat.current = null;
-    if (!next.following || was?.following) return;
-    // The rejoin goes to the item the view now shows: the newest thing's, its body told as it mounts if it has not.
-    const newest = entries.find((e) => e.ref === things[0]?.ref);
-    rejoined(sessionId, newest?.item?.id ?? null);
-    if (newest && !newest.item) owedSeat.current = { child: next.child, ref: newest.ref };
-  };
-  const seatedRejoin = (ref: string, item: string): void => {
-    const owed = owedSeat.current;
+  const follow = (next: NonNullable<typeof watching>): void => setWatch(sessionId, next);
+  // A following view goes to the place last written in each item it comes to: on Follow, on opening, when dwell moves it
+  // to another file, and when a thing with no tab gets its item (from the seat's reply or from the host's own pushes,
+  // whichever comes first). A place a write by path left under its ref is handed to its item first (`seatRef`). Read
+  // from the store: his takeover since the render tells nothing. The body is told as it mounts if it has not.
+  const placed = useRef<string | null>(null);
+  useEffect(() => {
     const now = watchOf(sessionId);
-    if (!owed || owed.ref !== ref || !now?.following || now.child !== owed.child) return;
-    owedSeat.current = null;
-    rejoined(sessionId, item);
-  };
+    const at = now?.following && now.child === child?.id ? (shown?.id ?? null) : null;
+    if (child) for (const e of entries) if (e.item) seatRef(environmentId, sessionId, child.id, e.ref, e.item.id);
+    if (at && at !== placed.current) rejoined(sessionId, at);
+    placed.current = at;
+  }, [environmentId, sessionId, child, entries, shown?.id, watching?.following]);
+  // A thing the record gained since the watch began, with no item and no name yet: the watch is asked for its name.
+  useEffect(() => {
+    if (!child) return;
+    const unnamed = entries.filter((e) => !e.item && !names.some((n) => n.by === child.id && n.ref === e.ref)).map((e) => e.ref);
+    if (unnamed.length) askNames(environmentId, sessionId, child.id, unnamed);
+  }, [environmentId, sessionId, child, entries, names]);
 
   // Back: the thread's own view again, at once on a key or with one fade on a press, the focus on what opened the view.
   const [fading, setFading] = useState(false);
@@ -337,7 +336,9 @@ export function CanvasSeat({
     : view.items;
   // A copy of another computer's file says so: quiet while its holder answers, the one line that names it while it does
   // not (work/watch/elsewhere.ts). Its line stands over the kind's own while the holder is away.
-  const copy = useSeatCopy(environmentId, child?.id ?? null, entry?.item ? entry.ref : null);
+  const copy = useSeatCopy(environmentId, child?.id ?? null, entry?.item ? entry.ref : null, entry?.item?.rev);
+  // A copy read again mounts its body again, so each kind's own stamp sees the new file (a PDF's size and mtime).
+  const reread = useReread(environmentId, child?.id ?? null, entry?.item ? entry.ref : null);
   const holder = useHolder(copy);
   const refusal = useRefused(environmentId, child?.id ?? null, entry?.ref ?? null);
   const copyLine = copy && child && entry ? elsewhereLine(copy, holder, () => retryCopy(environmentId, child.id, entry.ref, holder), Date.now(), refusal) : null;
@@ -412,7 +413,7 @@ export function CanvasSeat({
           board ? (
             <>
               {shown ? (
-                <CanvasPane key={shown.id} item={shown} environmentId={environmentId} feeds={paneFeeds} copy={!!copy} shell={shell} onAsk={ask} kinds={kinds} tabbed={tabs.length > 1} agents={agents} />
+                <CanvasPane key={reread ? `${shown.id}:${reread}` : shown.id} item={shown} environmentId={environmentId} feeds={paneFeeds} copy={!!copy} shell={shell} onAsk={ask} kinds={kinds} tabbed={tabs.length > 1} agents={agents} />
               ) : entry ? (
                 // A thing with no item yet: the pane asks for its tab, over its kind's bones.
                 <Unseated
@@ -420,12 +421,11 @@ export function CanvasSeat({
                   env={environmentId}
                   child={child!.id}
                   entry={entry}
-                  name={tabs.find((t) => t.id === REF_TAB + entry.ref)?.title ?? kindDefOf(kinds, entry.kind).label}
+                  name={names.find((n) => n.by === child!.id && n.ref === entry.ref)?.title}
                   kinds={kinds}
                   onSeated={(item) => {
                     setSeated((was) => new Map(was).set(entry.ref, item.id));
                     showOpened(sessionId, item);
-                    seatedRejoin(entry.ref, item.id);
                   }}
                 />
               ) : null}
@@ -460,7 +460,7 @@ const subscribeMetas = (listener: () => void): (() => void) => sessionStore.onMe
  * the tab is made the pane's 36px "Opening <name>" row stands over the kind's bones; a refusal (the tab cap's sentence
  * among them) is the kind's own failed `Empty` with Retry.
  */
-function Unseated({ env, child, entry, name, kinds, onSeated }: { env: string; child: string; entry: WatchEntry; name: string; kinds: Record<CanvasKind, CanvasKindDef>; onSeated(item: CanvasItem): void }) {
+function Unseated({ env, child, entry, name, kinds, onSeated }: { env: string; child: string; entry: WatchEntry; name: string | undefined; kinds: Record<CanvasKind, CanvasKindDef>; onSeated(item: CanvasItem): void }) {
   const [failed, setFailed] = useState<{ why: string } | null>(null);
   const [tries, setTries] = useState(0);
   const seated = useRef(onSeated);
@@ -479,11 +479,11 @@ function Unseated({ env, child, entry, name, kinds, onSeated }: { env: string; c
     };
   }, [env, child, entry.ref, tries]);
   // A file no kind of a thread shows is not helped by asking again: the host's sentence stands alone.
-  if (failed) return <OpenFailed kind={entry.kind} why={failed.why} onRetry={NO_VIEWER.test(failed.why) ? undefined : () => setTries((n) => n + 1)} />;
+  if (failed) return <OpenFailed kind={entry.kind} name={name} why={failed.why} onRetry={NO_VIEWER.test(failed.why) ? undefined : () => setTries((n) => n + 1)} />;
   return (
     <div data-watch-unseated={entry.ref} className="flex min-h-0 flex-1 flex-col bg-background">
       <div className="min-h-0 flex-1 overflow-hidden">{kindDefOf(kinds, entry.kind).bones?.(null) ?? <ItemSkeleton />}</div>
-      <OpeningState opening={{ name, sent: 0, total: 0 }} docked />
+      <OpeningState opening={{ name: name ?? `this ${kindNoun(entry.kind)}`, sent: 0, total: 0 }} docked />
     </div>
   );
 }

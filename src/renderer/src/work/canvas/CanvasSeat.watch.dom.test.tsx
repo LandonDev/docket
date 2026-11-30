@@ -10,12 +10,13 @@ import { Profiler, useEffect, useSyncExternalStore } from "react";
 import type { CanvasItem } from "@shared/work";
 import type { WorkingThing } from "@shared/work/working";
 import { openMenus } from "../../chrome/menuRows";
+import { dayTime } from "../../lib/duration";
 import { canvasClosePort } from "../../lib/canvasClosePort";
 import { subagentPort } from "../../lib/subagentPort";
 import { registerToastAnchor, seatedSession } from "../../lib/toastAnchor";
 import { sessionStore } from "../../lib/tcserver/store";
 import { contextChipsOf, resetContextChips } from "./chips";
-import { applyTouch, resetTouches } from "../watch/touches";
+import { applyTouch, resetTouches, touchOf } from "../watch/touches";
 import { resetElsewhere } from "../watch/elsewhere";
 import { onRejoin } from "../watch/follow";
 import { registerFlush } from "./flush";
@@ -54,7 +55,7 @@ vi.mock("../../lib/connection", async (original) => {
 });
 
 import { CanvasSeat } from "./CanvasSeat";
-import { canvasOf, resetCanvasStore, selectItem, setFolded } from "./store";
+import { applyCanvasPush, canvasOf, resetCanvasStore, selectItem, setFolded } from "./store";
 
 const GRID = canvasItem("grid", { title: "Travel budget" });
 const NOTES = canvasItem("notes", { title: "Run of show" });
@@ -337,6 +338,57 @@ describe("Follow to a thing with no tab yet", () => {
   });
 });
 
+describe("the place a following view goes to", () => {
+  const byPath = (seq: number) => act(() => applyTouch("local", { push: "work.touch", pane: "t1", by: "kid", ref: "r9", effect: "write", where: { block: 4 }, seq, at: 0 }));
+  /** What a body of the item would read on its rejoin: the place last written there. */
+  function placeHeard(item: string) {
+    const heard: unknown[] = [];
+    const off = onRejoin("t1", item, () => heard.push(touchOf("local", "t1", item, "kid")?.where ?? null));
+    return { heard, off };
+  }
+
+  it("takes a write by path, kept under its ref, to its item once the seat answers it", async () => {
+    childRow("kid", [wrote("r9")]);
+    await seat();
+    await show("kid");
+    byPath(1);
+    const { heard, off } = placeHeard(GRID.id);
+    await waitFor(() => expect(host.seats.at(-1)).toEqual({ sessionId: "kid", ref: "r9" }));
+    await act(async () => host.answer!.resolve({ item: GRID }));
+    await screen.findByLabelText("Cell of Travel budget");
+    expect(heard).toEqual([{ block: 4 }]);
+    off();
+  });
+
+  it("goes there when the host's own pushes name the item before the seat answers, the opening body replaced", async () => {
+    childRow("kid", [wrote("r9")]);
+    await seat();
+    await show("kid");
+    byPath(1);
+    const { heard, off } = placeHeard(GRID.id);
+    await waitFor(() => expect(document.querySelector("[data-watch-unseated='r9']")).toBeTruthy());
+    await act(async () => childRow("kid", [wrote("r9", "grid")]));
+    await screen.findByLabelText("Cell of Travel budget");
+    expect(document.querySelector("[data-watch-unseated]")).toBeNull();
+    expect(heard).toEqual([{ block: 4 }]);
+    off();
+  });
+
+  it("goes to the place last written in the file dwell moves it to", async () => {
+    childRow("kid", [wrote("r2", "notes"), wrote("r1", "grid")]);
+    await seat();
+    await show("kid");
+    await screen.findByLabelText("Cell of Run of show");
+    // A write on the sheet, off screen while the notes show; then the record moves the view there.
+    act(() => applyTouch("local", { push: "work.touch", pane: "t1", by: "kid", ref: "r1", item: "grid", effect: "write", where: { block: 7 }, seq: 1, at: 0 }));
+    const { heard, off } = placeHeard(GRID.id);
+    await act(async () => childRow("kid", [wrote("r1", "grid"), wrote("r2", "notes")]));
+    await screen.findByLabelText("Cell of Travel budget");
+    expect(heard).toEqual([{ block: 7 }]);
+    off();
+  });
+});
+
 describe("Back's reach", () => {
   it("goes Back on ⌘W from anywhere in the view, never closing the item or the thread, and on Escape from the tab row", async () => {
     await seat();
@@ -489,6 +541,22 @@ describe("what the subagents touch", () => {
     await show("kid");
     expect(await within(tabRow()).findByText("Budget notes.md")).toBeTruthy();
   });
+
+  it("asks the watch again for the name of a thing the record gains after it began, once, and names it in a refusal", async () => {
+    rootRow();
+    childRow("kid", [wrote("r2", "notes")]);
+    await seat();
+    await show("kid");
+    await waitFor(() => expect(host.watched).toHaveLength(1));
+    host.names = [{ by: "kid", ref: "r9", kind: "document", title: "Budget notes.md" }];
+    await act(async () => childRow("kid", [wrote("r9"), wrote("r2", "notes")]));
+    expect(await within(tabRow()).findByText("Budget notes.md")).toBeTruthy();
+    expect(host.watched).toEqual([{ sessionId: "t1", on: true }, { sessionId: "t1", on: true }]);
+    await act(async () => host.answer!.reject(new Error("The box is not answering.")));
+    await waitFor(() => expect(document.querySelector("[data-canvas-failed]")?.textContent).toContain("Couldn't open Budget notes.md"));
+    await act(async () => childRow("kid", [wrote("r9"), wrote("r2", "notes")]));
+    expect(host.watched).toHaveLength(2);
+  });
 });
 
 // renderer-over-time.md: a push re-renders only what it changed. The seat reads its child's record and its pane's
@@ -601,6 +669,23 @@ describe("a copy of another computer's file", () => {
     await act(async () => host.answer!.reject(new Error("The file was moved or deleted on the Mac.")));
     await waitFor(() => expect(document.querySelector('[data-canvas-state="failed"]')?.textContent).toContain("Couldn't read it again"));
     expect(document.querySelector('[data-canvas-state="failed"]')?.textContent).toContain("A copy as of");
+  });
+
+  it("takes a Retry made in another window: the item's rev moves, the seat is asked again (not fresh), and the body mounts again on the new copy under its date", async () => {
+    childRow("kid", [wrote("r1", "grid")]);
+    await seat();
+    await show("kid");
+    await waitFor(() => expect(host.seats).toEqual([{ sessionId: "kid", ref: "r1" }]));
+    await act(async () => host.answer!.resolve({ item: GRID, copy: COPY }));
+    await waitFor(() => expect(document.querySelector("[data-quiet-line]")?.textContent).toContain("A copy"));
+    const mounts = grid.mounts;
+    // Another window's Retry wrote the copy again: this window hears only the item's new rev.
+    act(() => applyCanvasPush({ sessionId: "t1", items: [{ ...GRID, rev: GRID.rev + 1 }, NOTES] }));
+    await waitFor(() => expect(host.seats).toEqual([{ sessionId: "kid", ref: "r1" }, { sessionId: "kid", ref: "r1" }]));
+    const later = COPY.at + 2 * 3_600_000;
+    await act(async () => host.answer!.resolve({ item: { ...GRID, rev: GRID.rev + 1 }, copy: { ...COPY, at: later } }));
+    await waitFor(() => expect(document.querySelector("[data-quiet-line]")?.textContent).toContain(`as of ${dayTime(later)}`));
+    expect(grid.mounts).toBe(mounts + 1);
   });
 
   it("hides Share and History on a copy", async () => {
