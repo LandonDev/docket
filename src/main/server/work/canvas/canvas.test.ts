@@ -41,7 +41,8 @@ const removed: ((ids: string[]) => void)[] = []
 const registry = {
   get: (id: string) => sessions.get(id) ?? null,
   onRemoved: (fn: (ids: string[]) => void) => (removed.push(fn), () => {}),
-  onWorkspaceDeleted: () => () => {}
+  onWorkspaceDeleted: () => () => {},
+  refreshOwnMeta: () => {}
 } as unknown as SessionRegistry
 const boot = (): void => {
   work = startWork({ db, store: new Store(db), registry, environmentId: 'env_test', dataDir: dir, log: () => {} }, [canvas])
@@ -275,6 +276,9 @@ describe('through the mount', () => {
       expect(item.sessionId).toBe('t1')
       expect(ids('t1')).toEqual([item.id])
       expect(ids('t1-grandchild')).toEqual([])
+      // The grandchild's record names what it opened, found in its root's pane (work/working.ts).
+      const working = (registry as unknown as { workingOf: (m: SessionMeta) => { things: { item?: string; effect: string }[] } | null }).workingOf(grandchild)
+      expect(working?.things).toMatchObject([{ item: item.id, effect: 'open' }])
       // Any thread of the tree may close it; a thread of another tree may not.
       expect(await work.tools.call(thread('t2'), 'canvas_close', { item: item.id }, signal)).toMatchObject({ isError: true })
       expect(await work.tools.call(child, 'canvas_close', { item: item.id }, signal)).toMatchObject({ structuredContent: { items: [] } })

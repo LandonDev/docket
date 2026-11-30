@@ -4,6 +4,9 @@ import { docFormatFields } from './formatToolInput'
 import { agentPrincipal, canvasSourcePath, HIS_ZONE, workText, type CanvasSource, type WorkToolResult } from '@shared/work'
 import { errorText } from '@shared/work/ids'
 import type { ToolCtx, WorkTool } from '../modules'
+import { itemTouch, type TouchReport } from '../working'
+import type { WorkingEffect } from '@shared/work/working'
+import type { WorkingWhere } from '@shared/contract-work-working'
 import { docsOf, modeOf, wrote } from './state'
 import { attachmentDoc, ATTACHMENT_READ_ONLY, lifeosRow, othersOpen, pathOf, privateWrite, serviceTarget, targetOf, titleOf, type DocTarget } from './target'
 import { fetchedItemOfPath } from '../canvas/fetch'
@@ -62,12 +65,14 @@ const sectorsOf = (ctx: ToolCtx): string[] | 'all' => (ctx.scope.sector ? [ctx.s
  * (`privateWrite`), so a Save As link pressed meanwhile waits for its answer (docs/target.ts, the hold's race); the
  * caller ends it.
  */
-async function resolve(ctx: ToolCtx, a: TargetArgs, write = false, gated = false): Promise<{ t: DocTarget; shared: boolean; fence: string[] | 'all'; title: string; asked: CanvasSource; gate?: ReturnType<typeof privateWrite> }> {
+async function resolve(ctx: ToolCtx, a: TargetArgs, write = false, gated = false): Promise<{ t: DocTarget; shared: boolean; fence: string[] | 'all'; title: string; asked: CanvasSource; gate?: ReturnType<typeof privateWrite>; touch: (effect: WorkingEffect, where?: WorkingWhere) => void }> {
   let source: CanvasSource
+  let named: Omit<TouchReport, 'effect'> | null = null
   if (a.item) {
     const item = ctx.canvas.get(a.item)
     if (!item || item.kind !== 'document' || item.sessionId !== ctx.canvas.paneOf(ctx.sessionId)) throw new Error(`This thread has no document ${a.item} in its canvas.`)
     source = item.source
+    named = { kind: 'document', source: item.source, item: item.id }
     // A document item with nothing behind it (canvas_open with `{ at: 'thread' }`, before it was refused): no text to read or write.
     if (source.at === 'thread') throw new Error(NOTHING_BEHIND)
     // A mail's document is read from the copy its pane made of it (attachmentDoc), and never written.
@@ -90,7 +95,10 @@ async function resolve(ctx: ToolCtx, a: TargetArgs, write = false, gated = false
   if (row && fence !== 'all' && !fence.includes(row.sector)) throw new Error('LifeOS has no such document')
   // A .tcdoc in a synced library or cloud folder is shared as surely as a guest-linked LifeOS document: an agent's own idea there only suggests.
   const shared = othersOpen(ctx, t, row) || ctx.scope.shared(t.source)
-  return { t, shared, fence, title: titleOf(t, row), asked: source, ...(gated && !shared && t.at === 'file' ? { gate: privateWrite(t.path) } : {}) }
+  // What the call did, said once true (work/working.ts): of the item it named, else of the document or file.
+  const report = named ?? { kind: 'document' as const, source }
+  const touch = (effect: WorkingEffect, where?: WorkingWhere): void => ctx.touch?.({ ...report, effect }, where)
+  return { t, shared, fence, title: titleOf(t, row), asked: source, ...(gated && !shared && t.at === 'file' ? { gate: privateWrite(t.path) } : {}), touch }
 }
 
 function ownerSaid(ctx: ToolCtx, quote: string | undefined, about?: readonly string[]): boolean {
@@ -139,6 +147,47 @@ export function changedParts(before: string, after: string): { count: number; un
   return { count: Math.max(now.filter((p) => !had.has(p)).length, gone), unit: headed ? 'section' : 'paragraph' }
 }
 
+/**
+ * The index of the first top-level block that differs between two texts, for where a write landed (a hint: the
+ * document's history keeps the true author). A block is a paragraph, a heading, a fenced code block, or one item of
+ * a list or a quote line, as the editor lays them out; null when the texts have the same blocks.
+ */
+export function firstChangedBlock(before: string, after: string): number | null {
+  const blocks = (md: string): string[] => {
+    const out: string[] = []
+    let fence: string[] | null = null
+    let para: string[] = []
+    const end = () => {
+      if (para.length) out.push(para.join('\n'))
+      para = []
+    }
+    for (const line of md.replace(/\r\n?/g, '\n').split('\n')) {
+      if (fence) {
+        fence.push(line)
+        if (/^\s*(```|~~~)/.test(line)) {
+          out.push(fence.join('\n'))
+          fence = null
+        }
+      } else if (/^\s*(```|~~~)/.test(line)) {
+        end()
+        fence = [line]
+      } else if (!line.trim()) end()
+      else if (/^\s*(#{1,6}\s|[-*+]\s|\d+[.)]\s|>)/.test(line)) {
+        end()
+        para = [line]
+        if (/^\s*#{1,6}\s/.test(line)) end()
+      } else para.push(line)
+    }
+    if (fence) out.push(fence.join('\n'))
+    end()
+    return out.map((b) => b.trim())
+  }
+  const was = blocks(before)
+  const now = blocks(after)
+  for (let i = 0; i < Math.max(was.length, now.length); i++) if (was[i] !== now[i]) return Math.min(i, Math.max(now.length - 1, 0))
+  return null
+}
+
 const plural = (n: number, unit: string) => `${n} ${unit}${n === 1 ? '' : 's'}`
 
 type WhyWrite = { because: 'asked' | 'routine' | 'own'; quote?: string; suggest?: boolean; revision?: string }
@@ -173,7 +222,7 @@ function writeRule(ctx: ToolCtx, a: WhyWrite & { item?: string }, t: DocTarget, 
 }
 
 async function write(ctx: ToolCtx, a: TargetArgs & WhyWrite & { markdown: string }): Promise<WorkToolResult> {
-  const { t, shared, fence, title, asked, gate } = await resolve(ctx, a, true, true)
+  const { t, shared, fence, title, asked, gate, touch } = await resolve(ctx, a, true, true)
   let direct = false
   try {
     const { verdict, suggest, note } = writeRule(ctx, a, t, shared, title, asked)
@@ -188,6 +237,8 @@ async function write(ctx: ToolCtx, a: TargetArgs & WhyWrite & { markdown: string
     const done = (await ctx.service.internal('/internal/docs/write', { ...serviceTarget(t, shared, fence), markdown: a.markdown, because: verdict, suggest, principal, ...(a.revision ? { revision: a.revision } : {}) })) as ServiceWrite | { stale: true }
     direct = !('stale' in done) && done.mode === 'direct'
     if ('stale' in done) return fail(CHANGED)
+    const block = firstChangedBlock(before, a.markdown)
+    touch(done.mode === 'branch' ? 'suggest' : 'write', block === null ? undefined : { block })
     const parts = changedParts(before, a.markdown)
     if (done.mode === 'branch') {
       docsOf(ctx).push({ push: 'work.docs', doc: t.doc, branches: true }, pathOf(t))
@@ -211,7 +262,7 @@ const formatInput = z.strictObject({ ...target, ...docFormatFields })
 type FormatArgs = z.infer<typeof formatInput>
 
 async function format(ctx: ToolCtx, a: FormatArgs): Promise<WorkToolResult> {
-  const { t, shared, fence, title, asked, gate } = await resolve(ctx, a, true, true)
+  const { t, shared, fence, title, asked, gate, touch } = await resolve(ctx, a, true, true)
   let direct = false
   try {
     const { verdict, suggest, note } = writeRule(ctx, a, t, shared, title, asked)
@@ -228,6 +279,7 @@ async function format(ctx: ToolCtx, a: FormatArgs): Promise<WorkToolResult> {
     direct = done.mode !== 'branch' && !!done.changed
     if (done.missing) return workText(`Nothing in the document matches that.${note}`)
     if (!done.changed) return workText(`The document already has that formatting.${note}`)
+    touch(done.mode === 'branch' ? 'suggest' : 'write')
     const page = style || theme || setup || header || footer
     const amount = plural(done.changed, on && !page ? 'paragraph' : 'formatting change')
     if (done.mode === 'branch') {
@@ -355,8 +407,9 @@ export const docTools: WorkTool[] = [
     run: async (args, ctx) => {
       try {
         const a = args as TargetArgs & { with?: 'styles' }
-        const { t, shared, fence } = await resolve(ctx, a)
+        const { t, shared, fence, touch } = await resolve(ctx, a)
         const got = (await ctx.service.internal('/internal/docs/read', { ...serviceTarget(t, shared, fence), ...(a.with ? { with: a.with } : {}) })) as { markdown: string; styles?: string[]; revision: string }
+        touch('read')
         const { readThreads } = await import('./threads')
         const open = (await readThreads(ctx, t)).filter((r) => !r.thread.resolved && r.thread.deletedAt === null)
         const threads = open.map((r) => `- on “${r.thread.quote ?? ''}”: ${r.comments.filter((c) => c.deletedAt === null).map((c) => plainBody(c.body)).join(' / ')}`)
@@ -382,6 +435,7 @@ export const docTools: WorkTool[] = [
         const { makeDoc } = await import('./create')
         const a = args as { title: string; markdown?: string; project?: string }
         const made = await makeDoc(ctx, a)
+        ctx.touch?.(itemTouch(made.item, 'write'))
         const wrote = a.markdown?.trim() ? await write(ctx, { item: made.item.id, markdown: a.markdown, because: 'own', revision: made.revision }) : null
         if (wrote?.isError) return fail(`Made ${made.where} and opened it as item ${made.item.id}, but its text was not written: ${(wrote.content[0] as { text: string }).text}`)
         return { ...workText(`Made ${made.where} and opened it in the canvas as item ${made.item.id}.${wrote ? ' ' + (wrote.content[0] as { text: string }).text : ''} Change it with doc_write.`), structuredContent: { item: made.item.id, source: made.item.source } }

@@ -8,6 +8,8 @@ import { sharedOf } from '../files/policy'
 import { guestLinkedFile } from '../guests/store'
 import { readOnlyOf } from '../files/readOnly'
 import type { ToolCtx, WorkTool } from '../modules'
+import { itemTouch } from '../working'
+import type { WorkingEffect } from '@shared/work/working'
 import { parseA1 } from './a1'
 import { agentFormat, FORMAT_MAX_CELLS, FormatSchema, formatWords, heldOfPackage, place, ruleClash, ruleListMutation, ruleModel, ruleMutations, RuleSchema, ruleWords, where, type FormatAsk, type Placed, type RuleAsk } from './asks'
 import type { RulesHeld } from './host/wire'
@@ -47,6 +49,8 @@ const CellSchema = z.object({
 interface Target {
   held: Exclude<Held, { at: 'excel' | 'google' }>
   item: CanvasItem | null
+  /** where it lives: the item's source, or the file's */
+  source: CanvasItem['source']
   /** others can edit it */
   shared: boolean
 }
@@ -84,13 +88,16 @@ async function targetOf(ctx: ToolCtx, a: { item?: string; file?: string }, chang
   // An .xls, .ods or .tsv is read and written through its Excel copy (formatsIn.ts); the file changes by his press alone.
   await ensureImported(ctx, held)
   const stored = held.at === 'service' ? (await host(ctx, 'open', { sheet: held.ref })).shared : false
-  return { held, item, shared: stored || sharedOf(ctx, source) || ctx.scope.shared(source) || guestLinkedFile(ctx.db, source) }
+  return { held, item, source, shared: stored || sharedOf(ctx, source) || ctx.scope.shared(source) || guestLinkedFile(ctx.db, source) }
 }
 
 /**
  * A workbook another pillar alone writes (a Microsoft form's answers) is never changed or suggested on, and one that
  * pillar alone reads to threads is not read here either: refused before anything is held or read.
  */
+/** Says what the call did to the sheet, once true (work/working.ts). */
+const report = (ctx: ToolCtx, t: Pick<Target, 'item' | 'source'>, effect: WorkingEffect): void => ctx.touch?.({ kind: 'sheet', source: t.source, ...(t.item ? { item: t.item.id } : {}), effect })
+
 function refuseLocked(ctx: ToolCtx, held: Target['held'], change: boolean): void {
   const locked = held.at === 'package' ? readOnlyOf(ctx, { host: ctx.host, path: held.path }) : null
   if (!locked) return
@@ -297,11 +304,13 @@ async function change(ctx: ToolCtx, a: { item?: string; file?: string; because: 
     const by = agentPrincipal(ctx.host, ctx.sessionId)
     if (!writes) {
       const words = await propose(s, t, ask, by, a.reason)
+      report(ctx, t, 'suggest')
       await announceItem(s, t.item)
       return workText(`${suggestedIn('sheet', `${words.replace(/\.$/, '')}, because ${whySuggested(t)}`)}${note}`)
     }
     const { words } = await read(ask, await standing(s, t.held))
     if (!(await layChange(s, t.held, ask, by, words))) throw new Error('The sheet changed as this was written: read it again and try once more.')
+    report(ctx, t, 'write')
     // His own sheet, on the agent's own idea: the bar says what was done. History takes it back, not the line (no cell's contents changed, and the grid's own Undo does not hold an agent's change).
     if (!asked && !routine) s.suggestions.setWritten(storeKey(t.held), { id: randomUUID(), text: words, at: Date.now(), undo: false })
     await announceItem(s, t.item)
@@ -385,6 +394,7 @@ export const sheetTools: WorkTool[] = [
         const t = await targetOf(ctx, a, false)
         const s = await sheetsOf(ctx)
         const got = t.held.at === 'package' ? await s.packages.read(t.held.path, a.range) : await host(ctx, 'range', { sheet: t.held.ref, range: a.range })
+        report(ctx, t, 'read')
         const lines = got.cells.map((row) => row.map(show).filter(Boolean).join('  |  ')).filter(Boolean)
         // What the sheet tools do not reach in this file, so the thread does not claim a change it could not make.
         const waits = t.held.at === 'package' ? waitsNote((await s.packages.open(t.held.path)).inspected.reach?.parts) : ''
@@ -419,12 +429,14 @@ export const sheetTools: WorkTool[] = [
         const label = `Wrote ${a.cells.length === 1 ? a.cells[0].at : `${a.cells.length} cells`}`
         if (!writes) {
           const count = await suggest(s, t, a.cells, by, a.reason)
+          report(ctx, t, 'suggest')
           await announceItem(s, t.item)
           return workText(`${suggestedIn('sheet', `${count === 1 ? '1 cell' : `${count} cells`}, because ${whySuggested(t)}`)}${note}`)
         }
         const writeId = randomUUID()
         if (t.held.at === 'package') await s.packages.writeCells(t.held.path, a.cells, by, label, writeId)
         else await host(ctx, 'cells', { sheet: t.held.ref, cells: a.cells, by, label, suggest: false })
+        report(ctx, t, 'write')
         // His own sheet, on the agent's own idea: the bar says what was written, with Undo.
         if (!asked && !routine) s.suggestions.setWritten(key, { id: writeId, text: label, at: Date.now() })
         await announceItem(s, t.item)
@@ -447,6 +459,7 @@ export const sheetTools: WorkTool[] = [
         const t = await targetOf(ctx, a)
         const s = await sheetsOf(ctx)
         const count = await suggest(s, t, a.cells, agentPrincipal(ctx.host, ctx.sessionId), a.reason)
+        report(ctx, t, 'suggest')
         await announceItem(s, t.item)
         return workText(suggestedIn('sheet', count === 1 ? '1 cell' : `${count} cells`))
       } catch (err) {
@@ -535,6 +548,7 @@ export const sheetTools: WorkTool[] = [
       try {
         const { createSheet } = await import('./index')
         const item = await createSheet(await sheetsOf(ctx), ctx.sessionId, (args as { title: string }).title)
+        ctx.touch?.(itemTouch(item, 'write'))
         return workText(`Opened ${item.title} as item ${item.id}.`)
       } catch (err) {
         return fail(errorText(err))

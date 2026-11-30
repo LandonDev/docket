@@ -23,7 +23,7 @@ import { docs } from './index'
 import { createRelay, SOCKETS_MAX, type RelayOut } from './relay'
 import { docsOf, stopDocs } from './state'
 import { fromLifeos } from './threads'
-import { changedParts, docTools, SHARED_COMMENT } from './tools'
+import { changedParts, docTools, firstChangedBlock, SHARED_COMMENT } from './tools'
 
 /*
  * The docs pillar on this host: the Work service in process (its socket
@@ -128,7 +128,10 @@ async function rig(o: { ownerSaid?: string[]; shared?: boolean; routineRunId?: s
     }
   } as unknown as WorkCtx
   open.ctxs.push(ctx)
-  const toolCtx = { ...ctx, sessionId: 't1', signal: new AbortController().signal, scope: { shared: () => o.shared === true, routineRunId: o.routineRunId ?? null, sector: o.sector ?? null, workspaceId: o.workspace ? 'ws1' : null } } as unknown as ToolCtx
+  // What each call said it did (work/working.ts), in order.
+  const touches: { effect: string; item?: string; at: string; where?: unknown }[] = []
+  const touch = (t: { effect: string; item?: string; source: { at: string } }, where?: unknown) => void touches.push({ effect: t.effect, ...(t.item ? { item: t.item } : {}), at: t.source.at, ...(where ? { where } : {}) })
+  const toolCtx = { ...ctx, touch, sessionId: 't1', signal: new AbortController().signal, scope: { shared: () => o.shared === true, routineRunId: o.routineRunId ?? null, sector: o.sector ?? null, workspaceId: o.workspace ? 'ws1' : null } } as unknown as ToolCtx
   const name = fileDocName(path)
   const tool = async (tname: string, args: Record<string, unknown>): Promise<{ text: string; error: boolean }> => {
     // A rewrite is written over the text the agent read: these tests read just before, as an agent does.
@@ -149,10 +152,72 @@ async function rig(o: { ownerSaid?: string[]; shared?: boolean; routineRunId?: s
   const text = async () => (await service.collab.read(name, { path })).markdown
   const branches = async () => ((await post(config.socketPath, '/internal/history/branches', { file: path, fence: { sectors: 'all' } })) as { branches: unknown[] }).branches
   await service.collab.writeMarkdown(name, 'owner', md('# Week 1', 'Meet the team at 9:00 AM', '# Week 2', 'Shadow the front desk'), { path })
-  return { dir, path, source, name, service, ctx, pushes, tool, ask, text, branches, convex, items, post: (route: string, body: unknown) => post(config.socketPath, route, body) }
+  return { dir, path, source, name, service, ctx, pushes, touches, tool, ask, text, branches, convex, items, post: (route: string, body: unknown) => post(config.socketPath, route, body) }
 }
 
 const docsPushes = (pushes: WorkPush[]) => pushes.filter((p): p is DocsPush => (p as { push: string }).push === 'work.docs')
+
+describe('where a write landed', () => {
+  it('is the first top-level block that differs, a list item or a quote line each its own', () => {
+    expect(firstChangedBlock(md('# A', 'one', '# B', 'two'), md('# A', 'one', '# B', 'three'))).toBe(3)
+    expect(firstChangedBlock(md('# A', 'one'), md('# A', 'one'))).toBeNull()
+    expect(firstChangedBlock('- a\n- b\n- c', '- a\n- B\n- c')).toBe(1)
+    expect(firstChangedBlock('> a\n> b', '> a\n> c')).toBe(1)
+    expect(firstChangedBlock('# T\nline one\nline two', '# T\nline one\nline 2')).toBe(1)
+    expect(firstChangedBlock('```\na\n\nb\n```\n\nafter', '```\na\n\nb\n```\n\nlater')).toBe(1)
+  })
+
+  it('is the last block when the change took blocks off the end, and the first for a text that was empty', () => {
+    expect(firstChangedBlock(md('a', 'b', 'c'), md('a', 'b'))).toBe(1)
+    expect(firstChangedBlock('', md('a', 'b'))).toBe(0)
+    expect(firstChangedBlock(md('a'), '')).toBe(0)
+  })
+})
+
+describe("what a subagent's document call says it did (work/working.ts)", () => {
+  it('reads, then writes with where the write landed', async () => {
+    const r = await rig()
+    await r.tool('doc_write', { item: 'i1', markdown: md('# Week 1', 'Meet the team at 9:30 AM', '# Week 2', 'Shadow the front desk'), because: 'own' })
+    expect(r.touches).toEqual([
+      { effect: 'read', item: 'i1', at: 'file' },
+      { effect: 'write', item: 'i1', at: 'file', where: { block: 1 } }
+    ])
+  })
+
+  it('says a suggestion as one: a shared document, and doc_suggest', async () => {
+    const r = await rig({ shared: true })
+    await r.tool('doc_write', { item: 'i1', markdown: md('# Week 1', 'Meet the team at 9:30 AM', '# Week 2', 'Shadow the front desk'), because: 'own' })
+    expect(r.touches.at(-1)).toMatchObject({ effect: 'suggest', item: 'i1' })
+    const mine = await rig()
+    await mine.tool('doc_suggest', { item: 'i1', markdown: md('# Week 1', 'Meet at 10', '# Week 2', 'Shadow the front desk') })
+    expect(mine.touches).toEqual([{ effect: 'suggest', item: 'i1', at: 'file', where: { block: 1 } }])
+  })
+
+  it('says nothing for a refused or stale call', async () => {
+    const r = await rig()
+    const read = await r.tool('doc_read', { item: 'i1' })
+    const revision = /Revision (r[0-9a-f]+)/.exec(read.text)![1]
+    await r.service.collab.writeMarkdown(r.name, 'owner', md('# Week 1', 'Meet the team at 9:00 AM', 'Bring the keys', '# Week 2', 'Shadow the front desk'), { path: r.path })
+    expect((await r.tool('doc_write', { item: 'i1', revision, markdown: md('# Week 1', 'x'), because: 'own' })).error).toBe(true)
+    expect((await r.tool('doc_write', { item: 'i1', revision: undefined, markdown: md('# Week 1', 'x'), because: 'own' })).error).toBe(true)
+    expect((await r.tool('doc_write', { item: 'nope', markdown: md('x'), because: 'own', revision: 'r0' })).error).toBe(true)
+    expect(r.touches.map((t) => t.effect)).toEqual(['read'])
+  })
+
+  it('says a format change once it changed something', async () => {
+    const r = await rig()
+    await r.tool('doc_format', { item: 'i1', on: { quote: 'Shadow the front desk' }, run: { bold: true }, because: 'own' })
+    await r.tool('doc_format', { item: 'i1', on: { quote: 'not in the text' }, run: { bold: true }, because: 'own' })
+    expect(r.touches).toEqual([{ effect: 'write', item: 'i1', at: 'file' }])
+  })
+
+  it('says a document it made as written, with its item', async () => {
+    const r = await rig({ workspace: true })
+    const made = await r.tool('doc_create', { title: 'Made here' })
+    expect(made.error).toBe(false)
+    expect(r.touches).toEqual([{ effect: 'write', item: 'i2', at: 'file' }])
+  })
+})
 
 describe('an agent writing a document', () => {
   it('on his own document its own idea is written as one version, and the bar is told what with the version Undo goes back to', async () => {

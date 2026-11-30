@@ -310,7 +310,8 @@ const registry = {
   listWorkspaces: () => [{ id: 'w1', kind: 'work' }],
   eventsAfter: (id: string) => (typed.get(id) ?? []).map((text, seq) => ({ seq, event: { type: 'user-text', text } })),
   onRemoved: () => () => {},
-  onWorkspaceDeleted: () => () => {}
+  onWorkspaceDeleted: () => () => {},
+  refreshOwnMeta: () => {}
 } as unknown as SessionRegistry
 const session = { id: 't1', scope: 'work' } as const
 const signal = new AbortController().signal
@@ -1238,6 +1239,17 @@ describe('the module, on a fake deck tool', () => {
     for (let i = 0; i < 6; i++) await tool('slides_edit', { item: item.id, because: 'own', ops: [{ op: 'notes', slide: 256, text: `n${i}` }] })
     const keys = new Set(readdirSync(join(folderOf(item), 'render')).map((f) => f.split('.')[0]))
     expect(keys.size).toBe(4)
+  })
+
+  it("opens a subagent's new deck in its root's pane, where the deck tools find it", async () => {
+    sessions.set('k1', { id: 'k1', parentId: 't1', provider: 'claude', workspaceId: 'w1', scope: 'work' } as SessionMeta)
+    const r = await work.tools.call({ id: 'k1', parentId: 't1', scope: 'work' } as SessionMeta, 'slides_new', { title: 'Plan', slides: [{ layout: 'title', title: 'Plan' }] }, signal)
+    const id = (r.structuredContent as { item: string }).item
+    expect(canvasStoreOf(db).get(id)?.sessionId).toBe('t1')
+    expect(readFileSync(join(dir, 'canvas', 't1', id, 'deck.pptx')).subarray(0, 2).toString()).toBe('PK')
+    // (the fake deck tool reads no real deck: the answer only has to be past the pane's check)
+    expect(textOf(await work.tools.call({ id: 'k1', parentId: 't1', scope: 'work' } as SessionMeta, 'slides_read', { item: id }, signal))).not.toMatch(/has no canvas item/)
+    expect((registry as unknown as { workingOf: (m: SessionMeta) => { things: { item?: string; effect: string }[] } | null }).workingOf(sessions.get('k1')!)?.things).toMatchObject([{ item: id, effect: 'write' }])
   })
 
   it('drafts a new deck as the thread\'s own, or as a file at a path it may not overwrite', async () => {

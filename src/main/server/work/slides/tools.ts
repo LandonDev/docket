@@ -7,6 +7,7 @@ import { agentPrincipal, workText, type CanvasItem, type WorkToolResult } from '
 import { errorText } from '@shared/work/ids'
 import { sharedOf } from '../files/policy'
 import type { ToolCtx, WorkTool } from '../modules'
+import { itemTouch } from '../working'
 import { paneItem, sourcePath } from '../pdf/file'
 import { allocateIds, isNote, slideOfOp, type DeckInfo, type ShapeInfo } from './deck'
 import { writeNewDeck } from './newDeck'
@@ -379,13 +380,16 @@ export const slidesTools: WorkTool[] = [
         }
         const bytes = await writeNewDeck({ title: a.title, slides: a.slides, ...(a.theme ? { theme: a.theme } : {}) })
         let it: CanvasItem
+        // In the pane he reads: a subagent's deck opens beside its root thread, where the deck tools look for it.
+        const pane = ctx.canvas.paneOf(ctx.sessionId)
         if (a.save) {
           writeFileSync(a.save, bytes, { flag: 'wx' })
-          it = ctx.canvas.open(ctx.sessionId, 'slides', { at: 'file', host: ctx.host, path: a.save }, a.title)
+          it = ctx.canvas.open(pane, 'slides', { at: 'file', host: ctx.host, path: a.save }, a.title)
         } else {
-          it = ctx.canvas.open(ctx.sessionId, 'slides', { at: 'thread' }, a.title)
+          it = ctx.canvas.open(pane, 'slides', { at: 'thread' }, a.title)
           writeFileSync(await sourcePath(ctx, it, OWN_FILE), bytes)
         }
+        ctx.touch?.(itemTouch(it, 'write'))
         // The picture is made while the canvas opens; the answer does not wait for it.
         void announce(ctx, it).catch((err) => ctx.log(`slides: ${it.id} did not render: ${errorText(err)}`))
         return { ...workText(`Made ${plural(a.slides.length, 'slide')}${a.save ? ` at ${a.save}` : ''} and opened it in the canvas as item ${it.id}.`), structuredContent: { item: it.id, ...(a.save ? { path: a.save } : {}) } }

@@ -7,6 +7,7 @@ import { errorText } from '@shared/work/ids'
 import { canvasKindOf, fieldList } from '@shared/work/templates'
 import { workText, type WorkToolResult } from '@shared/work/tools'
 import type { Caller, ToolCtx, WorkTool } from '../modules'
+import { itemTouch } from '../working'
 import { makeFromShelf } from './make'
 import { saveTemplate } from './save'
 import { listTemplates, starterSector } from './shelf'
@@ -71,7 +72,9 @@ export const templateTools: WorkTool[] = [
       const a = args as { template: string; fields?: Record<string, string>; title?: string }
       try {
         const made = await makeFromShelf(ctx, callerOf(ctx), { workspaceId: workspaceIdOf(ctx), template: a.template, ...(a.fields ? { fields: a.fields } : {}), ...(a.title ? { title: a.title } : {}) }, { signal: ctx.signal })
-        const item = ctx.canvas.open(ctx.sessionId, canvasKindOf(made.kind), made.source, made.title)
+        // In the pane he reads: a subagent's file opens beside its root thread.
+        const item = ctx.canvas.open(ctx.canvas.paneOf(ctx.sessionId), canvasKindOf(made.kind), made.source, made.title)
+        ctx.touch?.(itemTouch(item, 'write'))
         const left = made.unfilled.length ? ` Still to fill: ${made.unfilled.map((f) => `{{${f}}}`).join(', ')}.` : ''
         return { ...workText(`Made ${made.title} and opened it as item ${item.id}.${left}`), structuredContent: { item: item.id, title: made.title, kind: made.kind, unfilled: made.unfilled } }
       } catch (err) {

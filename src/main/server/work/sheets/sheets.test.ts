@@ -60,7 +60,8 @@ const sessions = new Map<string, SessionMeta>()
 const registry = {
   get: (id: string) => sessions.get(id) ?? null,
   onRemoved: () => () => {},
-  onWorkspaceDeleted: () => () => {}
+  onWorkspaceDeleted: () => () => {},
+  refreshOwnMeta: () => {}
 } as unknown as SessionRegistry
 
 const call = async <T = unknown,>(method: string, params: unknown): Promise<T> => {
@@ -101,6 +102,38 @@ afterEach(() => {
   work.close()
   db.close()
   rmSync(dir, { recursive: true, force: true })
+})
+
+describe("what a subagent's sheet call says it did (work/working.ts)", () => {
+  const kid = async (name: string, args: unknown) => (await work.tools.call({ id: 'k1', parentId: 't1', scope: 'work' } as SessionMeta, name, args, new AbortController().signal)) as { isError?: boolean }
+  const said = () => (registry as unknown as { workingOf: (m: SessionMeta) => { things: { kind: string; item?: string; effect: string }[] } | null }).workingOf(sessions.get('k1')!)?.things.map((t) => [t.kind, t.item ?? null, t.effect]) ?? []
+  beforeEach(() => void sessions.set('k1', { id: 'k1', parentId: 't1', provider: 'claude', workspaceId: 'w1', scope: 'work' } as SessionMeta))
+
+  it('reads, writes and suggests by the write rule, on the item in its root\'s pane', async () => {
+    await kid('sheet_read', { item: itemId, range: 'Data!A1:B2' })
+    expect(said()).toEqual([['sheet', itemId, 'read']])
+    await kid('sheet_write', { item: itemId, cells: [{ at: 'A2', v: 9 }], because: 'own' })
+    expect(said()).toEqual([['sheet', itemId, 'write']])
+    state.shared = true
+    await kid('sheet_write', { item: itemId, cells: [{ at: 'A3', v: 9 }], because: 'own' })
+    expect(said()).toEqual([['sheet', itemId, 'suggest']])
+    await kid('sheet_format', { item: itemId, range: 'Data!A1', format: { bold: true }, because: 'own' })
+    expect(said()).toEqual([['sheet', itemId, 'suggest']])
+    state.shared = false
+    await kid('sheet_format', { item: itemId, range: 'Data!A1', format: { bold: true }, because: 'own' })
+    expect(said()).toEqual([['sheet', itemId, 'write']])
+  })
+
+  it('says a suggestion of sheet_suggest as one', async () => {
+    await kid('sheet_suggest', { item: itemId, cells: [{ at: 'A2', v: 4 }] })
+    expect(said()).toEqual([['sheet', itemId, 'suggest']])
+  })
+
+  it('says nothing for a refused call: no such item, or a file that is not there', async () => {
+    expect((await kid('sheet_write', { item: 'nope', cells: [{ at: 'A2', v: 9 }], because: 'own' })).isError).toBe(true)
+    expect((await kid('sheet_read', { file: join(dir, 'missing.xlsx'), range: 'A1' })).isError).toBe(true)
+    expect(said()).toEqual([])
+  })
 })
 
 describe('a package in the canvas', () => {

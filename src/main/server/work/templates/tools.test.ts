@@ -62,6 +62,15 @@ describe('template_list', () => {
 })
 
 describe('template_make', () => {
+  it("opens a subagent's file in its root's pane and says it made it", async () => {
+    const said: { effect: string; item?: string }[] = []
+    const kid = { ...ctx(), sessionId: 'k1', canvas: { ...rig.ctx.canvas, paneOf: (id: string) => (id === 'k1' ? 't1' : id) }, touch: (t: { effect: string; item?: string }) => void said.push({ effect: t.effect, item: t.item }) } as ToolCtx
+    const made = await tool('template_make').run({ template: 'Game report', fields: { Home: 'Central', Away: 'North' } }, kid)
+    expect(made.isError).toBeUndefined()
+    expect(rig.items.at(-1)?.sessionId).toBe('t1')
+    expect(said).toEqual([{ effect: 'write', item: rig.items.at(-1)?.id }])
+  })
+
   it("makes the file in the workspace's own folder, opens it in the thread's canvas and answers the item and what is still to fill", async () => {
     const said = await tool('template_make').run({ template: 'Game report', fields: { Home: 'Central', Away: 'North' } }, ctx())
     expect(said.isError).toBeUndefined()

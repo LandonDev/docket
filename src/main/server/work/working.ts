@@ -28,6 +28,9 @@ export interface TouchReport {
   effect: WorkingEffect
 }
 
+/** The report for an item a tool reached: its kind, its source and the item itself. */
+export const itemTouch = (item: Pick<CanvasItem, 'id' | 'kind' | 'source'>, effect: WorkingEffect): TouchReport => ({ kind: item.kind, source: item.source, item: item.id, effect })
+
 /** A thing as the host keeps it: the row's part, and the private source behind the ref. */
 export interface KeptThing {
   ref: string

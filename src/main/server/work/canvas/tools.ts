@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { CANVAS_KINDS, CanvasKindSchema, CanvasSourceSchema, workText, type CanvasItem, type CanvasKind, type CanvasSource, type WorkToolResult } from '@shared/work'
 import type { WorkTool } from '../modules'
+import { itemTouch } from '../working'
 import { canvasStoreOf } from './store'
 
 /** The canvas tools: a thread opens and closes items in its own pane only, which for a subagent is its root thread's (`CanvasStore.paneOf`). */
@@ -42,6 +43,7 @@ export const canvasTools: WorkTool[] = [
       const pane = store.paneOf(ctx.sessionId)
       try {
         const item = store.open(pane, a.item ? { itemId: a.item } : { kind: a.kind, title: a.title, source: a.source })
+        ctx.touch?.(itemTouch(item, 'open'))
         return answer(`Opened ${item.title} (${item.id}).`, store.list(pane), { item })
       } catch (err) {
         return fail(message(err))

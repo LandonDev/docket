@@ -232,7 +232,14 @@ export class CanvasStore {
       return items
     }
     const p: CanvasPush = { push: 'work.canvas', sessionId, items, ...(opened ? { opened } : {}) }
-    for (const fn of this.listChanged) fn(sessionId)
+    // A listener's fault never stops the change it hears of.
+    for (const fn of this.listChanged) {
+      try {
+        fn(sessionId)
+      } catch (err) {
+        this.deps.log(`canvas: a list listener failed for ${sessionId}: ${err instanceof Error ? err.message : String(err)}`)
+      }
+    }
     // A remote key sees the paths its fence admits; the rest are cut to file names, in a push of their own.
     const reaches = this.deps.remoteReaches ?? (() => false)
     const remote = items.map((i) => fencedItem(i, reaches))
