@@ -997,6 +997,7 @@ owns (each is built now); its owner fills that file and edits nothing else:
 | `convert` | work/formats/jobs.ts (built: [work-formats.md](work-formats.md)) | 15 |
 | `service` | work/service/ctx.ts (built: [work-service.md](work-service.md)) | 18 |
 | `tell` (with `done`, `only`, `quiet`) | work/digest/ctx.ts (built: [work-digest.md](work-digest.md)) | round 3 |
+| `working` | work/working.ts (built: [work-subagent-file.md](work-subagent-file.md)): what each Work subagent works on, kept from its tools' `ToolCtx.touch` | subagent file |
 
 **Telling him.** A pillar never raises a toast, a system notification, a
 phone push, a badge or a sound for news that arrives by itself. It calls

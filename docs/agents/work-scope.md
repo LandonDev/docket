@@ -92,6 +92,11 @@ a pillar knows (a guest link, a shared LifeOS document) is not guessed yet.
 | `doc_find`, `doc_read`, `doc_write`, `doc_suggest`, `doc_comment` | a workspace's thread reaches its own sector's LifeOS documents and its own folder; a Work Chat every Work workspace on the host; a thread with no Work home, or of a workspace with no sector, no LifeOS document (and `doc_find` refuses an orphan) | `sectorsOf`, `orphaned`, work/docs/tools.ts; [work-docs.md](work-docs.md) "The tools" |
 | `skill_write`, `skill_remove` | its own Work workspace's scope only; a Work Chat not at all. A skill for every workspace would be read by code threads, which hold the owner's servers: the fence, crossed by a file | `workSkillRefusal`, apptools.ts, asked inside `skillWrite` and `skillRemove` (skills/tools.ts `scopeRefusal`), so every caller meets it: a Claude tool and the bridge's `app.skill*` alike, before any lookup or card |
 
+A Work subagent's record of what it works on ([work-subagent-file.md](work-subagent-file.md)) loosens nothing here:
+it is kept only for a Work subagent whose every parent row is on this host, its session row carries refs and kinds
+and never a name or a path, and the watch answer, each `work.touch` and `work.watch.seat` are checked against the
+caller's fence on the host.
+
 A code thread a Work thread starts across a workspace link is marked and fenced as a Work thread is: every row
 above that keeps a Work thread in holds it too (`fencedSession`, [workspace-links.md](workspace-links.md)).
 
