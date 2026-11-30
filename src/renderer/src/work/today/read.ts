@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { forgetAsks, joinAsk } from "../../lib/joinAsk";
 import { registry, type Link } from "../../lib/connection";
 import { resetHooks } from "./store";
 import type { TodayAnswer, TodayEnv, TodayFailure, TodayWorkspace } from "./types";
@@ -77,6 +78,7 @@ const lastOf = new Map<string, unknown>();
 export function forgetEach(): void {
   lastOf.clear();
   forgetSharedReads();
+  forgetAsks();
 }
 resetHooks.add(forgetEach);
 
@@ -117,7 +119,9 @@ export function eachWorkspace<T>(method: string, opts: EachOptions = {}) {
     for (const listener of listeners) listener();
   };
 
-  const ask = (key: string): void => {
+  /** `fresh`: something moved since an ask already out left (a push, a reopened link, a turned day, a Retry, a mark
+   *  made while none read), so it is sent; else it joins an identical ask out (`joinAsk`), another reader's too. */
+  const ask = (key: string, fresh = true): void => {
     const slot = slots.get(key);
     if (!slot || closed || !slot.workspace.open) return;
     const seq = ++slot.seq;
@@ -133,7 +137,8 @@ export function eachWorkspace<T>(method: string, opts: EachOptions = {}) {
     if (shared && shared.turn === turnOf()) request = shared.request;
     else {
       try {
-        request = linkOf(environmentId).request<T>(method, paramsOf(slot.workspace), { timeoutMs, retry: false });
+        const params = paramsOf(slot.workspace);
+        request = joinAsk(environmentId, method, params, () => linkOf(environmentId).request<T>(method, params, { timeoutMs, retry: false }), fresh);
       } catch (err) {
         request = Promise.reject(err);
       }
@@ -229,11 +234,12 @@ export function eachWorkspace<T>(method: string, opts: EachOptions = {}) {
         watch(workspace.environmentId);
         if (!slot) {
           slots.set(key, slotOf(workspace));
-          ask(key);
+          ask(key, false);
         } else {
           const opened = workspace.open && !slot.workspace.open;
           slot.workspace = workspace;
-          if (opened || slot.seq === 0 || slot.dirty) ask(key);
+          if (opened || slot.dirty) ask(key);
+          else if (slot.seq === 0) ask(key, false);
         }
       }
       changed();

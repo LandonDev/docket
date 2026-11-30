@@ -264,6 +264,7 @@ epoch clock, for the rows that need more than the probe's counts. L10 is `off` i
 | Kept or joined | Owner | Key and bound | Dropped when | While it reconciles |
 |---|---|---|---|---|
 | LifeOS rows, Tasks' and Agenda's among them | `work/shell/lifeos.ts` (`useLifeosQuery`), `work/tasks/kept.ts` | host, sector, query, arguments; 64 answers | a host not connected, Work off, a session gone down, a workspace removed | the rows paint at once, the view frame `aria-busy` until the live answer lands; a row it no longer names leaves then |
+| Identical asks in flight (`work.lifeos.jwt` at a session's start and its client's refresh, `work.money.sums` by host and range, Today's per-job reads) | `lib/joinAsk.ts` (`joinAsk`) | host, method, arguments; only while the first is out | its answer, whatever it is | none: a second ask waits on the first's answer. An ask made because something moved (a push, a reopened link, a turned day, a Retry, Review's press) passes `fresh` and is sent; nothing is kept past the answer |
 
 ## The pass's numbers
 

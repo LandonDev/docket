@@ -457,6 +457,24 @@ describe("a press goes to the host that owns the row", () => {
 });
 
 describe("money", () => {
+  it("asks one host's sums once while two loads are out at once (the row's warm and the page), and again after the answer or a press", async () => {
+    await loadZone();
+    const sums = () => links["env-box"]!.calls.filter((c) => c.method === "work.money.sums").length;
+    await Promise.all([loadWeek(WEEK), loadWeek(WEEK)]);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(sums()).toBe(1);
+    // Nothing is kept past the answer: the next load asks.
+    await loadWeek(WEEK);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(sums()).toBe(2);
+    // A press that changed what it will find asks anew, with a load still out.
+    const out = loadWeek(WEEK);
+    await loadWeek(WEEK, true);
+    await out;
+    await new Promise((r) => setTimeout(r, 0));
+    expect(sums()).toBe(4);
+  });
+
   it("shows Money's own sums by job, the two ledgers of one job added, and nothing where Money does not answer", async () => {
     const answer = links["env-box"]!.answer;
     links["env-box"]!.answer = (method, params) =>

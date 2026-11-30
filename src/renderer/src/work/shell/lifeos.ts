@@ -5,6 +5,7 @@ import { errorText, type SectorKey } from "@shared/work";
 import type { LifeosJwtAnswer, LifeosStateName, LifeosStatus } from "@shared/contract-work-lifeos";
 import { registry } from "../../lib/connection";
 import { linkMay } from "../../lib/linkMay";
+import { forgetAsks, joinAsk } from "../../lib/joinAsk";
 import { connectingWords, lifeosDownWords } from "./lifeosWords";
 import { workSwitch } from "../../lib/workSwitch";
 import type { WorkspaceMeta } from "../../lib/tcserver/types";
@@ -324,8 +325,12 @@ export function keepLifeosOf(workspaces: readonly Pick<WorkspaceMeta, "environme
   }
 }
 
-const jwtOf = (environmentId: string, sector: SectorKey | null): Promise<LifeosJwtAnswer> =>
-  registry.linkOf(environmentId).request<LifeosJwtAnswer>("work.lifeos.jwt", sector ? { sector } : {});
+/** A session's JWT; two asks for the same host and sector at once (a session's start, its client's first refresh, a
+ *  session closed and opened again under the first) send one (`joinAsk`), and every ask after its answer is sent. */
+const jwtOf = (environmentId: string, sector: SectorKey | null): Promise<LifeosJwtAnswer> => {
+  const params = sector ? { sector } : {};
+  return joinAsk(environmentId, "work.lifeos.jwt", params, () => registry.linkOf(environmentId).request<LifeosJwtAnswer>("work.lifeos.jwt", params));
+};
 
 /** The JWT ask out for each session, with the generation it was made in: a second opener waits on it, never asks again. */
 const opening = new Map<string, { generation: number; done: Promise<void> }>();
@@ -727,6 +732,7 @@ export function resetLifeos(): void {
   statuses.clear();
   unanswered.clear();
   opening.clear();
+  forgetAsks();
   for (const key of [...sessions.keys()]) closeSession(key);
   for (const timer of closing.values()) clearTimeout(timer);
   closing.clear();

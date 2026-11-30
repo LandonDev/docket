@@ -296,4 +296,35 @@ describe("eachWorkspace", () => {
     await flush();
     expect(read.snapshot()).not.toBe(first);
   });
+
+  describe("identical asks in flight, joined (lib/joinAsk.ts)", () => {
+    it("a second reader's first ask joins the one out; once it answers, the next ask is sent", async () => {
+      const today = eachWorkspace<{ n: number }>("work.msforms.list", { linkOf });
+      const other = eachWorkspace<{ n: number }>("work.msforms.list", { linkOf });
+      today.set([job("box", "w1")], paramsOf);
+      other.set([job("box", "w1")], paramsOf);
+      expect(box.asked).toHaveLength(1);
+      box.asked[0]!.resolve({ n: 1 });
+      await flush();
+      expect(today.snapshot().answers[0]?.value).toEqual({ n: 1 });
+      expect(other.snapshot().answers[0]?.value).toEqual({ n: 1 });
+      today.retry("box");
+      expect(box.asked).toHaveLength(2);
+    });
+
+    it("a push, a reopened link, a turned day and a Retry each ask, even with an identical ask out", () => {
+      const read = eachWorkspace<{ n: number }>("work.money.owed", { linkOf, push: "work.money" });
+      read.set([job("box", "w1")], paramsOf);
+      expect(box.asked).toHaveLength(1);
+      box.push({ push: "work.money" });
+      expect(box.asked).toHaveLength(2);
+      box.open();
+      expect(box.asked).toHaveLength(3);
+      read.again();
+      expect(box.asked).toHaveLength(4);
+      read.retry("box");
+      expect(box.asked).toHaveLength(5);
+      expect(box.asked.every((a) => a.method === "work.money.owed")).toBe(true);
+    });
+  });
 });

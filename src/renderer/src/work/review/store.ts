@@ -19,6 +19,7 @@ import {
 } from "@shared/work/review";
 import { linkDownWords } from "../shell/hostLinkDown";
 import { registry, TimeoutError } from "../../lib/connection";
+import { forgetAsks, joinAsk } from "../../lib/joinAsk";
 import { nameInLine } from "../../lib/hostWords";
 import { workErrorWords } from "../../lib/workErrorWords";
 import { loadPinnedProjects, loadProjectRailOrder, normalizeProjectPath, subscribeRailOrder } from "../../lib/recents";
@@ -186,11 +187,12 @@ function put(from: number, environmentId: string, host: HostWeek): void {
  * One host's sums of money for the week, from Money's own wire: Money owns every sum of money, and the review
  * only shows them. A host with no Money, or one that does not answer, simply has none to show.
  */
-function loadHostMoney(environmentId: string, week: ReviewWeek): void {
+function loadHostMoney(environmentId: string, week: ReviewWeek, after = false): void {
   const tz = reviewZone();
-  void registry
-    .linkOf(environmentId)
-    .request<MoneySums>("work.money.sums", { from: localDay(week.from, tz), to: localDay(week.to, tz) })
+  const range = { from: localDay(week.from, tz), to: localDay(week.to, tz) };
+  // The warm on the row's intent and the page's own read ask at once: one ask a host and range (`joinAsk`), sent anew
+  // after its answer and when a press just changed what it will find (`after`).
+  void joinAsk(environmentId, "work.money.sums", range, () => registry.linkOf(environmentId).request<MoneySums>("work.money.sums", range), after)
     .then(
       (got) => {
         let hosts = money.get(week.from);
@@ -219,7 +221,7 @@ export function loadWeek(week: ReviewWeek, after = false): Promise<void> {
   // The week is on record as asked for before any host answers: one that links later fills it in.
   if (!weeks.has(week.from)) weeks.set(week.from, new Map());
   const on = [...workSwitch.hosts()].filter(linked);
-  for (const id of on) loadHostMoney(id, week);
+  for (const id of on) loadHostMoney(id, week, after);
   return Promise.all(on.map((id) => loadHostWeek(id, week, after))).then(() => undefined);
 }
 
@@ -430,6 +432,7 @@ export function resetReviewStore(opts: { now?: () => number; zone?: string | nul
   moneyAnswered.clear();
   making.clear();
   loading.clear();
+  forgetAsks();
   zone = opts.zone ?? null;
   zoneAsked = null;
   toldSeen.clear();
