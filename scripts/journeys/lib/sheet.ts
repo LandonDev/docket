@@ -81,12 +81,16 @@ export function cellPoint(page: Window, ref: string): Promise<{ x: number; y: nu
     const canvas = [...document.querySelectorAll('canvas[id^="univer-sheet-main-canvas"]')].find((el) => el.getBoundingClientRect().width > 100);
     if (!api || !canvas) return null;
     const ws = api.getActiveWorkbook().getActiveSheet();
-    const r = canvas.getBoundingClientRect(), cell = ws.getRange(${JSON.stringify(ref)}).getCellRect();
-    // Scrolled: the first row and column in view, and how far into them.
-    const view = ws.getScrollState(), origin = ws.getRange(0, 0).getCellRect(), first = ws.getRange(view.sheetViewStartRow, view.sheetViewStartColumn).getCellRect();
-    const x = r.x + cell.x - (first.x - origin.x + view.offsetX) + cell.width / 2, y = r.y + cell.y - (first.y - origin.y + view.offsetY) + cell.height / 2;
-    // A cell past the canvas's edge is out of view: a press there lands on something else.
-    return x > r.x && y > r.y && x < r.right && y < r.bottom ? { x, y } : null;
+    const range = ws.getRange(${JSON.stringify(ref)}), r = canvas.getBoundingClientRect(), cell = range.getCellRect();
+    // Frozen rows and columns do not scroll; the rest scroll from the first row and column past them.
+    const freeze = ws.getFreeze(), rows = Math.max(0, freeze?.ySplit ?? 0), columns = Math.max(0, freeze?.xSplit ?? 0);
+    // Scrolled: the first row and column in view, and how far into them; Univer counts the rows scrolled from the first one not frozen.
+    const view = ws.getScrollState(), origin = ws.getRange(rows, columns).getCellRect(), first = ws.getRange(view.sheetViewStartRow + rows, view.sheetViewStartColumn + columns).getCellRect();
+    const dx = range.getColumn() < columns ? 0 : first.x - origin.x + view.offsetX, dy = range.getRow() < rows ? 0 : first.y - origin.y + view.offsetY;
+    const x = r.x + cell.x - dx + cell.width / 2, y = r.y + cell.y - dy + cell.height / 2;
+    // A cell past the canvas's edge, or scrolled under the frozen part, is out of view: a press there lands on something else.
+    const under = (range.getColumn() >= columns && x - cell.width / 2 < r.x + origin.x - 1) || (range.getRow() >= rows && y - cell.height / 2 < r.y + origin.y - 1);
+    return !under && x > r.x && y > r.y && x < r.right && y < r.bottom ? { x, y } : null;
   })()`)
 }
 
