@@ -19,3 +19,11 @@ export async function openWorkChild(sessionId: string, openRoot: (rootId: string
   subagentPort.openSubagent(root, { id: sessionId, environmentId: meta.environmentId }, { from });
   return true;
 }
+
+/**
+ * A thread brought forward by name (its Needs you row's Open, its toast's title): a subagent shown in its chat place
+ * goes back, so its own transcript, and the question or card waiting there, is on screen.
+ */
+export function bringThreadForward(sessionId: string): void {
+  if (subagentPort.shownOf(sessionId)) subagentPort.closeSubagent(sessionId);
+}

@@ -7,7 +7,7 @@ vi.mock("../surfaces/chunks", () => ({ workCanvasChunk: { load: async () => ({ w
 
 import { sessionStore } from "./tcserver/store";
 import { subagentPort } from "./subagentPort";
-import { openWorkChild } from "./openWorkChild";
+import { bringThreadForward, openWorkChild } from "./openWorkChild";
 
 const row = (id: string, over: Record<string, unknown>) =>
   sessionStore.adopt({ id, parentId: null, environmentId: "box", status: "idle", archived: false, workspaceId: "w1", projectId: null, title: id, createdAt: 0, updatedAt: 0, ...over } as never);
@@ -35,5 +35,13 @@ describe("openWorkChild", () => {
     const openRoot = vi.fn();
     for (const id of ["codeKid", "lone", "orphan", "unknown"]) expect(await openWorkChild(id, openRoot)).toBe(false);
     expect(openRoot).not.toHaveBeenCalled();
+  });
+
+  it("brings a thread forward over the subagent shown in its chat place, and leaves one with none as it is", () => {
+    subagentPort.openSubagent("root", { id: "kid", environmentId: "box" }, {});
+    bringThreadForward("kid");
+    expect(subagentPort.shownOf("root")?.id).toBe("kid");
+    bringThreadForward("root");
+    expect(subagentPort.shownOf("root")).toBeNull();
   });
 });

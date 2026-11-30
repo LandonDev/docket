@@ -31,7 +31,7 @@ import { Sidebar } from "./chrome/Sidebar";
 import { confirmAction } from "./chrome/ConfirmDialog";
 import { deleteThreadWords } from "./chrome/DeleteThreadDialog";
 import { actionFailed } from "./lib/threadActionToast";
-import { openWorkChild } from "./lib/openWorkChild";
+import { bringThreadForward, openWorkChild } from "./lib/openWorkChild";
 import { HiddenApprovalToasts } from "./chrome/ApprovalToasts";
 import { refreshToastAnchor } from "./lib/toastAnchor";
 import { MoveToasts } from "./chrome/ThreadHostChip";
@@ -3057,6 +3057,7 @@ export default function App() {
   const onOpenApprovalSession = useCallback(
     (sessionId: string) => {
       choose();
+      bringThreadForward(sessionId);
       if (!focusOpenSession(sessionId)) {
         void onSelectHistorySession(sessionId);
       }

@@ -42,6 +42,25 @@ afterEach(() => {
 });
 
 describe("the needs-you banner", () => {
+  it("names the thread a shown subagent hides: the thread on screen is the one whose footer holds the toasts", async () => {
+    const { registerToastAnchor } = await import("../lib/toastAnchor");
+    metas.push(meta("root"));
+    const onOpen = vi.fn();
+    const { rerender } = render(<ThreadBanners projectId="p1" activeSessionId="root" onOpen={onOpen} />);
+    expect(screen.queryByRole("alert")).toBeNull();
+    // The subagent shows in the root's chat place: its footer seats the toasts, the root's question is hidden.
+    const footer = document.createElement("div");
+    footer.setAttribute("data-toast-anchor", "kid");
+    document.body.append(footer);
+    const off = registerToastAnchor(footer);
+    rerender(<ThreadBanners projectId="p1" activeSessionId="root" onOpen={onOpen} />);
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Needs yourootOpen"));
+    within(screen.getByRole("alert")).getByText("Open").click();
+    expect(onOpen).toHaveBeenCalledWith("root");
+    off?.();
+    footer.remove();
+  });
+
   it("carries the waiting thread's State line beside its title", () => {
     metas.push(meta("Notes feature"));
     notes.set("Notes feature", { text: "## State\n\n- [ ] blocked: which port for the panel?\n- next\n", updatedAt: 1, path: null });

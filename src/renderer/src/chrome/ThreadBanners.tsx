@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { isStaleWatch } from "@shared/watch";
 import { stopAll } from "../lib/activity";
 import { heldSuffix, useMacHeldTotal } from "../lib/macBridge";
@@ -12,6 +12,7 @@ import { useSessionMetasWhere } from "../lib/tcserver/metaSelect";
 import type { SessionMeta } from "../lib/tcserver/types";
 import { stateLine } from "@shared/notes";
 import { useThreadNotes } from "../lib/threadNotes";
+import { seatedSession, subscribeToastAnchor } from "../lib/toastAnchor";
 import { BusyLabel, Button } from "../components/ui/button";
 import { StatusMark, type ThreadState } from "../components/ui/status";
 import { cn } from "../lib/cn";
@@ -128,7 +129,11 @@ export function pausedText(paused: readonly Pick<SessionMeta, "title">[], held: 
  * Stop all). Each row leads with the state's mark and word, then the subject
  * and a muted detail; no wash, the mark carries the tone.
  */
-export function ThreadBanners({ projectId, activeSessionId, onOpen }: Props) {
+export function ThreadBanners({ projectId, activeSessionId: activeTab, onOpen }: Props) {
+  // The thread on screen as the approval toasts read it, the one whose footer holds the toast stack: the shown subagent's
+  // while one is up, so the hidden thread's own question has its row here. The active tab's where no footer seats one.
+  const seated = useSyncExternalStore(subscribeToastAnchor, seatedSession, () => null);
+  const activeSessionId = seated ?? activeTab;
   const metas = useSessionMetasWhere(BANNER_HELD);
   const approvals = usePendingApprovals();
   // One pass per meta change, never per render: the lists feed the buttons below.
