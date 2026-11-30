@@ -13,11 +13,6 @@ import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Block } from "../lib/session";
 
-vi.mock("../lib/highlight", () => ({
-  highlight: () => Promise.resolve(null),
-  highlightCached: () => undefined,
-  highlightCode: () => Promise.resolve(null),
-}));
 vi.mock("../lib/sounds", () => ({ playCue: () => {} }));
 
 (globalThis as unknown as { ResizeObserver: unknown }).ResizeObserver = class {
@@ -38,6 +33,11 @@ Object.defineProperty(HTMLElement.prototype, "clientHeight", {
   },
 });
 
+import { parseMarkdownBlocks } from "../lib/markdownPipeline";
+import { resetMarkdownParse } from "../lib/markdownParse";
+import { transcriptRenderCache } from "../lib/renderCache";
+import { installScrollActivity, SCROLLING_ATTR } from "../lib/scrollActivity";
+import fixture from "./CodeBlock.shiki.fixture.json";
 import { REVEAL } from "../lib/ease";
 import { AgentTranscript } from "./AgentTranscript";
 import { setEditorConfigForTest } from "../lib/editorConfig";
@@ -64,6 +64,9 @@ describe("AgentTranscript: returning to a thread", () => {
   });
   afterEach(() => {
     cleanup();
+    resetMarkdownParse();
+    transcriptRenderCache.clear();
+    vi.unstubAllGlobals();
     vi.useRealTimers();
   });
 
@@ -79,6 +82,57 @@ describe("AgentTranscript: returning to a thread", () => {
     const again = render(view(settled, true));
     expect(reply(again.container)?.textContent).toBe(REPLY);
     expect(again.container.querySelector("[data-reveal-step], .stream-step, .z-fade-in")).toBeNull();
+  });
+
+  it("restores a settled tab's offset without showing its scrollbar thumb", () => {
+    const height = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(1000);
+    const uninstall = installScrollActivity(document);
+    try {
+      const tab = render(view(first, true));
+      const scroller = tab.container.querySelector<HTMLElement>(".agent-transcript")!;
+      scroller.dispatchEvent(new Event("scroll"));
+      expect(scroller.hasAttribute(SCROLLING_ATTR)).toBe(false);
+      tab.rerender(view(first, false));
+      scroller.scrollTop = 200;
+      tab.rerender(view(first, true));
+      expect(scroller.scrollTop).toBe(1000);
+      scroller.dispatchEvent(new Event("scroll"));
+      expect(scroller.hasAttribute(SCROLLING_ATTR)).toBe(false);
+    } finally {
+      uninstall();
+      height.mockRestore();
+    }
+  });
+
+  it("draws highlighted code on a returning tab without another Shiki request", async () => {
+    const highlight = vi.fn((_code: string, _lang: string) => fixture.html);
+    vi.stubGlobal("Worker", class {
+      onmessage: ((event: { data: unknown }) => void) | null = null;
+      postMessage(msg: { id: number; text: string } | { id: number; code: string; lang: string } | { cancel: number }) {
+        if ("cancel" in msg) return;
+        setTimeout(() => {
+          const answer = "text" in msg
+            ? { blocks: parseMarkdownBlocks(msg.text) }
+            : { html: highlight(msg.code, msg.lang) };
+          this.onmessage?.({ data: { id: msg.id, ...answer } });
+        }, 10);
+      }
+      terminate() {}
+    });
+
+    const blocks = [...first, user("u1", 3), answer("a1", 4, "```ts\n" + fixture.code + "\n```")];
+    const tab = render(view(blocks, true));
+    await act(() => vi.advanceTimersByTimeAsync(20));
+    await act(() => vi.advanceTimersByTimeAsync(20));
+    expect(highlight.mock.calls).toEqual([[fixture.code, "ts"]]);
+    const html = tab.container.querySelector("pre.shiki")!.innerHTML;
+
+    // The tab leaves the warm set, then comes back on the same transcript rows.
+    tab.unmount();
+    const returned = render(view(blocks, true));
+    expect(returned.container.querySelector("pre.shiki")?.innerHTML).toBe(html);
+    await act(() => vi.advanceTimersByTimeAsync(500));
+    expect(highlight).toHaveBeenCalledTimes(1);
   });
 
   it("a reply that settled while the tab was parked is drawn whole at once, with no reveal step", () => {

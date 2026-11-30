@@ -37,6 +37,7 @@ vi.mock("../lib/tcserver/workspaces", async (importOriginal) => ({
 
 import WorkspaceSessions, { forgetColumnMemory } from "./WorkspaceSessions";
 import { WORK_CHATS } from "../lib/tcserver/workspaces";
+import { installScrollActivity, SCROLLING_ATTR } from "../lib/scrollActivity";
 import { devRenders } from "../lib/devRenders";
 import { initialShellState, shell, shellStore } from "../stores/shell";
 
@@ -307,13 +308,22 @@ describe("the workspace column across a workspace switch", () => {
     act(() => {
       scroller.dispatchEvent(new Event("scroll"));
     });
-    view.rerender(<Column shown scope="w2" />);
-    // The sidebar's scroller stays; the new scope starts where it was, at the top.
-    expect(screen.getByTestId("scroller")).toBe(scroller);
-    expect(scroller.scrollTop).toBe(0);
-    view.rerender(<Column shown scope="w1" />);
-    expect(scroller.scrollTop).toBe(248);
-    expect(shownChats()).toBe(0);
+    const uninstall = installScrollActivity(document);
+    try {
+      view.rerender(<Column shown scope="w2" />);
+      // The sidebar keeps the scroller and opens the new scope at the top.
+      expect(screen.getByTestId("scroller")).toBe(scroller);
+      expect(scroller.scrollTop).toBe(0);
+      fireEvent.scroll(scroller);
+      expect(scroller.hasAttribute(SCROLLING_ATTR)).toBe(false);
+      view.rerender(<Column shown scope="w1" />);
+      expect(scroller.scrollTop).toBe(248);
+      fireEvent.scroll(scroller);
+      expect(scroller.hasAttribute(SCROLLING_ATTR)).toBe(false);
+      expect(shownChats()).toBe(0);
+    } finally {
+      uninstall();
+    }
   });
 });
 

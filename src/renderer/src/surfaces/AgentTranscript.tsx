@@ -43,6 +43,7 @@ import { sessionStore } from "../lib/tcserver/store";
 import { ParkPendingContext, TurnStateContext, type TurnSession } from "./turnState";
 import { isTurnHeld } from "../lib/turnClock";
 import { useLockOverscroll } from "../hooks/useLockOverscroll";
+import { restoreScrollTop } from "../lib/scrollActivity";
 import { usePaneVisible } from "../hooks/paneVisibility";
 import { saveTranscriptScroll, takeTranscriptScroll, type TranscriptScrollMemory } from "../lib/transcriptScrollMemory";
 import { blockForSeq, pageTowardJump, pendingTranscriptJump, subscribeTranscriptJump, takeTranscriptJump } from "../lib/transcriptJump";
@@ -172,7 +173,8 @@ export const AgentTranscript = memo(function AgentTranscript({
   onOpenActivity,
 }: Props) {
   // A parked pane keeps its transcript mounted; the context turns it off.
-  const visible = visibleProp && usePaneVisible();
+  const paneVisible = usePaneVisible();
+  const visible = visibleProp && paneVisible;
   const lockOverscroll = useLockOverscroll<HTMLDivElement>();
   const scroller = useRef<HTMLDivElement>(null);
   const spacer = useRef<HTMLDivElement>(null);
@@ -311,10 +313,13 @@ export const AgentTranscript = memo(function AgentTranscript({
   );
 
   /** A scroll write of our own; the scroll handler knows it by its value. */
-  const scrollTo = (el: HTMLElement, top: number) => {
-    el.scrollTop = top;
-    expectedTop.current = el.scrollTop;
-    anchorRef.current = rowLayout.anchorAt(el.scrollTop);
+  const scrollTo = (el: HTMLElement, top: number, restoring = false) => {
+    if (restoring) expectedTop.current = restoreScrollTop(el, top);
+    else {
+      el.scrollTop = top;
+      expectedTop.current = el.scrollTop;
+    }
+    anchorRef.current = rowLayout.anchorAt(expectedTop.current);
     reconcileWindow(el);
   };
 
@@ -440,7 +445,7 @@ export const AgentTranscript = memo(function AgentTranscript({
    * moves with it; the glide owns the offset. Otherwise the offset is
    * written here, unless `write` is off (the park glide about to start).
    */
-  const layoutRunway = useCallback((write = true) => {
+  const layoutRunway = useCallback((write = true, restoring = true) => {
     const el = scroller.current;
     const turn = parkedTurn.current;
     const content = inner.current;
@@ -452,7 +457,7 @@ export const AgentTranscript = memo(function AgentTranscript({
     const top = parkTopOf(turn, turnTop);
     const g = glide.current;
     if (g?.park) g.to = top;
-    else if (write) scrollTo(el, top);
+    else if (write) scrollTo(el, top, restoring);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -748,8 +753,7 @@ export const AgentTranscript = memo(function AgentTranscript({
       const anchorIndex = anchor ? rowLayout.indexOf(anchor.key) : -1;
       const shift = anchorIndex >= 0 ? anchorShift(changes, anchorIndex) : 0;
       if (shift !== 0) {
-        el.scrollTop += shift;
-        expectedTop.current = el.scrollTop;
+        expectedTop.current = restoreScrollTop(el, el.scrollTop + shift);
         // A glide in flight moves with the content, so a row landing above
         // it never snaps it.
         const g = glide.current;
@@ -805,8 +809,7 @@ export const AgentTranscript = memo(function AgentTranscript({
       if (anchor && !(mode.current === "follow" && pinBottom.current)) {
         const top = rowLayout.scrollTopFor(anchor);
         if (top != null && Math.abs(top - el.scrollTop) > 0.5) {
-          el.scrollTop = top;
-          expectedTop.current = el.scrollTop;
+          expectedTop.current = restoreScrollTop(el, top);
         }
       }
       reconcileWindow(el);
@@ -855,7 +858,7 @@ export const AgentTranscript = memo(function AgentTranscript({
     // A park glide already under way (the prompt was far off) only moves its
     // target with the runway; otherwise the glide starts here.
     const gliding = !!glide.current?.park;
-    layoutRunway(reduceMotion);
+    layoutRunway(reduceMotion, false);
     const el = scroller.current;
     if (!el || reduceMotion || gliding) return;
     const top = el.getBoundingClientRect().top - el.scrollTop;
@@ -942,7 +945,7 @@ export const AgentTranscript = memo(function AgentTranscript({
       pinBottom.current = false;
       setMode("free");
       const top = rowLayout.scrollTopFor((saved as TranscriptScrollMemory).anchor);
-      scrollTo(el, top ?? el.scrollHeight - el.clientHeight);
+      scrollTo(el, top ?? el.scrollHeight - el.clientHeight, true);
     } else if (!busy) {
       // A settled thread always opens at the bottom. A scroll-up from
       // earlier — the reader's own, or restored memory from a cold
@@ -950,8 +953,8 @@ export const AgentTranscript = memo(function AgentTranscript({
       // watch; once the run is over there is nothing to come back to.
       pinBottom.current = true;
       setMode("follow");
-      scrollTo(el, el.scrollHeight);
-    } else if (mode.current === "follow") scrollTo(el, el.scrollHeight);
+      scrollTo(el, el.scrollHeight, true);
+    } else if (mode.current === "follow") scrollTo(el, el.scrollHeight, true);
     else if (mode.current === "parked") layoutRunway();
     reconcileWindow(el);
     syncPill(el);
@@ -979,7 +982,7 @@ export const AgentTranscript = memo(function AgentTranscript({
     const el = scroller.current;
     if (!el || !visible) return;
     if (mode.current === "follow" && pinBottom.current) {
-      scrollTo(el, el.scrollHeight);
+      scrollTo(el, el.scrollHeight, true);
     } else if (mode.current === "parked") layoutRunway();
     else schedule();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1010,7 +1013,7 @@ export const AgentTranscript = memo(function AgentTranscript({
       }
       if (mode.current === "parked") layoutRunway();
       else if (mode.current === "follow" && pinBottom.current) {
-        scrollTo(el, el.scrollHeight);
+        scrollTo(el, el.scrollHeight, true);
       } else schedule();
       reconcileWindow(el);
       syncPill(el);

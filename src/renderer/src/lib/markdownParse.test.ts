@@ -4,7 +4,8 @@
  * digest, and the no-worker fallback where everything is ready at once.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { hastCache } from "./markdownCache";
+import { hasHast } from "./markdownCache";
+import { transcriptRenderCache } from "./renderCache";
 import { digestOf, parseMarkdownBlocks, splitMarkdown } from "./markdownPipeline";
 import {
   PARSE_READY_MAX,
@@ -43,7 +44,7 @@ const originalWorker = g.Worker;
 describe("markdown parse worker client", () => {
   beforeEach(() => {
     posted.length = 0;
-    hastCache.clear();
+    transcriptRenderCache.clear();
     resetMarkdownParse();
     g.Worker = FakeWorker;
   });
@@ -66,7 +67,7 @@ describe("markdown parse worker client", () => {
     // Every block of the text is in the cache under its own text.
     const blocks = splitMarkdown(text);
     expect(blocks.length).toBeGreaterThanOrEqual(3);
-    for (const block of blocks) expect(hastCache.has(block)).toBe(true);
+    for (const block of blocks) expect(hasHast(block)).toBe(true);
     // Asked again: nothing posted.
     await prepareMarkdown(text);
     expect(posted.length).toBe(1);
@@ -105,7 +106,7 @@ describe("markdown parse worker client", () => {
     expect(markdownReady("alpha")).toBe(false);
     await Promise.all([a, b]);
     // Nothing cached, but every text is ready: there is no worker any more.
-    expect(hastCache.size).toBe(0);
+    expect(transcriptRenderCache.size).toBe(0);
     expect(markdownReady("alpha")).toBe(true);
     expect(markdownReady("gamma")).toBe(true);
     expect(parseWorkerStats.failures).toBe(1);
@@ -136,7 +137,7 @@ describe("markdown parse worker client", () => {
     expect(markdownReady("whatever")).toBe(true);
     await prepareMarkdown("whatever");
     expect(posted.length).toBe(0);
-    expect(hastCache.size).toBe(0);
+    expect(transcriptRenderCache.size).toBe(0);
   });
   it("late silence after a first answer falls back for that row only; the worker keeps serving the rest", async () => {
     vi.useFakeTimers();
@@ -259,7 +260,7 @@ describe("markdown parse worker client", () => {
     const text = "## Evicted\n\nbody";
     await prepareMarkdown(text);
     expect(markdownReady(text)).toBe(true);
-    hastCache.clear();
+    transcriptRenderCache.clear();
     expect(markdownReady(text)).toBe(false);
     await prepareMarkdown(text);
     expect(texts().filter((m) => m.text === text).length).toBe(2);

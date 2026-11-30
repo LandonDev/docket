@@ -19,7 +19,9 @@
   height and the offsets below it to the DOM and moves the scroll offset by
   the growth above the anchor row; the tail row growing while streaming
   touches its own box and the container height only. Scroll memory is the
-  anchor row (`TranscriptScrollMemory.anchor`); the message list
+  anchor row (`TranscriptScrollMemory.anchor`). Returning to a tab or
+  restoring a workspace column's offset leaves `data-scrolling` and
+  `data-scroll-quiet` alone. The message list
   (surfaces/TranscriptOutline.tsx: the person's messages down the left
   side, a zero-height sticky child of the scroller placed by
   `outlinePlacement`; folded beside the column it gives the width back, the
@@ -126,6 +128,13 @@
   markdown (it throws without one). `remark-gfm` is aliased to
   `lib/remarkGfmRead.ts`, its reading half alone (remarkGfmRead.test.ts
   holds the trees equal to the package's).
+- A settled code fence keeps its Shiki HTML by text, language and Shiki
+  theme. A returning tab can draw the cached highlight on its first render.
+  The neutral Shiki theme uses CSS variables for both app palettes. Settled
+  markdown trees and Shiki HTML share the renderer's 48 MiB LRU. The cache
+  counts two bytes per character of the highlight key and HTML. A streaming
+  fence keeps its current result locally and saves the final highlight when
+  it settles.
 - Opening a box thread is round trips (about 200 ms each from the Mac),
   not bytes: over a remote link a cold open is ONE request,
   `session.events { tail, subscribe: true }`, answered `subscribed: true`

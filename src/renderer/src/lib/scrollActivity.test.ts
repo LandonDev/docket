@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SCROLL_IDLE_MS, SCROLL_QUIET_MS } from "./ease";
-import { QUIET_ATTR, SCROLLING_ATTR, installScrollActivity } from "./scrollActivity";
+import { QUIET_ATTR, SCROLLING_ATTR, installScrollActivity, restoreScrollTop } from "./scrollActivity";
 
 describe("installScrollActivity", () => {
   let uninstall: () => void;
@@ -25,6 +25,36 @@ describe("installScrollActivity", () => {
   it("marks the element that scrolled", () => {
     scroll();
     expect(el.hasAttribute(SCROLLING_ATTR)).toBe(true);
+  });
+
+  it("ignores restores that coalesce into one queued scroll event", () => {
+    restoreScrollTop(el, 10);
+    restoreScrollTop(el, 20);
+    restoreScrollTop(el, 20);
+    scroll();
+    expect(el.hasAttribute(SCROLLING_ATTR)).toBe(false);
+    expect(el.hasAttribute(QUIET_ATTR)).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+
+    el.scrollTop = 25;
+    scroll();
+    expect(el.hasAttribute(SCROLLING_ATTR)).toBe(true);
+  });
+
+  it("shows the thumb if the reader moves before the restore event arrives", () => {
+    restoreScrollTop(el, 20);
+    el.scrollLeft = 5;
+    scroll();
+    expect(el.hasAttribute(SCROLLING_ATTR)).toBe(true);
+  });
+
+  it("does not extend a visible thumb when a restore follows a scroll", () => {
+    scroll();
+    vi.advanceTimersByTime(SCROLL_IDLE_MS - 1);
+    restoreScrollTop(el, 20);
+    scroll();
+    vi.advanceTimersByTime(1);
+    expect(el.hasAttribute(SCROLLING_ATTR)).toBe(false);
   });
 
   it("clears the mark SCROLL_IDLE_MS after the last scroll", () => {

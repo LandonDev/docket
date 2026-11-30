@@ -19,7 +19,8 @@ vi.mock("../lib/highlight", () => ({
   highlightCached: () => undefined,
 }));
 
-import { hastCache, parseStats } from "../lib/markdownCache";
+import { parseStats } from "../lib/markdownCache";
+import { transcriptRenderCache } from "../lib/renderCache";
 import { parseMarkdownBlocks } from "../lib/markdownPipeline";
 import { parseWorkerStats, prepareMarkdown, resetMarkdownParse } from "../lib/markdownParse";
 import { REVEAL } from "../lib/ease";
@@ -71,7 +72,7 @@ function Transcript(): React.ReactElement {
 
 describe("markdown render cache", () => {
   beforeEach(() => {
-    hastCache.clear();
+    transcriptRenderCache.clear();
     parseStats.parses = 0;
     resetMarkdownParse();
     g.Worker = undefined;
@@ -91,7 +92,7 @@ describe("markdown render cache", () => {
     });
     const referenceHtml = reference.container.innerHTML;
     reference.unmount();
-    hastCache.clear();
+    transcriptRenderCache.clear();
     parseStats.parses = 0;
     // With a worker: settled rows hold their place until it answers, then
     // mount the cached tree; the parser on this thread never runs.
@@ -141,17 +142,17 @@ describe("markdown render cache", () => {
   it("a streaming block bypasses the cache; settling stores it once", async () => {
     const text = blockText(1);
     const view = render(<AgentMarkdown text={text} streaming />);
-    expect(hastCache.size).toBe(0);
+    expect(transcriptRenderCache.size).toBe(0);
     act(() => {
       view.rerender(<AgentMarkdown text={text} />);
     });
     // The stream's last step (the fence's closing word, held while live)
     // finishes its fade before the row settles into the cache.
-    expect(hastCache.size).toBe(0);
+    expect(transcriptRenderCache.size).toBe(0);
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, REVEAL.fadeMs + 50));
     });
-    expect(hastCache.size).toBeGreaterThan(0);
+    expect(transcriptRenderCache.size).toBeGreaterThan(0);
     const parses = parseStats.parses;
     act(() => {
       view.rerender(<AgentMarkdown text={text} className="x" />);

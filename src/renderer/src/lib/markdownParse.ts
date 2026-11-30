@@ -21,7 +21,7 @@
  *   cache answers it) instead of parsed on the main thread.
  */
 import { useEffect, useMemo, useReducer, useRef } from "react";
-import { hastCache, keepHast } from "./markdownCache";
+import { hasHast, keepHast } from "./markdownCache";
 import { digestOf, type ParsedBlock } from "./markdownPipeline";
 
 interface Request {
@@ -137,7 +137,7 @@ function isReadyKey(key: string): boolean {
   const texts = ready.get(key);
   if (!texts) return false;
   for (const t of texts) {
-    if (!hastCache.has(t)) {
+    if (!hasHast(t)) {
       ready.delete(key);
       return false;
     }

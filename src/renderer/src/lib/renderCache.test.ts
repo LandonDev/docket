@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { RenderCache, cacheKey } from "./renderCache";
+import { RenderCache, cacheKey, transcriptRenderCache } from "./renderCache";
+import { highlightCached, keepHighlight } from "./highlight";
+import { hasHast } from "./markdownCache";
 
 describe("RenderCache", () => {
   it("misses, then hits, and counts both", () => {
@@ -56,6 +58,25 @@ describe("RenderCache", () => {
     const c = new RenderCache<number>(10, 1000);
     c.set("abcd", 1);
     expect(c.weight).toBe(4);
+  });
+});
+
+describe("the transcript render cache", () => {
+  it("shares the byte limit with markdown and keeps distinct code and languages", () => {
+    const { maxChars } = transcriptRenderCache;
+    try {
+      transcriptRenderCache.set(cacheKey("markdown", "text"), { type: "root", children: [] }, maxChars - 20);
+      expect(hasHast("text")).toBe(true);
+      const html = "<pre>highlighted code</pre>";
+      keepHighlight("x", "ts", html);
+      expect(hasHast("text")).toBe(false);
+      expect(transcriptRenderCache.weight).toBeGreaterThanOrEqual(2 * (html.length + 1));
+      expect(highlightCached("x", "ts")).toBe(html);
+      expect(highlightCached("x", "js")).toBeUndefined();
+      expect(highlightCached("y", "ts")).toBeUndefined();
+    } finally {
+      transcriptRenderCache.clear();
+    }
   });
 });
 

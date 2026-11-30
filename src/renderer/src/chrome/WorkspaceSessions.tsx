@@ -14,6 +14,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from "react";
+import { restoreScrollTop } from "../lib/scrollActivity";
 import { RowsContextMenu, RowsMenu, tidy, type MenuRow } from "./menuRows";
 import { useThreadMenu } from "./useThreadMenu";
 import { HostGlyph } from "./HostGlyph";
@@ -1588,9 +1589,6 @@ export function forgetColumnMemory(): void {
 function remember(memory: ColumnMemory, patch: Partial<ColumnMemory>): void {
   Object.assign(memory, patch);
 }
-function setScrollTop(el: HTMLElement, top: number): void {
-  el.scrollTop = top;
-}
 
 /** A project group is selected when the selection names any of its copies. */
 const groupHolds = (group: ProjectGroup, projectId: string | null): boolean =>
@@ -1710,8 +1708,7 @@ export default function WorkspaceSessions({
     let pending = false;
     let applied = 0;
     const restore = () => {
-      setScrollTop(scroller, memory.offset);
-      applied = scroller.scrollTop;
+      applied = restoreScrollTop(scroller, memory.offset);
       pending = applied < memory.offset;
       if (!pending) grow?.disconnect();
     };

@@ -1,7 +1,7 @@
 import { memo, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Check, Copy } from "../chrome/icons";
 import { copyText } from "../lib/clipboard";
-import { highlight, highlightCached } from "../lib/highlight";
+import { highlight, highlightCached, keepHighlight } from "../lib/highlight";
 import { useHeightGlide } from "../lib/heightGlide";
 import { grammarFor } from "../lib/highlightLanguages";
 import { STEP_CLASS, StreamRevealContext } from "../lib/streamReveal";
@@ -133,6 +133,7 @@ export const CodeBlock = memo(function CodeBlock({
     return known ? { code: clean, html: known } : null;
   });
   const throttle = useRef({ last: -Infinity, timer: 0, code: clean, lang, alive: true });
+  const lastHighlight = useRef<{ code: string; language: string; answer: Promise<string | null> } | null>(null);
   const [copied, setCopied] = useState(false);
   const copyTimer = useRef<number | null>(null);
   const [armed, intent] = useArmOnIntent();
@@ -152,8 +153,19 @@ export const CodeBlock = memo(function CodeBlock({
         keep(known);
         return;
       }
-      void highlight(code, language).then((h) => {
-        if (t.alive && h) keep(h);
+      let request = lastHighlight.current;
+      if (request?.code !== code || request.language !== language) {
+        request = { code, language, answer: highlight(code, language) };
+        lastHighlight.current = request;
+      }
+      // When the fence settles, keep the exact answer it already asked for.
+      void request.answer.then((html) => {
+        if (!html) {
+          if (lastHighlight.current === request) lastHighlight.current = null;
+          return;
+        }
+        if (!incomplete) keepHighlight(code, language, html);
+        if (t.alive) keep(html);
       });
     };
     if (!incomplete) {

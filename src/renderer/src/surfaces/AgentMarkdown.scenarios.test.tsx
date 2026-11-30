@@ -26,6 +26,7 @@ vi.mock("../lib/highlight", () => ({
         .join("")}</code></pre>`,
     ),
   highlightCached: () => undefined,
+  keepHighlight: () => {},
 }));
 
 import { REVEAL } from "../lib/ease";

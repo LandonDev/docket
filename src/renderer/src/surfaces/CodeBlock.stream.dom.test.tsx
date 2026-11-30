@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 /** The worker stood in: colours each line as one `.tok` span, and answers
  *  after 50 ms. */
 const asked: string[] = [];
+const kept = vi.fn();
 const shiki = (code: string) =>
   `<pre class="shiki"><code>${code
     .split("\n")
@@ -16,6 +17,7 @@ vi.mock("../lib/highlight", () => ({
     return new Promise((resolve) => setTimeout(() => resolve(shiki(code)), 50));
   },
   highlightCached: () => undefined,
+  keepHighlight: (...args: unknown[]) => kept(...args),
 }));
 vi.mock("../lib/clipboard", () => ({ COPIED_MS: 1200, copyText: () => Promise.resolve() }));
 vi.mock("../lib/sounds", () => ({ playCue: () => {} }));
@@ -35,6 +37,7 @@ describe("a streaming code block", () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
     asked.length = 0;
+    kept.mockClear();
   });
   afterEach(() => {
     cleanup();
@@ -56,6 +59,18 @@ describe("a streaming code block", () => {
     expect(asked.length).toBeGreaterThanOrEqual(3);
     expect(asked.length).toBeLessThanOrEqual(Math.ceil(600 / HIGHLIGHT_EVERY_MS) + 1);
     expect(lines(view.container).some((line) => line.coloured)).toBe(true);
+  });
+
+  it("keeps the final highlight without asking the worker again", async () => {
+    const code = "const done = true;";
+    const block = render(<CodeBlock code={code} language="ts" incomplete />);
+    await act(() => vi.advanceTimersByTimeAsync(60));
+    expect(kept).not.toHaveBeenCalled();
+
+    block.rerender(<CodeBlock code={code} language="ts" />);
+    await act(async () => {});
+    expect(asked).toEqual([code]);
+    expect(kept.mock.calls).toEqual([[code, "ts", shiki(code)]]);
   });
 
   it("shows a new line plain before its colour arrives, and colour never leaves", async () => {
@@ -122,6 +137,7 @@ describe("lines as elements", () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
     asked.length = 0;
+    kept.mockClear();
   });
   afterEach(() => {
     cleanup();

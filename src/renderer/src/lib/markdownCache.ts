@@ -15,22 +15,22 @@
  *
  * Both key on the block's text (the vfile is built from that same string).
  * Streaming blocks use the plain plugin lists and never touch the cache;
- * only a settled AgentMarkdown passes these in. The cache is bounded by
- * the RenderCache limits below: 4,000 trees and HAST_CACHE_BYTES of their
- * estimated size (`treeBytes`), not their source.
+ * only a settled AgentMarkdown passes these in. Trees share the renderer's
+ * 48 MiB cache with Shiki HTML and are weighed by their estimated size
+ * (`treeBytes`).
  */
 import type { Root as HastRoot } from "hast";
 import type { Root as MdastRoot } from "mdast";
 import type { Plugin } from "unified";
-import { RenderCache, treeBytes } from "./renderCache";
+import { cacheKey, transcriptRenderCache, treeBytes } from "./renderCache";
 
-/** The settled trees' bound, in estimated bytes: about 6 MB of markdown source as it parses. */
-export const HAST_CACHE_BYTES = 48 * 2 ** 20;
-export const hastCache = new RenderCache<HastRoot>(4000, HAST_CACHE_BYTES);
+export function hasHast(text: string): boolean {
+  return transcriptRenderCache.has(cacheKey("markdown", text));
+}
 
 /** Keep a block's tree, weighed by what it holds. */
 export function keepHast(text: string, tree: HastRoot): void {
-  hastCache.set(text, tree, treeBytes(tree));
+  transcriptRenderCache.set(cacheKey("markdown", text), tree, treeBytes(tree) + 2 * text.length);
 }
 
 /** Parses that reached the real parser — a test asserts a remount adds none. */
@@ -42,7 +42,7 @@ export const cachedParse: Plugin<[], string, MdastRoot> = function () {
   const inner = this.parser;
   if (!inner) return;
   this.parser = (doc, file) => {
-    if (hastCache.has(doc)) return emptyRoot();
+    if (hasHast(doc)) return emptyRoot();
     parseStats.parses++;
     return inner(doc, file) as MdastRoot;
   };
@@ -51,8 +51,8 @@ export const cachedParse: Plugin<[], string, MdastRoot> = function () {
 export const restoreHast: Plugin<[], HastRoot, HastRoot> = function () {
   return (tree, file) => {
     const text = String(file);
-    const hit = hastCache.get(text);
-    if (hit) return hit;
+    const hit = transcriptRenderCache.get(cacheKey("markdown", text));
+    if (hit && typeof hit !== "string") return hit;
     keepHast(text, tree);
     return undefined;
   };

@@ -320,10 +320,9 @@
   (video.worker.ts `pace`). Over a long day: a running transcript outside
   the kept set unloads like a settled one (store `unload`; only a send still
   on its way keeps its rows), its meta telling the rail how it runs, fetched
-  whole when shown again; the settled markdown trees, in the window and its
-  worker, are bounded by an estimate of their bytes (renderCache.ts
-  `treeBytes`, 48 MiB each); and the git index paces itself while agents
-  write (lib/gitIndexStore.ts: a refresh waits at least the last load's own
+  whole when shown again. Settled markdown trees and Shiki HTML share the
+  window's 48 MiB render cache. The markdown worker has its own 48 MiB
+  cache for parsed trees. The git index paces itself while agents write (lib/gitIndexStore.ts: a refresh waits at least the last load's own
   time after it ended, `nextDelay`; events under `.git/` and
   `.claude/worktrees/` ask nothing, `ignoredPath`; a focus within
   `FOCUS_QUIET_MS`, 5 s, of the last load reads that load; a local

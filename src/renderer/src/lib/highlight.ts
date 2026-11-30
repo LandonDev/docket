@@ -1,15 +1,15 @@
 /**
- * Promise-based client for the shiki worker (ported from temp-code). Results
- * live in a bounded render cache so a re-rendered or remounted block never
- * crosses the thread twice, and `highlightCached` lets a mount paint the
- * colouring synchronously when it is already known.
+ * Client for the Shiki worker. Settled results share the renderer's cache
+ * with markdown trees, so a returning block can draw in colour at once.
  */
-import { RenderCache, cacheKey } from "./renderCache";
+import { cacheKey, transcriptRenderCache } from "./renderCache";
+import { TRANSCRIPT_CODE_THEME_NAME } from "./transcriptCodeTheme";
 
 let worker: Worker | null = null;
 let nextId = 1;
 const pending = new Map<number, (html: string | null) => void>();
-const cache = new RenderCache<string>(2000, 4_000_000);
+const highlightKey = (code: string, lang: string) =>
+  cacheKey(`shiki:${JSON.stringify([TRANSCRIPT_CODE_THEME_NAME, lang])}`, code);
 
 function getWorker(): Worker {
   if (!worker) {
@@ -24,19 +24,19 @@ function getWorker(): Worker {
 
 /** The colouring if the worker already produced it; no work otherwise. */
 export function highlightCached(code: string, lang: string): string | undefined {
-  return cache.get(cacheKey(lang, code));
+  const hit = transcriptRenderCache.get(highlightKey(code, lang));
+  return typeof hit === "string" ? hit : undefined;
+}
+
+export function keepHighlight(code: string, lang: string, html: string): void {
+  const key = highlightKey(code, lang);
+  transcriptRenderCache.set(key, html, 2 * (key.length + html.length));
 }
 
 export function highlight(code: string, lang: string): Promise<string | null> {
-  const key = cacheKey(lang, code);
-  const cached = cache.get(key);
-  if (cached !== undefined) return Promise.resolve(cached);
   return new Promise((resolve) => {
     const id = nextId++;
-    pending.set(id, (html) => {
-      if (html) cache.set(key, html, code.length);
-      resolve(html);
-    });
+    pending.set(id, resolve);
     getWorker().postMessage({ id, code, lang });
   });
 }
