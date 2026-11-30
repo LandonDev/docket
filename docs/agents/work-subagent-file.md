@@ -87,6 +87,14 @@ file and makes no held act.
 `files_make`, `files_copy` and `files_move` say `write` of each file they made, copied, moved or renamed that a thread's
 pane can show (`threadCanvasOf`); a change held for his press says `held` of the files it waits on.
 
+## The harness's own edits
+
+Claude Code's Write, Edit, MultiEdit and NotebookEdit and Codex's `apply_patch` changes say `write` of their file when
+it is under the Work workspace's folder and a thread's pane can show it (`threadCanvasOf`). The registry
+(`src/main/server/sessions.ts`) keeps the paths of each final call (`editPaths`; a patch's deletion left out) and tells
+Work's hook, `harnessEdited`, once its result lands with no error; the turn's end drops what never answered. The
+working part keeps those inside the folder (`harnessEdits`). Nothing is guessed from a shell's timing.
+
 ## What it cannot see
 
 A file a shell or a script wrote, work in a Windows VM app by clicks (no file identity), LifeOS activity outside the

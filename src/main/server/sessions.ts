@@ -538,6 +538,23 @@ const DISK_TOOLS = new Set([
   'apply_patch',
   'Delete'
 ])
+/**
+ * The paths a harness's own edit names, for a Work subagent's record (work/working.ts): Claude's Write, Edit,
+ * MultiEdit and NotebookEdit by their path, Codex's `apply_patch` by each change's path, a deletion left out. Empty for
+ * any other call. Pure, tested.
+ */
+export function editPaths(name: string, input: unknown): string[] {
+  const at = (v: unknown, key: string): unknown => (v && typeof v === 'object' ? (v as Record<string, unknown>)[key] : undefined)
+  if (name === 'Write' || name === 'Edit' || name === 'MultiEdit') return typeof at(input, 'file_path') === 'string' ? [at(input, 'file_path') as string] : []
+  if (name === 'NotebookEdit') return typeof at(input, 'notebook_path') === 'string' ? [at(input, 'notebook_path') as string] : []
+  if (name !== 'apply_patch' || !Array.isArray(input)) return []
+  return input.flatMap((change) => {
+    const kind = at(change, 'kind')
+    const gone = kind === 'delete' || at(kind, 'type') === 'delete'
+    return !gone && typeof at(change, 'path') === 'string' ? [at(change, 'path') as string] : []
+  })
+}
+
 /** A write can flush moments after its tool result lands. */
 const DISK_TOOL_GRACE_MS = 2_500
 
@@ -854,6 +871,10 @@ export class SessionRegistry {
    *  was actually writing when a file changed — ownership at the source,
    *  instead of broadcasting every edit to every session in the cwd. */
   private diskToolCalls = new Map<string, Map<string, number | null>>()
+  /** A Work subagent's own edits in flight, by thread and call id: the paths each names, told once its result lands clean. */
+  private editCalls = new Map<string, Map<string, string[]>>()
+  /** Hears a harness's own edit that landed (a non-error result), with its paths; set by Work for its subagents' record (work/working.ts). */
+  harnessEdited: ((sessionId: string, paths: string[]) => void) | null = null
   private lastActivity = new Map<string, number>()
   /** "Where it's at" per working thread ("Editing PromptBar.tsx") —
    *  transient by design: server memory only, cleared when the turn
@@ -5443,6 +5464,28 @@ export class SessionRegistry {
     // Track disk-writing tools in flight — the live change stream's
     // ownership source. Partial calls open early (execution starts later,
     // so the window is a harmless superset); the result closes.
+    // A Work subagent's own edits: named at the final call, told once the result lands clean (never guessed from a shell).
+    if (this.harnessEdited && event.type === 'tool-call' && !event.partial) {
+      const paths = editPaths(event.name, event.input)
+      if (paths.length) {
+        let edits = this.editCalls.get(sessionId)
+        if (!edits) this.editCalls.set(sessionId, (edits = new Map()))
+        edits.set(event.callId, paths)
+      }
+    } else if (event.type === 'tool-result') {
+      const edits = this.editCalls.get(sessionId)
+      const paths = edits?.get(event.callId)
+      if (paths) {
+        edits!.delete(event.callId)
+        if (!event.isError) {
+          try {
+            this.harnessEdited?.(sessionId, paths)
+          } catch (err) {
+            console.warn(`[working] an edit of ${sessionId} was not kept: ${err instanceof Error ? err.message : String(err)}`)
+          }
+        }
+      }
+    } else if (event.type === 'status' && event.status !== 'running' && event.status !== 'waiting') this.editCalls.delete(sessionId)
     if (event.type === 'tool-call' && DISK_TOOLS.has(event.name)) {
       let calls = this.diskToolCalls.get(sessionId)
       if (!calls) {

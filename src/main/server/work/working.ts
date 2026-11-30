@@ -1,8 +1,10 @@
 import { createHash } from 'node:crypto'
+import { basename, resolve, sep } from 'node:path'
 import { z } from 'zod'
 import type { WorkingWhere } from '@shared/contract-work-working'
 import type { SessionMeta } from '@shared/events'
 import { CanvasKindSchema, CanvasSourceSchema, type CanvasItem, type CanvasKind, type CanvasSource } from '@shared/work/canvas'
+import { threadCanvasOf } from '@shared/work/files'
 import { WORKING_EFFECTS, WORKING_MAX, touched, workingKey, type WorkingEffect, type WorkingOn, type WorkingThing } from '@shared/work/working'
 import type { CtxPart, WorkPartDeps } from './ctx'
 import { WatchHub } from './watching'
@@ -358,12 +360,31 @@ const KIND_WORDS: Record<CanvasKind, string> = {
   msform: 'Microsoft form'
 }
 
+/** Of a harness edit's paths, those inside the job's folder that a thread's pane can show, with their kind and name. */
+export function harnessEdits(folder: string, paths: readonly string[]): { path: string; name: string; kind: CanvasKind }[] {
+  const root = resolve(folder)
+  return paths.flatMap((p) => {
+    const path = resolve(root, p)
+    if (path !== root && !path.startsWith(root + sep)) return []
+    const name = basename(path)
+    const kind = threadCanvasOf(name)
+    return kind ? [{ path, name, kind }] : []
+  })
+}
+
 /** What a part makes: the keeper, and the registry's hook for a subagent's row. */
 export const workingPart: CtxPart<'working'> = (ctx, deps) => {
   const keeper = makeKeeper(ctx, deps)
   const hub = new WatchHub(keeper, { reaches: (by, path) => ctx.reaches(by, path) })
   hubs.set(ctx, hub)
   deps.registry.workingOf = (meta) => keeper.working(meta.id)
+  // A harness's own edit that landed clean (Write, Edit, apply_patch): a file in the job's folder a pane can show.
+  deps.registry.harnessEdited = (sessionId, paths) => {
+    const workspaceId = ctx.scopeOf(sessionId)?.workspaceId
+    const folder = workspaceId ? deps.registry.listWorkspaces().find((w) => w.id === workspaceId)?.path : undefined
+    if (!folder) return
+    for (const path of harnessEdits(folder, paths)) keeper.touch(sessionId, { kind: path.kind, source: { at: 'file', host: ctx.host, path: path.path }, effect: 'write', title: path.name })
+  }
   deps.registry.onRemoved?.((ids) => keeper.forget(ids))
   // While Work is on: the canvas (made beside this part) re-projects rows as panes change, and touches reach the watchers.
   deps.whileOn(() => {

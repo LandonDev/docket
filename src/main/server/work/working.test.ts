@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { SessionMeta } from '@shared/events'
 import type { CanvasItem, CanvasSource } from '@shared/work/canvas'
 import { landedWorking } from '../historyImport'
-import { WorkingKeeper, addonTouch, parseWorking, refOf, type WorkingDeps, type WorkingTouch } from './working'
+import { WorkingKeeper, addonTouch, harnessEdits, parseWorking, refOf, type WorkingDeps, type WorkingTouch } from './working'
 
 const row = (id: string, parentId: string | null, scope: 'work' | 'code' = 'work'): SessionMeta => ({ id, parentId, scope }) as SessionMeta
 const sheet: CanvasSource = { at: 'lifeos', table: 'sheets', id: 'S1' }
@@ -238,5 +238,15 @@ describe("a LifeOS add-on call's answer (addonTouch)", () => {
     const k2 = before.keeper()
     k2.touch('kid', addonTouch('update_mail_draft', answer({ id: 'o1', applied: true }))!)
     expect(k2.working('kid')!.things[0].item).toBe('i-draft')
+  })
+})
+
+describe("a harness's own edit in the job's folder (harnessEdits)", () => {
+  it('keeps a file inside the folder that a pane can show, and nothing outside it or of no kind', () => {
+    expect(harnessEdits('/w/Purdue', ['/w/Purdue/Plan.md', 'notes/Budget.xlsx', '/w/Purdue/../Other/x.md', '/elsewhere/y.md', '/w/Purdue/run.sh'])).toEqual([
+      { path: '/w/Purdue/Plan.md', name: 'Plan.md', kind: 'document' },
+      { path: '/w/Purdue/notes/Budget.xlsx', name: 'Budget.xlsx', kind: 'sheet' }
+    ])
+    expect(harnessEdits('/w/Purdue', ['/w/PurdueX/a.md'])).toEqual([])
   })
 })

@@ -6,7 +6,7 @@ import type { SessionMeta } from '@shared/events'
 import { WORK_SETTING_KEY } from '@shared/work'
 import type { WorkingOn } from '@shared/work/working'
 import { openDb, Store } from './db'
-import { SessionRegistry } from './sessions'
+import { editPaths, SessionRegistry } from './sessions'
 
 /**
  * A Work subagent's record rides its own session row (`SessionMeta.working`, work/working.ts): the registry asks
@@ -86,5 +86,32 @@ describe('the record’s column', () => {
     store.setSessionWorking(kid.id, null)
     expect(store.sessionWorking(kid.id)).toBeNull()
     expect(store.sessionWorking('none')).toBeNull()
+  })
+})
+
+describe("a harness's own edits", () => {
+  it('tells Work the paths of an edit whose result landed clean, and nothing for a failed one or a shell', async () => {
+    const { kid } = await family()
+    const told: [string, string[]][] = []
+    registry.harnessEdited = (id, paths) => void told.push([id, paths])
+    registry.append(kid.id, { type: 'tool-call', callId: 'c1', name: 'Write', input: { file_path: '/w/Plan.md', content: 'x' } })
+    registry.append(kid.id, { type: 'tool-call', callId: 'c2', name: 'Edit', input: { file_path: '/w/Fail.md' } })
+    registry.append(kid.id, { type: 'tool-call', callId: 'c3', name: 'Bash', input: { command: 'echo hi > /w/x.md' } })
+    registry.append(kid.id, { type: 'tool-result', callId: 'c2', output: 'no match', isError: true })
+    registry.append(kid.id, { type: 'tool-result', callId: 'c3', output: '', isError: false })
+    registry.append(kid.id, { type: 'tool-result', callId: 'c1', output: 'ok', isError: false })
+    expect(told).toEqual([[kid.id, ['/w/Plan.md']]])
+  })
+})
+
+describe('the paths an edit names (editPaths)', () => {
+  it("reads Claude's edit tools by their path and Codex's patch by each change, a deletion left out", () => {
+    expect(editPaths('Write', { file_path: '/a.md' })).toEqual(['/a.md'])
+    expect(editPaths('MultiEdit', { file_path: '/b.md', edits: [] })).toEqual(['/b.md'])
+    expect(editPaths('NotebookEdit', { notebook_path: '/n.ipynb' })).toEqual(['/n.ipynb'])
+    expect(editPaths('apply_patch', [{ path: '/c.md', kind: { type: 'update' } }, { path: '/d.md', kind: { type: 'delete' } }, { path: '/e.md', kind: 'add' }])).toEqual(['/c.md', '/e.md'])
+    expect(editPaths('Bash', { command: 'x' })).toEqual([])
+    expect(editPaths('Write', { path: 1 })).toEqual([])
+    expect(editPaths('apply_patch', { changes: 'x' })).toEqual([])
   })
 })
