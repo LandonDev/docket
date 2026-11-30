@@ -74,7 +74,8 @@ import { inputShapeOf } from './toolInput'
 import { inputProblemWords, unknownToolWords, WORK_OFF_WORDS } from './inputWords'
 import { threadsPart } from './threads'
 import { threadRecordsOf, threadRecordsPart } from './threads/record'
-import { workingPart } from './working'
+import { watchHubOf, workingPart } from './working'
+import type { WatchAnswer } from '@shared/contract-work-working'
 import { mirrorFiles, projectsOverview } from './projects/overview'
 import { shortHostName } from '@shared/hostNames'
 import { hostLabel } from '../../hostLabel'
@@ -640,6 +641,17 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
           const records = threadRecordsOf(ctx)
           if (!records) throw new Error("work: this host keeps no thread records")
           return handled(await records.record(req.params.sessionId, { fresh: req.params.fresh === true }))
+        }
+        case 'work.watch': {
+          if (!settings.enabled()) throw new Error('Work is off on this host')
+          const session = deps.registry.get(req.params.sessionId)
+          if (!session || session.scope !== 'work') throw new Error(`not a Work thread: ${req.params.sessionId}`)
+          const hub = watchHubOf(ctx)
+          if (!hub || !socket?.send) throw new Error('work.watch is asked over a socket')
+          const pane = ctx.canvas.paneOf(session.id)
+          // Keyed by the socket's own send, the same function for the life of its connection.
+          const names = hub.set({ send: socket.send, ...(socket.signal ? { signal: socket.signal } : {}) }, callerOf(principal), pane, req.params.on)
+          return handled({ pane, names } satisfies WatchAnswer)
         }
         case 'app.workTools':
           return handled({ tools: tools.listing(bridgeSession(req.params)) })

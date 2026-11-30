@@ -79,6 +79,7 @@ const registry = {
   onRemoved: () => () => {},
   onWorkspaceDeleted: () => () => {},
   refreshOwnMeta: (ids: Iterable<string>) => void published.push([...ids]),
+  childrenOf: (id: string) => [...sessions.values()].filter((s) => s.parentId === id),
   workingOf: null
 } as unknown as SessionRegistry
 const scopeFor = (id: string): WorkScope => ({ sessionId: id, workspaceId: 'w1', sector: 'purdue', host: 'env_test', away: false, routineRunId: null, shared: () => false })
@@ -162,5 +163,34 @@ describe('a tool’s report through the one dispatch', () => {
     release!()
     await slow
     expect(things('kid')).toEqual(['sheet'])
+  })
+})
+
+describe('work.watch through the router', () => {
+  it("gives a socket its pane's touches once it asks, and none once it stops or Work turns off", async () => {
+    const heard: { push: string; by?: string }[] = []
+    const abort = new AbortController()
+    const socket = { send: (p: { push: string }) => void heard.push(p), signal: abort.signal }
+    const on = await work.handle(req('work.watch', { sessionId: 'kid', on: true }), LOCAL_PRINCIPAL, socket)
+    expect(on).toMatchObject({ handled: true, result: { pane: 'root', names: [] } })
+    await call('kid', 'mail_fake_write')
+    expect(heard.filter((p) => p.push === 'work.touch')).toMatchObject([{ by: 'kid', effect: 'write', pane: 'root' }])
+    await work.handle(req('work.watch', { sessionId: 'root', on: false }), LOCAL_PRINCIPAL, socket)
+    await call('kid', 'mail_fake_write')
+    expect(heard.filter((p) => p.push === 'work.touch')).toHaveLength(1)
+    await work.handle(req('work.watch', { sessionId: 'root', on: true }), LOCAL_PRINCIPAL, socket)
+    await work.handle(req('work.set', { enabled: false }), LOCAL_PRINCIPAL)
+    await work.handle(req('work.set', { enabled: true }), LOCAL_PRINCIPAL)
+    await call('kid', 'mail_fake_write')
+    expect(heard.filter((p) => p.push === 'work.touch')).toHaveLength(1)
+  })
+
+  it('names what has no tab, and refuses a code thread or a call with no socket', async () => {
+    await call('kid', 'mail_fake_write')
+    const on = await work.handle(req('work.watch', { sessionId: 'root', on: true }), LOCAL_PRINCIPAL, { send: () => {} })
+    expect(on).toMatchObject({ result: { names: [{ by: 'kid', kind: 'sheet', title: 'Sheet' }] } })
+    await expect(work.handle(req('work.watch', { sessionId: 'root', on: true }), LOCAL_PRINCIPAL)).rejects.toThrow('over a socket')
+    sessions.set('code', { id: 'code', parentId: null, provider: 'claude' } as SessionMeta)
+    await expect(work.handle(req('work.watch', { sessionId: 'code', on: true }), LOCAL_PRINCIPAL, { send: () => {} })).rejects.toThrow('not a Work thread')
   })
 })

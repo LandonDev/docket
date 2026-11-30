@@ -40,6 +40,7 @@ import { CLASHES_CAPS, CLASHES_RELAY, ClashesRequestSchemas, type ClashesPush } 
 import { TEMPLATES_CAPS, TEMPLATES_RELAY, TemplatesRequestSchemas, type TemplatesPush } from './contract-work-templates'
 import { DIGEST_CAPS, DIGEST_RELAY, DigestRequestSchemas, type DigestPush } from './contract-work-digest'
 import { LINKS_CAPS, LINKS_RELAY, LinksRequestSchemas, type LinksPush } from './contract-work-links'
+import { WORKING_CAPS, WorkingRequestSchemas, type WorkingPush } from './contract-work-working'
 import { MSFORMS_CAPS, MSFORMS_RELAY, MsformsRequestSchemas, type MsformsApplyingPush, type MsformsMakingPush, type MsformsPush } from './contract-work-msforms'
 
 /**
@@ -118,6 +119,7 @@ export const WORK_CORE_CAPS = {
 
 export const WorkRequestSchemas = [
   ...WorkCoreRequestSchemas,
+  ...WorkingRequestSchemas,
   ...OutboxRequestSchemas,
   ...CanvasRequestSchemas,
   ...LifeosRequestSchemas,
@@ -159,6 +161,7 @@ export const WorkRequestSchemas = [
 
 export type WorkPush =
   | WorkSettingsPush
+  | WorkingPush
   | OutboxPush
   | CanvasPush
   | LifeosPush
@@ -204,6 +207,7 @@ export type WorkPush =
 
 export const WORK_CAPS = {
   ...WORK_CORE_CAPS,
+  ...WORKING_CAPS,
   ...OUTBOX_CAPS,
   ...CANVAS_CAPS,
   ...LIFEOS_CAPS,
@@ -293,7 +297,8 @@ export const WORK_PILLAR_CONTRACTS: Record<PillarId, { requests: readonly z.ZodT
  * it on this host. Both hosts gate the capability. A `local` method never
  * crosses.
  */
-export const WORK_CORE_RELAY = { 'work.reveal': 'screen' } as const
+// A watch's pushes go to the socket that asked, on the host whose pane it is: never carried.
+export const WORK_CORE_RELAY = { 'work.reveal': 'screen', 'work.watch': 'never' } as const
 const relayRows: Record<string, 'screen' | 'never'> = Object.assign({}, WORK_CORE_RELAY, ...Object.values(WORK_PILLAR_CONTRACTS).map((c) => c.relay))
 const remoteMethods = Object.entries(WORK_CAPS as Record<string, MethodCapability>)
   .filter(([, cap]) => cap !== 'local')

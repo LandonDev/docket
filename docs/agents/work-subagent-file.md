@@ -50,6 +50,19 @@ Tools that report now:
 A sheet or document tool given a `file` rather than an item reports the file's source; the view draws its tab from the
 record. `slides_new` and `template_make` open a subagent's new item in its root's pane, where every other tool looks.
 
+## Watching
+
+A window that shows a Work thread whose subagents keep a record asks `work.watch { sessionId, on }` (read,
+`src/shared/contract-work-working.ts`, handled in `src/main/server/work/ctx.ts`, kept by `WatchHub` in
+`src/main/server/work/watching.ts`). A subagent's id watches its root's pane. The answer is the pane and the names of
+its subagents' things that have no item there (`WatchName`: the subagent, the ref, the kind and a title: the one the
+tool gave, the file's name, or the kind's word), each cut by the caller's fence. While on, that socket alone gets
+`{ push: 'work.touch', pane, by, ref, item?, effect, where?, seq, at }` for that pane: never a touch whose source its
+fence does not admit (a remote key and a path its roots do not reach), the newest for each item and agent at most four
+times a second with the last always sent (`TOUCH_GAP_MS`), and `seq` rising per pane. A watch ends with its socket, on
+`on: false`, and when Work turns off; a reconnect asks again. It is never relayed (`WORK_CORE_RELAY`): the pushes go to
+the socket that asked, on the pane's own host.
+
 ## What it cannot see
 
 A file a shell or a script wrote, work in a Windows VM app by clicks (no file identity), LifeOS activity outside the

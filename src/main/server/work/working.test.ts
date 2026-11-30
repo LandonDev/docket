@@ -28,6 +28,7 @@ function host(rows: SessionMeta[] = [row('root', null), row('kid', 'root'), row(
       while (sessions.get(at)?.parentId) at = sessions.get(at)!.parentId!
       return at
     },
+    children: (id) => [...sessions.values()].filter((r) => r.parentId === id).map((r) => r.id),
     paneItems: () => pane,
     publish: (ids) => void published.push(ids),
     enabled: () => on,

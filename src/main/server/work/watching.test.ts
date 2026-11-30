@@ -1,0 +1,139 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { WorkingPush } from '@shared/contract-work-working'
+import type { SessionMeta } from '@shared/events'
+import type { CanvasItem, CanvasSource } from '@shared/work/canvas'
+import type { Caller } from './modules'
+import { TOUCH_GAP_MS, WatchHub } from './watching'
+import { WorkingKeeper } from './working'
+
+const row = (id: string, parentId: string | null): SessionMeta => ({ id, parentId, scope: 'work' }) as SessionMeta
+const sheet: CanvasSource = { at: 'lifeos', table: 'sheets', id: 'S1' }
+const open: CanvasSource = { at: 'file', host: 'box', path: '/srv/work/Open.xlsx' }
+const secret: CanvasSource = { at: 'file', host: 'box', path: '/private/Pay.xlsx' }
+const local: Caller = { kind: 'local', caps: [] }
+const remote: Caller = { kind: 'remote', caps: ['read'], keyId: 'k', audience: 'client' }
+
+let now = 0
+let keeper: WorkingKeeper
+let hub: WatchHub
+const pane: CanvasItem[] = []
+const sessions = new Map([row('root', null), row('a', 'root'), row('b', 'root'), row('other', null), row('c', 'other')].map((r) => [r.id, r]))
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  now = 1_000
+  pane.length = 0
+  const stored = new Map<string, string | null>()
+  keeper = new WorkingKeeper({
+    session: (id) => sessions.get(id) ?? null,
+    stored: (id) => stored.get(id) ?? null,
+    store: (id, json) => void stored.set(id, json),
+    version: () => 0,
+    paneOf: (id) => (sessions.get(id)?.parentId ? paneRoot(id) : id),
+    children: (id) => [...sessions.values()].filter((r) => r.parentId === id).map((r) => r.id),
+    paneItems: () => pane,
+    publish: () => {},
+    enabled: () => true,
+    now: () => now
+  })
+  hub = new WatchHub(keeper, { reaches: (by, path) => by.kind !== 'remote' || !path.startsWith('/private'), now: () => now })
+  keeper.onTouch((t) => hub.touch(t))
+})
+afterEach(() => {
+  hub.clear()
+  vi.useRealTimers()
+})
+const paneRoot = (id: string): string => {
+  let at = id
+  while (sessions.get(at)?.parentId) at = sessions.get(at)!.parentId!
+  return at
+}
+const socket = () => {
+  const heard: WorkingPush[] = []
+  const abort = new AbortController()
+  return { heard, abort, send: (p: { push: string }) => void heard.push(p as WorkingPush), signal: abort.signal }
+}
+
+describe('the watch wire', () => {
+  it('sends nothing to a socket that did not ask, nor for another pane', () => {
+    const s = socket()
+    keeper.touch('a', { kind: 'sheet', source: sheet, effect: 'write' })
+    expect(s.heard).toEqual([])
+    hub.set(s, local, 'other', true)
+    keeper.touch('a', { kind: 'sheet', source: sheet, effect: 'write' })
+    expect(s.heard).toEqual([])
+  })
+
+  it("sends each touch of the pane's subagents to its watchers, with a seq that rises", () => {
+    const s = socket()
+    hub.set(s, local, 'root', true)
+    keeper.touch('a', { kind: 'sheet', source: sheet, effect: 'write' })
+    keeper.touch('b', { kind: 'document', source: open, effect: 'read' }, { block: 2 })
+    expect(s.heard.map((p) => [p.by, p.effect, p.where ?? null, p.seq])).toEqual([
+      ['a', 'write', null, 1],
+      ['b', 'read', { block: 2 }, 2]
+    ])
+    expect(s.heard[0]).toMatchObject({ push: 'work.touch', pane: 'root', at: 1_000 })
+  })
+
+  it('answers the names of things with no item, and cuts what the fence does not admit', () => {
+    keeper.touch('a', { kind: 'sheet', source: open, effect: 'write' })
+    keeper.touch('b', { kind: 'sheet', source: secret, effect: 'write', title: 'Payroll' })
+    keeper.touch('b', { kind: 'sheet', source: sheet, effect: 'write' })
+    pane.push({ id: 'i-lifeos', kind: 'sheet', source: sheet } as CanvasItem)
+    const mine = hub.set(socket(), local, 'root', true)
+    expect(mine.map((n) => [n.by, n.title]).sort()).toEqual([
+      ['a', 'Open.xlsx'],
+      ['b', 'Payroll']
+    ])
+    const theirs = hub.set(socket(), remote, 'root', true)
+    expect(theirs.map((n) => n.title)).toEqual(['Open.xlsx'])
+  })
+
+  it("never sends a remote socket a touch whose source its fence does not admit", () => {
+    const s = socket()
+    hub.set(s, remote, 'root', true)
+    keeper.touch('a', { kind: 'sheet', source: secret, effect: 'write' })
+    keeper.touch('a', { kind: 'sheet', source: open, effect: 'write' })
+    expect(s.heard.map((p) => p.ref)).toHaveLength(1)
+  })
+
+  it('sends a burst at most four times a second for one item and agent, the last one always', () => {
+    const s = socket()
+    hub.set(s, local, 'root', true)
+    for (let i = 0; i < 10; i++) keeper.touch('a', { kind: 'document', source: open, effect: 'write' }, { block: i })
+    expect(s.heard.map((p) => p.where?.block)).toEqual([0])
+    now += TOUCH_GAP_MS
+    vi.advanceTimersByTime(TOUCH_GAP_MS)
+    expect(s.heard.map((p) => p.where?.block)).toEqual([0, 9])
+    vi.advanceTimersByTime(TOUCH_GAP_MS * 4)
+    expect(s.heard).toHaveLength(2)
+  })
+
+  it('keeps two agents on one file apart in a burst', () => {
+    const s = socket()
+    hub.set(s, local, 'root', true)
+    keeper.touch('a', { kind: 'sheet', source: sheet, effect: 'write' })
+    keeper.touch('b', { kind: 'sheet', source: sheet, effect: 'write' })
+    expect(s.heard.map((p) => p.by)).toEqual(['a', 'b'])
+  })
+
+  it('ends with its socket, on off, and when Work turns off; a reconnect asks again', () => {
+    const s = socket()
+    hub.set(s, local, 'root', true)
+    s.abort.abort()
+    expect(hub.watching('root')).toBe(0)
+    keeper.touch('a', { kind: 'sheet', source: sheet, effect: 'write' })
+    expect(s.heard).toEqual([])
+    const again = socket()
+    hub.set(again, local, 'root', true)
+    hub.set(again, local, 'root', true)
+    expect(hub.watching('root')).toBe(1)
+    hub.set(again, local, 'root', false)
+    expect(hub.watching('root')).toBe(0)
+    hub.set(again, local, 'root', true)
+    hub.clear()
+    keeper.touch('a', { kind: 'sheet', source: sheet, effect: 'write' })
+    expect(again.heard).toEqual([])
+  })
+})

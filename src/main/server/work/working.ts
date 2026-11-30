@@ -5,6 +5,7 @@ import type { SessionMeta } from '@shared/events'
 import { CanvasKindSchema, CanvasSourceSchema, type CanvasItem, type CanvasKind, type CanvasSource } from '@shared/work/canvas'
 import { WORKING_EFFECTS, WORKING_MAX, touched, workingKey, type WorkingEffect, type WorkingOn, type WorkingThing } from '@shared/work/working'
 import type { CtxPart, WorkPartDeps } from './ctx'
+import { WatchHub } from './watching'
 import type { WorkCtx } from './modules'
 
 /**
@@ -26,10 +27,12 @@ export interface TouchReport {
   source: CanvasSource
   item?: string
   effect: WorkingEffect
+  /** its name, when the tool knows it: kept on the host for a tab drawn from the record, never on the row */
+  title?: string
 }
 
 /** The report for an item a tool reached: its kind, its source and the item itself. */
-export const itemTouch = (item: Pick<CanvasItem, 'id' | 'kind' | 'source'>, effect: WorkingEffect): TouchReport => ({ kind: item.kind, source: item.source, item: item.id, effect })
+export const itemTouch = (item: Pick<CanvasItem, 'id' | 'kind' | 'source' | 'title'>, effect: WorkingEffect): TouchReport => ({ kind: item.kind, source: item.source, item: item.id, effect, title: item.title })
 
 /** A thing as the host keeps it: the row's part, and the private source behind the ref. */
 export interface KeptThing {
@@ -39,6 +42,7 @@ export interface KeptThing {
   source: CanvasSource
   /** a thread's own item: its id, which is its identity */
   item?: string
+  title?: string
 }
 
 /** One touch as the watch wire hears it (milestone 2's `work.touch`): the subagent, its pane, the thing, where and when. */
@@ -58,7 +62,8 @@ const KeptSchema = z.object({
   kind: CanvasKindSchema,
   effect: z.enum(WORKING_EFFECTS),
   source: CanvasSourceSchema,
-  item: z.string().min(1).max(200).optional()
+  item: z.string().min(1).max(200).optional(),
+  title: z.string().max(300).optional()
 })
 
 /** A source as the canvas store compares it (store.ts `open`): its parsed JSON, in the schema's key order. */
@@ -101,6 +106,8 @@ export interface WorkingDeps {
   version(): number
   /** the thread whose pane a thread's items show in */
   paneOf(id: string): string
+  /** a thread's own children, for the subagents of a pane */
+  children(id: string): string[]
   /** the pane's open items, in tab order */
   paneItems(pane: string): CanvasItem[]
   /** says these subagents' own rows again, and no root's */
@@ -217,7 +224,8 @@ export class WorkingKeeper {
       kind: report.kind,
       effect: report.effect,
       source: source.data,
-      ...(source.data.at === 'thread' ? { item: report.item } : {})
+      ...(source.data.at === 'thread' ? { item: report.item } : {}),
+      ...(report.title ? { title: report.title.slice(0, 300) } : {})
     }
     const prev = this.things(sessionId)
     const next = touched(prev, thing)
@@ -231,6 +239,33 @@ export class WorkingKeeper {
     const item = report.item ?? this.itemOf(thing, this.deps.paneItems(pane))
     const touch: WorkingTouch = { sessionId, pane, ref: thing.ref, kind: thing.kind, ...(item ? { item } : {}), effect: thing.effect, ...(where ? { where } : {}), at: this.deps.now?.() ?? Date.now() }
     for (const listener of this.listeners) listener(touch)
+  }
+
+  /** The recording subagents under a pane, its root: every descendant, a few levels deep, that keeps a record. */
+  members(pane: string): string[] {
+    const out: string[] = []
+    const queue = [pane]
+    for (let seen = 0; queue.length && seen < 400; seen++) {
+      const id = queue.shift()!
+      for (const child of this.deps.children(id)) {
+        queue.push(child)
+        if (this.records(child)) out.push(child)
+      }
+    }
+    return out
+  }
+
+  /**
+   * The things of a pane's subagents that have no item there, with a title each, for tabs drawn from the record
+   * (the watch answer). `admits` is the caller's fence over a source; what it does not admit is left out.
+   */
+  names(pane: string, admits: (source: CanvasSource) => boolean): { by: string; ref: string; kind: CanvasKind; title: string }[] {
+    const items = this.deps.paneItems(pane)
+    return this.members(pane).flatMap((by) =>
+      this.things(by)
+        .filter((t) => !this.itemOf(t, items) && admits(t.source))
+        .map((t) => ({ by, ref: t.ref, kind: t.kind, title: t.title ?? titleOf(t.source, t.kind) }))
+    )
   }
 
   /** A pane's list changed (an item opened, closed, replaced): its subagents' rows are projected again. */
@@ -255,15 +290,52 @@ export class WorkingKeeper {
   }
 }
 
+/** A name for a thing no tool named: its file's name, else its kind. */
+function titleOf(source: CanvasSource, kind: CanvasKind): string {
+  if (source.at === 'microsoft' || source.at === 'mail') return source.name
+  const path = source.at === 'file' ? source.path : null
+  const base = path?.split(/[\\/]/).filter(Boolean).pop()
+  return base ?? KIND_WORDS[kind]
+}
+
+const KIND_WORDS: Record<CanvasKind, string> = {
+  mail: 'Mail draft',
+  document: 'Document',
+  sheet: 'Sheet',
+  pdf: 'PDF',
+  slides: 'Deck',
+  media: 'Media',
+  browser: 'Browser',
+  history: 'History',
+  meeting: 'Meeting',
+  form: 'Form',
+  dashboard: 'Dashboard',
+  file: 'File',
+  msform: 'Microsoft form'
+}
+
 /** What a part makes: the keeper, and the registry's hook for a subagent's row. */
 export const workingPart: CtxPart<'working'> = (ctx, deps) => {
   const keeper = makeKeeper(ctx, deps)
+  const hub = new WatchHub(keeper, { reaches: (by, path) => ctx.reaches(by, path) })
+  hubs.set(ctx, hub)
   deps.registry.workingOf = (meta) => keeper.working(meta.id)
   deps.registry.onRemoved?.((ids) => keeper.forget(ids))
-  // The canvas is made beside this part, so it is reached once Work is on; with Work off no row is re-projected.
-  deps.whileOn(() => ctx.canvas.onListChanged?.((pane) => keeper.paneChanged(pane)))
+  // While Work is on: the canvas (made beside this part) re-projects rows as panes change, and touches reach the watchers.
+  deps.whileOn(() => {
+    const offs = [ctx.canvas.onListChanged?.((pane) => keeper.paneChanged(pane)), keeper.onTouch((t) => hub.touch(t))]
+    return () => {
+      for (const off of offs) off?.()
+      hub.clear()
+    }
+  })
   return { working: keeper }
 }
+
+const hubs = new WeakMap<WorkCtx, WatchHub>()
+
+/** The context's watch hub, for `work.watch` (ctx.ts). */
+export const watchHubOf = (ctx: WorkCtx): WatchHub | null => hubs.get(ctx) ?? null
 
 function makeKeeper(ctx: WorkCtx, deps: Pick<WorkPartDeps, 'registry' | 'store'>): WorkingKeeper {
   return new WorkingKeeper({
@@ -272,6 +344,7 @@ function makeKeeper(ctx: WorkCtx, deps: Pick<WorkPartDeps, 'registry' | 'store'>
     store: (id, json) => deps.store.setSessionWorking(id, json),
     version: () => deps.store.sessionsVersion,
     paneOf: (id) => ctx.canvas.paneOf(id),
+    children: (id) => deps.registry.childrenOf(id).map((c) => c.id),
     paneItems: (pane) => ctx.canvas.forSession(pane),
     publish: (ids) => deps.registry.refreshOwnMeta(ids),
     enabled: () => ctx.enabled()
