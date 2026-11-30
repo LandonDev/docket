@@ -8,7 +8,7 @@ import { useWorkspaces } from "../../lib/tcserver/workspaces";
 import { normalizeProjectPath } from "../../lib/recents";
 import { workPlaceRow } from "../../lib/workPlaces";
 import { openWorkPlaceAt } from "../../lib/workPlaceAt";
-import { choose, digestOpensPort, openWorkView, stillChosen, workEnterPort, workOpenPort, workViewNow } from "../../lib/workSwitch";
+import { choose, openWorkView, stillChosen, workEnterPort, workOpenPort, workViewNow } from "../../lib/workSwitch";
 import { loadToast } from "../../components/ui/toaster";
 import { workErrorWords } from "../../lib/workErrorWords";
 import { project } from "../../stores/project";
@@ -67,7 +67,16 @@ export const filesDoor = { load: () => import("../files/openFrom") };
 /** Today's id among the pages above the workspaces (work/today/open.ts). */
 const TODAY = "today";
 
-/** What the digest's notice opens: the page Today registered (`digestOpensPort`), else Today itself once its row is on the rail, else null: the digest's own list. */
+/** A page that stands in for Today (a test's); unset, the notice opens Today by its row. */
+let todayPage: (() => void) | null = null;
+export const digestOpensPort = {
+  get: () => todayPage,
+  set(next: (() => void) | null): void {
+    todayPage = next;
+  },
+};
+
+/** What the digest's notice opens: the page registered in `digestOpensPort`, else Today itself once its row is on the rail, else null: the digest's own list. */
 export const digestOpens = (): (() => void) | null => digestOpensPort.get() ?? (workPlaceRow(TODAY) ? () => shell.openWorkPlace(TODAY) : null);
 
 export function DigestHost() {

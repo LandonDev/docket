@@ -1,8 +1,6 @@
 import { Briefcase, CalendarCheck, Sun, type IconComponent } from "../chrome/icons";
 import { workPlacesChunk } from "../surfaces/chunks";
-import { shell } from "../stores/shell";
 import { whenIdle } from "./hoverPrefetch";
-import { digestOpensPort } from "./workSwitch";
 
 /**
  * The pages above the Work workspaces (docs/agents/work-today.md "The place
@@ -28,9 +26,6 @@ export const WORK_PLACE_ROWS: WorkPlaceRow[] = [
   { id: "projects", label: "Projects", order: 15, icon: Briefcase },
   { id: "review", label: "Review", order: 20, icon: CalendarCheck },
 ];
-
-// The day's digest notice opens Today (work/digest reads the port); set here, so it holds before Today's chunk has loaded.
-digestOpensPort.set(() => shell.openWorkPlace("today"));
 
 /** The rows in the rail's order. */
 export const workPlaceRows = (): WorkPlaceRow[] => [...WORK_PLACE_ROWS].sort((a, b) => a.order - b.order);

@@ -26,7 +26,7 @@ read. The phone gets no host method either: it ports these rules to Swift
   that list, src/main/menu.ts), and the key does nothing while Work is off.
   The key is listed in Settings → Shortcuts under Work; that page lists
   keys and changes none.
-- The day's digest notice (`digestOpensPort`, set in lib/workPlaces.ts).
+- The day's digest notice opens it (`digestOpens` in work/digest/DigestHost.tsx, by its row).
 - It does not open by itself. `localStorage["work.today.opensAtDayStart"] =
   "true"` makes it open at the first focus of each day
   (`placeForDayStart`, lib/workPlaces.ts); no switch is drawn for it.

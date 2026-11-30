@@ -44,11 +44,11 @@ vi.mock("../../lib/tcserver/workspaces", async (original) => ({ ...(await origin
 vi.mock("../../stores/project", async (original) => ({ ...(await original<object>()), project: { enterWorkspace: (path: string) => void workspaces.entered.push(path) } }));
 
 import { OPEN_SETTINGS_EVENT } from "../../lib/monaco/debugTab";
-import { choose, digestOpensPort, openWorkView, setWorkOn, workOpenPort, workSwitch, workViewNow } from "../../lib/workSwitch";
+import { choose, openWorkView, setWorkOn, workOpenPort, workSwitch, workViewNow } from "../../lib/workSwitch";
 import { shell, shellStore } from "../../stores/shell";
 import { WORK_PLACE_ROWS } from "../../lib/workPlaces";
 import { useWorkPlaceAt } from "../../lib/workPlaceAt";
-import { DigestHost, digestOpens, filesDoor, resetDismissed } from "./DigestHost";
+import { DigestHost, digestOpens, digestOpensPort, filesDoor, resetDismissed } from "./DigestHost";
 import { loadDigest, resetDigestStore } from "./store";
 import { push, reopen, resetWorld, tell, type World } from "./world.testkit";
 

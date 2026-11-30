@@ -212,7 +212,6 @@ export function useLifeosProjects(workspaceId: string | null | undefined): reado
 
 /** The id of a LifeOS project's card before it holds a thread: no project row exists yet. */
 export const LIFEOS_CARD = "lifeos:";
-export const lifeosCardId = (lifeosProjectId: string): string => `${LIFEOS_CARD}${lifeosProjectId}`;
 
 /** What the column asks of Work's chunk: the project that holds a LifeOS project's threads, made at the first ask. */
 export interface WorkColumnPort {
@@ -314,15 +313,6 @@ export const workEnterPort = {
   },
 };
 
-/** What the day's digest notice opens (work/digest): Today registers its page here; unset, the notice opens the digest's own list. */
-let digestOpens: (() => void) | null = null;
-export const digestOpensPort = {
-  get: () => digestOpens,
-  set(next: (() => void) | null): void {
-    digestOpens = next;
-  },
-};
-
 /**
  * How a chat docked beside a file gets what only App has (App registers it; work/files/dockThread.ts): `draft` answers a
  * new thread's draft in the workspace, seeded as New thread seeds one, with `id` when one is given (the dock's draft
@@ -359,7 +349,8 @@ export const workFilePort = {
   },
 };
 
-const HOME_KEY = "work.home.v1";
+/** Where the Work page's pick of a home is kept (its writer is work/shell/actions.ts `setWorkHome`). */
+export const WORK_HOME_KEY = "work.home.v1";
 
 /**
  * The host new Work things go to (a Work workspace from the + menu, a Work
@@ -371,20 +362,12 @@ export function workHome(environments: readonly Pick<Environment, "id" | "platfo
   const candidates = environments.filter((e) => on.has(e.id));
   let picked: string | null = null;
   try {
-    picked = globalThis.localStorage?.getItem(HOME_KEY) ?? null;
+    picked = globalThis.localStorage?.getItem(WORK_HOME_KEY) ?? null;
   } catch {
     picked = null;
   }
   if (picked && candidates.some((e) => e.id === picked)) return picked;
   return (candidates.find((e) => e.platform === "linux") ?? candidates.find((e) => e.id === primary) ?? candidates[0])?.id ?? null;
-}
-
-export function setWorkHome(environmentId: string): void {
-  try {
-    globalThis.localStorage?.setItem(HOME_KEY, environmentId);
-  } catch {
-    // private mode / quota
-  }
 }
 
 /**

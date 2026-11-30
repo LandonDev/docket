@@ -231,8 +231,7 @@ is in the first paint (`scripts/entryGraph.test.ts`, `check:bundle`).
 | `DigestSheet.tsx` | the list (`DigestList`) in a 480px `Sheet`; until every host has answered, its own sections drawn from a sample day (`Region`; docs/agents/loading-bones.md), so each bone stands where its words land; a clash's detail names its jobs by their workspaces (`tellDetail` in notice.ts, which also words the toast: a host that wrote the sector's word, "Purdue", reads "Purdue Esports", notices already saved included); the foot (`footOf`), on the titles' edge, names a host whose read failed: in the link's one wording while its link is down ("The box is offline", and Retry asks the link to try, `retryLink`, before it reads again), else "The Mac did not answer" with a Retry that reads again; an empty list with a host silent says "The digest did not load" only when no host answered, else the answering host's "Nothing since …" over the silent one (`DigestView.answered`) |
 | `SettingsSection.tsx` | Settings → Digest |
 
-- The digest's toast opens `digestOpensPort.get()` when one is registered
-  (Today), the one unseen day is today (`onlyToday`: Today shows that
+- The digest's toast opens Today (`digestOpens`) when the one unseen day is today (`onlyToday`: Today shows that
   day alone) and Today has a row for every thing it counts (`todayShowsAll`
   in today.ts: the also rows, held items and failed sends, waiting mail,
   chat, one review (Today draws the newest alone), and a meeting or a clash
@@ -532,7 +531,7 @@ module. Prep hands a read: the two sources above.
 The day's notice opens Today once Today is there and has a row for every
 thing the notice counts (`todayShowsAll`, above), else the digest's own
 list (`digestOpens` in DigestHost.tsx): the page registered in
-`digestOpensPort` (src/renderer/src/lib/workSwitch.ts), else Today itself
+`digestOpensPort` (a test's stand-in, in DigestHost.tsx itself), else Today itself
 once its row is on the rail (`workPlaceRow('today')`), else the sheet.
 Today reads each pillar itself and does not draw `work.digest.list`. What
 no section of Today reads, the digest adds through Today's own seam:

@@ -4,7 +4,7 @@ import { shell, shellStore } from "../stores/shell";
 import { placeForDayStart } from "../work/places/registry";
 import { shortcutFor } from "./settings";
 import { WORK_PLACE_ROWS, workPlaceLabel, workPlaceRow } from "./workPlaces";
-import { digestOpensPort } from "./workSwitch";
+import { digestOpens } from "../work/digest/DigestHost";
 
 const at = (day: number, hour = 9) => new Date(2026, 10, day, hour).getTime();
 
@@ -20,7 +20,7 @@ describe("the pages above the Work workspaces, as the first paint lists them", (
   });
 
   it("the digest's notice opens Today", () => {
-    digestOpensPort.get()?.();
+    digestOpens()?.();
     expect(shellStore.getState().workPlace).toBe("today");
   });
 

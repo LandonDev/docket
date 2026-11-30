@@ -6,7 +6,7 @@ import { linkMay } from "../../lib/linkMay";
 import type { Environment } from "../../lib/connection/types";
 import type { WorkspaceMeta } from "../../lib/tcserver/types";
 import { workspaceStore } from "../../lib/tcserver/workspaces";
-import { setWorkHome, workHome as homeOf } from "../../lib/workSwitch";
+import { WORK_HOME_KEY, workHome as homeOf } from "../../lib/workSwitch";
 
 /**
  * What Work's chrome asks of a host (docs/agents/work.md, work-scope.md,
@@ -26,7 +26,15 @@ export const sectorName = (sector: string, names?: ReadonlyMap<string, string>):
 export function workHome(environments: readonly Environment[] = registry.environments()): string | null {
   return homeOf(environments, registry.primaryEnvironmentId);
 }
-export { setWorkHome };
+
+/** The Work page's pick of where new Work things go, read back by `workHome`. */
+export function setWorkHome(environmentId: string): void {
+  try {
+    globalThis.localStorage?.setItem(WORK_HOME_KEY, environmentId);
+  } catch {
+    // private mode / quota
+  }
+}
 
 /**
  * A Work workspace on `environmentId`, named for its sector unless named; the host makes its folder. It starts with

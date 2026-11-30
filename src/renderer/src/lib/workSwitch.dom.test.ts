@@ -2,7 +2,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ServerPush } from "./tcserver/types";
 import type { Link } from "./connection/link";
-import { openWorkView, setLifeosProjects, setWorkHome, setWorkOn, workHome, workSwitch } from "./workSwitch";
+import { openWorkView, setLifeosProjects, setWorkOn, workHome, workSwitch } from "./workSwitch";
+import { setWorkHome } from "../work/shell/actions";
 
 /** A host's link: answers `work.get` with `enabled`, and hands its push and open listeners to the test. */
 function fakeLink(environmentId: string, enabled: boolean | "refuse") {
