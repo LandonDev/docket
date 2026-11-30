@@ -266,8 +266,7 @@ Read the file a task touches before changing that subject.
   [docs/agents/background-work-and-watching.md](docs/agents/background-work-and-watching.md)
 - **Review before merge** — the `merge_branch` reviewer and gate. The box keeps global Reviews. [docs/agents/review-before-merge.md](docs/agents/review-before-merge.md)
 - **The desktop transcript** — a viewport window (AgentTranscript.tsx,
-  lib/transcriptWindow.ts), scroll restores that leave the thumb alone,
-  markdown in a worker and settled Shiki output in the shared 48 MiB render cache.
+  lib/transcriptWindow.ts), the streaming reveal, markdown in a worker.
   [docs/agents/desktop-transcript.md](docs/agents/desktop-transcript.md)
 - **The interactive lane** — `session.focus`, request lanes and the push
   coalescer (src/main/server/lane.ts, focus.ts).
