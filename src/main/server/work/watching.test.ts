@@ -189,3 +189,34 @@ describe('the watch queue', () => {
     expect(s.heard.some((p) => p.effect === 'write' && p.where?.block === 38)).toBe(true)
   })
 })
+
+describe('a ref gaining its item', () => {
+  it('keeps its send clock across the seating, so one gap still holds one push of that file and author', () => {
+    const s = socket()
+    hub.set(s, local, 'root', true)
+    keeper.touch('a', { kind: 'sheet', source: open, effect: 'write' })
+    pane.push({ id: 'i-open', kind: 'sheet', source: open } as CanvasItem)
+    keeper.touch('a', { kind: 'sheet', source: open, effect: 'write' }, { block: 2 })
+    expect(s.heard.map((p) => p.item ?? null)).toEqual([null])
+    now += TOUCH_GAP_MS
+    vi.advanceTimersByTime(TOUCH_GAP_MS)
+    expect(s.heard.map((p) => p.item ?? null)).toEqual([null, 'i-open'])
+  })
+
+  it('carries a write still waiting under the ref to the item, with the item named', () => {
+    const s = socket()
+    hub.set(s, local, 'root', true)
+    keeper.touch('a', { kind: 'sheet', source: open, effect: 'write' })
+    keeper.touch('a', { kind: 'sheet', source: open, effect: 'write' }, { block: 7 })
+    pane.push({ id: 'i-open', kind: 'sheet', source: open } as CanvasItem)
+    keeper.touch('a', { kind: 'sheet', source: open, effect: 'read' })
+    now += TOUCH_GAP_MS
+    vi.advanceTimersByTime(TOUCH_GAP_MS * 3)
+    now += TOUCH_GAP_MS * 3
+    vi.advanceTimersByTime(TOUCH_GAP_MS * 3)
+    expect(s.heard.slice(1).map((p) => [p.effect, p.item ?? null, p.where?.block ?? null])).toEqual([
+      ['write', 'i-open', 7],
+      ['read', 'i-open', null]
+    ])
+  })
+})

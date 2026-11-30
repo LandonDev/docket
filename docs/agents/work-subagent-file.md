@@ -87,7 +87,7 @@ tool gave, the file's name, or the kind's word), each cut by the caller's fence.
 fence does not admit (a remote key and a path its roots do not reach; each touch is fenced by its own source, kept or
 not), at most four a second for each item and agent (`TOUCH_GAP_MS`): under that one clock the latest write waits
 apart from the latest other touch, so a read, an open or a suggestion never takes a write's place, and the last is
-always sent; and `seq` rising per pane from the host's clock, so a host that restarted never sends one below what a window holds. A watch ends with its socket, on
+always sent, and a ref that gains its item keeps its clock and what waited under it; and `seq` rising per pane from the host's clock, so a host that restarted never sends one below what a window holds. A watch ends with its socket, on
 `on: false`, and when Work turns off; a reconnect asks again. It is never relayed (`WORK_CORE_RELAY`): the pushes go to
 the socket that asked, on the pane's own host.
 
