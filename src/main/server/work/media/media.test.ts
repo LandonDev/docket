@@ -183,10 +183,10 @@ describe.skipIf(!TOOLS)('the media pillar on a real ffmpeg', () => {
     }
     throw new Error('the item did not settle')
   }
-  const toolCtx = (): ToolCtx => ({ ...work.ctx, scope: work.ctx.scopeOf('t1')!, sessionId: 't1', signal: new AbortController().signal })
-  const tool = async (name: string, args: unknown) => {
+  const toolCtx = (touch?: ToolCtx['touch']): ToolCtx => ({ ...work.ctx, scope: work.ctx.scopeOf('t1')!, sessionId: 't1', signal: new AbortController().signal, touch })
+  const tool = async (name: string, args: unknown, touch?: ToolCtx['touch']) => {
     const { mediaTools } = await import('./tools')
-    return mediaTools.find((t) => t.name === name)!.run(args, toolCtx())
+    return mediaTools.find((t) => t.name === name)!.run(args, toolCtx(touch))
   }
 
   beforeAll(async () => {
@@ -290,6 +290,27 @@ describe.skipIf(!TOOLS)('the media pillar on a real ffmpeg', () => {
     expect(now.notes.find((n) => n.id === waiting[0].id)).toMatchObject({ state: 'kept', by: 'owner' })
     now = await call<MediaView>('work.media.decide', { itemId, which: 'all', accept: false })
     expect(now.notes.some((n) => n.state === 'suggested')).toBe(false)
+  }, 60_000)
+
+  it("says what a subagent's call did to the item, and nothing for a refused one (work/working.ts)", async () => {
+    const itemId = await open(join(dir, 'attachments', 'clips', 'a.mp4'), 'A')
+    await settled(itemId)
+    const seen: Array<[string | undefined, string]> = []
+    const touch: ToolCtx['touch'] = (t) => void seen.push([t.item, t.effect])
+    expect((await tool('media_info', { item: itemId }, touch)).isError).toBeFalsy()
+    expect((await tool('media_frames', { item: itemId, at: [0] }, touch)).isError).toBeFalsy()
+    await call('work.media.mode', { itemId, mode: 'suggests' })
+    expect((await tool('media_note', { item: itemId, at: 0, text: 'Soft focus' }, touch)).isError).toBeFalsy()
+    expect(seen).toEqual([
+      [itemId, 'read'],
+      [itemId, 'read'],
+      [itemId, 'suggest']
+    ])
+    seen.length = 0
+    expect((await tool('media_note', { item: itemId, text: 'No moment' }, touch)).isError).toBe(true)
+    expect((await tool('media_version', { item: itemId, file: '/no/such/file.mp4' }, touch)).isError).toBe(true)
+    expect((await tool('media_info', { item: 'nope' }, touch)).isError).toBe(true)
+    expect(seen).toEqual([])
   }, 60_000)
 
   it('shows the agent a frame and its facts', async () => {

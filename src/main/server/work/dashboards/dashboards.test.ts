@@ -60,14 +60,14 @@ let db: ReturnType<typeof openDb>
 let work: ReturnType<typeof startWork>
 const pushes: WorkPush[] = []
 const sessions = new Map<string, SessionMeta>()
-const registry = { get: (id: string) => sessions.get(id) ?? null, onRemoved: () => () => {}, onWorkspaceDeleted: () => () => {} } as unknown as SessionRegistry
+const registry = { get: (id: string) => sessions.get(id) ?? null, onRemoved: () => () => {}, onWorkspaceDeleted: () => () => {}, refreshOwnMeta: () => {} } as unknown as SessionRegistry
 
 const call = async <T = unknown,>(method: string, params: unknown, principal: Parameters<typeof work.handle>[1] = LOCAL_PRINCIPAL): Promise<T> => {
   const out = await work.handle(ClientRequestSchema.parse({ id: '1', method, params } as ClientRequest), principal)
   return (out.handled ? out.result : undefined) as T
 }
-const tool = async (name: string, args: unknown): Promise<{ text: string; isError?: boolean; item?: string }> => {
-  const r = (await work.tools.call({ id: 't1', scope: 'work' }, name, args, new AbortController().signal)) as { content: Array<{ text?: string }>; isError?: boolean; structuredContent?: { item?: string } }
+const tool = async (name: string, args: unknown, sessionId = 't1'): Promise<{ text: string; isError?: boolean; item?: string }> => {
+  const r = (await work.tools.call({ id: sessionId, scope: 'work' }, name, args, new AbortController().signal)) as { content: Array<{ text?: string }>; isError?: boolean; structuredContent?: { item?: string } }
   return { text: r.content.map((c) => c.text ?? '').join(''), isError: r.isError, item: r.structuredContent?.item }
 }
 const sheetOp = (op: string, body: Record<string, unknown>): Promise<unknown> => INTERNAL_ROUTES.find((x) => x.path === `/internal/sheet/${op}`)!.run(body, rc.ctx as RouteCtx)
@@ -242,5 +242,32 @@ describe('what a dashboard makes of cells', () => {
       rows: [['Rivera', '1,850']],
       numeric: [false, true]
     })
+  })
+})
+
+describe("what a subagent's dashboard call says it did (work/working.ts)", () => {
+  const said = () => (registry as unknown as { workingOf: (m: SessionMeta) => { things: { item?: string; effect: string }[] } | null }).workingOf(sessions.get('k1')!)?.things.map((t) => [t.item ?? null, t.effect]) ?? []
+  beforeEach(() => void sessions.set('k1', { id: 'k1', parentId: 't1', provider: 'claude', workspaceId: 'w1', scope: 'work' } as SessionMeta))
+
+  it("reads its root's dashboard", async () => {
+    const item = await board()
+    expect((await tool('dashboard_read', { item }, 'k1')).isError).toBeFalsy()
+    expect(said()).toEqual([[item, 'read']])
+  })
+
+  it('makes a dashboard as a write, reads it, and proposes a block as a suggestion', async () => {
+    const made = await tool('dashboard_create', { title: 'Receivables' }, 'k1')
+    expect(said()).toEqual([[made.item, 'write']])
+    // a read never undoes a change it follows (shared/work/working.ts `touched`)
+    expect((await tool('dashboard_read', { item: made.item }, 'k1')).isError).toBeFalsy()
+    expect(said()).toEqual([[made.item, 'write']])
+    expect((await tool('dashboard_add', { item: made.item, block: { kind: 'heading', text: 'Quarter' } }, 'k1')).isError).toBeFalsy()
+    expect(said()).toEqual([[made.item, 'suggest']])
+  })
+
+  it('says nothing for a refused call', async () => {
+    expect((await tool('dashboard_read', { item: 'nope' }, 'k1')).isError).toBe(true)
+    expect((await tool('dashboard_refresh', { item: 'nope' }, 'k1')).isError).toBe(true)
+    expect(said()).toEqual([])
   })
 })

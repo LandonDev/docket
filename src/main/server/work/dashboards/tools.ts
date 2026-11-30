@@ -5,6 +5,7 @@ import { DASH_AGGS, DASH_BLOCKS_MAX, DASH_FORMATS, type DashFigure, type DashShe
 import { agentPrincipal, workText, type CanvasItem, type WorkToolResult } from '@shared/work'
 import { errorText } from '@shared/work/ids'
 import type { Caller, ToolCtx, WorkTool } from '../modules'
+import { itemTouch } from '../working'
 import { admitForms, announce, DashError, dashItem, dashRow, DashStore, refresh, sheetInfo, type DashRow, type StoredBlock } from './dash'
 import { dayOf, hisZone, timeIn } from '../clock'
 
@@ -124,6 +125,7 @@ export const dashboardsTools: WorkTool[] = [
         const title = (args as { title: string }).title
         const it = ctx.canvas.open(ctx.canvas.paneOf(ctx.sessionId), 'dashboard', { at: 'thread' }, title)
         new DashStore(ctx.db).create(it.id, it.sessionId, title)
+        ctx.touch?.(itemTouch(it, 'write'))
         return { ...workText(`Made ${title} (dashboard ${it.id}).`), structuredContent: { item: it.id } }
       } catch (err) {
         return fail(errorText(err))
@@ -141,6 +143,7 @@ export const dashboardsTools: WorkTool[] = [
         const row = dashRow(ctx, it)
         // its Microsoft form figures, cached or not, only as this thread may read them now
         await admitForms(ctx, threadOf(ctx), it, row.blocks)
+        ctx.touch?.(itemTouch(it, 'read'))
         return workText(outline(row, hisZone(ctx)))
       } catch (err) {
         return fail(errorText(err))
@@ -165,6 +168,8 @@ export const dashboardsTools: WorkTool[] = [
         const blocks = [...row.blocks.slice(0, at || row.blocks.length), block, ...row.blocks.slice(at || row.blocks.length)]
         const next = await refresh(ctx, it, blocks, 'list', threadOf(ctx))
         await announce(ctx, next, threadOf(ctx))
+        // the block is kept for his Accept even when the page's read then failed
+        ctx.touch?.(itemTouch(it, 'suggest'))
         if (next.failed) return fail(`The block was added, but the page could not be read: ${next.failed}`)
         return workText(`Suggested in the dashboard: 1 block. Tell the owner it waits there for him to accept.\n\n${outline(next, hisZone(ctx))}`)
       } catch (err) {
@@ -189,6 +194,7 @@ export const dashboardsTools: WorkTool[] = [
         )
         const next = await refresh(ctx, it, blocks, 'row', threadOf(ctx))
         await announce(ctx, next, threadOf(ctx))
+        if (!next.failed) ctx.touch?.(itemTouch(it, 'write'))
         return next.failed ? fail(`The page could not be read: ${next.failed}`) : workText(outline(next, hisZone(ctx)))
       } catch (err) {
         return fail(errorText(err))

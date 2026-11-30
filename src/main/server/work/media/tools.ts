@@ -17,6 +17,8 @@ import {
 } from '@shared/contract-work-media'
 import { workText, type WorkToolResult } from '@shared/work'
 import type { ToolCtx, WorkTool } from '../modules'
+import type { WorkingEffect } from '@shared/work/working'
+import { itemTouch } from '../working'
 import { agentWrite, keptId, liveOf, mediaItem, preparerOf, viewOf } from './view'
 
 /**
@@ -38,6 +40,9 @@ function ownItem(ctx: ToolCtx, id: string): string {
   if (item.sessionId !== ctx.canvas.paneOf(ctx.sessionId)) throw new Error(`this thread has no media item ${id}`)
   return item.id
 }
+
+/** What a subagent's call did to the item, said once it happened (work/working.ts). */
+const report = (ctx: ToolCtx, id: string, effect: WorkingEffect): void => ctx.touch?.(itemTouch(mediaItem(ctx, id), effect))
 
 /** The version a call means: the one named, else the newest. */
 function versionOf(view: MediaView, n?: number): MediaVersion {
@@ -125,7 +130,9 @@ export const mediaTools: WorkTool[] = [
         const id = ownItem(ctx, (args as { item: string }).item)
         const p = await preparerOf(ctx)
         for (const v of liveOf(ctx).store.versions(keptId(ctx, id))) await p.ready(v, ctx.signal).catch((err: unknown) => (ctx.signal.aborted ? Promise.reject(err) : undefined))
-        return workText(await infoText(ctx, id))
+        const text = await infoText(ctx, id)
+        report(ctx, id, 'read')
+        return workText(text)
       } catch (err) {
         return fail(message(err))
       }
@@ -140,9 +147,11 @@ export const mediaTools: WorkTool[] = [
     run: async (args, ctx) => {
       const a = args as { item: string; version?: number; at?: Array<string | number>; count?: number }
       try {
-        const { p, row: vrow, v, table } = await readVersion(ctx, ownItem(ctx, a.item), a.version)
+        const id = ownItem(ctx, a.item)
+        const { p, row: vrow, v, table } = await readVersion(ctx, id, a.version)
         if (!table) {
           const data = await p.still(vrow, null, ctx.signal)
+          report(ctx, id, 'read')
           return { content: [{ type: 'text', text: `v${v.n} ${v.name}` }, { type: 'image', data: data.toString('base64'), mimeType: 'image/jpeg' }] }
         }
         const total = frameCount(table)
@@ -152,6 +161,7 @@ export const mediaTools: WorkTool[] = [
           const data = await p.still(vrow, f, ctx.signal)
           content.push({ type: 'text', text: `v${v.n} ${momentOf(v, f, table)}` }, { type: 'image', data: data.toString('base64'), mimeType: 'image/jpeg' })
         }
+        report(ctx, id, 'read')
         return { content }
       } catch (err) {
         return fail(message(err))
@@ -174,6 +184,7 @@ export const mediaTools: WorkTool[] = [
         const end = table && a.until !== undefined ? frameOf(table, a.until, v.probe?.timecode, v.probe?.rate) : undefined
         const anchor = { versionId: v.id, ...(frame !== undefined ? { frame } : {}), ...(frame !== undefined && end !== undefined && end > frame ? { durationFrames: end - frame + 1 } : {}), ...(a.region ? { region: a.region } : {}) }
         const { notes, suggested } = agentWrite(ctx, id, ctx.sessionId, [{ anchor, body: a.text }], 'Added a note')
+        report(ctx, id, suggested ? 'suggest' : 'write')
         return workText(suggested ? `Suggested on the item: note ${notes[0].id} at v${v.n} ${momentOf(v, frame, table)}. Tell the owner it waits there for him to accept; nothing went to Frame.io.` : `Added: note ${notes[0].id} at v${v.n} ${momentOf(v, frame, table)}.`)
       } catch (err) {
         return fail(message(err))
@@ -193,6 +204,7 @@ export const mediaTools: WorkTool[] = [
         if (!table) throw new Error('chapters are for a video')
         const notes = a.chapters.map((c) => ({ kind: 'chapter' as const, anchor: { versionId: v.id, frame: frameOf(table, c.at, v.probe?.timecode, v.probe?.rate) }, body: c.title }))
         const { suggested } = agentWrite(ctx, id, ctx.sessionId, notes, `Added ${notes.length} chapter${notes.length === 1 ? '' : 's'}`)
+        report(ctx, id, suggested ? 'suggest' : 'write')
         return workText(`${suggested ? 'Waiting for the person' : 'Added'}: ${notes.length} chapter${notes.length === 1 ? '' : 's'} on v${v.n}, ${Math.round(tableFps(table))} fps.`)
       } catch (err) {
         return fail(message(err))
@@ -211,6 +223,7 @@ export const mediaTools: WorkTool[] = [
         if (!isAbsolute(a.file) || !existsSync(a.file)) throw new Error(`there is no file at ${a.file}`)
         const v = liveOf(ctx).store.addVersion(keptId(ctx, id), { source: { at: 'file', host: ctx.host, path: a.file }, name: basename(a.file), by: `agent:${ctx.host}:${ctx.sessionId}` })
         ;(await preparerOf(ctx)).view(v)
+        report(ctx, id, 'write')
         return workText(`Added v${v.n} ${v.name}.`)
       } catch (err) {
         return fail(message(err))
