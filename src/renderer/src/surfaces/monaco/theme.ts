@@ -250,9 +250,10 @@ export function monacoReady(): Promise<void> {
     applyEditorTheme();
     // The bundled face may land after the first editor measured itself.
     void document.fonts.load("12px 'JetBrains Mono'").then(() => monaco.editor.remeasureFonts());
-    // Workbench colours come from the app tokens: recompute on a scheme
-    // flip and when the tint sliders rewrite the root's inline style.
-    window.addEventListener(SCHEME_CHANGE_EVENT, recomputeEditorTheme);
+    // Both themes are read here and again when the tint sliders rewrite the
+    // root's inline style: a scheme flip only names the other one, so it reads
+    // no style (reading both toggles the root's class, two restyles of the window).
+    window.addEventListener(SCHEME_CHANGE_EVENT, applyEditorTheme);
     let tintTimer: number | null = null;
     new MutationObserver(() => {
       if (tintTimer !== null) window.clearTimeout(tintTimer);

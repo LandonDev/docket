@@ -45,11 +45,36 @@ A window wears the theme of the place selected in its rail.
 
 Where the theme differs, `changeScheme` runs the class change inside
 `document.startViewTransition`: the window's picture cross-fades into the new
-theme, opacity only, over `--dur-fast` on `--ease-out`. `html.theme-switching`
-is on for as long as it runs: it turns every element's own transition off (a
-colour animating alone smears) and scopes the view-transition rules in
-index.css, so no other view transition takes this timing. The dissolve is a
-picture over the page and takes no input.
+theme, opacity only, over `--dur-dissolve` (`--dur-slow`, 240 ms) on
+`--ease-dissolve` (`ease`: a colour change, not an entrance, so its middle sits
+a third of the way in; `--ease-out` is nine tenths done by its third frame and
+read as a cut). `html.place-dissolve` is on while it runs and scopes the three
+view-transition rules in index.css: the group is timed with the two pictures,
+so `finished` comes when the fade he sees ends (the group kept the browser's
+250 ms under a 120 ms fade before). No other view transition takes this timing.
+The dissolve is a picture over the page and takes no input.
+
+No colour animates on its own (it smears). In place of the old rule on the root
+(`html.theme-switching * { transition: none !important }`, which restyled every
+element as it went on and again as it came off, and held every transition off
+for the whole dissolve), the flip, one style read and `settleColours()` run
+together: it finishes every running `CSSTransition` on a colour property (each
+`*-color`, the shadows, `fill`, `stroke`, the custom properties) and leaves
+opacity, transform and size transitions running. It runs again on each frame
+of the dissolve, for a colour an effect moves a frame late. It never reads a
+transition's `playState`: on a CSS transition that read flushes style, a whole
+restyle a transition (2 s for 2,000 transitions, measured). Proof in real
+Chromium, 300 rows and a shadow root, a late effect, a parked block shown after
+the flip and an unrelated opacity reveal: every colour at its new value at 25,
+50 and 75% of a slowed dissolve, as under the old rule, the reveal still
+running, 2,101 transitions finished in 9 to 10 ms
+(`.temp-code/plans/nav/kit/proofs/settle-colours-cases.ts`).
+
+Editors and terminals read no style on a flip. Monaco reads both palettes
+when it loads and when a tint rewrites the root's inline style; a flip only
+names the other theme (`applyEditorTheme`). A terminal's scheme is kept per
+theme while the root's inline style is the one it was read under
+(`terminalScheme`), so a flip back reads nothing.
 
 The class is set at once, with no dissolve: under reduced motion, in a hidden
 window, where the window has no view transitions, at launch, and if the page

@@ -80,10 +80,26 @@ export function terminalTheme(light: boolean) {
   };
 }
 
+type TerminalScheme = { theme: ReturnType<typeof terminalTheme>; minimumContrastRatio: number };
+/** Each theme's scheme once read, while the root's inline style (the tints) is the one it was read under. */
+const schemes = new Map<boolean, TerminalScheme>();
+let schemesTint: string | null = null;
+
 /** What a terminal takes from the scheme, at birth and on every change: its
- *  colours, and the floor a program's own colours are held to. */
-export function terminalScheme(light = isLightScheme()) {
-  return { theme: terminalTheme(light), minimumContrastRatio: MINIMUM_CONTRAST[light ? "light" : "dark"] };
+ *  colours, and the floor a program's own colours are held to. Kept per theme,
+ *  so a flip back reads no style (each colour is a forced style read). */
+export function terminalScheme(light = isLightScheme()): TerminalScheme {
+  const tint = document.documentElement.getAttribute("style");
+  if (tint !== schemesTint) {
+    schemes.clear();
+    schemesTint = tint;
+  }
+  let scheme = schemes.get(light);
+  if (!scheme) {
+    scheme = { theme: terminalTheme(light), minimumContrastRatio: MINIMUM_CONTRAST[light ? "light" : "dark"] };
+    schemes.set(light, scheme);
+  }
+  return scheme;
 }
 
 export function monoFont(): string {

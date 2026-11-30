@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initialProjectState, project, projectStore } from "../stores/project";
 import { shell } from "../stores/shell";
 import { saveThemePreference, SCHEME_CHANGE_EVENT } from "./appearance";
-import { applyPlaceScheme, changeScheme, currentPlaceKind, initPlaceScheme, placeKind } from "./placeScheme";
+import { applyPlaceScheme, changeScheme, currentPlaceKind, initPlaceScheme, placeKind, settleColours } from "./placeScheme";
 import type { WorkspaceCatalog, WorkspaceMeta } from "./tcserver/types";
 import { WORK_CHATS, workspaceStore } from "./tcserver/workspaces";
 
@@ -90,7 +90,7 @@ describe("placeKind", () => {
 });
 
 describe("changeScheme", () => {
-  it("changes the class inside a view transition, with element transitions off until it has finished", async () => {
+  it("changes the class inside a view transition, marked as a dissolve until it has finished", async () => {
     const { start, made } = stubTransitions();
     const heard = vi.fn();
     window.addEventListener(SCHEME_CHANGE_EVENT, heard);
@@ -99,17 +99,17 @@ describe("changeScheme", () => {
     // The old picture is taken first: nothing has changed yet, and nothing has been told.
     expect(light()).toBe(false);
     expect(heard).not.toHaveBeenCalled();
-    expect(root.classList.contains("theme-switching")).toBe(true);
+    expect(root.classList.contains("place-dissolve")).toBe(true);
     made[0].run();
     expect(light()).toBe(true);
     // Editors and frames hear it inside the change, so the new picture has them re-themed.
     expect(heard).toHaveBeenCalledTimes(1);
     expect((heard.mock.calls[0][0] as CustomEvent).detail).toBe("light");
-    expect(root.classList.contains("theme-switching")).toBe(true);
+    expect(root.classList.contains("place-dissolve")).toBe(true);
     made[0].finish();
     await Promise.resolve();
     await Promise.resolve();
-    expect(root.classList.contains("theme-switching")).toBe(false);
+    expect(root.classList.contains("place-dissolve")).toBe(false);
     // Once, however many times the browser or the settle runs the change.
     expect(heard).toHaveBeenCalledTimes(1);
     window.removeEventListener(SCHEME_CHANGE_EVENT, heard);
@@ -119,7 +119,7 @@ describe("changeScheme", () => {
     const { start } = stubTransitions();
     changeScheme("dark");
     expect(start).not.toHaveBeenCalled();
-    expect(root.classList.contains("theme-switching")).toBe(false);
+    expect(root.classList.contains("place-dissolve")).toBe(false);
   });
 
   it("skips a dissolve still running when a second change comes, and ends on the second", async () => {
@@ -135,11 +135,11 @@ describe("changeScheme", () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(light()).toBe(false);
-    expect(root.classList.contains("theme-switching")).toBe(true);
+    expect(root.classList.contains("place-dissolve")).toBe(true);
     made[1].finish();
     await Promise.resolve();
     await Promise.resolve();
-    expect(root.classList.contains("theme-switching")).toBe(false);
+    expect(root.classList.contains("place-dissolve")).toBe(false);
   });
 
   it("ends on the newest change when it comes before the first has set its class, by either road", async () => {
@@ -156,7 +156,7 @@ describe("changeScheme", () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(light()).toBe(false);
-    expect(root.classList.contains("theme-switching")).toBe(false);
+    expect(root.classList.contains("place-dissolve")).toBe(false);
     // The same with the second change made at once (a window that went hidden meanwhile).
     changeScheme("light");
     const pending = made[made.length - 1];
@@ -166,14 +166,14 @@ describe("changeScheme", () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(light()).toBe(false);
-    expect(root.classList.contains("theme-switching")).toBe(false);
+    expect(root.classList.contains("place-dissolve")).toBe(false);
   });
 
   it("leaves the right class when the page refuses the transition", () => {
     Object.defineProperty(document, "startViewTransition", { value: () => { throw new Error("refused"); }, configurable: true });
     changeScheme("light");
     expect(light()).toBe(true);
-    expect(root.classList.contains("theme-switching")).toBe(false);
+    expect(root.classList.contains("place-dissolve")).toBe(false);
   });
 
   it("leaves the right class when a transition ends without ever running its change", async () => {
@@ -185,7 +185,7 @@ describe("changeScheme", () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(light()).toBe(true);
-    expect(root.classList.contains("theme-switching")).toBe(false);
+    expect(root.classList.contains("place-dissolve")).toBe(false);
   });
 
   it("sets the class at once without view transitions, in a hidden window, under reduced motion, and when told to", () => {
@@ -372,18 +372,68 @@ describe("a window wears the theme of its place", () => {
 describe("the dissolve", () => {
   const css = readFileSync(join(__dirname, "../index.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 
-  it("is one cross-fade of the window's picture over the fast duration, on the tokens", () => {
-    const rule = /html\.theme-switching::view-transition-old\(root\),\s*html\.theme-switching::view-transition-new\(root\) \{([^}]*)\}/.exec(css);
-    expect(rule?.[1].replace(/\s+/g, " ").trim()).toBe("animation-duration: var(--dur-fast); animation-timing-function: var(--ease-out);");
+  it("is one cross-fade of the window's picture, the group timed with it, on the dissolve's tokens", () => {
+    const rule = /html\.place-dissolve::view-transition-group\(root\),\s*html\.place-dissolve::view-transition-old\(root\),\s*html\.place-dissolve::view-transition-new\(root\) \{([^}]*)\}/.exec(css);
+    expect(rule?.[1].replace(/\s+/g, " ").trim()).toBe("animation-duration: var(--dur-dissolve); animation-timing-function: var(--ease-dissolve);");
+    expect(css).toMatch(/--dur-dissolve: var\(--dur-slow\);/);
+    expect(css).toMatch(/--ease-dissolve: ease;/);
   });
 
-  it("takes no input, and holds every element's own transition off while the theme turns", () => {
-    expect(css).toMatch(/html\.theme-switching::view-transition \{\s*pointer-events: none;\s*\}/);
-    expect(css).toMatch(/html\.theme-switching \*,\s*html\.theme-switching \*::before,\s*html\.theme-switching \*::after \{\s*transition: none !important;\s*\}/);
+  it("takes no input, and holds no element's transition off by a rule", () => {
+    expect(css).toMatch(/html\.place-dissolve::view-transition \{\s*pointer-events: none;\s*\}/);
+    expect(css).not.toMatch(/transition: none !important/);
   });
 
   it("belongs to a theme change alone: no other view transition takes its timing", () => {
-    expect(css.match(/::view-transition/g)).toHaveLength(3);
-    expect(css).not.toMatch(/(?<!theme-switching)::view-transition/);
+    expect(css.match(/::view-transition/g)).toHaveLength(4);
+    expect(css).not.toMatch(/(?<!place-dissolve)::view-transition/);
+  });
+});
+
+describe("settleColours", () => {
+  type Fake = { transitionProperty?: string; playState: string; finish: () => void };
+  const fake = (transitionProperty: string | undefined, playState = "running"): Fake => ({ transitionProperty, playState, finish: vi.fn() });
+  const stubAnimations = (list: Fake[]): void => {
+    Object.defineProperty(document, "getAnimations", { value: () => list, configurable: true });
+  };
+  afterEach(() => Reflect.deleteProperty(document, "getAnimations"));
+
+  it("finishes every colour transition, the custom properties included", () => {
+    const colours = ["color", "background-color", "border-top-color", "outline-color", "caret-color", "text-decoration-color", "fill", "stroke", "box-shadow", "text-shadow", "--background"].map((p) => fake(p));
+    stubAnimations(colours);
+    expect(settleColours()).toBe(colours.length);
+    for (const each of colours) expect(each.finish).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves opacity, transform and size transitions and keyframe animations alone, and reads no play state (it flushes style)", () => {
+    const others = [fake("opacity"), fake("transform"), fake("height"), fake("grid-template-rows"), fake(undefined)];
+    for (const each of others) Object.defineProperty(each, "playState", { get: () => { throw new Error("read"); } });
+    stubAnimations(others);
+    expect(settleColours()).toBe(0);
+    for (const each of others) expect(each.finish).not.toHaveBeenCalled();
+  });
+
+  it("runs with the flip, inside the dissolve's change, and on each frame while it runs", async () => {
+    const { made } = stubTransitions();
+    const late = fake("background-color");
+    const reveal = fake("opacity");
+    stubAnimations([late, reveal]);
+    changeScheme("light");
+    // The frame loop has run before the change (the stubbed frame is at once): the flip settles too.
+    made[0].run();
+    expect(late.finish).toHaveBeenCalled();
+    expect(reveal.finish).not.toHaveBeenCalled();
+    made[0].finish();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  it("settles a plain flip too", () => {
+    Reflect.deleteProperty(document, "startViewTransition");
+    const colour = fake("color");
+    stubAnimations([colour]);
+    changeScheme("light");
+    expect(light()).toBe(true);
+    expect(colour.finish).toHaveBeenCalled();
   });
 });

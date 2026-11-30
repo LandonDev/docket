@@ -76,6 +76,28 @@ describe('the terminal chrome reads the tokens', () => {
     }
   })
 
+  it('reads each theme once: a flip back reads no style, and a tint change reads again', () => {
+    document.documentElement.setAttribute('style', '--tint: 1')
+    computeTokens('light')
+    const first = terminalScheme(true)
+    terminalScheme(false)
+    const reads = vi.mocked(window.getComputedStyle)
+    reads.mockClear()
+    expect(terminalScheme(true)).toBe(first)
+    terminalScheme(false)
+    expect(reads).not.toHaveBeenCalled()
+    document.documentElement.setAttribute('style', '--tint: 2')
+    expect(terminalScheme(true)).not.toBe(first)
+    expect(reads).toHaveBeenCalled()
+    document.documentElement.removeAttribute('style')
+  })
+
+  it('leaves Monaco to name the other theme on a flip, reading both palettes only at load and on a tint change', () => {
+    const source = readFileSync(join(__dirname, 'monaco/theme.ts'), 'utf8')
+    expect(source).toContain('window.addEventListener(SCHEME_CHANGE_EVENT, applyEditorTheme)')
+    expect(source).not.toMatch(/SCHEME_CHANGE_EVENT, recomputeEditorTheme/)
+  })
+
   it('turns rgb and hex into #rrggbb, and anything unreadable into the fallback', () => {
     expect(hexOf('rgb(10, 119, 235)', '#000000')).toBe('#0a77eb')
     expect(hexOf('#ABCDEF', '#000000')).toBe('#abcdef')

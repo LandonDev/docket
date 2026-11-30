@@ -61,14 +61,40 @@ function tellMain(scheme: ColorScheme): void {
   (window as { api?: { win?: { setAppearance?: (appearance: { scheme: ColorScheme; kind: PlaceKind }) => void } } }).api?.win?.setAppearance?.({ scheme, kind });
 }
 
+/** A colour a theme flip moves: every `*-color`, the shadows, an SVG's
+ *  fill and stroke, and the custom properties the tokens are. */
+const COLOUR = /(?:^|-)color$|shadow$|^fill$|^stroke$|^--/;
+
+/**
+ * Finish the colour transitions under way, so no colour animates on its own
+ * (it smears): a theme flip starts one on every element whose colour has a
+ * transition. Opacity, transform and size transitions run on. In place of a
+ * rule that held every transition off for the dissolve's length, which
+ * restyled the whole window as it went on and again as it came off. Returns
+ * how many it finished.
+ */
+export function settleColours(): number {
+  if (typeof document.getAnimations !== "function") return 0;
+  let settled = 0;
+  for (const animation of document.getAnimations()) {
+    const property = (animation as { transitionProperty?: string }).transitionProperty;
+    // No `playState` read: on a CSS transition it flushes style, a whole restyle a transition.
+    if (property === undefined || !COLOUR.test(property)) continue;
+    animation.finish();
+    settled++;
+  }
+  return settled;
+}
+
 /**
  * The one function that sets the theme's class. Where the theme differs it
  * dissolves in: the class changes inside a view transition, so the window's
- * last picture fades into the new theme over `--dur-fast` (index.css), with
- * element transitions off while it runs, since a colour animating on its own
- * smears. With no view transitions, in a hidden window, under reduced motion
- * or when `instant`, the class is set at once. A second change during a
- * dissolve skips the first. The class is right whatever the dissolve does.
+ * last picture fades into the new theme over `--dur-dissolve` (index.css).
+ * The flip, one style read and `settleColours()` run together, and again on
+ * each frame of the dissolve for a colour an effect moves late. With no view
+ * transitions, in a hidden window, under reduced motion or when `instant`,
+ * the class is set at once. A second change during a dissolve skips the
+ * first. The class is right whatever the dissolve does.
  */
 export function changeScheme(next: ColorScheme, instant = false): void {
   tellMain(next);
@@ -81,21 +107,33 @@ export function changeScheme(next: ColorScheme, instant = false): void {
     if (root.classList.contains("theme-light") === light) return;
     root.classList.toggle("theme-light", light);
     window.dispatchEvent(new CustomEvent<ColorScheme>(SCHEME_CHANGE_EVENT, { detail: light ? "light" : "dark" }));
+    // One style read makes the flip's transitions, which are then finished.
+    void getComputedStyle(root).opacity;
+    settleColours();
   };
   dissolve?.skipTransition();
   dissolve = null;
-  root.classList.add("theme-switching");
   const start = instant || document.hidden || reducedMotion() ? undefined : document.startViewTransition?.bind(document);
   if (start) {
     try {
+      root.classList.add("place-dissolve");
       const transition = start(flip);
       dissolve = transition;
+      // A frame's settle, for the dissolve's length (a cap, should `finished` never come).
+      let frames = 0;
+      const tick = (): void => {
+        if (dissolve !== transition || ++frames > 90) return;
+        settleColours();
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
       const done = (): void => {
         // A later change owns the class by now if this one was skipped.
-        if (dissolve !== transition) return;
-        dissolve = null;
-        flip();
-        root.classList.remove("theme-switching");
+        if (dissolve === transition) {
+          dissolve = null;
+          flip();
+        }
+        if (!dissolve) root.classList.remove("place-dissolve");
       };
       transition.finished.then(done, done);
       return;
@@ -103,11 +141,11 @@ export function changeScheme(next: ColorScheme, instant = false): void {
       // The page refused a transition: the plain flip below.
     }
   }
+  root.classList.remove("place-dissolve");
   flip();
-  // One forced style read, so the swap lands with element transitions off; they are back next frame.
-  void getComputedStyle(root).opacity;
+  // A colour an effect moves on the next frame is settled too.
   requestAnimationFrame(() => {
-    if (!dissolve) root.classList.remove("theme-switching");
+    if (!dissolve) settleColours();
   });
 }
 
