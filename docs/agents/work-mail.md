@@ -340,7 +340,14 @@ kind does not take is refused with the ones it does ("A sheet attaches as
 xlsx, csv or pdf."). The file is made by the same maker a guest's download
 uses (formats/itemFile.ts: the Work service's writer with no suggestion in
 a document, the sheet's snapshot with none, PDF through LibreOffice on this
-host) and named from the item's title (`downloadName`). The file is located for the thread
+host) and named from the item's title without its own extension
+(`stem`: "Run of show.pptx" goes as "Run of show.pdf"). A PDF this computer
+cannot make (no converter here, or it failed) is refused in one plain line
+naming the format and the reason (`NO_PDF`: "This computer could not make a
+PDF of the sheet: …. Attach it as xlsx instead."), never thrown.
+`mail/attach.live.test.ts`, behind `TEMP_CODE_WORK_TOOLS_DATA`, runs the
+real tools on the box: a deck as pptx (a zip with ppt/presentation.xml) and
+as pdf (a page a slide), an Excel file and a Word file as pdf. The file is located for the thread
 first (files/policy.ts `locate`), so it reaches only what its job reaches;
 the host then reads the bytes for the draft and never hands them to the
 model (`jobFileBytes`, files/tools.ts; a shared library and the VM are read

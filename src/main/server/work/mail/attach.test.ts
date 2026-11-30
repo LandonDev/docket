@@ -26,7 +26,8 @@ vi.mock('../sheets/index', async () => {
 })
 vi.mock('../docs/target', async (original) => ({ ...(await original<object>()), targetOf: async () => ({ at: 'lifeos', doc: 'd9', docId: 'd9', source: { at: 'lifeos', table: 'docs', id: 'd9' } }) }))
 
-const { attachTool, detachTool, FORMATS_OF, NOT_A_DRAFT, NOT_THIS_JOB, PURDUE_FILES, TOO_MUCH, typeOf } = await import('./attach')
+const { NO_PDF } = await import('../formats/itemFile')
+const { attachTool, detachTool, FORMATS_OF, stem, NOT_A_DRAFT, NOT_THIS_JOB, PURDUE_FILES, TOO_MUCH, typeOf } = await import('./attach')
 
 type Call = { fn: string; args: Record<string, unknown> }
 function ctxFor(sector: string, drafts: Record<string, unknown>, opts: { items?: Record<string, unknown> } = {}) {
@@ -131,6 +132,22 @@ describe('mail_attach', () => {
     expect(text(await attachTool.run({ draft: 'd1', item: 'doc1', format: 'xlsx' }, ctx))).toBe('A document attaches as docx, pdf or md.')
   })
 
+  it('says in one plain line when this host cannot make the PDF, and throws nothing', async () => {
+    vi.stubGlobal('fetch', async () => {
+      throw new Error('nothing may be uploaded')
+    })
+    const items = { sh1: { id: 'sh1', kind: 'sheet', sessionId: 'master', title: 'Budget', source: { at: 'lifeos', table: 'sheets', id: 'k1' } } }
+    const { ctx, calls } = ctxFor('life', { d1: draft() }, { items })
+    ;(ctx as unknown as { convert: unknown }).convert = async () => {
+      throw new Error('no converter from xlsx to pdf on this host\n  at JobRunner.convert')
+    }
+    const got = await attachTool.run({ draft: 'd1', item: 'sh1', format: 'pdf' }, ctx)
+    expect(got.isError).toBe(true)
+    expect(text(got)).toBe(NO_PDF('sheet', 'no converter from xlsx to pdf on this host', 'xlsx'))
+    expect(text(got)).toBe('This computer could not make a PDF of the sheet: no converter from xlsx to pdf on this host. Attach it as xlsx instead.')
+    expect(calls).toEqual([])
+  })
+
   it("takes nothing others can open at Purdue, another job's draft, a draft already sent, or past 25 MB", async () => {
     vi.stubGlobal('fetch', async () => {
       throw new Error('nothing may be uploaded')
@@ -154,6 +171,13 @@ describe('mail_attach', () => {
     const { ctx, calls } = ctxFor('life', { d1: draft() })
     expect(text(await attachTool.run({ draft: 'd1', place: 'Elsewhere', path: 'x.pdf' }, ctx))).toMatch(/not in this workspace/)
     expect(calls).toEqual([])
+  })
+
+  it('names a file made from an item by its title without the item’s own extension', () => {
+    expect(stem('Run of show.pptx')).toBe('Run of show')
+    expect(stem('Table budget.XLSX')).toBe('Table budget')
+    expect(stem('Q3 plan v1.2')).toBe('Q3 plan v1.2')
+    expect(stem('.pdf')).toBe('.pdf')
   })
 
   it('names a file’s type for the mail by its extension', () => {

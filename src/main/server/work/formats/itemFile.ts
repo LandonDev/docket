@@ -62,12 +62,22 @@ async function workbookFile(ctx: WorkCtx, wb: Workbook, format: 'xlsx' | 'csv' |
   return { bytes: format === 'xlsx' ? bytes : await toPdf(ctx, 'xlsx', bytes) }
 }
 
-/** Bytes through LibreOffice on this host alone, to PDF. */
+/** Why a PDF could not be made here, in one plain line: the format, the reason, and what to attach instead. */
+export const NO_PDF = (what: 'document' | 'sheet' | 'deck', why: string, instead: string): string =>
+  `This computer could not make a PDF of the ${what}: ${firstLine(why)}. Attach it as ${instead} instead.`
+const firstLine = (why: string): string => why.split('\n')[0]!.replace(/[.\s]+$/, '').slice(0, 200) || 'its converter failed'
+
+/** Bytes through LibreOffice on this host alone, to PDF; a converter missing or failing is said in one plain line (`NO_PDF`). */
 export async function toPdf(ctx: WorkCtx, from: 'docx' | 'xlsx', bytes: Uint8Array): Promise<Uint8Array> {
   const input = join(scratchDir(ctx), `${randomUUID()}.${from}`)
   writeFileSync(input, bytes)
   try {
-    const done = await ctx.convert({ from, to: 'pdf', input, shared: true })
+    let done: { output: string }
+    try {
+      done = await ctx.convert({ from, to: 'pdf', input, shared: true })
+    } catch (err) {
+      throw new Error(NO_PDF(from === 'docx' ? 'document' : 'sheet', err instanceof Error ? err.message : String(err), from))
+    }
     try {
       return new Uint8Array(readFileSync(done.output))
     } finally {

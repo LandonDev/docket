@@ -102,7 +102,7 @@ async function itemBytes(ctx: ToolCtx, itemId: string, format: ItemFormat | unde
   const shared = sharedFile(ctx, item)
   const by: Caller = { kind: 'model', caps: [], sessionId: ctx.sessionId }
   const { downloadName } = await import('@shared/work/guestDownloads')
-  const named = (ext: string, sheetName?: string): string => downloadName(item.title, 'pdf', sheetName).replace(/\.pdf$/, `.${ext}`)
+  const named = (ext: string, sheetName?: string): string => downloadName(stem(item.title), 'pdf', sheetName).replace(/\.pdf$/, `.${ext}`)
   if (kind === 'document') {
     const path = (item.source as { path?: string }).path
     if (item.source.at === 'file' && path && /\.docx$/i.test(path)) {
@@ -132,11 +132,21 @@ async function itemBytes(ctx: ToolCtx, itemId: string, format: ItemFormat | unde
   }
   if (kind === 'slides') {
     const { deckOut, outPath } = await import('../slides/out')
-    const out = await deckOut(ctx as never, item, by, { format: as as 'pptx' | 'pdf' }, ctx.signal)
-    return { name: named(as), data: await readFile(await outPath(ctx as never, item, out.file.rev)), shared }
+    try {
+      const out = await deckOut(ctx as never, item, by, { format: as as 'pptx' | 'pdf' }, ctx.signal)
+      return { name: named(as), data: await readFile(await outPath(ctx as never, item, out.file.rev)), shared }
+    } catch (err) {
+      if (as === 'pptx') throw err
+      const { NO_PDF } = await import('../formats/itemFile')
+      throw new Error(NO_PDF('deck', err instanceof Error ? err.message : String(err), 'pptx'))
+    }
   }
   return ownFile(ctx, item, 'pdf')
 }
+
+/** A file item's title without its own extension, so "Run of show.pptx" goes as "Run of show.pdf", never ".pptx.pdf". */
+export const stem = (title: string): string => title.replace(FILE_EXT, '') || title
+const FILE_EXT = /\.(pptx|pptm|ppt|odp|key|xlsx|xlsm|xls|ods|csv|tsv|docx|docm|doc|odt|rtf|md|txt|pdf|tcdoc|tcsheet)$/i
 
 /** Whether an item is a file others can open (in a library, or the workspace's folder kept where others open it). */
 function sharedFile(ctx: ToolCtx, item: CanvasItem): boolean {
