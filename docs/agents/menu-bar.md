@@ -58,6 +58,24 @@ mounted: lib/filesKeys.ts), Close Tab, Next Tab, Previous Tab, Back, Forward
 and Type Hierarchy's ⌘T run the Files place's tab commands instead, from the
 native menu, the in-app bar and the keyboard alike (`filesOverlay` and guard 7
 in lib/appCommands.ts); the tree keeps its rows.
+Back (⌘[) and Forward (⌘]) walk the places he saw, the menu's, the rail's and
+the title bar's alike (App `onVisitBack`, `goBack` and `goForward` in
+stores/placeVisits.ts). A place is a tab, a Work view of a workspace with the
+thing it was opened on (the mail, the person, the meeting: `viewPlace`), or
+Today, Projects or Review. Settings, the Inbox, Search, Notes, the Outbox,
+Computers and the Aliax pages are not places: Back closes the top one first
+(`leaveCover`), and Forward closes them on its way. With no place before Today,
+Back closes it. The trail is lib/placeVisits.ts: one entry a committed choice,
+recorded once a callback's writes settle (`installPlaceVisits`), 50 entries; a
+closed tab or a removed workspace drops its entries, and a step skips an entry
+that is gone or a Work place while Work is off. A step lands through the doors
+his presses use (`restorePlace`: App's `activateTab`, `shell.openWorkPlace`, or
+`workEnterPort` then `openWorkView`, inside one `changePlace`). It holds a
+token while it runs: nothing is recorded, its writes may land after a dissolve,
+a second press counts from it, and a failed step leaves the cursor where it
+was. It takes a `choose()` number, so a press he made meanwhile keeps the
+window and becomes the newest entry. The tab trail in stores/workspace.ts
+(`visits`) stays for the warm-tab rule alone.
 Every Node warning the main process raises lands in its log with the site
 that raised it (src/main/warningLog.ts `installWarningLog`, the first thing
 index.ts does after its boot mark): Node prints a warning's name and message

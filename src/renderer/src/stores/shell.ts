@@ -237,6 +237,14 @@ export function leaveTopOverlay(state: ShellState): ShellState {
   return state;
 }
 
+/**
+ * Back's first step: the topmost page over a place closes. Today, Projects and
+ * Review are places themselves (lib/placeVisits.ts): they stay for Back to walk from.
+ */
+export function leaveCover(state: ShellState): ShellState {
+  return state.workPlace ? state : leaveTopOverlay(state);
+}
+
 export const shellStore = createStore<ShellState>()(
   subscribeWithSelector(() => initialShellState()),
 );
@@ -320,6 +328,12 @@ export const shell = {
   closeSettings: () => update((s) => patch(s, { settingsOpen: false })),
   selectSettingsSection: (section: SettingsSectionId) =>
     update((s) => patch(s, { settingsSection: section })),
+  /** True when a page over a place closed; false means Back and Forward's trail is next. */
+  leaveCover: (): boolean => {
+    const before = shellStore.getState();
+    update(leaveCover);
+    return shellStore.getState() !== before;
+  },
   /** True when an overlay closed; false means tab history is next. */
   leaveTopOverlay: (): boolean => {
     const before = shellStore.getState();

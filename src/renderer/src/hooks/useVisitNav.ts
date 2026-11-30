@@ -1,11 +1,9 @@
-import { canTabVisitBack, canTabVisitForward } from "../lib/tabVisitHistory";
+import { usePlaceSteps } from "../stores/placeVisits";
 import { threadsCovered, useShell } from "../stores/shell";
-import { useWorkspaceTabs } from "../stores/workspace";
 
-/** Whether Back and Forward have somewhere to go: Back leaves an overlay (a page or Settings) before it walks tab history. */
+/** Whether Back and Forward have somewhere to go: Back leaves a page over a place (Settings, the Inbox…) before it walks the places he saw. */
 export function useVisitNav(): { canGoBack: boolean; canGoForward: boolean } {
-  const canVisitBack = useWorkspaceTabs((s) => canTabVisitBack(s.visits));
-  const canGoForward = useWorkspaceTabs((s) => canTabVisitForward(s.visits));
+  const { canBack, canForward } = usePlaceSteps();
   const covered = useShell(threadsCovered);
-  return { canGoBack: canVisitBack || covered, canGoForward };
+  return { canGoBack: canBack || covered, canGoForward: canForward };
 }

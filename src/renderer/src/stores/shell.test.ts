@@ -6,6 +6,7 @@ import {
   closeViews,
   foldRail,
   initialShellState,
+  leaveCover,
   leaveTopOverlay,
   anyViewOpen,
   openComputers,
@@ -97,8 +98,14 @@ describe("shell reducers", () => {
     // null closes it and nothing else.
     expect(openWorkPlace({ ...today, filePickerOpen: true }, null)).toMatchObject({ workPlace: null, filePickerOpen: true });
     expect(openWorkPlace(base(), null)).toEqual(base());
-    // Back leaves the page before it walks tab history.
+    // With no place before it, Back closes the page.
     expect(leaveTopOverlay(today).workPlace).toBeNull();
+    // A top page is a place: Back's first step keeps it, and closes a page that is no place.
+    expect(leaveCover(today)).toBe(today);
+    expect(leaveCover(openSettings(base())).settingsOpen).toBe(false);
+    expect(leaveCover(openInbox(base())).inboxViewOpen).toBe(false);
+    const none = base();
+    expect(leaveCover(none)).toBe(none);
   });
 
   it("the symbol picker replaces the file picker", () => {

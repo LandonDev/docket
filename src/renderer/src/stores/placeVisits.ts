@@ -1,0 +1,162 @@
+import { useStore } from "zustand";
+import { createStore } from "zustand/vanilla";
+import {
+  beginStep,
+  canStep,
+  emptyPlaceVisits,
+  endStep,
+  prunePlaceVisits,
+  recordPlace,
+  TOP_PAGES,
+  viewPlace,
+  type Place,
+  type PlaceVisits,
+} from "../lib/placeVisits";
+import { changePlace, placeKind } from "../lib/placeScheme";
+import { normalizeProjectPath } from "../lib/recents";
+import { sessionStore } from "../lib/tcserver/store";
+import { workspaceStore } from "../lib/tcserver/workspaces";
+import { choose, openWorkView, stillChosen, workEnterPort, workSwitch, workViewNow } from "../lib/workSwitch";
+import { project } from "./project";
+import { shell, shellStore } from "./shell";
+import { workspaceTabsStore } from "./workspace";
+
+/**
+ * The window's Back and Forward (lib/placeVisits.ts): what is on screen is
+ * read off the stores, recorded after each committed choice
+ * (stores/subscriptions.ts `installPlaceVisits`), and a step lands on its
+ * place through the `restore` App hands it, the doors his presses use.
+ */
+export const placeVisitsStore = createStore<PlaceVisits>()(() => emptyPlaceVisits());
+
+/** The place on screen: a top page, else a Work view, else the active tab. Null under a page that is no place. */
+export function placeNow(): Place | null {
+  const shell = shellStore.getState();
+  if (shell.settingsOpen || shell.searchViewOpen || shell.inboxViewOpen || shell.outboxViewOpen || shell.computersViewOpen || shell.notesViewOpen || shell.accountsPage) return null;
+  if (shell.workPlace) return TOP_PAGES.has(shell.workPlace) && workSwitch.anyOn() ? { kind: "page", page: shell.workPlace } : null;
+  const view = workViewNow();
+  // A way in that names Docs turns into Files at once (work/shell/WorkViewPage.tsx): Files is the place.
+  if (view) return view.view === "docs" ? null : { kind: "view", view: viewPlace(view) };
+  const { activeTabId } = workspaceTabsStore.getState();
+  return activeTabId ? { kind: "tab", tabId: activeTabId } : null;
+}
+
+/** Whether an entry is gone for good: its tab closed, its workspace removed. */
+function placeKept(place: Place): boolean {
+  if (place.kind === "tab") return workspaceTabsStore.getState().tabs.some((tab) => tab.id === place.tabId);
+  if (place.kind === "view") {
+    const catalog = workspaceStore.getSnapshot();
+    return !catalog.loaded || catalog.workspaces.some((workspace) => workspace.id === place.view.workspaceId);
+  }
+  return true;
+}
+
+/** Whether a step may land on an entry now: kept, and for Work's places, Work on. */
+export function placeAlive(place: Place): boolean {
+  return placeKept(place) && (place.kind === "tab" || workSwitch.anyOn());
+}
+
+const set = (next: PlaceVisits): void => {
+  if (next !== placeVisitsStore.getState()) placeVisitsStore.setState(next, true);
+};
+
+let tokens = 0;
+
+export const placeVisits = {
+  /** The place on screen joins the trail, unless a step is under way. */
+  record: (): void => set(recordPlace(placeVisitsStore.getState(), placeNow())),
+  /** Closed tabs and removed workspaces leave the trail. */
+  prune: (): void => set(prunePlaceVisits(placeVisitsStore.getState(), placeKept)),
+  /**
+   * Step back or forward: `restore` makes the place's writes and answers whether
+   * it landed. Answers false at once when there is nowhere to go. Whatever is on
+   * screen once the step ends is recorded, so a press made during it keeps its entry.
+   */
+  async step(direction: "back" | "forward", restore: (place: Place) => boolean | Promise<boolean>): Promise<boolean> {
+    const token = ++tokens;
+    const begun = beginStep(placeVisitsStore.getState(), direction, placeAlive, token);
+    if (!begun) return false;
+    set(begun.visits);
+    let landed = false;
+    try {
+      landed = await restore(begun.place);
+    } catch {
+      landed = false;
+    }
+    set(endStep(placeVisitsStore.getState(), token, landed));
+    if (!placeVisitsStore.getState().restoring) placeVisits.record();
+    return landed;
+  },
+  /** Test seam. */
+  reset(): void {
+    placeVisitsStore.setState(emptyPlaceVisits(), true);
+  },
+};
+
+/**
+ * Land on a place through the doors his presses use, inside one change of place
+ * (lib/placeScheme.ts `changePlace`): a tab by `activateTab` (App's, which leaves
+ * any view and page), a top page by `shell.openWorkPlace`, a view by entering its
+ * workspace as its rail row does (`workEnterPort`) and opening the view on its
+ * thing. Answers once the writes ran, which a dissolve can hold past this task;
+ * false when the place went in the meantime, or he chose somewhere else first
+ * (`choose`): his press keeps the window.
+ */
+export function restorePlace(place: Place, activateTab: (tabId: string) => void): Promise<boolean> {
+  const mine = choose();
+  return new Promise((resolve) => {
+    const land = (write: () => void) => (): void => {
+      let landed = false;
+      try {
+        if (stillChosen(mine, null, "") && placeAlive(place)) {
+          write();
+          landed = true;
+        }
+      } finally {
+        resolve(landed);
+      }
+    };
+    if (!placeAlive(place)) return resolve(false);
+    const catalog = workspaceStore.getSnapshot();
+    if (place.kind === "tab") {
+      const tab = workspaceTabsStore.getState().tabs.find((entry) => entry.id === place.tabId);
+      const session = tab ? sessionStore.get(tab.focusedId) : undefined;
+      const at = session ? project.placeOfSession(session) : null;
+      changePlace(at === null ? null : placeKind(at, catalog), land(() => activateTab(place.tabId)));
+      return;
+    }
+    if (place.kind === "page") {
+      changePlace(null, land(() => shell.openWorkPlace(place.page)));
+      return;
+    }
+    const workspace = catalog.workspaces.find((entry) => entry.id === place.view.workspaceId);
+    if (!workspace) return resolve(false);
+    const path = normalizeProjectPath(workspace.path);
+    changePlace(placeKind(path, catalog), land(() => {
+      shell.closeOverlays();
+      const enter = workEnterPort.get();
+      if (enter) enter(path);
+      else project.enterWorkspace(path);
+      openWorkView({ ...place.view });
+    }));
+  });
+}
+
+/** Back: a page over a place closes first; then the place before; with none, the top page closes. */
+export function goBack(restore: (place: Place) => boolean | Promise<boolean>): void {
+  if (shell.leaveCover()) return;
+  if (canStep(placeVisitsStore.getState(), "back")) void placeVisits.step("back", restore);
+  else shell.leaveTopOverlay();
+}
+
+/** Forward: the place after; with none, the pages over the threads close, as they always have. */
+export function goForward(restore: (place: Place) => boolean | Promise<boolean>): void {
+  if (canStep(placeVisitsStore.getState(), "forward")) void placeVisits.step("forward", restore);
+  else shell.closeOverlays();
+}
+
+export function usePlaceSteps(): { canBack: boolean; canForward: boolean } {
+  const canBack = useStore(placeVisitsStore, (s) => canStep(s, "back"));
+  const canForward = useStore(placeVisitsStore, (s) => canStep(s, "forward"));
+  return { canBack, canForward };
+}

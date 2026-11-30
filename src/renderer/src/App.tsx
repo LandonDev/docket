@@ -204,6 +204,8 @@ import {
   useRailRecents,
 } from "./stores/project";
 import { anyViewOpen, shell, shellStore, useShell } from "./stores/shell";
+import { goBack, goForward, restorePlace } from "./stores/placeVisits";
+import type { Place } from "./lib/placeVisits";
 import {
   activeSessionOf,
   currentActiveTab,
@@ -1511,15 +1513,10 @@ export default function App() {
     }
   }, [activateTab, activeTabId, cycleScope]);
 
-  const onVisitBack = useCallback(() => {
-    const id = workspace.visitBack();
-    if (id) activateTab(id);
-  }, [activateTab]);
-
-  const onVisitForward = useCallback(() => {
-    const id = workspace.visitForward();
-    if (id) activateTab(id);
-  }, [activateTab]);
+  // Back and Forward walk the places he saw, the rail's, the title bar's and the menu's alike (stores/placeVisits.ts).
+  const restoreVisit = useCallback((place: Place) => restorePlace(place, activateTab), [activateTab]);
+  const onVisitBack = useCallback(() => goBack(restoreVisit), [restoreVisit]);
+  const onVisitForward = useCallback(() => goForward(restoreVisit), [restoreVisit]);
 
   /** ⌘1–9: the nth chip as drawn (⌘9 the last), selected as a click on it is. */
   const onActivate = useCallback((slot: number) => {
@@ -3213,15 +3210,8 @@ export default function App() {
     [onSelectHistorySession],
   );
 
-  const onRailBack = useCallback(() => {
-    if (shell.leaveTopOverlay()) return;
-    onVisitBack();
-  }, [onVisitBack]);
-
-  const onRailForward = useCallback(() => {
-    shell.closeOverlays();
-    onVisitForward();
-  }, [onVisitForward]);
+  const onRailBack = onVisitBack;
+  const onRailForward = onVisitForward;
 
   const openFilePaths = useMemo(() => {
     const paths: string[] = [];

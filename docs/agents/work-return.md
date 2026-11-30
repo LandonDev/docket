@@ -52,6 +52,15 @@ on the entry graph's Work list in scripts/entryGraph.test.ts); the writer is Wor
   - A thread's canvas tab and fold are kept per thread already (work/canvas/store.ts `work.canvas.view.v1`).
 - **Today and Review** lie over the board: closing one shows what was under it, which never left.
 
+## Back and Forward
+
+Back from a thread opened in a Work view lands on that view, on the thing it was opened on (the mail, the person, the
+meeting), and Back from Today lands where he was before it: the trail is the window's places, not its tabs
+(lib/placeVisits.ts, [menu-bar.md](menu-bar.md) "Back (⌘[) and Forward"). A view in another workspace is reached as
+its rail row reaches it, through `workEnterPort`, so the workspace's record and landing run as above, and the view the
+entry names then opens in place of the record's. A step writes no record of its own: `ReturnHost` writes what then
+shows, as for any move.
+
 ## When the record names something gone
 
 Each falls back to the view's start, never an error:
