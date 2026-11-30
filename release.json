@@ -1,5 +1,5 @@
 {
-  "n": 414,
-  "notes": "A LifeOS note kept as text opens as a readable page; a thread makes a document it can write with one tool, doc_create; LifeOS's add document tool works from a thread again.",
-  "ts": 1796000181908
+  "n": 415,
+  "notes": "A thread's mail draft is Mail's own composer with its rounds, and Drafts is its own place in Mail.",
+  "ts": 1796001523260
 }
