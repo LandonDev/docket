@@ -183,19 +183,18 @@ async function openChild(context: Context, title: string, child: string, item: s
   await shown(context, title, child, item)
 }
 
-/** The child shows in the root's place: its head named, its file's tab selected and drawn beside its column, the root's own view hidden. */
+/** The child shows in the root's place: its head named, its file drawn left of its column (only the shown item's pane is drawn; one thing has a title, not tabs), the root's own view hidden. */
 async function shown(context: Context, title: string, child: string, item: string): Promise<void> {
   const { page } = context.pair
   const run = runOf(context)
   await page.until(`${title} beside its file`, 15_000, () => page.eval(`(() => {
     const column = document.querySelector('[data-watch-column=${JSON.stringify(child)}]')
     const head = column && [...column.querySelectorAll('[data-watch-title]')].some((t) => t.getClientRects().length && t.textContent.includes(${JSON.stringify(title)}))
-    const tab = document.querySelector('[data-canvas-seat=${JSON.stringify(run.root)}] [data-canvas-tab=${JSON.stringify(item)}]')
     const split = document.querySelector('[data-watching=${JSON.stringify(run.root)}]')
     const pane = document.querySelector('[data-canvas-pane][data-canvas-item=${JSON.stringify(item)}]')?.getBoundingClientRect()
     const side = column?.getBoundingClientRect()
     const beside = !!pane && !!side && pane.width > 0 && side.width > 0 && pane.right <= side.left + 1
-    return !!head && tab?.getAttribute('aria-selected') === 'true' && !!split && beside
+    return !!head && !!split && beside
   })()`))
 }
 
