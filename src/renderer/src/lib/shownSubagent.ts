@@ -12,5 +12,16 @@ export const useShownSubagent = (rootId: string | null): ShownSubagent | null =>
  */
 export function composerOnScreen(field: HTMLElement | null): HTMLElement | null {
   if (!field?.closest("[inert]")) return field;
-  return field.closest("[data-watching]")?.querySelector<HTMLElement>("[data-watch-column] [data-composer-input]") ?? field;
+  const seat = field.closest("[data-watching]");
+  const shown = seat?.querySelector<HTMLElement>("[data-watch-column] [data-composer-input]");
+  if (!seat || !shown) return field;
+  // Folded away (a narrow pane), the subagent's composer is inert too: the seat unfolds it first and puts the caret there.
+  if (shown.closest("[inert]")) {
+    seat.dispatchEvent(new Event(UNFOLD_FOR_COMPOSER));
+    return null;
+  }
+  return shown;
 }
+
+/** The event a seat showing a subagent hears to unfold its conversation for the focus-composer key (work/canvas/CanvasSeat.tsx). */
+export const UNFOLD_FOR_COMPOSER = "tc-watch-unfold";

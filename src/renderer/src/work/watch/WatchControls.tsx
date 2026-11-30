@@ -24,10 +24,10 @@ export function WatchBack({ onBack, className = "" }: { onBack: (byKey: boolean)
 }
 
 /** Follow, at the tab row's end while he has left it: drawn as the Computer section's Go live, a tab stop, no entrance. */
-export function FollowButton({ onFollow }: { onFollow: () => void }) {
+export function FollowButton({ onFollow }: { onFollow: (byKey: boolean) => void }) {
   return (
     <Tooltip>
-      <TooltipTrigger render={<Button variant="ghost" size="xs" data-slot="follow" className="shrink-0 text-muted-foreground hover:text-foreground" onClick={onFollow} />}>Follow</TooltipTrigger>
+      <TooltipTrigger render={<Button variant="ghost" size="xs" data-slot="follow" className="shrink-0 text-muted-foreground hover:text-foreground" onClick={(event) => onFollow(event.detail === 0)} />}>Follow</TooltipTrigger>
       <TooltipContent>Show where the agent is working</TooltipContent>
     </Tooltip>
   );

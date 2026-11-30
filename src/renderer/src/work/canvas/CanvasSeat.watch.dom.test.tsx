@@ -594,3 +594,51 @@ describe("a copy of another computer's file", () => {
     attached.mockRestore();
   });
 });
+
+describe("the focus", () => {
+  it("goes to the tab the view shows after Follow by a key, the button gone from under it", async () => {
+    await seat();
+    childRow("kid", [wrote("r2", "notes"), wrote("r1", "grid")]);
+    await show("kid");
+    fireEvent.pointerDown(await screen.findByLabelText("Cell of Run of show"));
+    const follow = await screen.findByRole("button", { name: "Follow" });
+    follow.focus();
+    await act(async () => fireEvent.click(follow, { detail: 0 }));
+    await act(async () => new Promise((done) => requestAnimationFrame(() => done(undefined))));
+    expect(document.activeElement?.getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("goes to Back in the tab row when the view opens folded on its file, its conversation inert", async () => {
+    await seat();
+    childRow("kid", [wrote("r1", "grid")]);
+    const shell = document.querySelector<HTMLElement>("[data-board]")!.parentElement!;
+    vi.spyOn(shell, "getBoundingClientRect").mockReturnValue({ width: 500, height: 600, top: 0, left: 0, right: 500, bottom: 600, x: 0, y: 0, toJSON: () => ({}) });
+    await show("kid");
+    expect(document.activeElement).toBe(tabRow().querySelector("[data-watch-back]"));
+  });
+
+  it("finds a face that opened the view again by its agent on Back, and the thread's composer when it has gone", async () => {
+    await seat();
+    childRow("kid", []);
+    const gone = document.createElement("button");
+    gone.setAttribute("data-agent", "kid");
+    await show("kid", { from: gone });
+    await act(() => fireEvent.click(screen.getByTestId("column-back")));
+    expect(document.activeElement).toBe(screen.getByTestId("composer-t1"));
+  });
+
+  it("unfolds a folded conversation for the focus-composer key and puts the caret in the subagent's composer", async () => {
+    const { composerOnScreen } = await import("../../lib/shownSubagent");
+    await seat();
+    childRow("kid", [wrote("r1", "grid")]);
+    await show("kid");
+    act(() => fireEvent.click(screen.getByRole("button", { name: "Conversation" })));
+    expect(document.querySelector("[data-chat]")?.hasAttribute("inert")).toBe(true);
+    let handed: HTMLElement | null = null;
+    act(() => void (handed = composerOnScreen(screen.getByTestId("composer-t1"))));
+    expect(handed).toBeNull();
+    await act(async () => new Promise((done) => requestAnimationFrame(() => done(undefined))));
+    expect(document.querySelector("[data-chat]")?.hasAttribute("inert")).toBe(false);
+    expect(document.activeElement).toBe(screen.getByTestId("composer-kid"));
+  });
+});

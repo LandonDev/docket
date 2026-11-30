@@ -760,7 +760,7 @@ export function Composer({
     const field = fieldOf()
     const onScreen = composerOnScreen(field)
     if (onScreen && onScreen !== field) onScreen.focus()
-    else inputRef.current?.focus()
+    else if (onScreen) inputRef.current?.focus()
   }, [focused])
 
   useEffect(() => {

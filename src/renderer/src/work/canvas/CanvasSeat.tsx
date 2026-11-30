@@ -12,6 +12,7 @@ import { openBesidePicker } from "../../lib/besidePort";
 import { subagentPort, type ShownSubagent } from "../../lib/subagentPort";
 import { sessionStore, useSessionMetaValue } from "../../lib/tcserver/store";
 import { refreshToastAnchor } from "../../lib/toastAnchor";
+import { UNFOLD_FOR_COMPOSER } from "../../lib/shownSubagent";
 import { closeThroughDoor } from "./closeDoor";
 import type { Session } from "../../lib/session";
 import { NARROW_FOLD, SplitShell, useSplit, type ChatToggleWords } from "../../surfaces/threads/SplitShell";
@@ -152,10 +153,11 @@ export function CanvasSeat({
 
   // Back: the thread's own view again, at once on a key or with one fade on a press, the focus on what opened the view.
   const [fading, setFading] = useState(false);
-  const opener = useRef<Element | null>(null);
+  const opener = useRef<{ el: Element; agent: string | null } | null>(null);
   const from = child?.from ?? null;
   useLayoutEffect(() => {
-    if (from) opener.current = from;
+    // A face is drawn again as React likes, or goes while the subagent shows: it is found again by its agent.
+    if (from) opener.current = { el: from, agent: from.getAttribute("data-agent") };
   }, [from]);
   const back = (byKey: boolean): void => {
     setFading(!byKey);
@@ -165,10 +167,33 @@ export function CanvasSeat({
   useLayoutEffect(() => {
     refreshToastAnchor();
     if (childId) return;
-    const from = opener.current;
+    const was = opener.current;
     opener.current = null;
-    if (from instanceof HTMLElement && from.isConnected && !from.closest("[inert]")) from.focus({ preventScroll: true });
+    const root = split.rootRef.current;
+    const face = was?.agent ? root?.querySelector<HTMLElement>(`[data-agent="${CSS.escape(was.agent)}"]`) : null;
+    const target = was?.el instanceof HTMLElement && was.el.isConnected && !was.el.closest("[inert]") ? was.el : face;
+    // What opened it is gone (a face whose agent stopped): the thread's own composer holds the focus in the view.
+    (target ?? (was ? root?.querySelector<HTMLElement>("[data-thread-own] [data-composer-input]") : null))?.focus({ preventScroll: true });
   }, [childId]);
+  // A view that opens folded on its file (a narrow pane) has its conversation inert: Back, leading the tab row, takes the
+  // focus, so the keys reach the view (Escape, ⌘W) wherever the open came from (an Agents row).
+  const folded = !!watching?.folded;
+  useEffect(() => {
+    if (childId && folded) split.rootRef.current?.querySelector<HTMLElement>("[data-view-lead] [data-watch-back]")?.focus({ preventScroll: true });
+  }, [childId, folded, split.rootRef]);
+  // The focus-composer key, with the subagent's conversation folded away, unfolds it first and puts the caret in its
+  // composer once it is back in its slot (lib/shownSubagent.ts `composerOnScreen` asks).
+  useEffect(() => {
+    const root = split.rootRef.current;
+    if (!root || !childId) return;
+    const unfold = (): void => {
+      const now = watchOf(sessionId);
+      if (now) setWatch(sessionId, fold(now, false, true));
+      requestAnimationFrame(() => root.querySelector<HTMLElement>("[data-watch-column] [data-composer-input]")?.focus());
+    };
+    root.addEventListener(UNFOLD_FOR_COMPOSER, unfold);
+    return () => root.removeEventListener(UNFOLD_FOR_COMPOSER, unfold);
+  }, [sessionId, childId, split.rootRef]);
 
   // Ask, from the selection bar or a kind's own menu: the chip goes in, the thread unfolds, and its composer takes the caret once it is back in its slot.
   // With a subagent shown, its composer is the one on screen.
@@ -349,7 +374,15 @@ export function CanvasSeat({
                 kinds={kinds}
                 onReorder={watching ? undefined : (order) => void reorderItems(environmentId, sessionId, order).catch((error: unknown) => sayError(error, "Couldn't move the tab", environmentId))}
               />
-              {watching && !watching.following ? <FollowButton onFollow={() => follow(rejoin(watching))} /> : null}
+              {watching && !watching.following ? (
+                <FollowButton
+                  onFollow={(byKey) => {
+                    follow(rejoin(watching));
+                    // By a key the button goes from under the focus: the tab the view now shows takes it.
+                    if (byKey) requestAnimationFrame(() => split.rootRef.current?.querySelector<HTMLElement>("[data-view-lead] [role='tab'][aria-selected='true'], [data-view-lead] [data-canvas-title]")?.focus());
+                  }}
+                />
+              ) : null}
             </div>
           ) : undefined
         }
