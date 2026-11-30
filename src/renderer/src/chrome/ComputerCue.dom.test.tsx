@@ -14,7 +14,7 @@ vi.mock("../lib/native", () => ({ nativePlatform: () => "darwin" }));
 vi.mock("../lib/nativeWeb", () => ({ isWebMode: () => false }));
 
 import { tooltipChunk, warmTooltips } from "../components/ui/tooltip";
-import { computerCue } from "../lib/computerSection";
+import { computerCue } from "../lib/computerCue";
 import { computerSessionsStore, type ComputerEntry } from "../lib/computerSessions";
 import { NO_ROOM_LABEL, rightPanel } from "../lib/rightPanel";
 import { sessionStore } from "../lib/tcserver/store";

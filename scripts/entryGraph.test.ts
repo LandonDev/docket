@@ -25,6 +25,11 @@ describe('the renderer entry, read from source', () => {
     expect(graph.has('src/renderer/src/surfaces/chunks.ts')).toBe(true)
     // behind `import()` in surfaces/chunks.ts
     expect(graph.has('src/renderer/src/surfaces/SettingsView.tsx')).toBe(false)
+    // the title bar's computer cue (lib/computerCue.ts) reads the live rows alone; the Computer section's reads and
+    // the journal ride the right panel's chunk
+    expect(graph.has('src/renderer/src/lib/computerCue.ts')).toBe(true)
+    expect(graph.has('src/renderer/src/lib/computerSection.ts')).toBe(false)
+    expect(graph.has('src/renderer/src/lib/computerHistory.ts')).toBe(false)
   })
 
   it('holds no lazy surface and nothing of Work', () => {

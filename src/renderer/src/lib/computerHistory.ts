@@ -7,7 +7,6 @@ import type {
   ComputerHistoryReadAnswer,
   ComputerHistoryStep,
   ComputerHistoryStepAnswer,
-  ComputerSessionRow,
 } from "@server/shared/contract-computer";
 import { HISTORY_READ_MAX_KEYS } from "@server/shared/computer/limits";
 import { macComputerKey } from "@server/shared/computer/macKey";
@@ -365,11 +364,7 @@ export function rowsOf(sessions: readonly HistorySession[]): StepList {
 export const flatRows = (list: StepList): StepRow[] => list.groups.flatMap((g) => g.rows);
 
 /** What a live row is doing now, as a state: waiting on the person's card, held in line, working, or between calls. */
-export function nowState(row: Pick<ComputerSessionRow, "running" | "asking">): "waiting" | "queued" | "working" | null {
-  if (row.asking) return "waiting";
-  if (row.running?.held) return "queued";
-  return row.running ? "working" : null;
-}
+export { nowState } from "./computerCue";
 
 /** The key this desktop reads an entry's journal by: the one its preview asks, so a box thread's row on the box's push joins this Mac's journal. */
 export const historyKeyOf = (entry: ComputerEntry): string | null => (entry.previewable ? (entry.previewKey ?? null) : null);

@@ -317,7 +317,7 @@ The service uses physical pixels for window geometry and input at every Windows 
 - **What the person sees** (§8 "What the person sees"). On the Mac's
   desktop, the right panel's **Computer** section
   (src/renderer/src/surfaces/threads/computer/, one lazy chunk;
-  lib/computerSection.ts, lib/computerHistory.ts): a row per live session
+  lib/computerSection.ts, lib/computerHistory.ts, neither in the first paint; the title bar's cue is lib/computerCue.ts): a row per live session
   (the window in its app, Go live while a step is pinned, Stop), the
   viewport (the window live through computer/preview.ts at 4 fps, the
   RPCs `computer.preview.start/ack/stop`, which answer this desktop's own

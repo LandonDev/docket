@@ -1,4 +1,4 @@
-import type { ComputerCue } from "../lib/computerSection";
+import type { ComputerCue } from "../lib/computerCue";
 import { ComputerCueView } from "./ComputerCue";
 import { ThreadMenu } from "./ThreadMenu";
 

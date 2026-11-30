@@ -138,8 +138,8 @@ it opens. The end group is right-aligned, so ⋯ and Panel keep their places
 while the cues come and go. After the agents cue sits the computer cue
 (chrome/ComputerCue.tsx, the same `ROW_CONTROL`), while a computer session
 this desktop can draw is live in the shown thread's tree
-(`useComputerCue` in lib/computerSection.ts, which reads the live rows
-alone, so it needs no panel mounted): the state's glyph, then "Using
+(`useComputerCue` in lib/computerCue.ts, which reads the live rows
+alone, so it needs no panel mounted and the first paint holds neither the section's reads nor the journal): the state's glyph, then "Using
 TextEdit" ("Using 2 apps" with sessions in several), "Needs you" in amber
 while a card waits, or "Waiting for the Mac" while a step is held. A click opens the panel on Computer and,
 pressed, closes it; it is `aria-disabled` with the same "No room: hide the sidebar ⌘B"

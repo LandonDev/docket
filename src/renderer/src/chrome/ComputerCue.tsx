@@ -2,7 +2,7 @@ import { Tip } from "../components/tip";
 import { Button } from "../components/ui/button";
 import { FADE_IN } from "../components/ui/reveal";
 import { StatusMark } from "../components/ui/status";
-import { useComputerCue, type ComputerCue as Cue } from "../lib/computerSection";
+import { useComputerCue, type ComputerCue as Cue } from "../lib/computerCue";
 import { NO_ROOM_KEY, NO_ROOM_LABEL, rightPanel, useRightPanel, useShownSection, useShownThreadId } from "../lib/rightPanel";
 import { MorphText } from "../motion/MorphText";
 import { computerChunk } from "../surfaces/chunks";

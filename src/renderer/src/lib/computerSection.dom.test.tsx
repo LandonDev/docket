@@ -31,7 +31,8 @@ vi.mock("./computerHistory", async (original) => ({
   useComputerHistory: () => h.histories,
 }));
 
-import { useComputerCue, useComputerSection } from "./computerSection";
+import { useComputerCue } from "./computerCue";
+import { useComputerSection } from "./computerSection";
 import { computerSessionsStore } from "./computerSessions";
 
 const history = (over: Partial<KeyHistory> = {}): KeyHistory => ({ born: 0, calls: [], more: false, status: "ready", ...over });

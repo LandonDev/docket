@@ -1,6 +1,6 @@
 // Fixtures for `bun run ui:preview src/renderer/src/chrome/ComputerCue.preview.tsx#ComputerCueEndGroup`:
 // the title bar's end group at each state of the computer cue.
-import type { ComputerCue } from "../lib/computerSection";
+import type { ComputerCue } from "../lib/computerCue";
 
 const using: ComputerCue = { state: "working", label: "Using TextEdit", line: "Computer use: Clicking Save in TextEdit" };
 const needs: ComputerCue = { state: "waiting", label: "Needs you", line: "Computer use: Click Save in TextEdit?" };
