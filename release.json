@@ -1,5 +1,5 @@
 {
-  "n": 422,
-  "notes": "Typing in a sheet cell works again, in the app and on the guest page; links in a mail draft open a popover to open, edit and manage them; a thread attaches a sheet, document or deck in the format that fits it; a Work subagent opens in its thread's chat place with its file beside it.",
-  "ts": 1796033120177
+  "n": 423,
+  "notes": "A change of place between a code and a Work workspace dissolves softly over one true length and restyles the window once; a Work subagent's card and composer act in its thread's chat place; the add-on grants proof no longer fails on its own timing.",
+  "ts": 1796037169618
 }
