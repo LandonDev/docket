@@ -59,6 +59,9 @@ const TITLE: Control[] = [
   { roles: FIELD, name: /^Form description$/ }
 ]
 
+/** The dialog Forms asks before it removes a section with its questions (live, 2026-11-30). */
+export const SECTION_AND_QUESTIONS = /^Delete question Are you sure you want to permanently delete .+ and all questions under it\?$/i
+
 const QUESTIONS: Control[] = [
   { roles: BUTTON, name: /^(Add new question|Quick start with)$/i },
   { roles: BUTTON, name: /^(Choice|Text|Rating|Date|Section)$/i },
@@ -72,6 +75,14 @@ const QUESTIONS: Control[] = [
   { roles: BUTTON, name: /^Delete question\b/i },
   { roles: TOGGLE, name: /^(Required|Multiple answers|Long answer)$/i },
   { roles: BUTTON, name: /^More settings for question$/i },
+  // a section's own menu (live, 2026-11-30): Move section with its list's Move up, Move down and Done, and Remove
+  // section with its two ways; never Duplicate section
+  { roles: BUTTON, name: /^More settings for section$/i },
+  { roles: ['menu item'], name: /^(Move section|Remove section|Just section|Section and questions)$/i },
+  { roles: BUTTON, name: /^Move (up|down)$/, under: /^Section \d+: .*\. Section \d+ of \d+\.$/ },
+  { roles: BUTTON, name: /^Done$/, follows: /^Cancel$/ },
+  // Section and questions asks first: "Are you sure you want to permanently delete "<title>" and all questions under it?"
+  { roles: BUTTON, name: /^Yes$/, under: SECTION_AND_QUESTIONS },
   { roles: ITEM, name: /^Drop-down$/i, under: /More settings for question/i },
   { roles: FIELD, name: /^(Levels|Symbol)$/i }
 ]

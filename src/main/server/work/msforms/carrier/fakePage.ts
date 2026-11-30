@@ -31,6 +31,48 @@ interface Editing {
 
 type Hit = { what: string; run(text?: string): void }
 
+interface Ui {
+  panel: boolean
+  dialog: boolean
+  adding: boolean
+  editing: Editing | null
+  titleEdit: boolean
+  header?: boolean
+  scrolled?: boolean
+  low?: boolean
+  /** a section's "More settings for section" menu is open: the section's ordinal among Forms' sections, from 1 */
+  sectionMenu?: number | null
+  /** its Remove section submenu */
+  removing?: boolean
+  /** Forms' question before a section goes with its questions (live, 2026-11-30) */
+  confirm?: { start: number; end: number; own: boolean } | null
+  /** the Move section list: the sections' order as it is being arranged (ordinals), and the one moved */
+  moving?: { order: number[]; at: number } | null
+}
+
+/**
+ * Forms' sections over a flat list: a section and the questions after it, up to the next. A form whose first item is
+ * a question opens in Forms' own untitled section, which is a section like any other (Move section moves it).
+ */
+export function sectionBlocks(list: readonly MsAnyQuestion[]): { start: number; end: number; own: boolean }[] {
+  const out: { start: number; end: number; own: boolean }[] = []
+  if (!list.some((x) => x.type === 'section')) return out
+  let start = 0
+  if (list[0]?.type !== 'section') {
+    let end = 0
+    while (end < list.length && list[end].type !== 'section') end++
+    out.push({ start: 0, end, own: true })
+    start = end
+  }
+  while (start < list.length) {
+    let end = start + 1
+    while (end < list.length && list[end].type !== 'section') end++
+    out.push({ start, end, own: false })
+    start = end
+  }
+  return out
+}
+
 export class FakeForms implements FormsComputer {
   readonly forms = new Map<string, FakeFormState>()
   readonly log: string[] = []
@@ -43,7 +85,7 @@ export class FakeForms implements FormsComputer {
   strayId: string | null = null
   /** the make's new page reports no opener (a browser that does not say one) */
   noOpener = false
-  private ui = new Map<string, { panel: boolean; dialog: boolean; adding: boolean; editing: Editing | null; titleEdit: boolean; header?: boolean; scrolled?: boolean; low?: boolean }>()
+  private ui = new Map<string, Ui>()
   private hits = new Map<number, Hit>()
   private render = 0
   private nextWindow = 1
@@ -74,6 +116,8 @@ export class FakeForms implements FormsComputer {
   headerStaysOpen = false
   /** As Forms does on a long form (live, 2026-11-25): the type picker opens below the window, and a press there misses until a scroll */
   pickerBelowFold = false
+  /** a page with no Move question up or down on a question in edit: a change that needs them has no control to press */
+  noMoveButtons = false
   /** forms deleted in Forms: their builder draws Forms' "This form doesn't exist" page (P5) */
   gone = new Set<string>()
   /** the browser stops once a step of this name was taken (the box browser's memory cap, P5): every call after it fails */
@@ -201,15 +245,41 @@ export class FakeForms implements FormsComputer {
     el(1, `input "Form description" = ${q(f.description)}`, { what: 'description', run: (t) => t !== undefined && (f.description = t) })
     // As Forms does (live, 2026-11-29): a section at rest is "N. Section title <title> Section", numbered among the
     // sections apart from the questions, and a form with any section shows its own untitled "1. Section" at its top.
-    const sectioned = f.questions.some((x) => x.type === 'section')
+    const blocks = sectionBlocks(f.questions)
     let qn = 0
-    let sn = sectioned ? 1 : 0
-    if (sectioned) el(1, 'button "1. Section"', { what: 'the form\'s own section', run: () => {} })
+    let sn = 0
+    // a section's "More settings for section", drawn after it at rest and in edit (live, 2026-11-30)
+    const sectionMenu = (ordinal: number) => {
+      el(1, `button "More settings for section"${ui.sectionMenu === ordinal ? ' expanded' : ''}`, { what: `More settings for section ${ordinal}`, run: () => ((ui.sectionMenu = ui.sectionMenu === ordinal ? null : ordinal), (ui.removing = false)) })
+      if (ui.sectionMenu !== ordinal) return
+      el(1, 'menu')
+      el(2, 'menu item "Duplicate section"', { what: 'Duplicate section', run: () => {} })
+      el(2, 'menu item "Remove section"', { what: 'Remove section', run: () => void (ui.removing = true) })
+      el(2, 'menu item "Move section"', { what: 'Move section', run: () => ((ui.moving = { order: blocks.map((_, k) => k + 1), at: ordinal }), (ui.sectionMenu = null)) })
+      el(2, 'menu item "Add branching"', { what: 'Add branching', run: () => {} })
+      if (ui.removing) {
+        const block = blocks[ordinal - 1]!
+        el(1, 'menu item "Just section"', { what: 'Just section', run: () => this.removeSection(f, ui, block, false) })
+        el(1, `menu item "Section and questions"${block.end - block.start > 1 || block.own ? '' : ' disabled'}`, { what: 'Section and questions', run: () => ((ui.confirm = block), (ui.sectionMenu = null), (ui.removing = false)) })
+      }
+    }
+    if (blocks[0]?.own) {
+      sn = 1
+      el(1, 'button "1. Section"', { what: 'the form\'s own section', run: () => {} })
+      el(2, 'heading "Section title"')
+      sectionMenu(1)
+    }
     f.questions.forEach((question, i) => {
       const n = question.type === 'section' ? ++sn : ++qn
-      if (ui.editing?.at === i) return this.drawEdit(el, f, ui, i)
+      if (ui.editing?.at === i) {
+        this.drawEdit(el, f, ui, i, n)
+        if (question.type === 'section') sectionMenu(n)
+        return
+      }
       if (question.type === 'section') {
-        el(1, `button ${q(`${n}. Section title ${question.title} Section`)}`, { what: `question ${i + 1}`, run: () => (ui.editing = { at: i, draft: structuredClone(question) as MsQuestion }) })
+        // a section with no title reads "N. Section", as Forms' own does (live, 2026-11-30)
+        el(1, `button ${q(question.title ? `${n}. Section title ${question.title} Section` : `${n}. Section`)}`, { what: `question ${i + 1}`, run: () => (ui.editing = { at: i, draft: structuredClone(question) as MsQuestion }) })
+        sectionMenu(n)
         return
       }
       // at rest the real page says "Single choice" / "Multiple choice" (P1), where the add buttons say "Choice"
@@ -235,6 +305,45 @@ export class FakeForms implements FormsComputer {
             ui.editing = { at: f.questions.length, draft }
           }
         })
+    if (ui.confirm) {
+      const b = ui.confirm
+      el(1, `dialog ${q(`Delete question Are you sure you want to permanently delete "${b.own ? '' : f.questions[b.start]!.title}" and all questions under it?`)}`)
+      el(2, 'button "Close"', { what: 'Close confirm', run: () => void (ui.confirm = null) })
+      el(2, 'button "Cancel"', { what: 'Cancel confirm', run: () => void (ui.confirm = null) })
+      el(2, 'button "Yes"', { what: 'Yes', run: () => ((ui.confirm = null), this.removeSection(f, ui, b, true)) })
+    }
+    if (ui.moving) {
+      const m = ui.moving
+      el(1, 'text "Move section"')
+      el(1, 'list')
+      m.order.forEach((ordinal, k) => {
+        const b = blocks[ordinal - 1]!
+        const title = b.own ? '' : f.questions[b.start]!.title
+        el(2, `group ${q(`Section ${k + 1}: ${title}. Section ${k + 1} of ${m.order.length}.`)}${ordinal === m.at ? ' focused' : ''}`)
+        if (ordinal !== m.at) return
+        const swap = (d: number) => () => void ([m.order[k], m.order[k + d]] = [m.order[k + d]!, m.order[k]!])
+        el(3, `button "Move up"${k === 0 ? ' disabled' : ''}`, { what: 'Move section up', run: k === 0 ? () => {} : swap(-1) })
+        el(3, `button "Move down"${k === m.order.length - 1 ? ' disabled' : ''}`, { what: 'Move section down', run: k === m.order.length - 1 ? () => {} : swap(1) })
+      })
+      el(1, 'button "Cancel"', { what: 'Cancel', run: () => void (ui.moving = null) })
+      el(1, 'button "Done"', {
+        what: 'Done',
+        run: () => {
+          const moved = blocks[m.at - 1]!.own ? null : f.questions[blocks[m.at - 1]!.start]!
+          // Forms' own untitled section moved down the form shows as "N. Section"; an untitled one moved to the top is its own again
+          f.questions = m.order.flatMap((ordinal, k) => {
+            const b = blocks[ordinal - 1]!
+            const items = f.questions.slice(b.start, b.end)
+            if (b.own && k > 0) return [{ title: '', type: 'section', required: false } as MsQuestion, ...items]
+            if (k === 0 && items[0]?.type === 'section' && !items[0].title) return items.slice(1)
+            return items
+          })
+          ui.moving = null
+          // the moved section is left in edit, as Forms leaves it (live, 2026-11-30)
+          if (moved) ui.editing = { at: f.questions.indexOf(moved), draft: structuredClone(moved) as MsQuestion }
+        }
+      })
+    }
     if (ui.panel) {
       el(1, 'group "Settings"')
       const t = (name: string, on: boolean, run: () => void, role = 'checkbox') => el(2, `${role} ${q(name)} ${on ? 'checked' : 'unchecked'}`, { what: name, run: () => (this.stuck.has(name) ? undefined : run()) })
@@ -261,9 +370,16 @@ export class FakeForms implements FormsComputer {
     return screenOfObservation(`app "Chromium" · window ${q(f.title)} · 1280×800\n${lines.join('\n')}`, { bundleId: 'org.chromium.Chromium', name: 'Chromium' })!
   }
 
-  private drawEdit(el: (d: number, l: string, h?: Hit) => number, f: FakeFormState, ui: { editing: Editing | null }, i: number): void {
+  private drawEdit(el: (d: number, l: string, h?: Hit) => number, f: FakeFormState, ui: Ui, i: number, n = i + 1): void {
     const e = ui.editing!
     const d = e.draft
+    if (d.type === 'section') {
+      // a section in edit: its title field in the questions' own name, and no Delete or Move of a question (live, 2026-11-30)
+      el(1, `text ${q(`Section ${n}`)}`)
+      el(1, `input ${q(`Question title ${n} Input your title here`)} = ${q(d.title)}`, { what: 'question title', run: (t) => t !== undefined && (d.title = t) })
+      el(1, 'input "Enter a subtitle"')
+      return
+    }
     el(1, `group ${q(`Question ${i + 1}`)}`)
     el(2, `text area ${q(`Question title ${i + 1} Input your question title here`)} = ${q(d.title)}`, { what: 'question title', run: (t) => t !== undefined && (d.title = t) })
     if (d.type === 'choice') {
@@ -275,9 +391,28 @@ export class FakeForms implements FormsComputer {
       el(2, `switch "Multiple answers" ${d.multiple ? 'checked' : 'unchecked'}`, { what: 'Multiple answers', run: () => (d.multiple = !d.multiple) })
     }
     if (d.type === 'text') el(2, `switch "Long answer" ${d.long ? 'checked' : 'unchecked'}`, { what: 'Long answer', run: () => (d.long = !d.long) })
-    if (d.type !== 'section') el(2, `switch "Required" ${d.required ? 'checked' : 'unchecked'}`, { what: 'Required', run: () => (d.required = !d.required) })
+    el(2, `switch "Required" ${d.required ? 'checked' : 'unchecked'}`, { what: 'Required', run: () => (d.required = !d.required) })
     el(2, `button ${q(`Delete question ${i + 1}`)}`, { what: 'Delete question', run: () => (f.questions.splice(i, 1), (ui.editing = null)) })
-    if (i > 0) el(2, `button ${q(`Move question up ${i + 1}`)}`, { what: 'Move question up', run: () => (this.commit(f, ui), ([f.questions[i - 1], f.questions[i]] = [f.questions[i], f.questions[i - 1]])) })
+    // Forms' Move question swaps it with the item above or below, a section's header too, and leaves it in edit
+    // (live, 2026-11-30); nothing goes above a section the form opens with
+    const swap = (to: number) => () => {
+      if (i < f.questions.length) f.questions[i] = { ...d }
+      ;[f.questions[to], f.questions[i]] = [f.questions[i]!, f.questions[to]!]
+      ui.editing = { at: to, draft: d }
+    }
+    if (i < f.questions.length && !this.noMoveButtons) {
+      const upOff = i === 0 || (i === 1 && f.questions[0]!.type === 'section')
+      el(2, `button ${q(`Move question down ${i + 1}. Question title ${d.title}`)}${i >= f.questions.length - 1 ? ' disabled' : ''}`, { what: 'Move question down', run: i >= f.questions.length - 1 ? () => {} : swap(i + 1) })
+      el(2, `button ${q(`Move question up ${i + 1}. Question title ${d.title}`)}${upOff ? ' disabled' : ''}`, { what: 'Move question up', run: upOff ? () => {} : swap(i - 1) })
+    }
+  }
+
+  /** Remove section: just the section (its questions go to the section above), or it and its questions. */
+  private removeSection(f: FakeFormState, ui: Ui, block: { start: number; end: number; own: boolean }, withQuestions: boolean): void {
+    ui.sectionMenu = null
+    ui.removing = false
+    if (withQuestions) f.questions.splice(block.start, block.end - block.start)
+    else if (!block.own) f.questions.splice(block.start, 1)
   }
 
   /** The question in edit is written back when another is opened or added (Tab and a click commit). */

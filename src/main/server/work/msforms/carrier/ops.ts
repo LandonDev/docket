@@ -1,9 +1,10 @@
 import type { Screen } from '@shared/computer/outward'
 import type { ComputerAction } from '@shared/computer/protocol'
-import { builderOf, changeWords, diffQuestions, formIdOf, isFormsUrl, isOther, MSFORM_NEW_SETTINGS, respondOf, type MsAnyQuestion, type MsChange, type MsFormSettings, type MsQuestion } from '@shared/work/msforms'
-import { ACCEPT_RESPONSES, atRestButtons, countOf, formOf, formTitleButton, linkOf, questionInEdit, questionsOf, savingOf, settingsOf, SETTINGS_CLOSE, titleOf } from './read'
+import { applyChange, builderOf, sectionNumberOf as ordinalOf, changeWords, diffQuestions, formIdOf, isFormsUrl, isOther, MSFORM_NEW_SETTINGS, respondOf, type MsAnyQuestion, type MsChange, type MsFormSettings, type MsQuestion } from '@shared/work/msforms'
+import { ACCEPT_RESPONSES, atRestButtons, countOf, editingOf, formOf, formTitleButton, linkOf, placesOf, questionInEdit, questionsOf, savingOf, sectionMenuOf, settingsOf, SETTINGS_CLOSE, titleOf } from './read'
 import { click, first, isOn, one, Page, tab, typeInto, type FormsComputer } from './steps'
 import { RESPONSES_VIEW_MS } from './pull'
+import { SECTION_AND_QUESTIONS } from './guard'
 import { CarrierBusy, CarrierRefused, CarrierSignIn, CarrierStop, checkAuth, makePayload, pullPayload, readPayload, settingsPayload, type ApplyStage, type CarrierAuth, type CarrierOp, type FormRead, type MakeAsk, type MsCarrier, type PullAsk } from './types'
 
 /**
@@ -48,6 +49,12 @@ export interface OpsDeps {
   folderOf(workspaceId: string, folder: { libraryId: string; path: string }): { url: string } | null
   /** what the page needs before its controls show (a test's page answers at once) */
   patience?: { mount?: number; made?: number }
+}
+
+/** The Yes of Forms' question before a section goes with its questions. */
+const yesIn = (x: Screen) => {
+  const dialog = [...x.elements.values()].find((e) => e.role === 'dialog' && SECTION_AND_QUESTIONS.test(e.name ?? ''))
+  return dialog ? one(x, BUTTON, /^Yes$/, { within: dialog.index }) : null
 }
 
 /** The last question at rest on the page: what the form's box is wheeled on. */
@@ -324,36 +331,88 @@ export function opsCarrier(deps: OpsDeps): MsCarrier {
     }
   }
 
-  /** Puts a question at rest into edit by its place. */
+  /** Puts the item at `at` (a question or a section, by its place in the page) into edit, unless it already is. */
   const openQuestion = async (page: Page, at: number, list: readonly MsAnyQuestion[]): Promise<void> => {
+    const now = placesOf(page.last ?? (await page.read()))[at]
+    if (now && now.role !== 'button') return
     await page.act((x) => {
-      // by its place in the page: sections are numbered apart from questions
-      const b = atRestButtons(x)[at]
+      const b = placesOf(x)[at]
       return b ? [click(b)] : null
     }, `the question "${short(list[at]?.title ?? String(at + 1))}"`)
   }
 
-  /** Reads the builder fresh and stops when its questions are not `before`: someone changed the form since. */
-  const noDrift = (page: Page, before: readonly MsAnyQuestion[], what: string): void => {
-    const now = questionsOf(page.last!)
-    const moved = diffQuestions(before, now)
-    if (moved.length) page.stop(`the form in Forms is not as it was read (${moved.slice(0, 2).join('; ')}), so ${what} was not done`, formOf(page.last!))
+  /** Opens a section's own "More settings for section" and presses `item` in it (Move section, Remove section). */
+  const sectionMenu = async (page: Page, at: number, list: readonly MsAnyQuestion[], item: RegExp, words: string): Promise<void> => {
+    await page.act((x) => {
+      const place = placesOf(x)[at]
+      const menu = place ? sectionMenuOf(x, place) : null
+      return menu ? [click(menu)] : null
+    }, `the section "${short(list[at]?.title ?? '')}"'s menu`)
+    await page.act((x) => {
+      const m = one(x, ['menu item'], item)
+      return m && !m.states.includes('disabled') ? [click(m)] : null
+    }, words)
   }
 
+  /** A question moved one place at a time by Move question up or down: Forms swaps it with the item beside it, a section's header too. */
+  const moveQuestion = async (page: Page, list: MsAnyQuestion[], at: number, to: number): Promise<MsAnyQuestion[]> => {
+    const title = list[at]!.title
+    for (let now = at; now !== to; now += to < now ? -1 : 1) {
+      await openQuestion(page, now, list)
+      const up = to < now
+      await page.act((x) => {
+        const b = one(x, BUTTON, new RegExp(`^Move question ${up ? 'up' : 'down'}\\b`))
+        return b && !b.states.includes('disabled') ? [click(b)] : null
+      }, `Move "${short(title)}" ${up ? 'up' : 'down'}`)
+    }
+    return applyChange(list, { op: 'move', at, to })
+  }
+
+  /** A section moved with its questions by Move section: up or down its list of sections, then Done. */
+  const moveSection = async (page: Page, list: MsAnyQuestion[], at: number, to: number): Promise<MsAnyQuestion[]> => {
+    const next = applyChange(list, { op: 'move', at, to })
+    const steps = ordinalOf(next, next.indexOf(list[at]!)) - ordinalOf(list, at)
+    if (!steps) return next
+    await sectionMenu(page, at, list, /^Move section$/i, 'Move section')
+    for (let k = 0; k < Math.abs(steps); k++)
+      await page.act((x) => {
+        const b = one(x, BUTTON, steps < 0 ? /^Move up$/ : /^Move down$/)
+        return b && !b.states.includes('disabled') ? [click(b)] : null
+      }, `Move "${short(list[at]!.title)}" ${steps < 0 ? 'up' : 'down'}`)
+    await page.act((x) => {
+      const b = one(x, BUTTON, /^Done$/)
+      return b ? [click(b)] : null
+    }, 'closing the Move section list')
+    return next
+  }
+
+  /** Reads the builder fresh and stops when its questions are not `before`: someone changed the form since. */
+  const noDrift = (page: Page, before: readonly MsAnyQuestion[], after: string): void => {
+    const now = questionsOf(page.last!)
+    const moved = diffQuestions(before, now)
+    if (moved.length) page.stop(`the form in Forms is not as it was read (${moved.slice(0, 2).join('; ')}), so nothing was changed${after}`, formOf(page.last!))
+  }
+
+  /**
+   * One change, driven as Forms takes it, answering the list as the page now holds it: the shared rules' own
+   * (`applyChange`), so the model after each step is what a fresh read shows.
+   */
   const changeOne = async (page: Page, c: MsChange, list: MsAnyQuestion[]): Promise<MsAnyQuestion[]> => {
     switch (c.op) {
       case 'add': {
+        // the place is checked before anything is pressed: Forms' own rules for sections (`applyChange`)
+        const want = applyChange(list, c)
         await addQuestion(page, c.question, list.length)
         let next = [...list, c.question]
         const target = (c.after ?? list.length - 1) + 1
-        for (let at = next.length - 1; at > target; at--) {
-          await openQuestion(page, at, next)
-          await page.act((x) => {
-            const up = one(x, BUTTON, new RegExp(`^Move question up\\b`))
-            return up ? [click(up)] : null
-          }, 'Move question up')
-          next = [...next.slice(0, at - 1), next[at], next[at - 1], ...next.slice(at + 1)]
-        }
+        if (target === list.length) return want
+        if (c.question.type !== 'section') return moveQuestion(page, next, list.length, target)
+        // A section lands where a section starts (Move section, as an empty section), then the questions after its place
+        // in that section are moved down past it, the last first, so they open the new section.
+        let start = target
+        while (start < list.length && list[start]!.type !== 'section') start++
+        if (start < list.length) next = await moveSection(page, next, list.length, start)
+        for (let k = start - 1; k >= target; k--) next = await moveQuestion(page, next, k, k + 1)
         return next
       }
       case 'change': {
@@ -365,30 +424,34 @@ export function opsCarrier(deps: OpsDeps): MsCarrier {
         return next
       }
       case 'remove': {
+        const next = applyChange(list, c)
+        if (list[c.at]!.type === 'section') {
+          // Remove section offers the section alone (its questions join the section above) or it and its questions
+          await sectionMenu(page, c.at, list, /^Remove section$/i, `Remove "${short(list[c.at]!.title)}"`)
+          await page.act((x) => {
+            const m = one(x, ['menu item'], c.withQuestions ? /^Section and questions$/i : /^Just section$/i)
+            return m && !m.states.includes('disabled') ? [click(m)] : null
+          }, c.withQuestions ? 'Section and questions' : 'Just section')
+          if (c.withQuestions) {
+            // it asks first, in a dialog of its own: its Yes alone (the guard holds it to that dialog)
+            const { got } = await page.until((x) => yesIn(x), mount)
+            if (!got) page.stop('Forms did not ask before removing the section and its questions')
+            await page.act((x) => {
+              const y = yesIn(x)
+              return y ? [click(y)] : null
+            }, 'Yes')
+          }
+          return next
+        }
         await openQuestion(page, c.at, list)
         await page.act((x) => {
           const d = one(x, BUTTON, /^Delete question\b/i)
           return d ? [click(d)] : null
         }, `Delete "${short(list[c.at].title)}"`)
-        return list.filter((_, i) => i !== c.at)
-      }
-      case 'move': {
-        let at = c.at
-        let next = [...list]
-        while (at !== c.to) {
-          await openQuestion(page, at, next)
-          const up = c.to < at
-          await page.act((x) => {
-            const b = one(x, BUTTON, new RegExp(`^Move question ${up ? 'up' : 'down'}\\b`))
-            return b ? [click(b)] : null
-          }, `Move "${short(list[c.at].title)}"`)
-          const to = up ? at - 1 : at + 1
-          ;[next[at], next[to]] = [next[to], next[at]]
-          next = [...next]
-          at = to
-        }
         return next
       }
+      case 'move':
+        return list[c.at]!.type === 'section' ? moveSection(page, list, c.at, c.to) : moveQuestion(page, list, c.at, c.to)
     }
   }
 
@@ -404,6 +467,21 @@ export function opsCarrier(deps: OpsDeps): MsCarrier {
     const now = page.last ?? (await page.read())
     const settings = page.settings && !questionInEdit(now) ? page.settings : await rest(page)
     return formOf(page.last ?? (await page.read()), { formId, was: settings })
+  }
+
+  /**
+   * The form as a stop leaves it, read at rest (Settings opened and closed commits what is in edit). A page that will
+   * not come to rest gives no read: the row keeps its questions as they were, rather than a list missing the item in edit.
+   */
+  const restRead = async (page: Page, formId: string): Promise<FormRead | null> => {
+    try {
+      const now = await page.read()
+      if (editingOf(now)) await rest(page)
+      const screen = page.last ?? (await page.read())
+      return editingOf(screen) ? null : formOf(screen, { formId, ...(page.settings ? { was: page.settings } : {}) })
+    } catch {
+      return null
+    }
   }
 
   return {
@@ -547,6 +625,8 @@ export function opsCarrier(deps: OpsDeps): MsCarrier {
         // An agent's change runs only while the form is in Agent writes as it stands in this turn: his switch to Agent
         // suggests meanwhile refuses it before the page is touched.
         if (auth.by === 'pillar' && row.mode !== 'writes') refuse('the form is in Agent suggests now, so the change waits for the owner')
+        // A thread's write waits for no one: its stop says what failed and that nothing waits. His Accept's keeps the rest.
+        const thread = auth.by === 'pillar'
         stage?.({ stage: 'opening' })
         // how many changes were made, said on any stop: his Accept keeps the rest waiting (forms.ts `review`)
         let did = 0
@@ -554,21 +634,26 @@ export function opsCarrier(deps: OpsDeps): MsCarrier {
         return closing(page, async () => {
           // Under Agent writes a change goes in whether or not the form takes answers (his mode, work-msforms.md).
           page.settings = null
-          noDrift(page, before, 'no change')
+          noDrift(page, before, thread ? '. Read the form again before changing it' : '')
           let list = [...before]
+          const said: string[] = []
           for (let i = 0; i < changes.length; i++) {
             stage?.({ stage: 'changing', at: i + 1, of: changes.length })
+            // what the change is said as: the list before it (a removed item's title is gone after)
+            const was = list
             try {
               list = await changeOne(page, changes[i], list)
             } catch (err) {
-              const read = formOf(await page.read(), { formId })
-              const did = changes.slice(0, i).map((c, k) => changeWordsDone(c, k === 0 ? before : list))
-              // His words: what went in, what waits, his one press; the step that failed is the host log's (writeChanges).
-              const left = changes.length - i
-              const waits = left === 1 ? 'It still waits' : `It and the ${left - 1} after it still wait`
-              throw Object.assign(new CarrierStop(`${did.length ? `Wrote ${i} of ${changes.length} changes (${did.join('; ')}). ` : 'Nothing was written. '}Forms did not take the next, ${changeWords(changes[i], list)}. ${waits}: press Accept all to try again.`, read), { detail: (err as Error).message })
+              // the page as it stands once at rest: a read with a question or section still in edit misses it, and a
+              // row stored from it then drifts at the next write (live, 2026-11-30: "Added a Section “Player”")
+              const read = await restRead(page, formId)
+              const did = said.slice(0, i)
+              // a control the page does not have: trying again cannot help, so the change never waits
+              const missing = err instanceof CarrierStop && err.missing
+              throw Object.assign(new CarrierStop(stopWords({ did, at: i, of: changes.length, words: changeWords(changes[i], list), missing, thread }), read), { detail: (err as Error).message, missing })
             }
-            page.done.push(changeWordsDone(changes[i], list))
+            said.push(changeWordsDone(changes[i], was))
+            page.done.push(said.at(-1)!)
             did = i + 1
           }
           stage?.({ stage: 'reading' })
@@ -684,6 +769,20 @@ export function shortens(now: string | undefined, next: string | undefined): boo
   return !Number.isNaN(c) && n < c
 }
 
+
+/**
+ * A write's stop in the words of whoever asked it. His Accept: what went in, then the change that did not take, which
+ * waits for his Accept all again, or, where the page has no control for it, waits no more. A thread's: what failed, and
+ * that nothing waits, since a thread's change under Agent writes is never kept for him.
+ */
+export function stopWords(o: { did: readonly string[]; at: number; of: number; words: string; missing: boolean; thread: boolean }): string {
+  const head = o.did.length ? `Wrote ${o.at} of ${o.of} changes (${o.did.join('; ')}). ` : 'Nothing was written. '
+  const left = o.of - o.at - 1
+  const which = `Forms did not take the next, ${o.words}${o.missing ? ': the page has no control for it' : ''}`
+  if (o.thread) return `${head}${which}${left ? `, and the ${left} after it ${left === 1 ? 'was' : 'were'} not tried` : ''}. Nothing waits for the owner.`
+  if (o.missing) return `${head}${which}, so it no longer waits.${left ? ` ${left === 1 ? 'The 1 after it still waits' : `The ${left} after it still wait`}: press Accept all to try again.` : ''}`
+  return `${head}${which}. ${left ? `It and the ${left} after it still wait` : 'It still waits'}: press Accept all to try again.`
+}
 
 const ACCEPT_OFF_DONE = 'made the form with Accept responses off'
 const MAY_TAKE_ANSWERS_STOP = 'The form was made but may take answers until Accept responses is off. Open it and turn that off, or delete it.'

@@ -245,6 +245,8 @@ export function questionWords(q: MsAnyQuestion): string {
             : 'Section'
   const options = q.type === 'choice' && q.options?.length ? ` with ${q.options.join(', ')}` : ''
   const required = q.type !== 'section' && q.required ? ', required' : ''
+  // a section Forms draws with no title (its own first one, moved down the form)
+  if (q.type === 'section' && !q.title) return 'Section with no title'
   return `${kind} “${q.title}”${options}${required}`
 }
 
@@ -252,7 +254,9 @@ export function questionWords(q: MsAnyQuestion): string {
 export type MsChange =
   | { op: 'add'; question: MsQuestion; after?: number | null }
   | { op: 'change'; at: number; question: MsQuestion }
-  | { op: 'remove'; at: number }
+  /** `withQuestions` removes a section's questions with it; a section alone leaves them to the section above */
+  | { op: 'remove'; at: number; withQuestions?: boolean }
+  /** a section moves with its questions, and lands only between sections (`sectionPlaces`) */
   | { op: 'move'; at: number; to: number }
 
 /** A change in his words, for the stepper's sheet and the held card. `list` is the form as it stands. */
@@ -262,9 +266,9 @@ export function changeWords(change: MsChange, list: readonly MsAnyQuestion[]): s
     case 'add':
       return `Add a ${questionWords(change.question)}`
     case 'remove':
-      return `Remove “${titleAt(change.at)}”`
+      return list[change.at]?.type === 'section' ? `Remove the section “${titleAt(change.at)}”${change.withQuestions ? ' and its questions' : ', keeping its questions'}` : `Remove “${titleAt(change.at)}”`
     case 'move':
-      return `Move “${titleAt(change.at)}” to place ${change.to + 1}`
+      return `Move ${list[change.at]?.type === 'section' ? 'the section ' : ''}“${titleAt(change.at)}” to place ${change.to + 1}`
     case 'change': {
       const old = list[change.at]
       if (old && !isOther(old) && old.title !== change.question.title && sameShape(old, change.question)) return `Rename “${old.title}” to “${change.question.title}”`
@@ -302,27 +306,78 @@ export function applyChange(list: readonly MsAnyQuestion[], change: MsChange): M
     case 'add': {
       const after = change.after ?? next.length - 1
       if (after < -1 || after >= next.length) throw new Error(`The form has no question ${after + 1} to add after.`)
+      // above everything only where the form opens with no section, or for a section where it opens with one
+      if (after === -1 && next[0] && (change.question.type === 'section') !== (next[0].type === 'section')) throw new Error(change.question.type === 'section' ? 'Forms keeps the questions before the first section in a section of its own: a new section goes after a question.' : NO_QUESTION_ABOVE)
       next.splice(after + 1, 0, change.question)
       return next
     }
     case 'change':
       at(change.at)
       if (isOther(next[change.at])) throw new Error(`“${next[change.at].title}” is a kind of question only the Forms page changes.`)
+      // Forms changes a question's words and switches, never its type: a type changed in place was typed in and lost
+      if (next[change.at].type !== change.question.type) throw new Error(`Forms does not change “${next[change.at].title}” into another type: remove it and add a new one.`)
       next[change.at] = { ...change.question, ref: next[change.at].ref }
       return next
     case 'remove':
       at(change.at)
-      next.splice(change.at, 1)
+      next.splice(change.at, change.withQuestions && next[change.at].type === 'section' ? blockOf(next, change.at) : 1)
       return next
     case 'move': {
       at(change.at)
       if (!Number.isInteger(change.to) || change.to < 0 || change.to >= next.length) throw new Error(`The form has no place ${change.to + 1}.`)
+      if (next[change.at].type === 'section') {
+        const places = sectionPlaces(next, change.at)
+        if (!places.includes(change.to)) throw new Error(`Forms moves a section with its questions, between sections: “${next[change.at].title}” can go to place ${orList(places.map((p) => p + 1))}.`)
+        const block = next.splice(change.at, blockOf(list, change.at))
+        // above the questions the form opens with, Forms' own first section stays theirs, drawn with no title below it
+        // (live, 2026-11-30)
+        if (change.to === 0 && next[0] && next[0].type !== 'section') next.unshift({ title: '', type: 'section', required: false })
+        next.splice(change.to, 0, ...block)
+        // a section with no title that opens the form is Forms' own first section again: no item of the list
+        return next[0]?.type === 'section' && !next[0].title ? next.slice(1) : next
+      }
       const [q] = next.splice(change.at, 1)
+      if (change.to === 0 && change.at !== 0 && next[0]?.type === 'section') throw new Error(NO_QUESTION_ABOVE)
       next.splice(change.to, 0, q)
       return next
     }
   }
 }
+
+/** Forms keeps every question inside a section once the form opens with one: nothing goes above it. */
+const NO_QUESTION_ABOVE = 'Forms puts no question above the form’s first section.'
+
+/** How many items a section at `at` holds with itself: it and the questions up to the next section. */
+export function blockOf(list: readonly MsAnyQuestion[], at: number): number {
+  let end = at + 1
+  while (end < list.length && list[end].type !== 'section') end++
+  return end - at
+}
+
+/**
+ * The places a section at `at` can be moved to, as the list reads after the move: Forms moves it with its questions
+ * (Move section), so it lands only where a section starts, at the top or at the end, never inside another section.
+ * Above the questions the form opens with, those stay in Forms' own first section, then shown with no title.
+ */
+export function sectionPlaces(list: readonly MsAnyQuestion[], at: number): number[] {
+  const n = blockOf(list, at)
+  const rest = [...list.slice(0, at), ...list.slice(at + n)]
+  const out: number[] = []
+  for (let p = 0; p <= rest.length; p++) if (p === 0 || p === rest.length || rest[p].type === 'section') out.push(p)
+  return out
+}
+
+/**
+ * A section's number as Forms counts sections, from 1: Forms' own untitled first section counts where the form opens
+ * with questions. The number its Move section list and its branching's "Go to" show.
+ */
+export function sectionNumberOf(list: readonly MsAnyQuestion[], at: number): number {
+  let n = list[0] && list[0].type !== 'section' ? 1 : 0
+  for (let k = 0; k <= at; k++) if (list[k]?.type === 'section') n++
+  return n
+}
+
+const orList = (xs: readonly number[]): string => (xs.length < 2 ? String(xs[0] ?? 'none') : `${xs.slice(0, -1).join(', ')} or ${xs.at(-1)}`)
 
 /**
  * What changed from `before` to `after`, in his words: questions matched by

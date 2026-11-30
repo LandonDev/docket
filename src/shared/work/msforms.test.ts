@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   applyChange,
+  blockOf,
+  sectionPlaces,
   builderOf,
   changeWords,
   diffQuestions,
@@ -107,7 +109,49 @@ describe('questions', () => {
     expect(applyChange(list, { op: 'change', at: 0, question: { ...name, title: 'Full name' } })[0]).toMatchObject({ ref: 'r1', title: 'Full name' })
     expect(applyChange(list, { op: 'add', question: night, after: -1 })[0].title).toBe('Which night?')
     expect(() => applyChange(list, { op: 'remove', at: 3 })).toThrow('no question 4')
+    expect(() => applyChange(list, { op: 'change', at: 0, question: night })).toThrow('into another type: remove it and add a new one')
     expect(() => applyChange([{ title: 'Rank', type: 'other', kind: 'Ranking' }], { op: 'change', at: 0, question: name })).toThrow('only the Forms page')
+  })
+
+  describe('sections, as Forms moves and removes them (live, 2026-11-30)', () => {
+    const q = (title: string): MsAnyQuestion => ({ title, type: 'text', required: false })
+    const sec = (title: string): MsAnyQuestion => ({ title, type: 'section', required: false })
+    // Role in Forms' own untitled first section, then Player with Gamertag, then Staff with Shift
+    const form = [q('Role'), sec('Player'), q('Gamertag'), sec('Staff'), q('Shift')]
+    const titles = (l: readonly MsAnyQuestion[]) => l.map((x) => (x.type === 'section' ? `§${x.title}` : x.title))
+
+    it('moves a section with its questions, to a place where a section starts or the end', () => {
+      expect(titles(applyChange(form, { op: 'move', at: 3, to: 1 }))).toEqual(['Role', '§Staff', 'Shift', '§Player', 'Gamertag'])
+      expect(titles(applyChange(form, { op: 'move', at: 1, to: 3 }))).toEqual(['Role', '§Staff', 'Shift', '§Player', 'Gamertag'])
+      expect(sectionPlaces(form, 1)).toEqual([0, 1, 3])
+      // never inside another section
+      expect(() => applyChange(form, { op: 'move', at: 3, to: 2 })).toThrow('“Staff” can go to place 1, 2 or 4')
+      // above the questions the form opens with: Forms' own first section is left there with no title
+      expect(titles(applyChange(form, { op: 'move', at: 3, to: 0 }))).toEqual(['§Staff', 'Shift', '§', 'Role', '§Player', 'Gamertag'])
+      // Forms' own untitled section, moved down the form by hand, is an item; moved back to the top it is Forms' own again
+      expect(titles(applyChange([sec('Player'), q('Gamertag'), sec(''), q('Role')], { op: 'move', at: 2, to: 0 }))).toEqual(['Role', '§Player', 'Gamertag'])
+    })
+
+    it('moves a question one place at a time across a section edge, as Move question up and down do', () => {
+      expect(titles(applyChange(form, { op: 'move', at: 4, to: 2 }))).toEqual(['Role', '§Player', 'Shift', 'Gamertag', '§Staff'])
+      expect(titles(applyChange(form, { op: 'move', at: 0, to: 2 }))).toEqual(['§Player', 'Gamertag', 'Role', '§Staff', 'Shift'])
+      // a form that opens with a section takes no question above it
+      expect(() => applyChange([sec('Player'), q('Gamertag')], { op: 'move', at: 1, to: 0 })).toThrow('no question above')
+      expect(() => applyChange([sec('Player'), q('Gamertag')], { op: 'add', question: { title: 'X', type: 'text', required: false }, after: -1 })).toThrow('no question above')
+    })
+
+    it("removes a section alone, its questions going to the section above, or with its questions when asked", () => {
+      expect(titles(applyChange(form, { op: 'remove', at: 1 }))).toEqual(['Role', 'Gamertag', '§Staff', 'Shift'])
+      expect(titles(applyChange(form, { op: 'remove', at: 1, withQuestions: true }))).toEqual(['Role', '§Staff', 'Shift'])
+      expect(titles(applyChange(form, { op: 'remove', at: 0, withQuestions: true }))).toEqual(['§Player', 'Gamertag', '§Staff', 'Shift'])
+      expect(blockOf(form, 3)).toBe(2)
+    })
+
+    it('says a section change in words', () => {
+      expect(changeWords({ op: 'remove', at: 1 }, form)).toBe('Remove the section “Player”, keeping its questions')
+      expect(changeWords({ op: 'remove', at: 1, withQuestions: true }, form)).toBe('Remove the section “Player” and its questions')
+      expect(changeWords({ op: 'move', at: 3, to: 1 }, form)).toBe('Move the section “Staff” to place 2')
+    })
   })
 
   it('diffs two lists by ref, then by title', () => {

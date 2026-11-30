@@ -59,10 +59,13 @@ const TYPE_WORD: { word: RegExp; type: MsQuestion['type'] | 'other'; kind?: stri
 ]
 
 const AT_REST = /^(\d+)\.\s*(?:Question|Section) title\s+([\s\S]+?)\s*$/
+/** A section Forms draws with no title: its own first one, or that one once moved down the form (live, 2026-11-30). */
+const UNTITLED_SECTION = /^\d+\.\s*Section$/
 const REQUIRED_TAIL = /\s+Required to answer$/i
 
 /** One question read at rest from its button's name and what lies inside it. */
 export function questionAtRest(screen: Screen, button: ScreenElement): MsAnyQuestion | null {
+  if (UNTITLED_SECTION.test(button.name ?? '')) return { title: '', type: 'section', required: false }
   const m = AT_REST.exec(button.name ?? '')
   if (!m) return null
   let rest = m[2]
@@ -135,8 +138,14 @@ export function titleOf(screen: Screen): string {
   return button.name
     .replace(/^Form title\s+/, '')
     .replace(/\s+(Saved|Saving\.\.\.|Saving…|Not saved)$/i, '')
+    .replace(BRANCHING_TAIL, '')
     .trim()
 }
+
+/** What Forms adds to the form's title once any answer or section leads elsewhere (live, 2026-11-30). */
+const BRANCHING_TAIL = /\s+This form contains branching$/i
+/** Whether the builder says the form has a branching rule. */
+export const branchedOf = (screen: Screen): boolean => all(screen).some((e) => (e.role === 'button' || e.role === 'heading') && /^Form title\b/.test(e.name ?? '') && BRANCHING_TAIL.test(e.name ?? ''))
 
 /** Settings' Accept responses: the real panel names it after its section's heading too ("Options for responses Accept responses", P1 2026-11-24). */
 export const ACCEPT_RESPONSES = /^(?:Options for responses\s+)?Accept responses$/i
@@ -224,13 +233,47 @@ export function questionsOf(screen: Screen): MsAnyQuestion[] {
   return atRestButtons(screen).map((e) => questionAtRest(screen, e)!)
 }
 
+/** Whether any item is in edit: a read of the list then misses it, so it is read only once the page is at rest. */
+export const editingOf = (screen: Screen): boolean => placesOf(screen).some((e) => e.role !== 'button')
+
 /**
  * The questions and sections at rest, in the page's own order: Forms numbers sections apart from questions, so a
  * number places nothing once a form has a section (live, 2026-11-29: an added section was never read back, so a second
  * Accept added it again). Forms' own untitled first section ("1. Section") is no item of the form's.
  */
 export function atRestButtons(screen: Screen): ScreenElement[] {
-  return all(screen).filter((e) => e.role === 'button' && AT_REST.test(e.name ?? '') && questionAtRest(screen, e) !== null)
+  return placesOf(screen).filter((e) => e.role === 'button')
+}
+
+/** The title field of the question or section in edit: "Question title N …" (a section's says "Input your title here"). */
+const IN_EDIT = /^Question title \d+\b/i
+
+/**
+ * Every item of the form in the page's own order, as the places a change names: each at rest by its button, and the
+ * one in edit by its title field (a moved question or section stays in edit, live 2026-11-30). Forms' own untitled
+ * first section is no item when it opens the form; moved down the form it is one, a section with no title.
+ */
+export function placesOf(screen: Screen): ScreenElement[] {
+  const out: ScreenElement[] = []
+  for (const e of all(screen)) {
+    if (e.role === 'button' && UNTITLED_SECTION.test(e.name ?? '')) {
+      if (out.length) out.push(e)
+    } else if (e.role === 'button' && AT_REST.test(e.name ?? '') && questionAtRest(screen, e) !== null) out.push(e)
+    else if ((e.role === 'input' || e.role === 'text area') && IN_EDIT.test(e.name ?? '')) out.push(e)
+  }
+  return out
+}
+
+/** The section's own "More settings for section": the first after its place in the page, before the next place. */
+export function sectionMenuOf(screen: Screen, place: ScreenElement): ScreenElement | null {
+  const list = all(screen)
+  const places = new Set(placesOf(screen).map((e) => e.index))
+  for (let k = list.findIndex((e) => e.index === place.index) + 1; k < list.length; k++) {
+    const e = list[k]!
+    if (places.has(e.index)) return null
+    if (e.role === 'button' && /^More settings for section$/i.test(e.name ?? '')) return e
+  }
+  return null
 }
 
 /** The whole form as one read of the builder shows it. `settings` comes from the panel when it is open, else `was`. */

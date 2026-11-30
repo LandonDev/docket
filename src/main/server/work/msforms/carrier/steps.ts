@@ -125,7 +125,7 @@ export class Page {
   async act(steps: (s: Screen) => ComputerAction[] | null, what: string): Promise<Screen> {
     const screen = this.screen ?? (await this.read())
     const first = steps(screen)
-    if (!first) return this.stop(`${what} was not on the page`)
+    if (!first) return this.stop(`${what} was not on the page`, null, true)
     if (!first.length) return screen
     guardSteps(this.op, screen, first)
     const ran = await this.computer.act(this.window, screen, first)
@@ -142,9 +142,9 @@ export class Page {
   }
 
   /** Stops the operation, saying what it had done. */
-  stop(why: string, read: FormRead | null = null): never {
+  stop(why: string, read: FormRead | null = null, missing = false): never {
     const head = this.done.length ? `${this.done.join('; ')}; then ${why}` : `${why[0].toUpperCase()}${why.slice(1)}`
-    throw new CarrierStop(`${head}.`, read, read?.formId ?? this.formId)
+    throw Object.assign(new CarrierStop(`${head}.`, read, read?.formId ?? this.formId), { missing })
   }
 
   get last(): Screen | null {

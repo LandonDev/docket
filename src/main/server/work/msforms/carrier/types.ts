@@ -122,6 +122,8 @@ export class CarrierStop extends Error {
   done: number | null = null
   /** the page step that did not take, for the host's log alone: never his words */
   detail: string | null = null
+  /** the page had no control the step needed (no such button, or one Forms shows disabled): trying again cannot help */
+  missing = false
   constructor(
     message: string,
     readonly read: FormRead | null,

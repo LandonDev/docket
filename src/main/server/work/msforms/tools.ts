@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { MsQuestionSchema, type MsFormMake, type MsFormResponses } from '@shared/contract-work-msforms'
 import { agentPrincipal, workText, type WorkToolResult } from '@shared/work'
 import { errorText } from '@shared/work/ids'
-import { isOther, MSFORM_NEW_SETTINGS, questionWords, settingsWords, widens, type MsChange, type MsFormSettings, type MsQuestion } from '@shared/work/msforms'
+import { applyChange, isOther, MSFORM_NEW_SETTINGS, type MsAnyQuestion, questionWords, settingsWords, widens, type MsChange, type MsFormSettings, type MsQuestion } from '@shared/work/msforms'
 import type { Caller, ToolCtx, WorkTool } from '../modules'
 import { heldReceipt } from '../outbox/words'
 import type { HeldItem } from '@shared/work/acts'
@@ -73,7 +73,7 @@ const at = z.number().int().min(1).max(200).describe('The question\'s number as 
 const Change = z.discriminatedUnion('op', [
   z.object({ op: z.literal('add'), question: Question, after: z.number().int().min(0).max(200).optional().describe('The number of the question it follows; 0 puts it first; absent: at the end.') }),
   z.object({ op: z.literal('change'), question: at, to: Question }),
-  z.object({ op: z.literal('remove'), question: at }),
+  z.object({ op: z.literal('remove'), question: at, withQuestions: z.boolean().optional().describe("For a section: also remove the questions in it. Absent, the section alone goes and its questions join the section above.") }),
   z.object({ op: z.literal('move'), question: at, to: at })
 ])
 type ChangeIn = z.infer<typeof Change>
@@ -84,7 +84,7 @@ const asChange = (c: ChangeIn): MsChange =>
     : c.op === 'change'
       ? { op: 'change', at: c.question - 1, question: c.to as MsQuestion }
       : c.op === 'remove'
-        ? { op: 'remove', at: c.question - 1 }
+        ? { op: 'remove', at: c.question - 1, ...(c.withQuestions ? { withQuestions: true } : {}) }
         : { op: 'move', at: c.question - 1, to: c.to - 1 }
 
 /** What a thread is told of a change that waits: the form is in Agent suggests, and what he can do about it. */
@@ -100,6 +100,9 @@ export const SUGGESTS_WAITS = "The form is in Agent suggests: he can press Accep
 async function agentChanges(ctx: ToolCtx, at: Reached, changes: MsChange[], reason?: string): Promise<{ wrote: boolean; row: MsFormRow }> {
   const { row } = at
   const by = agentPrincipal(ctx.host, ctx.sessionId)
+  // a change Forms cannot make (a section inside another, a question above the first section) is refused now, in its
+  // own sentence, never left waiting for an Accept that could not run it
+  changes.reduce<MsAnyQuestion[]>((list, c) => applyChange(list, c), [...row.questions])
   if (row.mode === 'writes') {
     const next = await writeChanges(ctx, row, changes, 'pillar', by)
     announce(ctx, next)
@@ -158,7 +161,7 @@ export const msformsTools: WorkTool[] = [
   }),
   defineTool({
     name: 'msform_read',
-    description: 'Reads a Microsoft form from its page now: title, every question numbered, who can answer, its state and link, where its answers are kept, and what waits for the owner. Question numbers are what msform_edit takes.',
+    description: 'Reads a Microsoft form from its page now: title, every question and section numbered in one list (a section holds the questions after it up to the next), who can answer, its state and link, where its answers are kept, and what waits for the owner. The numbers are what msform_edit takes.',
     input: z.object({ form }),
     readOnly: true,
     run: (args, ctx) =>
@@ -248,7 +251,7 @@ export const msformsTools: WorkTool[] = [
   defineTool({
     name: 'msform_edit',
     description:
-      "Changes a Microsoft form's questions: add, change, remove or move, by question number from msform_read. Under Agent writes (the form's mode, his alone) every change is written in Forms now, whatever thread asks and whether or not the form takes answers; do not wait for approval. Under Agent suggests each change waits for his Accept.",
+      "Changes a Microsoft form's questions and sections: add, change, remove or move, by the numbers msform_read lists (sections are numbered with the questions). A section holds the questions after it up to the next section. Moving a question past a section's edge carries it into that section. A section moves with its questions, only to the top, a place where a section starts, or the end. Removing a section keeps its questions in the section above unless withQuestions is true. Nothing goes above a section the form opens with. Under Agent writes (the form's mode, his alone) every change is written in Forms now, whatever thread asks and whether or not the form takes answers; do not wait for approval. Under Agent suggests each change waits for his Accept. A change that fails is not kept for later: read the form and try again.",
     input: z.object({ form, changes: z.array(Change).min(1).max(50), reason: z.string().max(300).optional() }),
     readOnly: false,
     run: (args, ctx) =>

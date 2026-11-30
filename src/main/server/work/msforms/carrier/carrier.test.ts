@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { screenOfObservation } from '@shared/computer/outward'
 import type { ComputerAction } from '@shared/computer/protocol'
-import type { MsFormSettings, MsQuestion } from '@shared/work/msforms'
+import { applyChange, type MsAnyQuestion, type MsChange, type MsFormSettings, type MsQuestion } from '@shared/work/msforms'
 import { FakeForms, type FakeFormState } from './fakePage'
 import { guardStep } from './guard'
 import { opsCarrier } from './ops'
@@ -636,3 +636,135 @@ describe('sections, as Forms draws them (live, 2026-11-29)', () => {
     expect(read.questions.map((q) => `${q.type} ${q.title}`)).toEqual(['choice Role', 'text Gamer tag'])
   })
 })
+
+describe('sections moved and removed as Forms does it (live, 2026-11-30)', () => {
+  const ID = 'FakeFormId00000000000001'
+  const text = (title: string): MsQuestion => ({ title, type: 'text', required: false })
+  const sec = (title: string): MsQuestion => ({ title, type: 'section', required: false })
+  // Role in Forms' own untitled first section, Player with Gamertag, Staff with Shift: the owner's shape, made up
+  const shape = () => [text('Role'), sec('Player'), text('Gamertag'), sec('Staff'), text('Shift')]
+  const titles = (l: readonly { title: string; type: string }[]) => l.map((x) => (x.type === 'section' ? `§${x.title}` : x.title))
+  /** one write, then the page read fresh: what a read shows must be the model the write answered, so the next write's drift check passes */
+  const writeThenRead = async (changes: MsChange[], page = new FakeForms()) => {
+    const { carrier, auth } = rig(page)
+    if (!page.forms.has(ID)) page.add(form({ questions: shape() }))
+    const before = structuredClone(page.forms.get(ID)!.questions)
+    const { read } = await carrier.write(auth('write', { changes, before }), ID, changes, before)
+    const fresh = await carrier.read(auth('read', readPayload(ID)), ID)
+    expect(titles(fresh.questions)).toEqual(titles(read.questions))
+    expect(titles(read.questions)).toEqual(titles(changes.reduce<MsAnyQuestion[]>((l, c) => applyChange(l, c), before)))
+    return { read, page }
+  }
+
+  it('moves a section with its questions through its own menu, Move section, the list and Done', async () => {
+    const { read, page } = await writeThenRead([{ op: 'move', at: 3, to: 1 }])
+    expect(titles(read.questions)).toEqual(['Role', '§Staff', 'Shift', '§Player', 'Gamertag'])
+    expect(page.log).toEqual(expect.arrayContaining(['click More settings for section 3', 'click Move section', 'click Move section up', 'click Done']))
+    expect(page.log.some((l) => /Delete question|Move question/.test(l))).toBe(false)
+  })
+
+  it("reads Forms' own untitled section once moved down the form as a section with no title, and moves it back to the top", async () => {
+    const page = new FakeForms()
+    page.add(form({ questions: [sec('Player'), text('Gamertag'), sec(''), text('Role')] }))
+    const { read } = await writeThenRead([{ op: 'move', at: 2, to: 0 }], page)
+    expect(titles(read.questions)).toEqual(['Role', '§Player', 'Gamertag'])
+    const again = await writeThenRead([{ op: 'move', at: 1, to: 0 }], page)
+    expect(titles(again.read.questions)).toEqual(['§Player', 'Gamertag', '§', 'Role'])
+  })
+
+  it("moves a question across a section's edge one place at a time, into the section above or below, as Forms does", async () => {
+    expect(titles((await writeThenRead([{ op: 'move', at: 4, to: 2 }])).read.questions)).toEqual(['Role', '§Player', 'Shift', 'Gamertag', '§Staff'])
+    expect(titles((await writeThenRead([{ op: 'move', at: 0, to: 2 }])).read.questions)).toEqual(['§Player', 'Gamertag', 'Role', '§Staff', 'Shift'])
+  })
+
+  it('removes a section alone by default, its questions kept, and with its questions when asked', async () => {
+    const alone = await writeThenRead([{ op: 'remove', at: 1 }])
+    expect(titles(alone.read.questions)).toEqual(['Role', 'Gamertag', '§Staff', 'Shift'])
+    expect(alone.page.log).toEqual(expect.arrayContaining(['click Remove section', 'click Just section']))
+    const all = await writeThenRead([{ op: 'remove', at: 3, withQuestions: true }])
+    expect(titles(all.read.questions)).toEqual(['Role', '§Player', 'Gamertag'])
+    // Forms asks first, and its Yes is pressed in that dialog alone (live, 2026-11-30)
+    expect(all.page.log).toEqual(expect.arrayContaining(['click Section and questions', 'click Yes']))
+  })
+
+  it('adds a section inside a section: at the end, moved up as a section, then the questions after its place moved down into it', async () => {
+    const { read } = await writeThenRead([{ op: 'add', question: sec('Coach'), after: 0 }, { op: 'add', question: text('Team'), after: 1 }])
+    expect(titles(read.questions)).toEqual(['Role', '§Coach', 'Team', '§Player', 'Gamertag', '§Staff', 'Shift'])
+  })
+
+  it('runs several in one visit, each from the list the last one left', async () => {
+    const { read } = await writeThenRead([{ op: 'move', at: 1, to: 3 }, { op: 'remove', at: 1 }, { op: 'move', at: 0, to: 2 }, { op: 'change', at: 2, question: text('Role name') }])
+    expect(titles(read.questions)).toEqual(['Shift', '§Player', 'Role name', 'Gamertag'])
+  })
+
+  it("a stop is read at rest, so the row keeps the item left in edit and the next write finds no drift (live, 2026-11-30: “Added a Section ‘Player’”)", async () => {
+    const page = new FakeForms()
+    page.noMoveButtons = true
+    page.add(form({ questions: shape() }))
+    const { carrier, auth } = rig(page)
+    const before = structuredClone(page.forms.get(ID)!.questions)
+    const changes: MsChange[] = [{ op: 'move', at: 4, to: 2 }]
+    const err = await carrier.write(auth('write', { changes, before }), ID, changes, before).catch((e) => e)
+    expect(err).toBeInstanceOf(CarrierStop)
+    expect(err.missing).toBe(true)
+    // Shift was open in edit when the page had no Move to press: the read keeps it
+    expect(titles(err.read.questions)).toEqual(titles(before))
+    page.noMoveButtons = false
+    const next: MsChange[] = [{ op: 'add', question: text('Phone') }]
+    const { read } = await carrier.write(auth('write', { changes: next, before: err.read.questions }), ID, next, err.read.questions)
+    expect(titles(read.questions)).toEqual([...titles(before), 'Phone'])
+  })
+
+  it('says a change the page has no control for in words for him (it no longer waits) and for a thread (nothing waits)', async () => {
+    const page = new FakeForms()
+    page.noMoveButtons = true
+    page.add(form({ questions: shape() }))
+    const { carrier, auth } = rig(page)
+    const before = structuredClone(page.forms.get(ID)!.questions)
+    const changes: MsChange[] = [{ op: 'add', question: text('Phone') }, { op: 'move', at: 4, to: 2 }, { op: 'add', question: text('Size') }]
+    const his = await carrier.write(auth('write', { changes, before }), ID, changes, before).catch((e) => e)
+    expect(his.message).toBe('Wrote 1 of 3 changes (added "Phone"). Forms did not take the next, Move “Shift” to place 3: the page has no control for it, so it no longer waits. The 1 after it still waits: press Accept all to try again.')
+    expect({ done: his.done, missing: his.missing }).toEqual({ done: 1, missing: true })
+    const now = structuredClone(page.forms.get(ID)!.questions)
+    const rest: MsChange[] = [{ op: 'move', at: 4, to: 2 }, { op: 'add', question: text('Size') }]
+    const thread = await carrier.write(auth('write', { changes: rest, before: now }, { by: 'pillar' }), ID, rest, now).catch((e) => e)
+    expect(thread.message).toBe('Nothing was written. Forms did not take the next, Move “Shift” to place 3: the page has no control for it, and the 1 after it was not tried. Nothing waits for the owner.')
+  })
+
+  it('says drift in plain words, and tells a thread to read the form again', async () => {
+    const { page, carrier, auth } = rig()
+    page.add(form({ questions: shape() }))
+    const before = [text('Role')]
+    const changes: MsChange[] = [{ op: 'add', question: text('Phone') }]
+    const his = await carrier.write(auth('write', { changes, before }), ID, changes, before).catch((e) => e)
+    expect(his.message).toBe('The form in Forms is not as it was read (Added a Section “Player”; Added a Text “Gamertag”), so nothing was changed.')
+    const thread = await carrier.write(auth('write', { changes, before }, { by: 'pillar' }), ID, changes, before).catch((e) => e)
+    expect(thread.message).toContain('so nothing was changed. Read the form again before changing it.')
+  })
+
+  it('lets a write press only the section controls it needs: never Duplicate section', () => {
+    const s = screen(`
+[1] window "F"
+  [2] button "More settings for section" expanded
+  [3] menu
+    [4] menu item "Duplicate section"
+    [5] menu item "Move section"
+    [6] menu item "Remove section"
+  [7] menu item "Just section"
+  [8] list
+    [9] group "Section 2: Player. Section 2 of 3."
+      [10] button "Move up"
+  [11] button "Cancel"
+  [12] button "Done"
+  [13] button "Move up"
+  [14] dialog "Delete question Are you sure you want to permanently delete \\"Coach\\" and all questions under it?"
+    [15] button "Yes"
+  [16] button "Yes"
+`)
+    const click = (element: number) => ({ action: 'left_click', element }) as ComputerAction
+    for (const ok of [2, 5, 6, 7, 10, 12, 15]) expect(() => guardStep('write', s, click(ok))).not.toThrow()
+    for (const no of [4, 13, 16]) expect(() => guardStep('write', s, click(no))).toThrow(CarrierRefused)
+    expect(() => guardStep('read', s, click(5))).toThrow(CarrierRefused)
+  })
+})
+
