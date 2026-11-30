@@ -13,6 +13,11 @@
  * - An open menu or popover whose trigger sits inside holds it
  *   (`has-[[data-popup-open]]`).
  * - Reduced motion keeps the fade (`motion-reduce:transition-opacity`).
+ * - A row pressed into a change of place keeps its hover look while the
+ *   window dissolves (`data-hover-held`, lib/placeScheme.ts): a view
+ *   transition takes hover from the page, and the actions would leave the new
+ *   picture and fade back after it. `hover-reveal` and `hover-yield` mark the
+ *   wrappers index.css holds.
  *
  * `group` names the hover group the wrapper answers to: the element that
  * carries `group/<name>` (`""` for an unnamed `group`). The classes are
@@ -34,7 +39,7 @@ export type RevealRowGroup = "" | "dock-tab" | "hunk" | "item" | "row" | "steps"
 export type YieldGroup = "" | "item" | "row";
 
 const BASE =
-  "opacity-0 duration-(--dur-fast) ease-(--ease-out) starting:opacity-0 has-focus-visible:opacity-100 has-focus-visible:delay-(--dur-instant) has-[[data-popup-open]]:opacity-100 has-[[data-popup-open]]:delay-(--dur-instant)";
+  "hover-reveal opacity-0 duration-(--dur-fast) ease-(--ease-out) starting:opacity-0 has-focus-visible:opacity-100 has-focus-visible:delay-(--dur-instant) has-[[data-popup-open]]:opacity-100 has-[[data-popup-open]]:delay-(--dur-instant)";
 /** What a reveal transitions: its opacity, and an overlay's pointer with it
  *  (discrete, so it turns on halfway through the fade, never before it). */
 const MOVES = "transition-opacity motion-reduce:transition-opacity";
@@ -67,7 +72,7 @@ export function reveal(group: RevealGroup, options: { row?: boolean; overlay?: b
  *  `row` reveal: keyboard focus on or in the group yields it. */
 export function yields(group: YieldGroup): string {
   const hover = on("group-hover", group);
-  return `${FADE} ${hover}:opacity-0 ${hover}:delay-(--delay-hover) ${atOnce(["group-focus-visible", "group-has-focus-visible", "group-has-[[data-popup-open]]"], group, "opacity-0")}`;
+  return `hover-yield ${FADE} ${hover}:opacity-0 ${hover}:delay-(--delay-hover) ${atOnce(["group-focus-visible", "group-has-focus-visible", "group-has-[[data-popup-open]]"], group, "opacity-0")}`;
 }
 
 /** A control that appears with what it belongs to (the title bar's agents

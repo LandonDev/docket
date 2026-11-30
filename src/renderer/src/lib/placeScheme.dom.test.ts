@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initialProjectState, project, projectStore } from "../stores/project";
 import { shell } from "../stores/shell";
 import { saveThemePreference, SCHEME_CHANGE_EVENT } from "./appearance";
-import { applyPlaceScheme, changeScheme, currentPlaceKind, initPlaceScheme, placeKind, settleColours } from "./placeScheme";
+import { applyPlaceScheme, changePlace, changeScheme, currentPlaceKind, initPlaceScheme, placeKind, QUICK_MS, settleColours } from "./placeScheme";
 import type { WorkspaceCatalog, WorkspaceMeta } from "./tcserver/types";
 import { WORK_CHATS, workspaceStore } from "./tcserver/workspaces";
 
@@ -435,5 +435,198 @@ describe("settleColours", () => {
     changeScheme("light");
     expect(light()).toBe(true);
     expect(colour.finish).toHaveBeenCalled();
+  });
+});
+
+describe("changePlace", () => {
+  /** A transition stub that also answers `updateCallbackDone`, as the browser does. */
+  function stubPlaceTransitions() {
+    const made: { run: () => void; finish: () => void; skipped: boolean; skip: () => void }[] = [];
+    const start = vi.fn((callback: () => void) => {
+      let settle!: () => void;
+      let refuse!: (reason: unknown) => void;
+      const finished = new Promise<void>((resolve) => (settle = resolve));
+      const updateCallbackDone = new Promise<void>((_resolve, reject) => (refuse = reject));
+      updateCallbackDone.catch(() => {});
+      const entry = { run: callback, finish: settle, skipped: false, skip: () => refuse(new Error("skipped")) };
+      made.push(entry);
+      return { finished, updateCallbackDone, skipTransition: () => void (entry.skipped = true) };
+    });
+    Object.defineProperty(document, "startViewTransition", { value: start, configurable: true });
+    return { start, made };
+  }
+  const flush = async (): Promise<void> => {
+    for (let i = 0; i < 4; i++) await Promise.resolve();
+  };
+  let clock = 1_000;
+  beforeEach(() => {
+    clock += 10_000;
+    vi.spyOn(performance, "now").mockImplementation(() => clock);
+  });
+
+  it("takes the old picture first, then lands the place and its theme together inside the callback, telling the window once", async () => {
+    launch(CODE, { code: "dark", work: "light" });
+    const { start, made } = stubPlaceTransitions();
+    const heard = vi.fn();
+    window.addEventListener(SCHEME_CHANGE_EVENT, heard);
+    const run = vi.fn(() => project.setProjectCwd(WORK));
+    changePlace("work", run);
+    expect(start).toHaveBeenCalledTimes(1);
+    // The old picture: nothing written, nothing told.
+    expect(run).not.toHaveBeenCalled();
+    expect(light()).toBe(false);
+    expect(root.classList.contains("place-dissolve")).toBe(true);
+    made[0].run();
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(light()).toBe(true);
+    expect(currentPlaceKind()).toBe("work");
+    // The place carried the theme: no second dissolve was started for it.
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(heard).toHaveBeenCalledTimes(1);
+    made[0].finish();
+    await flush();
+    expect(root.classList.contains("place-dissolve")).toBe(false);
+    expect(run).toHaveBeenCalledTimes(1);
+    window.removeEventListener(SCHEME_CHANGE_EVENT, heard);
+  });
+
+  it("is made at once to a place of the theme worn, and to a kind not yet known", () => {
+    launch(CODE, { code: "dark", work: "dark" });
+    const { start } = stubPlaceTransitions();
+    const run = vi.fn(() => project.setProjectCwd(WORK));
+    changePlace("work", run);
+    expect(run).toHaveBeenCalledTimes(1);
+    changePlace(null, () => project.setProjectCwd(CODE));
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it("makes a second change of kind within QUICK_MS at once, its theme flipped at once with no dissolve", async () => {
+    launch(CODE, { code: "dark", work: "light" });
+    const { start, made } = stubPlaceTransitions();
+    changePlace("work", () => project.setProjectCwd(WORK));
+    made[0].run();
+    clock += QUICK_MS - 50;
+    const back = vi.fn(() => project.setProjectCwd(CODE));
+    changePlace("code", back);
+    expect(back).toHaveBeenCalledTimes(1);
+    expect(light()).toBe(false);
+    expect(start).toHaveBeenCalledTimes(1);
+    made[0].finish();
+    await flush();
+    expect(light()).toBe(false);
+    expect(root.classList.contains("place-dissolve")).toBe(false);
+  });
+
+  it("runs a change whose picture is still being taken before the next, so the writes land in his order", async () => {
+    launch(CODE, { code: "dark", work: "light" });
+    const { made } = stubPlaceTransitions();
+    const order: string[] = [];
+    changePlace("work", () => {
+      order.push("work");
+      project.setProjectCwd(WORK);
+    });
+    clock += QUICK_MS - 50;
+    changePlace("code", () => {
+      order.push("code");
+      project.setProjectCwd(CODE);
+    });
+    // The browser runs the first callback late: it does nothing a second time.
+    made[0].run();
+    expect(order).toEqual(["work", "code"]);
+    expect(light()).toBe(false);
+    expect(currentPlaceKind()).toBe("code");
+    made[0].finish();
+    await flush();
+  });
+
+  it("runs the writes once and wears the place's theme when the browser skips before the callback", async () => {
+    launch(CODE, { code: "dark", work: "light" });
+    const { made } = stubPlaceTransitions();
+    const run = vi.fn(() => project.setProjectCwd(WORK));
+    changePlace("work", run);
+    made[0].skip();
+    await flush();
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(light()).toBe(true);
+    made[0].finish();
+    await flush();
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it("repairs the theme from the stores when the writes throw after a partial write", async () => {
+    launch(CODE, { code: "dark", work: "light" });
+    const { made } = stubPlaceTransitions();
+    changePlace("work", () => {
+      project.setProjectCwd(WORK);
+      throw new Error("half way");
+    });
+    expect(() => made[0].run()).toThrow("half way");
+    made[0].skip();
+    made[0].finish();
+    await flush();
+    expect(currentPlaceKind()).toBe("work");
+    expect(light()).toBe(true);
+    expect(root.classList.contains("place-dissolve")).toBe(false);
+  });
+
+  it("is made at once in a hidden window and when the page refuses the transition", () => {
+    launch(CODE, { code: "dark", work: "light" });
+    const { start } = stubPlaceTransitions();
+    vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    changePlace("work", () => project.setProjectCwd(WORK));
+    expect(light()).toBe(true);
+    expect(start).not.toHaveBeenCalled();
+    vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+    Object.defineProperty(document, "startViewTransition", { value: () => { throw new Error("refused"); }, configurable: true });
+    clock += 10_000;
+    changePlace("code", () => project.setProjectCwd(CODE));
+    expect(light()).toBe(false);
+    expect(root.classList.contains("place-dissolve")).toBe(false);
+  });
+
+  it("tells main once a change", () => {
+    const setAppearance = vi.fn();
+    Object.defineProperty(window, "api", { value: { win: { setAppearance } }, configurable: true });
+    launch(CODE, { code: "dark", work: "light" });
+    const { made } = stubPlaceTransitions();
+    setAppearance.mockClear();
+    changePlace("work", () => project.setProjectCwd(WORK));
+    made[0].run();
+    expect(setAppearance).toHaveBeenCalledTimes(1);
+    expect(setAppearance).toHaveBeenLastCalledWith({ scheme: "light", kind: "work" });
+  });
+});
+
+describe("the pressed row through a dissolve", () => {
+  it("keeps its hover look until the dissolve ends or the pointer moves", async () => {
+    launch(CODE, { code: "dark", work: "light" });
+    const row = document.createElement("div");
+    row.setAttribute("data-rail-row", "");
+    const button = document.createElement("button");
+    row.append(button);
+    document.body.append(row);
+    const realQuery = document.querySelectorAll.bind(document);
+    vi.spyOn(document, "querySelectorAll").mockImplementation(((selector: string) => (selector === ":hover" ? [document.documentElement, document.body, row, button] : realQuery(selector))) as typeof document.querySelectorAll);
+    let finish!: () => void;
+    const finished = new Promise<void>((resolve) => (finish = resolve));
+    let callback!: () => void;
+    Object.defineProperty(document, "startViewTransition", { value: (cb: () => void) => ((callback = cb), { finished, skipTransition: () => {} }), configurable: true });
+    vi.spyOn(performance, "now").mockReturnValue(1e9);
+    changePlace("work", () => project.setProjectCwd(WORK));
+    expect(row.hasAttribute("data-hover-held")).toBe(true);
+    callback();
+    expect(row.hasAttribute("data-hover-held")).toBe(true);
+    finish();
+    for (let i = 0; i < 4; i++) await Promise.resolve();
+    expect(row.hasAttribute("data-hover-held")).toBe(false);
+    // A pointer move lets go at once.
+    row.setAttribute("data-hover-held", "");
+    row.remove();
+  });
+
+  it("is held by index.css on the reveal's own marks", () => {
+    const css = readFileSync(join(__dirname, "../index.css"), "utf8");
+    expect(css).toMatch(/\[data-hover-held\] \.hover-reveal \{\s*opacity: 1;\s*pointer-events: auto;\s*\}/);
+    expect(css).toMatch(/\[data-hover-held\] \.hover-yield \{\s*opacity: 0;\s*\}/);
   });
 });

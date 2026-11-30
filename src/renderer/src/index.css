@@ -1008,6 +1008,18 @@ html.place-dissolve::view-transition-new(root) {
   animation-timing-function: var(--ease-dissolve);
 }
 
+/* The row pressed into a change of place keeps its hover look for the
+ * dissolve (lib/placeScheme.ts sets data-hover-held): the view transition
+ * takes hover from the page, so its actions would leave the new picture and
+ * fade back after it (components/ui/reveal.ts). */
+[data-hover-held] .hover-reveal {
+  opacity: 1;
+  pointer-events: auto;
+}
+[data-hover-held] .hover-yield {
+  opacity: 0;
+}
+
 /* The rail's and the content's fills until S3 and A1 move them to tokens. */
 .sidebar-glass {
   background: var(--color-sidebar);

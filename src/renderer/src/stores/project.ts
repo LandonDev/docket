@@ -218,16 +218,22 @@ export const project = {
    *  folder; any other thread to its workspace. Nothing moves until the
    *  catalog has loaded. */
   followSession: (session: Pick<Session, "cwd" | "projectId" | "workspaceId" | "scope">) => {
-    const catalog = workspaceStore.getSnapshot();
-    if (!catalog.loaded) return;
-    const home = workspaceIdOf(session, catalog.projects, catalog.workspaces);
-    if (home === null || home === WORK_CHATS) {
-      const key = home ?? "~";
-      if (projectStore.getState().projectCwd !== key) project.setProjectCwd(key);
+    const place = project.placeOfSession(session);
+    if (place === null) return;
+    if (place === "~" || place === WORK_CHATS) {
+      if (projectStore.getState().projectCwd !== place) project.setProjectCwd(place);
       return;
     }
-    const path = normalizeProjectPath(workspacePathOfSession(session, catalog));
-    if (looksLikeProject(path)) project.followWorkspace(path);
+    if (looksLikeProject(place)) project.followWorkspace(place);
+  },
+  /** The rail's place a thread belongs to, as `followSession` would follow it: a workspace's path, the Chats (`~`)
+   *  or the Work Chats; null while the catalog has not loaded. Writes nothing. */
+  placeOfSession: (session: Pick<Session, "cwd" | "projectId" | "workspaceId" | "scope">): string | null => {
+    const catalog = workspaceStore.getSnapshot();
+    if (!catalog.loaded) return null;
+    const home = workspaceIdOf(session, catalog.projects, catalog.workspaces);
+    if (home === null || home === WORK_CHATS) return home ?? "~";
+    return normalizeProjectPath(workspacePathOfSession(session, catalog));
   },
   alreadyIn: (threadCwd: string | undefined, cwd: string): boolean => {
     if (!threadCwd || !sameProjectPath(threadCwd, cwd)) return false;

@@ -289,8 +289,14 @@ theme dissolves in over it: one dissolve of the whole window,
 transition round the class change alone. The old place never shows in the
 new theme. A colour never animates on its own, which smears: the colour
 transitions a flip starts are finished as it lands (`settleColours`), and
-every other transition runs on. The dissolve takes no input: a click or
-a key during it lands on the new place. Reduced motion jumps. The window's
+every other transition runs on. The place and its theme land in one
+picture (`changePlace`): the old place in its own theme dissolves into the new
+place in its own. Only a change of theme dissolves; every other move (a
+workspace of the same kind, a thread, a view, a page, Back and Forward) is at
+once. A second change of kind within 300ms is at once too. The row he pressed
+keeps its hover look through the dissolve, and a press during it ends it,
+landing on the rail row under it; a key goes where focus is, as always.
+Reduced motion jumps. The window's
 native backing colour and its first paint at launch take the theme the
 window last wore (`appearance:scheme`, kept with the window's geometry), so
 nothing flashes dark behind a light window.
@@ -5254,7 +5260,7 @@ never cut (`StatusMark`'s `wrap`).
 | Lightbox | opens from the thumbnail that asked for it (its transform origin is the thumbnail's centre) and settles back toward it as the dialog does | — | fade only |
 | Appshot | fade + scale 0.95→1 centred, `--dur-slow`; holds; glides into its chip, `--dur-drawer` `--ease-drawer` | — | fade in and out in place, `--dur-fast` |
 | Released drag (every sash let go past its bound, the reorder drop, an Escape glide-back) | settles on `SPRING_GLIDE` from where it is drawn, carrying the pointer's speed at release | — | at once |
-| A theme change (a move between a code place and a Work one whose themes differ, a choice in Settings, the system turning over; `changeScheme`, lib/placeScheme.ts) | the place changes at once; the window's picture dissolves into the new theme, opacity only, `--dur-dissolve` (240ms) on `--ease-dissolve` (`ease`), the group timed with it (a view transition round the class change, `html.place-dissolve`); the colour transitions the flip starts are finished at once (`settleColours`), every other transition runs on; it takes no input; a second change skips the first | — | the class at once, no dissolve; the same in a hidden window and where the window has no view transitions |
+| A theme change (a move between a code place and a Work one whose themes differ, a choice in Settings, the system turning over; `changeScheme`, lib/placeScheme.ts) | the place changes at once; the window's picture dissolves into the new theme, opacity only, `--dur-dissolve` (240ms) on `--ease-dissolve` (`ease`), the group timed with it (a view transition round the class change, `html.place-dissolve`); the colour transitions the flip starts are finished at once (`settleColours`), every other transition runs on; a door's place lands inside it with its theme (`changePlace`), the pressed row keeps its hover look; a press ends it (on a rail row, the row takes it); a second change skips the first, and one within 300ms of the last is at once | — | the class at once, no dissolve; the same in a hidden window and where the window has no view transitions |
 | Scrollbar | shows at once on hover or scroll | hides at once, `SCROLL_IDLE_MS` (900ms) after the last scroll or when the pointer leaves | same |
 | A row leaving Today by his own act (work/today/TodayRow.tsx; "Today" above) | — | the row fades where it stands, inert, `--dur-fast` `--ease-out`; then its place closes as the rows under it glide up by its height, `--dur-base` `--ease-out` (`glideHeight`); a row the world took just goes | the fade; the list steps |
 | A row arriving on Today while he looks | `.step-land` (fade and rise 4px, `--dur-base`); never the rows a list opened with, nor those his unfold shows | — | the fade; no rise |

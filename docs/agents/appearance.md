@@ -82,6 +82,44 @@ refuses the transition. A second change during a dissolve skips the first.
 The class is right whatever the dissolve does: the dissolve is only how it
 looks. If it ever reads as a flash, pass `instant` and it is gone.
 
+## One picture: `changePlace`
+
+A door that moves the window to a place calls `changePlace(kind, run)`
+(lib/placeScheme.ts): the rail's workspace rows (`onSelectProject`, and Work's
+pages entering a job through `workEnterPort`), the Chats and Work Chats rows,
+and a thread opened in a place of the other kind (`onSelectHistorySession`,
+which a notice, Back and Forward and a search hit go through). `run` is the
+door's whole synchronous commit: the overlay closing, the workspace, the tab,
+the Work view.
+
+- Where the place's theme differs from the one worn, the window's last picture
+  is taken first, and `run` lands inside the view transition's callback in one
+  React commit (`flushSync`). `changeScheme`, reached from `watchPlace` while
+  `carrying` is set, flips the class at once inside it: the old place in its
+  theme dissolves into the new place in its own. The new place never shows in
+  the old theme, nor the old place in the new one.
+- Made at once, with no dissolve: a place of the theme worn, a kind the catalog
+  cannot name yet, a hidden window, reduced motion (it still jumps: its 120 ms
+  fade waits on a Mac proof), no view transitions, and a second change of kind
+  within `QUICK_MS` (300 ms), so a held key or quick presses never queue
+  dissolves. A change whose picture is still being taken runs its writes first,
+  so writes land in the order he pressed.
+- `run` runs once whatever the browser does; a throw, or a skip before the
+  callback, repairs the theme from the place the stores name
+  (`applyPlaceScheme(true)`).
+- The row he pressed keeps its hover look for the dissolve (`data-hover-held`
+  on the row; index.css holds `reveal()`'s and `yields()`'s wrappers,
+  `hover-reveal`, `hover-yield`), let go at the end or on a pointer move: the
+  view transition takes hover from the page.
+- A press during the dissolve ends it (lib/pressThrough.ts, loaded with the
+  first dissolve): the hit test is the page's again at once, and a press on a
+  navigation row (`[data-nav]`, every rail row) is passed on to it through its
+  own `click()`, once, so no drag is armed. Any other press only ends it.
+- A change no door wrapped (a push, a setting changed here or in another
+  window, the system turning over) still dissolves through `changeScheme`.
+- Not shipped: the warm (a zero-length transition after launch for the Mac's
+  first-dissolve stall) waits on a Mac proof.
+
 ## First paint
 
 - The page tells main its theme and kind on every change:

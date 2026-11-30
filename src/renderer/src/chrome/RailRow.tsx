@@ -161,6 +161,8 @@ export function RailRow({
     ...intent,
     onClick,
     disabled,
+    // A press during a change of place's dissolve is passed on to it (lib/pressThrough.ts).
+    "data-nav": "",
     "aria-label": ariaLabel,
     "aria-current": selected ? ("true" as const) : undefined,
     ...(checked === undefined ? {} : { role: "switch", "aria-checked": checked }),

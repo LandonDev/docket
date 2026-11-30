@@ -63,6 +63,7 @@ import {
 } from "./surfaces/HtmlRenderOverlay";
 import { perfMark } from "./lib/perfMarks";
 import { leaveFocus } from "./lib/parked";
+import { changePlace, placeKind } from "./lib/placeScheme";
 import { ParkedTab } from "./chrome/ParkedTab";
 import { openStamps } from "./lib/openStamps";
 import { updateStore } from "./lib/updateStore";
@@ -447,6 +448,12 @@ function environmentForContext(ctx: ResolvedContext): string {
 /** How long a click on a thread waits for its last turns before the tab
  *  opens on the skeleton: a local thread's tail lands well inside it. */
 const OPEN_WAIT_MS = 300;
+
+/** The kind of place a thread opens in, for its one picture; null while the catalog cannot say. */
+function kindOfSession(session: Pick<Session, "cwd" | "projectId" | "workspaceId" | "scope">) {
+  const place = project.placeOfSession(session);
+  return place === null ? null : placeKind(place, workspaceStore.getSnapshot());
+}
 
 export default function App() {
   tallyRender("app");
@@ -1720,7 +1727,12 @@ export default function App() {
       // one that waits on its transcript opens only if nothing was chosen meanwhile.
       const mine = o.behind ? null : choose();
       if (seq !== undefined) requestTranscriptJump(sessionId, seq);
-      if (focusOpenSession(sessionId, o)) return;
+      // A thread in a place of the other kind: its tab, its place and their theme in one picture (lib/placeScheme.ts).
+      const held = sessionStore.getSnapshot().find((entry) => entry.id === sessionId);
+      if (held && workspaceTabsStore.getState().tabs.some((tab) => leafIds(tab.layout).includes(sessionId))) {
+        changePlace(kindOfSession(held), () => void focusOpenSession(sessionId, o));
+        return;
+      }
       // A Work subagent opens in its thread's chat place: the thread's pane, then the subagent in it. One already in a
       // pane of its own (an older split) was focused above.
       if (await openWorkChild(sessionId, (root) => onSelectHistorySessionRef.current?.(root, undefined, o))) return;
@@ -1736,13 +1748,16 @@ export default function App() {
       // (activateTab), so a press on a thread whose tab was closed never opens it under the view.
       // The page goes when the thread takes the pane, not at the press: the thread under it is never uncovered while
       // this one loads.
-      if (!o.behind) {
-        openWorkView(null);
-        shell.closeOverlays();
-      }
-      selectWorkspaceOfSession(session);
+      const takePane = (): void => {
+        if (!o.behind) {
+          openWorkView(null);
+          shell.closeOverlays();
+        }
+        selectWorkspaceOfSession(session);
+      };
       // A subagent splits beside its parent and never gets a tab of its own.
       if (session.parentId) {
+        takePane();
         const parentId = session.parentId;
         const { tabs } = workspaceTabsStore.getState();
         if (!tabs.some((tab) => leafIds(tab.layout).includes(parentId))) {
@@ -1755,11 +1770,14 @@ export default function App() {
         openSessionBesideRef.current?.(parentId, session, session.cwd, true);
         return;
       }
-      if (replaceBlankPaneWithSession(session)) return;
-      const tab = newTab(session.id);
-      appendTab(tab, session.cwd);
-      setActiveTabId(tab.id);
-      setComposerFocused(true);
+      changePlace(kindOfSession(session), () => {
+        takePane();
+        if (replaceBlankPaneWithSession(session)) return;
+        const tab = newTab(session.id);
+        appendTab(tab, session.cwd);
+        setActiveTabId(tab.id);
+        setComposerFocused(true);
+      });
     },
     [
       appendTab,
@@ -2136,7 +2154,9 @@ export default function App() {
   );
 
   const onSelectProject = useCallback(
-    (path: string) => {
+    (path: string) =>
+      // One picture: where the place's theme differs, its whole commit lands inside the dissolve (lib/placeScheme.ts).
+      changePlace(placeKind(normalizeProjectPath(path), workspaceStore.getSnapshot()), () => {
       // Entering a job is his latest choice: an older door's wait no longer takes the window.
       choose();
       shell.closeViews();
@@ -2166,13 +2186,13 @@ export default function App() {
       else openProjectDraft({ cwd: normalized }, { placement: "tab" });
       // After the landing: opening its tab leaves any view.
       if (work && spot.view) openWorkView({ workspaceId: work.id, view: spot.view, ...(spot.event ? { event: spot.event } : {}) });
-    },
+      }),
     [openLanding, openProjectDraft],
   );
 
   /** Rail: the home, the chats outside every workspace. Its open tab stays
    *  put; else the one landing rule, else the home's draft. */
-  const onOpenChats = useCallback(() => {
+  const onOpenChats = useCallback(() => changePlace("code", () => {
     shell.closeViews();
     project.setProjectCwd("~");
     const state = workspaceTabsStore.getState();
@@ -2186,10 +2206,10 @@ export default function App() {
     }
     project.selectProject(null);
     openProjectDraft({ projectId: null }, { placement: "tab" });
-  }, [openLanding, openProjectDraft]);
+  }), [openLanding, openProjectDraft]);
 
   /** Rail: the Work Chats, the Work threads outside every workspace (WORK_CHATS): the Chats' twin. */
-  const onOpenWorkChats = useCallback(() => {
+  const onOpenWorkChats = useCallback(() => changePlace("work", () => {
     // Work Chats is his latest choice: a door still waiting on a host no longer takes the window.
     choose();
     shell.closeViews();
@@ -2206,7 +2226,7 @@ export default function App() {
     }
     project.selectProject(null);
     openProjectDraft({ projectId: null }, { placement: "tab" });
-  }, [openLanding, openProjectDraft]);
+  }), [openLanding, openProjectDraft]);
 
   // Work's views start a thread here: a new thread's draft in the window's workspace, or in the code workspace a task's code thread names, focused (work/shell/WorkColumn.tsx).
   useEffect(() => {
