@@ -1,4 +1,5 @@
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
+import { bareKey } from "./keys";
 
 /**
  * A row that acts on the way down (docs/DESIGN.md "Press"): the pointer's
@@ -10,8 +11,8 @@ import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent }
  * context menu, a touch may become a scroll. The click that follows is the
  * same gesture and is ignored; the keyboard's click (`detail` 0) always acts.
  */
-export function actsOnPress(event: Pick<PointerEvent, "button" | "pointerType" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey">): boolean {
-  return event.button === 0 && event.pointerType === "mouse" && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
+export function actsOnPress(event: Pick<PointerEvent, "button" | "pointerType"> & Parameters<typeof bareKey>[0]): boolean {
+  return event.button === 0 && event.pointerType === "mouse" && bareKey(event);
 }
 
 /** The two handlers a row spreads on its button: one accepted activation a gesture. `gesture` outlives a render (a

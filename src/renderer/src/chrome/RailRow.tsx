@@ -1,4 +1,4 @@
-import { useRef, type HTMLAttributes, type MouseEvent, type ReactNode, type Ref } from "react";
+import { useState, type HTMLAttributes, type MouseEvent, type ReactNode, type Ref } from "react";
 import { reveal, yields } from "../components/ui/reveal";
 import { Button } from "../components/ui/button";
 import { DropdownMenuTrigger } from "../components/ui/lazy-menus";
@@ -161,7 +161,7 @@ export function RailRow({
   const expanded = actions.some((action) => action.expanded);
   const hasGlyph = glyph != null || !!Icon;
   // The gesture outlives the render its press causes, so the click that follows is known for its twin.
-  const gesture = useRef({ taken: false }).current;
+  const [gesture] = useState(() => ({ taken: false }));
   const press = actOnPress && onClick ? pressAct(onClick, gesture) : null;
   const rowProps = {
     variant: "ghost" as const,
