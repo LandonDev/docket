@@ -217,7 +217,7 @@ docs/LAYOUT.md "A subagent in the chat's place".
 J79 (`scripts/journeys/J79-subagent-file.ts`, shape A, fake provider) walks the feature in a built window. The root
 spawns one subagent in a scripted turn (`scripts/journeys/lib/subagentProvider.ts`), and he opens it from the Spawned
 row in the root's transcript. A second subagent he opens from its Agents row. The journey checks the sheet's grid and
-the agent's tint on the second write, an approval toast for the root and none for the shown subagent, Follow and Back.
+the agent's tint on the second write, one approval notice for the root (its toast, and nothing else that asks) and none for the shown subagent, Follow and Back.
 Its row in [work-proofs.md](work-proofs.md) lists what it checks. Its fifth step found that Allow or Deny on a shown
 subagent's card sent nothing, since `onApproval` (App.tsx) looked only in the open threads; the card and Stop now find
 the thread by id, and the step passes.

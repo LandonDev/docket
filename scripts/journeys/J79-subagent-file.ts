@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { REPLY } from './lib/fakeProvider'
 import { journey, step, type Context } from './lib/record'
 import { gridMarks, shownCell, type GridMark } from './lib/sheet'
-import { CHILD_ASK, ROOT_ASK, SPAWN, SPAWNED_TASK, SPAWNED_TITLE } from './lib/subagentProvider'
+import { CHILD_ASK, ROOT_ASK, ROOT_ASK_LABEL, SPAWN, SPAWNED_TASK, SPAWNED_TITLE } from './lib/subagentProvider'
 import { hostRows, workTool } from './lib/thread'
 import type { Window } from './lib/window'
 
@@ -147,7 +147,7 @@ export default journey({
       const after = await siblingState(context, DOC_CHILD, run.docChild)
       if (JSON.stringify(after) !== JSON.stringify(sibling)) throw new Error('The other subagent changed: ' + JSON.stringify({ before: sibling, after }))
     }),
-    step('While the subagent shows, the root asks: its toast comes; the shown subagent’s own ask stays in its column with no toast', async (context) => {
+    step('While the subagent shows, the root asks: its toast comes and is its one notice; the shown subagent’s own ask stays in its column with no toast', async (context) => {
       const { pair } = context
       const { page } = pair
       const run = runOf(context)
@@ -156,7 +156,12 @@ export default journey({
       await page.until('the root’s ask on the host', 45_000, async () => asked(await events(context, run.root)) > 0)
       await page.until('the root’s toast', 10_000, async () => !!(await toastOf(page, ROOT)))
       await shown(context, SHEET_CHILD, run.sheetChild, run.sheet)
+      // One ask, one notice: every other way it could show has had the same push and a second and a half past it.
+      await new Promise((resolve) => setTimeout(resolve, 1_500))
+      const notices = await noticesOf(page, ROOT_ASK_LABEL)
+      writeFileSync(join(context.folder, 'root-ask-notices.json'), JSON.stringify(notices, null, 2))
       await shots(context, 'root-ask-toast')
+      if (notices.length !== 1 || !notices[0].toast) throw new Error(`The root’s one ask shows ${notices.length} notices, not one toast: ${JSON.stringify(notices)}`)
       await page.click(await page.steadyPoint('Deny on the root’s toast', () => toastOf(page, ROOT, 'Deny'), 10_000))
       await page.until('the root’s toast to go', 10_000, async () => !(await toastOf(page, ROOT)))
       await page.until('the root’s ask answered on the host', 10_000, async () => answered(await events(context, run.root)) > 0)
@@ -254,6 +259,29 @@ function toastOf(page: Window, title: string, button?: string): Promise<{ x: num
     const target = ${button ? `[...toast.querySelectorAll('button')].find((b) => b.textContent.trim() === ${JSON.stringify(button)})` : 'toast'}
     const r = target?.getBoundingClientRect()
     return r && r.width ? { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) } : null
+  })()`)
+}
+
+type Notice = { toast: boolean; text: string; marks: string[]; rect: { x: number; y: number; width: number; height: number } }
+
+/** Every visible notice of an approval whose words are given: the smallest element around a shown Deny that also holds those words. */
+function noticesOf(page: Window, label: string): Promise<Notice[]> {
+  return page.eval(`(() => {
+    const seen = new Set()
+    for (const deny of document.querySelectorAll('button')) {
+      if (deny.textContent.trim() !== 'Deny' || !deny.getClientRects().length || deny.closest('[inert]')) continue
+      let box = deny.parentElement
+      while (box && !box.textContent.includes(${JSON.stringify(label)})) box = box.parentElement
+      if (box) seen.add(box)
+    }
+    return [...seen].map((box) => {
+      const r = box.getBoundingClientRect()
+      const marks = []
+      for (let el = box; el && el !== document.body; el = el.parentElement)
+        for (const a of el.attributes) if (a.name.startsWith('data-')) marks.push(a.name + (a.value && a.value.length < 40 ? '=' + a.value : ''))
+      return { toast: !!box.closest('[data-sonner-toast]'), text: box.textContent.trim().slice(0, 200), marks: marks.slice(0, 24),
+        rect: { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) } }
+    })
   })()`)
 }
 

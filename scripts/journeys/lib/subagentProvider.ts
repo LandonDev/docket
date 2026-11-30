@@ -5,12 +5,14 @@ export const SPAWN = 'Start a subagent for the season budget.'
 export const SPAWNED_TITLE = 'Budget subagent'
 export const SPAWNED_TASK = 'Keep the season budget in a sheet of its own.'
 export const ROOT_ASK = 'Save the season plan to a file.'
+/** The words the root's Bash call gives itself: an approval notice for it reads them. */
+export const ROOT_ASK_LABEL = 'Save the season plan'
 export const CHILD_ASK = 'Save the budget notes to a file.'
 
 const TURNS: { prompt: string; tool: FakeTool }[] = [
   { prompt: SPAWN, tool: { id: 'toolu_j79_spawn', name: 'mcp__orchestrator__spawn_agent', input: { title: SPAWNED_TITLE, task: SPAWNED_TASK, provider: 'claude' } } },
   // Bash asks his approval in a thread that is not full access (drivers/claude.ts canUseTool).
-  { prompt: ROOT_ASK, tool: { id: 'toolu_j79_root_ask', name: 'Bash', input: { command: "printf 'plan\\n' > season-plan.txt", description: 'Save the season plan' } } },
+  { prompt: ROOT_ASK, tool: { id: 'toolu_j79_root_ask', name: 'Bash', input: { command: "printf 'plan\\n' > season-plan.txt", description: ROOT_ASK_LABEL } } },
   { prompt: CHILD_ASK, tool: { id: 'toolu_j79_child_ask', name: 'Bash', input: { command: "printf 'budget\\n' > budget-notes.txt", description: 'Save the budget notes' } } }
 ]
 
