@@ -2601,7 +2601,21 @@ Around the canvas:
   The composer is a card in the thread's flow for a reply and the pane's
   own surface, 720px at most, for a new mail: To, From and Subject rows
   with one value edge, the editor, and a foot bar with Attach, Picture,
-  the formatting row, Saved, Discard and the one primary, Send. A draft a
+  the formatting row, Saved, Discard and the one primary, Send. A link in
+  the draft reads as one at rest, typed or an agent's: `link` ink, its
+  underline at 40% of it, the pointer; a guest link's chip keeps its
+  `muted` pill with its words in `link`. A click opens the link's popover
+  under it, the selection bubble's surface (12px radius, 4px in): the
+  address in 13px muted, cut in the middle, a hairline, then four quiet
+  28px icon buttons (Open link, Copy link, Edit link, Remove link). Edit
+  turns it into two 28px fields, Text and Address, with 12px muted names
+  on one edge and one 12px `destructive` line under them when an address is
+  refused. A chip's popover is 288px: its thing and person in 13px medium,
+  the access and end, then the downloads, in 12px muted (the end in warning
+  once it no longer opens), a hairline, then the app's 28px rows: Copy
+  address, Open guest page, Manage…, Revoke… in `destructive`, a hairline,
+  Remove from draft. No motion of its own beyond the popover's; it opens
+  where the caret is and nothing in the text moves. A draft a
   thread wrote opens under one line: the amber mark, "Drafted in" and the
   thread's name in medium, then quiet xs buttons: "Round 3" with its
   chevron (once there is something to compare), Show in Mail beside a

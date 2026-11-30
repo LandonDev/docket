@@ -273,7 +273,8 @@ describe("a Work editor holding the caret owns its keys", () => {
   });
 
   it("⌘B and ⌘K are the editor's in a root he can edit, the app's outside it and in a read-only one", () => {
-    for (const mark of ["", "document"]) {
+    // "mail": work-kit's mail composer (Mail, a reply box, a draft beside a chat), whose ⌘K makes a link.
+    for (const mark of ["", "document", "mail"]) {
       expect(resolve(inEditor("b", mark), ctx)).toBeNull();
       expect(resolve(inEditor("k", mark), ctx)).toBeNull();
       // Ctrl is the same key off macOS

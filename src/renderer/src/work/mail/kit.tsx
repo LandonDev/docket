@@ -1,5 +1,5 @@
 import { Component, useEffect, useState, type CSSProperties, type ReactNode } from "react";
-import { isPicture, loadBytes, printInFrame, type MailKit, type MailOrigin, type MailOriginLabel, type MailReference, type MailSectorMarkProps, type MailToastInput } from "work-kit/mail";
+import { forgetGuestLinks, isPicture, loadBytes, printInFrame, type MailKit, type MailOrigin, type MailOriginLabel, type MailReference, type MailSectorMarkProps, type MailToastInput } from "work-kit/mail";
 import { DropdownMenuItem } from "work-kit/ui/dropdown-menu";
 import { AtSign, Play } from "../../chrome/icons";
 import { SectorDot } from "../../chrome/WorkspaceGlyph";
@@ -20,7 +20,8 @@ import { onMailto } from "./mailto";
 import { mailDockPort } from "./chat/port";
 import { mailChip } from "./model";
 import { playRunner } from "../routines/plays/runOn";
-import { findChipLink } from "../guests/chipLinks";
+import { chipInfo, chipLinkActs } from "../guests/chipActs";
+import { chipLinkOf } from "../guests/chipLinks";
 import { EmptyState } from "../../surfaces/SurfaceSkeleton";
 
 /**
@@ -233,9 +234,11 @@ export const tempcodeMailKit: MailKit = {
   networkNote: false,
   // A thread's guest link chip in a draft reads as its link: what, for whom, what they can do, until when.
   guestLink: async (id) => {
-    const l = await findChipLink(id);
-    return l ? { name: l.name, title: l.title, role: l.role, expiresAt: l.expiresAt, live: l.revokedAt === null && l.expiresAt > Date.now() } : null;
+    const got = await chipLinkOf(id);
+    return got?.link ? chipInfo(got.link) : null;
   },
+  // Its popover's presses: the address asked of its host each time, the Share sheet on that link, Revoke asked once.
+  guestLinkActs: chipLinkActs(forgetGuestLinks),
   toast,
   Face,
   SectorMark,

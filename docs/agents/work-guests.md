@@ -240,9 +240,16 @@ Now:
   "Edit, until Dec 29", muted and with no menu once it no longer opens; a
   press offers Copy address and Open, each asking the host for the address
   with his own key. In Mail's composer and the draft beside a chat, work-kit's
-  chip (`MailKit.guestLink`, asked of each connected computer,
-  `findChipLink`), which he can read and remove. LifeOS's own composer shows
-  "Docket guest link" until it takes the kit's pin. A held mail in the Outbox
+  chip (`MailKit.guestLink`, asked of each connected computer, `chipLinkOf`),
+  in the link's ink; a click opens its popover: what it shares and with whom,
+  the access and the end, the downloads in words, then Copy address, Open
+  guest page, Manage… (this Share sheet, open on that link's menu:
+  `manageAsk`, guests/ManageLinkHost.tsx), Revoke… (`confirmRevoke`, once)
+  and Remove from draft (`MailKit.guestLinkActs`, guests/chipActs.ts;
+  [work-mail.md](work-mail.md) "Links in a draft"). The composer never holds
+  the address. A push of `work.guests` makes every chip on screen read again.
+  LifeOS's own composer shows "Docket guest link" with Remove from draft
+  alone. A held mail in the Outbox
   says each link it carries above its Send ("Shares: Q3 budget with Ken Ito:
   Edit, ends Dec 29", in warning when it no longer opens).
 - **From before.** A `share.guestLink` still waiting (made by the old tool)

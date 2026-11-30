@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import type { GuestLinkRow } from '../../src/shared/contract-work-guests'
 import { browser } from './lib/browser'
 import { addon, evidence, OUTBOX, see } from './lib/lifeosJourney'
-import { composeRow, type MailRow } from './lib/mailJourney'
+import { COMPOSE, composeRow, type MailRow } from './lib/mailJourney'
 import { journey, step, type Context } from './lib/record'
 import { createThread, workTool } from './lib/thread'
 
@@ -12,14 +12,19 @@ import { createThread, workTool } from './lib/thread'
  * "share this sheet with Ken with edit and put the link in a draft to him" makes the link at once and gets its chip,
  * never its address; it puts the chip in a LifeOS draft; its own reads of the draft show the chip; the held mail
  * names the link above its Send; his Send puts the real address in both parts of the outgoing mail; and the address
- * opens the guest's page, which downloads the sheet as Excel.
+ * opens the guest's page, which downloads the sheet as Excel. Then, in a second draft to Ken (docs/agents/work-mail.md
+ * "Links in a draft"), he links words with Ctrl+K, clicks the link and edits its address; clicks the chip, copies its
+ * address, opens Manage…, turns its downloads off in the Share sheet, and removes the chip from the draft.
  */
 
 const TITLE = 'Unify Q3 budget'
 const GUEST = 'Ken Ito'
 const SUBJECT = 'The Q3 budget'
 const CHIP = /\[\[guest:([A-Za-z0-9_-]{8,40})\]\]/
-const state = new WeakMap<Context, { session: string; link: string; draft: string; address?: string }>()
+const state = new WeakMap<Context, { session: string; link: string; draft: string; address?: string; account?: string }>()
+const SECOND = 'Notes for the Q3 budget'
+const EDITOR = `${COMPOSE} .tiptap[contenteditable="true"]`
+const POPOVER = '[data-mail-link-popover][data-open]'
 const links = ({ pair }: Context) => pair.rpc<GuestLinkRow[]>(pair.box, 'work.guests.list')
 const noAddress = (where: string, text: string): void => {
   if (/\/g\/[A-Za-z0-9_-]{8,40}(#|%23)k(=|%3D)/i.test(text)) throw new Error(`${where} carries a guest address`)
@@ -58,6 +63,7 @@ export default journey({
       const accounts = await pair.sandbox!.query<{ _id: string; address: string }[]>('mail:accounts')
       const account = accounts.find(({ address }) => address === 'spring-lan@example.org')
       if (!account) throw new Error('The sandbox has no mailbox to send from')
+      s.account = account._id
       const { id } = await addon<{ id: string }>(context, s.session, 'draft_mail', {
         account_id: account._id, to: [{ name: GUEST, address: 'ken@example.com' }], subject: SUBJECT,
         body: `Hi Ken, here is the budget: [[guest:${s.link}]]`, reason: 'Ken asked for the budget'
@@ -99,7 +105,7 @@ export default journey({
       const kept = (v: string | undefined): string | undefined => v?.replaceAll(/#k=[A-Za-z0-9_-]+/g, '#k=…')
       evidence(context, 'sent', { text: kept(sent.text), html: kept(sent.html) })
     }),
-    step('end: the address opens Ken’s page on the sheet, and the thread still reads no address', async (context) => {
+    step('the address opens Ken’s page on the sheet, and the thread still reads no address', async (context) => {
       const { pair, folder } = context
       const s = state.get(context)!
       const visit = await browser(pair, join(folder, 'guest-profile'), new URL(s.address!), 1000)
@@ -124,6 +130,78 @@ export default journey({
       // The sent mail, read back by the thread through LifeOS, masks the address to its chip.
       const read = JSON.stringify(await addon<unknown>(context, s.session, 'list_mail_drafts', {}))
       noAddress('a read after the send', read)
+    }),
+    step('end: in a second draft he links words and edits the address; copies the chip’s address, turns its downloads off, and removes it', async (context) => {
+      const { pair, folder, workspace } = context
+      const { page } = pair
+      const s = state.get(context)!
+      const { id } = await addon<{ id: string }>(context, s.session, 'draft_mail', {
+        account_id: s.account, to: [{ name: GUEST, address: 'ken@example.com' }], subject: SECOND,
+        body: `Ken, the notes are in the review. The sheet again: [[guest:${s.link}]]`, reason: 'Ken asked for the notes'
+      })
+      await pair.showWork(workspace, 'Mail')
+      await page.clickOn('[data-mail-list] button[aria-label^="Drafts"]')
+      await page.clickOn('[data-mail-list] ul[aria-label="Drafts"] button span', SECOND)
+      await page.until('the draft in the composer with its chip', 15_000, () => page.eval(`!!document.querySelector(${JSON.stringify(`${EDITOR} [data-guest-chip]`)})`))
+      // "the review" selected by the page's own selection, then Ctrl+K and an address typed as he would.
+      await page.eval(`(() => {
+        const editor = document.querySelector(${JSON.stringify(EDITOR)});
+        editor.focus();
+        const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+        let node; while ((node = walker.nextNode()) && !node.data.includes('the review')) {}
+        const at = node.data.indexOf('the review');
+        const range = document.createRange();
+        range.setStart(node, at); range.setEnd(node, at + 'the review'.length);
+        getSelection().removeAllRanges(); getSelection().addRange(range);
+      })()`)
+      await new Promise((r) => setTimeout(r, 150))
+      const inAddress = () => page.eval<boolean>(`document.activeElement?.matches('${POPOVER} input[aria-label="Address"]') ?? false`)
+      await page.key('Control+k')
+      await page.until('the link’s address field', 5000, inAddress)
+      await page.typeKeys('example.com/q3-notes')
+      await page.key('Enter')
+      // He clicks the link: its popover, not a selection that does nothing; then Edit, a new address, Enter.
+      await page.clickOn(`${EDITOR} a`, 'the review')
+      await see(page, POPOVER, 'example.com/q3-notes')
+      await page.shot(join(folder, 'link-popover.png'))
+      await page.clickOn(`${POPOVER} button[aria-label="Edit link"]`)
+      await page.until('the address field', 5000, inAddress)
+      await page.key('Control+a')
+      await page.typeKeys('example.com/q3-review')
+      await page.key('Enter')
+      await page.until('LifeOS to keep the new address', 12_000, async () => {
+        const row = (await composeRow(context, id)) as MailRow & { message: { html?: string } }
+        return row.message.text.includes('the review <https://example.com/q3-review>') && !!row.message.html?.includes('href="https://example.com/q3-review"')
+      })
+      // The chip: its facts, Copy address (asked of the box each time), then Manage… on that link.
+      await page.clickOn(`${EDITOR} [data-guest-chip]`)
+      await see(page, POPOVER, `with ${GUEST}`)
+      await page.shot(join(folder, 'chip-popover.png'))
+      await page.clickOn(`${POPOVER} button`, 'Copy address')
+      await see(page, '[data-sonner-toast]', 'Address copied')
+      await page.clickOn(`${EDITOR} [data-guest-chip]`)
+      await page.clickOn(`${POPOVER} button`, 'Manage…')
+      await page.until('the Share sheet on that link, its menu open', 15_000, () => page.eval<boolean>(`!!document.querySelector('[role="menu"] [role="menuitemcheckbox"]')`))
+      await page.shot(join(folder, 'manage.png'))
+      for (const [format, kept] of [['Excel', 'xlsx'], ['CSV', 'csv']] as const) {
+        // A checkbox row keeps its menu open; the second press finds it still there.
+        if (!(await page.eval<boolean>(`!!document.querySelector('[role="menu"]')`))) await page.clickOn(`[data-share-link="${s.link}"] button`)
+        await page.clickOn('[role="menu"] [role="menuitemcheckbox"]', format)
+        await page.until(`${format} off on the box`, 10_000, async () => {
+          const row = (await links(context)).find((l) => l.id === s.link)
+          return !!row && !(row.downloads ?? []).includes(kept)
+        })
+      }
+      await page.key('Escape')
+      await page.key('Escape')
+      // Remove from draft: the chip leaves the draft, the link stays live on the box.
+      await page.clickOn(`${EDITOR} [data-guest-chip]`)
+      await page.clickOn(`${POPOVER} button`, 'Remove from draft')
+      await page.until('the draft saved without the chip', 12_000, async () => !(await composeRow(context, id)).message.text.includes('[[guest:'))
+      const row = (await links(context)).find((l) => l.id === s.link)
+      if (!row || row.revokedAt !== null) throw new Error('Remove from draft touched the link itself')
+      evidence(context, 'second-draft', { text: (await composeRow(context, id)).message.text, downloads: row.downloads })
+      await page.shot(join(folder, 'chip-removed.png'))
     })
   ]
 })

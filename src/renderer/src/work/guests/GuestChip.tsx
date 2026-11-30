@@ -1,13 +1,11 @@
-import type { GuestAddress } from "@shared/contract-work-guests";
 import { Loaded } from "../../components/bones";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../../components/ui/dropdown-menu";
-import { loadToast } from "../../components/ui/toaster";
 import { copyText } from "../../lib/clipboard";
-import { registry } from "../../lib/connection";
 import { openUrl } from "../../lib/native";
 import { useTranscriptHost } from "../../surfaces/transcriptSession";
 import { Link } from "../icons";
 import type { GuestLinkRow } from "./api";
+import { withAddress } from "./chipActs";
 import { chipWords, useChipLinks } from "./chipLinks";
 
 /**
@@ -67,17 +65,4 @@ function ChipBody({ id, link, home }: { id: string; link: GuestLinkRow | null; h
       </DropdownMenuContent>
     </DropdownMenu>
   );
-}
-
-/** The address, asked of the host that holds the link each time, handed to one use and kept nowhere. */
-async function withAddress(home: string, id: string, use: (url: string) => unknown, done?: string): Promise<void> {
-  const toast = await loadToast();
-  try {
-    const { url } = await registry.linkOf(home).request<GuestAddress>("work.guests.address", { linkId: id });
-    if (!url) return void toast.error("This link's address was not kept. Replace its address in Settings, Files, Guests.");
-    await use(url);
-    if (done) toast.message(done);
-  } catch {
-    toast.error("Couldn't reach the computer that holds this link");
-  }
 }

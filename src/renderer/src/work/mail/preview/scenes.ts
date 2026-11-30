@@ -38,6 +38,12 @@ const then =
   async (page: Page) => {
     for (const step of steps) await step(page);
   };
+/** The draft with a link and a chip (`?links=1`), opened in the full composer. */
+const draftOpen = async (page: Page) => {
+  await page.eval(`window.__mail.compose({ open: { kind: "row", id: "c-links" }, full: true })`);
+  await page.until(`document.querySelector("[aria-label=Compose] [data-guest-chip]")`, "the draft");
+};
+const POPOVER = `document.querySelector("[data-mail-link-popover][data-open]")`;
 /** A row of the list, and the list once its rows have drawn. */
 const ROW = "[data-mail-list] [role=option]";
 const ROWS = `document.querySelectorAll(${JSON.stringify(ROW)}).length > 5`;
@@ -191,6 +197,10 @@ export const SCENES: Scene[] = [
   { name: "keys", set: keyed("?", { shift: true }), ready: `document.querySelector("[role=dialog]")?.textContent.includes("Keyboard shortcuts")` },
   { name: "snooze", set: then(opened("c-invoice"), keyed("b")), ready: `document.querySelector("[role=dialog]")?.textContent.includes("Snooze until")` },
   { name: "loading", query: "late=1" },
+  // A link in a draft and a guest link's chip, each pressed: their popover under them, on the popover layer.
+  { name: "draft-link", query: "links=1", set: then(draftOpen, press("[aria-label=Compose] .tiptap a")), ready: POPOVER },
+  { name: "draft-link-edit", query: "links=1", set: then(draftOpen, press("[aria-label=Compose] .tiptap a"), press("[data-mail-link-popover] button[aria-label='Edit link']")), ready: `${POPOVER} && document.querySelector("[data-mail-link-popover] input[aria-label=Address]")` },
+  { name: "draft-chip", query: "links=1", set: then(draftOpen, press("[aria-label=Compose] [data-guest-chip]")), ready: `${POPOVER} && document.querySelector("[data-mail-link-popover]").textContent.includes("Ken Ito")` },
 ];
 
 const SIZES: [number, number][] = [

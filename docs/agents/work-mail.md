@@ -130,6 +130,34 @@ link no longer opens stops the send in words, and LifeOS refuses any send
 that still holds one. A held mail carrying a chip fits no grant. The composer
 draws the chip as the link (work-kit's `MailKit.guestLink`).
 
+**Links in a draft.** One composer in every place it is drawn (Mail → Drafts,
+New mail, a reply box, a draft beside a chat), so one behaviour: a click on a
+link puts the caret in it and opens its popover under it (work-kit's
+`editor/link-popover.tsx`, on `--layer-popover`, flipped or shifted to stay
+on screen at any pane width): the address cut in the middle, whole on hover
+and to a screen reader, then Open link, Copy link, Edit link and Remove link
+(the words stay). Open and a ⌘-click go through `MailKit.openLink`, which
+TempCode hands to `openUrl` (the system browser) for http, https, mailto and
+tel; nothing navigates the window. Edit holds Text and Address: Enter keeps,
+Escape leaves, a bare address gets https, anything not http, https or mailto
+is refused in one line. ⌘K, the selection bubble's Link and the foot bar's
+Link open the same form. A pasted address over selected words links them, a
+bare pasted or typed address becomes a link. A chip's popover is the same
+surface grown: "Q3 budget with Ken Ito", "Can edit · Ends Dec 29", "Downloads
+as Excel or PDF", then Copy address and Open guest page (the address asked of
+the host that holds the link each time, work/guests/chipActs.ts
+`withAddress`), Manage… (the Share sheet for its thing, that link's menu open:
+guests/ManageLinkHost.tsx, `ShareSheet`'s `focus`), Revoke… (asked once; the
+chip then reads "no longer opens" and the held Send stops as before) and
+Remove from draft (the link stays). Focus stays in the text until Tab, or
+Enter on a selected chip, takes it in; Escape or Tab past the end returns it
+to the caret. What is sent is what he sees: the html carries each link's
+href, the text part says it after the words ("the docs
+<https://example.com/docs>"). A sent mail's reader keeps its own links:
+every press in a mail frame goes to `MailKit.openLink` (message-body.tsx),
+so they open in his browser too. LifeOS's own composer, with no
+`guestLinkActs`, offers Remove from draft alone on a chip.
+
 Either way LifeOS records the send as his, from this host's device session
 (`sentFrom` is the session's client; a minted proof session reads "from a
 minted sign-in"). A thread's key never sends: `send_mail` is refused by

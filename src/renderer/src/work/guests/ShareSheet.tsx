@@ -53,9 +53,10 @@ export type ShareTarget = { source: GuestSource } | { why: string };
  * address once, with Copy. Under it, the item's live links, each with what they can do, when it was made, last opened
  * and ends, and its menu: Replace address…, the role, Revoke. Where no link can be made, one line says what to do
  * instead, in the form's place. A Purdue workspace's file is university data: one line says so over Create link.
- * Making or widening a link is his press here; a thread only asks (`guest_link`, held in the Outbox).
+ * Making or widening a link is his press here; a thread only asks (`guest_link`, held in the Outbox). `focus` names the
+ * link it opened for (a draft's chip, Manage…): that row's menu is open on it, where its access and downloads change.
  */
-export default function ShareSheet({ env, target, title, purdue = false, onClose }: { env: string; target: ShareTarget; title: string; purdue?: boolean; onClose(): void }) {
+export default function ShareSheet({ env, target, title, purdue = false, focus, onClose }: { env: string; target: ShareTarget; title: string; purdue?: boolean; focus?: string; onClose(): void }) {
   const source = "source" in target ? target.source : null;
   // The host's own refusal of this file, read with its links: said as the sheet's line, not as a failure.
   const [refused, setRefused] = useState<string | null>("why" in target ? target.why : null);
@@ -74,7 +75,7 @@ export default function ShareSheet({ env, target, title, purdue = false, onClose
             <DialogFooter confirmLabel="Done" onConfirm={close} />
           </>
         ) : source ? (
-          <Sharing env={env} source={source} title={title} purdue={purdue} made={made} onMade={setMade} pending={pending} onPending={setPending} onRefused={setRefused} onClose={close} />
+          <Sharing env={env} source={source} title={title} purdue={purdue} focus={focus} made={made} onMade={setMade} pending={pending} onPending={setPending} onRefused={setRefused} onClose={close} />
         ) : null}
       </ModalPanel>
     </Dialog>
@@ -86,6 +87,7 @@ function Sharing({
   source,
   title,
   purdue,
+  focus,
   made,
   onMade,
   pending,
@@ -97,6 +99,7 @@ function Sharing({
   source: GuestSource;
   title: string;
   purdue: boolean;
+  focus: string | undefined;
   made: { url: string; link: GuestLinkRow } | null;
   onMade(made: { url: string; link: GuestLinkRow } | null): void;
   pending: boolean;
@@ -165,7 +168,7 @@ function Sharing({
         ) : (
           <ShareForm roles={roles} kind={kind} downloads={downloads} onDownloads={setDownloads} name={name} onName={setName} role={role} onRole={setRole} days={days} onDays={setDays} error={error} onSubmit={(event) => void submit(event)} />
         )}
-        <LiveLinks env={home} rows={rows} error={listError} onRetry={() => load()} onChanged={() => void load()} onAddress={onMade} onRevoked={(id) => made?.link.id === id && onMade(null)} />
+        <LiveLinks env={home} rows={rows} focus={focus} error={listError} onRetry={() => load()} onChanged={() => void load()} onAddress={onMade} onRevoked={(id) => made?.link.id === id && onMade(null)} />
       </Region>
       {made ? (
         <DialogFooter start={<Button variant="ghost" size="sm" onClick={() => onMade(null)}>New link</Button>} confirmLabel="Done" onConfirm={onClose} />
@@ -260,6 +263,7 @@ function ShareForm({
 function LiveLinks({
   env,
   rows,
+  focus,
   error,
   onRetry,
   onChanged,
@@ -268,6 +272,7 @@ function LiveLinks({
 }: {
   env: string;
   rows: GuestLinkRow[] | null;
+  focus?: string | undefined;
   error: string | null;
   onRetry(): Promise<void>;
   onChanged(): void;
@@ -279,7 +284,7 @@ function LiveLinks({
   if ((rows === null || rows.length === 0) && !error) return null;
   return (
     <div data-share-links="" className="flex flex-col border-t border-border px-3 py-2">
-      {rows?.map((l) => <LinkRow key={l.id} env={env} link={l} onChanged={onChanged} onAddress={onAddress} onRevoked={onRevoked} />)}
+      {rows?.map((l) => <LinkRow key={l.id} env={env} link={l} focused={l.id === focus} onChanged={onChanged} onAddress={onAddress} onRevoked={onRevoked} />)}
       {error ? (
         <div className="flex min-h-11 items-center gap-2 px-2">
           <div className="min-w-0 flex-1">
@@ -302,7 +307,7 @@ function LiveLinks({
   );
 }
 
-function LinkRow({ env, link, onChanged, onAddress, onRevoked }: { env: string; link: GuestLinkRow; onChanged(): void; onAddress(made: { url: string; link: GuestLinkRow }): void; onRevoked(linkId: string): void }) {
+function LinkRow({ env, link, focused = false, onChanged, onAddress, onRevoked }: { env: string; link: GuestLinkRow; focused?: boolean; onChanged(): void; onAddress(made: { url: string; link: GuestLinkRow }): void; onRevoked(linkId: string): void }) {
   const roles = guestRolesOf(link.source.at === "file" ? link.source : { at: "lifeos", table: link.source.table });
   const kind = downloadKindOfSource(link.source);
   const allowed = link.downloads ?? [];
@@ -334,14 +339,19 @@ function LinkRow({ env, link, onChanged, onAddress, onRevoked }: { env: string; 
     await act(() => registry.linkOf(env).request("work.guests.revoke", { linkId: link.id }).then(() => onRevoked(link.id)), "did not revoke the link");
   };
   return (
-    <div data-share-link={link.id} className="flex min-h-11 min-w-0 items-center gap-2.5 rounded-lg px-2 py-1.5">
+    <div
+      data-share-link={link.id}
+      // The link Manage… came for is in view, its menu open on it.
+      ref={focused ? (row) => row?.scrollIntoView?.({ block: "nearest" }) : undefined}
+      className="flex min-h-11 min-w-0 items-center gap-2.5 rounded-lg px-2 py-1.5"
+    >
       <Face name={link.name} size="row" />
       <div className="flex min-w-0 flex-1 flex-col">
         <span className="truncate text-[13px] text-foreground">{link.name}</span>
         {/* Its facts wrap in a narrow sheet, so the date it ends is never cut away; the menu stays on the row's centre. */}
         {error ? <ErrorLine error={error} /> : <span data-share-link-facts className="text-xs text-pretty text-muted-foreground tabular-nums">{linkFacts(link)}</span>}
       </div>
-      <DropdownMenu>
+      <DropdownMenu defaultOpen={focused}>
         <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label={`${link.name}'s link`} disabled={busy} />}>{busy ? <BusyLabel busy label="" /> : <MoreHorizontal />}</DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="min-w-44">
           <DropdownMenuItem onClick={() => void replace()}>Replace address…</DropdownMenuItem>

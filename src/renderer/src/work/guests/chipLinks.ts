@@ -63,14 +63,14 @@ export function shareLine(l: GuestLinkRow, now = Date.now()): string {
 
 /**
  * A chip's link for Mail's composer (work-kit's `MailKit.guestLink`): asked of every connected computer, since a draft
- * names no host; the first that lists it answers. Null for an id none lists.
+ * names no host; the first that lists it answers, with the host that holds it. Null for an id none lists.
  */
-export async function findChipLink(id: string): Promise<GuestLinkRow | null> {
+export async function chipLinkOf(id: string): Promise<ChipLink | null> {
   const envs = registry.links().filter((l) => l.connected).map((l) => l.environmentId);
   const all = await Promise.allSettled(envs.map((env) => linksOf(env)));
   for (const got of all) if (got.status === "fulfilled") {
     const row = got.value.rows.find((r) => r.id === id);
-    if (row) return row;
+    if (row) return { link: row, home: got.value.env };
   }
   return null;
 }

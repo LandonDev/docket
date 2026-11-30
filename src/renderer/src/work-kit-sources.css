@@ -143,6 +143,7 @@
 @source "../../../node_modules/work-kit/src/mail/compose/thread-foot.tsx";
 @source "../../../node_modules/work-kit/src/mail/compose/use-reply-source.ts";
 @source "../../../node_modules/work-kit/src/mail/editor/guest-link.tsx";
+@source "../../../node_modules/work-kit/src/mail/editor/link-popover.tsx";
 @source "../../../node_modules/work-kit/src/mail/editor/mail-editor.tsx";
 @source "../../../node_modules/work-kit/src/mail/editor/node-views.tsx";
 @source "../../../node_modules/work-kit/src/mail/editor/selection-bubble.tsx";

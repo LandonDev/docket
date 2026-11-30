@@ -2227,7 +2227,7 @@
 			repositoryURL = "https://github.com/LandonDev/work-kit";
 			requirement = {
 				kind = revision;
-				revision = 9a59eb3de4133ce78a21c87fd3bf1e10ed4b99e8;
+				revision = e44538aae8b84f4207d63691af76276282c4178b;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */

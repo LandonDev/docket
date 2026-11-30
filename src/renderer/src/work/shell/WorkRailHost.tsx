@@ -23,6 +23,7 @@ import { workRailPort, useWorkHosts } from "../../lib/workSwitch";
 import { FileDrops } from "../canvas/fileDrop";
 import { workDigestChunk } from "../../surfaces/chunks";
 import { openWorkSettings } from "./open";
+import { ManageLinkHost } from "../guests/ManageLinkHost";
 import { PlaysHost } from "../routines/plays/PlaysHost";
 import { TemplatesHost } from "../templates/TemplatesHost";
 import { ClashHost } from "../clashes/ClashHost";
@@ -262,6 +263,8 @@ export function WorkRailHost({ onOpenWorkspace }: { onOpenWorkspace: (path: stri
       <TemplatesHost />
       {/* The Clash dialog, from an Agenda row or a Today row (work/clashes/ClashHost.tsx). */}
       <ClashHost />
+      {/* The Share sheet a draft's guest link chip opened with Manage… (work/guests/ManageLinkHost.tsx). */}
+      <ManageLinkHost />
       {/* The day's digest and what cannot wait, told once across hosts (work/digest). */}
       <DigestHost />
       {/* Where he was in each Work workspace: written as he moves, opened again after a launch (work/shell/ReturnHost.tsx). */}
