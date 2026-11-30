@@ -198,7 +198,14 @@ awake. The code is `src/main/server/work/browser/box/`; the protocol's
   the card is what is hit. A control laid over the centre from beside the
   target (the test site's `/tricks` Send over Cancel) is still refused, and
   so are frames the read has not reached and plugins. This ended the trial's
-  false "covers" refusals (`/cards` in testSite.ts stands in for them).
+  false "covers" refusals (`/cards` in testSite.ts stands in for them). The
+  point is the window's (the box model, the click and the frame offsets all
+  are), and DevTools' hit test reads the page's, so each frame's own scroll
+  (`Page.getLayoutMetrics`) is added before it asks. Without it, a page whose
+  document had scrolled tested the point that far above the target, and a
+  small control read as covered by its neighbour (2026-11-29: Forms' builder
+  scrolls its document 33 px, and "Text" in its picker of types was refused
+  on every short form; `/scrolled` in testSite.ts stands in for it).
 - **Windows by id**: a page's window id is fixed for the life of its page,
   whatever its title becomes (a Forms builder's title follows the form's
   name). Every answer names it (an observation's and a picture's `window`,

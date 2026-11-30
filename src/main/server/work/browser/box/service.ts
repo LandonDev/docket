@@ -1183,7 +1183,11 @@ export class BoxComputerService {
     let pseudo = false
     for (let depth = 0; depth < 4; depth++) {
       try {
-        hit = await cdp.send<{ backendNodeId: number; frameId?: string }>('DOM.getNodeForLocation', { x: Math.round(x - at.offset[0]), y: Math.round(y - at.offset[1]), includeUserAgentShadowDOM: true, ignorePointerEventsNone: false }, at.sid)
+        // The box model, the click and the frame offsets are in the window's coordinates; the hit test reads the page's,
+        // so the frame's own scroll is added (live, 2026-11-29: Forms' builder scrolls its document 33 px, and every
+        // small button low in it, "Text" in the picker of types, read as covered by what lay 33 px above it).
+        const { cssLayoutViewport: scroll } = await cdp.send<{ cssLayoutViewport: { pageX: number; pageY: number } }>('Page.getLayoutMetrics', {}, at.sid)
+        hit = await cdp.send<{ backendNodeId: number; frameId?: string }>('DOM.getNodeForLocation', { x: Math.round(x - at.offset[0] + scroll.pageX), y: Math.round(y - at.offset[1] + scroll.pageY), includeUserAgentShadowDOM: true, ignorePointerEventsNone: false }, at.sid)
       } catch {
         return refuse('out_of_bounds', `nothing on the page is at ${x},${y}`, { coordinate: [x, y] })
       }

@@ -210,11 +210,12 @@ How an add is driven on the real page (live, 2026-11-25), each a cause of a fail
 - A new question is left through Settings, opened and closed (ops.ts `rest`): that commits it and leaves "Add new
   question" at the form's foot. Leaving by the form's title, as before, left its header in edit, which hides "Add new
   question", so the second add of a visit stopped.
-- The form scrolls in a box of its own that runs past the window's foot. Once a question was added, "Add new
-  question" sits just inside that foot, a press does not bring it to the middle, and its picker of types opens below
-  the window, under a strip, where every press on a type misses. Before an add the box is wheeled up on the last
-  question at rest (in the same batch as Settings' Close after an add), so the press on "Add new question" brings it
-  to the middle with room below.
+- Before an add the form's box is wheeled up on the last question at rest (in the same batch as Settings' Close
+  after an add), so the press on "Add new question" brings it to the middle with room below for its picker of types.
+  The misses it was first written for (a press on a type "covered") had another cause, found 2026-11-29: Forms'
+  builder scrolls its document 33 px, and the box browser's hit test (`landsOn`, work-browser.md) read the point
+  that far above the button. With that fixed, his Accept all of a Text, a Choice and a Date on a 4-question form,
+  which stopped at the third before, ran in one visit in 41.3 s (P5 notes).
 - The read back after a write whose Settings were read in that visit, with nothing in edit since, does not open
   Settings again (`finalRead`).
 

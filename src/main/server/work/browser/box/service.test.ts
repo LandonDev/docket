@@ -413,6 +413,15 @@ d('the box computer service speaks the wire', () => {
     await ok('capture.stream.stop', { stream: 'pv_1' })
   })
 
+  it('presses a small button on a page whose document scrolled to show it: the hit test reads the point where the page now is (live, 2026-11-29)', async () => {
+    await ok('apps.launch', { app: 'Chromium', open: [site.url + '/scrolled'], session: 's1' })
+    const read = await ok('state.get', { session: 's1', app, wait: quiet })
+    const lower = lineOf(read.text, /button "Lower"/)
+    const r = await ok('action.batch', { session: 's1', app, epoch, tiers: ['process'], actions: [{ action: 'left_click', element: lower }], wait: quiet })
+    expect(r.steps.map((s) => s.status), JSON.stringify(r.steps)).toEqual(['ok'])
+    expect(r.observation!.text).toMatch(/button "Pressed"/)
+  })
+
   it("empties the browser's last page rather than close it, so a headed browser does not quit with it (P1)", async () => {
     for (const p of (await svc.carrierPages()).slice(1)) await svc.carrierClose(p.window)
     const [last] = await svc.carrierPages()

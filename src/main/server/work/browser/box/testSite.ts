@@ -57,6 +57,13 @@ export const SITE_PAGES: Record<string, string> = {
      <div class="tile"><button type="button" style="width:200px;height:40px" onclick="this.textContent = 'Opened'">RecWell Total</button><div class="shade"></div></div>
      <a href="{{OTHER}}/forms">Open the form</a>`
   ),
+  // A page whose document scrolls (as Forms' builder does, by 33 px): a small button just under a block of its own,
+  // far down, so the service's scroll into view moves the document and a hit test that ignores that scroll lands on
+  // the block above (live, 2026-11-29: "Text" in Forms' picker of types read as covered on every short form).
+  '/scrolled': page(
+    'Scrolled',
+    `<div style="height:3000px"></div><div aria-label="Above" style="height:200px;background:#eee"></div><button type="button" style="display:block;width:200px;height:40px" onclick="this.textContent = 'Pressed'">Lower</button><div style="height:3000px"></div>`
+  ),
   '/forms': page('Microsoft Forms', '<input aria-label="Question title">'),
   '/done': page('Expense submitted', '<h1>Submitted</h1><p>Your expense was submitted.</p>')
 }
