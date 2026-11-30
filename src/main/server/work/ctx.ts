@@ -1,3 +1,4 @@
+import { maskDeep, maskGuestAddresses } from '@shared/work/guestChip'
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { z } from 'zod'
@@ -487,7 +488,12 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
       if (!parsed.success) return { content: [{ type: 'text', text: zoneWords(Date.now())(inputProblemWords(name, tool.input, args ?? {}, parsed.error.issues)) }], isError: true }
       // The caller's signal (the harness's cancel, the bridge's socket) or Work turning off, whichever comes first.
       const toolCtx: ToolCtx = { ...ctx, scope: mounted.scope, sessionId: session.id, signal: AbortSignal.any([signal, period.signal]) }
-      return tool.run(parsed.data, toolCtx)
+      // A guest link's address never reaches a thread, whatever a tool read (a sent mail, a pasted note): its chip does.
+      try {
+        return maskDeep(await tool.run(parsed.data, toolCtx))
+      } catch (err) {
+        throw err instanceof Error ? Object.assign(err, { message: maskGuestAddresses(err.message) }) : err
+      }
     },
     tokenFor,
     checkToken(sessionId, token) {

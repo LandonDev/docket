@@ -1,3 +1,4 @@
+import { maskGuestAddresses } from '@shared/work/guestChip'
 import { harnessDeniedOf, unloadedRefusal } from './narrowing'
 import { writtenByOwner, type SessionMeta, type UserTextBy } from '@shared/events'
 import { accessCeiling, type Capability } from '@shared/capabilities'
@@ -250,7 +251,7 @@ export const threadsPart: CtxPart<'threads'> = (ctx, deps) => {
         if (!thread) throw new Error(`unknown thread: ${sessionId}`)
         if (sessionScopeOf(thread) !== 'work') throw new Error(`thread ${sessionId} is not a Work thread`)
         // The app's own line, delivered as a report is: never a row that reads as the owner's message.
-        registry.deliverAgentReport(sessionId, { agentId: 'work', title: 'Work', status: 'notice', text: notice })
+        registry.deliverAgentReport(sessionId, { agentId: 'work', title: 'Work', status: 'notice', text: maskGuestAddresses(notice) })
       },
       ownerSaid: (sessionId, quote, about, only) => ownerSaid(words, sessionId, quote, about, only),
       // His own rows by author (events.ts `writtenByOwner`); a row with no author, an app's or a thread's never counts.

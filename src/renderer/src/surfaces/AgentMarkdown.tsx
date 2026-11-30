@@ -43,8 +43,8 @@ import { useReportReveal } from "./revealDrain";
 import { useSmoothText } from "./smoothText";
 import { useRevealLead, useTranscriptThread } from "./transcriptSession";
 import { underMacHome } from "../lib/pathHost";
-import { lifeosLinkOf, type LifeosLink } from "./lifeosLink";
-import { lifeosChipChunk } from "./chunks";
+import { guestChipOf, guestChipsToLinks, lifeosLinkOf, type LifeosLink } from "./lifeosLink";
+import { guestChipChunk, lifeosChipChunk } from "./chunks";
 
 /** A mail or a person an answer names (`#lifeos:` links), as a chip; its words alone until the chunk lands. */
 function LifeosLinkChip({ link, children }: { link: LifeosLink; children: ReactNode }) {
@@ -54,6 +54,16 @@ function LifeosLinkChip({ link, children }: { link: LifeosLink; children: ReactN
     if (!Chip) void lifeosChipChunk.load().then(() => landed((n) => n + 1), () => undefined);
   }, [Chip]);
   return Chip ? <Chip link={link}>{children}</Chip> : <span>{children}</span>;
+}
+
+/** A guest link a thread named by its chip, as its chip; its words alone until the chunk lands. */
+function GuestLinkChip({ id, children }: { id: string; children: ReactNode }) {
+  const Chip = guestChipChunk.loaded()?.GuestChip;
+  const [, landed] = useState(0);
+  useEffect(() => {
+    if (!Chip) void guestChipChunk.load().then(() => landed((n) => n + 1), () => undefined);
+  }, [Chip]);
+  return Chip ? <Chip id={id} /> : <span>{children}</span>;
 }
 
 const MERMAID_BASE_CONFIG = {
@@ -143,6 +153,8 @@ function MarkdownLink({
   const threadId = threadIdFromHref(href);
   const lifeos = lifeosLinkOf(href);
   if (lifeos) return <LifeosLinkChip link={lifeos}>{children}</LifeosLinkChip>;
+  const guest = guestChipOf(href);
+  if (guest) return <GuestLinkChip id={guest}>{children}</GuestLinkChip>;
   const file = href && !threadId ? parseFileHref(href, cwd) : undefined;
 
   const anchor = (
@@ -281,7 +293,7 @@ export const AgentMarkdown = memo(function AgentMarkdown({
   const fileOpen = useMemo(() => ({ cwd, onOpenFile }), [cwd, onOpenFile]);
   // A mentioned thread reads as its title, linking back to the thread.
   const titleOf = useThreadTitles(text);
-  const source = hasThreadMention(text) ? threadMentionsToLinks(text, titleOf) : text;
+  const source = guestChipsToLinks(hasThreadMention(text) ? threadMentionsToLinks(text, titleOf) : text);
   // Coarse chunks glide out through a reveal buffer in whole-word steps,
   // each step fading in whole (lib/streamReveal.ts). History mounts at full
   // text; a row born live reveals from its first word, with the lead its

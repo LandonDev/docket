@@ -1,3 +1,4 @@
+import { maskDeep } from '@shared/work/guestChip'
 import type { ChildProcess } from 'node:child_process'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js'
@@ -274,10 +275,11 @@ export class Downstream {
       const bytes = Buffer.byteLength(JSON.stringify(result))
       const max = this.deps.maxResultBytes ?? ADDON_RESULT_MAX_BYTES
       if (bytes > max) return errorResult(`The result was ${megabytes(bytes)}, over the ${megabytes(max)} the app passes on.`)
-      const content = Array.isArray(result.content) ? result.content : []
-      if (!result.isError) return { content, ...(result.structuredContent !== undefined ? { structuredContent: result.structuredContent } : {}) }
+      // A guest link's address never reaches a thread: every add-on's answer reads it as its chip (guestChip.ts).
+      const content = maskDeep(Array.isArray(result.content) ? result.content : [])
+      if (!result.isError) return { content, ...(result.structuredContent !== undefined ? { structuredContent: maskDeep(result.structuredContent) } : {}) }
       // An error result is the server's error text (an SDK server turns a thrown error into one): redacted like a thrown one.
-      const structured = this.redactJson(result.structuredContent)
+      const structured = this.redactJson(maskDeep(result.structuredContent))
       return {
         content: content.map((part) => (part.type === 'text' && typeof part.text === 'string' ? { ...part, text: this.redact(part.text) } : part)),
         isError: true,

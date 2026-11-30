@@ -10,6 +10,9 @@ import type { ActViewProps } from "../acts/registry";
 import { tempcodeMailKit } from "./kit";
 import { mailActView } from "./model";
 import { KitWaits } from "../kitWaits";
+import { chipIds } from "@shared/work/guestChip";
+import { Loaded } from "../../components/bones";
+import { shareLine, useChipLinks, type ChipLink } from "../guests/chipLinks";
 
 /** The HTML this host will send for a held mail: the outgoing rules on what he wrote, then the quote LifeOS puts under it. */
 export function outgoingMail(payload: unknown): string | null {
@@ -51,8 +54,12 @@ function AsItLooks({ html }: { html: string }) {
  * is from and to, its subject, then its words exactly as they go, and its
  * files by name and size, so he sees exactly what would go.
  */
-export function View({ item }: ActViewProps) {
+export function View({ item, env }: ActViewProps) {
   const { rows, body, files, quote } = mailActView(item.payload);
+  // Each guest link it carries, said above the Send: one press sends the mail and lets each guest in.
+  const m = ((item.payload ?? {}) as { message?: { subject?: unknown; text?: unknown; html?: unknown } }).message ?? {};
+  const ids = useMemo(() => chipIds([m.subject, m.text, m.html].filter((v) => typeof v === "string").join("\n")), [m.subject, m.text, m.html]);
+  const links = useChipLinks(ids.length ? env : null, ids);
   // Its words as plain text are what he is asked to read: every word that goes is there. The drawn mail is a second look.
   const drawn = useMemo(() => outgoingMail(item.payload), [item.payload]);
   const [looks, setLooks] = useState(false);
@@ -80,6 +87,16 @@ export function View({ item }: ActViewProps) {
             </dd>
           </div>
         ))}
+        {ids.length ? (
+          <div className="contents">
+            <dt className="truncate text-muted-foreground">Shares</dt>
+            <dd className="min-w-0 break-words text-foreground">
+              <Loaded data={links === undefined ? undefined : (links ?? new Map<string, ChipLink>())} sample={SHARES_SAMPLE} label="Loading guest links">
+                {(got) => <SharesList ids={ids} got={got} />}
+              </Loaded>
+            </dd>
+          </div>
+        ) : null}
       </dl>
       {/* Under the headers, above the body it swaps: it stays under the pointer whatever height either has, and its words switch it too. */}
       {drawn ? (
@@ -113,5 +130,20 @@ export function View({ item }: ActViewProps) {
         </div>
       ) : null}
     </div>
+  );
+}
+
+const SHARES_SAMPLE = new Map<string, ChipLink>([["s", { home: "", link: { id: "s", name: "Ken Ito", title: "Q3 budget", role: "edit", source: { at: "lifeos", table: "sheets", id: "s" }, createdAt: 0, expiresAt: 4_102_444_800_000, revokedAt: null, by: "agent", lastOpenedAt: null, open: 0 } }]]);
+
+/** One line a link the mail carries; a link this host does not list says so, since the send will stop on it. */
+function SharesList({ ids, got }: { ids: readonly string[]; got: Map<string, ChipLink> }) {
+  const shown = got === SHARES_SAMPLE ? ["s"] : ids;
+  return (
+    <ul className="flex flex-col gap-0.5">
+      {shown.map((id) => {
+        const link = got.get(id)?.link;
+        return <li key={id} className={link && link.revokedAt === null && link.expiresAt > Date.now() ? undefined : "text-warning"}>{link ? shareLine(link) : "A guest link this computer does not have, so this mail cannot go"}</li>;
+      })}
+    </ul>
   );
 }

@@ -444,6 +444,13 @@ describe('with Work on', () => {
     await expect(work.tools.call(session('t-code'), 'mail_fake_search', { query: 'x' }, signal)).rejects.toThrow('unknown tool: mail_fake_search')
   })
 
+  it("reads a guest link's address in any tool's answer as its chip: a thread never sees one", async () => {
+    scopes.set('t-work', scopeFor('t-work'))
+    const thread = session('t-work', 'work')
+    const answer = await work.tools.call(thread, 'mail_fake_search', { query: 'https://share.landonhale.com/g/Ab3dEf9hIjKl#k=theSecretPart_0123' }, new AbortController().signal)
+    expect(answer).toEqual({ content: [{ type: 'text', text: 'found for [[guest:Ab3dEf9hIjKl]] on env_test' }] })
+  })
+
   it("the bridge lists and calls only with the thread's own token", async () => {
     scopes.set('t-work', scopeFor('t-work'))
     session('t-work', 'work')

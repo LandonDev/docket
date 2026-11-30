@@ -1,0 +1,34 @@
+import { describe, expect, it } from 'vitest'
+import { chipIds, chipOf, looseChip, maskDeep, maskGuestAddresses } from './guestChip'
+
+/* A guest link's chip and the mask every thread's read passes (docs/agents/work-guests.md "A thread's link"). */
+
+const ID = 'Ab3_d-Ef9hIjKlMn'
+const URL = `https://share.landonhale.com/g/${ID}#k=s3cr3t_Secret-0123456789abcdefABCDEF`
+
+describe('the chip', () => {
+  it('names its link once, in order, and tells a broken chip', () => {
+    expect(chipOf(ID)).toBe(`[[guest:${ID}]]`)
+    expect(chipIds(`a [[guest:${ID}]] b [[guest:zzzzzzzz]] [[guest:${ID}]]`)).toEqual([ID, 'zzzzzzzz'])
+    expect(chipIds('[[guest:short]]')).toEqual([])
+    expect(looseChip('[[guest:short]]')).toBe(true)
+    expect(looseChip(`ok [[guest:${ID}]]`)).toBe(false)
+  })
+})
+
+describe('the mask', () => {
+  it('puts an address back to its chip on any origin, plain, URL-encoded or HTML-escaped', () => {
+    expect(maskGuestAddresses(`Open ${URL} now`)).toBe(`Open [[guest:${ID}]] now`)
+    expect(maskGuestAddresses(`<a href="${URL}">${URL}</a>`)).toBe(`<a href="[[guest:${ID}]]">[[guest:${ID}]]</a>`)
+    expect(maskGuestAddresses(`http://127.0.0.1:4100/g/${ID}#k=abc`)).toBe(`[[guest:${ID}]]`)
+    expect(maskGuestAddresses(`see share.landonhale.com/g/${ID}#k=abc.`)).toBe(`see [[guest:${ID}]].`)
+    expect(maskGuestAddresses(`https%3A%2F%2Fshare.landonhale.com%2Fg%2F${ID}%23k%3Dabc`)).toBe(`[[guest:${ID}]]`)
+    expect(maskGuestAddresses(`https://docket.landonhale.com/g/${ID}&#35;k&#61;abc`)).toBe(`[[guest:${ID}]]`)
+    // A link with no secret opens nothing and is left as it is.
+    expect(maskGuestAddresses(`https://share.landonhale.com/g/${ID}`)).toBe(`https://share.landonhale.com/g/${ID}`)
+  })
+
+  it('reaches every string in a tool answer', () => {
+    expect(maskDeep({ content: [{ type: 'text', text: URL }], structuredContent: { body: [URL] }, n: 3 })).toEqual({ content: [{ type: 'text', text: `[[guest:${ID}]]` }], structuredContent: { body: [`[[guest:${ID}]]`] }, n: 3 })
+  })
+})

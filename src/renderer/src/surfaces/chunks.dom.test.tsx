@@ -16,6 +16,7 @@ const EXPECTED: Record<keyof typeof allChunks, string[]> = {
   htmlRenderChunk: ["HtmlRenderRow", "HtmlRenderDocument", "HtmlRenderViewer"],
   mailOfferChunk: ["MailOfferRow"],
   lifeosChipChunk: ["LifeosChip"],
+  guestChipChunk: ["GuestChip"],
   mediaChunk: ["MediaGate", "MediaReview"],
   lightboxChunk: ["Lightbox"],
   releaseNotesChunk: ["ReleaseNotesSurface", "releaseNotesForVersion"],

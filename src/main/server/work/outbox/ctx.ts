@@ -1,3 +1,4 @@
+import { maskGuestAddresses } from '@shared/work/guestChip'
 import { ROUTINE_UNKNOWN, routineRunUp } from '../provenance'
 import { z } from 'zod'
 import type { OutboxItem } from '@shared/contract-work-outbox'
@@ -140,7 +141,7 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
     },
     rootOf,
     routineRunOf,
-    whisper: (sessionId, text) => deps.registry.whisper(sessionId, text),
+    whisper: (sessionId, text) => deps.registry.whisper(sessionId, maskGuestAddresses(text)),
     notify,
     earned
   })
@@ -252,7 +253,7 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
     ctx,
     outbox,
     rootOf,
-    whisper: (sessionId, text) => deps.registry.whisper(sessionId, text),
+    whisper: (sessionId, text) => deps.registry.whisper(sessionId, maskGuestAddresses(text)),
     zone: () => hisZone(ctx),
     alive: (sessionId) => {
       const s = deps.registry.get(sessionId)

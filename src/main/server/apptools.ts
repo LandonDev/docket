@@ -1,3 +1,4 @@
+import { maskGuestAddresses } from '@shared/work/guestChip'
 import { z, type ZodType } from 'zod'
 import { BatchStepSpecSchema } from '@shared/contract-batch'
 import { NOTE_DECISION_DESCRIPTION, NOTE_DECISION_MAX_CHARS, NOTE_DECISION_PARAMS, NOTE_DECISION_TOOL_NAME } from '@shared/away'
@@ -410,7 +411,13 @@ export function appListThreads(
     .map(threadRow)
 }
 
-export async function appReadThread(
+/** A thread's digest as a thread reads it: a guest link's address in it (one he pasted) reads as its chip. */
+export async function appReadThread(reg: SessionRegistry, threadId: string, caller?: SessionMeta): Promise<string | null> {
+  const digest = await readThreadDigest(reg, threadId, caller)
+  return digest === null ? null : maskGuestAddresses(digest)
+}
+
+async function readThreadDigest(
   reg: SessionRegistry,
   threadId: string,
   caller?: SessionMeta
@@ -935,8 +942,9 @@ export const htmlRenderTool = (sessionId: string, args: HtmlRenderArgs): Promise
 
 // ── the MCP toolset (claude sessions, in-process) ────────────────────
 
+// A guest link's address never reaches a thread through the app's own tools: it reads as its chip.
 const text = (t: string): { content: [{ type: 'text'; text: string }] } => ({
-  content: [{ type: 'text', text: t }]
+  content: [{ type: 'text', text: maskGuestAddresses(t) }]
 })
 
 export const CITE_SHAPE = {

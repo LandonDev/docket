@@ -25,6 +25,8 @@ export const htmlRenderChunk = defineChunk("htmlRender", () => import("./HtmlRen
 /** A mail chat's cards in the transcript (`mail_offer`), and the mail and person chips in its answers. */
 export const mailOfferChunk = defineChunk("work-mail-offer", () => import("../work/mail/chat/OfferCard"));
 export const lifeosChipChunk = defineChunk("work-lifeos-chip", () => import("../work/mail/chat/LifeosChip"));
+/** A guest link a thread named by its chip, in an answer. */
+export const guestChipChunk = defineChunk("work-guest-chip", () => import("../work/guests/GuestChip"));
 /** A Work thread's head over its first message: what it left him (transcript/WorkHead.tsx). */
 export const workHeadChunk = defineChunk("work-head", () => import("./transcript/WorkHead"));
 /** Images, media and their review (MediaViewer). */
@@ -156,6 +158,7 @@ export const allChunks = {
   htmlRenderChunk,
   mailOfferChunk,
   lifeosChipChunk,
+  guestChipChunk,
   mediaChunk,
   lightboxChunk,
   releaseNotesChunk,

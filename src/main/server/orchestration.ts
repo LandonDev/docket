@@ -1,3 +1,4 @@
+import { maskGuestAddresses } from '@shared/work/guestChip'
 import { execFileBudgeted as execFileP } from './spawnBudget'
 import { notesMechanicsFor, STEER_MECHANICS } from './notesPrompts'
 import { awayMechanics } from './awayPrompts'
@@ -1021,7 +1022,10 @@ export function todoProgress(rows: EventRow[]): { done: number; total: number } 
   return tallyOf(fold)
 }
 
-export async function orchCheckAgent(parent: SessionMeta, agentId: string): Promise<string> {
+/** What a child is doing, as its parent reads it: a guest link's address in it reads as its chip. */
+export const orchCheckAgent = async (parent: SessionMeta, agentId: string): Promise<string> => maskGuestAddresses(await checkAgent(parent, agentId))
+
+async function checkAgent(parent: SessionMeta, agentId: string): Promise<string> {
   if (!registry) return 'orchestration registry not ready'
   if (crossHost?.isRemote(agentId)) return crossHost.check(parent, agentId)
   const meta = childOf(parent, agentId)
@@ -1062,7 +1066,10 @@ export interface WaitForAgentArgs {
   timeoutSeconds?: number
 }
 
-export async function orchWaitForAgent(
+/** A child's reply as its parent reads it: a guest link's address in it reads as its chip. */
+export const orchWaitForAgent = async (parent: SessionMeta, args: WaitForAgentArgs, signal?: AbortSignal): Promise<string> => maskGuestAddresses(await waitForAgent(parent, args, signal))
+
+async function waitForAgent(
   parent: SessionMeta,
   args: WaitForAgentArgs,
   signal?: AbortSignal

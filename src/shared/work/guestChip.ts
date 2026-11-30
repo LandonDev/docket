@@ -26,7 +26,7 @@ export const looseChip = (text: string | null | undefined): boolean => !!text &&
  * A guest address with its secret, on any origin (`…/g/<id>#k=<secret>`), plain, URL-encoded or HTML-escaped. What
  * a thread reads never holds one: every read a thread makes passes `maskGuestAddresses`.
  */
-export const GUEST_ADDRESS_RE = new RegExp(`https?:(?://|%2F%2F)[^\\s"'<>()]*?(?:/|%2F)g(?:/|%2F)(${ID})(?:#|%23|&#35;|&#x23;)k(?:=|%3D|&#61;|&#x3d;)[A-Za-z0-9_-]+`, 'gi')
+export const GUEST_ADDRESS_RE = new RegExp(`(?:https?(?::|%3A)(?://|%2F%2F))?[^\\s"'<>()]*?(?:/|%2F)g(?:/|%2F)(${ID})(?:#|%23|&#35;|&#x23;)k(?:=|%3D|&#61;|&#x3d;)[A-Za-z0-9_-]+`, 'gi')
 
 /** Every guest address in a text put back to its chip. */
 export const maskGuestAddresses = (text: string): string => text.replace(GUEST_ADDRESS_RE, (_m, id: string) => chipOf(id))
