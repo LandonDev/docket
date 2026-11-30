@@ -15,6 +15,7 @@ import { subagentPort } from "../../lib/subagentPort";
 import { registerToastAnchor, seatedSession } from "../../lib/toastAnchor";
 import { sessionStore } from "../../lib/tcserver/store";
 import { contextChipsOf, resetContextChips } from "./chips";
+import { applyTouch, resetTouches } from "../watch/touches";
 import { registerFlush } from "./flush";
 import type { CanvasBodyProps, CanvasShell } from "./kind";
 import { canvasItem, fakeHost } from "./testkit";
@@ -23,12 +24,18 @@ const host = vi.hoisted(() => ({
   current: null as ReturnType<typeof import("./testkit").fakeHost> | null,
   pushes: new Set<(push: never) => void>(),
   opens: new Set<() => void>(),
+  watched: [] as unknown[],
+  names: [] as unknown[],
+  watch(params: unknown) {
+    this.watched.push(params);
+    return { pane: "t1", names: this.names };
+  },
 }));
 vi.mock("../../lib/connection", async (original) => {
   const link = {
     environmentId: "local",
     connected: true,
-    request: (method: string, params?: Record<string, unknown>) => host.current!.link.request(method, params),
+    request: (method: string, params?: Record<string, unknown>) => (method === "work.watch" ? Promise.resolve(host.watch(params)) : host.current!.link.request(method, params)),
     onPush: (listener: (push: never) => void) => (host.pushes.add(listener), () => host.pushes.delete(listener)),
     onOpen: (listener: () => void) => (host.opens.add(listener), () => host.opens.delete(listener)),
     onClose: () => () => undefined,
@@ -131,6 +138,9 @@ beforeEach(async () => {
   localStorage.clear();
   resetCanvasStore();
   resetContextChips();
+  resetTouches();
+  host.watched = [];
+  host.names = [];
   Object.assign(grid, { mounts: 0, registered: 0, live: 0, shell: null, sent: [] });
   await new Promise<void>((done) => openMenus(done));
 });
@@ -350,5 +360,67 @@ describe("Ask in the view", () => {
     await show("a");
     await act(async () => grid.shell!.openHistory());
     expect(host.current!.calls.find((call) => call.method === "work.canvas.open")?.params).toMatchObject({ sessionId: "t1", kind: "history" });
+  });
+});
+
+describe("what the subagents touch", () => {
+  const rootRow = () => sessionStore.adopt({ id: "t1", parentId: null, environmentId: "local", status: "idle", archived: false, workspaceId: "w1", projectId: null, scope: "work", title: "The thread", createdAt: 0, updatedAt: 0 } as never);
+  const touched = (by: string, item: string, seq: number) => act(() => applyTouch("local", { push: "work.touch", pane: "t1", by, ref: `r-${item}`, item, effect: "write", seq, at: 0 }));
+
+  it("watches the pane while a child keeps a record, and lets go when the seat goes", async () => {
+    rootRow();
+    childRow("kid", [wrote("r1", "grid")]);
+    const view = await seat();
+    expect(host.watched).toEqual([{ sessionId: "t1", on: true }]);
+    view.unmount();
+    expect(host.watched.at(-1)).toEqual({ sessionId: "t1", on: false });
+  });
+
+  it("draws working's still dot in a busy tab's glyph slot, in both shapes, and names it being written", async () => {
+    rootRow();
+    childRow("kid", [wrote("r1", "grid")]);
+    const view = await seat();
+    touched("kid", "grid", 1);
+    const tab = within(tabRow()).getByRole("tab", { name: /Travel budget, being written/ });
+    expect(tab.querySelector("[data-tab-busy] [data-slot='working-dot']")).toBeTruthy();
+    expect(within(tabRow()).getByRole("tab", { name: "Run of show" }).querySelector("[data-tab-busy]")).toBeNull();
+    view.unmount();
+    resetCanvasStore();
+    await seat([GRID]);
+    touched("kid", "grid", 2);
+    expect(document.querySelector("[data-canvas-title] [data-tab-busy]")).toBeTruthy();
+    expect(document.querySelector("[data-canvas-title]")?.textContent).toContain("being written");
+  });
+
+  it("draws the agents at work beside the people, ringed in their hue, three then a count; a press opens one; its own view leaves it out", async () => {
+    rootRow();
+    const kids = ["k1", "k2", "k3", "k4", "k5"];
+    for (const kid of kids) childRow(kid, [wrote("r1", "grid")]);
+    const off = subagentPort.seat("t1");
+    await seat();
+    selectItem("t1", "grid");
+    await screen.findByLabelText("Cell of Travel budget");
+    touched("k1", "grid", 1);
+    const face = document.querySelector<HTMLElement>("[data-agent='k1']")!;
+    expect(face.getAttribute("aria-label")).toBe("Agent k1");
+    expect(face.style.boxShadow).toContain("var(--presence-1)");
+    kids.slice(1).forEach((kid, i) => touched(kid, "grid", i + 2));
+    expect(document.querySelectorAll("[data-agent]")).toHaveLength(3);
+    expect(document.querySelector("[data-canvas-bar] [role='group']")?.textContent).toContain("+2");
+    await act(() => fireEvent.click(document.querySelector<HTMLElement>("[data-agent]")!));
+    const shown = subagentPort.shownOf("t1")!.id;
+    expect(kids).toContain(shown);
+    await act(async () => {});
+    expect(document.querySelector(`[data-agent='${shown}']`)).toBeNull();
+    off();
+  });
+
+  it("names a thing with no item yet as the watch answered it", async () => {
+    rootRow();
+    host.names = [{ by: "kid", ref: "r9", kind: "document", title: "Budget notes.md" }];
+    childRow("kid", [wrote("r9")]);
+    await seat();
+    await show("kid");
+    expect(await within(tabRow()).findByText("Budget notes.md")).toBeTruthy();
   });
 });

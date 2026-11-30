@@ -4,6 +4,7 @@ import { MoreHorizontal, X } from "../../chrome/icons";
 import { RowsMenu, type MenuRow } from "../../chrome/menuRows";
 import { Tip, TruncateTip, useTruncated } from "../../components/tip";
 import { Button } from "../../components/ui/button";
+import { StatusMark } from "../../components/ui/status";
 import { reveal } from "../../components/ui/reveal";
 import { shortcutFor } from "../../lib/settings";
 import { OVERFLOW_FADE, useOverflowEdges } from "../../hooks/useOverflowEdges";
@@ -40,6 +41,15 @@ const isItem = (tab: CanvasTab): tab is CanvasItem => "source" in tab;
 const glyphOfTab = (kinds: Record<CanvasKind, CanvasKindDef>, tab: CanvasTab) => (isItem(tab) ? glyphOf(kindDefOf(kinds, tab.kind), tab) : kindDefOf(kinds, tab.kind).icon);
 const NO_REORDER = (): void => undefined;
 
+/**
+ * A tab's glyph slot: its kind's glyph, or while a subagent writes its file working's still dot (one moving mark a
+ * row), in the same 14px, so the name never moves. The tab says it in words too.
+ */
+function TabGlyph({ busy, Glyph }: { busy: boolean; Glyph: ReturnType<typeof glyphOfTab> }) {
+  return busy ? <StatusMark state="working" word={false} still aria-hidden data-tab-busy className="size-3.5 shrink-0 items-center justify-center" /> : <Glyph className="size-3.5 shrink-0" />;
+}
+const BUSY_WORDS = <span className="sr-only">, being written</span>;
+
 /** A tab's element id and its panel's: the tab names the panel (`aria-controls`), the panel takes its name from the tab. */
 export const canvasTabId = (itemId: string): string => `canvas-tab-${itemId}`;
 export const canvasPanelId = (itemId: string): string => `canvas-panel-${itemId}`;
@@ -55,6 +65,7 @@ export function CanvasTabs({
   onSelect,
   onClose,
   onReorder,
+  busy,
   kinds = CANVAS,
 }: {
   items: readonly CanvasTab[];
@@ -66,6 +77,8 @@ export function CanvasTabs({
   onClose?(itemId: string): void;
   /** Absent in a subagent's view: the tabs keep the pane's order. */
   onReorder?(order: string[]): void;
+  /** The tabs whose file a subagent is writing now (work/watch/touches.ts). */
+  busy?: ReadonlySet<string>;
   /** The registry; a test's or a preview's own kinds in its place. */
   kinds?: Record<CanvasKind, CanvasKindDef>;
 }) {
@@ -107,11 +120,14 @@ export function CanvasTabs({
     const Glyph = glyphOfTab(kinds, item);
     return (
       <div data-canvas-title className="flex min-w-0 flex-1 items-center gap-2 px-1.5">
-        <Glyph className="size-3.5 shrink-0 text-muted-foreground" />
+        <span className="flex shrink-0 text-muted-foreground">
+          <TabGlyph busy={!!busy?.has(item.id)} Glyph={Glyph} />
+        </span>
         <div className="flex min-w-0 items-baseline gap-2">
           <TruncateTip text={names[0]!}>
             <span data-view-title className="min-w-0 truncate text-sm font-semibold text-foreground">
               {names[0]!}
+              {busy?.has(item.id) ? BUSY_WORDS : null}
             </span>
           </TruncateTip>
           {detail ? (
@@ -185,8 +201,9 @@ export function CanvasTabs({
                   // point and nothing moves under the pointer when the close appears.
                   className={`h-7 w-full min-w-0 shrink touch-none justify-start gap-2 rounded-md ps-2 text-[13px] font-normal text-muted-foreground hover:bg-foreground/5 hover:text-foreground aria-selected:bg-sidebar-group-selected aria-selected:text-foreground aria-selected:transition-none data-dragging:opacity-50 pe-7`}
                 >
-                  <Glyph className="size-3.5" />
+                  <TabGlyph busy={!!busy?.has(item.id)} Glyph={Glyph} />
                   <TabName name={names[index]!} keep={ends[index]} titleRef={titleRef} />
+                  {busy?.has(item.id) ? BUSY_WORDS : null}
                 </Button>
               )}
             </TitleTip>

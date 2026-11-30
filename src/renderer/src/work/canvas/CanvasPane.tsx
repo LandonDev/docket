@@ -9,7 +9,7 @@ import type { Feeds } from "./frame";
 import { canvasPanelId, canvasTabId } from "./CanvasTabs";
 import { BarShut } from "./barHold";
 import { KindBar } from "./KindBar";
-import type { CanvasBodyProps, CanvasKindDef, CanvasKindModule, CanvasSelection, CanvasShell, StatusLine } from "./kind";
+import type { BarAgent, CanvasBodyProps, CanvasKindDef, CanvasKindModule, CanvasSelection, CanvasShell, StatusLine } from "./kind";
 import { CANVAS, kindDefOf } from "./registry";
 import { SelectionBar } from "./SelectionBar";
 import { bodyFailureWords, FailedHost, FetchState, OpenFailed, useFailedWords, VIEWER_FAULT } from "./FetchState";
@@ -204,6 +204,7 @@ export function CanvasPane({
   saveLine = false,
   barLead,
   barEnd,
+  agents,
 }: {
   item: CanvasItem;
   environmentId: string;
@@ -220,6 +221,8 @@ export function CanvasPane({
   /** The bar's first and last parts, where the pane is a second file beside a tab's own (SideFile): its head rides in the bar. */
   barLead?: ReactNode;
   barEnd?: ReactNode;
+  /** The subagents at work on the item, beside the people in the bar (work/watch). */
+  agents?: readonly BarAgent[];
 }) {
   const def = kindDefOf(kinds, item.kind);
   const { module, failed } = useKindLoad(def.chunk);
@@ -260,6 +263,7 @@ export function CanvasPane({
         lead={barLead}
         end={barEnd}
         savedAt={saveLine && feeds.saved?.state === "saved" ? (feeds.saved.at ?? null) : null}
+        agents={agents}
         shut={shut || (!!line && line.tone === "quiet" && !!line.history)}
       />
       <FailedHost.Provider value={environmentId}>

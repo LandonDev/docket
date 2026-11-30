@@ -1,0 +1,259 @@
+import { useEffect, useSyncExternalStore } from "react";
+import type { WatchAnswer, WatchName, WorkingPush, WorkingWhere } from "@shared/contract-work-working";
+import { busyOn, type WorkingEffect } from "@shared/work/working";
+import { registry } from "../../lib/connection";
+import { subagentPort } from "../../lib/subagentPort";
+import { AGENT_GLYPHS } from "../../surfaces/threads/threadTypes";
+import type { BarAgent } from "../canvas/kind";
+import { sessionStore } from "../../lib/tcserver/store";
+import { setWriteClock } from "./follow";
+
+/**
+ * What a Work thread's subagents touch, as this window hears it (docs/agents/work-subagent-file.md "Watching"): a mounted
+ * seat whose thread has a subagent with a record asks `work.watch` for its pane while it is mounted, again when its
+ * socket reopens, and lets go on unmount. Each `work.touch` is kept as the newest per item and agent; one older than
+ * what the pane holds (`seq`) is dropped. From them: who is at work on each item (`busyOn`'s ten seconds, while the
+ * agent's row says it is working), one timer a pane, and a primitive key a seat reads, so a touch that changes no one's
+ * state renders nothing; when each agent last wrote each thing, for Follow's dwell (`setWriteClock`); and the names of
+ * the things with no item, for their tabs. Times are this window's, when the touch arrived: the host's clock may differ.
+ */
+
+export interface Touch {
+  by: string;
+  ref: string;
+  effect: WorkingEffect;
+  where?: WorkingWhere;
+  /** this window's time the touch arrived */
+  at: number;
+}
+
+interface Pane {
+  env: string;
+  id: string;
+  watchers: number;
+  seq: number;
+  names: readonly WatchName[];
+  /** item → agent → its newest touch there, agents in the order they first touched the item */
+  items: Map<string, Map<string, Touch>>;
+  /** `by ref` → when it was last written */
+  writes: Map<string, number>;
+  /** an item and the agents at work on it, one line each, items in the pane's touch order (`busyOf`) */
+  busy: string;
+  timer: ReturnType<typeof setTimeout> | null;
+}
+
+const panes = new Map<string, Pane>();
+const listeners = new Map<string, Set<() => void>>();
+const clockListeners = new Set<() => void>();
+const keyOf = (env: string, pane: string): string => `${env}\n${pane}`;
+const CHANGES: ReadonlySet<WorkingEffect> = new Set(["write", "suggest", "held"]);
+/** An agent counts as at work while its row says it is (`busyOn`'s `working`). */
+const working = (by: string): boolean => {
+  const status = sessionStore.metaOf(by)?.status;
+  return status === "running" || status === "starting";
+};
+
+function emit(key: string): void {
+  for (const listener of listeners.get(key) ?? []) listener();
+}
+
+/** Who is at work on each item now, and one timer for when that next changes. */
+function rebusy(pane: Pane): void {
+  if (pane.timer) clearTimeout(pane.timer);
+  pane.timer = null;
+  const now = Date.now();
+  let wait: number | null = null;
+  const lines: string[] = [];
+  for (const [item, agents] of pane.items) {
+    const busy = busyOn([...agents.values()], now, working);
+    if (busy.by.length) lines.push(`${item}\u0001${busy.by.join("\u0001")}`);
+    if (busy.wait !== null) wait = wait === null ? busy.wait : Math.min(wait, busy.wait);
+  }
+  const next = lines.join("\n");
+  if (wait !== null) pane.timer = setTimeout(() => rebusy(pane), wait);
+  if (next === pane.busy) return;
+  pane.busy = next;
+  emit(keyOf(pane.env, pane.id));
+}
+
+function ask(pane: Pane, on: boolean): void {
+  void registry
+    .linkOf(pane.env)
+    .request<WatchAnswer>("work.watch", { sessionId: pane.id, on })
+    .then(
+      (answer) => {
+        if (!on || panes.get(keyOf(pane.env, pane.id)) !== pane) return;
+        pane.names = answer.names;
+        emit(keyOf(pane.env, pane.id));
+      },
+      () => undefined,
+    );
+}
+
+/** A mounted seat watches its thread's pane on its host while this is held. Returns its off. */
+export function watchPane(env: string, paneId: string): () => void {
+  const key = keyOf(env, paneId);
+  let pane = panes.get(key);
+  if (!pane) {
+    pane = { env, id: paneId, watchers: 0, seq: -1, names: [], items: new Map(), writes: new Map(), busy: "", timer: null };
+    panes.set(key, pane);
+  }
+  const held = pane;
+  if (held.watchers++ === 0) ask(held, true);
+  let done = false;
+  return () => {
+    if (done) return;
+    done = true;
+    if (--held.watchers > 0) return;
+    ask(held, false);
+    if (held.timer) clearTimeout(held.timer);
+    panes.delete(key);
+    emit(key);
+    for (const listener of clockListeners) listener();
+  };
+}
+
+/** One `work.touch`, and a test's seam for it. */
+export function applyTouch(env: string, push: WorkingPush, now = Date.now()): void {
+  const pane = panes.get(keyOf(env, push.pane));
+  if (!pane || push.seq <= pane.seq) return;
+  pane.seq = push.seq;
+  const touch: Touch = { by: push.by, ref: push.ref, effect: push.effect, ...(push.where ? { where: push.where } : {}), at: now };
+  if (push.item) {
+    const agents = pane.items.get(push.item) ?? new Map<string, Touch>();
+    agents.set(push.by, touch);
+    pane.items.set(push.item, agents);
+  }
+  if (CHANGES.has(push.effect)) {
+    pane.writes.set(`${push.by} ${push.ref}`, now);
+    for (const listener of clockListeners) listener();
+  }
+  rebusy(pane);
+}
+
+/** The newest touch of an item by an agent, or null: where it last wrote (a document's block, a deck's slide). */
+export function touchOf(env: string, paneId: string, item: string, by: string): Touch | null {
+  return panes.get(keyOf(env, paneId))?.items.get(item)?.get(by) ?? null;
+}
+
+const subscribers = new Map<string, (listener: () => void) => () => void>();
+/** One subscribe a pane, so a re-render does not subscribe again. */
+function subscribe(key: string): (listener: () => void) => () => void {
+  let made = subscribers.get(key);
+  if (!made) {
+    made = (listener) => {
+      const set = listeners.get(key) ?? new Set<() => void>();
+      listeners.set(key, set);
+      set.add(listener);
+      return () => {
+        set.delete(listener);
+        if (set.size === 0) listeners.delete(key);
+      };
+    };
+    subscribers.set(key, made);
+  }
+  return made;
+}
+
+/** Who is at work on each item of a pane now, as one string (`busyOf` reads it). */
+export const readBusy = (env: string, paneId: string): string => panes.get(keyOf(env, paneId))?.busy ?? "";
+/** `readBusy`, live: primitive, so an equal answer renders nothing. */
+export function useBusyKey(env: string, paneId: string): string {
+  return useSyncExternalStore(subscribe(keyOf(env, paneId)), () => readBusy(env, paneId));
+}
+
+/** `useBusyKey` read back: item → the agents at work on it, newest first. */
+export function busyOf(key: string): Map<string, string[]> {
+  return new Map(
+    key
+      ? key.split("\n").map((line) => {
+          const [item, ...agents] = line.split("\u0001");
+          return [item, agents] as const;
+        })
+      : [],
+  );
+}
+
+const NO_NAMES: readonly WatchName[] = [];
+/** The names of the pane's things with no item, as the watch answered them. */
+export const namesOf = (env: string, paneId: string): readonly WatchName[] => panes.get(keyOf(env, paneId))?.names ?? NO_NAMES;
+/** `namesOf`, live. */
+export function useWatchNames(env: string, paneId: string): readonly WatchName[] {
+  return useSyncExternalStore(subscribe(keyOf(env, paneId)), () => namesOf(env, paneId));
+}
+
+/** A seat asks for its pane's touches while `on` (its thread has a subagent with a record) and it is mounted. */
+export function useWatchPane(env: string, paneId: string, on: boolean): void {
+  useEffect(() => (on ? watchPane(env, paneId) : undefined), [env, paneId, on]);
+}
+
+/** The presence hues an agent may wear: never 4 or 7, which sit too near failed's red and needs-you's amber. */
+const AGENT_HUES = [1, 2, 3, 5, 6, 8] as const;
+/**
+ * Each agent's hue in one file: distinct from the people's (`taken`) and from each other's while there are hues left,
+ * in the order the agents came. The same list answers the same hues, so the bar's faces and the file's outlines agree.
+ */
+export function agentHues(agents: readonly string[], taken: readonly number[] = []): Map<string, number> {
+  const free = AGENT_HUES.filter((hue) => !taken.includes(hue));
+  const pool = free.length ? free : AGENT_HUES;
+  return new Map(agents.map((by, index) => [by, pool[index % pool.length]]));
+}
+
+/** The agents that have touched an item, in the order they first did: the order their hues are given in. */
+export function agentsOn(env: string, paneId: string, item: string): string[] {
+  return [...(panes.get(keyOf(env, paneId))?.items.get(item)?.keys() ?? [])];
+}
+
+/**
+ * The kind's bar's agents for an item: those at work on it now (`busy`, from `busyOf`), but the one whose view this is,
+ * each named for its thread and ringed in its hue in this file (`taken`: the people's hues there).
+ */
+export function barAgentsOf(env: string, paneId: string, item: string, busy: readonly string[], taken: readonly number[], except: string | null): BarAgent[] {
+  const hues = agentHues(agentsOn(env, paneId, item), taken);
+  return busy.flatMap((by) => {
+    if (by === except) return [];
+    const meta = sessionStore.metaOf(by);
+    return [{ id: by, name: meta?.title || "Subagent", glyph: AGENT_GLYPHS[meta?.agentType ?? "implementer"], hue: hues.get(by) ?? 1, onOpen: () => subagentPort.openChild(by) }];
+  });
+}
+
+/** When an agent last wrote (or suggested, or held an act on) a thing of its record, in any watched pane; null when it has not. */
+export function lastWriteAt(by: string, ref: string): number | null {
+  let at: number | null = null;
+  for (const pane of panes.values()) {
+    const got = pane.writes.get(`${by} ${ref}`);
+    if (got !== undefined && (at === null || got > at)) at = got;
+  }
+  return at;
+}
+
+// Follow's dwell reads when the shown subagent last wrote each thing.
+setWriteClock({
+  lastWriteAt,
+  subscribe(listener) {
+    clockListeners.add(listener);
+    return () => clockListeners.delete(listener);
+  },
+});
+
+registry.onLink((link, event) => {
+  if (event === "removed") return;
+  link.onPush((push) => {
+    if (push.push === "work.touch") applyTouch(link.environmentId, push);
+  });
+  // A socket that came back holds no watch: each watched pane of its host asks again.
+  link.onOpen(() => {
+    for (const pane of panes.values()) if (pane.env === link.environmentId && pane.watchers > 0) ask(pane, true);
+  });
+});
+
+// An agent's row that stops working ends its busy marks at once.
+sessionStore.onMetaChange(() => {
+  for (const pane of panes.values()) rebusy(pane);
+});
+
+/** Test seam: forget every pane. */
+export function resetTouches(): void {
+  for (const pane of panes.values()) if (pane.timer) clearTimeout(pane.timer);
+  panes.clear();
+}

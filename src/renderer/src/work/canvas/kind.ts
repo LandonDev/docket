@@ -185,6 +185,17 @@ export interface Presence {
   image?: string;
 }
 
+/** A subagent at work on the item (work/watch/touches.ts), drawn among the people in the kind's bar: its role's glyph in a face ringed in its hue, a press opening it. */
+export interface BarAgent {
+  id: string;
+  /** its thread's title */
+  name: string;
+  glyph: IconComponent;
+  /** its presence hue, the one its outline wears in the file */
+  hue: number;
+  onOpen(): void;
+}
+
 export type CanvasModeValue = "suggests" | "writes";
 export interface CanvasMode {
   value: CanvasModeValue;

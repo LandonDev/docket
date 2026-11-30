@@ -7,9 +7,10 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../../
 import { loadToast } from "../../components/ui/toaster";
 import { Download, History } from "../icons";
 import { Face } from "../mail/face";
+import { Avatar } from "../../components/ui/avatar";
 import { useHostLinkDown } from "../shell/hostLinkDown";
 import { sayError, type Feeds } from "./frame";
-import type { CanvasMode, Presence, ReviewAdapter, WrittenLine } from "./kind";
+import type { BarAgent, CanvasMode, Presence, ReviewAdapter, WrittenLine } from "./kind";
 
 export const MODE_WORDS = { suggests: "Agent suggests", writes: "Agent writes" } as const;
 /** The mode in a narrow bar; the full words stay its name and its menu's rows. */
@@ -149,8 +150,11 @@ export function KindBar({
   savedAt = null,
   shut = false,
   environmentId,
+  agents = NO_AGENTS,
 }: {
   feeds: Feeds;
+  /** the subagents at work on the item now, beside the people (work/watch/touches.ts) */
+  agents?: readonly BarAgent[];
   /** the item's host: while its link is down the review's verdicts rest (`useLinkHeld`) */
   environmentId?: string;
   /**
@@ -172,7 +176,7 @@ export function KindBar({
 }) {
   const slot = useRef<HTMLDivElement | null>(null);
   const tight = useTight(slot, !!tools);
-  const others = !!lead || !!end || barShown(feeds, false, !!onHistory || !!onDownload || !!onKeep);
+  const others = !!lead || !!end || agents.length > 0 || barShown(feeds, false, !!onHistory || !!onDownload || !!onKeep);
   const held = useHeld(slot, others, shut);
   const narrowOnly = useNarrowOnly(slot);
   const review = useLinkHeld(feeds.review && feeds.review.count > 0 ? feeds.review : null, environmentId);
@@ -190,7 +194,7 @@ export function KindBar({
               {lead}
             </div>
           ) : null}
-          <People people={feeds.presence} />
+          <People people={feeds.presence} agents={agents} />
           {feeds.mode ? <Mode mode={feeds.mode} /> : null}
           {/* The kind's tools take the free room, and are clipped to it: a tool given `ms-auto` sits at the end, before History and the stepper. */}
           {tools ? (
@@ -226,17 +230,54 @@ function Person({ person, lapped }: { person: Presence; lapped: boolean }) {
   );
 }
 
-/** At most three faces; the rest are counted. */
-function People({ people }: { people: readonly Presence[] }) {
-  if (people.length === 0) return null;
-  const faces = people.length > 4 ? people.slice(0, 3) : people;
-  const more = people.length - faces.length;
+const NO_AGENTS: readonly BarAgent[] = [];
+
+/**
+ * A subagent at work on the item, as a person is drawn: Work's 20px face with its role's glyph in the initials' place,
+ * ringed 1.5px in its hue (a hue rings, never fills), its thread's title in the tip, a press opening it.
+ */
+function Agent({ agent, lapped }: { agent: BarAgent; lapped: boolean }) {
+  const Glyph = agent.glyph;
+  const ring = `0 0 0 1.5px var(--presence-${agent.hue})${lapped ? ", 0 0 0 3.5px var(--background)" : ""}`;
   return (
-    <div role="group" aria-label={people.map((person) => person.name).join(", ")} className={`flex shrink-0 items-center ${NARROW_HIDE}`}>
-      {faces.map((person, index) => (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <button
+            type="button"
+            data-agent={agent.id}
+            aria-label={agent.name}
+            onClick={agent.onOpen}
+            style={{ boxShadow: ring }}
+            className={`grid size-5 shrink-0 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring ${lapped ? "-ms-1.5" : ""}`}
+          />
+        }
+      >
+        <Avatar name={agent.name} size={20}>
+          <Glyph className="size-2.5" />
+        </Avatar>
+      </TooltipTrigger>
+      <TooltipContent>{agent.name}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+/** The people and the agents in the item, at most three faces in all; the rest are counted. */
+function People({ people, agents }: { people: readonly Presence[]; agents: readonly BarAgent[] }) {
+  const all = people.length + agents.length;
+  if (all === 0) return null;
+  const shown = all > 4 ? 3 : all;
+  const persons = people.slice(0, shown);
+  const bots = agents.slice(0, shown - persons.length);
+  return (
+    <div role="group" aria-label={[...people, ...agents].map((one) => one.name).join(", ")} className={`flex shrink-0 items-center ${NARROW_HIDE}`}>
+      {persons.map((person, index) => (
         <Person key={person.id} person={person} lapped={index > 0} />
       ))}
-      {more > 0 ? <span className="ms-1 tabular-nums">+{more}</span> : null}
+      {bots.map((agent, index) => (
+        <Agent key={agent.id} agent={agent} lapped={persons.length + index > 0} />
+      ))}
+      {all > shown ? <span className="ms-1 tabular-nums">+{all - shown}</span> : null}
     </div>
   );
 }

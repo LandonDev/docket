@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
 import type { CanvasKind, ContextChip } from "@shared/work";
 import { workingKey, workingOf } from "@shared/work/working";
 import { Check, FolderOpen, PanelLeft, X } from "../../chrome/icons";
@@ -10,7 +10,7 @@ import { addContextChip } from "./chips";
 import { canvasClosePort } from "../../lib/canvasClosePort";
 import { openBesidePicker } from "../../lib/besidePort";
 import { subagentPort, type ShownSubagent } from "../../lib/subagentPort";
-import { useSessionMetaValue } from "../../lib/tcserver/store";
+import { sessionStore, useSessionMetaValue } from "../../lib/tcserver/store";
 import { refreshToastAnchor } from "../../lib/toastAnchor";
 import { closeThroughDoor } from "./closeDoor";
 import type { Session } from "../../lib/session";
@@ -30,6 +30,8 @@ import { SheetBones } from "../sheets/bones";
 import { fold, leave, pick, rejoin, settled, startWatch, watchEntries } from "../watch/watchSeat";
 import { rejoined, useWatchShown } from "../watch/follow";
 import { FollowButton, WatchBack } from "../watch/WatchControls";
+import { hasRecord } from "../watch/record";
+import { barAgentsOf, busyOf, useBusyKey, useWatchNames, useWatchPane } from "../watch/touches";
 // Where a child opens: in place in a mounted Work seat (the port's rule, installed as this chunk loads).
 import "../watch/route";
 
@@ -94,6 +96,15 @@ export function CanvasSeat({
   const { id: sessionId, environmentId } = session;
   const view = useCanvas(environmentId, sessionId);
   const split = useSplit(ITEM_SPLIT);
+
+  // While a subagent of the thread keeps a record, the seat hears what they touch (work/watch/touches.ts): who is at
+  // work on each tab, when each last wrote, the names of things with no item yet.
+  const recorded = useSyncExternalStore(subscribeMetas, () => !onAsk && hasRecord(sessionId, sessionStore.childrenOf));
+  useWatchPane(environmentId, sessionId, recorded);
+  const busyKey = useBusyKey(environmentId, sessionId);
+  const busy = useMemo(() => busyOf(busyKey), [busyKey]);
+  const busyTabs = useMemo(() => new Set(busy.keys()), [busy]);
+  const names = useWatchNames(environmentId, sessionId);
 
   // The subagent's view: its record's things as tabs, followed or as he left them, folded on its own.
   const child = watch?.child ?? null;
@@ -268,7 +279,11 @@ export function CanvasSeat({
   };
 
   // The view's tabs: an item where the pane holds one, else the record's ref under its kind's name until it is seated.
-  const tabs: readonly CanvasTab[] = watching ? entries.map((e) => e.item ?? { id: REF_TAB + e.ref, kind: e.kind, title: kindDefOf(kinds, e.kind).label }) : view.items;
+  const tabs: readonly CanvasTab[] = watching
+    ? entries.map((e) => e.item ?? { id: REF_TAB + e.ref, kind: e.kind, title: names.find((n) => n.by === child?.id && n.ref === e.ref)?.title || kindDefOf(kinds, e.kind).label })
+    : view.items;
+  // The agents at work on the shown item, beside the people in its bar: in a subagent's view, not that subagent itself.
+  const agents = shown ? barAgentsOf(environmentId, sessionId, shown.id, busy.get(shown.id) ?? [], feeds.presence.flatMap((p) => (p.hue ? [p.hue] : [])), child?.id ?? null) : [];
   const tabOf = (id: string): string | undefined => entries.find((e) => (e.item?.id ?? REF_TAB + e.ref) === id)?.ref;
   const selectedTab = watching ? (entry ? (entry.item?.id ?? REF_TAB + entry.ref) : null) : (shown?.id ?? null);
   const onSelect = (id: string): void => {
@@ -309,6 +324,7 @@ export function CanvasSeat({
                 selected={selectedTab}
                 detail={feeds.detail}
                 onSelect={onSelect}
+                busy={busyTabs}
                 onClose={watching ? undefined : close}
                 kinds={kinds}
                 onReorder={watching ? undefined : (order) => void reorderItems(environmentId, sessionId, order).catch((error: unknown) => sayError(error, "Couldn't move the tab", environmentId))}
@@ -328,7 +344,7 @@ export function CanvasSeat({
           board ? (
             <>
               {shown ? (
-                <CanvasPane key={shown.id} item={shown} environmentId={environmentId} feeds={feeds} shell={shell} onAsk={ask} kinds={kinds} tabbed={tabs.length > 1} />
+                <CanvasPane key={shown.id} item={shown} environmentId={environmentId} feeds={feeds} shell={shell} onAsk={ask} kinds={kinds} tabbed={tabs.length > 1} agents={agents} />
               ) : entry ? (
                 // A thing with no item yet: its kind's bones, until the pane seats it.
                 <div data-watch-unseated={entry.ref} className="flex min-h-0 flex-1 flex-col bg-background">
@@ -357,6 +373,8 @@ export function CanvasSeat({
     </>
   );
 }
+
+const subscribeMetas = (listener: () => void): (() => void) => sessionStore.onMetaChange(() => listener());
 
 /** An upload under this size opens with the spinner alone: it is over before a bar would mean anything. */
 export const BAR_FROM_BYTES = 4 * 1024 * 1024;
