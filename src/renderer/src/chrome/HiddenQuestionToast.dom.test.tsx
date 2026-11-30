@@ -10,7 +10,7 @@ vi.mock("sonner", () => ({ toast }));
 import { sessionStore } from "../lib/tcserver/store";
 import { subagentPort } from "../lib/subagentPort";
 import { loadToast } from "./toastSync";
-import { HiddenQuestionToast } from "./ApprovalToasts";
+import { HiddenQuestionToast } from "./QuestionToast";
 
 const root = (status: string) =>
   sessionStore.adopt({ id: "root", parentId: null, environmentId: "local", status, archived: false, workspaceId: "w1", projectId: null, scope: "work", title: "Nationals travel", createdAt: 0, updatedAt: 0 } as never);

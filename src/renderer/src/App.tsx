@@ -26,13 +26,15 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { Sidebar } from "./chrome/Sidebar";
 import { confirmAction } from "./chrome/ConfirmDialog";
 import { deleteThreadWords } from "./chrome/DeleteThreadDialog";
 import { actionFailed } from "./lib/threadActionToast";
 import { bringThreadForward, openWorkChild } from "./lib/openWorkChild";
-import { HiddenApprovalToasts, HiddenQuestionToast } from "./chrome/ApprovalToasts";
+import { HiddenApprovalToasts } from "./chrome/ApprovalToasts";
+import { subagentPort } from "./lib/subagentPort";
 import { refreshToastAnchor } from "./lib/toastAnchor";
 import { MoveToasts } from "./chrome/ThreadHostChip";
 import { requestThreadBatch, useBatchPending, type BatchScope } from "./lib/threadBatch";
@@ -40,6 +42,12 @@ import { selectionFor } from "./lib/threadBatchSelection";
 
 /** The return from Away: its listener and toast load after the first paint (awayReturnChunk). */
 const AwayReturn = awayReturnChunk.surface("AwayReturn");
+/** A Work thread's own question under its shown subagent: the toast's chunk loads only while one shows (questionToastChunk). */
+const HiddenQuestionToast = questionToastChunk.surface("HiddenQuestionToast");
+function QuestionToastGate({ activeSessionId, onOpen }: { activeSessionId: string | undefined; onOpen: (sessionId: string) => void }) {
+  const shown = useSyncExternalStore(subagentPort.subscribe, () => !!activeSessionId && !!subagentPort.shownOf(activeSessionId));
+  return shown ? <HiddenQuestionToast activeSessionId={activeSessionId} onOpen={onOpen} /> : null;
+}
 
 /** The View menu's fleet switches reach every host. */
 const EVERYWHERE: BatchScope = { kind: "all" };
@@ -314,7 +322,7 @@ import {
 import { PaneTree } from "./surfaces/PaneTree";
 import { SessionActionsContext, type SessionActions } from "./surfaces/threadChat";
 import { ProjectTerminalDock } from "./surfaces/ProjectTerminalDock";
-import { aliaxChunk, awayReturnChunk, computersChunk, dialogsChunk, fullWindowChunk, popOutChunk, inboxChunk, notesChunk, pickersChunk, releaseNotesChunk, searchChunk, settingsChunk, setupHostChunk, terminalChunk, threadBannersChunk, workDigestChunk, workOutboxChunk, workSearchChunk, besideChunk, workPlacesChunk, workShellChunk, workClashChunk } from "./surfaces/chunks";
+import { aliaxChunk, awayReturnChunk, questionToastChunk, computersChunk, dialogsChunk, fullWindowChunk, popOutChunk, inboxChunk, notesChunk, pickersChunk, releaseNotesChunk, searchChunk, settingsChunk, setupHostChunk, terminalChunk, threadBannersChunk, workDigestChunk, workOutboxChunk, workSearchChunk, besideChunk, workPlacesChunk, workShellChunk, workClashChunk } from "./surfaces/chunks";
 import { beginRevealNavigation, cancelRevealReads, prepareRevealReads } from "./lib/revealRead";
 import { OnceOnSlot } from "./chrome/OnceOnSlot";
 import { choose, openWorkView, stillChosen, useKeptFrames, useWorkOn, useWorkView, workDockPort, workHome, workEnterPort, workFilePort, workOpenPort, workStartPort, workSwitch } from "./lib/workSwitch";
@@ -3894,7 +3902,7 @@ export default function App() {
         onFocusSession={onOpenApprovalSession}
         onApproval={onApproval}
       />
-      <HiddenQuestionToast activeSessionId={activeTab?.focusedId} onOpen={onOpenApprovalSession} />
+      <QuestionToastGate activeSessionId={activeTab?.focusedId} onOpen={onOpenApprovalSession} />
       <MacBridgeToasts />
       <ComputerAskToasts />
       {/* The setup link's Allow notice and first screen: local methods, so the desktop alone. */}
