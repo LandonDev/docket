@@ -318,7 +318,7 @@ import { ProjectTerminalDock } from "./surfaces/ProjectTerminalDock";
 import { aliaxChunk, awayReturnChunk, computersChunk, dialogsChunk, fullWindowChunk, popOutChunk, inboxChunk, notesChunk, pickersChunk, releaseNotesChunk, searchChunk, settingsChunk, setupHostChunk, terminalChunk, threadBannersChunk, workDigestChunk, workOutboxChunk, workSearchChunk, besideChunk, workPlacesChunk, workShellChunk, workClashChunk } from "./surfaces/chunks";
 import { beginRevealNavigation, cancelRevealReads, prepareRevealReads } from "./lib/revealRead";
 import { OnceOnSlot } from "./chrome/OnceOnSlot";
-import { choose, openWorkView, stillChosen, useWorkOn, useWorkView, workDockPort, workHome, workEnterPort, workFilePort, workOpenPort, workStartPort, workSwitch } from "./lib/workSwitch";
+import { choose, openWorkView, stillChosen, useKeptFrames, useWorkOn, useWorkView, workDockPort, workHome, workEnterPort, workFilePort, workOpenPort, workStartPort, workSwitch } from "./lib/workSwitch";
 import { warmWorkPlacesAtIdle, workPlaceLabel } from "./lib/workPlaces";
 import { returnOf } from "./lib/workReturn";
 import { isBareSeed, onWorkSearch, openWorkSearch, type WorkSearchSeed } from "./lib/workSearchPort";
@@ -499,6 +499,8 @@ export default function App() {
   const fullWindowOpen = useFullWindow() !== null;
   const popOutOpen = usePopOut() !== null;
   const workViewShown = useWorkView() !== null;
+  // A Work view frame kept hidden (lib/keptPlaces.ts) keeps its surface mounted with no view shown.
+  const workViewKept = useKeptFrames();
   const workOn = useWorkOn();
   // Work search (lib/workSearchPort.ts): the key, the menu row, the rail's mark and any screen open it here. The
   // key pressed again while it is open is the picker's own to hear: it flips its scope.
@@ -3743,7 +3745,7 @@ export default function App() {
             >
                 <div className="relative min-h-0 min-w-0 flex-1">
               {/* A Work workspace's view (Mail, Tasks, Agenda, Docs) over the panes, the strip still above it. */}
-              {workViewShown ? <WorkViewSurface /> : null}
+              {workViewShown || workViewKept ? <WorkViewSurface /> : null}
               {tabs.map((tab) => mountedTabIds.has(tab.id) && (
                 <ParkedTab
                   key={tab.id}

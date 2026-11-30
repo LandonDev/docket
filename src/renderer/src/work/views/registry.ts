@@ -63,6 +63,8 @@ export interface WorkViewDef {
   readsLifeos: boolean;
   /** The view draws its own head (Mail: the list's head and the reader's toolbar), so the frame draws no 40px header over it. The view's region still carries its name, and the header comes back over the sign-in. */
   ownHead?: true;
+  /** Its frame is kept hidden when he leaves it (lib/keptPlaces.ts; work-perf.md "Kept places"). */
+  kept?: true;
   /** The view stands inside another and has no row of its own (a meeting's page, inside Agenda): the column draws none for it, and its parent's row reads as open while it shows. */
   inside?: WorkViewId;
   chunk: Chunk<WorkViewModule>;

@@ -283,6 +283,14 @@ export function useWorkView(): OpenWorkView | null {
   return useSyncExternalStore(workSwitch.subscribe, read, read);
 }
 
+/** A Work view frame is kept hidden (lib/keptPlaces.ts): App keeps its surface mounted. */
+let keptFrames = false;
+export function setKeptFrames(on: boolean): void {
+  if (on !== keptFrames) for (const listener of ((keptFrames = on), listeners)) listener();
+}
+const readKept = (): boolean => keptFrames;
+export const useKeptFrames = (): boolean => useSyncExternalStore(workSwitch.subscribe, readKept, readKept);
+
 /** How Work's views start a thread (App registers it): a new thread's draft, focused, in `projectId` or none,
  *  in the window's workspace or, given `cwd`, in that workspace, which the window moves to (a task's code
  *  thread); answers the draft's id, which the caller gives its chip (`source`: lib/sourceDraft.ts). */

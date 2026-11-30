@@ -694,6 +694,8 @@ function queryReader<T>(client: ConvexReactClient | null, name: string, argsKey:
       return () => {
         keptListeners.delete(changed);
         off();
+        // A reader unsubscribed (a kept frame hidden) misses what changes: read again before its next paint.
+        dirty = true;
       };
     },
   };

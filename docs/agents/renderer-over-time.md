@@ -362,6 +362,19 @@
   workspace switch (Sidebar.tsx keys it by scope), and a switch back hands
   its memoized cards the rows and groups they had; `keepRowCaches` drops a
   scope's cache once its workspace is gone.
+- React's `<Activity>` is used in one place: a Work view frame that opts in
+  (`WorkViewDef.kept`) is kept hidden in it (work/shell/WorkViewPage.tsx,
+  lib/keptPlaces.ts). Hidden, its DOM and state stay and every effect is
+  torn down: `useSyncExternalStore` and Convex's watches unsubscribe, a
+  LifeOS reader marks itself to read again (`queryReader`), ports are
+  released. Shown again, layout effects run before the first revealed
+  paint (a heading's focus rule, the region's busy mark), then passive
+  ones. A library whose hook makes its object in an effect makes it anew:
+  Tiptap's `useEditor` destroys its editor a tick after the effect stops,
+  which is why Mail is not kept (work-perf.md "Kept places"). Frames sit in
+  key order, never visit order, so no frame's DOM moves (a moved node loses
+  its scroll). Tests run uncompiled; a view opts in only once a compiled
+  preview build has shown its proof list holds.
 
   The frames and the detached animations are read and shown in every run and fail
   the gate only once a Mac run reads them under their limits (`IDLE_NAV_JUDGED`

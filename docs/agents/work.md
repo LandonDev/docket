@@ -275,7 +275,9 @@ Settings → Work.
   row for it (`workViewRows`), its parent's row reads as open while it shows
   (`rowOfView`), and that row then leads back to the parent rather than
   closing the view. A view row opens `WorkViewSurface` over the thread panes
-  under the strip; picking a thread or the row again closes it. While a
+  under the strip; picking a thread or the row again closes it. A view
+  that sets `WorkViewDef.kept` keeps its frame hidden when he leaves it
+  (lib/keptPlaces.ts; none does yet, work-perf.md "Kept places"). While a
   view's chunk is on its way the frame draws the bones its def names
   (`WorkViewDef.bones`: Mail's list beside its pane, mail/bones.tsx; a
   meeting's page, prep/bones.tsx), else one column of rows. While the

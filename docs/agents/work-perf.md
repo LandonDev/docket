@@ -267,6 +267,21 @@ epoch clock, for the rows that need more than the probe's counts. L10 is `off` i
 | LifeOS rows, Tasks' and Agenda's among them | `work/shell/lifeos.ts` (`useLifeosQuery`), `work/tasks/kept.ts` | host, sector, query, arguments; 64 answers | a host not connected, Work off, a session gone down, a workspace removed | the rows paint at once, the view frame `aria-busy` until the live answer lands; a row it no longer names leaves then |
 | Identical asks in flight (`work.lifeos.jwt` at a session's start and its client's refresh, `work.money.sums` by host and range, Today's per-job reads) | `lib/joinAsk.ts` (`joinAsk`) | host, method, arguments; only while the first is out | its answer, whatever it is | none: a second ask waits on the first's answer. An ask made because something moved (a push, a reopened link, a turned day, a Retry, Review's press) passes `fresh` and is sent; nothing is kept past the answer |
 
+## Kept places (Nov 30, nav M8b and M8c)
+
+| Kept | Owner | Key and bound | Dropped when | While it reconciles |
+|---|---|---|---|---|
+| A Work view's frame, hidden inside React's `<Activity>` | `lib/keptPlaces.ts` (the list, pure), `useKeptFrameList` in work/shell/WorkViewPage.tsx | workspace and view; 3 a window (the shown one and two), least recently shown out first | hidden 15 minutes; its workspace removed or linked to another host or sector; Work off on its host; its host's key or capabilities changed, or the key refused (`hostStamp`) | shown again, the region reads `aria-busy` from its first revealed paint until its readers have read again; a reader still painting kept rows keeps it busy. Every act goes to the host |
+
+Only a view whose `WorkViewDef.kept` is set is kept, and none is yet. A view opts in once its proof list holds in dom
+tests and on a compiled preview build: its ports released while hidden and taken again on show; no focus taken on
+show; pushes while hidden applied on show; a deep link landing in the kept frame; a dialog, popover, chip or draft as
+it was or closed; resize after a window resize while hidden. Mail passes all of these in
+work/mail/MailKept.dom.test.tsx but one: a mail being written. Tiptap's `useEditor` (work-kit's mail editor)
+destroys its editor a tick after its effect stops and makes a new one when it starts again, so the node, its undo and
+its caret are lost and its `autofocus` applies again. Mail stays unkept until that editor survives an effect stop.
+The column is not kept.
+
 ## The pass's numbers
 
 Before (Nov 24, 7633505ea) and after (Nov 25, 49bedd5e8 with the kit's Host fix) sit side by side in

@@ -51,6 +51,9 @@ on the entry graph's Work list in scripts/entryGraph.test.ts); the writer is Wor
   - Files keeps its own already: the tabs on the host, the tab shown and the docks in `work.files.view.v1`.
   - A thread's canvas tab and fold are kept per thread already (work/canvas/store.ts `work.canvas.view.v1`).
 - **Today and Review** lie over the board: closing one shows what was under it, which never left.
+- **A kept frame** (`WorkViewDef.kept`, lib/keptPlaces.ts) comes back as he left it, scroll and all, without reading
+  the record; the record still serves a frame that was dropped or never kept. No view is kept yet (work-perf.md
+  "Kept places").
 
 ## Back and Forward
 

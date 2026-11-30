@@ -1,13 +1,15 @@
-import { Component, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Activity, Component, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { SectorKey } from "@shared/work";
 import type { LifeosStateName } from "@shared/contract-work-lifeos";
 import { HostLinkLine, linkDownWords, useHostLinkDown } from "./hostLinkDown";
 import { BusyLabel, Button } from "../../components/ui/button";
 import { EmptyState, SurfaceSkeleton } from "../../surfaces/SurfaceSkeleton";
 import { loadToast } from "../../components/ui/toaster";
-import { useWorkspaces } from "../../lib/tcserver/workspaces";
+import { useWorkspaceCatalog, useWorkspaces } from "../../lib/tcserver/workspaces";
 import { nameInLine } from "../../lib/hostWords";
-import { openWorkView, useWorkView } from "../../lib/workSwitch";
+import { openWorkView, setKeptFrames, useWorkHosts, useWorkView } from "../../lib/workSwitch";
+import { dropStale, hostStamp, nextExpiry, showPlace, type KeptPlace } from "../../lib/keptPlaces";
+import { useEnvironmentStatuses } from "../../lib/connection";
 import { useSelectedWorkspaceIds } from "../../stores/project";
 import { StatusMark } from "../../components/ui/status";
 import { viewChunksAfter, WORK_VIEWS, type WorkViewId, type WorkViewModule, type WorkViewProps } from "../views/registry";
@@ -69,11 +71,75 @@ export function WorkViewSurface() {
   useEffect(() => {
     if (unknown) openWorkView(null);
   }, [unknown]);
-  if (elsewhere) return null;
-  if (!open || !workspace?.sector) return null;
-  if (!def) return null;
-  return <ViewFrame key={`${workspace.id}:${def.id}`} view={def.id} environmentId={workspace.environmentId} workspaceId={workspace.id} sector={workspace.sector as SectorKey} />;
+  const shown = !elsewhere && open && workspace?.sector && def ? { key: frameKey(workspace.id, def.id), view: def.id, workspaceId: workspace.id, environmentId: workspace.environmentId, sector: workspace.sector as SectorKey } : null;
+  const frames = useKeptFrameList(shown, !!def?.kept);
+  return frames.map((frame) =>
+    // A kept frame hidden is `display: none` with its DOM and state kept and every effect stopped (React's Activity);
+    // shown again, its effects start again. The order is the keys', never the visits', so no frame's DOM moves.
+    frame.kept ? (
+      <Activity key={frame.key} mode={frame.key === shown?.key ? "visible" : "hidden"}>
+        <ViewFrame view={frame.view} environmentId={frame.environmentId} workspaceId={frame.workspaceId} sector={frame.sector} />
+      </Activity>
+    ) : (
+      <ViewFrame key={frame.key} view={frame.view} environmentId={frame.environmentId} workspaceId={frame.workspaceId} sector={frame.sector} />
+    ),
+  );
 }
+
+const frameKey = (workspaceId: string, view: string): string => `${workspaceId}:${view}`;
+
+type FrameOf = { key: string; view: WorkViewId; workspaceId: string; environmentId: string; sector: SectorKey; kept: boolean };
+
+/**
+ * The frames the surface draws: the shown one, and those of views that opt in (`WorkViewDef.kept`) kept hidden by
+ * lib/keptPlaces.ts's list and rules. A kept frame's workspace removed or linked again, its host's Work turned off,
+ * its host's key or capabilities changed, or 15 minutes hidden: it goes, and a return builds it afresh.
+ */
+function useKeptFrameList(shown: Omit<FrameOf, "kept"> | null, keepShown: boolean): FrameOf[] {
+  const workspaces = useWorkspaces();
+  const catalogLoaded = useWorkspaceCatalog().loaded;
+  const workHosts = useWorkHosts();
+  const statuses = useEnvironmentStatuses();
+  const [list, setList] = useState<readonly KeptPlace[]>(NONE);
+  const [now, setNow] = useState(() => Date.now());
+  const byId = useMemo(() => new Map(workspaces.map((w) => [w.id, { environmentId: w.environmentId, sector: w.sector }])), [workspaces]);
+  const stamps = useMemo(() => new Map([...statuses].map(([id, status]) => [id, hostStamp(status)])), [statuses]);
+  const live = dropStale(list, { now, workspaces: catalogLoaded ? byId : null, workHosts, stamps });
+  const shownKey = shown?.key ?? null;
+  // In a layout effect, so the list never lags a commit: the frame he left is hidden in the commit that shows the next.
+  // Shown again with the same key it only takes its host's stamp now: a change while it shows is his to see, live.
+  const placeKey = keepShown ? shownKey : null;
+  const workspaceId = shown?.workspaceId ?? null;
+  const environmentId = shown?.environmentId ?? null;
+  const sector = shown?.sector ?? null;
+  const stamp = environmentId ? (stamps.get(environmentId) ?? null) : null;
+  useLayoutEffect(() => {
+    setList((was) => showPlace(was, placeKey ? { key: placeKey, workspaceId, environmentId, sector, stamp } : null, Date.now()));
+  }, [placeKey, workspaceId, environmentId, sector, stamp]);
+  useLayoutEffect(() => {
+    if (live !== list) setList(live);
+  }, [live, list]);
+  // One timer for the first hidden frame's 15 minutes.
+  const expiry = nextExpiry(live);
+  useEffect(() => {
+    if (expiry === null) return;
+    const timer = setTimeout(() => setNow(Date.now()), Math.max(0, expiry - Date.now()) + 50);
+    return () => clearTimeout(timer);
+  }, [expiry]);
+  const keeps = live.length > 0;
+  useEffect(() => setKeptFrames(keeps), [keeps]);
+  useEffect(() => () => setKeptFrames(false), []);
+  const frames: FrameOf[] = [];
+  for (const place of live) {
+    if (place.key === shownKey && !keepShown) continue;
+    const at = place.key.lastIndexOf(":");
+    frames.push({ key: place.key, view: place.key.slice(at + 1) as WorkViewId, workspaceId: place.workspaceId!, environmentId: place.environmentId!, sector: place.sector as SectorKey, kept: true });
+  }
+  if (shown && !frames.some((f) => f.key === shown.key)) frames.push({ ...shown, kept: keepShown });
+  return frames.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+}
+
+const NONE: readonly KeptPlace[] = [];
 
 export function ViewFrame({ view, environmentId, workspaceId, sector }: { view: WorkViewId; environmentId: string; workspaceId: string; sector: SectorKey }) {
   const def = WORK_VIEWS[view];
@@ -82,6 +148,25 @@ export function ViewFrame({ view, environmentId, workspaceId, sector }: { view: 
   const session = useLifeosSession(environmentId, sector);
   // The view may paint the rows this window last read while the live ones come back: the region is busy until they land.
   const kept = useKeptRegion();
+  // A kept frame shown again (`WorkViewDef.kept`): the region reads busy from its first revealed paint until its readers,
+  // started again under it, have read; one that still paints kept rows keeps it busy after that, as on any visit.
+  const appeared = useRef(false);
+  useLayoutEffect(() => {
+    if (!appeared.current) {
+      appeared.current = true;
+      return;
+    }
+    let done: (() => void) | null = kept.scope.add();
+    const end = (): void => {
+      done?.();
+      done = null;
+    };
+    const frame = requestAnimationFrame(end);
+    return () => {
+      cancelAnimationFrame(frame);
+      end();
+    };
+  }, [kept.scope]);
   // The host's silence (`unanswered`) is the newest fact, over the state it gave before.
   const state: LifeosStateName | null = session.unanswered ? "unreachable" : (status?.lifeos.state ?? null);
   // The header's controls come from the chunk. The module is kept in state: read from the chunk while rendering it is a

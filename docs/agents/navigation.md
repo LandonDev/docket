@@ -48,6 +48,15 @@ Tasks and Agenda paint the kept answer of their last read with the region busy u
 (work/shell/lifeos.ts's kept cache). Identical asks in flight are sent once and remembered no longer than the answer
 (lib/joinAsk.ts): a push, reconnect, date change or retry still asks.
 
+## Kept places
+
+A Work view whose `WorkViewDef.kept` is set stays mounted when he leaves it, hidden inside React's `<Activity>` (DOM
+and state kept, effects stopped), so a return draws what he left in its first frame. lib/keptPlaces.ts holds the
+list: the shown frame and two more, dropped after 15 minutes hidden, with its workspace removed or relinked, Work
+off on its host, or its host's key or capabilities changed. While one is kept, App keeps `WorkViewSurface` mounted
+with no view shown (`useKeptFrames`). No view opts in yet, and the column is not kept: work-perf.md "Kept places"
+says why.
+
 ## The tail
 
 A scroll made to restore a place sets no `data-scrolling` (lib/scrollActivity.ts), and a seen thread's code blocks draw

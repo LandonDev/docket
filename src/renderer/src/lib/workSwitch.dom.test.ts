@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ServerPush } from "./tcserver/types";
 import type { Link } from "./connection/link";
-import { openWorkView, setLifeosProjects, setWorkOn, workHome, workSwitch } from "./workSwitch";
+import { openWorkView, setKeptFrames, setLifeosProjects, setWorkOn, workHome, workSwitch } from "./workSwitch";
 import { setWorkHome } from "../work/shell/actions";
 
 /** A host's link: answers `work.get` with `enabled`, and hands its push and open listeners to the test. */
@@ -129,6 +129,18 @@ describe("the Work switch as the window knows it", () => {
     openWorkView({ workspaceId: "w1", view: "mail" });
     openWorkView({ workspaceId: "w1", view: "mail" });
     expect(heard).toHaveBeenCalledTimes(3);
+    off();
+  });
+});
+
+describe("kept frames", () => {
+  it("tell App whether the Work view surface holds one, once a change", () => {
+    const heard = vi.fn();
+    const off = workSwitch.subscribe(heard);
+    setKeptFrames(true);
+    setKeptFrames(true);
+    setKeptFrames(false);
+    expect(heard).toHaveBeenCalledTimes(2);
     off();
   });
 });
