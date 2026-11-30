@@ -286,6 +286,27 @@ Until `catalog:trash` answers on a host's LifeOS, Files refuses a LifeOS
 delete in the grammar's sentence ("LifeOS cannot put a document back yet.
 Delete it in LifeOS."); it asks again every 30 seconds.
 
+## What Mail asks of LifeOS for drafts
+
+An agent's edit and attachments (work-mail.md "An agent edits a draft",
+"Attachments") rest on these LifeOS functions (lifeos main, deployed with
+this change):
+
+| Function | What it is |
+|---|---|
+| `update_mail_draft` (MCP, `bot.mail.updateDraft`) | edits a draft in place: `body`, or `edits` (`{replace, with}`, `{after, insert}`), `subject`, `to`, `cc`, `bcc`; never a proposal |
+| `draft_mail` (MCP) | refuses a second draft of the same key in one mail thread unless `another: true` |
+| `list_mail_drafts` (MCP) | `mine: true` for the drafts of the calling thread's root; each draft with its files, Bcc, round and the passages his typing kept |
+| `compose:save {…, base}` | the window's save names the version it last showed; past an agent's edit LifeOS merges by paragraph, his words winning a paragraph both changed |
+| `compose:rounds`, `compose:restoreRound` | a draft's rounds (with Bcc, files and the version each made) and his restore |
+| `compose:uploadUrl` | where the host puts an attachment's bytes (Convex storage), as the composer's own attach does |
+| `compose:agentAttach {id, files, by}`, `compose:agentDetach {id, names, by}` | the host adds or takes off files as the thread (`by` is `agent:<host>:<root>`), as the owner's session, after the thread's fence is checked; 25 MB a mail |
+| `compose:settleProposal` | kept so an older Docket still answers; nothing writes a proposal now |
+
+The host calls the `compose:*` ones through its own session
+(`ctx.lifeos.owner()`): a thread's key never uploads, and the host checks
+the draft is in the thread's sector before it writes.
+
 ## What this does not stop
 
 A Work thread's shell is not fenced (architecture §6.8). On a host, its

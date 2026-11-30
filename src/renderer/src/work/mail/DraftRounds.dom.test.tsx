@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /**
  * A draft's rounds in its head, the same in Mail → Drafts and beside a chat (docs/agents/work-mail.md "Rounds"):
- * the menu lists every agent write newest first, a pick shows its changes, reading changes nothing, and Restore,
- * Take and Leave are his presses alone.
+ * the menu lists every round newest first, a pick shows its changes, reading changes nothing, and Restore is his
+ * press alone; no round is taken or left.
  */
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -10,7 +10,6 @@ import type { Round } from "./rounds";
 
 const lifeos = vi.hoisted(() => ({
   rounds: [] as Round[] | Error,
-  proposed: null as { at: number } | null,
   mutation: null as unknown as ReturnType<typeof vi.fn>,
   doc: null as unknown,
 }));
@@ -24,7 +23,7 @@ vi.mock("convex/react", async () => {
         const name = getFunctionName(ref);
         return {
           localQueryResult: () => {
-            if (name === "compose:get") return { row: { message: lifeos.doc, ...(lifeos.proposed ? { proposed: lifeos.proposed } : {}) } };
+            if (name === "compose:get") return { row: { message: lifeos.doc } };
             if (lifeos.rounds instanceof Error) throw lifeos.rounds;
             return lifeos.rounds;
           },
@@ -44,7 +43,6 @@ const live = (text: string) => ({ subject: "Re: tables", to: [dana], cc: [], tex
 
 afterEach(() => {
   cleanup();
-  lifeos.proposed = null;
   lifeos.mutation.mockClear();
 });
 
@@ -94,18 +92,24 @@ describe("a draft's rounds menu", () => {
     expect((await screen.findByRole("dialog")).textContent).toContain("Since the first draft");
   });
 
-  it("names a rewrite that waits, and takes or leaves it from its round", async () => {
-    const waiting = round(2, "Three tables will do.", { kind: "proposal" });
-    lifeos.rounds = [waiting, round(1, "Two tables will do.")];
-    lifeos.proposed = { at: waiting.at };
-    lifeos.doc = live("Two tables will do.");
+  it("offers no Take or Leave on any round: an agent's edit is already in the draft; files and Bcc changes are named", async () => {
+    const plan = { name: "Floor plan.pdf", size: 2048 };
+    lifeos.rounds = [
+      round(3, "Three tables will do.", { kind: "write", bcc: [{ address: "books@x.test" }], files: [plan] }),
+      round(2, "Two tables will do.", { kind: "mine", by: "owner", bcc: [], files: [] }),
+      round(1, "Two tables.", { bcc: [], files: [] }),
+    ];
+    lifeos.doc = { ...live("Three tables will do."), bcc: [{ address: "books@x.test" }], attachments: [plan] };
     render(<DraftRounds id="d1" />);
     const items = await openMenu();
-    expect(items[0]!.textContent).toContain("Waiting for you");
+    expect(items[1]!.textContent).toContain("Round 2 · You");
+    expect(document.body.textContent).not.toMatch(/Waiting for you/);
     fireEvent.click(items[0]!);
-    await screen.findByRole("dialog");
-    expect(screen.queryByRole("button", { name: "Restore this round" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Take rewrite" }));
-    await waitFor(() => expect(lifeos.mutation).toHaveBeenCalledWith(expect.anything(), { id: "d1", take: true }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain("Bcc");
+    expect(dialog.textContent).toContain("books@x.test");
+    expect(dialog.textContent).toContain("Files");
+    expect(dialog.textContent).toContain("Floor plan.pdf");
+    for (const name of ["Take rewrite", "Leave it", "Take", "Leave", "Accept", "Reject"]) expect(screen.queryByRole("button", { name })).toBeNull();
   });
 });

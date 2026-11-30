@@ -811,12 +811,6 @@ describe("the Outbox", () => {
     expect(facts[0]!.textContent).toMatch(/^A Work workspace/);
   });
 
-  it("says a rewrite waits once, in the mail's own view, not again over it", async () => {
-    world.items.set("box", [mail("o1", "Dana Lee", "Budget", { proposed: true } as Partial<OutboxItem>)]);
-    await open();
-    expect(screen.queryByText("An agent's rewrite waits in this draft; what shows is what goes.")).toBeNull();
-  });
-
   it("says a mixed batch went as Sent N, never in its first item's verb", () => {
     expect(batchVerb([{ verb: "Post" }, { verb: "Send" }])).toBe("Sent");
     expect(batchVerb([{ verb: "Post" }, { verb: "Post" }])).toBe("Posted");

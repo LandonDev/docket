@@ -73,7 +73,6 @@ const { lifeosLinkOf } = await import("../../../surfaces/lifeosLink");
 const { LifeosChip } = await import("./LifeosChip");
 const { TranscriptSessionContext } = await import("../../../surfaces/transcriptSession");
 const { sessionStore } = await import("../../../lib/tcserver/store");
-const { ASK_AGAIN } = await import("./RewriteCard");
 const { timeWords } = await import("../../../components/ui/time-field");
 const { write } = await import("../client");
 const { NewEventDialog } = await import("../../agenda/NewEventDialog");
@@ -262,36 +261,13 @@ describe("a draft's recipients", () => {
   });
 });
 
-describe("a rewrite of his reply", () => {
-  it("shows words taken out and put in; Take closes his reply, settles it and opens it again", async () => {
-    convex.proposed = { text: "Friday works well.\nSee you then.", html: "", at: 1, by: "s1" };
-    const open = { key: 3, open: { kind: "row", id: "d1" }, threadId: "t1", full: false };
-    patch("w1", { threadId: "t1", compose: open as never });
-    const closedWhileSettling: unknown[] = [];
-    convex.settle = vi.fn(async () => {
-      closedWhileSettling.push(pageOf("w1").compose);
-      return true;
-    });
-    draw({ rewrite: { draftId: "d1" } });
-    expect(screen.getByText("Your reply to Dana Lee")).toBeTruthy();
-    expect(document.body.textContent).toContain("well.");
-    fireEvent.click(screen.getByRole("button", { name: "Take" }));
-    await waitFor(() => expect(screen.getByText("Taken")).toBeTruthy());
-    expect(convex.settle).toHaveBeenCalledWith({ id: "d1", take: true });
-    expect(closedWhileSettling).toEqual([null]);
-    expect(pageOf("w1").compose).toMatchObject({ key: 4, open: { kind: "row", id: "d1" } });
-  });
-
-  it("says when his reply changed since, and Ask again asks the chat", async () => {
-    convex.proposed = { text: "Other words", html: "", at: 1, by: "s1" };
-    convex.settle = vi.fn(async () => {
-      throw new Error("The draft changed after this rewrite was proposed. Leave it instead.");
-    });
-    draw({ rewrite: { draftId: "d1" } });
-    fireEvent.click(screen.getByRole("button", { name: "Take" }));
-    await waitFor(() => expect(screen.getByText("Your reply changed since this was written")).toBeTruthy());
-    fireEvent.click(screen.getByRole("button", { name: "Ask again" }));
-    expect(submits).toEqual([ASK_AGAIN]);
+describe("a rewrite card from before edits were made in place", () => {
+  it("draws as the draft itself, with no Take or Leave", async () => {
+    const { mailOfferOf } = await import("@shared/work/mailChat");
+    expect(mailOfferOf({ mailOffer: { rewrite: { draftId: "d1" } } })).toEqual({ draft: { draftId: "d1" } });
+    draw(mailOfferOf({ mailOffer: { rewrite: { draftId: "d1" } } })!);
+    expect(screen.queryByRole("button", { name: "Take" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Leave" })).toBeNull();
   });
 });
 

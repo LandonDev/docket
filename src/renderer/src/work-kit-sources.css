@@ -169,6 +169,7 @@
 @source "../../../node_modules/work-kit/src/mail/lib/ink.ts";
 @source "../../../node_modules/work-kit/src/mail/lib/keys.ts";
 @source "../../../node_modules/work-kit/src/mail/lib/labels.ts";
+@source "../../../node_modules/work-kit/src/mail/lib/landed.ts";
 @source "../../../node_modules/work-kit/src/mail/lib/later.ts";
 @source "../../../node_modules/work-kit/src/mail/lib/mail-html.ts";
 @source "../../../node_modules/work-kit/src/mail/lib/plain.ts";

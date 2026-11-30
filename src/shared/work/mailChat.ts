@@ -78,7 +78,6 @@ export type MailRowAct = (typeof MAIL_ROW_ACTS)[number]
 /** `mail_offer`'s input: one card. The host checks every id before it answers. */
 export const MailOfferSchema = z.union([
   z.object({ draft: z.object({ draftId: id.describe('From your draft_mail.') }).strict() }).strict(),
-  z.object({ rewrite: z.object({ draftId: id.describe('From your update_mail_draft.') }).strict() }).strict(),
   z
     .object({
       rows: z
@@ -110,6 +109,9 @@ export interface MailOfferResult {
 /** Reads a tool result's `structuredContent` as a mail offer, or null. */
 export function mailOfferOf(structured: unknown): MailOffer | null {
   if (!structured || typeof structured !== 'object') return null
-  const parsed = MailOfferSchema.safeParse((structured as { mailOffer?: unknown }).mailOffer)
+  const raw = (structured as { mailOffer?: unknown }).mailOffer
+  // A rewrite card from before agents edited drafts in place (1.0.419) is the draft itself now.
+  const old = raw && typeof raw === 'object' && 'rewrite' in raw ? (raw as { rewrite?: { draftId?: unknown } }).rewrite : undefined
+  const parsed = MailOfferSchema.safeParse(old ? { draft: { draftId: old.draftId } } : raw)
   return parsed.success ? parsed.data : null
 }

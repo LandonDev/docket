@@ -41,8 +41,6 @@ export interface OutboxItem extends HeldItem {
   result: ActResult | null
   /** the routine run that made it, if one did */
   routineRunId: string | null
-  /** an agent's rewrite waits in a LifeOS draft (`outbox.proposed`) */
-  proposed?: boolean
   /** a failed send whose end nobody knows: it may have gone, so the screen asks him to check Sent and offers "Send again" (`send({again: true})`), never a plain Send */
   outcomeUnknown?: boolean
   /** a mail he scheduled (state `sending` until it goes): when it goes, and the IANA zone he picked the time in */
@@ -84,7 +82,6 @@ export const OutboxItemSchema = HeldItemSchema.extend({
   error: z.string().nullable(),
   result: z.object({ summary: z.string(), ref: z.unknown().optional() }).nullable(),
   routineRunId: z.string().nullable(),
-  proposed: z.boolean().optional(),
   outcomeUnknown: z.boolean().optional(),
   /** a mail he scheduled: when it goes, and the IANA zone he picked the time in */
   scheduledFor: z.number().int().optional(),

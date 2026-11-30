@@ -89,13 +89,17 @@ async function checkoutCopy(folder: string, runs: string, env: NodeJS.ProcessEnv
       // resolves to the shared source copied from the same commit as the backend.
       for (const [pkg, deps] of [
         ['packages/backend', ['convex', 'convex-helpers', 'jose', 'rrule']],
-        ['packages/shared', ['zod']],
+        // html-to-text: the text of a draft an agent edits (LifeOS @lifeos/shared/mailText, since e5964176).
+        ['packages/shared', ['zod', 'html-to-text']],
         ['apps/worker', ['@modelcontextprotocol/sdk', 'convex', 'zod']]
       ] as const) {
         const modules = join(temp, pkg, 'node_modules')
         for (const dep of deps) {
           mkdirSync(dirname(join(modules, dep)), { recursive: true })
-          symlinkSync(realpathSync(join(SOURCE, pkg, 'node_modules', dep)), join(modules, dep))
+          // A dependency bun put elsewhere (an install from before it moved into this package) is found where it is.
+          const at = [join(SOURCE, pkg, 'node_modules', dep), join(SOURCE, 'apps/worker/node_modules', dep), join(SOURCE, 'node_modules', dep)].find((path) => existsSync(path))
+          if (!at) throw new Error(`The LifeOS checkout has no ${dep} installed for ${pkg}`)
+          symlinkSync(realpathSync(at), join(modules, dep))
         }
       }
       symlinkSync('../../../work-kit', join(temp, 'packages/shared/node_modules/work-kit'))

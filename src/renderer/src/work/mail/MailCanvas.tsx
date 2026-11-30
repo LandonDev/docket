@@ -4,8 +4,7 @@ import { makeFunctionReference } from "convex/server";
 import { MailClientProvider, MailKitProvider, opening, useMailClient, type ComposeState, type MailNav } from "work-kit/mail";
 import "work-kit/mail/styles.css";
 import "./mail.css";
-import type { Principal, SectorKey } from "@shared/work";
-import { loadToast } from "../../components/ui/toaster";
+import type { SectorKey } from "@shared/work";
 import { Button } from "../../components/ui/button";
 import { openWorkView } from "../../lib/workSwitch";
 import { EmptyState, SurfaceSkeleton } from "../../surfaces/SurfaceSkeleton";
@@ -32,13 +31,11 @@ import { KitWaits } from "../kitWaits";
  * A mail item beside a thread (docs/agents/work-mail.md): a draft an agent
  * made, in the same composer and layout as Mail → Drafts, under the mail it
  * answers. Its head holds the draft's rounds (DraftRounds.tsx) and Show in Mail.
- * A rewrite the agent proposed (`outbox.proposed`) never takes the composer's
- * place: it is the newest round, and the bar's stepper takes or leaves it
- * (`compose.settleProposal`). Send goes through the host, as in the Mail view.
+ * An agent's edit changes the draft in place and shows as it lands; nothing on a
+ * draft is taken or left. Send goes through the host, as in the Mail view.
  */
 
-const getDraft = makeFunctionReference<"query", { id: string }, { row: { proposed?: { by?: string }; message?: MailWords } } | null>("compose:get");
-const settleProposal = makeFunctionReference<"mutation", { id: string; take: boolean }, boolean>("compose:settleProposal");
+const getDraft = makeFunctionReference<"query", { id: string }, { row: { message?: MailWords } } | null>("compose:get");
 
 export function Body({ item, source, env, shell }: CanvasBodyProps) {
   // A Work Chat's items read through the whole session; a job's, through its sector alone, a thread of its projects' too.
@@ -111,7 +108,7 @@ export function Body({ item, source, env, shell }: CanvasBodyProps) {
           <KitWaits>
             <div className="tc-mail flex h-full min-h-0 flex-col">
               <EditingHold key={attempt} onError={(error) => setBroke({ error })} fallback={<KeptDraft id={source.id} error={broke?.error} shell={shell} onRetry={again} />}>
-                <Draft id={source.id} shell={shell} />
+                <Draft id={source.id} />
                 <SentLine env={env} id={source.id} />
               </EditingHold>
             </div>
@@ -204,20 +201,17 @@ const NO_TASKS: ReadonlySet<string> = new Set();
 const paneOnly = ({ pane }: { list: ReactNode; pane: ReactNode }): ReactNode => pane;
 const who = (people: readonly Person[]): string => people.map((p) => p.name?.trim() || p.address).join(", ");
 
-function Draft({ id, shell }: { id: string; shell: CanvasShell }) {
+function Draft({ id }: { id: string }) {
   const client = useMailClient();
-  const convex = useConvex();
   const doc = client.useComposeDoc(id);
   const accounts = client.useMailAccounts();
-  const proposed = useQuery(getDraft, { id })?.row?.proposed ?? null;
-  const waiting = doc?.status === "draft" && proposed !== null;
   const threadId = doc?.message.threadId ?? null;
   const open = doc?.status === "draft" || doc?.status === "failed";
 
   const [shownThread, setShownThread] = useState<string | null>(threadId);
   useEffect(() => setShownThread(threadId), [threadId]);
   const [compose, setCompose] = useState<ComposeState | null>(null);
-  // Closing the composer is his; it opens again on the draft only when the item comes back or a rewrite was decided.
+  // Closing the composer is his; it opens again on the draft when the item comes back.
   const closed = useRef(false);
   useEffect(() => {
     if (!open) {
@@ -225,37 +219,11 @@ function Draft({ id, shell }: { id: string; shell: CanvasShell }) {
       return;
     }
     if (!closed.current) setCompose((now) => now ?? opening({ open: { kind: "row", id }, threadId: threadId ?? undefined, full: !threadId }));
-  }, [open, id, threadId, waiting]);
+  }, [open, id, threadId]);
   const putCompose = useCallback((next: ComposeState | null) => {
     closed.current = next === null;
     setCompose(next);
   }, []);
-
-  const settle = useCallback(
-    async (take: boolean) => {
-      // The composer comes back on what was decided, even if he had closed it: set before the answer, since the query moves first.
-      const was = closed.current;
-      closed.current = false;
-      try {
-        await convex.mutation(settleProposal, { id, take });
-        if (was) setCompose((now) => now ?? opening({ open: { kind: "row", id }, threadId: threadId ?? undefined, full: !threadId }));
-      } catch (error) {
-        closed.current = was;
-        const toast = await loadToast();
-        toast.error(take ? "The rewrite could not be taken" : "The rewrite could not be dropped", { description: error instanceof Error ? error.message.replace(/^.*ConvexError:\s*/s, "") : undefined });
-      }
-    },
-    [convex, id, threadId],
-  );
-  useEffect(() => {
-    if (!waiting) {
-      shell.review(null);
-      return;
-    }
-    const by = (proposed?.by?.startsWith("agent:") ? proposed.by : "lifeos:agent") as Principal;
-    shell.review({ groups: [{ id: "rewrite", label: "Rewrite", by, count: 1 }], index: 0, count: 1, step: () => {}, accept: () => settle(true), reject: () => settle(false) });
-    return () => shell.review(null);
-  }, [shell, waiting, proposed?.by, settle]);
 
   useEffect(() => {
     if (doc) keepRead(id, doc.message);

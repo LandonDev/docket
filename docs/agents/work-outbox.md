@@ -311,8 +311,13 @@ host does with it:
   Work is on. `work.outbox.list` merges those items with the host's rows;
   no client reads LifeOS for the Outbox.
 - **The press**: `work.outbox.send({ref, rev})`. `rev` is the item's
-  `updatedAt` as the screen read it and is required: an agent may rewrite
-  its own draft, so a press on a stale view is refused (`CHANGED_SINCE`).
+  `updatedAt` as the screen read it and is required: an agent edits a draft
+  in place at any time (work-mail.md "An agent edits a draft"; nothing on a
+  draft is taken or left, the send is the one press), so a press on a stale
+  view is refused (`CHANGED_SINCE`).
+- **What goes with it.** The held mail's view lists every file by name and
+  size, an agent's attachments (`mail_attach`) with his own, so he sees
+  exactly what would go; attaching is never sending.
   The host then calls `compose:send` with the message it read (`cause:
   'press'` or `'grant'`), or `compose:retry` for a failed send. The item
   gets a row here when it is decided; that row's run key
@@ -766,7 +771,8 @@ from counting.
   fields (spacing aside in text); an add-on call's arguments exactly. A
   LifeOS draft with no edit time, edited more than 2 s after it was made by
   the time the host first saw it, or made more than 30 days before, never
-  counts; nor does an agent's rewrite or one he took.
+  counts; nor does a draft an agent edited after the host first saw it
+  (its words are no longer the ones first seen).
 - **His press, alone.** A send of several by one press (a group's Send N,
   ticked rows: `send({many: true})`) is one gesture and counts for none.
 - **What breaks a run.** Any decision aimed at the same target, by its words

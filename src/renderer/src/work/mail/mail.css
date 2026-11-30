@@ -3,7 +3,7 @@
    12px; the editor keeps its own 14px body). Loaded with the mail chunks
    only; the menus' wash (`--ui-wash`) is index.css's, for every work-kit screen.
    The 13px step is work-kit's own chrome alone (`data-mail-kit`, round its
-   Mailbox): the canvas's own 14px text (a draft read only, its rewrite) keeps
+   Mailbox): the canvas's own 14px text (a draft read only) keeps
    Tailwind's `text-sm`. */
 
 .tc-mail .text-subject {
@@ -140,4 +140,10 @@
 .tc-mail[data-mail-kit] button:focus-visible,
 .tc-mail [data-mail-kit] button:focus-visible {
   --tw-ring-shadow: 0 0 transparent;
+}
+
+/* An agent's edit landing in an open draft: the blocks it changed take the review's added wash for a moment
+   (work-kit lib/landed.ts; docs/DESIGN.md "The Mail view"). */
+.tc-mail {
+  --mail-landed: var(--add-bg);
 }

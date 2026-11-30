@@ -2,8 +2,8 @@
 /**
  * The mail pillar's screens (docs/agents/work-mail.md): Send goes through
  * the host and never to LifeOS from this window; a held mail in the Outbox
- * shows exactly what goes; an agent's rewrite reads as words taken and put
- * in; Start thread names the mail.
+ * shows exactly what goes, its files by name and size; Start thread names
+ * the mail.
  */
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -29,7 +29,6 @@ const { sessionStore } = await import("../../lib/tcserver/store");
 const { sendThroughHost, write } = await import("./client");
 const { View: MailAct } = await import("./MailAct");
 const { mailActView, mailChip } = await import("./model");
-const { proposalDiff } = await import("./proposal");
 
 afterEach(() => {
   cleanup();
@@ -156,9 +155,8 @@ describe("a held mail in the Outbox", () => {
       subject: "Re: Invoice 1042",
       text: "Hi Marisol,\n\nInvoice 1042 is attached again.",
       html: "<p>Hi Marisol,</p><p>Invoice 1042 is attached again.</p>",
-      attachments: [{ name: "Invoice-1042.pdf" }],
+      attachments: [{ name: "Invoice-1042.pdf", size: 2_150_000 }],
     },
-    proposed: { text: "Could you send payment by Friday?" },
   };
 
   it("shows who it is from and to, its subject, its words and files as they go", () => {
@@ -171,13 +169,15 @@ describe("a held mail in the Outbox", () => {
       ["Subject", "Re: Invoice 1042"],
     ]);
     expect(screen.getByText(/Invoice 1042 is attached again/).textContent).toBe("Hi Marisol,\n\nInvoice 1042 is attached again.");
+    // Each file by name and size, so he sees exactly what would go; no rewrite waits on a draft any more.
     expect(screen.getByText("Invoice-1042.pdf")).toBeTruthy();
-    expect(screen.getByText("A rewrite waits in the draft beside its thread.")).toBeTruthy();
+    expect(screen.getByText("2 MB")).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/rewrite/i);
   });
 
   it("lists the parts it forwards with its own files, since both go", () => {
     const view = mailActView({ message: { ...payload.message, attachments: [{ name: "Invoice-1042.pdf" }], forwardParts: [{ partId: "p2", name: "salary.csv" }] } });
-    expect(view.files).toEqual(["Invoice-1042.pdf", "salary.csv"]);
+    expect(view.files).toEqual([{ name: "Invoice-1042.pdf" }, { name: "salary.csv" }]);
   });
 
   it("shows the mail a reply answers, which goes under the body", () => {
@@ -192,18 +192,7 @@ describe("a held mail in the Outbox", () => {
 
   it("names a mail with no subject and no rewrite plainly", () => {
     const view = mailActView({ message: { kind: "mail", to: [{ address: "a@b.co" }], cc: [], bcc: [], subject: " ", text: "" } });
-    expect(view).toEqual({ rows: [{ label: "To", people: [{ address: "a@b.co" }] }, { label: "Subject", text: "(no subject)" }], body: "", files: [], proposed: false, quote: null });
-  });
-});
-
-describe("an agent's rewrite", () => {
-  it("reads as the words it takes out and puts in, and leaves an unchanged part alone", () => {
-    const diff = proposalDiff({ subject: "Re: Invoice 1042", text: "If it can go out this week I'd be grateful." }, { text: "Could you send payment by Friday?" });
-    expect(diff.subject).toBeNull();
-    const ops = diff.body!;
-    expect(ops.filter((o) => o.op !== "+").map((o) => o.text).join("")).toBe("If it can go out this week I'd be grateful.");
-    expect(ops.filter((o) => o.op !== "-").map((o) => o.text).join("")).toBe("Could you send payment by Friday?");
-    expect(proposalDiff({ subject: "A", text: "same" }, { subject: "B", text: " same " }).body).toBeNull();
+    expect(view).toEqual({ rows: [{ label: "To", people: [{ address: "a@b.co" }] }, { label: "Subject", text: "(no subject)" }], body: "", files: [], quote: null });
   });
 });
 

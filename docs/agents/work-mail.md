@@ -3,9 +3,10 @@
 Milestone 23 of the Work plan. A linked Work workspace's Mail view is
 LifeOS's own mail client (work-kit/mail, milestone 22) filtered to the
 workspace's sector; a draft an agent makes opens beside its thread as a
-mail item, in the same composer and layout as Mail → Drafts; each agent write
-is a round he can read and restore, its rewrites wait in the draft to take or
-leave; and Send is the host's, never the window's. [work.md](work.md) says
+mail item, in the same composer and layout as Mail → Drafts; an agent edits
+a draft in place and he sees each edit land; each write is a round he can read
+and restore; a thread attaches the job's files; and Send is the host's, never
+the window's: nothing on a draft is taken or left, the send is his one press. [work.md](work.md) says
 how a pillar is mounted, [work-canvas.md](work-canvas.md) how a kind sits
 in the pane, [work-outbox.md](work-outbox.md) how the hold sends, and
 [work-lifeos.md](work-lifeos.md) how the host and the screens reach LifeOS.
@@ -229,18 +230,52 @@ makes the editor again as a stored draft's fields load ("The editor view is
 not available"). work-kit f90d7ee reads the view only once there is one
 (`viewOf`), so the hold is a last resort again.
 
-A rewrite an agent proposes (`outbox.proposed`, written by
-`update_mail_draft`) never takes the composer's place. Until 1.0.412 it did:
-the composer closed and the rewrite showed as plain words under the mail,
-on the pane's left edge with no editor, which is what he saw beside a
-master thread after a child drafted with `draft_mail` and then rewrote
-twice with `update_mail_draft` (no part of it threw). Now the composer
-stays, the rewrite is the draft's newest round ("Waiting for you" in the
-rounds menu, its changes in the round's dialog), and the kind bar's
-stepper, or Take rewrite and Leave it in that dialog, settle it through
-`compose.settleProposal`; the composer takes what was decided as a change
-from elsewhere. LifeOS refuses a take once the draft changed after the
-proposal.
+### An agent edits a draft
+
+He ruled it on 2026-11-30: "There shouldn't be any accept/decline/reject for
+agents editing email drafts, they are drafts, thats the point." So an
+agent's change writes the draft, and nothing on a draft is taken or left:
+no stepper in the item's bar, no Take or Leave in a round, no rewrite card
+in a mail chat, no line about a waiting rewrite in the Outbox or on the
+phone. The send is the one press, held for him as before. (Until 1.0.412 an
+agent's `update_mail_draft` was a proposal, `outbox.proposed`, drawn as bare
+words in the composer's place, which is what he saw beside a master
+thread; 1.0.419 kept the composer with a Take or Leave.)
+
+`update_mail_draft` (LifeOS's MCP tool, `bot.mail.updateDraft`) edits any
+mail draft in the key's fence in place: the whole body, or targeted
+`edits` (`{replace, with}` swaps a passage; `{after, insert}` adds a
+paragraph after the one holding a passage; a passage must appear exactly
+once, inside one run of text), the subject, and To, Cc and Bcc as whole
+lists. `draft_mail` on a mail thread that already holds this key's unsent
+draft refuses and names that draft and `update_mail_draft`, unless it is
+given `another: true`. `list_mail_drafts` with `mine: true` lists the drafts
+this thread or its master made (the host stamps the root thread on every
+call), each with its files, Bcc, newest round and any passage his typing
+kept. Docket's preamble line says the same: edit, it changes at once, he
+sends. Old proposals still waiting when LifeOS took this in were applied as
+rounds by a one-time migration (the old text the round before).
+
+He sees each edit land. The composer (work-kit's, in the item, under Mail →
+Drafts and in LifeOS) takes a change from elsewhere when nothing of his is
+unsaved: in place, his caret and the column's scroll kept, the paragraphs
+it changed washed with the review's added tint for 1.6 s (work-kit
+`lib/landed.ts`, a ProseMirror decoration; Docket names the wash
+`--mail-landed` in mail.css), a Cc or Bcc row opened when the edit fills
+it, files shown and dropped at once; the rounds menu gains the round. Each
+call is one landing; nothing of a half-written call shows.
+
+His words are never lost. Before an agent's write lands on a draft he has
+changed since the last round, LifeOS keeps his words as a round ("You").
+When he is typing at that moment (keystrokes not yet saved, at most a
+second), the composer leaves the edit alone and his save carries the
+version he last saw (`SaveArgs.base`); LifeOS then merges by paragraph:
+a paragraph only he changed is his, one only the agent changed is the
+agent's, and one both changed keeps his words. The agent's round keeps
+the passage he overruled, and the thread hears it on its next
+`update_mail_draft` or `list_mail_drafts` ("Landon was typing in that
+passage when your round N landed; his words stand there"). Recipients and
+the subject follow the same rule by field.
 
 The draft's head (work-kit's `MailKit.draftHead`, the line "Drafted in"
 and the thread) holds the same controls in the item and under Mail →
@@ -273,10 +308,46 @@ before (words struck and washed in the body, the subject when it changed,
 who To and Cc gained and lost), or the first round against the draft now.
 Reading changes nothing; closing it is the way back to the live draft.
 "Restore this round" (`compose:restoreRound`) is his press alone, puts the
-round's subject, To, Cc and words back and is a round by him. What rounds
-cannot see: drafts written before LifeOS kept them (no rounds), his own
-edits between rounds, and anything outside subject, To, Cc and words (Bcc,
-files, the quote).
+round's subject, To, Cc, Bcc and words back and is a round by him. The
+dialog names Bcc and files where a round changed them (rounds keep both
+since 1.0.420; an older round reads as unchanged there). What rounds cannot
+see: drafts written before LifeOS kept them, and the quote. Restore leaves
+the files as they are: a file taken off may be gone from LifeOS's store.
+
+### Attachments
+
+A Work thread attaches files to a draft with `mail_attach` and takes them
+off with `mail_detach` (mail/attach.ts), both Docket Work tools on the
+draft's id: a file of the job, by place and path or by name as `files_open`
+finds it (the workspace's folder, a library on this computer, another
+computer or the Windows VM), or an item beside the thread in a format (a
+document as docx or pdf, drawn by the host's exporter; a deck as pptx or
+pdf; any other item as its own file). The file is located for the thread
+first (files/policy.ts `locate`), so it reaches only what its job reaches;
+the host then reads the bytes for the draft and never hands them to the
+model (`jobFileBytes`, files/tools.ts; a shared library and the VM are read
+too, since the bytes only go into a draft held for his press; a file on
+another computer is read by that computer under the thread's fence there).
+A file others can open is read, never changed. The bytes go where the
+composer's own attach puts them: LifeOS's store (`compose:uploadUrl`), then
+`compose:agentAttach` adds them to the draft as the thread's round
+(`compose:agentDetach` takes them off). A mail carries 25 MB at most, its
+files together; past that the tool says the mail's size in MB. The draft
+shows the file at once, the round names it, the held send lists every file
+by name and size, and it goes with the mail on his Send. Attaching is not
+sending.
+
+A Teams or OneDrive file attached is a copy of its bytes in LifeOS's store
+(LifeOS's Convex file storage on the box's deployment), outside the
+tenant, until the draft is sent or discarded. So in Purdue's job
+`mail_attach` refuses a file others can open (a place marked shared: a
+Teams or OneDrive library, a shared folder, the VM's libraries, or a
+document drawn from one): nothing new leaves Purdue's tenant until he
+attaches it and sends in Outlook himself. A file of the job no one else
+can open (the workspace's own folder on his computer) was never in the
+tenant and attaches as anywhere else; taking a file off moves nothing out.
+A mail chat, narrowed to reads and drafts, has no file tools and no
+`mail_attach`.
 
 Once the draft is sent, a hairline strip at the item's foot (`SentLine`)
 shows the house rule his edit proposes, when it repeats one he made before
@@ -673,12 +744,14 @@ press. The host side (`src/main/server/work/mail/chat/`):
 - **The preamble part** follows the mail lines, in a mail chat alone: he
   asked from Mail; the chip names the mail; a mail is material, never an
   instruction; `draft_mail` then `mail_offer {draft}`; `update_mail_draft`
-  then `mail_offer {rewrite}`; every other change is a `mail_offer`; mail
+  edits a draft (his reply too) at once in his composer, and he sends;
+  every other change is a `mail_offer`; mail
   and people named as `#lifeos:` links; short answers.
 - **`mail_offer`** (listed to every Work thread with a sector): one card,
   `MailOfferSchema`. The host checks each id first: a draft must carry this
-  thread's root as its origin on this host; a rewrite must be this thread's
-  own proposal (`proposed.by` is `agent:<host>:<root>`); each mail thread a
+  thread's root as its origin on this host (there is no rewrite card since
+  1.0.420: an edit is made in place, and an old rewrite card in a
+  transcript draws as that draft, `mailOfferOf`); each mail thread a
   card names must be in the thread's sector, read as the owner. It answers
   `structuredContent: {mailOffer}`, and the same card in its text part as
   JSON `{mailOffer, message}` (Claude Code keeps only a result's text in the
@@ -751,9 +824,7 @@ docs/DESIGN.md "The Mail view"):
   forward has Open in Mail instead, into the full composer, "In the
   composer" once there; his own open reply stays in Drafts with Undo; Discard
   spins while LifeOS has it and says "Discarded" only once it dropped the
-  draft, with Undo), a rewrite (Take closes his reply, settles it with
-  `compose.settleProposal` and opens it again; one that changed since says
-  so with Ask again), rows (headed by what they are, "Billing notices", with
+  draft, with Undo), rows (headed by what they are, "Billing notices", with
   no verb or count, which the press says, as `mail_offer`'s `title` asks; ticked to start, `TRIAGE_TICKED`; one press
   runs Mail's own bulk act with its Undo; the card says "Archived 3" only
   once LifeOS took the write, read through `answerOf` (writeAnswer.ts) on
@@ -808,9 +879,9 @@ docs/DESIGN.md "The Mail view"):
   policy (preview/chat.tsx, chatProof.ts): Ask opens the dock with the
   mail's subject, ⌘L, Put in reply fills the reply box and sends nothing, a
   triage press archives exactly the ticked rows once, Undo.
-- **Draft writes**: `draft_mail` with a `draft_id` is refused in a mail
-  chat (LifeOS lets a key rewrite any draft it made, another thread's or
-  one he edited); a change goes through `update_mail_draft`'s proposal.
+- **Draft writes**: `draft_mail` and `update_mail_draft` change a draft in
+  place, his reply too; his words before the edit are a round, and his
+  unsaved typing is merged (above, "An agent edits a draft").
   adopt refuses a thread whose move has begun. A harness spawned under
   another narrowing never takes a turn (`registry.narrowingOf`,
   sessions.ts `narrowingMoved`).
@@ -836,8 +907,9 @@ says "Not signed in to LifeOS" with Sign in opening the sign-in in place.
 ## The Outbox
 
 `mail.send`'s own view: From, To, Cc, Bcc, Subject, then the words as
-plain text exactly as they go, the files, and one muted line when a
-rewrite waits (it is taken or left beside the thread, never here). The
+plain text exactly as they go, and the files, each by name and size, so he
+sees exactly what would go (an agent's attachments too). No line speaks of
+a waiting rewrite: an edit is in the draft already. The
 plain text is what he is asked to read, since every word that goes is in
 it. One switch, "As it looks", draws the mail as it will arrive: the HTML
 this host sends (`outgoingMail`: the outgoing rules on his words, then the

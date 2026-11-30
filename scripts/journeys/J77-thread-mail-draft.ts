@@ -4,7 +4,7 @@ import { addon, evidence, see } from './lib/lifeosJourney'
 import { SECTOR } from './lib/lifeosSeed'
 import { COMPOSE, composeRow, mailThread } from './lib/mailJourney'
 import { journey, step, type Context } from './lib/record'
-import { hostRows } from './lib/thread'
+import { hostRows, workTool } from './lib/thread'
 
 const SUBJECT = 'Spring LAN tables'
 const REPLY = 'Two long tables by the stage will do.'
@@ -12,6 +12,10 @@ const PANE = '[data-canvas-pane][data-kind="mail"]'
 const ROUND_TWO = 'Two long tables by the stage will do, and one more by the door.'
 const ROUND_THREE = 'Three long tables by the stage will do.'
 const MINE = ' Thanks, Sam.'
+const EDIT_ONE = 'Four long tables'
+const EDIT_TWO = 'Doors open at noon.'
+const HIS = ' Bring tape.'
+const EDITOR = `${PANE} ${COMPOSE} .tiptap[contenteditable="true"]`
 const state = new WeakMap<Context, { master: string; child: string; draft: string }>()
 /** A real click on the first element under `selector` whose words start with `text`. */
 const pressText = async (page: Context['pair']['page'], selector: string, text: string) => {
@@ -84,22 +88,22 @@ export default journey({
       await page.until('the composer’s editor in the pane', 15_000, () => page.eval(`!!document.querySelector(${JSON.stringify(`${PANE} ${COMPOSE} .tiptap[contenteditable="true"]`)})`))
       await page.shot(join(folder, 'draft.png'))
     }),
-    step('the agent revises it twice: its own rewrite, then a proposal that waits', async (context) => {
+    step('the agent revises it twice, each time in place: a rewrite, then an edit', async (context) => {
       const { child, draft } = state.get(context)!
       await addon(context, child, 'draft_mail', { draft_id: draft, body: ROUND_TWO, reason: 'One more table' })
       await addon(context, child, 'update_mail_draft', { id: draft, body: ROUND_THREE, reason: 'Fewer words' })
       const rounds = await context.pair.sandbox!.query<{ n: number; kind: string; text: string }[]>('compose:rounds', { id: draft })
       evidence(context, 'rounds', rounds.map(({ n, kind }) => ({ n, kind })))
-      if (rounds.map((r) => r.kind).join() !== 'proposal,write,write') throw new Error('LifeOS kept the wrong rounds: ' + rounds.map((r) => r.kind).join())
+      if (rounds.map((r) => r.kind).join() !== 'write,write,write') throw new Error('LifeOS kept the wrong rounds: ' + rounds.map((r) => r.kind).join())
     }),
-    step('the rounds menu shows each round’s changes, and the composer stays', async (context) => {
+    step('the rounds menu shows each round’s changes, and nothing is taken or left', async (context) => {
       const { pair, folder } = context
       const { page } = pair
-      // The rewrite waits as the newest round; the composer keeps the draft as it is.
-      await see(page, PANE, ROUND_TWO)
-      if (!(await page.eval(`!!document.querySelector(${JSON.stringify(`${PANE} ${COMPOSE} .tiptap[contenteditable="true"]`)})`))) throw new Error('The rewrite took the composer’s place')
+      // The edit is in the draft: the composer shows it, editable.
+      await see(page, PANE, ROUND_THREE)
+      if (!(await page.eval(`!!document.querySelector(${JSON.stringify(`${PANE} ${COMPOSE} .tiptap[contenteditable="true"]`)})`))) throw new Error('The composer is not there')
       await pressText(page, `${PANE} ${COMPOSE} button`, 'Round 3')
-      await page.until('the rounds menu', 5000, () => page.eval(`[...document.querySelectorAll('[role=menuitem]')].map((m) => m.textContent).join('|').includes('Waiting for you')`))
+      await page.until('the rounds menu', 5000, () => page.eval(`(() => { const rows = [...document.querySelectorAll('[role=menuitem]')].map((m) => m.textContent).join('|'); return rows.includes('Round 3') && !rows.includes('Waiting') })()`))
       await page.shot(join(folder, 'rounds.png'))
       await pressText(page, '[role=menuitem]', 'Round 2')
       await page.until('round 2’s changes', 5000, () => page.eval(`(() => { const d = document.querySelector('[role=dialog]'); return !!d && d.innerText.includes('Round 2') && !!d.querySelector('[class*="--add-bg"]') })()`))
@@ -115,7 +119,7 @@ export default journey({
       await page.clickOn(`${PANE} ${COMPOSE} .tiptap[contenteditable="true"]`)
       await page.eval(`(() => {
         const editor = document.querySelector(${JSON.stringify(`${PANE} ${COMPOSE} .tiptap[contenteditable="true"]`)});
-        const words = [...editor.querySelectorAll('p')].find((p) => p.textContent.includes(${JSON.stringify(ROUND_TWO)}));
+        const words = [...editor.querySelectorAll('p')].find((p) => p.textContent.includes(${JSON.stringify(ROUND_THREE)}));
         const range = document.createRange();
         range.selectNodeContents(words);
         range.collapse(false);
@@ -137,6 +141,96 @@ export default journey({
       if (!held.some((h) => h._id === draft)) throw new Error('The draft no longer waits for his press')
       evidence(context, 'held', { status: row.status, workspace: workspace.id })
       await page.shot(join(folder, 'in-mail.png'))
-    })
+    }),
+    step('the thread edits its draft twice, and the open composer shows each edit as it lands, with no reload', async (context) => {
+      const { pair, folder } = context
+      const { page } = pair
+      const { master, child, draft } = state.get(context)!
+      await page.eval(`window.__docket.open(${JSON.stringify(master)})`)
+      await page.until('the composer in the master’s pane', 20_000, () => page.eval(`!!document.querySelector(${JSON.stringify(EDITOR)})`))
+      // A mark on the page: a reload would drop it.
+      await page.eval('window.__j77Kept = true')
+      const landed = async (words: string) => {
+        await page.until(`“${words}” in the open composer, washed`, 5000, () =>
+          page.eval(`(() => { const e = document.querySelector(${JSON.stringify(EDITOR)}); return !!e && e.innerText.includes(${JSON.stringify(words)}) && !!e.querySelector('.mail-landed') })()`))
+      }
+      await addon(context, child, 'update_mail_draft', { id: draft, edits: [{ replace: 'Three long tables', with: EDIT_ONE }], reason: 'Four tables' })
+      await landed(EDIT_ONE)
+      await page.shot(join(folder, 'edit-1.png'))
+      await addon(context, child, 'update_mail_draft', { id: draft, edits: [{ after: 'Thanks, Sam.', insert: EDIT_TWO }], reason: 'When doors open' })
+      await landed(EDIT_TWO)
+      if (!(await page.eval('window.__j77Kept === true'))) throw new Error('The page reloaded')
+      if (await page.eval(`!!document.querySelector(${JSON.stringify(PANE)})?.innerText.match(/Take rewrite|Leave it|Accept|Reject/)`)) throw new Error('The draft offers a take or leave')
+      await page.shot(join(folder, 'edit-2.png'))
+    }),
+    step('he types while the agent edits: both stand, and his words are a round', async (context) => {
+      const { pair } = context
+      const { page } = pair
+      const { child, draft } = state.get(context)!
+      await page.clickOn(EDITOR)
+      await page.eval(`(() => {
+        const editor = document.querySelector(${JSON.stringify(EDITOR)});
+        const words = [...editor.querySelectorAll('p')].find((p) => p.textContent.includes(${JSON.stringify(EDIT_TWO)}));
+        const range = document.createRange();
+        range.selectNodeContents(words);
+        range.collapse(false);
+        getSelection().removeAllRanges();
+        getSelection().addRange(range);
+      })()`)
+      await page.typeKeys(HIS)
+      // At once, before his save: an edit of another paragraph.
+      await addon(context, child, 'update_mail_draft', { id: draft, edits: [{ replace: 'by the stage', with: 'by the main stage' }], reason: 'Which stage' })
+      await page.until('his words and the agent’s both in the draft', 10_000, async () => {
+        const text = (await composeRow(context, draft)).message.text
+        return text.includes(HIS.trim()) && text.includes('by the main stage')
+      })
+      const rounds = await pair.sandbox!.query<{ kind: string; by: string; text: string }[]>('compose:rounds', { id: draft })
+      evidence(context, 'rounds-after-typing', rounds.map(({ kind, by }) => ({ kind, by })))
+      if (!rounds.some((r) => r.by === 'owner' && r.text.includes(HIS.trim()))) throw new Error('His words are not a round')
+    }),
+    step('end: the thread attaches a workspace file and a document, the draft and its round list both, the held send names them, one comes off', async (context) => {
+      const { pair, folder } = context
+      const { page } = pair
+      const { child, draft } = state.get(context)!
+      const made = await workTool(pair, child, 'files_make', { place: 'folder', kind: 'text', name: 'Seating plan' })
+      if (made.error) throw new Error('files_make: ' + made.text)
+      // A document of the job beside the thread (the isolated instance serves no LifeOS documents: a file one).
+      const docMade = await workTool(pair, child, 'files_make', { place: 'folder', kind: 'document', name: 'Run of show' })
+      if (docMade.error) throw new Error('files_make document: ' + docMade.text)
+      const doc = await workTool<{ item: { id: string } }>(pair, child, 'files_open', { name: 'Run of show' })
+      if (doc.error || !doc.value?.item?.id) throw new Error('files_open: ' + doc.text)
+      for (const args of [{ draft, place: 'folder', path: 'Seating plan.md' }, { draft, item: doc.value.item.id, format: 'docx' }]) {
+        const got = await workTool(pair, child, 'mail_attach', args)
+        if (got.error) throw new Error('mail_attach: ' + got.text)
+      }
+      const names = async () => ((await composeRow(context, draft)).message as unknown as { attachments?: { name: string; size?: number }[] }).attachments ?? []
+      const both = await names()
+      if (both.map((f) => f.name).sort().join() !== 'Run of show.docx,Seating plan.md') throw new Error('The draft holds ' + JSON.stringify(both))
+      // Opening the document put it in front in the master's pane: back to the mail's tab.
+      await pressText(page, '[role="tab"]', 'Re: Spring LAN tables')
+      await page.until('the mail item in front again', 10_000, () => page.centre(PANE))
+      try {
+        await see(page, PANE, 'Seating plan.md')
+        await see(page, PANE, 'Run of show.docx')
+      } catch (error) {
+        writeFileSync(join(folder, 'attach-pane.json'), JSON.stringify({ pane: await page.eval(`document.querySelector(${JSON.stringify(PANE)})?.innerText ?? null`), row: await names() }, null, 2))
+        await page.shot(join(folder, 'attach-pane.png'))
+        throw error
+      }
+      const rounds = await pair.sandbox!.query<{ files?: { name: string }[] }[]>('compose:rounds', { id: draft })
+      if (!rounds[0]?.files?.some((f) => f.name === 'Run of show.docx')) throw new Error('The newest round does not name the files')
+      const { items } = await pair.rpc<{ items: { kind: string; payload?: { id?: string; message?: { attachments?: { name: string; size?: number }[] } } }[] }>(pair.box, 'work.outbox.list')
+      const held = items.find((i) => i.kind === 'mail.send' && i.payload?.id === draft)
+      const listed = held?.payload?.message?.attachments ?? []
+      if (!listed.some((f) => f.name === 'Seating plan.md' && typeof f.size === 'number') || !listed.some((f) => f.name === 'Run of show.docx')) throw new Error('The held send does not name the files with their size')
+      await page.shot(join(folder, 'attached.png'))
+      const off = await workTool(pair, child, 'mail_detach', { draft, names: ['Seating plan.md'] })
+      if (off.error) throw new Error('mail_detach: ' + off.text)
+      await page.until('the file gone from the composer', 10_000, async () => !(await page.eval(`document.querySelector(${JSON.stringify(PANE)})?.innerText.includes('Seating plan.md')`)))
+      const left = await names()
+      if (left.map((f) => f.name).join() !== 'Run of show.docx') throw new Error('The draft holds ' + JSON.stringify(left))
+      if ((await composeRow(context, draft)).status !== 'draft') throw new Error('Attaching sent the mail')
+      evidence(context, 'attachments', { held: listed.map((f) => ({ name: f.name, size: f.size })), left: left.map((f) => f.name) })
+    }),
   ]
 })

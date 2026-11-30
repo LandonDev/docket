@@ -17,7 +17,6 @@ const lifeos = vi.hoisted(() => ({
   state: "unreachable" as string,
   withheld: false,
   doc: null as unknown,
-  proposed: null as unknown,
   reopen: null as unknown as ReturnType<typeof vi.fn>,
   // The editing view's part that throws, and the draft's own read once it has.
   mailboxThrows: null as Error | null,
@@ -42,7 +41,7 @@ vi.mock("convex/react", () => ({
       return lifeos.read;
     },
   }),
-  useQuery: () => (lifeos.proposed ? { row: { proposed: lifeos.proposed } } : { row: {} }),
+  useQuery: () => ({ row: {} }),
 }));
 vi.mock("work-kit/mail", async (original) => ({
   ...(await original<object>()),
@@ -74,7 +73,6 @@ afterEach(() => {
   cleanup();
   resetLastRead();
   lifeos.doc = null;
-  lifeos.proposed = null;
   lifeos.mailboxThrows = null;
   lifeos.read = null;
   lifeos.readFails = null;
@@ -180,35 +178,18 @@ describe("the mail canvas with LifeOS unreachable", () => {
 });
 
 /**
- * 1.0.412: a rewrite an agent proposed with update_mail_draft took the composer's place, so the draft beside its
- * thread read as plain words under the mail, off its column and with no editor. Now the composer stays as in
- * Mail → Drafts; the rewrite is the newest round, and the bar's stepper takes or leaves it.
+ * 1.0.412 showed an agent's waiting rewrite as bare words in the composer's place; 1.0.419 kept the composer with a
+ * Take or Leave in the bar. Now an agent's edit is in the draft at once: the item puts nothing in the bar, ever.
  */
-describe("a waiting rewrite", () => {
-  const reviews: unknown[] = [];
-  function withReview() {
+describe("an agent's edit", () => {
+  it("leaves the bar empty: nothing on a draft is taken or left", () => {
+    const reviews: unknown[] = [];
     const shell = { statusLine: () => {}, review: (r: unknown) => void reviews.push(r) } as unknown as CanvasShell;
-    return render(<Body item={ITEM} source={SOURCE} env="box" state={undefined} setState={() => {}} shell={shell} />);
-  }
-
-  it("keeps the composer under the mail it answers, and the bar takes or leaves the rewrite", () => {
     lifeos.state = "connected";
     lifeos.doc = { status: "draft", message: { ...WORDS, text: "myself.", threadId: "mt_1" } };
-    lifeos.proposed = { text: "my own address.", by: "agent:box:t1" };
-    const { container } = withReview();
+    render(<Body item={ITEM} source={SOURCE} env="box" state={undefined} setState={() => {}} shell={shell} />);
     expect(screen.getByTestId("mailbox")).toBeTruthy();
-    expect(container.querySelector("[data-mail-rewrite]")).toBeNull();
-    expect(container.textContent).not.toContain("my own address.");
-    expect(reviews.at(-1)).toMatchObject({ count: 1, groups: [{ label: "Rewrite", by: "agent:box:t1" }] });
-  });
-
-  it("on a new mail, with nothing answered, keeps the composer too", () => {
-    lifeos.state = "connected";
-    lifeos.doc = { status: "draft", message: { ...WORDS, text: "myself." } };
-    lifeos.proposed = { text: "my own address." };
-    const { container } = withReview();
-    expect(screen.getByTestId("mailbox")).toBeTruthy();
-    expect(container.textContent).not.toContain("my own address.");
+    expect(reviews.filter(Boolean)).toEqual([]);
   });
 });
 

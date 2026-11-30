@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { lstatSync, readdirSync, type Stats } from 'node:fs'
+import { lstatSync, readdirSync, statSync, type Stats } from 'node:fs'
+import { readFile as readWhole } from 'node:fs/promises'
 import { heldChange } from '../outbox/words'
 import { basename, dirname, join } from 'node:path'
 import { z } from 'zod'
@@ -13,6 +14,8 @@ import { ActNotSent, ActStale } from '../outbox/kinds'
 import { admitChange, filesHandle, filesState, openAs, restoresShared } from './handle'
 import { formIn } from './make'
 import { changeDigest, locate, workspaceHere } from './policy'
+import { vmReadVersioned } from './vmVerbs'
+import { bytesSink, farBytes, type FarPiece } from '../office/files/handle'
 import { restoreRows, trashFiles } from './trash'
 import { copyVerb, isHeldMoved, isNameTaken, makeFolderRef, makeVerb, moveVerb, renameVerb, replayed, type MoveDone } from './verbs'
 import { admitDrive, driveMake, driveMove, driveRename, driveTrash, type DriveDone } from './driveVerbs'
@@ -760,6 +763,68 @@ const tool = <S extends z.ZodRawShape>(t: { name: string; description: string; i
 const HELD_RULE = 'In a place others can open (a Teams channel, OneDrive, a shared Google Drive file or folder) the change is held for the owner\'s press, bound to the file as it is now; in his own places it runs at once and can be undone.'
 /** Who can open what is in a Google Drive, as files_places says it: each thing by its own sharing. */
 const DRIVE_WHO = 'Each file by its own sharing in Google Drive: a change to one others can open waits for the owner.'
+
+/** The words a file found by name or by place and path refuses with, as files_open says them. */
+async function fileNamed(ctx: ToolCtx, workspaceId: string, a: { place?: string | undefined; path?: string | undefined; name?: string | undefined; host?: string | undefined }): Promise<{ named: Named; path: string }> {
+  if (a.place && a.path) return { named: await placeNamed(ctx, workspaceId, a.place, a.host), path: a.path }
+  if (!a.name) throw new Error('Name the file by `place` and `path`, or by `name`.')
+  const hits = (await searchHere(ctx, workspaceId, a.name, (await allPlaces(ctx, workspaceId, ctx.host)).named)).filter((h) => h.entry.kind !== 'folder')
+  const exact = hits.filter((h) => h.entry.name.toLowerCase() === a.name!.trim().toLowerCase())
+  const pick = exact.length === 1 ? exact : hits
+  if (!pick.length) throw new Error(`No file named like "${a.name}": list a place with files_list.`)
+  if (pick.length > 1) throw new Error(`Several files match; name one by place and path:\n${JSON.stringify(pick.slice(0, 20).map((h) => ({ place: h.named.place.id, file: wordsIn(h.named.place, pathOf(h.entry)!) })), null, 1)}`)
+  return { named: pick[0]!.named, path: wordsIn(pick[0]!.named.place, pathOf(pick[0]!.entry)!) }
+}
+
+/** What a file attached to a mail may weigh: a whole mail takes 25 MB (LifeOS's MAIL_SEND_LIMIT). */
+export const ATTACH_MAX = 25 * 1024 * 1024
+const TOO_HEAVY = (name: string): string => `${name} is over 25 MB, more than a mail can carry.`
+
+/**
+ * A job file's bytes for a held mail draft (mail_attach, docs/agents/work-mail.md "Attachments"): found as files_open
+ * finds it and located for the thread first, so it reaches only what its job reaches. The host reads the bytes for
+ * the draft and never hands them to the model; a shared library and the VM are read too, since the bytes go only into
+ * a draft that waits for his press. A file on another computer is read by that computer, under the thread's fence there.
+ */
+export async function jobFileBytes(ctx: ToolCtx, workspaceId: string, a: { place?: string | undefined; path?: string | undefined; name?: string | undefined; host?: string | undefined }): Promise<{ name: string; data: Buffer; shared: boolean }> {
+  const { named, path } = await fileNamed(ctx, workspaceId, a)
+  if (isDrive(named.place)) throw new Error('A Google Drive file is not attached from here: save it to the workspace folder first (files_copy).')
+  const ref = refIn(named.place, path)
+  const name = path.split('/').filter(Boolean).pop() ?? path
+  // Others can open what is in the place (a Teams or OneDrive library, a shared folder): its bytes are theirs too.
+  const shared = named.place.shared
+  if (named.host !== ctx.host) {
+    const sink = bytesSink()
+    let total = 0
+    await farBytes((params) => ctx.peer(named.host).call('office', 'filesRead', { source: ref, as: 'bytes', ...params }) as Promise<FarPiece>, sink, (_done, size) => {
+      total = size
+      if (size > ATTACH_MAX) throw new Error(TOO_HEAVY(name))
+    })
+    const data = sink.bytes()
+    if (Math.max(total, data.length) > ATTACH_MAX) throw new Error(TOO_HEAVY(name))
+    return { name, data, shared }
+  }
+  const at = locate(ctx, threadOf(ctx.sessionId), workspaceId, ref, 'work.mail.attach')
+  if (at.in === 'place' || at.in === 'drive') throw new Error('That is a place or a folder, not a file.')
+  if (at.in === 'library' && at.library.vm) {
+    const parts: Buffer[] = []
+    let version: string | undefined
+    for (let offset = 0; ; ) {
+      const got = await vmReadVersioned(at.path, offset, 4 * 1024 * 1024, version, ctx.signal)
+      version = got.version
+      const buf = Buffer.from(got.data, 'base64')
+      parts.push(buf)
+      offset += buf.length
+      if (offset > ATTACH_MAX) throw new Error(TOO_HEAVY(name))
+      if (got.end || !buf.length) break
+    }
+    return { name, data: Buffer.concat(parts), shared: true }
+  }
+  const stat = statSync(at.path)
+  if (!stat.isFile()) throw new Error('That is a folder, not a file.')
+  if (stat.size > ATTACH_MAX) throw new Error(TOO_HEAVY(name))
+  return { name, data: await readWhole(at.path), shared: shared || at.in === 'library' }
+}
 
 export const filesTools: WorkTool[] = [
   tool({

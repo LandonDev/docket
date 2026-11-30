@@ -43,7 +43,7 @@ packages:
   # widget or an extension only ever links LifeKitCore.
   WorkKit:
     url: https://github.com/LandonDev/work-kit
-    revision: dc0c0cd1de7486ef18d10d44ce20994be480cee3
+    revision: 443d1a4b7e7e729a1118b24afb17d4f8469da652
 targets:
   TempCode:
     type: application

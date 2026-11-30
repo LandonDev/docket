@@ -16,7 +16,6 @@ import { tempcodeMailKit } from "../kit";
 import { AddKeeper, AddRow } from "./AddRow";
 import { CardBones } from "./cardParts";
 import { DraftCard } from "./DraftCard";
-import { RewriteCard } from "./RewriteCard";
 import { RowsCard } from "./RowsCard";
 import { KitWaits } from "../../kitWaits";
 
@@ -46,7 +45,6 @@ export interface OfferAt {
 
 export function OfferCard({ offer, at }: { offer: MailOffer; at: OfferAt }) {
   if ("draft" in offer) return <DraftCard draftId={offer.draft.draftId} at={at} />;
-  if ("rewrite" in offer) return <RewriteCard draftId={offer.rewrite.draftId} at={at} />;
   if ("rows" in offer) return <RowsCard rows={offer.rows} />;
   if ("task" in offer) return <AddRow task={offer.task} at={at} />;
   return <AddRow event={offer.event} at={at} />;

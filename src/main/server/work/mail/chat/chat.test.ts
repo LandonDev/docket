@@ -20,8 +20,8 @@ import type { RuleAddons } from '../../outbox/rules'
 import { mail } from '..'
 import { adoptChat, MOVING, NO_MAIL, NOT_A_PERSON, NOT_A_ROOT, NOT_FRESH, OTHER_SECTOR, OTHER_SUBJECT, WITHHELD } from './adopt'
 import { chatRow, ensureChatTables, findChats, mailChatOf } from './find'
-import { NO_REWRITE, NOT_YOURS, offer, ONE_CARD, OUT_OF_SECTOR } from './offer'
-import { REWRITE_REFUSAL, chatCallRefusal, chatHarnessDenied, refusalWords } from './refusal'
+import { NOT_YOURS, offer, ONE_CARD, OUT_OF_SECTOR } from './offer'
+import { chatCallRefusal, chatHarnessDenied, refusalWords } from './refusal'
 
 /**
  * The chat beside the mail, on the host (docs/agents/work-mail.md "The chat
@@ -193,11 +193,12 @@ describe('work.mail.chat.find', () => {
     expect(chatRow(ctx.db, 'chat')).toBeNull()
   })
 
-  it("lets a mail chat write a new draft but never rewrite one by its id (another thread's, or one he edited)", async () => {
+  it('lets a mail chat write a draft and change one in place: an edit is never a proposal he takes or leaves', async () => {
     const { ctx } = fakeCtx({ 'mail:thread': mailThread })
     await adoptChat(ctx, owner, { workspaceId: 'ws', sessionId: 'chat', kind: 'box' })
     expect(chatCallRefusal(ctx, { sessionId: 'chat', via: 'addon', server: 'lifeos', tool: 'draft_mail', args: { thread_id: 'm-life', body: 'Hi' } })).toBeNull()
-    expect(chatCallRefusal(ctx, { sessionId: 'chat', via: 'addon', server: 'lifeos', tool: 'draft_mail', args: { draft_id: 'ob_his', body: 'Hi' } })).toBe(REWRITE_REFUSAL)
+    expect(chatCallRefusal(ctx, { sessionId: 'chat', via: 'addon', server: 'lifeos', tool: 'draft_mail', args: { draft_id: 'ob_his', body: 'Hi' } })).toBeNull()
+    expect(chatCallRefusal(ctx, { sessionId: 'chat', via: 'addon', server: 'lifeos', tool: 'update_mail_draft', args: { id: 'ob_his', body: 'Hi' } })).toBeNull()
     // An ordinary Work thread keeps LifeOS's own rule.
     expect(chatCallRefusal(ctx, { sessionId: 'chat2', via: 'addon', server: 'lifeos', tool: 'draft_mail', args: { draft_id: 'ob_his' } })).toBeNull()
   })
@@ -236,6 +237,8 @@ const ALLOWED_LIFEOS = [
 /** Work tools a mail chat may not call. A tool a pillar adds fails the completeness test until it is put here or in MAIL_CHAT_POWERS.work. */
 const REFUSED_WORK = [
   'outbox_list', 'outbox_request',
+  // A mail chat has no file tools, so no attach: a file is attached from a Work thread of the job.
+  'mail_attach', 'mail_detach',
   'canvas_open', 'canvas_close', 'play_list', 'play_propose', 'watch_create', 'routine_propose', 'voice_examples', 'messages_read', 'messages_draft_reply',
   'doc_create', 'doc_write', 'doc_format', 'doc_suggest', 'doc_comment', 'sheet_read', 'sheet_write', 'sheet_suggest', 'sheet_format', 'sheet_rule', 'sheet_table',
   'sheet_page', 'sheet_note', 'sheet_chart', 'sheet_create', 'office_files', 'office_range_read', 'office_range_write', 'office_range_undo',
@@ -452,9 +455,9 @@ describe('mail_offer', () => {
     }
   })
 
-  it('offers a rewrite only of a draft that holds this thread’s own proposal', async () => {
-    expect((await offer({ rewrite: { draftId: 'his' } }, toolCtx('chat'))).structuredContent).toEqual({ mailOffer: { rewrite: { draftId: 'his' } } })
-    expect(await offer({ rewrite: { draftId: 'his2' } }, toolCtx('chat'))).toMatchObject({ isError: true, content: [{ text: NO_REWRITE }] })
+  it('has no rewrite card: a change to a draft is an edit, made in place', async () => {
+    expect(await offer({ rewrite: { draftId: 'his' } }, toolCtx('chat'))).toMatchObject({ isError: true, content: [{ text: ONE_CARD }] })
+    expect(ONE_CARD).toContain('update_mail_draft')
   })
 
   it("refuses rows, a task or an event that name mail outside the thread's sector", async () => {

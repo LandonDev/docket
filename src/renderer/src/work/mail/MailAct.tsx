@@ -3,7 +3,8 @@ import { FrameHostProvider, MailFrame, MailKitProvider, prepareMail, type FrameH
 import "work-kit/mail/styles.css";
 import { outgoingHtml } from "@shared/work/mailOutgoing";
 import { Paperclip } from "../../chrome/icons";
-import { Attachment, AttachmentContent, AttachmentMedia, AttachmentTitle } from "../../components/ui/attachment";
+import { Attachment, AttachmentContent, AttachmentDescription, AttachmentMedia, AttachmentTitle } from "../../components/ui/attachment";
+import { formatBytes } from "../../lib/attachmentUpload";
 import { SettingSwitch } from "../../components/setting-switch";
 import type { ActViewProps } from "../acts/registry";
 import { tempcodeMailKit } from "./kit";
@@ -48,11 +49,10 @@ function AsItLooks({ html }: { html: string }) {
 /**
  * A held mail in the Outbox (`mail.send`; docs/agents/work-mail.md): who it
  * is from and to, its subject, then its words exactly as they go, and its
- * files. A rewrite an agent left waiting is one muted line: it is taken or
- * left in the draft beside the thread, never here.
+ * files by name and size, so he sees exactly what would go.
  */
 export function View({ item }: ActViewProps) {
-  const { rows, body, files, proposed, quote } = mailActView(item.payload);
+  const { rows, body, files, quote } = mailActView(item.payload);
   // Its words as plain text are what he is asked to read: every word that goes is there. The drawn mail is a second look.
   const drawn = useMemo(() => outgoingMail(item.payload), [item.payload]);
   const [looks, setLooks] = useState(false);
@@ -99,19 +99,19 @@ export function View({ item }: ActViewProps) {
       )}
       {files.length ? (
         <div className="flex flex-wrap gap-2">
-          {files.map((name) => (
+          {files.map(({ name, size }) => (
             <Attachment key={name} size="sm">
               <AttachmentMedia>
                 <Paperclip className="size-3.5" />
               </AttachmentMedia>
               <AttachmentContent>
                 <AttachmentTitle>{name}</AttachmentTitle>
+                {size !== undefined ? <AttachmentDescription className="tabular-nums">{formatBytes(size)}</AttachmentDescription> : null}
               </AttachmentContent>
             </Attachment>
           ))}
         </div>
       ) : null}
-      {proposed ? <p className="text-xs text-muted-foreground">A rewrite waits in the draft beside its thread.</p> : null}
     </div>
   );
 }

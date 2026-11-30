@@ -13,7 +13,15 @@ describe("a draft's rounds", () => {
     expect(changes.to).toBeNull();
     expect(changes.cc).toEqual({ added: [sam], removed: [] });
     // The first round has nothing before it: it is shown as written.
-    expect(roundChanges(null, round(1, "x"))).toEqual({ subject: null, body: null, to: null, cc: null });
+    expect(roundChanges(null, round(1, "x"))).toEqual({ subject: null, body: null, to: null, cc: null, bcc: null, files: null });
+  });
+
+  it("name the files and the Bcc a round added and took off, and read a round from before they were kept as unchanged there", () => {
+    const plan = { name: "Floor plan.pdf", size: 2048 };
+    const changes = roundChanges(round(1, "a", { bcc: [], files: [plan] }), round(2, "a", { bcc: [sam], files: [] }));
+    expect(changes.bcc).toEqual({ added: [sam], removed: [] });
+    expect(changes.files).toEqual({ added: [], removed: [plan] });
+    expect(roundChanges(round(1, "a"), round(2, "a", { bcc: [sam], files: [plan] }))).toMatchObject({ bcc: null, files: null });
   });
 
   it("name who wrote each: the thread by its title, his restore as You, a key as LifeOS", () => {

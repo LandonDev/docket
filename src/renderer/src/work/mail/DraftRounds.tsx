@@ -10,19 +10,18 @@ import { loadToast } from "../../components/ui/toaster";
 import { dayTime } from "../../lib/duration";
 import { useMailKit } from "work-kit/mail";
 import { Runs } from "./runs";
-import { roundAuthor, roundChanges, showsRounds, sidesOf, type PeopleChange, type Pick, type Round, type RoundWords } from "./rounds";
+import { roundAuthor, roundChanges, showsRounds, sidesOf, type Pick, type Round, type RoundChanges, type RoundWords } from "./rounds";
 
 /**
  * A draft's rounds in its head (docs/agents/work-mail.md "Rounds"), the same under Mail → Drafts and beside a chat:
- * a menu of every time an agent wrote it, newest first, and the changes of the one he picks in a dialog. Reading
- * changes nothing; Restore, and Take or Leave on a rewrite that waits, are his presses alone.
+ * a menu of every round, newest first, and the changes of the one he picks in a dialog. An agent's edit is already in
+ * the draft; reading a round changes nothing, and Restore, his press alone, is the one thing a round offers.
  */
 
 const ROUNDS = makeFunctionReference<"query", { id: string }, Round[]>("compose:rounds");
-type Words = RoundWords & { threadId?: string };
-const GET = makeFunctionReference<"query", { id: string }, { row: { proposed?: { at: number }; message: Words } } | null>("compose:get");
+type Words = Omit<RoundWords, "files"> & { attachments?: readonly { name: string; size?: number }[] };
+const GET = makeFunctionReference<"query", { id: string }, { row: { message: Words } } | null>("compose:get");
 const RESTORE = makeFunctionReference<"mutation", { id: string; n: number }, number>("compose:restoreRound");
-const SETTLE = makeFunctionReference<"mutation", { id: string; take: boolean }, boolean>("compose:settleProposal");
 
 /** A live read that never throws into the draft: a LifeOS without rounds yet, or a refused read, answers null. */
 function useSoftQuery<T>(ref: FunctionReference<"query", "public", { id: string }, T>, id: string): T | null | undefined {
@@ -76,21 +75,18 @@ class Quiet extends Component<{ children: ReactNode }, { failed: boolean }> {
 function RoundsMenu({ id }: { id: string }) {
   const threadName = useThreadName();
   const rounds = useSoftQuery(ROUNDS, id);
-  // The draft as LifeOS holds it now, his saved edits too, and the rewrite waiting in it.
-  const row = useSoftQuery(GET, id)?.row ?? null;
-  const waiting = row?.proposed ?? null;
+  // The draft as LifeOS holds it now, his saved edits too.
+  const message = useSoftQuery(GET, id)?.row.message;
   const [pick, setPick] = useState<Pick | null>(null);
-  const message = row?.message;
-  const live: RoundWords | null = message ? { subject: message.subject, to: message.to, cc: message.cc ?? [], text: message.text } : null;
+  const live: RoundWords | null = message
+    ? { subject: message.subject, to: message.to, cc: message.cc ?? [], bcc: message.bcc ?? [], files: (message.attachments ?? []).map(({ name, size }) => ({ name, size })), text: message.text }
+    : null;
   if (!rounds || !live || !showsRounds(rounds, live)) return null;
-  const newest = rounds[0];
-  // A rewrite waits while LifeOS holds it on the draft: the newest round, a proposal, written when the draft's proposal was.
-  const waitingRound = newest?.kind === "proposal" && waiting && waiting.at >= newest.at ? newest.n : null;
   return (
     <>
       <DropdownMenu>
         <DropdownMenuTrigger render={<Button variant="ghost" size="xs" className="gap-1 text-muted-foreground tabular-nums" />}>
-          Round {newest?.n}
+          Round {rounds[0]?.n}
           <ChevronDown className="size-3" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-max max-w-80 min-w-56">
@@ -98,7 +94,7 @@ function RoundsMenu({ id }: { id: string }) {
             <DropdownMenuItem key={round.n} onClick={() => setPick({ round: round.n })}>
               <span className="min-w-0 flex-1 truncate">
                 Round {round.n}
-                <span className="text-muted-foreground"> · {round.n === waitingRound ? "Waiting for you" : roundAuthor(round.by, threadName)}</span>
+                <span className="text-muted-foreground"> · {roundAuthor(round.by, threadName)}</span>
               </span>
               <span className="shrink-0 ps-3 text-xs text-muted-foreground tabular-nums">{dayTime(round.at)}</span>
             </DropdownMenuItem>
@@ -107,12 +103,12 @@ function RoundsMenu({ id }: { id: string }) {
           <DropdownMenuItem onClick={() => setPick({ sinceFirst: true })}>Compare with the first draft</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      {pick ? <RoundDialog id={id} pick={pick} rounds={rounds} live={live} waitingRound={waitingRound} onClose={() => setPick(null)} /> : null}
+      {pick ? <RoundDialog id={id} pick={pick} rounds={rounds} live={live} onClose={() => setPick(null)} /> : null}
     </>
   );
 }
 
-function RoundDialog({ id, pick, rounds, live, waitingRound, onClose }: { id: string; pick: Pick; rounds: Round[]; live: RoundWords; waitingRound: number | null; onClose(): void }) {
+function RoundDialog({ id, pick, rounds, live, onClose }: { id: string; pick: Pick; rounds: Round[]; live: RoundWords; onClose(): void }) {
   const convex = useConvex();
   const threadName = useThreadName();
   const [busy, setBusy] = useState(false);
@@ -122,18 +118,18 @@ function RoundDialog({ id, pick, rounds, live, waitingRound, onClose }: { id: st
   const changes = roundChanges(before, after);
   const nothing = !!before && !Object.values(changes).some(Boolean);
   const title = round ? `Round ${round.n}` : "Since the first draft";
-  const line = round ? `${round.n === waitingRound ? "A rewrite waiting for you" : roundAuthor(round.by, threadName)} · ${dayTime(round.at)}` : `Round ${rounds.at(-1)?.n ?? 1} to the draft as it is now`;
-  // Restore puts a round back; the newest round he has not changed since needs none, and a waiting rewrite is taken or left.
-  const restorable = !!round && round.n !== waitingRound && !roundIsLive(round, live);
-  const run = async (write: () => Promise<unknown>, failed: string): Promise<void> => {
+  const line = round ? `${roundAuthor(round.by, threadName)} · ${dayTime(round.at)}` : `Round ${rounds.at(-1)?.n ?? 1} to the draft as it is now`;
+  // Restore puts a round back; one the draft already says needs none.
+  const restorable = !!round && !roundIsLive(round, live);
+  const restore = async (n: number): Promise<void> => {
     setBusy(true);
     try {
-      await write();
+      await convex.mutation(RESTORE, { id, n });
       onClose();
     } catch (error) {
       setBusy(false);
       const toast = await loadToast();
-      toast.error(failed, { description: error instanceof Error ? error.message.replace(/^.*ConvexError:\s*/s, "") : undefined });
+      toast.error("The round could not be restored", { description: error instanceof Error ? error.message.replace(/^.*ConvexError:\s*/s, "") : undefined });
     }
   };
   return (
@@ -146,23 +142,14 @@ function RoundDialog({ id, pick, rounds, live, waitingRound, onClose }: { id: st
           </p>
         ) : null}
         {nothing ? (
-          <p className="text-sm leading-[22px] text-muted-foreground">No change to the words or who it goes to.</p>
+          <p className="text-sm leading-[22px] text-muted-foreground">No change to the words, who it goes to or its files.</p>
         ) : (
           <div className="text-sm leading-[22px] break-words whitespace-pre-wrap select-text">{changes.body ? <Runs ops={changes.body} /> : after.text.trim()}</div>
         )}
       </ModalBody>
-      {round?.n === waitingRound ? (
+      {restorable && round ? (
         <DialogFooter busy={busy}>
-          <Button variant="secondary" disabled={busy} onClick={() => void run(() => convex.mutation(SETTLE, { id, take: false }), "The rewrite could not be dropped")}>
-            Leave it
-          </Button>
-          <Button disabled={busy} onClick={() => void run(() => convex.mutation(SETTLE, { id, take: true }), "The rewrite could not be taken")}>
-            Take rewrite
-          </Button>
-        </DialogFooter>
-      ) : restorable && round ? (
-        <DialogFooter busy={busy}>
-          <Button variant="secondary" disabled={busy} onClick={() => void run(() => convex.mutation(RESTORE, { id, n: round.n }), "The round could not be restored")}>
+          <Button variant="secondary" disabled={busy} onClick={() => void restore(round.n)}>
             Restore this round
           </Button>
         </DialogFooter>
@@ -173,22 +160,27 @@ function RoundDialog({ id, pick, rounds, live, waitingRound, onClose }: { id: st
 
 const roundIsLive = (round: Round, live: RoundWords): boolean => !Object.values(roundChanges(round, live)).some(Boolean);
 
-/** To and Cc, named only where they changed: who joined and who left. */
-function Fields({ changes }: { changes: { to: PeopleChange | null; cc: PeopleChange | null } }) {
-  const rows = (["to", "cc"] as const).flatMap((field) => {
-    const change = changes[field];
-    return change ? [{ field, change }] : [];
-  });
+const ADD = "rounded-[2px] bg-(--add-bg) box-decoration-clone";
+const DEL = "rounded-[2px] bg-(--del-bg) text-(--soft-foreground) line-through box-decoration-clone";
+
+/** To, Cc, Bcc and Files, named only where they changed: who or what joined, and who or what left. */
+function Fields({ changes }: { changes: RoundChanges }) {
+  const rows = ([
+    ["To", changes.to],
+    ["Cc", changes.cc],
+    ["Bcc", changes.bcc],
+    ["Files", changes.files],
+  ] as const).flatMap(([label, change]) => (change ? [{ label, added: change.added.map(nameOf), removed: change.removed.map(nameOf) }] : []));
   if (!rows.length) return null;
   return (
     <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs leading-5">
-      {rows.map(({ field, change }) => (
-        <div key={field} className="contents">
-          <dt className="text-muted-foreground">{field === "to" ? "To" : "Cc"}</dt>
+      {rows.map(({ label, added, removed }) => (
+        <div key={label} className="contents">
+          <dt className="text-muted-foreground">{label}</dt>
           <dd className="min-w-0">
-            {change.added.length ? <span className="rounded-[2px] bg-(--add-bg) box-decoration-clone">{names(change.added)}</span> : null}
-            {change.added.length && change.removed.length ? " " : null}
-            {change.removed.length ? <span className="rounded-[2px] bg-(--del-bg) text-(--soft-foreground) line-through box-decoration-clone">{names(change.removed)}</span> : null}
+            {added.length ? <span className={ADD}>{added.join(", ")}</span> : null}
+            {added.length && removed.length ? " " : null}
+            {removed.length ? <span className={DEL}>{removed.join(", ")}</span> : null}
           </dd>
         </div>
       ))}
@@ -196,4 +188,5 @@ function Fields({ changes }: { changes: { to: PeopleChange | null; cc: PeopleCha
   );
 }
 
-const names = (people: readonly { name?: string | undefined; address: string }[]): string => people.map((p) => p.name?.trim() || p.address).join(", ");
+/** A person by name, else address; a file by its name. */
+const nameOf = (one: { name?: string | undefined; address?: string }): string => one.name?.trim() || one.address || "";

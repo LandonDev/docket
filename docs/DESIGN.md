@@ -1597,9 +1597,9 @@ thread; nothing answers inside the canvas.
 The kinds, each a hand-made body built from components/ui:
 
 - **Mail.** The kind opens a draft; the mail it answers sits above the
-  composer. A waiting rewrite replaces the composer with a read-only diff
-  of the two, and the stepper in the bar takes or leaves it: the draft
-  never changes until he takes it. Send goes through the Outbox's press.
+  composer. An agent's edit is in the draft at once and lands in the open
+  composer; the bar holds no stepper, since nothing on a draft is taken or
+  left. Send goes through the Outbox's press.
 - **Sheet.** A selected cell or range is the 2px `accent` outline, the one
   place the focus ring marks content; the range fills with `sel-bg`, and
   its row and column headers take `muted`. Another person's cell is their
@@ -2579,12 +2579,16 @@ Around the canvas:
   chat, Open thread. The rounds menu is the app's 28px rows, newest first,
   the writer muted after the round and the time 12px tabular at the end,
   then under a hairline "Compare with the first draft". A round opens in
-  the md dialog: its writer and time as the one-line subtitle, To and Cc
-  only where they changed (12px, who joined washed, who left struck), the
-  subject in 14 semibold when it changed, the words 14/22 with the review
-  tints; the footer is Restore this round, or Leave it and Take rewrite on
-  a rewrite that waits. Beside a chat the draft is this same composer on
-  the same column and centring, a waiting rewrite included; read only
+  the md dialog: its writer and time as the one-line subtitle ("You" for
+  his own words kept before an agent's edit and his restores), To, Cc, Bcc
+  and Files only where they changed (12px, what joined washed, what left
+  struck), the subject in 14 semibold when it changed, the words 14/22 with
+  the review tints; the footer is Restore this round alone, and none when
+  the round is what the draft says. No round is taken or left. An agent's
+  edit landing in the open composer washes the paragraphs it changed with
+  the review's added tint (`--add-bg`) for 1.6 s, then fades over 900 ms;
+  his caret and scroll stay where they were. Beside a chat the draft is
+  this same composer on the same column and centring; read only
   (sent, or its editing view failed) it keeps that 720px column, centred.
   In Drafts an agent's draft row reads "Status mail · first words" on its
   third line, its wait ("3h") where a time would be, and the unread dot
@@ -2639,8 +2643,7 @@ Around the canvas:
   one plain line in medium when an address is not on the thread or there
   is a bcc ("Not on this thread: …. Bcc: …."); the words at 13/20, twelve
   lines then Show all; Put in reply, secondary, which opens the full
-  composer when the card had to tell, and Discard, a ghost trash glyph); a rewrite of his reply (words taken out and put in, the review
-  tints; Take and Leave); rows to act on (a head that says what the rows
+  composer when the card had to tell, and Discard, a ghost trash glyph); rows to act on (a head that says what the rows
   are, "Billing notices", never their count; 36px rows: a tick, the subject
   at 13px, the sender and the date at 12px muted; one press in the foot
   names the verb and the count, "Archive 3"; a row still reading its mail draws a tick,

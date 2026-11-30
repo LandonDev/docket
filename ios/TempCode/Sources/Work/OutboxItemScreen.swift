@@ -342,7 +342,7 @@ struct OutboxItemScreen: View {
 
     /// Where it stands when no note says it. His own press's refusal comes first, then what a press came to
     /// ("Checking…", "Changed"; "May have gone" is the failure note's own words), then on its way, timed, what LifeOS
-    /// says of a send it holds ("Queued in LifeOS for 3m"), sent, discarded, or an agent's rewrite waiting.
+    /// says of a send it holds ("Queued in LifeOS for 3m"), sent or discarded. An agent's edit to a draft is in it already.
     private func stateLine(_ item: OutboxItem, client: EnvironmentClient, now: Date) -> (glyph: String?, text: String, failed: Bool)? {
         if let barLine { return (nil, barLine, true) }
         if let press = client.work.presses.state(host: environmentId, ref: refKey), press != .mayHaveGone, let line = press.line {
@@ -357,7 +357,7 @@ struct OutboxItemScreen: View {
             if let held = OutboxModel.lifeosLine(item, now: now) { return (nil, held, false) }
             return (nil, "\(OutboxModel.pastOf(item.verb, kind: item.kind)) \(item.decidedAt.map { HeldTime.of($0) } ?? "")", false)
         case .discarded: return (nil, "Discarded", false)
-        default: return item.proposed == true ? (nil, "An agent’s rewrite waits in LifeOS.", false) : nil
+        default: return nil
         }
     }
 

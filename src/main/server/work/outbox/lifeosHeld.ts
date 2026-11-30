@@ -54,8 +54,6 @@ export const MailSendPayloadSchema = z.object({
   message: MailMessageSchema,
   /** why LifeOS's last send of it failed */
   error: z.string().optional(),
-  /** an agent's rewrite waits in the draft (`outbox.proposed`): subject, text and who proposed it */
-  proposed: z.looseObject({ subject: z.string().optional(), text: z.string().optional(), by: z.string().optional() }).optional(),
   /** the mail a reply answers, as LifeOS puts it under the body (`compose.get`'s quote, html); read with the item, so the Outbox shows all that goes */
   quote: z.string().optional(),
   /** when LifeOS last saw the row edited, as read with the item: a send names it, so a row edited after it was shown never goes on that press */
@@ -234,7 +232,6 @@ interface OutboxDoc {
   scheduled?: boolean
   sendZone?: string
   origin?: { app?: string; threadId?: string; host?: string; workspaceId?: string; routineRunId?: string }
-  proposed?: { subject?: string; text?: string; by?: string }
 }
 
 export interface LifeosHeldDeps {
@@ -561,7 +558,7 @@ export class LifeosHeldItems implements LifeosHeld {
     // A mail he scheduled stays listed with its time and Cancel until it goes; it waits on nobody, so it is `sending`.
     const scheduled = row.status === 'queued' && row.scheduled === true && typeof row.sendAt === 'number'
     if (row.message?.kind !== 'mail' || (row.status !== 'draft' && row.status !== 'failed' && !scheduled)) return null
-    const payload = MailSendPayloadSchema.safeParse({ id: row._id, status: row.status, message: row.message, ...(row.error ? { error: row.error } : {}), ...(row.proposed ? { proposed: row.proposed } : {}), ...(quote ? { quote } : {}), ...(typeof row.editedAt === 'number' ? { editedAt: row.editedAt } : {}) })
+    const payload = MailSendPayloadSchema.safeParse({ id: row._id, status: row.status, message: row.message, ...(row.error ? { error: row.error } : {}), ...(quote ? { quote } : {}), ...(typeof row.editedAt === 'number' ? { editedAt: row.editedAt } : {}) })
     if (!payload.success) return null
     const words = mailWords(payload.data)
     const session = row.origin?.threadId ? this.deps.session(row.origin.threadId) : null
@@ -589,7 +586,6 @@ export class LifeosHeldItems implements LifeosHeld {
       result: null,
       // The host's own stamp put the run there (catch.ts): a routine's draft fits only that routine's grants.
       routineRunId: row.origin?.routineRunId ?? null,
-      ...(row.proposed ? { proposed: true } : {}),
       updatedAt: Math.round(at)
     }
   }

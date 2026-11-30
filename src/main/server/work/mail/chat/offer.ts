@@ -14,9 +14,8 @@ import type { MailRow } from '..'
  */
 
 export const NOT_YOURS = 'That draft is not one this thread wrote. Offer only a draft you made here with draft_mail.'
-export const NO_REWRITE = 'That draft holds no rewrite of yours. Use update_mail_draft on it first, then offer it.'
 export const OUT_OF_SECTOR = (id: string): string => `Mail thread ${id} is not in this workspace’s sector. Offer only mail of this job.`
-export const ONE_CARD = 'Give exactly one of draft, rewrite, rows, task or event.'
+export const ONE_CARD = 'Give exactly one of draft, rows, task or event. To change a draft, edit it with update_mail_draft: it changes at once in his composer.'
 
 /** The tool's input as the mount needs it, a z.object: each card's key, optional. `MailOfferSchema` then holds it to exactly one. */
 const OfferInput = z.object(
@@ -26,7 +25,6 @@ const OfferInput = z.object(
 /** What the model reads beside the card. */
 const SAID: Record<string, string> = {
   draft: 'He sees your draft as a card beside the mail. Nothing was sent; he puts it in his reply or not.',
-  rewrite: 'He sees your rewrite of his reply as a card. His reply is unchanged until he takes it.',
   rows: 'He sees these rows as a card to press. Nothing was changed.',
   task: 'He sees this task as a card. Nothing was added until he adds it.',
   event: 'He sees this event as a card. Nothing was added until he adds it.'
@@ -35,9 +33,9 @@ const SAID: Record<string, string> = {
 const refuse = (text: string): WorkToolResult => ({ ...workText(text), isError: true })
 
 /** The draft as LifeOS holds it, read as the owner; null when there is none. */
-async function draftOf(ctx: ToolCtx, id: string): Promise<(MailRow & { proposed?: { by?: string } }) | null> {
+async function draftOf(ctx: ToolCtx, id: string): Promise<MailRow | null> {
   try {
-    const got = await ctx.lifeos.owner().query<{ row: MailRow & { proposed?: { by?: string } } } | null>('compose:get', { id })
+    const got = await ctx.lifeos.owner().query<{ row: MailRow } | null>('compose:get', { id })
     return got?.row && got.row.message?.kind === 'mail' ? got.row : null
   } catch {
     return null
@@ -71,9 +69,6 @@ export async function offer(args: unknown, ctx: ToolCtx): Promise<WorkToolResult
   if ('draft' in card) {
     const row = await draftOf(ctx, card.draft.draftId)
     if (!row || row.origin?.app !== 'tempcode' || row.origin.threadId !== root || row.origin.host !== ctx.host) return refuse(NOT_YOURS)
-  } else if ('rewrite' in card) {
-    const row = await draftOf(ctx, card.rewrite.draftId)
-    if (!row || row.status !== 'draft' || row.proposed?.by !== `agent:${ctx.host}:${root}`) return refuse(NO_REWRITE)
   } else {
     const ids = 'rows' in card ? card.rows.threadIds : 'task' in card ? (card.task.threadId ? [card.task.threadId] : []) : card.event.threadId ? [card.event.threadId] : []
     const far = await outside(ctx, ids, sector)
@@ -87,7 +82,7 @@ export async function offer(args: unknown, ctx: ToolCtx): Promise<WorkToolResult
 export const offerTool: WorkTool = {
   name: 'mail_offer',
   description:
-    'Show the owner one card beside the mail, for his press: {draft} a reply you already wrote with draft_mail; {rewrite} your rewrite of his reply, made with update_mail_draft; {rows} mail threads to archive, mark read, flag as needs me or snooze; {task} or {event} to add. It changes nothing itself. Give exactly one.',
+    'Show the owner one card beside the mail, for his press: {draft} a reply you already wrote with draft_mail; {rows} mail threads to archive, mark read, flag as needs me or snooze; {task} or {event} to add. It changes nothing itself. Give exactly one.',
   input: OfferInput,
   readOnly: true,
   run: offer
