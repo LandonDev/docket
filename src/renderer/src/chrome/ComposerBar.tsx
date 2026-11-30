@@ -162,7 +162,8 @@ export const COMPOSER_SURFACE = "border border-border bg-card";
 export function useDraftRow(sessionId: string | undefined, shell = false): boolean {
   return useSyncExternalStore(
     sessionStore.subscribe,
-    () => shell || !sessionId || (sessionStore.get(sessionId)?.blocks.length ?? 0) === 0,
+    // A subagent is never a draft, rows or none: its parent started it with its task.
+    () => shell || !sessionId || (!sessionStore.metaOf(sessionId)?.parentId && (sessionStore.get(sessionId)?.blocks.length ?? 0) === 0),
   );
 }
 

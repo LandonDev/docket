@@ -12,7 +12,7 @@ vi.mock("../lib/platform", () => ({ IS_MAC: true }));
 import { act, cleanup, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 
-const store = vi.hoisted(() => ({ blocks: new Map<string, unknown[]>(), listeners: new Set<() => void>() }));
+const store = vi.hoisted(() => ({ blocks: new Map<string, unknown[]>(), parents: new Map<string, string>(), listeners: new Set<() => void>() }));
 vi.mock("../lib/tcserver/store", () => ({
   sessionStore: {
     subscribe: (l: () => void) => {
@@ -20,6 +20,7 @@ vi.mock("../lib/tcserver/store", () => ({
       return () => store.listeners.delete(l);
     },
     get: (id: string) => (store.blocks.has(id) ? { blocks: store.blocks.get(id) } : undefined),
+    metaOf: (id: string) => (store.parents.has(id) ? { parentId: store.parents.get(id) } : null),
   },
 }));
 
@@ -247,6 +248,13 @@ describe("SendButton", () => {
 });
 
 describe("useDraftRow", () => {
+  it("never reads a subagent as a draft, rows or none", () => {
+    store.blocks.set("kid", []);
+    store.parents.set("kid", "t");
+    const { result } = renderHook(() => useDraftRow("kid"));
+    expect(result.current).toBe(false);
+  });
+
   it("shows the row on a new thread and the shell screen, and drops it after the first message", () => {
     store.blocks.set("t", []);
     const { result, rerender } = renderHook(({ id, shell }) => useDraftRow(id, shell), {
