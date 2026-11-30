@@ -1,5 +1,5 @@
 {
-  "n": 421,
-  "notes": "A running Work thread is told once when its tools changed; a thread's old held guest link request gives way to the link it makes; a Work subagent with a record no longer overflows the stack.",
-  "ts": 1796027514989
+  "n": 422,
+  "notes": "Typing in a sheet cell works again, in the app and on the guest page; links in a mail draft open a popover to open, edit and manage them; a thread attaches a sheet, document or deck in the format that fits it; a Work subagent opens in its thread's chat place with its file beside it.",
+  "ts": 1796033120177
 }
