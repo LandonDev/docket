@@ -196,6 +196,8 @@ export class SheetSync {
   private behind = false;
   private laid = new Map<string, Laid>();
   private readonly listeners = new Set<() => void>();
+  /** who hears each op laid on the grid from elsewhere, by whom (an agent's marks: sheets/agentMarks.ts) */
+  private readonly appliedListeners = new Set<(op: { by: string; mutations: readonly SheetMutationJson[] }) => void>();
   private live = 0;
   private books = 0;
   /** goes up with every open or load begun: only the newest may land (sol S6), whatever the body's mounts meanwhile */
@@ -246,6 +248,11 @@ export class SheetSync {
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
+  };
+  /** Hears each op from elsewhere once it is laid on the grid, with who made it (`SheetOp.by`); never his own, nor a reload. */
+  onApplied = (listener: (op: { by: string; mutations: readonly SheetMutationJson[] }) => void): (() => void) => {
+    this.appliedListeners.add(listener);
+    return () => this.appliedListeners.delete(listener);
   };
   private set(patch: Partial<SheetSyncState>): void {
     // Nothing of his waits or is on its way: the line's clock stops.
@@ -920,7 +927,10 @@ export class SheetSync {
     }
     for (const op of answer.ops) {
       if (op.rev <= this.rev) continue;
-      if (!this.mine.has(op.rev)) this.applyFrom(grid, op.mutations);
+      if (!this.mine.has(op.rev)) {
+        this.applyFrom(grid, op.mutations);
+        for (const listener of this.appliedListeners) listener({ by: op.by, mutations: op.mutations });
+      }
       this.rev = op.rev;
     }
     this.rev = Math.max(this.rev, answer.rev);

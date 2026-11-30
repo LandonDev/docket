@@ -225,6 +225,8 @@ export interface FakeGrid extends SheetGrid {
   edit(mutation: SheetMutationJson): void;
   /** What came in through `apply`, call by call. */
   applied: SheetMutationJson[][];
+  /** every range `handle.reveal` was asked to bring into view */
+  revealed: Array<{ sheet: string; startRow: number; endRow: number; startColumn: number; endColumn: number }>;
   /** every change the format row asked of the grid */
   formats: SheetFormat[];
   /** The person runs a command in the grid (a grid made with `commands: true` says each one, as Univer's does). */
@@ -427,7 +429,7 @@ export function fakeGrid(options: { selection?: string; rows?: number; columns?:
   };
 
   function FakeCanvas(props: SheetCanvasProps) {
-    const { snapshot, marks, was, said, styleKeys, filter, dataChrome, noteControls, readOnly, objects, media, onObjects, onReady, onSelection } = props;
+    const { snapshot, marks, presence, was, said, styleKeys, filter, dataChrome, noteControls, readOnly, objects, media, onObjects, onReady, onSelection } = props;
     grid.noteControls = noteControls;
     grid.findAsked = props.find;
     grid.layoutGiven = props.layout;
@@ -498,7 +500,10 @@ export function fakeGrid(options: { selection?: string; rows?: number; columns?:
           const mutation = { id, params: { unitId: "book", ...params } };
           for (const listener of listeners) listener(mutation);
         }),
-        reveal: (range: { sheet: string; startRow: number; endRow: number; startColumn: number; endColumn: number }) => setSelection(selectionOf(range.sheet, `${ref(range.startRow, range.startColumn)}:${ref(range.endRow, range.endColumn)}`, cells)),
+        reveal: (range: { sheet: string; startRow: number; endRow: number; startColumn: number; endColumn: number }) => {
+          grid.revealed.push(range);
+          setSelection(selectionOf(range.sheet, `${ref(range.startRow, range.startColumn)}:${ref(range.endRow, range.endColumn)}`, cells));
+        },
         snapshot: () => book,
         apply: (mutations: SheetMutationJson[]) => {
           grid.applied.push(mutations);
@@ -530,7 +535,11 @@ export function fakeGrid(options: { selection?: string; rows?: number; columns?:
     const widths = Array.from({ length: options.columns ?? 8 }, (_, c) => sheet?.columnData?.[c]?.w ?? 72);
     const rows = options.rows ?? 22;
     const mine = (marks ?? []).filter((m) => m.range.sheet === sheetId);
-    const markAt = (r: number, c: number) => mine.find((m) => r >= m.range.startRow && r <= m.range.endRow && c >= m.range.startColumn && c <= m.range.endColumn);
+    // A review's mark is drawn over a written one, as the grid's tints are laid (work-kit `drawMarks`).
+    const markAt = (r: number, c: number) => {
+      const here = mine.filter((m) => r >= m.range.startRow && r <= m.range.endRow && c >= m.range.startColumn && c <= m.range.endColumn);
+      return here.find((m) => m.kind !== "recent") ?? here[0];
+    };
     const sel = selection?.range;
     const inSel = (r: number, c: number) => !!sel && r >= sel.startRow && r <= sel.endRow && c >= sel.startColumn && c <= sel.endColumn;
     const current = mine.find((m) => m.kind === "current");
@@ -578,7 +587,7 @@ export function fakeGrid(options: { selection?: string; rows?: number; columns?:
                     const cell = cells.get(at(sheetId, r, c));
                     const mark = markAt(r, c);
                     const number = typeof cell?.v === "number";
-                    const tint = mark ? "bg-(--add-bg)" : many && inSel(r, c) ? "bg-(--sel-bg)" : "";
+                    const tint = mark ? (mark.kind === "recent" ? "bg-(--add-bg-soft)" : "bg-(--add-bg)") : many && inSel(r, c) ? "bg-(--sel-bg)" : "";
                     const weight = cell?.s === "head" || cell?.s === "title" ? "font-medium" : "";
                     const spill = cell?.s === "title" ? "overflow-visible" : "overflow-hidden text-ellipsis";
                     return (
@@ -592,6 +601,18 @@ export function fakeGrid(options: { selection?: string; rows?: number; columns?:
             </tbody>
           </table>
           {current ? <span aria-hidden className="pointer-events-none absolute border-2 border-(--accent)" style={box(current.range)} /> : sel && !current ? <span aria-hidden className="pointer-events-none absolute border-2 border-(--accent)" style={box(sel)} /> : null}
+          {/* Others' and agents' cells: a 2px outline in their hue, their name on its right edge (work-kit `drawMarks`). */}
+          {(presence ?? [])
+            .filter((p) => p.range.sheet === sheetId)
+            .map((p) => (
+              <span key={p.id} data-presence={p.id} data-hue={p.hue} aria-hidden className="pointer-events-none absolute border-2" style={{ ...box(p.range), borderColor: `var(--presence-${p.hue})` }}>
+                {p.name ? (
+                  <span data-presence-name className="absolute top-0 left-full block h-4 max-w-40 truncate rounded-r-sm px-1 text-[11px] leading-4 font-medium" style={{ background: `var(--presence-${p.hue})`, color: `var(--presence-ink-${p.hue})` }}>
+                    {p.name}
+                  </span>
+                ) : null}
+              </span>
+            ))}
         </div>
         <SheetTabsRow names={(book.sheetOrder ?? []).map((id) => book.sheets[id]?.name ?? id)} />
       </div>
@@ -604,6 +625,7 @@ export function fakeGrid(options: { selection?: string; rows?: number; columns?:
     layoutGiven: undefined,
     findOpened: [],
     applied: [],
+    revealed: [],
     formats: [],
     command: (id) => {
       for (const listener of commandListeners) listener(id);

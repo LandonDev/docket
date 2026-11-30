@@ -59,7 +59,11 @@ vi.mock("work-kit/sheet", async (original) => ({
 
 import { CanvasSeat } from "../canvas/CanvasSeat";
 import { contextChipsOf, resetContextChips } from "../canvas/chips";
-import { resetCanvasStore } from "../canvas/store";
+import { resetCanvasStore, setWatch, watchOf } from "../canvas/store";
+import { rejoined } from "../watch/follow";
+import { sessionStore } from "../../lib/tcserver/store";
+import { WRITTEN } from "../../lib/ease";
+import { applyTouch, resetTouches } from "../watch/touches";
 import { CloseRefused, flushedItem, flushItem } from "../canvas/flush";
 import { saveAs } from "./SheetBody";
 
@@ -96,12 +100,16 @@ function kinds(): Record<string, CanvasKindDef> {
   return { ...CANVAS, sheet: { ...CANVAS.sheet, chunk: defineChunk("test-sheet", () => module) } };
 }
 
-function open(view: SheetView, options: { selection?: string; item?: CanvasItem; commands?: boolean; find?: boolean } = {}) {
+function open(view: SheetView, options: { selection?: string; item?: CanvasItem; commands?: boolean; find?: boolean; watching?: string } = {}) {
   sheetHost = fakeSheetHost(view, BOOK);
   grid = fakeGrid(options);
   host.current = fakeHost([options.item ?? ITEM], host as never);
   return render(
-    <CanvasSeat session={{ id: "t1", environmentId: "local" }} kinds={kinds() as never}>
+    <CanvasSeat
+      session={{ id: "t1", environmentId: "local" }}
+      kinds={kinds() as never}
+      watch={options.watching ? { child: { id: options.watching, environmentId: "local", byKey: false, from: null }, column: () => <div data-testid="column" /> } : undefined}
+    >
       <div data-testid="thread" />
     </CanvasSeat>,
   );
@@ -2216,4 +2224,75 @@ describe("old charts on a workbook desktop Excel or Google holds", () => {
       await new Promise((done) => setTimeout(done, EDIT_WAIT + 50));
       expect(edits()).toEqual([]);
     });
+});
+
+// An agent's writes on the grid (docs/agents/work-subagent-file.md "The view"): its cells tinted, then let go; its
+// outline named for its thread; a subagent's view that follows it brings each write into view.
+describe("an agent's writes", () => {
+  afterEach(resetTouches);
+  const AGENT = "agent:local:kid";
+  const agentRow = (status: "running" | "idle" = "running") =>
+    sessionStore.adopt({ id: "kid", parentId: "t1", environmentId: "local", status, archived: false, workspaceId: "w1", projectId: null, scope: "work", title: "Budget agent", working: { things: [{ ref: "r1", kind: "sheet", item: "s1", effect: "write" }] }, createdAt: 0, updatedAt: 0 } as never);
+  let seq = 0;
+  /** The op lands on the grid, and the host's touch of the item by its agent reaches the seat (work/watch/touches.ts). */
+  const landed = async (by: string) => {
+    act(() => sheetHost.land([set(4, 3, 50)], by));
+    await waitFor(() => expect(cell("D5").textContent).toBe("50"));
+    const agent = /^agent:[^:]+:(.+)$/.exec(by)?.[1];
+    if (agent) act(() => applyTouch("local", { push: "work.touch", pane: "t1", by: agent, ref: "r1", item: "s1", effect: "write", seq: ++seq, at: 0 }));
+  };
+
+  it("tints the cells an agent wrote under every review mark, outlines them in its hue named for its thread, and lets the tint go after its hold and fade", async () => {
+    agentRow();
+    open(sheetView({ store: "tcsheet", rev: 3 }));
+    await gridUp();
+    await landed(AGENT);
+    expect(cell("D5").dataset.mark).toBe("recent");
+    const outline = document.querySelector<HTMLElement>("[data-presence='agent:kid']")!;
+    expect(outline.dataset.hue).toBe("1");
+    expect(outline.textContent).toBe("Budget agent");
+    await waitFor(() => expect(cell("D5").dataset.mark).toBeUndefined(), { timeout: WRITTEN.holdMs + WRITTEN.fadeMs + 1500 });
+  }, 10_000);
+
+  it("marks nothing for a person's op or his own edit", async () => {
+    agentRow();
+    open(sheetView({ store: "tcsheet", rev: 3 }));
+    await gridUp();
+    await landed("person:dana");
+    expect(cell("D5").dataset.mark).toBeUndefined();
+    act(() => grid.edit(set(1, 1, 15)));
+    await waitFor(() => expect(edits()).toHaveLength(1), { timeout: EDIT_WAIT * 10 });
+    expect(cell("B2").dataset.mark).toBeUndefined();
+    expect(document.querySelector("[data-presence]")).toBeNull();
+  });
+
+  it("draws no outline for an agent whose row is not working", async () => {
+    agentRow("idle");
+    open(sheetView({ store: "tcsheet", rev: 3 }));
+    await gridUp();
+    await landed(AGENT);
+    expect(cell("D5").dataset.mark).toBe("recent");
+    expect(document.querySelector("[data-presence='agent:kid']")).toBeNull();
+  });
+
+  it("in the following subagent's own view, brings each of its writes into view, leaves the outline unnamed, and brings the last again on a rejoin", async () => {
+    agentRow();
+    open(sheetView({ store: "tcsheet", rev: 3 }), { watching: "kid" });
+    await gridUp();
+    await landed(AGENT);
+    expect(grid.revealed).toEqual([{ sheet: "budget", startRow: 4, endRow: 4, startColumn: 3, endColumn: 3 }]);
+    expect(document.querySelector("[data-presence='agent:kid']")?.textContent).toBe("");
+    act(() => rejoined("t1"));
+    expect(grid.revealed).toHaveLength(2);
+  });
+
+  it("brings nothing into view once he has taken over, nor for another agent", async () => {
+    agentRow();
+    open(sheetView({ store: "tcsheet", rev: 3 }), { watching: "kid" });
+    await gridUp();
+    act(() => setWatch("t1", { ...watchOf("t1")!, following: false }));
+    await landed(AGENT);
+    await landed("agent:local:other");
+    expect(grid.revealed).toEqual([]);
+  });
 });

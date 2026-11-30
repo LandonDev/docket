@@ -40,6 +40,7 @@ import { useWorkCommands } from "../formats/command";
 import { Preview } from "../formats/PreviewFrame";
 import { sheetPreviewSource } from "./preview";
 import { useSheetPresence } from "./presence";
+import { useAgentMarks } from "./agentMarks";
 import { ExcelWaits } from "./excelWaits";
 import { reachHere } from "./fullHere";
 import { useSaveToGoogle } from "./toGoogle";
@@ -132,12 +133,14 @@ export function Body(props: Props) {
   const changes = useMemo(() => sheetChanges(view?.suggestions ?? [], book?.workbook.sheetOrder, view?.changes), [view?.suggestions, view?.changes, book]);
   const current = Math.max(0, Math.min(state.current, changes.changes.length - 1));
   const change = changes.changes[current];
+  // What an agent just wrote and where it is at work, among the people (sheets/agentMarks.ts).
+  const agents = useAgentMarks({ sync, item, env: props.env, handle, people: others.presence });
   const marks = useMemo((): SheetMark[] => {
     const cells = reviewMarks(changes.runs, change?.kind === "cells" ? changes.runs.indexOf(change.run) : -1);
     // A format or a rule waiting marks the cells it is about, as a cell's change marks its own.
     const said = changes.changes.flatMap((c): SheetMark[] => (c.kind === "said" && c.said.range ? [{ id: `said-${c.said.id}`, range: { sheet: c.said.sheet, ...c.said.range }, kind: c === change ? "current" : "pending" }] : []));
-    return [...cells, ...said];
-  }, [changes, change]);
+    return [...agents.marks, ...cells, ...said];
+  }, [changes, change, agents.marks]);
   const locked = !!view && (view.readOnly !== undefined || !!view.missing);
   // A sheet that opens with changes waiting opens on the one the stepper is on, so the formula bar says what it replaces.
   const opening = useRef<SheetHandle | null>(null);
@@ -300,7 +303,7 @@ export function Body(props: Props) {
             // What a note's pop-over offers: what this store keeps, as its host says (`view.notes`); none on a sheet he cannot edit.
             {...(view.notes?.length && !locked && !state.reloading ? { noteControls: view.notes } : {})}
             marks={marks}
-            presence={others.presence}
+            presence={agents.presence}
             was={cellWas}
             said={said}
             // The sheet's charts and pictures, drawn where Excel draws them; each change goes to its store as the tab's list. A

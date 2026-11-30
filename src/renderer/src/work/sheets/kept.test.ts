@@ -277,3 +277,29 @@ describe("a book's pieces", () => {
     expect(sync.state.loading).toBeNull();
   });
 });
+
+// An agent's marks read the ops laid from elsewhere (sheets/agentMarks.ts): each is told once with who made it.
+describe("an op laid from elsewhere", () => {
+  const op = (rev: number, by: string) => ({ rev, by, mutations: [{ id: "sheet.mutation.set-range-values", params: { subUnitId: "a", cellValue: { 1: { 1: { v: rev } } } } }] });
+
+  it("is told with its maker; one at or under the grid's revision, and a reload, are not", async () => {
+    const host = countingHost(BOOK);
+    const sync = new SheetSync(host, decode);
+    const heard: string[] = [];
+    const off = sync.onApplied(({ by }) => void heard.push(by));
+    const release = await mount(sync);
+    host.state.ops.push(op(3, "agent:box:stale"), op(4, "agent:box:kid"));
+    host.state.rev = 4;
+    host.push({ rev: 4 });
+    await settle(() => sync.rev === 4);
+    expect(heard).toEqual(["agent:box:kid"]);
+    host.state.reload = true;
+    host.state.rev = 6;
+    host.push({ rev: 6 });
+    await settle(() => host.calls.filter((c) => c === "since").length >= 2);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(heard).toEqual(["agent:box:kid"]);
+    off();
+    release();
+  });
+});

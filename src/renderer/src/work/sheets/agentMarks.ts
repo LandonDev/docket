@@ -1,0 +1,125 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { SheetHandle, SheetMark, SheetPresence, SheetRange } from "work-kit/sheet";
+import type { CanvasItem } from "@shared/work";
+import type { SheetMutationJson } from "@shared/contract-work-sheets";
+import { WRITTEN } from "../../lib/ease";
+import { sessionStore } from "../../lib/tcserver/store";
+import { useWatchState } from "../canvas/store";
+import { onRejoin } from "../watch/follow";
+import { agentHues, agentsOn, busyOf, useBusyKey } from "../watch/touches";
+import type { SheetSync } from "./sync";
+
+/**
+ * An agent's work, marked on a sheet's grid (docs/DESIGN.md "Presence", docs/agents/work-subagent-file.md "The view"):
+ * the cells of each op an agent made, as the grid laid it from elsewhere (`SheetSync.onApplied`, read by its `by`),
+ * tinted `add-bg-soft` at once (the grid's `recent` mark, under every review mark) and let go when `WRITTEN`'s hold and
+ * fade end; and the agent among the grid's presence, a 2px outline in its hue on the cells it last wrote, named for its
+ * thread (the shown subagent's own outline unnamed: its view's head names it), while it is at work on the item as the
+ * seat's touches say (work/watch/touches.ts: the bar's faces read the same).
+ * A subagent's view that follows it brings each of its writes into view (`handle.reveal`: the tab picked first, a range
+ * already in view left where it is), and the last one again on a rejoin; one owed before the grid is up waits for it,
+ * and his taking over (the view leaves Follow) drops it.
+ */
+
+const SET_RANGE_VALUES = "sheet.mutation.set-range-values";
+
+/** The thread an op's principal names, when an agent made it (`agent:<host>:<session>`, shared/work/ids.ts). */
+export function agentOf(by: string): string | null {
+  return /^agent:[^:]+:(.+)$/.exec(by)?.[1] ?? null;
+}
+
+/** The cells each mutation of an op wrote, one box a mutation; a change with no cells of its own (a style, a rule) has none. */
+export function writtenRanges(mutations: readonly SheetMutationJson[]): SheetRange[] {
+  return mutations.flatMap((m): SheetRange[] => {
+    const p = m.params as { subUnitId?: string; cellValue?: Record<string, Record<string, unknown>> } | undefined;
+    if (m.id !== SET_RANGE_VALUES || !p?.subUnitId || !p.cellValue) return [];
+    const rows = Object.keys(p.cellValue).map(Number);
+    const cols = Object.values(p.cellValue).flatMap((row) => Object.keys(row ?? {}).map(Number));
+    if (!rows.length || !cols.length) return [];
+    return [{ sheet: p.subUnitId, startRow: Math.min(...rows), endRow: Math.max(...rows), startColumn: Math.min(...cols), endColumn: Math.max(...cols) }];
+  });
+}
+
+interface Written {
+  id: string;
+  range: SheetRange;
+  until: number;
+}
+
+export function useAgentMarks({ sync, item, env, handle, people }: { sync: SheetSync; item: CanvasItem; env: string; handle: SheetHandle | null; people: readonly SheetPresence[] }): { marks: SheetMark[]; presence: SheetPresence[] } {
+  const [written, setWritten] = useState<readonly Written[]>([]);
+  const [last, setLast] = useState<ReadonlyMap<string, SheetRange>>(new Map());
+  const busyKey = useBusyKey(env, item.sessionId);
+  const [now, setNow] = useState(() => Date.now());
+  const watch = useWatchState(item.sessionId);
+  const following = watch?.following ? watch.child : null;
+  // A reveal owed to the followed subagent: laid on the grid once it is up, dropped when he takes over.
+  const owed = useRef<SheetRange | null>(null);
+  const reveal = (range: SheetRange | undefined): void => {
+    if (!range) return;
+    owed.current = range;
+    if (handle) {
+      owed.current = null;
+      handle.reveal(range);
+    }
+  };
+  const revealRef = useRef(reveal);
+  useEffect(() => {
+    revealRef.current = reveal;
+  });
+  const followingRef = useRef(following);
+  useEffect(() => {
+    followingRef.current = following;
+    if (!following) owed.current = null;
+  }, [following]);
+  const lastRef = useRef(last);
+  useEffect(() => {
+    lastRef.current = last;
+  }, [last]);
+
+  useEffect(
+    () =>
+      sync.onApplied(({ by, mutations }) => {
+        const agent = agentOf(by);
+        const ranges = agent ? writtenRanges(mutations) : [];
+        if (!agent || !ranges.length) return;
+        const at = Date.now();
+        const until = at + WRITTEN.holdMs + WRITTEN.fadeMs;
+        setWritten((prev) => [...prev.filter((w) => w.until > at), ...ranges.map((range, i) => ({ id: `written-${agent}-${at}-${i}`, range, until }))]);
+        setLast((prev) => new Map(prev).set(agent, ranges.at(-1)!));
+        setNow(at);
+        if (followingRef.current === agent) revealRef.current(ranges.at(-1));
+      }),
+    [sync],
+  );
+  // Following again brings the subagent's last write into view.
+  useEffect(() => onRejoin(item.sessionId, () => followingRef.current && revealRef.current(lastRef.current.get(followingRef.current))), [item.sessionId]);
+  // A grid that comes up after a write it was owed shows it.
+  useEffect(() => {
+    if (handle && owed.current) reveal(owed.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new grid lays what is owed
+  }, [handle]);
+
+  // One timer: the next tint to let go.
+  useEffect(() => {
+    const ends = written.map((w) => w.until).filter((t) => t > now);
+    if (!ends.length) return;
+    const timer = setTimeout(() => setNow(Date.now()), Math.min(...ends) - now);
+    return () => clearTimeout(timer);
+  }, [written, now]);
+
+  const shown = watch?.child ?? null;
+  const marks = useMemo(() => written.filter((w) => w.until > now).map((w): SheetMark => ({ id: w.id, range: w.range, kind: "recent" })), [written, now]);
+  const presence = useMemo(() => {
+    const busy = busyOf(busyKey).get(item.id) ?? [];
+    const agents = busy.flatMap((by) => {
+      const range = last.get(by);
+      return range ? [[by, range] as const] : [];
+    });
+    if (!agents.length) return people as SheetPresence[];
+    const order = [...new Set([...agentsOn(env, item.sessionId, item.id), ...last.keys()])];
+    const hues = agentHues(order, people.map((p) => p.hue));
+    return [...people, ...agents.map(([by, range]): SheetPresence => ({ id: `agent:${by}`, name: by === shown ? "" : sessionStore.metaOf(by)?.title || "Subagent", hue: hues.get(by) ?? 1, range }))];
+  }, [people, last, busyKey, env, item.sessionId, item.id, shown]);
+  return { marks, presence };
+}

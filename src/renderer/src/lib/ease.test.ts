@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { cubicBezier, DUR, EASE_DRAWER, EASE_EXIT, EASE_IN_OUT, EASE_OUT, EASE_SWAP, EASE_SWAP_CSS, MARK, REVEAL, SHIMMER, STAGGER, SPRING_LAYOUT, SPRING_LAYOUT_CSS, springEasing } from "./ease";
+import { cubicBezier, DUR, EASE_DRAWER, EASE_EXIT, EASE_IN_OUT, EASE_OUT, EASE_SWAP, EASE_SWAP_CSS, MARK, REVEAL, SHIMMER, STAGGER, SPRING_LAYOUT, SPRING_LAYOUT_CSS, springEasing, WRITTEN } from "./ease";
 import * as ease from "./ease";
 
 const css = readFileSync(resolve(__dirname, "../index.css"), "utf8");
@@ -16,6 +16,11 @@ describe("the motion tokens", () => {
     expect(token("dur-slow")).toBe(`${DUR.slow * 1000}ms`);
     expect(token("dur-drawer")).toBe(`${DUR.drawer * 1000}ms`);
     expect(token("dur-swap-out")).toBe(`${Math.round(DUR.swapOut * 1000)}ms`);
+  });
+
+  it("hold an agent's written tint and its fade to the CSS tokens", () => {
+    expect(token("dur-written-hold")).toBe(`${WRITTEN.holdMs}ms`);
+    expect(token("dur-written-fade")).toBe(`${WRITTEN.fadeMs}ms`);
   });
 
   it("hold the word morph's curve to --ease-swap", () => {
