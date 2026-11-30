@@ -24,6 +24,8 @@ export interface WatchState {
   followed: string | null;
   /** The ref he chose once he left. */
   picked: string | null;
+  /** The item he picked, and its kind: held while it stays open in the pane, even once its ref leaves the record. */
+  held?: { item: string; kind: CanvasKind } | null;
   /** The conversation is folded away and the file takes the pane. */
   folded: boolean;
 }
@@ -54,15 +56,28 @@ export function watchShown(state: WatchState, things: readonly WorkingThing[], l
 export const settled = (state: WatchState, show: string | null): WatchState => (state.following && show !== state.followed ? { ...state, followed: show } : state);
 
 /** He scrolled, clicked or typed in the file: the view stays where he put it. */
-export const leave = (state: WatchState, shown: string | null): WatchState => (state.following ? { ...state, following: false, picked: shown } : state);
+export const leave = (state: WatchState, shown: string | null, entry?: WatchEntry | null): WatchState =>
+  state.following ? { ...state, following: false, picked: shown, held: heldOf(entry) } : state;
+
+const heldOf = (entry: WatchEntry | null | undefined): WatchState["held"] => (entry?.item ? { item: entry.item.id, kind: entry.kind } : null);
+
+/**
+ * The record's things, with the one he picked kept at the end while its item is still open: a paused view holds its file
+ * when a read gives way to a write elsewhere or the record's eight push its ref out.
+ */
+export function heldThings(state: WatchState | null, things: readonly WorkingThing[], open: (item: string) => boolean): readonly WorkingThing[] {
+  const held = state && !state.following && state.picked ? state.held : null;
+  if (!held || !open(held.item) || things.some((t) => t.ref === state!.picked)) return things;
+  return [...things, { ref: state!.picked!, kind: held.kind, item: held.item, effect: "read" }];
+}
 
 /** Follow, or a press on the tab the subagent is on: the pane goes back to where the subagent is. */
-export const rejoin = (state: WatchState): WatchState => (state.following ? state : { ...state, following: true, picked: null, followed: null });
+export const rejoin = (state: WatchState): WatchState => (state.following ? state : { ...state, following: true, picked: null, held: null, followed: null });
 
 /** A press on a tab: the subagent's own (the newest thing) rejoins, any other leaves Follow on it. */
-export function pick(state: WatchState, ref: string, things: readonly WorkingThing[]): WatchState {
+export function pick(state: WatchState, ref: string, things: readonly WorkingThing[], entry?: WatchEntry | null): WatchState {
   if (ref === things[0]?.ref) return rejoin(state);
-  return { ...state, following: false, picked: ref };
+  return { ...state, following: false, picked: ref, held: heldOf(entry) };
 }
 
 /** The conversation toggle in the view: its own fold, never the thread's. With no file there is nothing to fold. */

@@ -256,6 +256,12 @@ export function CanvasPane({
       // Under the tab row the pane is the shown tab's panel, named by its tab; one item alone has no tabs, and no panel role.
       {...(tabbed ? { role: "tabpanel", id: canvasPanelId(item.id), "aria-labelledby": canvasTabId(item.id) } : {})}
       className="flex min-h-0 min-w-0 flex-1 flex-col bg-background"
+      // His wheel, press or key anywhere in the item is his: in its body, its bar's tools and what they lay in portals
+      // (React's events follow the tree). A subagent's view stops following (CanvasShell `touched`); the tab row and
+      // Follow are the seat's, outside this.
+      onWheelCapture={touch}
+      onPointerDownCapture={touch}
+      onKeyDownCapture={touch}
     >
       {/* History is for an item that has opened: not while the kind's code loads, nor while the kind says it is opening or could not open, nor while the body says it is shut. */}
       {/* While the kind's code loads, the bar holds a bone where its tools will be, so the body does not drop 32px when the code lands; a load that failed holds none. */}
@@ -274,8 +280,7 @@ export function CanvasPane({
       />
       <FailedHost.Provider value={environmentId}>
         {line ? <StateLine line={line} onHistory={history} /> : null}
-        {/* His wheel, press or key in the body is his: a subagent's view stops following (CanvasShell `touched`). */}
-        <div data-canvas-body onWheelCapture={touch} onPointerDownCapture={touch} onKeyDownCapture={touch} className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
+        <div data-canvas-body className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
           {waiting ? <FetchState fetch={waiting} kind={item.kind} name={item.title} onRetry={fetched!.retry} bones={bones ?? undefined} /> : (
             <PaneShell.Provider value={shell}>
               <BarShut.Provider value={setShut}>

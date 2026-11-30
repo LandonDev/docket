@@ -167,3 +167,18 @@ describe("the view's own tab and fold, apart from the thread's", () => {
     expect(canvasOf("t1").folded).toBe(true);
   });
 });
+
+describe("the file he picked", () => {
+  const things = [thing("r-a", "a"), thing("r-b", "b")];
+  it("is held while it stays open, even once its ref leaves the record; following, or once closed, it is not", async () => {
+    const { heldThings } = await import("./watchSeat");
+    const left = pick(show(startWatch("k", false, true), things).state, "r-b", things, { ref: "r-b", kind: "document", item: B });
+    const later = [thing("r-c", "c"), thing("r-a", "a")];
+    const open = (id: string) => id === "b";
+    const kept = heldThings(left, later, open);
+    expect(kept.map((t) => t.ref)).toEqual(["r-c", "r-a", "r-b"]);
+    expect(show(left, [...kept]).show).toBe("r-b");
+    expect(heldThings(left, later, () => false)).toBe(later);
+    expect(heldThings(rejoin(left), later, open)).toBe(later);
+  });
+});

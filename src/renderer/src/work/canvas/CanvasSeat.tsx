@@ -28,7 +28,7 @@ import { reorderItems, selectItem, setFolded, setWatch, showOpened, useCanvas, u
 import { askSeat, elsewhereLine, retryCopy, useHolder, useRefused, useSeatCopy, withCopyLine } from "../watch/elsewhere";
 import { OpenFailed } from "./FetchState";
 import { ItemSkeleton } from "./ItemBones";
-import { fold, leave, pick, rejoin, settled, startWatch, watchEntries, type WatchEntry } from "../watch/watchSeat";
+import { fold, heldThings, leave, pick, rejoin, settled, startWatch, watchEntries, type WatchEntry } from "../watch/watchSeat";
 import { rejoined, useWatchShown } from "../watch/follow";
 import { FollowButton, WatchBack } from "../watch/WatchControls";
 import { hasRecord } from "../watch/record";
@@ -116,11 +116,13 @@ export function CanvasSeat({
   // The subagent's view: its record's things as tabs, followed or as he left them, folded on its own.
   const child = watch?.child ?? null;
   const record = useSessionMetaValue(child?.id ?? null, (meta) => workingKey(meta.working)) ?? "";
-  const things = useMemo(() => workingOf(record), [record]);
+  const stored = useWatchState(sessionId);
+  const listed = useMemo(() => workingOf(record), [record]);
+  // A paused view holds the file he picked while it is open, even once its ref leaves the record (watchSeat.ts).
+  const things = useMemo(() => heldThings(stored?.child === child?.id ? stored : null, listed, (id) => view.items.some((item) => item.id === id)), [stored, child?.id, listed, view.items]);
   // A thing the seat asked a tab for (`Unseated`) is shown by the item it answered, before the record says so.
   const [seated, setSeated] = useState<ReadonlyMap<string, string>>(new Map());
   const entries = useMemo(() => (child ? watchEntries(things.map((t) => (t.item || !seated.has(t.ref) ? t : { ...t, item: seated.get(t.ref)! })), view.items) : []), [child, things, view.items, seated]);
-  const stored = useWatchState(sessionId);
   const narrow = (): boolean => {
     const width = split.rootRef.current?.getBoundingClientRect().width ?? 0;
     return width > 0 && width < NARROW_FOLD;
@@ -139,7 +141,7 @@ export function CanvasSeat({
   // His wheel, press or key in the file leaves Follow; the view stays where he put it (the store's state: what it followed).
   const touched = (): void => {
     const now = watchOf(sessionId);
-    if (now?.following) setWatch(sessionId, leave(now, now.followed));
+    if (now?.following) setWatch(sessionId, leave(now, now.followed, entries.find((e) => e.ref === now.followed)));
   };
   const follow = (next: NonNullable<typeof watching>): void => {
     const was = watchOf(sessionId);
@@ -306,7 +308,7 @@ export function CanvasSeat({
   const onSelect = (id: string): void => {
     if (!watching) return selectItem(sessionId, id);
     const ref = tabOf(id);
-    if (ref) follow(pick(watching, ref, things));
+    if (ref) follow(pick(watching, ref, things, entries.find((e) => e.ref === ref)));
   };
   // Escape on the view's tab row goes Back; inside the file it stays the kind's.
   const tabKeys = (event: KeyboardEvent): void => {

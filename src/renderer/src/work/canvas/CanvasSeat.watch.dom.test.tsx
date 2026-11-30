@@ -277,6 +277,18 @@ describe("Follow", () => {
     expect(screen.queryByRole("button", { name: "Follow" })).toBeNull();
   });
 
+  it("leaves Follow on a press anywhere in the item, its bar's tools and its portals as its body, and keeps his file once its ref leaves the record", async () => {
+    await seat();
+    childRow("kid", [wrote("r2", "notes"), wrote("r1", "grid")]);
+    await show("kid");
+    await screen.findByLabelText("Cell of Run of show");
+    fireEvent.pointerDown(document.querySelector<HTMLElement>("[data-canvas-pane]")!);
+    expect(await screen.findByRole("button", { name: "Follow" })).toBeTruthy();
+    // The record moves on and its eight no longer hold his file: the paused view keeps it while it is open.
+    await act(async () => childRow("kid", [wrote("r1", "grid")]));
+    expect(screen.getByLabelText("Cell of Run of show")).toBeTruthy();
+  });
+
   it("a press on another tab leaves Follow, and one on the tab the subagent is on rejoins", async () => {
     await seat();
     childRow("kid", [wrote("r2", "notes"), wrote("r1", "grid")]);
