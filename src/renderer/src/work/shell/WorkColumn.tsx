@@ -60,12 +60,11 @@ export function WorkColumnHead({ workspace }: { workspace: WorkspaceMeta }) {
     return () => setColumnProjectsReading(workspace.id, false);
   }, [reading, workspace.id]);
   useLayoutEffect(() => {
-    workColumnPort.set({
+    return workColumnPort.claim({
       async openProject(_workspaceId, lifeosProjectId) {
         return (await openLifeosProject(workspace, lifeosProjectId, rows?.find((p) => p.id === lifeosProjectId)?.name)).id;
       },
     });
-    return () => workColumnPort.set(null);
   }, [rows, workspace]);
 
   const { daily, more } = useMemo(() => workColumnViews(), []);

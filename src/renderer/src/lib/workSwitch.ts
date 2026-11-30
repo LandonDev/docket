@@ -218,10 +218,12 @@ export interface WorkColumnPort {
   openProject(workspaceId: string, lifeosProjectId: string): Promise<string>;
 }
 let columnPort: WorkColumnPort | null = null;
+/** The shown column head's; a release clears only its own claim. */
 export const workColumnPort = {
   get: (): WorkColumnPort | null => columnPort,
-  set(next: WorkColumnPort | null): void {
-    columnPort = next;
+  claim(port: WorkColumnPort): () => void {
+    columnPort = port;
+    return () => void (columnPort === port && (columnPort = null));
   },
 };
 

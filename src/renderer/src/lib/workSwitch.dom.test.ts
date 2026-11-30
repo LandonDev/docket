@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ServerPush } from "./tcserver/types";
 import type { Link } from "./connection/link";
-import { openWorkView, setKeptFrames, setLifeosProjects, setWorkOn, workHome, workSwitch } from "./workSwitch";
+import { openWorkView, setKeptFrames, setLifeosProjects, setWorkOn, workColumnPort, workHome, workSwitch } from "./workSwitch";
 import { setWorkHome } from "../work/shell/actions";
 
 /** A host's link: answers `work.get` with `enabled`, and hands its push and open listeners to the test. */
@@ -130,6 +130,19 @@ describe("the Work switch as the window knows it", () => {
     openWorkView({ workspaceId: "w1", view: "mail" });
     expect(heard).toHaveBeenCalledTimes(3);
     off();
+  });
+});
+
+describe("the column's port", () => {
+  it("has one owner: a release clears only its own claim, never the claim of a head shown since", () => {
+    const a = { openProject: async () => "a" };
+    const b = { openProject: async () => "b" };
+    const releaseA = workColumnPort.claim(a);
+    const releaseB = workColumnPort.claim(b);
+    releaseA();
+    expect(workColumnPort.get()).toBe(b);
+    releaseB();
+    expect(workColumnPort.get()).toBeNull();
   });
 });
 

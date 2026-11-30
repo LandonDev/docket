@@ -280,7 +280,9 @@ it was or closed; resize after a window resize while hidden. Mail passes all of 
 work/mail/MailKept.dom.test.tsx but one: a mail being written. Tiptap's `useEditor` (work-kit's mail editor)
 destroys its editor a tick after its effect stops and makes a new one when it starts again, so the node, its undo and
 its caret are lost and its `autofocus` applies again. Mail stays unkept until that editor survives an effect stop.
-The column is not kept.
+The column is not kept either. Its shared port now has one owner, the shown head (`workColumnPort.claim`: a release
+clears only its own claim, so a head hidden as another shows cannot clear the new one), which keeping several heads
+needs first; but no compiled build has run its proof list.
 
 ## The pass's numbers
 
