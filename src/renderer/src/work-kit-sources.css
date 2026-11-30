@@ -256,6 +256,7 @@
 @source "../../../node_modules/work-kit/src/sheet/engine/dedup-rtree.ts";
 @source "../../../node_modules/work-kit/src/sheet/engine/dependency-generator.ts";
 @source "../../../node_modules/work-kit/src/sheet/engine/dependency-manager.ts";
+@source "../../../node_modules/work-kit/src/sheet/engine/filter-dirty.ts";
 @source "../../../node_modules/work-kit/src/sheet/engine/plugin.ts";
 @source "../../../node_modules/work-kit/src/sheet/find/FindBar.tsx";
 @source "../../../node_modules/work-kit/src/sheet/find/access.ts";
@@ -374,6 +375,7 @@
 @source "../../../node_modules/work-kit/src/ui/scroll-area.tsx";
 @source "../../../node_modules/work-kit/src/ui/select.tsx";
 @source "../../../node_modules/work-kit/src/ui/separator.tsx";
+@source "../../../node_modules/work-kit/src/ui/sheet.tsx";
 @source "../../../node_modules/work-kit/src/ui/skeleton.tsx";
 @source "../../../node_modules/work-kit/src/ui/spinner.tsx";
 @source "../../../node_modules/work-kit/src/ui/switch.tsx";

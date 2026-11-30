@@ -125,6 +125,16 @@ describe("the hosted sheet", () => {
     expect(readFileSync(join(__dirname, "guest.css"), "utf8")).toContain('@source "../../renderer/src/work/sheets/bones.tsx";');
   });
 
+  it("sends no filter change the grid makes: a guest's filter is their own, and the sheet's is moved by the service", async () => {
+    await up();
+    await act(async () => grid.emit!({ id: "sheet.mutation.set-filter-range", params: { unitId: "u1", subUnitId: "s1", range: { startRow: 0, endRow: 9, startColumn: 0, endColumn: 3 } } }));
+    await act(async () => grid.emit!({ id: "sheet.mutation.set-filter-criteria", params: { unitId: "u1", subUnitId: "s1", col: 1, criteria: null } }));
+    await pass(200);
+    expect(FakeSocket.last!.frames("ops")).toEqual([]);
+    await edit(2);
+    expect(FakeSocket.last!.frames("ops")[0]).toMatchObject({ mutations: [cell(2)] });
+  });
+
   it("says Edit not saved with the reason when the service refuses an edit, takes the sheet as it stands, and keeps the line until an edit is taken", async () => {
     await up();
     expect(screen.queryByRole("alert")).toBeNull();
@@ -184,8 +194,8 @@ describe("the hosted sheet", () => {
       expect(row.dataset.controls).toBe("undo style font size bold italic underline colour fill align vertical wrap merge borders number");
       for (const data of ["sort", "filter", "validation", "conditional", "names"]) expect(row.dataset.controls!.split(" ")).not.toContain(data);
       expect(row.dataset).toMatchObject({ keys: "true", sheet: "true" });
-      // a guest changes no filter, so the grid offers none of its buttons or menus
-      expect(container.querySelector<HTMLElement>("[data-grid]")!.dataset.filter).toBe("false");
+      // a guest filters for themself alone (Filter for me), never the sheet's own filter
+      expect(container.querySelector<HTMLElement>("[data-grid]")!.dataset.filter).toBe("mine");
       // the sheet's own freeze, cut to a phone's width, and none of its controls
       expect(container.querySelector<HTMLElement>("[data-grid]")!.dataset.fitFrozen).toBe("true");
       // a list's drop-down and a refused value are drawn in the kit's own chrome

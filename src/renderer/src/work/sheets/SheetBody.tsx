@@ -22,6 +22,7 @@ import { IS_MAC } from "../../lib/platform";
 import { sayError } from "../canvas/frame";
 import { Export, Share } from "../icons";
 import type { CanvasBodyProps, CanvasShell, MoreEntry, ReviewAdapter } from "../canvas/kind";
+import { keepMineFilter, type MineFilters } from "./mineFilter";
 import { univerGrid, type SheetGrid } from "./grid";
 import { linkSheetHost, type SheetHost } from "./host";
 import { ImportLine } from "./ImportLine";
@@ -86,6 +87,9 @@ export function Body(props: Props) {
   // Each try at the grid's own code: Retry after a failed load fetches it again.
   const [tries, setTries] = useState(0);
   const [handle, setHandle] = useState<SheetHandle | null>(null);
+  // His own filter (Filter for me), kept for this canvas while it is open and laid again on a grid made afresh.
+  const mine = useRef<MineFilters>(new Map());
+  useEffect(() => (handle ? keepMineFilter(handle, mine.current) : undefined), [handle]);
   const [selection, setSelection] = useState<GridSelection | null>(null);
   const pointer = useRef<{ x: number; y: number } | null>(null);
   const frame = useRef<HTMLDivElement>(null);
@@ -298,7 +302,8 @@ export function Body(props: Props) {
             readOnly={locked || state.reloading || !!state.offer}
             styleKeys={controls.length > 0}
             // The filter's header buttons and menu only where the host keeps a filter (a workbook Excel or Google holds keeps none).
-            filter={controls.includes("filter")}
+            // The sheet's filter where its store keeps one and he may change it; anywhere else he may still filter for himself (Filter for me).
+            filter={controls.includes("filter") ? true : "mine"}
             // The sort dialog, the filter's menu, a list's drop-down and a validation's refusal are work-kit's own, not Univer's.
             dataChrome
             // A sheet's page set-up is kept by the grid only where the host keeps it (read once, as the grid is made).

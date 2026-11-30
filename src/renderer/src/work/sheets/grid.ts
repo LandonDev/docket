@@ -100,9 +100,10 @@ export const univerGrid: SheetGrid = {
     },
     onCommand: (listener) => handle.onCommand(listener),
     style: (id) => (handle.api.getActiveWorkbook()?.getWorkbook().getStyles().get(id) as Record<string, unknown> | null | undefined) ?? null,
-    // A list as it stands: what an opened Excel file is sent after a rule changes (sync.ts `forPackage`).
+    // A list as it stands: what an opened Excel file is sent after a rule changes (sync.ts `forPackage`). The filter is the
+    // sheet's own, never the one he shows for himself (Filter for me).
     rules: (kind, sheet) =>
-      kind === "conditional" ? handle.rules.conditional.list(sheet) : kind === "validation" ? handle.rules.validation.list(sheet) : kind === "names" ? handle.rules.names.list() : kind === "tables" ? handle.tables.models(sheet) : kind === "pages" ? handle.pages.get(sheet) : handle.rules.filter.get(sheet),
+      kind === "conditional" ? handle.rules.conditional.list(sheet) : kind === "validation" ? handle.rules.validation.list(sheet) : kind === "names" ? handle.rules.names.list() : kind === "tables" ? handle.tables.models(sheet) : kind === "pages" ? handle.pages.get(sheet) : handle.rules.filter.stored(sheet),
     objects: {
       list: () => handle.objects.list(),
       sheetId: (name) => handle.store.get().sheets.find((s) => s.name === name)?.id,

@@ -2,8 +2,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { readObjectsResource, SheetCanvas, SheetToolbar, type SheetHandle, type SheetPresence } from "work-kit/sheet";
 import type { SessionEvent } from "work-kit/sheet/collab";
 import { cutFix, guestCells, typedCells } from "@shared/work/sheetGuest";
-import { GUEST_ROW, isObjectList, type RulesSetParams } from "@shared/work/sheets";
+import { GUEST_ROW, isObjectList, RULE_MUTATIONS, type RulesSetParams } from "@shared/work/sheets";
 import { listChanges, listMedia, snapshotMedia } from "@renderer/work/sheets/objects";
+import { keepMineFilter, type MineFilters } from "@renderer/work/sheets/mineFilter";
 import { FormatRowBone, SheetBones } from "@renderer/work/sheets/bones";
 import { StatusMark } from "@renderer/components/ui/status";
 import type { Frame } from "./frame";
@@ -127,6 +128,9 @@ export function SheetPage({
   const [onDevice, setOnDevice] = useState(false);
   const [people, setPeople] = useState<SheetPerson[]>([]);
   const handle = useRef<SheetHandle | null>(null);
+  // The guest's own filter (Filter for me), laid again when the grid is made again from the sheet.
+  const mine = useRef<MineFilters>(new Map());
+  const keptMine = useRef<(() => void) | null>(null);
   // The bytes of the pictures made on the owner's grid: the snapshot's, and those that came in an op since.
   const media = useRef(new Map<string, { bytes: Uint8Array; type: string }>());
   // The grid as the row acts on it: state, so the row draws once the grid is up.
@@ -273,8 +277,8 @@ export function SheetPage({
         snapshot={book.snapshot as never}
         // Editable while the line is down: the edits wait and go when the sheet is back. Read only while the grid is put right from the sheet, and while no more edits can wait.
         readOnly={!edits || status.syncing || status.full}
-        // A guest changes no filter: the service takes none from one, so the grid offers none.
-        filter={false}
+        // A guest filters for themself alone (Filter for me): the sheet's own filter is the owner's, and the service takes none from a guest.
+        filter="mine"
         // The sheet's frozen rows and columns, as stored, cut on a phone so half the width still scrolls; a guest changes no freeze.
         fitFrozen
         // The sheet's charts and pictures, to see: the row offers a guest none of their controls, so he changes none.
@@ -291,6 +295,8 @@ export function SheetPage({
         onReady={(h) => {
           handle.current = h;
           setGrid(h);
+          keptMine.current?.();
+          keptMine.current = h ? keepMineFilter(h, mine.current) : null;
           told.current.onSheetOf?.(h ? () => h.api.getActiveWorkbook()?.getActiveSheet()?.getSheetId() ?? null : null);
           if (!h) return;
           if (edits)
@@ -298,6 +304,8 @@ export function SheetPage({
               // The sheet's own mutations only: the grid's cell editor runs a document of its own, and its steps are not the sheet's.
               const m = made as unknown as Mutation;
               if (!m.id.startsWith("sheet.mutation.") || (m.params as { unitId?: unknown })?.unitId !== at.current.unit) return;
+              // A filter change the grid makes on its own (rows inserted under the sheet's filter) is the service's to make: it moves the filter itself.
+              if (RULE_MUTATIONS[m.id] === "filter") return;
               const workbook = h.api.getActiveWorkbook();
               // A fill's cells after the first carry a shared formula's id and no text: each is sent with its own formula, read from the grid.
               const formula = (sheet: string, row: number, col: number): string | null => workbook?.getSheetBySheetId(sheet)?.getRange(row, col).getFormula() || null;

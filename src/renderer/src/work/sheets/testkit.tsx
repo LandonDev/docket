@@ -248,7 +248,7 @@ export interface FakeGrid extends SheetGrid {
   /** whether the canvas was told the grid's own style keys act (`styleKeys`) */
   styleKeys: boolean | undefined;
   /** whether the canvas was told to offer the filter's buttons and menu (`filter`) */
-  filter: boolean | undefined;
+  filter: boolean | "mine" | undefined;
   /** whether the canvas was told to draw work-kit's own Data chrome (`dataChrome`) */
   dataChrome: boolean | undefined;
   /** what the canvas was last told a note's pop-over offers (`noteControls`) */
@@ -304,6 +304,8 @@ function rulesOver(held: FakeRules, active: () => string, emit: (id: string, par
     for (const listener of listeners) listener(kind);
   };
   let n = 0;
+  // By sheet, the sheet's own filter kept aside while Filter for me is on.
+  const mine = new Map<string, FakeRules["filter"][string] | null>();
   return {
     conditional: {
       list: (sheet = active()) => held.conditional[sheet] ?? [],
@@ -366,7 +368,37 @@ function rulesOver(held: FakeRules, active: () => string, emit: (id: string, par
     },
     filter: {
       get: (sheet = active()) => held.filter[sheet] ?? null,
+      // Filter for me as the kit keeps it: the sheet's own aside, his own shown, nothing sent.
+      stored: (sheet = active()) => (mine.has(sheet) ? (mine.get(sheet) ?? null) : (held.filter[sheet] ?? null)),
+      counts: () => null,
+      mine: {
+        on: (sheet = active()) => mine.has(sheet),
+        start(sheet = active(), view?: FakeRules["filter"][string] | null) {
+          if (mine.has(sheet)) return false;
+          mine.set(sheet, held.filter[sheet] ?? null);
+          if (view) held.filter[sheet] = view;
+          else if (view === null) delete held.filter[sheet];
+          told("filter");
+          return true;
+        },
+        stop(sheet = active()) {
+          if (!mine.has(sheet)) return false;
+          const stored = mine.get(sheet);
+          mine.delete(sheet);
+          if (stored) held.filter[sheet] = stored;
+          else delete held.filter[sheet];
+          told("filter");
+          return true;
+        },
+        keep: () => false,
+      },
       set(range?: unknown, sheet = active()) {
+        if (mine.has(sheet)) {
+          if (range === null) delete held.filter[sheet];
+          else held.filter[sheet] = { ref: (range ?? { startRow: 0, endRow: 4, startColumn: 0, endColumn: 4 }) as never };
+          told("filter");
+          return true;
+        }
         if (range === null) {
           delete held.filter[sheet];
           emit("sheet.mutation.remove-filter", { subUnitId: sheet });

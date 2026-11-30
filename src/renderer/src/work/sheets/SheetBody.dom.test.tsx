@@ -1848,7 +1848,7 @@ describe("the sheet's rules", () => {
     expect(side()).toBeNull();
   });
 
-  it("tells the grid to offer the filter's own buttons and menu only where the host keeps a filter", async () => {
+  it("tells the grid to offer the sheet's filter only where the host keeps one, and Filter for me alone anywhere else", async () => {
     const first = open(sheetView({ store: "tcsheet", name: "Budget", row: DATA }), { selection: "B2" });
     await gridUp();
     expect(grid.filter).toBe(true);
@@ -1858,10 +1858,18 @@ describe("the sheet's rules", () => {
     cleanup();
     resetCanvasStore();
     resetSheetSyncs();
-    // a workbook Excel or Google holds lists no control: no filter menu to change what its host would drop
-    open(sheetView({ store: "package" }), { selection: "B2" });
+    // a workbook Excel or Google holds lists no control: nothing of the sheet's filter to change, but he may filter for himself
+    const second = open(sheetView({ store: "package" }), { selection: "B2" });
     await gridUp();
-    expect(grid.filter).toBe(false);
+    expect(grid.filter).toBe("mine");
+    second.unmount();
+    cleanup();
+    resetCanvasStore();
+    resetSheetSyncs();
+    // a sheet he only reads: the same
+    open(sheetView({ store: "tcsheet", name: "Budget", row: DATA, readOnly: "This sheet is read only" }), { selection: "B2" });
+    await gridUp();
+    expect(grid.filter).toBe("mine");
   });
 
   it("lists only the rules a store keeps, and offers no Data menu where it keeps none", async () => {
