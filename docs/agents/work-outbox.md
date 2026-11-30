@@ -294,7 +294,13 @@ trusted only while it is both marked and pointed at LifeOS's MCP address
 Every thread's call to it gets the host's own `origin` (`{app, threadId,
 host, workspaceId?, routineRunId?}`, the thread at the top of the tree) on
 the draft tools and on any tool whose input lists `origin`; an `origin` the
-model supplied never survives.
+model supplied never survives. It takes the shape the tool lists: the Work
+service tools (`add_doc`, `add_comment`, `update_project`, the sheet writes)
+list `{thread_id, host, workspace_id?, routine_run_id?}`, so a tool whose
+`origin` names `thread_id` gets that (catch.ts `snakeOrigin`). Before 1.0.414
+every one of them refused its thread with -32602 "expected string, received
+undefined at origin.thread_id", whatever the model passed. A model never
+needs to give `origin` itself.
 
 ## LifeOS-held mail and calendar acts
 

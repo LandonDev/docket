@@ -113,6 +113,17 @@ interface Judged {
   refusal?: string
 }
 
+/** A JSON schema's properties, or none. */
+const propsOf = (schema: unknown): Record<string, unknown> => ((schema as { properties?: Record<string, unknown> } | undefined)?.properties ?? {})
+
+/** The origin as LifeOS's Work service tools list it (add_doc, add_comment, update_project): snake case, no `app`. */
+const snakeOrigin = (o: LifeosOrigin): Record<string, string> => ({
+  thread_id: o.threadId,
+  host: o.host,
+  ...(o.workspaceId ? { workspace_id: o.workspaceId } : {}),
+  ...(o.routineRunId ? { routine_run_id: o.routineRunId } : {})
+})
+
 export function makeAddonGate(deps: CatchDeps): AddonGate {
   /** Whether the call is a Work thread's: by the caller's own word, by its row, or by any thread above it. */
   const workCaller = (call: Pick<GatedCall, 'sessionId' | 'work'>): boolean => {
@@ -167,10 +178,12 @@ export function makeAddonGate(deps: CatchDeps): AddonGate {
   /** A LifeOS call's arguments with the host's own origin in them. A value the model supplied never survives. */
   const stamped = (call: GatedCall): Record<string, unknown> => {
     const listed = deps.addons.tools(call.row.id)?.tools.find((t) => t.name === call.tool)
-    const takes = (LIFEOS_ORIGIN_TOOLS as readonly string[]).includes(call.tool) || 'origin' in ((listed?.inputSchema as { properties?: Record<string, unknown> } | undefined)?.properties ?? {})
+    const shape = propsOf(propsOf(listed?.inputSchema).origin)
+    const takes = (LIFEOS_ORIGIN_TOOLS as readonly string[]).includes(call.tool) || 'origin' in propsOf(listed?.inputSchema)
     const { origin: _theirs, ...rest } = call.args
     const origin = takes && call.sessionId ? deps.originOf(call.sessionId) : null
-    return origin ? { ...rest, origin } : rest
+    if (!origin) return rest
+    return { ...rest, origin: 'thread_id' in shape ? snakeOrigin(origin) : origin }
   }
 
   const held = async (call: GatedCall, why: HeldWhy): Promise<GateAnswer> => {

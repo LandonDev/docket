@@ -81,3 +81,42 @@ describe("a pillar's say on one thread's call", () => {
     expect(asked).toEqual([])
   })
 })
+
+/**
+ * LifeOS lists two shapes of `origin`: the drafts' `{app, threadId, host}` and the Work service tools' `{thread_id, host}`
+ * (add_doc, add_comment, update_project). The host stamps each in the shape the tool lists, so neither refuses its own
+ * thread's call (on 1.0.413 every snake-case tool answered -32602 "expected string ... at origin.thread_id").
+ */
+describe("the host's origin on a LifeOS tool", () => {
+  const url = 'https://lifeos.test/mcp'
+  const lifeos = { id: 'lifeos', name: 'LifeOS', enabled: true, workspaceId: null, spec: { transport: 'http', url, auth: 'fields', headers: ['Authorization'] } } as unknown as AddonRow
+  const snake = { type: 'object', properties: { thread_id: { type: 'string' }, host: { type: 'string' }, workspace_id: { type: 'string' }, routine_run_id: { type: 'string' } }, required: ['thread_id', 'host'] }
+  const camel = { type: 'object', properties: { app: { const: 'tempcode' }, threadId: { type: 'string' }, host: { type: 'string' } }, required: ['app', 'threadId', 'host'] }
+  const tools: AddonTool[] = [
+    { name: 'add_doc', exposed: 'add_doc', description: '', inputSchema: { type: 'object', properties: { title: { type: 'string' }, origin: snake } } },
+    { name: 'draft_mail', exposed: 'draft_mail', description: '', inputSchema: { type: 'object', properties: { origin: camel } } }
+  ]
+  const gate = makeAddonGate({
+    addons: { workMarks: () => ({ role: 'lifeos' }), tools: () => ({ tools }), toolHints: () => ({}) } as unknown as RuleAddons,
+    sessions: { get: () => null },
+    mcpUrl: () => url,
+    isWorkScope: () => true,
+    originOf: (threadId: string) => ({ app: 'tempcode', threadId, host: 'env_box', workspaceId: 'ws1', routineRunId: 'run-1' }),
+    modules: () => [],
+    ctx: {} as WorkCtx,
+    log: () => {}
+  } as unknown as CatchDeps)
+
+  it('is snake case where the tool lists thread_id, whatever the model passed', async () => {
+    const forged = { thread_id: 'someone-else', host: 'env_x' }
+    expect(await gate.decide({ row: lifeos, tool: 'add_doc', args: { title: 'Notes', origin: forged }, sessionId: 't1', work: true })).toEqual({
+      run: true,
+      args: { title: 'Notes', origin: { thread_id: 't1', host: 'env_box', workspace_id: 'ws1', routine_run_id: 'run-1' } }
+    })
+    expect((await gate.decide({ row: lifeos, tool: 'add_doc', args: { title: 'Notes' }, sessionId: 't1', work: true })).args?.origin).toMatchObject({ thread_id: 't1' })
+  })
+
+  it("is the drafts' shape where the tool lists threadId", async () => {
+    expect((await gate.decide({ row: lifeos, tool: 'draft_mail', args: {}, sessionId: 't1', work: true })).args?.origin).toEqual({ app: 'tempcode', threadId: 't1', host: 'env_box', workspaceId: 'ws1', routineRunId: 'run-1' })
+  })
+})
