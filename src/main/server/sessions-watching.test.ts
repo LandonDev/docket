@@ -463,3 +463,21 @@ it('a retry that queues after a failure counts from its queueing, not from the f
   expect(registry.get(id)).toMatchObject({ status: 'running', busySince: queuedAt })
   expect(sends.get(id)?.at(-1)).toBe('try again')
 })
+
+it("a thread's next message carries Work's word that its tools changed, once, ahead of the message", async () => {
+  const id = await live()
+  emit(id, { type: 'status', status: 'idle' })
+  let told = 0
+  registry.setToolNotice((sid) => (sid === id && told++ === 0 ? '<tools-changed>\nchanged: guest_link\n</tools-changed>' : null))
+  try {
+    await registry.send(id, 'make the link')
+    await settle()
+    await registry.send(id, 'again')
+    await settle()
+    const [, first, second] = sends.get(id)!
+    expect(first).toBe('<tools-changed>\nchanged: guest_link\n</tools-changed>\n\nmake the link')
+    expect(second).toBe('again')
+  } finally {
+    registry.setToolNotice(null)
+  }
+})

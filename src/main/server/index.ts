@@ -2510,6 +2510,11 @@ export async function startServer(
   })
   bootMark('work-started')
   setAppWork({ tools: work.tools })
+  // A thread whose Work tools changed since its last turn is told so at its next turn's start (work/toolNotice.ts).
+  registry.setToolNotice((id) => {
+    const session = registry.get(id)
+    return session ? work.tools.noticeFor(session, registry.hasCompletedTurn(id)) : null
+  })
   void runDoctor() // warm the cache so the new-session modal opens ready
   // the probed harnesses ask their CLIs for models; the linked hosts hear the rows
   void probeCatalogs().then(() => rulesSync.catalogChanged())
@@ -4925,6 +4930,7 @@ export async function startServer(
       addonGrants.close()
       setAppAddons(null)
       setAppWork(null)
+      registry.setToolNotice(null)
       work.close()
       stopScopeFlips()
       addonExposure.dispose()

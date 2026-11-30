@@ -66,6 +66,9 @@ export const guestLinkKind: ActKindDef<GuestLinkAct, never> = {
 
 const fail = (text: string): WorkToolResult => ({ ...workText(text), isError: true })
 
+/** A LifeOS id this job cannot share: said with what to give instead (a canvas item's id is not a LifeOS id). */
+const NO_SUCH = "LifeOS has no document, sheet or project of this job with that id. Give the item's id as `item` (from sheet_create, doc_create or canvas_open), or the LifeOS id from its source."
+
 /** What a thread is told to do with a chip: the one way a link it made reaches anyone. */
 export const CHIP_USE =
   'Put the chip, exactly as written, wherever the link should go: your reply to him, a mail draft, a chat reply draft or a document. He sees it as the link, and its address goes in only when he sends. You never see the address: never ask him for it, and never say there is no link.'
@@ -88,9 +91,10 @@ export const guestsTools: WorkTool[] = [
   {
     name: 'guest_link',
     description:
-      "Makes a guest link, live at once: one named person outside may open one LifeOS document or sheet, or one Docket document or sheet kept as a file (.tcdoc, .tcsheet), on a web page with no sign-in, to view, comment or edit, or one LifeOS project to view (its tasks, and its documents and sheets read-only), until the day it ends. You get the link's chip, `[[guest:<id>]]`, never its address: put the chip wherever the link should go (your reply, a mail draft, a chat reply draft); he sees the link and its address goes in when he sends. Use it whenever he asks to share or send one of his documents or sheets, or to show someone a project. Widening what a link can do, or a later end, is a new link.",
+      "Creates the link now. No Outbox item, no Create press. One named person outside may open one LifeOS document or sheet, or one Docket document or sheet kept as a file (.tcdoc, .tcsheet), on a web page with no sign-in, to view, comment or edit, or one LifeOS project to view (its tasks, and its documents and sheets read-only), until the day it ends. You get the link's chip, `[[guest:<id>]]`, never its address: put the chip wherever the link should go (your reply, a mail draft, a chat reply draft); he sees the link and its address goes in when he sends. Use it whenever he asks to share or send one of his documents or sheets, or to show someone a project. Widening what a link can do, or a later end, is a new link.",
     input: z.object({
-      docId: z.string().optional().describe('A LifeOS document id (from the doc tools). Give one of docId, sheetId, projectId and path.'),
+      item: z.string().optional().describe("A document's or sheet's item id in this thread's canvas (from sheet_create, doc_create or canvas_open). Give one of item, docId, sheetId, projectId and path."),
+      docId: z.string().optional().describe('A LifeOS document id (a canvas source\'s id, or from the doc tools).'),
       sheetId: z.string().optional().describe('A LifeOS sheet id.'),
       projectId: z.string().optional().describe('A LifeOS project id (from list_projects or get_project).'),
       path: z.string().optional().describe("The absolute path of a .tcdoc or .tcsheet in your workspace (a file's link can view or edit)."),
@@ -105,9 +109,19 @@ export const guestsTools: WorkTool[] = [
     }),
     readOnly: false,
     run: async (args, ctx) => {
-      const a = args as { docId?: string; sheetId?: string; projectId?: string; path?: string; name: string; role: GuestLinkAct['role']; days: number; downloads?: GuestDownload[] }
+      const a = args as { item?: string; docId?: string; sheetId?: string; projectId?: string; path?: string; name: string; role: GuestLinkAct['role']; days: number; downloads?: GuestDownload[] }
+      if (a.item) {
+        // A canvas item of this thread's own pane, taken as the source it shows.
+        const it = ctx.canvas.get(a.item)
+        if (!it || it.sessionId !== ctx.canvas.paneOf(ctx.sessionId)) return fail("This thread's canvas has no such item.")
+        const src = it.source
+        if (src.at === 'lifeos' && src.table === 'docs') a.docId = src.id
+        else if (src.at === 'lifeos' && src.table === 'sheets') a.sheetId = src.id
+        else if (src.at === 'file' && /\.tc(doc|sheet)$/i.test(src.path)) a.path = src.path
+        else return fail('A guest link takes a LifeOS document or sheet, or a .tcdoc or .tcsheet: that item is none of these.')
+      }
       const named = ([['docs', a.docId], ['sheets', a.sheetId], ['projects', a.projectId], ['file', a.path]] as const).filter(([, id]) => !!id)
-      if (named.length !== 1) return fail('Give a docId, a sheetId, a projectId or a path, one of the four.')
+      if (named.length !== 1) return fail('Give one of item, docId, sheetId, projectId and path.')
       try {
         const rt = guestRuntime(ctx)
         const by = { kind: 'model', caps: [], sessionId: ctx.sessionId } as Caller
@@ -120,11 +134,11 @@ export const guestsTools: WorkTool[] = [
           title = basename(a.path).replace(/\.tc(doc|sheet)$/i, '') || 'Untitled'
         } else {
           const [table, id] = named[0] as [LifeosGuestSource['table'], string]
-          if (!/^[A-Za-z0-9]{1,64}$/.test(id)) return fail('LifeOS has no such item.')
+          if (!/^[A-Za-z0-9]{1,64}$/.test(id)) return fail(NO_SUCH)
           source = { at: 'lifeos', table, id }
           const row = await rt.itemRow(source)
           // An item of another sector is not this thread's to share, whatever id it was handed.
-          if (ctx.scope.sector && row.sector !== ctx.scope.sector) return fail('LifeOS has no such item.')
+          if (ctx.scope.sector && row.sector !== ctx.scope.sector) return fail(NO_SUCH)
           title = row.title
         }
         const table = guestTableOf(source) ?? ''

@@ -76,6 +76,21 @@ describe("a thread's guest link", () => {
     expect(rig.cards).toEqual([])
   })
 
+  it("takes a canvas item of its own pane as the thing it shares, and says what to give for an id LifeOS lacks", async () => {
+    setAddressKey(memoryAddressKey())
+    // The canvas pillar is not mounted in this rig: its one read, an item of this thread's own pane.
+    const item = { id: 'item-run-of-show', sessionId: rig.work.ctx.canvas.paneOf('t-work'), source: { at: 'lifeos', table: 'docs', id: DOC } }
+    vi.spyOn(rig.work.ctx.canvas, 'get').mockImplementation((id: string) => (id === item.id ? (item as never) : null))
+    const made = await rig.work.tools.call({ id: 't-work', scope: 'work' }, 'guest_link', { item: item.id, name: 'Dana Lee', role: 'view', days: 7 }, new AbortController().signal)
+    expect(made.isError, text(made)).toBeFalsy()
+    expect(guestRuntime(rig.work.ctx).store.get(chipIds(text(made))[0]!)!.source).toEqual({ at: 'lifeos', table: 'docs', id: DOC })
+    // A canvas item id given as a LifeOS id says what to give instead.
+    const wrong = await rig.work.tools.call({ id: 't-work', scope: 'work' }, 'guest_link', { sheetId: item.id, name: 'Dana Lee' }, new AbortController().signal)
+    expect(wrong.isError).toBe(true)
+    expect(text(wrong)).toContain('Give the item\'s id as `item`')
+    expect(text(await rig.work.tools.call({ id: 't-work', scope: 'work' }, 'guest_link', { item: 'no-such-item', name: 'X' }, new AbortController().signal))).toBe("This thread's canvas has no such item.")
+  })
+
   it("lists the job's links with their chips and no address, and revokes only its own", async () => {
     setAddressKey(memoryAddressKey())
     const made = text(await rig.work.tools.call({ id: 't-work', scope: 'work' }, 'guest_link', { docId: DOC, name: 'Dana Lee', role: 'view', days: 7 }, new AbortController().signal))

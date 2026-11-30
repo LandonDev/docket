@@ -1,3 +1,4 @@
+import { toolNotice } from './toolNotice'
 import { maskDeep, maskGuestAddresses } from '@shared/work/guestChip'
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
@@ -258,6 +259,8 @@ export interface WorkToolMount {
   listing(session: Pick<SessionMeta, 'id' | 'scope'>): WorkToolListing[]
   /** Runs one tool for the thread. Arguments that do not fit its input, and a Work thread's call of a tool it does not have, come back as the tool's error in words (inputWords.ts), never a throw. The tool's signal aborts on the caller's `signal` or when Work turns off. */
   call(session: Pick<SessionMeta, 'id' | 'scope'>, name: string, args: unknown, signal: AbortSignal): Promise<WorkToolResult>
+  /** At a turn's start: one host line when the thread's tools changed since its last turn (toolNotice.ts), else null. */
+  noticeFor(session: Pick<SessionMeta, 'id' | 'scope'>, ranBefore: boolean): string | null
   /** The thread's own bridge token: one thread's bridge never lists or calls as another. */
   tokenFor(sessionId: string): string
   checkToken(sessionId: string, token: string): boolean
@@ -508,6 +511,16 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
         return maskDeep(await tool.run(parsed.data, toolCtx))
       } catch (err) {
         throw err instanceof Error ? Object.assign(err, { message: maskGuestAddresses(err.message) }) : new Error(maskGuestAddresses(String(err)))
+      }
+    },
+    noticeFor(session, ranBefore) {
+      const mounted = tools.of(session)
+      if (!mounted) return null
+      try {
+        return toolNotice(ctx.db, session.id, mounted.tools, ranBefore)
+      } catch (err) {
+        ctx.log(`work: the tool notice was not made: ${(err as Error).message}`)
+        return null
       }
     },
     tokenFor,

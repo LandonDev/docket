@@ -6080,16 +6080,29 @@ export class SessionRegistry {
     else this.notices.delete(sessionId)
   }
 
+  /** Work's word, at a turn's start, that the thread's tools changed since its last turn (index.ts sets it). */
+  private toolNotice: ((sessionId: string) => string | null) | null = null
+  setToolNotice(notice: ((sessionId: string) => string | null) | null): void {
+    this.toolNotice = notice
+  }
+
   /** The held lines, once; '' when none. */
   private takeNotices(sessionId: string): string {
     // A harness told another away state than the one in force hears the
     // current one first (an idle thread, a watching master's wake, a queued
     // thread's start); on and off again while it idled tells it nothing.
     const away = this.awayCatchUp(sessionId)
+    // A thread whose tools changed since its last turn hears so once, before it answers from an old description.
+    let tools: string | null = null
+    try {
+      tools = this.toolNotice?.(sessionId) ?? null
+    } catch {
+      tools = null
+    }
     const list = this.notices.get(sessionId)
-    if (!list?.length) return away
+    if (!list?.length) return [away, tools].filter(Boolean).join('\n\n')
     this.notices.delete(sessionId)
-    return [away, ...list].filter(Boolean).join('\n\n')
+    return [away, tools, ...list].filter(Boolean).join('\n\n')
   }
 
   /**
