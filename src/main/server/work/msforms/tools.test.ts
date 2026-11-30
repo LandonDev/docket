@@ -39,6 +39,8 @@ vi.mock('../files/places/libraries', () => ({ librariesHere: () => libs.list, vm
 
 const { startWork } = await import('../ctx')
 const { outbox } = await import('../outbox/index')
+// The canvas holds the pane a subagent's record is projected against.
+const { canvas } = await import('../canvas/index')
 const { msforms } = await import('./index')
 const { configureMsCarrier } = await import('./carrier/types')
 const { MsformsStore } = await import('./store')
@@ -52,7 +54,7 @@ let db: ReturnType<typeof openDb>
 let work: ReturnType<typeof startWork>
 let carrier: FakeCarrier
 const sessions = new Map<string, SessionMeta>()
-const registry = { get: (id: string) => sessions.get(id) ?? null, onRemoved: () => () => {}, onWorkspaceDeleted: () => () => {} } as unknown as SessionRegistry
+const registry = { get: (id: string) => sessions.get(id) ?? null, onRemoved: () => () => {}, onWorkspaceDeleted: () => () => {}, refreshOwnMeta: () => {} } as unknown as SessionRegistry
 
 const call = async <T = unknown,>(method: string, params: unknown): Promise<T> => {
   const out = await work.handle(ClientRequestSchema.parse({ id: '1', method, params } as ClientRequest), LOCAL_PRINCIPAL)
@@ -80,7 +82,7 @@ beforeEach(async () => {
   carrier.modeOf = (id) => new MsformsStore(db).get('w1', id)?.mode ?? 'suggests'
   configureMsCarrier(carrier)
   resetAnswerReads()
-  work = startWork({ db, store: new Store(db), registry, environmentId: 'env_test', dataDir: dir, log: () => {}, remoteFence: { roots: () => [dir], denied: () => [] } }, [outbox, msforms])
+  work = startWork({ db, store: new Store(db), registry, environmentId: 'env_test', dataDir: dir, log: () => {}, remoteFence: { roots: () => [dir], denied: () => [] } }, [outbox, canvas, msforms])
   await call('work.set', { enabled: true })
 })
 afterEach(() => {
@@ -388,5 +390,31 @@ describe('the review’s tool fixes', () => {
     carrier.forms.get(view.formId)!.count = 1
     await tool('msform_answers', { form: view.formId })
     expect(carrier.calls.some((c) => c.op === 'pull')).toBe(false)
+  })
+})
+
+describe("what a subagent's form call says it did (work/working.ts)", () => {
+  const said = () =>
+    (registry as unknown as { workingOf: (m: SessionMeta) => { things: { kind: string; effect: string }[] } | null }).workingOf(sessions.get('k1')!)?.things.map((t) => [t.kind, t.effect]) ?? []
+  beforeEach(() => {
+    scopes.set('k1', { workspaceId: 'w1', sector: 'purdue' })
+    sessions.set('k1', { id: 'k1', parentId: 't1', provider: 'claude', workspaceId: 'w1', scope: 'work' } as SessionMeta)
+  })
+
+  it('reads the form, suggests a change under Agent suggests, and holds Collect responses', async () => {
+    const view = await aForm()
+    expect((await tool('msform_read', { form: view.formId }, 'k1')).isError).toBeFalsy()
+    expect(said()).toEqual([['msform', 'read']])
+    expect((await tool('msform_edit', { form: view.formId, changes: [{ op: 'remove', question: 2 }] }, 'k1')).isError).toBeFalsy()
+    expect(said()).toEqual([['msform', 'suggest']])
+    expect((await tool('msform_publish', { form: view.formId }, 'k1')).isError).toBeFalsy()
+    expect(said()).toEqual([['msform', 'held']])
+  })
+
+  it('says nothing for a refused call or a listing', async () => {
+    await aForm()
+    expect((await tool('msform_read', { form: 'x'.repeat(24) }, 'k1')).isError).toBe(true)
+    expect((await tool('msform_list', {}, 'k1')).isError).toBeFalsy()
+    expect(said()).toEqual([])
   })
 })

@@ -72,15 +72,16 @@ const sessions = new Map<string, SessionMeta>()
 const registry = {
   get: (id: string) => sessions.get(id) ?? null,
   onRemoved: () => () => {},
-  onWorkspaceDeleted: () => () => {}
+  onWorkspaceDeleted: () => () => {},
+  refreshOwnMeta: () => {}
 } as unknown as SessionRegistry
 
 const call = async <T = unknown,>(method: string, params: unknown): Promise<T> => {
   const out = await work.handle(ClientRequestSchema.parse({ id: '1', method, params } as ClientRequest), LOCAL_PRINCIPAL)
   return (out.handled ? out.result : undefined) as T
 }
-const tool = async (name: string, args: unknown): Promise<{ text: string; isError?: boolean; item?: string }> => {
-  const r = (await work.tools.call({ id: 't1', scope: 'work' }, name, args, new AbortController().signal)) as {
+const tool = async (name: string, args: unknown, sessionId = 't1'): Promise<{ text: string; isError?: boolean; item?: string }> => {
+  const r = (await work.tools.call({ id: sessionId, scope: 'work' }, name, args, new AbortController().signal)) as {
     content: Array<{ text?: string }>
     isError?: boolean
     structuredContent?: { item?: string }
@@ -499,5 +500,26 @@ describe("an agent's change", () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe("what a subagent's form call says it did (work/working.ts)", () => {
+  const said = () => (registry as unknown as { workingOf: (m: SessionMeta) => { things: { item?: string; effect: string }[] } | null }).workingOf(sessions.get('k1')!)?.things.map((t) => [t.item ?? null, t.effect]) ?? []
+  beforeEach(() => void sessions.set('k1', { id: 'k1', parentId: 't1', provider: 'claude', workspaceId: 'w1', scope: 'work' } as SessionMeta))
+
+  it('makes a form as a write, reads it, suggests a change, and holds the publish', async () => {
+    const made = await tool('form_create', { title: 'Sign-up', questions: QUESTIONS }, 'k1')
+    expect(made.isError, made.text).toBeFalsy()
+    expect(said()).toEqual([[made.item, 'write']])
+    await tool('form_edit', { item: made.item, changes: [{ op: 'remove', id: (await call<FormView>('work.forms.open', { itemId: made.item })).body.questions[2]!.id }] }, 'k1')
+    expect(said()).toEqual([[made.item, 'suggest']])
+    expect((await tool('form_publish', { item: made.item }, 'k1')).isError).toBeFalsy()
+    expect(said()).toEqual([[made.item, 'held']])
+  })
+
+  it('says nothing for a refused call', async () => {
+    expect((await tool('form_read', { item: 'nope' }, 'k1')).isError).toBe(true)
+    expect((await tool('form_close', { item: 'nope', open: false }, 'k1')).isError).toBe(true)
+    expect(said()).toEqual([])
   })
 })

@@ -4,6 +4,7 @@ import { FORM_OPTIONS_MAX, FORM_QUESTION_TYPES, FORM_QUESTIONS_MAX, FormBodySche
 import { agentPrincipal, workText, type CanvasItem, type WorkToolResult } from '@shared/work'
 import { errorText } from '@shared/work/ids'
 import type { ToolCtx, WorkTool } from '../modules'
+import { itemTouch } from '../working'
 import { agentChange, FormError, formItem, hold, responses, rowOf, setOpen, viewOf } from './forms'
 import { FormsStore, newQuestionId, tidyQuestion } from './store'
 import { heldReceipt } from '../outbox/words'
@@ -70,6 +71,7 @@ export const formsTools: WorkTool[] = [
         const body = FormBodySchema.parse({ title: a.title, description: a.description ?? '', questions: a.questions.map((q) => asQuestion(q)) })
         const it = ctx.canvas.open(ctx.canvas.paneOf(ctx.sessionId), 'form', { at: 'thread' }, body.title)
         new FormsStore(ctx.db).create(it.id, it.sessionId, body)
+        ctx.touch?.(itemTouch(it, 'write'))
         return { ...workText(outline(ctx, it)), structuredContent: { item: it.id } }
       } catch (err) {
         return fail(errorText(err))
@@ -85,6 +87,7 @@ export const formsTools: WorkTool[] = [
       try {
         const it = paneForm(ctx, (args as { item: string }).item)
         let text = outline(ctx, it)
+        ctx.touch?.(itemTouch(it, 'read'))
         const got = await responses(ctx, it).catch(() => null)
         if (got && 'rows' in got) {
           const head = got.columns.map((c) => c.label).join(' | ')
@@ -116,6 +119,7 @@ export const formsTools: WorkTool[] = [
           return { op: 'change', question: tidyQuestion({ ...was, ...Object.fromEntries(Object.entries(c).filter(([k, v]) => k !== 'op' && k !== 'id' && v !== undefined)) }), reason: a.reason, by }
         })
         const { waiting } = await agentChange(ctx, it, made, suggestionId)
+        ctx.touch?.(itemTouch(it, waiting ? 'suggest' : 'write'))
         return workText(waiting ? `Suggested in the form: ${made.length} change(s). The form has not changed. Tell the owner they wait there for him to accept or reject.` : `Changed the form.\n\n${outline(ctx, it)}`)
       } catch (err) {
         return fail(errorText(err))
@@ -132,6 +136,7 @@ export const formsTools: WorkTool[] = [
       try {
         const it = paneForm(ctx, (args as { item: string }).item)
         const { held } = hold(ctx, it)
+        ctx.touch?.(itemTouch(it, held && held.state !== 'held' ? 'write' : 'held'))
         if (held && held.state !== 'held') return workText(`Published ${it.title}.`)
         return workText(heldReceipt({ ...held, state: 'held', summary: `Publish ${it.title}` }, 'Nothing was published: there is no link to share yet, and nobody can answer until he presses Publish.'))
       } catch (err) {
@@ -151,10 +156,12 @@ export const formsTools: WorkTool[] = [
         const it = paneForm(ctx, a.item)
         if (a.open && rowOf(ctx, it).state === 'closed') {
           const { held } = hold(ctx, it)
+          ctx.touch?.(itemTouch(it, held && held.state !== 'held' ? 'write' : 'held'))
           if (held && held.state !== 'held') return workText(`${it.title} takes answers again.`)
           return workText(heldReceipt({ ...held, state: 'held', summary: `Reopen ${it.title}` }, 'It stays closed until he presses Publish.'))
         }
         const view = setOpen(ctx, it, a.open)
+        ctx.touch?.(itemTouch(it, 'write'))
         return workText(view.state === 'open' ? `${it.title} takes answers again at ${view.link}.` : `${it.title} is closed; it takes no more answers.`)
       } catch (err) {
         return fail(errorText(err))

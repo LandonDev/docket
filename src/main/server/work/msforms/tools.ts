@@ -5,6 +5,8 @@ import { errorText } from '@shared/work/ids'
 import { isOther, MSFORM_NEW_SETTINGS, questionWords, settingsWords, widens, type MsChange, type MsFormSettings, type MsQuestion } from '@shared/work/msforms'
 import type { Caller, ToolCtx, WorkTool } from '../modules'
 import { heldReceipt } from '../outbox/words'
+import type { HeldItem } from '@shared/work/acts'
+import type { WorkingEffect } from '@shared/work/working'
 import { responsesOf } from './answers/read'
 import { CarrierRefused, CarrierStop, msCarrier, readPayload } from './carrier/types'
 import { shortens } from './carrier/ops'
@@ -29,6 +31,11 @@ const fail = (text: string): WorkToolResult => ({ ...workText(text), isError: tr
 const callerOf = (ctx: ToolCtx): Caller => ({ kind: 'model', caps: [], sessionId: ctx.sessionId })
 const form = z.string().min(1).max(200).describe("The form's id, from msform_list.")
 const reached = (ctx: ToolCtx, formId: string): Reached => formReach(ctx, callerOf(ctx), { formId })
+/** What a subagent's call did to the form, said once it happened (work/working.ts). */
+const report = (ctx: ToolCtx, row: MsFormRow, effect: WorkingEffect): void =>
+  ctx.touch?.({ kind: 'msform', source: { at: 'msform', host: ctx.host, workspaceId: row.workspaceId, formId: row.formId, tenant: row.tenant }, effect, title: row.title })
+/** A hold a grant ran at once changed the form; one that waits is his press's. */
+const heldEffect = (held: HeldItem | null): WorkingEffect => (held && held.state !== 'held' ? 'write' : 'held')
 const run = async (body: () => Promise<WorkToolResult> | WorkToolResult): Promise<WorkToolResult> => {
   try {
     return await body()
@@ -161,6 +168,7 @@ export const msformsTools: WorkTool[] = [
         const read = await carrier.read(authFor(ctx, at.row, 'read', 'pillar', readPayload(at.row.formId)), at.row.formId)
         const row = storeRead(ctx, at.row, read)
         announce(ctx, row)
+        report(ctx, row, 'read')
         return workText(outline(row, { link: read.link }))
       })
   }),
@@ -174,6 +182,7 @@ export const msformsTools: WorkTool[] = [
         const at = reached(ctx, args.form)
         refuseWithheld(ctx, callerOf(ctx), at.row.sector)
         const got = await responsesOf(ctx, at, callerOf(ctx))
+        report(ctx, at.row, 'read')
         if (got.none || !got.count) return workText(`${at.row.title} has no answers yet.`)
         const time = got.columns.findIndex((c) => c.label.trim().toLowerCase() === 'completion time')
         const after = args.since ? Date.parse(args.since) : null
@@ -205,6 +214,7 @@ export const msformsTools: WorkTool[] = [
               if (hits.length < 50) hits.push(`${row.title} · ${got.columns[i]!.label}: ${cell} (${person})`)
             })
         }
+        if (args.form) report(ctx, rows[0]!, 'read')
         return workText(hits.length ? hits.join('\n') : `No answer holds "${args.text}".`)
       })
   }),
@@ -246,6 +256,7 @@ export const msformsTools: WorkTool[] = [
         const at = reached(ctx, args.form)
         try {
           const { wrote, row } = await agentChanges(ctx, at, args.changes.map(asChange), args.reason)
+          report(ctx, row, wrote ? 'write' : 'suggest')
           return workText(wrote ? `Written in Forms.\n\n${outline(row)}` : `${args.changes.length === 1 ? 'The change waits' : `${args.changes.length} changes wait`} for the owner's Accept; nothing in Forms changed yet. ${SUGGESTS_WAITS}`)
         } catch (err) {
           // A carrier stop says what it had done; the form holds that much.
@@ -276,6 +287,7 @@ export const msformsTools: WorkTool[] = [
         if (reopening || extending || wider || (row.mode !== 'writes' && (audience && row.state !== 'draft' || (row.state === 'draft' && (audience || patch.startDate !== undefined))))) {
           const settings = { ...row.settings, ...patch }
           const { held } = holdPublish(ctx, at, reopening ? 'reopen' : 'audience', settings, ctx.sessionId)
+          report(ctx, row, heldEffect(held))
           return workText(held ? heldReceipt(held, 'No one can answer differently yet: it changes when he presses.') : 'That change already waits for the owner.')
         }
         const carrier = carrierOrRefuse()
@@ -283,6 +295,7 @@ export const msformsTools: WorkTool[] = [
           const { read } = await carrier.settings(authFor(ctx, row, 'settings', 'pillar', patch), row.formId, patch)
           const next = storeRead(ctx, row, read, { by: agentPrincipal(ctx.host, ctx.sessionId) })
           announce(ctx, next)
+          report(ctx, next, 'write')
           return workText(`Set in Forms. Who can answer: ${settingsWords(next.settings)}.`)
         } catch (err) {
           if (err instanceof CarrierStop || err instanceof CarrierRefused) return fail(err.message)
@@ -299,6 +312,7 @@ export const msformsTools: WorkTool[] = [
       run(() => {
         const at = reached(ctx, args.form)
         const { held } = holdPublish(ctx, at, 'collect', { ...at.row.settings, accepting: true }, ctx.sessionId)
+        report(ctx, at.row, heldEffect(held))
         return workText(held ? heldReceipt(held, 'No one can answer yet: the form takes answers when he presses.') : 'Collect responses already waits for the owner.')
       })
   }),
@@ -312,9 +326,11 @@ export const msformsTools: WorkTool[] = [
         const at = reached(ctx, args.form)
         if (args.open) {
           const { held } = holdPublish(ctx, at, 'reopen', { ...at.row.settings, accepting: true }, ctx.sessionId)
+          report(ctx, at.row, heldEffect(held))
           return workText(held ? heldReceipt(held, 'No one can answer yet: it reopens when he presses.') : 'A reopen already waits for the owner.')
         }
         const view = await setOpen(ctx, at, false, 'pillar', agentPrincipal(ctx.host, ctx.sessionId))
+        report(ctx, at.row, 'write')
         return workText(`${view.title} is closed: it takes no more answers.`)
       })
   })
