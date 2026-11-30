@@ -362,3 +362,7 @@
   workspace switch (Sidebar.tsx keys it by scope), and a switch back hands
   its memoized cards the rows and groups they had; `keepRowCaches` drops a
   scope's cache once its workspace is gone.
+
+  The frames and the detached animations are read and shown in every run and fail
+  the gate only once a Mac run reads them under their limits (`IDLE_NAV_JUDGED`
+  in scripts/lib/soakIdle.ts).

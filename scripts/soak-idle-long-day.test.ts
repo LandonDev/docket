@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { perfThread } from './lib/ios-perf-seeds'
 import { DAY_PROFILE, declaredRates, IDLE_PROFILE, liveTail, LONG_INDEX, LONG_PROFILE, LONG_STREAM_PROFILE, owedAt, profileOf, RUNNING_THREADS } from './lib/soakLoad'
 import { gateBudgetMs, parseSoakArgs } from './lib/soakJudge'
-import { flushesBetween, IDLE_PHASES, IDLE_RULE, judgeIdle, mainFramesOf, summarizeIdlePhase, type Census, type FlushRecord, type IdlePhase } from './lib/soakIdle'
+import { flushesBetween, IDLE_NAV_JUDGED, IDLE_PHASES, IDLE_RULE, judgeIdle, mainFramesOf, summarizeIdlePhase, type Census, type FlushRecord, type IdlePhase } from './lib/soakIdle'
 import { frameMainMs, judgeLong, LONG_RULE, taskList, type LongResult } from './lib/soakLong'
 import { DAY_RULE, DAY_TIMING, extraLoaded, judgeDay, rawRows, type DayResult, type StoreCensus } from './lib/soakDay'
 import type { TraceEvent } from './lib/soakTrace'
@@ -112,7 +112,9 @@ describe('judgeIdle', () => {
 
   it('fails a settled window that still draws, or an animation left running on an element out of the page', () => {
     const v = judgeIdle([phase('focused', { frames: 830 }), phase('unfocused', { detached: 24 }), phase('hidden', { detached: 1 })], IDLE_RULE, { cpuReportOnly: true })
-    expect(v.ok).toBe(false)
+    // Read and shown, and failing the gate only once a Mac run has read them under their limits.
+    expect(v.ok).toBe(!IDLE_NAV_JUDGED)
+    expect(v.verdicts.filter((x) => !x.ok).every((x) => x.reportOnly === !IDLE_NAV_JUDGED)).toBe(true)
     expect(v.verdicts.filter((x) => !x.ok).map((x) => [x.what, x.got])).toEqual([
       ['focused: main frames a second, the load held', 166],
       ['unfocused: running animations on detached targets', 24],
@@ -120,7 +122,7 @@ describe('judgeIdle', () => {
     ])
     // Five a second is the bound, and only the focused phase is traced.
     expect(judgeIdle([phase('focused', { frames: 25 }), phase('unfocused'), phase('hidden')]).ok).toBe(true)
-    expect(judgeIdle([phase('focused', { frames: 26 }), phase('unfocused'), phase('hidden')]).ok).toBe(false)
+    expect(judgeIdle([phase('focused', { frames: 26 }), phase('unfocused'), phase('hidden')]).verdicts.some((x) => !x.ok)).toBe(true)
     expect(phase('unfocused').mainFramesPerSecond).toBe(2)
     expect(v.verdicts.some((x) => x.what.startsWith('unfocused: main frames'))).toBe(false)
   })

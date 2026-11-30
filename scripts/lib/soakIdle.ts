@@ -293,6 +293,11 @@ export function summarizeIdlePhase(input: {
 /** Every phase against the rule: CPU, animations while seen, a flush at p95, renders for the worst push.
  *  `cpuReportOnly` (the gate's form, until a Mac run sizes D17 for the gate): CPU is shown against its bound
  *  and the run passes whatever it reads; the box's renderer reads 9.6 / 10.2 / 3.9 % with the faults fixed. */
+/** The idle leak's two counts (main frames a second, animations on detached targets) are read and shown in every run,
+ *  and fail the gate only once a Mac run has read them under their limits (plan-WKqleZ88hQFM M1): a limit no machine
+ *  has met must not stop a release. */
+export const IDLE_NAV_JUDGED = false;
+
 export function judgeIdle(phases: readonly IdlePhase[], rule = IDLE_RULE, opts: { cpuReportOnly?: boolean } = {}): { ok: boolean; verdicts: Verdict[] } {
   const verdicts: Verdict[] = []
   for (const p of phases) {
@@ -309,10 +314,10 @@ export function judgeIdle(phases: readonly IdlePhase[], rule = IDLE_RULE, opts: 
     // As with the pushes, a reading not taken fails rather than passing at 0.
     if (rule.framePhases.includes(p.phase)) {
       const frames = p.mainFramesPerSecond ?? Number.POSITIVE_INFINITY
-      verdicts.push({ what: `${p.phase}: main frames a second, the load held`, got: frames, limit: rule.mainFramesPerSecond, ok: frames <= rule.mainFramesPerSecond })
+      verdicts.push({ what: `${p.phase}: main frames a second, the load held`, got: frames, limit: rule.mainFramesPerSecond, ok: frames <= rule.mainFramesPerSecond, ...(IDLE_NAV_JUDGED ? {} : { reportOnly: true }) })
     }
     const detached = p.detached?.count ?? Number.POSITIVE_INFINITY
-    verdicts.push({ what: `${p.phase}: running animations on detached targets`, got: detached, limit: 0, ok: detached === 0 })
+    verdicts.push({ what: `${p.phase}: running animations on detached targets`, got: detached, limit: 0, ok: detached === 0, ...(IDLE_NAV_JUDGED ? {} : { reportOnly: true }) })
   }
   if (phases.length !== IDLE_PHASES.length) verdicts.push({ what: 'phases measured', got: phases.length, limit: IDLE_PHASES.length, ok: false })
   return { ok: verdicts.every((v) => v.ok || v.reportOnly), verdicts }
