@@ -112,12 +112,16 @@ export function DigestHost() {
     const enter = (workspaceId: string, after?: () => void) => {
       const workspace = workspaces.find((w) => w.id === workspaceId);
       if (!workspace) return null;
-      shell.closeOverlays();
+      // The overlays close inside the entry's commit, so the dissolve starts from what he was looking at.
+      const then = (): void => {
+        shell.closeOverlays();
+        after?.();
+      };
       const toRail = workEnterPort.get();
-      if (toRail) toRail(workspace.path, after);
+      if (toRail) toRail(workspace.path, then);
       else {
         project.enterWorkspace(normalizeProjectPath(workspace.path));
-        after?.();
+        then();
       }
       return workspace;
     };
@@ -133,19 +137,22 @@ export function DigestHost() {
       // A refusal is said, and Files shown, only while this press is still his latest choice (`stillChosen`): a thread he
       // opened while the host made the tab keeps the window.
       file: (workspaceId, ref) => {
-        const workspace = enter(workspaceId);
+        const workspace = workspaces.find((w) => w.id === workspaceId);
         if (!workspace) return false;
-        const mine = choose();
-        const before = workViewNow();
-        void filesDoor.load().then(({ openInFiles }) => {
-          // A door that waits checks the choice just before it opens: he opened something while Files loaded, so
-          // nothing opens over it (openInFiles would take a fresh number and show Files).
-          if (!stillChosen(mine, before, workspaceId)) return;
-          // openInFiles takes the next number as it starts: still the latest at its end means nothing was chosen since.
-          return openInFiles(workspace, { ref, name: "Untitled" }).catch((err: unknown) => {
-            if (!stillChosen(mine + 1, before, workspaceId)) return;
-            openWorkView({ workspaceId, view: "files" });
-            void loadToast().then((toast) => toast.error("It did not open", { description: workErrorWords(err) || undefined }));
+        // The file's wait starts in the entry's own commit, so the job's saved view never lands over Files.
+        enter(workspaceId, () => {
+          const mine = choose();
+          const before = workViewNow();
+          void filesDoor.load().then(({ openInFiles }) => {
+            // A door that waits checks the choice just before it opens: he opened something while Files loaded, so
+            // nothing opens over it (openInFiles would take a fresh number and show Files).
+            if (!stillChosen(mine, before, workspaceId)) return;
+            // openInFiles takes the next number as it starts: still the latest at its end means nothing was chosen since.
+            return openInFiles(workspace, { ref, name: "Untitled" }).catch((err: unknown) => {
+              if (!stillChosen(mine + 1, before, workspaceId)) return;
+              openWorkView({ workspaceId, view: "files" });
+              void loadToast().then((toast) => toast.error("It did not open", { description: workErrorWords(err) || undefined }));
+            });
           });
         });
         return true;

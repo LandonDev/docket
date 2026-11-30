@@ -4,6 +4,7 @@ import { registry } from "../../lib/connection";
 import type { WorkspaceMeta } from "../../lib/tcserver/types";
 import { workspaceStore } from "../../lib/tcserver/workspaces";
 import { changePlace, placeKind } from "../../lib/placeScheme";
+import { normalizeProjectPath } from "../../lib/recents";
 import { openWorkView, workOpenPort } from "../../lib/workSwitch";
 import { project } from "../../stores/project";
 import { shell } from "../../stores/shell";
@@ -41,7 +42,7 @@ export function openTarget(job: Pick<MergedJob, "at">, target: Target): void {
   const workspace = workspaceOf(job);
   if (!workspace) return;
   // One picture: the job and its view land together, in the job's theme (lib/placeScheme.ts).
-  changePlace(placeKind(workspace.path, workspaceStore.getSnapshot()), () => {
+  changePlace(placeKind(normalizeProjectPath(workspace.path), workspaceStore.getSnapshot()), () => {
     shell.closeViews();
     project.enterWorkspace(workspace.path);
     if (target.at === "task") openWorkView({ workspaceId: workspace.id, view: "tasks", task: target.id });
@@ -58,7 +59,7 @@ export function followUp(job: Pick<MergedJob, "at">, event: { id: string; title:
   const workspace = workspaceOf(job);
   if (!workspace) return;
   if ("prep" in WORK_VIEWS) {
-    return changePlace(placeKind(workspace.path, workspaceStore.getSnapshot()), () => {
+    return changePlace(placeKind(normalizeProjectPath(workspace.path), workspaceStore.getSnapshot()), () => {
       shell.closeViews();
       project.enterWorkspace(workspace.path);
       openWorkView({ workspaceId: workspace.id, view: "prep", event: event.id });

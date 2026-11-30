@@ -24,12 +24,13 @@ export function toggleToday(): void {
  * was, since the store keeps its rows, folds and scroll.
  */
 export function goTo(workspace: Pick<TodayWorkspace, "path" | "workspaceId">, target: Omit<OpenWorkView, "workspaceId">): void {
-  shell.closeViews();
-  // As a press on the job's rail row: the window's workspace, its column and its landing thread. With no window
-  // to ask (a test, a preview) the workspace alone is entered.
+  // As a press on the job's rail row: the window's workspace, its column and its landing thread, Today closing inside
+  // the entry's commit so the dissolve starts from Today. With no window to ask (a test, a preview) the workspace alone
+  // is entered.
   const open = (): void => openWorkView({ ...target, workspaceId: workspace.workspaceId });
   const enter = workEnterPort.get();
   if (enter) return enter(workspace.path, open);
+  shell.closeViews();
   project.enterWorkspace(normalizeProjectPath(workspace.path));
   open();
 }

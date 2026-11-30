@@ -256,7 +256,8 @@ export function changePlace(target: PlaceKind | null, run: () => void): void {
       // The writes turned no theme (he was in the place already, or the door misjudged it): no dissolve plays, and
       // the next real change is not taken for a quick one.
       if (flips === before) {
-        lastKindChange = -Infinity;
+        // Unless a later door has marked its own change meanwhile.
+        if (lastKindChange === now) lastKindChange = -Infinity;
         transition?.skipTransition();
       }
     }) as PlaceTransition;

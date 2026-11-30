@@ -12,7 +12,11 @@ rail's workspace rows (`onSelectProject`, also `workEnterPort`), the Chats and W
 the other kind's place (`onSelectHistorySession`, which notices, search, Back and Forward go through). Where the
 place's theme differs, the window's last picture is taken first and the door's whole commit lands inside the view
 transition's callback with the theme's class, so one dissolve (`--dur-dissolve`, 240 ms on `ease`) carries the old
-place in its theme into the new place in its own. Everything else is at once. The rules (quick changes, a press
+place in its theme into the new place in its own. Everything else is at once. A page entering a job hands its own
+view to the port (`workEnterPort.get()(path, after)`), which lands it in the entry's commit; Review's ways into a job
+call `changePlace` themselves. Not yet wrapped, so they still dissolve the theme alone after the place has changed, as
+every door did before: Work search's open (work/search/open.ts), a thread started from Work in a code workspace
+(`workStartPort`, which must answer its draft's id at once), `revealPort`, and a subagent's pane. The rules (quick changes, a press
 during the dissolve, the kept hover, failure) are in [appearance.md](appearance.md) "One picture: `changePlace`".
 
 - `settleColours()` finishes the colour transitions a flip starts; no rule holds transitions off.

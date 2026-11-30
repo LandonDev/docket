@@ -14,16 +14,19 @@ import { placeOf, setPlace, whenNewDismissed } from "../projects/place";
 
 /** Into a job, on one of its views: the window's workspace (its column and its landing thread), then the view. */
 export function goToJob(workspaceId: string, target: Omit<OpenWorkView, "workspaceId">): void {
-  shell.closeViews();
   const workspace = workspaceStore.getSnapshot().workspaces.find((w) => w.id === workspaceId);
   const open = (): void => openWorkView({ ...target, workspaceId });
   if (workspace) {
     // As a press on the job's rail row, the view in the same commit; with no window to ask (a test, a preview) the
     // workspace alone is entered.
+    // The entry closes the views inside its own commit, so the dissolve starts from the tracker.
     const enter = workEnterPort.get();
     if (enter) return enter(workspace.path, open);
+    shell.closeViews();
     project.enterWorkspace(normalizeProjectPath(workspace.path));
+    return open();
   }
+  shell.closeViews();
   open();
 }
 
