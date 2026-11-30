@@ -1647,6 +1647,16 @@ conflict caught up with `since`, pushes), `grid.ts` (work-kit's
 `SheetCanvas`, its worker as a `?worker` chunk), `model.ts`, `host.ts`.
 Sheet tabs and Add sheet have 24px targets. The grid keeps its hidden caret inputs out of the Tab order through mount and refresh.
 
+**Typing is held in the gate.** From 1.0.402 to 1.0.420 typing and pasting put nothing in any cell, in the
+window and on the hosted page alike, while Delete still worked: work-kit fe31298 made the grid's mount `inert`
+while it loaded, and Univer sets up its cell editor then (fixed in work-kit 9a59eb3; the mount is never inert).
+The sheet tests hand in a fake grid (`testkit.tsx`) and jsdom has no canvas, so none of them could see it, and
+J02, which types into A1 with real keys, is not a gate row. `scripts/sheet-typing-guard.ts` is: the gate's
+commit tier (`sheet-typing`) builds a page of the pinned work-kit's grid and format row
+(`scripts/sheet-typing/page.tsx`, a bold header over 400 rows) and types into it in headless Chromium with
+CDP key events: a letter and Return, the next cell down, over a value, a number, a formula, F2, a
+double-click, a click away, Tab and a paste. It fails on any miss, and with no Chromium to drive.
+
 - **Edits the host never answered are kept on this computer** (work-files.md "Drafts survive a crash"): the batch on
   its way and the queue, by the file's revision (and a shared .csv's cache, `rev@gen`), through `SheetSync.journalTo`
   (SheetBody hands it the item's `draftJournal`). Opened again, the sheet offers them: Restore at the same revision and

@@ -314,6 +314,15 @@ export const STEPS: Step[] = [
     why: "the built app booted headless on a scratch home, then one read of every Work pillar, as a deploy's trial asks (scripts/boot-built-probe.ts): an import cycle only the bundle's order trips is invisible to vitest"
   },
   {
+    name: 'sheet-typing',
+    tier: 'commit',
+    cmd: 'bun',
+    args: ['scripts/sheet-typing-guard.ts'],
+    lane: 'sheet-typing',
+    capMs: 3 * 60_000,
+    why: "the pinned work-kit's sheet grid typed into with real keys in headless Chromium: a letter and Return, over a value, a number, a formula, F2, a double-click, a click away, Tab, a paste (scripts/sheet-typing-guard.ts, about 11 s). From 1.0.402 to 1.0.420 typing put nothing in any cell and no unit test could see it"
+  },
+  {
     name: 'renderer-soak',
     tier: 'publish',
     cmd: 'bun',

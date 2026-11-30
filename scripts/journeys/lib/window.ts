@@ -25,7 +25,7 @@ const ROLES: Record<string, string> = {
   menuitemcheckbox: '[role="menuitemcheckbox"]'
 }
 const MODIFIERS: Record<string, number> = { Alt: 1, Control: 2, Meta: 4, Shift: 8 }
-const KEYS: Record<string, number> = { Enter: 13, Escape: 27, Tab: 9, Backspace: 8, Delete: 46, ArrowUp: 38, ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39, Home: 36, End: 35 }
+const KEYS: Record<string, number> = { Enter: 13, Escape: 27, Tab: 9, Backspace: 8, Delete: 46, ArrowUp: 38, ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39, Home: 36, End: 35, F2: 113 }
 
 const PUNCTUATION: Record<string, [string, number]> = {
   '.': ['Period', 190],
