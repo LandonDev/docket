@@ -1501,15 +1501,18 @@ thread; nothing answers inside the canvas.
   people, after them, as Work's 20px face with its role's glyph
   (`AGENT_GLYPHS`) in the initials' place, ringed 1.5px in its presence hue
   (a hue rings, never fills), lapping the face before it by 6px. Faces in
-  all are three at most, then "+2". Each has a `Tip` of its thread's title
+  all are three at most, then a count ("+1", "+2") whenever more than three
+  are in the item. Its focus outline stands outside the hue's ring. Each has a `Tip` of its thread's title
   and a press that opens that subagent in the chat's place; the face is
   never the only way in. Under 560px of item (`BAR_NARROW`) the agents go
   with the people. In a subagent's own view its own face is left out.
-- **A busy tab**: a tab whose file a subagent is writing draws working's
+- **A busy tab**: a tab whose file a working subagent wrote in the last ten
+  seconds draws working's
   still dot (6px, `foreground`) in its glyph slot, in the lone title and
   among tabs alike: one moving mark a row, so the dot, never the spinner,
   and the slot keeps its 14px so the name never moves. Its accessible name
-  ends ", being written".
+  ends ", being written". A read, an open or a suggestion draws no dot: its
+  agent's face says it is there.
 - **The review stepper**: Previous, "2/6" tabular, Next, Reject (ghost),
   Accept (secondary). It is the one place to accept or reject inside the
   item. A kind whose changes he takes as one (a Microsoft form) shows
@@ -3416,8 +3419,14 @@ place, in the same split, with the thread's one pane narrowed to its files
   key in the file, or a press on another tab, leaves it: a ghost `xs`
   "Follow" then stands at the tab row's end, drawn as the Computer
   section's Go live, a Tab stop, there only while he has left. Writes
-  still land and tint; nothing scrolls and no tab is taken. Follow, or a
-  press on the tab the subagent is on, rejoins. While following, the
+  still land and tint; nothing scrolls and no tab is taken. A file he
+  picked stays while it is open, even once the subagent's record moves past
+  it. A press, a wheel or a key anywhere in the item leaves (its bar's tools
+  and their menus among it). Follow, or a press on the tab the subagent is
+  on, rejoins, and the file it shows goes to the place last written, its
+  body told as it mounts; Follow pressed by a key hands the focus to that
+  tab. In a sheet the place comes into view by a scroll alone: his
+  selection never moves. While following, the
   shown file holds five seconds after its last write before a newer file
   takes the pane (`DWELL_MS`), and a write already in view never scrolls.
   The word is "Follow", never "Go live", which beside a form reads as
@@ -3441,11 +3450,15 @@ place, in the same split, with the thread's one pane narrowed to its files
   with no Cancel, and a refusal (the tab cap's sentence among them) is the
   kind's own failed `Empty` with Retry.
 - **A file on another computer** is a dated copy. While its computer
-  answers, the item's quiet line says "A copy", as of its time, with Retry.
-  While that computer's link is down, the last copy stays on screen under
-  one failed `StatusLine`, "<computer> is not answering", the copy's time
-  and Retry: the one place the view names the computer. Nothing reads a
-  copy again but his Retry.
+  answers, the item's quiet line says "A copy", "as of 2:04 PM", with Retry;
+  a kind's own quiet line (Read only) keeps its words and takes the copy's
+  time after them. While that computer's link is down, the last copy stays
+  on screen under one amber `StatusLine`, "<computer> is not answering", "A
+  copy as of 2:04 PM" and Retry: the one place the view names the computer,
+  amber since the copy still works. A Retry that could not read the file
+  again says so in red, its reason after the copy's time. Nothing reads a
+  copy again but his Retry. A copy offers no Share and no History: they
+  would act on the copy, not the file.
 - **The right panel stays the thread's**; the subagent's view never takes
   it. The shown subagent's Agents row is selected (`muted` fill), and a Work
   subagent's row has no Open: its press opens it here. The thread's tab and fold are as he left them on Back: nothing in

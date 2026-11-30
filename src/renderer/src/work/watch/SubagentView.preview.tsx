@@ -29,7 +29,7 @@ import { WrittenTints as WrittenTintsAt } from "../docs/writtenTint";
 import { applyTouch, resetTouches } from "./touches";
 import { startWatch } from "./watchSeat";
 
-export type WatchMoment = "thread" | "two" | "following" | "left" | "nofile" | "finished" | "narrow" | "loading" | "document" | "mail" | "seating" | "copy" | "away";
+export type WatchMoment = "thread" | "following" | "left" | "nofile" | "finished" | "at680" | "at679" | "at500" | "loading" | "document" | "mail" | "seating" | "copy" | "away";
 
 void workCanvasChunk.load();
 
@@ -47,7 +47,13 @@ function row(id: string, pane: string, title: string, agentType: string, status:
 /** After the first render: once the grid is up, each agent's op lands on it and its touch reaches the seat. */
 export async function landAgents(moment: WatchMoment): Promise<void> {
   const stage = stages.get(moment);
-  if (!stage || moment === "nofile" || moment === "loading" || moment === "mail" || moment === "seating" || moment === "copy" || moment === "away") return;
+  if (!stage || moment === "nofile" || moment === "loading" || moment === "seating" || moment === "copy" || moment === "away") return;
+  // The other agent at work on the draft: its face in the mail kind's bar.
+  if (moment === "mail") {
+    applyTouch("local", { push: "work.touch", pane: stage.pane, by: SIB, ref: "r-mail", item: `${stage.pane}-mail`, effect: "write", seq: 1, at: 0 });
+    await new Promise((done) => setTimeout(done, 20));
+    return;
+  }
   if (moment === "document") {
     applyTouch("local", { push: "work.touch", pane: stage.pane, by: KID, ref: `r-${stage.notes}`, item: stage.notes, effect: "write", where: { block: 2 }, seq: 1, at: 0 });
     await new Promise((done) => setTimeout(done, 20));
@@ -55,11 +61,10 @@ export async function landAgents(moment: WatchMoment): Promise<void> {
   }
   for (let i = 0; i < 40 && !stage.grid.listening(); i++) await new Promise((done) => setTimeout(done, 10));
   const touch = (by: string, item: string, seq: number) => applyTouch("local", { push: "work.touch", pane: stage.pane, by, ref: `r-${item}`, item, effect: "write", seq, at: 0 });
-  if (moment !== "finished") {
-    stage.host.land([set(3, 3, 425), set(3, 4, 5950)], `agent:local:${KID}`);
-    touch(KID, stage.sheet, 1);
-  }
-  if (moment === "two" || moment === "thread" || moment === "following") {
+  // A finished subagent's last write is in its file; it touches nothing now.
+  stage.host.land([set(3, 3, 425), set(3, 4, 5950)], `agent:local:${KID}`);
+  if (moment !== "finished") touch(KID, stage.sheet, 1);
+  if (moment === "thread" || moment === "following") {
     stage.host.land([set(6, 3, 60), set(6, 4, 2520)], `agent:local:${SIB}`);
     touch(SIB, stage.sheet, 2);
   }
@@ -97,7 +102,7 @@ export function SubagentViewPreview({ moment = "following" }: { moment?: WatchMo
             ? [{ ref: "r-new", kind: "sheet", effect: "write" }]
             : [onSheet];
   row(KID, pane, "Rate the flights", "implementer", moment === "finished" ? "done" : "running", own);
-  row(SIB, pane, "Price the meals", "explorer", "running", moment === "two" || moment === "following" ? [onSheet] : [{ ref: `r-${notes}`, kind: "document", item: notes, effect: "write" }, onSheet]);
+  row(SIB, pane, "Price the meals", "explorer", "running", moment === "following" ? [onSheet] : [{ ref: `r-${notes}`, kind: "document", item: notes, effect: "write" }, onSheet]);
 
   const deps = { host, grid };
   const module = {
@@ -114,10 +119,12 @@ export function SubagentViewPreview({ moment = "following" }: { moment?: WatchMo
   // A copy of a file on his Mac, made at 2:04 PM: the seat's answer as the host gives it (no link in a static page asks).
   macDown.on = moment === "away";
   if (moment === "copy" || moment === "away") noteSeat("local", KID, `r-${sheet}`, { item: items[0]!, copy: { host: PREVIEW_MAC, at: COPY_AT } });
-  const shown = moment !== "thread" && moment !== "two";
+  const shown = moment !== "thread";
   const child: ShownSubagent | null = shown ? { id: KID, environmentId: "local", byKey: false, from: null } : null;
   if (moment === "left") setWatch(pane, { ...startWatch(KID, false, true), following: false, picked: `r-${sheet}` });
-  if (moment === "narrow") setWatch(pane, startWatch(KID, true, true));
+  // The narrow scenes open as the app does: the seat measures its pane (here, the width the scene names) and folds on the
+  // file below NARROW_FOLD (680px).
+  measured.width = moment === "at680" ? 680 : moment === "at679" ? 679 : moment === "at500" ? 500 : 0;
   const composer = <Composer {...composerFixtureBase} sessionId={child ? KID : pane} />;
   return (
     <div className="flex h-[560px] w-full overflow-hidden rounded-xl border border-border">
@@ -172,6 +179,16 @@ const macDown = { on: false };
   registry.statusOf = ((id: string) => (id === "preview-mac" ? { ...status(id), transport: macDown.on ? "closed" : "open", attempts: 1 } : status(id))) as typeof registry.statusOf;
   const environment = registry.environment.bind(registry);
   registry.environment = ((id: string) => (id === "preview-mac" ? { id, name: "Landon's Mac" } : environment(id))) as typeof registry.environment;
+}
+
+/** The pane's width a narrow scene says the seat measures, as the window would; 0 for the page's own (none, in a static render). */
+const measured = { width: 0 };
+{
+  const own = HTMLElement.prototype.getBoundingClientRect;
+  HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+    if (measured.width && this.className.includes("@container/split")) return { width: measured.width, height: 560, top: 0, left: 0, right: measured.width, bottom: 560, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+    return own.call(this);
+  };
 }
 
 const THREAD_LINES = ["Spawned Rate the flights", "Spawned Price the meals", "Two agents are filling in the budget. I'll check the totals when they finish."];
