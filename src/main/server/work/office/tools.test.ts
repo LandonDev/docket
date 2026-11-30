@@ -31,6 +31,7 @@ let held: { kind: string; sessionId: string | null; payload: unknown }[]
 const dataDir = mkdtempSync(join(tmpdir(), 'office-tools-'))
 let said: string[]
 let peerCalls: { host: string; module: string; verb: string; args: unknown }[]
+let touched: { kind: string; effect: string; at: string; host?: string; ref?: unknown }[]
 
 const ctx = (): ToolCtx =>
   ({
@@ -48,7 +49,8 @@ const ctx = (): ToolCtx =>
     settings: { workspace: () => ({ mayUseDesktop: ['env_mac'], voice: false }) },
     peer: (host: string) => ({ call: async (module: string, verb: string, args: unknown) => (peerCalls.push({ host, module, verb, args }), { content: [{ type: 'text', text: 'from the Mac' }] }) }),
     scope: { workspaceId: 'w1' },
-    sessionId: 't1'
+    sessionId: 't1',
+    touch: (t: { kind: string; effect: string; source: { at: string; host?: string; ref?: unknown } }) => void touched.push({ kind: t.kind, effect: t.effect, at: t.source.at, host: t.source.host, ref: t.source.ref })
   }) as unknown as ToolCtx
 
 const run = async (name: string, args: unknown, withOffice = true): Promise<WorkToolResult> => {
@@ -73,6 +75,34 @@ beforeEach(() => {
   held = []
   said = []
   peerCalls = []
+  touched = []
+})
+
+describe('what an Office call says it did (work/working.ts)', () => {
+  it('says a read, a write and a suggestion of the workbook, on the host Office ran on, and keeps the mark off the answer', async () => {
+    await run('office_range_read', { workbook: MINE, range: 'Sheet1!A1' })
+    const wrote = await run('office_range_write', { workbook: MINE, range: "'Sheet1'!A1", values: [[2]], because: 'own' })
+    await run('office_range_write', { workbook: SHARED, range: 'Sheet1!B1', values: [[120]], because: 'own' })
+    expect(touched.map((t) => [t.kind, t.effect, t.at, t.host])).toEqual([
+      ['sheet', 'read', 'microsoft', 'env_mac'],
+      ['sheet', 'write', 'microsoft', 'env_mac'],
+      ['sheet', 'suggest', 'microsoft', 'env_mac']
+    ])
+    expect(touched[1].ref).toEqual({ kind: 'path', path: MINE })
+    expect(touched[2].ref).toEqual({ kind: 'url', url: SHARED })
+    expect(JSON.stringify(wrote)).not.toContain('officeTouched')
+  })
+
+  it('says a held edit as held, and nothing for a conflict, a refusal or nothing matched', async () => {
+    await run('office_doc_edit', { document: 'https://contoso.sharepoint.com/Brief.docx', find: 'Draft', replace: 'Final', because: 'own' })
+    expect(touched.map((t) => [t.kind, t.effect])).toEqual([['document', 'held']])
+    await run('office_doc_edit', { document: 'https://contoso.sharepoint.com/Brief.docx', find: 'not there', replace: 'x', because: 'own' })
+    await run('office_range_write', { workbook: MINE, range: 'Sheet1', values: [[1]], because: 'own' })
+    const read = JSON.parse(text(await run('office_range_read', { workbook: MINE, range: 'Sheet1!A1' }))) as { hash: string }
+    office.type(MINE, 'Sheet1', 'A1', 5)
+    await run('office_range_write', { workbook: MINE, range: 'Sheet1!A1', values: [[7]], base: read.hash, because: 'own' })
+    expect(touched.map((t) => t.effect)).toEqual(['held', 'read'])
+  })
 })
 
 describe('writes, by the rule for files others can open', () => {

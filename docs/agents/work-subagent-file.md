@@ -51,6 +51,10 @@ Tools that report now:
 | `pdf_fill` | `write` or `suggest`, with the page of its first box or field |
 | `pdf_export` | `write`, of the new copy as a file |
 | LifeOS's `draft_mail`, `update_mail_draft`, `add_doc`, `update_project_doc`, `write_sheet_range`, `suggest_sheet_cells` | `write` or `suggest`, read from LifeOS's own answer by `addonTouch` (`AddonHost.observe`, installed beside the gate in `src/main/server/work/outbox/ctx.ts`); an answer it cannot read records nothing |
+| `office_range_read`, `office_doc_read`, `office_slides_read` | `read`, of the Office file as `{ at: 'microsoft' }` on the host Office ran on |
+| `office_range_write`, `office_doc_edit`, `office_slides_replace` | `write`, `suggest`, or `held` when the edit waits in the Outbox; the tool marks its answer and `workTools` reports it on the calling host, whether Office ran here or on a desktop (`officeReport`) |
+| `windows_put` | `read`, of the workspace file it copied in |
+| `windows_get` | `write`, of the workspace file it made |
 | `doc_write`, `doc_suggest`, `doc_format` | `write` or `suggest`; a rewrite says where it landed, `{ block }` (`firstChangedBlock`, the first top-level block that differs: a hint, history keeps the author) |
 
 A sheet or document tool given a `file` rather than an item reports the file's source; the view draws its tab from the

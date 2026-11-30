@@ -7,6 +7,7 @@ import { HIS_ZONE, workText, type Principal, type WorkToolResult } from '@shared
 import { judgeWrite, WriteReasonSchema, type WriteReason } from '@shared/work/because'
 import { errorText } from '@shared/work/ids'
 import type { ToolCtx, WorkCtx, WorkTool } from '../modules'
+import type { TouchReport } from '../working'
 import { parseA1, rangeCells } from '../sheets/a1'
 import type { SuggestionStore } from '../sheets/suggestions'
 import { eventById, type OfficeCarrier } from './carrier'
@@ -61,6 +62,29 @@ export interface OfficeTool {
 
 const fail = (text: string): WorkToolResult => ({ ...workText(text), isError: true })
 const json = (v: unknown): WorkToolResult => workText(JSON.stringify(v, null, 1))
+
+/** What a call did to an Office file, carried on its answer to the calling host, which reports it (`workTools`, work/working.ts). */
+interface OfficeTouched {
+  app: 'excel' | 'word' | 'powerpoint'
+  key: string
+  effect: 'read' | 'write' | 'suggest' | 'held'
+}
+const TOUCHED = 'officeTouched'
+const said = (r: WorkToolResult, touched: OfficeTouched): WorkToolResult => ({ ...r, structuredContent: { ...(r.structuredContent ?? {}), [TOUCHED]: touched } })
+const KIND_OF_APP = { excel: 'sheet', word: 'document', powerpoint: 'slides' } as const
+
+/** The mark taken off an answer, for the model, and the report it makes: the file in its app on the host that ran it. */
+export function officeReport(result: WorkToolResult, host: string): { result: WorkToolResult; report: TouchReport | null } {
+  const touched = (result.structuredContent as Record<string, unknown> | undefined)?.[TOUCHED] as OfficeTouched | undefined
+  if (!touched) return { result, report: null }
+  const { [TOUCHED]: _gone, ...rest } = result.structuredContent as Record<string, unknown>
+  const { structuredContent: _was, ...plain } = result
+  const clean: WorkToolResult = Object.keys(rest).length ? { ...plain, structuredContent: rest } : plain
+  if (result.isError) return { result: clean, report: null }
+  const name = fileName(touched.key) || touched.key
+  const ref = /^https?:\/\//i.test(touched.key) ? { kind: 'url' as const, url: touched.key } : { kind: 'path' as const, path: touched.key }
+  return { result: clean, report: { kind: KIND_OF_APP[touched.app], source: { at: 'microsoft', host, app: touched.app, name, ref }, effect: touched.effect, title: name } }
+}
 /** A write judged on the file it lands in: found by its key first, and one that cannot be found counts as one others can open (`fileShared`). */
 async function judged(reason: WriteReason, kind: 'workbook' | 'document' | 'deck', name: string, env: Env): Promise<{ verdict: ReturnType<typeof judgeWrite>; key: string }> {
   const key = await fileKey(env, kind, name)
@@ -147,7 +171,7 @@ export const OFFICE_TOOLS: OfficeTool[] = [
       const shut = readOnlyOf(env.ctx, { host: env.ctx.host, path: a.workbook })?.readRefused
       if (shut) return fail(shut)
       const b = await env.excel.read(a.workbook, sheet, range)
-      return json({ range: a.range, hash: b.hash, values: b.values, formulas: b.formulas })
+      return said(json({ range: a.range, hash: b.hash, values: b.values, formulas: b.formulas }), { app: 'excel', key: a.workbook, effect: 'read' })
     }
   }),
   tool({
@@ -191,10 +215,10 @@ export const OFFICE_TOOLS: OfficeTool[] = [
             }))
           )
         )
-        return workText(suggestedIn('workbook', `${n} cell${n === 1 ? '' : 's'}, because others can open it`))
+        return said(workText(suggestedIn('workbook', `${n} cell${n === 1 ? '' : 's'}, because others can open it`)), { app: 'excel', key: workbook, effect: 'suggest' })
       }
       const res = await env.excel.write(workbook, sheet, range, a.values as OfficeCell[][], { base: a.base, by: env.by })
-      return 'conflict' in res ? json({ conflict: true, now: res.now.values }) : json({ written: a.range, writeId: res.writeId, hash: res.hash })
+      return 'conflict' in res ? json({ conflict: true, now: res.now.values }) : said(json({ written: a.range, writeId: res.writeId, hash: res.hash }), { app: 'excel', key: workbook, effect: 'write' })
     }
   }),
   tool({
@@ -217,7 +241,7 @@ export const OFFICE_TOOLS: OfficeTool[] = [
     description: 'Reads an open Word document as paragraphs.',
     input: { document: z.string().describe('The key from `office_files`.') },
     readOnly: true,
-    run: async (a, env) => json(await env.carrier.readDocument(a.document))
+    run: async (a, env) => said(json(await env.carrier.readDocument(a.document)), { app: 'word', key: a.document, effect: 'read' })
   }),
   tool({
     name: 'office_doc_edit',
@@ -238,7 +262,7 @@ export const OFFICE_TOOLS: OfficeTool[] = [
       const { verdict, key } = await judged(a, 'document', a.document, env)
       if (verdict === 'suggest') return held(env, 'word', key, a.document, edit)
       const n = await env.carrier.editDocument(key, edit, false)
-      return workText(n === 0 ? 'Nothing matched.' : `Changed ${n} place${n === 1 ? '' : 's'}.`)
+      return n === 0 ? workText('Nothing matched.') : said(workText(`Changed ${n} place${n === 1 ? '' : 's'}.`), { app: 'word', key, effect: 'write' })
     }
   }),
   tool({
@@ -246,7 +270,7 @@ export const OFFICE_TOOLS: OfficeTool[] = [
     description: "Reads an open PowerPoint deck: each slide's text.",
     input: { deck: z.string().describe('The key from `office_files`.') },
     readOnly: true,
-    run: async (a, env) => json(await env.carrier.readSlides(a.deck))
+    run: async (a, env) => said(json(await env.carrier.readSlides(a.deck)), { app: 'powerpoint', key: a.deck, effect: 'read' })
   }),
   tool({
     name: 'office_slides_replace',
@@ -257,7 +281,7 @@ export const OFFICE_TOOLS: OfficeTool[] = [
       const { verdict, key } = await judged(a, 'deck', a.deck, env)
       if (verdict === 'suggest') return held(env, 'powerpoint', key, a.deck, { find: a.find, replace: a.replace })
       const n = await env.carrier.replaceSlideText(key, a.find, a.replace)
-      return workText(n ? `Changed ${n} text box${n === 1 ? '' : 'es'}.` : 'Nothing matched.')
+      return n ? said(workText(`Changed ${n} text box${n === 1 ? '' : 'es'}.`), { app: 'powerpoint', key, effect: 'write' }) : workText('Nothing matched.')
     }
   }),
   tool({
@@ -394,7 +418,7 @@ async function held(env: Env, app: OfficeEdit['app'], key: string, asked: string
   const spots = 'find' in edit ? spotsOf(texts, edit.find) : undefined
   const placed = 'find' in edit ? placedOf(texts, edit.find) : undefined
   const item = env.ctx.held.create({ kind: 'office.edit', sessionId: env.sessionId, payload: { host: env.ctx.host, app, key, name, edit, places, base: textHash(texts), ...(on ? { on } : {}), ...(spots ? { spots, placed } : {}), ...(env.vm ? { vm: true as const } : {}) } satisfies OfficeEdit })
-  return workText(heldChange(item as { n?: number | null; ref?: { id: string } }))
+  return said(workText(heldChange(item as { n?: number | null; ref?: { id: string } })), { app, key, effect: 'held' })
 }
 
 /** A file's name from its key: the last part of a path or a URL, without a query. */
@@ -459,13 +483,19 @@ export function workTools(deps: ToolDeps): WorkTool[] {
     async run(args, ctx: ToolCtx) {
       const asked = !t.readOnly && askedIn(ctx, args)
       const here = deps.here(ctx)
-      if (here) return runHere(t, args, { ctx, ...here, by: `agent:${ctx.host}:${ctx.sessionId}`, sessionId: ctx.sessionId, asked, ...(deps.vm ? { vm: true as const } : {}), ...(deps.judgeShared ? { judgeShared: deps.judgeShared } : {}) })
+      // What it did to the file, said on this host once the answer is back from wherever Office ran.
+      const told = (r: WorkToolResult, ranOn: string): WorkToolResult => {
+        const { result, report } = officeReport(r, ranOn)
+        if (report) ctx.touch?.(report)
+        return result
+      }
+      if (here) return told(await runHere(t, args, { ctx, ...here, by: `agent:${ctx.host}:${ctx.sessionId}`, sessionId: ctx.sessionId, asked, ...(deps.vm ? { vm: true as const } : {}), ...(deps.judgeShared ? { judgeShared: deps.judgeShared } : {}) }), ctx.host)
       const host = ctx.scope.workspaceId ? ctx.settings.workspace(ctx.scope.workspaceId).mayUseDesktop[0] : undefined
       if (!host) return fail('No Office on this host, and this workspace may use no desktop that has it (Work settings → May use this Mac).')
       try {
         const verb = t.readOnly ? 'read' : 'write'
         const body = t.readOnly ? { tool: t.name, args } : { tool: t.name, args, asked, by: `agent:${ctx.host}:${ctx.sessionId}` }
-        return (await ctx.peer(host).call('office', verb, body)) as WorkToolResult
+        return told((await ctx.peer(host).call('office', verb, body)) as WorkToolResult, host)
       } catch (err) {
         return fail(errorText(err))
       }

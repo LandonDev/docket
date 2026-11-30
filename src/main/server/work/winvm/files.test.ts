@@ -62,8 +62,11 @@ const ctxOf = (sessionId = 't-work', workspaceId: string | null = 'ws') =>
     scope: { sessionId, workspaceId },
     signal: new AbortController().signal,
     reaches: () => true,
-    results: { add: (r: (typeof results)[number]) => results.push(r) }
+    host: 'env_box',
+    results: { add: (r: (typeof results)[number]) => results.push(r) },
+    touch: (t: { kind: string; effect: string; source: { path?: string } }) => void touched.push({ kind: t.kind, effect: t.effect, path: t.source.path ?? '' })
   }) as unknown as ToolCtx
+let touched: { kind: string; effect: string; path: string }[] = []
 const tool = (name: string) => fileTools(() => fakeGuest()).find((t) => t.name === name)!
 const call = (name: string, args: unknown, sessionId?: string, workspaceId?: string | null) => tool(name).run(args, ctxOf(sessionId, workspaceId)) as Promise<WorkToolResult>
 const text = (r: WorkToolResult) => (r.content as { text?: string }[]).map((c) => c.text ?? '').join('\n')
@@ -79,6 +82,7 @@ beforeEach(() => {
   db.prepare('INSERT INTO workspaces (id, path) VALUES (?, ?)').run('ws', ws)
   ensurePuts(db)
   results = []
+  touched = []
   guestFolders = { Documents: new Map(), Downloads: new Map(), Desktop: new Map() }
   enterLine = null
   links = new Set()
@@ -153,6 +157,19 @@ describe('windows_put', () => {
     await expect(call('windows_put', { path: 'Budget.xlsx', to: 'Documents' })).rejects.toThrow('not a plain folder')
     enterLine = "The Windows VM is in use by 'Expense report'."
     expect(text(await call('windows_put', { path: 'Budget.xlsx', to: 'Downloads' }))).toBe(enterLine)
+  })
+})
+
+describe('what a VM file call says it did (work/working.ts)', () => {
+  it("says a read of the workspace file it put in, a write of the one it got out, and nothing for a refusal", async () => {
+    await call('windows_put', { path: 'Budget.xlsx', to: 'Documents' })
+    guestFolders.Downloads.set('Report.pdf', Buffer.from('a report'))
+    await call('windows_get', { from: 'Downloads', name: 'Report.pdf' })
+    await call('windows_get', { from: 'Desktop', name: 'nope.txt' })
+    expect(touched).toEqual([
+      { kind: 'sheet', effect: 'read', path: join(ws, 'Budget.xlsx') },
+      { kind: 'pdf', effect: 'write', path: join(ws, 'Report.pdf') }
+    ])
   })
 })
 

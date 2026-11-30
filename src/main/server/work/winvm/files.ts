@@ -4,6 +4,7 @@ import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 
 import type { DatabaseSync } from 'node:sqlite'
 import { z } from 'zod'
 import { workText, type WorkToolResult } from '@shared/work'
+import { threadCanvasOf } from '@shared/work/files'
 import { VM_RUNNABLE } from '../../computer/policy'
 import type { ToolCtx, WorkCtx, WorkTool } from '../modules'
 import { psQuote } from './machine/guest'
@@ -153,6 +154,9 @@ export function fileTools(guest: () => GuestFiles | null): WorkTool[] {
           ref: { folder: to, name: free },
           undo: { pillar: 'winvm', verb: 'windows_put_undo', args: { put: id }, label: 'Remove the file' }
         })
+        // The workspace's file it read (work/working.ts): what lands in the guest has no tab of its own.
+        const kind = threadCanvasOf(basename(file.path))
+        if (kind) ctx.touch?.({ kind, source: { at: 'file', host: ctx.host, path: file.path }, effect: 'read', title: basename(file.path) })
         return workText(`Put ${basename(file.path)} in ${to} on the Windows VM as ${guestDir(to)}\\${free}.`)
       }
     },
@@ -191,6 +195,9 @@ if (-not $f) { 'missing' } elseif ($f.PSIsContainer -or ($f.Attributes -band [IO
         } finally {
           rmSync(part, { force: true })
         }
+        // The workspace's new file, written (work/working.ts).
+        const kind = threadCanvasOf(free)
+        if (kind) ctx.touch?.({ kind, source: { at: 'file', host: ctx.host, path: dest }, effect: 'write', title: free })
         return workText(`Copied ${name} from ${from} on the Windows VM into the workspace as ${relative(into.folder, dest) || free}.`)
       }
     },
