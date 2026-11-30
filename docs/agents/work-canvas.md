@@ -154,6 +154,8 @@ file) with the host's sentence and Retry, never bones. Once it is there the
 bar has Download, then Save to workspace in a pane with a workspace, before
 History, each its glyph alone in the narrow bar.
 
+**A mail draft is Mail's own composer.** The `mail` kind's body (work/mail/MailCanvas.tsx) mounts work-kit's mailbox pinned to the draft's thread with only its pane: the same composer, column and centring as Mail → Drafts at every pane width, its head holding the draft's rounds and Show in Mail. A rewrite waiting in the draft takes no part of the body; the bar's stepper takes or leaves it ([work-mail.md](work-mail.md) "Rounds").
+
 **A mail's file is read only until it is kept.** For an item whose source is `{at: 'mail'}`, in every kind, the frame takes no `mode`, `review` or `written` from the kind (frame.ts `useFrame`) and draws no History: the bar is the kind's own reading tools (pages, zoom, find, play), Download, Save to workspace and the ⋯. What an agent proposes on the private copy stays marks in the body. The host is as it was.
 
 ## Panes that are not a thread

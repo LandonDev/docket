@@ -2,12 +2,12 @@ import { Component, useCallback, useEffect, useMemo, useRef, useState, type Reac
 import { ConvexProvider, useConvex, useQuery } from "convex/react";
 import { makeFunctionReference } from "convex/server";
 import { MailClientProvider, MailKitProvider, opening, useMailClient, type ComposeState, type MailNav } from "work-kit/mail";
-import type { InlineOp } from "work-kit/formats/diff";
 import "work-kit/mail/styles.css";
 import "./mail.css";
 import type { Principal, SectorKey } from "@shared/work";
 import { loadToast } from "../../components/ui/toaster";
-import { cn } from "../../lib/cn";
+import { Button } from "../../components/ui/button";
+import { openWorkView } from "../../lib/workSwitch";
 import { EmptyState, SurfaceSkeleton } from "../../surfaces/SurfaceSkeleton";
 import type { CanvasBodyProps, CanvasShell } from "../canvas/kind";
 import { bodyFailureWords, OpenFailed, VIEWER_FAULT } from "../canvas/FetchState";
@@ -24,19 +24,20 @@ import { RuleLine } from "../rules/RuleLine";
 import { mailClientFor, RevealMailbox } from "./client";
 import { placedKit } from "./files";
 import { tempcodeMailKit } from "./kit";
-import { proposalDiff, type Proposal } from "./proposal";
+import { showDraft } from "./page";
+import { DraftRounds } from "./DraftRounds";
 import { KitWaits } from "../kitWaits";
 
 /**
  * A mail item beside a thread (docs/agents/work-mail.md): a draft an agent
- * made, in LifeOS's own composer under the mail it answers. While a rewrite
- * the agent proposed waits (`outbox.proposed`), the draft shows it as words
- * taken and put in, and the bar's stepper takes or leaves it
- * (`compose.settleProposal`); then the composer comes back with what was
- * decided. Send goes through the host, as in the Mail view.
+ * made, in the same composer and layout as Mail → Drafts, under the mail it
+ * answers. Its head holds the draft's rounds (DraftRounds.tsx) and Show in Mail.
+ * A rewrite the agent proposed (`outbox.proposed`) never takes the composer's
+ * place: it is the newest round, and the bar's stepper takes or leaves it
+ * (`compose.settleProposal`). Send goes through the host, as in the Mail view.
  */
 
-const getDraft = makeFunctionReference<"query", { id: string }, { row: { proposed?: Proposal; message?: MailWords } } | null>("compose:get");
+const getDraft = makeFunctionReference<"query", { id: string }, { row: { proposed?: { by?: string }; message?: MailWords } } | null>("compose:get");
 const settleProposal = makeFunctionReference<"mutation", { id: string; take: boolean }, boolean>("compose:settleProposal");
 
 export function Body({ item, source, env, shell }: CanvasBodyProps) {
@@ -61,7 +62,21 @@ export function Body({ item, source, env, shell }: CanvasBodyProps) {
   }, [shell, silent, words, env, sector]);
   // A file of the mail it answers opens as another item of this pane (files.ts).
   const sendHeld = useHostLinkDown(env);
-  const kit = useMemo(() => ({ ...placedKit(tempcodeMailKit, { env, pane: item.sessionId }), sendHeld }), [env, item.sessionId, sendHeld]);
+  // Beside a chat the draft's head also leads to the same draft under its job's Mail → Drafts.
+  const jobId = workspace?.id ?? null;
+  const kit = useMemo(
+    () => ({
+      ...placedKit(tempcodeMailKit, { env, pane: item.sessionId }),
+      sendHeld,
+      draftHead: ({ id }: { id: string }) => (
+        <>
+          <DraftRounds id={id} />
+          {jobId ? <ShowInMail workspaceId={jobId} id={id} /> : null}
+        </>
+      ),
+    }),
+    [env, item.sessionId, sendHeld, jobId],
+  );
   // The editing view that threw (the composer, or the mail it answers), and Retry's fresh try at it.
   const [broke, setBroke] = useState<{ error: unknown } | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -205,12 +220,12 @@ function Draft({ id, shell }: { id: string; shell: CanvasShell }) {
   // Closing the composer is his; it opens again on the draft only when the item comes back or a rewrite was decided.
   const closed = useRef(false);
   useEffect(() => {
-    if (!open || waiting) {
+    if (!open) {
       setCompose(null);
       return;
     }
     if (!closed.current) setCompose((now) => now ?? opening({ open: { kind: "row", id }, threadId: threadId ?? undefined, full: !threadId }));
-  }, [open, waiting, id, threadId]);
+  }, [open, id, threadId, waiting]);
   const putCompose = useCallback((next: ComposeState | null) => {
     closed.current = next === null;
     setCompose(next);
@@ -223,13 +238,14 @@ function Draft({ id, shell }: { id: string; shell: CanvasShell }) {
       closed.current = false;
       try {
         await convex.mutation(settleProposal, { id, take });
+        if (was) setCompose((now) => now ?? opening({ open: { kind: "row", id }, threadId: threadId ?? undefined, full: !threadId }));
       } catch (error) {
         closed.current = was;
         const toast = await loadToast();
         toast.error(take ? "The rewrite could not be taken" : "The rewrite could not be dropped", { description: error instanceof Error ? error.message.replace(/^.*ConvexError:\s*/s, "") : undefined });
       }
     },
-    [convex, id],
+    [convex, id, threadId],
   );
   useEffect(() => {
     if (!waiting) {
@@ -252,21 +268,6 @@ function Draft({ id, shell }: { id: string; shell: CanvasShell }) {
 
   if (doc === undefined) return <SurfaceSkeleton kind="column" label="Loading the mail" />;
   if (doc === null) return <EmptyState title="This draft is gone" line="It was discarded in LifeOS." />;
-  if (waiting && proposed) {
-    const rewrite = <Letter draft={doc.message} proposed={proposed} />;
-    if (!threadId) return rewrite;
-    // The rewrite takes only the composer's place: the mail it answers stays above it.
-    return (
-      <div className="flex min-h-0 flex-1 flex-col">
-        <div data-mail-kit className="relative min-h-0 flex-1">
-          <RevealMailbox nav={nav} accounts={accounts} compose={null} setCompose={putCompose} openTaskIds={NO_TASKS} onTask={() => {}} frame={paneOnly} />
-        </div>
-        <div data-mail-rewrite className="flex max-h-[60%] min-h-0 shrink-0 flex-col border-t border-border">
-          {rewrite}
-        </div>
-      </div>
-    );
-  }
   // A new mail on its way or gone keeps its words, read only.
   if (!open && !threadId) return <Letter draft={doc.message} lead={`${sentState(doc) ?? "Sending"} to`} />;
   return (
@@ -276,46 +277,38 @@ function Draft({ id, shell }: { id: string; shell: CanvasShell }) {
   );
 }
 
-const INS = "rounded-[2px] bg-(--add-bg) box-decoration-clone";
-// Removed words keep 70% of the ink, so they read on the tint in both themes.
-const DEL = "rounded-[2px] bg-(--del-bg) box-decoration-clone text-(--soft-foreground) line-through decoration-[color-mix(in_srgb,var(--destructive)_70%,transparent)]";
+type Person = { name?: string | undefined; address: string };
+export type MailWords = { subject: string; text: string; to: readonly Person[]; cc?: readonly Person[] | undefined; threadId?: string | undefined };
 
-/** Words taken out struck, words put in washed; taken words then new ones read as two, a space's width apart, as Compare draws them. */
-export function Runs({ ops }: { ops: InlineOp[] }) {
+/**
+ * A draft read only (a new mail on its way or sent, or one whose editing view failed): whom it goes to and copies,
+ * and its words, on the Mail view's own 720px column, centred as the composer is. The subject is the tab's. The
+ * words are the composer's 14/22: mail.css's 13px step is for work-kit's chrome alone.
+ */
+export function Letter({ draft, lead = "To" }: { draft: MailWords; lead?: string }) {
   return (
-    <>
-      {ops.map((op, i) => (
-        <span key={i} className={cn(op.op === "+" && INS, op.op === "-" && DEL, op.op === "+" && ops[i - 1]?.op === "-" && "ms-1.5")}>
-          {op.text}
-        </span>
-      ))}
-    </>
+    <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
+      <div className="mx-auto w-full max-w-[45rem] px-6 pt-5 pb-4">
+        <p className="text-xs leading-5 text-muted-foreground">
+          {lead} {who(draft.to)}
+        </p>
+        {draft.cc?.length ? <p className="text-xs leading-5 text-muted-foreground">Cc {who(draft.cc)}</p> : null}
+        <div className="mt-3 text-sm leading-[22px] break-words whitespace-pre-wrap select-text">{draft.text}</div>
+      </div>
+    </div>
   );
 }
 
-type Person = { name?: string | undefined; address: string };
-export type MailWords = { subject: string; text: string; to: readonly Person[]; cc?: readonly Person[] | undefined };
-
-/**
- * A draft read only: whom it goes to and copies, and its words, with the agent's rewrite
- * in them when one waits. The subject is the tab's, so it shows here only
- * when the rewrite changes it. The words are the composer's 14/22: mail.css's
- * 13px step is for work-kit's chrome alone.
- */
-export function Letter({ draft, proposed, lead = "To" }: { draft: MailWords; proposed?: Proposal; lead?: string }) {
-  const diff = proposed ? proposalDiff(draft, proposed) : null;
+/** From a draft beside a chat to the same draft under its job's Mail → Drafts. */
+function ShowInMail({ workspaceId, id }: { workspaceId: string; id: string }) {
+  const threadId = useQuery(getDraft, { id })?.row.message?.threadId ?? null;
+  const show = (): void => {
+    showDraft(workspaceId, { id, threadId });
+    openWorkView({ workspaceId, view: "mail" });
+  };
   return (
-    <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-5 pt-3 pb-4">
-      <p className="text-xs leading-5 text-muted-foreground">
-        {lead} {who(draft.to)}
-      </p>
-      {draft.cc?.length ? <p className="text-xs leading-5 text-muted-foreground">Cc {who(draft.cc)}</p> : null}
-      {diff?.subject ? (
-        <h2 className="mt-1 text-subject font-semibold text-balance">
-          <Runs ops={diff.subject} />
-        </h2>
-      ) : null}
-      <div className="mt-3 max-w-[70ch] text-sm leading-[22px] break-words whitespace-pre-wrap select-text">{diff?.body ? <Runs ops={diff.body} /> : draft.text}</div>
-    </div>
+    <Button variant="ghost" size="xs" className="text-muted-foreground" onClick={show}>
+      Show in Mail
+    </Button>
   );
 }

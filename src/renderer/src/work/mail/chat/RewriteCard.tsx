@@ -6,7 +6,7 @@ import { Button } from "../../../components/ui/button";
 import { loadToast } from "../../../components/ui/toaster";
 import { workErrorWords } from "../../../lib/workErrorWords";
 import { useSessionActions } from "../../../surfaces/threadChat";
-import { Runs } from "../MailCanvas";
+import { Runs } from "../runs";
 import { pageOf, patch } from "../page";
 import { proposalDiff, type Proposal } from "../proposal";
 import { CARD, CardBones, FOOT, HEAD } from "./cardParts";

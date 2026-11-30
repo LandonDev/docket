@@ -104,3 +104,16 @@ export function putInReply(workspaceId: string, draft: { id: string; threadId?: 
   });
   return back;
 }
+
+/**
+ * Opens a draft under its job's Mail → Drafts (a draft item's Show in Mail): a reply in the thread it answers, in
+ * the composer as it sits there; a new mail fills the pane.
+ */
+export function showDraft(workspaceId: string, draft: { id: string; threadId: string | null }): void {
+  patch(workspaceId, {
+    box: "drafts",
+    threadId: draft.threadId,
+    chatAt: null,
+    compose: opening(draft.threadId ? { open: { kind: "row", id: draft.id }, threadId: draft.threadId, full: false } : { open: { kind: "row", id: draft.id }, full: true }),
+  });
+}

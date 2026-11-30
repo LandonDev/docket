@@ -100,9 +100,11 @@ runs the same guard on its own lock.
 
 ## Bumping the pin
 
-The pin is `ed074c5ae399e2d067b091f97ef4ce263b228d44` (v120: LifeOS's ledger look in LifeKitUI, and `LifeLook`
-with `HostPalette`, so the phone's kit screens wear Docket's colours). Its JavaScript is v101's unchanged: every
-change since e54d3cb is Swift. It keeps `WORK_KIT_API` at 3. The pin needs a signed Docket release.
+The pin is `f90d7ee3c3dd5592439194303fdc1e6a12ca6b83` (v123: a stored draft opens in the composer again, the selection bubble no longer reading a view tiptap has not
+mounted; v122: Mail's drafts within reach, `MailKit.draftHead`,
+`draftMark` and `draftsInHead`, and the thread name and wait on an agent draft's row; with v121's LifeKit chat
+models, Swift the phone compiles). v120 gave LifeKitUI LifeOS's ledger look and `LifeLook` with `HostPalette`. It
+keeps `WORK_KIT_API` at 3. The pin needs a signed Docket release.
 
 A bump changes five pin files in one commit: `package.json`, `bun.lock`,
 `ios/TempCode/project.yml`, the tracked `ios/TempCode/TempCode.xcodeproj/project.pbxproj`,

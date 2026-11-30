@@ -13,6 +13,8 @@ import { openWorkView, workOpenPort, workViewNow } from "../../lib/workSwitch";
 import { shell } from "../../stores/shell";
 import { currentActiveSession } from "../../stores/subscriptions";
 import { undoLast } from "./client";
+import { draftOpened, useDraftFresh } from "./draftSeen";
+import { DraftRounds } from "./DraftRounds";
 import { Face } from "./face";
 import { onMailto } from "./mailto";
 import { mailDockPort } from "./chat/port";
@@ -253,6 +255,10 @@ export const tempcodeMailKit: MailKit = {
   originLabel: ({ origin }) => (origin ? originNamer?.(origin) ?? threadLabel(origin) : undefined),
   reference: { props: () => ({}), MenuItem: ReferenceItems },
   undo: undoLast,
+  // A draft an agent made: its rounds in its head, Drafts a press of the list's head, and the dot until he opens it.
+  draftHead: ({ id }) => <DraftRounds id={id} />,
+  draftMark: { useFresh: useDraftFresh, opened: draftOpened },
+  draftsInHead: true,
   // Mail's settings are under Settings, Work.
   openSettings: () => shell.openSettings("work"),
   // A sender or recipient who is one of the sector's people opens their page in People, by address: in the

@@ -1,4 +1,6 @@
 import { createRoot } from "react-dom/client";
+import { ConvexProvider } from "convex/react";
+import { roundsStandIn } from "./rounds";
 import { MailClientProvider, MailKitProvider, opening, type ComposeState, type MailBox } from "work-kit/mail";
 import { corpusOutbox, corpusSignatures, corpusThreads, createFixtureMailClient, generateThreads } from "work-kit/mail/fixtures";
 import { Page, PageRow, PageSection } from "../../../components/page";
@@ -80,7 +82,7 @@ const open = params.get("open");
 if (open) patch(ID, { threadId: open });
 
 createRoot(document.getElementById("root")!).render(
-  <>
+  <ConvexProvider client={roundsStandIn(client)}>
     <MailClientProvider client={shown}>
       <MailKitProvider kit={tempcodeMailKit}>
         {params.get("page") === "settings" ? (
@@ -106,5 +108,5 @@ createRoot(document.getElementById("root")!).render(
       </MailKitProvider>
     </MailClientProvider>
     <Toaster />
-  </>,
+  </ConvexProvider>,
 );

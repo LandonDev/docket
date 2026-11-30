@@ -3,7 +3,8 @@
 Milestone 23 of the Work plan. A linked Work workspace's Mail view is
 LifeOS's own mail client (work-kit/mail, milestone 22) filtered to the
 workspace's sector; a draft an agent makes opens beside its thread as a
-mail item, in the same composer; its rewrites wait in the draft to take or
+mail item, in the same composer and layout as Mail → Drafts; each agent write
+is a round he can read and restore, its rewrites wait in the draft to take or
 leave; and Send is the host's, never the window's. [work.md](work.md) says
 how a pillar is mounted, [work-canvas.md](work-canvas.md) how a kind sits
 in the pane, [work-outbox.md](work-outbox.md) how the hold sends, and
@@ -26,7 +27,9 @@ The look is the round-two prototype `mail.html` ("The thread drafts").
 | Save to Downloads (main) | `src/main/downloads.ts` |
 | The preview page, its scenes and the reader's proof (not shipped) | `src/renderer/src/work/mail/preview/`, `scripts/mail-preview.ts` |
 | The Mail view: the list beside the reader, the edge between them, where it stood | `MailView.tsx`, `view.ts` |
-| The mail kind: a draft beside its thread, a waiting rewrite | `MailCanvas.tsx`, `canvas.ts`, `proposal.ts` |
+| The mail kind: a draft beside its thread, Show in Mail | `MailCanvas.tsx`, `canvas.ts` |
+| A draft's rounds: the menu in its head, the dialog, the model | `DraftRounds.tsx`, `rounds.ts`, `runs.tsx` (LifeOS: `outboxRounds`, `compose:rounds`, `compose:restoreRound`) |
+| Drafts within reach: the unopened mark, Show in Mail's landing | `draftSeen.ts`, `page.ts` `showDraft` |
 | A held mail in the Outbox | `MailAct.tsx`, `act.ts`, `model.ts` |
 | Type steps and the menu wash | `mail.css` |
 | Waiting on: the nudge press, the workspace's days and routine, dropped nudges, `mail_waiting` | `src/main/server/work/mail/waiting.ts` |
@@ -219,14 +222,61 @@ mail" with its reason; one discarded since says it is gone. On 1.0.410 any
 such throw reached the pane's boundary, which drew "Couldn't open this
 file" with nothing under it: the mail kind had no noun and a fault had no
 words. J77 proves the whole way from `draft_mail` in a child thread to the
-master's pane on another computer.
+master's pane on another computer. The throw itself, found on Mail's preview
+page (its held-draft scene never settled): work-kit's selection bubble read
+`editor.view.dom` of an editor tiptap had not mounted, since `useEditor`
+makes the editor again as a stored draft's fields load ("The editor view is
+not available"). work-kit f90d7ee reads the view only once there is one
+(`viewOf`), so the hold is a last resort again.
 
-While an agent's rewrite waits (`outbox.proposed`, written by
-`update_mail_draft`), the composer closes and the draft shows the rewrite
-as words taken and put in (`proposalDiff`, work-kit's `diffWords`, the
-review tints). The kind bar's stepper takes or leaves it through
-`compose.settleProposal`; then the composer opens again on what was
-decided. LifeOS refuses a take once the draft changed after the proposal.
+A rewrite an agent proposes (`outbox.proposed`, written by
+`update_mail_draft`) never takes the composer's place. Until 1.0.412 it did:
+the composer closed and the rewrite showed as plain words under the mail,
+on the pane's left edge with no editor, which is what he saw beside a
+master thread after a child drafted with `draft_mail` and then rewrote
+twice with `update_mail_draft` (no part of it threw). Now the composer
+stays, the rewrite is the draft's newest round ("Waiting for you" in the
+rounds menu, its changes in the round's dialog), and the kind bar's
+stepper, or Take rewrite and Leave it in that dialog, settle it through
+`compose.settleProposal`; the composer takes what was decided as a change
+from elsewhere. LifeOS refuses a take once the draft changed after the
+proposal.
+
+The draft's head (work-kit's `MailKit.draftHead`, the line "Drafted in"
+and the thread) holds the same controls in the item and under Mail →
+Drafts: the rounds menu, then beside a chat Show in Mail (`showDraft`
+opens the job's Mail on Drafts with this draft in its composer, in the
+thread it answers), then Open thread, which in Mail opens the thread that
+wrote it. His edits in either place are the one LifeOS row, and the
+composer takes a change saved elsewhere whenever nothing of his is unsaved.
+
+### Rounds
+
+Each time an agent writes a draft is a round: LifeOS stores one in
+`outboxRounds` at every `draft_mail` write (new, or its own rewrite) and
+every `update_mail_draft` proposal, numbered from 1, with who wrote it
+(`agent:<host>:<thread>`, else `lifeos:bot:<key>`), when, the subject, To,
+Cc and words. Every agent write passes through those two LifeOS functions,
+whether it came from a TempCode thread or from LifeOS's own side, so none
+is missed. His own edits are not rounds: they belong to the round they
+follow and show only against the draft as it is now. A write that says what
+the last round said is no new one; a draft keeps its newest 50; its rounds
+go with it.
+
+`DraftRounds` reads `compose:rounds` and `compose:get` live (a LifeOS that
+has no rounds yet answers nothing, and the menu is not drawn). The menu,
+"Round 3" in the head once there are two rounds or one he has changed,
+lists every round newest first with its writer ("You" for his restore, the
+thread by its title, else LifeOS) and time, then "Compare with the first
+draft". A pick opens the round's dialog: what it changed against the round
+before (words struck and washed in the body, the subject when it changed,
+who To and Cc gained and lost), or the first round against the draft now.
+Reading changes nothing; closing it is the way back to the live draft.
+"Restore this round" (`compose:restoreRound`) is his press alone, puts the
+round's subject, To, Cc and words back and is a round by him. What rounds
+cannot see: drafts written before LifeOS kept them (no rounds), his own
+edits between rounds, and anything outside subject, To, Cc and words (Bcc,
+files, the quote).
 
 Once the draft is sent, a hairline strip at the item's foot (`SentLine`)
 shows the house rule his edit proposes, when it repeats one he made before
@@ -239,14 +289,22 @@ On the phone, Waiting on keeps bare addresses on one line at accessibility
 sizes, with middle truncation where needed. A failed next page has its own
 Try Again under the rows already read.
 
+In Drafts, a draft an agent made names its thread before its first words
+and says at its end how long it has waited on him ("3h", work-kit's
+`heldFor`); one he has not opened carries the unread dot (`draftMark`,
+draftSeen.ts: the ids he opened, here or beside the thread, kept in the
+window's profile). Held drafts still count once, in the Outbox's
+`needsHim`: the press's count is the list's length and adds to no badge.
+
 `Mailbox` under `MailClientProvider` and TempCode's `MailKit`, on the
 workspace's session narrowed to its sector, so it lists that sector's mail
 and no other. The frame draws no 40px header over it (`ownHead` on the
 view's def; the region keeps the name "Mail", and takes the focus the
 heading would, and the sign-in keeps the header): the mailbox
 menu (Inbox, Needs me, Waiting on, Unread, Drafts, Scheduled, Sent,
-Snoozed, Archive, Trash, then Mail settings), Filter, New mail and search are the list's own
-head, inside work-kit, and Start thread is in the reader's More (a `mail`
+Snoozed, Archive, Trash, then Mail settings), Drafts as its own press with its count
+(`MailKit.draftsInHead`; `g d` too; in Drafts it goes back to the mailbox it left), Filter,
+New mail and search are the list's own head, inside work-kit, and Start thread is in the reader's More (a `mail`
 chip, `{at: 'lifeos', table: 'mailThreads', id}`; the first send links the
 thread to the mail). Which mailbox, which mail was open and the composer
 stay per workspace while the window lives (`MailPage`). The reader leaves

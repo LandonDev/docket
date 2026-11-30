@@ -2506,8 +2506,9 @@ Around the canvas:
   480, kept), the reader beside it; at and under 640px of view they take
   turns, and the reader's toolbar leads with the way back.
   The head holds the mailbox (13px semibold, its unread count muted) on a
-  menu of all ten, then Filter and New mail as quiet 28px buttons, the
-  same in every mailbox; under it the 28px search field, and one muted
+  menu of all ten, then Drafts (the document glyph with its count in 13px
+  tabular, pressed while in Drafts, where it goes back), Filter and New
+  mail as quiet 28px buttons, the same in every mailbox; under it the 28px search field, and one muted
   12px line when the network or an account's sync is down.
   A row is 68px (48px in two lines) at radius 6, 1px apart: a 20px gutter
   for the 6px unread dot, which gives way to a 14px tick box under the
@@ -2554,7 +2555,21 @@ Around the canvas:
   with one value edge, the editor, and a foot bar with Attach, Picture,
   the formatting row, Saved, Discard and the one primary, Send. A draft a
   thread wrote opens under one line: the amber mark, "Drafted in" and the
-  thread's name in medium, Open thread. Its Send shows one toast,
+  thread's name in medium, then quiet xs buttons: "Round 3" with its
+  chevron (once there is something to compare), Show in Mail beside a
+  chat, Open thread. The rounds menu is the app's 28px rows, newest first,
+  the writer muted after the round and the time 12px tabular at the end,
+  then under a hairline "Compare with the first draft". A round opens in
+  the md dialog: its writer and time as the one-line subtitle, To and Cc
+  only where they changed (12px, who joined washed, who left struck), the
+  subject in 14 semibold when it changed, the words 14/22 with the review
+  tints; the footer is Restore this round, or Leave it and Take rewrite on
+  a rewrite that waits. Beside a chat the draft is this same composer on
+  the same column and centring, a waiting rewrite included; read only
+  (sent, or its editing view failed) it keeps that 720px column, centred.
+  In Drafts an agent's draft row reads "Status mail · first words" on its
+  third line, its wait ("3h") where a time would be, and the unread dot
+  until he opens it. Its Send shows one toast,
   "Sending to …" over a 3px track that empties across the undo time, with
   Undo; nothing has gone until the track is empty.
   Send's chevron is the app's 28px menu: a time the draft carries first,

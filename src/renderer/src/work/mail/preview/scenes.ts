@@ -147,6 +147,16 @@ export const SCENES: Scene[] = [
   { name: "list-waiting-empty", query: "box=waiting&waits=0", ready: `document.querySelector("[data-mail-list]").textContent.includes("Nothing waiting on a reply")` },
   { name: "new-mail-remind", set: then(async (page) => void (await page.eval(`window.__mail.compose({ open: { kind: "new" }, full: true })`)), press("[aria-label='Remind me if there is no reply']")), ready: `document.querySelector("[role=menu]")` },
   { name: "list-drafts", query: "box=drafts", ready: `document.querySelector("[data-mail-list] li")` },
+  {
+    name: "held-draft-rounds",
+    set: then(async (page) => void (await page.eval(`window.__mail.compose({ open: { kind: "row", id: "c-held" }, full: true })`)), pressText("[aria-label=Compose] button", "Round 3")),
+    ready: `document.querySelector("[role=menu]")?.textContent.includes("Compare with the first draft")`,
+  },
+  {
+    name: "held-draft-round",
+    set: then(async (page) => void (await page.eval(`window.__mail.compose({ open: { kind: "row", id: "c-held" }, full: true })`)), pressText("[aria-label=Compose] button", "Round 3"), pressLead("[role=menuitem]", "Round 2")),
+    ready: `document.querySelector("[role=dialog]")?.textContent.includes("Restore this round")`,
+  },
   { name: "list-empty", query: "box=scheduled", ready: `document.querySelector("[data-mail-list]").textContent.includes("Nothing scheduled")` },
   // Send later, by real clicks: the menu, the picker with its zone, a reply scheduled for tomorrow morning in its
   // thread's foot, moving it, and the Scheduled list it lands in.
@@ -204,6 +214,8 @@ export async function shoot(browser: Chromium, url: string, scene: Scene, dir: s
       } catch (error) {
         // One scene that does not settle costs its own picture, never the rest of the run.
         console.error(`no shot of ${name}: ${error instanceof Error ? error.message : String(error)}`);
+        // What the page said last, so a scene that broke says why.
+        for (const line of page.console.slice(-4)) console.error(`  ${line.slice(0, 300)}`);
       } finally {
         await page.send("Page.close").catch(() => {});
       }

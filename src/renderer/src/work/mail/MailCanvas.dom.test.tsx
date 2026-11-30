@@ -3,8 +3,8 @@
  * The mail canvas when LifeOS does not answer, and how it draws a draft read
  * only (docs/DESIGN.md "The canvas pane", Mail): the state line says the
  * failure once, the draft last read stays, and nothing pulses forever; an
- * agent's rewrite reads as taken and new words a space apart; the Mail row's
- * unread fact.
+ * agent's rewrite never takes the composer's place; the Mail row's unread
+ * fact.
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -179,45 +179,36 @@ describe("the mail canvas with LifeOS unreachable", () => {
   });
 });
 
+/**
+ * 1.0.412: a rewrite an agent proposed with update_mail_draft took the composer's place, so the draft beside its
+ * thread read as plain words under the mail, off its column and with no editor. Now the composer stays as in
+ * Mail → Drafts; the rewrite is the newest round, and the bar's stepper takes or leaves it.
+ */
 describe("a waiting rewrite", () => {
-  it("takes only the composer's place: the mail it answers stays above it", () => {
+  const reviews: unknown[] = [];
+  function withReview() {
+    const shell = { statusLine: () => {}, review: (r: unknown) => void reviews.push(r) } as unknown as CanvasShell;
+    return render(<Body item={ITEM} source={SOURCE} env="box" state={undefined} setState={() => {}} shell={shell} />);
+  }
+
+  it("keeps the composer under the mail it answers, and the bar takes or leaves the rewrite", () => {
     lifeos.state = "connected";
     lifeos.doc = { status: "draft", message: { ...WORDS, text: "myself.", threadId: "mt_1" } };
-    lifeos.proposed = { text: "my own address." };
-    const { container } = body();
-    const mailbox = screen.getByTestId("mailbox");
-    const rewrite = container.querySelector("[data-mail-rewrite]")!;
-    expect(rewrite.textContent).toContain("my own address.");
-    // The answered mail first, the rewrite under it.
-    expect(mailbox.compareDocumentPosition(rewrite) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    lifeos.proposed = { text: "my own address.", by: "agent:box:t1" };
+    const { container } = withReview();
+    expect(screen.getByTestId("mailbox")).toBeTruthy();
+    expect(container.querySelector("[data-mail-rewrite]")).toBeNull();
+    expect(container.textContent).not.toContain("my own address.");
+    expect(reviews.at(-1)).toMatchObject({ count: 1, groups: [{ label: "Rewrite", by: "agent:box:t1" }] });
   });
 
-  it("keeps the canvas's own 14px words out of mail.css's 13px step, which is work-kit's chrome alone", () => {
-    const style = document.createElement("style");
-    style.textContent = MAIL_CSS;
-    document.head.append(style);
-    try {
-      lifeos.state = "connected";
-      lifeos.doc = { status: "draft", message: { ...WORDS, text: "myself.", threadId: "mt_1" } };
-      lifeos.proposed = { text: "my own address." };
-      const { container } = body();
-      expect(getComputedStyle(screen.getByText("The mail it answers")).fontSize).toBe("13px");
-      const words = container.querySelector("[data-mail-rewrite] .text-sm") as HTMLElement;
-      expect(words.textContent).toContain("my own address.");
-      expect(getComputedStyle(words).fontSize).not.toBe("13px");
-    } finally {
-      style.remove();
-    }
-  });
-
-  it("on a new mail, with nothing answered, is the whole body", () => {
+  it("on a new mail, with nothing answered, keeps the composer too", () => {
     lifeos.state = "connected";
     lifeos.doc = { status: "draft", message: { ...WORDS, text: "myself." } };
     lifeos.proposed = { text: "my own address." };
-    const { container } = body();
-    expect(screen.queryByTestId("mailbox")).toBeNull();
-    expect(container.querySelector("[data-mail-rewrite]")).toBeNull();
-    expect(container.textContent).toContain("my own address.");
+    const { container } = withReview();
+    expect(screen.getByTestId("mailbox")).toBeTruthy();
+    expect(container.textContent).not.toContain("my own address.");
   });
 });
 
@@ -341,14 +332,10 @@ describe("mail.css outside Mail", () => {
 });
 
 describe("a draft read only", () => {
-  it("draws taken words then new ones a space apart, and the subject only when the rewrite changes it", () => {
-    const { container, rerender } = render(<Letter draft={{ ...WORDS, text: "myself." }} proposed={{ text: "my own address." }} />);
-    expect(container.querySelector("h2")).toBeNull();
-    const inserted = container.querySelector(".bg-\\(--add-bg\\)")!;
-    expect(inserted.previousElementSibling?.className).toContain("line-through");
-    expect(inserted.className).toContain("ms-1.5");
-    rerender(<Letter draft={WORDS} proposed={{ subject: "Invoice 1042, again" }} />);
-    expect(container.querySelector("h2")).not.toBeNull();
+  it("sits on the Mail view's own 720px column, centred, not at the pane's left edge", () => {
+    const { container } = render(<Letter draft={WORDS} />);
+    const column = container.querySelector(".max-w-\\[45rem\\]")!;
+    expect(column.className).toContain("mx-auto");
   });
 
   it("names a new mail on its way or gone, and keeps its words", () => {
