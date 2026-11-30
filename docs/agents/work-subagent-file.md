@@ -42,7 +42,7 @@ Tools that report now:
 | --- | --- |
 | `canvas_open` | `open` |
 | `sheet_read` | `read` |
-| `sheet_write`, `sheet_suggest`, `sheet_format`, `sheet_rule`, `sheet_table`, `sheet_page`, `sheet_note`, `sheet_chart` | `write`, or `suggest` when the write rule keeps it as a suggestion |
+| `sheet_write`, `sheet_suggest`, `sheet_format`, `sheet_rule`, `sheet_table`, `sheet_page`, `sheet_note`, `sheet_chart`, `sheet_view` | `write`, or `suggest` when the write rule keeps it as a suggestion |
 | `sheet_create`, `doc_create`, `slides_new`, `template_make` | `write`, of the item made |
 | `doc_read` | `read` |
 | `slides_read`, `slides_image` | `read`, with the slide it shows `{ slide }` |

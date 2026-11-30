@@ -144,8 +144,8 @@ export interface SheetChange {
   id: string
   changeSet: string
   by: Principal
-  /** what the agent's tool asked for: sheet_format, sheet_rule, sheet_table, sheet_page, sheet_note, sheet_chart */
-  kind: 'format' | 'rule' | 'table' | 'page' | 'note' | 'chart'
+  /** what the agent's tool asked for: sheet_format, sheet_rule, sheet_table, sheet_page, sheet_note, sheet_chart, sheet_view */
+  kind: 'format' | 'rule' | 'table' | 'page' | 'note' | 'chart' | 'view'
   /** Univer's sheet id */
   sheet: string
   /** the cells it is about; null for a workbook's name */

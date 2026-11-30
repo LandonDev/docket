@@ -3933,9 +3933,14 @@ set by hand.
   Return goes there; one that is not there stays, ringed in `destructive`. While he types a formula in the bar, a
   press or a drag on the grid puts the range's reference in at the caret.
 - **Freeze and Hide** are rows of the grid's right-press menu where the sheet's store
-  keeps them: Freeze › (Freeze panes, Freeze top row, Freeze first column, and under a rule Unfreeze panes), and on
+  keeps them: Freeze › (Freeze panes, Freeze top row, Freeze first column, and under a rule Unfreeze panes; on a whole
+  row's header Freeze up to row N, on a column's Freeze up to column X, the other axis kept), and on
   whole rows or columns Hide row or Hide column, with Unhide where one is hidden. A **sheet tab** is dragged into
   its place: a 2px `accent` line in the gap, no tab moving under the pointer; ⌥← and ⌥→ move the focused tab.
+- **Freeze** is one menu in the row's data group after Data (200px), where the store keeps a frozen pane: No rows,
+  1 row, 2 rows, Up to row N, a rule, then No columns, 1 column, 2 columns, Up to column X; the count frozen now has
+  the check (a count past 2 is its own row, "5 rows"). The frozen edge is the `border-strong` line; a guest's page
+  draws the sheet's freeze and no Freeze, cut on a phone so half the width still scrolls.
 - **The sheet's Data** is one menu in the row's data group (232px): Sort
   (A to Z, Z to A on the selection's column, then "Custom sort…"), Filter
   with a check while the sheet has one (⇧⌘L), and under a rule Validation,

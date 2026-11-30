@@ -678,6 +678,17 @@ and loading bones (below). A host that is starting (503) is neither: the
 first open asks again every 2 s for 2 minutes under the bones before it says
 the page cannot be reached (`openWhenUp`).
 
+**A sheet's frozen rows and columns** are the sheet's, as it stores them (an
+.xlsx's pane, a .tcsheet's or a LifeOS sheet's snapshot): a guest sees the
+header row the owner froze stay while they scroll, and a freeze he makes while
+they are in the sheet reaches their grid as any edit does. A guest changes no
+freeze (the page draws no Freeze, and `GUEST_OPS` takes no `set-frozen`), so
+one guest never rearranges what the next one sees. On a narrow window the
+grid draws no more frozen columns, or rows, than leave the scrolling part
+half the width (or height), as Google's phone web does (work-kit's canvas
+`fitFrozen`, a mutation run only on that page and never sent): three frozen
+columns read as one on a 390px phone and come back when the window widens.
+
 **While it loads** (docs/agents/loading-bones.md "The guest's page"). The
 page is in bones from its first paint, before any of its code has come:
 index.html holds the app's own bones (`GuestPageBones`, bones.tsx), each

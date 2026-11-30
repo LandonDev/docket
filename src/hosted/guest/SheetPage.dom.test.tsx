@@ -37,7 +37,7 @@ vi.stubGlobal("WebSocket", FakeSocket);
 
 vi.mock("work-kit/sheet", async (original) => ({
   readObjectsResource: (await original<typeof import("work-kit/sheet")>()).readObjectsResource,
-  SheetCanvas: ({ onReady, onSelection, readOnly, filter, dataChrome, objects, media, presence }: { onReady?: (h: unknown) => void; onSelection?: (s: unknown) => void; readOnly?: boolean; filter?: boolean; dataChrome?: boolean; objects?: unknown; media?: (part: string) => Promise<Blob>; presence?: unknown[] }) => {
+  SheetCanvas: ({ onReady, onSelection, readOnly, filter, fitFrozen, dataChrome, objects, media, presence }: { onReady?: (h: unknown) => void; onSelection?: (s: unknown) => void; readOnly?: boolean; filter?: boolean; fitFrozen?: boolean; dataChrome?: boolean; objects?: unknown; media?: (part: string) => Promise<Blob>; presence?: unknown[] }) => {
     grid.objects = objects;
     grid.media = media ?? null;
     grid.presence = presence ?? [];
@@ -48,7 +48,7 @@ vi.mock("work-kit/sheet", async (original) => ({
       grid.ready = () => onReady?.(grid.handle);
       if (!grid.holdReady) onReady?.(grid.handle);
     }, []);
-    return <div data-grid="" data-readonly={String(!!readOnly)} data-filter={String(filter)} data-chrome={String(!!dataChrome)} />;
+    return <div data-grid="" data-readonly={String(!!readOnly)} data-filter={String(filter)} data-fit-frozen={String(!!fitFrozen)} data-chrome={String(!!dataChrome)} />;
   },
   SheetToolbar: ({ sheet, controls, editorKeys }: { sheet: unknown; controls?: readonly string[]; editorKeys?: boolean }) => <div data-row="" data-controls={(controls ?? []).join(" ")} data-keys={String(!!editorKeys)} data-sheet={String(sheet === grid.handle)} />,
 }));
@@ -186,6 +186,8 @@ describe("the hosted sheet", () => {
       expect(row.dataset).toMatchObject({ keys: "true", sheet: "true" });
       // a guest changes no filter, so the grid offers none of its buttons or menus
       expect(container.querySelector<HTMLElement>("[data-grid]")!.dataset.filter).toBe("false");
+      // the sheet's own freeze, cut to a phone's width, and none of its controls
+      expect(container.querySelector<HTMLElement>("[data-grid]")!.dataset.fitFrozen).toBe("true");
       // a list's drop-down and a refused value are drawn in the kit's own chrome
       expect(container.querySelector<HTMLElement>("[data-grid]")!.dataset.chrome).toBe("true");
       // over the grid, as in the owner's canvas

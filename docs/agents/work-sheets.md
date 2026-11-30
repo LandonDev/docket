@@ -1682,6 +1682,17 @@ paste (⌘V on a Mac, Ctrl+V elsewhere). It fails on any miss, and with no Chrom
   edit (one `set-range-values` a cell, Replace all one step of Undo; what it writes is typed as his typing is,
   decision 15). The same pin brings the Name Box, pointing at cells from the formula bar, the canvas's `layout`, and
   `said`: a format or a rule an agent proposed is said in the bar in muted ink, a cell's own change (`was`) on its tint.
+- **Freeze in the row, and an agent's freeze** (work-kit a39754c). Where the store keeps a frozen pane
+  (`view.layout` names `freeze`) and the row is drawn, `SheetBody` adds the row's `freeze` control: one Freeze menu in
+  the data group, No rows, 1 row, 2 rows, Up to row N (the selection's last row), then No columns, 1 column, 2 columns,
+  Up to column X, the count frozen now checked, each press the grid's own `set-frozen` with the other axis kept. On a
+  whole row's or column's header the right-press Freeze says Freeze up to row N (or column X). A thread freezes with
+  `sheet_view` (`view.ts`: `freeze: { rows, columns }` and a tab), a change of kind `view` under the write rule every
+  sheet change follows (asked writes at once; its own idea on a shared sheet waits in words, "The top row frozen on
+  Data", and his accept writes the pane); `private.test.ts` "a freeze an agent sets" reads each back from the file
+  and a .tcsheet's cold load. Print and PDF repeat only the page set-up's title rows (`sheet_page`'s `titleRows`, Excel's
+  Print Titles), not the frozen rows, as Excel does. A guest's page draws the stored freeze and cuts it on a phone
+  (work-guests.md "The page").
 - **Freeze panes, Hide and Unhide, and the tabs' order** (work-kit's canvas `layout`, v97). The host says per store
   what keeps them (`SHEET_LAYOUT` in the contract, `view.layout`), and the body hands that list to the canvas, none on a
   sheet he cannot edit. A .tcsheet and a LifeOS sheet keep all three in the service engine's snapshot, and the Excel

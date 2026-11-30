@@ -3,6 +3,7 @@ import type { SheetChange } from '@shared/contract-work-sheets'
 import type { Principal } from '@shared/work'
 import type { ChartAsk, NoteAsk, PageAsk, TableAsk } from './actAsks'
 import type { FormatAsk, RuleAsk } from './asks'
+import type { ViewAsk } from './view'
 import type { Which } from './suggestions'
 
 /**
@@ -15,7 +16,7 @@ import type { Which } from './suggestions'
  * sheet as it then stands, so a rule lands in the list as it is that day and not over it.
  */
 
-export type ChangeAsk = { kind: 'format'; range: string; format: FormatAsk } | { kind: 'rule'; rule: RuleAsk } | { kind: 'table'; table: TableAsk } | { kind: 'page'; page: PageAsk } | { kind: 'note'; note: NoteAsk } | { kind: 'chart'; chart: ChartAsk }
+export type ChangeAsk = { kind: 'format'; range: string; format: FormatAsk } | { kind: 'rule'; rule: RuleAsk } | { kind: 'table'; table: TableAsk } | { kind: 'page'; page: PageAsk } | { kind: 'note'; note: NoteAsk } | { kind: 'chart'; chart: ChartAsk } | { kind: 'view'; view: ViewAsk }
 
 export function ensureChangeTables(db: DatabaseSync): void {
   db.exec(`CREATE TABLE IF NOT EXISTS work_sheets_changes (

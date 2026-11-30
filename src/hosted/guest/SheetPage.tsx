@@ -275,6 +275,8 @@ export function SheetPage({
         readOnly={!edits || status.syncing || status.full}
         // A guest changes no filter: the service takes none from one, so the grid offers none.
         filter={false}
+        // The sheet's frozen rows and columns, as stored, cut on a phone so half the width still scrolls; a guest changes no freeze.
+        fitFrozen
         // The sheet's charts and pictures, to see: the row offers a guest none of their controls, so he changes none.
         objects={readObjectsResource(book.snapshot as never) ?? undefined}
         media={async (part) => {

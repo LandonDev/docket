@@ -255,6 +255,8 @@ export interface FakeGrid extends SheetGrid {
   noteControls: SheetCanvasProps["noteControls"];
   /** the layout changes the canvas was last told this store keeps (`layout`) */
   layoutGiven: readonly string[] | undefined;
+  /** the rows and columns frozen, as the grid's layout reads them */
+  frozen: { rows: number; columns: number };
   /** whether the canvas was asked for its find (`find`) */
   findAsked: boolean | undefined;
   /** each open of the grid's find (`withReplace`), on a grid made with `find: true` */
@@ -532,6 +534,16 @@ export function fakeGrid(options: { selection?: string; rows?: number; columns?:
         objects: fakeObjects(objects, (change) => grid.objectsGiven?.onObjects?.(change)),
         // A grid with no tables: the format row's table menu reads it and listens for none.
         tables: { list: () => [], at: () => null, models: () => [], refusal: () => null, add: () => null, set: () => false, problem: () => null, remove: () => false, totals: () => false, nameProblem: () => null, onChange: () => () => undefined },
+        // Freeze as the grid's layout makes it: the one mutation a store keeps.
+        layout: {
+          frozen: () => grid.frozen,
+          freeze: (rows: number, columns: number) => {
+            grid.frozen = { rows, columns };
+            const mutation = { id: "sheet.mutation.set-frozen", params: { unitId: "book", subUnitId: store.get().selection?.sheet ?? sheetId, xSplit: columns, ySplit: rows, startRow: rows || -1, startColumn: columns || -1 } };
+            for (const listener of listeners) listener(mutation);
+            return true;
+          },
+        },
       } as unknown as SheetHandle;
       grid.handle = handle;
       onReady?.(handle);
@@ -637,6 +649,7 @@ export function fakeGrid(options: { selection?: string; rows?: number; columns?:
     handle: null,
     findAsked: undefined,
     layoutGiven: undefined,
+    frozen: { rows: 0, columns: 0 },
     findOpened: [],
     applied: [],
     revealed: [],

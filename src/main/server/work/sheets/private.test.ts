@@ -1095,6 +1095,67 @@ describe('a page set-up an agent changes', () => {
   })
 })
 
+/** The agent's side of Freeze (sheet_view): the same rule, each read back as the file or the store keeps it. */
+describe('a freeze an agent sets', () => {
+  const frozenIn = async (path: string) => {
+    const book = (await importXlsx(new Uint8Array(readFileSync(path)))).workbook as { sheets: Record<string, { name: string; freeze?: { xSplit: number; ySplit: number } }> }
+    const data = Object.values(book.sheets).find((x) => x.name === 'Data')!
+    return { rows: Math.max(0, data.freeze?.ySplit ?? 0), columns: Math.max(0, data.freeze?.xSplit ?? 0) }
+  }
+  let path: string
+  let itemId: string
+  beforeEach(() => {
+    mkdirSync(join(library, 'Budget'), { recursive: true })
+    path = join(library, 'Budget', 'Budget.xlsx')
+    copyFileSync(join(CORPUS, 'formulas.xlsx'), path)
+    itemId = open(path, 'Budget.xlsx')
+  })
+
+  it('asked for in so many words the header row is frozen in the file at once; nothing frozen unfreezes it', async () => {
+    state.said.push('freeze the header row please')
+    const got = await tool('sheet_view', { item: itemId, view: { sheet: 'Data', freeze: { rows: 1, columns: 0 } }, because: 'asked', quote: 'freeze the header row' })
+    expect(got.isError, got.text).toBeFalsy()
+    expect(got.text).toMatch(/^The top row frozen( on Data)?\.$/)
+    expect(await frozenIn(path)).toEqual({ rows: 1, columns: 0 })
+    const off = await tool('sheet_view', { item: itemId, view: { sheet: 'Data', freeze: { rows: 0, columns: 0 } }, because: 'asked', quote: 'freeze the header row' })
+    expect(off.text).toMatch(/^Nothing frozen( on Data)?\.$/)
+    expect(await frozenIn(path)).toEqual({ rows: 0, columns: 0 })
+  })
+
+  it('on an Excel file others can open its own idea waits in words, the folder byte for byte; his accept writes the pane', async () => {
+    const before = folder()
+    const got = await tool('sheet_view', { item: itemId, view: { sheet: 'Data', freeze: { rows: 1, columns: 1 } }, because: 'own' })
+    expect(got.text).toMatch(/^Suggested in the sheet: The top row and the first column frozen( on Data)?, because others share this sheet/)
+    expect(folder()).toEqual(before)
+    const [change] = (await call<SheetView>('work.sheets.open', { itemId })).changes!
+    expect(change).toMatchObject({ kind: 'view', range: null })
+    await call('work.sheets.review', { itemId, which: 'all', verdict: 'accept' })
+    expect(await frozenIn(path)).toEqual({ rows: 1, columns: 1 })
+  })
+
+  it('a tab that is not there, or a freeze past what the tool takes, is refused before anything is written', async () => {
+    const before = folder()
+    expect((await tool('sheet_view', { item: itemId, view: { sheet: 'Nope', freeze: { rows: 1, columns: 0 } }, because: 'own' })).text).toMatch(/There is no sheet named Nope/)
+    expect((await tool('sheet_view', { item: itemId, view: { freeze: { rows: 500, columns: 0 } }, because: 'own' })).isError).toBe(true)
+    expect(folder()).toEqual(before)
+  })
+
+  it('on a .tcsheet of his own set to write it is written, and a cold load has it', async () => {
+    const own = join(dir, 'Own.tcsheet')
+    TcsheetBackend.create(own, 'Own')
+    const id = open(own, 'Own')
+    await call('work.sheets.mode', { itemId: id, mode: 'writes' })
+    expect((await tool('sheet_view', { item: id, view: { freeze: { rows: 2, columns: 1 } }, because: 'own' })).text).toBe('The top 2 rows and the first column frozen.')
+    const host = new SheetHost(() => new TcsheetBackend(own, join(dir, 'sheets', 'suggestions')))
+    try {
+      const wb = JSON.parse((await host.snapshotJson({ tcsheet: own })).json) as { sheets: Record<string, { freeze?: { xSplit: number; ySplit: number } }> }
+      expect(Object.values(wb.sheets)[0]!.freeze).toMatchObject({ xSplit: 1, ySplit: 2 })
+    } finally {
+      host.close()
+    }
+  })
+})
+
 /** The agent's side of a note's pop-over (sheet_note): by what the store keeps of notes (`SHEET_NOTES`), each read back. */
 describe('a note an agent writes', () => {
   let path: string

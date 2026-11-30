@@ -270,7 +270,9 @@
 @source "../../../node_modules/work-kit/src/sheet/grid/adapter.ts";
 @source "../../../node_modules/work-kit/src/sheet/grid/create.ts";
 @source "../../../node_modules/work-kit/src/sheet/grid/defaults.ts";
+@source "../../../node_modules/work-kit/src/sheet/grid/fit-frozen.ts";
 @source "../../../node_modules/work-kit/src/sheet/grid/format.ts";
+@source "../../../node_modules/work-kit/src/sheet/grid/freeze.tsx";
 @source "../../../node_modules/work-kit/src/sheet/grid/handle.ts";
 @source "../../../node_modules/work-kit/src/sheet/grid/keys.ts";
 @source "../../../node_modules/work-kit/src/sheet/grid/layout.ts";

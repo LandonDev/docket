@@ -1606,7 +1606,7 @@ export const SheetPhoneViewSchema = z.object({
       z.object({
         id: z.string(),
         changeSet: z.string(),
-        kind: z.enum(['format', 'rule', 'table', 'page', 'note', 'chart']),
+        kind: z.enum(['format', 'rule', 'table', 'page', 'note', 'chart', 'view']),
         words: z.string(),
         state: z.enum(['pending', 'orphaned']),
         reason: z.string().optional()

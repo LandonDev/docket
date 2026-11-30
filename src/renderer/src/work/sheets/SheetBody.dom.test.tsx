@@ -1214,6 +1214,30 @@ describe("the sheet kind", () => {
     expect(grid.layoutGiven).toEqual(["freeze", "hide", "order"]);
   });
 
+  it("draws Freeze in the row where the store keeps a frozen pane, and a press is the grid's own freeze sent as an edit", async () => {
+    open(sheetView({ store: "tcsheet", row: ["italic"], layout: ["freeze", "hide", "order"] }), { selection: "B2" });
+    await gridUp();
+    const bar = await screen.findByRole("toolbar", { name: "Formatting" });
+    // (at jsdom's width the row may fold Freeze into More formatting)
+    const direct = within(bar).queryByRole("button", { name: "Freeze" });
+    if (direct) fireEvent.click(direct);
+    else {
+      fireEvent.click(within(bar).getByRole("button", { name: "More formatting" }));
+      fireEvent.click(await screen.findByRole("menuitem", { name: /^Freeze/ }));
+    }
+    fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: "1 row" }));
+    expect(grid.frozen).toEqual({ rows: 1, columns: 0 });
+    await waitFor(() => expect(edits().some((e) => e.mutations.some((m) => m.id === "sheet.mutation.set-frozen"))).toBe(true));
+  });
+
+  it("draws no Freeze where the store keeps none, nor alone where the row is empty", async () => {
+    open(sheetView({ store: "package", row: ["italic"] }), { selection: "B2" });
+    await gridUp();
+    const bar = await screen.findByRole("toolbar", { name: "Formatting" });
+    expect(within(bar).queryByRole("button", { name: "Freeze" })).toBeNull();
+    expect(within(bar).queryByRole("button", { name: "More formatting" })).toBeNull();
+  });
+
   it("offers no layout change on a sheet he cannot edit", async () => {
     open(sheetView({ store: "package", readOnly: "This file cannot be opened here: a password", layout: ["freeze", "hide", "order"] }));
     await gridUp();

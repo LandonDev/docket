@@ -8472,6 +8472,7 @@ public struct SheetPhoneView: Codable, Hashable, Sendable {
             case page
             case note
             case chart
+            case view
             /// A value this build does not know; `rawValue` keeps it.
             case unknown(String)
 
@@ -8483,6 +8484,7 @@ public struct SheetPhoneView: Codable, Hashable, Sendable {
                 case "page": self = .page
                 case "note": self = .note
                 case "chart": self = .chart
+                case "view": self = .view
                 default: self = .unknown(rawValue)
                 }
             }
@@ -8495,6 +8497,7 @@ public struct SheetPhoneView: Codable, Hashable, Sendable {
                 case .page: "page"
                 case .note: "note"
                 case .chart: "chart"
+                case .view: "view"
                 case .unknown(let value): value
                 }
             }

@@ -206,7 +206,11 @@ export function Body(props: Props) {
   }, [stopped, stoppedSaid]);
 
   // The format row: only the controls whose changes this sheet's store keeps, as its host says (`view.row`); none on a sheet he cannot edit.
-  const controls = view && !locked ? (view.row ?? []) : [];
+  // Freeze is a row of its own where the store keeps a frozen pane (`view.layout`), beside the row's other menus: never a row of its own alone.
+  const controls = useMemo(() => {
+    const row = view && !locked ? (view.row ?? []) : [];
+    return row.length && view?.layout?.includes("freeze") && !state.reloading ? [...row, "freeze" as const] : row;
+  }, [view, locked, state.reloading]);
   const [customFormat, setCustomFormat] = useState<string | null>(null);
   // The rules' side sheet, opened from the row's Data menu: the lists this store keeps, in the sheet's order.
   const kinds = useMemo(() => RULE_KINDS.filter((kind) => controls.includes(kind)), [controls.join(" ")]); // eslint-disable-line react-hooks/exhaustive-deps

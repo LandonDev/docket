@@ -16,6 +16,7 @@ import type { RulesHeld } from './host/wire'
 import type { ChangeAsk } from './changes'
 import { ChartAskSchema, NoteAskSchema, PageAskSchema, TableAskSchema, type ActAnswer, type ActMade, type ChartAsk, type NoteAsk, type PageAsk, type TableAsk } from './actAsks'
 import { ensureImported } from './formatsIn'
+import { viewMutations, viewTab, viewWords, ViewAskSchema, type ViewAsk } from './view'
 import { ensureCsvSheet, heldOf, heldOfPath, host, sheetsOf, storeKey, type Held, type Sheets } from './held'
 import type { A1Cell } from './host/wire'
 import { mutationsOf } from './mutations'
@@ -213,6 +214,10 @@ const placed = <T>(make: () => T): T => {
  */
 async function read(ask: ChangeAsk, now: Standing): Promise<{ at: Placed | null; words: string; sheet?: string }> {
   const { sheets } = now
+  if (ask.kind === 'view') {
+    const tab = placed(() => viewTab(ask.view, sheets))
+    return { at: null, words: viewWords(ask.view, sheets.length > 1 ? tab.name : ''), sheet: tab.id }
+  }
   if (ask.kind !== 'format' && ask.kind !== 'rule') {
     const got = await now.act(actedOf(ask)!)
     return { at: got.range ? { sheet: got.sheet, name: sheets.find((x) => x.id === got.sheet)?.name ?? '', range: got.range } : null, words: got.words, sheet: got.sheet }
@@ -260,6 +265,7 @@ export async function layChange(s: Sheets, held: Target['held'], ask: ChangeAsk,
 }
 
 async function mutationsFor(s: Sheets, held: Target['held'], ask: ChangeAsk, now: Standing): Promise<SheetMutationJson[]> {
+  if (ask.kind === 'view') return viewMutations(now.unit, placed(() => viewTab(ask.view, now.sheets)).id, ask.view)
   if (ask.kind !== 'format' && ask.kind !== 'rule') return (await now.act(actedOf(ask)!)).mutations
   const { at } = await read(ask, now)
   let mutations: SheetMutationJson[]
@@ -537,6 +543,18 @@ export const sheetTools: WorkTool[] = [
     run: async (args, ctx) => {
       const a = args as { item?: string; file?: string; chart: ChartAsk; because: 'asked' | 'routine' | 'own'; quote?: string; reason?: string }
       return change(ctx, a, { kind: 'chart', chart: a.chart })
+    }
+  },
+  {
+    name: 'sheet_view',
+    description:
+      'Freezes rows at the top and columns at the left of one tab, kept in place as the rest scrolls, for everyone who opens it: `freeze: { rows: 1, columns: 0 }` freezes a header row; 0 and 0 unfreezes. ' +
+      'Say why, as for `sheet_write`: on a sheet others share your own idea waits in words for the owner.',
+    input: z.object({ ...target, view: ViewAskSchema, ...because }),
+    readOnly: false,
+    run: async (args, ctx) => {
+      const a = args as { item?: string; file?: string; view: ViewAsk; because: 'asked' | 'routine' | 'own'; quote?: string; reason?: string }
+      return change(ctx, a, { kind: 'view', view: a.view })
     }
   },
   {
