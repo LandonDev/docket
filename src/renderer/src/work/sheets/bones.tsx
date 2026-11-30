@@ -44,7 +44,7 @@ export function FormatRowBone() {
  * (`SheetSkeleton`) and the guest's page draw it, so neither jumps from a list of bars to a grid. Small and leaf-only,
  * so the guest's page takes it without the sheet's body.
  */
-export function SheetBones({ row = false, formula = null }: { row?: boolean; formula?: ReactNode } = {}) {
+export function SheetBones({ row = false, formula = null }: { row?: boolean; formula?: ReactNode }) {
   return (
     <div data-sheet-bones aria-busy="true" aria-label="Loading" className="flex min-h-0 flex-1 flex-col overflow-hidden">
       {row ? <FormatRowBone /> : null}

@@ -101,6 +101,10 @@ export interface Remembered {
   until: number;
   owner?: string;
   doc?: string;
+  /** what the page draws while it opens next time (bones.tsx `Marks`, public/scheme.js): the link's kind, role, and whether it allows a download */
+  kind?: Opened["kind"];
+  role?: Role;
+  download?: boolean;
 }
 
 export interface ThreadRows {
@@ -179,7 +183,7 @@ export class Session {
   refresh(): Promise<Opened> {
     this.asking ??= this.ask()
       .then((got) => {
-        if (this.mode.kind === "guest" && !this.item) this.memory?.set(JSON.stringify({ until: got.expiresAt, ...(got.owner ? { owner: got.owner } : {}), ...(got.doc ? { doc: got.doc } : {}) } satisfies Remembered));
+        if (this.mode.kind === "guest" && !this.item) this.memory?.set(JSON.stringify({ until: got.expiresAt, ...(got.owner ? { owner: got.owner } : {}), ...(got.doc ? { doc: got.doc } : {}), kind: got.kind, role: got.role, ...(got.downloads?.length ? { download: true } : {}) } satisfies Remembered));
         return (this.opened = got);
       })
       .catch((err: unknown) => {

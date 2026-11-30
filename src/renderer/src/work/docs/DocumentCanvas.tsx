@@ -29,7 +29,7 @@ import { loadToast } from "../../components/ui/toaster";
 import { itemJournal, type DraftJournal } from "../canvas/drafts";
 import { notSavedWords, whenWords } from "../files/fileText";
 import { useColorScheme } from "../../hooks/useColorScheme";
-import { ItemBones, ItemSkeleton } from "../canvas/ItemBones";
+import { DocTextBones, FormatRowBones, ItemBones, ItemSkeleton, useTextBones } from "../canvas/ItemBones";
 import { OpenFailed } from "../canvas/FetchState";
 import { BarHold } from "../canvas/barHold";
 import { QuietLine } from "../canvas/QuietLine";
@@ -516,6 +516,7 @@ function DocBody({ item, source, env, state, setState, shell, more: own = NO_MOR
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   // The format row is the body's first, unscrolled row (docs/DESIGN.md "Work editors"): the editor draws it into this place.
   const [rowSlot, setRowSlot] = useState<HTMLDivElement | null>(null);
+  const [textIn, setTextIn] = useState(false);
   const [lineSlot, setLineSlot] = useState<HTMLDivElement | null>(null);
   const [previewing, setPreviewing] = useState<PreviewOn>(false);
   // Each ask is counted: Print… pressed while Preview shows another format, however he got there, opens it on Print anew.
@@ -543,14 +544,22 @@ function DocBody({ item, source, env, state, setState, shell, more: own = NO_MOR
         <div ref={setSlot} data-doc-preview={previewing || undefined} className={previewing ? "absolute inset-0 z-10" : "hidden"} />
         {/* Its keys are the editor's own while focus is in it (⌘B in the size field is bold, not the sidebar). */}
         {/* Its 36px are kept from the first paint for a document he may edit (and while that is not known yet), so the text does not drop when the editor draws its row. */}
-        <div ref={setRowSlot} data-doc-row data-editor-keys="document" className={`${rowKept(opened) ? "min-h-9" : ""} ${previewing ? "invisible flex-none" : "flex-none"}`} inert={previewing ? true : undefined} />
+        <div className="relative flex-none">
+          <div ref={setRowSlot} data-doc-row data-editor-keys="document" className={`${rowKept(opened) ? "min-h-9" : ""} ${previewing ? "invisible flex-none" : "flex-none"}`} inert={previewing ? true : undefined} />
+          {/* The row's own bones over its held place until the text is in: the editor draws the row's frame before its controls. */}
+          {rowKept(opened) && !textIn ? (
+            <div aria-hidden className="absolute inset-0">
+              <FormatRowBones />
+            </div>
+          ) : null}
+        </div>
         <div className={`group/doc-body ${OFFLINE_ROOM} ${previewing ? "invisible relative min-h-0 flex-1" : "relative min-h-0 flex-1"}`} inert={previewing ? true : undefined}>
           {/* Where the offline line is laid: over the scroller's top padding, out of the text's flow. */}
           <div ref={setLineSlot} className="pointer-events-none absolute inset-x-0 top-0 z-10" />
           <Scroller scrollTop={state?.scrollTop ?? 0} ready={opened !== null && "open" in opened} onScroll={(scrollTop) => setState({ ...latestState.current, scrollTop })}>
             {(width) =>
               opened === null ? (
-                <ItemBones title={<Title text={shownName(item.title)} />} />
+                <ItemBones margin={width >= MARGIN_FROM} title={<Title text={shownName(item.title)} />} />
               ) : "open" in opened ? (
                 <Opened
                   key={`${opened.host.env}|${opened.open.doc}|${session}`}
@@ -567,6 +576,7 @@ function DocBody({ item, source, env, state, setState, shell, more: own = NO_MOR
                   lineSlot={lineSlot}
                   pages={pages}
                   onUnreadable={() => setUnreadable(true)}
+                  onTextIn={setTextIn}
                   {...(workspace ? { onSaveAs: saveAs } : {})}
                   shareable={!!shareTargetOf(source, "document")}
                   pane={{ env, item }}
@@ -700,6 +710,7 @@ function Opened({
   pages,
   onSaveAs,
   onUnreadable,
+  onTextIn,
   shareable = false,
   pane,
 }: {
@@ -725,6 +736,8 @@ function Opened({
   shareable?: boolean;
   /** the editor could not open the text: the body says so in its place (told once; the editor leaving says nothing) */
   onUnreadable?(): void;
+  /** The editor has its text in (true), or has none (false): the row's bones over its place go and come with it. */
+  onTextIn?(on: boolean): void;
 }) {
   const doc = useDocument(host, open);
   const [offline, setOffline] = useState<{ word: string; detail: string } | null>(null);
@@ -767,6 +780,7 @@ function Opened({
   }, [shell, doc.written, host, open.source]);
 
   const [editor, setEditor] = useState<AnyEditor | null>(null);
+  useEffect(() => onTextIn?.(editor !== null), [editor, onTextIn]);
   const review = useDocReview(host, open, shell, editor);
 
   // Export… in the pane's More, File → Export… and ⇧⌘E all open Preview on the format he last used; File → Print… and
@@ -1222,6 +1236,10 @@ export function DocumentFrame({
     up.current?.(editor);
   }, []);
   const namesItself = useNamesItself(own, open.title);
+  // Until the live copy is in, the text's own bones stand in the editor's place (`fallback`), so the pane's bones give
+  // way to the same paragraphs and the text lands on them. Trouble before any copy came (the host away) hands the place
+  // back to work-kit's read-only view under its one line, as before; once said, for this document.
+  const text = useTextBones(<DocTextBones />, onStatus);
   // In Pages the stage is the editor's, edge to edge: no title over the sheets, no 672px measure, no gutter (IN_PAGES, in CSS), and threads at their words.
   const side = margin && !(pages?.sheets ?? false);
   const { view, zoom, onView, onZoom, onPages, onDocumentHandle } = pages ?? {};
@@ -1258,7 +1276,7 @@ export function DocumentFrame({
               hostSchema={open.schema ?? 0}
               {...(row && open.role === "edit" ? { formatRow: true, formatRowInto: row.into, onPreview: row.onPreview, paper: paperFor(navigator.language) } : {})}
               {...(row?.onPage ? { onPage: row.onPage } : {})}
-              {...(onStatus ? { onStatus } : {})}
+              {...text.editor}
               {...(onPresence ? { onPresence } : {})}
               {...(onAsk ? { onAsk } : {})}
               review={review ?? null}

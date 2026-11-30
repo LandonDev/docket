@@ -3,7 +3,8 @@ import type { DocOpen } from "@shared/contract-work-docs";
 import type { CanvasSource } from "@shared/work";
 import { DOCUMENT_LADDER, DocumentEditor, EditorAdaptersProvider, EditorKitProvider } from "work-kit/editor";
 import { BusyLabel, Button } from "../../components/ui/button";
-import { Region } from "../../components/bones";
+import { Bones, Region } from "../../components/bones";
+import { useTextBones } from "../canvas/ItemBones";
 import { useColorScheme } from "../../hooks/useColorScheme";
 import { useDocument, useOpened } from "../docs/DocumentCanvas";
 import type { DocHost } from "../docs/host";
@@ -77,10 +78,16 @@ function DescriptionBones() {
 function Editor({ host, open, readOnly }: { host: DocHost; open: DocOpen; readOnly: boolean }) {
   const doc = useDocument(host, open);
   const scheme = useColorScheme();
+  // The description's own lines stand in the editor's place until its text is in, never work-kit's bars.
+  const text = useTextBones(
+    <Bones label="">
+      <DescriptionBones />
+    </Bones>,
+  );
   return (
     <EditorKitProvider value={{ theme: scheme, ladder: DOCUMENT_LADDER }}>
       <EditorAdaptersProvider adapters={doc.adapters}>
-        <DocumentEditor documentName={open.doc} editable={!readOnly && open.role === "edit"} review={null} />
+        <DocumentEditor documentName={open.doc} editable={!readOnly && open.role === "edit"} review={null} {...text.editor} />
       </EditorAdaptersProvider>
     </EditorKitProvider>
   );

@@ -35,6 +35,13 @@ export interface CanvasKindDef<S = unknown> {
   bar?: false;
   /** The pane draws History in the kind's bar, which opens the item's versions as a `history` item beside it. Absent for a kind with no versions, and for one whose own bar draws its History. */
   history?: boolean;
+  /**
+   * The kind's own shape while it loads (docs/agents/loading-bones.md "The editors"): what the pane draws while the
+   * kind's code is on its way, while a fetched item's bytes come (`progress`, how much has come, set in its place) and
+   * while a read is asked again. The body's own first wait is the same drawing, so the two waits read as one. A small
+   * piece outside the kind's chunk; absent, a document's (`ItemSkeleton`).
+   */
+  bones?(item: CanvasItem | null, progress?: ReactNode): ReactNode;
   /** The kind's code, loaded when an item of the kind is first shown. `Body` fills the pane under the bars; `Bar` is the kind's own tools in the bar; `TabEnd` sits in the tab row before More (the switch to the real Excel or PowerPoint). */
   chunk: Chunk<CanvasKindModule<S>>;
 }

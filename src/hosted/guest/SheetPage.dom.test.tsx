@@ -45,13 +45,14 @@ vi.mock("work-kit/sheet", async (original) => ({
     // as the real canvas: the handle is given once the grid is up, not while it renders
     useEffect(() => {
       grid.mounts++;
-      onReady?.(grid.handle);
+      grid.ready = () => onReady?.(grid.handle);
+      if (!grid.holdReady) onReady?.(grid.handle);
     }, []);
     return <div data-grid="" data-readonly={String(!!readOnly)} data-filter={String(filter)} data-chrome={String(!!dataChrome)} />;
   },
   SheetToolbar: ({ sheet, controls, editorKeys }: { sheet: unknown; controls?: readonly string[]; editorKeys?: boolean }) => <div data-row="" data-controls={(controls ?? []).join(" ")} data-keys={String(!!editorKeys)} data-sheet={String(sheet === grid.handle)} />,
 }));
-const grid = vi.hoisted(() => ({ handle: null as unknown, emit: null as ((m: unknown) => void) | null, objects: undefined as unknown, media: null as ((part: string) => Promise<Blob>) | null, presence: [] as unknown[], select: null as ((s: unknown) => void) | null, mounts: 0 }));
+const grid = vi.hoisted(() => ({ handle: null as unknown, emit: null as ((m: unknown) => void) | null, objects: undefined as unknown, media: null as ((part: string) => Promise<Blob>) | null, presence: [] as unknown[], select: null as ((s: unknown) => void) | null, mounts: 0, ready: null as (() => void) | null, holdReady: false }));
 // The device's queue, as a test sets it: held by this tab or not, and what it kept.
 const device = vi.hoisted(() => ({ held: false, kept: null as unknown, old: 0, saves: [] as unknown[], stopped: 0, flushed: 0 }));
 vi.mock("./sheetQueue", () => ({
@@ -146,6 +147,28 @@ describe("the hosted sheet", () => {
     await act(async () => socket.say({ t: "ops", rev: 2, by: "guest:L1", mutations: [cell(3)], own: 2 }));
     await act(async () => socket.say({ t: "ack", id: 2, rev: 2 }));
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("holds the format row's place in its bones until the grid is up, so the grid does not drop when the row comes", async () => {
+    grid.handle = handleOf();
+    grid.holdReady = true;
+    try {
+      const { container } = render(<SheetPage session={session} opened={opened} onGone={() => {}} onDown={() => {}} />);
+      await flush();
+      await act(async () => FakeSocket.last!.say(STATE));
+      await flush();
+      // The grid is laid out, its handle not yet given: the row's bones stand over it, where the row will.
+      const bone = container.querySelector("[data-format-row-bone]")!;
+      expect(bone).not.toBeNull();
+      expect(container.querySelector("[data-row]")).toBeNull();
+      expect(bone.compareDocumentPosition(container.querySelector("[data-grid]")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      await act(async () => grid.ready!());
+      expect(container.querySelector("[data-format-row-bone]")).toBeNull();
+      expect(container.querySelector("[data-row]")).not.toBeNull();
+    } finally {
+      grid.handle = null;
+      grid.holdReady = false;
+    }
   });
 
   it("draws the format row for an Edit link once the grid is up, with the controls a guest may use and no Data menu; a View link gets none", async () => {

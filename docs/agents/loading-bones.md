@@ -139,6 +139,74 @@ them. **Wrap every place that mounts a kit screen in `KitWaits`** (today:
 Projects as a list and a board and a project's page among its views, and the
 Projects place lands only on its rows: a line saying a host is down is no landing.
 
+## The editors
+
+The owner, 2026-11-30: "for the public editor and for our editor I guess make
+sure the loading animation is Skullet properly I want it to look really
+beautiful." An editor's waits come one after another (its code, its read, a
+document's live copy), and they read as one: each is the same drawing of the
+editor's own shape, so the bones hold still from the first to the last and
+the content lands on them.
+
+- **A kind's bones** are `bones(item, progress)` on its `CanvasKindDef`
+  (work/canvas/kind.ts), a small piece outside the kind's chunk: the sheet's
+  `SheetBones` (sheets/bones.tsx), the deck's `DeckSkeleton` (slides/bones.tsx),
+  the PDF's `PageSkeleton` (pdf/PaperBones.tsx); a kind with none is a
+  document's (`ItemSkeleton`). The pane draws them while the kind's code
+  comes (`CanvasPane`), while a fetched file's bytes come (`FetchState`, the
+  progress in the place the kind gives it) and while a read is asked again
+  (`PaneBones`); a thing not yet seated draws its kind's (`CanvasSeat`). The
+  body's own first wait is the same drawing.
+- **A document's text** waits under `DocTextBones` (work/canvas/ItemBones.tsx):
+  paragraphs of ragged lengths in the editor's own type and rhythm (15/24,
+  each block 2px in and 4px apart), in the document's column (`ItemBones`
+  takes the margin's room where the pane holds comments). work-kit's
+  `DocumentEditor` draws its own grey bars while its live copy connects
+  unless it is given a `fallback`: `useTextBones(bones)` gives it the text's
+  bones, and hands the place back to work-kit's read-only view once the line
+  says trouble before any copy came. The format row's place stands under
+  `FormatRowBones` until the text is in (the editor draws the row's frame
+  before its controls). `lib/bonesGuard.test.ts` holds every
+  `DocumentEditor` to `useTextBones`, and fails a spinner standing alone in
+  a pane's place in the editors' folders and the guest's page (an `Empty`
+  holding nothing but it, a body that returns it, a lazy part's fallback).
+  A spinner with the words of what it waits on (LifeOS still connecting) is
+  a line, and stays.
+
+### The guest's page
+
+The hosted page (src/hosted/guest; docs/agents/work-guests.md "The page") has
+no window to paint before its script: its bones are in its HTML.
+
+- `GuestPageBones` (src/hosted/guest/bones.tsx) is the page while it opens:
+  the line's own pieces (`HeaderBones`) and the body of the link's kind, a
+  document's (`DocBodyBones`: the format row's place, `DocTextBones` in the
+  editor's column) or a sheet's (`SheetBones`). Which body, the format row,
+  Download and the comments' margin are chosen by marks on `<html>`
+  (`marksOf`; guest.css): public/scheme.js sets them before the first paint
+  from what this browser remembers of the link (session.ts `Remembered`),
+  GuestApp from the link's answer.
+- index.html holds that drawing, rendered from the component and followed by
+  Skullet's boot script after each drawing (`<script src="/bones.js">`, the
+  engine's `previewScript`: `markUnseen` and Skullet's `INLINE_SCRIPT`), a
+  file of the page's own origin as its CSP asks. `firstPaint.dom.test.tsx`
+  writes both (`UPDATE_FIRST_PAINT=1`) and fails when either differs from
+  the components. Moving the Skullet pin means writing them again.
+- The HTML's bones keep the hold in CSS (`--bones-hold`, held to
+  `BONES.holdMs` by lib/ease.test.ts), fixed over the page and letting every
+  press through. `handOver` (firstPaint.ts) takes them away at once while
+  they are still in their hold, else once the engine is in and the app's own
+  bones stand under them, with a `--dur-fast` fade (none with motion
+  reduced). Once the link has opened (`data-guest-opened`) they are clipped
+  below the line, so on a slow line the page's real title and access words
+  show while its body still waits on the engine.
+- `scripts/proof-guest-bones.ts` serves a built `out/hosted` over a stand-in
+  host (a real Hocuspocus for the document's text) with each wait slowed, and
+  films each moment in Chromium, light and dark, a link's first visit and its
+  second; it fails on any layout shift (Chromium's `layout-shift` entries)
+  and on work-kit's bars. J78 opens a guest link on a slowed network against
+  the real host and fails the same way.
+
 ## Samples
 
 A sample is a fixed literal shaped like real work: no clock, no random, ids
@@ -366,16 +434,20 @@ leaving bone once the text over it is half in (`sweepBones`); and every wait
 capped by a timer.
 
 Not ported from the tracker: its kept shapes (a list's last shape kept in
-`localStorage` and a cookie for the server's first paint). Docket has no
-server paint, and its rail paints from the launch mirror. A region with an
+`localStorage` and a cookie for the server's first paint). The app has no
+server paint, and its rail paints from the launch mirror. The guest's page
+does have one (its HTML), drawn from the bones' own component ("The guest's
+page" above). A region with an
 `id` keeps its last shape through Skullet's own memory (`localStorage`,
 `skullet:shapes`: layout only, the text replaced with filler).
 
 Moving the pin: `components/bones.css` lays the drawing out through Skullet's
 attributes, the engine builds Skullet's three boxes itself and reads
 `skullet/internal`, the bridge lifts bars out of a shadow root, and
-`scripts/ui-preview.ts` runs Skullet's inline script. Check those four, then
-move the pin in package.json and in `lib/bonesGuard.test.ts`.
+`scripts/ui-preview.ts` runs Skullet's inline script, and so does the guest
+page's HTML (public/bones.js). Check those five, then move the pin in
+package.json and in `lib/bonesGuard.test.ts`, and write the guest page's first
+paint again (`UPDATE_FIRST_PAINT=1`, firstPaint.dom.test.tsx).
 
 ## The held list
 
@@ -383,6 +455,6 @@ Gone. Every folder was converted on 2026-11-27, `components/ui/skeleton.tsx`
 was deleted with the cases that spoke of it, and `lib/bonesGuard.test.ts`
 holds every file under src/ (the guest page's bundle, `src/hosted/guest`,
 too) to the rule with no exception. The guest page imports the same
-`components/bones.tsx`; its stylesheet (`guest.css`) imports the app's
+`components/bones.tsx`, and its HTML holds the same drawing ("The guest's page"); its stylesheet (`guest.css`) imports the app's
 `index.css` and reads the bones' classes, so a change there is checked on
 that page in a browser.

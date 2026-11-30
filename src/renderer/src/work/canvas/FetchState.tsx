@@ -1,9 +1,8 @@
-import { createContext, useContext, useState } from "react";
+import { createContext, useContext, useState, type ReactNode } from "react";
 import type { CanvasKind } from "@shared/work";
 import { BusyLabel, Button } from "../../components/ui/button";
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../../components/ui/empty";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../../components/ui/empty";
 import { Progress } from "../../components/ui/progress";
-import { Spinner } from "../../components/ui/spinner";
 import { registry } from "../../lib/connection/registry";
 import { hostName } from "../../lib/threadResources";
 import { damagedFile, workErrorWords } from "../../lib/workErrorWords";
@@ -12,7 +11,13 @@ import { refreshLifeos } from "../shell/lifeos";
 import { useLiveDown } from "../shell/lifeosLive";
 import { useShutsBar } from "./barHold";
 import type { Fetch } from "./fetched";
-import { ItemBones } from "./ItemBones";
+import { ItemBones, ItemSkeleton } from "./ItemBones";
+
+/**
+ * The pane's kind's own bones (kind.ts `bones`), for a wait inside a body that knows only its kind: a read asked again
+ * once the host's LifeOS session is back. Absent, a document's.
+ */
+export const PaneBones = createContext<(() => ReactNode) | null>(null);
 
 /** From this size a fetch shows how far it got; a smaller file lands before a bar would read. */
 export const SHOW_PROGRESS_FROM = 1024 * 1024;
@@ -105,15 +110,14 @@ export function OpenFailed({
   const lifeos = useLiveDown(saved, saved ? env : null, saved ? onRetry : undefined);
   // His Retry spins while the read it gave is out; the failure stays until the answer replaces it.
   const [retrying, setRetrying] = useState(false);
+  const bones = useContext(PaneBones);
   if (env && saved && (lifeos.down || lifeos.waits)) return <DownEmpty live={lifeos} environmentId={env} onRetry={() => refreshLifeos(env).catch(() => undefined).then(async () => void (await onRetry?.()))} />;
-  // Back on connected and read again: the wait in the body's place, never the old cause.
+  // Back on connected and read again: the kind's own bones in the body's place, never the old cause.
   if (lifeos.again)
     return (
-      <Empty data-canvas-again role="status" aria-busy aria-label={`Opening this ${kindNoun(kind)}`}>
-        <EmptyMedia>
-          <Spinner className="size-4" />
-        </EmptyMedia>
-      </Empty>
+      <div data-canvas-again aria-label={`Opening this ${kindNoun(kind)}`} className="flex min-h-0 flex-1 flex-col">
+        {bones?.() ?? <ItemSkeleton />}
+      </div>
     );
   return (
     <Empty data-canvas-failed>
@@ -151,26 +155,31 @@ export function OpenFailed({
 }
 
 /**
- * A fetched item before its kind opens it: the document's bones while the
- * bytes come, the first line a bar with how much has come for a big file;
- * a fetch that failed says so with Retry, never bones.
+ * A fetched item before its kind opens it: the kind's own bones while the bytes come (`bones`, kind.ts; a document's
+ * without), with how much has come for a big file in the place the kind gives it (a document's first line, a sheet's
+ * formula bar, a page's first line, over a deck's slide); a fetch that failed says so with Retry, never bones.
  */
-export function FetchState({ fetch, kind, name, onRetry }: { fetch: Exclude<Fetch, { phase: "ready" }>; kind: CanvasKind; name: string; onRetry(): void }) {
+export function FetchState({ fetch, kind, name, onRetry, bones }: { fetch: Exclude<Fetch, { phase: "ready" }>; kind: CanvasKind; name: string; onRetry(): void; bones?: ((progress: ReactNode) => ReactNode) | undefined }) {
   if (fetch.phase === "failed") return <OpenFailed kind={kind} why={fetch.message} onRetry={onRetry} />;
   const total = fetch.total;
   const big = total !== null && total >= SHOW_PROGRESS_FROM;
+  const progress = big ? (
+    <div data-fetch-progress className="flex h-3 w-1/2 min-w-48 items-center gap-2">
+      <Progress aria-label={`Getting ${name}`} value={fetch.received} max={total} className="flex-1" />
+      <span className="shrink-0 text-xs leading-none text-muted-foreground tabular-nums">{progressWords(fetch.received, total)}</span>
+    </div>
+  ) : undefined;
+  if (bones)
+    return (
+      <div data-canvas-skeleton data-fetching className="flex min-h-0 flex-1 flex-col">
+        {bones(progress)}
+      </div>
+    );
   return (
-    <div data-canvas-skeleton data-fetching className="px-6 pt-8">
-      <ItemBones
-        title={
-          big ? (
-            <div className="flex h-3 w-1/2 min-w-48 items-center gap-2">
-              <Progress aria-label={`Getting ${name}`} value={fetch.received} max={total} className="flex-1" />
-              <span className="shrink-0 text-xs leading-none text-muted-foreground tabular-nums">{progressWords(fetch.received, total)}</span>
-            </div>
-          ) : undefined
-        }
-      />
+    <div className="@container/item">
+      <div data-canvas-skeleton data-fetching className="px-6 pt-8">
+        <ItemBones title={progress} />
+      </div>
     </div>
   );
 }

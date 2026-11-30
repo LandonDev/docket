@@ -201,7 +201,7 @@ describe("Preview, a state of the document", () => {
     await mount();
     const row = document.querySelector<HTMLElement>("[data-doc-row]")!;
     // Above the scroller, inside the body, with the editor's own keys while focus is in it.
-    expect(row.nextElementSibling!.contains(document.querySelector("[data-doc-scroller]"))).toBe(true);
+    expect(row.parentElement!.nextElementSibling!.contains(document.querySelector("[data-doc-scroller]"))).toBe(true);
     expect(row.getAttribute("data-editor-keys")).toBe("document");
     await waitFor(() => expect(opened.props.at(-1)!.formatRowInto).toBe(row));
     expect(opened.props.at(-1)!.formatRow).toBe(true);

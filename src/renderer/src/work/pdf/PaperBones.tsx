@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Bones } from "../../components/bones";
 
 /** The faint fill of a thumbnail not yet drawn: the paper's ink at a low mix, over the whole small sheet. */
@@ -65,5 +66,22 @@ export function SamplePage({ wide = false }: { wide?: boolean }) {
         </p>
       ))}
     </>
+  );
+}
+
+/** Loading: the page's own shape, on the card step, on the paper's own side inset (layout.ts `sideInset`: 24px, 12px under 640px). */
+export function PageSkeleton({ progress = null }: { progress?: ReactNode }) {
+  return (
+    <div className="@container flex min-h-0 flex-1 bg-(--stage)">
+      <div data-pdf-bones className="flex min-w-0 flex-1 justify-center px-6 pt-4 @max-[640px]:px-3">
+        <Bones label="Loading" className="w-[440px] max-w-full self-start">
+          <div className="flex aspect-[440/569] w-full flex-col gap-3 rounded-[2px] bg-card px-10 py-8 outline-1 outline-border">
+            {/* A file fetched from another computer: how much has come, in the first line's place. */}
+            {progress}
+            <SamplePage />
+          </div>
+        </Bones>
+      </div>
+    </div>
   );
 }

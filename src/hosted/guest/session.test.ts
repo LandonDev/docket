@@ -54,12 +54,12 @@ describe("a host that is starting", () => {
 describe("what the page keeps of a link between visits", () => {
   const opened = { kind: "doc", role: "edit", title: "Run of show", name: "Dana Lee", owner: "Landon Hale", expiresAt: Date.UTC(2026, 11, 18, 18), token: "t", tokenExp: 0, me: "guest:L1", doc: "kdocrun" };
 
-  it("is when it ends, whose it is and the document it opened, written when it opens; a project's item and the owner's page write none", async () => {
+  it("is when it ends, whose it is, the document it opened and what its page draws while it opens, written when it opens; a project's item and the owner's page write none", async () => {
     const memory = store();
     const session = new Session({ kind: "guest", id: "L1", secret: "s" }, "http://h", store(), async () => answer(200, opened), null, memory);
     expect(session.remembered()).toBeNull();
     await session.refresh();
-    expect(session.remembered()).toEqual({ until: opened.expiresAt, owner: "Landon Hale", doc: "kdocrun" });
+    expect(session.remembered()).toEqual({ until: opened.expiresAt, owner: "Landon Hale", doc: "kdocrun", kind: "doc", role: "edit" });
     const before = memory.get();
     await session.child({ table: "docs", id: "kother" }).refresh();
     expect(memory.get()).toBe(before);

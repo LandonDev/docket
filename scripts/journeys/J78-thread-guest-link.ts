@@ -26,6 +26,8 @@ const SECOND = 'Notes for the Q3 budget'
 const EDITOR = `${COMPOSE} .tiptap[contenteditable="true"]`
 const POPOVER = '[data-mail-link-popover][data-open]'
 const links = ({ pair }: Context) => pair.rpc<GuestLinkRow[]>(pair.box, 'work.guests.list')
+/** Chromium's own record of every layout shift on the page since its first paint (the browser keeps them: `buffered`), with what moved. */
+const SHIFTS = `new Promise((done) => { const seen = []; const o = new PerformanceObserver((list) => { for (const e of list.getEntries()) seen.push({ value: e.value, moved: (e.sources || []).filter((s) => s.previousRect.width * s.previousRect.height > 1 && s.currentRect.width * s.currentRect.height > 1).map((s) => (s.node && s.node.nodeName) + ' ' + JSON.stringify(s.previousRect) + ' -> ' + JSON.stringify(s.currentRect)) }) }); o.observe({ type: 'layout-shift', buffered: true }); setTimeout(() => { o.disconnect(); done(seen) }, 300) })`
 const noAddress = (where: string, text: string): void => {
   if (/\/g\/[A-Za-z0-9_-]{8,40}(#|%23)k(=|%3D)/i.test(text)) throw new Error(`${where} carries a guest address`)
 }
@@ -104,6 +106,31 @@ export default journey({
       // The secret stays out of the evidence: the address is kept to its link.
       const kept = (v: string | undefined): string | undefined => v?.replaceAll(/#k=[A-Za-z0-9_-]+/g, '#k=…')
       evidence(context, 'sent', { text: kept(sent.text), html: kept(sent.html) })
+    }),
+    step('On a slowed network Ken’s page stands in its own bones, the sheet’s once the link says sheet, and nothing moves when the grid lands', async (context) => {
+      const { pair, folder } = context
+      const s = state.get(context)!
+      // docs/agents/loading-bones.md "The guest's page": the HTML's own bones from the first paint, the sheet's grid in
+      // bones once the link opens, and the grid over them with no layout shift (Chromium's own record of what moved).
+      const visit = await browser(pair, join(folder, 'slow-profile'), new URL(s.address!), 1000, async (page) => {
+        // A slow line: every request 300 ms late, 2 MB/s (the grid's code is about 20 MB).
+        await page.send('Network.emulateNetworkConditions', { offline: false, latency: 300, downloadThroughput: 2 * 1024 * 1024, uploadThroughput: 512 * 1024 })
+      })
+      context.evidencePage = visit.page
+      const bones = (within: string) => `[...document.querySelectorAll('${within} [skullet-layer]')].filter((l) => l.closest('[skullet-loading]')?.getClientRects().length).reduce((n, l) => n + (l.shadowRoot ? l.shadowRoot.children.length : 0), 0)`
+      await visit.page.until('bones on Ken’s page before the link has opened', 20_000, async () => (await visit.page.eval<number>(bones('body'))) > 0)
+      await visit.page.shot(join(folder, 'guest-bones-first.png'))
+      await visit.page.until('the sheet’s grid in bones', 30_000, async () => (await visit.page.eval<number>(bones('[data-sheet-bones]'))) > 0)
+      await visit.page.shot(join(folder, 'guest-bones-sheet.png'))
+      await visit.page.until('the grid over its bones', 120_000, () => visit.page.eval<boolean>(`!!document.querySelector('main canvas') && !document.querySelector('main [data-sheet-bones]') && !document.querySelector('[data-guest-first]')`))
+      await new Promise((done) => setTimeout(done, 800))
+      await visit.page.shot(join(folder, 'guest-bones-landed.png'))
+      const moved = await visit.page.eval<Array<{ value: number; moved: string[] }>>(SHIFTS)
+      evidence(context, 'guest-bones-shifts', moved)
+      // An element of no size (a focus sink taking its place) moves nothing anyone sees: only shifts of something drawn count.
+      if (moved.some((m) => m.moved.length)) throw new Error(`Ken’s page moved as it loaded: ${moved.map((m) => m.moved.join('; ')).join(' | ')}`)
+      context.evidencePage = undefined
+      await visit.stop()
     }),
     step('the address opens Ken’s page on the sheet, and the thread still reads no address', async (context) => {
       const { pair, folder } = context

@@ -35,9 +35,10 @@ describe("the sheet canvas and the first paint", () => {
     expect(read("sync.ts")).toContain(`from "${WORDS}"`);
   });
 
-  it("keeps the kind's file free of the grid: only a type and the chunk's import()", () => {
+  it("keeps the kind's file free of the grid: a type, the chunk's import() and the sheet's bones, which import nothing of the grid", () => {
     const text = read("canvas.ts");
-    expect([...text.matchAll(VALUE_IMPORT)].map((m) => m[1]).filter((from) => from.startsWith("./") || from.startsWith("work-kit"))).toEqual([]);
+    expect([...text.matchAll(VALUE_IMPORT)].map((m) => m[1]).filter((from) => from.startsWith("./") || from.startsWith("work-kit"))).toEqual(["./bones"]);
+    expect([...read("bones.tsx").matchAll(VALUE_IMPORT)].map((m) => m[1])).toEqual(["../../components/bones"]);
     expect(text).toContain('import("./SheetBody")');
   });
 

@@ -1,4 +1,4 @@
-import { createElement, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createElement, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@renderer/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@renderer/components/ui/empty";
 import { Bones } from "@renderer/components/bones";
@@ -12,6 +12,7 @@ import { wipeOffline } from "./offline";
 import { tellPhone } from "./phone";
 import { endWords, modeOf, OpenFailed, openWhenUp, Session, untilDay, type ChildItem, type Failure, type Opened, type Remembered } from "./session";
 import { DownloadButton, DownloadLine } from "./Download";
+import { GuestBodyBones, HeaderBones, markPage } from "./bones";
 import type { GuestDownload } from "@shared/work/guestDownloads";
 // The type alone: the sheet stays in its own lazy chunk.
 
@@ -155,11 +156,15 @@ export function GuestApp() {
 
   // What the link lets this guest download: the open's answer, asked again whenever the window comes forward, so a
   // change he made shows when the guest comes back to the page; a refusal of a download takes the control away at once.
-  const [downloads, setDownloads] = useState<readonly GuestDownload[]>([]);
+  // The open's own list is drawn in the commit the line is, so nothing in the line moves when it comes; a later answer replaces it.
+  const openedNow = state.at === "open" ? state.opened : null;
+  const openedRef = useRef(openedNow);
+  openedRef.current = openedNow;
+  const [asked, setAsked] = useState<{ of: Opened | null; list: readonly GuestDownload[] }>({ of: null, list: [] });
+  const downloads = asked.of === openedNow && openedNow ? asked.list : (openedNow?.downloads ?? []);
+  const setDownloads = useCallback((list: readonly GuestDownload[]) => setAsked({ of: openedRef.current, list }), []);
   const [downloadFailed, setDownloadFailed] = useState<string | null>(null);
   const sheetOf = useRef<(() => string | null) | null>(null);
-  const openedNow = state.at === "open" ? state.opened : null;
-  useEffect(() => setDownloads(openedNow?.downloads ?? []), [openedNow]);
   const asksDownloads = session?.mode.kind === "guest" && (openedNow?.kind === "doc" || openedNow?.kind === "sheet");
   useEffect(() => {
     if (!asksDownloads || !session) return;
@@ -176,7 +181,13 @@ export function GuestApp() {
       window.removeEventListener("focus", again);
       document.removeEventListener("visibilitychange", again);
     };
-  }, [asksDownloads, session, gone]);
+  }, [asksDownloads, session, gone, setDownloads]);
+
+  // The page's marks (bones.tsx): what its bones draw, from the link's answer once it has one. Before it, the browser's
+  // memory of the link set them (public/scheme.js). Set before paint, so the bones of the next wait are the right ones.
+  useLayoutEffect(() => {
+    if (openedNow) markPage({ kind: openedNow.kind, role: openedNow.role, download: asksDownloads && downloads.length > 0, noComments: openedNow.comments === false, bare: chrome === "none", opened: true });
+  }, [openedNow, asksDownloads, downloads.length, chrome]);
 
   // A page that will draw no editor is drawn as it is: the frame shows it at once.
   const failed = state.at === "failed";
@@ -189,64 +200,55 @@ export function GuestApp() {
   const TitleTag = titleTagOf(opened?.kind);
   return (
     <div className="flex h-dvh flex-col bg-background text-foreground">
-      {chrome === "full" ? (
+      {chrome === "full" && !opened ? (
+        // The line's place while the link is read: its own pieces from a sample, as the HTML's first paint drew them.
+        <HeaderBones />
+      ) : chrome === "full" && opened ? (
         <header className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-4 text-[13px]">
-          {opened ? (
-            <>
-              {child ? (
-                <Button variant="ghost" size="icon-xs" aria-label={`Back to ${opened.title}`} className="-ms-1.5 text-muted-foreground" onClick={back}>
-                  <ArrowLeft />
-                </Button>
+          {child ? (
+            <Button variant="ghost" size="icon-xs" aria-label={`Back to ${opened.title}`} className="-ms-1.5 text-muted-foreground" onClick={back}>
+              <ArrowLeft />
+            </Button>
+          ) : null}
+          {opened.kind === "project" && !child ? <span ref={setLead} data-project-lead className="flex shrink-0 items-center empty:hidden" /> : null}
+          <span className="shrink-0 text-muted-foreground">{createElement(GLYPH[child ? (child.table === "docs" ? "doc" : "sheet") : opened.kind], { className: "size-3.5" })}</span>
+          <TitleTag className="min-w-0 truncate text-sm font-semibold">{child ? child.title || "Untitled" : opened.title}</TitleTag>
+          {opened.owner ? <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">{opened.owner}</span> : null}
+          {opened.kind === "project" && !child ? <span ref={setSlot} data-project-bar className="flex min-w-0 flex-1 items-center justify-between gap-2" /> : null}
+          {opened.name || people.length ? (
+            <span className="ms-auto flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
+              {opened.name ? (
+                <>
+                  <span className="hidden sm:inline">{CAN[opened.role]}</span>
+                  <span className="hidden tabular-nums sm:inline">until {untilDay(opened.expiresAt)}</span>
+                </>
               ) : null}
-              {opened.kind === "project" && !child ? <span ref={setLead} data-project-lead className="flex shrink-0 items-center empty:hidden" /> : null}
-              <span className="shrink-0 text-muted-foreground">{createElement(GLYPH[child ? (child.table === "docs" ? "doc" : "sheet") : opened.kind], { className: "size-3.5" })}</span>
-              <TitleTag className="min-w-0 truncate text-sm font-semibold">{child ? child.title || "Untitled" : opened.title}</TitleTag>
-              {opened.owner ? <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">{opened.owner}</span> : null}
-              {opened.kind === "project" && !child ? <span ref={setSlot} data-project-bar className="flex min-w-0 flex-1 items-center justify-between gap-2" /> : null}
-              {opened.name || people.length ? (
-                <span className="ms-auto flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
-                  {opened.name ? (
-                    <>
-                      <span className="hidden sm:inline">{CAN[opened.role]}</span>
-                      <span className="hidden tabular-nums sm:inline">until {untilDay(opened.expiresAt)}</span>
-                    </>
-                  ) : null}
-                  {asksDownloads && downloads.length ? (
-                    <DownloadButton
-                      session={session!}
-                      kind={opened.kind === "sheet" ? "sheet" : "doc"}
-                      allowed={downloads}
-                      sheet={() => sheetOf.current?.() ?? null}
-                      onFailed={setDownloadFailed}
-                      onOff={() => setDownloads([])}
-                      onGone={gone}
-                    />
-                  ) : null}
-                  <Faces people={people} />
-                  {opened.name ? (
-                    <span role="img" aria-label={opened.name} title={opened.name} className="grid">
-                      <Face name={opened.name} size="bar" />
-                    </span>
-                  ) : null}
+              {asksDownloads && downloads.length ? (
+                <DownloadButton
+                  session={session!}
+                  kind={opened.kind === "sheet" ? "sheet" : "doc"}
+                  allowed={downloads}
+                  sheet={() => sheetOf.current?.() ?? null}
+                  onFailed={setDownloadFailed}
+                  onOff={() => setDownloads([])}
+                  onGone={gone}
+                />
+              ) : null}
+              <Faces people={people} />
+              {opened.name ? (
+                <span role="img" aria-label={opened.name} title={opened.name} className="grid">
+                  <Face name={opened.name} size="bar" />
                 </span>
               ) : null}
-            </>
-          ) : (
-            // The title's place while the link is read: a glyph and a name of a title's length.
-            <Bones label="" inline>
-              <span className="flex items-center gap-2">
-                <span className="shrink-0 text-muted-foreground">{createElement(GLYPH.doc, { className: "size-3.5" })}</span>
-                <span className="text-sm font-semibold">Spring league schedule</span>
-              </span>
-            </Bones>
-          )}
+            </span>
+          ) : null}
         </header>
       ) : null}
       {downloadFailed ? <DownloadLine words={downloadFailed} onClose={() => setDownloadFailed(null)} /> : null}
       {/* Where a document is drawn as sheets (DocPage.tsx), the page under the header is their stage, to its edges and its foot. */}
       <main className="relative flex min-h-0 flex-1 flex-col overflow-auto has-[.te-pages-stage]:bg-(--stage)">
         {opened ? (
-          <Suspense fallback={<PageBones />}>
+          <Suspense fallback={opened.kind === "project" ? <PageBones /> : <GuestBodyBones />}>
             {opened.kind === "project" ? (
               <>
                 <ProjectPage session={session!} opened={opened} slot={slot} lead={lead} hidden={!!child} onOpen={open} onShown={shown} onGone={gone} />
@@ -259,7 +261,7 @@ export function GuestApp() {
             )}
           </Suspense>
         ) : (
-          <PageBones />
+          <GuestBodyBones />
         )}
       </main>
     </div>
@@ -345,7 +347,7 @@ function ChildPage({ session, item, onBack, onGone }: { session: Session; item: 
   return <DocText id={item.id} title={got.opened.title} markdown={got.opened.markdown ?? ""} />;
 }
 
-/** A page on its way (its kind's code, or the read of a child): a document's title and first lines, in sample words. */
+/** A project's page on its way, or a document of a project's link (`DocText`): its title and first lines, in sample words. */
 function PageBones() {
   return (
     <Bones label="Loading">

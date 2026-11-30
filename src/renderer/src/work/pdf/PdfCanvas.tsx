@@ -6,7 +6,7 @@ import { RowsMenu, type MenuRow } from "../../chrome/menuRows";
 import { BusyLabel, Button } from "../../components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../../components/ui/empty";
 import { GroupInput, Input, InputGroup } from "../../components/ui/input";
-import { Bone, Bones } from "../../components/bones";
+import { Bone } from "../../components/bones";
 import { Spinner } from "../../components/ui/spinner";
 import { loadToast } from "../../components/ui/toaster";
 import { dayTime } from "../../lib/duration";
@@ -25,7 +25,9 @@ import { onItemsGone } from "../canvas/gone";
 import { linkHost, usePdfItem, type PdfHost } from "./item";
 import { ZOOMS, type Zoom } from "./layout";
 import { navOf, useNav, type PdfNav } from "./nav";
-import { SamplePage } from "./PaperBones";
+import { PageSkeleton } from "./PaperBones";
+
+export { PageSkeleton };
 
 /**
  * The PDF kind (docs/agents/work-pdf.md; the approved page is
@@ -249,20 +251,6 @@ function useMore(shell: CanvasShell, nav: PdfNav, host: PdfHost, open: boolean, 
   }, [shell, nav, host, zoom, find, save, env]);
 }
 
-/** Loading: the page's own shape, on the card step, on the paper's own side inset (layout.ts `sideInset`: 24px, 12px under 640px). */
-export function PageSkeleton() {
-  return (
-    <div className="@container flex min-h-0 flex-1 bg-(--stage)">
-      <div data-pdf-bones className="flex min-w-0 flex-1 justify-center px-6 pt-4 @max-[640px]:px-3">
-        <Bones label="Loading" className="w-[440px] max-w-full self-start">
-          <div className="flex aspect-[440/569] w-full flex-col gap-3 rounded-[2px] bg-card px-10 py-8 outline-1 outline-border">
-            <SamplePage />
-          </div>
-        </Bones>
-      </div>
-    </div>
-  );
-}
 
 /** An encrypted file: one field and Open. The bar has nothing for it until it opens: its hold lets go. */
 function Locked({ wrong, onOpen }: { wrong: boolean; onOpen(password: string): void }) {

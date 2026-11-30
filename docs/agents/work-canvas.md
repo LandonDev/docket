@@ -168,9 +168,10 @@ workspace, and the first half of Keep as document). The window's list of those k
 copy first.
 
 In the pane (`CanvasPane`, `useItemFetch`) the kind's body and its own tools
-wait for the copy: the document's bones meanwhile, the first line a 4px bar
-and "2.1 of 8.4 MB" once the host says a size of a megabyte or more
-(`FetchState.tsx`); a failed fetch is `Couldn't open this PDF` (sheet, deck,
+wait for the copy: the kind's own bones meanwhile (`bones`, below), with a
+4px bar and "2.1 of 8.4 MB" once the host says a size of a megabyte or more,
+in the place the kind gives it: a document's first line, a sheet's formula
+bar, a page's first line, over a deck's slide (`FetchState.tsx`); a failed fetch is `Couldn't open this PDF` (sheet, deck,
 file) with the host's sentence and Retry, never bones. Once it is there the
 bar has Download, then Save to workspace in a pane with a workspace, before
 History, each its glyph alone in the narrow bar.
@@ -349,13 +350,25 @@ What a kind should know:
   place itself; `registerFilePreviewer(kind, (source, { page, width }) =>
   PNG)` draws one page; `registerFileMoved((from, to, { db }) => …)` re-keys
   what the pillar keeps by a file's path, inside the rename's own savepoint.
-- A kind's loading view uses `ItemBones` / `ItemSkeleton`
-  (work/canvas/ItemBones.tsx), the pane's own fallback shape, so nothing
-  moves when the chunk lands; a failed load shows its failure, never bones.
-  They are a document's title and paragraph in its own type, drawn by
-  Skullet (`Bones`); a title known at once (the item's name, a fetch's
-  progress) stands outside them, as it is. The bar's place while the kind's
-  code loads is one `Bone` (`data-bar-bone`).
+- A kind's loading view is its own shape: `bones(item, progress)` on its
+  `CanvasKindDef`, a small piece outside its chunk (the sheet's `SheetBones`,
+  the deck's `DeckSkeleton` in slides/bones.tsx, the PDF's `PageSkeleton` in
+  pdf/PaperBones.tsx), drawn by the pane while the kind's code comes, while a
+  fetched file's bytes come and while a read is asked again (`PaneBones`, the
+  `again` of `OpenFailed`), and by the body for its own first wait, so the
+  chunk's wait and the data's read as one. A kind with none draws a
+  document's, `ItemBones` / `ItemSkeleton` (work/canvas/ItemBones.tsx): a
+  title and paragraphs in the editor's own type and rhythm, its column the
+  document's (the margin's 296px from `MARGIN_FROM`, read off the pane). A
+  failed load shows its failure, never bones; a title known at once (the
+  item's name, a fetch's progress) stands outside them, as it is. The bar's
+  place while the kind's code loads is one `Bone` (`data-bar-bone`).
+- A document's live copy waits under `DocTextBones`, the same paragraphs,
+  given to work-kit's editor as its `fallback` through `useTextBones` (and
+  the format row's place under `FormatRowBones` until the text is in), never
+  work-kit's own grey bars; trouble before any copy came hands the place back
+  to the editor's read-only view under its line. lib/bonesGuard.test.ts holds
+  every `DocumentEditor` to it.
 - The tab row scrolls when its tabs pass what fits, past their 36px floor
   (CanvasTabs: `OVERFLOW_FADE` and `useOverflowEdges`, the title strip's
   settled row), and brings the selected tab into view. A tab names its item

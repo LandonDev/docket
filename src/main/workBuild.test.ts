@@ -64,15 +64,16 @@ describe('the hosted pages', () => {
     expect(plugin.apply).toBe('build')
     await (plugin.closeBundle as () => Promise<void>).call({})
     // `assets` is Vite's one folder for every page's scripts and styles, served under HOSTED_BASE on the page's own origin.
-    // `scheme.js` is the guest page's one script outside them (src/hosted/public): it runs before the stylesheet.
-    expect(readdirSync(join(out, 'hosted')).sort()).toEqual(['assets', 'form', 'guest', 'index.html', 'item', 'scheme.js'])
+    // `scheme.js` and `bones.js` are the guest page's two scripts outside them (src/hosted/public): the first runs before
+    // the stylesheet, the second is Skullet's, after each drawing of the page's first paint (docs/agents/loading-bones.md).
+    expect(readdirSync(join(out, 'hosted')).sort()).toEqual(['apple-touch-icon.png', 'assets', 'bones.js', 'favicon.png', 'form', 'guest', 'index.html', 'item', 'scheme.js'])
     // The form page (milestone 36) and the guest page (milestone 31, also the owner's /w/open) are built:
     // their scripts and stylesheets only, from the assets, under a CSP of their own origin.
     for (const page of ['form', 'guest']) {
       const html = readFileSync(join(out, 'hosted', page, 'index.html'), 'utf8')
       const loads = [...html.matchAll(/(?:src|href)="([^"]+)"/g)].map((m) => m[1])
       expect(loads.length, page).toBeGreaterThanOrEqual(page === 'form' ? 2 : 1)
-      for (const url of loads) expect(url.startsWith(`${HOSTED_BASE}assets/`) || (page === 'guest' && url === `${HOSTED_BASE}scheme.js`), url).toBe(true)
+      for (const url of loads) expect(url.startsWith(`${HOSTED_BASE}assets/`) || [`${HOSTED_BASE}favicon.png`, `${HOSTED_BASE}apple-touch-icon.png`].includes(url!) || (page === 'guest' && [`${HOSTED_BASE}scheme.js`, `${HOSTED_BASE}bones.js`].includes(url!)), url).toBe(true)
       for (const url of loads) expect(existsSync(join(out, 'hosted', url.slice(HOSTED_BASE.length))), url).toBe(true)
       expect(html, page).toContain("script-src 'self'")
       expect(html, page).not.toContain('Not built')
@@ -98,8 +99,8 @@ describe('the hosted pages', () => {
     const run = (dark: boolean): boolean => {
       html.classList.clear()
       new Function('window', 'document', readFileSync(join(out, 'hosted', 'scheme.js'), 'utf8'))(
-        { matchMedia: (query: string) => ({ matches: query === '(prefers-color-scheme: dark)' && dark }) },
-        { documentElement: { classList: { add: (name: string) => html.classList.add(name) } } }
+        { matchMedia: (query: string) => ({ matches: query === '(prefers-color-scheme: dark)' && dark }), location: { pathname: '/g/L1', hash: '' }, localStorage: { getItem: () => null } },
+        { documentElement: { classList: { add: (name: string) => html.classList.add(name) }, setAttribute: () => {} } }
       )
       return html.classList.has('theme-light')
     }

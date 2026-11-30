@@ -1,6 +1,8 @@
+import { createElement } from "react";
 import { defineChunk } from "../../lib/lazyChunk";
 import { Slides } from "../icons";
 import { defineCanvasKind, type CanvasKindDef } from "../canvas/kind";
+import { DeckSkeleton } from "./bones";
 import type { SlidesState } from "./SlidesCanvas";
 
 /**
@@ -20,5 +22,7 @@ export const slidesCanvas: CanvasKindDef = defineCanvasKind<SlidesState>({
   },
   phone: "native",
   guestable: false,
+  // As SlidesCanvas's own first wait draws it: the format row for a file, which he can most often edit.
+  bones: (item, progress) => createElement(DeckSkeleton, { row: item?.source.at === "file", progress: progress ?? null }),
   chunk: defineChunk("work-slides-canvas", () => import("./SlidesCanvas")),
 });

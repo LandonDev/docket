@@ -5,6 +5,7 @@ import { BusyLabel, Button } from "@renderer/components/ui/button";
 import { Textarea } from "@renderer/components/ui/textarea";
 import { DOC_FONTS } from "@renderer/work/docs/fonts";
 import { Comment } from "@renderer/work/icons";
+import { DocTextBones, FormatRowBones, useTextBones } from "@renderer/work/canvas/ItemBones";
 import { openingView, openingZoom, PAGES_FROM } from "./opening";
 import { afterRevoked, watchedSocket } from "./ending";
 import type { Frame } from "./frame";
@@ -189,9 +190,12 @@ export function DocPage({
   // The editor with its text in, for the phone's bridge alone.
   const [live, setLive] = useState<AnyEditor | null>(null);
   const read = useRef(false);
+  // The text is in: the row's bones over its place go (the editor draws the row's frame before its controls).
+  const [textIn, setTextIn] = useState(false);
   const onEditor = useCallback(
     (editor: unknown) => {
       if (bridge) setLive(editor as AnyEditor | null);
+      if (editor) setTextIn(true);
       if (!editor || read.current) return;
       read.current = true;
       setClassic(!styledNow.current);
@@ -235,16 +239,20 @@ export function DocPage({
   const onStatus = (next: DocumentStatus | null): void => {
     setStatus(next);
     if (next) void session.refresh().catch((err: unknown) => err instanceof OpenFailed && err.why === "gone" && goneRef.current());
-  };
+  };  // The text's bones stand in the editor's place until its live copy is in; trouble before then hands the place back to
+  // the editor's own read-only view under the page's line, for good.
+  const text = useTextBones(<DocTextBones />, onStatus);
+
   const offlineWords = kept ? OFFLINE_WORDS.device : opened.role === "edit" ? OFFLINE_WORDS.tab : OFFLINE_WORDS.reader;
-  // One line: the editor's own trouble, in this page's words where it is the line being down; else a line that went quiet.
+  // One line: the editor's own trouble, in this page's words where it is the line being down; else a line that went quiet,
+  // once the text is in (before it, nothing typed here can wait, and the text's bones stand: no line pushes them down).
   const line: { message: string; retry: (() => void) | null } | null = held
     ? { message: TOO_MUCH_WORDS, retry: null }
     : status
       ? status.kind === "offline"
         ? { message: offlineWords, retry: null }
         : status
-      : quiet
+      : quiet && textIn
         ? { message: offlineWords, retry: null }
         : null;
   if (stopped)
@@ -263,6 +271,11 @@ export function DocPage({
       <EditorAdaptersProvider adapters={adapters}>
         {/* The format row's place: the page's first row under its header, held while the text scrolls under it, as in the app's pane. */}
         {opened.role === "edit" && !bare ? <div ref={setRowSlot} data-guest-row className="sticky top-0 z-10 w-full min-w-0 flex-none bg-background" /> : null}
+        {opened.role === "edit" && !bare && !textIn && !text.troubled ? (
+          <div aria-hidden className="absolute inset-x-0 top-0 z-20">
+            <FormatRowBones />
+          </div>
+        ) : null}
         <div ref={frame} data-guest-document={opened.role} className={`group/doc relative mx-auto w-full max-w-(--doc-column) min-w-0 px-4 pt-6 pb-10 sm:px-8 ${IN_PAGES.column}`} style={{ "--doc-column": `${MEASURE + (side ? MARGIN : 0) + 64}px`, "--doc-margin": `${side ? MARGIN : 0}px` } as React.CSSProperties}>
           {line ? (
             <div role="status" data-guest-status className={`mb-3 flex min-h-8 max-w-[672px] items-center gap-2 border-b border-border py-1 text-[13px] leading-5 ${IN_PAGES.status}`}>
@@ -281,7 +294,7 @@ export function DocPage({
               canComment={commentsOnPage(session.mode.kind, opened.role) && opened.comments !== false}
               threadMargin={threads && !sheets ? (side ? "side" : "under") : undefined}
               threadList={!!threads}
-              onStatus={onStatus}
+              {...text.editor}
               {...(onPeople ? { onPresence: onPeople } : {})}
               // An Edit link gets the format row; Comment and View get none. The page is built with the service it is
               // served by, so the schema it knows is the service's: it says so, and asks the service to raise a document.

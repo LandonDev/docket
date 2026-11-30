@@ -389,6 +389,8 @@
   /* What an agent just wrote holds its tint, then fades (WRITTEN in lib/ease.ts). */
   --dur-written-hold: 1600ms;
   --dur-written-fade: 600ms;
+  /* The bones' wait before they show (BONES.holdMs): what a page's own HTML draws keeps it too. */
+  --bones-hold: 150ms;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);

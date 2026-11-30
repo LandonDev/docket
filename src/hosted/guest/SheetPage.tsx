@@ -4,7 +4,7 @@ import type { SessionEvent } from "work-kit/sheet/collab";
 import { cutFix, guestCells, typedCells } from "@shared/work/sheetGuest";
 import { GUEST_ROW, isObjectList, type RulesSetParams } from "@shared/work/sheets";
 import { listChanges, listMedia, snapshotMedia } from "@renderer/work/sheets/objects";
-import { SheetBones } from "@renderer/work/sheets/bones";
+import { FormatRowBone, SheetBones } from "@renderer/work/sheets/bones";
 import { StatusMark } from "@renderer/components/ui/status";
 import type { Frame } from "./frame";
 import type { Opened, Session } from "./session";
@@ -265,7 +265,8 @@ export function SheetPage({
           <span className="min-w-0">{dropped}</span>
         </div>
       ) : null}
-      {grid && edits ? <SheetToolbar sheet={grid} controls={GUEST_ROW} boundary={box} mac={IS_MAC} editorKeys /> : null}
+      {/* The row's place is held by its bones until the grid is ready, as the app's sheet holds it: the grid lands without dropping 36px. */}
+      {edits ? grid ? <SheetToolbar sheet={grid} controls={GUEST_ROW} boundary={box} mac={IS_MAC} editorKeys /> : <FormatRowBone /> : null}
       <div ref={setBox} className="flex min-h-0 flex-1 flex-col">
       <SheetCanvas
         key={book.key}

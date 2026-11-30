@@ -97,6 +97,19 @@ describe("a document on the guest's page", () => {
     expect(editors.at(-1)).toMatchObject({ formatRow: true, editable: true });
   });
 
+  it("hands the editor the text's own bones to draw in its place until the live copy is in, and work-kit's own view once the line has trouble", () => {
+    show("edit");
+    const fallback = editors.at(-1)!.fallback as React.ReactElement;
+    expect(fallback).toBeTruthy();
+    const { container } = render(<>{fallback}</>);
+    expect(container.querySelectorAll("[skullet-loading] p").length).toBeGreaterThanOrEqual(3);
+    act(() => (editors.at(-1)!.onStatus as (s: unknown) => void)({ kind: "offline", message: "Offline" }));
+    expect(editors.at(-1)!.fallback).toBeUndefined();
+    // A line that comes back does not put the bones back over a view already drawn.
+    act(() => (editors.at(-1)!.onStatus as (s: unknown) => void)(null));
+    expect(editors.at(-1)!.fallback).toBeUndefined();
+  });
+
   it("Comment and View have no row and no place for one", () => {
     for (const role of ["comment", "view"] as const) {
       const view = show(role);
@@ -270,6 +283,11 @@ describe("words typed while the line is down", () => {
     const view = show("edit");
     const status = () => view.container.querySelector("[data-guest-status]");
     expect(status()).toBeNull();
+    // Before the text is in, nothing typed here can wait: the text's bones stand, and no line pushes them down.
+    act(() => watches.at(-1)!.quiet!(true));
+    expect(status()).toBeNull();
+    act(() => watches.at(-1)!.quiet!(false));
+    read(null);
     act(() => watches.at(-1)!.quiet!(true));
     expect(status()!.textContent).toBe(OFFLINE_WORDS.device);
     expect(status()!.getAttribute("role")).toBe("status");
@@ -282,10 +300,12 @@ describe("words typed while the line is down", () => {
 
   it("says what is true of each page: a reader has nothing to keep, and the owner's page keeps his edits in its tab", () => {
     const reader = show("view");
+    read(null);
     act(() => void window.dispatchEvent(new Event("offline")));
     expect(reader.container.querySelector("[data-guest-status]")!.textContent).toBe(OFFLINE_WORDS.reader);
     cleanup();
     const own = show("edit", sessionOf({ kind: "owner", ticket: null }));
+    read(null);
     act(() => watches.at(-1)!.quiet!(true));
     expect(own.container.querySelector("[data-guest-status]")!.textContent).toBe(OFFLINE_WORDS.tab);
   });

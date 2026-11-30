@@ -1,6 +1,8 @@
+import { createElement } from "react";
 import { defineChunk } from "../../lib/lazyChunk";
 import { Table } from "../icons";
 import { defineCanvasKind, type CanvasKindDef } from "../canvas/kind";
+import { SheetBones } from "./bones";
 import type { SheetState } from "./SheetBody";
 
 /**
@@ -22,5 +24,7 @@ export const sheetCanvas: CanvasKindDef = defineCanvasKind<SheetState>({
   phone: "web",
   guestable: true,
   history: true,
+  // As SheetBody's own first wait draws it (`SheetSkeleton`): the format row held until the view says there is none.
+  bones: (_item, progress) => createElement(SheetBones, { row: true, formula: progress ?? null }),
   chunk: defineChunk("work-sheets-canvas", () => import("./SheetBody")),
 });

@@ -5,8 +5,8 @@ import { freePort } from '../../e2e-work-lib'
 import { Window } from './window'
 import { isolatedEnvironment, type Pair } from './shape'
 
-/** One disposable browser and cookie jar per visit. */
-export async function browser(pair: Pair, profile: string, url: URL, width = 390): Promise<{ page: Window; stop(): Promise<void> }> {
+/** One disposable browser and cookie jar per visit; `before` runs on the blank page, before it goes to `url` (a slowed network, a script for every document). */
+export async function browser(pair: Pair, profile: string, url: URL, width = 390, before?: (page: Window) => Promise<void>): Promise<{ page: Window; stop(): Promise<void> }> {
   const { chromePath } = await import('../../ui-preview')
   const chrome = chromePath({})
   if (!chrome) throw new Error('No Playwright Chromium on the box')
@@ -39,6 +39,7 @@ export async function browser(pair: Pair, profile: string, url: URL, width = 390
   }
   pair.later(stop)
   page = await Window.attach(port, pair.abort.signal, (url) => url === 'about:blank', width)
+  await before?.(page)
   await page.navigate(url.href)
   return { page, stop }
 }

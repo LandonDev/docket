@@ -5044,7 +5044,13 @@ the slowest read. Content that lands while he types or scrolls, in a hidden
 window, or with motion reduced lands at once. A picture, a chart or a frame
 on its way, which has no words to measure, is one `Bone`. Bones on paper
 (a PDF's page, a slide not yet drawn) are the paper's ink at 8%, the same in
-both themes, as the paper is (`on="paper"`). The rules and the
+both themes, as the paper is (`on="paper"`). An editor's waits (its code,
+its read, a document's live copy, a fetched file's bytes) are one drawing of
+its own shape, a sheet's grid, a deck's stage and strip, a PDF's page, a
+document's paragraphs in its own column, so its bones hold still from the
+first wait to the last and its content lands on them with nothing moved
+(the kind's `bones`, docs/agents/loading-bones.md "The editors"); the
+guest's page draws the same bones in its HTML, before any script. The rules and the
 recipe are docs/agents/loading-bones.md; `lib/bonesGuard.test.ts` refuses a
 skeleton drawn any other way. A button uses `BusyLabel` to reserve both states
 at rest, and the button clicked is the one that spins (a footer's Clear or

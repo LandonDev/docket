@@ -28,7 +28,6 @@ import { reorderItems, selectItem, setFolded, setWatch, showOpened, useCanvas, u
 import { askSeat, elsewhereLine, retryCopy, useHolder, useSeatCopy } from "../watch/elsewhere";
 import { OpenFailed } from "./FetchState";
 import { ItemSkeleton } from "./ItemBones";
-import { SheetBones } from "../sheets/bones";
 import { fold, leave, pick, rejoin, settled, startWatch, watchEntries, type WatchEntry } from "../watch/watchSeat";
 import { rejoined, useWatchShown } from "../watch/follow";
 import { FollowButton, WatchBack } from "../watch/WatchControls";
@@ -363,6 +362,7 @@ export function CanvasSeat({
                   child={child!.id}
                   entry={entry}
                   name={tabs.find((t) => t.id === REF_TAB + entry.ref)?.title ?? kindDefOf(kinds, entry.kind).label}
+                  kinds={kinds}
                   onSeated={(item) => {
                     setSeated((was) => new Map(was).set(entry.ref, item.id));
                     showOpened(sessionId, item);
@@ -400,7 +400,7 @@ const subscribeMetas = (listener: () => void): (() => void) => sessionStore.onMe
  * the tab is made the pane's 36px "Opening <name>" row stands over the kind's bones; a refusal (the tab cap's sentence
  * among them) is the kind's own failed `Empty` with Retry.
  */
-function Unseated({ env, child, entry, name, onSeated }: { env: string; child: string; entry: WatchEntry; name: string; onSeated(item: CanvasItem): void }) {
+function Unseated({ env, child, entry, name, kinds, onSeated }: { env: string; child: string; entry: WatchEntry; name: string; kinds: Record<CanvasKind, CanvasKindDef>; onSeated(item: CanvasItem): void }) {
   const [failed, setFailed] = useState<{ why: string } | null>(null);
   const [tries, setTries] = useState(0);
   const seated = useRef(onSeated);
@@ -422,7 +422,7 @@ function Unseated({ env, child, entry, name, onSeated }: { env: string; child: s
   if (failed) return <OpenFailed kind={entry.kind} why={failed.why} onRetry={NO_VIEWER.test(failed.why) ? undefined : () => setTries((n) => n + 1)} />;
   return (
     <div data-watch-unseated={entry.ref} className="flex min-h-0 flex-1 flex-col bg-background">
-      <div className="min-h-0 flex-1 overflow-hidden">{entry.kind === "sheet" ? <SheetBones /> : <ItemSkeleton />}</div>
+      <div className="min-h-0 flex-1 overflow-hidden">{kindDefOf(kinds, entry.kind).bones?.(null) ?? <ItemSkeleton />}</div>
       <OpeningState opening={{ name, sent: 0, total: 0 }} docked />
     </div>
   );

@@ -1,7 +1,9 @@
+import { createElement } from "react";
 import { defineChunk } from "../../lib/lazyChunk";
 import { Pdf } from "../icons";
 import { defineCanvasKind, type CanvasKindDef } from "../canvas/kind";
 import { installCiteClicks } from "./cite";
+import { PageSkeleton } from "./PaperBones";
 import type { PdfState } from "./PdfCanvas";
 
 /**
@@ -18,6 +20,7 @@ export const pdfCanvas: CanvasKindDef = defineCanvasKind<PdfState>({
   opens: { mime: ["application/pdf"], ext: ["pdf"] },
   phone: "native",
   guestable: false,
+  bones: (_item, progress) => createElement(PageSkeleton, { progress: progress ?? null }),
   chunk: defineChunk("work-pdf-canvas", () => import("./PdfCanvas")),
 });
 

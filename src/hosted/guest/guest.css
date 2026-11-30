@@ -6,6 +6,7 @@
 @source "../../renderer/src/components/ui";
 @source "../../renderer/src/work/icons.tsx";
 @source "../../renderer/src/work/sheets/bones.tsx";
+@source "../../renderer/src/work/canvas/ItemBones.tsx";
 @source "../../renderer/src/components/bones.tsx";
 @source "../../renderer/src/components/bonesEngine.tsx";
 
@@ -13,6 +14,61 @@ html,
 body,
 #root {
   height: 100%;
+}
+
+/*
+ * The page's bones (bones.tsx): which body and which parts of the line they draw, by the marks on <html> that the
+ * browser's memory of the link sets before the first paint (public/scheme.js) and the link's answer sets after it.
+ * With nothing known, a document's body, its line with no Download, and no format row.
+ */
+[data-guest-bones-of="sheet"],
+html[data-guest-kind="sheet"] [data-guest-bones-of="doc"],
+html[data-guest-kind="project"] [data-guest-bones-of],
+html:not([data-guest-download]) [data-guest-bones-download],
+html:not([data-guest-role="edit"]) [data-guest-row-bones],
+html:not([data-guest-role="edit"]) [data-guest-bones-of="sheet"] [data-format-row-bone],
+html[data-guest-chrome="none"] [data-guest-row-bones],
+html[data-guest-chrome="none"] [data-guest-header-bones] {
+  display: none;
+}
+html[data-guest-kind="sheet"] [data-guest-bones-of="sheet"] {
+  display: flex;
+}
+/* A document's column, as DocPage lays it out: 672px of text in 32px each side, and comments' 296px beside it where
+   the link has them and the window holds both. */
+[data-guest-doc-bones] {
+  --doc-column: 736px;
+  --doc-margin: 0px;
+}
+@media (min-width: 1032px) {
+  html:not([data-guest-margin="none"]) [data-guest-doc-bones] {
+    --doc-column: 1032px;
+    --doc-margin: 296px;
+  }
+}
+
+/*
+ * The HTML's own first paint (index.html, from bones.tsx): over the page until the app's own bones stand under it
+ * (main.tsx). It keeps the bones' hold, so a page that opens at once shows none, and lets every press through.
+ */
+[data-guest-first] {
+  position: fixed;
+  inset: 0;
+  z-index: var(--layer-popover);
+  pointer-events: none;
+  animation: guest-first-in var(--dur-fast) var(--ease-out) var(--bones-hold) both;
+}
+/* Once the link has opened its own line is drawn under them: they show it through while the body waits on. */
+html[data-guest-opened]:not([data-guest-chrome="none"]) [data-guest-first] {
+  clip-path: inset(2.75rem 0 0 0);
+}
+html[data-guest-opened] [data-guest-first] [data-guest-header-bones] {
+  visibility: hidden;
+}
+@keyframes guest-first-in {
+  from {
+    opacity: 0;
+  }
 }
 
 /* The app's window turns text selection off; a page in a browser does not. */

@@ -671,15 +671,38 @@ one answer for every link that opens nothing, on purpose, so the page tells
 one case apart by itself: a link past the end time this browser was given
 says "This link ended Dec 18" and "Ask Landon Hale for a new one if you
 still need it." (`endWords`; what it needs is kept in this browser's
-`localStorage` under `tc-guest:<id>`: the end time, the owner's name and the
-document's name, nothing else). The other states: too many tries, cannot be
-reached (Retry), loading bones (a sheet's are the app's own sheet bones,
-`SheetBones` in work/sheets/bones.tsx: the format row an Edit link will
-have, the formula bar, the lettered grid and the tabs, so the page does not
-jump from bars to a grid; a page on its way draws a document's title and
-first lines from sample words, `PageBones`; guest.css reads the bones' classes). A host that is starting (503) is neither: the
+`localStorage` under `tc-guest:<id>`: the end time, the owner's name, the
+document's name, and the link's kind, role and whether it allows a download,
+nothing else). The other states: too many tries, cannot be reached (Retry),
+and loading bones (below). A host that is starting (503) is neither: the
 first open asks again every 2 s for 2 minutes under the bones before it says
 the page cannot be reached (`openWhenUp`).
+
+**While it loads** (docs/agents/loading-bones.md "The guest's page"). The
+page is in bones from its first paint, before any of its code has come:
+index.html holds the app's own bones (`GuestPageBones`, bones.tsx), each
+drawing followed by Skullet's own boot script (public/bones.js), and
+firstPaint.dom.test.tsx writes both from the components, so they cannot
+drift. The bones are the page's own: the line (the glyph, a title, whose it
+is, the access line, Download where the link allows one, a face), and the
+body of the link's kind: a document's paragraphs in the editor's column
+(the margin's 296px where it has comments and the window is 1032px or
+more), with the format row's place for an Edit link, or the sheet's
+`SheetBones` (work/sheets/bones.tsx: the format row an Edit link will have,
+the formula bar, the lettered grid and the tabs). Which, the marks on
+`<html>` say (`marksOf`): public/scheme.js sets them before the first paint
+from what this browser remembers of the link, GuestApp from the link's
+answer; with nothing remembered, a document's. The same drawing stands
+through the open, the editor's code and a document's live copy (the editor's
+`fallback`, `useTextBones`), so nothing moves from one wait to the next or
+when the content lands (`scripts/proof-guest-bones.ts` films each moment and
+fails on any layout shift; J78 does it on the real host). The HTML's bones
+keep the 150 ms hold in CSS (`--bones-hold`), so a page that opens at once
+shows none, and give way to the app's own (main.tsx `handOver`) once those
+stand under them. A project's link draws the line's bones only; its page
+draws its own once its code is in. What they add over the wire, gzipped: index.html
+from 0.6 to 3.8 kB, and bones.js 5.1 kB (12 kB raw), cached after the first
+visit; the page's own script is unchanged.
 
 **The copy on a guest's device.** An Edit link's document page keeps the
 document in this browser's IndexedDB (`tempcode-guest:<link id>:<document>`,

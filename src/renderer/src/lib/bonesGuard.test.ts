@@ -81,6 +81,39 @@ describe("the loading bones", () => {
   });
 });
 
+/*
+ * The editors (docs/agents/loading-bones.md "The editors"): the document, the sheet, the deck, the PDF, the mail
+ * composer and the forms in a pane or a Files tab, and the guest's page. Each wait in them is the editor's own shape,
+ * so a spinner standing alone in a pane's place (an `Empty` holding nothing but it, a body that returns it, a lazy
+ * part's fallback) fails here; a spinner with the words of what it waits on is a line, and stays legal.
+ */
+const EDITORS = ["renderer/src/work/docs/", "renderer/src/work/sheets/", "renderer/src/work/slides/", "renderer/src/work/pdf/", "renderer/src/work/canvas/", "renderer/src/work/mail/", "renderer/src/work/forms/", "renderer/src/work/msforms/", "hosted/guest/"];
+const BARE_SPINNER = [/<Empty\b[^>]*>\s*<EmptyMedia>\s*<Spinner\b[^>]*\/>\s*<\/EmptyMedia>\s*<\/Empty>/, /return\s*\(?\s*<Spinner\b/, /fallback=\{\s*<Spinner\b/];
+
+describe("the editors' waits", () => {
+  const shipped = files.filter(({ file }) => !/\.(test|dom\.test|preview|fixtures|preview\.fixtures)\.tsx?$/.test(file));
+
+  it("draw no spinner alone in a pane's place", () => {
+    const offenders = shipped.filter(({ file, text }) => EDITORS.some((dir) => file.startsWith(dir)) && BARE_SPINNER.some((pattern) => pattern.test(text))).map(({ file }) => file);
+    expect(offenders, "draw the editor's own bones (kind.ts `bones`, docs/agents/loading-bones.md)").toEqual([]);
+  });
+
+  it("give every document editor the text's own bones for its live copy's wait, never work-kit's bars", () => {
+    const editors = shipped.filter(({ text }) => /<DocumentEditor\b/.test(text));
+    expect(editors.length).toBeGreaterThanOrEqual(3);
+    const offenders = editors.filter(({ text }) => !/useTextBones\(/.test(text)).map(({ file }) => file);
+    expect(offenders, "spread `useTextBones(...).editor` on the editor (work/canvas/ItemBones.tsx)").toEqual([]);
+  });
+
+  it("finds the patterns it refuses", () => {
+    expect(BARE_SPINNER[0]!.test(`<Empty data-x role="status">\n  <EmptyMedia>\n    <Spinner className="size-4" />\n  </EmptyMedia>\n</Empty>`)).toBe(true);
+    expect(BARE_SPINNER[1]!.test("if (!view) return <Spinner />;")).toBe(true);
+    expect(BARE_SPINNER[2]!.test("<Suspense fallback={<Spinner />}>")).toBe(true);
+    // A wait that says what it waits on is a line, not a pane's loading state.
+    expect(BARE_SPINNER.some((p) => p.test(`<Empty>\n  <EmptyMedia>\n    <Spinner />\n  </EmptyMedia>\n  <EmptyHeader>Still connecting</EmptyHeader>\n</Empty>`))).toBe(false);
+  });
+});
+
 describe("the bones' theme", () => {
   const sheet = readFileSync(join(RENDERER, "components/bones.css"), "utf8");
   const index = readFileSync(join(RENDERER, "index.css"), "utf8");

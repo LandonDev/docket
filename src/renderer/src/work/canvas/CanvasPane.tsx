@@ -12,7 +12,7 @@ import { KindBar } from "./KindBar";
 import type { BarAgent, CanvasBodyProps, CanvasKindDef, CanvasKindModule, CanvasSelection, CanvasShell, StatusLine } from "./kind";
 import { CANVAS, kindDefOf } from "./registry";
 import { SelectionBar } from "./SelectionBar";
-import { bodyFailureWords, FailedHost, FetchState, OpenFailed, useFailedWords, VIEWER_FAULT } from "./FetchState";
+import { bodyFailureWords, FailedHost, FetchState, OpenFailed, PaneBones, useFailedWords, VIEWER_FAULT } from "./FetchState";
 import { CutDetail, QuietLine } from "./QuietLine";
 import { downloadItem, keepItem, useItemFetch } from "./fetched";
 import { useKeptState } from "./store";
@@ -228,7 +228,9 @@ export function CanvasPane({
   const { module, failed } = useKindLoad(def.chunk);
   const touch = (): void => shell.touched?.();
   const [state, setState] = useKeptState(item.id);
-  const Body = def.chunk.surface("Body", <ItemSkeleton />, bodyFailed(def.kind, def.chunk));
+  // The kind's own shape while its code comes (kind.ts `bones`): its body's first wait is the same drawing.
+  const bones = def.bones ? (progress?: ReactNode) => def.bones!(item, progress) : null;
+  const Body = def.chunk.surface("Body", bones?.() ?? <ItemSkeleton />, bodyFailed(def.kind, def.chunk));
   const props: CanvasBodyProps = { item, source: item.source, env: environmentId, state, setState, shell };
   const Bar = module?.Bar;
   // A mail's attachment comes to the host first: the kind mounts once its bytes are there (fetched.ts).
@@ -270,10 +272,12 @@ export function CanvasPane({
         {line ? <StateLine line={line} onHistory={history} /> : null}
         {/* His wheel, press or key in the body is his: a subagent's view stops following (CanvasShell `touched`). */}
         <div data-canvas-body onWheelCapture={touch} onPointerDownCapture={touch} onKeyDownCapture={touch} className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
-          {waiting ? <FetchState fetch={waiting} kind={item.kind} name={item.title} onRetry={fetched!.retry} /> : (
+          {waiting ? <FetchState fetch={waiting} kind={item.kind} name={item.title} onRetry={fetched!.retry} bones={bones ?? undefined} /> : (
             <PaneShell.Provider value={shell}>
               <BarShut.Provider value={setShut}>
-                <Body {...props} />
+                <PaneBones.Provider value={bones}>
+                  <Body {...props} />
+                </PaneBones.Provider>
               </BarShut.Provider>
             </PaneShell.Provider>
           )}
