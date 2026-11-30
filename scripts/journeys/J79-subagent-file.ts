@@ -111,14 +111,14 @@ export default journey({
       const on = await page.eval(`document.elementFromPoint(${tab.x},${tab.y})?.closest('[role="tab"]')?.getAttribute('aria-selected') === 'true'`)
       if (!on) await page.click(tab)
       for (const title of [SHEET_CHILD, DOC_CHILD]) await page.until(`the ${title} row`, 10_000, () => page.centre(agentRow(title)))
-      await page.until('the Spawned row in the root’s transcript', 10_000, () => page.centre(SPAWNED_ROW))
+      await page.until('the Spawned row in the root’s transcript', 10_000, () => spawnedName(page))
       await shots(context, 'agents')
     }),
     step('He opens the sheet’s subagent from its Spawned row: its turn fills its column, its sheet’s grid beside it, and looking makes no row', async (context) => {
       const { page } = context.pair
       const run = runOf(context)
       run.counts = await counts(context)
-      await page.clickOn(SPAWNED_ROW)
+      await page.click(await page.steadyPoint('the subagent’s name on its Spawned row', () => spawnedName(page), 10_000))
       await shown(context, SHEET_CHILD, run.sheetChild, run.sheet)
       await page.until('the subagent’s task and answer in its column', 10_000, () => page.eval(`(() => {
         const words = document.querySelector('[data-watch-column=${JSON.stringify(run.sheetChild)}]')?.innerText ?? ''
@@ -299,6 +299,20 @@ async function markOn(page: Window, range: Omit<GridMark['range'], 'sheet'>): Pr
       && mark.range.startColumn === range.startColumn && mark.range.endColumn === range.endColumn)
   })
   return seen
+}
+
+/** The subagent's name on its Spawned row, where he clicks it: the row's button lies under the whole line, and its
+ *  centre may fall on the name or the marks, which take the click themselves (ActionLine.tsx ObjectText). */
+function spawnedName(page: Window): Promise<{ x: number; y: number } | null> {
+  return page.eval(`(() => {
+    const line = document.querySelector(${JSON.stringify(SPAWNED_ROW)})?.parentElement
+    if (!line || line.closest('[inert]')) return null
+    const name = [...line.querySelectorAll('span')].reverse().find((s) => s.textContent.trim() === ${JSON.stringify(SHEET_CHILD)} && s.getClientRects().length)
+    const r = name?.getBoundingClientRect()
+    if (!r?.width) return null
+    const x = Math.round(r.x + Math.min(r.width / 2, 20)), y = Math.round(r.y + r.height / 2)
+    return line.contains(document.elementFromPoint(x, y)) ? { x, y } : null
+  })()`)
 }
 
 const agentRow = (title: string): string => `[data-agent-row] [data-row-open][aria-label^=${JSON.stringify(title)}]`
