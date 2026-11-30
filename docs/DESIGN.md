@@ -4016,11 +4016,17 @@ set by hand.
   shut after.
 - **In the grid, a filter and a list.** A filtered range's header cells
   carry an 18px button 4px from the cell's right edge (4px radius, a 12px
-  chevron, `muted-foreground`; the accent's ink on a column with a
-  criterion), and the header's text keeps clear of it. Its menu is ours:
-  Sort A to Z and Z to A, a search field, the column's values with
+  chevron, `muted-foreground`; on a column with a criterion the filled
+  filter glyph in the accent's ink), and the header's text keeps clear of it. Its menu is ours:
+  Sort A to Z and Z to A (not in Filter for me), a search field, the column's values with
   checkboxes and their counts in 12px muted, "(Blanks)" last, one
-  condition, Clear and Apply. A cell with a list validation shows the same
+  condition from a select grouped Text, Number and Date (a date field for a
+  date, no field for Is empty or Today), Clear and Apply. Under 560px the
+  menu is a sheet from the bottom. While a filter hides rows the tabs bar
+  ends with "141 of 599 rows", 12px muted, tabular. **Filter for me** is a
+  32px line over the grid on `muted`: the filter glyph, "Only you see this
+  filter", Close (ghost, xs); Data lists it under Filter, checked while on,
+  and the grid's right-press offers it (Stop filtering for me while on). A cell with a list validation shows the same
   button while it is the cell in hand; its list is a menu under the cell,
   128px or more, with a check on the current value. A value a rule refuses
   is said in a small notice by the cell, in the rule's own words when it

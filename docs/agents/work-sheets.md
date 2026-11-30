@@ -1693,6 +1693,29 @@ paste (⌘V on a Mac, Ctrl+V elsewhere). It fails on any miss, and with no Chrom
   and a .tcsheet's cold load. Print and PDF repeat only the page set-up's title rows (`sheet_page`'s `titleRows`, Excel's
   Print Titles), not the frozen rows, as Excel does. A guest's page draws the stored freeze and cuts it on a phone
   (work-guests.md "The page").
+- **Filter: the sheet's, and Filter for me** (work-kit 0efeadf, fbad445). The sheet's filter is the sheet's: laid with
+  Data → Filter (or ⇧⌘L) where the store keeps one and he may change it, saved as before (an .xlsx's `autoFilter` with its
+  criteria and the rows it hides, a .tcsheet's or a LifeOS sheet's snapshot), seen by everyone who is not in a view of
+  their own: Google's rule. Every window also has **Filter for me** (the row's Data menu, the grid's right-press, and on
+  a guest's page the first press on a header's button): a filter that window alone shows, laid through mutations run
+  `onlyLocal` (never sent, never in Undo), the sheet's own kept aside meanwhile (`rules.filter.mine`, `filter.stored()`),
+  and put back on Close. While it is on, a change to the sheet's own filter from elsewhere is kept aside, not laid
+  (`handle.apply`), and the filter changes the grid makes for his view are not sent (`handle.onMutation`). What an opened
+  Excel file is sent for its filter is the sheet's own (`grid.ts` reads `stored()`). The window keeps its own view across
+  the grid being made again (`mineFilter.ts`). `SheetBody` hands the grid `filter: true` where the row lists `filter`, else
+  `'mine'` (a sheet he only reads, a workbook Excel or Google holds, a .csv); the guest page always `'mine'`. A filtered
+  column's button is the filled filter glyph; the menu's conditions are grouped Text, Number, Date (does not contain,
+  ends with, empty, not empty, ≥, ≤, ≠, between, Top 10, before, after, between dates, today, this week, this month),
+  written as Excel writes them; Top 10 and the dates are worked out as he applies them and kept as bounds, so they do
+  not move with the data or the day, as Excel's own would. No sort in Filter for me (a sort of one's own would move rows
+  under everyone's edits). The tabs bar ends with "141 of 599 rows" while a filter hides rows. Rows a filter hides close
+  up: our chrome registers the filter mutations as changing the grid's layout, which Univer's filter UI, not mounted
+  with `dataChrome`, used to do (before this a hidden row stayed drawn, empty). A filter's change asks the formula
+  engine only for SUBTOTAL and AGGREGATE (`engine/filter-dirty.ts`): Univer's plugin marked every cell in the filter's
+  rows dirty and dropped the dependency tree, 22 s on the gate's 500,000-formula workbook, now 170 to 650 ms
+  (work-kit GATE.md "A filter's change"). SUBTOTAL(109, …) follows the filter, a Filter for me view's in that window
+  alone. A copy takes the rows that show. Hide and Unhide rows and columns by hand stay on the headers' right-press.
+  Proven in real Chromium by `scripts/sheet-view/proof.ts` (20 checks).
 - **Freeze panes, Hide and Unhide, and the tabs' order** (work-kit's canvas `layout`, v97). The host says per store
   what keeps them (`SHEET_LAYOUT` in the contract, `view.layout`), and the body hands that list to the canvas, none on a
   sheet he cannot edit. A .tcsheet and a LifeOS sheet keep all three in the service engine's snapshot, and the Excel

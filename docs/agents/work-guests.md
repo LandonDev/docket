@@ -689,6 +689,19 @@ half the width (or height), as Google's phone web does (work-kit's canvas
 `fitFrozen`, a mutation run only on that page and never sent): three frozen
 columns read as one on a 390px phone and come back when the window widens.
 
+**A guest's filter is their own.** The sheet's filter shows on the page as
+stored (its rows hidden, its header buttons drawn). A guest of any role
+filters for themself alone (Filter for me, work-kit's canvas `filter="mine"`):
+the first press on a header's button, or Filter for me on the right-press,
+starts a filter the page alone shows, under one muted line, "Only you see
+this filter", with Close, never sent; the sheet's filter from the owner meanwhile
+is kept aside and comes back on Close, and the page keeps the guest's own across
+a reload of the grid. The page sends no filter change at all (`RULE_MUTATIONS`
+of kind filter are dropped before a batch goes): the service moves the sheet's
+filter itself when rows move. No sort for a guest. On a phone the filter's menu
+is a sheet from the bottom. Downloads are the sheet's (the stored freeze and
+filter in the .xlsx, every row in the .csv), never a guest's view.
+
 **While it loads** (docs/agents/loading-bones.md "The guest's page"). The
 page is in bones from its first paint, before any of its code has come:
 index.html holds the app's own bones (`GuestPageBones`, bones.tsx), each
