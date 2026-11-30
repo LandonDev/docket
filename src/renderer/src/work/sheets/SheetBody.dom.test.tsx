@@ -2289,17 +2289,14 @@ describe("an agent's writes", () => {
     expect(grid.scrolled).toHaveLength(2);
   });
 
-  it("brings the last write into view when he presses Follow after taking over: the rejoin is read from the store, before any render", async () => {
+  it("brings the last write into view, once, when he presses Follow after taking over: the seat tells the rejoin as the view follows again", async () => {
     agentRow();
     open(sheetView({ store: "tcsheet", rev: 3 }), { watching: "kid" });
     await gridUp();
     act(() => setWatch("t1", { ...watchOf("t1")!, following: false }));
     await landed(AGENT);
     expect(grid.scrolled).toEqual([]);
-    act(() => {
-      setWatch("t1", rejoin(watchOf("t1")!));
-      rejoined("t1", "s1");
-    });
+    act(() => setWatch("t1", rejoin(watchOf("t1")!)));
     expect(grid.scrolled).toEqual([{ sheet: "budget", row: 1, column: 2, ms: expect.any(Number) }]);
     // His selection stays his: the grid's own reveal, which selects, is never asked.
     expect(grid.revealed).toEqual([]);
