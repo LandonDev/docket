@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import type { FormListRow, MsFormHistoryRow, MsFormMake, MsFormPublish, MsApplyStage, MsFormView, MsMakeStage, MsSuggestion } from '@shared/contract-work-msforms'
 import type { HeldItem } from '@shared/work/acts'
-import type { Principal } from '@shared/work/ids'
+import { errorText, type Principal } from '@shared/work/ids'
 import { applyChange, changeWords, diffQuestions, isOther, questionWords, respondOf, settingsWords, type MsAnyQuestion, type MsChange, type MsFormCheck, type MsFormSettings } from '@shared/work/msforms'
 import type { Caller, WorkCtx } from '../modules'
 import { authorize, CarrierGone, CarrierRefused, digestOf, CarrierStop, makePayload, msCarrier, NO_CARRIER, type CarrierBy, type CarrierOp, type FormRead, type MsCarrier } from './carrier/types'
@@ -320,7 +320,7 @@ export async function writeChanges(ctx: MsCtx, row: MsFormRow, changes: readonly
     if (err instanceof CarrierStop) {
       // the page step that did not take, for a fix: never in his words
       if (err.detail) ctx.log(`msforms: a write stopped after ${err.done ?? 0} of ${changes.length}: ${err.detail}`)
-      throw Object.assign(new MsformsError(err.message), { row: stopped(ctx, row, err, madeBy), done: err.done })
+      throw Object.assign(new MsformsError(err.message), { row: stopped(ctx, row, err, madeBy), done: err.done, missing: err.missing })
     }
     if (err instanceof CarrierRefused) throw new MsformsError(err.message)
     throw err
@@ -337,14 +337,26 @@ export async function review(ctx: MsCtx, at: Reached, accept: readonly string[],
   const chosen = row.suggestions.filter((s) => accept.includes(s.id))
   const left = row.suggestions.filter((s) => !ids.has(s.id))
   if (!chosen.length) return announce(ctx, store.update(row.workspaceId, row.formId, { suggestions: left }))
+  // A change Forms cannot make on the form as it stands (one held before the rules knew it) is dropped, never kept
+  // waiting for an Accept that could not run it; nothing is written and the others still wait.
+  let list: MsAnyQuestion[] = [...row.questions]
+  for (const s of chosen) {
+    try {
+      list = applyChange(list, s.change)
+    } catch (err) {
+      announce(ctx, store.update(row.workspaceId, row.formId, { suggestions: row.suggestions.filter((x) => x.id !== s.id) }))
+      throw new MsformsError(`Forms cannot take ${s.words}: ${errorText(err)} It no longer waits. Nothing was written${chosen.length > 1 ? '; the others still wait' : ''}.`)
+    }
+  }
   // Each change was worded against the list as it stood when suggested; they run in order on the page as it stands.
   try {
     await writeChanges(ctx, { ...row, suggestions: left }, chosen.map((s) => s.change), 'owner', 'owner')
     return announce(ctx, store.update(row.workspaceId, row.formId, { suggestions: left }))
   } catch (err) {
-    const { row: kept, done } = err as { row?: MsFormRow; done?: number | null }
-    // the changes a stop did not reach keep waiting, for his next Accept; those it made are done
-    if (kept) announce(ctx, store.update(row.workspaceId, row.formId, { suggestions: [...left, ...chosen.slice(done ?? chosen.length)] }))
+    const { row: kept, done, missing } = err as { row?: MsFormRow; done?: number | null; missing?: boolean }
+    // the changes a stop did not reach keep waiting, for his next Accept; those it made are done, and one the page has no
+    // control for is dropped: an Accept again could never take it (the stop's words say so)
+    if (kept) announce(ctx, store.update(row.workspaceId, row.formId, { suggestions: [...left, ...chosen.slice((done ?? chosen.length) + (missing && done !== null && done !== undefined ? 1 : 0))] }))
     throw err
   }
 }

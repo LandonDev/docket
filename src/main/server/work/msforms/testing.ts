@@ -38,6 +38,8 @@ export class FakeCarrier implements MsCarrier {
   readonly calls: { op: CarrierOp | 'read'; formId: string | null; by: string }[] = []
   /** the next op of this name stops with this sentence after its first step */
   stopAt: Partial<Record<CarrierOp, string>> = {}
+  /** the write's stop is one the page has no control for (`CarrierStop.missing`) */
+  missing = false
   next = 0
   host = 'env_test'
   /** the form's mode as the host's row holds it: a test with a database wires it to the row */
@@ -99,7 +101,7 @@ export class FakeCarrier implements MsCarrier {
       if (this.stopAt.write && done === 1) {
         const words = this.stopAt.write
         delete this.stopAt.write
-        throw Object.assign(new CarrierStop(words, this.readOf(f)), { done })
+        throw Object.assign(new CarrierStop(words, this.readOf(f)), { done, missing: this.missing })
       }
       stage?.({ stage: 'changing', at: done + 1, of: changes.length })
       f.questions = applyChange(f.questions, c)

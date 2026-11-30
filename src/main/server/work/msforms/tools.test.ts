@@ -288,6 +288,41 @@ describe('making and changing', () => {
     expect(after.suggestions.map((x) => x.words)).toEqual([waiting.suggestions[1]!.words])
   })
 
+  it('his Accept all drops a change the page has no control for, says so, and keeps the ones after it waiting (live, 2026-11-30)', async () => {
+    const view = await aForm()
+    const add = (title: string) => ({ op: 'add', question: { title, type: 'text', required: false } })
+    await tool('msform_edit', { form: view.formId, changes: [add('Email'), add('Phone'), add('Size')] })
+    const waiting = await call<MsFormView>('work.msforms.get', { workspaceId: 'w1', formId: view.formId })
+    carrier.stopAt.write = 'Wrote 1 of 3 changes (added "Email"). Forms did not take the next, Add a Text “Phone”: the page has no control for it, so it no longer waits.'
+    carrier.missing = true
+    await expect(call('work.msforms.review', { workspaceId: 'w1', formId: view.formId, accept: waiting.suggestions.map((x) => x.id), reject: [] })).rejects.toThrow('no longer waits')
+    const after = await call<MsFormView>('work.msforms.get', { workspaceId: 'w1', formId: view.formId })
+    expect(after.suggestions.map((x) => x.words)).toEqual([waiting.suggestions[2]!.words])
+  })
+
+  it('his Accept drops a waiting change Forms cannot make on the form as it stands, writes nothing, and keeps the others waiting', async () => {
+    const view = await aForm()
+    await tool('msform_edit', { form: view.formId, changes: [{ op: 'add', question: { title: 'Email', type: 'text', required: false } }] })
+    const store = new MsformsStore(db)
+    const row = store.get('w1', view.formId)!
+    // held before the rules refused a type changed in place
+    const bad = { ...row.suggestions[0]!, id: 'badchange01', change: { op: 'change' as const, at: 0, question: { title: 'Name', type: 'date' as const, required: true } }, words: 'Change “Name” to Date “Name”, required' }
+    store.update('w1', view.formId, { suggestions: [bad, ...row.suggestions] })
+    const writes = carrier.calls.filter((c) => c.op === 'write').length
+    await expect(call('work.msforms.review', { workspaceId: 'w1', formId: view.formId, accept: [bad.id, row.suggestions[0]!.id], reject: [] })).rejects.toThrow('It no longer waits. Nothing was written; the others still wait.')
+    expect(carrier.calls.filter((c) => c.op === 'write').length).toBe(writes)
+    expect(store.get('w1', view.formId)!.suggestions.map((x) => x.id)).toEqual([row.suggestions[0]!.id])
+  })
+
+  it('refuses a section move Forms cannot make in one sentence, before anything waits or the page is touched', async () => {
+    const view = await aForm()
+    new MsformsStore(db).update('w1', view.formId, { questions: [{ title: 'Role', type: 'text', required: false }, { title: 'Player', type: 'section', required: false }, { title: 'Gamertag', type: 'text', required: false }, { title: 'Staff', type: 'section', required: false }] })
+    const r = await tool('msform_edit', { form: view.formId, changes: [{ op: 'move', question: 4, to: 3 }] })
+    expect(r.isError).toBe(true)
+    expect(r.text).toContain('“Staff” can go to place 1, 2 or 4')
+    expect((await call<MsFormView>('work.msforms.get', { workspaceId: 'w1', formId: view.formId })).suggestions).toHaveLength(0)
+  })
+
   it('a carrier stop is said in the answer with what was done', async () => {
     const view = await aForm({ mode: 'writes' })
     carrier.stopAt.write = 'Added 1 of 2 questions; the second, "Phone", did not show after Add. The form holds the first.'
