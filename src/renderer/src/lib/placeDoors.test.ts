@@ -27,14 +27,25 @@ describe("the doors to a place", () => {
 
   it("wraps a thread opened in another kind's place, seen or not, its view and page closing inside", () => {
     const door = body("onSelectHistorySession");
-    expect(door).toContain("changePlace(kindOfSession(held), () => void focusOpenSession(sessionId, o))");
+    const seen = door.indexOf("changePlace(kindOfSession(held), () => {");
+    expect(seen).toBeGreaterThan(-1);
+    const seenCommit = door.slice(seen, door.indexOf("});", seen));
+    const seenGuard = seenCommit.indexOf('if (mine !== null && !stillChosen(mine, null, "")) return;');
+    expect(seenGuard).toBeGreaterThan(-1);
+    expect(seenCommit.indexOf("focusOpenSession(sessionId, o);")).toBeGreaterThan(seenGuard);
     const last = door.lastIndexOf("changePlace(kindOfSession(session), () => {");
     expect(last).toBeGreaterThan(-1);
     expect(door.indexOf("takePane();", last)).toBeGreaterThan(last);
     // The commit may come a frame later: it checks his choice and an existing tab again before it writes.
     const commit = door.slice(last);
-    expect(commit.indexOf('if (mine !== null && !stillChosen(mine, null, "")) return;')).toBeLessThan(commit.indexOf("takePane();"));
-    expect(commit.indexOf("if (focusOpenSession(sessionId, o)) return;")).toBeLessThan(commit.indexOf("takePane();"));
+    const take = commit.indexOf("takePane();");
+    const chosen = commit.indexOf('if (mine !== null && !stillChosen(mine, null, "")) return;');
+    const open = commit.indexOf("if (focusOpenSession(sessionId, o)) return;");
+    // Each guard is there (an absent one reads -1 and would pass a bare order check), and before the writes.
+    expect(chosen).toBeGreaterThan(-1);
+    expect(open).toBeGreaterThan(-1);
+    expect(chosen).toBeLessThan(take);
+    expect(open).toBeLessThan(take);
   });
 });
 

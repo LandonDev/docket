@@ -1743,7 +1743,11 @@ export default function App() {
       // A thread in a place of the other kind: its tab, its place and their theme in one picture (lib/placeScheme.ts).
       const held = sessionStore.getSnapshot().find((entry) => entry.id === sessionId);
       if (held && workspaceTabsStore.getState().tabs.some((tab) => leafIds(tab.layout).includes(sessionId))) {
-        changePlace(kindOfSession(held), () => void focusOpenSession(sessionId, o));
+        changePlace(kindOfSession(held), () => {
+          // The commit may come a frame later: a newer choice wins.
+          if (mine !== null && !stillChosen(mine, null, "")) return;
+          focusOpenSession(sessionId, o);
+        });
         return;
       }
       // A Work subagent opens in its thread's chat place: the thread's pane, then the subagent in it. One already in a
