@@ -64,6 +64,9 @@ export interface CanvasBodyProps<S = unknown> {
   state: S | undefined;
   setState(next: S): void;
   shell: CanvasShell;
+  /** The item is a copy of another computer's file (a subagent's view, work/watch/elsewhere.ts): what shares or keeps
+   *  versions of the true file (Share) is not offered on it. */
+  copy?: boolean;
 }
 
 /**

@@ -25,7 +25,7 @@ import { useOpening, type Opening } from "./fileDrop";
 import { itemVerbsFor } from "./itemVerbs";
 import { CANVAS, kindDefOf } from "./registry";
 import { reorderItems, selectItem, setFolded, setWatch, showOpened, useCanvas, useKeptState, useWatchState, watchOf } from "./store";
-import { askSeat, elsewhereLine, retryCopy, useHolder, useSeatCopy } from "../watch/elsewhere";
+import { askSeat, elsewhereLine, retryCopy, useHolder, useRefused, useSeatCopy, withCopyLine } from "../watch/elsewhere";
 import { OpenFailed } from "./FetchState";
 import { ItemSkeleton } from "./ItemBones";
 import { fold, leave, pick, rejoin, settled, startWatch, watchEntries, type WatchEntry } from "../watch/watchSeat";
@@ -296,8 +296,9 @@ export function CanvasSeat({
   // not (work/watch/elsewhere.ts). Its line stands over the kind's own while the holder is away.
   const copy = useSeatCopy(environmentId, child?.id ?? null, entry?.item ? entry.ref : null);
   const holder = useHolder(copy);
-  const copyLine = copy && child && entry ? elsewhereLine(copy, holder, () => retryCopy(environmentId, child.id, entry.ref, holder)) : null;
-  const paneFeeds = copyLine && (holder?.away || !feeds.status) ? { ...feeds, status: copyLine } : feeds;
+  const refusal = useRefused(environmentId, child?.id ?? null, entry?.ref ?? null);
+  const copyLine = copy && child && entry ? elsewhereLine(copy, holder, () => retryCopy(environmentId, child.id, entry.ref, holder), Date.now(), refusal) : null;
+  const paneFeeds = copyLine ? { ...feeds, status: withCopyLine(feeds.status, copyLine) } : feeds;
   // The agents at work on the shown item, beside the people in its bar: in a subagent's view, not that subagent itself.
   const agents = shown ? barAgentsOf(environmentId, sessionId, shown.id, busy.get(shown.id) ?? [], feeds.presence.flatMap((p) => (p.hue ? [p.hue] : [])), child?.id ?? null) : [];
   const tabOf = (id: string): string | undefined => entries.find((e) => (e.item?.id ?? REF_TAB + e.ref) === id)?.ref;
@@ -360,7 +361,7 @@ export function CanvasSeat({
           board ? (
             <>
               {shown ? (
-                <CanvasPane key={shown.id} item={shown} environmentId={environmentId} feeds={paneFeeds} shell={shell} onAsk={ask} kinds={kinds} tabbed={tabs.length > 1} agents={agents} />
+                <CanvasPane key={shown.id} item={shown} environmentId={environmentId} feeds={paneFeeds} copy={!!copy} shell={shell} onAsk={ask} kinds={kinds} tabbed={tabs.length > 1} agents={agents} />
               ) : entry ? (
                 // A thing with no item yet: the pane asks for its tab, over its kind's bones.
                 <Unseated

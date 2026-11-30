@@ -59,12 +59,13 @@ const GRID = canvasItem("grid", { title: "Travel budget" });
 const NOTES = canvasItem("notes", { title: "Run of show" });
 
 /** A body that stands for a sheet's grid: it counts its mounts and its flush registrations, and holds an unsent edit. */
-const grid = { mounts: 0, registered: 0, live: 0, renders: 0, shell: null as CanvasShell | null, sent: [] as string[] };
+const grid = { mounts: 0, registered: 0, live: 0, renders: 0, shell: null as CanvasShell | null, sent: [] as string[], copy: false as boolean | undefined };
 async function gridKinds() {
   const { defineChunk } = await import("../../lib/lazyChunk");
   const { CANVAS } = await import("./registry");
-  function Body({ item, shell }: CanvasBodyProps) {
+  function Body({ item, shell, copy }: CanvasBodyProps) {
     grid.renders++;
+    grid.copy = copy;
     useEffect(() => {
       grid.mounts++;
       grid.shell = shell;
@@ -548,6 +549,22 @@ describe("a copy of another computer's file", () => {
     await act(async () => fireEvent.click(within(line).getByRole("button", { name: "Retry" })));
     // His press reads the file again from its computer: the second ask is a fresh one.
     await waitFor(() => expect(host.seats).toEqual([{ sessionId: "kid", ref: "r1" }, { sessionId: "kid", ref: "r1", fresh: true }]));
+    // A Retry that could not read the file again says why, the copy's time kept.
+    await act(async () => host.answer!.reject(new Error("The file was moved or deleted on the Mac.")));
+    await waitFor(() => expect(document.querySelector('[data-canvas-state="failed"]')?.textContent).toContain("Couldn't read it again"));
+    expect(document.querySelector('[data-canvas-state="failed"]')?.textContent).toContain("A copy as of");
+  });
+
+  it("hides Share and History on a copy", async () => {
+    childRow("kid", [wrote("r1", "grid")]);
+    await seat();
+    await show("kid");
+    await waitFor(() => expect(host.seats).toHaveLength(1));
+    await act(async () => host.answer!.resolve({ item: GRID, copy: COPY }));
+    await screen.findByLabelText("Cell of Travel budget");
+    await waitFor(() => expect(document.querySelector("[data-quiet-line]")).toBeTruthy());
+    expect(screen.queryByRole("button", { name: /History/ })).toBeNull();
+    expect(grid.copy).toBe(true);
   });
 
   it("keeps the last copy under one line that names its holder while the holder's link is down", async () => {
@@ -558,8 +575,8 @@ describe("a copy of another computer's file", () => {
     await show("kid");
     await waitFor(() => expect(host.seats).toHaveLength(1));
     await act(async () => host.answer!.resolve({ item: GRID, copy: COPY }));
-    await waitFor(() => expect(document.querySelector('[data-canvas-state="failed"]')?.textContent).toContain("Landon's Mac is not answering"));
-    expect(document.querySelector('[data-canvas-state="failed"]')?.textContent).toContain("Copy from");
+    await waitFor(() => expect(document.querySelector('[data-canvas-state="needs"]')?.textContent).toContain("Landon's Mac is not answering"));
+    expect(document.querySelector('[data-canvas-state="needs"]')?.textContent).toContain("A copy as of");
     expect(screen.getByLabelText("Cell of Travel budget")).toBeTruthy();
     expect(document.querySelector("[data-quiet-line]")).toBeNull();
     attached.mockRestore();

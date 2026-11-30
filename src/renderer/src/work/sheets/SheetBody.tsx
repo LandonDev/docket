@@ -185,7 +185,7 @@ export function Body(props: Props) {
   // up, when the root they are offered for is there.
   // Edit → Find… and ⌘F: the grid's own find bar (`handle.find`); a grid with none leaves ⌘F the app's.
   const finder = handle?.find?.available ? handle.find : null;
-  useWorkCommands(frame, ready ? { export: () => showPreview("last"), print: () => showPreview("print"), ...(shareTargetOf(props.source, "sheet") ? { share: () => openShare(item.id) } : {}), ...(finder ? { find: () => finder.open() } : {}) } : {});
+  useWorkCommands(frame, ready ? { export: () => showPreview("last"), print: () => showPreview("print"), ...(shareTargetOf(props.source, "sheet") && !props.copy ? { share: () => openShare(item.id) } : {}), ...(finder ? { find: () => finder.open() } : {}) } : {});
   // What Preview draws: one source for as long as the item shows the same workbook.
   const previewStore = view?.store;
   const previewName = view?.name;
@@ -814,7 +814,7 @@ function BarShare(props: Props & { way: ShareWay }) {
   }, [way]);
   return (
     <span ref={whole} data-narrow-hide className="ms-auto flex shrink-0 @max-[560px]/bar:hidden">
-      <ShareButton env={props.env} source={props.source} kind="sheet" title={props.item.title} itemId={props.item.id} workspaceId={props.item.workspaceId} purdue={purdue} />
+      {props.copy ? null : <ShareButton env={props.env} source={props.source} kind="sheet" title={props.item.title} itemId={props.item.id} workspaceId={props.item.workspaceId} purdue={purdue} />}
     </span>
   );
 }

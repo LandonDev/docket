@@ -205,6 +205,7 @@ export function CanvasPane({
   barLead,
   barEnd,
   agents,
+  copy = false,
 }: {
   item: CanvasItem;
   environmentId: string;
@@ -221,6 +222,8 @@ export function CanvasPane({
   /** The bar's first and last parts, where the pane is a second file beside a tab's own (SideFile): its head rides in the bar. */
   barLead?: ReactNode;
   barEnd?: ReactNode;
+  /** A copy of another computer's file (work/watch/elsewhere.ts): no Share and no History on it. */
+  copy?: boolean;
   /** The subagents at work on the item, beside the people in the bar (work/watch). */
   agents?: readonly BarAgent[];
 }) {
@@ -231,7 +234,7 @@ export function CanvasPane({
   // The kind's own shape while its code comes (kind.ts `bones`): its body's first wait is the same drawing.
   const bones = def.bones ? (progress?: ReactNode) => def.bones!(item, progress) : null;
   const Body = def.chunk.surface("Body", bones?.() ?? <ItemSkeleton />, bodyFailed(def.kind, def.chunk));
-  const props: CanvasBodyProps = { item, source: item.source, env: environmentId, state, setState, shell };
+  const props: CanvasBodyProps = { item, source: item.source, env: environmentId, state, setState, shell, ...(copy ? { copy } : {}) };
   const Bar = module?.Bar;
   // A mail's attachment comes to the host first: the kind mounts once its bytes are there (fetched.ts).
   const fetched = useItemFetch(environmentId, item);
@@ -239,7 +242,8 @@ export function CanvasPane({
   // A body that cannot open until he acts tells the bar (`useShutsBar`): its hold lets go. Keyed by the item, so it starts open.
   const [shut, setShut] = useState(false);
   // History where he can open it: in the bar, or at the end of a read-only item's quiet line (`StatusLine.history`).
-  const history = def.history && !historyOpen && module && !fetched && feeds.ready !== false && !shut ? shell.openHistory : undefined;
+  // A copy of another computer's file keeps no History of the true file here.
+  const history = def.history && !historyOpen && !copy && module && !fetched && feeds.ready !== false && !shut ? shell.openHistory : undefined;
   const line = feeds.status && !(saveLine && feeds.status.saving) ? feeds.status : null;
   const historyOnLine = !!history && line?.tone === "quiet" && !!line.history;
   const tools = waiting ? (waiting.phase === "fetching" ? <Bone data-bar-bone className="h-3 w-30" /> : undefined) : Bar ? <Bar {...props} /> : module || failed || def.bar === false ? undefined : <Bone data-bar-bone className="h-3 w-30" />;

@@ -6,6 +6,7 @@ import { sessionStore } from "../../lib/tcserver/store";
 import type { StatusLine } from "../canvas/kind";
 import { linkIsDown } from "../shell/hostLinkDown";
 import { retryLink } from "../shell/linkRetry";
+import { workErrorWords } from "../../lib/workErrorWords";
 
 /**
  * A subagent's file that lives on another computer (docs/agents/work-subagent-file.md "Elsewhere"): its tab is a copy the
@@ -91,26 +92,58 @@ function holderOf(copy: SeatCopy | null): Holder | null {
 
 const head = (name: string): string => (/^(the|this) /.test(name) ? `${name[0]!.toUpperCase()}${name.slice(1)}` : name);
 
+/** What a Retry that could not read the file again said, kept for the line until the next Retry. */
+const refused = new Map<string, string>();
+
 /**
- * The item's line for a copy: quiet while its holder answers ("A copy", as of when, Retry); failed, naming the holder,
- * while its link is down ("The box is not answering", the copy's time, Retry). `retry` asks again.
+ * The item's line for a copy, one phrase for its time in each ("as of 2:04 PM"). Quiet while its holder answers ("A
+ * copy", as of when, Retry). Amber, naming the holder, while its link is down: the copy still works and the computer
+ * away is no fault of his ("The box is not answering", a copy as of when, Retry). Red when his Retry could not read the
+ * file again, with its reason after the copy's time. A kind's own quiet line (Read only) keeps its words and takes the
+ * copy's time after them, so the one line says both (`withCopyLine`).
  */
-export function elsewhereLine(copy: SeatCopy, holder: { name: string; away: boolean } | null, retry: () => Promise<void>, now = Date.now()): StatusLine {
-  const at = dayTime(copy.at, now);
+export function elsewhereLine(copy: SeatCopy, holder: { name: string; away: boolean } | null, retry: () => Promise<void>, now = Date.now(), failed?: string): StatusLine {
+  const at = `as of ${dayTime(copy.at, now)}`;
   const action = { label: "Retry", run: retry };
-  if (holder?.away) return { tone: "failed", word: `${head(holder.name)} is not answering`, detail: `Copy from ${at}`, action, wrap: true };
-  return { tone: "quiet", word: "A copy", detail: `as of ${at}`, action };
+  if (holder?.away) return { tone: "needs", word: `${head(holder.name)} is not answering`, detail: `A copy ${at}`, action, wrap: true };
+  if (failed) return { tone: "failed", word: "Couldn't read it again", detail: `A copy ${at}. ${failed}`, action };
+  return { tone: "quiet", word: "A copy", detail: at, action };
 }
 
-/** Retry: the holder's link asked to open again where it is down, then the file read again from it into the copy. */
+/** The one line over a copy: the holder away, or a failed Retry, over the kind's own; else the kind's quiet line with the copy's time in it, or the copy's line alone. */
+export function withCopyLine(kind: StatusLine | null, line: StatusLine): StatusLine {
+  if (line.tone !== "quiet" || !kind) return line;
+  if (kind.tone !== "quiet") return kind;
+  return { ...kind, detail: [kind.detail, `A copy ${line.detail}`].filter(Boolean).join(". "), action: kind.action ?? line.action };
+}
+
+/** Retry: the holder's link asked to open again where it is down, then the file read again from it into the copy. A refusal is kept for the line. */
 export async function retryCopy(env: string, child: string, ref: string, holder: { env: string; away: boolean } | null): Promise<void> {
   if (holder?.away) await retryLink(holder.env).catch(() => undefined);
-  await askSeat(env, child, ref, true).catch(() => undefined);
+  const key = keyOf(env, child, ref);
+  try {
+    await askSeat(env, child, ref, true);
+    refused.delete(key);
+  } catch (error) {
+    refused.set(key, workErrorWords(error) || "The file could not be read.");
+  }
+  emit();
+}
+
+/** What the last Retry of a thing could not do, or undefined. */
+export const refusedOf = (env: string, child: string, ref: string): string | undefined => refused.get(keyOf(env, child, ref));
+/** `refusedOf`, live: a refusal renders the line that says it. */
+export function useRefused(env: string, child: string | null, ref: string | null): string | undefined {
+  return useSyncExternalStore(
+    (listener) => (listeners.add(listener), () => listeners.delete(listener)),
+    () => (child && ref ? refusedOf(env, child, ref) : undefined),
+  );
 }
 
 /** Test seam: forget what the seats said. */
 export function resetElsewhere(): void {
   known.clear();
   asking.clear();
+  refused.clear();
   holders.clear();
 }

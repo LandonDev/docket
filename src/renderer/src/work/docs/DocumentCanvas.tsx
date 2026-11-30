@@ -392,7 +392,7 @@ function PageFact({ itemId }: { itemId: string }) {
  * body does not drop 32px when it lands. In Pages, "Page 2 of 5" stands at
  * the bar's end, before History.
  */
-export function Bar({ item, source, env }: CanvasBodyProps<DocState>) {
+export function Bar({ item, source, env, copy }: CanvasBodyProps<DocState>) {
   const state = useOpenState(item.id);
   const workspace = useWorkspaceOf(env, item.workspaceId);
   // A Word file becoming a document has nothing yet, but the document it becomes has a bar.
@@ -405,7 +405,7 @@ export function Bar({ item, source, env }: CanvasBodyProps<DocState>) {
       {workspace ? <DocSaveControls workspace={workspace} source={source} itemId={item.id} /> : null}
       {/* Share and the page fact end the bar together: one push to the end, never two that split the room between them. */}
       <span data-doc-bar-end className="ms-auto flex min-w-0 items-center gap-0.5">
-        <ShareButton env={env} source={source} kind="document" title={item.title} itemId={item.id} workspaceId={item.workspaceId} purdue={workspace?.sector === "purdue"} />
+        {copy ? null : <ShareButton env={env} source={source} kind="document" title={item.title} itemId={item.id} workspaceId={item.workspaceId} purdue={workspace?.sector === "purdue"} />}
         <PageFact itemId={item.id} />
       </span>
     </>
@@ -453,7 +453,7 @@ function AttachmentBody(props: CanvasBodyProps<DocState>) {
   return <DocBody {...props} source={read.source} more={keep} />;
 }
 
-function DocBody({ item, source, env, state, setState, shell, more: own = NO_MORE }: CanvasBodyProps<DocState> & { more?: MoreEntry[] }) {
+function DocBody({ item, source, env, state, setState, shell, copy, more: own = NO_MORE }: CanvasBodyProps<DocState> & { more?: MoreEntry[] }) {
   const [attempt, setAttempt] = useState(0);
   const opened = useOpened(env, source, attempt, item.id);
   // The editor could not open its text (a name the host refused, or a link to a document he may only read that dropped
@@ -578,7 +578,7 @@ function DocBody({ item, source, env, state, setState, shell, more: own = NO_MOR
                   onUnreadable={() => setUnreadable(true)}
                   onTextIn={setTextIn}
                   {...(workspace ? { onSaveAs: saveAs } : {})}
-                  shareable={!!shareTargetOf(source, "document")}
+                  shareable={!!shareTargetOf(source, "document") && !copy}
                   pane={{ env, item }}
                 />
               ) : null
