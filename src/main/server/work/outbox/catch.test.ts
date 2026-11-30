@@ -113,10 +113,10 @@ describe("the host's origin on a LifeOS tool", () => {
       run: true,
       args: { title: 'Notes', origin: { thread_id: 't1', host: 'env_box', workspace_id: 'ws1', routine_run_id: 'run-1' } }
     })
-    expect((await gate.decide({ row: lifeos, tool: 'add_doc', args: { title: 'Notes' }, sessionId: 't1', work: true })).args?.origin).toMatchObject({ thread_id: 't1' })
+    expect(await gate.decide({ row: lifeos, tool: 'add_doc', args: { title: 'Notes' }, sessionId: 't1', work: true })).toMatchObject({ args: { origin: { thread_id: 't1' } } })
   })
 
   it("is the drafts' shape where the tool lists threadId", async () => {
-    expect((await gate.decide({ row: lifeos, tool: 'draft_mail', args: {}, sessionId: 't1', work: true })).args?.origin).toEqual({ app: 'tempcode', threadId: 't1', host: 'env_box', workspaceId: 'ws1', routineRunId: 'run-1' })
+    expect(await gate.decide({ row: lifeos, tool: 'draft_mail', args: {}, sessionId: 't1', work: true })).toEqual({ run: true, args: { origin: { app: 'tempcode', threadId: 't1', host: 'env_box', workspaceId: 'ws1', routineRunId: 'run-1' } } })
   })
 })
