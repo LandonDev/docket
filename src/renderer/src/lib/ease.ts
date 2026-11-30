@@ -24,9 +24,10 @@ export const DUR = { swapOut: 0.09, fast: 0.12, base: 0.18, slow: 0.24, drawer: 
 /**
  * What an agent just wrote, marked in the file (docs/DESIGN.md "Presence"): the tint appears at once, holds, then
  * fades, in ms, mirroring `--dur-written-hold` and `--dur-written-fade`. A sheet's grid draws its tint on a canvas
- * that takes no fade, so it lets the tint go when the fade would end.
+ * that takes no fade, so it lets the tint go when the fade would end. `waitMs`: how long a document's mark waits for the
+ * editor to take the change its touch names before it is laid on the text as it stands.
  */
-export const WRITTEN = { holdMs: 1600, fadeMs: 600 } as const;
+export const WRITTEN = { holdMs: 1600, fadeMs: 600, waitMs: 1000 } as const;
 
 /** A tooltip's wait before it opens and the grace after the pointer leaves,
  *  in ms: inside one TooltipProvider a neighbour's label opens at once within

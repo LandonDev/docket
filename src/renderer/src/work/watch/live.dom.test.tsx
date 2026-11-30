@@ -64,7 +64,14 @@ describe("a document's written tint", () => {
     const dom = document.createElement("div");
     dom.innerHTML = '<div data-doc-scroller><div data-id="b0">Title</div><div data-id="b1">The second block</div></div>';
     document.body.append(dom);
-    return { document: [{ id: "b0" }, { id: "b1" }], domElement: dom };
+    const changes = new Set<() => void>();
+    return {
+      document: [{ id: "b0" }, { id: "b1" }],
+      domElement: dom,
+      onChange: (listener: () => void) => (changes.add(listener), () => changes.delete(listener)),
+      /** The editor takes a change: the write's frames came. */
+      change: () => act(() => changes.forEach((l) => l())),
+    };
   }
 
   it("names a block by its place among the top-level blocks, and none past the end", () => {
@@ -74,19 +81,36 @@ describe("a document's written tint", () => {
     expect(blockElement(editor, undefined)).toBeNull();
   });
 
-  it("tints the block a write landed in at once, fades it after its hold, and lets it go; a read tints nothing", () => {
+  it("tints the block a write landed in once the editor takes the change, fades it after its hold, and lets it go; a read or a suggestion tints nothing", () => {
     vi.useFakeTimers();
-    const view = render(<WrittenTints env="local" item={ITEM} editor={editorOf()} />);
+    const editor = editorOf();
+    const view = render(<WrittenTints env="local" item={ITEM} editor={editor} />);
     touch({ effect: "read", where: { block: 1 } });
+    touch({ effect: "suggest", where: { block: 1 } });
+    editor.change();
+    act(() => vi.advanceTimersByTime(WRITTEN.waitMs));
     expect(view.container.querySelector("[data-written]")).toBeNull();
     touch({ where: { block: 1 } });
+    expect(view.container.querySelector("[data-written]")).toBeNull();
+    editor.change();
     expect(view.container.querySelector("[data-written]")?.getAttribute("data-written")).toBe("on");
     act(() => vi.advanceTimersByTime(WRITTEN.holdMs));
     expect(view.container.querySelector("[data-written]")?.getAttribute("data-written")).toBe("fading");
     act(() => vi.advanceTimersByTime(WRITTEN.fadeMs));
     expect(view.container.querySelector("[data-written]")).toBeNull();
     touch({ where: { block: 7 } });
+    editor.change();
     expect(view.container.querySelector("[data-written]")).toBeNull();
+  });
+
+  it("lays a write's mark on the text as it stands when the editor took its change before the touch came", () => {
+    vi.useFakeTimers();
+    const view = render(<WrittenTints env="local" item={ITEM} editor={editorOf()} />);
+    touch({ where: { block: 1 } });
+    act(() => vi.advanceTimersByTime(WRITTEN.waitMs - 1));
+    expect(view.container.querySelector("[data-written]")).toBeNull();
+    act(() => vi.advanceTimersByTime(1));
+    expect(view.container.querySelector("[data-written]")).toBeTruthy();
   });
 
   it("brings the followed subagent's block into view, and leaves one in view where it is", () => {
@@ -97,9 +121,13 @@ describe("a document's written tint", () => {
     block.scrollIntoView = scroll;
     render(<WrittenTints env="local" item={ITEM} editor={editor} />);
     touch({ where: { block: 1 } });
+    editor.change();
     expect(scroll).not.toHaveBeenCalled();
     block.getBoundingClientRect = () => ({ top: 900, bottom: 940, left: 0, right: 10, width: 10, height: 40, x: 0, y: 900, toJSON: () => ({}) });
     touch({ where: { block: 1 } });
+    // The scroll waits for the change, as the mark does.
+    expect(scroll).not.toHaveBeenCalled();
+    editor.change();
     expect(scroll).toHaveBeenCalledTimes(1);
   });
 });
