@@ -1050,6 +1050,114 @@ public struct SessionMeta: Codable, Hashable, Sendable {
             self.tone = tone
         }
     }
+    public struct Working: Codable, Hashable, Sendable {
+        public struct Thing: Codable, Hashable, Sendable {
+            public enum Kind: RawRepresentable, Codable, Hashable, Sendable {
+                case mail
+                case document
+                case sheet
+                case pdf
+                case slides
+                case media
+                case browser
+                case history
+                case meeting
+                case form
+                case dashboard
+                case file
+                case msform
+                /// A value this build does not know; `rawValue` keeps it.
+                case unknown(String)
+
+                public init(rawValue: String) {
+                    switch rawValue {
+                    case "mail": self = .mail
+                    case "document": self = .document
+                    case "sheet": self = .sheet
+                    case "pdf": self = .pdf
+                    case "slides": self = .slides
+                    case "media": self = .media
+                    case "browser": self = .browser
+                    case "history": self = .history
+                    case "meeting": self = .meeting
+                    case "form": self = .form
+                    case "dashboard": self = .dashboard
+                    case "file": self = .file
+                    case "msform": self = .msform
+                    default: self = .unknown(rawValue)
+                    }
+                }
+
+                public var rawValue: String {
+                    switch self {
+                    case .mail: "mail"
+                    case .document: "document"
+                    case .sheet: "sheet"
+                    case .pdf: "pdf"
+                    case .slides: "slides"
+                    case .media: "media"
+                    case .browser: "browser"
+                    case .history: "history"
+                    case .meeting: "meeting"
+                    case .form: "form"
+                    case .dashboard: "dashboard"
+                    case .file: "file"
+                    case .msform: "msform"
+                    case .unknown(let value): value
+                    }
+                }
+            }
+            public enum Effect: RawRepresentable, Codable, Hashable, Sendable {
+                case read
+                case open
+                case write
+                case suggest
+                case held
+                /// A value this build does not know; `rawValue` keeps it.
+                case unknown(String)
+
+                public init(rawValue: String) {
+                    switch rawValue {
+                    case "read": self = .read
+                    case "open": self = .open
+                    case "write": self = .write
+                    case "suggest": self = .suggest
+                    case "held": self = .held
+                    default: self = .unknown(rawValue)
+                    }
+                }
+
+                public var rawValue: String {
+                    switch self {
+                    case .read: "read"
+                    case .open: "open"
+                    case .write: "write"
+                    case .suggest: "suggest"
+                    case .held: "held"
+                    case .unknown(let value): value
+                    }
+                }
+            }
+
+            public let ref: String
+            public let kind: Kind
+            public let item: String?
+            public let effect: Effect
+
+            public init(ref: String, kind: Kind, item: String? = nil, effect: Effect) {
+                self.ref = ref
+                self.kind = kind
+                self.item = item
+                self.effect = effect
+            }
+        }
+
+        public let things: [Thing]
+
+        public init(things: [Thing]) {
+            self.things = things
+        }
+    }
 
     public let id: String
     public let parentId: String?
@@ -1103,10 +1211,11 @@ public struct SessionMeta: Codable, Hashable, Sendable {
     public let routineRunId: String?
     public let linkFrom: LinkFrom?
     public let workOutcome: WorkOutcome?
+    public let working: Working?
     public let createdAt: Int
     public let updatedAt: Int
 
-    public init(id: String, parentId: String?, projectId: String?, workspaceId: String?, threadType: ThreadType?, planPath: String?, provider: ProviderId, model: String, reasoning: Reasoning, agentType: AgentType, title: String, cwd: String, status: SessionStatus, pinned: Bool, archived: Bool, permission: PermissionPolicy, fast: Bool, ultrafast: Bool, context1m: Bool, busySince: Int?, pausedAt: Int?, frozenActiveElapsed: Int?, nativeId: String?, account: String? = nil, activity: String? = nil, statusDetail: String? = nil, activityKind: ActivityKind? = nil, background: Background? = nil, awaiting: [String]? = nil, lastEventAt: Int? = nil, tasks: Tasks? = nil, goal: Goal? = nil, context: Context? = nil, canContinue: Bool? = nil, failure: Failure? = nil, treeCanContinue: Bool? = nil, treeHasLiveWork: Bool? = nil, treeHasPaused: Bool? = nil, treeFrozenActiveElapsed: Int? = nil, threadRules: JSONValue? = nil, planCompletedAt: Int? = nil, implementationId: String? = nil, planThreadId: String? = nil, startedBy: String? = nil, isMaster: Bool? = nil, masterId: String? = nil, after: String? = nil, readAt: Int? = nil, scope: SessionScope? = nil, routineRunId: String? = nil, linkFrom: LinkFrom? = nil, workOutcome: WorkOutcome? = nil, createdAt: Int, updatedAt: Int) {
+    public init(id: String, parentId: String?, projectId: String?, workspaceId: String?, threadType: ThreadType?, planPath: String?, provider: ProviderId, model: String, reasoning: Reasoning, agentType: AgentType, title: String, cwd: String, status: SessionStatus, pinned: Bool, archived: Bool, permission: PermissionPolicy, fast: Bool, ultrafast: Bool, context1m: Bool, busySince: Int?, pausedAt: Int?, frozenActiveElapsed: Int?, nativeId: String?, account: String? = nil, activity: String? = nil, statusDetail: String? = nil, activityKind: ActivityKind? = nil, background: Background? = nil, awaiting: [String]? = nil, lastEventAt: Int? = nil, tasks: Tasks? = nil, goal: Goal? = nil, context: Context? = nil, canContinue: Bool? = nil, failure: Failure? = nil, treeCanContinue: Bool? = nil, treeHasLiveWork: Bool? = nil, treeHasPaused: Bool? = nil, treeFrozenActiveElapsed: Int? = nil, threadRules: JSONValue? = nil, planCompletedAt: Int? = nil, implementationId: String? = nil, planThreadId: String? = nil, startedBy: String? = nil, isMaster: Bool? = nil, masterId: String? = nil, after: String? = nil, readAt: Int? = nil, scope: SessionScope? = nil, routineRunId: String? = nil, linkFrom: LinkFrom? = nil, workOutcome: WorkOutcome? = nil, working: Working? = nil, createdAt: Int, updatedAt: Int) {
         self.id = id
         self.parentId = parentId
         self.projectId = projectId
@@ -1159,12 +1268,13 @@ public struct SessionMeta: Codable, Hashable, Sendable {
         self.routineRunId = routineRunId
         self.linkFrom = linkFrom
         self.workOutcome = workOutcome
+        self.working = working
         self.createdAt = createdAt
         self.updatedAt = updatedAt
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, parentId, projectId, workspaceId, threadType, planPath, provider, model, reasoning, agentType, title, cwd, status, pinned, archived, permission, fast, ultrafast, context1m, busySince, pausedAt, frozenActiveElapsed, nativeId, account, activity, statusDetail, activityKind, background, awaiting, lastEventAt, tasks, goal, context, canContinue, failure, treeCanContinue, treeHasLiveWork, treeHasPaused, treeFrozenActiveElapsed, threadRules, planCompletedAt, implementationId, planThreadId, startedBy, isMaster, masterId, after, readAt, scope, routineRunId, linkFrom, workOutcome, createdAt, updatedAt
+        case id, parentId, projectId, workspaceId, threadType, planPath, provider, model, reasoning, agentType, title, cwd, status, pinned, archived, permission, fast, ultrafast, context1m, busySince, pausedAt, frozenActiveElapsed, nativeId, account, activity, statusDetail, activityKind, background, awaiting, lastEventAt, tasks, goal, context, canContinue, failure, treeCanContinue, treeHasLiveWork, treeHasPaused, treeFrozenActiveElapsed, threadRules, planCompletedAt, implementationId, planThreadId, startedBy, isMaster, masterId, after, readAt, scope, routineRunId, linkFrom, workOutcome, working, createdAt, updatedAt
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -1221,6 +1331,7 @@ public struct SessionMeta: Codable, Hashable, Sendable {
         try container.encodeIfPresent(routineRunId, forKey: .routineRunId)
         try container.encodeIfPresent(linkFrom, forKey: .linkFrom)
         try container.encodeIfPresent(workOutcome, forKey: .workOutcome)
+        try container.encodeIfPresent(working, forKey: .working)
         try container.encode(createdAt, forKey: .createdAt)
         try container.encode(updatedAt, forKey: .updatedAt)
     }

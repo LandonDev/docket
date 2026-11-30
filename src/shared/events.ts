@@ -5,6 +5,7 @@ import type { AgentType, ProviderId, Reasoning } from './catalog'
 import type { ThreadType } from './domain'
 import type { SessionScope } from './work/ids'
 import type { ThreadOutcome } from './work/threadRecord'
+import type { WorkingOn } from './work/working'
 
 /**
  * The normalized event schema. Every driver (Claude Agent SDK, Codex
@@ -715,6 +716,10 @@ export interface SessionMeta {
   /** Work: a root's outcome line ("1 mail to send") and its tone, folded by the host from what the thread left him
    *  (work/threads/record.ts); null when there is none; absent on a code thread and a subagent. */
   workOutcome?: ThreadOutcome | null
+  /** Work: what a subagent is working on, kept by its host from its own tool calls (src/shared/work/working.ts): ids and
+   *  kinds alone, never a name, a path or a range. Null when it has touched nothing; absent on a root, a code thread and a
+   *  subagent whose parents are not all on this host. */
+  working?: WorkingOn | null
   createdAt: number
   updatedAt: number
 }

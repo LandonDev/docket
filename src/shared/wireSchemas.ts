@@ -4,6 +4,7 @@ import { SectorKeySchema, SessionScopeSchema, WorkspaceKindSchema } from './work
 import { WorkSettingsSchema } from './work/scope'
 import { PillarIdSchema } from './work/ids'
 import { ThreadOutcomeSchema } from './work/threadRecord'
+import { WorkingOnSchema } from './work/working'
 import { TellGroupSchema, type TellHow, type TellOpen, type TellRow } from './work/tell'
 import { DigestLevelsSchema, type DigestDay, type DigestList, type DigestSettings } from './contract-work-digest'
 import { ActKindSchema, HeldRefSchema } from './work/acts'
@@ -466,6 +467,7 @@ export const SessionMetaSchema = z.object({
   routineRunId: z.string().nullable().optional(),
   linkFrom: z.object({ host: z.string(), workspaceId: z.string(), by: z.enum(['thread', 'owner']) }).optional(),
   workOutcome: ThreadOutcomeSchema.nullable().optional(),
+  working: WorkingOnSchema.nullable().optional(),
   createdAt: z.number().int(),
   updatedAt: z.number().int()
 })
