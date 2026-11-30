@@ -1,4 +1,5 @@
 import { Fragment, useMemo, type ReactNode } from "react";
+import { subagentPort } from "../../../lib/subagentPort";
 import { AnimatePresence } from "motion/react";
 import { Empty, EmptyHeader, EmptyTitle } from "@renderer/components/ui/empty";
 import type { OpenFileFn } from "../../../lib/search";
@@ -110,14 +111,16 @@ export function FleetList({
   const fleet = useFleetModel(sessionId);
   const { tree, detailId } = fleet;
   const sections = useMemo(() => agentSections(tree), [tree]);
+  // A row's press: a Work subagent in its thread's chat place (lib/subagentPort.ts), any other in the detail sheet.
+  const open = (id: string): void => subagentPort.openChild(id, fleet.setDetailId);
 
   return (
     <>
       {sections.length === 0 ? (
-        <FleetSectionsView sections={sections} onOpen={fleet.setDetailId} />
+        <FleetSectionsView sections={sections} onOpen={open} />
       ) : (
         <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
-          <FleetSectionsView sections={sections} selectedId={detailId} onOpen={fleet.setDetailId} onOpenSession={onOpenSession} />
+          <FleetSectionsView sections={sections} selectedId={detailId} onOpen={open} onOpenSession={onOpenSession} />
         </div>
       )}
       <AnimatePresence>

@@ -9,6 +9,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/too
 import { usePlanFile } from "../../hooks/usePlanFile";
 import type { Block, Session } from "../../lib/session";
 import { sessionStore } from "../../lib/tcserver/store";
+import { subagentPort } from "../../lib/subagentPort";
 import type { SessionStatus } from "../../lib/tcserver/types";
 import { parseReport, type Report } from "../../lib/threads/planDoc";
 import {
@@ -151,6 +152,8 @@ export function ResearchView(props: ThreadViewProps) {
 
   // A boarded angle group opens the agent's detail in place.
   const [openAgentId, setOpenAgentId] = useState<string | null>(null);
+  // A Work research thread's explorer goes in the chat's place (lib/subagentPort.ts); any other, the detail sheet.
+  const openAgent = (id: string): void => subagentPort.openChild(id, setOpenAgentId);
 
   // Coverage counts spawned angles only, never the root's own group.
   const found = board.sources > 0 || board.searches > 0;
@@ -202,7 +205,7 @@ export function ResearchView(props: ThreadViewProps) {
                   key={angle.agentId}
                   angle={angle}
                   self={angle.agentId === session.id}
-                  onOpen={() => setOpenAgentId(angle.agentId)}
+                  onOpen={() => openAgent(angle.agentId)}
                   onOpenFile={onOpenFile}
                 />
               ))}
@@ -218,7 +221,7 @@ export function ResearchView(props: ThreadViewProps) {
 
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1">
-      <OpenAgentDetailContext.Provider value={setOpenAgentId}>
+      <OpenAgentDetailContext.Provider value={openAgent}>
       <SplitShell
         board={boardPane}
         chat={chatPane}

@@ -6,6 +6,7 @@ import type { OpenFileFn } from "../../lib/search";
 import type { Block } from "../../lib/session";
 import { SelectSessionContext } from "../AgentMarkdown";
 import { useOpenAgentDetail } from "../agentDetailContext";
+import { subagentPort } from "../../lib/subagentPort";
 import { SpawnedAgentMarks } from "../AgentSpawnRow";
 import { CallPortLink, ItemLink } from "../CallPortLink";
 import { itemOpenedBy } from "../itemLink";
@@ -155,13 +156,13 @@ export function ActionRow({
 export const BODY_FRAME =
   "rounded-lg border border-border bg-card p-3 in-data-[table]:rounded-none in-data-[table]:border-0 in-data-[table]:border-t in-data-[table]:bg-transparent in-data-[table]:py-2 in-[.bg-card]:rounded-none in-[.bg-card]:border-0 in-[.bg-card]:bg-transparent in-[.bg-card]:p-0";
 
-/** The thread an app call names: the agent's detail when it is a subagent, else the pane. */
+/** The thread an app call names: a Work subagent in its thread's chat place (lib/subagentPort.ts), the agent's detail when it is another subagent, else the pane. */
 function useThreadOpener(action: Action): (() => void) | undefined {
   const onSelectSession = useContext(SelectSessionContext);
   const openDetail = useOpenAgentDetail();
   const open = action.agent && openDetail ? openDetail : onSelectSession;
   const id = action.threadId;
-  return id && open ? () => open(id) : undefined;
+  return id && open ? () => subagentPort.openChild(id, open) : undefined;
 }
 
 /** The trailing slot, in its order: steps, the one child a spawn made (host, state), the dev server it opened, reconnect. */

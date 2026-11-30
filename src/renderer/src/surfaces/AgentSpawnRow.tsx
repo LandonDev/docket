@@ -6,6 +6,7 @@ import { useAgentTitle } from "../lib/agentTitle";
 import type { Block } from "../lib/session";
 import { useMetaById } from "../lib/threads/agents";
 import { sessionStore } from "../lib/tcserver/store";
+import { subagentPort } from "../lib/subagentPort";
 import type { SessionStatus } from "@server/shared/events";
 import { bareAgentId } from "@shared/watch";
 import { SelectSessionContext } from "./AgentMarkdown";
@@ -56,11 +57,12 @@ export function reportVerb(status: string | undefined): string {
   }
 }
 
-/** The agent's detail in this pane, else the thread itself. */
+/** A Work subagent in its thread's chat place (lib/subagentPort.ts), else the agent's detail in this pane, else the thread itself. */
 function useAgentOpener(): ((id: string) => void) | undefined {
   const openDetail = useOpenAgentDetail();
   const onSelectSession = useContext(SelectSessionContext);
-  return openDetail ?? onSelectSession ?? undefined;
+  const otherwise = openDetail ?? onSelectSession;
+  return otherwise ? (id) => subagentPort.openChild(id, otherwise) : undefined;
 }
 
 /**
