@@ -35,7 +35,8 @@ the whole tab as it parked and came back). Focus inside what was just parked let
 A thread whose meta the rail holds opens in the press's own task (`heldSession`, App.tsx) and loads its rows under the
 pane's bones; a landing that had to ask drops the answer if he went elsewhere. Every warm-up waits in one preload queue
 (lib/lazyChunk.tsx): one import at a time, in an idle slot, none within `PRESS_QUIET_MS` of a press. A Suspense
-boundary whose code is in hand commits no fallback (`settled` thenables, no 300 ms hold).
+boundary whose code is in hand mounts in one pass (`settled` thenables); a cold one goes through Suspense and its
+hold, which keeps a picker a menu opens from taking focus before the menu gives it back (J31).
 
 ## The press and the warm
 

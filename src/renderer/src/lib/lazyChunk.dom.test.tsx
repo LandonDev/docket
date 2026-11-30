@@ -63,12 +63,13 @@ describe("defineChunk", () => {
     expect(commits).toEqual([false]);
   });
 
-  it("reveals a surface whose code answers in a microtask at once: no fallback through Suspense, so no 300 ms hold", async () => {
+  it("mounts a cold surface through Suspense, never inside the press that asked for it (J31: a picker a menu item opens keeps the focus the closing menu would take back)", async () => {
     // Outside act, as the app runs: React holds what follows a committed Suspense fallback back 300 ms.
     const was = (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT;
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
     const mod: Mod = { Thing: ({ label }) => <div data-thing>{label}</div> };
     // The module already evaluated (another chunk imported it): its import answers in a microtask, but the chunk was never told.
+    // A chunk warmed ahead (the idle warm, a row's intent) is in hand and mounts at once instead (the test above).
     const chunk = defineChunk<Mod>("in-hand", () => Promise.resolve(mod));
     const Thing = chunk.surface("Thing", <div data-fallback />);
     const host = document.createElement("div");
@@ -76,9 +77,13 @@ describe("defineChunk", () => {
     try {
       flushSync(() => root.render(<Thing label="Settings" />));
       expect(host.querySelector("[data-fallback]")).not.toBeNull();
+      // React holds a revealed Suspense boundary: the code is in, and still not mounted a moment later. A surface
+      // that drew its own fallback and mounted as the import answered (6c2548242) took focus before a closing menu
+      // handed it back to its trigger, and lost it.
       await new Promise((r) => setTimeout(r, 80));
+      expect(host.querySelector("[data-thing]")).toBeNull();
+      await new Promise((r) => setTimeout(r, 400));
       expect(host.querySelector("[data-thing]")?.textContent).toBe("Settings");
-      expect(host.querySelector("[data-fallback]")).toBeNull();
     } finally {
       root.unmount();
       (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = was;
