@@ -101,10 +101,9 @@ export class WatchHub {
       if (!this.admits(watcher.by, t.source)) continue
       // One clock a pair of item and agent; under it the latest write waits apart from any other touch, so a read, an
       // open or a suggestion never takes a write's place, or its `where`.
-      const key = `${t.sessionId}\0${t.item ?? t.ref}`
-      // A ref that has just gained its item keeps its clock and what waited under it, so the tab's appearing never
-      // lets two touches of one file and author out inside one gap.
-      if (t.item) this.carry(watcher, `${t.sessionId}\0${t.ref}`, key)
+      // One clock a file and author, keyed by the thing's ref, which holds as its tab opens and closes, so neither
+      // seating nor closing ever lets two touches out inside one gap or an older one out after a newer.
+      const key = `${t.sessionId}\0${t.ref}`
       const slots = watcher.waiting.get(key) ?? {}
       watcher.waiting.set(key, slots)
       slots[t.effect === 'write' ? 'write' : 'other'] = {
@@ -119,26 +118,6 @@ export class WatchHub {
         at: t.at
       }
       this.flush(t.pane, watcher)
-    }
-  }
-
-  /** Moves a ref's pending touches and send time to its item's key: the newer touch of each slot, the later send time. */
-  private carry(watcher: Watcher, from: string, to: string): void {
-    if (from === to) return
-    const waited = watcher.waiting.get(from)
-    if (waited) {
-      const into = watcher.waiting.get(to) ?? {}
-      for (const slot of ['write', 'other'] as const) {
-        const push = waited[slot]
-        if (push && (!into[slot] || into[slot]!.at <= push.at)) into[slot] = { ...push, item: to.slice(to.indexOf('\0') + 1) }
-      }
-      watcher.waiting.set(to, into)
-      watcher.waiting.delete(from)
-    }
-    const sent = watcher.sentAt.get(from)
-    if (sent !== undefined) {
-      watcher.sentAt.set(to, Math.max(sent, watcher.sentAt.get(to) ?? 0))
-      watcher.sentAt.delete(from)
     }
   }
 

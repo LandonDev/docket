@@ -203,7 +203,7 @@ describe('a ref gaining its item', () => {
     expect(s.heard.map((p) => p.item ?? null)).toEqual([null, 'i-open'])
   })
 
-  it('carries a write still waiting under the ref to the item, with the item named', () => {
+  it('keeps a write still waiting under the ref, with its place, when the item appears (the window maps a ref to its item)', () => {
     const s = socket()
     hub.set(s, local, 'root', true)
     keeper.touch('a', { kind: 'sheet', source: open, effect: 'write' })
@@ -215,8 +215,29 @@ describe('a ref gaining its item', () => {
     now += TOUCH_GAP_MS * 3
     vi.advanceTimersByTime(TOUCH_GAP_MS * 3)
     expect(s.heard.slice(1).map((p) => [p.effect, p.item ?? null, p.where?.block ?? null])).toEqual([
-      ['write', 'i-open', 7],
+      ['write', null, 7],
       ['read', 'i-open', null]
+    ])
+  })
+})
+
+describe('a tab closing under a burst', () => {
+  it('keeps one clock and one order: a write after the close takes the queued write’s place, with no closed item named', () => {
+    const s = socket()
+    hub.set(s, local, 'root', true)
+    pane.push({ id: 'i-open', kind: 'document', source: open } as CanvasItem)
+    keeper.touch('a', { kind: 'document', source: open, effect: 'write' }, { block: 1 })
+    now += 50
+    keeper.touch('a', { kind: 'document', source: open, effect: 'write' }, { block: 2 })
+    pane.length = 0
+    now += 50
+    keeper.touch('a', { kind: 'document', source: open, effect: 'write' }, { block: 3 })
+    expect(s.heard.map((p) => p.where?.block)).toEqual([1])
+    now += TOUCH_GAP_MS
+    vi.advanceTimersByTime(TOUCH_GAP_MS)
+    expect(s.heard.map((p) => [p.where?.block, p.item ?? null])).toEqual([
+      [1, 'i-open'],
+      [3, null]
     ])
   })
 })
