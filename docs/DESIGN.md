@@ -424,6 +424,19 @@ a cell's 2px outline, the name label on it and the person's avatar ring,
 never a fill on content, so it cannot read as a change. The agent's caret
 takes a hue too, its label named for its thread.
 
+An agent at work in a file wears presence too. In a sheet it is the 2px
+outline on the cells it last wrote, its thread's title on the outline's
+right edge (11px medium, the label's own cut at 160px), drawn while it is
+at work there; in its own subagent's view the outline keeps its hue and
+drops the label, since the view's head names it. Agents' hues are distinct
+among everyone in the file and never `presence-4` or `presence-7`, which
+sit too near failed's red and needs-you's amber. What an agent just wrote
+is tinted `add-bg-soft` under every review mark: it appears at once, holds
+`--dur-written-hold` (1.6s) and fades over `--dur-written-fade` (0.6s),
+`WRITTEN` in lib/ease.ts. A sheet's grid draws on a canvas that takes no
+fade, so there the tint goes when the fade would end. An outline moves at
+once and never travels.
+
 A sector's mark is LifeOS's: one 8px dot in a 16px slot, drawn only where
 sectors mix (the rail's Work rows, the Outbox's groups, a grant list, the
 settings list), never a chip, a tinted name or a coloured edge. The six
@@ -623,7 +636,8 @@ working group stays open after its work moved on. The word morph
 `--dur-base`, both on `--ease-swap` (`cubic-bezier(0.2, 0, 0, 1)`,
 `EASE_SWAP`), which also glides its box's width and slides the closing
 line home. Rows that land together wait `--stagger-step` (30ms, `STAGGER`)
-apart.
+apart. What an agent just wrote holds its tint `--dur-written-hold` (1.6s)
+and fades over `--dur-written-fade` (0.6s), `WRITTEN` ("Presence" above).
 `lib/motionGuard.test.ts` fails on any literal duration or curve outside
 `lib/ease.ts` and this layer; its script and CSS allow-lists are empty.
 Three things loop, each a Web Animation of `transform` alone that the
@@ -1481,6 +1495,20 @@ thread; nothing answers inside the canvas.
   line's detail is. The agent suggests on what
   other people can edit and writes, with history and Undo, on what only
   the person sees; the mode says which.
+- **Agents in the kind's bar.** A Work subagent at work on the item (it
+  touched it in the last ten seconds and its row works) is drawn among the
+  people, after them, as Work's 20px face with its role's glyph
+  (`AGENT_GLYPHS`) in the initials' place, ringed 1.5px in its presence hue
+  (a hue rings, never fills), lapping the face before it by 6px. Faces in
+  all are three at most, then "+2". Each has a `Tip` of its thread's title
+  and a press that opens that subagent in the chat's place; the face is
+  never the only way in. Under 560px of item (`BAR_NARROW`) the agents go
+  with the people. In a subagent's own view its own face is left out.
+- **A busy tab**: a tab whose file a subagent is writing draws working's
+  still dot (6px, `foreground`) in its glyph slot, in the lone title and
+  among tabs alike: one moving mark a row, so the dot, never the spinner,
+  and the slot keeps its 14px so the name never moves. Its accessible name
+  ends ", being written".
 - **The review stepper**: Previous, "2/6" tabular, Next, Reject (ghost),
   Accept (secondary). It is the one place to accept or reject inside the
   item. A kind whose changes he takes as one (a Microsoft form) shows
@@ -3350,6 +3378,56 @@ Around the canvas:
   same Share sheet as a document's, with no Can row: a project's guest
   views, and a choice of one is not drawn. The project's settings sheet
   has one Sharing row whose Share opens the same sheet.
+
+#### A subagent in a Work thread
+
+Opening a Work subagent (its Spawned, Finished, Needs you or Messaged row,
+its Agents row, its face in the kind's bar) shows it in the thread's chat
+place, in the same split, with the thread's one pane narrowed to its files
+(docs/LAYOUT.md "A subagent in the chat's place").
+
+- **The head** is 32px on `background`, level with the kind's bar beside
+  it: Back, a 24px ghost glyph whose tip says "Back to the thread" with
+  Esc, then the subagent's title at 13px medium. No status mark: its
+  transcript's working line says it. Under it are the subagent's
+  transcript and its own composer; its rows' load, bones and Retry are a
+  master's child's.
+- **The tab row** lists only the files this subagent changed or opened, in
+  the pane's order; one alone is the lone title. A thing it touched that
+  has no tab yet is a tab under its name over its kind's bones. The tabs
+  keep the close's room and draw no ×, take no middle click and do not
+  reorder; More offers no Close and no Open. The items are the thread's.
+- **Follow** is the resting state and draws nothing. A wheel, a press or a
+  key in the file, or a press on another tab, leaves it: a ghost `xs`
+  "Follow" then stands at the tab row's end, drawn as the Computer
+  section's Go live, a Tab stop, there only while he has left. Writes
+  still land and tint; nothing scrolls and no tab is taken. Follow, or a
+  press on the tab the subagent is on, rejoins. While following, the
+  shown file holds five seconds after its last write before a newer file
+  takes the pane (`DWELL_MS`), and a write already in view never scrolls.
+  The word is "Follow", never "Go live", which beside a form reads as
+  publish.
+- **The swap** is at once on a key and one `--dur-fast` opacity fade on a
+  press, in both directions; tabs switch at once.
+- **Back** is the head's button, Esc from the transcript, its empty
+  composer or the tab row (inside the file Esc stays the kind's), ⌘↩
+  outside the composer, and ⌘W anywhere in the view, which never closes
+  the item or the thread from there. Back returns the thread's
+  transcript at the scroll he left and the focus to the control that
+  opened the view. Opening puts the caret in the subagent's composer only
+  when a key opened it.
+- **Under 680px of pane** (`NARROW_FOLD`) the view opens with the file
+  showing and the conversation folded; the conversation toggle lays the
+  transcript over it. While the conversation is folded or lies over the
+  file, Back leads the tab row at 24px, and is drawn only there.
+- **The right panel stays the thread's**; the subagent's view never takes
+  it. The thread's tab and fold are as he left them on Back: nothing in
+  the subagent's view writes them, and an item another subagent opens
+  meanwhile takes neither view.
+- **Asks**: the subagent's view is the thread on screen, so the thread's
+  own question or approval raises its toast, and the shown subagent's does
+  not. Ask from the file puts its chip in the subagent's composer; History
+  stays the item's.
 
 #### Today
 

@@ -1511,6 +1511,35 @@ The thread's composer gains a chip row inside its box, above the field,
 shared with the file attachments: one 24px chip per item the message is
 about.
 
+### A subagent in the chat's place
+
+A Work subagent opened from its root's transcript, Agents rows or a face in
+the kind's bar takes the thread's chat column, in the same `CanvasSeat`
+(docs/DESIGN.md "A subagent in a Work thread"; docs/agents/work-canvas.md "A
+subagent in the chat's place"). The root's view stays mounted under it,
+hidden and inert at the column's width, so Back finds it at its scroll. The
+column is the 32px head (Back, 24px; the title, 13px medium) over the
+subagent's own view and composer (`ThreadView bare seat={false}`,
+work/watch/SubagentColumn.tsx). The item's side keeps its 36px tab row,
+narrowed to the subagent's things, and the item is the same mount it was
+in the thread's view. With no file the column is the whole pane, as a
+thread with no item is. Under `NARROW_FOLD` the view opens folded on the
+file, and Back leads the tab row while the conversation is folded or lies
+over the file.
+
+Where it departs from the master's child view ("Master" below, on purpose):
+
+- **The head** is 32px with a 13px medium title, level with the kind's bar
+  beside it as the Ask dock's head is, not the board's 36px header with a
+  14px semibold title; Back is a 24px glyph, not the ghost "Back" button.
+- **The right panel and the title bar's agents cue stay the thread's**: the
+  Agents rows are how he moves between subagents, so they never follow
+  the child.
+- **The pane stays**: the child takes the chat's column only, never the
+  whole pane, and the item beside it is the thread's.
+- **The keys are the master's**: Esc and ⌘↩ outside the composer go back,
+  and ⌘W anywhere in the view does too.
+
 The rail gains Outbox after Inbox (whenever Work is on, with its count) and Work
 Chats after Chats, and a second heading, Work, whose + lists the sectors
 with no workspace yet; a Work workspace's row leads with its sector's

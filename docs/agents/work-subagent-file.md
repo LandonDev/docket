@@ -95,6 +95,41 @@ it is under the Work workspace's folder and a thread's pane can show it (`thread
 Work's hook, `harnessEdited`, once its result lands with no error; the turn's end drops what never answered. The
 working part keeps those inside the folder (`harnessEdits`). Nothing is guessed from a shell's timing.
 
+## The view
+
+The look is docs/DESIGN.md "A subagent in a Work thread"; the layout and its departures from a master's child are
+docs/LAYOUT.md "A subagent in the chat's place".
+
+- **One door.** Every desktop open of a child goes through `subagentPort.openChild` (`src/renderer/src/lib/subagentPort.ts`,
+  first-paint code with no imports). The rule it asks, `placeChild` (`src/renderer/src/work/watch/route.ts`, installed
+  as the work-canvas chunk loads), sends a `scope: 'work'` child whose every parent row is listed on its own host into its
+  root's pane while that pane's seat is mounted; anything else takes today's path. The Spawned, Finished, Needs you
+  and Messaged rows, the single spawn's call, a Work research thread's explorers, the Agents rows and a face in the
+  kind's bar use it.
+- **The swap.** `ThreadView` keeps the root mounted and hands `CanvasSeat` the subagent's column as `watch`
+  (`work/watch/SubagentColumn.tsx`, the `work-watch` chunk). The seat lists the things on the child's
+  `SessionMeta.working` as tabs (`watchEntries`, `work/watch/watchSeat.ts`) and keeps the view's tab and fold in memory
+  apart from the thread's saved view (`setWatch` in `work/canvas/store.ts`): `work.canvas.view.v1` is never written from
+  it, and an `opened` push moves nothing while a subagent shows. The same item stays one mount, so an unsent edit is
+  kept. The shown child feeds `session.focus` and the read mark; the right panel stays the root's.
+- **Follow.** `watchShown` follows the newest thing with shared `dwell`; a wheel, press or key in the file
+  (`CanvasShell.touched`, reported by the pane's body) leaves it; Follow or the subagent's own tab rejoins and tells
+  the kind's body (`onRejoin`, `rejoinGlide` in `work/watch/follow.ts`). Dwell's last-write times come through
+  `setWriteClock`.
+- **Touches.** `work/watch/touches.ts` asks `work.watch` while a mounted seat's thread has a subagent with a record
+  (`hasRecord`, `work/watch/record.ts`), again on a reconnect, and lets go with the last seat. It keeps the newest
+  `work.touch` per item and agent, drops one older than the pane's `seq`, and turns them into who is at work on each
+  item (`busyOn`, one timer a pane, one primitive key a seat reads: `useBusyKey`), the write clock, and the names of
+  things with no item (`useWatchNames`, a ref tab's title). Times are this window's arrival times. Agents' hues
+  (`agentHues`) are distinct in a file, clear of the people's and never 4 or 7.
+- **Marks.** A busy tab draws working's still dot and is named "being written" (`CanvasTabs`); the kind's bar draws the
+  agents at work beside the people (`barAgentsOf`, `KindBar`). A sheet marks each agent op it lays from elsewhere
+  (`SheetSync.onApplied`, `work/sheets/agentMarks.ts`): the cells tinted with the grid's `recent` mark for `WRITTEN`'s
+  hold and fade, the agent's outline on the cells it last wrote while the touches say it is at work there, and, in a
+  following view of that subagent, `handle.reveal` of each write and of the last on a rejoin. Only books whose
+  `work.sheets.since` answers ops (LifeOS sheets, `.tcsheet` and package books) can mark cells; an Excel or Google
+  snapshot only reloads.
+
 ## What it cannot see
 
 A file a shell or a script wrote, work in a Windows VM app by clicks (no file identity), LifeOS activity outside the
