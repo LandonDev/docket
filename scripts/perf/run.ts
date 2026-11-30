@@ -34,10 +34,11 @@ import { mainCheckout } from '../journeys/lib/record'
 import { Pair, words, type Instance } from '../journeys/lib/shape'
 import { guardLiveBox } from './lib/guard'
 import { perfProvider, startSplitLoad } from './lib/load'
-import { Counter, middle, socketKind, type Sample, type SocketKind } from './lib/probe'
+import { Counter, middle, navigationRowFailure, socketKind, type Sample, type SocketKind } from './lib/probe'
 import { perfCtx, type Row, type Seeded } from './lib/row'
 import { SEED_WORKSPACE } from './lib/seedNames'
 import { rowsMatching } from './rows'
+import { NAV_THEMES, parseThemes, themeSource, type Themes } from './lib/themes'
 
 export const LINK: LinkShape = { delayMs: 30, rateMbit: 10, jitter: HIS_JITTER }
 /** LifeOS's own distance, ms each way: his real one is a round trip across the internet. */
@@ -56,6 +57,7 @@ export interface RowResult {
   /** this machine while the row ran: 1-minute load and GiB of programs in the agents' slice */
   machine: { load: number; anonGiB: number | null }
   notRun?: string
+  failure?: string
 }
 export interface RunResults {
   id: string
@@ -67,6 +69,7 @@ export interface RunResults {
   /** ms each way in front of the LifeOS sandbox; absent in runs before the hop existed */
   lifeosMs?: number
   family?: Family
+  themes?: Themes
   load: number
   cores: string
   rows: RowResult[]
@@ -81,6 +84,7 @@ export interface Flags {
   link: LinkShape | null
   lifeosMs: number
   family: Family
+  themes?: Themes
   load: number
   cores: string
   seconds: number
@@ -109,7 +113,7 @@ export function flags(args: string[]): Flags {
     args,
     options: {
       rows: { type: 'string' }, shape: { type: 'string' }, link: { type: 'string' }, load: { type: 'string' }, cores: { type: 'string' },
-      family: { type: 'string' }, lifeos: { type: 'string' },
+      family: { type: 'string' }, themes: { type: 'string' }, lifeos: { type: 'string' },
       seconds: { type: 'string' }, label: { type: 'string' }, keep: { type: 'boolean' }, list: { type: 'boolean' }
     }
   })
@@ -123,7 +127,7 @@ export function flags(args: string[]): Flags {
   const family = values.family ?? 'work'
   if (family !== 'work' && family !== 'code') throw new Error('--family is work or code')
   return {
-    rows: values.rows?.split(','), shapes: values.shape?.split(','), link: parseLink(values.link),
+    rows: values.rows?.split(','), shapes: values.shape?.split(','), themes: parseThemes(values.themes), link: parseLink(values.link),
     lifeosMs: number('lifeos', values.lifeos, LIFEOS_MS), family,
     load: number('load', values.load, LOAD), cores, seconds: number('seconds', values.seconds, SECONDS),
     label: values.label, keep: !!values.keep, list: !!values.list
@@ -186,6 +190,7 @@ async function main(): Promise<number> {
     for (const row of rows) console.log(`${row.id} · ${row.title}`)
     return 0
   }
+  const themes = f.themes ?? (rows.some((row) => row.navigation) ? NAV_THEMES : undefined)
   if (!rows.length) throw new Error('No perf rows match those flags')
   if (coreCount(f.cores) > CORES) throw new Error(`A perf run takes at most ${CORES} cores`)
   // Every process this run starts inherits the pin.
@@ -206,7 +211,7 @@ async function main(): Promise<number> {
     id, at: new Date().toISOString(), commit: execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim(),
     ...(f.label ? { label: f.label } : {}),
     link: f.link ? { rttMs: f.link.delayMs * 2, rateMbit: f.link.rateMbit, ...(f.link.jitter ? { jitter: f.link.jitter.every } : {}) } : null,
-    lifeosMs: f.lifeosMs, family: f.family, load: f.load, cores: f.cores, rows: [], guard: []
+    lifeosMs: f.lifeosMs, themes, family: f.family, load: f.load, cores: f.cores, rows: [], guard: []
   }
   const save = (): void => writeFileSync(join(out, 'results.json'), JSON.stringify(results, null, 2) + '\n')
   const pair = new Pair(repo, folder)
@@ -237,10 +242,15 @@ async function main(): Promise<number> {
       own: [pair.win.port]
     })
     const counter = new Counter(pair.page, kindOf)
-    // The sockets opened before the counter was there are opened again under it.
-    await pair.page.reload()
-    await pair.page.until('the window link to box again', 60_000, () => pair.page.eval(
-      `window.__docket?.registry.has(${JSON.stringify(pair.box.host)}) && window.__docket.registry.statusOf(${JSON.stringify(pair.box.host)}).transport === 'open'`))
+    // Reopen the sockets under the counter and read both themes before the first row.
+    const reload = async (): Promise<void> => {
+      await pair.page.reload()
+      await pair.page.until('the window link to box again', 60_000, () => pair.page.eval(
+        `window.__docket?.registry.has(${JSON.stringify(pair.box.host)}) && window.__docket.registry.statusOf(${JSON.stringify(pair.box.host)}).transport === 'open'`))
+    }
+    if (themes) await pair.page.eval(themeSource(themes))
+    await reload()
+    let activeThemes = themes
     if (pair.sandbox && !code) await pair.checkSeededMail(workspace)
     if (f.load > 0) {
       // Two load workspaces, one a dummy account: one account's 32 upstream sockets cannot stream 40 (lib/load.ts).
@@ -262,13 +272,22 @@ async function main(): Promise<number> {
         continue
       }
       try {
-        result.samples = await Promise.race([row.run(ctx), stop])
+        const rowThemes = row.sameTheme && themes ? { code: themes.code, work: themes.code } : themes
+        if (rowThemes && rowThemes.work !== activeThemes?.work) {
+          await pair.page.eval(themeSource(rowThemes))
+          await reload()
+          activeThemes = rowThemes
+        }
+        result.samples = await Promise.race([row.run({ ...ctx, themes: rowThemes }), stop])
+        if (row.navigation) result.failure = navigationRowFailure(result.samples)
         result.middle = middle(result.samples)
         spent += measured(result.samples)
         const m = result.middle
+        if (result.failure) console.error(`ROW ${row.id} failed: ${result.failure}`)
         console.log(`ROW ${row.id}: ${m?.usable == null ? 'never usable' : Math.round(m.usable) + ' ms'}, T ${m?.counts.tAll ?? '-'}, C ${m?.counts.c ?? '-'}${m?.error ? ' (' + m.error + ')' : ''}`)
       } catch (error) {
         result.notRun = words(error)
+        if (row.navigation) result.failure = result.notRun
         console.error(`ROW ${row.id} did not run: ${result.notRun}`)
         await pair.page.shot(join(out, row.id + '.png')).catch(() => undefined)
       }
@@ -290,7 +309,7 @@ async function main(): Promise<number> {
     else console.log(`Kept ${runRoot}`)
   }
   console.log(`Results ${join(out, 'results.json')}`)
-  return results.error ? 1 : 0
+  return results.error || results.rows.some((row) => row.failure) ? 1 : 0
 }
 
 if (import.meta.main) {

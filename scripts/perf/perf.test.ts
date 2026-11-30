@@ -29,6 +29,7 @@ describe('the budgets and the rows', () => {
       'B01', 'B02', 'B03', 'B04', 'B05a', 'B05b', 'B05c', 'B05d', 'B06', 'B07', 'B08', 'B09', 'B10', 'B11', 'B12', 'B13', 'B14', 'B15', 'B16',
       'B17', 'B18', 'B19', 'B20', 'B21', 'B22', 'B23', 'B24', 'B25', 'B26', 'B27', 'B28', 'B29', 'B30', 'B31', 'B32', 'B33',
       ...Array.from({ length: 20 }, (_, i) => 'D' + String(i + 1).padStart(2, '0')),
+      'D21', 'D22a', 'D22b', 'D23', 'D24', 'D25', 'D26', 'D27', 'D28a', 'D28b', 'D29a', 'D29b', 'D29c', 'D30', 'D31', 'D32',
       ...Array.from({ length: 9 }, (_, i) => 'H0' + (i + 1)),
       ...Array.from({ length: 6 }, (_, i) => 'G0' + (i + 1)),
       ...Array.from({ length: 12 }, (_, i) => 'L' + String(i + 1).padStart(2, '0')),
@@ -39,6 +40,15 @@ describe('the budgets and the rows', () => {
   it('every row times a budget, and no two rows share an id', () => {
     expect(ROWS.filter((row) => budgetsOf(row.id).length === 0).map((row) => row.id)).toEqual([])
     expect(new Set(ROWS.map((row) => row.id)).size).toBe(ROWS.length)
+  })
+
+  it('reads Code/Work themes and keeps each navigation family on its own pair', () => {
+    expect(flags(['--themes', 'light/dark']).themes).toEqual({ code: 'light', work: 'dark' })
+    expect(() => flags(['--themes', 'light/system'])).toThrow('--themes')
+    expect(chosen({ rows: ['nav-*'] }).map(({ id }) => id)).toEqual(['nav-place-two', 'nav-place-one', 'nav-place-instant', 'nav-heavy'])
+    expect(chosen({ family: 'code', rows: ['nav-*'] })).toEqual([])
+    expect(chosen({ family: 'code', rows: ['rest-*'] }).every((row) => row.navigation && row.family === 'code')).toBe(true)
+    expect(chosen({ rows: ['rest-*'] }).some((row) => row.id === 'rest-theme')).toBe(false)
   })
 
   it('rows are chosen by id, by a prefix and by the shape their id ends in', () => {
@@ -380,6 +390,17 @@ describe('the table', () => {
     const first = run('2026-11-24T10:00:00Z', [row('list-A', 900), row('view-Mail', 1200)])
     const second = run('2026-11-24T11:00:00Z', [row('list-A', 250), { id: 'view-Mail', title: 'view-Mail', samples: [], machine: { load: 1, anonGiB: null }, notRun: 'the run\'s 60 s of measured work were used' }])
     expect(latest([second, first]).map(({ row }) => [row.id, row.middle?.usable])).toEqual([['list-A', 250], ['view-Mail', 1200]])
+  })
+
+  it('shows the navigation stamps by case and surfaces a failed later sample', () => {
+    const sample: Sample = {
+      ...row('nav-place-two', 80).samples[0]!, case: 'mail A-first idle warm requested', warm: 'no warm',
+      accepted: 0, commit: 15, firstFrame: 25, settled: 100, recalcs: 2, nodesBuilt: 30, asksSent: 1, asksAwaited: 0
+    }
+    const result = { ...row('nav-place-two', 80), samples: [sample], middle: sample, failure: 'press 2 missing' }
+    expect(perfTable([run('2026-11-24T10:00:00Z', [result])])).toContain(
+      '| `nav-place-two` | mail A-first idle warm requested | 0 ms | 15 ms | 25 ms | 80 ms | 100 ms | 2 | 30 | 1 | 0 | no warm | press 2 missing |'
+    )
   })
 
   it('sets each row beside its budget, writes a row that did not run with its reason, and lists what the pair cannot time', () => {

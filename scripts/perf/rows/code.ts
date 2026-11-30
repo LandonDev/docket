@@ -5,18 +5,12 @@
  */
 import { SEED_CHILDREN, SEED_MASTER, SEED_SHORT, SEED_THREADS, SEED_WORKSPACE } from '../lib/seedNames'
 import { thrice, type PerfCtx, type Row } from '../lib/row'
-import type { Sample } from '../lib/probe'
+import { paneReady, type Sample } from '../lib/probe'
 
 const RAIL = 'nav [data-rail-path] button'
 const boxHost = (ctx: PerfCtx): string => JSON.stringify(ctx.pair.box.host)
 
-/** A thread's pane with rows he can read: mounted, on screen, not loading, rows drawn. */
-export const paneReady = (id: string): string => `(() => {
-  const pane = document.querySelector('[data-session-drop=${JSON.stringify(id)}]');
-  // A parked tab keeps its box under content-visibility: hidden, which checkVisibility sees.
-  return !!pane && pane.getClientRects().length > 0 && pane.checkVisibility() && !pane.closest('[inert], [aria-hidden="true"]')
-    && !pane.querySelector('[data-transcript-loading], [data-transcript-empty]') && pane.querySelectorAll('[data-row]').length > 0;
-})()`
+export { paneReady } from '../lib/probe'
 
 /**
  * A rail or column row by its spoken name: a row's label is its name, then what it is doing (", unread",

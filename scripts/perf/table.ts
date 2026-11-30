@@ -14,6 +14,10 @@ import type { RowResult, RunResults } from './run'
 
 const ms = (value: number | null | undefined): string =>
   value == null ? '–' : value >= 10_000 ? `${(value / 1000).toFixed(1)} s` : value >= 1000 ? `${(value / 1000).toFixed(2)} s` : `${Math.round(value)} ms`
+function middleField(samples: Sample[], field: 'accepted' | 'commit' | 'firstFrame' | 'usable' | 'settled' | 'recalcs' | 'nodesBuilt' | 'asksSent' | 'asksAwaited'): number | undefined {
+  const measures = samples.map((sample) => sample[field]).filter((value): value is number => value != null).sort((a, b) => a - b)
+  return measures[Math.floor((measures.length - 1) / 2)]
+}
 const kb = (bytes: number): string => (bytes >= 1_048_576 ? `${(bytes / 1_048_576).toFixed(1)} MB` : `${Math.round(bytes / 1024)} kB`)
 
 /** `3 T (work.files.list 2, work.files.stat)`: the round trips to the host, the busiest methods named. */
@@ -30,7 +34,7 @@ export function latest(runs: RunResults[]): { row: RowResult; run: RunResults }[
   for (const run of [...runs].sort((a, b) => a.at.localeCompare(b.at))) {
     for (const row of run.rows) {
       // A row a later run did not reach keeps the number an earlier run got.
-      if (row.notRun && by.get(row.id)?.row.middle) continue
+      if (row.notRun && !row.failure && by.get(row.id)?.row.middle) continue
       by.set(row.id, { row, run })
     }
   }
@@ -60,6 +64,25 @@ export function perfTable(runs: RunResults[]): string {
     }
     const shape = `${linkWords(run.link)}, ${run.load} threads; load ${row.machine.load}${row.machine.anonGiB === null ? '' : `, ${row.machine.anonGiB} GiB`}`
     out.push(`| ${budget} | \`${row.id}\` | ${says} | ${ms(row.samples[0]?.usable)} | ${m.usable == null ? `never usable (${m.error ?? 'timed out'})` : ms(m.usable)} | ${ms(m.first)} | ${ms(m.longest)} | ${ms(m.longestAfter)} | ${asks(m)} | ${lifeosAsks(m)} | ${m.after.tAll} T, ${m.after.c} C | ${kb(m.wire?.down ?? m.counts.down)} | ${shape} |`)
+  }
+  const navigation = latest(runs).filter(({ row }) => row.samples.some((sample) => sample.accepted !== undefined) || row.failure)
+  if (navigation.length) {
+    out.push('', '| Navigation | Case | Accepted | Commit | First frame | Usable | Settled | Recalcs | Nodes built | Asks sent | Awaited before first frame | Warm | Result |',
+      '|---|---|---|---|---|---|---|---|---|---|---|---|---|')
+    for (const { row } of navigation) {
+      const cases = new Map<string, Sample[]>()
+      for (const sample of row.samples) {
+        const label = sample.case ?? '–'
+        const group = cases.get(label) ?? []
+        group.push(sample)
+        cases.set(label, group)
+      }
+      if (!cases.size) cases.set('–', [])
+      for (const [label, samples] of cases) {
+        const field = (key: Parameters<typeof middleField>[1]): number | undefined => middleField(samples, key)
+        out.push(`| \`${row.id}\` | ${label} | ${ms(field('accepted'))} | ${ms(field('commit'))} | ${ms(field('firstFrame'))} | ${ms(field('usable'))} | ${ms(field('settled'))} | ${field('recalcs') ?? '–'} | ${field('nodesBuilt') ?? '–'} | ${field('asksSent') ?? '–'} | ${field('asksAwaited') ?? '–'} | ${samples[0]?.warm ?? '–'} | ${(row.failure ?? '–').replaceAll('|', '\\|').replaceAll('\n', ' ')} |`)
+      }
+    }
   }
   // Only the budgets of the families these runs stood the pair up for: a Work table lists Work's.
   const families = new Set(runs.map((run) => run.family ?? 'work'))

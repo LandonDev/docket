@@ -35,6 +35,7 @@ function fieldsOf(body: string): Record<string, string> {
 
 function fieldNumber(value: string | undefined): number | undefined {
   if (value !== undefined && /^\d+(?:\.\d+)?$/.test(value)) return Number(value)
+  return undefined
 }
 
 function addFields(times: Map<string, Times>, label: string, fields: Stamp['fields'], keys: readonly string[]): void {
@@ -75,6 +76,7 @@ export interface StallCounts {
   slowFlush: Map<string, Times>
   firstPaint: Stamp[]
   paintHist: Stamp[]
+  placeSwitch: Stamp[]
   longtask: Map<string, Times>
   boardPaint: Map<string, Times>
 }
@@ -84,7 +86,7 @@ export function readStalls(text: string, since = -Infinity, until = Infinity): S
   const counts: StallCounts = {
     from: Infinity, to: -Infinity, loop: [], timed: new Map(), work: new Map(), placed: new Map(), wakes: [],
     other: new Map(), first: new Map(), calls: new Map(), boot: [], send: new Map(), mcpServers: new Map(),
-    gateway: [], flush: [], slowFlush: new Map(), firstPaint: [], paintHist: [], longtask: new Map(), boardPaint: new Map()
+    gateway: [], flush: [], slowFlush: new Map(), firstPaint: [], paintHist: [], placeSwitch: [], longtask: new Map(), boardPaint: new Map()
   }
   for (const line of text.split(/\r?\n/)) {
     const stamp = line.match(/^(\S+) (\S+) /)
@@ -147,6 +149,7 @@ export function readStalls(text: string, since = -Infinity, until = Infinity): S
       const fields = fieldsOf(body)
       if (stage === 'first-paint') counts.firstPaint.push({ when: stamp[1]!, fields })
       else if (stage === 'first-paint-hist') counts.paintHist.push({ when: stamp[1]!, fields })
+      else if (stage === 'place-switch') counts.placeSwitch.push({ when: stamp[1]!, fields })
       else if (stage === 'longtask') {
         const time = body.match(/^longtask ([\d.]+)ms(?: |$)/)
         if (time) push(counts.longtask, fields.cause ?? 'unreported', Number(time[1]))
@@ -209,6 +212,7 @@ export function stampTables(c: StallCounts): string[] {
     ...stampTable('Event flush windows', c.flush, FLUSH_KEYS),
     ...stampTable('Renderer slow first paints', c.firstPaint, ['session', 'host', 'why', 'ms', 'queued', 'fetch', 'fold', 'text']),
     ...stampTable('Renderer first-paint windows', c.paintHist, PAINT_HIST_KEYS),
+    ...stampTable('Renderer place switches', c.placeSwitch, ['from', 'to', 'commit', 'first', 'settled', 'recalcs', 'awaited']),
     ...timeTable('Renderer long tasks by cause', [...c.longtask].sort(byCount)),
     ...timeTable('Renderer board paint phases', [...c.boardPaint])
   ]

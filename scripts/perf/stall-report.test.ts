@@ -99,3 +99,15 @@ it('reads both generations of stamps and prints every section in both report com
   }
   expect(sendsSummary(rows)).toContain('MCP startup by server')
 })
+
+it('reads renderer place switches in range and keeps unknown counts distinct from zero', () => {
+  const text = [
+    '2026-11-24T10:00:00Z [renderer] place-switch from=code to=Work%20job commit=16 first=32 settled=75 recalcs=unknown awaited=unknown',
+    '2026-11-24T10:01:00Z [renderer] place-switch from=work to=code commit=10 first=20 settled=40 recalcs=2 awaited=0'
+  ].join('\n')
+  expect(readStalls(text, Date.parse('2026-11-24T10:00:01Z')).placeSwitch.map(({ fields }) => fields)).toEqual([
+    { from: 'work', to: 'code', commit: '10', first: '20', settled: '40', recalcs: '2', awaited: '0' }
+  ])
+  expect(stallReport(text)).toContain('### Renderer place switches')
+  expect(stallReport(text)).toContain('| code | Work%20job | 16 | 32 | 75 | unknown | unknown |')
+})

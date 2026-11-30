@@ -58,6 +58,10 @@ measures, `lib/guard.ts` asks the LIVE box for its hello every 5 s and stops the
 when two answers in a row pass 800 ms. Never bench against the live service or his data: the guard is the only
 thing that touches it, and it only opens a socket.
 
+For navigation, `--themes dark/light` sets Code and Work themes on the pair. Those are the defaults for
+`nav-*` and `rest-*`. The table lists their five stamps and counts by case. An incomplete press fails its row.
+See [Docket's navigation budgets and stamps](docket-perf.md) for the measured cases and the staged publish soak.
+
 ### What a row records
 
 A row (`scripts/perf/rows/`) is one thing he does, pressed three times with the journeys' own actions. For each

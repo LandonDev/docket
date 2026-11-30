@@ -6,6 +6,8 @@
  * (`.temp-code/plans/perf2/BASELINE.md`, docs/agents/docket-perf.md). scripts/perf/perf.test.ts holds the table
  * and the rows in step: every budget has a row or a reason.
  */
+export type NavigationTarget = { stamp: 'firstFrame' | 'usable' | 'settled'; ms: number; case?: string; max?: boolean }
+
 export interface Budget {
   id: string
   what: string
@@ -15,6 +17,8 @@ export interface Budget {
   ms?: number
   /** the perf rows that time it; a `*` stands for each shape or view the row runs in */
   rows: string[]
+  /** The navigation stamp, case, and target, including any worst-press bound. */
+  stamps?: NavigationTarget[]
   /** why the pair cannot time it, and what does */
   off?: string
 }
@@ -65,7 +69,7 @@ export const BUDGETS: Budget[] = [
   { id: 'D05', what: 'After that open: no freeze', budget: 'no task over 100 ms in the 15 s after', rows: ['thread-open-far'] },
   { id: 'D06', what: 'The same open with one answer lost', budget: 'rows within 10 s', ms: 10_000, rows: ['thread-open-lost'] },
   { id: 'D07', what: 'The same open while the window catches up after a cut', budget: 'the shown ask starts within 50 ms of the click; p95 1.5 s', ms: 1500, rows: ['thread-open-catchup'] },
-  { id: 'D08', what: 'Switch to a thread seen (a tab or a rail row)', budget: 'middle 80 ms, p95 150 ms; no asks but session.focus', ms: 80, rows: ['thread-switch', 'work-thread-open'] },
+  { id: 'D08', what: 'Switch to a thread seen (a tab or a rail row)', budget: 'middle 80 ms, p95 150 ms; no asks but session.focus', ms: 80, rows: ['thread-switch', 'work-thread-open', 'rest-thread-switch', 'nav-heavy'], stamps: [{ stamp: 'firstFrame', ms: 50, case: 'seen' }, { stamp: 'firstFrame', ms: 100, case: 'thread-pad-5k' }, { stamp: 'usable', ms: 80 }, { stamp: 'settled', ms: 150 }] },
   { id: 'D09', what: 'Switch workspace; switch project', budget: 'p95 100 ms; 80 ms', ms: 100, rows: ['project-switch'] },
   { id: 'D10', what: "Open a master's board of 30 children", budget: 'render 50 ms; answer 150 ms warm, 400 ms cold', ms: 150, rows: ['board-open'] },
   { id: 'D11', what: 'A stream into a long live turn (30,000 rows on screen, 40 threads running)', budget: 'no task over 50 ms; 4 ms of main thread a frame at p95', rows: [], off: "The renderer soak's `--scene long` times it (scripts/measure-renderer-soak.ts)." },
@@ -80,6 +84,39 @@ export const BUDGETS: Budget[] = [
   { id: 'D20', what: 'The rail and the chrome while 40 threads run: one meta push for a thread not on screen', budget: '2 ms a flush at p95; 3 components rendered at most; no pass over all threads', rows: [], off: "The renderer soak's `--scene idle` (ms a flush and renders a push)." },
 
   // The host.
+  { id: 'D21', what: 'Seen place switch under 3,000 elements', budget: 'First frame 100 ms, settled 380 ms',
+    rows: ['nav-place-two', 'nav-place-one', 'nav-place-instant'], stamps: [{ stamp: 'firstFrame', ms: 100 }, { stamp: 'settled', ms: 380 }] },
+  { id: 'D22a', what: 'Seen place switch at 5,000 elements', budget: 'First frame 150 ms to Work, 250 ms to Code, settled 520 ms',
+    rows: ['nav-heavy'], stamps: [{ stamp: 'firstFrame', ms: 150, case: 'pad-5k A-seen' }, { stamp: 'firstFrame', ms: 250, case: 'pad-5k B-seen' }, { stamp: 'settled', ms: 520, case: 'pad-5k' }] },
+  { id: 'D22b', what: 'Seen place switch at 15,000 elements', budget: 'First frame 150 ms to Work, 400 ms to Code, settled 700 ms',
+    rows: ['nav-heavy'], stamps: [{ stamp: 'firstFrame', ms: 150, case: 'pad-15k A-seen' }, { stamp: 'firstFrame', ms: 400, case: 'pad-15k B-seen' }, { stamp: 'settled', ms: 700, case: 'pad-15k' }] },
+  { id: 'D23', what: 'First place switch after launch', budget: 'First frame 150 ms, bones allowed. Usable 300 ms after idle warm',
+    rows: ['nav-place-two'], stamps: [{ stamp: 'firstFrame', ms: 150, case: 'first' }, { stamp: 'usable', ms: 300, case: 'idle warm complete' }] },
+  { id: 'D24', what: 'Seen Work job switch', budget: 'First frame 50 ms, settled 120 ms',
+    rows: ['rest-work-ws', 'rest-switch-workspace', 'rest-return'], stamps: [{ stamp: 'firstFrame', ms: 50 }, { stamp: 'settled', ms: 120 }] },
+  { id: 'D25', what: 'Seen Code workspace switch', budget: 'First frame 50 ms, settled 150 ms, worst of eight 300 ms settled',
+    rows: ['rest-code-ws', 'rest-project-switch'], stamps: [{ stamp: 'firstFrame', ms: 50 }, { stamp: 'settled', ms: 150 }, { stamp: 'settled', ms: 300, max: true }] },
+  { id: 'D26', what: 'Never-opened thread', budget: 'Shell first frame 50 ms, usable 600 ms (D04)',
+    rows: ['thread-open-far', 'rest-thread-open-far', 'rest-work-thread-open'], stamps: [{ stamp: 'firstFrame', ms: 50 }, { stamp: 'usable', ms: 600 }] },
+  { id: 'D27', what: 'Seen Mail, Files, Tasks or Agenda', budget: 'Usable 50 ms, settled 150 ms in each',
+    rows: ['view-Mail', 'view-Files', 'view-Tasks', 'view-Agenda', 'rest-view-Mail', 'rest-view-Files', 'rest-view-Tasks', 'rest-view-Agenda'],
+    stamps: [{ stamp: 'usable', ms: 50 }, { stamp: 'settled', ms: 150 }] },
+  { id: 'D28a', what: 'Settings again and back', budget: 'Usable 80 ms on open, 50 ms on back, settled 150 ms',
+    rows: ['rest-settings-*'], stamps: [{ stamp: 'usable', ms: 80, case: 'open, again' }, { stamp: 'usable', ms: 50, case: 'Escape back' }, { stamp: 'settled', ms: 150 }] },
+  { id: 'D28b', what: 'Settings first open', budget: 'Shell first frame 50 ms, usable 250 ms, settled 500 ms',
+    rows: ['rest-settings-*'], stamps: [{ stamp: 'firstFrame', ms: 50, case: 'first' }, { stamp: 'usable', ms: 250, case: 'first' }, { stamp: 'settled', ms: 500, case: 'first' }] },
+  { id: 'D29a', what: 'Seen Today, Projects or Review', budget: 'Usable 50 ms, settled 150 ms',
+    rows: ['rest-view-Today', 'rest-view-Projects', 'rest-view-Review'], stamps: [{ stamp: 'usable', ms: 50, case: 'seen' }, { stamp: 'settled', ms: 150, case: 'seen' }] },
+  { id: 'D29b', what: 'Today or Review first open', budget: 'Shell first frame 100 ms, usable 300 ms, settled 600 ms',
+    rows: ['rest-view-Today', 'rest-view-Review'], stamps: [{ stamp: 'firstFrame', ms: 100, case: 'first' }, { stamp: 'usable', ms: 300, case: 'first' }, { stamp: 'settled', ms: 600, case: 'first' }] },
+  { id: 'D29c', what: 'Projects first open', budget: 'Shell first frame 100 ms, usable 400 ms (150 ms after hover), settled 600 ms',
+    rows: ['rest-view-Projects'], stamps: [{ stamp: 'firstFrame', ms: 100, case: 'first' }, { stamp: 'usable', ms: 400, case: 'first' }, { stamp: 'usable', ms: 150, case: 'after hover' }, { stamp: 'settled', ms: 600, case: 'first' }] },
+  { id: 'D30', what: 'Back and Forward', budget: 'Lands on the destination, with its first-frame, usable and settled bounds',
+    rows: ['rest-back-*', 'rest-place-back'] },
+  { id: 'D31', what: 'Seen switch counts', budget: 'No awaited ask before first frame, script fetch or skeleton for code in hand. At most 40 nodes on a kept return, one acceptance per gesture and no task over 100 ms under 3,000 elements',
+    rows: ['nav-place-*', 'nav-heavy', 'rest-*'] },
+  { id: 'D32', what: 'Theme change counts and duration', budget: 'One transition, callback before commit, at most two whole-window recalculations, 240 ms within one frame, no held-off transition, and another press ends it',
+    rows: ['nav-place-two', 'nav-heavy'] },
   { id: 'H01', what: 'Each ask a window makes on connect and focus, 40 threads running, queues starved', budget: 'p95 200 ms, none over 500 ms', rows: [], off: 'scripts/perf/host.ts `--scene connect`: a headless pair, no window.' },
   { id: 'H02', what: 'The loop', budget: 'none of 1 s; under 10 of 400 ms an hour; with the box browser up, none over 100 ms', rows: [], off: 'scripts/perf/host.ts `--scene loop` (`--browser`), and the live stall log through scripts/perf/stall-report.ts.' },
   { id: 'H03', what: 'A transcript tail, a resume and a history page for a remote window, two peers reconnecting', budget: 'p95 300 ms, none over 500 ms; rows once, in order', rows: [], off: 'scripts/perf/host.ts `--scene read`.' },

@@ -1,3 +1,5 @@
+import { BUDGETS } from '../perf/budgets'
+import { navigationSampleFailure, type Sample } from '../perf/lib/probe'
 /**
  * The pure parts of scripts/measure-renderer-soak.ts: its arguments and the
  * pass rule it judges recorded samples by (scripts/soak-judge.test.ts).
@@ -31,7 +33,7 @@ import { SCROLL_SURFACES, type ScrollSurface } from './soakScroll'
 export type SoakHostKind = 'synthetic' | 'box'
 export type SoakBuild = 'prod' | 'dev'
 export type SoakView = 'board' | 'stream' | 'split'
-export type SoakScene = 'board' | 'chat' | 'typing' | 'switch' | 'send' | 'scroll' | 'scenarios' | 'reconnect' | 'idle' | 'long' | 'day'
+export type SoakScene = 'board' | 'chat' | 'typing' | 'switch' | 'send' | 'scroll' | 'scenarios' | 'reconnect' | 'idle' | 'long' | 'day' | 'nav'
 /** The scenes with a settled chat on screen beside forty running threads, each run as its own steps (scripts/lib/soakQuietRun.ts). */
 export const QUIET_SCENES = ['idle', 'long', 'day'] as const
 export const isQuietScene = (scene: SoakScene): scene is (typeof QUIET_SCENES)[number] => (QUIET_SCENES as readonly string[]).includes(scene)
@@ -99,6 +101,7 @@ export const QUIET_GATE_BUDGET_MS: Partial<Record<SoakScene, number>> = { idle: 
 
 /** The gate's budget for a scene: a quiet scene's own, else the window scenes' 90 s. */
 export function gateBudgetMs(scene: SoakScene): number {
+  if (scene === 'nav') return 110_000
   return QUIET_GATE_BUDGET_MS[scene] ?? GATE_TIMING.budgetMs
 }
 
@@ -114,13 +117,16 @@ export function parseSoakArgs(argv: readonly string[]): SoakArgs {
   const host = (flag('--host') ?? 'synthetic') as SoakHostKind
   const build = (flag('--build') ?? 'prod') as SoakBuild
   const scene = (flag('--scene') ?? 'board') as SoakScene
-  if (!['board', 'chat', 'typing', 'switch', 'send', 'scroll', 'scenarios', 'reconnect', 'idle', 'long', 'day'].includes(scene)) throw new Error('--scene is board, chat, typing, switch, send, scroll, scenarios, reconnect, idle, long or day')
+  if (!['board', 'chat', 'typing', 'switch', 'send', 'scroll', 'scenarios', 'reconnect', 'idle', 'long', 'day', 'nav'].includes(scene)) throw new Error('--scene is board, chat, typing, switch, send, scroll, scenarios, reconnect, idle, long, day or nav')
   if (isQuietScene(scene)) {
     if (host !== 'synthetic') throw new Error(`--scene ${scene} is a synthetic host`)
     // Judged by judgeIdle, judgeLong and judgeDay; idle and long are gate rows (scripts/gate.ts
     // renderer-soak-idle, renderer-soak-long), the day is run by hand.
     if (gate && !QUIET_GATE_SCENES.includes(scene)) throw new Error(`--scene ${scene} has no gate row yet: run it by hand`)
     if (['--view', '--minutes', '--every', '--cpu-report-only'].some((arg) => argv.includes(arg))) throw new Error(`--scene ${scene} shows its quiet chat and runs its own steps: drop --view, --minutes, --every and --cpu-report-only`)
+  }
+  if (scene === 'nav' && (host !== 'synthetic' || ['--view', '--minutes', '--every', '--cpu-report-only'].some((flag) => argv.includes(flag)))) {
+    throw new Error('--scene nav uses the synthetic host and its own navigation steps')
   }
   // The send scene sends: never into the box's own threads.
   if ((scene === 'chat' || scene === 'scenarios' || scene === 'send' || scene === 'reconnect') && host !== 'synthetic') throw new Error(`--scene ${scene} is a synthetic host`)
@@ -273,7 +279,7 @@ export interface SoakRule {
 /** Each scene's highest renderer CPU on the Mac, the figure its bound covers with a margin. */
 export const MAC_CPU_SEEN = { board: 29.6, chat: 24.4 } as const
 /** The scenes the gate judges by its window's rule; `typing` has TYPING_RULE, `switch` SWITCH_RULE, `send` SEND_RULE, `scroll` SCROLL_RULE, and `scenarios` is a recording, judged by eye. */
-export type GateScene = Exclude<SoakScene, 'scenarios' | 'typing' | 'switch' | 'send' | 'scroll' | 'reconnect' | 'idle' | 'long' | 'day'>
+export type GateScene = Exclude<SoakScene, 'scenarios' | 'typing' | 'switch' | 'send' | 'scroll' | 'reconnect' | 'idle' | 'long' | 'day' | 'nav'>
 
 export const GATE_CPU_PCT: Record<GateScene, number> = { board: 33, chat: 27 }
 
@@ -316,6 +322,77 @@ export interface Verdict {
   ok: boolean
   /** Shown against its limit; the run passes whatever it reads. */
   reportOnly?: boolean
+}
+
+export const NAV_CASES = {
+  place: 10, thread: 10, view: 10, job: 10, code: 10, settings: 10, history: 10, interrupt: 1
+} as const
+export type NavKind = keyof typeof NAV_CASES
+
+export const NAV_CHECKS = [
+  'completeSamples', 'emergencyTimes', 'awaitedAsks', 'scriptFetches', 'skeletonCommits',
+  'keptNodes', 'acceptedActivations', 'longTasks', 'viewTransitions', 'callbackBeforeCommit',
+  'wholeWindowRecalcs', 'transitionDuration', 'heldOffTransitions', 'interruptedTransition'
+] as const
+export type NavCheck = typeof NAV_CHECKS[number]
+/** M0 reports every check. Later milestones add names when they meet the rule. */
+export const NAV_ENFORCED_CHECKS: ReadonlySet<NavCheck> = new Set()
+
+export interface NavSoakPress {
+  kind: NavKind
+  case: string
+  sample: Sample
+  elements?: number
+  scripts?: number
+  skeleton?: boolean
+  activations?: number
+  transition?: {
+    count: number
+    callbackBeforeCommit: boolean
+    durationMs: number | null
+    heldOff: boolean
+    interrupted?: boolean
+  }
+}
+
+export function judgeNav(presses: readonly NavSoakPress[], enforced = NAV_ENFORCED_CHECKS): { ok: boolean; verdicts: Verdict[] } {
+  const failed = Object.fromEntries(NAV_CHECKS.map((name) => [name, 0])) as Record<NavCheck, number>
+  for (const [kind, expected] of Object.entries(NAV_CASES)) {
+    failed.completeSamples += Math.abs(expected - presses.filter((press) => press.kind === kind).length)
+  }
+  failed.interruptedTransition = Math.max(0, NAV_CASES.interrupt - presses.filter(
+    (press) => press.kind === 'interrupt' && press.transition?.interrupted && !navigationSampleFailure(press.sample)
+  ).length)
+  const timingBudget = { place: 'D21', thread: 'D08', view: 'D27', job: 'D24', code: 'D25', settings: 'D28a', history: 'D08' }
+  for (const press of presses) {
+    const { sample, kind, transition } = press
+    if (navigationSampleFailure(sample)) {
+      failed.completeSamples++
+      continue
+    }
+    if (kind === 'interrupt') continue
+    const budgetId = kind === 'history' && (press.case === 'Back to Files' || press.case === 'Forward to Mail') ? 'D27' : timingBudget[kind]
+    const budget = BUDGETS.find((entry) => entry.id === budgetId)
+    const targets = budget?.stamps?.filter((target) => !target.max && (!target.case || target.case === 'seen' || target.case === press.case)) ?? []
+    failed.emergencyTimes += Number(targets.some(({ stamp, ms }) => sample[stamp]! > ms * 2))
+    failed.awaitedAsks += Number(sample.asksAwaited !== 0)
+    failed.scriptFetches += Number(press.scripts !== 0)
+    failed.skeletonCommits += Number(press.skeleton !== false)
+    failed.keptNodes += Number(kind === 'place' && sample.nodesBuilt! > 40)
+    failed.acceptedActivations += Number(press.activations !== 1)
+    failed.longTasks += Number((press.elements ?? Infinity) < 3000 && sample.longest > 100)
+    if (kind === 'place') {
+      failed.viewTransitions += Number(transition?.count !== 1)
+      failed.callbackBeforeCommit += Number(!transition?.callbackBeforeCommit)
+      failed.wholeWindowRecalcs += Number(sample.recalcs! > 2)
+      failed.transitionDuration += Number(transition?.durationMs == null || Math.abs(transition.durationMs - 240) > 1000 / 60)
+      failed.heldOffTransitions += Number(transition?.heldOff !== false)
+    }
+  }
+  const verdicts = NAV_CHECKS.map((what) => ({
+    what, got: failed[what], limit: 0, ok: failed[what] === 0, reportOnly: !enforced.has(what)
+  }))
+  return { ok: verdicts.every((check) => check.ok || check.reportOnly), verdicts }
 }
 
 /**

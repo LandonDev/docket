@@ -102,7 +102,7 @@ export const SOAK_PROFILE: SoakProfile = profile()
  *  `reconnect` keeps three of six long threads streaming through a cut and reload;
  *  `idle`, `long` and `day` hold RUNNING_THREADS running threads behind a quiet thread on screen (IDLE_PROFILE,
  *  LONG_PROFILE, DAY_PROFILE). */
-export type SoakScene = 'board' | 'chat' | 'typing' | 'switch' | 'send' | 'scroll' | 'scenarios' | 'reconnect' | 'idle' | 'long' | 'day'
+export type SoakScene = 'board' | 'chat' | 'typing' | 'switch' | 'send' | 'scroll' | 'scenarios' | 'reconnect' | 'idle' | 'long' | 'day' | 'nav'
 
 export const CHAT_PROFILE: SoakProfile = {
   children: 1,

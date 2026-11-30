@@ -1,3 +1,4 @@
+import { judgeNav, NAV_CASES, NAV_CHECKS, type NavSoakPress } from './lib/soakJudge'
 import { describe, expect, it } from 'vitest'
 import { buildIsCurrent, FAMILY, GATE_CPU_PCT, GATE_RULE, MAC_CPU_SEEN, gateRule, handRule, judgeScroll, judgeSend, judgeSoak, judgeTyping, parseSoakArgs, SCROLL_RULE, SEND_RULE, TYPING_RULE, type SoakSample } from './lib/soakJudge'
 import type { PhaseSummary } from './lib/soakTyping'
@@ -289,5 +290,34 @@ describe('the CPU bounds', () => {
       expect(GATE_CPU_PCT[scene] / MAC_CPU_SEEN[scene], scene).toBeGreaterThanOrEqual(1.1)
       expect(GATE_CPU_PCT[scene] / MAC_CPU_SEEN[scene], scene).toBeLessThanOrEqual(1.2)
     }
+  })
+})
+
+describe('navigation soak', () => {
+  it('runs the synthetic production scene with its own timing', () => {
+    expect(parseSoakArgs(['--gate', '--scene', 'nav'])).toMatchObject({ scene: 'nav', host: 'synthetic', build: 'prod' })
+    expect(() => parseSoakArgs(['--scene', 'nav', '--host', 'box'])).toThrow('synthetic host')
+  })
+
+  it('reports missing presses and count failures until a named check is enforced', () => {
+    const zero = { t: {}, tAll: 0, c: 0, up: 0, down: 0 }
+    const press: NavSoakPress = {
+      kind: 'place', case: 'out', elements: 1500, scripts: 1, skeleton: false, activations: 1,
+      sample: {
+        accepted: 0, first: 10, commit: 10, firstFrame: 220, usable: 230, settled: 300, recalcs: 3, nodesBuilt: 41,
+        asksSent: 1, asksAwaited: 1, longest: 110, counts: zero, after: zero
+      },
+      transition: { count: 1, callbackBeforeCommit: true, durationMs: 240, heldOff: false }
+    }
+    const report = judgeNav([press])
+    expect(report.ok).toBe(true)
+    expect(report.verdicts.map((check) => check.what)).toEqual(NAV_CHECKS)
+    expect(report.verdicts.every((check) => check.reportOnly)).toBe(true)
+    expect(report.verdicts.find((check) => check.what === 'completeSamples')?.got).toBe(Object.values(NAV_CASES).reduce((a, b) => a + b, 0) - 1)
+    for (const what of ['wholeWindowRecalcs', 'scriptFetches', 'emergencyTimes', 'keptNodes', 'awaitedAsks', 'longTasks']) {
+      expect(report.verdicts.find((check) => check.what === what)).toMatchObject({ got: 1, ok: false })
+    }
+    expect(judgeNav([press], new Set(['awaitedAsks'])).ok).toBe(false)
+    expect(judgeNav([press], new Set(['callbackBeforeCommit'])).ok).toBe(true)
   })
 })

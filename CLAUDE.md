@@ -316,7 +316,8 @@ Read the file a task touches before changing that subject.
   `msform.make` and `msform.publish` are held, answers live in memory alone, Purdue's withhold.
   [docs/agents/work-msforms.md](docs/agents/work-msforms.md)
 - **Speed** — the budgets (D, H, G, L, P and Work's B), `bun run perf` (scripts/perf),
-  the soak's scenes, the stamps, a cache's rules. [docs/agents/docket-perf.md](docs/agents/docket-perf.md),
+  the soak's scenes, the stamps, a cache's rules. Navigation budgets D21–D32 use `nav-*` and `rest-*` on
+  the pair and the reporting-only `renderer-soak-nav` publish row. [docs/agents/docket-perf.md](docs/agents/docket-perf.md),
   [work-perf.md](docs/agents/work-perf.md)
 - **work-kit** — the private package shared with LifeOS, pinned as a devDependency at
   `git+https://www.github.com/LandonDev/work-kit.git#<sha>` (bun cannot fetch a private

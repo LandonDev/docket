@@ -135,12 +135,14 @@ export const EVERY_ROW_PATHS = ['bun.lock', 'electron.vite.config.ts', 'scripts/
 /** The runners package.json starts the proofs through: bundled for node, or under bun with the Electron stub. */
 const RUNNERS = ['scripts/bundle-server.ts', 'scripts/lib/bundle-node-script.ts', 'scripts/proof-bun.ts', 'scripts/lib/proofBun.ts']
 /** The libraries every proof that waits for the build reads (gateBuild reads the soak judge's stamp). */
-const BUILD_WAIT_LIBS = ['scripts/lib/gateBuild.ts', 'scripts/lib/soak*.ts']
+const BUILD_WAIT_LIBS = ['scripts/lib/gateBuild.ts', 'scripts/lib/soak*.ts', 'scripts/perf/budgets.ts', 'scripts/perf/lib/probe.ts']
 const SOAK_PATHS = [
   'src/renderer/**',
   'src/preload/**',
   'src/shared/**',
   'scripts/measure-renderer-soak.ts',
+  'scripts/perf/lib/themes.ts',
+  'scripts/perf/rows/navTrace.ts',
   'scripts/profile-summary.ts',
   'scripts/lib/packagedApp.ts',
   'scripts/lib/heightReport.ts',
@@ -394,6 +396,17 @@ export const STEPS: Step[] = [
     why: "a settled chat on screen while 40 threads run behind it, focused, behind a second window and hidden (D17, D20): no more running animations than working rows on screen, a meta flush within 2 ms at p95, one meta push of a thread no screen shows rendering 3 components at most; the renderer's CPU a phase is reported against D17's 5, 3 and 1 % until a run on the Mac sizes the gate's (scripts/measure-renderer-soak.ts --gate --scene idle, 3 min at most)",
     mac: true,
     paths: SOAK_PATHS
+  },
+  {
+    name: 'renderer-soak-nav',
+    tier: 'publish',
+    cmd: 'bun',
+    args: ['scripts/measure-renderer-soak.ts', '--gate', '--scene', 'nav'],
+    capMs: SOAK_CAP_MS,
+    lane: 'build',
+    why: 'records navigation in the production renderer against D21–D32 on the synthetic host. All checks are reporting only in M0',
+    mac: true,
+    paths: [...SOAK_PATHS, 'scripts/soak-host.ts']
   },
   {
     name: 'renderer-soak-long',
@@ -667,6 +680,7 @@ export const fmtCap = (ms: number): string => (ms % 60_000 === 0 ? `${ms / 60_00
  * only and leaves the rest to publish.
  */
 export const TIER_PATHS: { pattern: string; tier: Tier; why: string }[] = [
+  { pattern: 'scripts/lib/soakNav.ts', tier: 'publish', why: 'the renderer navigation proof' },
   { pattern: 'ios/**', tier: 'publish', why: 'the Swift packages and the app' },
   { pattern: 'scripts/gen-swift-contract.ts', tier: 'publish', why: 'the Swift contract generator' },
   { pattern: 'src/shared/wireSchemas.ts', tier: 'publish', why: 'the zod the Swift contract is generated from' },

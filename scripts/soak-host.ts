@@ -28,7 +28,7 @@ import type { SoakDriver } from './lib/soakLoad'
 // answered `{"paused": true}` or `{"resumed": true}` once it holds.
 const argAfter = (name: string): string | undefined => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : undefined)
 const named = argAfter('--scene')
-const host = await startSoakHost(named === 'chat' || named === 'typing' || named === 'switch' || named === 'send' || named === 'scroll' || named === 'scenarios' || named === 'reconnect' || named === 'idle' || named === 'long' || named === 'day' ? named : 'board', { history: Number(argAfter('--history') ?? 5_000), thought: process.argv.includes('--thought') })
+const host = await startSoakHost(named === 'chat' || named === 'typing' || named === 'switch' || named === 'send' || named === 'scroll' || named === 'scenarios' || named === 'reconnect' || named === 'idle' || named === 'long' || named === 'day' || named === 'nav' ? named : 'board', { history: Number(argAfter('--history') ?? 5_000), thought: process.argv.includes('--thought') })
 const started = Date.now()
 let driver: SoakDriver | null = null
 if (host.scene !== 'scenarios') {

@@ -8,6 +8,8 @@ import type { Pair, Shape } from '../../journeys/lib/shape'
 import type { Window } from '../../journeys/lib/window'
 import { measure, type Counter, type MeasureOptions, type Sample } from './probe'
 
+import type { Themes } from './themes'
+
 export type Workspace = Awaited<ReturnType<Pair['workspace']>>
 
 /** What scripts/perf/seed-box.ts put in box before it started (a code-family run). */
@@ -28,6 +30,8 @@ export interface PerfCtx {
   other: Workspace
   /** what the pair was stood up for */
   family: 'work' | 'code'
+  themes?: Themes
+  repetitions?: number
   /** the seeded threads of a code-family run */
   seeded?: Seeded
   repo: string
@@ -47,6 +51,10 @@ export interface Row {
   family?: 'work' | 'code'
   /** what the pair must have for it: the LifeOS sandbox, the loopback provider, a third machine */
   needs?: { sandbox?: boolean; fake?: boolean; desk?: boolean }
+  /** Navigation rows require every press to reach all five stamps. */
+  navigation?: boolean
+  /** The control run uses Code's selected theme in both places. */
+  sameTheme?: boolean
   /** The presses, each a sample; a row that cannot run throws its reason. */
   run(ctx: PerfCtx): Promise<Sample[]>
 }
@@ -68,7 +76,7 @@ export function perfCtx(base: Omit<PerfCtx, 'time' | 'at'>): PerfCtx {
 /** Three timed presses of one thing, with what puts it back between them. */
 export async function thrice(ctx: PerfCtx, press: (i: number) => MeasureOptions | Promise<MeasureOptions>, between?: (i: number) => Promise<void>): Promise<Sample[]> {
   const samples: Sample[] = []
-  for (let i = 0; i < PRESSES; i++) {
+  for (let i = 0; i < (ctx.repetitions ?? PRESSES); i++) {
     if (between) await between(i)
     const sample = await ctx.time(await press(i))
     samples.push(sample)

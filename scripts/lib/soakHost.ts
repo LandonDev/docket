@@ -67,6 +67,8 @@ import { join } from 'node:path'
 import { configure } from 'aliax-core'
 import { startServer } from '../../src/main/server/index'
 import { emitLiveEdit } from '../../src/main/server/livediff'
+import { WORK_SETTING_KEY } from '../../src/shared/work/scope'
+import type { NavSeed } from './soakNav'
 import type { AgentEvent } from '../../src/shared/events'
 import { reconnectHistory, reconnectLiveRows } from './soakReconnect'
 import { watchReconnectSocket } from './soakReconnectHost'
@@ -167,6 +169,7 @@ export interface SoakHost {
   metaOffscreen?(): number
   /** Long scene: streams into the long thread's live turn for `ms`, then answers what it sent. */
   streamLong?(ms: number): Promise<Record<string, number>>
+  nav?: NavSeed
   history?: Record<string, { rows: number; eventBytes: number }>
   close(): Promise<void>
 }
@@ -364,6 +367,36 @@ export async function startSoakHost(scene: SoakScene = 'board', opts: { history?
     }
   }
 
+  let nav: NavSeed | undefined
+  if (scene === 'nav') {
+    server.store.setSetting(WORK_SETTING_KEY, JSON.stringify({ enabled: true }))
+    const codeThread = async (id: string, projectId: string): Promise<string> => {
+      await registry.create({ ...base, projectId, id, threadType: 'chat', title: id })
+      seedThread(id)
+      registry.append(id, { type: 'turn-complete' })
+      registry.append(id, { type: 'status', status: 'idle' })
+      return id
+    }
+    const navCodeRoot = join(root, 'nav-code')
+    mkdirSync(navCodeRoot)
+    const navCode = await registry.createWorkspace(navCodeRoot, 'Nav code')
+    const navProject = await registry.createProject(navCode.id, 'Nav code', 'local')
+    const otherRoot = join(root, 'nav-code-other')
+    mkdirSync(otherRoot)
+    const otherCode = await registry.createWorkspace(otherRoot, 'Nav other code')
+    const otherProject = await registry.createProject(otherCode.id, 'Nav other code', 'local')
+    const primary = await codeThread('nav-first', navProject.id)
+    const second = await codeThread('nav-second', navProject.id)
+    const other = await codeThread('nav-other', otherProject.id)
+    const jobs = ['Nav job A', 'Nav job B'] as const
+    for (const [i, name] of jobs.entries()) {
+      const path = join(root, 'nav-job-' + i)
+      mkdirSync(path)
+      await registry.createWorkspace(path, name, { kind: 'work', sector: i === 0 ? 'purdue' : 'cosmic' })
+    }
+    nav = { code: [{ name: 'Nav code', thread: primary }, { name: 'Nav other code', thread: other }], thread: second, jobs }
+  }
+
   const created = await server.remoteAuth.createKey({ name: 'renderer-soak', audience: 'client', caps: ['operate'], createdBy: 'local' })
 
   // ── the load ────────────────────────────────────────────────────────────
@@ -467,6 +500,7 @@ export async function startSoakHost(scene: SoakScene = 'board', opts: { history?
     scene,
     masterId: scene === 'chat' || scene === 'reconnect' || quiet ? '' : SOAK_MASTER,
     reconnect,
+    nav,
     history,
     children,
     focusedId: quiet ? SOAK_QUIET : children[profile.focused]!,

@@ -37,6 +37,7 @@
  *   window inside a hard 90 s from launch to teardown, judged by the gate's
  *   rule for the scene (scripts/lib/soakJudge.ts gateRule, GATE_CPU_PCT); its
  *   CPU bound fails the run unless --cpu-report-only.
+ * --scene nav: the synthetic host's Code and Work places, with dark/light themes. Reports each navigation check.
  * --trace <s>: after the window, a trace that long read into who asks for
  *   each main-thread frame (scripts/lib/soakTrace.ts), written beside the
  *   report as <label>.trace.json. --eval <js>: an experiment evaluated in the
@@ -97,6 +98,7 @@ import { SETUP_OFFERED_KEY } from '../src/renderer/src/surfaces/setup/setupFlow'
 import { readBuildStamp, waitForGateBuild } from './lib/gateBuild'
 import { slowLink, startSlowLink } from './lib/slowLink'
 import { parseSoakLink } from './lib/soakLink'
+import { recordNav, type NavSeed } from './lib/soakNav'
 import { gateBudgetMs, isQuietScene } from './lib/soakJudge'
 import { recordDay, recordIdle, recordLong, type QuietCtx } from './lib/soakQuietRun'
 import { REACT_HOOK } from './lib/soakIdle'
@@ -444,7 +446,7 @@ const PAGE_STATS = `(() => ({
 }))()`
 
 // ── the host and the pairing ─────────────────────────────────────────────
-type Shown = { environmentId: string; masterId: string; threadId: string; children?: string[]; history?: ReconnectSeed }
+type Shown = { environmentId: string; masterId: string; threadId: string; children?: string[]; history?: ReconnectSeed; nav?: NavSeed; navPort?: number }
 
 /** How the synthetic host runs: bun with the electron stub on Linux (relative
  *  paths from the checkout, which the host's port sweep knows for a proof);
@@ -491,7 +493,7 @@ async function startSynthetic(c: Cdp): Promise<Shown> {
     })
     soakHost!.on('exit', (code) => fail(new Error(`the synthetic host exited (${code}); its log (${hostLog}) ends:\n${tail()}`)))
   })
-  const host = JSON.parse(line) as { baseUrl: string; environmentId: string; masterId: string; focusedId: string; key: string; children: string[]; history?: ReconnectSeed }
+  const host = JSON.parse(line) as { baseUrl: string; environmentId: string; masterId: string; focusedId: string; key: string; children: string[]; history?: ReconnectSeed; nav?: NavSeed }
   let url = host.baseUrl
   if (link) {
     const target = new URL(host.baseUrl)
@@ -514,7 +516,7 @@ async function startSynthetic(c: Cdp): Promise<Shown> {
     `window.__docket.registry.primary().request('remote.environments.add', ${JSON.stringify({ url, key: host.key, name: 'soak' })}).then(() => window.__docket.loadSavedEnvironments(window.__docket.registry.primary())).then(() => true)`
   )
   log(`paired with the synthetic host ${host.environmentId}`)
-  return { environmentId: host.environmentId, masterId: host.masterId, threadId: host.focusedId, children: host.children, history: host.history }
+  return { environmentId: host.environmentId, masterId: host.masterId, threadId: host.focusedId, children: host.children, history: host.history, nav: host.nav, navPort: Number(new URL(url).port) }
 }
 
 async function pairBox(c: Cdp): Promise<Shown> {
@@ -687,6 +689,16 @@ async function main(): Promise<void> {
   await skipFirstRun(c)
   await waitFor(c, `window.__docket?.registry?.primary?.()?.connected && typeof window.__docket.open === 'function'`, 90_000, 'the app (is the tree from this branch on?)')
   const shown = args.host === 'synthetic' ? await startSynthetic(c) : await pairBox(c)
+  if (args.scene === 'nav') {
+    if (!shown.nav || !shown.navPort) throw new Error('the nav scene needs the synthetic host and its seed')
+    const report = await recordNav(c, shown.nav, shown.environmentId, shown.navPort, waitFor)
+    writeFileSync(join(ROOT, `${args.label}.json`), JSON.stringify(report, null, 2) + '\n')
+    for (const check of report.verdict.verdicts) {
+      log(`${check.reportOnly ? 'report only' : check.ok ? '✓' : '✗'} ${check.what}: ${check.got} (limit ${check.limit})`)
+    }
+    if (!report.verdict.ok) process.exitCode = 1
+    return
+  }
   if (args.scene === 'reconnect') {
     if (!soakHost || !shown.history) throw new Error('the reconnect scene needs the synthetic host and its seed')
     const report = await recordReconnect(c, soakHost, shown.history, shown.threadId, shown.environmentId, waitFor, log, { still, probeEveryMs, link: linkRelay })
