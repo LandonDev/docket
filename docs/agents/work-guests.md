@@ -16,11 +16,18 @@ with a test.
   `work_guest_links` (guests/store.ts) holds the id, the SHA-256 of the
   secret, the guest's name, the item (`{at: 'lifeos', table: 'docs' | 'sheets' | 'projects', id}`),
   its title, the role, when it was made, when it ends, when it was revoked,
-  and the thread whose request his press granted (none for his own). The
-  secret is 32 random bytes, shown once, in the address's fragment:
+  and the thread that made it or asked for it (none for his own). The
+  secret is 32 random bytes in the address's fragment:
   `https://share.landonhale.com/g/<id>#k=<secret>` (the box's own name,
-  `https://docket.landonhale.com`, while no guest origin is set). No request, log or
-  row holds it. A Mac-hosted workspace's LifeOS items are shared from the box
+  `https://docket.landonhale.com`, while no guest origin is set). No request
+  or log holds it. The row keeps it sealed (`secret_sealed`, AES-256-GCM with
+  the link's id bound in) by a key in this host's vault (guests/addressKey.ts,
+  `~guest-address-key`, a bare sealed secret the account sync never sends), so
+  his window can ask for the address again, every time, with
+  `work.guests.address`. A stolen database alone holds no address; the
+  database and this host's vault together hold them all. A link made before
+  the key, or on a host whose vault could not be read, keeps none: Replace
+  address… gives it one that can be shown again. A Mac-hosted workspace's LifeOS items are shared from the box
   as well (§19); any other host answers `served elsewhere: <env>` and the
   client asks that one (renderer/work/guests/api.ts).
 - **Roles.** `view` reads. `comment` reads, comments on words it selects and
@@ -178,23 +185,75 @@ link word the expiry day in `hisZone(ctx)`.
 |---|---|---|
 | `work.guests.list {}` | read | every listed link, live first, with when the service last saw each opened and how many sockets it holds |
 | `work.guests.forItem {source}` | read | one item's links, for its Share popover |
-| `work.guests.create {source, title, name, role, expiresAt, downloads?, attempt?}` | approve | his own link; answers `{link, url}`, the only time the address exists. `attempt` (the phone's, 8 to 64 characters): a repeat of the key makes no second link (below) |
+| `work.guests.create {source, title, name, role, expiresAt, downloads?, attempt?}` | approve | his own link; answers `{link, url}`; `work.guests.address` gives the address again. `attempt` (the phone's, 8 to 64 characters): a repeat of the key makes no second link (below) |
 | `work.guests.attempt {attempt}` | approve | what became of a Create link by its key, read without making anything: `{state: none \| making \| made \| refused \| unknown, linkId?, words?}` |
-| `work.guests.rekey {linkId, attempt?}` | approve | a new address for a live link, shown once; the one before opens nothing from then on. `attempt` (the phone's) is answered once on Create's rows (`rekeyOnce`): a repeat answers `{again: true}` with no address, and `work.guests.attempt` reads it back |
+| `work.guests.rekey {linkId, attempt?}` | approve | a new address for a live link; the one before opens nothing from then on. `attempt` (the phone's) is answered once on Create's rows (`rekeyOnce`): a repeat answers `{again: true}` with no address, and `work.guests.attempt` reads it back |
 | `work.guests.revoke {linkId}` | operate | at once |
 | `work.guests.setRole {linkId, role}` | approve | what a live link may do, at once; the address stays |
 | `work.guests.setDownloads {linkId, downloads}` | approve | the formats a live link's guest may download, at once (`[]`: none); a project's link takes none ("Downloads" below) |
 | `work.guests.ticket {source, title}` | operate | the owner's hosted editor (below); `source` is a LifeOS row or `{at: 'item', itemId}` for a document or sheet kept as a file |
+| `work.guests.address {linkId}` | approve | a live link's address, for his Copy address and Open, each time; `{url: null}` for one not live or whose secret was never kept |
 
-A thread's call to any but the two reads is refused: an agent asks with
-`guest_link {docId | sheetId | projectId | path, name, role, days}`, which checks the item is in
-the thread's sector (a file: within the thread's reach, as `resolve` rules) and holds a `share.guestLink` act (no matcher, so no
-grant fits and Away releases none). His Create link in the Outbox makes the
-link and resumes the thread with the link's id, never its address: he sends
-the address himself, copied from Settings → Files → Guests → Shared with guests. The act's Result's way back is Revoke link:
-`guest_link_revoke {linkId}`, which revokes only a link the same thread
-tree asked for. The preamble tells Work threads that sending one of his
-documents means sending such a link.
+A thread's call to any but the two reads is refused; it makes its links with
+the tools ("A thread's link" below).
+
+## A thread's link
+
+His Unify job of 2026-11-30: asked to share two sheets and put the links in a
+draft, the thread could only ask for held links and told him Docket had none.
+Now:
+
+- **`guest_link {docId | sheetId | projectId | path, name, role, days}`**
+  makes the link at once, as his own Share would, for an item of the thread's
+  sector (a file: one in its own workspace's folder, `threadFile`, and within
+  its reach as `resolve` rules), and answers its chip, `[[guest:<id>]]`, with
+  what to do: put the chip, as written, where the link should go (its reply,
+  a mail draft, a chat reply, a document); he sees the link and its address
+  goes in when he sends. A Purdue job's answer adds the Share sheet's line.
+  The chip (src/shared/work/guestChip.ts) is plain text on purpose: it
+  survives a mail's html and text, a chat, markdown and a model's copying,
+  and names only the link's id, which opens nothing.
+- **`guest_link_list {}`** lists the job's links (a LifeOS item's of its
+  sector, a file's in its folder, and any its own tree made): chip, who, what,
+  what they can do, when it ends, opened or not, who made it. Never an
+  address.
+- **`guest_link_revoke {linkId}`** revokes one its own tree made or asked
+  for. Widening a link or a later end is a new link.
+- **No address reaches a thread.** `maskGuestAddresses` reads any
+  `…/g/<id>#k=<secret>` (plain, URL-encoded or HTML-escaped) as its chip in
+  every Work tool's answer and thrown words (work/ctx.ts), every add-on's
+  answer, LifeOS's MCP among them (addons/downstream.ts), the app's own tools
+  (`app_read_thread`, apptools.ts `text`), a child's reply to its parent
+  (orchestration.ts), and the app's notices and whispers to a thread. LifeOS's
+  own MCP masks the same way.
+- **At his Send the chip becomes the address** (guests/fill.ts): his own Send
+  and the hold's `mail.send` (the mail's text, html and subject; in html a
+  chip in the words becomes a link that reads as its address, one in an href
+  the address), Send later at his press, a chat reply. A chip whose link is
+  revoked, ended, not on this host or broken stops the send in words, and
+  LifeOS refuses any send still holding `[[guest:` on every road of its own
+  (its app, the phone, the scheduler, the worker last). A mail carrying a
+  chip fits no grant and Away releases none ([work-outbox.md](work-outbox.md)
+  "Guest links: made at once, sent on his press").
+- **Where he reads a chip it is the link.** In an answer, an inline chip
+  (`GuestChip`, work/guests/GuestChip.tsx): "Q3 budget for Ken Ito" and
+  "Edit, until Dec 29", muted and with no menu once it no longer opens; a
+  press offers Copy address and Open, each asking the host for the address
+  with his own key. In Mail's composer and the draft beside a chat, work-kit's
+  chip (`MailKit.guestLink`, asked of each connected computer,
+  `findChipLink`), which he can read and remove. LifeOS's own composer shows
+  "Docket guest link" until it takes the kit's pin. A held mail in the Outbox
+  says each link it carries above its Send ("Shares: Q3 budget with Ken Ito:
+  Edit, ends Dec 29", in warning when it no longer opens).
+- **From before.** A `share.guestLink` still waiting (made by the old tool)
+  is made by his Create as before; the thread is then told its chip, and the
+  item's Copy address asks for the address every time.
+- **Not closed.** A Work thread's shell on the box can read the host's
+  database and, as the same user, the vault's files: the same gap every Work
+  thread has for every secret this host keeps (work-scope.md). A thread with
+  computer use could read an address he has open on screen. A link a Mac
+  thread makes is made on the host that serves LifeOS's documents; the chip's
+  send there resolves on that host.
 
 ## A project's link
 
@@ -805,9 +864,10 @@ main frame alone (ios HostedItemView.swift).
   not stop him. A project has the same sheet from its page's bar
   (`ProjectShare`) and from the Sharing row of its settings sheet (the same `ProjectShare`,
   one row, never a second list of links); its sheet has no Can row.
-- **The held request** in the Outbox (`ShareActView.tsx`): To (the item by
-  its glyph and title, a file's with its folder's name alone: "Field trip
-  plan in Trips", never a disk path), For, Can, Ends.
+- **The held request** in the Outbox (`ShareActView.tsx`), from before
+  threads made links themselves: To (the item by its glyph and title, a
+  file's with its folder's name alone: "Field trip plan in Trips", never a
+  disk path), For, Can, Ends; once made, Copy address, every time.
 - **Shared with guests** in Settings → Files, Guests (`GuestLinksSection.tsx`, its list in a sheet): every link on
   every Work host, live first: who, then `linkFacts` with the item (a
   project's as "Spring LAN project", a file's with its folder's name): the
@@ -866,9 +926,15 @@ main frame alone (ios HostedItemView.swift).
 - `guests/linkedWrites.test.ts`: with a live link an agent's own write to a
   LifeOS document, a LifeOS sheet, a `.tcdoc` and a `.tcsheet` waits as a
   suggestion and the item's bytes do not change; revoked, it writes again.
-  `guests/awayHold.test.ts`: a thread's `guest_link` is held and stays held
-  under Away, and its own call to create, setRole, rekey, revoke or setOrigin
-  is refused, Away on or off.
+  `guests/awayHold.test.ts`: a thread's `guest_link` makes the link at once,
+  Away on or off, and answers its chip with no address; `guest_link_list`
+  shows chips and no address; its own call to create, setRole, rekey,
+  address, revoke or setOrigin is refused. `guests/address.test.ts`: the
+  sealed secret. `guests/fill.test.ts` and `messages/held.test.ts`: a chip
+  at the send, a revoked one stopping it, no grant fitting. `work/mount.test.ts`
+  and `shared/work/guestChip.test.ts`: the mask. `renderer/work/guests/guestChip.dom.test.tsx`:
+  the chip, Copy address and Open, the Outbox's Copy address, the held mail's
+  Shares line. Journey J78 walks his Unify ask end to end.
 - The tunnel rule (`scripts/box/ingress.yml`, `^/(g|w|f)/`) is live: checked
   on 2026-11-24, `https://tempcode.landonhale.com/g/<id>` answers this
   service's page, and its sockets upgrade through Cloudflare. A guest link

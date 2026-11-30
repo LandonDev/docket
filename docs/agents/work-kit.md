@@ -100,7 +100,7 @@ runs the same guard on its own lock.
 
 ## Bumping the pin
 
-The pin is `443d1a4b7e7e729a1118b24afb17d4f8469da652` (v125: an agent's edit lands in the open mail composer in place, washed for a moment, his caret kept, and a save names the version it last showed, `SaveArgs.base`, which LifeOS merges by paragraph; v124: every pop-up's positioner on `--layer-popover`, else 95, so the
+The pin is `584a843a850bbedd243ebb2ba6bed0bc18f7d3c4` (v126: Mail's composer draws a guest link's chip, `[[guest:<id>]]`, as one inline piece with its words from `MailKit.guestLink`, saved back as the same text; v125: an agent's edit lands in the open mail composer in place, washed for a moment, his caret kept, and a save names the version it last showed, `SaveArgs.base`, which LifeOS merges by paragraph; v124: every pop-up's positioner on `--layer-popover`, else 95, so the
 Target calendar opens over a dialog or sheet; a task's due time, `dueTimed`, `formatTaskDue`, `isOverdue`, the due
 calendar's `ProjectsKit.TimeField`, LifeKitCore's `TaskItem.dueTimed`; v123: a stored draft opens in the composer again, the selection bubble no longer reading a view tiptap has not
 mounted; v122: Mail's drafts within reach, `MailKit.draftHead`,

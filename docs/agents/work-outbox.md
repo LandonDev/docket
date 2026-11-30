@@ -47,8 +47,7 @@ Outbox, do not look for another way to do it, and carry on."
 - An act that sends, posts, shares or books (`heldReceipt`): "Nothing was
   sent." (`NOT_SENT`), or the pillar's own fact: "Nothing was posted."
   (`teams_reply`), "Nothing was shared." (`google_share`), "Nothing went to
-  Frame.io.", "No link exists yet, and nothing was shared; …"
-  (`guest_link`), "Nothing was published: there is no link to share yet, …"
+  Frame.io.", "Nothing was published: there is no link to share yet, …"
   (`form_publish`). A grant he made that let it go at once is said instead.
 - An agent's change to a file others can open, held here (`heldChange`):
   "Held as item N: a change to a file others can open. It waits for the
@@ -757,7 +756,7 @@ own (`earnedOf`), so it is never wider than any of them:
 | `calendar.op` | an answer (accept, decline, maybe) on one account and calendar; an invite of one person there | a change, a cancel, a proposal, a series, an uninvite, no account |
 | `addon.call` | its server and tool (digests sealed as for any grant) with every argument fixed and none free | a call held without the digests, or held only because the add-on was never reviewed |
 
-Every other kind (a computer act, a Teams post, a form, a guest link,
+Every other kind (a computer act, a Teams post, a form, a guest link held from before,
 Office mail, a Google share, a file act) earns nothing. Why five in thirty days: one
 press shows nothing; five unedited presses on the same narrow target is a
 habit he has already decided on five times, and a month keeps an old habit
@@ -1401,3 +1400,33 @@ what reached the server off the wire); `shared/computer/outward.test.ts`;
 ## When a read or link fails
 
 A held item stays open when the link to its computer drops. Send and its other send times wait for that link. The Outbox names the computer once and gives that link one Retry. A detail read that fails on its own can still offer its own Retry.
+
+## Guest links: made at once, sent on his press
+
+Until 2026-11-30 a thread's `guest_link` was a held kind, `share.guestLink`:
+nothing was made until his Create, and its address was shown once, to him.
+His Unify job showed the cost: the thread could not put a link in the draft
+he asked for, and told him Docket had none. Now `guest_link` makes the link at
+once and answers its chip, `[[guest:<id>]]`, never its address
+([work-guests.md](work-guests.md) "A thread's link"). Why this is not a weaker
+hold: a link lets nobody in until its address reaches a person, and the only
+way an address reaches a person is in something sent, which is held as every
+send is.
+
+- The thread never holds the address: its answers, every Work tool's and
+  add-on's answer, its reads of other threads and of its children, and the
+  app's notices read an address as its chip (`maskGuestAddresses`,
+  src/shared/work/guestChip.ts). It can make, list and revoke its own job's
+  links; widening one or a later end is a new link.
+- At his press the host puts each chip's address in its place in what goes
+  (guests/fill.ts): his own Send, the hold's `mail.send`, Send later, a chat
+  reply. A chip whose link is revoked, ended, unknown here or broken stops the
+  send in words, and LifeOS refuses a raw chip on every road of its own.
+- A mail or reply that carries a chip fits no grant (`mailSendKind.matches`),
+  a grant's run of one is refused, and Away releases none: one press of his
+  sends the mail and lets each guest it names in. The held mail says each
+  link above its Send ("Q3 budget with Ken Ito: Edit, ends Dec 29").
+- A `share.guestLink` held from before still waits for his Create; after it
+  the thread is told the link's chip, and the item's Copy address asks the
+  host for the address every time.
+

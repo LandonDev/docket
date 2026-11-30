@@ -60,3 +60,17 @@ export function shareLine(l: GuestLinkRow, now = Date.now()): string {
   if (!isLive(l, now)) return `${linkItem(l)} with ${l.name}: no longer opens, so this mail cannot go`;
   return `${linkItem(l)} with ${l.name}: ${ROLE_WORDS[l.role]}, ends ${shortDay(l.expiresAt)}`;
 }
+
+/**
+ * A chip's link for Mail's composer (work-kit's `MailKit.guestLink`): asked of every connected computer, since a draft
+ * names no host; the first that lists it answers. Null for an id none lists.
+ */
+export async function findChipLink(id: string): Promise<GuestLinkRow | null> {
+  const envs = registry.links().filter((l) => l.connected).map((l) => l.environmentId);
+  const all = await Promise.allSettled(envs.map((env) => linksOf(env)));
+  for (const got of all) if (got.status === "fulfilled") {
+    const row = got.value.rows.find((r) => r.id === id);
+    if (row) return row;
+  }
+  return null;
+}

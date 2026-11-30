@@ -20,6 +20,7 @@ import { onMailto } from "./mailto";
 import { mailDockPort } from "./chat/port";
 import { mailChip } from "./model";
 import { playRunner } from "../routines/plays/runOn";
+import { findChipLink } from "../guests/chipLinks";
 import { EmptyState } from "../../surfaces/SurfaceSkeleton";
 
 /**
@@ -230,6 +231,11 @@ export function mailLink(href: string): boolean {
 export const tempcodeMailKit: MailKit = {
   // Work’s frame gives the computer’s offline reason.
   networkNote: false,
+  // A thread's guest link chip in a draft reads as its link: what, for whom, what they can do, until when.
+  guestLink: async (id) => {
+    const l = await findChipLink(id);
+    return l ? { name: l.name, title: l.title, role: l.role, expiresAt: l.expiresAt, live: l.revokedAt === null && l.expiresAt > Date.now() } : null;
+  },
   toast,
   Face,
   SectorMark,

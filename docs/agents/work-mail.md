@@ -120,6 +120,16 @@ to `compose:send` and `compose:retry`, which compare it again in the
 write's own transaction ("this mail changed since it was shown"); his own
 mail's send names it too.
 
+**A guest link's chip becomes its address at the send.** A draft a thread
+wrote may carry `[[guest:<id>]]` where a link it made should go
+([work-guests.md](work-guests.md) "A thread's link"). Every send the host
+makes (his own `compose:send`, the hold's `mail.send`, Send later at his
+press) puts each chip's address in the text, the html and the subject first
+(guests/fill.ts `outgoingMessage`, before the outgoing rules); a chip whose
+link no longer opens stops the send in words, and LifeOS refuses any send
+that still holds one. A held mail carrying a chip fits no grant. The composer
+draws the chip as the link (work-kit's `MailKit.guestLink`).
+
 Either way LifeOS records the send as his, from this host's device session
 (`sentFrom` is the session's client; a minted proof session reads "from a
 minted sign-in"). A thread's key never sends: `send_mail` is refused by

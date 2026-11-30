@@ -93,8 +93,8 @@ export const GuestsRequestSchemas = [
   /** One item's links, for its Share sheet. */
   request('work.guests.forItem', z.object({ source: GuestSourceSchema })),
   /**
-   * The owner's own link: shown once in the answer, kept only as a hash. `attempt` (the phone's): a repeat of the key
-   * makes no second link; it answers `GuestCreatedAgain`, the link with no address, since the address is never kept.
+   * The owner's own link, its address in the answer (and again from `work.guests.address`). `attempt` (the phone's): a
+   * repeat of the key makes no second link; it answers `GuestCreatedAgain`, the link with no address.
    */
   request('work.guests.create', z.object({ source: GuestSourceSchema, title: GuestTitleSchema, name: GuestNameSchema, role: z.enum(GUEST_ROLES), expiresAt: z.number().int(), downloads: downloads.optional(), attempt: attempt.optional() })),
   /** → GuestAttemptAnswer: what became of a Create link named by its `attempt` key, read without making anything. */

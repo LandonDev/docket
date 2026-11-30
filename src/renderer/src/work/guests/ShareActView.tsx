@@ -3,6 +3,7 @@ import type { ActViewProps } from "../acts/registry";
 import { Doc, Project, Table } from "../icons";
 import { guestTableOf } from "@shared/work/guestRoles";
 import type { GuestAddress } from "@shared/contract-work-guests";
+import type { OutboxItem } from "@shared/contract-work-outbox";
 import { Button } from "../../components/ui/button";
 import { loadToast } from "../../components/ui/toaster";
 import { copyText } from "../../lib/clipboard";
@@ -36,7 +37,8 @@ export function View({ item, env }: ActViewProps) {
     ["Can", ROLE_WORDS[p.role]],
     ["Ends", dayOf(p.expiresAt)],
   ];
-  const linkId = (item.result?.ref as { linkId?: unknown } | undefined)?.linkId;
+  // The Outbox hands its own rows (OutboxItem), whose result names the link his press made.
+  const linkId = ((item as Partial<OutboxItem>).result?.ref as { linkId?: unknown } | undefined)?.linkId;
   return (
     <dl data-slot="act-payload" className="grid grid-cols-[72px_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-[13px] leading-5">
       {rows.map(([label, value]) => (
