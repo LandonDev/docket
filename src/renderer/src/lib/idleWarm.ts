@@ -36,12 +36,12 @@ export function jobToWarm(): string | null {
 export function warmAtIdle(): void {
   if (done) return;
   done = true;
+  // The press through a dissolve, at once: the first dissolve's presses are heard from its start.
+  void import("./pressThrough").catch(() => {});
   setTimeout(() => {
     preloadWhenIdle(settingsChunk);
     // The place-switch stamp's module, so the first change of kind is timed from its press.
     void import("./placeSwitchStamp").catch(() => {});
-    // And the press through a dissolve, so the first dissolve's presses are heard from its start.
-    void import("./pressThrough").catch(() => {});
     const job = jobToWarm();
     if (job) void import("./placeIntent").then((m) => m.warmPlace(job), () => {});
   }, IDLE_WARM_AFTER_MS);

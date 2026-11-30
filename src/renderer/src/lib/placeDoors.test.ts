@@ -31,6 +31,10 @@ describe("the doors to a place", () => {
     const last = door.lastIndexOf("changePlace(kindOfSession(session), () => {");
     expect(last).toBeGreaterThan(-1);
     expect(door.indexOf("takePane();", last)).toBeGreaterThan(last);
+    // The commit may come a frame later: it checks his choice and an existing tab again before it writes.
+    const commit = door.slice(last);
+    expect(commit.indexOf('if (mine !== null && !stillChosen(mine, null, "")) return;')).toBeLessThan(commit.indexOf("takePane();"));
+    expect(commit.indexOf("if (focusOpenSession(sessionId, o)) return;")).toBeLessThan(commit.indexOf("takePane();"));
   });
 });
 

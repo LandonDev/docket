@@ -1784,6 +1784,10 @@ export default function App() {
         return;
       }
       changePlace(kindOfSession(session), () => {
+        // Checked again inside the commit, which may come a frame later: a newer choice, or a tab another open made
+        // meanwhile, wins.
+        if (mine !== null && !stillChosen(mine, null, "")) return;
+        if (focusOpenSession(sessionId, o)) return;
         takePane();
         if (replaceBlankPaneWithSession(session)) return;
         const tab = newTab(session.id);
