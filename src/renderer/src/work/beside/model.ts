@@ -1,6 +1,8 @@
 import type { CanvasSource } from "@shared/work";
 import type { MentionHit } from "@shared/work/mentions";
 import type { SearchHit } from "@shared/work/search";
+import type { ProjectMeta, WorkspaceMeta } from "../../lib/tcserver/types";
+import { workspaceIdOf } from "../../lib/tcserver/workspaces";
 import { asksNetwork, type Row } from "../search/model";
 
 /**
@@ -110,14 +112,16 @@ export const CHATS_MAX = 30;
 /**
  * Open beside a chat…'s list: the job's live root threads, every thread of a Work workspace being Work's (a subagent has
  * no pane of its own; an archived one is put away), the thread that holds the thing first, then the newest; his words narrow by title.
+ * A thread is the job's where the rail puts it (`workspaceIdOf`): one filed under a project is its project's workspace's.
  */
 export function chatRows(
-  metas: readonly { id: string; environmentId: string; title: string; updatedAt: number; parentId: string | null; archived: boolean; scope?: string; workspaceId: string | null }[],
-  o: { jobIds: readonly string[]; holder: string | null; text: string },
+  metas: readonly { id: string; environmentId: string; title: string; updatedAt: number; parentId: string | null; archived: boolean; cwd: string; scope?: string; projectId?: string | null; workspaceId: string | null }[],
+  o: { jobIds: readonly string[]; projects: readonly ProjectMeta[]; workspaces: readonly WorkspaceMeta[]; holder: string | null; text: string },
 ): ChatRow[] {
   const words = o.text.toLowerCase().split(/\s+/).filter(Boolean);
+  const jobIds = new Set(o.jobIds);
   return metas
-    .filter((m) => !m.parentId && !m.archived && m.workspaceId !== null && o.jobIds.includes(m.workspaceId))
+    .filter((m) => !m.parentId && !m.archived && jobIds.has(workspaceIdOf(m, o.projects, o.workspaces) ?? ""))
     .filter((m) => words.every((w) => (m.title || "New thread").toLowerCase().includes(w)))
     .map((m) => ({ sessionId: m.id, environmentId: m.environmentId, title: m.title || "New thread", updatedAt: m.updatedAt, holds: m.id === o.holder }))
     .sort((a, b) => Number(b.holds) - Number(a.holds) || b.updatedAt - a.updatedAt)

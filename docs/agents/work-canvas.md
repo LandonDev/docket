@@ -623,7 +623,9 @@ Files (model.ts `actsFor` `beside`, a form's and a mail's file too), a row of
 Work search (its menu, `besideOf`) and a Microsoft form's row in the Forms
 view open a picker of the job's live root threads on every host, the one
 whose pane holds the thing first (`work.files.threads`, as Ask's dock finds
-it, its fact "Has it open"), then the newest (`chatRows`); Return opens the
+it, its fact "Has it open"), then the newest (`chatRows`; a thread is the
+job's where the rail puts it, `workspaceIdOf`, so one filed under a project
+of the job is listed); Return opens the
 thing in that thread's pane by the same `work.files.toThread`, and one toast
 says "Opened beside <chat>" with Show. Dropping a Files row on a thread's
 row in the column is not built: those rows take no drops.

@@ -32,11 +32,11 @@ const ITEMS = itemRows(
 function rowsFor(state: BesideState): { rows: Row[]; text: string } {
   if (state === "chats") {
     const metas = [
-      { id: "t1", environmentId: "box", title: "Spring LAN logistics", updatedAt: NOW - 2 * DAY, parentId: null, archived: false, scope: "work", workspaceId: "w1" },
-      { id: "t2", environmentId: "box", title: "Sponsor follow-ups", updatedAt: NOW - 3600_000, parentId: null, archived: false, scope: "work", workspaceId: "w1" },
-      { id: "t3", environmentId: "box", title: "Weekly staff notes", updatedAt: NOW - 6 * DAY, parentId: null, archived: false, scope: "work", workspaceId: "w1" },
+      { id: "t1", environmentId: "box", title: "Spring LAN logistics", updatedAt: NOW - 2 * DAY, parentId: null, archived: false, cwd: "/w", scope: "work", workspaceId: "w1" },
+      { id: "t2", environmentId: "box", title: "Sponsor follow-ups", updatedAt: NOW - 3600_000, parentId: null, archived: false, cwd: "/w", scope: "work", workspaceId: "w1" },
+      { id: "t3", environmentId: "box", title: "Weekly staff notes", updatedAt: NOW - 6 * DAY, parentId: null, archived: false, cwd: "/w", scope: "work", workspaceId: "w1" },
     ];
-    const rows: Row[] = chatRows(metas, { jobIds: ["w1"], holder: "t1", text: "" }).map((chat) => ({
+    const rows: Row[] = chatRows(metas, { jobIds: ["w1"], projects: [], workspaces: [], holder: "t1", text: "" }).map((chat) => ({
       type: "hit",
       id: `hit:thread:${chat.sessionId}`,
       hit: { key: `thread:${chat.sessionId}`, kind: "thread", title: chat.title, ...(chat.holds ? { detail: "Has it open" } : {}), at: chat.updatedAt, workspaceId: null, open: { to: "thread", sessionId: chat.sessionId } },

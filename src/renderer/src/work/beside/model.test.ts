@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { MentionHit } from "@shared/work/mentions";
 import type { SearchHit } from "@shared/work/search";
+import type { ProjectMeta } from "../../lib/tcserver/types";
 import type { Row } from "../search/model";
 import { besideOf, besideRows, chatRows, COMPUTER_ROW, FROM_COMPUTER, itemRows, targetOf, THIS_CHAT } from "./model";
 
@@ -47,15 +48,22 @@ describe("Open beside chat's rows", () => {
 });
 
 describe("Open beside a chat…'s list", () => {
-  const meta = (id: string, over: Partial<{ title: string; updatedAt: number; parentId: string | null; archived: boolean; scope: string; workspaceId: string | null }> = {}) => ({ id, environmentId: "env_box", title: id, updatedAt: 1, parentId: null, archived: false, scope: "work", workspaceId: "w1", ...over });
+  const meta = (id: string, over: Partial<{ title: string; updatedAt: number; parentId: string | null; archived: boolean; scope: string; projectId: string | null; workspaceId: string | null }> = {}) => ({ id, environmentId: "env_box", title: id, updatedAt: 1, parentId: null, archived: false, cwd: "/w", scope: "work", workspaceId: "w1", ...over });
+  const project = (id: string, workspaceId: string): ProjectMeta => ({ environmentId: "env_box", id, workspaceId, name: id, mode: "local", branch: null, cwd: "/w", archived: false, createdAt: 1 });
+  const catalog = { projects: [project("survey", "w1"), project("theirs", "w2")], workspaces: [] };
   const metas = [meta("old", { updatedAt: 1 }), meta("new", { updatedAt: 9 }), meta("held", { updatedAt: 2 }), meta("sub", { parentId: "new", updatedAt: 99 }), meta("gone", { archived: true, updatedAt: 99 }), meta("code", { scope: "code", workspaceId: "code1", updatedAt: 99 }), meta("other", { workspaceId: "w2", updatedAt: 99 }), meta("mac", { workspaceId: "w1-mac", updatedAt: 5 })];
 
   it("lists the job's live root Work threads on every host, the one holding the thing first, then the newest", () => {
-    expect(chatRows(metas, { jobIds: ["w1", "w1-mac"], holder: "held", text: "" }).map((c) => [c.sessionId, c.holds])).toEqual([["held", true], ["new", false], ["mac", false], ["old", false]]);
+    expect(chatRows(metas, { jobIds: ["w1", "w1-mac"], ...catalog, holder: "held", text: "" }).map((c) => [c.sessionId, c.holds])).toEqual([["held", true], ["new", false], ["mac", false], ["old", false]]);
+  });
+
+  it("lists a thread filed under one of the job's projects, newest first, and none of another job's project", () => {
+    const filed = [meta("loose", { updatedAt: 3 }), meta("survey", { workspaceId: null, projectId: "survey", updatedAt: 9 }), meta("theirs", { workspaceId: null, projectId: "theirs", updatedAt: 99 })];
+    expect(chatRows(filed, { jobIds: ["w1"], ...catalog, holder: null, text: "" }).map((c) => c.sessionId)).toEqual(["survey", "loose"]);
   });
 
   it("narrows by his words in the title", () => {
-    expect(chatRows([meta("a", { title: "Budget review" }), meta("b", { title: "Signup form" })], { jobIds: ["w1"], holder: null, text: "bud rev" }).map((c) => c.sessionId)).toEqual(["a"]);
+    expect(chatRows([meta("a", { title: "Budget review" }), meta("b", { title: "Signup form" })], { jobIds: ["w1"], ...catalog, holder: null, text: "bud rev" }).map((c) => c.sessionId)).toEqual(["a"]);
   });
 });
 

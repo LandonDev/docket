@@ -10,7 +10,7 @@ import { workOpenPort } from "../../lib/workSwitch";
 import { loadToast } from "../../components/ui/toaster";
 import type { CanvasSource } from "@shared/work";
 import type { SearchHit } from "@shared/work/search";
-import { useWorkspaces } from "../../lib/tcserver/workspaces";
+import { useWorkspaceCatalog, useWorkspaces } from "../../lib/tcserver/workspaces";
 import { useCanvas } from "../canvas/store";
 import { liveDeps, SearchController } from "../search/controller";
 import { askHost, jobOfWorkspace, jobsOf, searchHosts } from "../search/hosts";
@@ -156,7 +156,7 @@ function Picker({ at, onClose }: { at: BesideAt; onClose: () => void }) {
  */
 function ChatPicker({ thing, onClose }: { thing: BesideThing; onClose: () => void }) {
   const search = useRef<HTMLInputElement>(null);
-  const workspaces = useWorkspaces();
+  const { projects, workspaces } = useWorkspaceCatalog();
   const metas = useSessionMetas();
   const job = jobOfWorkspace(jobsOf(workspaces), thing.workspaceId);
   const host = workspaces.find((w) => w.id === thing.workspaceId)?.environmentId ?? null;
@@ -174,7 +174,7 @@ function ChatPicker({ thing, onClose }: { thing: BesideThing; onClose: () => voi
       live = false;
     };
   }, [host, thing.workspaceId, thing.ref]);
-  const chats = useMemo(() => chatRows(metas, { jobIds: job?.ids ?? [thing.workspaceId], holder, text: query }), [metas, job, thing.workspaceId, holder, query]);
+  const chats = useMemo(() => chatRows(metas, { jobIds: job?.ids ?? [thing.workspaceId], projects, workspaces, holder, text: query }), [metas, job, thing.workspaceId, projects, workspaces, holder, query]);
   const rows = useMemo((): Row[] => chats.map((chat) => ({ type: "hit", id: `hit:thread:${chat.sessionId}`, hit: chatHit(chat), host: chat.environmentId })), [chats]);
   const options = rows.filter(isOption);
   const [pointed, setPointed] = useState<string | null>(null);
