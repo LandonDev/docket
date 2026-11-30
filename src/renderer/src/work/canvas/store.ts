@@ -151,10 +151,15 @@ export async function openItem(
   what: { itemId: string } | { kind: CanvasKind; source: CanvasSource; title: string },
 ): Promise<CanvasItem> {
   const item = await registry.linkOf(environmentId).request<CanvasItem>("work.canvas.open", { sessionId, ...what });
+  showOpened(sessionId, item);
+  return item;
+}
+
+/** An item the host opened in the thread's pane (here, or by another method: `work.files.toThread`), shown now and selected. */
+export function showOpened(sessionId: string, item: CanvasItem): void {
   const view = entryOf(sessionId);
   // The push may not have come yet (or this socket missed it): show the item now.
   putItems(sessionId, view.items.some((i) => i.id === item.id) ? view.items : [...view.items, item], item.id);
-  return item;
 }
 
 /** Closes a tab at once; a host that refuses puts it back. */

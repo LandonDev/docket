@@ -338,6 +338,7 @@ export const KEYBINDING_GROUPS: KeybindingGroup[] = [
     bindings: [
       { name: "Today", keys: [[CMD, SHF, "T"]] },
       { name: "Search Work", keys: [[CMD, SHF, "K"]] },
+      { name: "Open Beside Chat", keys: [[CMD, OPT, "O"]] },
       { name: "This Job or All Jobs", keys: [[CMD, SHF, "K"]], scope: "work-search" },
       { name: "Choose a Job", keys: [[OPT, "↓"]], scope: "work-search" },
       { name: "Open Result", keys: [[RET]], scope: "work-search" },

@@ -17,7 +17,7 @@ import { openItem } from "./store";
  * something this window can show opens it: a canvas item or a LifeOS
  * document in the thread's pane, a held act in the Outbox, a task, mail or
  * event in its workspace's view, a project or a project's card in the Projects
- * view, a person on their page in People, a file in a Files tab. One that
+ * view, a person on their page in People, a file or a form beside the chat. One that
  * names nothing to open (a selection's file) is a label.
  */
 
@@ -26,13 +26,20 @@ const VIEW_OF_TABLE: Record<string, string> = { tasks: "tasks", mailThreads: "ma
 
 /** What a chip's reference opens, or null for one with nothing to open here. */
 export function openerOf(chip: SentChip, at: { environmentId: string; sessionId: string; workspaceId: string | null }): (() => Promise<unknown> | void) | null {
-  // A file opens in a Files tab of the thread's workspace; its reference is the source `canvas_open` takes, as JSON.
-  // A Microsoft form opens the same way, by its own source.
+  // A file opens beside the chat it was sent in, as Open beside chat… opens it (work/beside); its reference is the
+  // source `canvas_open` takes, as JSON. A Microsoft form opens the same way, by its own source. A thread with no
+  // job's pane to take it (a Work Chat) opens it in a Files tab of the workspace, as before.
   if (KIND_OF_NOUN.get(chip.noun) === "file" || KIND_OF_NOUN.get(chip.noun) === "msform") {
     const source = fileSourceOf(chip.ref);
     const workspaceId = at.workspaceId;
     if (!source || !workspaceId) return null;
-    return () => import("../files/openFrom").then((m) => m.openInFiles({ id: workspaceId, environmentId: at.environmentId }, { ref: source, name: chip.label }));
+    return () =>
+      import("../beside/open").then(async (m) => {
+        const beside = m.besideAtOf(at.sessionId);
+        if (beside) return void (await m.openBeside(beside, { ref: source, name: chip.label }, chip.label));
+        const { openInFiles } = await import("../files/openFrom");
+        await openInFiles({ id: workspaceId, environmentId: at.environmentId }, { ref: source, name: chip.label });
+      });
   }
   const [head, table, id, ...more] = chip.ref.split(" ");
   if (!id || more.length > 0) return null;

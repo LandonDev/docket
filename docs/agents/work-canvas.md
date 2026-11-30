@@ -478,8 +478,9 @@ The types are the contract a kind builds to; where they differ from
 ## Opening a file from outside
 
 A file dragged from the desktop (Finder, Explorer, a Linux file manager)
-opens in the viewer of its kind; so does one picked with Open file… in the
-pane's More, or the File menu's Open File…, through the system's open dialog.
+opens in the viewer of its kind; so does one picked with From this computer…,
+the last row of Open beside chat… (below), or the File menu's Open File…,
+through the system's open dialog.
 
 **Where a drop opens** (work/canvas/fileDrop.tsx, `dropPlaceOf`). One
 listener on the document, mounted while Work is on (`FileDrops`, in
@@ -529,6 +530,87 @@ stops before the next chunk, or before the open once the last chunk is in, and
 the host drops the partial file, so nothing is written. A host that dies mid
 upload leaves its hidden `.upload-<id>.part` behind. An agent sees the item as any other
 (`work.canvas.list`, `canvas_open`'s list).
+
+## Open beside chat
+
+He puts a thing of the job beside an existing Work thread himself, when the
+thread made or named it and did not open it, when he closed its tab, or when
+he wants another file there. Code threads are unchanged; the phone has no
+new screen.
+
+**The presses** (all open one picker for the thread, lib/besidePort.ts
+`openBesidePicker`, mounted by App from its own chunk, `besideChunk` →
+work/beside): Open… in the canvas pane's ⋯ (CanvasSeat, where Open file…
+was), Open beside chat… first in the composer's + (chrome/ComposerBar.tsx
+`BesideRow`, drawn only for a composer inside a thread's own seat, which
+CanvasSeat marks `data-beside-seat`: a chat docked beside a file or a mail
+has none), and File → Open Beside Chat… with ⌥⌘O (menu-bar.md; greyed with
+no Work thread in front, gone with Work off). With no item open there is no
+pane; the composer's + and the key reach it.
+
+**The picker** (work/beside/Picker.tsx `BesidePicker`, rules in
+work/beside/model.ts) is Work search's own shell and rows (`PickerDialog`,
+`SearchController`, `Results`), held to the thread's job, no second index:
+
+- **This chat** first: the thread's own items, open and closed, through the
+  `@` list's `item` source (`work.canvas.mentions` with `kinds: ['item']`),
+  the ones its tabs show left out. A closed one opens again as the same item.
+- Then Work search's rows held to what a pane shows (`BESIDE_KINDS`: files
+  of every place Files reaches, LifeOS documents, Microsoft forms), Recent
+  with nothing typed; a group's "All …" only for those kinds; a thing This
+  chat names by title is shown once. Mail, tasks and people are views, not
+  items, and are left out; a mail draft the thread made is one of its items.
+- **From this computer…** last: the system's open dialog
+  (openOutside.tsx `pickAndOpen`), what Open file… was.
+
+Return opens the row as an item of THIS thread's pane (work/beside/open.ts
+`openInThread`): an item by its id (`work.canvas.open {itemId}`), anything
+else by `work.files.toThread {workspaceId, sessionId, ref, name}` on the
+thread's host, which seats it as `work.files.open` seats a Files tab (a form
+by its pillar's `registerRefSeat`, a LifeOS document by LifeOS, a Drive file
+by Google, a library's Office file with its app source, a folder file in its
+kind) but in the thread's pane, never a tab. A file of another computer or of
+the VM comes in as the thread's own copy (`copyIn`, the copy a docked
+thread's first send makes; a snapshot, since only a Files tab's copy saves
+back); a file others can open keeps its hold rules, since its source is the
+same path. Text only a Files tab edits opens as a document, and a file no
+kind of a thread shows is refused in words that name Files ("… has no
+viewer beside a chat. Open it in Files."), its toast's action Open in
+Files. The canvas keeps one item a source (store.ts `open`), so a thing
+the pane held before opens as that item: never a second tab. A copy's
+folder is the thread's for that file, so a second open is the same copy.
+
+**The thread is told nothing.** No turn starts and no message is sent: the
+item is in the pane, and the composer's `@` offers it as it offers the
+pane's other items (a form through Forms' own mention source).
+
+**The other way** (Open beside a chat…, `openChatPicker`): a file's row in
+Files (model.ts `actsFor` `beside`, a form's and a mail's file too), a row of
+Work search (its menu, `besideOf`) and a Microsoft form's row in the Forms
+view open a picker of the job's live root threads on every host, the one
+whose pane holds the thing first (`work.files.threads`, as Ask's dock finds
+it, its fact "Has it open"), then the newest (`chatRows`); Return opens the
+thing in that thread's pane by the same `work.files.toThread`, and one toast
+says "Opened beside <chat>" with Show. Dropping a Files row on a thread's
+row in the column is not built: those rows take no drops.
+
+**What a thread said** opens beside it with one click: a sent `file` or
+Microsoft form chip (SentChips.tsx `openerOf`; a Work Chat keeps the Files
+tab), and a Work tool row whose answer opened an item ("Opened X (<id>)",
+"…as item <id>": surfaces/itemLink.ts `itemOpenedBy`) ends with Show
+(CallPortLink.tsx `ItemLink`), which shows that same item, its tab reopened
+if he closed it. A mail or a person named in a reply (`LifeosChip`) opens in
+its view, as before.
+
+**A form beside a chat** is the same `msform` item the Forms view opens. Its
+Forms page is the live guest (`LiveBody`): it hides at once when its tab is
+not the one shown (the body unmounts), when the thread is switched away (the
+board is parked) and while the chat lies over a narrow item (the board's
+body is `inert`, which `seatShown` reads); it is never drawn clipped or over
+the chat. Closing its tab ends the guest (`closeThroughDoor` → `leaveLive`).
+Between the fold and full width the item keeps at least 320px and Forms draws
+its own narrow layout. The live page needs his Microsoft sign-in in that
+window; Responses read through the box's carrier as before.
 
 ## The composer's chips
 

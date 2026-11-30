@@ -1,4 +1,4 @@
-import { modKey } from "../lib/keys";
+import { keyHint, modKey } from "../lib/keys";
 import { useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
 import { Button } from "../components/ui/button";
 import {
@@ -16,7 +16,7 @@ import { sessionStore } from "../lib/tcserver/store";
 import type { HarnessId, RuntimeMode } from "../lib/session";
 import { AccessPicker } from "./AccessPicker";
 import { HeldTip } from "../components/heldTip";
-import { ArrowUp, AtSign, CornerDownRight, ListPlus, Paperclip, Pause, Plus, Slash } from "./icons";
+import { ArrowUp, AtSign, CornerDownRight, ListPlus, PanelLeft, Paperclip, Pause, Plus, Slash } from "./icons";
 
 /**
  * The quiet row under the composer's box, 4px below it and 24px tall
@@ -70,6 +70,24 @@ export function ComposerBar({
   );
 }
 
+/**
+ * Open beside chat…, first in the `+` menu: drawn only for a composer inside a thread's own seat (CanvasSeat marks it
+ * `data-beside-seat`), so a chat docked beside a file or a mail, whose pane is that file's, has no row that opens
+ * nowhere to be seen. Read as the menu opens: the content mounts then.
+ */
+function BesideRow({ fieldOf, onOpen }: { fieldOf: () => HTMLElement | null; onOpen: () => void }) {
+  if (!fieldOf()?.closest("[data-beside-seat]")) return null;
+  return (
+    <DropdownMenuItem onClick={onOpen}>
+      <PanelLeft />
+      Open beside chat…
+      <DropdownMenuShortcut aria-hidden>
+        <Kbd size="sm">{keyHint("alt+mod+O")}</Kbd>
+      </DropdownMenuShortcut>
+    </DropdownMenuItem>
+  );
+}
+
 /** The box's `+` (28px, at the field's bottom-left): attach, mention and the
  *  skills list, the three ways to add to a message. */
 export function AddMenu({
@@ -78,6 +96,7 @@ export function AddMenu({
   onInsert,
   fieldOf,
   work = false,
+  onOpenBeside,
 }: {
   attachable: boolean;
   onAttach: () => void;
@@ -85,6 +104,8 @@ export function AddMenu({
   fieldOf: () => HTMLElement | null;
   /** A Work thread's `@` finds Work's things first: the row names them. */
   work?: boolean;
+  /** An existing Work thread's Open beside chat… (lib/besidePort.ts): a row only where its pane is beside this composer. */
+  onOpenBeside?: () => void;
 }) {
   return (
     <DropdownMenu>
@@ -102,6 +123,7 @@ export function AddMenu({
       </Tooltip>
       {/* Each row one 28px line: the popup takes its longest row's width, never wraps a label to two lines. */}
       <DropdownMenuContent side="top" align="start" finalFocus={() => fieldOf()} data-add-menu className="whitespace-nowrap" aria-label="Add">
+        {onOpenBeside ? <BesideRow fieldOf={fieldOf} onOpen={onOpenBeside} /> : null}
         {/* A harness that takes no files has no row for them: never a dead one. */}
         {attachable ? (
           <DropdownMenuItem onClick={onAttach}>

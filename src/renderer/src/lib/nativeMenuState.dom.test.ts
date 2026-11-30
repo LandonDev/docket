@@ -79,7 +79,7 @@ describe("menuStateOf", () => {
   });
 
   it("hides Work's own rows (Go → Search Work…, Today, Away for Work Threads) while no host has Work on, and names none hidden while one has", () => {
-    expect(menuStateOf(facts({ workOn: false })).hidden).toEqual(["save_word", "share", "search_work", "open_today", "away_work"]);
+    expect(menuStateOf(facts({ workOn: false })).hidden).toEqual(["open_beside", "save_word", "share", "search_work", "open_today", "away_work"]);
     expect(menuStateOf(facts({ workOn: true })).hidden).toBeUndefined();
   });
 
@@ -91,6 +91,13 @@ describe("menuStateOf", () => {
   it("greys Open File… with no Work thread, draft or view in front", () => {
     expect(menuStateOf(facts({ workFile: false })).disabled).toEqual(["open_file"]);
     expect(menuStateOf(facts({ workOn: false })).disabled).toEqual(["open_digest"]);
+  });
+
+  it("greys Open Beside Chat… with no Work thread in front, and hides it while no host has Work on", () => {
+    expect(menuStateOf(facts({ workThread: false })).disabled).toContain("open_beside");
+    expect(menuStateOf(facts({ workThread: true })).disabled).not.toContain("open_beside");
+    expect(menuStateOf(facts({ workOn: false, workThread: false })).disabled).not.toContain("open_beside");
+    expect(menuStateOf(facts({ workOn: false })).hidden).toContain("open_beside");
   });
 
   it("greys Digest while no host has Work on", () => {

@@ -4532,7 +4532,34 @@ his hands and leaves no trace on what he was searching from.
   its thread or a Files tab. ⌘↩ starts a thread about it where the kind can
   be a chip. Right-click gives the same two with their keys ("Open",
   "New thread about this"), moves the highlight to the row it opened on,
-  and takes ⌘↩ while it is open.
+  and takes ⌘↩ while it is open. A file, a LifeOS document or a form adds
+  "Open beside a chat…" there.
+
+#### Open beside chat
+
+Work search's shell and rows, held to one Work thread's job, for what its
+pane can show (`work/beside/Picker.tsx`; docs/agents/work-canvas.md "Open
+beside chat"). No scope button: the thread is of one job. Opened by Open…
+in the pane's ⋯, "Open beside chat…" first in the composer's + (with ⌥⌘O,
+only in a thread's own seat) and File → Open Beside Chat…; nothing animates.
+
+- **Nothing typed**: "This chat", the thread's closed items under the
+  group label (a tab already shows the open ones), then Recent held to
+  files, documents and forms.
+- **His words**: Files, then Microsoft forms (the composer chip's checklist
+  glyph), each with its "All …" row; mail, tasks and people are not listed.
+  Nothing left to open is one muted row, "Nothing to open for “q”".
+- **From this computer…** is the list's last row, quiet as "Search all
+  jobs" is, always there: the system's open dialog.
+- Return opens the row beside the chat and the picker closes; nothing is
+  said, since the item shows. A file no pane kind shows is one toast,
+  "<name> has no viewer beside a chat", with Open in Files.
+
+The other way, **Open beside a chat…** (a file's row in Files, a Work
+search row, a form's row in the Forms view) is the same shell listing the
+job's chats, a 16px chat glyph and the title, the chat that has the file
+open first with the fact "Has it open"; Return opens the file there and one
+toast, "Opened beside <chat>", carries Show.
 
 **The slide editor** (`src/renderer/src/work/slides/SlidesCanvas.tsx`,
 `geometry.ts`, `Strip.tsx`, `Sorter.tsx`, `edit/`). A picked shape is outlined along its own edges, turned with

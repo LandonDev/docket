@@ -84,3 +84,32 @@ describe('a Microsoft form in a tab', () => {
     void NOT_THIS_JOB
   })
 })
+
+describe('a Microsoft form beside a chat (work.files.toThread)', () => {
+  const ref = { at: 'msform', host: 'env_test', workspaceId: WS, formId: FORM_A, tenant: 'purdue0' }
+  const keep = () => {
+    const library = librariesHere(rig.ctx)[0]!
+    return new MsformsStore(rig.db).create({ workspaceId: WS, formId: FORM_A, tenant: 'purdue0', sector: 'purdue', title: 'Spring sign-up', folder: { libraryId: library.id, path: 'General', siteUrl: 'https://purdue0.sharepoint.com/sites/Esports' }, madeBy: 'owner' })
+  }
+
+  it("opens in the thread's own pane as the same msform item the Forms view opens, once, and makes no tab", async () => {
+    void msforms
+    keep()
+    const { item } = await call<{ item: { id: string; sessionId: string; kind: string; title: string; source: unknown } }>(files, 'work.files.toThread', { sessionId: 't1', ref })
+    expect(item).toMatchObject({ sessionId: 't1', kind: 'msform', title: 'Spring sign-up', source: { at: 'msform', formId: FORM_A, workspaceId: WS, tenant: 'purdue0' } })
+    // Closed and asked again: the same item, open again.
+    rig.canvas.close(item.id)
+    const again = await call<{ item: { id: string; state: string } }>(files, 'work.files.toThread', { sessionId: 't1', ref })
+    expect(again.item).toMatchObject({ id: item.id, state: 'open' })
+    expect(rig.canvas.list('t1').map((i) => i.id)).toEqual([item.id])
+    expect((await call<FilesTabs>(files, 'work.files.tabs', {})).tabs.filter((t) => t.kind === 'file')).toEqual([])
+  })
+
+  it("refuses a form of no record, and a thread of another job", async () => {
+    void msforms
+    await expect(call(files, 'work.files.toThread', { sessionId: 't1', ref })).rejects.toThrow()
+    keep()
+    await expect(call(files, 'work.files.toThread', { sessionId: 't2', ref })).rejects.toThrow()
+    expect(rig.canvas.list('t1')).toEqual([])
+  })
+})

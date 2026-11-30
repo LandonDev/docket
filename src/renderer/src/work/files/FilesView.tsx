@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from "react";
+import { openChatPicker } from "../../lib/besidePort";
 import type { FilePage, FileTab, SavedFileSearch } from "@shared/contract-work-files";
 import { canvasSourcePath, filesPaneOf, type CanvasItem, type CanvasSource } from "@shared/work";
 import { canDo, chipsOf, DEFAULT_SORT, kindOfEntry, PLACE, refKey, type FileEntry, type FilePlace, type FolderRef } from "@shared/work/files";
@@ -985,6 +986,8 @@ function FolderPage({
           star: (entries, on) => void star(of, entries, on).then(() => listing.retry()),
           openTab: (entry) => entry.folder && verbs.newTab({ at: entry.folder, name: entry.name }),
           ...(verbs.openSide && copy.link === workspace.environmentId && !copy.place.vm ? { openSide: (entry: FileEntry) => verbs.openSide!(entry, copy) } : {}),
+          // Into one of the job's chats: the thread's host seats it as Files does, a copy where the file is another computer's.
+          ...(copy.place.kind !== "trash" ? { beside: (entry: FileEntry) => (entry.ref ? openChatPicker({ workspaceId: workspace.id, ref: entry.ref, name: entry.name }) : undefined) } : {}),
           // A mail's file is kept in the workspace's own folder; a project link is LifeOS's, kept on the workspace's host.
           ...(copy.place.kind === "mail" && reach.sidebar.folder ? { keep: (entries: readonly FileEntry[]) => void keepMail(of, copy, entries, { at: reach.sidebar.folder!.place.root, name: workspace.name }).then(() => listing.retry()) } : {}),
           ...(reach.sidebar.projects.length && copy.link === workspace.environmentId

@@ -7,7 +7,8 @@ import type { Block } from "../../lib/session";
 import { SelectSessionContext } from "../AgentMarkdown";
 import { useOpenAgentDetail } from "../agentDetailContext";
 import { SpawnedAgentMarks } from "../AgentSpawnRow";
-import { CallPortLink } from "../CallPortLink";
+import { CallPortLink, ItemLink } from "../CallPortLink";
+import { itemOpenedBy } from "../itemLink";
 import { FileRefMenu } from "../FileRefMenu";
 import { ReconnectChip, SubagentSteps } from "../ToolChips";
 import { ToolDetails } from "../ToolDetails";
@@ -169,12 +170,15 @@ function Extras({ block }: { block: Block }) {
   const reauth = block.tool?.reauth;
   // "Spawned 3 agents" has no one child to mark; a call that asked for one does.
   const child = !Array.isArray(inputOf(block).agents) && block.tool?.spawned?.length === 1 ? block.tool.spawned[0] : null;
-  if (!steps && !block.tool?.callId && !reauth) return null;
+  // A Work call that opened an item: Show brings it back beside the chat, once the call has answered.
+  const item = block.tool?.status === "completed" ? itemOpenedBy(block.tool.detail) : null;
+  if (!steps && !block.tool?.callId && !reauth && !item) return null;
   return (
     <>
       <SubagentSteps count={steps} />
       {child ? <SpawnedAgentMarks id={child} /> : null}
       <CallPortLink callId={block.tool?.callId} />
+      <ItemLink itemId={item} />
       {reauth ? <ReconnectChip reauth={reauth} /> : null}
     </>
   );

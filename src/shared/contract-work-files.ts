@@ -231,6 +231,14 @@ export const FilesRequestSchemas = [
       key: z.string().min(1).max(2000).optional()
     })
   ),
+  /**
+   * → { item }: a file put beside an existing Work thread of the workspace by his press (Open beside chat…, Open beside
+   * a chat… in Files, a chip in the transcript), seated as `work.files.open` seats it but as an item of the thread's
+   * own pane, not a tab. A file on another host of his, or in the Windows VM, comes in as the thread's own copy, as a
+   * docked thread's first send makes it (`work.office.filesCopy`). The pane keeps one item a source: a file it held
+   * before opens again as that item. Nothing is said to the thread.
+   */
+  request('work.files.toThread', z.object({ workspaceId: Workspace, sessionId: z.string().min(1).max(100), ref: CanvasSourceSchema, name: Name.optional() })),
   /** → FilesTabs: a new page tab, after `after` (last when absent). `first`: only while the workspace has no tab at all, so two windows that open an empty place at once make one tab between them. */
   request('work.files.tabOpen', z.object({ workspaceId: Workspace, page: FilePageSchema, after: z.string().max(100).optional(), first: z.boolean().optional() })),
   /**
@@ -606,6 +614,7 @@ export const FILES_CAPS = {
   'work.files.archive': 'read',
   'work.files.tabs': 'read',
   'work.files.open': 'operate',
+  'work.files.toThread': 'operate',
   'work.files.tabOpen': 'operate',
   'work.files.tabClose': 'operate',
   // His own edit of the file the copy is of: `approve` too, since others can open it (files/copies.ts).

@@ -6,7 +6,8 @@ import { SelectSessionContext } from "../AgentMarkdown";
 import { AgentSpawnRow } from "../AgentSpawnRow";
 import { ActionRow } from "./ActionRow";
 import { ActivityRow } from "./ActivityRow";
-import { diffChunk } from "../chunks";
+import { besideChunk, diffChunk } from "../chunks";
+import { TranscriptSessionContext } from "../transcriptSession";
 
 // FileRefMenu asks the native bridge which editor opens a file; jsdom has none.
 vi.mock("../../lib/editorConfig", () => ({ useEditorConfig: () => null }));
@@ -37,6 +38,31 @@ afterEach(cleanup);
 const verbBox = (word: HTMLElement) => word.closest("[data-slot=morph-text]") as HTMLElement;
 
 describe("ActionRow", () => {
+  it("ends a Work call that opened an item with Show, which shows that item beside the chat again", async () => {
+    const ID = "3f2b8c1e-9a4d-4e2f-b7c6-1d2e3f4a5b6c";
+    const opened: unknown[] = [];
+    const loaded = { besideAtOf: (id: string) => ({ environmentId: "box", sessionId: id, workspaceId: "w1" }), openBeside: async (at: unknown, target: unknown) => void opened.push({ at, target }) };
+    const load = vi.spyOn(besideChunk, "load").mockResolvedValue(loaded as never);
+    try {
+      const block = call("mcp__app__doc_create", { title: "Run of show" }, { detail: `Made Run of show.tcdoc and opened it in the canvas as item ${ID}. Change it with doc_write.` });
+      const { container } = render(
+        <TranscriptSessionContext.Provider value="t1">
+          <ActionRow block={block} cwd="/repo" />
+        </TranscriptSessionContext.Provider>,
+      );
+      const show = container.querySelector<HTMLElement>(`[data-item-link="${ID}"]`)!;
+      expect(show.textContent).toBe("Show");
+      await act(async () => fireEvent.click(show));
+      expect(opened).toEqual([{ at: { environmentId: "box", sessionId: "t1", workspaceId: "w1" }, target: { itemId: ID } }]);
+      // A call still out, or one that opened nothing, has none.
+      cleanup();
+      const out = render(<TranscriptSessionContext.Provider value="t1"><ActionRow block={call("mcp__app__canvas_open", {}, { status: "in_progress", detail: `Opened X (${ID}).` })} cwd="/repo" /></TranscriptSessionContext.Provider>);
+      expect(out.container.querySelector("[data-item-link]")).toBeNull();
+    } finally {
+      load.mockRestore();
+    }
+  });
+
   it("a read says Read and the basename, has an unturned caret, and opens the file at its line", () => {
     const onOpenFile = vi.fn();
     const { container, getByRole } = render(

@@ -111,6 +111,8 @@ export const MENU_TREE: MenuSection[] = [
       sep,
       cmd('open_project', 'Open Project…', 'CmdOrCtrl+O'),
       cmd('open_file', 'Open File…', undefined, { desktopOnly: true }),
+      // A Work thread's pane takes a thing of its job (work/beside): the page owns the key, the row shows it.
+      cmd('open_beside', 'Open Beside Chat…', 'Alt+CmdOrCtrl+O', { pageKey: true, workOnly: true }),
       sep,
       // ⌘S saves what holds the focus (lib/saveKey.ts): a code editor's buffer, or a Work file's edits.
       cmd('save_all', 'Save', 'CmdOrCtrl+S'),

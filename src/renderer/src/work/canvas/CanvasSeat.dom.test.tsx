@@ -5,6 +5,7 @@
  * bar and Ask, all through `CanvasShell`, with a host that answers from a
  * list and a kind the test drives.
  */
+import { onBesidePicker } from "../../lib/besidePort";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CanvasItem } from "@shared/work";
@@ -522,13 +523,27 @@ describe("the frame a kind drives through its shell", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "More" }));
     const rows = (await screen.findAllByRole("menuitem")).map((row) => row.textContent);
-    expect(rows).toEqual(["Export transcript", "Download recording", "Accept all", "Reject all", "Open file…", "Open from Google…", "Close", "Close others"]);
+    expect(rows).toEqual(["Export transcript", "Download recording", "Accept all", "Reject all", "Open…", "Open from Google…", "Close", "Close others"]);
     fireEvent.click(screen.getByRole("menuitem", { name: "Export transcript" }));
     await waitFor(() => expect(exported).toHaveBeenCalledTimes(1));
     act(() => shell.more!(null));
     fireEvent.click(screen.getByRole("button", { name: "More" }));
     await waitFor(() => expect(screen.queryByRole("menuitem", { name: "Export transcript" })).toBeNull());
     expect(screen.getByRole("menuitem", { name: "Close" })).toBeTruthy();
+  });
+
+  it("opens Open beside chat… for this thread from More, and marks its seat for the composer's own row", async () => {
+    const { container } = await driven();
+    const asked: string[] = [];
+    const off = onBesidePicker((ask) => void ("sessionId" in ask && asked.push(ask.sessionId)));
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "More" }));
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Open…" }));
+      await waitFor(() => expect(asked).toHaveLength(1));
+      expect(container.querySelector("[data-beside-seat]")?.getAttribute("data-beside-seat")).toBe(asked[0]);
+    } finally {
+      off();
+    }
   });
 
   it("lists a pillar's verb for the item after its own rows and before Close, and runs it with the item's host", async () => {
@@ -864,7 +879,7 @@ describe("the frame a kind drives through its shell", () => {
       expect(adapter.accept).not.toHaveBeenCalled();
       expect(adapter.reject).not.toHaveBeenCalled();
       // What asks the thread's computer rests too: opening a file, and a close, which sends what the item holds first (council R2-A10).
-      for (const name of ["Open file…", "Open from Google…", "Close"]) expect(screen.getByRole("menuitem", { name }).getAttribute("aria-disabled") ?? screen.getByRole("menuitem", { name }).getAttribute("data-disabled")).not.toBeNull();
+      for (const name of ["Open…", "Open from Google…", "Close"]) expect(screen.getByRole("menuitem", { name }).getAttribute("aria-disabled") ?? screen.getByRole("menuitem", { name }).getAttribute("data-disabled")).not.toBeNull();
       fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
     } finally {
       status.mockRestore();

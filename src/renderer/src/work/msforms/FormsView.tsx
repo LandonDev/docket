@@ -17,6 +17,7 @@ import { shell } from "../../stores/shell";
 import { EmptyState } from "../../surfaces/SurfaceSkeleton";
 import { sayError } from "../canvas/frame";
 import { openInFiles } from "../files/openFrom";
+import { openChatPicker } from "../../lib/besidePort";
 import { selectTab, tabsNow } from "../files/store";
 import { openWorkView, workOpenPort } from "../../lib/workSwitch";
 import type { WorkViewProps } from "../views/registry";
@@ -213,7 +214,17 @@ function Forms({ env, workspace, load, retry, readAgain }: Pick<WorkViewProps, "
           </div>
         </TruncateTip>
       ) : null}
-      <RowsContextMenu label="Form actions" lazyMount rowsFor={(id) => (id && load.ms.some((f) => f.formId === id) ? [{ kind: "item", id: "forget", label: "Remove from List" }] : null)} onPick={(pick, id) => void (pick === "forget" && id && forget(id))}>
+      <RowsContextMenu
+        label="Form actions"
+        lazyMount
+        rowsFor={(id) => (id && load.ms.some((f) => f.formId === id) ? [{ kind: "item", id: "beside", label: "Open beside a chat…" }, { kind: "sep" }, { kind: "item", id: "forget", label: "Remove from List" }] : null)}
+        onPick={(pick, id) => {
+          if (pick === "forget" && id) return void forget(id);
+          const form = pick === "beside" && id ? load.ms.find((f) => f.formId === id) : undefined;
+          // Into one of the job's chats as the form's own item (work/beside), the one this list opens in Files.
+          if (form) openChatPicker({ workspaceId: workspace.id, ref: { at: "msform", host: env, workspaceId: workspace.id, formId: form.formId, tenant: form.tenant }, name: form.title });
+        }}
+      >
         <FormRows rows={load.rows} opening={opening} onPress={open} />
       </RowsContextMenu>
     </div>

@@ -716,6 +716,8 @@ export interface PageActs {
   project?(entry: FileEntry, project: { id: string; name: string }, on: boolean): void;
   /** Open to the Side: the file goes at the side of the file tab he was last in; absent where there is none to take it */
   openSide?(entry: FileEntry): void;
+  /** Open beside a chat…: the file into one of the job's chats (work/beside); absent where a thread's pane cannot take it */
+  beside?(entry: FileEntry): void;
   /** Open in its app: absent where the place's computer cannot open it for this window (`appOpens`) */
   openApp?(entry: FileEntry): void;
   /** Download: the files' bytes to this computer, one after another, by the route a tab's own file takes; absent where this window cannot be given them (`placeDownloads`) */
@@ -814,7 +816,7 @@ function NewMenu({ acts, name, onMade }: { acts: PageActs; name: string; onMade(
 
 /** The bar's own words for a verb, where they are shorter than the menu's: "Move", not "Move to…". */
 /** The verbs a row's LifeOS session runs: none is offered for a row that session shuts. */
-const SESSION_ACTS: ReadonlySet<EntryAct> = new Set<EntryAct>(["open", "open-form", "open-side", "open-app", "share"]);
+const SESSION_ACTS: ReadonlySet<EntryAct> = new Set<EntryAct>(["open", "open-form", "open-side", "beside", "open-app", "share"]);
 const BULK_WORDS: Partial<Record<EntryAct, string>> = { move: "Move", copy: "Copy" };
 /** Share in Teams for one row of a place others open: live once the host names its page, else greyed with where to share it. */
 const shareInOf = (acts: PageActs, on: readonly FileEntry[]): { shareIn?: { home: string; refused?: string } } =>
@@ -1122,7 +1124,7 @@ export function PageView({
   const plain = (on: readonly FileEntry[]): ActRow[] => (on.length === 1 ? [{ act: "open", label: "Open" }, ...(onReveal && on[0]!.where ? ([{ act: "reveal", label: "Show in Its Folder" }] satisfies ActRow[]) : [])] : []);
   // A row shut by its LifeOS session offers no verb that session runs: it can still be starred, or shown in its folder.
   const unshut = (list: ActRow[], on: readonly FileEntry[]): ActRow[] => (on.some((e) => sessionHeld?.has(e.key)) ? list.filter((row) => !SESSION_ACTS.has(row.act)) : list);
-  const verbs = unshut(acts ? actsFor(chosen, acts.place, { tabs: acts.tabs, side: !!acts.openSide, reveal: !!onReveal, projects: !!acts.projects?.length, restore: !!acts.restore, purge: !!acts.purge, app: !!acts.openApp, share: !!acts.share, look: !inTrash, download: !!acts.download, ...shareInOf(acts, chosen), ...(acts.far ? { far: acts.far } : {}) }) : plain(chosen), chosen);
+  const verbs = unshut(acts ? actsFor(chosen, acts.place, { tabs: acts.tabs, side: !!acts.openSide, beside: !!acts.beside, reveal: !!onReveal, projects: !!acts.projects?.length, restore: !!acts.restore, purge: !!acts.purge, app: !!acts.openApp, share: !!acts.share, look: !inTrash, download: !!acts.download, ...shareInOf(acts, chosen), ...(acts.far ? { far: acts.far } : {}) }) : plain(chosen), chosen);
   const run = (act: EntryAct, on: readonly FileEntry[] = chosen): void => {
     const one = on[0];
     if (!one) return;
@@ -1137,6 +1139,7 @@ export function PageView({
     if (!acts) return;
     if (act === "open-tab") return acts.openTab(one);
     if (act === "open-side") return acts.openSide?.(one);
+    if (act === "beside") return acts.beside?.(one);
     if (act === "keep") return acts.keep?.(on);
     if (act === "project-out") return one.project ? acts.project?.(one, one.project, false) : undefined;
     if (act === "open-app") return acts.openApp?.(one);
@@ -1154,7 +1157,7 @@ export function PageView({
   };
   const menuFor = (id: string | null): MenuRow[] | null => {
     const on = id !== null && !picked.keys.has(id) ? entries.filter((e) => e.key === id) : chosen;
-    const list = unshut(acts ? actsFor(on, acts.place, { tabs: acts.tabs, side: !!acts.openSide, reveal: !!onReveal, projects: !!acts.projects?.length, restore: !!acts.restore, purge: !!acts.purge, app: !!acts.openApp, share: !!acts.share, look: !inTrash, download: !!acts.download, ...shareInOf(acts, on), ...(acts.far ? { far: acts.far } : {}) }) : plain(on), on);
+    const list = unshut(acts ? actsFor(on, acts.place, { tabs: acts.tabs, side: !!acts.openSide, beside: !!acts.beside, reveal: !!onReveal, projects: !!acts.projects?.length, restore: !!acts.restore, purge: !!acts.purge, app: !!acts.openApp, share: !!acts.share, look: !inTrash, download: !!acts.download, ...shareInOf(acts, on), ...(acts.far ? { far: acts.far } : {}) }) : plain(on), on);
     if (!list.length) return null;
     // Add to a Project lists the sector's projects, less the one the file is in, before Delete.
     const one = on.length === 1 && !on[0]!.folder ? on[0]! : null;

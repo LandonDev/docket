@@ -16,7 +16,8 @@ export interface SentChip {
   ref: string;
 }
 
-const HEAD = /^About this ([a-z][a-z ]{0,30}): (.+) \(([^()\n]+)\)$/;
+/** A noun may start with a capital (a proper name: "Microsoft form"). */
+const HEAD = /^About this ([A-Za-z][a-z ]{0,30}): (.+) \(([^()\n]+)\)$/;
 /** What a chip's reference looks like (`refWords`): a LifeOS row, a canvas item, a pillar's row, a path, a source as JSON. Words in brackets that are none of these are his. */
 const REF = /^(?:LifeOS [A-Za-z]+ \S+|canvas item \S+|Work [a-z]+ \S+|\/\S.*|\{.*\})$/;
 

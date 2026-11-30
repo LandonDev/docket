@@ -47,6 +47,7 @@ vi.mock("./useFormMaking", () => ({
   useLibraryPlaces: () => [],
 }));
 const { Head, View } = await import("./FormsView");
+const { onBesidePicker } = await import("../../lib/besidePort");
 
 const FORM = "Ob0wQVN8nEGx5YdY1tY_IQaWFXVrVqJAiq2zrvrFVrNURDVET1gyWlpLNkJXOUsyWEJXNFlKMzMxVC4u";
 const props = { env: "local", workspace: { id: "w1", environmentId: "local", name: "Esports" }, sector: "purdue", lifeos: {}, startThread: () => undefined } as never;
@@ -90,6 +91,22 @@ describe("the Forms view", () => {
     await waitFor(() => expect(host.forgot).toEqual([{ workspaceId: "w1", formId: FORM }]));
     expect(await screen.findByText("No forms yet")).toBeTruthy();
     expect(host.opened).toEqual([]);
+  });
+
+  it("sends a Microsoft form to one of the job's chats on Open beside a chat…, as the form's own source", async () => {
+    host.ours = [];
+    host.ms = [{ formId: FORM, tenant: "purdue0", title: "Spring intramurals", state: "collecting", count: 4, lastAnswerAt: null, updatedAt: 20 }];
+    const asked: unknown[] = [];
+    const off = onBesidePicker((ask) => asked.push(ask));
+    try {
+      render(<View {...props} />);
+      fireEvent.contextMenu(await screen.findByRole("button", { name: /Spring intramurals/ }));
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Open beside a chat…" }));
+      expect(asked).toEqual([{ thing: { workspaceId: "w1", ref: { at: "msform", host: "local", workspaceId: "w1", formId: FORM, tenant: "purdue0" }, name: "Spring intramurals" } }]);
+      expect(host.opened).toEqual([]);
+    } finally {
+      off();
+    }
   });
 
   it("keeps the forms that came back and names the missing source", async () => {

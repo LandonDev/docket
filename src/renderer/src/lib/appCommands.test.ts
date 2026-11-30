@@ -84,6 +84,19 @@ describe("command map: chords", () => {
     }
   });
 
+  it("⌥⌘O opens Open Beside Chat… while some host has Work on, by the key's code, and is no one's key while none has", () => {
+    // Option on macOS makes the key "ø": the code says which key it is.
+    const press = { ...key("o", { meta: true, alt: true }), key: "ø" } as KeyboardEvent;
+    expect(resolve(press, ctx)).toBeNull();
+    setWorkOn("box", true);
+    try {
+      expect(resolve(press, ctx)).toEqual({ id: "open_beside" });
+      expect(resolve(key("o", { meta: true }), ctx)).toEqual({ id: "open_project" });
+    } finally {
+      workSwitch.reset();
+    }
+  });
+
   it("⌘T no longer opens a tab and plain letters do nothing", () => {
     expect(resolve(key("t", { meta: true }), ctx)?.id).not.toBe("new_tab");
     expect(resolve(key("p"), ctx)).toBeNull();

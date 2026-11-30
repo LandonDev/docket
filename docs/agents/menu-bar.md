@@ -41,7 +41,11 @@ run, Ctrl where the Mac has ⌘: [windows-build.md](windows-build.md)), so a lon
 Windows window it lists every row but Quit and the roles (`inAppMenus(tree, 'desktop')`): the desktop-only
 rows a browser drops (Open File…, New Window, the terminal's) and Help with What's New and main's own rows,
 Show Logs, Force Reload and the profile, which it sends to main (`menu:run`, `runsInMain`; main runs those
-three ids and nothing else it is asked). Open File… is greyed while no Work file page is on screen. It is a `menubar` named "Menu
+three ids and nothing else it is asked). Open File… is greyed while no Work file page is on screen. File → Open Beside Chat… (⌥⌘O, a `pageKey` and
+`workOnly` row: the renderer's resolver takes the key by its code, since
+Option changes the key on a Mac) opens the picker over the job's things for
+the Work thread in front (`rightPanel.focused()`), greyed with none and gone
+with Work off ([work-canvas.md](work-canvas.md) "Open beside chat"). It is a `menubar` named "Menu
 bar": a lone Alt focuses its first title, Left, Right, Home and End move
 between the titles (one tab stop; while a menu is open Left and Right open
 its neighbour), and Escape with no menu open, or Alt again, closes it and

@@ -37,4 +37,9 @@ describe("a sent message's chips", () => {
     expect(got.chips[0]).toMatchObject({ noun: "file", label: "Plan (v2).docx" });
     expect(JSON.parse(got.chips[0].ref)).toEqual({ at: "file", host: "box", path: "/w/Plan (v2).docx" });
   });
+
+  it("reads a Microsoft form's chip, whose noun is a proper name", () => {
+    const line = 'About this Microsoft form: Signup ({"at":"msform","host":"env_box","workspaceId":"w1","formId":"ffffffffffffffffffffffff","tenant":"dummy"})';
+    expect(sentChipsOf(`${line}\n\nWho signed up?`)).toEqual({ chips: [{ noun: "Microsoft form", label: "Signup", ref: line.slice(line.indexOf("(") + 1, -1) }], text: "Who signed up?" });
+  });
 });

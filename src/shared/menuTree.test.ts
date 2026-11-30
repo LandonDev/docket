@@ -87,6 +87,7 @@ describe('menu tree', () => {
       '—',
       ['Open Project…', 'Cmd+O'],
       ['Open File…'],
+      ['Open Beside Chat…', 'Alt+Cmd+O'],
       '—',
       ['Save', 'Cmd+S'],
       ['Save As…', 'Shift+Cmd+S'],

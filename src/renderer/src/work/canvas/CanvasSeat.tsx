@@ -1,12 +1,13 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import type { CanvasKind, ContextChip } from "@shared/work";
-import { Check, File, FolderOpen, X } from "../../chrome/icons";
+import { Check, FolderOpen, PanelLeft, X } from "../../chrome/icons";
 import { Button } from "../../components/ui/button";
 import { Progress } from "../../components/ui/progress";
 import { Spinner } from "../../components/ui/spinner";
 import type { MenuRow } from "../../chrome/menuRows";
 import { addContextChip } from "./chips";
 import { canvasClosePort } from "../../lib/canvasClosePort";
+import { openBesidePicker } from "../../lib/besidePort";
 import { closeThroughDoor } from "./closeDoor";
 import type { Session } from "../../lib/session";
 import { SplitShell, useSplit, type ChatToggleWords } from "../../surfaces/threads/SplitShell";
@@ -95,6 +96,13 @@ export function CanvasSeat({
   const closeShown = useRef(() => {});
   closeShown.current = () => (shown ? close(shown.id) : undefined);
   useEffect(() => canvasClosePort.set(sessionId, () => closeShown.current()), [sessionId]);
+  // The thread's own seat: its composer's + offers Open beside chat… (chrome/ComposerBar.tsx `BesideRow`). A pane with no thread is none.
+  useEffect(() => {
+    const root = split.rootRef.current;
+    if (!root || onAsk) return;
+    root.setAttribute("data-beside-seat", sessionId);
+    return () => root.removeAttribute("data-beside-seat");
+  }, [sessionId, onAsk, split.rootRef]);
   const ask = (selection: CanvasSelection): void => {
     shell.selection(null);
     putChip(selection.chip);
@@ -121,7 +129,8 @@ export function CanvasSeat({
     ...(onAsk
       ? []
       : ([
-          { kind: "item", id: "open-file", label: "Open file…", icon: File, disabled: down },
+          // The one picker over the job's things, the desktop's pick its last row (work/beside).
+          { kind: "item", id: "open-beside", label: "Open…", icon: PanelLeft, disabled: down },
           { kind: "item", id: "google-open", label: "Open from Google…", icon: FolderOpen, disabled: down },
           { kind: "sep" },
         ] satisfies MenuRow[])),
@@ -132,7 +141,7 @@ export function CanvasSeat({
   ];
   const pick = (id: string): void => {
     if (!shown) return;
-    if (down && (id === "open-file" || id === "google-open" || id === "close" || id === "close-others")) return;
+    if (down && (id === "open-beside" || id === "google-open" || id === "close" || id === "close-others")) return;
     const entry = id.startsWith(KIND_ROW) ? own.find((e) => KIND_ROW + e.id === id) : undefined;
     if (entry) {
       Promise.resolve()
@@ -148,7 +157,7 @@ export function CanvasSeat({
       return;
     }
     if (id === "google-open") setPicking(true);
-    if (id === "open-file") void import("./openOutside").then(({ pickAndOpen }) => pickAndOpen({ at: "thread", sessionId })).catch((error: unknown) => sayError(error, "Couldn't open the file", environmentId));
+    if (id === "open-beside") openBesidePicker(sessionId);
     if (id === "close") close(shown.id);
     if (id === "close-others") void closeMany(view.items.filter((item) => item.id !== shown.id).map((item) => item.id));
     if (review && !review.held && !review.verdictsHeld && (id === "reject-all" || (id === "accept-all" && !review.acceptHeld))) {

@@ -137,6 +137,10 @@ export const workPlacesChunk = defineChunk("work-places", () => import("../work/
  *  mark; first paint holds only the door (lib/workSearchPort.ts). */
 export const workSearchChunk = defineChunk("work-search", () => import("../work/search"));
 
+/** Open beside chat…: the picker over what an existing Work thread's pane can show (work/beside), asked for by the File
+ *  menu's row and its key, the canvas pane's ⋯ and the composer's +; first paint holds only the door (lib/besidePort.ts). */
+export const besideChunk = defineChunk("open-beside", () => import("../work/beside"));
+
 /** The row under a Work thread's or Work draft's composer (work/composer): the filing control and the one settings
  *  glyph. Asked for only by a composer whose row is Work's (lib/workRow.ts); a code composer never loads it. */
 export const workComposerChunk = defineChunk("work-composer", () => import("../work/composer"));
@@ -181,6 +185,7 @@ export const allChunks = {
   workOutboxChunk,
   workPlacesChunk,
   workSearchChunk,
+  besideChunk,
   workComposerChunk,
   workDigestChunk,
   computersChunk,

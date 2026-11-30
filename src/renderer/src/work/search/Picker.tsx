@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from "react";
 import { SEARCH_TEXT_MAX, searchLabel, type SearchHit } from "@shared/work/search";
 import { FileTypeIcon } from "../../chrome/FileTypeIcon";
-import { ChevronDown, Clock, Layers, MessageMultiple, MessageSquare, Outbox, type IconComponent } from "../../chrome/icons";
+import { ChevronDown, Clock, Layers, ListChecks, MessageMultiple, MessageSquare, Outbox, type IconComponent } from "../../chrome/icons";
 import { MatchText } from "../../chrome/MatchText";
 import { RowsContextMenu, RowsMenu, type MenuIcon, type MenuRow } from "../../chrome/menuRows";
 import { PickerDialog, PickerNote, pickerRowClass } from "../../chrome/PickerDialog";
@@ -30,6 +30,8 @@ import { downWords } from "../shell/lifeosDown";
 import { savedOfState, useLiveDown } from "../shell/lifeosLive";
 import { connectingWords } from "../shell/lifeosWords";
 import { canStartAbout, openHit, startAbout } from "./open";
+import { openChatPicker } from "../../lib/besidePort";
+import { besideOf } from "../beside/model";
 import { factOf, marksOf, timeOf } from "./words";
 
 /**
@@ -54,6 +56,8 @@ const GLYPH: Record<string, IconComponent> = {
   card: Card,
   // a ledger's row: the ledger is a sheet
   money: Table,
+  // a Microsoft form: the composer chip's own glyph
+  msform: ListChecks,
 };
 
 /** A sector's dot as a menu row's glyph, one stable component a sector. */
@@ -218,9 +222,16 @@ export function WorkSearch({ seed, onClose }: { seed: WorkSearchSeed; onClose: (
   const mixed = job === null && placesMix(jobs.length, rows);
   const jobOf = (hit: SearchHit): Job | null => jobOfWorkspace(jobs, hit.workspaceId);
 
-  const take = (row: Option, o: { thread?: boolean } = {}): void => {
+  const take = (row: Option, o: { thread?: boolean; beside?: boolean } = {}): void => {
     if (row.type === "all") return setKind(row.kind);
     if (row.type === "widen") return setJobKey(null);
+    if (o.beside) {
+      const target = row.type === "hit" ? besideOf(row.hit) : null;
+      if (!target) return;
+      onClose();
+      openChatPicker(target);
+      return;
+    }
     if (o.thread) {
       if (startAbout(row.hit)) onClose();
       return;
@@ -399,6 +410,7 @@ export function Results({
   now,
   label = "Work search results",
   asked,
+  startable = true,
   onPoint,
   onTake,
 }: {
@@ -415,8 +427,10 @@ export function Results({
   label?: string;
   /** what was asked (his words, the kind, the scope): when it changes the list stands at its top again, where the highlight is */
   asked?: string;
+  /** false: a row's menu has Open alone, for a picker whose Return puts the thing somewhere already chosen (Open beside chat…) */
+  startable?: boolean;
   onPoint: (id: string) => void;
-  onTake: (row: Option, o?: { thread?: boolean }) => void;
+  onTake: (row: Option, o?: { thread?: boolean; beside?: boolean }) => void;
 }) {
   const lockOverscroll = useLockOverscroll<HTMLDivElement>();
   const overflowEdges = useOverflowEdges<HTMLDivElement>("y");
@@ -449,14 +463,14 @@ export function Results({
     if (!menuRow) return;
     const onKey = (e: KeyboardEvent): void => {
       const row = options.find((option) => option.id === menuRow);
-      if (e.key !== "Enter" || !modOrCtrl(e) || !row || row.type !== "hit" || !canStartAbout(row.hit)) return;
+      if (!startable || e.key !== "Enter" || !modOrCtrl(e) || !row || row.type !== "hit" || !canStartAbout(row.hit)) return;
       e.preventDefault();
       e.stopPropagation();
       onTake(row, { thread: true });
     };
     document.addEventListener("keydown", onKey, true);
     return () => document.removeEventListener("keydown", onKey, true);
-  }, [menuRow, options, onTake]);
+  }, [menuRow, options, onTake, startable]);
   const activeIndex = options.findIndex((option) => option.id === active);
   const { activeRef, onMouseMove, onRowEnter, pointAt } = usePointerHighlight<HTMLDivElement>({
     active: activeIndex,
@@ -525,7 +539,9 @@ export function Results({
     if (!row || row.type !== "hit") return null;
     return [
       { kind: "item", id: "open", label: "Open", shortcut: shortcutFor("Work", "Open Result") },
-      ...(canStartAbout(row.hit) ? [{ kind: "item" as const, id: "thread", label: "New thread about this", shortcut: shortcutFor("Work", "New Thread About Result") }] : []),
+      // Into one of the job's chats (work/beside): a file, a LifeOS document or a form, of a job.
+      ...(startable && besideOf(row.hit) ? [{ kind: "item" as const, id: "beside", label: "Open beside a chat…" }] : []),
+      ...(startable && canStartAbout(row.hit) ? [{ kind: "item" as const, id: "thread", label: "New thread about this", shortcut: shortcutFor("Work", "New Thread About Result") }] : []),
     ];
   };
 
@@ -561,7 +577,7 @@ export function Results({
         }}
         onPick={(pick, id) => {
           const row = options.find((option) => option.id === id);
-          if (row) onTake(row, { thread: pick === "thread" });
+          if (row) onTake(row, { thread: pick === "thread", beside: pick === "beside" });
         }}
       >
         <div

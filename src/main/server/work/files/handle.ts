@@ -8,7 +8,7 @@ import { isFileForm } from '@shared/work/fileForms'
 import type { FileBytes, FileCrumb, FileDone, FileOrigin, FilePage, FileRef, FileSaved, FilesListing, FilesOpened, FilesPlaces, FilesTabs, FileTab } from '@shared/contract-work-files'
 import { teamsCanvasOf, teamsKindOf } from '@shared/contract-work-office'
 import { canvasSourcePath, filesPaneOf, handled, NOT_HANDLED, type CanvasItem, type CanvasKind, type CanvasSource, type Handled } from '@shared/work'
-import { copySavesBack, DEFAULT_SORT, extOf, freeName, kindOfEntry, openingTag, PLACE, refKey, refusal, seatOf, splitName, type FileEntry, type FilePlace, type FileSort, type FileVerb, type FolderRef } from '@shared/work/files'
+import { copySavesBack, DEFAULT_SORT, extOf, freeName, kindOfEntry, openingTag, PLACE, refKey, refusal, seatOf, splitName, threadCanvasOf, type FileEntry, type FilePlace, type FileSort, type FileVerb, type FolderRef } from '@shared/work/files'
 import { sheetImportFormat } from '@shared/work/sheetFormats'
 import { fencedItem, itemPath } from '../canvas/store'
 import type { Caller, WorkCtx } from '../modules'
@@ -580,6 +580,72 @@ async function open(ctx: WorkCtx, by: Caller, p: OpenAsk, method: string, signal
   return { ...tabsFor(ctx, by, workspace.id), tabId, item: fencedItem(item, (path) => reaches(ctx, by, path)) }
 }
 export const BESIDE_HERE = 'A file on another computer opens in a tab of its own.'
+
+type ToThreadAsk = { workspaceId: string; sessionId: string; ref: CanvasSource; name?: string }
+export const NOT_THIS_JOB = 'That chat is not one of this job.'
+export const noThreadViewer = (name: string): string => `${name} has no viewer beside a chat. Open it in Files.`
+
+/**
+ * A file put beside an existing Work thread by his press (docs/agents/work-files.md "Open beside a chat"): seated as
+ * `open` seats it, a form by its pillar, a LifeOS document by LifeOS, a Drive file by Google, a file of this disk or a
+ * library in its kind, but as an item of the thread's own pane and never a tab. A file of another computer, or of the
+ * VM, comes in as the thread's own copy (`copyIn`), the copy a docked thread's first send makes; its folder is the
+ * thread's for that file, so a second open is the same copy. The pane keeps one item a source (canvas/store.ts
+ * `open`), so what it held before opens again as that item. Nothing is said to the thread, and no turn starts.
+ */
+async function toThread(ctx: WorkCtx, by: Caller, p: ToThreadAsk, method: string, signal?: AbortSignal): Promise<{ item: CanvasItem }> {
+  const workspace = ownRows(ctx, by, p.workspaceId)
+  const pane = ctx.canvas.paneOf(p.sessionId)
+  if (ctx.scopeOf(pane)?.workspaceId !== workspace.id) throw new Error(NOT_THIS_JOB)
+  const seat = await threadSeat(ctx, by, { ...p, sessionId: pane }, method, signal)
+  const item = ctx.canvas.open(pane, seat.kind, seat.source, seat.name)
+  if (seat.google) googleSeated(ctx, seat.google, item.id)
+  filesState(ctx).marks.seen(workspace.id, refKey(p.ref), { file: p.ref }, seat.name)
+  return { item: fencedItem(item, (path) => reaches(ctx, by, path)) }
+}
+
+/** What a thread's pane shows a file as: Files' kind, but text only a Files tab edits opens as a document, and a file no kind of a thread shows is refused. */
+const threadKindOf = (kind: CanvasKind, name: string): CanvasKind => {
+  if (kind !== 'file') return kind
+  const own = threadCanvasOf(name)
+  if (!own) throw new Error(noThreadViewer(name))
+  return own
+}
+
+async function threadSeat(
+  ctx: WorkCtx,
+  by: Caller,
+  p: ToThreadAsk,
+  method: string,
+  signal?: AbortSignal
+): Promise<{ kind: CanvasKind; source: CanvasSource; name: string; google?: Awaited<ReturnType<typeof googleSeatOf>> }> {
+  const refSeat = refSeatFor(p.ref.at)
+  if (refSeat) {
+    const seat = await refSeat(ctx, by, p)
+    return { kind: seat.kind, source: seat.source, name: seat.name }
+  }
+  if (isLifeosRef(p.ref)) return openLifeos(ctx, by, p.workspaceId, p.ref)
+  const named = canvasSourcePath(p.ref)
+  if (named !== null && ((p.ref as { host: string }).host !== ctx.host || (isGuestPath(named) && process.platform !== 'win32'))) {
+    if ((p.ref as { host: string }).host === ctx.host) locate(ctx, by, p.workspaceId, p.ref, method)
+    const name = p.name ?? nameOfPath(named)
+    const kind = threadKindOf(kindOfEntry(name).kind === 'audio' ? 'file' : seatOf(name), name)
+    const { source } = await copyIn(ctx, p.sessionId, { at: 'file', host: (p.ref as { host: string }).host, path: named }, signal)
+    return { kind, source, name }
+  }
+  const at = locate(ctx, by, p.workspaceId, p.ref, method)
+  if (at.in === 'place') throw new Error('A place is listed, not opened.')
+  if (at.in === 'drive') {
+    if (!at.mime) throw new Error('That is a folder: it opens in its tab.')
+    const google = await googleSeatOf(ctx, at.account, at.id, { facts: true })
+    return { kind: google.kind, source: google.source, name: google.name, google }
+  }
+  const inVm = at.in === 'library' && !!at.library.vm
+  if (!inVm && statSync(at.path).isDirectory()) throw new Error('That is a folder: it opens in its tab.')
+  const name = inVm ? at.path.slice(at.path.lastIndexOf('\\') + 1) : basename(at.path)
+  const made = openAs(ctx, at, name)
+  return { kind: threadKindOf(made.kind, name), source: made.source, name }
+}
 
 /**
  * A pillar's own item opened in a tab of the workspace's Files place, keyed by `key` (opening it again answers its
@@ -1219,6 +1285,8 @@ export async function filesHandle(req: ClientRequest, ctx: WorkCtx, by: Caller, 
       return handled(tabsFor(ctx, by, p.workspaceId))
     case 'work.files.open':
       return handled(await open(ctx, by, p as never, m, signal))
+    case 'work.files.toThread':
+      return handled(await toThread(ctx, by, p as never, m, signal))
     case 'work.files.tabOpen': {
       ownRows(ctx, by, p.workspaceId)
       admitPage(ctx, by, p.workspaceId, p.page as FilePage, m)

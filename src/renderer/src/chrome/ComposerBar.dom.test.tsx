@@ -135,6 +135,29 @@ describe("AddMenu", () => {
     expect(button.className.split(" ")).toEqual(expect.arrayContaining(["size-7", "shrink-0"]));
   });
 
+  it("leads with Open beside chat… for a Work thread's own seat alone, and asks it on a press", async () => {
+    const seat = document.createElement("div");
+    seat.setAttribute("data-beside-seat", "t1");
+    const field = document.createElement("div");
+    seat.append(field);
+    document.body.append(seat);
+    const opened = vi.fn();
+    try {
+      const { unmount } = render(<AddMenu attachable onAttach={() => {}} onInsert={() => {}} fieldOf={() => field} work onOpenBeside={opened} />);
+      const menu = await openAdd();
+      const rows = within(menu).getAllByRole("menuitem");
+      expect(rows[0]!.textContent).toMatch(/^Open beside chat…/);
+      fireEvent.click(rows[0]!);
+      expect(opened).toHaveBeenCalledTimes(1);
+      unmount();
+      // Docked beside a file or a mail, the pane is that thing's: no row.
+      render(<AddMenu attachable onAttach={() => {}} onInsert={() => {}} fieldOf={() => null} work onOpenBeside={opened} />);
+      expect(within(await openAdd()).queryByRole("menuitem", { name: /Open beside chat/ })).toBeNull();
+    } finally {
+      seat.remove();
+    }
+  });
+
   it("attach, mention and skills", async () => {
     const onAttach = vi.fn();
     const onInsert = vi.fn();

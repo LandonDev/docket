@@ -83,6 +83,7 @@ export const APP_COMMANDS = [
   "save_all",
   "open_search",
   "search_work",
+  "open_beside",
   "open_inbox",
   "open_computers",
   "open_today",
@@ -397,6 +398,8 @@ export function createKeyResolver(now: () => number = () => performance.now()) {
       const environment = environmentChord(e.code);
       if (environment) return environment;
     }
+    // Open beside chat… (lib/besidePort.ts): Work's, and nothing while Work is off. By the code: Option changes `key` on macOS.
+    if (e.altKey && !e.shiftKey && e.code === "KeyO" && workSwitch.anyOn()) return { id: "open_beside" };
     if (e.altKey) return null;
 
     if (e.shiftKey) {

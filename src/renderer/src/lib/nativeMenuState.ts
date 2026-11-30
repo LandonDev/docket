@@ -105,6 +105,8 @@ export function menuStateOf(f: MenuFacts): MenuState {
   if (!f.dockUsable) disabled.push("toggle_terminal");
   if (f.unread === 0) disabled.push("mark_all_read");
   if (!f.workFile) disabled.push("open_file");
+  // Hidden with Work off; with Work on, greyed until a Work thread is in front.
+  if (f.workOn && f.workThread === false) disabled.push("open_beside");
   if (!f.workOn) disabled.push("open_digest");
   if (!f.print) disabled.push("print");
   if (!f.export) disabled.push("export");

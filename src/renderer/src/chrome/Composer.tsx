@@ -71,6 +71,7 @@ import { ModelPicker } from './ModelPicker'
 import { consumeQuoteRequest, type QuoteRequest } from '../lib/quoteDraft'
 import { loadMidTurnDefault, subscribeMidTurnDefault } from '../lib/settings'
 import { AddMenu, COMPOSER_SURFACE, ComposerBar, SendButton, useDraftRow } from './ComposerBar'
+import { openBesidePicker } from '../lib/besidePort'
 import { Button } from '../components/ui/button'
 import { Collapsible, CollapsibleContent } from '../components/ui/collapsible'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../components/ui/tooltip'
@@ -1072,7 +1073,7 @@ export function Composer({
                 top and bottom; the controls hold the bottom line as the field
                 grows upward (its 22px line centred on their 28px with 3px each side). */}
             <div data-composer-row className="flex items-end gap-1 px-1.5 py-2" onMouseDown={focusFromRow}>
-              <AddMenu attachable={attachmentsSupported} onAttach={attachFromPicker} onInsert={insertTrigger} fieldOf={fieldOf} work={work} />
+              <AddMenu attachable={attachmentsSupported} onAttach={attachFromPicker} onInsert={insertTrigger} fieldOf={fieldOf} work={work} onOpenBeside={work && sessionId && metaEnvironmentId ? () => openBesidePicker(sessionId) : undefined} />
               <ComposerInput
                 ref={inputRef}
                 placeholder={

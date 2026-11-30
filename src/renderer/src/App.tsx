@@ -309,13 +309,14 @@ import {
 import { PaneTree } from "./surfaces/PaneTree";
 import { SessionActionsContext, type SessionActions } from "./surfaces/threadChat";
 import { ProjectTerminalDock } from "./surfaces/ProjectTerminalDock";
-import { aliaxChunk, awayReturnChunk, computersChunk, dialogsChunk, fullWindowChunk, popOutChunk, inboxChunk, notesChunk, pickersChunk, releaseNotesChunk, searchChunk, settingsChunk, setupHostChunk, terminalChunk, threadBannersChunk, workDigestChunk, workOutboxChunk, workSearchChunk, workPlacesChunk, workShellChunk, workClashChunk } from "./surfaces/chunks";
+import { aliaxChunk, awayReturnChunk, computersChunk, dialogsChunk, fullWindowChunk, popOutChunk, inboxChunk, notesChunk, pickersChunk, releaseNotesChunk, searchChunk, settingsChunk, setupHostChunk, terminalChunk, threadBannersChunk, workDigestChunk, workOutboxChunk, workSearchChunk, besideChunk, workPlacesChunk, workShellChunk, workClashChunk } from "./surfaces/chunks";
 import { beginRevealNavigation, cancelRevealReads, prepareRevealReads } from "./lib/revealRead";
 import { OnceOnSlot } from "./chrome/OnceOnSlot";
 import { choose, openWorkView, stillChosen, useWorkOn, useWorkView, workDockPort, workHome, workEnterPort, workFilePort, workOpenPort, workStartPort, workSwitch } from "./lib/workSwitch";
 import { warmWorkPlacesAtIdle, workPlaceLabel } from "./lib/workPlaces";
 import { returnOf } from "./lib/workReturn";
 import { isBareSeed, onWorkSearch, openWorkSearch, type WorkSearchSeed } from "./lib/workSearchPort";
+import { onBesidePicker, openBesidePicker, type BesideAsk } from "./lib/besidePort";
 import { devPane, devPaneStore, useDevPane } from "./lib/devPane";
 import { codeCommandRefused, useNativeMenuState } from "./lib/nativeMenuState";
 import { SurfaceSkeleton } from "./surfaces/SurfaceSkeleton";
@@ -331,6 +332,7 @@ const ThreadBatchDialog = dialogsChunk.surface("ThreadBatchDialog");
 const FilePicker = pickersChunk.surface("FilePicker");
 const SymbolPicker = pickersChunk.surface("SymbolPicker");
 const WorkSearch = workSearchChunk.surface("WorkSearch");
+const BesidePicker = besideChunk.surface("BesidePicker");
 const WhatsNewDialog = dialogsChunk.surface("WhatsNewDialog");
 const NewWorkspaceDialog = dialogsChunk.surface("NewWorkspaceDialog");
 const RemoteFolderDialog = dialogsChunk.surface("RemoteFolderDialog");
@@ -491,9 +493,14 @@ export default function App() {
   const [workSearch, setWorkSearch] = useState<{ seed: WorkSearchSeed; opened: number } | null>(null);
   useEffect(() => onWorkSearch((seed) => setWorkSearch((open) => (open && isBareSeed(seed) ? open : { seed, opened: (open?.opened ?? 0) + 1 }))), []);
   const closeWorkSearch = useCallback(() => setWorkSearch(null), []);
+  // Open beside chat… (lib/besidePort.ts): the File menu's row and its key, the canvas pane's ⋯ and the composer's + open it here, for one thread.
+  const [beside, setBeside] = useState<{ ask: BesideAsk; opened: number } | null>(null);
+  useEffect(() => onBesidePicker((ask) => setBeside((open) => ({ ask, opened: (open?.opened ?? 0) + 1 }))), []);
+  const closeBeside = useCallback(() => setBeside(null), []);
   // Work turned off under it: it closes, and does not come back when Work is turned on again.
   useEffect(() => {
     if (!workOn) setWorkSearch(null);
+    if (!workOn) setBeside(null);
   }, [workOn]);
   // Work turned off on every host: its Outbox page goes with it.
   useEffect(() => {
@@ -3343,6 +3350,11 @@ export default function App() {
         case "open_search": return go(a.onOpenSearch);
         // Nothing while no host has Work on: there is nothing to search.
         case "search_work": return go(() => (workSwitch.anyOn() ? openWorkSearch() : undefined));
+        // The Work thread in front: its pane takes what he picks. Greyed with none (lib/nativeMenuState.ts).
+        case "open_beside": return go(() => {
+          const focused = rightPanel.focused();
+          if (focused && workSwitch.anyOn()) openBesidePicker(focused);
+        });
         case "open_inbox": return go(a.onOpenInbox);
         case "open_computers": return go(shell.openComputers);
         // Today (work/today): Work's page, so the key and the menu row do nothing while Work is off.
@@ -3823,6 +3835,8 @@ export default function App() {
       {workSearch && workOn ? (
         <WorkSearch key={workSearch.opened} seed={workSearch.seed} onClose={closeWorkSearch} />
       ) : null}
+
+      {beside && workOn ? <BesidePicker key={beside.opened} ask={beside.ask} onClose={closeBeside} /> : null}
 
       {symbolPickerOpen ? (
         <SymbolPicker

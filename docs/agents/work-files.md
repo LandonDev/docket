@@ -2160,6 +2160,23 @@ sent, a kept Recent) is taken by the view frame (work/shell/WorkViewPage.tsx)
 and opened as `filesOfDocs` says: the document in a tab, or with none named
 the LifeOS place (`LIFEOS_PAGE`). A refusal still shows Files, with the toast.
 
+## Open beside a chat
+
+A file is a file, not a chat (above), but he may send one to a chat of the
+job without leaving Files: Open beside a chat… on a file's row (model.ts
+`actsFor`, the `beside` act, offered for one file, a Microsoft form and a
+mail's file, never a folder or a choice of many) opens a picker of the job's
+live chats, the one that holds the file first (`work.files.threads`, as Ask's
+dock finds it), and Return opens the file in that chat's pane by
+`work.files.toThread`. The host seats it as `work.files.open` would seat a
+tab, in the thread's pane instead and with no tab made: a form by its own
+source, a LifeOS document by LifeOS, a Drive file by Google, a file of
+another computer or of the VM as the thread's own copy (`copyIn`), a file
+others can open where it lies, under its hold rules. The fence lists it
+with `work.files.open` (remote/fence.ts `GUEST_METHODS`, `ELSEWHERE_METHODS`).
+The whole account, with the picker that does the same from the chat's side,
+is work-canvas.md "Open beside chat".
+
 ## A desktop the window cannot reach
 
 His Mac's window (and any window) has no link to a PC that links only to the

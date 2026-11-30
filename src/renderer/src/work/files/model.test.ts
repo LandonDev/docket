@@ -715,6 +715,22 @@ describe("two files in one tab", () => {
   });
 });
 
+describe("Open beside a chat… on a row", () => {
+  const place = { id: "folder", kind: "folder", name: "W", can: ["rename", "move", "copy", "trash"], state: { state: "ok" }, shared: false } as unknown as FilePlace;
+  const file: FileEntry = { key: "k:a", ref: { at: "file", host: "h", path: "/w/a.pdf" }, folder: null, name: "a.pdf", kind: "pdf" };
+  it("offers it for one file, a form and a mail's file where the page can send one, never for a folder or a choice of many", () => {
+    const folder: FileEntry = { key: "k:d", ref: null, folder: { at: "file", host: "h", path: "/w/d" }, name: "d", kind: "folder" };
+    const form: FileEntry = { key: "k:f", ref: { at: "msform", host: "h", workspaceId: "w1", formId: "f".repeat(24), tenant: "dummy" }, folder: null, name: "Signup", kind: "form" };
+    const mail = { ...place, id: "mail", kind: "mail" } as unknown as FilePlace;
+    expect(actsFor([file], place, { tabs: true, beside: true }).map((r) => r.label).slice(0, 2)).toEqual(["Open", "Open beside a chat…"]);
+    expect(actsFor([form], place, { tabs: true, beside: true }).map((r) => r.act)).toEqual(["open", "beside"]);
+    expect(actsFor([file], mail, { tabs: true, beside: true }).map((r) => r.act)).toEqual(["open", "beside", "keep"]);
+    expect(actsFor([file], place, { tabs: true }).map((r) => r.act)).not.toContain("beside");
+    expect(actsFor([folder], place, { tabs: true, beside: true }).map((r) => r.act)).not.toContain("beside");
+    expect(actsFor([file, { ...file, key: "k:b" }], place, { tabs: true, beside: true }).map((r) => r.act)).not.toContain("beside");
+  });
+});
+
 describe("a row of a lens or of a search's results", () => {
   it("offers Show in Its Folder where the page can show it and the row says where it lives", () => {
     const place = { id: "recent", kind: "recent", name: "Recent", can: [], state: { state: "ok" }, shared: false } as unknown as FilePlace;
