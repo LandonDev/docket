@@ -22,6 +22,7 @@ import { moveBetweenRows } from "../rowKeys";
 import { clockTime } from "../../lib/duration";
 import { EmptyState } from "../../surfaces/SurfaceSkeleton";
 import { type AgendaClient, type AgendaEvent, viewsClients } from "../tasks/client";
+import { keptAgenda } from "../tasks/kept";
 import { useMinute } from "../tasks/minute";
 import { useShared } from "../tasks/store";
 import { agendaPlace, keepAgendaPlace, resetAgendaPlace, restoreAgendaPlace, type AgendaShow } from "./place";
@@ -198,6 +199,8 @@ export function Kept({ workspace, sector, lifeos }: WorkViewProps) {
 
 export function View({ env, workspace, sector, lifeos }: WorkViewProps) {
   const clients = useMemo(() => viewsClients(env, workspace.id, sector), [env, workspace.id, sector]);
+  // The events read through the window's kept answers: a visit paints the last ones at once, busy until the live ones land.
+  const agenda = useMemo(() => keptAgenda(clients.agenda, lifeos, sector), [clients.agenda, lifeos, sector]);
   const { view } = useShared(state);
   // An invitation's Open in Agenda names its event (`openWorkView {event}`): taken once, then cleared.
   const wanted = useWorkView();
@@ -224,7 +227,7 @@ export function View({ env, workspace, sector, lifeos }: WorkViewProps) {
     <ConvexProvider client={lifeos.client}>
       {event ? <OpenEvent workspaceId={workspace.id} id={event} lifeos={lifeos} /> : null}
       {/* While the event is read, its bones: today's list never paints before the event's week. */}
-      {event ? <AgendaSkeleton view="week" /> : <Agenda client={clients.agenda} people={people} workspaceId={workspace.id} environmentId={env} />}
+      {event ? <AgendaSkeleton view="week" /> : <Agenda client={agenda} people={people} workspaceId={workspace.id} environmentId={env} />}
     </ConvexProvider>
   );
 }

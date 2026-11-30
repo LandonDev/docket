@@ -25,6 +25,8 @@ const lifeos = vi.hoisted(() => ({
 }));
 
 // LifeOS as the view's session reads it: the open list, the projects, a task by id; no thread links.
+// The kit client is read as it is: the kept reads (tasks/kept.ts) are proven in kept.dom.test.tsx.
+vi.mock("./kept", () => ({ keptTasks: (client: unknown) => client }));
 vi.mock("convex/react", async (original) => ({
   ...(await original<object>()),
   ConvexProvider: ({ children }: { children: React.ReactNode }) => children,

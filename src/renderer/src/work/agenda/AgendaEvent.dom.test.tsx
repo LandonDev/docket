@@ -14,6 +14,8 @@ vi.mock("../shell/lifeos", async (original) => ({
 }));
 vi.mock("convex/react", async (original) => ({ ...(await original<object>()), ConvexProvider: ({ children }: { children: unknown }) => children }));
 vi.mock("../tasks/client", async (original) => ({ ...(await original<object>()), viewsClients: () => ({ agenda: { useEvents: (from: number) => (lifeos.drawn.push(from), []) } }) }));
+// The stubbed client is read as it is: the kept reads (tasks/kept.ts) are proven in tasks/kept.dom.test.tsx.
+vi.mock("../tasks/kept", () => ({ keptAgenda: (client: unknown) => client }));
 vi.mock("work-kit/views", async (original) => ({ ...(await original<object>()), AgendaWeek: () => <div data-week="" />, AgendaMonth: () => <div data-month="" /> }));
 
 const { Head, View, shortWeek } = await import("./AgendaView");

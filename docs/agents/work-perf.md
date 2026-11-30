@@ -259,6 +259,12 @@ epoch clock, for the rows that need more than the probe's counts. L10 is `off` i
   the deck go (google/deckMirror.ts, `onUnwatched`). `farLink`'s `made` is one entry a far desktop, replaced when its
   route moves: not by item, bounded by the hosts.
 
+## Kept answers and joined asks (Nov 30, nav M8a and M9)
+
+| Kept or joined | Owner | Key and bound | Dropped when | While it reconciles |
+|---|---|---|---|---|
+| LifeOS rows, Tasks' and Agenda's among them | `work/shell/lifeos.ts` (`useLifeosQuery`), `work/tasks/kept.ts` | host, sector, query, arguments; 64 answers | a host not connected, Work off, a session gone down, a workspace removed | the rows paint at once, the view frame `aria-busy` until the live answer lands; a row it no longer names leaves then |
+
 ## The pass's numbers
 
 Before (Nov 24, 7633505ea) and after (Nov 25, 49bedd5e8 with the kit's Host fix) sit side by side in

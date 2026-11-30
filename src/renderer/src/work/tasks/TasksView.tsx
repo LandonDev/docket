@@ -23,6 +23,7 @@ import { moveBetweenRows } from "../rowKeys";
 import { EmptyState } from "../../surfaces/SurfaceSkeleton";
 import type { WorkViewProps } from "../views/registry";
 import { type Task, type TaskActions, type TasksClient, viewsClients } from "./client";
+import { keptTasks } from "./kept";
 import { useMinute } from "./minute";
 import { useKeptRows, WindowedRows, type RowPlace } from "../windowed";
 import { NewTaskDialog } from "./NewTaskDialog";
@@ -89,6 +90,8 @@ export function Kept({ sector, lifeos }: WorkViewProps) {
 
 export function View({ env, workspace, sector, lifeos, startThread }: WorkViewProps) {
   const clients = useMemo(() => viewsClients(env, workspace.id, sector), [env, workspace.id, sector]);
+  // The rows read through the window's kept answers: a visit paints the last ones at once, busy until the live ones land.
+  const tasks = useMemo(() => keptTasks(clients.tasks, lifeos, sector), [clients.tasks, lifeos, sector]);
   // A task asked for from elsewhere (a person's page, Work Search) opens in its sheet: taken once, then cleared. Each
   // request is a fresh object, so the same task asked for twice opens its sheet twice.
   const wanted = useWorkView();
@@ -110,7 +113,7 @@ export function View({ env, workspace, sector, lifeos, startThread }: WorkViewPr
     ) : null;
   return (
     <ConvexProvider client={lifeos.client}>
-      <Tasks client={clients.tasks} sector={sector} startThread={startThread} useThread={useLinkedThread} openTask={openTask} onOpenTaken={taken} workspaceId={workspace.id} place={workspace} />
+      <Tasks client={tasks} sector={sector} startThread={startThread} useThread={useLinkedThread} openTask={openTask} onOpenTaken={taken} workspaceId={workspace.id} place={workspace} />
     </ConvexProvider>
   );
 }

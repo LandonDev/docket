@@ -11,6 +11,8 @@ import type { LifeosSession } from "../shell/lifeos";
 
 vi.mock("./NewTaskDialog", () => ({ NewTaskDialog: () => <div data-new-task-dialog /> }));
 vi.mock("./client", async (original) => ({ ...(await original<object>()), viewsClients: () => ({ tasks: fakeTasksClient([]) }) }));
+// The kit client is read as it is: the kept reads (tasks/kept.ts) are proven in kept.dom.test.tsx.
+vi.mock("./kept", () => ({ keptTasks: (client: unknown) => client }));
 vi.mock("convex/react", async (original) => ({ ...(await original<object>()), ConvexProvider: ({ children }: { children: unknown }) => children, useQuery: () => undefined }));
 
 const { Head, Kept, View } = await import("./TasksView");

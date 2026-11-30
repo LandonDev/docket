@@ -259,7 +259,12 @@ unanswered), and for a workspace removed. A sector's session never paints
 another sector's rows. A region that shows kept rows reads `aria-busy`
 until each is live (`useKeptRegion` and `KeptRegion`: the view frame and
 the column's head); the live rows replace the kept ones in the same
-elements, with no fade and no chip. Tests: `shell/lifeosKept.dom.test.tsx`
+elements, with no fade and no chip. Tasks and Agenda read their rows
+through it too: `tasks/kept.ts` lays `keptTasks` and `keptAgenda` over
+work-kit's shared clients, so `tasks:list`, `projects:list` and
+`events:range` paint kept on a visit and a row the live answer no longer
+names leaves when it lands (`tasks/kept.dom.test.tsx`); the writes stay
+the kit's, on the same Convex client. Tests: `shell/lifeosKept.dom.test.tsx`
 (counts of JWT asks and clients, first-commit reads, the drops, a change
 made elsewhere showing once the live answer lands) and
 `shell/ReturnHost.dom.test.tsx` (a launch's chunk and JWT before the view).
