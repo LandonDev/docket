@@ -32,13 +32,13 @@ export function noteSeat(env: string, child: string, ref: string, answer: WatchS
   emit();
 }
 
-/** Asks the seat for a thing, and notes what it says; a refusal (a key that may only read) notes nothing. */
-export function askSeat(env: string, child: string, ref: string): Promise<WatchSeatAnswer> {
+/** Asks the seat for a thing, and notes what it says; a refusal (a key that may only read) notes nothing. `fresh`: his Retry, which reads a copy's file again from its computer. */
+export function askSeat(env: string, child: string, ref: string, fresh = false): Promise<WatchSeatAnswer> {
   const key = keyOf(env, child, ref);
   asking.add(key);
   return registry
     .linkOf(env)
-    .request<WatchSeatAnswer>("work.watch.seat", { sessionId: child, ref })
+    .request<WatchSeatAnswer>("work.watch.seat", { sessionId: child, ref, ...(fresh ? { fresh } : {}) })
     .then((answer) => {
       noteSeat(env, child, ref, answer);
       return answer;
@@ -102,10 +102,10 @@ export function elsewhereLine(copy: SeatCopy, holder: { name: string; away: bool
   return { tone: "quiet", word: "A copy", detail: `as of ${at}`, action };
 }
 
-/** Retry: the holder's link asked to open again where it is down, then the seat asked again. */
+/** Retry: the holder's link asked to open again where it is down, then the file read again from it into the copy. */
 export async function retryCopy(env: string, child: string, ref: string, holder: { env: string; away: boolean } | null): Promise<void> {
   if (holder?.away) await retryLink(holder.env).catch(() => undefined);
-  await askSeat(env, child, ref).catch(() => undefined);
+  await askSeat(env, child, ref, true).catch(() => undefined);
 }
 
 /** Test seam: forget what the seats said. */

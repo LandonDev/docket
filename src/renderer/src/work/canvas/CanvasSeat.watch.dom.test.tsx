@@ -527,7 +527,7 @@ describe("a copy of another computer's file", () => {
     });
   });
 
-  it("says it is a copy, as of when, in its quiet line while its holder answers; Retry asks again", async () => {
+  it("says it is a copy, as of when, in its quiet line while its holder answers; Retry reads it again", async () => {
     childRow("kid", [wrote("r1", "grid")]);
     await seat();
     await show("kid");
@@ -542,7 +542,8 @@ describe("a copy of another computer's file", () => {
     expect(line.textContent).toContain("as of");
     expect(line.textContent).not.toContain("Mac");
     await act(async () => fireEvent.click(within(line).getByRole("button", { name: "Retry" })));
-    await waitFor(() => expect(host.seats).toHaveLength(2));
+    // His press reads the file again from its computer: the second ask is a fresh one.
+    await waitFor(() => expect(host.seats).toEqual([{ sessionId: "kid", ref: "r1" }, { sessionId: "kid", ref: "r1", fresh: true }]));
   });
 
   it("keeps the last copy under one line that names its holder while the holder's link is down", async () => {
