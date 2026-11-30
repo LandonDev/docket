@@ -2,6 +2,9 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const stamped = vi.hoisted(() => [] as [string, string][]);
+vi.mock("./placeSwitchStamp", () => ({ stampPlaceSwitch: (from: string, to: string) => void stamped.push([from, to]) }));
 import { initialProjectState, project, projectStore } from "../stores/project";
 import { shell } from "../stores/shell";
 import { saveThemePreference, SCHEME_CHANGE_EVENT } from "./appearance";
@@ -480,6 +483,8 @@ describe("changePlace", () => {
     expect(run).toHaveBeenCalledTimes(1);
     expect(light()).toBe(true);
     expect(currentPlaceKind()).toBe("work");
+    // His window's own numbers: the change of kind is stamped for the stall log.
+    expect(stamped.at(-1)).toEqual(["code", "work"]);
     // The place carried the theme: no second dissolve was started for it.
     expect(start).toHaveBeenCalledTimes(1);
     expect(heard).toHaveBeenCalledTimes(1);

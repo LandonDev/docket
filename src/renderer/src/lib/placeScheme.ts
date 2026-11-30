@@ -14,6 +14,7 @@ import {
 } from "./appearance";
 import { WORK_CHATS, workspaceByPath, workspaceStore, type WorkspaceCatalog } from "./tcserver/workspaces";
 import { reducedMotion } from "./motion";
+import { stampPlaceSwitch } from "./placeSwitchStamp";
 
 /**
  * A window wears the theme of the place selected in its rail
@@ -200,7 +201,11 @@ export function changePlace(target: PlaceKind | null, run: () => void): void {
   const differs = wear !== null && isLightScheme() !== (wear === "light");
   const now = performance.now();
   const quick = now - lastKindChange < QUICK_MS;
-  if (differs) lastKindChange = now;
+  if (differs && target) {
+    lastKindChange = now;
+    // His own window's numbers: a `place-switch` line in the stall log for each change of kind (scripts/perf/stall-report.ts).
+    stampPlaceSwitch(kind, target);
+  }
   const start = !differs || quick || document.hidden || reducedMotion() ? undefined : document.startViewTransition?.bind(document);
   if (!start) {
     // At once: where the kind changes, its theme flips at once too, with no dissolve of its own.
