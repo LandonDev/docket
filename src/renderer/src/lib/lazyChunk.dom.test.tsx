@@ -360,4 +360,19 @@ describe("the one preload queue", () => {
       vi.useRealTimers();
     }
   });
+
+  it("takes a hover's or a focus's warm-up as a guess, in the queue, never at once", () => {
+    const idle = slots();
+    try {
+      const a = controlled();
+      a.chunk.intent.onPointerEnter?.({} as never);
+      a.chunk.intent.onFocus?.({} as never);
+      expect(a.calls.n).toBe(0);
+      expect(preloadQueue()).toEqual([a.chunk.name]);
+      idle.open();
+      expect(a.calls.n).toBe(1);
+    } finally {
+      idle.done();
+    }
+  });
 });

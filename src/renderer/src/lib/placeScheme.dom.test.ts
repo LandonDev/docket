@@ -631,6 +631,23 @@ describe("changePlace", () => {
     await flush();
   });
 
+  it("reads style once in its callback, after the writes, never inside them", async () => {
+    launch(CODE, { code: "dark", work: "light" });
+    const { made } = stubPlaceTransitions();
+    const reads = vi.spyOn(window, "getComputedStyle");
+    let duringWrites = -1;
+    changePlace("work", () => {
+      project.setProjectCwd(WORK);
+      duringWrites = reads.mock.calls.length;
+    });
+    reads.mockClear();
+    made[0].run();
+    expect(duringWrites).toBe(0);
+    expect(reads).toHaveBeenCalledTimes(1);
+    made[0].finish();
+    await flush();
+  });
+
   it("tells main once a change", () => {
     const setAppearance = vi.fn();
     Object.defineProperty(window, "api", { value: { win: { setAppearance } }, configurable: true });

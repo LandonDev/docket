@@ -145,7 +145,7 @@ export function View(_props: WorkPlaceProps) {
       canOpen={canOpen}
       onOpen={openTarget}
       onPress={onPress}
-      onRetry={() => loadWeek({ from: week.from, to: week.to })}
+      onRetry={() => loadWeek({ from: week.from, to: week.to }, true)}
       onRetryHost={(environmentId) => loadHostWeek(environmentId, { from: week.from, to: week.to })}
     />
   );

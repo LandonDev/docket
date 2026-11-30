@@ -53,6 +53,11 @@ export function changePlace(target: PlaceKind | null, run: () => void): void {
     } finally {
       if (placeState.carrying === token) placeState.carrying = null;
     }
+    // One style read, and the colour transitions the flip started are finished.
+    if (differs) {
+      void getComputedStyle(document.documentElement).opacity;
+      settleColours();
+    }
     return;
   }
   const root = document.documentElement;

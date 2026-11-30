@@ -102,12 +102,13 @@ export function settleColours(): number {
 
 /** Set the class to the theme last asked for, tell the window, and settle: one style read makes the flip's
  *  transitions, which are then finished. */
-function flipTo(root: HTMLElement): void {
+function flipTo(root: HTMLElement, settle = true): void {
   const light = wanted === "light";
   if (root.classList.contains("theme-light") === light) return;
   placeState.flips++;
   root.classList.toggle("theme-light", light);
   window.dispatchEvent(new CustomEvent<ColorScheme>(SCHEME_CHANGE_EVENT, { detail: light ? "light" : "dark" }));
+  if (!settle) return;
   void getComputedStyle(root).opacity;
   settleColours();
 }
@@ -142,7 +143,8 @@ export function changeScheme(next: ColorScheme, instant = false): void {
       placeState.dissolve.skipTransition();
       placeState.dissolve = null;
     }
-    flipTo(document.documentElement);
+    // No style read here: React has not committed the new place yet; the callback reads once, after it.
+    flipTo(document.documentElement, false);
     return;
   }
   // A dissolve under way has yet to set its class: it will set this one instead.

@@ -108,7 +108,8 @@ export function defineChunk<M extends object>(name: string, load: () => Promise<
     preload,
     loaded: () => module,
     started: () => promise !== null,
-    intent: { onPointerEnter: preload, onFocus: preload },
+    // A hover or focus is a guess: it waits its turn in the one preload queue. An open calls `load()` at once.
+    intent: { onPointerEnter: () => preloadWhenIdle(chunk), onFocus: () => preloadWhenIdle(chunk) },
     // `failed` is the first caller's, as the fallback is: one surface per name.
     surface(key, fallback = null, failed) {
       const cached = surfaces.get(key);

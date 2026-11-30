@@ -229,7 +229,8 @@ export function loadWeek(week: ReviewWeek, after = false): Promise<void> {
 export function makeAgain(week: ReviewWeek): Promise<void> {
   making.add(week.from);
   changed();
-  return loadWeek(week).finally(() => {
+  // His press asks anew: it never takes an answer to an ask made before it.
+  return loadWeek(week, true).finally(() => {
     making.delete(week.from);
     changed();
   });

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { endSweeps } from "./bonesBridge";
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BONES } from "../lib/ease";
@@ -213,5 +214,16 @@ describe("a sweep ends with its bone", () => {
     unmount();
     await drain();
     expect(strays()).toEqual([]);
+  });
+
+  it("ending a region's sweeps reaches an image cover in the light DOM under it", () => {
+    const region = document.createElement("div");
+    const cover = document.createElement("div");
+    cover.setAttribute("skullet-rect", "");
+    region.append(cover);
+    const cancel = vi.fn();
+    Object.defineProperty(cover, "getAnimations", { value: () => [{ cancel }], configurable: true });
+    endSweeps(region);
+    expect(cancel).toHaveBeenCalledTimes(1);
   });
 });

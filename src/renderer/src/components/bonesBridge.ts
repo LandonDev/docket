@@ -67,7 +67,9 @@ function keepSweep(copy: HTMLElement, bars: Bars) {
  */
 export function endSweeps(root: Element) {
   const layers = [...root.querySelectorAll("[skullet-layer]")];
-  for (const element of [root, ...layers.flatMap((layer) => [...(layer.shadowRoot?.children ?? []), ...layer.children])]) {
+  // Skullet's image covers sit in the light DOM under the region, outside every layer.
+  const covers = [...root.querySelectorAll("[skullet-rect]")];
+  for (const element of [root, ...covers, ...layers.flatMap((layer) => [...(layer.shadowRoot?.children ?? []), ...layer.children])]) {
     for (const animation of element.getAnimations?.() ?? []) animation.cancel();
   }
 }
