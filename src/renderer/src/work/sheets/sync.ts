@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type { SheetCellJson, SheetMutationJson, SheetView } from "@shared/contract-work-sheets";
-import type { ObjectChange, SheetObjects } from "work-kit/sheet";
+import type { ObjectChange, SheetObjects, SheetRange } from "work-kit/sheet";
 import { typedDrawn } from "@shared/work/cellInput";
 import { AUTO_FIT, forPackage, isObjectList, latestRules, ruleKinds, SHEET_MOVES, sheetStopWords, type ObjectIds, type RulesSetParams, type SheetRuleKind } from "@shared/work/sheets";
 import { cellText, holds } from "./model";
@@ -196,6 +196,8 @@ export class SheetSync {
   private behind = false;
   private laid = new Map<string, Laid>();
   private readonly listeners = new Set<() => void>();
+  /** the range each agent last wrote on this item, kept with the sync so it outlives a body (sheets/agentMarks.ts) */
+  readonly agentLast = new Map<string, SheetRange>();
   /** who hears each op laid on the grid from elsewhere, by whom (an agent's marks: sheets/agentMarks.ts) */
   private readonly appliedListeners = new Set<(op: { by: string; mutations: readonly SheetMutationJson[] }) => void>();
   private live = 0;

@@ -48,7 +48,8 @@ interface Written {
 
 export function useAgentMarks({ sync, item, env, handle, people }: { sync: SheetSync; item: CanvasItem; env: string; handle: SheetHandle | null; people: readonly SheetPresence[] }): { marks: SheetMark[]; presence: SheetPresence[] } {
   const [written, setWritten] = useState<readonly Written[]>([]);
-  const [last, setLast] = useState<ReadonlyMap<string, SheetRange>>(new Map());
+  // The last range each agent wrote here lives with the item's sync, so it outlives this body (a tab shown again, a rejoin).
+  const [last, setLast] = useState<ReadonlyMap<string, SheetRange>>(() => new Map(sync.agentLast));
   const busyKey = useBusyKey(env, item.sessionId);
   const [now, setNow] = useState(() => Date.now());
   const watch = useWatchState(item.sessionId);
@@ -86,6 +87,7 @@ export function useAgentMarks({ sync, item, env, handle, people }: { sync: Sheet
         const at = Date.now();
         const until = at + WRITTEN.holdMs + WRITTEN.fadeMs;
         setWritten((prev) => [...prev.filter((w) => w.until > at), ...ranges.map((range, i) => ({ id: `written-${agent}-${at}-${i}`, range, until }))]);
+        sync.agentLast.set(agent, ranges.at(-1)!);
         setLast((prev) => new Map(prev).set(agent, ranges.at(-1)!));
         setNow(at);
         if (followingRef.current === agent) revealRef.current(ranges.at(-1));
@@ -96,13 +98,13 @@ export function useAgentMarks({ sync, item, env, handle, people }: { sync: Sheet
   // Read from the store: the rejoin is told before the view renders again.
   useEffect(
     () =>
-      onRejoin(item.sessionId, () => {
+      onRejoin(item.sessionId, item.id, () => {
         const now = watchOf(item.sessionId);
         if (!now?.following) return;
         followingRef.current = now.child;
-        revealRef.current(lastRef.current.get(now.child));
+        revealRef.current(sync.agentLast.get(now.child) ?? lastRef.current.get(now.child));
       }),
-    [item.sessionId],
+    [item.sessionId, item.id, sync],
   );
   // A grid that comes up after a write it was owed shows it.
   useEffect(() => {

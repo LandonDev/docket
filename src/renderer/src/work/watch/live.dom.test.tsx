@@ -54,7 +54,7 @@ describe("the item's touches", () => {
     expect(place).toHaveBeenCalledTimes(1);
     // Follow: the store moves, then the rejoin is told before anything renders again.
     setWatch("t1", rejoin(watchOf("t1")!));
-    rejoined("t1");
+    rejoined("t1", "doc");
     expect(place.mock.calls.at(-1)?.[0].where).toEqual({ page: 4 });
   });
 });

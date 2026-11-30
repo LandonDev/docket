@@ -51,13 +51,28 @@ describe("the rejoin", () => {
     expect(rejoinGlide().duration).toBe(0);
   });
 
-  it("is heard by the pane's bodies alone, until they let go", () => {
+  it("is heard by the body of the item it shows alone, until it lets go", () => {
     const heard = vi.fn();
-    const off = onRejoin("t1", heard);
-    rejoined("t2");
-    rejoined("t1");
+    const off = onRejoin("t1", "a", heard);
+    rejoined("t2", "a");
+    rejoined("t1", "b");
+    rejoined("t1", "a");
     off();
-    rejoined("t1");
+    rejoined("t1", "a");
     expect(heard).toHaveBeenCalledTimes(1);
+  });
+
+  it("reaches a body that mounts after it was told, once, and never one of another item", () => {
+    const early = vi.fn();
+    rejoined("t1", "b");
+    const offA = onRejoin("t1", "a", early);
+    expect(early).not.toHaveBeenCalled();
+    const late = vi.fn();
+    const offB = onRejoin("t1", "b", late);
+    expect(late).toHaveBeenCalledTimes(1);
+    offB();
+    onRejoin("t1", "b", late)();
+    expect(late).toHaveBeenCalledTimes(1);
+    offA();
   });
 });

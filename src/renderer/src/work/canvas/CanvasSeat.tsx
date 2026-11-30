@@ -146,7 +146,8 @@ export function CanvasSeat({
   const follow = (next: NonNullable<typeof watching>): void => {
     const was = watchOf(sessionId);
     setWatch(sessionId, next);
-    if (next.following && !was?.following) rejoined(sessionId);
+    // The rejoin goes to the item the view now shows: the newest thing's, its body told as it mounts if it has not.
+    if (next.following && !was?.following) rejoined(sessionId, entries.find((e) => e.ref === things[0]?.ref)?.item?.id ?? null);
   };
 
   // Back: the thread's own view again, at once on a key or with one fade on a press, the focus on what opened the view.

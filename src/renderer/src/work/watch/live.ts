@@ -35,7 +35,7 @@ export function useFollowedPlace(env: string, item: Pick<CanvasItem, "id" | "ses
   useEffect(
     () =>
       // Read from the store: the rejoin is told before the view renders again.
-      onRejoin(item.sessionId, () => {
+      onRejoin(item.sessionId, item.id, () => {
         const now = watchOf(item.sessionId);
         const last = now?.following ? touchOf(env, item.sessionId, item.id, now.child) : null;
         if (last) latest.current.place(last);

@@ -2283,7 +2283,7 @@ describe("an agent's writes", () => {
     await landed(AGENT);
     expect(grid.revealed).toEqual([{ sheet: "budget", startRow: 4, endRow: 4, startColumn: 3, endColumn: 3 }]);
     expect(document.querySelector("[data-presence='agent:kid']")?.textContent).toBe("");
-    act(() => rejoined("t1"));
+    act(() => rejoined("t1", "s1"));
     expect(grid.revealed).toHaveLength(2);
   });
 
@@ -2296,7 +2296,7 @@ describe("an agent's writes", () => {
     expect(grid.revealed).toEqual([]);
     act(() => {
       setWatch("t1", rejoin(watchOf("t1")!));
-      rejoined("t1");
+      rejoined("t1", "s1");
     });
     expect(grid.revealed).toEqual([{ sheet: "budget", startRow: 4, endRow: 4, startColumn: 3, endColumn: 3 }]);
   });

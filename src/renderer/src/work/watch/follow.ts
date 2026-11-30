@@ -73,19 +73,34 @@ export function rejoinGlide(): { duration: number; ease: typeof EASE_OUT } {
 }
 
 const rejoinListeners = new Map<string, Set<() => void>>();
+/** A rejoin no body of its item has heard yet, by pane: the item the view now shows, whose body is still to mount. */
+const owedRejoins = new Map<string, string>();
+const rejoinKey = (paneId: string, itemId: string): string => `${paneId}\n${itemId}`;
 
-/** A kind's body that can bring the live place into view hears each rejoin of its pane (the seat's id). Returns its off. */
-export function onRejoin(paneId: string, listener: () => void): () => void {
-  const set = rejoinListeners.get(paneId) ?? new Set<() => void>();
-  rejoinListeners.set(paneId, set);
+/**
+ * A kind's body that can bring the live place into view hears each rejoin of its pane that shows its item. A rejoin
+ * told before the body mounted (Follow moved the view to another file) reaches it as it registers. Returns its off.
+ */
+export function onRejoin(paneId: string, itemId: string, listener: () => void): () => void {
+  const key = rejoinKey(paneId, itemId);
+  const set = rejoinListeners.get(key) ?? new Set<() => void>();
+  rejoinListeners.set(key, set);
   set.add(listener);
+  if (owedRejoins.get(paneId) === itemId) {
+    owedRejoins.delete(paneId);
+    listener();
+  }
   return () => {
     set.delete(listener);
-    if (set.size === 0) rejoinListeners.delete(paneId);
+    if (set.size === 0) rejoinListeners.delete(key);
   };
 }
 
-/** The seat's word that the view rejoined. */
-export function rejoined(paneId: string): void {
-  for (const listener of rejoinListeners.get(paneId) ?? []) listener();
+/** The seat's word that the view rejoined on `itemId`: its body hears it now, or as it mounts. */
+export function rejoined(paneId: string, itemId: string | null): void {
+  owedRejoins.delete(paneId);
+  if (!itemId) return;
+  const heard = rejoinListeners.get(rejoinKey(paneId, itemId));
+  if (heard?.size) for (const listener of heard) listener();
+  else owedRejoins.set(paneId, itemId);
 }
