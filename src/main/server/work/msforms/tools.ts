@@ -6,13 +6,13 @@ import { isOther, MSFORM_NEW_SETTINGS, questionWords, settingsWords, widens, typ
 import type { Caller, ToolCtx, WorkTool } from '../modules'
 import { heldReceipt } from '../outbox/words'
 import { responsesOf } from './answers/read'
-import { CarrierRefused, CarrierStop, CarrierTakesAnswers, msCarrier, readPayload } from './carrier/types'
+import { CarrierRefused, CarrierStop, msCarrier, readPayload } from './carrier/types'
 import { shortens } from './carrier/ops'
 import { announce, authFor, carrierOrRefuse, formWords, holdPublish, setOpen, storeRead, suggestionOf, writeChanges } from './forms'
 import { folderOf, libraryAt } from './place'
 import { formReach, formsReached, jobOf, librariesFor, MsformsError, type Reached } from './reach'
 import { MsformsStore, type MsFormRow } from './store'
-import { answersWithheld, refuseWithheld } from './withhold'
+import { refuseWithheld } from './withhold'
 import { MakerFromSchema, questionsFrom, type MakerFrom } from './makers'
 
 /**
@@ -80,48 +80,30 @@ const asChange = (c: ChangeIn): MsChange =>
         ? { op: 'remove', at: c.question - 1 }
         : { op: 'move', at: c.question - 1, to: c.to - 1 }
 
-/** Why "Agent writes" held a change for his Accept, in the words the thread and his canvas say. */
-export const WRITES_HELD = {
-  answers: 'The form takes answers, so Agent writes holds its changes for your Accept, as for any file others can open. Turn off Accept responses and the next change goes straight in.',
-  collecting: 'The form is collecting answers, so its changes wait for your Accept.',
-  unattended: 'A thread a routine started does not write Purdue forms by itself: its changes wait for your Accept.'
-} as const
+/** What a thread is told of a change that waits: the form is in Agent suggests, and what he can do about it. */
+export const SUGGESTS_WAITS = "The form is in Agent suggests: he can press Accept all on the form, or switch it to Agent writes, and changes are written at once from then on."
 
 /**
- * An agent's changes. Under "Agent writes" (the mode read at each change, so his switch counts from the next one) a
- * change to his own draft is written now, in one visit whose first step reads Settings: a form that takes answers by
- * that read stops before any change (`CarrierTakesAnswers`) and is held as an `office.edit` is for a file others can
- * open (work-outbox.md), and so is a Purdue form for a thread a routine started (`answersWithheld`'s line): those wait
- * for his Accept and say why. A change that waits opens the form's builder in the box browser for his Accept (`warm`).
+ * An agent's changes. The form's mode, read at each change (his switch counts from the next one), decides alone:
+ * under Agent writes every thread of the job writes its changes at once, on a draft or a form taking answers, a
+ * routine's thread and a chat docked beside the form as much as the one that made it (the carrier checks the mode
+ * again in its turn, `RowFacts.mode`); under Agent suggests they wait for his Accept. Collecting, a wider audience
+ * and a reopening are `msform.publish` and stay held either way (msform_settings, msform_publish).
  */
-async function agentChanges(ctx: ToolCtx, at: Reached, changes: MsChange[], reason?: string): Promise<{ wrote: boolean; row: MsFormRow; held?: string }> {
+async function agentChanges(ctx: ToolCtx, at: Reached, changes: MsChange[], reason?: string): Promise<{ wrote: boolean; row: MsFormRow }> {
   const { row } = at
   const by = agentPrincipal(ctx.host, ctx.sessionId)
-  const store = new MsformsStore(ctx.db)
-  let held: string | undefined
-  let now = row
   if (row.mode === 'writes') {
-    if (row.state !== 'draft') held = WRITES_HELD.collecting
-    else if (answersWithheld(ctx, callerOf(ctx), row.sector)) held = WRITES_HELD.unattended
-    else {
-      try {
-        const next = await writeChanges(ctx, row, changes, 'pillar', by)
-        announce(ctx, next)
-        return { wrote: true, row: next }
-      } catch (err) {
-        if (!(err instanceof CarrierTakesAnswers)) throw err
-        // the settings as that read saw them: his canvas says the form takes answers
-        if (err.read) now = storeRead(ctx, row, err.read, { by: 'page' })
-        held = WRITES_HELD.answers
-      }
-    }
+    const next = await writeChanges(ctx, row, changes, 'pillar', by)
+    announce(ctx, next)
+    return { wrote: true, row: next }
   }
-  const waiting = [...now.suggestions, ...changes.map((c) => ({ ...suggestionOf(c, now.questions, by, reason), ...(held ? { held } : {}) }))]
-  const next = store.update(now.workspaceId, now.formId, { suggestions: waiting })
+  const waiting = [...row.suggestions, ...changes.map((c) => suggestionOf(c, row.questions, by, reason))]
+  const next = new MsformsStore(ctx.db).update(row.workspaceId, row.formId, { suggestions: waiting })
   announce(ctx, next)
   // his Accept finds the builder open: a read grant, nothing pressed, kept a few minutes (carrier/wire.ts)
   void msCarrier()?.warm(authFor(ctx, next, 'read', 'pillar', readPayload(next.formId)), next.formId).catch(() => {})
-  return { wrote: false, row: next, ...(held ? { held } : {}) }
+  return { wrote: false, row: next }
 }
 
 // ── the folder a new form goes in ────────────────────────────────────
@@ -256,15 +238,15 @@ export const msformsTools: WorkTool[] = [
   defineTool({
     name: 'msform_edit',
     description:
-      "Changes a Microsoft form's questions: add, change, remove or move, by question number from msform_read. On a draft in Agent writes the change is written in Forms now; otherwise, and always on a form taking answers, each change waits for the owner's Accept.",
+      "Changes a Microsoft form's questions: add, change, remove or move, by question number from msform_read. Under Agent writes (the form's mode, his alone) every change is written in Forms now, whatever thread asks and whether or not the form takes answers; do not wait for approval. Under Agent suggests each change waits for his Accept.",
     input: z.object({ form, changes: z.array(Change).min(1).max(50), reason: z.string().max(300).optional() }),
     readOnly: false,
     run: (args, ctx) =>
       run(async () => {
         const at = reached(ctx, args.form)
         try {
-          const { wrote, row, held } = await agentChanges(ctx, at, args.changes.map(asChange), args.reason)
-          return workText(wrote ? `Written in Forms.\n\n${outline(row)}` : `${args.changes.length === 1 ? 'The change waits' : `${args.changes.length} changes wait`} for the owner's Accept; nothing in Forms changed yet.${held ? ` ${held}` : ''}`)
+          const { wrote, row } = await agentChanges(ctx, at, args.changes.map(asChange), args.reason)
+          return workText(wrote ? `Written in Forms.\n\n${outline(row)}` : `${args.changes.length === 1 ? 'The change waits' : `${args.changes.length} changes wait`} for the owner's Accept; nothing in Forms changed yet. ${SUGGESTS_WAITS}`)
         } catch (err) {
           // A carrier stop says what it had done; the form holds that much.
           if (err instanceof MsformsError) return fail(err.message)
@@ -275,7 +257,7 @@ export const msformsTools: WorkTool[] = [
   defineTool({
     name: 'msform_settings',
     description:
-      "Changes who can answer and when: org only, record names, one answer each, start and end dates. On a draft in Agent writes the narrowing and the dates are set now; who can answer on a form taking answers, a wider audience anywhere, and a start date that would reopen it are held for the owner's press. An end date that closes it is set now.",
+      "Changes who can answer and when: org only, record names, one answer each, start and end dates. Under Agent writes a narrowing and the dates are set now, on a draft or a form taking answers; a wider audience, a later end date on a form taking answers, and a date that would reopen it are held for the owner's press, in either mode. An end date that closes it is set now.",
     input: SettingsIn.extend({ form }),
     readOnly: false,
     run: (args, ctx) =>
@@ -289,7 +271,9 @@ export const msformsTools: WorkTool[] = [
         const extending = row.state === 'collecting' && patch.endDate !== undefined && !shortens(row.settings.endDate, patch.endDate)
         const wider = widens(row.settings, patch)
         // Held: who can answer on a form taking answers, any widening, a reopening date.
-        if (reopening || extending || wider || (audience && row.state !== 'draft') || (row.state === 'draft' && row.mode === 'suggests' && (audience || patch.startDate !== undefined))) {
+        // Under Agent writes a narrowing and the dates are set now on a draft or a form taking answers; under Agent suggests
+        // who can answer, on any form, and a start date wait for him.
+        if (reopening || extending || wider || (row.mode !== 'writes' && (audience && row.state !== 'draft' || (row.state === 'draft' && (audience || patch.startDate !== undefined))))) {
           const settings = { ...row.settings, ...patch }
           const { held } = holdPublish(ctx, at, reopening ? 'reopen' : 'audience', settings, ctx.sessionId)
           return workText(held ? heldReceipt(held, 'No one can answer differently yet: it changes when he presses.') : 'That change already waits for the owner.')
@@ -337,5 +321,5 @@ export const msformsTools: WorkTool[] = [
 ]
 
 export const MSFORMS_PREAMBLE =
-  "A Microsoft form is reached only through the msform tools: msform_list and msform_read to see one, msform_answers and msform_find to read what people said, msform_create to make one (held for the owner's press), msform_edit and msform_settings to change it, msform_publish to hold Collect responses, msform_close to close it. No browser or computer step reaches a Forms page. A change to a form taking answers waits for his Accept; the link goes out only on his press."
+  "A Microsoft form is reached only through the msform tools: msform_list and msform_read to see one, msform_answers and msform_find to read what people said, msform_create to make one (held for the owner's press), msform_edit and msform_settings to change it, msform_publish to hold Collect responses, msform_close to close it. No browser or computer step reaches a Forms page. A form in Agent writes takes every change at once, so never wait for approval there; in Agent suggests changes wait for his Accept all, or his switch to Agent writes. Collect responses, a wider audience and the link go out only on his press."
 

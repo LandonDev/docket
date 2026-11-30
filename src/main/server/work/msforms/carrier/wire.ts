@@ -234,7 +234,7 @@ const parse = <T>(v: unknown): T | null => {
 export function rowFactsOf(ctx: { db: DatabaseSync; host: string }) {
   return (formId: string): RowFacts | null => {
     // one row a form id: two jobs keeping the same form is no form the carrier can be sure of
-    const rows = ctx.db.prepare('SELECT workspace_id, rev, title, folder, workbook FROM work_msforms WHERE form_id = ? LIMIT 2').all(formId) as { workspace_id: string; rev: number; title: string; folder: string; workbook: string | null }[]
+    const rows = ctx.db.prepare('SELECT workspace_id, rev, mode, title, folder, workbook FROM work_msforms WHERE form_id = ? LIMIT 2').all(formId) as { workspace_id: string; rev: number; mode: string; title: string; folder: string; workbook: string | null }[]
     if (rows.length !== 1) return null
     const r = rows[0]!
     const folder = parse<MsFormFolder>(r.folder)
@@ -244,6 +244,7 @@ export function rowFactsOf(ctx: { db: DatabaseSync; host: string }) {
     return {
       workspaceId: r.workspace_id,
       rev: Number(r.rev),
+      mode: r.mode === 'writes' ? 'writes' : 'suggests',
       pull: folder && server ? { siteUrl: folder.siteUrl, folderServerPath: server, uniqueId: workbook?.uniqueId ?? null, name: workbook?.name ?? workbookNameOf(r.title) } : null
     }
   }

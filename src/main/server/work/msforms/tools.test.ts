@@ -72,9 +72,12 @@ beforeEach(async () => {
   scopes.set('t1', { workspaceId: 'w1', sector: 'purdue' })
   scopes.set('t2', { workspaceId: 'w2', sector: 'cosmic' })
   scopes.set('chat', { workspaceId: null, sector: null })
-  for (const id of ['t1', 't2', 'chat']) sessions.set(id, { id, provider: 'claude', workspaceId: scopes.get(id)!.workspaceId, scope: 'work' } as SessionMeta)
+  // a second thread of the job, a master's child and a chat docked beside the form: each is a thread of w1
+  for (const id of ['t3', 'child', 'docked']) scopes.set(id, { workspaceId: 'w1', sector: 'purdue' })
+  for (const id of ['t1', 't2', 'chat', 't3', 'child', 'docked']) sessions.set(id, { id, provider: 'claude', workspaceId: scopes.get(id)!.workspaceId, scope: 'work' } as SessionMeta)
   libs.list = [TEST_LIBRARY]
   carrier = new FakeCarrier('w1')
+  carrier.modeOf = (id) => new MsformsStore(db).get('w1', id)?.mode ?? 'suggests'
   configureMsCarrier(carrier)
   resetAnswerReads()
   work = startWork({ db, store: new Store(db), registry, environmentId: 'env_test', dataDir: dir, log: () => {}, remoteFence: { roots: () => [dir], denied: () => [] } }, [outbox, msforms])
@@ -160,24 +163,38 @@ describe('making and changing', () => {
     expect(after.suggestions.map((s) => s.words)).toEqual(['Add a Date “When?”, required'])
   })
 
-  it('a draft under Agent writes: written at once, in one visit whose own Settings read shows it takes no answers', async () => {
+  it('under Agent writes a change is written at once, and still when the form takes answers: his mode decides', async () => {
     const view = await aForm({ mode: 'writes' })
     const r = await tool('msform_edit', { form: view.formId, changes: [{ op: 'remove', question: 2 }] })
     expect(r.text).toContain('Written in Forms')
     expect(carrier.calls.filter((c) => c.op === 'write').map((c) => c.by)).toEqual(['pillar'])
-    // no read of its own before the write (live, 2026-11-25: two visits, and the second refused what the first passed)
     expect(carrier.calls.filter((c) => c.op === 'read')).toEqual([])
-    // The same draft taking answers (changed in the page): the change waits.
+    // Accept responses on, changed in the page (the owner's form, 2026-11-29): the change still goes in, nothing waits.
     carrier.forms.get(view.formId)!.settings.accepting = true
     const r2 = await tool('msform_edit', { form: view.formId, changes: [{ op: 'remove', question: 1 }] })
-    expect(r2.text).toContain("waits for the owner's Accept")
-    // It says why, to the thread and on his canvas: the form takes answers.
-    expect(r2.text).toContain('The form takes answers')
+    expect(r2.text).toContain('Written in Forms')
     const after = await call<MsFormView>('work.msforms.get', { workspaceId: 'w1', formId: view.formId })
-    expect(after.suggestions.at(-1)?.held).toContain('Turn off Accept responses')
-    // the write's own Settings read is kept: his canvas knows the form takes answers, and nothing reads it "stopped"
-    expect(after.settings.accepting).toBe(true)
-    expect(after.suggestions.at(-1)?.words).toBe('Remove “Which night?”')
+    expect(after.suggestions).toEqual([])
+    expect(after.questions).toEqual([])
+  })
+
+  it('under Agent writes every thread of the job writes: another thread, a master\'s child, a chat docked beside it', async () => {
+    const view = await aForm({ mode: 'writes' })
+    for (const [i, session] of ['t3', 'child', 'docked'].entries()) {
+      const r = await tool('msform_edit', { form: view.formId, changes: [{ op: 'add', question: { title: `Q${i}`, type: 'text', required: false } }] }, session)
+      expect(r.text).toContain('Written in Forms')
+    }
+    const after = await call<MsFormView>('work.msforms.get', { workspaceId: 'w1', formId: view.formId })
+    expect(after.suggestions).toEqual([])
+    expect(after.questions.slice(-3).map((q) => q.title)).toEqual(['Q0', 'Q1', 'Q2'])
+  })
+
+  it('under Agent suggests a change waits, and the thread is told it can be accepted all or the form switched', async () => {
+    const view = await aForm()
+    const r = await tool('msform_edit', { form: view.formId, changes: [{ op: 'remove', question: 2 }] })
+    expect(r.text).toContain("waits for the owner's Accept")
+    expect(r.text).toContain('Accept all')
+    expect(r.text).toContain('Agent writes')
   })
 
   it("a change that waits opens the form's builder for his Accept, under a read grant", async () => {
@@ -206,19 +223,20 @@ describe('making and changing', () => {
     expect(next.text).toContain('Written in Forms')
   })
 
-  it("a routine's thread in Purdue writes nothing by itself, whatever the mode", async () => {
-    const view = await aForm({ mode: 'writes' })
+  it("under Agent writes a routine's thread writes too, and a form taking answers takes the change", async () => {
+    const view = await aForm({ state: 'collecting', mode: 'writes' })
     scopes.set('t1', { workspaceId: 'w1', sector: 'purdue', routineRunId: 'run1' })
-    const r = await tool('msform_edit', { form: view.formId, changes: [{ op: 'remove', question: 1 }] })
-    expect(r.text).toContain('A thread a routine started does not write Purdue forms by itself')
-    expect(carrier.calls.some((c) => c.op === 'write')).toBe(false)
+    const r = await tool('msform_edit', { form: view.formId, changes: [{ op: 'change', question: 2, to: { title: 'Anything more?', type: 'text', required: false } }] })
+    expect(r.text).toContain('Written in Forms')
+    expect(carrier.calls.filter((c) => c.op === 'write').map((c) => c.by)).toEqual(['pillar'])
   })
 
-  it('a form taking answers: every change waits, whatever the mode', async () => {
+  it('under Agent writes a narrowing on a form taking answers is set now; a wider audience and a later end date are still held', async () => {
     const view = await aForm({ state: 'collecting', mode: 'writes' })
-    const r = await tool('msform_edit', { form: view.formId, changes: [{ op: 'change', question: 2, to: { title: 'Anything more?', type: 'text', required: false } }] })
-    expect(r.text).toContain("waits for the owner's Accept")
-    expect(carrier.calls.some((c) => c.op === 'write')).toBe(false)
+    carrier.forms.get(view.formId)!.settings = { ...carrier.forms.get(view.formId)!.settings, onePerPerson: false }
+    expect((await tool('msform_settings', { form: view.formId, onePerPerson: true })).text).toContain('Set in Forms')
+    expect((await tool('msform_settings', { form: view.formId, orgOnly: false })).text).toContain('Held')
+    expect(carrier.forms.get(view.formId)!.settings.orgOnly).toBe(true)
   })
 
   it('who can answer on a form taking answers is held; a closing end date runs', async () => {

@@ -129,11 +129,6 @@ export class CarrierStop extends Error {
   }
 }
 
-/**
- * An agent's write stopped before its first change because the form's Settings, read in that same run, show it taking
- * answers: the change waits for the owner (`WRITES_HELD`), and `read` holds the settings as read.
- */
-export class CarrierTakesAnswers extends CarrierStop {}
 
 /** Where a write stands (contract-work-msforms.ts `MsApplyStage`): what his window's state line says while it runs. */
 export type ApplyStage = MsApplyStage

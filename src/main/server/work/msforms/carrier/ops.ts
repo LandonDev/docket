@@ -4,7 +4,7 @@ import { builderOf, diffQuestions, formIdOf, isFormsUrl, isOther, MSFORM_NEW_SET
 import { ACCEPT_RESPONSES, countOf, formOf, formTitleButton, linkOf, questionInEdit, questionsOf, savingOf, settingsOf, SETTINGS_CLOSE, titleOf } from './read'
 import { click, first, isOn, one, Page, tab, typeInto, type FormsComputer } from './steps'
 import { RESPONSES_VIEW_MS } from './pull'
-import { CarrierBusy, CarrierRefused, CarrierSignIn, CarrierStop, CarrierTakesAnswers, checkAuth, makePayload, pullPayload, readPayload, settingsPayload, type ApplyStage, type CarrierAuth, type CarrierOp, type FormRead, type MakeAsk, type MsCarrier, type PullAsk } from './types'
+import { CarrierBusy, CarrierRefused, CarrierSignIn, CarrierStop, checkAuth, makePayload, pullPayload, readPayload, settingsPayload, type ApplyStage, type CarrierAuth, type CarrierOp, type FormRead, type MakeAsk, type MsCarrier, type PullAsk } from './types'
 
 /**
  * The carrier's operations on the box browser (docs/agents/work-msforms.md
@@ -31,6 +31,8 @@ const TYPE_BUTTON: Record<MsQuestion['type'], RegExp> = { choice: /^Choice$/, te
 export interface RowFacts {
   workspaceId: string
   rev: number
+  /** his switch for agents' changes: the pillar writes only under 'writes', checked in its turn */
+  mode: 'suggests' | 'writes'
   /** the folder the workbook must sit in and the workbook as the row names it; null where its library is not reached */
   pull: { siteUrl: string; folderServerPath: string; uniqueId: string | null; name: string } | null
 }
@@ -540,19 +542,17 @@ export function opsCarrier(deps: OpsDeps): MsCarrier {
     },
 
     async write(auth, formId, changes, before, stage?: (s: ApplyStage) => void) {
-      return checked(auth, 'write', formId, { changes, before }, async () => {
+      return checked(auth, 'write', formId, { changes, before }, async (row) => {
+        // An agent's change runs only while the form is in Agent writes as it stands in this turn: his switch to Agent
+        // suggests meanwhile refuses it before the page is touched.
+        if (auth.by === 'pillar' && row.mode !== 'writes') refuse('the form is in Agent suggests now, so the change waits for the owner')
         stage?.({ stage: 'opening' })
         // how many changes were made, said on any stop: his Accept keeps the rest waiting (forms.ts `review`)
         let did = 0
         const page = await openBuilder(formId, 'write').catch((err) => Promise.reject(err instanceof CarrierStop ? Object.assign(err, { done: 0 }) : err))
         return closing(page, async () => {
-          // An agent writes only a form that takes no answers, read so inside this very run: Accept responses by the
-          // panel's own name ("Options for responses Accept responses", P1), and one the panel does not show reads as on.
-          if (auth.by === 'pillar') {
-            stage?.({ stage: 'checking' })
-            const settings = await rest(page)
-            if (settings.accepting) throw new CarrierTakesAnswers('The form takes answers now, so no change was made; it waits for the owner.', formOf(page.last!, { formId, was: settings }))
-          } else page.settings = null
+          // Under Agent writes a change goes in whether or not the form takes answers (his mode, work-msforms.md).
+          page.settings = null
           noDrift(page, before, 'no change')
           let list = [...before]
           for (let i = 0; i < changes.length; i++) {
@@ -574,15 +574,15 @@ export function opsCarrier(deps: OpsDeps): MsCarrier {
     },
 
     async settings(auth, formId, patch) {
-      return checked(auth, 'settings', formId, patch, async () => {
+      return checked(auth, 'settings', formId, patch, async (row) => {
         const page = await openBuilder(formId, 'settings')
         return closing(page, async () => {
           const panel = await openSettings(page)
           const now = settingsOf(panel)
-          // An agent's settings run only on a draft: Accept responses must read off.
-          // A closing end date is the one setting an agent sets on a form taking answers.
+          // Under Agent suggests an agent's settings run only on a draft (Accept responses off); a closing end date is the one
+          // setting it sets on a form taking answers. Under Agent writes a narrowing runs on either.
           const onlyEnd = Object.keys(patch).every((k) => k === 'endDate')
-          if (auth.by === 'pillar' && now.accepting && !onlyEnd) page.stop('the form takes answers now, so its settings were not changed')
+          if (auth.by === 'pillar' && row.mode !== 'writes' && now.accepting && !onlyEnd) page.stop('the form takes answers now, so its settings were not changed')
           // An agent's end date only shortens the window; a later one, or none, waits for the owner.
           if (auth.by === 'pillar' && now.accepting && !shortens(now.endDate, patch.endDate)) page.stop('a later end date, or none, lets more people answer, so it was not set; it waits for the owner')
           if (patch.orgOnly === false && now.orgOnly && auth.by === 'pillar') page.stop('who can answer is not widened without the owner\'s press')

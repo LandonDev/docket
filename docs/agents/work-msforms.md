@@ -170,18 +170,22 @@ Work; the form stays in Forms as it is.
   releases none, and an earned offer never forms. The press reads the form fresh and is stale when its rev moved or the
   page's questions or settings are not the held words; Collect responses reads the link and never sends it.
 - Not held: his own close and reopen, an agent's close, a closing end date, his edits in the page, his New.
-- An agent's change to a collecting form always waits for his Accept (`work.msforms.review`, approve under
-  `mustBePerson`: never a thread, another host or an MCP key); on a draft the mode decides, and Agent writes
-  runs only after a fresh read shows Accept responses off. Waiting changes are said in words on the bar's stepper.
-  The mode is read at each change, so his switch counts from the thread's next one. Agent writes is one visit: the
-  write's first step opens Settings and reads Accept responses by the panel's own name ("Options for responses Accept
-  responses"; one not shown reads as on), and a form taking answers stops there before any change
-  (`CarrierTakesAnswers`), which the tool holds with its reason. (Before 2026-11-25 a separate read passed the form
-  and the write's own check, looking for "Accept responses" alone, refused it: the change was dropped with an error
-  and nothing waited.) Agent writes holds a change, and
-  says why on the stepper and to the thread (`WRITES_HELD`, msforms/tools.ts), where the `office.edit` rule for a file
-  others can open applies: a form that takes answers, or is collecting; and a Purdue form for a thread a routine
-  started (`answersWithheld`'s line). A form his Team can see but that takes no answers is his own draft here.
+- **The form's mode decides an agent's change, alone** (`agentChanges`, msforms/tools.ts; his press on the form's
+  header, `work.msforms.mode`, kept on the form's row on its host). Under **Agent writes** every Work thread of the
+  job writes its change to the questions, or a narrowing of who can answer and the dates, at once: the thread that
+  made it, another thread, a master's child, a routine's thread, a chat docked beside the form; on a draft or a form
+  taking answers. No suggestion, no held item, no approval card; the tool answers "Written in Forms". Under **Agent
+  suggests** (a new form's mode) each change waits for his Accept or Accept all (`work.msforms.review`, approve under
+  `mustBePerson`), and the thread is told he can press Accept all or switch the form to Agent writes
+  (`SUGGESTS_WAITS`). The mode is read at each change, so his switch counts from the next one, and the carrier checks
+  it again in its turn (`RowFacts.mode`): a switch to Agent suggests meanwhile refuses the change before the page is
+  touched. (Until 2026-11-29 Agent writes also held a change while Accept responses read on, a collecting form's
+  changes and a Purdue routine's thread's; he met five changes held so on a form in Agent writes.)
+- Never released by the mode, nor by Away: Collect responses, a wider audience, a later end date on a form taking
+  answers and a reopening (`msform.publish`), and a make (`msform.make`). Close runs as before. Purdue's withhold of
+  unattended answer reads stands. A Team's form is his form in his tenant that the Team's members can open and edit
+  too: Agent writes on it means an agent's change reaches what they see at once, as his own edit would, so it is the
+  mode he chooses for that form, not a default.
 - **The link goes out only on his press**: his Copy, the QR he shows, Mail the link (Mail's composer, his Send). The QR dialog's
   Copy picture turns to Copied for 1.5 s once the picture is on the clipboard, as the bar's Copy link does.
   `notGrantable` refuses a grant on any act whose words hold a form's link (`hasFormLink`, work-outbox.md).

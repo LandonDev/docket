@@ -1,6 +1,6 @@
 import type { TeamsLibrary } from '@shared/contract-work-office'
 import { applyChange, MSFORM_NEW_SETTINGS, type MsAnyQuestion, type MsChange, type MsFormSettings } from '@shared/work/msforms'
-import { CarrierStop, CarrierTakesAnswers, checkAuth, makePayload, pullPayload, readPayload, settingsPayload, type ApplyStage, type CarrierAuth, type CarrierOp, type FormRead, type MakeAsk, type MsCarrier, type PullAsk } from './carrier/types'
+import { CarrierRefused, CarrierStop, checkAuth, makePayload, pullPayload, readPayload, settingsPayload, type ApplyStage, type CarrierAuth, type CarrierOp, type FormRead, type MakeAsk, type MsCarrier, type PullAsk } from './carrier/types'
 
 /**
  * A carrier for tests (no browser): forms kept in memory as Forms would keep
@@ -40,6 +40,8 @@ export class FakeCarrier implements MsCarrier {
   stopAt: Partial<Record<CarrierOp, string>> = {}
   next = 0
   host = 'env_test'
+  /** the form's mode as the host's row holds it: a test with a database wires it to the row */
+  modeOf: (formId: string) => 'suggests' | 'writes' = () => 'writes'
   /** the workspace a test expects; the carrier checks authorizations against it */
   constructor(readonly workspaceId: string) {}
 
@@ -90,11 +92,8 @@ export class FakeCarrier implements MsCarrier {
     this.calls.push({ op: 'write', formId, by: auth.by })
     const f = this.form(formId)
     stage?.({ stage: 'opening' })
-    // an agent's write reads Settings first, as the real one does, and stops before any change on a form taking answers
-    if (auth.by === 'pillar') {
-      stage?.({ stage: 'checking' })
-      if (f.settings.accepting) throw new CarrierTakesAnswers('The form takes answers now, so no change was made; it waits for the owner.', this.readOf(f))
-    }
+    // an agent's write runs only under Agent writes, as the real one checks in its turn (RowFacts.mode)
+    if (auth.by === 'pillar' && this.modeOf(formId) !== 'writes') throw new CarrierRefused('The carrier refused: the form is in Agent suggests now, so the change waits for the owner.')
     let done = 0
     for (const c of changes) {
       if (this.stopAt.write && done === 1) {

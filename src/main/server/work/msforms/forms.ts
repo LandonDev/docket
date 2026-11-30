@@ -4,7 +4,7 @@ import type { HeldItem } from '@shared/work/acts'
 import type { Principal } from '@shared/work/ids'
 import { applyChange, changeWords, diffQuestions, isOther, questionWords, respondOf, settingsWords, type MsAnyQuestion, type MsChange, type MsFormCheck, type MsFormSettings } from '@shared/work/msforms'
 import type { Caller, WorkCtx } from '../modules'
-import { authorize, CarrierGone, CarrierRefused, CarrierTakesAnswers, digestOf, CarrierStop, makePayload, msCarrier, NO_CARRIER, type CarrierBy, type CarrierOp, type FormRead, type MsCarrier } from './carrier/types'
+import { authorize, CarrierGone, CarrierRefused, digestOf, CarrierStop, makePayload, msCarrier, NO_CARRIER, type CarrierBy, type CarrierOp, type FormRead, type MsCarrier } from './carrier/types'
 import { folderOf, folderPageOf, libraryAt } from './place'
 import { formReach, formsReached, jobOf, librariesFor, MsformsError, type Reached } from './reach'
 import { MsformsStore, type MsFormRow } from './store'
@@ -299,7 +299,6 @@ export function suggestionOf(change: MsChange, list: readonly MsAnyQuestion[], b
  * Runs changes through the carrier's `write`, then stores the page as read.
  * A stop says what was done; the row keeps the page as the stop read it.
  * Each window showing the form hears where the write stands (`work.msforms.applying`), and null once it ended.
- * An agent's write that found the form taking answers (`CarrierTakesAnswers`) comes back as it is, for the caller to hold.
  */
 export async function writeChanges(ctx: MsCtx, row: MsFormRow, changes: readonly MsChange[], grant: CarrierBy, madeBy: Principal): Promise<MsFormRow> {
   if (!changes.length) return row
@@ -312,7 +311,6 @@ export async function writeChanges(ctx: MsCtx, row: MsFormRow, changes: readonly
     const { read } = await carrier.write(authFor(ctx, row, 'write', grant, { changes, before: row.questions }), row.formId, changes, row.questions, applying)
     return storeRead(ctx, row, read, { by: madeBy, bump: true })
   } catch (err) {
-    if (err instanceof CarrierTakesAnswers) throw err
     goneOrThrow(ctx, row, err)
     if (err instanceof CarrierStop) throw Object.assign(new MsformsError(err.message), { row: stopped(ctx, row, err, madeBy), done: err.done })
     if (err instanceof CarrierRefused) throw new MsformsError(err.message)

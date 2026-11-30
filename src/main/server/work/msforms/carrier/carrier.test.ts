@@ -7,7 +7,7 @@ import { guardStep } from './guard'
 import { opsCarrier } from './ops'
 import { countOf, formOf, linkOf, settingsOf } from './read'
 import { Page } from './steps'
-import { authorize, CarrierGone, CarrierRefused, CarrierStop, CarrierTakesAnswers, makePayload, pullPayload, readPayload, settingsPayload, type CarrierOp, type FormRead } from './types'
+import { authorize, CarrierGone, CarrierRefused, CarrierStop, makePayload, pullPayload, readPayload, settingsPayload, type CarrierOp, type FormRead } from './types'
 
 /**
  * The carrier on a fake Forms page in the trial's names: what a read says,
@@ -160,14 +160,14 @@ const form = (over: Partial<FakeFormState> = {}): FakeFormState => ({
 
 const FOLDER_URL = 'https://purdue0.sharepoint.com/sites/RecWell/Shared%20Documents/Forms/AllItems.aspx?id=x'
 const PULL = { siteUrl: 'https://purdue0.sharepoint.com/sites/RecWell', folderServerPath: '/sites/RecWell/Shared Documents/Esports', uniqueId: 'fce429aa-7efc-4bac-93c5-6219e85183f4', name: 'TempCode proof survey.xlsx' }
-type Row = { workspaceId: string; rev: number; pull?: typeof PULL | null }
+type Row = { workspaceId: string; rev: number; mode?: 'suggests' | 'writes'; pull?: typeof PULL | null }
 
 function rig(page = new FakeForms(), row: Row | null = { workspaceId: WS, rev: 3, pull: PULL }) {
   const carrier = opsCarrier({
     computer: page,
     host: 'env_box',
     exclusive: (fn) => fn(),
-    rowOf: () => (row ? { pull: null, ...row } : null),
+    rowOf: () => (row ? { pull: null, mode: 'writes' as const, ...row } : null),
     // the host's own page for the folder: only the job's own library folder has one
     folderOf: (workspaceId, folder) => (workspaceId === WS && folder.libraryId === 'lib' && folder.path === 'Esports' ? { url: FOLDER_URL } : null),
     patience: { mount: 0, made: 0 }
@@ -338,17 +338,6 @@ describe('the operations', () => {
 })
 
 describe('the review’s carrier fixes', () => {
-  it('an agent’s write stops when the page takes answers, read inside the same run', async () => {
-    const { page, carrier, auth } = rig()
-    page.add(form({ settings: { ...settings, accepting: true } }))
-    const before = structuredClone(page.forms.get('FakeFormId00000000000001')!.questions)
-    const changes = [{ op: 'remove' as const, at: 0 }]
-    const err = await carrier.write(auth('write', { changes, before }, { by: 'pillar' }), 'FakeFormId00000000000001', changes, before).catch((e) => e)
-    expect(err).toBeInstanceOf(CarrierStop)
-    expect(err.message).toContain('takes answers now')
-    expect(page.forms.get('FakeFormId00000000000001')!.questions).toHaveLength(1)
-  })
-
   it('an agent’s end date on a form taking answers only shortens it', async () => {
     const { shortens } = await import('./ops')
     expect(shortens('12/10/2026', '12/1/2026')).toBe(true)
@@ -488,15 +477,25 @@ describe('Agent writes and his Accept, live on 2026-11-25', () => {
     expect(read.settings.accepting).toBe(false)
   })
 
-  it("an agent's write on a form taking answers stops as CarrierTakesAnswers, before any change, with the settings read", async () => {
+  it("an agent's write under Agent writes goes in on a form taking answers: his mode decides, not Accept responses", async () => {
     const { page, carrier, auth } = rig()
     page.add(form({ settings: { ...settings, accepting: true } }))
     const before = structuredClone(page.forms.get(ID)!.questions)
     const changes = [{ op: 'remove' as const, at: 0 }]
-    const err = await carrier.write(auth('write', { changes, before }, { by: 'pillar' }), ID, changes, before).catch((e) => e)
-    expect(err).toBeInstanceOf(CarrierTakesAnswers)
-    expect(err.read?.settings.accepting).toBe(true)
+    const { read } = await carrier.write(auth('write', { changes, before }, { by: 'pillar' }), ID, changes, before)
+    expect(read.questions).toHaveLength(0)
+    expect(page.forms.get(ID)!.settings.accepting).toBe(true)
+  })
+
+  it("an agent's write is refused in its turn once the form is in Agent suggests, before the page is touched; his own runs", async () => {
+    const { page, carrier, auth } = rig(new FakeForms(), { workspaceId: WS, rev: 3, mode: 'suggests', pull: PULL })
+    page.add(form())
+    const before = structuredClone(page.forms.get(ID)!.questions)
+    const changes = [{ op: 'remove' as const, at: 0 }]
+    await expect(carrier.write(auth('write', { changes, before }, { by: 'pillar' }), ID, changes, before)).rejects.toThrow('Agent suggests')
     expect(page.forms.get(ID)!.questions).toHaveLength(1)
+    const { read } = await carrier.write(auth('write', { changes, before }), ID, changes, before)
+    expect(read.questions).toHaveLength(0)
   })
 
   it('Accept all of three adds runs in one visit, where the header stays open after a title and the type picker opens below the window', async () => {
@@ -567,17 +566,17 @@ describe('Agent writes and his Accept, live on 2026-11-25', () => {
     })
     page.add(form())
     await carrier.warm(auth('read', readPayload(ID), { by: 'pillar' }), ID)
-    // he turns Accept responses on in another window: the agent's write reads it on the page loaded again, and stops
-    page.forms.get(ID)!.settings.accepting = true
+    // he changes the form in another window: the agent's write drives the kept page only once it has loaded again
     const before = structuredClone(page.forms.get(ID)!.questions)
     const changes = [{ op: 'add' as const, question: { title: 'Phone', type: 'text' as const, required: false } }]
-    await expect(carrier.write(auth('write', { changes, before }, { by: 'pillar' }), ID, changes, before)).rejects.toBeInstanceOf(CarrierTakesAnswers)
+    await carrier.write(auth('write', { changes, before }, { by: 'pillar' }), ID, changes, before)
     expect(reloads).toHaveLength(1)
     // a kept page that will not load again is closed, and the operation opens its own
-    page.forms.get(ID)!.settings.accepting = false
     await carrier.warm(auth('read', readPayload(ID), { by: 'pillar' }), ID)
     fails = true
-    await carrier.write(auth('write', { changes, before }, { by: 'pillar' }), ID, changes, before)
-    expect(page.log.filter((l) => l.startsWith('open '))).toHaveLength(3)
+    const now = structuredClone(page.forms.get(ID)!.questions)
+    await carrier.write(auth('write', { changes, before: now }, { by: 'pillar' }), ID, changes, now)
+    // the first write kept its page; the warm found it kept, and the write that could not load it opened its own
+    expect(page.log.filter((l) => l.startsWith('open '))).toHaveLength(2)
   })
 })
