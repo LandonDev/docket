@@ -5,7 +5,7 @@ import { WORK_OWNER_NAME_SETTING } from '../preamble'
 import { ServedElsewhere, TOKEN_SECONDS } from '../service/ctx'
 import { DOCUMENT_SCHEMA, SCHEMA_PARAM } from 'work-kit/collab-server'
 import { dismissWritten, docsOf, ensureModeTable, modeOf, setMode, stopDocs } from './state'
-import { lifeosRow, othersOpen, pathOf, serviceTarget, shownSource, targetOf, titleOf, type DocTarget } from './target'
+import { lifeosRow, noteText, othersOpen, pathOf, serviceTarget, shownSource, targetOf, titleOf, type DocTarget } from './target'
 import { changeThread, ensureThreadTables, readThreads } from './threads'
 import { dropView, dropWorkspaceViews, ensureViewsTable, findDocs, listViews, saveView, workspaceOf } from './find'
 import { docTools } from './tools'
@@ -135,6 +135,8 @@ export const docs: WorkModule = {
           return handled(open)
         }
       }
+      case 'work.docs.note':
+        return handled(await noteText(ctx, req.params.source))
       case 'work.docs.token':
         return handled(await tokenFor(ctx, by, await targetOf(ctx, by, req.method, req.params.source, req.params.itemId)))
       case 'work.docs.connect': {

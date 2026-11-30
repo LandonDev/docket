@@ -1,7 +1,8 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { DOCUMENT_SCHEMA } from "work-kit/collab";
 import { createPortal } from "react-dom";
-import type { DocMode, DocOpen, DocWritten } from "@shared/contract-work-docs";
+import type { DocMode, DocNote, DocOpen, DocWritten } from "@shared/contract-work-docs";
+import { AgentMarkdown } from "../../surfaces/AgentMarkdown";
 import type { CanvasSource, ContextChip, Principal } from "@shared/work";
 import {
   DOCUMENT_LADDER,
@@ -167,7 +168,7 @@ export function OfflineLine({ words }: { words: { word: string; detail: string }
   );
 }
 
-type Opened = { host: DocHost; open: DocOpen } | { error: string } | null;
+type Opened = { host: DocHost; open: DocOpen } | { host: DocHost; note: DocNote } | { error: string } | null;
 
 /** The format row's place is kept while the document opens and once it opens for him to edit; a view he may only read has none. */
 export const rowKept = (opened: Opened): boolean => opened === null || ("open" in opened && opened.open.role === "edit");
@@ -198,7 +199,9 @@ export function useOpened(env: string, source: CanvasSource, attempt: number, it
       } catch (err) {
         const other = servedBy(err);
         if (again && other && other !== on) return tryOn(other, false);
-        if (live) setOpened({ error: err instanceof Error ? err.message : String(err) });
+        // A LifeOS note LifeOS keeps as markdown is no failure: its text is drawn read only, as what it is.
+        const note = await textNote(host, latest.current);
+        if (live) setOpened(note ? { host, note } : { error: err instanceof Error ? err.message : String(err) });
       }
     };
     void tryOn(env, true);
@@ -207,6 +210,40 @@ export function useOpened(env: string, source: CanvasSource, attempt: number, it
     };
   }, [env, key, attempt, itemId]);
   return opened;
+}
+
+/** A project note's text when LifeOS keeps it as markdown; null for any other source, a document, or no answer. */
+const textNote = (host: DocHost, source: CanvasSource): Promise<DocNote | null> =>
+  source.at === "lifeos" && source.table === "projectDocs" ? host.note().catch(() => null) : Promise.resolve(null);
+
+/**
+ * A LifeOS note kept as markdown (docs/DESIGN.md "The canvas pane", Document): its text as a page, read only, under the
+ * quiet line that says why, with Make it a document once LifeOS would make it one (its open does it).
+ */
+export function TextNote({ note, onMake }: { note: DocNote; onMake(): Promise<void> }) {
+  return (
+    <div data-doc-note className="flex h-full flex-col">
+      <NoteLine note={note} onMake={onMake} />
+      <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-none">
+        <NoteText note={note} />
+      </div>
+    </div>
+  );
+}
+
+/** Why a note is read only, with its one press. */
+export function NoteLine({ note, onMake }: { note: DocNote; onMake(): Promise<void> }) {
+  const detail = note.why === "long" ? "This note is too long for LifeOS to make a document of." : "LifeOS keeps this note as text.";
+  return <QuietLine word="Read only" detail={detail} press={note.canMake ? { label: "Make it a document", run: onMake } : null} />;
+}
+
+/** A note's markdown as a page, in the document ladder at the editor's measure and gutter. */
+export function NoteText({ note }: { note: DocNote }) {
+  return (
+    <div className="px-6 pt-8 pb-24">
+      <AgentMarkdown text={note.markdown} size="document" className="mx-auto max-w-[724px] pl-[52px]" />
+    </div>
+  );
 }
 
 /** The width the surface has. */
@@ -488,6 +525,7 @@ function DocBody({ item, source, env, state, setState, shell, more: own = NO_MOR
   }, []);
   // A failed open is said once, centred with Retry, in the body's place (`OpenFailed`).
   if (opened && "error" in opened) return <OpenFailed kind="document" why={opened.error} onRetry={reopen} />;
+  if (opened && "note" in opened) return <TextNote note={opened.note} onMake={reopen} />;
   if (unreadable)
     return (
       <OpenFailed

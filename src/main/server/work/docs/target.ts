@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs'
 import { basename, dirname, extname, join, relative, isAbsolute } from 'node:path'
 import { fileDocName } from 'work-kit/collab-server'
 import { canvasSourcePath, type CanvasItem, type CanvasSource } from '@shared/work'
+import type { DocNote } from '@shared/contract-work-docs'
 import { FenceError } from '../../remote/fence'
 import type { Caller, WorkCtx } from '../modules'
 import { canonicalPath } from '../service/ctx'
@@ -13,7 +14,8 @@ import { fileLinked } from '../guests/store'
 /**
  * What a source names, as the Work service and LifeOS know it
  * (docs/agents/work-docs.md "Sources"). A LifeOS project note resolves to the
- * document it is (`projectDocs:open`, null while LifeOS keeps it as markdown);
+ * document it is (`projectDocs:open`; a note LifeOS keeps as markdown is refused, and the window reads it as text with
+ * `noteText`);
  * a `.tcdoc` must be on this host and inside the caller's path fence; a
  * Google Doc is its mirror on this host (work/google), outside any fence
  * since no caller names that path.
@@ -62,12 +64,12 @@ export async function targetOf(ctx: WorkCtx, by: Caller, method: string, source:
   if (source.at === 'lifeos' && source.table === 'docs') return { at: 'lifeos', doc: source.id, docId: source.id, source }
   if (source.at === 'lifeos' && source.table === 'projectDocs') {
     const docId = await ctx.lifeos.owner().mutation<string | null>('projectDocs:open', { id: source.id })
-    if (!docId) throw new Error('LifeOS keeps this note as text for now; it opens as a document once block documents are on.')
+    if (!docId) throw new Error(by.kind === 'model' ? NOTE_IS_TEXT_FOR_MODEL : NOTE_IS_TEXT)
     return { at: 'lifeos', doc: docId, docId, source: { at: 'lifeos', table: 'docs', id: docId } }
   }
   if (source.at === 'file' && source.path.toLowerCase().endsWith('.tcdoc')) {
     // A source names its host by environment id, or as this host saw it when it was opened.
-    if (source.host !== ctx.host && !existsSync(source.path)) throw new Error('that document is on another host; open it there')
+    if (source.host !== ctx.host && !existsSync(source.path)) throw new Error('This document is on another computer. Open it there.')
     if (!ctx.reaches(by, source.path)) throw new FenceError(method)
     const path = canonicalPath(source.path)
     // A Google Doc's mirror is reached only through its item: a thread naming the file would write past Google's suggestions.
@@ -82,7 +84,30 @@ export async function targetOf(ctx: WorkCtx, by: Caller, method: string, source:
     const path = await docMirror(ctx, googleOf(ctx), source, method === 'work.docs.open')
     return { at: 'file', doc: fileDocName(path), path, source: { at: 'file', host: ctx.host, path } }
   }
-  throw new Error('a document is a LifeOS document, a .tcdoc or a Google Doc')
+  throw new Error('This is not a document: a document is a LifeOS document, a .tcdoc file or a Google Doc.')
+}
+
+/** A LifeOS note that is still markdown, which no editor opens (`projectDocs:open` answers null). */
+export const NOTE_IS_TEXT = 'LifeOS keeps this note as text, not as a document.'
+const NOTE_IS_TEXT_FOR_MODEL = "That LifeOS note is kept as text, not as a document: read it with LifeOS's read_doc, and change it with update_project_doc."
+
+/** LifeOS's limit on a note it makes a document of (its `DOC_SEED_MAX`, packages/shared/src/content.ts), in UTF-8 bytes. */
+export const NOTE_DOC_MAX = 300_000
+
+/**
+ * A note's text, as the window draws it read only when LifeOS keeps the note as markdown (`work.docs.note`):
+ * `why` is `long` for a note longer than LifeOS makes a document of, else `off` (block documents are off in LifeOS);
+ * `canMake` says its open would make it a document now (block documents came on since). Null for a note that is a
+ * document, for what is not a note, and for any other source: the window shows the open's own failure there.
+ */
+export async function noteText(ctx: Pick<WorkCtx, 'lifeos'>, source: CanvasSource): Promise<DocNote | null> {
+  if (source.at !== 'lifeos' || source.table !== 'projectDocs') return null
+  const row = await ctx.lifeos.owner().query<{ kind?: string; title?: string; body?: string; format?: string } | null>('projectDocs:get', { id: source.id })
+  if (!row || row.kind !== 'note' || row.format === 'blocks') return null
+  const markdown = row.body ?? ''
+  const long = Buffer.byteLength(markdown, 'utf8') > NOTE_DOC_MAX
+  const on = !long && (await ctx.lifeos.owner().query<{ blockDocs?: boolean } | null>('settings:get', {}))?.blockDocs === true
+  return { title: row.title ?? '', markdown, why: long ? 'long' : 'off', canMake: on }
 }
 
 const isInside = (path: string, dir: string): boolean => {

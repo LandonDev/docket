@@ -1,4 +1,4 @@
-import type { DocMode, DocOpen, DocReady, DocsPush, DocThreadOp, DocThreadRow, DocToken } from "@shared/contract-work-docs";
+import type { DocMode, DocNote, DocOpen, DocReady, DocsPush, DocThreadOp, DocThreadRow, DocToken } from "@shared/contract-work-docs";
 import type { CanvasSource } from "@shared/work";
 import * as Y from "yjs";
 import { registry } from "../../lib/connection";
@@ -23,6 +23,8 @@ export interface DocHost {
    * no `token` of its own.
    */
   open(ready?: { schema: number }): Promise<DocOpen>;
+  /** A LifeOS note LifeOS keeps as markdown, its text to draw read only; null for anything else (`work.docs.note`). */
+  note(): Promise<DocNote | null>;
   token(): Promise<DocToken>;
   threads(): Promise<{ rows: DocThreadRow[]; names: Record<string, string> }>;
   thread<T = unknown>(change: DocThreadOp): Promise<T>;
@@ -93,6 +95,7 @@ export function docHost(env: string, source: CanvasSource, itemId?: string): Doc
       }
       return open;
     },
+    note: () => call("work.docs.note"),
     token: () => {
       const got = minted;
       minted = null;

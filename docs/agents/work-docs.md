@@ -24,10 +24,30 @@ pillar is mounted.
 A document is a LifeOS document (`{at: 'lifeos', table: 'docs', id}`), a
 LifeOS project note that is one (`table: 'projectDocs'`: `projectDocs.open`
 makes a markdown note a document once LifeOS's `blockDocs` is on, and
-answers null before; the item then says LifeOS keeps it as text), or a
+answers null before, or for a note longer than LifeOS's `DOC_SEED_MAX`,
+300,000 bytes), or a
 `.tcdoc` on this host inside the caller's path fence. Every method names the
 source, not a canvas item, so a Files tab and a project's page open a
-document with no thread. The kind also claims Word (`.docx`, `.doc`), OpenDocument, RTF,
+document with no thread.
+
+A note LifeOS keeps as markdown is no failure. `targetOf` refuses it as a
+document ("LifeOS keeps this note as text, not as a document."; a thread is
+told to read it with LifeOS's `read_doc` and change it with
+`update_project_doc`), and the window, when an open of a `projectDocs`
+source fails, asks `work.docs.note` (`noteText` in docs/target.ts): the
+note's title and markdown, `why` (`off`, block documents off in LifeOS, or
+`long`) and `canMake` (block documents came on since, so its open would make
+it one). The pane draws the text as a page, read only, in the document
+ladder at the editor's measure (`TextNote`, `NoteLine`, `NoteText` in
+DocumentCanvas.tsx; a project's page in place too), under the quiet line
+"Read only · LifeOS keeps this note as text." or "… too long for LifeOS to
+make a document of.", with Make it a document, which opens it again, only
+where `canMake` says the open would succeed. No Retry is offered there:
+nothing it could change. On 1.0.413 it was the centred failure with the
+words "it opens as a document once block documents are on" and a Retry
+that could never work.
+
+The kind also claims Word (`.docx`, `.doc`), OpenDocument, RTF,
 markdown and text files: its body makes such a file a `.tcdoc` beside it and
 the item reopens on that
 (work-formats.md "Import and export"). A Google Doc opens on a mirror

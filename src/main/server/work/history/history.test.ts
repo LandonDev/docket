@@ -213,7 +213,7 @@ describe('who may ask', () => {
     const r = await rig()
     const path = join(r.dir, 'x.tcdoc')
     await expect(r.ask('work.history.versions', { source: { at: 'file', host: 'env_box', path } }, { kind: 'remote', caps: ['read'] })).rejects.toBeInstanceOf(FenceError)
-    await expect(r.ask('work.history.versions', { source: { at: 'file', host: 'env_mac', path } })).rejects.toThrow(/another host/)
+    await expect(r.ask('work.history.versions', { source: { at: 'file', host: 'env_mac', path } })).rejects.toThrow(/another computer/)
     await expect(r.ask('work.history.versions', { source: { at: 'lifeos', table: 'outbox', id: 'o1' } })).rejects.toThrow(/documents/)
   })
 

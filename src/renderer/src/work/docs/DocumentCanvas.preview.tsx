@@ -5,7 +5,7 @@ import type { SavedLine } from "../canvas/kind";
 import { FileHeader } from "../files/FileTabView";
 import { notSavedWords } from "../files/fileText";
 import { DOC_FONTS } from "./fonts";
-import { OfflineLine, offlineWords } from "./DocumentCanvas";
+import { OfflineLine, offlineWords, TextNote } from "./DocumentCanvas";
 
 /*
  * The document editor as a Files tab draws it, with no host: the header and its save line, the format row, the find bar,
@@ -94,6 +94,17 @@ export function DocumentFind() {
       </Tab>
       <Tab line={{ state: "conflict", detail: notSavedWords("the document was not stored: the disk is full"), actions: [{ id: "retry", label: "Retry", run: noop }] }} height={640}>
         <Editor view="flow" />
+      </Tab>
+    </div>
+  );
+}
+
+/** A LifeOS note kept as text: its page read only under the quiet line; the press only where LifeOS would make it a document. */
+export function DocumentTextNote({ canMake = false, why = "off" }: { canMake?: boolean; why?: "off" | "long" }) {
+  return (
+    <div className="flex flex-col gap-6 p-6">
+      <Tab line={null}>
+        <TextNote note={{ title: "Run of show", markdown: TEXT, why, canMake }} onMake={async () => undefined} />
       </Tab>
     </div>
   );

@@ -55,6 +55,16 @@ export interface DocOpen {
   schema?: number
 }
 
+/** A LifeOS note kept as markdown, drawn read only in the document's place (`work.docs.note`). */
+export interface DocNote {
+  title: string
+  markdown: string
+  /** off: block documents are off in LifeOS; long: longer than LifeOS makes a document of */
+  why: 'off' | 'long'
+  /** its open would make it a document now (block documents came on since it was drawn) */
+  canMake: boolean
+}
+
 export interface DocToken {
   token: string
   /** ms since the epoch */
@@ -159,6 +169,8 @@ export const DocsRequestSchemas = [
    * `work.docs.connect` (with `ready.schema`) and `work.docs.token` make them, when the host can make them now.
    */
   request('work.docs.open', z.object({ source: CanvasSourceSchema, itemId, ready: z.object({ schema: z.number().int().min(0).max(1000).optional(), push: z.literal(true).optional() }).optional() })),
+  /** → DocNote | null: a LifeOS note LifeOS keeps as markdown, its text to draw read only; null for anything else */
+  request('work.docs.note', z.object({ source: CanvasSourceSchema })),
   /** → DocToken: a collaboration token for the document, as this caller (edit, or view for a read-only key) */
   request('work.docs.token', z.object({ source: CanvasSourceSchema, itemId })),
   /** → { socket, push? }: a socket to the document on the host that serves it, relayed over this link */
@@ -214,6 +226,7 @@ export type DocsFramesPush = { push: 'work.docs.frames'; socket: string; seq: nu
 
 export const DOCS_CAPS = {
   'work.docs.open': 'read',
+  'work.docs.note': 'read',
   'work.docs.token': 'read',
   'work.docs.connect': 'read',
   'work.docs.send': 'read',

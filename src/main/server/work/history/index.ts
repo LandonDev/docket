@@ -27,7 +27,7 @@ export function targetOf(ctx: WorkCtx, by: Caller, method: string, source: Canva
   if (source.at === 'mail') return { file: attachmentPathOf(ctx, by, source, itemId), shared: false }
   if (source.at === 'file' && source.path.toLowerCase().endsWith('.tcdoc')) {
     // A source names its host by environment id, or as this host saw it when it was opened (pdf/file.ts reads it the same way).
-    if (source.host !== ctx.host && !existsSync(source.path)) throw new Error('that document is on another host; open its history there')
+    if (source.host !== ctx.host && !existsSync(source.path)) throw new Error('This document is on another computer. Open its history there.')
     if (!ctx.reaches(by, source.path)) throw new FenceError(method)
     // A file is shared once a guest link names it (milestone 31); none can yet.
     return { file: canonicalPath(source.path), shared: false }

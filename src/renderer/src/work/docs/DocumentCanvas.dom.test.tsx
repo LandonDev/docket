@@ -10,11 +10,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CanvasItem } from "@shared/work";
 import type { CanvasShell, StatusLine } from "../canvas/kind";
 
-const opening = vi.hoisted(() => ({ fail: (_: Error) => {}, made: 0, named: [] as unknown[][] }));
+const opening = vi.hoisted(() => ({ fail: (_: Error) => {}, made: 0, named: [] as unknown[][], note: (): Promise<unknown> => Promise.resolve(null) }));
 vi.mock("./host", () => ({
   // No save facts: the save line's own test is docs.test.ts.
   savesOf: () => ({ now: () => null, listen: () => () => undefined, retry: () => undefined }),
-  docHost: (env: string, ...named: unknown[]) => (opening.made++, opening.named.push(named), { env, open: () => new Promise((_, reject) => (opening.fail = reject)) }),
+  docHost: (env: string, ...named: unknown[]) => (opening.made++, opening.named.push(named), { env, open: () => new Promise((_, reject) => (opening.fail = reject)), note: () => opening.note() }),
   servedBy: () => null,
 }));
 const conn = vi.hoisted(() => ({ asked: [] as Array<{ method: string; params: unknown }>, answer: (_method: string): Promise<unknown> => Promise.resolve([]) }));
@@ -69,6 +69,54 @@ describe("the document's body", () => {
     expect(within(container.querySelector<HTMLElement>("[data-canvas-failed]")!).getByRole("button", { name: "Retry" }).querySelector("[data-busy]")).toBeNull();
   });
 
+
+  it("draws a LifeOS note kept as text as its page, read only, with no failure and no Retry; Make it a document only where LifeOS would make one", async () => {
+    const NOTE = { at: "lifeos", table: "projectDocs", id: "n1" } as const;
+    const shell = { statusLine: () => {}, ready: () => {}, more: () => {} } as unknown as CanvasShell;
+    opening.note = () => Promise.resolve({ title: "Talking points", markdown: "## C12\n\nMass Edit warns on conflicts.", why: "off", canMake: false });
+    const { container, unmount } = render(<Body item={{ ...ITEM, source: NOTE }} source={NOTE} env="box" state={undefined} setState={() => {}} shell={shell} />);
+    await act(async () => opening.fail(new Error("LifeOS keeps this note as text, not as a document.")));
+    const page = await waitFor(() => {
+      const found = container.querySelector<HTMLElement>("[data-doc-note]");
+      expect(found).not.toBeNull();
+      return found!;
+    });
+    await waitFor(() => expect(page.textContent).toContain("Mass Edit warns on conflicts."));
+    const line = page.querySelector<HTMLElement>("[data-quiet-line]")!;
+    expect(line.textContent).toContain("Read only");
+    expect(line.textContent).toContain("LifeOS keeps this note as text.");
+    expect(container.querySelector("[data-canvas-failed]")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Make it a document" })).toBeNull();
+    unmount();
+    // block documents came on since: its one press opens it again, and the open makes it a document
+    opening.note = () => Promise.resolve({ title: "Talking points", markdown: "Text", why: "off", canMake: true });
+    const again = render(<Body item={{ ...ITEM, source: NOTE }} source={NOTE} env="box" state={undefined} setState={() => {}} shell={shell} />);
+    await act(async () => opening.fail(new Error("LifeOS keeps this note as text, not as a document.")));
+    const make = await waitFor(() => within(again.container).getByRole("button", { name: "Make it a document" }));
+    const made = opening.made;
+    fireEvent.click(make);
+    await waitFor(() => expect(opening.made).toBe(made + 1));
+    opening.note = () => Promise.resolve(null);
+  });
+
+  it("says a note too long to be a document is read only for that, and a source that is no note fails as before", async () => {
+    const NOTE = { at: "lifeos", table: "projectDocs", id: "n2" } as const;
+    const shell = { statusLine: () => {}, ready: () => {}, more: () => {} } as unknown as CanvasShell;
+    opening.note = () => Promise.resolve({ title: "Minutes", markdown: "Long", why: "long", canMake: false });
+    const { container } = render(<Body item={{ ...ITEM, source: NOTE }} source={NOTE} env="box" state={undefined} setState={() => {}} shell={shell} />);
+    await act(async () => opening.fail(new Error("LifeOS keeps this note as text, not as a document.")));
+    await waitFor(() => expect(container.querySelector("[data-quiet-line]")?.textContent).toContain("too long for LifeOS to make a document of"));
+    cleanup();
+    // a .tcdoc's failure never asks for a note
+    let asked = 0;
+    opening.note = () => (asked++, Promise.resolve(null));
+    const file = render(<Body item={ITEM} source={FILE} env="box" state={undefined} setState={() => {}} shell={shell} />);
+    await act(async () => opening.fail(new Error("That file is not there any more")));
+    await waitFor(() => expect(file.container.querySelector("[data-canvas-failed]")).not.toBeNull());
+    expect(asked).toBe(0);
+    opening.note = () => Promise.resolve(null);
+  });
 
   it("names its bones as the tab does, never with Docket's own .tcdoc (council R2-A2)", () => {
     const shell = { statusLine: () => {}, ready: () => {}, more: () => {} } as unknown as CanvasShell;

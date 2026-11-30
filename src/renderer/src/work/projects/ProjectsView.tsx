@@ -13,7 +13,7 @@ import type { ProjectMeta } from "../../lib/tcserver/types";
 import { openWorkView, useWorkView } from "../../lib/workSwitch";
 import { dialogsChunk } from "../../surfaces/chunks";
 import { EmptyState } from "../../surfaces/SurfaceSkeleton";
-import { DocumentFrame, MARGIN_FROM, Scroller, useDocument, useOpened } from "../docs/DocumentCanvas";
+import { DocumentFrame, MARGIN_FROM, NoteLine, NoteText, Scroller, useDocument, useOpened } from "../docs/DocumentCanvas";
 import { CodeThreadDialog } from "../tasks/CodeThreadDialog";
 import type { WorkViewProps } from "../views/registry";
 import { BackToList, Bar, BarControls, BarTitle } from "./bar";
@@ -175,6 +175,11 @@ function DocInPlace({ env, workspaceId, doc }: { env: string; workspaceId: strin
             <Region loading={!got} label="Loading the document" bones={DocBones}>
               {got && "open" in got ? (
                 <Opened key={got.open.doc} got={got} margin={width >= MARGIN_FROM} />
+              ) : got && "note" in got ? (
+                <div data-doc-note>
+                  <NoteLine note={got.note} onMake={async () => setAttempt((n) => n + 1)} />
+                  <NoteText note={got.note} />
+                </div>
               ) : got && "error" in got ? (
                 <EmptyState title="It did not open" line={got.error} action={{ label: "Retry", onClick: () => setAttempt((n) => n + 1) }} />
               ) : null}

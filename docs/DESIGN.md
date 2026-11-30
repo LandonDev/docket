@@ -1431,7 +1431,11 @@ thread; nothing answers inside the canvas.
   media viewer and the meeting all draw it, as do History and its Compare
   ("Couldn't open this history") and a document the editor could not open
   ("Couldn't open this document"); a Keynote file he must export
-  first has no Retry. The state line stays for a failure that leaves
+  first has no Retry. A LifeOS note LifeOS keeps as text is no failure:
+  its markdown is drawn as a page, read only, in the document ladder, under
+  the quiet line "Read only · LifeOS keeps this note as text." (or "This
+  note is too long for LifeOS to make a document of."), its one press Make
+  it a document only where LifeOS would make it one. The state line stays for a failure that leaves
   content shown (a picture the deck could not draw, a version beside the
   one shown, a task not filed).
 - **The tab row** is 36px on `sidebar`, as the title bar's strip: tabs
