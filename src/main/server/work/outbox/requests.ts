@@ -1,3 +1,4 @@
+import type { HeldStore } from './store'
 import { createHash, randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { z } from 'zod'
@@ -38,6 +39,9 @@ export const ASK_TOO_MANY = 'Refused: too many items wait in this job to check h
 export const ASK_SINCE = 'Refused: some of the items his words cover were decided since he wrote them. Ask him again in words.'
 export const ASK_NOT_WAITING = (ref: string): string => `Refused: item ${ref} is not waiting on him (it is being sent, scheduled or done).`
 export const ASK_OPEN_IT = (ref: string): string => `Refused: item ${ref} goes only from its own page. Tell him to open it in the Outbox; it cannot be sent from a request.`
+/** An old held guest link request: a thread makes the link itself now (docs/agents/work-guests.md "A thread's link"). */
+export const GUEST_SUPERSEDED = 'superseded by guest_link: make the link directly'
+export const ASK_GUEST_LINK = (ref: string): string => `Refused: item ${ref} is an old guest link request, ${GUEST_SUPERSEDED}. guest_link makes it now, with no press, and withdraws this request.`
 export const ASK_STALE = (ref: string): string => `Refused: item ${ref} went out of date. Only a discard can be asked for it.`
 export const ASK_NO_LATER = (ref: string): string => `Refused: item ${ref} cannot be sent later.`
 export const ASK_ANSWERED = 'Refused: he already answered a request from those words. Only new words of his give another; tell him the items wait in his Outbox.'
@@ -143,6 +147,8 @@ export function headOf(rows: readonly { do: AskAction; kind: string }[]): string
 export interface RequestDeps {
   ctx: WorkCtx
   outbox: Outbox
+  /** the host's held rows, for a request its own thread withdraws (`supersede`) */
+  store?: HeldStore
   rootOf(sessionId: string): string
   whisper(sessionId: string, text: string): void
   /** his recorded IANA zone */
@@ -193,11 +199,29 @@ export class OutboxRequests {
       })
   }
 
+  /**
+   * The thread tree's own still-held requests of one kind that `same` says it just did another way, withdrawn
+   * (`HeldStore.supersede`): out of his count, never run. Answers how many.
+   */
+  supersede(sessionId: string, kind: OutboxItem['kind'], same: (payload: unknown) => boolean): number {
+    const store = this.deps.store
+    if (!store) return 0
+    const root = this.deps.rootOf(sessionId)
+    let n = 0
+    for (const row of store.list({ show: 'waiting' })) {
+      if (row.kind !== kind || row.state !== 'held' || !row.sessionId || this.deps.rootOf(row.sessionId) !== root || !same(row.payload)) continue
+      if (store.supersede(row.id, `Withdrawn: ${GUEST_SUPERSEDED}. The thread made the link itself.`)) n++
+    }
+    return n
+  }
+
   /** `outbox_list` */
   list(sessionId: string, scope: 'thread' | 'workspace' = 'thread'): WorkToolResult {
     const rows = this.reach(sessionId, scope).map(({ item, own }) => {
       const words = !own && PRIVATE_CHANGE_KINDS.has(item.kind) ? PRIVATE_CHANGE : item.summary
-      return { ref: toolRef(item), act: words, state: item.state === 'stale' ? 'out of date' : item.state, thread: own ? 'this thread' : 'another thread', ...(LATER[item.kind] ? { later: true } : {}) }
+      // An old guest link request: the thread makes the link itself now, which withdraws it.
+      const state = item.kind === 'share.guestLink' ? GUEST_SUPERSEDED : item.state === 'stale' ? 'out of date' : item.state
+      return { ref: toolRef(item), act: words, state, thread: own ? 'this thread' : 'another thread', ...(LATER[item.kind] ? { later: true } : {}) }
     })
     if (!rows.length) return workText('Nothing waits in the Outbox for this thread.')
     return { ...workText(rows.map((r) => `${r.ref} · ${r.act} · ${r.state} · ${r.thread}`).join('\n')), structuredContent: { items: rows } }
@@ -224,6 +248,7 @@ export class OutboxRequests {
       if (seen.has(refKey(item.ref))) return refuse(ASK_TWICE)
       seen.add(refKey(item.ref))
       if (!needsHim(item)) return refuse(ASK_NOT_WAITING(a.ref))
+      if (item.kind === 'share.guestLink') return refuse(ASK_GUEST_LINK(a.ref))
       if (item.state === 'live' || item.kind === 'computer.act' || (item.kind === 'mail.send' && (item.payload as { quote?: unknown } | null)?.quote)) return refuse(ASK_OPEN_IT(a.ref))
       if (item.state === 'stale' && a.do !== 'discard') return refuse(ASK_STALE(a.ref))
       if (a.do === 'later' && !LATER[item.kind]) return refuse(ASK_NO_LATER(a.ref))

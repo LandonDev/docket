@@ -10,7 +10,9 @@ import type { ActKindDef, Caller, WorkCtx, WorkModule, WorkTool } from '../modul
 import { ActStale } from '../outbox/kinds'
 import { serviceOf } from '../service/ctx'
 import { GuestRuntime, TICK_MS } from './links'
-import { ensureGuestTables } from './store'
+import { ensureGuestTables, fileLinkId } from './store'
+import { requestsOf } from '../outbox/requests'
+import { canonicalPath } from '../service/ctx'
 import { EDITED_TELL, OPENED_TELL } from './tells'
 import { askOf, ensureGuestAttemptsTable, guestAttemptOf, makeOnce, rekeyOnce } from './attempts'
 import { guestsHealth } from './health'
@@ -149,9 +151,12 @@ export const guestsTools: WorkTool[] = [
         if (refused) return fail(refused)
         // Made at once: a link lets nobody in until its address reaches them, and only his Send carries it (the hold).
         const { link } = await rt.create({ ...ask, bySession: ctx.sessionId, by, downloads })
+        // Its own tree's old request for this same link, still held from before threads made links, is withdrawn.
+        const withdrawn = requestsOf(ctx)?.supersede(ctx.sessionId, 'share.guestLink', (p) => sameAsk(p, link)) ?? 0
+        const gone = withdrawn ? ` ${withdrawn === 1 ? 'Its earlier request in his Outbox is' : `Its ${withdrawn} earlier requests in his Outbox are`} withdrawn.` : ''
         const purdue = ctx.scope.sector === 'purdue' ? ` ${PURDUE_SHARE_LINE} Say so to him.` : ''
         const takes = kind ? (downloads.length ? ` ${link.name} can download it as ${downloads.map((f) => FORMAT_WORDS[f]).join(', ')}.` : ' It allows no download.') : ''
-        return workText(`Made a guest link for ${link.name}: ${link.title}, can ${roleWords(link.role)}, ends ${day(hisZone(ctx), link.expiresAt)}.${takes} Its chip is ${chipOf(link.id)}. ${CHIP_USE}${purdue}`)
+        return workText(`Made a guest link for ${link.name}: ${link.title}, can ${roleWords(link.role)}, ends ${day(hisZone(ctx), link.expiresAt)}.${takes}${gone} Its chip is ${chipOf(link.id)}. ${CHIP_USE}${purdue}`)
       } catch (err) {
         return fail(errorText(err))
       }
@@ -193,6 +198,21 @@ export const guestsTools: WorkTool[] = [
     }
   }
 ]
+
+/** Whether an old held request (`share.guestLink`) asked for this link: the same item and the same guest. */
+function sameAsk(payload: unknown, link: GuestLinkRow): boolean {
+  const p = GuestLinkActSchema.safeParse(payload)
+  if (!p.success || p.data.name.trim().toLowerCase() !== link.name.trim().toLowerCase()) return false
+  const s = p.data.source
+  if (s.at === 'lifeos') return link.source.at === 'lifeos' && link.source.table === s.table && link.source.id === s.id
+  if (link.source.at !== 'file') return false
+  if (p.data.fileId === link.source.id) return true
+  try {
+    return fileLinkId(canonicalPath(s.path)) === link.source.id
+  } catch {
+    return false
+  }
+}
 
 /** The links of the calling thread's job: a LifeOS item's of its sector, a file's in its workspace's folder, and any its own tree made. */
 async function jobLinks(ctx: Parameters<WorkTool['run']>[1], rt: GuestRuntime): Promise<GuestLinkRow[]> {

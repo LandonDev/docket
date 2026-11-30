@@ -91,6 +91,30 @@ describe("a thread's guest link", () => {
     expect(text(await rig.work.tools.call({ id: 't-work', scope: 'work' }, 'guest_link', { item: 'no-such-item', name: 'X' }, new AbortController().signal))).toBe("This thread's canvas has no such item.")
   })
 
+  it('withdraws its own old held request for the same thing and guest, and only that one; its old requests list as superseded', async () => {
+    setAddressKey(memoryAddressKey())
+    const payload = (name: string) => ({ source: { at: 'lifeos', table: 'docs', id: DOC }, title: 'Spring LAN run of show', name, role: 'edit', expiresAt: Date.now() + 7 * 86_400_000 })
+    // Two requests held by the tool from before: one for Dana, one for Sam.
+    rig.work.ctx.held.create({ kind: 'share.guestLink', sessionId: 't-work', payload: payload('Dana Lee') })
+    rig.work.ctx.held.create({ kind: 'share.guestLink', sessionId: 't-work', payload: payload('Sam Ortiz') })
+    expect((await guestHeld()).map((i) => i.state)).toEqual(['held', 'held'])
+    const listed = text(await rig.work.tools.call({ id: 't-work', scope: 'work' }, 'outbox_list', {}, new AbortController().signal))
+    expect(listed).toContain('superseded by guest_link: make the link directly')
+    // Asking his press for one is refused with what to do instead.
+    const ref = listed.split('\n')[0]!.split(' · ')[0]!
+    const asked = await rig.work.tools.call({ id: 't-work', scope: 'work' }, 'outbox_request', { items: [{ ref, do: 'send' }], quote: 'send it' }, new AbortController().signal)
+    expect(asked.isError).toBe(true)
+    expect(text(asked)).toContain('guest_link makes it now, with no press, and withdraws this request')
+    // The thread makes Dana's link itself: her request is withdrawn, never run; Sam's still waits.
+    const made = await rig.work.tools.call({ id: 't-work', scope: 'work' }, 'guest_link', { docId: DOC, name: 'dana lee', role: 'edit', days: 7 }, new AbortController().signal)
+    expect(text(made)).toContain('Its earlier request in his Outbox is withdrawn.')
+    const waiting = await guestHeld()
+    expect(waiting.map((i) => (i.payload as { name: string }).name)).toEqual(['Sam Ortiz'])
+    expect(linkRows()).toBe(1)
+    const all = rig.host.store.list({ show: 'all' }).filter((r) => r.kind === 'share.guestLink')
+    expect(all.find((r) => (r.payload as { name: string }).name === 'Dana Lee')).toMatchObject({ state: 'stale', error: expect.stringContaining('superseded by guest_link') })
+  })
+
   it("lists the job's links with their chips and no address, and revokes only its own", async () => {
     setAddressKey(memoryAddressKey())
     const made = text(await rig.work.tools.call({ id: 't-work', scope: 'work' }, 'guest_link', { docId: DOC, name: 'Dana Lee', role: 'view', days: 7 }, new AbortController().signal))

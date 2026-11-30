@@ -615,6 +615,18 @@ export class HeldStore {
     this.db.prepare(`UPDATE ${HELD_TABLE} SET cancel_wanted = 1 WHERE id = ? AND state = 'scheduled'`).run(id)
   }
 
+  /**
+   * A held request its own thread replaced by doing the thing another way (a guest link it made with `guest_link`):
+   * withdrawn, out of his count, never to run. Only a row still held is withdrawn.
+   */
+  supersede(id: string, why: string): HeldRow | null {
+    const at = this.now()
+    const done = this.db
+      .prepare(`UPDATE ${HELD_TABLE} SET state = 'stale', error = ?, dismissed_by = 'host', dismissed_at = ?, updated_at = MAX(updated_at + 1, ?) WHERE id = ? AND state = 'held'`)
+      .run(why, at, at, id)
+    return Number(done.changes) === 1 ? this.told(id) : null
+  }
+
   /** A scheduled LifeOS mail LifeOS took back for a removed thread: put away, never to go. */
   putAwayScheduled(id: string, why: string): HeldRow | null {
     const at = this.now()

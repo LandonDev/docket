@@ -259,6 +259,7 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
   const requests = new OutboxRequests({
     ctx,
     outbox,
+    store,
     rootOf,
     whisper: (sessionId, text) => deps.registry.whisper(sessionId, maskGuestAddresses(text)),
     zone: () => hisZone(ctx),
