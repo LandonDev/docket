@@ -51,8 +51,11 @@ vi.mock("../../lib/settings/computerName", async (original) => ({
 }));
 vi.mock("../../lib/githubTasks", () => ({ clearInboxCache: vi.fn() }));
 vi.mock("../../lib/sounds", async (original) => ({ ...(await original<typeof import("../../lib/sounds")>()), playCue: vi.fn() }));
-const probe = vi.hoisted(() => ({ answer: "installed" as "installed" | "none" | "pending" | "refused", reads: 0 }));
+const probe = vi.hoisted(() => ({ answer: "installed" as "installed" | "none" | "pending" | "refused", reads: 0, heard: null as string[] | null }));
 vi.mock("../../lib/harness/availability", () => ({
+  // What the window's pickers last heard of doctor.get, before this page asked.
+  hasProbedHarnessAvailability: () => probe.heard !== null,
+  isHarnessAvailable: (id: string) => !!probe.heard?.includes(id),
   readHarnessAvailability: () => {
     probe.reads += 1;
     if (probe.answer === "pending") return new Promise(() => {});
@@ -117,6 +120,7 @@ beforeEach(() => {
   host.calls = [];
   probe.answer = "installed";
   probe.reads = 0;
+  probe.heard = null;
   web.on = false;
 });
 afterEach(cleanup);
@@ -179,6 +183,16 @@ describe("General", () => {
       const section = screen.getByRole("region", { name: "Composer" });
       expect(section.querySelectorAll("[data-slot=page-row-skeleton]")).toHaveLength(1);
       expect(screen.queryByRole("button", { name: "Model picker shows" })).toBeNull();
+    });
+
+    it("draws the row at once from what the window last heard, while the computer's answer is out", async () => {
+      probe.answer = "pending";
+      probe.heard = ["claude"];
+      page();
+      const section = screen.getByRole("region", { name: "Composer" });
+      expect(section.querySelectorAll("[data-slot=page-row-skeleton]")).toHaveLength(0);
+      expect(document.querySelector('[data-setting="general.picker"]')?.textContent).toContain("Claude Code");
+      expect(probe.reads).toBe(1);
     });
 
     it("says a refused read once in the row's place with Retry, never as if no agent app were installed", async () => {

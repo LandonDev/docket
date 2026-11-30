@@ -4,7 +4,7 @@ import { HarnessIcon } from "../../chrome/HarnessIcon";
 import { PageRowsSkeleton } from "../../components/page";
 import { registry } from "../../lib/connection";
 import { useHostRead, type HostRead } from "../../lib/connection/hostRead";
-import { readHarnessAvailability, type HarnessAvailability } from "../../lib/harness/availability";
+import { hasProbedHarnessAvailability, isHarnessAvailable, readHarnessAvailability, type HarnessAvailability } from "../../lib/harness/availability";
 import { isPickerProviderVisible, savePickerProviderVisible } from "../../lib/models";
 import { HARNESSES, HARNESS_TITLE, type HarnessId } from "../../lib/session";
 import { SettingRow } from "./parts/SettingRow";
@@ -15,11 +15,16 @@ export function namesInLine(names: readonly string[]): string {
   return names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
-/** The agent apps this computer has, asked of it: a failure says so with Retry, never "none installed". */
+/**
+ * The agent apps this computer has, asked of it: a failure says so with Retry, never "none installed". What this
+ * window last heard (the pickers' probe of `doctor.get`) draws the row at once, so Settings never waits on the ask;
+ * the read's answer replaces it.
+ */
 export function useInstalledApps(): HostRead<HarnessAvailability> & { installed: HarnessId[] | undefined } {
   const link = registry.primary();
   const read = useHostRead(link, () => readHarnessAvailability({ environmentId: link.environmentId }));
-  return { ...read, installed: read.value ? HARNESSES.filter((harness) => read.value![harness]) : undefined };
+  const heard = hasProbedHarnessAvailability(link.environmentId) ? HARNESSES.filter((harness) => isHarnessAvailable(harness, link.environmentId)) : undefined;
+  return { ...read, installed: read.value ? HARNESSES.filter((harness) => read.value![harness]) : heard };
 }
 
 /**
