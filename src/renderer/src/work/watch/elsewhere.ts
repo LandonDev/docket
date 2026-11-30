@@ -36,13 +36,16 @@ const failedAt = new Map<string, number>();
 /** Moves when a check settles or a link opens again: a hook asks again for a rev that came meanwhile, or one that failed. */
 let settled = 0;
 let reconnects: (() => void) | null = null;
+function settle(): void {
+  settled++;
+  emit();
+}
 function hearReconnects(): void {
   reconnects ??= registry.onLink((link, event) => {
     if (event === "removed") return;
     link.onOpen(() => {
       for (const key of failedAt.keys()) if (key.startsWith(`${link.environmentId}\n`)) failedAt.delete(key);
-      settled++;
-      emit();
+      settle();
     });
   });
 }
@@ -108,10 +111,7 @@ export function useSeatCopy(env: string, child: string | null, ref: string | nul
         },
         () => void failedAt.set(key, rev),
       )
-      .finally(() => {
-        settled++;
-        emit();
-      });
+      .finally(settle);
   }, [env, child, ref, key, rev, tick]);
   return copy;
 }
