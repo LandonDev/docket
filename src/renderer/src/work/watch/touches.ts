@@ -252,6 +252,8 @@ export function pruneItems(env: string, paneId: string, open: ReadonlySet<string
   let gone = false;
   for (const item of pane.items.keys()) if (!open.has(item)) gone = pane.items.delete(item) || gone;
   for (const item of pane.wrote.keys()) if (!open.has(item)) gone = pane.wrote.delete(item) || gone;
+  // A ref seated as a closed item maps to nothing: a later write naming only the ref waits for its item again.
+  for (const [key, item] of pane.seated) if (!open.has(item)) pane.seated.delete(key);
   if (gone) rebusy(pane);
 }
 

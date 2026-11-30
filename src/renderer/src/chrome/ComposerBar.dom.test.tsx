@@ -136,6 +136,46 @@ describe("AddMenu", () => {
     expect(button.className.split(" ")).toEqual(expect.arrayContaining(["size-7", "shrink-0"]));
   });
 
+  // J31 step 4 (M9-journey-r3.md): the picker Open beside chat… opens must keep the keys once the menu has closed,
+  // even when its chunk is already in hand and it mounts in the same pass as the press.
+  it("leaves the keys with a picker that opens at once from Open beside chat…, not with the composer the menu returns to", async () => {
+    const { PickerDialog } = await import("./PickerDialog");
+    const { useRef, useState } = await import("react");
+    const seat = document.createElement("div");
+    seat.setAttribute("data-beside-seat", "t1");
+    const field = document.createElement("div");
+    field.tabIndex = 0;
+    field.setAttribute("data-composer-input", "");
+    seat.append(field);
+    document.body.append(seat);
+    function Composer() {
+      const [open, setOpen] = useState(false);
+      const search = useRef<HTMLInputElement>(null);
+      return (
+        <>
+          <AddMenu attachable onAttach={() => {}} onInsert={() => {}} fieldOf={() => field} work onOpenBeside={() => setOpen(true)} />
+          {open ? (
+            <PickerDialog label="Open beside chat" search={search} query="" onQuery={() => {}} onSearchKey={() => {}} onClose={() => setOpen(false)}>
+              <div />
+            </PickerDialog>
+          ) : null}
+        </>
+      );
+    }
+    try {
+      render(<Composer />);
+      field.focus();
+      const menu = await openAdd();
+      await act(async () => fireEvent.click(within(menu).getByRole("menuitem", { name: /Open beside chat/ })));
+      // The menu's close and its focus return run their course.
+      await act(async () => new Promise((done) => setTimeout(done, 50)));
+      await act(async () => new Promise((done) => requestAnimationFrame(() => done(undefined))));
+      expect(document.activeElement).toBe(screen.getByRole("dialog").querySelector("input"));
+    } finally {
+      seat.remove();
+    }
+  });
+
   it("leads with Open beside chat… for a Work thread's own seat alone, and asks it on a press", async () => {
     const seat = document.createElement("div");
     seat.setAttribute("data-beside-seat", "t1");

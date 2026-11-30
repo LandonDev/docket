@@ -199,6 +199,8 @@ docs/LAYOUT.md "A subagent in the chat's place".
   under the new date, and Back or another subagent on the same item keeps it mounted. Another window hears the item's
   rev move and asks the seat again, never fresh: a rev that came while a check was out is asked once it settles, and a
   check that failed is asked again when the link opens. A holder this window has no link to is never said to be away. A copy offers no Share and no History (`CanvasBodyProps.copy`).
+  The copy, its refusal and its Retry are read by the item the pane shows (`useItemCopy`), so the thread's own view of
+  it after Back says the same; a ref seated as an item that closed maps to nothing again (`pruneItems`).
 - **Every way in.** App's open path asks `openWorkChild` (`src/renderer/src/lib/openWorkChild.ts`) after its focus of a
   thread already in a pane: a Work child the rule places (`workChildRoot`) opens its root's pane, then shows there. An
   approval toast, an Outbox item's thread, the Computer section's title, a Work Chats child row and search take it; a
@@ -206,8 +208,9 @@ docs/LAYOUT.md "A subagent in the chat's place".
   child in place. The Agents row of the shown subagent is selected, and a Work subagent's row has no Open. The
   focus-composer key reaches the shown subagent's composer (`composerOnScreen`). The thread a shown subagent hides still
   asks: its question, hidden under the subagent wide or folded, has one window toast keyed to the shown subagent
-  (`HiddenQuestionToast`, chrome/ApprovalToasts.tsx), and the Needs you banner leaves it out as it does an approval's;
-  the toast's Open, like an approval toast's title, sends the subagent Back (`bringThreadForward`).
+  (`HiddenQuestionToast`, chrome/QuestionToast.tsx, riding the banners' chunk off the first paint), and the Needs you
+  banner leaves it out as it does an approval's; the toast's Open, like an approval toast's title, sends the subagent
+  Back (`bringThreadForward`) and unfolds the thread's conversation, so the card shows in a narrow pane too.
 
 ## The journey
 

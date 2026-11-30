@@ -250,7 +250,8 @@ describe("a page over the board", () => {
 
   it("App asks the stack again whenever a page opens or closes over the board", () => {
     const app = readFileSync(resolve(__dirname, "../../App.tsx"), "utf8");
-    expect(app).toMatch(/useLayoutEffect\(refreshToastAnchor, \[searchViewOpen \|\| settingsOpen \|\| inboxViewOpen[^\]]*, workViewShown\]\)/);
+    // A page over the board parks the board (boardParked, b3609d213): the stack is asked again when that changes.
+    expect(app).toMatch(/useLayoutEffect\(refreshToastAnchor, \[boardParked, workViewShown\]\)/);
   });
 });
 
@@ -380,5 +381,42 @@ describe("a toast's buttons and motion", () => {
     expect(block).toMatch(/\[data-removed="true"\] \{[^}]*var\(--dur-fast\) !important[^}]*var\(--ease-exit\) !important/);
     expect(block).toContain("transition: opacity var(--dur-fast) var(--ease-out) !important");
     expect(block).not.toMatch(/\d+m?s\b|height/);
+  });
+});
+
+// Univer's sheet UI mounts its own sonner Toaster inside the grid, on the app's one toast store (M9-journey-r3.md).
+describe("a sheet grid's own toaster", () => {
+  it("draws nothing, so each toast shows once, in the app's stack, Univer's own messages among them", async () => {
+    const css = readFileSync(resolve(__dirname, "../../index.css"), "utf8");
+    const rule = /:root \[data-slot="sheet-grid"\] \[data-sonner-toaster\] \{[^}]*\}/.exec(css)?.[0];
+    expect(rule).toBeTruthy();
+    const style = document.createElement("style");
+    style.textContent = rule!;
+    document.head.append(style);
+    const { Toaster: UniverToaster } = await import("sonner");
+    try {
+      render(
+        <>
+          <Toaster />
+          <div data-slot="sheet-grid">
+            <UniverToaster />
+          </div>
+        </>,
+      );
+      const toast = await loadToast();
+      // Univer's notification goes through the same store as the app's own.
+      act(() => void toast("Univer says the range is protected"));
+      // The app's Toaster is lazy (sonner rides its own chunk): both stacks draw once it lands.
+      await waitFor(() => expect(document.querySelectorAll("[data-sonner-toaster]").length).toBe(2));
+      await waitFor(() => expect(screen.getAllByText("Univer says the range is protected")).toHaveLength(2));
+      const toasters = [...document.querySelectorAll<HTMLElement>("[data-sonner-toaster]")];
+      const inGrid = toasters.filter((el) => el.closest('[data-slot="sheet-grid"]'));
+      const app = toasters.filter((el) => !el.closest('[data-slot="sheet-grid"]'));
+      expect(inGrid.length).toBeGreaterThan(0);
+      for (const el of inGrid) expect(getComputedStyle(el).display).toBe("none");
+      expect(app.some((el) => el.textContent?.includes("Univer says the range is protected") && getComputedStyle(el).display !== "none")).toBe(true);
+    } finally {
+      style.remove();
+    }
   });
 });

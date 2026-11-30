@@ -10,6 +10,8 @@ vi.mock("sonner", () => ({ toast }));
 import { sessionStore } from "../lib/tcserver/store";
 import { subagentPort } from "../lib/subagentPort";
 import { loadToast } from "./toastSync";
+import { applyCanvasPush, canvasOf, setFolded } from "../work/canvas/store";
+import { canvasItem } from "../work/canvas/testkit";
 import { HiddenQuestionToast } from "./QuestionToast";
 
 const root = (status: string) =>
@@ -24,8 +26,12 @@ afterEach(() => {
 });
 
 describe("a hidden thread's question", () => {
-  it("raises one toast keyed to the shown subagent, wide or folded alike, and Open goes to the thread", async () => {
+  it("raises one toast keyed to the shown subagent, wide or folded alike, and Open goes to the thread with its conversation unfolded", async () => {
     root("waiting");
+    // The thread's own view was folded on its file: its question card is in the folded conversation.
+    applyCanvasPush({ sessionId: "root", items: [canvasItem("f1", { sessionId: "root" })] });
+    setFolded("root", true);
+    expect(canvasOf("root").folded).toBe(true);
     const onOpen = vi.fn();
     render(<HiddenQuestionToast activeSessionId="root" onOpen={onOpen} />);
     await settle();
@@ -39,6 +45,7 @@ describe("a hidden thread's question", () => {
     expect(options.action.label).toBe("Open");
     options.action.onClick();
     expect(onOpen).toHaveBeenCalledWith("root");
+    expect(canvasOf("root").folded).toBe(false);
     // Back: the card is on screen again, and the toast goes.
     act(() => subagentPort.closeSubagent("root"));
     await settle();

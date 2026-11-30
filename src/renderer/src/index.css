@@ -775,6 +775,13 @@ html.theme-light {
 :root [data-sonner-toaster] {
   z-index: var(--layer-toast);
 }
+/* Univer's sheet UI mounts a sonner Toaster of its own inside the grid, and
+   it shares the app's one toast store: every toast would show twice while a
+   sheet is open. Only the app's stack draws; it draws Univer's own messages
+   too, since they go through the same store. */
+:root [data-slot="sheet-grid"] [data-sonner-toaster] {
+  display: none;
+}
 :root [data-sonner-toaster] [data-sonner-toast] {
   transition-property: transform, opacity;
   transition-duration: var(--dur-base);

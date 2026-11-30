@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { subagentPort } from "../lib/subagentPort";
 import { sessionStore, usePendingApprovals, useSessionMeta } from "../lib/tcserver/store";
+import { setFolded } from "../work/canvas/store";
 import { useToastSync } from "./toastSync";
 
 /*
- * The question toast's chunk (surfaces/chunks.ts `questionToastChunk`): App mounts it only while a Work subagent shows
- * over the active thread, so the first paint holds none of it.
+ * Rides the thread banners' chunk (surfaces/chunks.ts `threadBannersChunk`, chrome/ThreadBanners.tsx re-exports it), so
+ * the first paint holds none of it.
  */
 /** The question a thread waits on, in one line: the newest question card not yet answered. */
 function waitingQuestion(sessionId: string): string {
@@ -20,7 +21,7 @@ function waitingQuestion(sessionId: string): string {
 /**
  * A thread's own question while a Work subagent shows in its chat place (docs/DESIGN.md "A subagent in a Work thread",
  * Asks): its card is hidden under the subagent, wide or folded, so one toast says it, keyed to the shown subagent, and
- * Open sends that subagent Back to the card. An approval has its own toast; the Needs you banner leaves this one out.
+ * Open sends that subagent Back to the card, the thread's conversation unfolded. An approval has its own toast; the Needs you banner leaves this one out.
  */
 export function HiddenQuestionToast({ activeSessionId, onOpen }: { activeSessionId: string | undefined; onOpen: (sessionId: string) => void }) {
   const root = activeSessionId ?? null;
@@ -42,7 +43,14 @@ export function HiddenQuestionToast({ activeSessionId, onOpen }: { activeSession
         id,
         description: notice.question || undefined,
         duration: Infinity,
-        action: { label: "Open", onClick: () => open.current(notice.root) },
+        // Back to the thread, and its conversation unfolded (or laid over the file in a narrow pane), so the card shows.
+        action: {
+          label: "Open",
+          onClick: () => {
+            open.current(notice.root);
+            setFolded(notice.root, false);
+          },
+        },
       });
     },
     (notice) => JSON.stringify([notice.title, notice.question]),

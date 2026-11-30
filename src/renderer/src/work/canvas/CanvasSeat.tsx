@@ -26,7 +26,7 @@ import { useOpening, type Opening } from "./fileDrop";
 import { itemVerbsFor } from "./itemVerbs";
 import { CANVAS, kindDefOf } from "./registry";
 import { reorderItems, selectItem, setFolded, setWatch, showOpened, useCanvas, useKeptState, useWatchState, watchOf } from "./store";
-import { askSeat, elsewhereLine, retryCopy, useHolder, useReread, useRefused, useSeatCopy, withCopyLine } from "../watch/elsewhere";
+import { askSeat, elsewhereLine, retryItemCopy, useHolder, useItemCopy, useItemRefused, useReread, useSeatCopy, withCopyLine } from "../watch/elsewhere";
 import { kindNoun, OpenFailed } from "./FetchState";
 import { ItemSkeleton } from "./ItemBones";
 import { fold, heldThings, leave, pick, rejoin, settled, startWatch, watchEntries, type WatchEntry } from "../watch/watchSeat";
@@ -338,12 +338,14 @@ export function CanvasSeat({
     : view.items;
   // A copy of another computer's file says so: quiet while its holder answers, the one line that names it while it does
   // not (work/watch/elsewhere.ts). Its line stands over the kind's own while the holder is away.
-  const copy = useSeatCopy(environmentId, child?.id ?? null, entry?.item ? entry.ref : null, entry?.item?.rev);
+  // Asked through the subagent's thing; read by the item the pane shows, so Back keeps its line, no Share, no History.
+  useSeatCopy(environmentId, child?.id ?? null, entry?.item ? entry.ref : null, entry?.item?.rev);
+  const copy = useItemCopy(environmentId, shown?.id ?? null);
   // A copy read again mounts its body again, so each kind's own stamp sees the new file (a PDF's size and mtime).
   const reread = useReread(environmentId, shown?.id ?? null);
   const holder = useHolder(copy);
-  const refusal = useRefused(environmentId, child?.id ?? null, entry?.ref ?? null);
-  const copyLine = copy && child && entry ? elsewhereLine(copy, holder, () => retryCopy(environmentId, child.id, entry.ref, holder), Date.now(), refusal) : null;
+  const refusal = useItemRefused(environmentId, shown?.id ?? null);
+  const copyLine = copy && shown ? elsewhereLine(copy, holder, () => retryItemCopy(environmentId, shown.id, holder), Date.now(), refusal) : null;
   const paneFeeds = copyLine ? { ...feeds, status: withCopyLine(feeds.status, copyLine) } : feeds;
   // The agents at work on the shown item, beside the people in its bar: in a subagent's view, not that subagent itself.
   const agents = shown ? barAgentsOf(environmentId, sessionId, shown.id, busy.get(shown.id) ?? [], feeds.presence.flatMap((p) => (p.hue ? [p.hue] : [])), child?.id ?? null) : [];

@@ -92,8 +92,6 @@ export const macBridgeChunk = defineChunk("macBridge", () => import("../chrome/M
 
 /** The return from Away (chrome/AwayReturn.tsx): its listener, toast and list, mounted at boot and loaded after the first paint. */
 export const awayReturnChunk = defineChunk("awayReturn", () => import("../chrome/AwayReturn"));
-/** A Work thread's own question while a subagent shows over it: its one toast (chrome/QuestionToast.tsx). */
-export const questionToastChunk = defineChunk("questionToast", () => import("../chrome/QuestionToast"));
 
 /** The rail's virtualizer (@tanstack/react-virtual); the rail lists its cards plainly until it lands. */
 export const virtualChunk = defineChunk("virtual", () => import("../chrome/railVirtualRows"));
@@ -180,7 +178,6 @@ export const allChunks = {
   commandMenuChunk,
   macBridgeChunk,
   awayReturnChunk,
-  questionToastChunk,
   virtualChunk,
   messageListChunk,
   reviewChunk,

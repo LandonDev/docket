@@ -185,6 +185,19 @@ describe("the window's cost and the writing dot", () => {
     off();
   });
 
+  it("lands a write naming only its ref on the item it was seated as while that item is open, and on no closed one", async () => {
+    const { pruneItems, seatRef } = await import("./touches");
+    const off = watchPane("local", "root");
+    seatRef("local", "root", "a", "r9", "i9");
+    applyTouch("local", touch({ seq: 1, ref: "r9", item: undefined, where: { block: 1 } }));
+    expect(touchOf("local", "root", "i9", "a")?.where).toEqual({ block: 1 });
+    // The tab closed: the next write by path waits for its item again.
+    pruneItems("local", "root", new Set());
+    applyTouch("local", touch({ seq: 2, ref: "r9", item: undefined, where: { block: 2 } }));
+    expect(touchOf("local", "root", "i9", "a")).toBeNull();
+    off();
+  });
+
   it("does no busy work for a change to a row none of its agents is", () => {
     const off = watchPane("local", "root");
     applyTouch("local", touch({ seq: 1 }));

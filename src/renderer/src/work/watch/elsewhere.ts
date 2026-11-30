@@ -49,6 +49,8 @@ function hearReconnects(): void {
     });
   });
 }
+/** Which subagent's thing each item's copy was seated for, by `env item`: a Retry from any view of the item asks through it. */
+const seatedFor = new Map<string, { child: string; ref: string }>();
 const asking = new Set<string>();
 const listeners = new Set<() => void>();
 const keyOf = (env: string, child: string, ref: string): string => `${env}\n${child}\n${ref}`;
@@ -66,6 +68,7 @@ export function noteSeat(env: string, child: string, ref: string, answer: WatchS
   const was = copies.get(item);
   known.set(keyOf(env, child, ref), item);
   copies.set(item, answer.copy ?? null);
+  seatedFor.set(item, { child, ref });
   if (answer.copy && (fresh || (was && answer.copy.at > was.at))) reread.set(item, (reread.get(item) ?? 0) + 1);
   emit();
 }
@@ -187,7 +190,22 @@ export async function retryCopy(env: string, child: string, ref: string, holder:
   } catch (error) {
     refused.set(refusedKey(env, child, ref), workErrorWords(error) || "The file could not be read.");
   }
-  emit();
+  // A settle, not a bare emit: a rev that came while the fresh read was out is checked now.
+  settle();
+}
+
+/** The copy an item is, by the item the pane shows: the same in the thread's view and each subagent's (Back keeps its line, and no Share or History). Null for a file of this computer. */
+export function useItemCopy(env: string, item: string | null): SeatCopy | null {
+  return useSyncExternalStore(subscribe, () => (item ? (copies.get(`${env}\n${item}`) ?? null) : null));
+}
+/** What the last Retry of an item could not do, in any view of it. */
+export function useItemRefused(env: string, item: string | null): string | undefined {
+  return useSyncExternalStore(subscribe, () => (item ? refused.get(`${env}\n${item}`) : undefined));
+}
+/** Retry from any view of an item: asked through the subagent's thing the copy was seated for. */
+export function retryItemCopy(env: string, item: string, holder: { env: string; away: boolean } | null): Promise<void> {
+  const at = seatedFor.get(`${env}\n${item}`);
+  return at ? retryCopy(env, at.child, at.ref, holder) : Promise.resolve();
 }
 
 /** A refusal is the item's, as its copy is, so every view of it says it. */
@@ -195,20 +213,12 @@ const refusedKey = (env: string, child: string, ref: string): string => {
   const key = keyOf(env, child, ref);
   return known.get(key) ?? key;
 };
-/** What the last Retry of a thing could not do, or undefined. */
-export const refusedOf = (env: string, child: string, ref: string): string | undefined => refused.get(refusedKey(env, child, ref));
-/** `refusedOf`, live: a refusal renders the line that says it. */
-export function useRefused(env: string, child: string | null, ref: string | null): string | undefined {
-  return useSyncExternalStore(
-    (listener) => (listeners.add(listener), () => listeners.delete(listener)),
-    () => (child && ref ? refusedOf(env, child, ref) : undefined),
-  );
-}
 
 /** Test seam: forget what the seats said. */
 export function resetElsewhere(): void {
   known.clear();
   copies.clear();
+  seatedFor.clear();
   reread.clear();
   checkedAt.clear();
   failedAt.clear();

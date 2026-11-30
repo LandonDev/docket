@@ -410,3 +410,6 @@ function Banner({
     </div>
   );
 }
+
+// The thread's own question under a shown subagent: its toast rides this chunk, off the first paint (App mounts it).
+export { HiddenQuestionToast } from "./QuestionToast";

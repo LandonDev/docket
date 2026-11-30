@@ -778,6 +778,40 @@ describe("a copy of another computer's file", () => {
     expect(grid.mounts).toBe(mounts);
   });
 
+  it("keeps the copy's line and its no-Share, no-History in the thread's own view on Back, the item one copy in every view", async () => {
+    childRow("kid", [wrote("r1", "grid")]);
+    await seat();
+    await show("kid");
+    await waitFor(() => expect(host.seats).toHaveLength(1));
+    await act(async () => host.answer!.resolve({ item: GRID, copy: COPY }));
+    await waitFor(() => expect(document.querySelector("[data-quiet-line]")?.textContent).toContain("A copy"));
+    await act(() => fireEvent.click(screen.getByTestId("column-back")));
+    await waitFor(() => expect(document.querySelector("[data-watch-column]")).toBeNull());
+    expect(document.querySelector("[data-quiet-line]")?.textContent).toContain("A copy");
+    expect(grid.copy).toBe(true);
+  });
+
+  it("checks the copy again after a Retry when its rev moved while the fresh read was out", async () => {
+    childRow("kid", [wrote("r1", "grid")]);
+    await seat();
+    await show("kid");
+    await waitFor(() => expect(host.seats).toHaveLength(1));
+    await act(async () => host.answer!.resolve({ item: GRID, copy: COPY }));
+    const line = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>("[data-quiet-line]");
+      expect(found).toBeTruthy();
+      return found!;
+    });
+    await act(async () => fireEvent.click(within(line).getByRole("button", { name: "Retry" })));
+    await waitFor(() => expect(host.seats).toHaveLength(2));
+    // The host bumps the rev before its fresh answer lands: the check waits, then runs once the Retry settles.
+    act(() => applyCanvasPush({ sessionId: "t1", items: [{ ...GRID, rev: GRID.rev + 1 }, NOTES] }));
+    expect(host.seats).toHaveLength(2);
+    await act(async () => host.answer!.resolve({ item: GRID, copy: { ...COPY, at: COPY.at + 60_000 } }));
+    await waitFor(() => expect(host.seats).toHaveLength(3));
+    expect((host.seats[2] as { fresh?: boolean }).fresh).toBeUndefined();
+  });
+
   it("hides Share and History on a copy", async () => {
     childRow("kid", [wrote("r1", "grid")]);
     await seat();
