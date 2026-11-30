@@ -249,7 +249,8 @@ function Agent({ agent, lapped }: { agent: BarAgent; lapped: boolean }) {
             aria-label={agent.name}
             onClick={agent.onOpen}
             style={{ boxShadow: ring }}
-            className={`grid size-5 shrink-0 rounded-full ${lapped ? "-ms-1.5" : ""}`}
+            // The house's focus outline, set outside the hue's ring so the ring never hides it.
+            className={`grid size-5 shrink-0 rounded-full focus-visible:outline-offset-2 ${lapped ? "-ms-1.5" : ""}`}
           />
         }
       >
@@ -266,7 +267,7 @@ function Agent({ agent, lapped }: { agent: BarAgent; lapped: boolean }) {
 function People({ people, agents }: { people: readonly Presence[]; agents: readonly BarAgent[] }) {
   const all = people.length + agents.length;
   if (all === 0) return null;
-  const shown = all > 4 ? 3 : all;
+  const shown = Math.min(all, 3);
   const persons = people.slice(0, shown);
   const bots = agents.slice(0, shown - persons.length);
   return (

@@ -417,7 +417,11 @@ describe("what the subagents touch", () => {
     const face = document.querySelector<HTMLElement>("[data-agent='k1']")!;
     expect(face.getAttribute("aria-label")).toBe("Agent k1");
     expect(face.style.boxShadow).toContain("var(--presence-1)");
-    kids.slice(1).forEach((kid, i) => touched(kid, "grid", i + 2));
+    kids.slice(1, 4).forEach((kid, i) => touched(kid, "grid", i + 2));
+    // Four in all: three faces, then a count.
+    expect(document.querySelectorAll("[data-agent]")).toHaveLength(3);
+    expect(document.querySelector("[data-canvas-bar] [role='group']")?.textContent).toContain("+1");
+    touched("k5", "grid", 9);
     expect(document.querySelectorAll("[data-agent]")).toHaveLength(3);
     expect(document.querySelector("[data-canvas-bar] [role='group']")?.textContent).toContain("+2");
     await act(() => fireEvent.click(document.querySelector<HTMLElement>("[data-agent]")!));

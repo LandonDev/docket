@@ -123,3 +123,39 @@ describe("hues", () => {
     off();
   });
 });
+
+describe("the window's cost and the writing dot", () => {
+  it("marks a tab written only for a write; a read, an open or a suggestion keeps the face but no dot", async () => {
+    const { readWriting } = await import("./touches");
+    const off = watchPane("local", "root");
+    applyTouch("local", touch({ seq: 1, effect: "read" }));
+    applyTouch("local", touch({ seq: 2, by: "b", item: "i2", effect: "suggest" }));
+    expect(busy()).toEqual(new Map([["i1", ["a"]], ["i2", ["b"]]]));
+    expect(readWriting("local", "root")).toBe("");
+    applyTouch("local", touch({ seq: 3, effect: "write" }));
+    expect(readWriting("local", "root")).toBe("i1");
+    off();
+  });
+
+  it("forgets the touches of an item that closed", async () => {
+    const { pruneItems } = await import("./touches");
+    const off = watchPane("local", "root");
+    applyTouch("local", touch({ seq: 1 }));
+    applyTouch("local", touch({ seq: 2, item: "i2" }));
+    pruneItems("local", "root", new Set(["i2"]));
+    expect(agentsOn("local", "root", "i1")).toEqual([]);
+    expect([...busy().keys()]).toEqual(["i2"]);
+    off();
+  });
+
+  it("does no busy work for a change to a row none of its agents is", () => {
+    const off = watchPane("local", "root");
+    applyTouch("local", touch({ seq: 1 }));
+    const before = readBusy("local", "root");
+    row("stranger", "idle");
+    expect(readBusy("local", "root")).toBe(before);
+    row("a", "idle");
+    expect(readBusy("local", "root")).toBe("");
+    off();
+  });
+});

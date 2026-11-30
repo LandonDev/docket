@@ -39,6 +39,8 @@ interface Pane {
   writes: Map<string, number>;
   /** an item and the agents at work on it, one line each, items in the pane's touch order (`busyOf`) */
   busy: string;
+  /** the items a working agent wrote in its last ten seconds, one a line: a tab's writing dot (`useWritingKey`) */
+  writing: string;
   timer: ReturnType<typeof setTimeout> | null;
 }
 
@@ -66,15 +68,21 @@ function rebusy(pane: Pane): void {
   const now = Date.now();
   let wait: number | null = null;
   const lines: string[] = [];
+  const writing: string[] = [];
   for (const [item, agents] of pane.items) {
-    const busy = busyOn([...agents.values()], now, working);
+    const touches = [...agents.values()];
+    const busy = busyOn(touches, now, working);
     if (busy.by.length) lines.push(`${item}\u0001${busy.by.join("\u0001")}`);
+    // A tab says "being written" only for a write: a read, an open or a suggestion is work on the file, not writing it.
+    if (busyOn(touches.filter((t) => t.effect === "write"), now, working).by.length) writing.push(item);
     if (busy.wait !== null) wait = wait === null ? busy.wait : Math.min(wait, busy.wait);
   }
   const next = lines.join("\n");
+  const wrote = writing.join("\n");
   if (wait !== null) pane.timer = setTimeout(() => rebusy(pane), wait);
-  if (next === pane.busy) return;
+  if (next === pane.busy && wrote === pane.writing) return;
   pane.busy = next;
+  pane.writing = wrote;
   emit(keyOf(pane.env, pane.id));
 }
 
@@ -97,7 +105,7 @@ export function watchPane(env: string, paneId: string): () => void {
   const key = keyOf(env, paneId);
   let pane = panes.get(key);
   if (!pane) {
-    pane = { env, id: paneId, watchers: 0, seq: -1, names: [], items: new Map(), writes: new Map(), busy: "", timer: null };
+    pane = { env, id: paneId, watchers: 0, seq: -1, names: [], items: new Map(), writes: new Map(), busy: "", writing: "", timer: null };
     panes.set(key, pane);
   }
   const held = pane;
@@ -175,6 +183,24 @@ export const readBusy = (env: string, paneId: string): string => panes.get(keyOf
 /** `readBusy`, live: primitive, so an equal answer renders nothing. */
 export function useBusyKey(env: string, paneId: string): string {
   return useSyncExternalStore(subscribe(keyOf(env, paneId)), () => readBusy(env, paneId));
+}
+
+/** The items a working agent wrote in its last ten seconds, one a line: primitive, read back by splitting on new lines. */
+export const readWriting = (env: string, paneId: string): string => panes.get(keyOf(env, paneId))?.writing ?? "";
+export function useWritingKey(env: string, paneId: string): string {
+  return useSyncExternalStore(subscribe(keyOf(env, paneId)), () => readWriting(env, paneId));
+}
+
+/**
+ * The pane's items now: a touch kept for an item that closed goes, so a long-lived thread holds the files it shows.
+ * The seat tells it each time the pane's list changes.
+ */
+export function pruneItems(env: string, paneId: string, open: ReadonlySet<string>): void {
+  const pane = panes.get(keyOf(env, paneId));
+  if (!pane) return;
+  let gone = false;
+  for (const item of pane.items.keys()) if (!open.has(item)) gone = pane.items.delete(item) || gone;
+  if (gone) rebusy(pane);
 }
 
 /** `useBusyKey` read back: item → the agents at work on it, newest first. */
@@ -262,9 +288,11 @@ registry.onLink((link, event) => {
   });
 });
 
-// An agent's row that stops working ends its busy marks at once.
-sessionStore.onMetaChange(() => {
-  for (const pane of panes.values()) rebusy(pane);
+// An agent's row that stops working ends its busy marks at once; a change to any other row is no work here.
+sessionStore.onMetaChange((changes) => {
+  for (const pane of panes.values()) {
+    if ([...pane.items.values()].some((agents) => [...agents.keys()].some((by) => changes.ids.has(by)))) rebusy(pane);
+  }
 });
 
 /** Test seam: forget every pane. */

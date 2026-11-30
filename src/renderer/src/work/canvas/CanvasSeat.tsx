@@ -32,7 +32,7 @@ import { fold, leave, pick, rejoin, settled, startWatch, watchEntries, type Watc
 import { rejoined, useWatchShown } from "../watch/follow";
 import { FollowButton, WatchBack } from "../watch/WatchControls";
 import { hasRecord } from "../watch/record";
-import { barAgentsOf, busyOf, useBusyKey, useWatchNames, useWatchPane } from "../watch/touches";
+import { barAgentsOf, busyOf, pruneItems, useBusyKey, useWatchNames, useWatchPane, useWritingKey } from "../watch/touches";
 // Where a child opens: in place in a mounted Work seat (the port's rule, installed as this chunk loads).
 import "../watch/route";
 
@@ -104,7 +104,13 @@ export function CanvasSeat({
   useWatchPane(environmentId, sessionId, recorded);
   const busyKey = useBusyKey(environmentId, sessionId);
   const busy = useMemo(() => busyOf(busyKey), [busyKey]);
-  const busyTabs = useMemo(() => new Set(busy.keys()), [busy]);
+  // The writing dot is a recent write's alone; the faces keep every kind of touch (work/watch/touches.ts).
+  const writingKey = useWritingKey(environmentId, sessionId);
+  const busyTabs = useMemo(() => new Set(writingKey ? writingKey.split("\n") : []), [writingKey]);
+  // A touch kept for an item that closed goes with it.
+  useEffect(() => {
+    if (view.loaded) pruneItems(environmentId, sessionId, new Set(view.items.map((item) => item.id)));
+  }, [environmentId, sessionId, view.items, view.loaded]);
   const names = useWatchNames(environmentId, sessionId);
 
   // The subagent's view: its record's things as tabs, followed or as he left them, folded on its own.
@@ -270,15 +276,16 @@ export function CanvasSeat({
         .catch((error: unknown) => sayError(error, `Couldn't ${verb.label.charAt(0).toLowerCase()}${verb.label.slice(1)}`, environmentId));
       return;
     }
+    // The review's verbs act in a subagent's view as in the thread's; opening and closing are the thread's alone.
+    if (review && !review.held && !review.verdictsHeld && (id === "reject-all" || (id === "accept-all" && !review.acceptHeld))) {
+      const accept = id === "accept-all";
+      review[accept ? "accept" : "reject"]("all").catch((error: unknown) => sayError(error, accept ? "Couldn't accept the changes" : "Couldn't reject the changes", environmentId));
+    }
     if (watching) return;
     if (id === "google-open") setPicking(true);
     if (id === "open-beside") openBesidePicker(sessionId);
     if (id === "close") close(shown.id);
     if (id === "close-others") void closeMany(view.items.filter((item) => item.id !== shown.id).map((item) => item.id));
-    if (review && !review.held && !review.verdictsHeld && (id === "reject-all" || (id === "accept-all" && !review.acceptHeld))) {
-      const accept = id === "accept-all";
-      review[accept ? "accept" : "reject"]("all").catch((error: unknown) => sayError(error, accept ? "Couldn't accept the changes" : "Couldn't reject the changes", environmentId));
-    }
   };
 
   // The view's tabs: an item where the pane holds one, else the record's ref under its kind's name until it is seated.
