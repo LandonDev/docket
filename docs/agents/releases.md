@@ -25,7 +25,12 @@ for an older release shows “No release notes for this version”.
     vitest row is `whenAsked`: a plain tier run skips it with a note, and
     only `--full` or `--only vitest` runs the whole suite. The whole suite
     is the building thread's job, in its own worktree, before it lands;
-    the gate no longer runs it a second time on every landing.
+    the gate no longer runs it a second time on every landing. The
+    `guards` row runs `GUARD_TESTS`. A vitest row (guards, vitest) whose
+    every test passed and whose only unhandled errors are vitest's own
+    `[vitest-worker]: Timeout calling "<name>"` runs once more, with one line
+    saying so, and the second run decides (`rerunVerdict`); any other
+    unhandled error, or a failed test, fails at once.
     `publish`: renderer-soak, renderer-soak-chat, renderer-soak-typing,
     renderer-soak-scroll and renderer-soak-reconnect (the build lane, after the build, one after the
     other; Mac only), e2e-remote-fence, hub:test, ios:test, ios:test:client,

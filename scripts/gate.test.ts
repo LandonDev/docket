@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { STEPS, TIER_PATHS, LANE_AFTER, formatReport, gateDir, matchPath, parseArgs, readStoredHash, runSteps, selectSteps, shouldSkipTypecheck, storeHash, tiersForPaths, typecheckHash, type Step, macOnlySkips, judgeReport, spawnStep, stepArgs, atPublishSkips, fmtCap, SOAK_CAP_MS, BUILD_WAIT_MS, proofCap, STORE_MEASURED_MS, STORE_CAP_MS, COMPUTER_MEASURED_MS, COMPUTER_CAP_MS, buildBarrier, gate, screenOnlySkips, EVERY_ROW_PATHS, rowTouched, rowBase, rowSkips, readRowsGreen, storeRowsGreen, proofLines, proofsPhaseLine, fmtPhase, SECOND_TRY_PASSED, SECOND_TRY_FAILED, whenAskedSkips, GUARD_TESTS, type Report } from './gate'
+import { STEPS, TIER_PATHS, LANE_AFTER, formatReport, gateDir, matchPath, parseArgs, readStoredHash, runSteps, selectSteps, shouldSkipTypecheck, storeHash, tiersForPaths, typecheckHash, type Step, macOnlySkips, judgeReport, spawnStep, stepArgs, atPublishSkips, fmtCap, SOAK_CAP_MS, BUILD_WAIT_MS, proofCap, STORE_MEASURED_MS, STORE_CAP_MS, COMPUTER_MEASURED_MS, COMPUTER_CAP_MS, buildBarrier, gate, screenOnlySkips, EVERY_ROW_PATHS, rowTouched, rowBase, rowSkips, readRowsGreen, storeRowsGreen, proofLines, proofsPhaseLine, fmtPhase, SECOND_TRY_PASSED, SECOND_TRY_FAILED, whenAskedSkips, GUARD_TESTS, rerunVerdict, type Report } from './gate'
 import { BENCH_TIMING } from './lib/computerBench'
 
 describe('the step list', () => {
@@ -692,6 +692,58 @@ describe('the whole suite runs only when asked for', () => {
     } finally {
       rmSync(repo, { recursive: true, force: true })
     }
+  })
+})
+
+describe("a vitest row whose only fault is vitest's own RPC timeout", () => {
+  const green = { numTotalTests: 298, numPassedTests: 298, numFailedTests: 0, numFailedTestSuites: 0, success: true }
+  const errors = (...lines: string[]) =>
+    [
+      ' Test Files  39 passed (39)',
+      '⎯⎯⎯⎯ Unhandled Errors ⎯⎯⎯⎯',
+      `Vitest caught ${lines.length} unhandled error${lines.length > 1 ? 's' : ''} during the test run.`,
+      ...lines.flatMap((l) => ['⎯⎯⎯⎯ Unhandled Error ⎯⎯⎯⎯', l, ' ❯ Object.onTimeoutError node_modules/vitest/dist/chunks/rpc.-pEldfrD.js:53:10'])
+    ].join('\n')
+  const timeout = 'Error: [vitest-worker]: Timeout calling "onTaskUpdate"'
+
+  it('runs again when every test passed and every unhandled error is a worker RPC timeout', () => {
+    expect(rerunVerdict(1, errors(timeout), green)).toBe('rerun')
+    expect(rerunVerdict(1, errors(timeout, 'Error: [vitest-worker]: Timeout calling "onCollected"'), green)).toBe('rerun')
+  })
+
+  it('fails on a test or file that failed, a missing or empty report, or a green exit', () => {
+    expect(rerunVerdict(1, errors(timeout), { ...green, numFailedTests: 1 })).toBe('fail')
+    expect(rerunVerdict(1, errors(timeout), { ...green, numFailedTestSuites: 1 })).toBe('fail')
+    expect(rerunVerdict(1, errors(timeout), null)).toBe('fail')
+    expect(rerunVerdict(1, errors(timeout), { ...green, numTotalTests: 0 })).toBe('fail')
+    expect(rerunVerdict(0, errors(timeout), green)).toBe('fail')
+  })
+
+  it('fails on any other unhandled error, a timeout carrying one, or a source error', () => {
+    expect(rerunVerdict(1, errors(timeout, 'ReferenceError: window is not defined'), green)).toBe('fail')
+    expect(rerunVerdict(1, errors('ReferenceError: window is not defined'), green)).toBe('fail')
+    expect(rerunVerdict(1, errors('Error: [vitest-worker]: Timeout calling "onUnhandledError" with "boom"'), green)).toBe('fail')
+    expect(rerunVerdict(1, errors('Error: [vitest-worker]: Timeout calling "fetch" with "[\\"/x.ts\\"]"'), green)).toBe('fail')
+    expect(rerunVerdict(1, `${errors(timeout)}\nVitest found 1 error not related to your test files.`, green)).toBe('fail')
+    expect(rerunVerdict(1, 'Error: Channel closed', green)).toBe('fail')
+  })
+
+  it('runs the row once more, and the second run decides', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gate-rerun-'))
+    const counter = join(dir, 'n')
+    // A fake vitest: the first run prints the timeout and fails, the second fails the same way.
+    const script = join(dir, 'fake.sh')
+    writeFileSync(
+      script,
+      `n=$(cat ${counter} 2>/dev/null || echo 0); echo $((n+1)) > ${counter}\nfor a in "$@"; do case $a in --outputFile=*) printf '%s' '${JSON.stringify(green)}' > "\${a#--outputFile=}";; esac; done\nprintf '%s\\n' ' Test Files  39 passed (39)' 'Vitest caught 1 unhandled error during the test run.' '${timeout}'\nexit 1\n`
+    )
+    const step = { name: 'guards', cmd: 'sh', args: [script], json: true } as unknown as Step
+    const run = spawnStep({ repo: dir, logDir: join(dir, 'logs'), verbose: false })
+    const r = await run(step, new AbortController().signal)
+    expect(readFileSync(counter, 'utf8').trim()).toBe('2')
+    expect(r.exitCode).toBe(1)
+    expect(r.tail.split('\n')[0]).toContain('runs once more')
+    expect(readFileSync(join(dir, 'logs', 'guards.log'), 'utf8')).toContain('--- run again ---')
   })
 })
 

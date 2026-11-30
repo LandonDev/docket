@@ -228,6 +228,7 @@ export const GUARD_TESTS = [
   'src/renderer/src/lib/lazyMenuGuard.test.ts',
   'src/renderer/src/lib/motionGuard.test.ts',
   'src/renderer/src/lib/pageLineGuard.test.ts',
+  'src/renderer/src/lib/popupLayerGuard.test.ts',
   'src/renderer/src/lib/redButtonGuard.test.ts',
   'src/renderer/src/lib/revealGuard.test.ts',
   'src/renderer/src/lib/scrollerGuard.test.ts',
@@ -250,6 +251,7 @@ export const GUARD_TESTS = [
   'scripts/swiftSwitches.test.ts',
   'scripts/ios-debug-guard.test.ts',
   'scripts/ios-literal-guard.test.ts',
+  'scripts/ios-look-guard.test.ts',
   'scripts/tc-computer-guard.test.ts',
   'scripts/perf/perf.test.ts',
   'scripts/compilerRatchet.test.ts'
@@ -1042,6 +1044,7 @@ export interface JsonReport {
   numTotalTests?: number
   numPassedTests?: number
   numFailedTests?: number
+  numFailedTestSuites?: number
   testResults?: { name?: string; assertionResults?: { fullName?: string; status?: string }[] }[]
 }
 
@@ -1096,6 +1099,28 @@ export function judgeReport(
   return { exitCode, tail }
 }
 
+/**
+ * A vitest row that failed only on vitest's own worker RPC timing out runs
+ * once more. Under load (the box at 30 to 45, 2026-11-30) a fork busy past
+ * the RPC's 60 s timer left `[vitest-worker]: Timeout calling "onTaskUpdate"`
+ * unanswered: every test passed, the one unhandled error failed the row and
+ * the release. 'rerun' only when the report holds tests, no test or file
+ * failed, and every unhandled error vitest caught is such a timeout; a timeout
+ * carrying a real error (`onUnhandledError with "…"`), a source error or any
+ * other unhandled error (the DOM teardown's "window is not defined") fails.
+ */
+const CAUGHT = /Vitest caught (\d+) unhandled errors? during the test run/
+const RPC_TIMEOUT = /^\w*Error: \[vitest-worker\]: Timeout calling "(\w+)"\s*$/gm
+
+export function rerunVerdict(exitCode: number | null, output: string, report: JsonReport | null): 'fail' | 'rerun' {
+  if (exitCode === 0 || !report || !report.numTotalTests) return 'fail'
+  if ((report.numFailedTests ?? 1) !== 0 || (report.numFailedTestSuites ?? 0) !== 0) return 'fail'
+  if (/not related to your test files/.test(output)) return 'fail'
+  const caught = Number(CAUGHT.exec(output)?.[1] ?? 0)
+  const timeouts = [...output.matchAll(RPC_TIMEOUT)].filter((m) => m[1] !== 'onUnhandledError')
+  return caught > 0 && timeouts.length === caught ? 'rerun' : 'fail'
+}
+
 /** Every step's process group still running, so a signal to the gate reaches
  *  what it started (release-publish's exit trap after a failed build). */
 const liveGroups = new Set<number>()
@@ -1118,13 +1143,25 @@ export function buildBarrier(steps: readonly Step[], dir: string): { file: strin
 /** Spawns one step, streams its output to a log file (and stdout when verbose), keeps the tail. */
 export function spawnStep(opts: { repo: string; logDir: string; verbose: boolean; tailLines?: number; env?: Record<string, string> }): RunOne {
   const tailLines = opts.tailLines ?? 60
-  return (step, signal) =>
-    new Promise((resolvePromise) => {
+  // A vitest row whose only fault is vitest's own RPC timeout runs once more (rerunVerdict); the second run's word stands.
+  return async (step, signal) => {
+    const first = await once(step, signal, false)
+    if (first.exitCode === 0 || !first.jsonFile || signal.aborted) return first.result
+    if (rerunVerdict(first.exitCode, readFileSync(first.logFile, 'utf8'), readJsonReport(first.jsonFile)) === 'fail') return first.result
+    const line = `${step.name}: every test passed but vitest's worker RPC timed out (an unhandled error of vitest's own), so the row runs once more`
+    console.log(line)
+    const second = await once(step, signal, true)
+    return { exitCode: second.result.exitCode, tail: `${line}\n${second.result.tail}` }
+  }
+
+  function once(step: Step, signal: AbortSignal, again: boolean): Promise<{ result: { exitCode: number | null; tail: string }; exitCode: number | null; logFile: string; jsonFile: string | null }> {
+    return new Promise((resolvePromise) => {
       mkdirSync(opts.logDir, { recursive: true })
       const logFile = join(opts.logDir, `${step.name}.log`)
       const { args, jsonFile } = stepArgs(step, opts.logDir)
       if (jsonFile) rmSync(jsonFile, { force: true })
-      writeFileSync(logFile, `$ ${step.cmd} ${args.join(' ')}\n`)
+      // The rerun appends, so the log keeps the first run's error.
+      ;(again ? appendFileSync : writeFileSync)(logFile, `${again ? '\n--- run again ---\n' : ''}$ ${step.cmd} ${args.join(' ')}\n`)
       // Its own process group, so stopping a step stops what it spawned
       // (bun run → npm → tsc) and not just the first process.
       const child = spawn(step.cmd, args, {
@@ -1166,7 +1203,7 @@ export function spawnStep(opts: { repo: string; logDir: string; verbose: boolean
       signal.addEventListener('abort', onAbort, { once: true })
       child.on('error', (err) => {
         signal.removeEventListener('abort', onAbort)
-        resolvePromise({ exitCode: null, tail: `${err.message}\n(log: ${logFile})` })
+        resolvePromise({ result: { exitCode: null, tail: `${err.message}\n(log: ${logFile})` }, exitCode: null, logFile, jsonFile })
       })
       child.on('close', (code, sig) => {
         if (child.pid) liveGroups.delete(child.pid)
@@ -1174,9 +1211,10 @@ export function spawnStep(opts: { repo: string; logDir: string; verbose: boolean
         if (partial) lines.push(partial)
         const tailText = lines.slice(-tailLines).join('\n')
         const judged = judgeReport(code ?? (sig ? 1 : null), tailText, readJsonReport(jsonFile), printedSummary || VITEST_SUMMARY.test(tailText))
-        resolvePromise({ exitCode: judged.exitCode, tail: `${judged.tail}\n(full log: ${logFile})` })
+        resolvePromise({ result: { exitCode: judged.exitCode, tail: `${judged.tail}\n(full log: ${logFile})` }, exitCode: judged.exitCode, logFile, jsonFile })
       })
     })
+  }
 }
 
 // ---------------------------------------------------------------- reporting
