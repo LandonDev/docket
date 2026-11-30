@@ -293,7 +293,7 @@ function Mode({ mode }: { mode: CanvasMode }) {
 
 /** The one stepper: Previous, where the caret is among the changes, Next, then Reject and Accept for that change. */
 function Stepper({ review }: { review: ReviewAdapter }) {
-  const [pending, setPending] = useState<"accept" | "reject" | null>(null);
+  const [pending, setPending] = useState<"accept" | "reject" | "all" | null>(null);
   const { index, count } = review;
   const none = index < 0;
   // The group the current change is in, named only when there is more than one to tell apart.
@@ -314,6 +314,14 @@ function Stepper({ review }: { review: ReviewAdapter }) {
       .catch((error: unknown) => sayError(error, verb === "accept" ? "Couldn't accept the change" : "Couldn't reject the change"))
       .finally(() => setPending(null));
   };
+  // Accept all in the bar: the kind's own result line says how it went (MsFormCanvas), so a failure here is its sentence.
+  const decideAll = (): void => {
+    setPending("all");
+    review
+      .accept("all")
+      .catch((error: unknown) => sayError(error, "Couldn't accept every change"))
+      .finally(() => setPending(null));
+  };
   const busy = pending !== null;
   // Held: still drawn, so the bar does not flicker, but nothing is decided until the kind lets go. Verdicts held: the same
   // for Reject and Accept alone.
@@ -321,6 +329,7 @@ function Stepper({ review }: { review: ReviewAdapter }) {
   // Held, the steps rest too: the body draws no change to step to while his edits save. The count stays.
   const stepsOff = busy || !!review.held;
   const cannotEnter = none && review.enter === false;
+  const all = !!review.allShown && count >= 2 && !review.acceptHeld;
   // One change, already the current one: there is nowhere to step, so only the verbs show.
   const steps = !(count === 1 && index === 0);
   return (
@@ -346,10 +355,16 @@ function Stepper({ review }: { review: ReviewAdapter }) {
         <BusyLabel busy={pending === "reject"} label="Reject" />
       </Button>
       {review.acceptHeld ? null : (
-        <Button variant="secondary" size="xs" disabled={off} onClick={() => decide("accept")}>
+        <Button variant={all ? "ghost" : "secondary"} size="xs" disabled={off} onClick={() => decide("accept")}>
           <BusyLabel busy={pending === "accept"} label="Accept" />
         </Button>
       )}
+      {/* Two or more waiting on a kind that takes them as one: Accept all is the bar's weight, Accept steps back to ghost. */}
+      {all ? (
+        <Button variant="secondary" size="xs" disabled={busy || !!review.held || !!review.verdictsHeld} onClick={decideAll}>
+          <BusyLabel busy={pending === "all"} label="Accept all" />
+        </Button>
+      ) : null}
     </div>
   );
 }

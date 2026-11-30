@@ -181,6 +181,11 @@ Work; the form stays in Forms as it is.
   it again in its turn (`RowFacts.mode`): a switch to Agent suggests meanwhile refuses the change before the page is
   touched. (Until 2026-11-29 Agent writes also held a change while Accept responses read on, a collecting form's
   changes and a Purdue routine's thread's; he met five changes held so on a form in Agent writes.)
+- **Accept all** sits in the form's bar beside Accept whenever two or more changes wait (`ReviewAdapter.allShown`,
+  KindBar), the same in a Files tab, the pane beside a chat and from the Forms view, whose row says "3 changes wait".
+  It runs every waiting change in order in one visit; the applying line says "Making change 2 of 3…"; one toast says
+  "Accepted 3 changes", or "Accepted 2 of 3 changes" over the words for the one that did not take, the rest waiting.
+  The mode is his switch on the form's header on any form, a form taking answers too.
 - Never released by the mode, nor by Away: Collect responses, a wider audience, a later end date on a form taking
   answers and a reopening (`msform.publish`), and a make (`msform.make`). Close runs as before. Purdue's withhold of
   unattended answer reads stands. A Team's form is his form in his tenant that the Team's members can open and edit

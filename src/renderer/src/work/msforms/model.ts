@@ -39,7 +39,7 @@ export function answerBarsOf(got: Pick<MsFormResponses, "rows">, chart: { option
 
 /** The Forms view's one list: our forms and Microsoft's, newest change first. */
 export function mergeForms(ours: readonly FormListRow[], ms: readonly MsFormView[]): FormListRow[] {
-  const theirs = ms.map((f): FormListRow => ({ kind: "ms", id: f.formId, title: f.title, state: f.state, count: f.count, lastAnswerAt: f.lastAnswerAt, updatedAt: f.updatedAt }));
+  const theirs = ms.map((f): FormListRow => ({ kind: "ms", id: f.formId, title: f.title, state: f.state, count: f.count, lastAnswerAt: f.lastAnswerAt, updatedAt: f.updatedAt, ...(f.suggestions?.length ? { waiting: f.suggestions.length } : {}) }));
   return [...ours, ...theirs].sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
@@ -50,5 +50,7 @@ export function rowLine(row: FormListRow, time: (at: number) => string): string 
   const parts = [row.kind === "ms" ? "Microsoft" : "Docket", STATE_WORDS[row.state] ?? row.state];
   if (row.count !== null && row.state !== "draft") parts.push(`${row.count} ${row.count === 1 ? "response" : "responses"}`);
   if (row.lastAnswerAt) parts.push(time(row.lastAnswerAt));
+  // an agent's changes waiting for his Accept all, on the form's bar
+  if (row.waiting) parts.push(`${row.waiting} ${row.waiting === 1 ? "change waits" : "changes wait"}`);
   return parts.join(", ");
 }

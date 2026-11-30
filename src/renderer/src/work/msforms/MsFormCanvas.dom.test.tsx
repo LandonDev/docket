@@ -17,6 +17,9 @@ import { Bar, Body, type MsFormState } from "./MsFormCanvas";
 
 // No workspace with a sector stands in: Who hasn't answered offers pasting alone, and never opens a LifeOS session.
 vi.mock("../../lib/tcserver/workspaces", async (original) => ({ ...(await original<object>()), useWorkspaces: () => [] }));
+const said = vi.hoisted(() => ({ errors: [] as string[], done: [] as string[] }));
+vi.mock("../canvas/frame", async (original) => ({ ...(await original<object>()), sayError: (_e: unknown, title: string) => void said.errors.push(title) }));
+vi.mock("../../components/ui/toaster", async (original) => ({ ...(await original<object>()), loadToast: async () => ({ success: (t: string) => void said.done.push(t), error: (t: string) => void said.errors.push(t), message: () => undefined }) }));
 
 const FORM = "Ob0wQVN8nEGx5YdY1tY_IQaWFXVrVqJAiq2zrvrFVrNURDVET1gyWlpLNkJXOUsyWEJXNFlKMzMxVC4u";
 const BASE: MsFormView = {
@@ -238,6 +241,43 @@ describe("an agent's waiting changes", () => {
     expect(host.review).toHaveBeenCalledWith(["s1"], []);
     await act(async () => void (await review.reject("all")));
     expect(host.review).toHaveBeenLastCalledWith([], ["s1", "s2"]);
+  });
+
+  it("Accept all takes every change in order, in the bar, and says one result: all of them, or how many before the stop", async () => {
+    said.errors.length = 0;
+    said.done.length = 0;
+    const three = ["s1", "s2", "s3"].map((id, i) => ({ id, change: { op: "remove" as const, at: i }, words: `Change ${i + 1}`, by: "agent:env:t1" as const, at: 0 }));
+    const view: MsFormView = { ...BASE, suggestions: three };
+    const host = hostOf(view, { review: vi.fn(async () => ({ ...view, suggestions: [] })) });
+    const p = props(host);
+    render(<Body {...p} />);
+    await screen.findByText("Change 1");
+    const stepper = () => (p.shell.review as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[0]).filter(Boolean).at(-1);
+    expect(stepper()).toMatchObject({ allShown: true, count: 3 });
+    await act(async () => void (await stepper().accept("all")));
+    expect(host.review).toHaveBeenCalledWith(["s1", "s2", "s3"], []);
+    expect(said.done).toEqual(["Accepted 3 changes"]);
+    // a stop part way: the host kept the one it did not reach waiting, and the line says how many went in
+    const left = { ...view, suggestions: [three[2]!] };
+    const stopping = hostOf(view, { review: vi.fn(async () => Promise.reject(new Error("Did 2 of 3 changes; the next did not take."))), get: vi.fn<MsFormHost["get"]>().mockResolvedValueOnce(view).mockResolvedValue(left) });
+    cleanup();
+    const q = props(stopping);
+    render(<Body {...q} />);
+    await screen.findByText("Change 1");
+    const again = (q.shell.review as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[0]).filter(Boolean).at(-1);
+    await act(async () => void (await again.accept("all")));
+    expect(said.errors).toEqual(["Accepted 2 of 3 changes"]);
+  });
+
+  it("his mode is his switch on a form taking answers too", async () => {
+    const view: MsFormView = { ...BASE, state: "collecting", mode: "suggests" };
+    const host = hostOf(view);
+    const p = props(host);
+    render(<Body {...p} />);
+    await waitFor(() => expect((p.shell.mode as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[0]).filter(Boolean).at(-1)?.set).toBeTypeOf("function"));
+    const mode = (p.shell.mode as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[0]).filter(Boolean).at(-1);
+    act(() => mode.set("writes"));
+    expect(host.mode).toHaveBeenCalledWith("writes");
   });
 
   it("while they are written in Forms, the line above the page says where it stands, then gives way", async () => {

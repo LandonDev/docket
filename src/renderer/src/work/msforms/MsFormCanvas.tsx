@@ -7,6 +7,7 @@ import { BusyLabel, Button } from "../../components/ui/button";
 import { Region } from "../../components/bones";
 import { Spinner } from "../../components/ui/spinner";
 import { Tabs, TabsIndicator, TabsList, TabsTrigger, TABS_PILL_TRIGGER } from "../../components/ui/tabs";
+import { loadToast } from "../../components/ui/toaster";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip";
 import { Tip, TruncateTip } from "../../components/tip";
 import { mayMarkRevealRead, onRevealReadChange } from "../../lib/revealRead";
@@ -192,13 +193,31 @@ function useReview(shell: CanvasShell, host: MsFormHost, store: Store, view: MsF
         (v) => store.set({ view: v }),
         (err: unknown) => sayError(err, failed),
       );
+    // Accept all, in order, in one visit: one result line, how many went in, and on a stop which one did not and why
+    // (the host's words), the rest still waiting.
+    const acceptAll = (): Promise<void> => {
+      const n = suggestions.length;
+      return host.review(ids("all"), []).then(
+        (v) => {
+          store.set({ view: v });
+          void loadToast().then((toast) => toast.success(`Accepted ${n} ${n === 1 ? "change" : "changes"}`));
+        },
+        async (err: unknown) => {
+          const after = await host.get().catch(() => null);
+          if (after) store.set({ view: after });
+          const left = after?.suggestions.length ?? n;
+          sayError(err, left < n ? `Accepted ${n - left} of ${n} changes` : "Couldn't accept the changes");
+        },
+      );
+    };
     shell.review({
       groups: [{ id: "form", label: "Questions", by: suggestions[0]!.by, count: suggestions.length }],
       index: at,
       count: suggestions.length,
       step: setCurrent,
       verdictsHeld: writing,
-      accept: (w) => decide(ids(w), [], "Couldn't make the change in Forms"),
+      allShown: true,
+      accept: (w) => (w === "all" ? acceptAll() : decide(ids(w), [], "Couldn't make the change in Forms")),
       reject: (w) => decide([], ids(w), "Couldn't reject the change"),
     });
     return () => shell.review(null);
@@ -237,10 +256,10 @@ function useChrome(shell: CanvasShell, host: MsFormHost, store: Store, view: MsF
   const mode = view?.mode;
   useEffect(() => {
     if (!mode) return shell.mode(null);
-    if (state !== "draft") shell.mode({ value: "suggests", note: "The form takes answers, so every change waits for you" });
-    else shell.mode({ value: mode, set: (next) => void host.mode(next).then((v) => store.set({ view: v }), (err: unknown) => sayError(err, "Couldn't change what the agent does")) });
+    // His switch, on any form: Agent writes takes every thread's change at once, a form taking answers too (work-msforms.md).
+    shell.mode({ value: mode, set: (next) => void host.mode(next).then((v) => store.set({ view: v }), (err: unknown) => sayError(err, "Couldn't change what the agent does")) });
     return () => shell.mode(null);
-  }, [shell, host, store, mode, state]);
+  }, [shell, host, store, mode]);
 
   const stopped = view?.stopped ?? null;
   useEffect(() => {

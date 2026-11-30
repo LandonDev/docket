@@ -156,6 +156,8 @@ export interface ReviewAdapter {
   verdictsHeld?: boolean;
   /** Accept cannot be made now and the kind's body says why (a recording's tasks while its host's LifeOS is down): Accept and More's Accept all are not offered; Reject, Reject all and the steps stay. */
   acceptHeld?: boolean;
+  /** Accept all sits in the bar beside Accept, out of More, while two or more changes wait (a Microsoft form: he takes a thread's changes as one). */
+  allShown?: boolean;
   accept(which: number | { group: string } | "all"): Promise<void>;
   reject(which: number | { group: string } | "all"): Promise<void>;
 }

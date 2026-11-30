@@ -452,6 +452,20 @@ describe("the frame a kind drives through its shell", () => {
     expect(adapter.accept).toHaveBeenCalledWith("all");
   });
 
+  it("shows Accept all in the bar, out of More, for a kind that takes its changes as one, once two or more wait", async () => {
+    const { shell } = await driven();
+    const two = review({ count: 2, index: 0, allShown: true });
+    act(() => shell.review(two));
+    const bar = within(screen.getByRole("toolbar", { name: "Review changes" }));
+    fireEvent.click(bar.getByRole("button", { name: "Accept all" }));
+    await waitFor(() => expect(two.accept).toHaveBeenCalledWith("all"));
+    // one change, or a kind that does not ask: no Accept all in the bar
+    act(() => shell.review(review({ count: 1, index: 0, allShown: true })));
+    expect(within(screen.getByRole("toolbar", { name: "Review changes" })).queryByRole("button", { name: "Accept all" })).toBeNull();
+    act(() => shell.review(review({ count: 3, index: 0 })));
+    expect(within(screen.getByRole("toolbar", { name: "Review changes" })).queryByRole("button", { name: "Accept all" })).toBeNull();
+  });
+
   it("draws the bar in its one order: people, the mode, the kind's tools, then the changes", async () => {
     const { shell, container } = await driven({ bar: true, tabEnd: true });
     act(() => {

@@ -123,6 +123,8 @@ export interface FormListRow {
   updatedAt: number
   /** ours: the pane the form lives in (a thread's, or the Files place's) */
   sessionId?: string
+  /** ms: an agent's changes waiting for his Accept */
+  waiting?: number
 }
 
 /** The answers as the Responses half draws them (our forms' `FormResponses` shape), newest first. */
