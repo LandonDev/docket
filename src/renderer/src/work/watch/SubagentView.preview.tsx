@@ -23,11 +23,13 @@ import { BUDGET } from "../sheets/SheetBody.preview.fixtures";
 import { resetSheetSyncs } from "../sheets/sync";
 import { fakeGrid, fakeSheetHost, sheetView, type FakeGrid, type FakeSheetHost } from "../sheets/testkit";
 import { WatchHead } from "./SubagentColumn";
+import { noteSeat } from "./elsewhere";
+import { registry } from "../../lib/connection";
 import { WrittenTints as WrittenTintsAt } from "../docs/writtenTint";
 import { applyTouch, resetTouches } from "./touches";
 import { startWatch } from "./watchSeat";
 
-export type WatchMoment = "thread" | "two" | "following" | "left" | "nofile" | "finished" | "narrow" | "loading" | "document" | "mail" | "seating";
+export type WatchMoment = "thread" | "two" | "following" | "left" | "nofile" | "finished" | "narrow" | "loading" | "document" | "mail" | "seating" | "copy" | "away";
 
 void workCanvasChunk.load();
 
@@ -45,7 +47,7 @@ function row(id: string, pane: string, title: string, agentType: string, status:
 /** After the first render: once the grid is up, each agent's op lands on it and its touch reaches the seat. */
 export async function landAgents(moment: WatchMoment): Promise<void> {
   const stage = stages.get(moment);
-  if (!stage || moment === "nofile" || moment === "loading" || moment === "mail" || moment === "seating") return;
+  if (!stage || moment === "nofile" || moment === "loading" || moment === "mail" || moment === "seating" || moment === "copy" || moment === "away") return;
   if (moment === "document") {
     applyTouch("local", { push: "work.touch", pane: stage.pane, by: KID, ref: `r-${stage.notes}`, item: stage.notes, effect: "write", where: { block: 2 }, seq: 1, at: 0 });
     await new Promise((done) => setTimeout(done, 20));
@@ -109,6 +111,9 @@ export function SubagentViewPreview({ moment = "following" }: { moment?: WatchMo
   const kinds: Record<CanvasKind, CanvasKindDef> = { ...CANVAS, sheet: { ...CANVAS.sheet, chunk: chunk as never }, document: { ...CANVAS.document, history: false, chunk: docChunk as never } };
   applyCanvasPush({ sessionId: pane, items, opened: sheet });
 
+  // A copy of a file on his Mac, made at 2:04 PM: the seat's answer as the host gives it (no link in a static page asks).
+  macDown.on = moment === "away";
+  if (moment === "copy" || moment === "away") noteSeat("local", KID, `r-${sheet}`, { item: items[0]!, copy: { host: PREVIEW_MAC, at: COPY_AT } });
   const shown = moment !== "thread" && moment !== "two";
   const child: ShownSubagent | null = shown ? { id: KID, environmentId: "local", byKey: false, from: null } : null;
   if (moment === "left") setWatch(pane, { ...startWatch(KID, false, true), following: false, picked: `r-${sheet}` });
@@ -154,6 +159,19 @@ function NotesBody({ item, env }: CanvasBodyProps) {
       </div>
     </div>
   );
+}
+
+/** The preview's other computer: his Mac, its link up but for the holder-away scene. */
+const PREVIEW_MAC = "env_preview_mac";
+const COPY_AT = new Date(2026, 10, 30, 14, 4).getTime();
+const macDown = { on: false };
+{
+  const attached = sessionStore.attachedEnvironmentFor.bind(sessionStore);
+  sessionStore.attachedEnvironmentFor = (host) => (host === PREVIEW_MAC ? "preview-mac" : attached(host));
+  const status = registry.statusOf.bind(registry);
+  registry.statusOf = ((id: string) => (id === "preview-mac" ? { ...status(id), transport: macDown.on ? "closed" : "open", attempts: 1 } : status(id))) as typeof registry.statusOf;
+  const environment = registry.environment.bind(registry);
+  registry.environment = ((id: string) => (id === "preview-mac" ? { id, name: "Landon's Mac" } : environment(id))) as typeof registry.environment;
 }
 
 const THREAD_LINES = ["Spawned Rate the flights", "Spawned Price the meals", "Two agents are filling in the budget. I'll check the totals when they finish."];

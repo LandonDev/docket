@@ -16,6 +16,7 @@ import { registerToastAnchor, seatedSession } from "../../lib/toastAnchor";
 import { sessionStore } from "../../lib/tcserver/store";
 import { contextChipsOf, resetContextChips } from "./chips";
 import { applyTouch, resetTouches } from "../watch/touches";
+import { resetElsewhere } from "../watch/elsewhere";
 import { registerFlush } from "./flush";
 import type { CanvasBodyProps, CanvasShell } from "./kind";
 import { canvasItem, fakeHost } from "./testkit";
@@ -148,6 +149,7 @@ beforeEach(async () => {
   resetCanvasStore();
   resetContextChips();
   resetTouches();
+  resetElsewhere();
   host.watched = [];
   host.names = [];
   host.seats = [];
@@ -509,5 +511,52 @@ describe("a thing with no tab yet", () => {
     expect(failed.textContent).toContain("32 items open");
     await act(async () => fireEvent.click(within(failed).getByRole("button", { name: "Retry" })));
     await waitFor(() => expect(host.seats).toHaveLength(2));
+  });
+});
+
+describe("a copy of another computer's file", () => {
+  const COPY = { host: "env_mac", at: Date.UTC(2026, 10, 30, 20, 4) };
+  const link = { transport: "open" as string };
+  beforeEach(async () => {
+    link.transport = "open";
+    const { registry } = await import("../../lib/connection");
+    Object.assign(registry, {
+      subscribe: () => () => undefined,
+      statusOf: () => ({ transport: link.transport, attempts: 2, lastHello: null }),
+      environment: () => ({ name: "Landon's Mac" }),
+    });
+  });
+
+  it("says it is a copy, as of when, in its quiet line while its holder answers; Retry asks again", async () => {
+    childRow("kid", [wrote("r1", "grid")]);
+    await seat();
+    await show("kid");
+    await waitFor(() => expect(host.seats).toEqual([{ sessionId: "kid", ref: "r1" }]));
+    await act(async () => host.answer!.resolve({ item: GRID, copy: COPY }));
+    const line = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>("[data-quiet-line]");
+      expect(found).toBeTruthy();
+      return found!;
+    });
+    expect(line.textContent).toContain("A copy");
+    expect(line.textContent).toContain("as of");
+    expect(line.textContent).not.toContain("Mac");
+    await act(async () => fireEvent.click(within(line).getByRole("button", { name: "Retry" })));
+    await waitFor(() => expect(host.seats).toHaveLength(2));
+  });
+
+  it("keeps the last copy under one line that names its holder while the holder's link is down", async () => {
+    link.transport = "closed";
+    const attached = vi.spyOn(sessionStore, "attachedEnvironmentFor").mockReturnValue("mac");
+    childRow("kid", [wrote("r1", "grid")]);
+    await seat();
+    await show("kid");
+    await waitFor(() => expect(host.seats).toHaveLength(1));
+    await act(async () => host.answer!.resolve({ item: GRID, copy: COPY }));
+    await waitFor(() => expect(document.querySelector('[data-canvas-state="failed"]')?.textContent).toContain("Landon's Mac is not answering"));
+    expect(document.querySelector('[data-canvas-state="failed"]')?.textContent).toContain("Copy from");
+    expect(screen.getByLabelText("Cell of Travel budget")).toBeTruthy();
+    expect(document.querySelector("[data-quiet-line]")).toBeNull();
+    attached.mockRestore();
   });
 });

@@ -25,7 +25,7 @@ import { useOpening, type Opening } from "./fileDrop";
 import { itemVerbsFor } from "./itemVerbs";
 import { CANVAS, kindDefOf } from "./registry";
 import { reorderItems, selectItem, setFolded, setWatch, showOpened, useCanvas, useKeptState, useWatchState, watchOf } from "./store";
-import { registry } from "../../lib/connection";
+import { askSeat, elsewhereLine, retryCopy, useHolder, useSeatCopy } from "../watch/elsewhere";
 import { OpenFailed } from "./FetchState";
 import { ItemSkeleton } from "./ItemBones";
 import { SheetBones } from "../sheets/bones";
@@ -286,6 +286,12 @@ export function CanvasSeat({
   const tabs: readonly CanvasTab[] = watching
     ? entries.map((e) => e.item ?? { id: REF_TAB + e.ref, kind: e.kind, title: names.find((n) => n.by === child?.id && n.ref === e.ref)?.title || kindDefOf(kinds, e.kind).label })
     : view.items;
+  // A copy of another computer's file says so: quiet while its holder answers, the one line that names it while it does
+  // not (work/watch/elsewhere.ts). Its line stands over the kind's own while the holder is away.
+  const copy = useSeatCopy(environmentId, child?.id ?? null, entry?.item ? entry.ref : null);
+  const holder = useHolder(copy);
+  const copyLine = copy && child && entry ? elsewhereLine(copy, holder, () => retryCopy(environmentId, child.id, entry.ref, holder)) : null;
+  const paneFeeds = copyLine && (holder?.away || !feeds.status) ? { ...feeds, status: copyLine } : feeds;
   // The agents at work on the shown item, beside the people in its bar: in a subagent's view, not that subagent itself.
   const agents = shown ? barAgentsOf(environmentId, sessionId, shown.id, busy.get(shown.id) ?? [], feeds.presence.flatMap((p) => (p.hue ? [p.hue] : [])), child?.id ?? null) : [];
   const tabOf = (id: string): string | undefined => entries.find((e) => (e.item?.id ?? REF_TAB + e.ref) === id)?.ref;
@@ -348,7 +354,7 @@ export function CanvasSeat({
           board ? (
             <>
               {shown ? (
-                <CanvasPane key={shown.id} item={shown} environmentId={environmentId} feeds={feeds} shell={shell} onAsk={ask} kinds={kinds} tabbed={tabs.length > 1} agents={agents} />
+                <CanvasPane key={shown.id} item={shown} environmentId={environmentId} feeds={paneFeeds} shell={shell} onAsk={ask} kinds={kinds} tabbed={tabs.length > 1} agents={agents} />
               ) : entry ? (
                 // A thing with no item yet: the pane asks for its tab, over its kind's bones.
                 <Unseated
@@ -404,10 +410,7 @@ function Unseated({ env, child, entry, name, onSeated }: { env: string; child: s
   useEffect(() => {
     let live = true;
     setFailed(null);
-    registry
-      .linkOf(env)
-      .request<{ item: CanvasItem }>("work.watch.seat", { sessionId: child, ref: entry.ref })
-      .then(
+    askSeat(env, child, entry.ref).then(
         (answer) => live && seated.current(answer.item),
         (error: unknown) => live && setFailed({ why: error instanceof Error ? error.message : String(error) }),
       );
@@ -415,7 +418,8 @@ function Unseated({ env, child, entry, name, onSeated }: { env: string; child: s
       live = false;
     };
   }, [env, child, entry.ref, tries]);
-  if (failed) return <OpenFailed kind={entry.kind} why={failed.why} onRetry={() => setTries((n) => n + 1)} />;
+  // A file no kind of a thread shows is not helped by asking again: the host's sentence stands alone.
+  if (failed) return <OpenFailed kind={entry.kind} why={failed.why} onRetry={NO_VIEWER.test(failed.why) ? undefined : () => setTries((n) => n + 1)} />;
   return (
     <div data-watch-unseated={entry.ref} className="flex min-h-0 flex-1 flex-col bg-background">
       <div className="min-h-0 flex-1 overflow-hidden">{entry.kind === "sheet" ? <SheetBones /> : <ItemSkeleton />}</div>
@@ -423,6 +427,9 @@ function Unseated({ env, child, entry, name, onSeated }: { env: string; child: s
     </div>
   );
 }
+
+/** The host's words for a file no kind of a thread shows (work/files/handle.ts `noThreadViewer`). */
+const NO_VIEWER = / has no viewer beside a chat\./;
 
 /** An upload under this size opens with the spinner alone: it is over before a bar would mean anything. */
 export const BAR_FROM_BYTES = 4 * 1024 * 1024;
