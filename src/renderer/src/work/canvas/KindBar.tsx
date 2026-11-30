@@ -249,7 +249,7 @@ function Agent({ agent, lapped }: { agent: BarAgent; lapped: boolean }) {
             aria-label={agent.name}
             onClick={agent.onOpen}
             style={{ boxShadow: ring }}
-            className={`grid size-5 shrink-0 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring ${lapped ? "-ms-1.5" : ""}`}
+            className={`grid size-5 shrink-0 rounded-full ${lapped ? "-ms-1.5" : ""}`}
           />
         }
       >
