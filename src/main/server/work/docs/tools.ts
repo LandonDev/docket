@@ -27,6 +27,10 @@ import { suggestedIn } from '../outbox/words'
 
 const fail = (text: string): WorkToolResult => ({ ...workText(text), isError: true })
 
+/** The one way a thread makes a document it can write. */
+export const MAKE_WITH = 'Make a new document with doc_create: it opens in the canvas, ready for doc_write.'
+const NOTHING_BEHIND = `That item is an empty tab with no document behind it. ${MAKE_WITH}`
+
 const target = {
   item: z.string().optional().describe("The id of a document item in this thread's canvas (from `canvas_open`)."),
   doc: z.string().optional().describe('A LifeOS document id, when it is not open in the canvas.'),
@@ -64,6 +68,8 @@ async function resolve(ctx: ToolCtx, a: TargetArgs, write = false, gated = false
     const item = ctx.canvas.get(a.item)
     if (!item || item.kind !== 'document' || item.sessionId !== ctx.canvas.paneOf(ctx.sessionId)) throw new Error(`This thread has no document ${a.item} in its canvas.`)
     source = item.source
+    // A document item with nothing behind it (canvas_open with `{ at: 'thread' }`, before it was refused): no text to read or write.
+    if (source.at === 'thread') throw new Error(NOTHING_BEHIND)
     // A mail's document is read from the copy its pane made of it (attachmentDoc), and never written.
     if (source.at === 'mail') {
       if (write) throw new Error(ATTACHMENT_READ_ONLY)
@@ -362,9 +368,32 @@ export const docTools: WorkTool[] = [
     }
   },
   {
+    name: 'doc_create',
+    description:
+      "The one way to make a new document: it opens in this thread's canvas, ready for doc_write. In a job with LifeOS connected it is a LifeOS document, in the LifeOS project `project` names when given; otherwise a .tcdoc in the workspace's folder, which Files lists. `markdown` is its first text. Answers its item id.",
+    input: z.object({
+      title: z.string().trim().min(1).max(200),
+      markdown: z.string().max(900_000).optional().describe('Its first text, as markdown.'),
+      project: z.string().min(1).max(64).optional().describe("A LifeOS project id of this job (from LifeOS's list_projects or get_project), to keep the document with that project.")
+    }),
+    readOnly: false,
+    run: async (args, ctx) => {
+      try {
+        const { makeDoc } = await import('./create')
+        const a = args as { title: string; markdown?: string; project?: string }
+        const made = await makeDoc(ctx, a)
+        const wrote = a.markdown?.trim() ? await write(ctx, { item: made.item.id, markdown: a.markdown, because: 'own', revision: made.revision }) : null
+        if (wrote?.isError) return fail(`Made ${made.where} and opened it as item ${made.item.id}, but its text was not written: ${(wrote.content[0] as { text: string }).text}`)
+        return { ...workText(`Made ${made.where} and opened it in the canvas as item ${made.item.id}.${wrote ? ' ' + (wrote.content[0] as { text: string }).text : ''} Change it with doc_write.`), structuredContent: { item: made.item.id, source: made.item.source } }
+      } catch (err) {
+        return fail(errorText(err))
+      }
+    }
+  },
+  {
     name: 'doc_write',
     description:
-      'Rewrites a document over the text you read: pass the `revision` doc_read ended with (a document changed since is refused: read it again) and its whole new text as markdown; blocks you leave as they were keep their place, comments and ids. Say why: `because: "asked"` with `quote`, the owner\'s own words asking for this change, writes at once; ' +
+      'Rewrites a document over the text you read (to make a new one, use doc_create): pass the `revision` doc_read ended with (a document changed since is refused: read it again) and its whole new text as markdown; blocks you leave as they were keep their place, comments and ids. Say why: `because: "asked"` with `quote`, the owner\'s own words asking for this change, writes at once; ' +
       '`"routine"` writes at once when this thread runs a routine; `"own"` is your own idea: on a document others share, or one he set to suggest, it waits as suggestions he steps through; on his own document it is written and he can take it back.',
     input: z.object({
       ...target,

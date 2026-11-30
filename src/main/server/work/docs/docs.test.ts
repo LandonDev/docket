@@ -59,7 +59,7 @@ function post(socketPath: string, path: string, body: unknown): Promise<unknown>
 
 const md = (...lines: string[]) => lines.join('\n\n')
 
-async function rig(o: { ownerSaid?: string[]; shared?: boolean; routineRunId?: string; sector?: string } = {}) {
+async function rig(o: { ownerSaid?: string[]; shared?: boolean; routineRunId?: string; sector?: string; workspace?: boolean; pane?: string; projects?: { _id: string; name: string; shared?: boolean }[]; made?: unknown[] } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'm20-docs-'))
   open.dirs.push(dir)
   const convex = await startFakeConvex()
@@ -81,11 +81,28 @@ async function rig(o: { ownerSaid?: string[]; shared?: boolean; routineRunId?: s
   const db = new DatabaseSync(':memory:')
   db.exec('CREATE TABLE sessions (id TEXT PRIMARY KEY, title TEXT NOT NULL)')
   db.prepare('INSERT INTO sessions (id, title) VALUES (?, ?)').run('t1', 'Northside PT kickoff')
+  db.exec('CREATE TABLE workspaces (id TEXT PRIMARY KEY, path TEXT)')
+  if (o.workspace) {
+    mkdirSync(join(dir, 'Unify'), { recursive: true })
+    db.prepare('INSERT INTO workspaces (id, path) VALUES (?, ?)').run('ws1', join(dir, 'Unify'))
+  }
   docs.ensure(db)
   const path = join(dir, 'Onboarding plan.tcdoc')
   const source = { at: 'file', host: 'env_box', path } as const
   const item: CanvasItem = { id: 'i1', sessionId: 't1', kind: 'document', title: 'Onboarding plan', source, state: null, openedAt: 1, closedAt: null } as unknown as CanvasItem
   const pushes: WorkPush[] = []
+  const items = new Map<string, CanvasItem>([['i1', item]])
+  // LifeOS for doc_create: the job's projects, and docs:create making a document the fake store then serves.
+  const lifeosOwner = {
+    query: async (fn: string, args: { id?: string }) => (fn === 'docs:get' ? (convex.docs.get(args.id ?? '') ?? null) : fn === 'projects:list' ? (o.projects ?? []) : []),
+    mutation: async (fn: string, args: Record<string, unknown>) => {
+      if (fn !== 'docs:create') return null
+      o.made?.push(args)
+      const id = `kd${convex.docs.size + 1}`
+      convex.docs.set(id, { _id: id, sector: o.sector ?? 'life', seq: 0, title: String(args.title), shared: false, markdown: '', plain: '' })
+      return id
+    }
+  }
   const ctx = {
     db,
     host: 'env_box',
@@ -93,17 +110,25 @@ async function rig(o: { ownerSaid?: string[]; shared?: boolean; routineRunId?: s
     log: () => {},
     push: (p: WorkPush) => pushes.push(p),
     reaches: (by: Caller) => by.kind !== 'remote',
-    canvas: { get: (id: string) => (id === 'i1' ? item : null), paneOf: (id: string) => id },
+    canvas: {
+      get: (id: string) => items.get(id) ?? null,
+      paneOf: (id: string) => o.pane ?? id,
+      open: (sessionId: string, kind: string, source: unknown, title: string) => {
+        const made = { id: `i${items.size + 1}`, sessionId, kind, title, source, state: 'open', openedAt: 1, closedAt: null } as unknown as CanvasItem
+        items.set(made.id, made)
+        return made
+      }
+    },
     // His messages, `{path}` standing for this document's path as an Ask chip's head writes it.
     threads: { ownerSaid: (_: string, quote: string, about?: readonly string[]) => (o.ownerSaid ?? []).map((said) => said.replaceAll('{path}', path)).some((said) => said.includes(quote) && (!about || about.some((name) => said.toLowerCase().includes(name.toLowerCase())))) },
-    lifeos: { connected: () => false, owner: () => ({ query: async (fn: string, args: { id?: string }) => (fn === 'docs:get' ? (convex.docs.get(args.id ?? '') ?? null) : []), mutation: async () => null }) },
+    lifeos: { connected: () => o.projects !== undefined, owner: () => lifeosOwner },
     service: {
       internal: (route: string, body: unknown) => post(config.socketPath, route, body),
       url: (route: string) => `ws://127.0.0.1:${service.port}${route}`
     }
   } as unknown as WorkCtx
   open.ctxs.push(ctx)
-  const toolCtx = { ...ctx, sessionId: 't1', signal: new AbortController().signal, scope: { shared: () => o.shared === true, routineRunId: o.routineRunId ?? null, sector: o.sector ?? null } } as unknown as ToolCtx
+  const toolCtx = { ...ctx, sessionId: 't1', signal: new AbortController().signal, scope: { shared: () => o.shared === true, routineRunId: o.routineRunId ?? null, sector: o.sector ?? null, workspaceId: o.workspace ? 'ws1' : null } } as unknown as ToolCtx
   const name = fileDocName(path)
   const tool = async (tname: string, args: Record<string, unknown>): Promise<{ text: string; error: boolean }> => {
     // A rewrite is written over the text the agent read: these tests read just before, as an agent does.
@@ -124,7 +149,7 @@ async function rig(o: { ownerSaid?: string[]; shared?: boolean; routineRunId?: s
   const text = async () => (await service.collab.read(name, { path })).markdown
   const branches = async () => ((await post(config.socketPath, '/internal/history/branches', { file: path, fence: { sectors: 'all' } })) as { branches: unknown[] }).branches
   await service.collab.writeMarkdown(name, 'owner', md('# Week 1', 'Meet the team at 9:00 AM', '# Week 2', 'Shadow the front desk'), { path })
-  return { dir, path, source, name, service, ctx, pushes, tool, ask, text, branches, convex, post: (route: string, body: unknown) => post(config.socketPath, route, body) }
+  return { dir, path, source, name, service, ctx, pushes, tool, ask, text, branches, convex, items, post: (route: string, body: unknown) => post(config.socketPath, route, body) }
 }
 
 const docsPushes = (pushes: WorkPush[]) => pushes.filter((p): p is DocsPush => (p as { push: string }).push === 'work.docs')
@@ -373,6 +398,57 @@ describe("a mail's attachment read as a document", () => {
     expect(await r.tool('doc_write', { item: 'm1', markdown: md('# Brief', 'Doors at ten'), because: 'own' })).toEqual({ text: ATTACHMENT_READ_ONLY, error: true })
     expect(await r.tool('doc_write', { file: path, markdown: md('# Brief', 'Doors at ten'), because: 'own' })).toEqual({ text: ATTACHMENT_READ_ONLY, error: true })
     expect(await r.tool('doc_comment', { item: 'm1', quote: 'Doors', body: 'Why nine?' })).toEqual({ text: ATTACHMENT_READ_ONLY, error: true })
+  })
+})
+
+/** doc_create: the one way a thread makes a document it can write (work-docs.md "Making a document"). */
+describe('a thread making a document', () => {
+  it("makes a .tcdoc in the workspace's folder with its first text, opened in the canvas, and doc_write changes it", async () => {
+    const r = await rig({ workspace: true })
+    const made = await r.tool('doc_create', { title: 'UA status: talking points', markdown: md('# Talking points', 'C12: Mass Edit warns on conflicts.') })
+    expect(made.error).toBe(false)
+    expect(made.text).toMatch(/^Made UA status talking points\.tcdoc in the workspace's folder and opened it in the canvas as item i2\. Wrote/)
+    const item = r.items.get('i2')!
+    expect(item).toMatchObject({ kind: 'document', sessionId: 't1', source: { at: 'file', host: 'env_box', path: join(r.dir, 'Unify', 'UA status talking points.tcdoc') } })
+    expect(existsSync(join(r.dir, 'Unify', 'UA status talking points.tcdoc'))).toBe(true)
+    expect((await r.tool('doc_read', { item: 'i2' })).text).toContain('C12: Mass Edit warns on conflicts.')
+    expect(await r.tool('doc_write', { item: 'i2', markdown: md('# Talking points', 'C12 and A38.'), because: 'own' })).toMatchObject({ error: false })
+    expect((await r.tool('doc_read', { item: 'i2' })).text).toContain('C12 and A38.')
+    // a second of the same name never writes over the first
+    expect((await r.tool('doc_create', { title: 'UA status: talking points' })).text).toContain('UA status talking points 2.tcdoc')
+  })
+
+  it("from a subagent, opens in its root thread's pane and the subagent writes it there", async () => {
+    const r = await rig({ workspace: true, pane: 'master' })
+    expect((await r.tool('doc_create', { title: 'Brief' })).error).toBe(false)
+    expect(r.items.get('i2')).toMatchObject({ sessionId: 'master' })
+    expect(await r.tool('doc_write', { item: 'i2', markdown: 'Written by the child.', because: 'own' })).toMatchObject({ error: false })
+  })
+
+  it("in a job with LifeOS connected, makes a LifeOS document, with a project of the job when named; never one a guest sees, nor another job's", async () => {
+    const made: unknown[] = []
+    const r = await rig({ sector: 'unify', workspace: true, made, projects: [{ _id: 'p1', name: 'UnifyAssign' }, { _id: 'p2', name: 'TST portal', shared: true }] })
+    const got = await r.tool('doc_create', { title: 'Talking points', markdown: 'Five fixes on staging.', project: 'p1' })
+    expect(got).toMatchObject({ error: false, text: expect.stringMatching(/^Made a LifeOS document in the project and opened it in the canvas as item i2\./) })
+    expect(made).toEqual([{ projectId: 'p1', title: 'Talking points' }])
+    expect(r.items.get('i2')!.source).toEqual({ at: 'lifeos', table: 'docs', id: 'kd1' })
+    expect((await r.tool('doc_read', { item: 'i2' })).text).toContain('Five fixes on staging.')
+    expect(await r.tool('doc_create', { title: 'Shown', project: 'p2' })).toEqual({ text: expect.stringContaining('TST portal is shown to a guest'), error: true })
+    expect(await r.tool('doc_create', { title: 'Far', project: 'p9' })).toEqual({ text: expect.stringContaining('This job has no LifeOS project p9'), error: true })
+    expect((await r.tool('doc_create', { title: 'In the job' })).error).toBe(false)
+    expect(made.at(-1)).toEqual({ sector: 'unify', title: 'In the job' })
+  })
+
+  it('an empty document tab a thread opened before is answered with the tool that makes one', async () => {
+    const r = await rig({ workspace: true })
+    r.items.set('i9', { id: 'i9', sessionId: 't1', kind: 'document', title: 'Talking points', source: { at: 'thread' } } as unknown as CanvasItem)
+    for (const [name, args] of [['doc_read', { item: 'i9' }], ['doc_write', { item: 'i9', markdown: 'x', because: 'own', revision: 'r0' }]] as const)
+      expect(await r.tool(name, args)).toEqual({ text: expect.stringContaining('Make a new document with doc_create'), error: true })
+  })
+
+  it("a Work Chat, with no folder and no LifeOS, is told where a document can be made", async () => {
+    const r = await rig()
+    expect(await r.tool('doc_create', { title: 'Brief' })).toEqual({ text: expect.stringContaining('A Work Chat has no folder'), error: true })
   })
 })
 

@@ -237,7 +237,7 @@ const ALLOWED_LIFEOS = [
 const REFUSED_WORK = [
   'outbox_list', 'outbox_request',
   'canvas_open', 'canvas_close', 'play_list', 'play_propose', 'watch_create', 'routine_propose', 'voice_examples', 'messages_read', 'messages_draft_reply',
-  'doc_write', 'doc_format', 'doc_suggest', 'doc_comment', 'sheet_read', 'sheet_write', 'sheet_suggest', 'sheet_format', 'sheet_rule', 'sheet_table',
+  'doc_create', 'doc_write', 'doc_format', 'doc_suggest', 'doc_comment', 'sheet_read', 'sheet_write', 'sheet_suggest', 'sheet_format', 'sheet_rule', 'sheet_table',
   'sheet_page', 'sheet_note', 'sheet_chart', 'sheet_create', 'office_files', 'office_range_read', 'office_range_write', 'office_range_undo',
   'office_doc_read', 'office_doc_edit', 'office_slides_read', 'office_slides_replace', 'office_mail_list', 'office_mail_read', 'office_mail_draft',
   'office_mail_send', 'office_calendar_list', 'office_calendar_create', 'office_calendar_answer', 'teams_libraries', 'teams_list', 'teams_search',

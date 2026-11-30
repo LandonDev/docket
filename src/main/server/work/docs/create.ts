@@ -1,0 +1,59 @@
+import { copyFileSync, existsSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import type { CanvasItem } from '@shared/work'
+import type { ToolCtx } from '../modules'
+import { blankOf } from '../files/make'
+import { sharedOf } from '../files/policy'
+import { workspaceFolder } from '../winvm/files'
+import { serviceTarget, targetOf } from './target'
+import { revisionOf } from './revision'
+
+/**
+ * `doc_create`, the one way a thread makes a document it can write (docs/agents/work-docs.md "Making a document"):
+ * a LifeOS document of the thread's job while LifeOS is connected (kept with a project of that job when one is
+ * named), else a `.tcdoc` in the workspace's own folder, where Files lists it. Opened in the thread's pane (a
+ * subagent's in its root thread's), and answered with the revision its first write goes over.
+ */
+export async function makeDoc(ctx: ToolCtx, a: { title: string; project?: string }): Promise<{ item: CanvasItem; where: string; revision: string }> {
+  const pane = ctx.canvas.paneOf(ctx.sessionId)
+  const sector = ctx.scope.sector
+  let item: CanvasItem
+  let where: string
+  if (sector && ctx.lifeos.connected()) {
+    const owner = ctx.lifeos.owner()
+    let projectId: string | undefined
+    if (a.project) {
+      // A project is named by the model: it must be one of this job's, as work.docs.create holds a window to.
+      const project = (await owner.query<{ _id: string; name?: string; shared?: boolean }[]>('projects:list', { sector })).find((p) => p._id === a.project)
+      if (!project) throw new Error(`This job has no LifeOS project ${a.project}. Leave \`project\` out to keep the document in the job, or pass an id from list_projects.`)
+      if (project.shared) throw new Error(`${project.name ?? 'That project'} is shown to a guest, so a document in it would be shown too. Leave \`project\` out; Landon can link it.`)
+      projectId = project._id
+    }
+    const id = await owner.mutation<string>('docs:create', { ...(projectId ? { projectId } : { sector }), title: a.title })
+    item = ctx.canvas.open(pane, 'document', { at: 'lifeos', table: 'docs', id }, a.title)
+    where = projectId ? `a LifeOS document in the project` : 'a LifeOS document in this job'
+  } else {
+    const folder = workspaceFolder(ctx, ctx.scope.workspaceId)
+    if (!folder) throw new Error(sector ? 'LifeOS is not connected on this computer, and this thread has no workspace folder to keep a document in.' : 'A Work Chat has no folder to keep a document in. Make it from a thread of a Work workspace.')
+    const path = freePath(folder, a.title)
+    if (sharedOf(ctx, { at: 'file', host: ctx.host, path })) throw new Error("This workspace's folder is a place other people can open, so a thread does not make a document there.")
+    const blank = blankOf('tcdoc')
+    if ('from' in blank) copyFileSync(blank.from, path)
+    else writeFileSync(path, blank, { flag: 'wx' })
+    item = ctx.canvas.open(pane, 'document', { at: 'file', host: ctx.host, path }, a.title)
+    where = `${path.slice(folder.length + 1)} in the workspace's folder`
+  }
+  const t = await targetOf(ctx, { kind: 'model', caps: [], sessionId: ctx.sessionId }, 'doc', item.source)
+  const fence = sector ? [sector] : 'all'
+  const read = (await ctx.service.internal('/internal/docs/read', serviceTarget(t, false, fence))) as { markdown: string }
+  return { item, where, revision: revisionOf(read.markdown) }
+}
+
+/** `<title>.tcdoc` in the folder, or `<title> 2.tcdoc` and on: never over a file there. */
+function freePath(folder: string, title: string): string {
+  const base = title.replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^\.+/, '') || 'Document'
+  for (let n = 1; ; n++) {
+    const path = join(folder, `${n === 1 ? base : `${base} ${n}`}.tcdoc`)
+    if (!existsSync(path)) return path
+  }
+}

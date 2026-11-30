@@ -247,10 +247,14 @@ describe('through the mount', () => {
       const session = sessions.get('t1')!
       expect(work.tools.listing(session).map((t) => t.name)).toEqual(['canvas_open', 'canvas_close', 'work_connections'])
       const signal = new AbortController().signal
-      const opened = await work.tools.call(session, 'canvas_open', { kind: 'document', title: 'Draft', source: { at: 'thread' } }, signal)
+      // A new document, sheet or deck with nothing behind it is not opened: its maker is named (no tool could write the tab).
+      for (const [kind, maker] of [['document', 'doc_create'], ['sheet', 'sheet_create'], ['slides', 'slides_new']] as const)
+        expect(await work.tools.call(session, 'canvas_open', { kind, title: 'Draft', source: { at: 'thread' } }, signal)).toMatchObject({ isError: true, content: [{ type: 'text', text: expect.stringContaining(`is made with ${maker}`) }] })
+      expect(ids('t1')).toEqual([])
+      const opened = await work.tools.call(session, 'canvas_open', { kind: 'pdf', title: 'Draft', source: file('/d.pdf') }, signal)
       expect(opened.isError).toBeUndefined()
       const item = (opened.structuredContent as { item: { id: string } }).item
-      expect(opened.content[0]).toEqual({ type: 'text', text: `Opened Draft (${item.id}).\nOpen items:\n${item.id}  document  Draft` })
+      expect(opened.content[0]).toEqual({ type: 'text', text: `Opened Draft (${item.id}).\nOpen items:\n${item.id}  pdf  Draft` })
       expect(pushes.at(-1)).toMatchObject({ opened: item.id })
       expect(await work.tools.call(session, 'canvas_open', { kind: 'document' }, signal)).toMatchObject({ isError: true })
       // Another thread's item is not this thread's to close.

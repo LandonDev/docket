@@ -747,6 +747,28 @@ searches every Work workspace on the host; a thread with no Work home
 thread with no Work home, or of a workspace with no sector, reaches no
 LifeOS document.
 
+### Making a document
+
+`doc_create {title, markdown?, project?}` is the one way a thread makes a
+document it can write (docs/create.ts `makeDoc`): in a job with LifeOS
+connected, a LifeOS document (`docs:create`), kept with `project` when the
+thread names one of its job's projects (one a guest link shows is refused,
+as LifeOS's `add_doc` refuses it), else in the job's sector; otherwise a
+`.tcdoc` in the workspace's own folder, named for its title and never over
+a file there, which Files lists. A workspace folder others can open is
+refused, as is a Work Chat, which has no folder. It opens in the thread's
+pane, a subagent's in its root thread's, so a child writes into its
+master's pane; `markdown` is written as its first text through `doc_write`'s
+own path (the agent's idea, on his own new document: written, with Undo).
+The answer names the item for `doc_write`. `canvas_open` no longer opens a
+new document, sheet, deck, form or dashboard with `{ at: 'thread' }`, which
+made a tab with nothing behind it that no tool could write; it names the
+maker instead (canvas/tools.ts `MADE_WITH`), and a doc tool handed such an
+item from before says to use `doc_create`. LifeOS's own `add_doc` works too
+since the origin fix (work-outbox.md), but the tool descriptions name
+`doc_create`. `scripts/e2e-thread-document.ts` proves it with haiku threads
+asked in plain words (run with `bun --preload scripts/lib/electron-stub.ts`).
+
 `doc_read`, `doc_write`, `doc_format`, `doc_suggest` and `doc_comment`, each taking
 `item` (a document in the thread's canvas), `doc` (a LifeOS document id) or
 `file` (a `.tcdoc` path). `doc_write` takes the whole new text as markdown;
