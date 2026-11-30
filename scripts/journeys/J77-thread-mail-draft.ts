@@ -232,5 +232,22 @@ export default journey({
       if ((await composeRow(context, draft)).status !== 'draft') throw new Error('Attaching sent the mail')
       evidence(context, 'attachments', { held: listed.map((f) => ({ name: f.name, size: f.size })), left: left.map((f) => f.name) })
     }),
+    step('end: the thread attaches a sheet of the job as Excel, named from its title', async (context) => {
+      const { pair } = context
+      const { child, draft } = state.get(context)!
+      // A dummy sheet of the job beside the thread (the isolated instance serves no LifeOS sheets: a file one).
+      const made = await workTool(pair, child, 'files_make', { place: 'folder', kind: 'sheet', name: 'Table budget' })
+      if (made.error) throw new Error('files_make sheet: ' + made.text)
+      const opened = await workTool<{ item: { id: string } }>(pair, child, 'files_open', { name: 'Table budget' })
+      if (opened.error || !opened.value?.item?.id) throw new Error('files_open: ' + opened.text)
+      const refused = await workTool(pair, child, 'mail_attach', { draft, item: opened.value.item.id, format: 'pptx' })
+      if (!refused.error || !refused.text.includes('A sheet attaches as xlsx, csv or pdf.')) throw new Error('A sheet as pptx was not refused with its formats: ' + refused.text)
+      const got = await workTool(pair, child, 'mail_attach', { draft, item: opened.value.item.id, format: 'xlsx' })
+      if (got.error) throw new Error('mail_attach sheet: ' + got.text)
+      const files = ((await composeRow(context, draft)).message as unknown as { attachments?: { name: string; size?: number }[] }).attachments ?? []
+      const sheet = files.find((f) => f.name === 'Table budget.xlsx')
+      if (!sheet || !sheet.size) throw new Error('The draft holds ' + JSON.stringify(files))
+      evidence(context, 'sheet-attached', { name: sheet.name, size: sheet.size })
+    }),
   ]
 })

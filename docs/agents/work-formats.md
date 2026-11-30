@@ -228,6 +228,15 @@ real LibreOffice), `work/formats/health.test.ts`.
 
 ## Import and export
 
+### An item as a file
+
+`formats/itemFile.ts` makes an item into a file on the host that holds it, one maker for a guest's download
+(guests/downloads.ts) and a thread's mail attachment (mail/attach.ts): `documentFile` (Word or Markdown by the Work
+service's writer with `suggestions: false`, PDF that Word file through LibreOffice), `sheetFile` (a sheet the service
+holds as Excel by the model writer, CSV of one sheet, PDF that Excel file through LibreOffice), `excelFile` (an Excel
+file in a Files tab as itself, CSV through work-kit's importer, PDF), and `toPdf`. A pending suggestion is never in the
+file: a document's are left out by the writer, a sheet's wait in the service beside its cells.
+
 Milestone 21. The readers and writers are work-kit's (`work-kit/src/formats`,
 its README is the account): our own .docx reader and writer (the formats
 report, `.temp-code/reports/hIIKbJY4UKbv.md`, picked both: no other pipeline

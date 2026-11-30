@@ -330,9 +330,17 @@ A Work thread attaches files to a draft with `mail_attach` and takes them
 off with `mail_detach` (mail/attach.ts), both Docket Work tools on the
 draft's id: a file of the job, by place and path or by name as `files_open`
 finds it (the workspace's folder, a library on this computer, another
-computer or the Windows VM), or an item beside the thread in a format (a
-document as docx or pdf, drawn by the host's exporter; a deck as pptx or
-pdf; any other item as its own file). The file is located for the thread
+computer or the Windows VM), or an item beside the thread or in its job
+made into a file in a format its kind takes (`ITEM_FORMATS`): a document (a
+LifeOS document, a `.tcdoc`) as docx, pdf or md, a Word file as itself or
+pdf; a sheet (a LifeOS sheet, a `.tcsheet`, an Excel file in a Files tab) as
+xlsx, csv of one sheet (`sheet` names it, else the first) or pdf; a deck as
+pptx or pdf; a PDF as itself; any other item as its own file. A format its
+kind does not take is refused with the ones it does ("A sheet attaches as
+xlsx, csv or pdf."). The file is made by the same maker a guest's download
+uses (formats/itemFile.ts: the Work service's writer with no suggestion in
+a document, the sheet's snapshot with none, PDF through LibreOffice on this
+host) and named from the item's title (`downloadName`). The file is located for the thread
 first (files/policy.ts `locate`), so it reaches only what its job reaches;
 the host then reads the bytes for the draft and never hands them to the
 model (`jobFileBytes`, files/tools.ts; a shared library and the VM are read

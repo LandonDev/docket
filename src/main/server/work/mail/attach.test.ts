@@ -1,3 +1,6 @@
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ToolCtx } from '../modules'
 
@@ -15,12 +18,19 @@ vi.mock('../files/tools', () => ({
     return files.bytes
   }
 }))
-vi.mock('../files/saveAs', () => ({ exportBytes: async (_ctx: unknown, _source: unknown, format: string) => ({ name: `Run of show.${format}`, data: Buffer.from(`%${format}`) }) }))
+// A sheet as the Work service holds it, and a document's Word file as its writer makes it: dummy data.
+const service = vi.hoisted(() => ({ csv: 'Item,Cost\nTables,40\nChairs,12', converted: [] as string[] }))
+vi.mock('../sheets/index', async () => {
+  const { readCsv } = await import('../sheets/writer')
+  return { workbookOf: async () => readCsv(service.csv, 's1', 'Budget') }
+})
+vi.mock('../docs/target', async (original) => ({ ...(await original<object>()), targetOf: async () => ({ at: 'lifeos', doc: 'd9', docId: 'd9', source: { at: 'lifeos', table: 'docs', id: 'd9' } }) }))
 
-const { attachTool, detachTool, NOT_A_DRAFT, NOT_THIS_JOB, PURDUE_FILES, TOO_MUCH, typeOf } = await import('./attach')
+const { attachTool, detachTool, FORMATS_OF, NOT_A_DRAFT, NOT_THIS_JOB, PURDUE_FILES, TOO_MUCH, typeOf } = await import('./attach')
 
 type Call = { fn: string; args: Record<string, unknown> }
 function ctxFor(sector: string, drafts: Record<string, unknown>, opts: { items?: Record<string, unknown> } = {}) {
+  const scratch = mkdtempSync(join(tmpdir(), 'attach-'))
   const calls: Call[] = []
   const owner = {
     query: async (fn: string, args: { id: string }) => (fn === 'compose:get' ? (drafts[args.id] ? { row: drafts[args.id] } : null) : null),
@@ -35,6 +45,14 @@ function ctxFor(sector: string, drafts: Record<string, unknown>, opts: { items?:
     sessionId: 'child',
     signal: new AbortController().signal,
     scope: { kind: 'work', workspaceId: 'ws', sector },
+    dataDir: scratch,
+    service: { internal: async (_path: string, body: { format: string; suggestions: boolean }) => (body.suggestions ? { data: '' } : body.format === 'md' ? { text: '# Run of show' } : { data: Buffer.from('PK-docx').toString('base64') }) },
+    convert: async (job: { from: string; to: string; input: string }) => {
+      service.converted.push(`${job.from}->${job.to}`)
+      const output = job.input.replace(/\.\w+$/, '.pdf')
+      writeFileSync(output, '%PDF-1.7 dummy')
+      return { output }
+    },
     lifeos: { connected: () => true, owner: () => owner },
     canvas: {
       paneOf: () => 'master',
@@ -67,13 +85,50 @@ describe('mail_attach', () => {
     expect(text(result)).toMatch(/Nothing was sent: he sends/)
   })
 
-  it('attaches a document beside the thread as Word or PDF, drawn by the host', async () => {
+  it('attaches a LifeOS sheet as Excel: the bytes read back as a workbook with its rows, named from its title', async () => {
+    const posted: Uint8Array[] = []
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+      posted.push(init.body as Uint8Array)
+      return new Response(JSON.stringify({ storageId: 'st_x' }))
+    })
+    const items = { sh1: { id: 'sh1', kind: 'sheet', sessionId: 'master', title: 'Budget', source: { at: 'lifeos', table: 'sheets', id: 'k1' } } }
+    const { ctx, calls } = ctxFor('unify', { d1: draft({ sector: 'unify' }) }, { items })
+    const result = await attachTool.run({ draft: 'd1', item: 'sh1', format: 'xlsx' }, ctx)
+    expect(result.isError).toBeUndefined()
+    const file = (calls.at(-1)!.args.files as Array<{ name: string; contentType: string }>)[0]!
+    expect(file).toMatchObject({ name: 'Budget.xlsx', contentType: typeOf('x.xlsx') })
+    const { importXlsx } = await import('work-kit/sheet/xlsx')
+    const wb = importXlsx(posted[0]!).workbook as unknown as { sheetOrder: string[]; sheets: Record<string, { cellData: Record<number, Record<number, { v?: unknown }>> }> }
+    const cells = wb.sheets[wb.sheetOrder[0]!]!.cellData
+    expect([cells[1]![0]!.v, cells[1]![1]!.v]).toEqual(['Tables', 40])
+    expect(cells[2]![0]!.v).toBe('Chairs')
+  })
+
+  it('attaches a sheet as CSV of the sheet named, and refuses a format its kind does not take with the ones it does', async () => {
+    let body = ''
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+      body = Buffer.from(init.body as Uint8Array).toString('utf8')
+      return new Response(JSON.stringify({ storageId: 'st_c' }))
+    })
+    const items = { sh1: { id: 'sh1', kind: 'sheet', sessionId: 'master', title: 'Budget', source: { at: 'lifeos', table: 'sheets', id: 'k1' } } }
+    const { ctx } = ctxFor('life', { d1: draft() }, { items })
+    expect((await attachTool.run({ draft: 'd1', item: 'sh1', format: 'csv', sheet: 'Budget' }, ctx)).isError).toBeUndefined()
+    expect(body).toContain('Tables,40')
+    const refused = await attachTool.run({ draft: 'd1', item: 'sh1', format: 'pptx' }, ctx)
+    expect(text(refused)).toBe(FORMATS_OF('sheet'))
+    expect(FORMATS_OF('sheet')).toBe('A sheet attaches as xlsx, csv or pdf.')
+  })
+
+  it('attaches a document as PDF: its Word file, with no suggestion in it, drawn by the host', async () => {
+    service.converted = []
     vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ storageId: 'st_2' })))
-    const items = { doc1: { id: 'doc1', kind: 'document', sessionId: 'master', title: 'Run of show', source: { at: 'lifeos', table: 'docs', id: 'x' } } }
+    const items = { doc1: { id: 'doc1', kind: 'document', sessionId: 'master', title: 'Run of show', source: { at: 'lifeos', table: 'docs', id: 'd9' } } }
     const { ctx, calls } = ctxFor('life', { d1: draft() }, { items })
     expect((await attachTool.run({ draft: 'd1', item: 'doc1', format: 'pdf' }, ctx)).isError).toBeUndefined()
-    expect((calls.at(-1)!.args.files as Array<{ name: string }>)[0]!.name).toBe('Run of show.pdf')
-    expect((await attachTool.run({ draft: 'd1', item: 'doc1', format: 'pptx' }, ctx)).isError).toBe(true)
+    expect(service.converted).toEqual(['docx->pdf'])
+    expect((calls.at(-1)!.args.files as Array<{ name: string; size: number }>)[0]).toMatchObject({ name: 'Run of show.pdf', size: '%PDF-1.7 dummy'.length })
+    expect((await attachTool.run({ draft: 'd1', item: 'doc1', format: 'md' }, ctx)).isError).toBeUndefined()
+    expect(text(await attachTool.run({ draft: 'd1', item: 'doc1', format: 'xlsx' }, ctx))).toBe('A document attaches as docx, pdf or md.')
   })
 
   it("takes nothing others can open at Purdue, another job's draft, a draft already sent, or past 25 MB", async () => {

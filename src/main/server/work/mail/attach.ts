@@ -16,8 +16,17 @@ import { locate } from '../files/policy'
  */
 
 const fail = (text: string): WorkToolResult => ({ ...workText(text), isError: true })
-const ITEM_FORMATS = ['docx', 'pdf', 'xlsx', 'pptx'] as const
-type ItemFormat = (typeof ITEM_FORMATS)[number]
+const ALL_FORMATS = ['docx', 'pdf', 'md', 'xlsx', 'csv', 'pptx'] as const
+type ItemFormat = (typeof ALL_FORMATS)[number]
+/** The formats an item attaches as, by its kind, the first its default; an item of any other kind goes as its own file. */
+export const ITEM_FORMATS = { document: ['docx', 'pdf', 'md'], sheet: ['xlsx', 'csv', 'pdf'], slides: ['pptx', 'pdf'], pdf: ['pdf'] } as const satisfies Record<string, readonly ItemFormat[]>
+type FormatKind = keyof typeof ITEM_FORMATS
+const KIND_WORDS: Record<FormatKind, string> = { document: 'A document', sheet: 'A sheet', slides: 'A deck', pdf: 'A PDF' }
+/** What a format refused answers: the formats that kind allows. */
+export const FORMATS_OF = (kind: FormatKind, only?: readonly ItemFormat[]): string => {
+  const list = [...(only ?? ITEM_FORMATS[kind])]
+  return `${KIND_WORDS[kind]} attaches as ${list.length > 1 ? `${list.slice(0, -1).join(', ')} or ${list.at(-1)}` : list[0]}.`
+}
 
 export const PURDUE_FILES = "A file others can open at Purdue (Teams, OneDrive, a shared folder) stays in Purdue's tenant until he sends: no agent copies one into a draft. Ask him to attach it in Outlook."
 export const NOT_THIS_JOB = "That draft is not in this job's mail: find yours with list_mail_drafts (mine: true)."
@@ -73,24 +82,60 @@ async function draftFor(ctx: ToolCtx, id: string): Promise<Draft | string> {
 /** Who did it, as a round names it: the thread's root on this host, as the host stamps its LifeOS calls. */
 const byOf = (ctx: ToolCtx): string => `agent:${ctx.host}:${ctx.canvas.paneOf(ctx.sessionId)}`
 
-/** An item beside this thread in a format: a document drawn as Word or PDF, a deck as PowerPoint or PDF, any other item as its own file. */
-async function itemBytes(ctx: ToolCtx, itemId: string, format: ItemFormat | undefined): Promise<{ name: string; data: Buffer; shared: boolean }> {
+/**
+ * An item the thread can read, as a file in the format its kind allows (`ITEM_FORMATS`), made by the same maker a guest's
+ * download uses (formats/itemFile.ts): a document (a LifeOS document, a `.tcdoc`) as docx, pdf or md, a Word file as
+ * itself or pdf; a sheet (a LifeOS sheet, a `.tcsheet`, an Excel file in a Files tab) as xlsx, csv of one sheet, or pdf;
+ * a deck as pptx or pdf; a PDF as itself; any other item as its own file. Named from the item's title; no suggestion
+ * waiting on it is in the file.
+ */
+async function itemBytes(ctx: ToolCtx, itemId: string, format: ItemFormat | undefined, sheet: string | undefined): Promise<{ name: string; data: Buffer; shared: boolean }> {
   const item = ctx.canvas.get(itemId)
   const workspaceId = ctx.scope.workspaceId
   const ours = !!item && (item.sessionId === ctx.canvas.paneOf(ctx.sessionId) || (!!workspaceId && ctx.canvas.forWorkspace(workspaceId, { open: true, panes: true }).some((i) => i.id === itemId)))
   if (!item || !ours) throw new Error('No such item beside this thread or in its job: name one by its id.')
-  if (item.kind === 'document') {
-    if (format && format !== 'docx' && format !== 'pdf') throw new Error('A document is attached as docx or pdf.')
-    const { exportBytes } = await import('../files/saveAs')
-    return { ...(await exportBytes(ctx, item.source, format ?? 'docx')), shared: sharedFile(ctx, item) }
+  const kind = item.kind in ITEM_FORMATS ? (item.kind as FormatKind) : null
+  if (!kind) return ownFile(ctx, item, format)
+  const allowed: readonly ItemFormat[] = ITEM_FORMATS[kind]
+  if (format && !allowed.includes(format)) throw new Error(FORMATS_OF(kind))
+  const as = format ?? allowed[0]!
+  const shared = sharedFile(ctx, item)
+  const by: Caller = { kind: 'model', caps: [], sessionId: ctx.sessionId }
+  const { downloadName } = await import('@shared/work/guestDownloads')
+  const named = (ext: string, sheetName?: string): string => downloadName(item.title, 'pdf', sheetName).replace(/\.pdf$/, `.${ext}`)
+  if (kind === 'document') {
+    const path = (item.source as { path?: string }).path
+    if (item.source.at === 'file' && path && /\.docx$/i.test(path)) {
+      // A Word file in a Files tab: itself, or drawn as PDF; it has no Markdown of its own.
+      if (as === 'md') throw new Error(FORMATS_OF('document', ['docx', 'pdf']))
+      const own = await ownFile(ctx, item, undefined)
+      if (as === 'docx') return own
+      const { toPdf } = await import('../formats/itemFile')
+      return { name: named('pdf'), data: Buffer.from(await toPdf(ctx, 'docx', own.data)), shared: own.shared }
+    }
+    const { targetOf } = await import('../docs/target')
+    const { documentFile } = await import('../formats/itemFile')
+    const t = await targetOf(ctx, by, 'work.mail.attach', item.source, item.id)
+    return { name: named(as), data: Buffer.from(await documentFile(ctx, t, as as 'docx' | 'pdf' | 'md', item.title)), shared }
   }
-  if (item.kind === 'slides' && (format === 'pdf' || format === 'pptx')) {
+  if (kind === 'sheet') {
+    const { heldOf } = await import('../sheets/held')
+    const { excelFile, sheetFile } = await import('../formats/itemFile')
+    const held = heldOf(item, ctx.dataDir)
+    const want = as as 'xlsx' | 'csv' | 'pdf'
+    const pick = sheet ? { name: sheet } : undefined
+    let made: { bytes: Uint8Array; sheetName?: string }
+    if (held.at === 'service') made = await sheetFile(ctx, held.ref, want, pick)
+    else if (held.at === 'package') made = await excelFile(ctx, (await ownFile(ctx, item, undefined)).data, want, pick)
+    else throw new Error(`That sheet lives in ${held.at === 'excel' ? 'Excel' : 'Google Sheets'}: attach a copy of it saved to the workspace.`)
+    return { name: named(as, made.sheetName), data: Buffer.from(made.bytes), shared }
+  }
+  if (kind === 'slides') {
     const { deckOut, outPath } = await import('../slides/out')
-    const by: Caller = { kind: 'model', caps: [], sessionId: ctx.sessionId }
-    const out = await deckOut(ctx as never, item, by, { format }, ctx.signal)
-    return { name: out.file.name, data: await readFile(await outPath(ctx as never, item, out.file.rev)), shared: sharedFile(ctx, item) }
+    const out = await deckOut(ctx as never, item, by, { format: as as 'pptx' | 'pdf' }, ctx.signal)
+    return { name: named(as), data: await readFile(await outPath(ctx as never, item, out.file.rev)), shared }
   }
-  return ownFile(ctx, item, format)
+  return ownFile(ctx, item, 'pdf')
 }
 
 /** Whether an item is a file others can open (in a library, or the workspace's folder kept where others open it). */
@@ -135,13 +180,17 @@ const Input = z.object({
   name: z.string().max(500).optional().describe('A job file found by its name, when place and path are left out.'),
   host: z.string().max(200).optional().describe('With place: the computer, when two have a place of that name.'),
   item: z.string().max(200).optional().describe('An item beside this thread (its id), in place of a file.'),
-  format: z.enum(ITEM_FORMATS).optional().describe('With item: docx or pdf for a document, pptx or pdf for a deck; any other item goes as its own file.')
+  format: z
+    .enum(ALL_FORMATS)
+    .optional()
+    .describe('With item: a document as docx, pdf or md; a sheet as xlsx, csv (one sheet) or pdf; a deck as pptx or pdf; a PDF as pdf. Left out: the first of its kind. Any other item goes as its own file.'),
+  sheet: z.string().max(200).optional().describe('With a sheet as csv: the sheet (tab) by name; the first when left out.')
 })
 
 export const attachTool: WorkTool = {
   name: 'mail_attach',
   description:
-    'Attach a file to a mail draft: a file of this job (by place and path, or by name, as files_open finds it) or an item beside this thread in a format (a document as docx or pdf, a deck as pptx or pdf). It shows in his composer at once. Nothing is sent: he sends. A mail carries 25 MB at most.',
+    'Attach a file to a mail draft: a file of this job (by place and path, or by name, as files_open finds it), or an item beside this thread or in this job made into a file: a document (LifeOS document, .tcdoc, .docx) as docx, pdf or md; a sheet (LifeOS sheet, .tcsheet, .xlsx) as xlsx, csv of one sheet, or pdf; a deck as pptx or pdf; a PDF as itself. The file is named from the item\'s title, as it stands, with no pending suggestion in it. It shows in his composer at once. Nothing is sent: he sends. A mail carries 25 MB at most.',
   input: Input,
   readOnly: false,
   run: async (args, ctx) => {
@@ -153,7 +202,7 @@ export const attachTool: WorkTool = {
     if (typeof draft === 'string') return fail(draft)
     let file: { name: string; data: Buffer; shared: boolean }
     try {
-      file = a.item ? await itemBytes(ctx, a.item, a.format) : await jobFileBytes(ctx, ctx.scope.workspaceId, a)
+      file = a.item ? await itemBytes(ctx, a.item, a.format, a.sheet) : await jobFileBytes(ctx, ctx.scope.workspaceId, a)
     } catch (err) {
       return fail(err instanceof Error ? err.message : String(err))
     }

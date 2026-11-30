@@ -1,13 +1,10 @@
-import { readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { randomUUID } from 'node:crypto'
 import { fileDocName } from 'work-kit/collab-server'
 import { DOWNLOAD_REFUSALS, DOWNLOAD_TYPES, downloadKindOf, downloadName, GUEST_DOWNLOAD_MAX_BYTES, type GuestDownload } from '@shared/work/guestDownloads'
 import { readThreads } from '../docs/threads'
-import { serviceTarget, type DocTarget } from '../docs/target'
-import { scratchDir } from '../formats/importer'
+import type { DocTarget } from '../docs/target'
+import { documentFile, sheetFile } from '../formats/itemFile'
 import type { WorkCtx } from '../modules'
-import { canonicalPath, ServedElsewhere } from '../service/ctx'
+import { canonicalPath } from '../service/ctx'
 import type { GuestAsk, GuestDownloadFile } from '../service/wire'
 import { guestRows } from './comments'
 import { fileUid } from './fileIdent'
@@ -62,34 +59,6 @@ function docTargetOf(ctx: WorkCtx, link: StoredLink): DocTarget {
   return { at: 'file', doc: fileDocName(path), path, source: { at: 'file', host: ctx.host, path } }
 }
 
-/** A document as the service writes it: Word (base64) or markdown, with no suggestion, and the threads given. */
-async function serviceWrite(ctx: WorkCtx, t: DocTarget, format: 'docx' | 'md', title: string, threads: unknown[], names: Record<string, string>): Promise<Uint8Array> {
-  try {
-    const got = (await ctx.service.internal('/internal/formats/export', { ...serviceTarget(t, false, 'all'), format, threads, names, title, suggestions: false })) as { data?: string; text?: string }
-    return format === 'md' ? new TextEncoder().encode(got.text ?? '') : new Uint8Array(Buffer.from(got.data ?? '', 'base64'))
-  } catch (err) {
-    if (err instanceof ServedElsewhere) throw new Error(DOWNLOAD_REFUSALS.failed)
-    throw err
-  }
-}
-
-/** Bytes through LibreOffice on this host alone, to PDF. */
-async function toPdf(ctx: WorkCtx, from: 'docx' | 'xlsx', bytes: Uint8Array): Promise<Uint8Array> {
-  const input = join(scratchDir(ctx), `${randomUUID()}.${from}`)
-  writeFileSync(input, bytes)
-  try {
-    // A guest's file is made where the item lives: the job is never carried to another host.
-    const done = await ctx.convert({ from, to: 'pdf', input, shared: true })
-    try {
-      return new Uint8Array(readFileSync(done.output))
-    } finally {
-      rmSync(done.output, { force: true })
-    }
-  } finally {
-    rmSync(input, { force: true })
-  }
-}
-
 /** The comments a link's guest may read, for a Word file: Comment and Edit links read them on the page, a View link none. */
 async function guestThreadsOf(ctx: WorkCtx, t: DocTarget, link: StoredLink, owner: string): Promise<{ threads: unknown[]; names: Record<string, string> }> {
   if (link.role === 'view') return { threads: [], names: {} }
@@ -102,24 +71,10 @@ async function guestThreadsOf(ctx: WorkCtx, t: DocTarget, link: StoredLink, owne
 export const makeFile: MakeFile = async (ctx, link, format, o) => {
   if (link.source.table === 'docs') {
     const t = docTargetOf(ctx, link)
-    if (format === 'md') return { bytes: await serviceWrite(ctx, t, 'md', link.title, [], {}) }
-    if (format === 'docx') {
-      const { threads, names } = await guestThreadsOf(ctx, t, link, o.owner)
-      return { bytes: await serviceWrite(ctx, t, 'docx', link.title, threads, names) }
-    }
-    return { bytes: await toPdf(ctx, 'docx', await serviceWrite(ctx, t, 'docx', link.title, [], {})) }
+    if (format === 'docx') return { bytes: await documentFile(ctx, t, 'docx', link.title, await guestThreadsOf(ctx, t, link, o.owner)) }
+    return { bytes: await documentFile(ctx, t, format === 'md' ? 'md' : 'pdf', link.title) }
   }
   // A sheet: the workbook as the service holds it now (a `.tcsheet` by the spelling the link keeps, as its socket opens it).
-  const { workbookOf } = await import('../sheets/index')
-  const { writeCsv, writeXlsxWhole } = await import('../sheets/writer')
   const s = link.source
-  const wb = await workbookOf(ctx, s.at === 'file' ? { tcsheet: s.path } : { lifeos: s.id })
-  if (format === 'csv') {
-    const id = o.sheet ?? wb.sheetOrder[0]
-    const name = id ? wb.sheets[id]?.name : undefined
-    if (!name) throw new Error(DOWNLOAD_REFUSALS.sheetGone)
-    return { bytes: new TextEncoder().encode(writeCsv(wb, name)), ...(wb.sheetOrder.length > 1 ? { sheetName: name } : {}) }
-  }
-  const { bytes } = writeXlsxWhole(wb)
-  return { bytes: format === 'xlsx' ? bytes : await toPdf(ctx, 'xlsx', bytes) }
+  return sheetFile(ctx, s.at === 'file' ? { tcsheet: s.path } : { lifeos: s.id }, format === 'csv' ? 'csv' : format === 'pdf' ? 'pdf' : 'xlsx', o.sheet ? { id: o.sheet } : undefined)
 }
