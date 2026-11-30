@@ -45,6 +45,8 @@ interface Ui {
   low?: boolean
   /** a section's "More settings for section" menu is open: the section's ordinal among Forms' sections, from 1 */
   sectionMenu?: number | null
+  /** Remove section was pressed once and its submenu is not yet shown (`removeNeedsTwo`) */
+  pressedRemove?: boolean
   /** its Remove section submenu */
   removing?: boolean
   /** Forms' Branching options are shown in place of the builder (live, 2026-11-30) */
@@ -129,6 +131,8 @@ export class FakeForms implements FormsComputer {
   headerStaysOpen = false
   /** As Forms does on a long form (live, 2026-11-25): the type picker opens below the window, and a press there misses until a scroll */
   pickerBelowFold = false
+  /** as Forms did live on 1.0.429: Remove section's submenu shows only on its second press */
+  removeNeedsTwo = false
   /** a page with no Move question up or down on a question in edit: a change that needs them has no control to press */
   noMoveButtons = false
   /** forms deleted in Forms: their builder draws Forms' "This form doesn't exist" page (P5) */
@@ -273,7 +277,7 @@ export class FakeForms implements FormsComputer {
       if (ui.sectionMenu !== ordinal) return
       el(1, 'menu')
       el(2, 'menu item "Duplicate section"', { what: 'Duplicate section', run: () => {} })
-      el(2, 'menu item "Remove section"', { what: 'Remove section', run: () => void (ui.removing = true) })
+      el(2, 'menu item "Remove section"', { what: 'Remove section', run: () => void (this.removeNeedsTwo && !ui.pressedRemove ? (ui.pressedRemove = true) : ((ui.removing = true), (ui.pressedRemove = false))) })
       el(2, 'menu item "Move section"', { what: 'Move section', run: () => ((ui.moving = { order: blocks.map((_, k) => k + 1), at: ordinal }), (ui.sectionMenu = null)) })
       el(2, 'menu item "Add branching"', { what: 'Add branching', run: () => ((ui.branching = true), (ui.sectionMenu = null)) })
       if (ui.removing) {

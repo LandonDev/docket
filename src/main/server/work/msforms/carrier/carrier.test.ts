@@ -687,6 +687,15 @@ describe('sections moved and removed as Forms does it (live, 2026-11-30)', () =>
     expect(all.page.log).toEqual(expect.arrayContaining(['click Section and questions', 'click Yes']))
   })
 
+  it("presses Remove section again when its submenu does not show on the first press (live on 1.0.429)", async () => {
+    const page = new FakeForms()
+    page.removeNeedsTwo = true
+    page.add(form({ questions: [text('Role'), sec('Player'), sec('Casual'), sec('Staff')] }))
+    const { read } = await writeThenRead([{ op: 'remove', at: 2 }], page)
+    expect(titles(read.questions)).toEqual(['Role', '§Player', '§Staff'])
+    expect(page.log.filter((l) => l === 'click Remove section')).toHaveLength(2)
+  })
+
   it('adds a section inside a section: at the end, moved up as a section, then the questions after its place moved down into it', async () => {
     const { read } = await writeThenRead([{ op: 'add', question: sec('Coach'), after: 0 }, { op: 'add', question: text('Team'), after: 1 }])
     expect(titles(read.questions)).toEqual(['Role', '§Coach', 'Team', '§Player', 'Gamertag', '§Staff', 'Shift'])

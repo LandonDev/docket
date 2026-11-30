@@ -547,6 +547,15 @@ export function opsCarrier(deps: OpsDeps): MsCarrier {
         if (list[c.at]!.type === 'section') {
           // Remove section offers the section alone (its questions join the section above) or it and its questions
           await sectionMenu(page, c.at, list, /^Remove section$/i, `Remove "${short(list[c.at]!.title)}"`)
+          // Its two ways open as a submenu that the first press does not always show (live on 1.0.429: an empty
+          // section's remove failed once, then took on a retry; by hand the second press showed it): pressed again then.
+          const ways = (x: Screen) => [...x.elements.values()].some((e) => e.role === 'menu item' && /^(Just section|Section and questions)$/i.test(e.name ?? ''))
+          if (!(await page.until(ways, Math.min(mount, 1_500))).got)
+            await page.act((x) => {
+              const m = one(x, ['menu item'], /^Remove section$/i)
+              return m ? [click(m)] : null
+            }, `Remove "${short(list[c.at]!.title)}" again`)
+          await page.until(ways, mount)
           await page.act((x) => {
             const m = one(x, ['menu item'], c.withQuestions ? /^Section and questions$/i : /^Just section$/i)
             return m && !m.states.includes('disabled') ? [click(m)] : null
