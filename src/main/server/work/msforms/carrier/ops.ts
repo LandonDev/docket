@@ -1,6 +1,6 @@
 import type { Screen } from '@shared/computer/outward'
 import type { ComputerAction } from '@shared/computer/protocol'
-import { builderOf, diffQuestions, formIdOf, isFormsUrl, isOther, MSFORM_NEW_SETTINGS, respondOf, type MsAnyQuestion, type MsChange, type MsFormSettings, type MsQuestion } from '@shared/work/msforms'
+import { builderOf, changeWords, diffQuestions, formIdOf, isFormsUrl, isOther, MSFORM_NEW_SETTINGS, respondOf, type MsAnyQuestion, type MsChange, type MsFormSettings, type MsQuestion } from '@shared/work/msforms'
 import { ACCEPT_RESPONSES, countOf, formOf, formTitleButton, linkOf, questionInEdit, questionsOf, savingOf, settingsOf, SETTINGS_CLOSE, titleOf } from './read'
 import { click, first, isOn, one, Page, tab, typeInto, type FormsComputer } from './steps'
 import { RESPONSES_VIEW_MS } from './pull'
@@ -562,7 +562,10 @@ export function opsCarrier(deps: OpsDeps): MsCarrier {
             } catch (err) {
               const read = formOf(await page.read(), { formId })
               const did = changes.slice(0, i).map((c, k) => changeWordsDone(c, k === 0 ? before : list))
-              throw new CarrierStop(`${did.length ? `Did ${i} of ${changes.length} changes (${did.join('; ')}); the next` : 'The first change'}, ${changeWordsDone(changes[i], list)}, did not take: ${(err as Error).message.replace(/\.$/, '')}. The form holds what was done.`, read)
+              // His words: what went in, what waits, his one press; the step that failed is the host log's (writeChanges).
+              const left = changes.length - i
+              const waits = left === 1 ? 'It still waits' : `It and the ${left - 1} after it still wait`
+              throw Object.assign(new CarrierStop(`${did.length ? `Wrote ${i} of ${changes.length} changes (${did.join('; ')}). ` : 'Nothing was written. '}Forms did not take the next, ${changeWords(changes[i], list)}. ${waits}: press Accept all to try again.`, read), { detail: (err as Error).message })
             }
             page.done.push(changeWordsDone(changes[i], list))
             did = i + 1

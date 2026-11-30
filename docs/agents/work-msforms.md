@@ -186,6 +186,12 @@ Work; the form stays in Forms as it is.
   It runs every waiting change in order in one visit; the applying line says "Making change 2 of 3…"; one toast says
   "Accepted 3 changes", or "Accepted 2 of 3 changes" over the words for the one that did not take, the rest waiting.
   The mode is his switch on the form's header on any form, a form taking answers too.
+- **A failed Accept says what he can do**: what went in, what still waits, and the one press ("Wrote 1 of 3 changes
+  (added "Phone"). Forms did not take the next, Add a Text “Ghost”. It and the 1 after it still wait: press Accept all to
+  try again."). The page step that did not take goes to the host's log alone (`CarrierStop.detail`, writeChanges).
+- **A waiting change's reason is read as it is drawn** (`viewOf`): under Agent writes a change that still waits was held
+  before the form took changes at once, and says "Held before Agent writes was on. Accept all writes them."; it is
+  written only on his press. The words stored when it was held are never shown.
 - Never released by the mode, nor by Away: Collect responses, a wider audience, a later end date on a form taking
   answers and a reopening (`msform.publish`), and a make (`msform.make`). Close runs as before. Purdue's withhold of
   unattended answer reads stands. A Team's form is his form in his tenant that the Team's members can open and edit

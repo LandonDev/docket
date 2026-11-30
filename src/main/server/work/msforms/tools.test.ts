@@ -189,6 +189,22 @@ describe('making and changing', () => {
     expect(after.questions.slice(-3).map((q) => q.title)).toEqual(['Q0', 'Q1', 'Q2'])
   })
 
+  it("a change that waited from before Agent writes says so as it is drawn, not the words it was held with, and still waits", async () => {
+    const view = await aForm()
+    await tool('msform_edit', { form: view.formId, changes: [{ op: 'remove', question: 2 }] })
+    // a change held under the old rule carries its old words on the row
+    const store = new MsformsStore(db)
+    const row = store.get('w1', view.formId)!
+    store.update('w1', view.formId, { suggestions: row.suggestions.map((x) => ({ ...x, held: 'The form takes answers, so Agent writes holds its changes for your Accept.' })) })
+    await call('work.msforms.mode', { workspaceId: 'w1', formId: view.formId, mode: 'writes' })
+    const after = await call<MsFormView>('work.msforms.get', { workspaceId: 'w1', formId: view.formId })
+    expect(after.suggestions.map((x) => x.held)).toEqual(['Held before Agent writes was on. Accept all writes them.'])
+    expect(carrier.calls.some((c) => c.op === 'write')).toBe(false)
+    // back in Agent suggests, it waits with no held line at all
+    await call('work.msforms.mode', { workspaceId: 'w1', formId: view.formId, mode: 'suggests' })
+    expect((await call<MsFormView>('work.msforms.get', { workspaceId: 'w1', formId: view.formId })).suggestions[0]?.held).toBeUndefined()
+  })
+
   it('under Agent suggests a change waits, and the thread is told it can be accepted all or the form switched', async () => {
     const view = await aForm()
     const r = await tool('msform_edit', { form: view.formId, changes: [{ op: 'remove', question: 2 }] })

@@ -48,7 +48,9 @@ export function viewOf(row: MsFormRow): MsFormView {
     count: row.count,
     lastAnswerAt: row.lastAnswerAt,
     check: row.check,
-    suggestions: row.suggestions,
+    // Why each waits, true as it is drawn, never the words stored when it was held: under Agent writes nothing new
+    // waits, so a change that does was held before the form took changes at once; it waits for his Accept all.
+    suggestions: row.suggestions.map(({ held: _was, ...s }) => (row.mode === 'writes' ? { ...s, held: HELD_BEFORE_WRITES } : s)),
     held: row.held,
     link: row.state === 'draft' ? null : respondOf(row.formId),
     madeBy: row.madeBy,
@@ -157,6 +159,9 @@ export function history(ctx: MsCtx, by: Caller, ask: { workspaceId: string; form
 const makeSettings = (s?: Partial<MsFormSettings>): MsFormSettings => ({ accepting: false, orgOnly: s?.orgOnly ?? true, recordName: s?.recordName ?? true, onePerPerson: s?.onePerPerson ?? true, ...(s?.startDate ? { startDate: s.startDate } : {}), ...(s?.endDate ? { endDate: s.endDate } : {}) })
 
 /** The sentence when a made form may still take answers. */
+/** A change waiting on a form now in Agent writes: held under the mode or rule before; nothing is written without his press. */
+export const HELD_BEFORE_WRITES = 'Held before Agent writes was on. Accept all writes them.'
+
 export const MAY_TAKE_ANSWERS = 'The form was made but may take answers until Accept responses is off. Open it and turn that off, or delete it.'
 
 /**
@@ -312,7 +317,11 @@ export async function writeChanges(ctx: MsCtx, row: MsFormRow, changes: readonly
     return storeRead(ctx, row, read, { by: madeBy, bump: true })
   } catch (err) {
     goneOrThrow(ctx, row, err)
-    if (err instanceof CarrierStop) throw Object.assign(new MsformsError(err.message), { row: stopped(ctx, row, err, madeBy), done: err.done })
+    if (err instanceof CarrierStop) {
+      // the page step that did not take, for a fix: never in his words
+      if (err.detail) ctx.log(`msforms: a write stopped after ${err.done ?? 0} of ${changes.length}: ${err.detail}`)
+      throw Object.assign(new MsformsError(err.message), { row: stopped(ctx, row, err, madeBy), done: err.done })
+    }
     if (err instanceof CarrierRefused) throw new MsformsError(err.message)
     throw err
   } finally {

@@ -250,8 +250,10 @@ describe('the operations', () => {
     ]
     const err = await carrier.write(auth('write', { changes, before }), 'FakeFormId00000000000001', changes, before).catch((e) => e)
     expect(err).toBeInstanceOf(CarrierStop)
-    expect(err.message).toContain('Did 1 of 3 changes (added "Phone")')
-    expect(err.message).toContain('"Ghost"')
+    // his words: what went in, what waits and the one press, with no step of the page's in them
+    expect(err.message).toBe('Wrote 1 of 3 changes (added "Phone"). Forms did not take the next, Add a Text “Ghost”. It and the 1 after it still wait: press Accept all to try again.')
+    expect(err.detail).toBeTruthy()
+    expect(err.message).not.toContain(err.detail)
     expect(err.read.questions.map((q: { title: string }) => q.title)).toEqual(['Name', 'Phone'])
   })
 

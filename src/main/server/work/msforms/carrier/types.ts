@@ -120,6 +120,8 @@ export interface FormRead {
 export class CarrierStop extends Error {
   /** how many of a write's changes were made before it stopped; null where the operation is no write */
   done: number | null = null
+  /** the page step that did not take, for the host's log alone: never his words */
+  detail: string | null = null
   constructor(
     message: string,
     readonly read: FormRead | null,
