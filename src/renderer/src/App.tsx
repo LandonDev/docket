@@ -204,8 +204,7 @@ import {
   useRailRecents,
 } from "./stores/project";
 import { anyViewOpen, shell, shellStore, useShell } from "./stores/shell";
-import { goBack, goForward, restorePlace } from "./stores/placeVisits";
-import type { Place } from "./lib/placeVisits";
+import { placeVisitsModule } from "./stores/placeSteps";
 import {
   activeSessionOf,
   currentActiveTab,
@@ -1516,9 +1515,9 @@ export default function App() {
   }, [activateTab, activeTabId, cycleScope]);
 
   // Back and Forward walk the places he saw, the rail's, the title bar's and the menu's alike (stores/placeVisits.ts).
-  const restoreVisit = useCallback((place: Place) => restorePlace(place, activateTab), [activateTab]);
-  const onVisitBack = useCallback(() => goBack(restoreVisit), [restoreVisit]);
-  const onVisitForward = useCallback(() => goForward(restoreVisit), [restoreVisit]);
+  // The trail loads off the first paint (stores/placeSteps.ts); it is in hand long before a first Back.
+  const onVisitBack = useCallback(() => void placeVisitsModule().then((m) => m.goBack((place) => m.restorePlace(place, activateTab))), [activateTab]);
+  const onVisitForward = useCallback(() => void placeVisitsModule().then((m) => m.goForward((place) => m.restorePlace(place, activateTab))), [activateTab]);
 
   /** ⌘1–9: the nth chip as drawn (⌘9 the last), selected as a click on it is. */
   const onActivate = useCallback((slot: number) => {

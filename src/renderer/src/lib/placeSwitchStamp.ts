@@ -5,9 +5,8 @@ const QUIET_MS = 500;
 const CAP_MS = 12_000;
 let cancelPrevious: (() => void) | undefined;
 
-/** Stamp an accepted switch. The frame is a renderer estimate of paint. */
-export function stampPlaceSwitch(from: string, to: string): void {
-  const start = performance.now();
+/** Stamp an accepted switch, accepted at `start`. The frame is a renderer estimate of paint. */
+export function stampPlaceSwitch(from: string, to: string, start = performance.now()): void {
   cancelPrevious?.();
 
   let commit: number | undefined;

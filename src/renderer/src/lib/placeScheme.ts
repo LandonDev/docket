@@ -14,7 +14,6 @@ import {
 } from "./appearance";
 import { WORK_CHATS, workspaceByPath, workspaceStore, type WorkspaceCatalog } from "./tcserver/workspaces";
 import { reducedMotion } from "./motion";
-import { stampPlaceSwitch } from "./placeSwitchStamp";
 
 /**
  * A window wears the theme of the place selected in its rail
@@ -203,8 +202,10 @@ export function changePlace(target: PlaceKind | null, run: () => void): void {
   const quick = now - lastKindChange < QUICK_MS;
   if (differs && target) {
     lastKindChange = now;
-    // His own window's numbers: a `place-switch` line in the stall log for each change of kind (scripts/perf/stall-report.ts).
-    stampPlaceSwitch(kind, target);
+    // His own window's numbers: a `place-switch` line in the stall log for each change of kind (scripts/perf/stall-report.ts),
+    // its module off the first paint (the idle warm loads it).
+    const from = kind;
+    void import("./placeSwitchStamp").then((m) => m.stampPlaceSwitch(from, target, now), () => {});
   }
   const start = !differs || quick || document.hidden || reducedMotion() ? undefined : document.startViewTransition?.bind(document);
   if (!start) {

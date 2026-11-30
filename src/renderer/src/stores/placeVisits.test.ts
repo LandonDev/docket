@@ -5,7 +5,7 @@ import { workspaceStore } from "../lib/tcserver/workspaces";
 import { openWorkView, setWorkOn, workEnterPort, workSwitch, workViewNow } from "../lib/workSwitch";
 import { goBack, goForward, placeVisits, placeVisitsStore, restorePlace } from "./placeVisits";
 import { initialShellState, shell, shellStore } from "./shell";
-import { installPlaceVisits } from "./subscriptions";
+import { installPlaceVisits } from "./placeVisits";
 import { initialWorkspaceTabsState, workspace, workspaceTabsStore } from "./workspace";
 
 // A change of place runs its writes at once, or holds them as a dissolve does until `land()`.

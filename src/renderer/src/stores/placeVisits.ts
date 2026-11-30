@@ -1,4 +1,3 @@
-import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
 import {
   beginStep,
@@ -18,13 +17,15 @@ import { sessionStore } from "../lib/tcserver/store";
 import { workspaceStore } from "../lib/tcserver/workspaces";
 import { choose, openWorkView, stillChosen, workEnterPort, workSwitch, workViewNow } from "../lib/workSwitch";
 import { project } from "./project";
-import { shell, shellStore } from "./shell";
+import { anyViewOpen, shell, shellStore } from "./shell";
 import { workspaceTabsStore } from "./workspace";
+import { placeStepsStore } from "./placeSteps";
+import { afterWrites, teardownAll, type Teardown } from "./subscriptions";
 
 /**
  * The window's Back and Forward (lib/placeVisits.ts): what is on screen is
  * read off the stores, recorded after each committed choice
- * (stores/subscriptions.ts `installPlaceVisits`), and a step lands on its
+ * (`installPlaceVisits`, loaded right after boot from stores/subscriptions.ts, off the first paint), and a step lands on its
  * place through the `restore` App hands it, the doors his presses use.
  */
 export const placeVisitsStore = createStore<PlaceVisits>()(() => emptyPlaceVisits());
@@ -59,6 +60,8 @@ export function placeAlive(place: Place): boolean {
 const set = (next: PlaceVisits): void => {
   if (next !== placeVisitsStore.getState()) placeVisitsStore.setState(next, true);
 };
+// The first paint's buttons read whether there is somewhere to go (stores/placeSteps.ts).
+placeVisitsStore.subscribe((next) => placeStepsStore.setState({ canBack: canStep(next, "back"), canForward: canStep(next, "forward") }));
 
 let tokens = 0;
 
@@ -155,8 +158,26 @@ export function goForward(restore: (place: Place) => boolean | Promise<boolean>)
   else shell.closeOverlays();
 }
 
-export function usePlaceSteps(): { canBack: boolean; canForward: boolean } {
-  const canBack = useStore(placeVisitsStore, (s) => canStep(s, "back"));
-  const canForward = useStore(placeVisitsStore, (s) => canStep(s, "forward"));
-  return { canBack, canForward };
+
+/**
+ * Back and Forward's recorder: once a callback's writes settle, gone entries
+ * leave and the place on screen is recorded, one entry a committed choice. A
+ * step's own writes record nothing.
+ */
+export function installPlaceVisits(): Teardown {
+  const settle = afterWrites(() => {
+    placeVisits.prune();
+    placeVisits.record();
+  });
+  settle();
+  return teardownAll([
+    workspaceTabsStore.subscribe(
+      (s) => [s.tabs, s.activeTabId] as const,
+      settle,
+      { equalityFn: (a, b) => a[0] === b[0] && a[1] === b[1] },
+    ),
+    shellStore.subscribe((s) => (anyViewOpen(s) || s.settingsOpen ? `cover ${s.workPlace ?? ""}` : ""), settle),
+    workSwitch.subscribe(settle),
+    workspaceStore.subscribe(settle),
+  ]);
 }

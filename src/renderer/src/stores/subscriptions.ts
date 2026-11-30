@@ -37,7 +37,7 @@ import { PARK_MS } from "../lib/warmTabs";
 import { migrateWorkspaces } from "../lib/workspaceMigration";
 import { collectWorkspaceSnapshot, workspaceSnapshotKey } from "../lib/workspaceSnapshot";
 import { environmentStore } from "./environment";
-import { placeVisits } from "./placeVisits";
+import { placeVisitsModule } from "./placeSteps";
 import { focus } from "./focus";
 import { currentDockCwd, currentSidebarCwd, project, projectStore } from "./project";
 import { installStallRecorder } from "../lib/stallRecorder";
@@ -63,10 +63,10 @@ const MARK_SEEN_MS = 1000;
  * always has; the mount budget only books an idle slice, so it runs inline.
  */
 
-type Teardown = () => void;
+export type Teardown = () => void;
 
 /** One run per microtask no matter how many stores wrote. */
-function afterWrites(run: () => void): () => void {
+export function afterWrites(run: () => void): () => void {
   let pending = false;
   return () => {
     if (pending) return;
@@ -78,7 +78,7 @@ function afterWrites(run: () => void): () => void {
   };
 }
 
-function teardownAll(offs: Teardown[]): Teardown {
+export function teardownAll(offs: Teardown[]): Teardown {
   return () => {
     for (const off of offs) off();
   };
@@ -101,27 +101,17 @@ export function installVisitSettling(): Teardown {
   );
 }
 
-/**
- * Back and Forward's trail (stores/placeVisits.ts): once a callback's writes
- * settle, gone entries leave and the place on screen is recorded, one entry a
- * committed choice. A step's own writes record nothing.
- */
-export function installPlaceVisits(): Teardown {
-  const settle = afterWrites(() => {
-    placeVisits.prune();
-    placeVisits.record();
+/** Back and Forward's trail and its recorder load off the first paint (stores/placeVisits.ts `installPlaceVisits`). */
+function installPlaceVisitsLater(): Teardown {
+  let off: Teardown | null = null;
+  let gone = false;
+  void placeVisitsModule().then((m) => {
+    if (!gone) off = m.installPlaceVisits();
   });
-  settle();
-  return teardownAll([
-    workspaceTabsStore.subscribe(
-      (s) => [s.tabs, s.activeTabId] as const,
-      settle,
-      { equalityFn: (a, b) => a[0] === b[0] && a[1] === b[1] },
-    ),
-    shellStore.subscribe((s) => (anyViewOpen(s) || s.settingsOpen ? `cover ${s.workPlace ?? ""}` : ""), settle),
-    workSwitch.subscribe(settle),
-    workspaceStore.subscribe(settle),
-  ]);
+  return () => {
+    gone = true;
+    off?.();
+  };
 }
 
 /** Terminal tabs never share a strip with files. */
@@ -582,7 +572,7 @@ export function installReadMarks(): Teardown {
 export function installSubscriptions(): Teardown {
   return teardownAll([
     installVisitSettling(),
-    installPlaceVisits(),
+    installPlaceVisitsLater(),
     installTerminalIsolation(),
     installWarmSet(),
     installIdleSweep(),

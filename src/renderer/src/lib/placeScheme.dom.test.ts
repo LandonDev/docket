@@ -483,8 +483,6 @@ describe("changePlace", () => {
     expect(run).toHaveBeenCalledTimes(1);
     expect(light()).toBe(true);
     expect(currentPlaceKind()).toBe("work");
-    // His window's own numbers: the change of kind is stamped for the stall log.
-    expect(stamped.at(-1)).toEqual(["code", "work"]);
     // The place carried the theme: no second dissolve was started for it.
     expect(start).toHaveBeenCalledTimes(1);
     expect(heard).toHaveBeenCalledTimes(1);
@@ -492,6 +490,8 @@ describe("changePlace", () => {
     await flush();
     expect(root.classList.contains("place-dissolve")).toBe(false);
     expect(run).toHaveBeenCalledTimes(1);
+    // His window's own numbers: the change of kind is stamped for the stall log (its module loaded off the first paint).
+    await vi.waitFor(() => expect(stamped.at(-1)).toEqual(["code", "work"]));
     window.removeEventListener(SCHEME_CHANGE_EVENT, heard);
   });
 

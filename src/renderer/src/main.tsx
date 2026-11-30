@@ -29,7 +29,6 @@ import { bootstrapWorkspace } from "./stores/bootstrap";
 import { installSubscriptions } from "./stores/subscriptions";
 import { accountsStore } from "./stores/accounts";
 import { warmRecentTabsAtBoot } from "./lib/sessionPrefetch";
-import { warmAtIdle } from "./lib/idleWarm";
 import { updateStore } from "./lib/updateStore";
 import { initAppshots } from "./lib/appshots";
 import { recordCommit } from "./lib/renderProfile";
@@ -172,6 +171,7 @@ void Promise.all([mirrorHydrated.then(() => loadBootWorkspace()), runningVersion
       </React.StrictMode>,
     );
     warmRecentTabsAtBoot();
-    warmAtIdle();
+    // The idle warm, off the first paint (lib/idleWarm.ts).
+    void import("./lib/idleWarm").then((m) => m.warmAtIdle(), () => {});
   },
 );
