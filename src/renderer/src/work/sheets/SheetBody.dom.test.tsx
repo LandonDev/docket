@@ -2281,10 +2281,12 @@ describe("an agent's writes", () => {
     open(sheetView({ store: "tcsheet", rev: 3 }), { watching: "kid" });
     await gridUp();
     await landed(AGENT);
-    expect(grid.revealed).toEqual([{ sheet: "budget", startRow: 4, endRow: 4, startColumn: 3, endColumn: 3 }]);
+    expect(grid.scrolled).toEqual([{ sheet: "budget", row: 1, column: 2, ms: expect.any(Number) }]);
+    // His selection stays his: the grid's own reveal, which selects, is never asked.
+    expect(grid.revealed).toEqual([]);
     expect(document.querySelector("[data-presence='agent:kid']")?.textContent).toBe("");
     act(() => rejoined("t1", "s1"));
-    expect(grid.revealed).toHaveLength(2);
+    expect(grid.scrolled).toHaveLength(2);
   });
 
   it("brings the last write into view when he presses Follow after taking over: the rejoin is read from the store, before any render", async () => {
@@ -2293,12 +2295,14 @@ describe("an agent's writes", () => {
     await gridUp();
     act(() => setWatch("t1", { ...watchOf("t1")!, following: false }));
     await landed(AGENT);
-    expect(grid.revealed).toEqual([]);
+    expect(grid.scrolled).toEqual([]);
     act(() => {
       setWatch("t1", rejoin(watchOf("t1")!));
       rejoined("t1", "s1");
     });
-    expect(grid.revealed).toEqual([{ sheet: "budget", startRow: 4, endRow: 4, startColumn: 3, endColumn: 3 }]);
+    expect(grid.scrolled).toEqual([{ sheet: "budget", row: 1, column: 2, ms: expect.any(Number) }]);
+    // His selection stays his: the grid's own reveal, which selects, is never asked.
+    expect(grid.revealed).toEqual([]);
   });
 
   it("brings nothing into view once he has taken over, nor for another agent", async () => {
@@ -2308,6 +2312,6 @@ describe("an agent's writes", () => {
     act(() => setWatch("t1", { ...watchOf("t1")!, following: false }));
     await landed(AGENT);
     await landed("agent:local:other");
-    expect(grid.revealed).toEqual([]);
+    expect(grid.scrolled).toEqual([]);
   });
 });

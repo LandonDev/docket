@@ -11,6 +11,14 @@ import type { SheetSync } from "./sync";
 /** A write the following view owes before its grid is up: laid once the grid comes, dropped if he took over meanwhile. */
 
 const ITEM = canvasItem("s1", { kind: "sheet" });
+/** A grid's handle as far as a scroll goes: Univer's Facade, each scroll a call of `scrolled`; its own reveal, which selects, a spy that must stay unused. */
+function fakeHandle() {
+  const scrolled = vi.fn();
+  const reveal = vi.fn();
+  const sheet = { activate: vi.fn(), getVisibleRange: () => null, scrollToCell: scrolled };
+  const handle = { reveal, api: { getActiveWorkbook: () => ({ getActiveSheet: () => ({ getSheetId: () => "a" }), getSheetBySheetId: () => sheet }) } } as unknown as SheetHandle;
+  return { handle, scrolled, reveal };
+}
 function fakeSync() {
   const listeners = new Set<(op: { by: string; mutations: unknown[] }) => void>();
   return {
@@ -30,23 +38,24 @@ describe("a reveal owed before the grid is up", () => {
   it("is laid once the grid comes", () => {
     setWatch("t1", startWatch("kid", false, true));
     const { sync, land } = fakeSync();
-    const handle = { reveal: vi.fn() } as unknown as SheetHandle;
+    const { handle, scrolled, reveal } = fakeHandle();
     const view = renderHook((props: { handle: SheetHandle | null }) => useAgentMarks({ sync, item: ITEM, env: "local", handle: props.handle, people: [] }), { initialProps: { handle: null } });
     act(() => land("agent:local:kid"));
-    expect(handle.reveal).not.toHaveBeenCalled();
+    expect(scrolled).not.toHaveBeenCalled();
     view.rerender({ handle });
-    expect(handle.reveal).toHaveBeenCalledWith({ sheet: "a", startRow: 2, endRow: 2, startColumn: 1, endColumn: 1 });
+    expect(scrolled).toHaveBeenCalledWith(0, 0, expect.any(Number));
+    expect(reveal).not.toHaveBeenCalled();
   });
 
   it("is dropped when he takes over before the grid comes", () => {
     setWatch("t1", startWatch("kid", false, true));
     const { sync, land } = fakeSync();
-    const handle = { reveal: vi.fn() } as unknown as SheetHandle;
+    const { handle, scrolled } = fakeHandle();
     const view = renderHook((props: { handle: SheetHandle | null }) => useAgentMarks({ sync, item: ITEM, env: "local", handle: props.handle, people: [] }), { initialProps: { handle: null } });
     act(() => land("agent:local:kid"));
     act(() => setWatch("t1", { ...watchOf("t1")!, following: false }));
     view.rerender({ handle });
-    expect(handle.reveal).not.toHaveBeenCalled();
+    expect(scrolled).not.toHaveBeenCalled();
   });
 });
 
@@ -55,7 +64,7 @@ describe("a rejoin", () => {
     const { rejoined } = await import("../watch/follow");
     setWatch("t1", startWatch("kid", false, true));
     const { sync, land } = fakeSync();
-    const handle = { reveal: vi.fn() } as unknown as SheetHandle;
+    const { handle } = fakeHandle();
     const first = renderHook(() => useAgentMarks({ sync, item: ITEM, env: "local", handle, people: [] }));
     act(() => land("agent:local:kid"));
     // He took over and moved to another file: this body goes.
@@ -66,8 +75,8 @@ describe("a rejoin", () => {
       setWatch("t1", { ...watchOf("t1")!, following: true });
       rejoined("t1", ITEM.id);
     });
-    const again = { reveal: vi.fn() } as unknown as SheetHandle;
-    renderHook(() => useAgentMarks({ sync, item: ITEM, env: "local", handle: again, people: [] }));
-    expect(again.reveal).toHaveBeenCalledWith({ sheet: "a", startRow: 2, endRow: 2, startColumn: 1, endColumn: 1 });
+    const again = fakeHandle();
+    renderHook(() => useAgentMarks({ sync, item: ITEM, env: "local", handle: again.handle, people: [] }));
+    expect(again.scrolled).toHaveBeenCalledWith(0, 0, expect.any(Number));
   });
 });

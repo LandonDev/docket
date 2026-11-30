@@ -227,6 +227,8 @@ export interface FakeGrid extends SheetGrid {
   applied: SheetMutationJson[][];
   /** every range `handle.reveal` was asked to bring into view */
   revealed: Array<{ sheet: string; startRow: number; endRow: number; startColumn: number; endColumn: number }>;
+  /** every scroll made through the Facade (`handle.api`), with no selection */
+  scrolled: Array<{ sheet: string; row: number; column: number; ms: number }>;
   /** every change the format row asked of the grid */
   formats: SheetFormat[];
   /** The person runs a command in the grid (a grid made with `commands: true` says each one, as Univer's does). */
@@ -468,8 +470,20 @@ export function fakeGrid(options: { selection?: string; rows?: number; columns?:
 
     useEffect(() => {
       live = { cells, setSelection, redraw, sheet: sheetId };
+      // Univer's Facade as far as a scroll goes: the tab picked, what is in view (none: every range scrolls), each
+      // scroll told to the test (`grid.scrolled`), the selection untouched.
+      const api = {
+        getActiveWorkbook: () => ({
+          getActiveSheet: () => ({ getSheetId: () => sheetId }),
+          getSheetBySheetId: (id: string) => ({
+            activate: () => undefined,
+            getVisibleRange: () => null,
+            scrollToCell: (row: number, column: number, ms?: number) => void grid.scrolled.push({ sheet: id, row, column, ms: ms ?? 0 }),
+          }),
+        }),
+      };
       const handle = {
-        api: null,
+        api,
         store,
         readOnly: false,
     lockedOnce: false,
@@ -626,6 +640,7 @@ export function fakeGrid(options: { selection?: string; rows?: number; columns?:
     findOpened: [],
     applied: [],
     revealed: [],
+    scrolled: [],
     formats: [],
     command: (id) => {
       for (const listener of commandListeners) listener(id);

@@ -5,7 +5,7 @@ import type { SheetMutationJson } from "@shared/contract-work-sheets";
 import { WRITTEN } from "../../lib/ease";
 import { sessionStore } from "../../lib/tcserver/store";
 import { useWatchState, watchOf } from "../canvas/store";
-import { onRejoin } from "../watch/follow";
+import { onRejoin, rejoinGlide } from "../watch/follow";
 import { agentHues, agentsOn, busyOf, useBusyKey } from "../watch/touches";
 import type { SheetSync } from "./sync";
 
@@ -16,7 +16,7 @@ import type { SheetSync } from "./sync";
  * fade end; and the agent among the grid's presence, a 2px outline in its hue on the cells it last wrote, named for its
  * thread (the shown subagent's own outline unnamed: its view's head names it), while it is at work on the item as the
  * seat's touches say (work/watch/touches.ts: the bar's faces read the same).
- * A subagent's view that follows it brings each of its writes into view (`handle.reveal`: the tab picked first, a range
+ * A subagent's view that follows it brings each of its writes into view (`showRange`: the tab picked first, a range
  * already in view left where it is), and the last one again on a rejoin; one owed before the grid is up waits for it,
  * and his taking over (the view leaves Follow) drops it.
  */
@@ -46,6 +46,21 @@ interface Written {
   until: number;
 }
 
+/**
+ * Brings a range into view without touching his selection: the grid's own `reveal` selects what it shows, so this asks
+ * Univer's Facade (`handle.api`, what the handle does not name) to pick the range's tab and scroll to it, gliding for
+ * `ms`, and leaves a range already in view where it is. The glide's curve is Univer's.
+ */
+export function showRange(handle: SheetHandle, range: SheetRange, ms = 0): void {
+  const book = handle.api?.getActiveWorkbook();
+  const sheet = book?.getSheetBySheetId(range.sheet);
+  if (!book || !sheet) return;
+  if (book.getActiveSheet()?.getSheetId() !== range.sheet) sheet.activate();
+  const view = sheet.getVisibleRange();
+  const inView = !!view && range.startRow >= view.startRow && range.endRow <= view.endRow && range.startColumn >= view.startColumn && range.endColumn <= view.endColumn;
+  if (!inView) sheet.scrollToCell(Math.max(0, range.startRow - 3), Math.max(0, range.startColumn - 1), ms);
+}
+
 export function useAgentMarks({ sync, item, env, handle, people }: { sync: SheetSync; item: CanvasItem; env: string; handle: SheetHandle | null; people: readonly SheetPresence[] }): { marks: SheetMark[]; presence: SheetPresence[] } {
   const [written, setWritten] = useState<readonly Written[]>([]);
   // The last range each agent wrote here lives with the item's sync, so it outlives this body (a tab shown again, a rejoin).
@@ -61,7 +76,7 @@ export function useAgentMarks({ sync, item, env, handle, people }: { sync: Sheet
     owed.current = range;
     if (handle) {
       owed.current = null;
-      handle.reveal(range);
+      showRange(handle, range, rejoinGlide().duration * 1000);
     }
   };
   const revealRef = useRef(reveal);
