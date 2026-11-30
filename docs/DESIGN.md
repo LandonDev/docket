@@ -293,7 +293,7 @@ every other transition runs on. The place and its theme land in one
 picture (`changePlace`): the old place in its own theme dissolves into the new
 place in its own. Only a change of theme dissolves; every other move (a
 workspace of the same kind, a thread, a view, a page, Back and Forward) is at
-once. A second change of kind within 300ms is at once too. The row he pressed
+once. A second change of kind within 300ms is at once too, as is one in a window of more than 5,000 elements. The row he pressed
 keeps its hover look through the dissolve, and a press during it ends it,
 landing on the rail row under it; a key goes where focus is, as always.
 Reduced motion jumps. The window's

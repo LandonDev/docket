@@ -100,7 +100,8 @@ the Work view.
   theme dissolves into the new place in its own. The new place never shows in
   the old theme, nor the old place in the new one.
 - Made at once, with no dissolve: a place of the theme worn, a kind the catalog
-  cannot name yet, a hidden window, reduced motion (it still jumps: its 120 ms
+  cannot name yet, a window of more than `DISSOLVE_MAX_ELEMENTS` (5,000)
+  elements (the dissolve settled later than the plain flip there, on the pair), a hidden window, reduced motion (it still jumps: its 120 ms
   fade waits on a Mac proof), no view transitions, and a second change of kind
   within `QUICK_MS` (300 ms), so a held key or quick presses never queue
   dissolves. A change whose picture is still being taken runs its writes first,

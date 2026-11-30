@@ -661,6 +661,22 @@ describe("changePlace", () => {
     await flush();
   });
 
+  it("is made at once in a window of more than DISSOLVE_MAX_ELEMENTS elements, its theme flipped with it", async () => {
+    const { DISSOLVE_MAX_ELEMENTS } = await import("./placeChange");
+    launch(CODE, { code: "dark", work: "light" });
+    const { start } = stubPlaceTransitions();
+    const pad = document.createElement("div");
+    pad.innerHTML = "<i></i>".repeat(DISSOLVE_MAX_ELEMENTS + 1);
+    document.body.append(pad);
+    try {
+      changePlace("work", () => project.setProjectCwd(WORK));
+      expect(start).not.toHaveBeenCalled();
+      expect(light()).toBe(true);
+    } finally {
+      pad.remove();
+    }
+  });
+
   it("tells main once a change", () => {
     const setAppearance = vi.fn();
     Object.defineProperty(window, "api", { value: { win: { setAppearance } }, configurable: true });

@@ -8,6 +8,11 @@ import { applyPlaceScheme, currentPlaceKind, placeState, QUICK_MS, settleColours
  * lib/placeScheme.ts holds the theme's class and the state both share, and calls this once it has loaded.
  */
 
+/** Above this many elements a change of place is made at once: on the pair, going to a code place of 5,000 and
+ *  15,000 elements settled 90 and 130 ms later with the dissolve than the old flip did (plan-WKqleZ88hQFM's Risks). */
+export const DISSOLVE_MAX_ELEMENTS = 5_000;
+const heavy = (): boolean => document.getElementsByTagName("*").length > DISSOLVE_MAX_ELEMENTS;
+
 type PlaceTransition = {
   skipTransition(): void;
   finished: Promise<void>;
@@ -43,7 +48,7 @@ export function changePlace(target: PlaceKind | null, run: () => void): void {
     const from = currentPlaceKind();
     void import("./placeSwitchStamp").then((m) => m.stampPlaceSwitch(from, target, now), () => {});
   }
-  const start = !differs || quick || document.hidden || reducedMotion() ? undefined : document.startViewTransition?.bind(document);
+  const start = !differs || quick || document.hidden || reducedMotion() || heavy() ? undefined : document.startViewTransition?.bind(document);
   if (!start) {
     // At once: where the kind changes, its theme flips at once too, with no dissolve of its own.
     const token = {};
