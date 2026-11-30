@@ -152,18 +152,40 @@ describe('the watch wire', () => {
 })
 
 describe('the watch queue', () => {
-  it('keeps a queued write and its place apart from a later read of the same file', () => {
+  it('keeps a queued write and its place apart from a later read or open of the same file, one push a gap', () => {
     const s = socket()
     hub.set(s, local, 'root', true)
     keeper.touch('a', { kind: 'document', source: open, effect: 'write' }, { block: 1 })
     keeper.touch('a', { kind: 'document', source: open, effect: 'write' }, { block: 4 })
     keeper.touch('a', { kind: 'document', source: open, effect: 'read' })
+    keeper.touch('a', { kind: 'document', source: open, effect: 'open' })
+    expect(s.heard).toHaveLength(1)
+    now += TOUCH_GAP_MS
+    vi.advanceTimersByTime(TOUCH_GAP_MS)
+    expect(s.heard).toHaveLength(2)
     now += TOUCH_GAP_MS
     vi.advanceTimersByTime(TOUCH_GAP_MS)
     expect(s.heard.map((p) => [p.effect, p.where?.block ?? null])).toEqual([
       ['write', 1],
-      ['read', null],
-      ['write', 4]
+      ['write', 4],
+      ['open', null]
     ])
+  })
+
+  it('holds a mixed burst of reads and writes to four a second for one item and agent, the last always sent', () => {
+    const s = socket()
+    hub.set(s, local, 'root', true)
+    for (let i = 0; i < 40; i++) {
+      keeper.touch('a', { kind: 'document', source: open, effect: i % 2 ? 'read' : 'write' }, { block: i })
+      now += 25
+      vi.advanceTimersByTime(25)
+    }
+    expect(s.heard.length).toBeLessThanOrEqual(5)
+    now += TOUCH_GAP_MS * 2
+    vi.advanceTimersByTime(TOUCH_GAP_MS * 2)
+    const sentAt = s.heard.map((p) => p.seq)
+    expect(new Set(sentAt).size).toBe(sentAt.length)
+    expect(s.heard.at(-1)?.effect).toBe('read')
+    expect(s.heard.some((p) => p.effect === 'write' && p.where?.block === 38)).toBe(true)
   })
 })

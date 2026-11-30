@@ -22,7 +22,7 @@ interface Watcher {
   send: Send
   by: Caller
   /** the newest touch not yet sent, by item (or ref) and agent */
-  waiting: Map<string, WorkingPush>
+  waiting: Map<string, { write?: WorkingPush; other?: WorkingPush }>
   /** when each key last went out */
   sentAt: Map<string, number>
   timer: ReturnType<typeof setTimeout> | null
@@ -99,9 +99,12 @@ export class WatchHub {
     for (const watcher of watchers.values()) {
       // Fenced by the touch's own source, never by the record, which may not keep this thing (a read after a write).
       if (!this.admits(watcher.by, t.source)) continue
-      // A write and a later read of one item wait apart: the read never takes the write's place, or its `where`.
-      const key = `${t.sessionId}\0${t.item ?? t.ref}\0${t.effect === 'read' ? 'read' : 'change'}`
-      watcher.waiting.set(key, {
+      // One clock a pair of item and agent; under it the latest write waits apart from any other touch, so a read, an
+      // open or a suggestion never takes a write's place, or its `where`.
+      const key = `${t.sessionId}\0${t.item ?? t.ref}`
+      const slots = watcher.waiting.get(key) ?? {}
+      watcher.waiting.set(key, slots)
+      slots[t.effect === 'write' ? 'write' : 'other'] = {
         push: 'work.touch',
         pane: t.pane,
         by: t.sessionId,
@@ -111,22 +114,26 @@ export class WatchHub {
         ...(t.where ? { where: t.where } : {}),
         seq: 0,
         at: t.at
-      })
+      }
       this.flush(t.pane, watcher)
     }
   }
 
-  /** Sends what may go now and sets one timer for the rest: the newest per key, never two of a key within the gap. */
+  /** Sends what may go now and sets one timer for the rest: one push a pair a gap, the older-arrived of its write and its other touch first, the last always sent. */
   private flush(pane: string, watcher: Watcher): void {
     const now = this.now()
     let next = Infinity
-    for (const [key, push] of watcher.waiting) {
+    for (const [key, slots] of watcher.waiting) {
       const last = watcher.sentAt.get(key)
       if (last !== undefined && now - last < TOUCH_GAP_MS) {
         next = Math.min(next, last + TOUCH_GAP_MS - now)
         continue
       }
-      watcher.waiting.delete(key)
+      const slot: 'write' | 'other' = slots.write && (!slots.other || slots.write.at <= slots.other.at) ? 'write' : 'other'
+      const push = slots[slot]!
+      delete slots[slot]
+      if (!slots.write && !slots.other) watcher.waiting.delete(key)
+      else next = Math.min(next, TOUCH_GAP_MS)
       watcher.sentAt.set(key, now)
       // Seeded from the clock, so a host that restarted never sends a seq below one a window already holds.
       const seq = (this.seqs.get(pane) ?? Date.now()) + 1

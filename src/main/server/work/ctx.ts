@@ -576,8 +576,9 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
       if (ctx.working.thing(sessionId, ref)?.seat !== open.id) ctx.working.seated(sessionId, ref, open.id, saved.at ?? open.createdAt)
       return answer(open)
     }
-    // One seat a source at a time, shared by whoever asks meanwhile: made under Work's own signal as this host's own
-    // window, then fenced and dated for each caller. A remote caller's reach was asked above.
+    // One seat a source at a time, shared by whoever asks meanwhile: made under Work's own signal with the first asker's
+    // reach (a path on this host was checked above for every asker; a far file's holder checks the first), then fenced
+    // and dated for each caller.
     const key = `${pane}\0${refOf(thing.kind, thing.source, thing.item)}`
     let run = seating.get(key)
     if (!run) {

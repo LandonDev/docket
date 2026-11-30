@@ -157,8 +157,14 @@ export function firstChangedBlock(before: string, after: string): number | null 
     const out: string[] = []
     let fence: string[] | null = null
     let para: string[] = []
+    /** the last block ended was a list item: a nested item after a blank line (a loose list) is still its child */
+    let lastList = false
+    const isItem = (line: string): boolean => /^\s*([-*+]\s|\d+[.)]\s)/.test(line)
     const end = () => {
-      if (para.length) out.push(para.join('\n'))
+      if (para.length) {
+        out.push(para.join('\n'))
+        lastList = isItem(para[0])
+      }
       para = []
     }
     for (const line of md.replace(/\r\n?/g, '\n').split('\n')) {
@@ -176,8 +182,9 @@ export function firstChangedBlock(before: string, after: string): number | null 
         // A quote's lines are one block: a quote line after a quote line joins it.
         if (!(para.length && /^\s*>/.test(para[0]))) end()
         para.push(line)
-      } else if (/^\s{2,}([-*+]\s|\d+[.)]\s)/.test(line) && para.length && /^\s*([-*+]\s|\d+[.)]\s)/.test(para[0])) {
-        // A nested list item is the item above it's child, not a block of the document's own.
+      } else if (/^\s{2,}([-*+]\s|\d+[.)]\s)/.test(line) && (para.length ? isItem(para[0]) : lastList && out.length > 0)) {
+        // A nested list item is the item above it's child, not a block of the document's own, after a blank line too.
+        if (!para.length) para = [out.pop()!]
         para.push(line)
       } else if (/^\s*(#{1,6}\s|[-*+]\s|\d+[.)]\s)/.test(line)) {
         end()
