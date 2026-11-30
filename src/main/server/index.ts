@@ -159,6 +159,7 @@ import { RemoteAuth } from './remote/auth'
 import { readLocalTempCodeOrigins, readTempCodeOrigins } from './remote/tempcodeOrigins'
 import { startRemoteListener, type RemoteListener } from './remote/listener'
 import { fenceDenied, fenceRequest, requestBases } from './remote/fence'
+import { OWNER_READ_METHODS, ownerReader, ownerSecret } from './remote/ownerReads'
 import { createMcpHandler } from './remote/mcp'
 import { isThreadNotice, Notifier } from './remote/notifier'
 import { MacPresenceWatcher, type PresenceSource } from '../presence'
@@ -697,6 +698,9 @@ export async function startServer(
   const computerHistoryRoot = historyRoot(join(options.dataDir ?? dirname(dbPath), 'computer'))
   setMediaDenied(() => [computerHistoryRoot])
   setSearchDenied(() => [computerHistoryRoot])
+  /** What his own desktop may not read past the roots (remote/ownerReads.ts): keys, sign-ins, the app's data. */
+  const ownerReadRules = { home: homedir(), dataDir: options.dataDir ?? dirname(dbPath) }
+  const isOwnerSecret = (real: string): boolean => ownerSecret(real, ownerReadRules)
   /** What a remote key may name by path (remote/fence.ts): the media
    *  roots plus the work root new workspaces go under — unless that is the
    *  bare home directory, which no key gets to browse. */
@@ -2961,7 +2965,9 @@ export async function startServer(
       if (principal.kind === 'local') return
       // A remote key names paths only inside the app-managed roots; the
       // refusal is one typed error that never carries the path.
-      fenceRequest(req, remoteRoots(), [ATTACH_DIR], [computerHistoryRoot], environmentId)
+      // His own desktop reads past them, but never a key, a sign-in or the app's data (remote/ownerReads.ts).
+      const owner = ownerReader(principal) ? { methods: OWNER_READ_METHODS, secret: isOwnerSecret } : undefined
+      fenceRequest(req, remoteRoots(), [ATTACH_DIR], [computerHistoryRoot], environmentId, owner)
       // the same deny for a file named through a project id or inside a cwd, and for a copy that would carry it out
       fenceDenied(req, requestBases(req, (id) => registry.getProject(id)?.cwd), [computerHistoryRoot])
       // and a write by path into a library others can open goes through Files, never the generic verbs
@@ -3284,7 +3290,7 @@ export async function startServer(
         }
         const extension = await handleM3a(req, m3a)
         if (extension.handled) { sendFrame({ id: req.id, ok: true, result: extension.result }); return }
-        const fsGit = await handleFsGit(req)
+        const fsGit = await handleFsGit(req, ownerReader(principal) ? isOwnerSecret : undefined)
         if (fsGit.handled) return sendFrame({ id: req.id, ok: true, result: fsGit.result })
         const checkpoint = await handleCheckpoint(req, checkpointTurns)
         if (checkpoint.handled) return sendFrame({ id: req.id, ok: true, result: checkpoint.result })

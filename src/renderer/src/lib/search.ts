@@ -43,6 +43,8 @@ export type OpenFileOptions = {
   note?: FileNote;
   /** The host of the thread that named the path (lib/pathHost.ts decides the file's host from it). */
   environmentId?: string;
+  /** The Mac that thread's bridge reaches, read with `environmentId` (lib/pathHost.ts). */
+  bridgeMac?: string;
 };
 
 export type OpenFileFn = (

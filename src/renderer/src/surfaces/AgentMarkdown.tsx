@@ -41,7 +41,8 @@ import { useColorScheme } from "../hooks/useColorScheme";
 import { useLockOverscroll } from "../hooks/useLockOverscroll";
 import { useReportReveal } from "./revealDrain";
 import { useSmoothText } from "./smoothText";
-import { useRevealLead, useTranscriptHost } from "./transcriptSession";
+import { useRevealLead, useTranscriptThread } from "./transcriptSession";
+import { openThreadFile } from "../lib/threadFile";
 import { lifeosLinkOf, type LifeosLink } from "./lifeosLink";
 import { lifeosChipChunk } from "./chunks";
 
@@ -91,17 +92,6 @@ export const SelectSessionContext = createContext<((sessionId: string) => void) 
   undefined,
 );
 
-function openAt(
-  onOpenFile: OpenFileFn,
-  href: { path: string; line?: number; column?: number },
-  threadHost?: string,
-) {
-  onOpenFile(
-    href.path,
-    href.line ? { line: href.line, column: href.column } : undefined,
-    threadHost ? { environmentId: threadHost } : undefined,
-  );
-}
 
 const LANGUAGE_FROM_EXT: Record<string, string> = {
   sh: "bash",
@@ -130,7 +120,7 @@ function MarkdownLink({
   ...props
 }: MarkdownLinkProps) {
   const { cwd, onOpenFile } = useContext(FileOpenContext);
-  const threadHost = useTranscriptHost();
+  const { sessionId, threadHost } = useTranscriptThread();
   const onSelectSession = useContext(SelectSessionContext);
   const threadId = threadIdFromHref(href);
   const lifeos = lifeosLinkOf(href);
@@ -152,7 +142,7 @@ function MarkdownLink({
         }
         if (file && onOpenFile) {
           event.preventDefault();
-          openAt(onOpenFile, file, threadHost);
+          openThreadFile(onOpenFile, file, threadHost, sessionId);
           return;
         }
         if (!href || !/^https?:\/\//i.test(href)) {
@@ -184,9 +174,9 @@ function MarkdownCode({
     const text = textContent(children);
     const fileName = inlineFileName(text);
     const { cwd, onOpenFile } = useContext(FileOpenContext);
-    const threadHost = useTranscriptHost();
+    const { sessionId, threadHost } = useTranscriptThread();
     const file = fileName ? parseFileHref(text, cwd) : undefined;
-    const open = file && onOpenFile ? () => openAt(onOpenFile, file, threadHost) : undefined;
+    const open = file && onOpenFile ? () => openThreadFile(onOpenFile, file, threadHost, sessionId) : undefined;
     const code = (
       <code
         {...props}
@@ -548,7 +538,7 @@ function parseCodeFence(
 
 function MarkdownCodePath({ path }: { path: string }) {
   const { cwd, onOpenFile } = useContext(FileOpenContext);
-  const threadHost = useTranscriptHost();
+  const { sessionId, threadHost } = useTranscriptThread();
   const file = parseFileHref(path, cwd);
   if (!file || !onOpenFile) {
     return <span className="markdown-code-path">{path}</span>;
@@ -561,7 +551,7 @@ function MarkdownCodePath({ path }: { path: string }) {
             variant="link"
             size="xs"
             className="markdown-code-path h-auto max-w-full justify-start px-0 font-normal text-muted-foreground hover:text-foreground"
-            onClick={() => openAt(onOpenFile, file, threadHost)}
+            onClick={() => openThreadFile(onOpenFile, file, threadHost, sessionId)}
           />
         }
       >

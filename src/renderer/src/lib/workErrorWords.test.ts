@@ -8,6 +8,8 @@ describe("an error as Work says it to him", () => {
   // The twenty raw lines the polish plan's annex found on screen, each with what he reads now.
   const TWENTY: [string, string, { host: string; write?: boolean }?][] = [
     ["forbidden: work.sheets.edit is outside app-managed roots", "The box does not let this window reach that file where it lies. Open it from Files on the computer that holds it."],
+    ["forbidden: fs.readText is outside app-managed roots", "The box lets this device open only the files of its projects."],
+    ["forbidden: fs.readText names a key or sign-in", "The box does not share keys or sign-ins."],
     ['bad request: [{"code":"invalid_type","expected":"string","path":["workspaceId"]}]', "The box could not read this request. Open this view again and retry; if it still fails, update the app on both computers."],
     ["Work is off on this host", "Work is off on the box. Turn it on in Settings, Work."],
     ["No answer in 4 s", "The box did not answer. Try again once it is connected."],

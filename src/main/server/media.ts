@@ -174,6 +174,11 @@ function servable(realPath: string): boolean {
   return insideRealRoots(realPath, allRoots()) && !insideRealRoots(realPath, deniedProvider())
 }
 
+/** `servable`, or for his own desktop (`owner` given: true for a key, a sign-in or the app's data) any file but those, never a denied one. */
+function admitted(realPath: string, owner?: (real: string) => boolean): boolean {
+  return servable(realPath) || (!!owner && !owner(realPath) && !insideRealRoots(realPath, deniedProvider()))
+}
+
 /**
  * The media host's fence as one question: whether it serves this file, by
  * its real path (a link that points out is out), under the roots the
@@ -200,6 +205,8 @@ export const workMediaRoot = (dataDir: string): string => join(dataDir, 'work-me
 interface Entry {
   path: string
   type: MediaType
+  /** Minted for his own desktop past the roots: the rule the bytes are fenced by again when served. */
+  owner?: (real: string) => boolean
 }
 
 const MAX_TOKENS = 1024
@@ -215,11 +222,12 @@ export function setMediaHost(environmentId: string): void {
 }
 
 /** The URL the renderer loads `path` from; one token per path per process. */
-export function mediaUrl(path: string, type: MediaType, mtimeMs: number): string {
+export function mediaUrl(path: string, type: MediaType, mtimeMs: number, owner?: (real: string) => boolean): string {
   let token = tokenByPath.get(path)
+  if (token && owner) tokens.get(token)!.owner = owner
   if (!token) {
     token = randomBytes(16).toString('hex')
-    tokens.set(token, { path, type })
+    tokens.set(token, { path, type, owner })
     tokenByPath.set(path, token)
     if (tokens.size > MAX_TOKENS) {
       const oldest = tokens.keys().next().value!
@@ -241,22 +249,25 @@ export function resetMediaTokens(): void {
 /**
  * `fs.media`: the viewer's first question about a file. Null for anything
  * that is not media or lies outside the open roots, so the caller falls
- * through to the text path and its stub.
+ * through to the text path and its stub. `owner` is given for his own
+ * desktop (remote/ownerReads.ts): a file outside the roots is served too
+ * unless its real path is a key, a sign-in or the app's data (`owner` true),
+ * and never from a denied directory.
  */
-export async function fsMedia(path: string): Promise<FsMedia | null> {
+export async function fsMedia(path: string, owner?: (real: string) => boolean): Promise<FsMedia | null> {
   const abs = resolve(path)
   const st = await stat(abs).catch(() => null)
   if (!st?.isFile()) return null
   const type = classifyMedia(abs, readHead(abs))
   if (!type) return null
   const real = realOrNull(abs)
-  if (!real || !servable(real)) return null
-  return describeMedia(abs, type, st.size, st.mtimeMs)
+  if (!real || !admitted(real, owner)) return null
+  return describeMedia(abs, type, st.size, st.mtimeMs, servable(real) ? undefined : owner)
 }
 
 /** The wire shape for a file already known to be media and inside the fence. */
-export function describeMedia(path: string, type: MediaType, size: number, mtimeMs: number): FsMedia {
-  return { kind: type.kind, mime: type.mime, url: mediaUrl(path, type, mtimeMs), size, mtimeMs }
+export function describeMedia(path: string, type: MediaType, size: number, mtimeMs: number, owner?: (real: string) => boolean): FsMedia {
+  return { kind: type.kind, mime: type.mime, url: mediaUrl(path, type, mtimeMs, owner), size, mtimeMs }
 }
 
 // ── serving ──────────────────────────────────────────────────────────────
@@ -291,7 +302,7 @@ function tokenFile(token: string): { entry: Entry; real: string; size: number; m
   const entry = tokens.get(token)
   if (!entry) return null
   const real = realOrNull(entry.path)
-  if (!real || !servable(real)) return null
+  if (!real || !admitted(real, entry.owner)) return null
   let st
   try {
     st = statSync(real)
@@ -337,7 +348,7 @@ export function serveMedia(request: Request): Response {
   if (!entry) return new Response('not found', { status: 404 })
   const real = realOrNull(entry.path)
   if (!real) return new Response('not found', { status: 404 })
-  if (!servable(real)) return new Response('forbidden', { status: 403 })
+  if (!admitted(real, entry.owner)) return new Response('forbidden', { status: 403 })
   let st
   try {
     st = statSync(real)

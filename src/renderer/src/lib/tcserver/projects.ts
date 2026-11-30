@@ -182,10 +182,11 @@ export function ownersOfPath(path: string): string[] {
 }
 
 /** The host a path a THREAD named opens on (lib/pathHost.ts): a catalog
- *  root wins, else the thread's host, else this machine. The policy for
- *  every call site that knows which thread named the path. */
-export function hostOfPath(path: string, threadHost: string | undefined): string {
-  return hostForPath({ owners: ownersOfPath(path), threadHost, primary: registry.primaryEnvironmentId });
+ *  root wins, else the thread's host (or, for a Mac home's file, the Mac its
+ *  bridge reaches), else this machine. The policy for every call site that
+ *  knows which thread named the path. */
+export function hostOfPath(path: string, threadHost: string | undefined, bridgeMac?: string): string {
+  return hostForPath({ owners: ownersOfPath(path), threadHost, primary: registry.primaryEnvironmentId, bridgeMac, path });
 }
 
 /** Trailing-slash form of a directory, for prefix tests. */

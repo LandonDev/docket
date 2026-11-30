@@ -108,6 +108,29 @@
   (`fenceDenied`, which covers `file.read` too and reads each string of a
   request normalized, as the handlers will, whatever its length or
   lines); `fsMedia` and project search leave it out for every caller.
+- His own desktop reads past the roots (remote/ownerReads.ts). The files a
+  thread names mostly sit outside them: screenshots, logs and proof output
+  under `/tmp`, a background task's output, a memory file or plan in the
+  harness's config dir. A client key with `admin` can already start a
+  full-access thread whose shell reads any file (`accessCeiling`), so the
+  roots stopped nothing for it and only broke viewing. For that key
+  (`ownerReader`: never a `device`, `pending` or `mcp` key) the read methods
+  (`OWNER_READ_METHODS`: `fs.readText`, `fs.readPreview`, `fs.readBase64`,
+  `fs.statFiles`, `fs.inspectPaths`, `fs.digest`, and `fs.media`'s URL)
+  admit any path but keys, sign-ins and the app's data, judged by real path
+  (`ownerSecret`: the Mac bridge's credential folders under home, a key by
+  its name anywhere, `.env*`, and the data folder outside its harness config
+  dirs and attachments); such a read is refused as `forbidden: <method>
+  names a key or sign-in`. The computer history stays denied. Writes,
+  moves, deletes, `fs.listPath`, git, search and every Work verb keep the
+  roots for every key. The viewer says a refusal in one line
+  (lib/pathHost.ts `fenceWords`, also Work's words): "The box does not share
+  keys or sign-ins." or "The box lets this device open only the files of its
+  projects."
+- A Mac home's file (`/Users/<name>/…`) that a box thread with the Mac
+  bridge names, outside every root, opens on that Mac (lib/pathHost.ts
+  `hostForPath`, lib/threadFile.ts): the box has no such folder, and the
+  bridge's Mac is the one Mac the thread could have read it on.
 - Pairing: an admin makes a code (`XXXXX-XXXXX`, 10 minutes, single use) in
   the pane or over `POST /api/pairings`; the link is `<origin>/pair#<code>`.
   `<origin>` is the host's public origin, else the one it learned, else

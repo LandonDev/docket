@@ -22,6 +22,12 @@ export function useTranscriptHost(): string | undefined {
   return sessionId ? sessionStore.environmentOf(sessionId) : undefined;
 }
 
+/** The transcript's thread and the host it runs on, for a path it names (lib/threadFile.ts). */
+export function useTranscriptThread(): { sessionId?: string; threadHost?: string } {
+  const sessionId = useTranscriptSession();
+  return { sessionId, threadHost: sessionId ? sessionStore.environmentOf(sessionId) : undefined };
+}
+
 /** The streaming reveal's seed lead for the transcript's thread: a thread
  *  on another host starts with the lead that covers the link's jitter. */
 export function useRevealLead(): number {

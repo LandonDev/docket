@@ -7,6 +7,7 @@ import { ClientRequestSchema, type ClientRequest } from '@shared/contract'
 import { ATTACHMENT_PARAMS, FENCED_PARAMS, FenceError, attachmentPaths, elsewherePath, expandPath, fenceDenied, fenceRequest, fencedPaths, guestPath, insideRoots, plainWindowsPath, requestBases, workSourcePaths, SOURCE_DEPTH_MAX
 } from './fence'
 import { isWorkMethod } from '@shared/work/wire'
+import { OWNER_READ_METHODS } from './ownerReads'
 import { requiredCapability } from '@shared/capabilities'
 
 /** R2 H1/H2: the real-path fence every remote request passes before a handler runs. */
@@ -85,6 +86,12 @@ describe('FENCED_PARAMS', () => {
       if (!(method in FENCED_PARAMS) && !(method in ATTACHMENT_PARAMS)) missing.push(method)
     }
     expect(missing).toEqual([])
+  })
+  it("his own desktop's wider reads are read methods that name a path, every one fenced here or on its own", () => {
+    for (const method of OWNER_READ_METHODS) {
+      expect(requiredCapability({ method } as ClientRequest), method).toBe('read')
+      expect(method in FENCED_PARAMS || OWN_FENCE.has(method), method).toBe(true)
+    }
   })
   it('no Work method has a path param of its own: a file is named inside a CanvasSource, which the fence reads', () => {
     // `from` and `options` are not paths in Work (`work.outbox.grant {from: HeldRef}`), so they are not in this list.

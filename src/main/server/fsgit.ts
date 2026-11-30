@@ -7,8 +7,9 @@ import * as gh from './github'
 type Handled = { handled: true; result: unknown } | { handled: false }
 const result = (value: unknown): Handled => ({ handled: true, result: value ?? null })
 
-/** Additive donor methods; existing project-scoped file/Git methods stay independent. */
-export async function handleFsGit(req: ClientRequest): Promise<Handled> {
+/** Additive donor methods; existing project-scoped file/Git methods stay independent. `ownerSecret`: the caller is his
+ *  own desktop, whose `fs.media` serves any file but these (remote/ownerReads.ts). */
+export async function handleFsGit(req: ClientRequest, ownerSecret?: (real: string) => boolean): Promise<Handled> {
   switch (req.method) {
     case 'fs.listPath': return result(await fs.fsListPath(req.params.path))
     case 'fs.projectFiles': return result(await fs.fsProjectFiles(req.params.cwd))
@@ -23,7 +24,7 @@ export async function handleFsGit(req: ClientRequest): Promise<Handled> {
     case 'fs.inspectPaths': return result(await fs.fsInspectPaths(req.params.paths))
     case 'fs.readBase64': return result(await fs.fsReadBase64(req.params.path))
     case 'fs.readText': return result(await fs.fsReadText(req.params.path))
-    case 'fs.media': return result(await fsMedia(req.params.path))
+    case 'fs.media': return result(await fsMedia(req.params.path, ownerSecret))
     case 'fs.writeText': return result(await fs.fsWriteText(req.params.path, req.params.content))
     case 'git.diffStats': return result(await git.gitDiffStats(req.params.cwd))
     case 'git.diffIndex': return result(await git.gitDiffIndexCached(req.params.cwd))

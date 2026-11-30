@@ -17,14 +17,20 @@ import { ENVIRONMENT_ID } from './environment'
  * never the bare home-directory fallback. A symlink inside a root that
  * points out is refused, the media fence's rule rather than the
  * either-spelling one of fspaths.withinRoots.
+ *
+ * One widening: his own desktop (an `admin` client key, remote/ownerReads.ts)
+ * may READ any path but keys, sign-ins and the app's own data
+ * (`OWNER_READ_METHODS`), since that key can already start a thread whose
+ * shell reads any file. Its writes, listings, git and search keep the roots.
  */
 
-/** The one error a remote caller sees: typed, constant, and never carrying the path. */
+/** The one error a remote caller sees: typed, constant, and never carrying the path. `secret`: an owner's read of a key or sign-in. */
 export class FenceError extends Error {
-  readonly code = 'outside-roots' as const
-  constructor(method: string) {
-    super(`forbidden: ${method} is outside app-managed roots`)
+  readonly code: 'outside-roots' | 'secret'
+  constructor(method: string, code: 'outside-roots' | 'secret' = 'outside-roots') {
+    super(code === 'secret' ? `forbidden: ${method} names a key or sign-in` : `forbidden: ${method} is outside app-managed roots`)
     this.name = 'FenceError'
+    this.code = code
   }
 }
 
@@ -411,11 +417,28 @@ export function elsewherePath(method: string, source: WorkSourcePath, self: stri
  * contains the data directory, by a symlink too, does not open them.
  * `self` is this host's own id: a Work source naming another host is that
  * host's to fence, in the verbs `elsewherePath` allows.
+ * `secret` is given for his own desktop alone (remote/ownerReads.ts): in a
+ * method of `ownerReads`, a path outside the roots passes unless its real
+ * spelling is a key, a sign-in or the app's data (`secret` true), which is
+ * refused with the `secret` error; the denied directories hold all the same.
  */
-export function fenceRequest(req: ClientRequest, roots: readonly string[], attachmentRoots: readonly string[] = [], denied: readonly string[] = [], self?: string): void {
+export function fenceRequest(
+  req: ClientRequest,
+  roots: readonly string[],
+  attachmentRoots: readonly string[] = [],
+  denied: readonly string[] = [],
+  self?: string,
+  owner?: { methods: ReadonlySet<string>; secret: (real: string) => boolean }
+): void {
   const admits = (p: unknown, within: readonly string[]): boolean => typeof p === 'string' && admitsPath(p, within, denied)
+  const wide = owner?.methods.has(req.method) ? owner : null
   const paths = fencedPaths(req)
-  if (paths) for (const p of paths) if (!admits(p, roots)) throw new FenceError(req.method)
+  if (paths)
+    for (const p of paths) {
+      if (admits(p, roots)) continue
+      if (!wide || typeof p !== 'string' || (process.platform === 'win32' && !plainWindowsPath(p)) || insideRoots(p, denied)) throw new FenceError(req.method)
+      if (wide.secret(realSpelling(expandPath(p)))) throw new FenceError(req.method, 'secret')
+    }
   // Work: the files named inside a CanvasSource, by the same roots and the same denied directories, unless the
   // source puts it in this host's Windows VM or on another host, in a verb that never opens it here.
   for (const s of workSources(req) ?? []) if (!guestPath(req.method, s.path) && !elsewherePath(req.method, s, self) && !admits(s.path, roots)) throw new FenceError(req.method)

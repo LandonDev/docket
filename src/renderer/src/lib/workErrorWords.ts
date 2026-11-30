@@ -1,3 +1,4 @@
+import { fenceWords } from "./pathHost";
 import { refusalWords } from "./settingsHome";
 
 /**
@@ -49,7 +50,9 @@ const DAMAGED = /^(invalid zip data|invalid zip file|end of central directory re
 export const damagedFile = (error: unknown): boolean => DAMAGED.test(refusalWords(error).trim());
 
 const RULES: Rule[] = [
-  // The fence and the capability door (remote/fence.ts, shared/capabilities.ts).
+  // The fence and the capability door (remote/fence.ts, shared/capabilities.ts). A read by path is said as the Code
+  // viewer says it (lib/pathHost.ts `fenceWords`); a Work verb keeps the roots for every key.
+  [/^forbidden: (\S+ names a key or sign-in|fs\.\S+ is outside app-managed roots)/i, (c, m) => fenceWords(m.input, c.Host)!],
   [/^forbidden: \S+ is outside app-managed roots/i, (c) => `${c.Host} does not let this window reach that file where it lies. Open it from Files on the computer that holds it.`],
   [/^forbidden: \S+ is local-only/i, (c) => `This is done in a window on ${c.host} itself.`],
   [/^forbidden: \S+ (needs \w+|is not for a given computer|waits for Allow)/i, (c) => `This computer's key may not do that on ${c.host}. Do it from a computer that manages ${c.host}.`],

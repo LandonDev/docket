@@ -8,6 +8,8 @@
  *          workspace; a symlink pointing out is refused; the desktop's own
  *          loopback socket is not fenced; the work root admits a new
  *          workspace, the bare home directory does not.
+ *          An admin key (his own desktop) reads past the roots, but never a
+ *          key or the app's database, and writes only inside them.
  *   M1     three concurrent redeems of one pairing code mint one key.
  *   M3     a webhook key aimed at 127.0.0.1, 169.254.169.254 or 10/8 is
  *          refused when the key is made.
@@ -227,6 +229,27 @@ function existsSyncSafe(p: string): boolean {
     return (err as NodeJS.ErrnoException).code !== 'ENOENT'
   }
 }
+
+// ── His own desktop: an admin key reads what a thread names outside the roots (remote/ownerReads.ts) ──
+// The bytes of a one-pixel PNG, under /tmp the way a thread's screenshot is.
+const PIXEL = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8ffff3f0005fe02fea7d6a4c40000000049454e44ae426082', 'hex')
+writeFileSync(out('shot.png'), PIXEL)
+writeFileSync(out('run.log'), 'proof output\n')
+writeFileSync(out('server.pem'), 'key\n')
+symlinkSync(out('server.pem'), out('innocent.txt'))
+const desk = await socketFor(admin)
+check("his desktop reads a log under /tmp, outside the roots", (await desk.request('fs.readText', { path: out('run.log') })).result === 'proof output\n')
+check("his desktop reads a screenshot's bytes", (await desk.request('fs.readBase64', { path: out('shot.png') })).result === PIXEL.toString('base64'))
+const media = await desk.request('fs.media', { path: out('shot.png') })
+check("his desktop gets the screenshot's media URL", media.ok && media.result?.kind === 'image' && /^tempcode-asset:\/\/file\//.test(media.result?.url ?? ''), JSON.stringify(media.result))
+check("a read key gets no media URL for it", (await reader.request('fs.media', { path: out('shot.png') })).result === null)
+check("a read key is still refused the log", (await reader.request('fs.readText', { path: out('run.log') })).error === refused('fs.readText'))
+const secret = (method: string): string => `forbidden: ${method} names a key or sign-in`
+check("his desktop is refused a key file, by name", (await desk.request('fs.readText', { path: out('server.pem') })).error === secret('fs.readText'))
+check("and a link under /tmp that points at it", (await desk.request('fs.readText', { path: out('innocent.txt') })).error === secret('fs.readText'))
+check("and the app's own database", (await desk.request('fs.readBase64', { path: join(root, 'app.db') })).error === secret('fs.readBase64'))
+check("his desktop still writes, lists and runs git only inside the roots", (await desk.request('fs.writeText', { path: out('w.txt'), content: 'x' })).error === refused('fs.writeText') && (await desk.request('fs.listPath', { path: outside })).error === refused('fs.listPath') && (await desk.request('git.log', { cwd: outside })).error === refused('git.log'))
+desk.ws.close()
 
 // ── M1: one code, three concurrent redeems, one key ────────────────────────
 const pairing = await api('POST', '/api/pairings', { headers: bearer(admin), body: { name: 'phone', audience: 'client', caps: ['operate'] } })

@@ -429,7 +429,7 @@ function retypedDraft(session: Session, retype: DraftRetype): Session {
 
 /** The host a file tab reads from: decided once at open when a thread named the path (lib/pathHost.ts). */
 function fileHost(path: string, options?: OpenFileOptions): string | undefined {
-  return options?.environmentId ? hostOfPath(path, options.environmentId) : undefined;
+  return options?.environmentId ? hostOfPath(path, options.environmentId, options.bridgeMac) : undefined;
 }
 
 function environmentForContext(ctx: ResolvedContext): string {

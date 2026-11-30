@@ -136,6 +136,26 @@ describe('the file host', () => {
     expect(await fsMedia(join(root, 'img', 'missing.png'))).toBeNull()
   })
 
+  it("serves his own desktop a picture outside every root, but never a key's and never from a denied folder", async () => {
+    // remote/ownerReads.ts `ownerSecret`: true for a key, a sign-in or the app's data
+    const secret = (real: string): boolean => real.endsWith('.pem.png')
+    await writeFile(join(outside, 'key.pem.png'), Buffer.concat([PNG, Buffer.alloc(16)]))
+    const media = await fsMedia(join(outside, 'secret.png'), secret)
+    expect(media).toMatchObject({ kind: 'image', mime: 'image/png' })
+    const token = /file\/([a-f0-9]{32})\//.exec(media!.url)![1]!
+    // the bytes are fenced by the same rule when served
+    expect((await readMediaRange(token, 0, 4))!.size).toBe(PNG.length + 16)
+    expect(serveMedia(new Request(media!.url.replace(/\?.*$/, ''))).status).toBe(200)
+    expect(await fsMedia(join(outside, 'key.pem.png'), secret)).toBeNull()
+    setMediaDenied(() => [outside])
+    expect(await fsMedia(join(outside, 'secret.png'), secret)).toBeNull()
+    expect(serveMedia(new Request(media!.url.replace(/\?.*$/, ''))).status).toBe(403)
+    setMediaDenied(() => [])
+    // without the owner's rule it stays outside
+    resetMediaTokens()
+    expect(await fsMedia(join(outside, 'secret.png'))).toBeNull()
+  })
+
   it("serves a thread's userData attachments (its computer screenshots) and still nothing outside every root", async () => {
     const attachments = join(outside, 'attachments')
     await mkdir(join(attachments, 'thread-1', 'computer'), { recursive: true })
