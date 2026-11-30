@@ -87,12 +87,14 @@ const reporter: WorkModule = {
   ]
 }
 
-/** Files' door as a far file meets it: a copy here, under the host's own data. */
+/** Files' door as a far file meets it: a copy here, under the host's own data. `copies` counts its reads of the far file. */
+let copies = 0
 const files: WorkModule = {
   id: 'files',
   ensure: () => {},
   handle: async (req, ctx) => {
     if ((req.method as string) !== 'work.files.toThread') return NOT_HANDLED
+    copies++
     const p = (req as unknown as { params: { sessionId: string; name?: string } }).params
     return handled({ item: ctx.canvas.open(p.sessionId, 'sheet', { at: 'file', host: 'env_test', path: '/data/copies/Pay.xlsx' }, p.name ?? 'Pay.xlsx') })
   }
@@ -267,11 +269,18 @@ describe('work.watch.seat through the router', () => {
   it("says a far file's tab is a copy, whose and since when, and finds that copy again after", async () => {
     await call('kid', 'mail_fake_far')
     const { ref } = refOfKid()
-    const first = (await work.handle(req('work.watch.seat', { sessionId: 'kid', ref }), LOCAL_PRINCIPAL)) as { result: { item: { id: string; createdAt: number }; copy?: { host: string; at: number } } }
-    expect(first.result.copy).toEqual({ host: 'env_mac', at: first.result.item.createdAt })
+    copies = 0
+    const seat = async (fresh?: boolean) => (await work.handle(req('work.watch.seat', { sessionId: 'kid', ref, ...(fresh ? { fresh } : {}) }), LOCAL_PRINCIPAL)) as { result: { item: { id: string }; copy?: { host: string; at: number } } }
+    const first = await seat()
+    expect(first.result.copy?.host).toBe('env_mac')
     expect(refOfKid().item).toBe(first.result.item.id)
-    const again = (await work.handle(req('work.watch.seat', { sessionId: 'kid', ref }), LOCAL_PRINCIPAL)) as { result: { item: { id: string } } }
-    expect(again.result.item.id).toBe(first.result.item.id)
+    const again = await seat()
+    expect([again.result.item.id, again.result.copy?.at, copies]).toEqual([first.result.item.id, first.result.copy?.at, 1])
+    // His Retry reads the file again from its computer, into the same tab, and the copy's time moves.
+    await new Promise((r) => setTimeout(r, 5))
+    const retried = await seat(true)
+    expect([retried.result.item.id, copies]).toEqual([first.result.item.id, 2])
+    expect(retried.result.copy!.at).toBeGreaterThan(first.result.copy!.at)
   })
 
   it('refuses a ref the subagent keeps no record of', async () => {

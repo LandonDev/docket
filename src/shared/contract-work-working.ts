@@ -22,7 +22,8 @@ export const WorkingRequestSchemas = [
    * asks at once make one. It changes no file, makes no held act and writes no recent. At the pane's tab cap it is
    * refused with a sentence.
    */
-  request('work.watch.seat', z.object({ sessionId: z.string().min(1).max(200), ref: z.string().min(1).max(80) }))
+  // `fresh`: Retry on a copy of another computer's file reads it again from there, replacing the copy whole.
+  request('work.watch.seat', z.object({ sessionId: z.string().min(1).max(200), ref: z.string().min(1).max(80), fresh: z.boolean().optional() }))
 ] as const
 
 /** A thing's name, for a tab drawn from the record: the subagent's id, its ref, its kind and a title the caller may read. */

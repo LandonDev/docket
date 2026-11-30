@@ -550,7 +550,7 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
    * opened through the files pillar's checked door (a file: its kind, a copy of another computer's, no recent) or, for a
    * source that names no path (a LifeOS row, a Google file, a draft), the canvas's own open, which reuses a closed item.
    */
-  const seatThing = (sessionId: string, ref: string, by: Caller, signal?: AbortSignal): Promise<WatchSeatAnswer> => {
+  const seatThing = (sessionId: string, ref: string, by: Caller, fresh: boolean, signal?: AbortSignal): Promise<WatchSeatAnswer> => {
     const thing = ctx.working.thing(sessionId, ref)
     if (!thing) throw new Error('This subagent keeps no such thing.')
     const path = canvasSourcePath(thing.source)
@@ -558,8 +558,9 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
     const pane = ctx.canvas.paneOf(sessionId)
     // A file of another computer opens as a copy here: the answer says whose and since when, for its line in the view.
     const far = thing.source.at === 'file' && thing.source.host !== ctx.host ? thing.source.host : null
-    const answer = (item: CanvasItem): WatchSeatAnswer => ({ item: fencedItem(item, (p) => ctx.reaches(by, p)), ...(far ? { copy: { host: far, at: item.createdAt } } : {}) })
-    const have = ctx.working.working(sessionId)?.things.find((t) => t.ref === ref)?.item
+    const answer = (item: CanvasItem): WatchSeatAnswer => ({ item: fencedItem(item, (p) => ctx.reaches(by, p)), ...(far ? { copy: { host: far, at: ctx.working.thing(sessionId, ref)?.seatAt ?? item.createdAt } } : {}) })
+    // `fresh`: his Retry on a copy, which reads the file again from its computer; anything else answers the tab it has.
+    const have = fresh && far ? undefined : ctx.working.working(sessionId)?.things.find((t) => t.ref === ref)?.item
     const seated = have ? ctx.canvas.get(have) : null
     if (seated) return Promise.resolve(answer(seated))
     const key = `${pane}\0${ref}`
@@ -573,7 +574,7 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
         if (!asked.handled) throw new Error('Files is not running on this host.')
         const { item } = asked.result as { item: CanvasItem }
         // The copy's own source is its path here: the record keeps which item it is, so the row finds it.
-        if (far) ctx.working.seated(sessionId, ref, item.id)
+        if (far) ctx.working.seated(sessionId, ref, item.id, Date.now())
         return answer(ctx.canvas.get(item.id) ?? item)
       }
       return answer(ctx.canvas.open(pane, thing.kind, thing.source, thingTitle(thing)))
@@ -712,7 +713,7 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
           if (!settings.enabled()) throw new Error('Work is off on this host')
           const session = deps.registry.get(req.params.sessionId)
           if (!session || session.scope !== 'work') throw new Error(`not a Work thread: ${req.params.sessionId}`)
-          return handled(await seatThing(session.id, req.params.ref, callerOf(principal), socket?.signal))
+          return handled(await seatThing(session.id, req.params.ref, callerOf(principal), req.params.fresh === true, socket?.signal))
         }
         case 'app.workTools':
           return handled({ tools: tools.listing(bridgeSession(req.params)) })

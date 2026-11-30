@@ -90,6 +90,8 @@ export interface KeptThing {
   title?: string
   /** the item a file of another host was seated as here, a copy whose own source is the copy's path (`work.watch.seat`) */
   seat?: string
+  /** when that copy was last made (epoch ms) */
+  seatAt?: number
 }
 
 /** One touch as the watch wire hears it (milestone 2's `work.touch`): the subagent, its pane, the thing, where and when. */
@@ -111,7 +113,8 @@ const KeptSchema = z.object({
   source: CanvasSourceSchema,
   item: z.string().min(1).max(200).optional(),
   title: z.string().max(300).optional(),
-  seat: z.string().min(1).max(200).optional()
+  seat: z.string().min(1).max(200).optional(),
+  seatAt: z.number().int().nonnegative().optional()
 })
 
 /** A source as the canvas store compares it (store.ts `open`): its parsed JSON, in the schema's key order. */
@@ -330,10 +333,10 @@ export class WorkingKeeper {
   }
 
   /** A thing was seated as an item whose source is not its own (a copy of another host's file): kept, so the row finds it. */
-  seated(sessionId: string, ref: string, itemId: string): void {
+  seated(sessionId: string, ref: string, itemId: string, at: number): void {
     const list = this.things(sessionId)
-    if (!list.some((t) => t.ref === ref && t.seat !== itemId)) return
-    const next = list.map((t) => (t.ref === ref ? { ...t, seat: itemId } : t))
+    if (!list.some((t) => t.ref === ref)) return
+    const next = list.map((t) => (t.ref === ref ? { ...t, seat: itemId, seatAt: at } : t))
     this.kept.set(sessionId, next)
     this.deps.store(sessionId, JSON.stringify(next))
     this.republish([sessionId])
