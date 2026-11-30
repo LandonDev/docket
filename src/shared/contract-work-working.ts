@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { CanvasKind } from './work/canvas'
+import type { CanvasItem, CanvasKind } from './work/canvas'
 import { request, type CapsOf } from './work/wire'
 import type { WorkingEffect } from './work/working'
 
@@ -16,7 +16,7 @@ export const WorkingRequestSchemas = [
    */
   request('work.watch', z.object({ sessionId: z.string().min(1).max(200), on: z.boolean() })),
   /**
-   * → { item: CanvasItem }: a tab, in the thread's pane, for a thing a subagent's record names that has none (a sheet
+   * → WatchSeatAnswer: a tab, in the thread's pane, for a thing a subagent's record names that has none (a sheet
    * written by path, a document the LifeOS add-on made), so its view can show it. The caller's reach to the source is
    * checked before anything is copied or opened; a source already seated, open or closed, answers its own item, and two
    * asks at once make one. It changes no file, makes no held act and writes no recent. At the pane's tab cap it is
@@ -36,6 +36,12 @@ export interface WatchAnswer {
   /** the pane the socket watches: the thread's root */
   pane: string
   names: WatchName[]
+}
+
+/** `work.watch.seat`'s answer. `copy`: the item is a copy of a file on another computer, made `at` (epoch ms); its holder may be away. */
+export interface WatchSeatAnswer {
+  item: CanvasItem
+  copy?: { host: string; at: number }
 }
 
 /** Where in a thing a touch landed: a place, never content. A document's first changed top-level block, a deck's slide id, a PDF's page (1-based). */

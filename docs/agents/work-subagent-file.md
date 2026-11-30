@@ -93,7 +93,10 @@ The view draws its tab from the record, and when it shows it the window asks `wo
 copy or open; a thing whose item is in the pane answers it; else a file opens through the files pillar's own door
 (`work.files.toThread` with `recent: false`: its kind, a dated copy of another computer's file, no recent) and any
 other source through the canvas's open, which reuses a closed item of the same kind and source. Two asks at once make
-one item. At the pane's 32-tab cap it is refused with the store's sentence, and the view offers Retry. It changes no
+one item. A file of another computer opens as a copy here: the answer carries `copy: { host, at }` (whose file, and
+when the copy was made), and the keeper keeps which item the copy is (`seat` on the thing, `WorkingKeeper.seated`),
+since the copy's own source is its path here and no lookup by source would find it. At the pane's 32-tab cap it is
+refused with the store's sentence, and the view offers Retry. It changes no
 file and makes no held act.
 
 `files_make`, `files_copy` and `files_move` say `write` of each file they made, copied, moved or renamed that a thread's

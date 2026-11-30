@@ -7,7 +7,7 @@ import { LOCAL_PRINCIPAL } from '@shared/capabilities'
 import type { ClientRequest } from '@shared/contract'
 import type { SessionMeta } from '@shared/events'
 import type { CanvasSource } from '@shared/work/canvas'
-import type { WorkScope } from '@shared/work'
+import { handled, NOT_HANDLED, type WorkScope } from '@shared/work'
 import { openDb, Store } from '../db'
 import { CANVAS_OPEN_MAX, canvasStoreOf, ensureCanvasTables } from './canvas/store'
 import type { SessionRegistry } from '../sessions'
@@ -63,6 +63,16 @@ const reporter: WorkModule = {
       }
     },
     {
+      name: 'mail_fake_far',
+      description: "Writes a file on another computer",
+      input: z.object({}),
+      readOnly: false,
+      run: async (_args, ctx: ToolCtx) => {
+        ctx.touch?.({ kind: 'sheet', source: { at: 'file', host: 'env_mac', path: '/Users/me/Pay.xlsx' }, effect: 'write' })
+        return { content: [{ type: 'text', text: 'written there' }] }
+      }
+    },
+    {
       name: 'mail_fake_slow',
       description: 'Waits for the test, then writes the document',
       input: z.object({ first: z.boolean().optional() }),
@@ -75,6 +85,17 @@ const reporter: WorkModule = {
       }
     }
   ]
+}
+
+/** Files' door as a far file meets it: a copy here, under the host's own data. */
+const files: WorkModule = {
+  id: 'files',
+  ensure: () => {},
+  handle: async (req, ctx) => {
+    if ((req.method as string) !== 'work.files.toThread') return NOT_HANDLED
+    const p = (req as unknown as { params: { sessionId: string; name?: string } }).params
+    return handled({ item: ctx.canvas.open(p.sessionId, 'sheet', { at: 'file', host: 'env_test', path: '/data/copies/Pay.xlsx' }, p.name ?? 'Pay.xlsx') })
+  }
 }
 
 let dir: string
@@ -119,7 +140,7 @@ beforeEach(async () => {
     db.prepare(`INSERT INTO sessions (id, parent_id, provider, model, reasoning, agent_type, title, cwd, status, created_at, updated_at) VALUES (?, ?, 'claude', 'm', 'medium', 'implementer', 't', '/', 'idle', 1, 1)`).run(id, parentId)
   }
   vi.spyOn(console, 'error').mockImplementation(() => {})
-  work = startWork({ db, store, registry, environmentId: 'env_test', dataDir: dir, log: () => {} }, [reporter])
+  work = startWork({ db, store, registry, environmentId: 'env_test', dataDir: dir, log: () => {} }, [reporter, files])
   await work.handle(req('work.set', { enabled: true }), LOCAL_PRINCIPAL)
 })
 afterEach(() => {
@@ -241,6 +262,16 @@ describe('work.watch.seat through the router', () => {
     await expect(work.handle(req('work.watch.seat', { sessionId: 'kid', ref }), LOCAL_PRINCIPAL)).rejects.toThrow(/already has 32 items open/)
     panes.close(made[0]!.id)
     await expect(work.handle(req('work.watch.seat', { sessionId: 'kid', ref }), LOCAL_PRINCIPAL)).resolves.toMatchObject({ result: { item: { kind: 'sheet' } } })
+  })
+
+  it("says a far file's tab is a copy, whose and since when, and finds that copy again after", async () => {
+    await call('kid', 'mail_fake_far')
+    const { ref } = refOfKid()
+    const first = (await work.handle(req('work.watch.seat', { sessionId: 'kid', ref }), LOCAL_PRINCIPAL)) as { result: { item: { id: string; createdAt: number }; copy?: { host: string; at: number } } }
+    expect(first.result.copy).toEqual({ host: 'env_mac', at: first.result.item.createdAt })
+    expect(refOfKid().item).toBe(first.result.item.id)
+    const again = (await work.handle(req('work.watch.seat', { sessionId: 'kid', ref }), LOCAL_PRINCIPAL)) as { result: { item: { id: string } } }
+    expect(again.result.item.id).toBe(first.result.item.id)
   })
 
   it('refuses a ref the subagent keeps no record of', async () => {

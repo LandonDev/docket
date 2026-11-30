@@ -88,6 +88,8 @@ export interface KeptThing {
   /** a thread's own item: its id, which is its identity */
   item?: string
   title?: string
+  /** the item a file of another host was seated as here, a copy whose own source is the copy's path (`work.watch.seat`) */
+  seat?: string
 }
 
 /** One touch as the watch wire hears it (milestone 2's `work.touch`): the subagent, its pane, the thing, where and when. */
@@ -108,7 +110,8 @@ const KeptSchema = z.object({
   effect: z.enum(WORKING_EFFECTS),
   source: CanvasSourceSchema,
   item: z.string().min(1).max(200).optional(),
-  title: z.string().max(300).optional()
+  title: z.string().max(300).optional(),
+  seat: z.string().min(1).max(200).optional()
 })
 
 /** A source as the canvas store compares it (store.ts `open`): its parsed JSON, in the schema's key order. */
@@ -213,7 +216,8 @@ export class WorkingKeeper {
   }
 
   /** The thing's item in its pane now, among `items` (the pane's open list). */
-  private itemOf(thing: Pick<KeptThing, 'kind' | 'source' | 'item'>, items: readonly CanvasItem[]): string | undefined {
+  private itemOf(thing: Pick<KeptThing, 'kind' | 'source' | 'item' | 'seat'>, items: readonly CanvasItem[]): string | undefined {
+    if (thing.seat && items.some((i) => i.id === thing.seat)) return thing.seat
     if (thing.source.at === 'thread') return items.some((i) => i.id === thing.item && i.kind === thing.kind) ? thing.item : undefined
     const key = sourceKey(thing.source)
     return items.find((i) => i.kind === thing.kind && i.source.at === thing.source.at && sourceKey(i.source) === key)?.id
@@ -323,6 +327,16 @@ export class WorkingKeeper {
         .filter((t) => !this.itemOf(t, items) && admits(t.source))
         .map((t) => ({ by, ref: t.ref, kind: t.kind, title: thingTitle(t) }))
     )
+  }
+
+  /** A thing was seated as an item whose source is not its own (a copy of another host's file): kept, so the row finds it. */
+  seated(sessionId: string, ref: string, itemId: string): void {
+    const list = this.things(sessionId)
+    if (!list.some((t) => t.ref === ref && t.seat !== itemId)) return
+    const next = list.map((t) => (t.ref === ref ? { ...t, seat: itemId } : t))
+    this.kept.set(sessionId, next)
+    this.deps.store(sessionId, JSON.stringify(next))
+    this.republish([sessionId])
   }
 
   /** A pane's list changed (an item opened, closed, replaced): its subagents' rows are projected again. */
