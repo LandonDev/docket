@@ -1,4 +1,7 @@
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { DatabaseSync } from 'node:sqlite'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { memoryAddressKey, setAddressKey } from '../guests/addressKey'
+import { ensureGuestTables, GuestStore } from '../guests/store'
 import type { OutboxItem } from '@shared/contract-work-outbox'
 import { loadWorkModules, WORK_MODULES } from '../modules'
 import { wordsOf } from '../outbox/earned'
@@ -167,6 +170,27 @@ describe('on his press', () => {
     const act = { lifeos: t.chats.client(), item: { sector: 'cosmic', createdAt: Date.now() } } as never
     await expect(chatReplyKind.execute({ chatId: 'c-dana', source: 'slack', chat: 'Dana Lee', text: words }, act)).rejects.toThrow(NO_PARENT)
     expect(t.chats.calls.map((c) => c.fn)).not.toContain('chats:reply')
+  })
+
+  it("sends a guest link's chip as its address, and stops when the link is gone", async () => {
+    vi.stubEnv('TEMP_CODE_WORK_PUBLIC_ORIGIN', 'https://share.example')
+    setAddressKey(memoryAddressKey())
+    try {
+      const db = new DatabaseSync(':memory:')
+      ensureGuestTables(db)
+      const { link, secret } = new GuestStore(db).create({ name: 'Ken Ito', source: { at: 'lifeos', table: 'sheets', id: 'ksheet1' }, title: 'Budget', role: 'edit', expiresAt: Date.now() + 86_400_000, bySession: null })
+      const act = { db, service: {}, lifeos: t.chats.client(), item: { sector: 'cosmic' } } as never
+      t.chats.chat({ _id: 'c-mom', name: 'Mom', source: 'imessage', lastInId: 'm-x', sector: 'cosmic' })
+      await chatReplyKind.execute({ chatId: 'c-mom', source: 'imessage', chat: 'Mom', text: `The sheet: [[guest:${link.id}]]` }, act)
+      expect(t.chats.replies.at(-1)).toMatchObject({ chatId: 'c-mom', text: `The sheet: https://share.example/g/${link.id}#k=${secret}` })
+      new GuestStore(db).revoke(link.id)
+      const before = t.chats.replies.length
+      await expect(chatReplyKind.execute({ chatId: 'c-mom', source: 'imessage', chat: 'Mom', text: `[[guest:${link.id}]]` }, act)).rejects.toThrow('was revoked, so this reply was not sent')
+      expect(t.chats.replies).toHaveLength(before)
+    } finally {
+      setAddressKey(null)
+      vi.unstubAllEnvs()
+    }
   })
 
   it('reads a source that has no way to send as not sent, in its own words', async () => {

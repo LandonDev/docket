@@ -7,6 +7,7 @@ import { sendOnce } from './attempts'
 import { ChatReplySchema, pinnedReplyTo } from './held'
 import { chatIn, isRefusal, NO_CHAT, refusalWords, unread, workSector } from './lifeos'
 import { OUTCOME_UNKNOWN } from '../outcome'
+import { fillGuestChips } from '../guests/fill'
 
 /**
  * His presses on a reply (docs/agents/work-messages.md "Replies"): his own
@@ -54,8 +55,10 @@ async function sendIn(ctx: WorkCtx, sector: SectorKey, p: { workspaceId: string;
   }
   // No session to LifeOS throws here, before anything could reach it.
   const owner = ctx.lifeos.owner()
+  // A guest link's chip becomes its address at his press, or the reply stops in words (guests/fill.ts).
+  const { text } = fillGuestChips(ctx, { text: p.text }, 'reply')
   try {
-    return { id: await owner.mutation<string>('chats:reply', { chatId: p.chatId, ...(p.replyTo ? { replyTo: p.replyTo } : {}), text: p.text }) }
+    return { id: await owner.mutation<string>('chats:reply', { chatId: p.chatId, ...(p.replyTo ? { replyTo: p.replyTo } : {}), text }) }
   } catch (err) {
     // LifeOS said no in its own words, and queued nothing. Any other fault may or may not have reached it: the window must
     // not offer the words to a plain Send again (REPLY_MAY_HAVE_GONE).

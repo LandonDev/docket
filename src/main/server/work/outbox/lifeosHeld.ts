@@ -3,9 +3,10 @@ import type { OutboxItem } from '@shared/contract-work-outbox'
 import { errorText, NotBuilt, type HeldRef } from '@shared/work'
 import type { ActKindDef, WorkCtx } from '../modules'
 import { outgoingHtml } from '../mail/outgoing'
+import { holdsChip, outgoingMessage } from '../guests/fill'
 import { takeWaited } from '../mail/waited'
 import { LifeosConfirmations, type SentFact } from './confirmed'
-import { ActStale } from './kinds'
+import { ActNotSent, ActStale } from './kinds'
 import { shownEvent, type LifeosHeld, type Outbox } from './outbox'
 import { INTERRUPTED, type HeldRow } from './store'
 
@@ -348,7 +349,7 @@ export class LifeosHeldItems implements LifeosHeld {
     const shown = p.editedAt !== undefined ? { editedAt: p.editedAt } : {}
     await this.deps.ctx.lifeos.owner().mutation(LIFEOS_HELD_FNS.mailSend, {
       id: p.id,
-      message: { ...p.message, html: outgoingHtml(p.message.html) },
+      message: outgoingMessage(this.deps.ctx, p.message, outgoingHtml),
       cause: 'press',
       sendAt: time.at,
       ...(time.zone ? { sendZone: time.zone } : {}),
@@ -648,10 +649,12 @@ export const mailSendKind: ActKindDef<MailSendPayload, MailSendMatcher> = {
   payload: MailSendPayloadSchema,
   matcher: MailSendMatcherSchema,
   words: mailWords,
-  matches: mailGrantFits,
+  // A mail that carries a guest link goes on his own press alone: no grant fits it, so its address never leaves unseen.
+  matches: (m, p) => !holdsChip(p.message) && mailGrantFits(m, p),
   async execute(p, ctx) {
     const owner = ctx.lifeos.owner()
     const cause = ctx.decidedBy === 'owner' ? 'press' : 'grant'
+    if (cause === 'grant' && holdsChip(p.message)) throw new ActNotSent('This mail carries a guest link, so it goes only on his press.')
     // What LifeOS holds now decides how it goes: a draft is sent with the mail he was shown, a failed send is queued again.
     const now = await owner.query<{ row: OutboxDoc } | null>(LIFEOS_HELD_FNS.mailGet, { id: p.id })
     if (!now?.row) throw new ActStale('LifeOS no longer has this mail')
@@ -666,7 +669,7 @@ export const mailSendKind: ActKindDef<MailSendPayload, MailSendMatcher> = {
       // Due at once only for his own press that already waited out the undo time in the window (work/mail/waited.ts);
       // a grant never is, and LifeOS refuses `immediate` with `cause: 'grant'` besides.
       const immediate = takeWaited(p.id) && cause === 'press'
-      await owner.mutation(LIFEOS_HELD_FNS.mailSend, { id: p.id, message: { ...p.message, html: outgoingHtml(p.message.html) }, cause, ...(immediate ? { immediate: true } : {}), ...shown })
+      await owner.mutation(LIFEOS_HELD_FNS.mailSend, { id: p.id, message: outgoingMessage(ctx, p.message, outgoingHtml), cause, ...(immediate ? { immediate: true } : {}), ...shown })
     }
     else if (!['queued', 'sending', 'sent'].includes(now.row.status)) throw new ActStale(`LifeOS holds this mail as ${now.row.status}`)
     // Already queued, sending or sent: it went by another hand (LifeOS's own app); nothing is sent twice.

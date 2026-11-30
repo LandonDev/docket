@@ -4,6 +4,8 @@ import type { LifeosClient } from '../lifeos/ctx'
 import type { ActKindDef } from '../modules'
 import { ActNotSent, ActStale } from '../outbox/kinds'
 import { isRefusal, refusalWords } from './lifeos'
+import { fillGuestChips } from '../guests/fill'
+import { errorText } from '@shared/work'
 
 /**
  * A chat reply held for his press (docs/agents/work-messages.md "The hold"):
@@ -77,8 +79,14 @@ export const chatReplyKind: ActKindDef<ChatReply, never> = {
     // is stale, never sent.
     if (source === 'slack' && !p.replyTo) throw new ActStale(NO_PARENT)
     let outboxId: string
+    let text: string
     try {
-      outboxId = await owner.mutation<string>('chats:reply', { chatId: p.chatId, ...(p.replyTo ? { replyTo: p.replyTo } : {}), text: p.text })
+      text = fillGuestChips(act, { text: p.text }, 'reply').text
+    } catch (err) {
+      throw new ActNotSent(errorText(err))
+    }
+    try {
+      outboxId = await owner.mutation<string>('chats:reply', { chatId: p.chatId, ...(p.replyTo ? { replyTo: p.replyTo } : {}), text })
     } catch (err) {
       // LifeOS said no in its own words, and queued nothing. Any other fault may or may not have reached it.
       if (isRefusal(err)) throw new ActNotSent(refusalWords(err))

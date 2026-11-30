@@ -7,6 +7,7 @@ import { registerCanvasFetcher } from '../canvas/fetch'
 import { chatCallRefusal, chatHarnessDenied, chatPreambleOf, dropChats, ensureChatTables, handleChat, offerTool } from './chat'
 import { mailAttachmentFetcher } from './attachment'
 import { outgoingHtml } from './outgoing'
+import { outgoingMessage } from '../guests/fill'
 import { withWaited } from './waited'
 import { isRefusal } from '../messages/lifeos'
 import { OUTCOME_UNKNOWN } from '../outcome'
@@ -170,7 +171,8 @@ export async function sendMail(ctx: WorkCtx, by: Caller, id: string, seen: MailS
     return { id, via: 'hold' }
   }
   if (row.status !== 'draft') throw new Error(`LifeOS holds this mail as ${row.status}`)
-  const message = { ...row.message, html: outgoingHtml(String(row.message.html ?? '')) }
+  // A guest link's chip becomes its address here, at his press, or the send stops in words (guests/fill.ts).
+  const message = outgoingMessage(ctx, row.message as { subject?: string; text?: string; html?: unknown }, outgoingHtml)
   // The row as it was read and compared a moment ago: LifeOS refuses the send if it was edited since. That refusal is
   // said in the host's own words, as the compare above says it, never as LifeOS's stack; nothing is asked again.
   try {
