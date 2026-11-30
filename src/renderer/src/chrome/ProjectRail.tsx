@@ -138,6 +138,9 @@ import { Bone, Bones } from "../components/bones";
 import { StatusMark, UnreadMark } from "../components/ui/status";
 import { isWorkWorkspace } from "../lib/workRow";
 
+/** The workspace rows' warm on intent, off the first paint: asked for on the first hover, focus or press. */
+const placeIntent = () => import("../lib/placeIntent");
+
 /** Whether a rail row asks git for its change counts: only the selected one, never the home, and never a Work
  *  workspace, whose folder is a job's even when it sits inside a repo. */
 export function railRowAsksGit(selectedPath: string | null, workspace: { kind?: string | null } | null | undefined): boolean {
@@ -630,6 +633,7 @@ export function ProjectRail({
       label="Work Chats"
       ariaLabel={chatsAriaLabel(busy.has(WORK_CHATS), needsYou.has(WORK_CHATS), "Work Chats", !!railStatuses.get(WORK_CHATS)?.unread)}
       onClick={onOpenWorkChats}
+      actOnPress
       selected={!overlayOpen && cwd === WORK_CHATS}
       trailing={chatsTrailing(WORK_CHATS)}
     />
@@ -693,6 +697,7 @@ export function ProjectRail({
             label="Chats"
             ariaLabel={chatsAriaLabel(busy.has("~"), needsYou.has("~"), "Chats", !!railStatuses.get("~")?.unread)}
             onClick={onOpenChats}
+            actOnPress
             selected={!overlayOpen && cwd === "~"}
             trailing={chatsTrailing("~")}
           />
@@ -827,6 +832,7 @@ export function ProjectRail({
                       label={place.label}
                       selected={selected}
                       onClick={() => shell.openWorkPlace(place.id)}
+                      actOnPress
                       intent={{ onPointerEnter: warm, onFocus: warm }}
                       tooltip={shortcut ? <Kbd>{shortcut}</Kbd> : undefined}
                     />
@@ -1174,9 +1180,14 @@ function WorkspaceRow({
             onClick: (event) => onOpenMenu(item.path, event.clientX, event.clientY),
           },
         ]}
+        // The row acts on release (it drags): its rest, focus and press warm the place (lib/placeIntent.ts).
+        onPointerEnter={() => void placeIntent().then((m) => m.hoverPlace(item.path), () => {})}
+        onPointerLeave={() => void placeIntent().then((m) => m.leavePlace(item.path), () => {})}
+        onFocus={() => void placeIntent().then((m) => m.focusPlace(item.path), () => {})}
         onPointerDown={(event) => {
           if (event.button !== 0) return;
           if ((event.target as HTMLElement | null)?.closest("[data-no-drag]")) return;
+          void placeIntent().then((m) => m.pressPlace(item.path), () => {});
           sortable.onItemPointerDown(item.path, event);
         }}
         // The sortable captures the pointer on this wrapper, so a mouse click

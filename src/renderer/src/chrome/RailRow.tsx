@@ -1,4 +1,4 @@
-import type { HTMLAttributes, MouseEvent, ReactNode, Ref } from "react";
+import { useRef, type HTMLAttributes, type MouseEvent, type ReactNode, type Ref } from "react";
 import { reveal, yields } from "../components/ui/reveal";
 import { Button } from "../components/ui/button";
 import { DropdownMenuTrigger } from "../components/ui/lazy-menus";
@@ -7,6 +7,7 @@ import { Kbd } from "../components/ui/kbd";
 import { Tooltip, TooltipContent, TooltipTrigger, TooltipProvider } from "../components/ui/tooltip";
 import { cn } from "../lib/cn";
 import type { IntentProps } from "../lib/lazyChunk";
+import { pressAct } from "../lib/pressAct";
 import type { IconComponent } from "./icons";
 
 /** An action a row shows on hover or focus, at its end. */
@@ -53,6 +54,8 @@ type Props = {
   /** The row is the trigger of the `DropdownMenu` around it. */
   menuTrigger?: boolean;
   onClick?: (event: MouseEvent<HTMLButtonElement>) => void;
+  /** The row acts on a primary mouse press, not its release (lib/pressAct.ts): only a row no drag, rename or drop starts from. */
+  actOnPress?: boolean;
   /** Hover or focus warms the chunk the click opens (lib/lazyChunk.tsx). */
   intent?: IntentProps;
   /** The glyph's colour, when the row is a call to action (`text-accent`). */
@@ -121,6 +124,7 @@ export function RailRow({
   tooltip,
   menuTrigger = false,
   onClick,
+  actOnPress = false,
   intent,
   glyphClassName,
   disabled,
@@ -156,10 +160,13 @@ export function RailRow({
   ) : null;
   const expanded = actions.some((action) => action.expanded);
   const hasGlyph = glyph != null || !!Icon;
+  // The gesture outlives the render its press causes, so the click that follows is known for its twin.
+  const gesture = useRef({ taken: false }).current;
+  const press = actOnPress && onClick ? pressAct(onClick, gesture) : null;
   const rowProps = {
     variant: "ghost" as const,
     ...intent,
-    onClick,
+    ...(press ?? { onClick }),
     disabled,
     // A press during a change of place's dissolve is passed on to it (lib/pressThrough.ts).
     "data-nav": "",

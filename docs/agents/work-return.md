@@ -28,6 +28,10 @@ on the entry graph's Work list in scripts/entryGraph.test.ts); the writer is Wor
   `workEnterPort`): the record's thread is passed to `landingOf` as the shown thread, so it wins the landing rule while
   it is an unarchived root of the workspace (else the rule picks as before), and after the landing the record's view
   opens (`openWorkView`). Opening the landing's tab clears any view, so the view opens after it.
+- **Warmed on intent** (lib/placeIntent.ts, loaded on the first intent): a workspace row acts on release, since it
+  drags, so its rest of `DWELL_MS` (150 ms), its focus and its press warm the place first: the landing thread's
+  rows (`sessionPrefetch`), and for a job the saved view's chunk (the preload queue on a hover, at once on a press)
+  and its LifeOS session (`startLifeosSession`). One workspace at a time; leaving before the dwell warms nothing.
 - **A launch or a reload** (`ReturnHost`, work/shell/ReturnHost.tsx, mounted by WorkRailHost while Work is on): once
   the workspace the window came back on is known, its record's view opens; the thread is the workspace snapshot's
   (lib/appLifecycle.ts) as before. If he moves before the catalog names it, nothing is opened. Before the view

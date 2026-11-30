@@ -146,6 +146,7 @@ function ViewRow({ view, workspace, sector, selected, on, onPick }: { view: Work
         openWorkView(on && !covered ? null : { workspaceId: workspace.id, view: view.id });
         onPick?.();
       }}
+      actOnPress
       intent={{ onPointerEnter: view.chunk.preload, onFocus: view.chunk.preload }}
     />
   );
