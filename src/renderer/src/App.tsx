@@ -64,9 +64,8 @@ import {
   isHtmlRenderOverlayOpen,
 } from "./surfaces/HtmlRenderOverlay";
 import { perfMark } from "./lib/perfMarks";
-import { leaveFocus } from "./lib/parked";
+import { leaveParked } from "./lib/parked";
 import { changePlace, placeKind } from "./lib/placeScheme";
-import { ParkedTab } from "./chrome/ParkedTab";
 import { openStamps } from "./lib/openStamps";
 import { updateStore } from "./lib/updateStore";
 import { displayAttachments, prepareAttachments } from "./lib/attachments";
@@ -3574,12 +3573,10 @@ export default function App() {
     if (devPaneOpen) applyDockGridStyle(el, devPaneSize);
     else applyDockGridStyle(el, visibleDock ? visibleDock.size : null);
   }, [visibleDock, devPaneOpen, devPaneSize]);
-  // A page over the board parks it (lib/parked.ts); focus leaves it first.
+  // A page over the board parks it, as a tab behind another or under a Work view is parked (lib/parked.ts): focus
+  // inside what was just parked lets go, in the commit that parked it.
   const boardParked = searchViewOpen || settingsOpen || inboxViewOpen || outboxViewOpen || computersViewOpen || !!workPlace || notesViewOpen || !!accountsPage;
-  const boardRef = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    if (boardParked) leaveFocus(boardRef.current);
-  }, [boardParked]);
+  useLayoutEffect(leaveParked, [boardParked, shownTabId, workViewShown]);
   // A page over the board (or a Work view over the panes) parks the focused footer: the toast stack asks again
   // and takes the window's corner, and finds the footer once the page closes (lib/toastAnchor.ts).
   useLayoutEffect(refreshToastAnchor, [boardParked, workViewShown]);
@@ -3674,7 +3671,6 @@ export default function App() {
 
       <div className="body-glass relative flex min-h-0 min-w-0 flex-1 flex-col">
         <div
-          ref={boardRef}
           className={boardClass(boardParked)}
           data-parked={boardParked || undefined}
         >
@@ -3767,11 +3763,12 @@ export default function App() {
               {/* A Work workspace's view (Mail, Tasks, Agenda, Docs) over the panes, the strip still above it. */}
               {workViewShown || workViewKept ? <WorkViewSurface /> : null}
               {tabs.map((tab) => mountedTabIds.has(tab.id) && (
-                <ParkedTab
+                <div
                   key={tab.id}
                   // A tab behind the shown one, or the shown one under a Work view, is parked: kept mounted, out of
                   // reach and undrawn, with no attribute that restyles it whole (lib/parked.ts).
-                  parked={tab.id !== shownTabId || workViewShown}
+                  data-parked={tab.id !== shownTabId || workViewShown || undefined}
+                  className={`${tab.id !== shownTabId || workViewShown ? "tab-parked " : ""}absolute inset-0 flex h-full min-h-0 flex-col`}
                 >
                   <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
                     <PaneTree
@@ -3793,7 +3790,7 @@ export default function App() {
                       onTerminalMetaChange={onTerminalMetaChange}
                     />
                   </div>
-                </ParkedTab>
+                </div>
               ))}
                 </div>
             </div>

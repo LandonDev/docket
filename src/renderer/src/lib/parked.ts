@@ -10,8 +10,9 @@
  */
 export const PARKED = "[inert], [data-parked]";
 
-/** Focus leaves a place before it parks: under `content-visibility: hidden` the focused element stays focused, and keys would go to it. */
-export function leaveFocus(place: Element | null): void {
+/** Focus lets go of what was just parked: under `content-visibility: hidden` the focused element stays focused, and
+ *  keys would go to it. Run in the commit that parks (App's layout effect). */
+export function leaveParked(): void {
   const focused = document.activeElement;
-  if (place && focused instanceof HTMLElement && focused !== place && place.contains(focused)) focused.blur();
+  if (focused instanceof HTMLElement && focused.closest("[data-parked]")) focused.blur();
 }

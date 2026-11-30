@@ -27,8 +27,8 @@ during the dissolve, the kept hover, failure) are in [appearance.md](appearance.
 
 A tab behind the shown one, the tab under a Work view and the board under a page are parked: kept mounted under
 `content-visibility: hidden` and marked `data-parked`, with no `inert` or `aria-hidden` (each inherits, and restyled
-the whole tab as it parked and came back). Focus leaves first (`leaveFocus`). Readers ask `closest(PARKED)`
-(lib/parked.ts). `chrome/ParkedTab.tsx` draws a tab's wrapper.
+the whole tab as it parked and came back). Focus inside what was just parked lets go in the same commit
+(`leaveParked`, one layout effect in App). Readers ask `closest(PARKED)` (lib/parked.ts).
 
 ## The first frame never waits
 
