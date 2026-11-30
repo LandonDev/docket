@@ -240,8 +240,10 @@ export const slidesTools: WorkTool[] = [
         const info = deck.proposed?.info ?? deck.file.info
         if (a.slide !== undefined) {
           const one = slideDetail(info, a.slide)
+          if (one !== null) ctx.touch?.(itemTouch(it, 'read'), { slide: String(a.slide) })
           return one === null ? fail(`The deck has no slide ${a.slide}. Its slide ids are ${info.slides.map((s) => s.id).join(', ')}.`) : workText(one.length > ANSWER_MAX ? `${one.slice(0, ANSWER_MAX)}\n\n(Cut here.)` : one)
         }
+        ctx.touch?.(itemTouch(it, 'read'))
         const waiting = new Set(deck.pending.map((p) => p.slide)).size
         const head = `${plural(info.slides.length, 'slide')}${waiting ? `, with ${plural(waiting, 'change')} that wait for the person in` : ''}`
         const body = outlineOf(info, head)
@@ -266,6 +268,8 @@ export const slidesTools: WorkTool[] = [
         if (a.slide > count) return fail(`The deck has ${plural(count, 'slide')}.`)
         const { path } = await renderPath(ctx, it, which, ctx.signal)
         const done = await ctx.convert({ from: 'pdf', to: 'png', input: path, options: { page: a.slide }, ...(sharedDeck(ctx, it) ? { shared: true } : {}), signal: ctx.signal })
+        const shown = (deck.proposed ?? deck.file).info.slides[a.slide - 1]
+        ctx.touch?.(itemTouch(it, 'read'), shown ? { slide: String(shown.id) } : undefined)
         return { content: [{ type: 'image', data: readFileSync(done.output).toString('base64'), mimeType: 'image/png' }] }
       } catch (err) {
         return fail(errorText(err))
@@ -319,10 +323,14 @@ export const slidesTools: WorkTool[] = [
           // With suggestions waiting, what the agent reads is the deck with them in: an edit of that deck waits with them.
           const direct = writes && !deck.pending.length && (a.because === 'own' ? !shared : named)
           const added = fresh.flatMap((o) => (o.op === 'add' ? [o.id!] : []))
+          // Where to look: the first slide the revision changes.
+          const first = fresh.length ? slideOfOp(fresh[0]) : undefined
+          const where = first === undefined ? undefined : { slide: String(first) }
           if (direct) {
             const { notes, ...w } = await writeInto(ctx, it, deck.path, fresh, ctx.signal, deck.hash)
             const text = a.summary ?? `Edited ${plural(new Set(fresh.map(slideOfOp)).size, 'slide')}`
             store.setWritten(key, rowSession(key, it.sessionId), { id: randomUUID(), text, at: Date.now(), ...w, item: it.id })
+            ctx.touch?.(itemTouch(it, 'write'), where)
             return { added, direct, text: `Wrote ${plural(fresh.length, 'edit')} into the deck. The person can undo it from the bar.${noteLines(notes, 0)}` }
           }
           // Checked as the proposed deck will be drawn: every pending edit, then these.
@@ -337,6 +345,7 @@ export const slidesTools: WorkTool[] = [
           const own = ownWarnings(warnings.filter((w) => !isNote(w)), deck.pending.length).filter((w) => w.startsWith('edit '))
           if (own.length) throw new Error(`Nothing was kept:\n${own.join('\n')}`)
           store.add(key, rowSession(key, it.sessionId), fresh.map((op) => ({ slide: slideOfOp(op), op })), agentPrincipal(ctx.host, ctx.sessionId))
+          ctx.touch?.(itemTouch(it, 'suggest'), where)
           const why = !writes
             ? ''
             : deck.pending.length

@@ -1241,6 +1241,14 @@ describe('the module, on a fake deck tool', () => {
     expect(keys.size).toBe(4)
   })
 
+  it("says a subagent's revision as a suggestion of the deck it changed", async () => {
+    sessions.set('k1', { id: 'k1', parentId: 't1', provider: 'claude', workspaceId: 'w1', scope: 'work' } as SessionMeta)
+    const item = openDeck(fileSource(path))
+    const r = await work.tools.call({ id: 'k1', parentId: 't1', scope: 'work' } as SessionMeta, 'slides_edit', { item: item.id, because: 'own', ops: [{ op: 'notes', slide: 256, text: 'n' }] }, signal)
+    expect(r.isError, textOf(r)).toBeUndefined()
+    expect((registry as unknown as { workingOf: (m: SessionMeta) => { things: { item?: string; effect: string }[] } | null }).workingOf(sessions.get('k1')!)?.things).toMatchObject([{ item: item.id, effect: 'suggest' }])
+  })
+
   it("opens a subagent's new deck in its root's pane, where the deck tools find it", async () => {
     sessions.set('k1', { id: 'k1', parentId: 't1', provider: 'claude', workspaceId: 'w1', scope: 'work' } as SessionMeta)
     const r = await work.tools.call({ id: 'k1', parentId: 't1', scope: 'work' } as SessionMeta, 'slides_new', { title: 'Plan', slides: [{ layout: 'title', title: 'Plan' }] }, signal)

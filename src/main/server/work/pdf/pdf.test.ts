@@ -56,6 +56,7 @@ const registry = {
   get: (id: string) => sessions.get(id) ?? null,
   onRemoved: (fn: (ids: string[]) => void) => (removed.push(fn), () => {}),
   onWorkspaceDeleted: () => () => {},
+  refreshOwnMeta: () => {},
   // w1 is a Work workspace here, so its Files pane holds items.
   listWorkspaces: () => [{ id: 'w1', kind: 'work' }]
 } as unknown as SessionRegistry
@@ -225,6 +226,36 @@ describe('opening and reading', () => {
     const view = await openWhole(id)
     expect(view.formError).toBe('This PDF is encrypted, so its form cannot be read or filled here.')
     expect(view.fields).toEqual([])
+  })
+})
+
+describe("what a subagent's PDF call says it did (work/working.ts)", () => {
+  const said = () => (registry as unknown as { workingOf: (m: SessionMeta) => { things: { kind: string; item?: string; effect: string }[] } | null }).workingOf(sessions.get('k1')!)?.things.map((t) => [t.item ?? null, t.effect]) ?? []
+  beforeEach(() => void sessions.set('k1', { id: 'k1', parentId: 't1', provider: 'claude', workspaceId: 'w1', scope: 'work' } as SessionMeta))
+
+  it('reads, and fills as a suggestion, or a write in "Agent writes"', async () => {
+    const id = openItem(put('fw9.pdf', W9))
+    const read = await tool('pdf_fields', { item: id }, 'k1')
+    expect(read.isError, textOf(read)).toBeFalsy()
+    expect(said()).toEqual([[id, 'read']])
+    await tool('pdf_fill', { item: id, fields: [{ key: NAME, value: 'Ada', source: SOURCE }] }, 'k1')
+    expect(said()).toEqual([[id, 'suggest']])
+    await call<PdfView>('work.pdf.mode', { itemId: id, mode: 'writes' })
+    await tool('pdf_fill', { item: id, fields: [{ key: NAME, value: 'Ada', source: SOURCE }] }, 'k1')
+    expect(said()).toEqual([[id, 'write']])
+  })
+
+  it('says nothing for a fill that put nothing in', async () => {
+    const id = openItem(put('fw9.pdf', W9))
+    expect((await tool('pdf_fill', { item: id, fields: [{ key: NAME, value: 'Ada' }] }, 'k1')).isError).toBe(true)
+    expect((await tool('pdf_extract', { file: 'relative.pdf' }, 'k1')).isError).toBe(true)
+    expect(said()).toEqual([])
+  })
+
+  it('says an exported copy as a file it wrote', async () => {
+    const id = openItem(put('fw9.pdf', W9))
+    expect((await tool('pdf_export', { item: id }, 'k1')).isError).toBeFalsy()
+    expect(said()).toEqual([[null, 'write']])
   })
 })
 

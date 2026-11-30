@@ -6,6 +6,8 @@ import { BboxSchema, pdfCiteHref, PdfProvenanceSchema, type Bbox, type PdfField,
 import { agentPrincipal, workText, type CanvasItem, type WorkToolResult } from '@shared/work'
 import { errorText } from '@shared/work/ids'
 import type { ToolCtx, WorkTool } from '../modules'
+import { itemTouch } from '../working'
+import type { WorkingEffect } from '@shared/work/working'
 import { extractMarkdown, type PdfExtract } from './extract'
 import { hasMagic, paneItem } from './file'
 import { labelFields } from './form'
@@ -72,6 +74,17 @@ const FillSchema = z.object({
   source: PdfProvenanceSchema.optional().describe('Where the value came from: `label` is what the person reads ("Purdue profile", "Run of show.docx, p. 2"), `quote` the words it was read from.')
 })
 
+/** Says what the call did to the PDF once true (work/working.ts): of its item, else of the file it named. */
+function report(ctx: ToolCtx, got: { path: string; item?: CanvasItem | null }, effect: WorkingEffect, page?: number): void {
+  const where = page ? { page } : undefined
+  ctx.touch?.(got.item ? itemTouch(got.item, effect) : { kind: 'pdf', source: { at: 'file', host: ctx.host, path: got.path }, effect }, where)
+}
+/** The first page a list like "3-5,7" names. */
+const firstPage = (pages: string | undefined): number | undefined => {
+  const n = pages ? Number.parseInt(pages, 10) : Number.NaN
+  return Number.isFinite(n) && n > 0 ? n : undefined
+}
+
 export const pdfTools: WorkTool[] = [
   {
     name: 'pdf_extract',
@@ -87,6 +100,7 @@ export const pdfTools: WorkTool[] = [
       try {
         const { path, item } = await fileOf(ctx, a)
         const x = await extract(ctx, path, a.pages)
+        report(ctx, { path, item }, 'read', firstPage(a.pages))
         const cite = item ? (page: number, bbox: Bbox): string => pdfCiteHref({ itemId: item.id, page, bbox }) : undefined
         const body = a.format === 'json' ? JSON.stringify(x) : extractMarkdown(x, cite)
         const cut = body.length > ANSWER_MAX
@@ -105,8 +119,9 @@ export const pdfTools: WorkTool[] = [
     run: async (args, ctx) => {
       const a = args as { item?: string; file?: string; page: number; region?: Bbox }
       try {
-        const { path } = await fileOf(ctx, a)
-        const done = await ctx.convert({ from: 'pdf', to: 'png', input: path, options: { page: a.page, ...(a.region ? { crop: a.region } : {}) }, signal: ctx.signal })
+        const got = await fileOf(ctx, a)
+        const done = await ctx.convert({ from: 'pdf', to: 'png', input: got.path, options: { page: a.page, ...(a.region ? { crop: a.region } : {}) }, signal: ctx.signal })
+        report(ctx, got, 'read', a.page)
         return { content: [{ type: 'image', data: readFileSync(done.output).toString('base64'), mimeType: 'image/png' }] }
       } catch (err) {
         return fail(errorText(err))
@@ -139,6 +154,7 @@ export const pdfTools: WorkTool[] = [
           }
         }
         const fields = store.fields(kept.id, form.fields, store.labels(kept.id, stamp.rev))
+        if (!form.xfaOnly) ctx.touch?.(itemTouch(item, 'read'))
         if (form.xfaOnly) return fail('This form is XFA only: it has no fields that can be filled here. It opens in Adobe Reader.')
         if (fields.length === 0) return workText('This PDF has no form fields. To fill a flat form, place boxes on its lines with `pdf_fill` (`place`).')
         return { ...workText(`name  kind  label  place  value\n${fields.map(describeField).join('\n')}${note}`), structuredContent: { fields } }
@@ -188,6 +204,11 @@ export const pdfTools: WorkTool[] = [
         const direct = store.mode(kept.id) === 'writes'
         const done = store.fill(kept.id, kept.sessionId, fills.filter((f) => !placedNot.has(f.key)), by, form.fields, direct)
         refused.push(...done.refused)
+        if (done.done.length + put.placed.length) {
+          // Where to look: the first box placed, else the first field filled.
+          const page = places.find((p) => put.placed.includes(p.key))?.page ?? form.fields.find((f) => f.key === done.done[0])?.page
+          ctx.touch?.(itemTouch(item, direct || !done.done.length ? 'write' : 'suggest'), page ? { page } : undefined)
+        }
         await announce(ctx, item)
         const lines = [
           done.done.length ? (direct ? `Wrote ${done.done.length} ${done.done.length === 1 ? 'value' : 'values'}.` : suggestedIn('PDF', `${done.done.length} ${done.done.length === 1 ? 'value' : 'values'}`)) : '',
@@ -211,6 +232,8 @@ export const pdfTools: WorkTool[] = [
       const a = args as { item: string; flatten: boolean }
       try {
         const made = await exportCopy(ctx, paneItem(ctx, ctx.sessionId, a.item, 'pdf'), a.flatten)
+        // The copy is a new file the subagent made: its own thing, with no tab.
+        ctx.touch?.({ kind: 'pdf', source: { at: 'file', host: ctx.host, path: made.path }, effect: 'write', title: made.name })
         const lines = [`Wrote ${made.path}`, made.pending ? `${made.pending} ${made.pending === 1 ? 'value still waits' : 'values still wait'} for the person and ${made.pending === 1 ? 'is' : 'are'} not in the copy.` : '', ...made.warnings]
         return { ...workText(lines.filter(Boolean).join('\n')), structuredContent: { path: made.path, name: made.name, warnings: made.warnings, pending: made.pending } }
       } catch (err) {
