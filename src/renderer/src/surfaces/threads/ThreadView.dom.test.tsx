@@ -56,6 +56,7 @@ vi.mock("../../lib/threads/agents", () => ({ useSessionById: (id: string | null)
 
 import { ThreadView } from "./ThreadView";
 import { subagentPort } from "../../lib/subagentPort";
+import { placeChild, type ChildRow } from "../../work/watch/route";
 
 let resize: (width: number) => void = () => {};
 class FakeResizeObserver {
@@ -247,7 +248,8 @@ describe("a Work thread's canvas seat", () => {
 // panel the root's; the router goes in place only while the root's seat is mounted.
 describe("a Work subagent in the chat's place", () => {
   beforeEach(() => {
-    subagentPort.rows((id) => ({ t1: { id: "t1", parentId: null, environmentId: "local", scope: "work" }, kid: { id: "kid", parentId: "t1", environmentId: "local", scope: "work" } })[id]);
+    const rows: Record<string, ChildRow> = { t1: { id: "t1", parentId: null, environmentId: "local", scope: "work" }, kid: { id: "kid", parentId: "t1", environmentId: "local", scope: "work" } };
+    subagentPort.route((id) => placeChild(id, (at) => rows[at]));
     canvas.work.add("t1");
   });
   afterEach(() => {

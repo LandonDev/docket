@@ -1,4 +1,3 @@
-import { subagentPort } from "../subagentPort";
 import { useMemo, useRef, useSyncExternalStore } from "react";
 import type { ApprovalToastNotice } from "../approvalToast";
 import { noteBootResume } from "../bootResume";
@@ -3129,8 +3128,6 @@ export function metaEqual(a: unknown, b: unknown): boolean {
 }
 
 export const sessionStore = new SessionStore();
-// The subagent router reads its rows here (lib/subagentPort.ts).
-subagentPort.rows((id) => sessionStore.metaOf(id));
 
 /** The open sessions as React state; re-renders on any store change. */
 export function useServerSessions(): Session[] {

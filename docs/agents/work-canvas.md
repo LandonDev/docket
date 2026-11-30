@@ -97,10 +97,11 @@ left of that view, which nobody has designed.
 ### A subagent in the chat's place
 
 Opening a Work subagent from its root's transcript or Agents rows shows it in the root's chat place
-(docs/agents/work-subagent-file.md). One router decides: `subagentPort.openChild`
-(lib/subagentPort.ts, first-paint code with no imports) sends a child of `scope: 'work'` whose every
-parent row is listed on its own host into its root's pane while the root's seat is mounted
-(`ThreadView` calls `subagentPort.seat`); every other child keeps its old path. `ThreadView` keeps
+(docs/agents/work-subagent-file.md). One door decides: `subagentPort.openChild`
+(lib/subagentPort.ts, first-paint code with no imports) asks the rule this chunk installs as it loads
+(work/watch/route.ts `placeChild`), which sends a child of `scope: 'work'` whose every parent row is
+listed on its own host into its root's pane while the root's seat is mounted (`ThreadView` calls
+`subagentPort.seat`); every other child, and every child before the chunk loads, keeps its old path. `ThreadView` keeps
 the root's view mounted, hidden and inert under the subagent's column (work/watch/SubagentColumn.tsx,
 the `work-watch` chunk), and hands the column to `CanvasSeat` as `watch`. The seat then lists only
 the things on the subagent's record (`SessionMeta.working`) in the pane's order and follows the

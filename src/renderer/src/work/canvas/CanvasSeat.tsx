@@ -30,6 +30,8 @@ import { SheetBones } from "../sheets/bones";
 import { fold, leave, pick, rejoin, settled, startWatch, watchEntries } from "../watch/watchSeat";
 import { rejoined, useWatchShown } from "../watch/follow";
 import { FollowButton, WatchBack } from "../watch/WatchControls";
+// Where a child opens: in place in a mounted Work seat (the port's rule, installed as this chunk loads).
+import "../watch/route";
 
 /** Google's Picker, loaded when asked for (work/google). */
 const PickDialog = lazy(() => import("../google/PickDialog").then((m) => ({ default: m.PickDialog })));
