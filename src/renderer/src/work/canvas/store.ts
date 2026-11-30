@@ -3,6 +3,7 @@ import type { CanvasItem, CanvasKind, CanvasSource } from "@shared/work";
 import { registry } from "../../lib/connection";
 import { itemsGone } from "./gone";
 import { inReopenLane } from "../reopenLane";
+import type { WatchState } from "../watch/watchSeat";
 
 /**
  * The renderer's copy of each thread's canvas items (the host's
@@ -11,7 +12,10 @@ import { inReopenLane } from "../reopenLane";
  * `work.canvas` push, which carries the whole list. Beside them, what only
  * this window knows: which tab is shown, whether the thread is folded away,
  * and the view state a kind keeps for an item while its body is unmounted.
- * The shown tab and the fold persist per thread across launches.
+ * The shown tab and the fold persist per thread across launches. While a
+ * subagent shows in the thread's place (work/watch), its view keeps its own
+ * tab and fold here in memory alone (`setWatch`), and an `opened` push moves
+ * nothing: the thread's saved view is as he left it when he goes Back.
  */
 
 export interface CanvasView {
@@ -100,8 +104,9 @@ function putItems(sessionId: string, items: readonly CanvasItem[], opened?: stri
   const prev = entryOf(sessionId);
   // With nothing left open the thread takes the pane back, so the fold has nothing to fold.
   const folded = items.length === 0 ? false : prev.folded;
-  // Until the first answer the remembered tab is kept: a closed tab is found out when the list comes.
-  const selected = opened && items.some((item) => item.id === opened) ? opened : selectedAfter(prev.items, items, prev.selected);
+  // Until the first answer the remembered tab is kept: a closed tab is found out when the list comes. While a subagent
+  // shows, an item another opened takes neither its view nor the thread's.
+  const selected = opened && !watches.has(sessionId) && items.some((item) => item.id === opened) ? opened : selectedAfter(prev.items, items, prev.selected);
   // A kind's kept state goes only once the host says the item closed: a close it refuses puts the tab back as it was.
   if (confirmed) for (const id of [...kept.keys()]) if (prev.items.some((item) => item.id === id) && !items.some((item) => item.id === id)) kept.delete(id);
   // What a kind keeps of an item outside its body goes too (canvas/gone.ts).
@@ -230,9 +235,28 @@ export function useCanvas(environmentId: string, sessionId: string): CanvasView 
   return view;
 }
 
+/** A subagent's view of a thread's pane (work/watch/watchSeat.ts), or none: memory only, apart from the saved view. */
+const watches = new Map<string, WatchState>();
+const watchListeners = new Map<string, Set<Listener>>();
+export const watchOf = (sessionId: string): WatchState | null => watches.get(sessionId) ?? null;
+/** The view's state, or null when he goes Back. Never writes `work.canvas.view.v1`. */
+export function setWatch(sessionId: string, state: WatchState | null): void {
+  if (state ? watches.get(sessionId) === state : !watches.has(sessionId)) return;
+  if (state) watches.set(sessionId, state);
+  else watches.delete(sessionId);
+  for (const listener of watchListeners.get(sessionId) ?? []) listener();
+}
+export function useWatchState(sessionId: string): WatchState | null {
+  return useSyncExternalStore(
+    (listener) => listen(watchListeners, sessionId, listener),
+    () => watchOf(sessionId),
+  );
+}
+
 /** Test seam: forget everything (a module-level store). */
 export function resetCanvasStore(): void {
   entries.clear();
+  watches.clear();
   pending.clear();
   kept.clear();
 }
