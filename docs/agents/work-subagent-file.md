@@ -56,6 +56,18 @@ Tools that report now:
 | `windows_put` | `read`, of the workspace file it copied in |
 | `windows_get` | `write`, of the workspace file it made |
 | `doc_write`, `doc_suggest`, `doc_format` | `write` or `suggest`; a rewrite says where it landed, `{ block }` (`firstChangedBlock`, the first top-level block that differs: a hint, history keeps the author) |
+| `form_read`, `dashboard_read`, `media_info`, `media_frames`, `meeting_read`, `meeting_find`, `google_doc_read`, `google_sheet_read`, `google_slides_read`, `frameio_refresh` | `read` |
+| `msform_read`, `msform_answers`, `msform_find` (with `form`) | `read`, of the form by its own source (`at: 'msform'`) |
+| `form_create`, `dashboard_create` | `write`, of the item made |
+| `form_edit`, `msform_edit`, `media_note`, `media_chapters` | `write`, or `suggest` when the change waits for his review |
+| `media_version`, `meeting_notes`, `dashboard_refresh` (one that read its page) | `write` |
+| `dashboard_add`, `google_sheet_suggest` | `suggest` |
+| `google_doc_suggest`, `google_slides_revise` | `suggest`, the held `google.edit`; `write` when a grant ran it |
+| `meeting_open`, `frameio_open` | `open` |
+| `form_publish`, `form_close` (reopening), `msform_publish`, `msform_settings`, `msform_close` (reopening), `google_share`, `frameio_comment`, `frameio_add_version` | `held`; `write` when a grant ran it at once. `form_close` and `msform_close` that close say `write` |
+
+A listing or search with no single target says nothing: `msform_list`, `msform_find` with no form, `frameio_browse`.
+Nor do `msform_create`, which makes no form until his press, and `google_unshare`, which has no item to name.
 
 A sheet or document tool given a `file` rather than an item reports the file's source; the view draws its tab from the
 record. `slides_new` and `template_make` open a subagent's new item in its root's pane, where every other tool looks.
