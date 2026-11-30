@@ -31,7 +31,9 @@ describe("a parked place", () => {
     const app = readFileSync(join(__dirname, "../App.tsx"), "utf8");
     expect(app).toContain("data-parked={tab.id !== shownTabId || workViewShown || undefined}");
     expect(app).toContain('className={`${tab.id !== shownTabId || workViewShown ? "tab-parked " : ""}absolute inset-0 flex h-full min-h-0 flex-col`}');
-    expect(app).toContain("visible={tab.id === shownTabId && !workViewShown}");
+    // Parked by CSS alone under a Work view: its panes stay live, so coming back re-renders nothing it missed
+    // (telling them they were hidden made the way back to a heavy code place re-render its whole transcript).
+    expect(app).toContain("visible={tab.id === shownTabId}");
     expect(app).toContain("data-parked={boardParked || undefined}");
     expect(app).toContain("useLayoutEffect(leaveParked, [boardParked, shownTabId, workViewShown]);");
     expect(app).not.toMatch(/inert=\{tab\.id/);

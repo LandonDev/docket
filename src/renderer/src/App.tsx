@@ -3773,7 +3773,9 @@ export default function App() {
                   <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
                     <PaneTree
                       tabId={tab.id}
-                      visible={tab.id === shownTabId && !workViewShown}
+                      // Live under a Work view too, parked by CSS alone: hidden panes freeze, and the way back would
+                      // re-render everything they missed.
+                      visible={tab.id === shownTabId}
                       onFocus={onFocusPane}
                       onClose={onClosePane}
                       onSelectFile={onSelectFileSurface}
