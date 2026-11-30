@@ -46,8 +46,8 @@ only from a thread of the form's own job; nothing was read." `formsReached` list
 msforms/carrier/. `CARRIER_ONLY_HOSTS` (browser/box/service.ts, work-browser.md) closes Forms' hosts to every session
 but the carrier's own (`carrierSession`, made by host code alone through `carrierComputer()`); a Mac's Work thread is
 refused a step on a Forms page and a `computer_apps` open of one (computer-use.md). So no generic agent tool reaches
-Forms: the `msform_*` tools are the only way, and branching, file upload, Ranking, Likert, themes and quizzes are his
-to do in the page.
+Forms: the `msform_*` tools are the only way, and file upload, Ranking, Likert, themes and quizzes are his to do in
+the page. Sections and branching are the tools' too ("Sections and branching" below).
 
 - **Operations, not steps** (ops.ts): `make`, `read`, `warm`, `write`, `settings`, `collect`, `audience`, `close`,
   `count`, `pull`, each a fixed program run one at a time (wire.ts's queue) on a carrier session ended after it, unless
@@ -222,6 +222,23 @@ How an add is driven on the real page (live, 2026-11-25), each a cause of a fail
   builder scrolls its document 33 px, and the box browser's hit test (`landsOn`, work-browser.md) read the point
   that far above the button. With that fixed, his Accept all of a Text, a Choice and a Date on a 4-question form,
   which stopped at the third before, ran in one visit in 41.3 s (P5 notes).
+- **Sections and branching** (`msform_edit`, the master's ruling of 2026-11-30, which overrules the plan's "branching
+  is his alone"):
+  - A section is an item with a place, as a question is; `move` and `remove` reach it through the section's own "More
+    settings for section" menu (Move section, Remove section), never "Delete question" or "Move question". A section
+    moves with its questions, to the top, to where a section starts, or to the end. `remove` of a section takes the
+    section alone and keeps its questions unless the change says `withQuestions`; the result says which.
+  - "Move question up" across a section's header swaps the question with the header, so it lands last in the section
+    above; down is the mirror. Places are always what `msform_read` shows after the change.
+  - `{"op": "branch", "question": N, "option": "Yes", "to": <section place> | "next" | "end"}` sets where an answer
+    goes, and a section's own "after this section" rule the same way with no option; the carrier reaches Forms'
+    Branching page through the item's menu. `msform_read` shows each rule ("→ Section "Player""). Forms allows only
+    forward targets: a backward one is refused in one sentence before the page is touched. Not supported: a rule on
+    Forms' own untitled first section, and a single question as a target (shown, not set).
+  - The same write rule as every change: under Agent writes at once, else it waits for his Accept.
+  - A change the page has no control for never waits: a thread's tool says what failed and that nothing waits; his
+    Accept drops such a change and says so. A failed write's stored read was taken with an item still open in edit,
+    which hid it and made the next add see drift; a stop is now read at rest.
 - Sections are read in the page's own order (`atRestButtons`, read.ts), and a question is opened by its place there:
   Forms numbers sections apart from questions and shows its own untitled "1. Section" atop any form with a section,
   which is no item of the form's. Before 2026-11-29 the read knew questions alone: an added section never "showed
