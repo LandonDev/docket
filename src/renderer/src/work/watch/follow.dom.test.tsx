@@ -3,7 +3,7 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DWELL_MS, type WorkingThing } from "@shared/work/working";
 import { DUR } from "../../lib/ease";
-import { onRejoin, rejoined, rejoinGlide, setWriteClock, useWatchShown } from "./follow";
+import { glideScroll, onRejoin, rejoined, rejoinGlide, setWriteClock, useWatchShown } from "./follow";
 import { startWatch, type WatchState } from "./watchSeat";
 
 /** Follow's clock, its one timer and the glide a rejoin takes. */
@@ -74,5 +74,64 @@ describe("the rejoin", () => {
     onRejoin("t1", "b", late)();
     expect(late).toHaveBeenCalledTimes(1);
     offA();
+  });
+});
+
+describe("glideScroll", () => {
+  /** Frames run by hand, at the times given. */
+  function frames() {
+    let queue: FrameRequestCallback[] = [];
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => (queue.push(cb), queue.length));
+    vi.spyOn(performance, "now").mockReturnValue(0);
+    return (at: number) => {
+      const run = queue;
+      queue = [];
+      run.forEach((cb) => cb(at));
+    };
+  }
+  const ms = DUR.drawer * 1000;
+  afterEach(() => vi.restoreAllMocks());
+
+  it("glides on the transcript's curve for the drawer's time, and lands at once under reduced motion", () => {
+    const frame = frames();
+    const el = document.createElement("div");
+    glideScroll("p1", el, 400, () => true);
+    frame(ms / 2);
+    expect(el.scrollTop).toBeGreaterThan(200);
+    expect(el.scrollTop).toBeLessThan(400);
+    frame(ms);
+    expect(el.scrollTop).toBe(400);
+    document.documentElement.dataset.motion = "reduced";
+    glideScroll("p1", el, 0, () => true);
+    expect(el.scrollTop).toBe(0);
+  });
+
+  it("stops the frame he takes over, and a second glide waits for the first to end", () => {
+    const frame = frames();
+    const el = document.createElement("div");
+    let still = true;
+    glideScroll("p1", el, 400, () => still);
+    frame(ms / 4);
+    const at = el.scrollTop;
+    glideScroll("p1", el, 800, () => true);
+    frame(ms / 2);
+    expect(el.scrollTop).toBeLessThan(400);
+    still = false;
+    frame((ms * 3) / 4);
+    expect(el.scrollTop).toBeGreaterThanOrEqual(at);
+    expect(el.scrollTop).toBeLessThan(400);
+    // The waiting glide starts from where the stopped one left it.
+    const left = el.scrollTop;
+    frame(ms);
+    expect(el.scrollTop).toBeGreaterThan(left);
+    frame(ms * 2);
+    expect(el.scrollTop).toBe(800);
+  });
+
+  it("starts no glide the view no longer wants", () => {
+    frames();
+    const el = document.createElement("div");
+    glideScroll("p2", el, 400, () => false);
+    expect(el.scrollTop).toBe(0);
   });
 });

@@ -59,6 +59,23 @@ describe("a reveal owed before the grid is up", () => {
   });
 });
 
+describe("a write that lands while following", () => {
+  it("jumps at once, and not at all once he took over, read at the moment it lands", () => {
+    setWatch("t1", startWatch("kid", false, true));
+    const { sync, land } = fakeSync();
+    const { handle, scrolled } = fakeHandle();
+    renderHook(() => useAgentMarks({ sync, item: ITEM, env: "local", handle, people: [] }));
+    act(() => land("agent:local:kid"));
+    expect(scrolled).toHaveBeenCalledWith(0, 0, 0);
+    // The takeover reaches the store, and the write lands before anything renders again.
+    act(() => {
+      setWatch("t1", { ...watchOf("t1")!, following: false });
+      land("agent:local:kid");
+    });
+    expect(scrolled).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("a rejoin", () => {
   it("reaches a sheet whose body mounts after it was told, with the last range its agent wrote there before the body left", async () => {
     const { rejoined } = await import("../watch/follow");

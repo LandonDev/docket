@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { CanvasItem } from "@shared/work";
 import { WRITTEN } from "../../lib/ease";
-import { rejoinGlide } from "../watch/follow";
+import { glideScroll } from "../watch/follow";
+import { watchOf } from "../canvas/store";
 import { useFollowedPlace, useItemTouches } from "../watch/live";
 import type { Touch } from "../watch/touches";
 
@@ -66,24 +67,44 @@ export function WrittenTints({ env, item, editor }: { env: string; item: Pick<Ca
     timers.current.add(timer);
   };
 
-  const scrollTo = (touch: Touch): void => {
-    const el = blockElement(editor, touch.where?.block);
-    if (el && !inView(el)) el.scrollIntoView({ block: "center", behavior: rejoinGlide().duration ? "smooth" : "instant" });
+  // Brought into view by the seat's glide, only while the view still follows this author on this item: his takeover, a
+  // switch to another subagent or another item stops it at the next frame.
+  const shown = useRef<string | null>(null);
+  useEffect(() => {
+    shown.current = item.id;
+    return () => {
+      shown.current = null;
+    };
+  }, [item.id]);
+  const following = (by: string, at: string): boolean => {
+    const watch = watchOf(item.sessionId);
+    return shown.current === at && !!watch?.following && watch.child === by;
   };
-  // A write's mark is laid once the editor has taken the change it names (its frames may come after the touch), or after
-  // `WRITTEN.waitMs` on the text as it stands; a following view's scroll goes with it.
-  const waiting = useRef(new Map<Touch, { scroll: boolean }>());
-  const lay = (touch: Touch): void => {
-    const was = waiting.current.get(touch);
-    if (!was) return;
-    waiting.current.delete(touch);
-    if (was.scroll) scrollTo(touch);
+  const scrollTo = (touch: Touch, at: string): void => {
     const el = blockElement(editor, touch.where?.block);
-    const at = anchor.current?.getBoundingClientRect();
-    if (!el || !at) return;
+    const scroller = el?.closest<HTMLElement>("[data-doc-scroller]");
+    if (!el || !scroller || inView(el)) return;
+    const box = el.getBoundingClientRect();
+    const port = scroller.getBoundingClientRect();
+    const to = Math.max(0, scroller.scrollTop + box.top - port.top - (scroller.clientHeight - box.height) / 2);
+    glideScroll(item.sessionId, scroller, to, () => following(touch.by, at));
+  };
+  // A write's mark is laid once the editor shows the block it names (its frames may come after the touch, and another
+  // change may come first), or after `WRITTEN.waitMs` on the text as it stands; the tint always, the scroll only while
+  // the view still follows its author here.
+  const waiting = useRef(new Map<Touch, string>());
+  const lay = (touch: Touch, last: boolean): void => {
+    const at = waiting.current.get(touch);
+    if (at === undefined) return;
+    const el = blockElement(editor, touch.where?.block);
+    if (!el && !last) return;
+    waiting.current.delete(touch);
+    const top = anchor.current?.getBoundingClientRect();
+    if (!el || !top) return;
+    if (following(touch.by, at)) scrollTo(touch, at);
     const box = el.getBoundingClientRect();
     const id = next.current++;
-    setTints((prev) => [...prev, { id, top: box.top - at.top, left: box.left - at.left, width: box.width, height: box.height, fading: false }]);
+    setTints((prev) => [...prev, { id, top: box.top - top.top, left: box.left - top.left, width: box.width, height: box.height, fading: false }]);
     later(WRITTEN.holdMs, () => setTints((prev) => prev.map((t) => (t.id === id ? { ...t, fading: true } : t))));
     later(WRITTEN.holdMs + WRITTEN.fadeMs, () => setTints((prev) => prev.filter((t) => t.id !== id)));
   };
@@ -93,20 +114,19 @@ export function WrittenTints({ env, item, editor }: { env: string; item: Pick<Ca
   });
   useEffect(() => {
     const off = editor?.onChange?.(() => {
-      for (const touch of [...waiting.current.keys()]) layRef.current(touch);
+      for (const touch of [...waiting.current.keys()]) layRef.current(touch, false);
     });
     return typeof off === "function" ? off : undefined;
   }, [editor]);
   // Only a write tints: a suggestion is the item's review marks' to show, and names no block.
   useItemTouches(env, item, (touch: Touch) => {
     if (touch.effect !== "write" || touch.where?.block === undefined) return;
-    waiting.current.set(touch, { scroll: false });
-    later(WRITTEN.waitMs, () => layRef.current(touch));
+    waiting.current.set(touch, item.id);
+    later(WRITTEN.waitMs, () => layRef.current(touch, true));
   });
+  // A rejoin goes to the last place at once; a new write's scroll goes with its mark (above).
   useFollowedPlace(env, item, (touch) => {
-    const was = waiting.current.get(touch);
-    if (was) was.scroll = true;
-    else scrollTo(touch);
+    if (!waiting.current.has(touch)) scrollTo(touch, item.id);
   });
 
   return (

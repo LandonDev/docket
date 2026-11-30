@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { WorkingThing } from "@shared/work/working";
-import { DUR, EASE_OUT } from "../../lib/ease";
+import { cubicBezier, DUR, EASE_OUT } from "../../lib/ease";
 import { watchShown, type WatchState } from "./watchSeat";
 
 /**
@@ -70,6 +70,46 @@ export function useWatchShown(state: WatchState | null, things: readonly Working
 export function rejoinGlide(): { duration: number; ease: typeof EASE_OUT } {
   const reduced = globalThis.document?.documentElement.dataset.motion === "reduced";
   return { duration: reduced ? 0 : DUR.drawer, ease: EASE_OUT };
+}
+
+const GLIDE = { ms: DUR.drawer * 1000, curve: cubicBezier(EASE_OUT) };
+/** Each pane's glide in flight, and the one asked for while it runs. */
+const glides = new Map<string, { next: (() => void) | null }>();
+
+/**
+ * A following view's scroll to the live place, as the transcript glides (`DUR.drawer` on `EASE_OUT`, at once under
+ * reduced motion): it stops the frame `still()` answers false (he took over, or the view left that author or item), and
+ * one asked for while another runs in the same pane waits for it to finish. A body gives its own scroller and target.
+ */
+export function glideScroll(paneId: string, scroller: HTMLElement, to: number, still: () => boolean): void {
+  const run = (): void => {
+    if (!still()) return done();
+    const from = scroller.scrollTop;
+    if (rejoinGlide().duration === 0 || from === to) {
+      scroller.scrollTop = to;
+      return done();
+    }
+    const glide = { next: null as (() => void) | null };
+    glides.set(paneId, glide);
+    const start = performance.now();
+    const frame = (now: number): void => {
+      if (!still()) return done();
+      const t = Math.min(1, (now - start) / GLIDE.ms);
+      scroller.scrollTop = from + (to - from) * GLIDE.curve(t);
+      if (t < 1) requestAnimationFrame(frame);
+      else done();
+    };
+    requestAnimationFrame(frame);
+  };
+  // The one waiting runs next, and asks its own `still()` first: a stopped glide doesn't stop a newer one that still holds.
+  const done = (): void => {
+    const next = glides.get(paneId)?.next ?? null;
+    glides.delete(paneId);
+    next?.();
+  };
+  const active = glides.get(paneId);
+  if (active) active.next = run;
+  else run();
 }
 
 const rejoinListeners = new Map<string, Set<() => void>>();

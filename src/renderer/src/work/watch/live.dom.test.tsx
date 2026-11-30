@@ -113,21 +113,66 @@ describe("a document's written tint", () => {
     expect(view.container.querySelector("[data-written]")).toBeTruthy();
   });
 
-  it("brings the followed subagent's block into view, and leaves one in view where it is", () => {
+  /** The editor with its block below the fold: the scroller 400px tall at the top, the block at 900. */
+  function belowTheFold(editor: ReturnType<typeof editorOf>) {
+    const block = blockElement(editor, 1)!;
+    const scroller = block.closest<HTMLElement>("[data-doc-scroller]")!;
+    scroller.getBoundingClientRect = () => ({ top: 0, bottom: 400, left: 0, right: 10, width: 10, height: 400, x: 0, y: 0, toJSON: () => ({}) });
+    Object.defineProperty(scroller, "clientHeight", { value: 400 });
+    block.getBoundingClientRect = () => ({ top: 900, bottom: 940, left: 0, right: 10, width: 10, height: 40, x: 0, y: 900, toJSON: () => ({}) });
+    return scroller;
+  }
+
+  it("brings the followed subagent's block into view with its mark, and leaves one in view where it is", () => {
+    document.documentElement.dataset.motion = "reduced";
     setWatch("t1", startWatch("kid", false, true));
     const editor = editorOf();
-    const block = blockElement(editor, 1)!;
-    const scroll = vi.fn();
-    block.scrollIntoView = scroll;
+    const scroller = blockElement(editor, 1)!.closest<HTMLElement>("[data-doc-scroller]")!;
     render(<WrittenTints env="local" item={ITEM} editor={editor} />);
     touch({ where: { block: 1 } });
     editor.change();
-    expect(scroll).not.toHaveBeenCalled();
-    block.getBoundingClientRect = () => ({ top: 900, bottom: 940, left: 0, right: 10, width: 10, height: 40, x: 0, y: 900, toJSON: () => ({}) });
+    expect(scroller.scrollTop).toBe(0);
+    belowTheFold(editor);
     touch({ where: { block: 1 } });
     // The scroll waits for the change, as the mark does.
-    expect(scroll).not.toHaveBeenCalled();
+    expect(scroller.scrollTop).toBe(0);
     editor.change();
-    expect(scroll).toHaveBeenCalledTimes(1);
+    // The block's middle at the scroller's: 900 - (400 - 40) / 2.
+    expect(scroller.scrollTop).toBe(720);
+    delete document.documentElement.dataset.motion;
+  });
+
+  it("tints but doesn't scroll when he took over, or the view went to another subagent, between the touch and its mark", () => {
+    document.documentElement.dataset.motion = "reduced";
+    setWatch("t1", startWatch("kid", false, true));
+    const editor = editorOf();
+    const scroller = belowTheFold(editor);
+    const view = render(<WrittenTints env="local" item={ITEM} editor={editor} />);
+    touch({ where: { block: 1 } });
+    act(() => setWatch("t1", { ...watchOf("t1")!, following: false }));
+    editor.change();
+    expect(scroller.scrollTop).toBe(0);
+    expect(view.container.querySelector("[data-written]")).toBeTruthy();
+    act(() => setWatch("t1", startWatch("kid", false, true)));
+    touch({ where: { block: 1 } });
+    act(() => setWatch("t1", startWatch("sib", false, true)));
+    editor.change();
+    expect(scroller.scrollTop).toBe(0);
+    expect(view.container.querySelectorAll("[data-written]")).toHaveLength(2);
+    delete document.documentElement.dataset.motion;
+  });
+
+  it("keeps a write waiting through another change that doesn't show its block yet", () => {
+    vi.useFakeTimers();
+    const editor = editorOf();
+    const view = render(<WrittenTints env="local" item={ITEM} editor={editor} />);
+    touch({ where: { block: 2 } });
+    editor.change();
+    expect(view.container.querySelector("[data-written]")).toBeNull();
+    // The block the write made arrives with the next change.
+    editor.domElement.querySelector("[data-doc-scroller]")!.insertAdjacentHTML("beforeend", '<div data-id="b2">New</div>');
+    editor.document.push({ id: "b2" });
+    editor.change();
+    expect(view.container.querySelector("[data-written]")).toBeTruthy();
   });
 });
