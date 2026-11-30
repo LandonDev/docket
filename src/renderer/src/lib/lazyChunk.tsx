@@ -217,38 +217,87 @@ function whenIdle(fn: () => void, timeout: number): void {
   else setTimeout(fn, 250);
 }
 
-/** `preload()` in an idle slot (requestIdleCallback, else a short timer), never during the open. */
+/** No warm-up starts within this long of a press: the press's own chunks and paint go first. */
+export const PRESS_QUIET_MS = 1000;
+
+type Queued = { chunk: Chunk<object>; timeout: number };
+/** The one preload queue: every warm-up waits its turn here, one import at a time. */
+const queue: Queued[] = [];
+let busy = false;
+let lastPress = -Infinity;
+let hearing = false;
+
+/** A press (a pointer or a key) holds the queue for `PRESS_QUIET_MS`. An explicit open never waits on it: it calls `load()`. */
+function hearPresses(): void {
+  if (hearing || typeof window === "undefined") return;
+  hearing = true;
+  const press = (): void => {
+    lastPress = performance.now();
+  };
+  window.addEventListener("pointerdown", press, true);
+  window.addEventListener("keydown", press, true);
+}
+
+function pump(): void {
+  if (busy) return;
+  // One asked for elsewhere while it waited is passed over.
+  while (queue.length && queue[0].chunk.started()) queue.shift();
+  const next = queue[0];
+  if (!next) return;
+  busy = true;
+  whenIdle(() => {
+    const quiet = performance.now() - lastPress;
+    if (quiet < PRESS_QUIET_MS) {
+      busy = false;
+      setTimeout(pump, PRESS_QUIET_MS - quiet);
+      return;
+    }
+    const at = queue.indexOf(next);
+    if (at < 0 || next.chunk.started()) {
+      if (at >= 0) queue.splice(at, 1);
+      busy = false;
+      return pump();
+    }
+    queue.splice(at, 1);
+    const done = (): void => {
+      busy = false;
+      pump();
+    };
+    next.chunk.load().then(done, (error: unknown) => {
+      console.warn(`[chunk] ${next.chunk.name} failed to preload`, error);
+      done();
+    });
+  }, next.timeout);
+}
+
+function enqueue(chunk: Chunk<object>, timeout: number): void {
+  if (chunk.started() || queue.some((entry) => entry.chunk === chunk)) return;
+  hearPresses();
+  queue.push({ chunk, timeout });
+  pump();
+}
+
+/** `preload()` in its turn of the one queue: in an idle slot, never within `PRESS_QUIET_MS` of a press. */
 export function preloadWhenIdle(chunk: Chunk<object>, timeout = 2000): void {
-  if (chunk.started()) return;
-  whenIdle(() => chunk.preload(), timeout);
+  enqueue(chunk, timeout);
 }
 
 /**
- * A row of chunks warmed one after another: each is asked for in an idle slot once the one before it has landed (or
- * failed), so a job's other views are in hand by the time he presses one, with never two parsing at once. One a load
- * already started for is passed over. Returns its stop: what was not yet asked for is left alone.
+ * A row of chunks warmed one after another through the one queue, so a job's other views are in hand by the time he
+ * presses one, with never two parsing at once. One a load already started for is passed over. Returns its stop: what
+ * was not yet asked for leaves the queue.
  */
 export function preloadInTurn(chunks: readonly Chunk<object>[], timeout = 2000): () => void {
-  let live = true;
-  const from = (start: number): void => {
-    let i = start;
-    while (i < chunks.length && chunks[i].started()) i++;
-    if (!live || i >= chunks.length) return;
-    whenIdle(() => {
-      if (!live) return;
-      // Asked for elsewhere while this waited for its slot: on to the next.
-      if (chunks[i].started()) return from(i + 1);
-      chunks[i].load().then(
-        () => from(i + 1),
-        (error: unknown) => {
-          console.warn(`[chunk] ${chunks[i].name} failed to preload`, error);
-          from(i + 1);
-        },
-      );
-    }, timeout);
-  };
-  from(0);
+  for (const chunk of chunks) enqueue(chunk, timeout);
   return () => {
-    live = false;
+    for (let i = queue.length - 1; i >= 0; i--) if (chunks.includes(queue[i].chunk)) queue.splice(i, 1);
   };
+}
+
+/** The queue as it stands, and a fresh one (tests). */
+export const preloadQueue = (): readonly string[] => queue.map((entry) => entry.chunk.name);
+export function resetPreloadQueue(): void {
+  queue.length = 0;
+  busy = false;
+  lastPress = -Infinity;
 }

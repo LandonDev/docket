@@ -1,7 +1,7 @@
 import React from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { ChunkBoundary, defineChunk, preloadInTurn, preloadWhenIdle } from "./lazyChunk";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ChunkBoundary, defineChunk, PRESS_QUIET_MS, preloadInTurn, preloadQueue, preloadWhenIdle, resetPreloadQueue } from "./lazyChunk";
 
 type Mod = { Thing: (props: { label: string }) => React.JSX.Element };
 
@@ -188,6 +188,8 @@ describe("a surface that fails", () => {
   });
 });
 
+beforeEach(() => resetPreloadQueue());
+
 describe("preloadWhenIdle", () => {
   it("preloads in an idle callback and not twice", () => {
     const { chunk, calls } = controlled();
@@ -282,3 +284,56 @@ describe("preloadInTurn", () => {
   });
 });
 
+
+describe("the one preload queue", () => {
+  function slots() {
+    const waiting: (() => void)[] = [];
+    (globalThis as { requestIdleCallback?: unknown }).requestIdleCallback = (cb: () => void) => (waiting.push(cb), waiting.length);
+    return {
+      open: () => waiting.shift()?.(),
+      left: () => waiting.length,
+      done: () => void delete (globalThis as { requestIdleCallback?: unknown }).requestIdleCallback,
+    };
+  }
+
+  it("takes the idle warm and a row's warm-ups in one line, one import at a time", async () => {
+    const idle = slots();
+    try {
+      const a = controlled();
+      const b = controlled();
+      preloadWhenIdle(a.chunk);
+      preloadInTurn([b.chunk]);
+      expect(preloadQueue()).toHaveLength(2);
+      idle.open();
+      expect([a.calls.n, b.calls.n]).toEqual([1, 0]);
+      expect(idle.left()).toBe(0);
+      await act(async () => a.resolve());
+      idle.open();
+      expect(b.calls.n).toBe(1);
+    } finally {
+      idle.done();
+    }
+  });
+
+  it("starts nothing within a second of a press, and lets an explicit open through at once", async () => {
+    vi.useFakeTimers();
+    const idle = slots();
+    try {
+      const a = controlled();
+      const pressed = controlled();
+      preloadWhenIdle(a.chunk);
+      window.dispatchEvent(new Event("pointerdown"));
+      // The press's own chunk does not queue.
+      void pressed.chunk.load();
+      expect(pressed.calls.n).toBe(1);
+      idle.open();
+      expect(a.calls.n).toBe(0);
+      vi.advanceTimersByTime(PRESS_QUIET_MS);
+      idle.open();
+      expect(a.calls.n).toBe(1);
+    } finally {
+      idle.done();
+      vi.useRealTimers();
+    }
+  });
+});

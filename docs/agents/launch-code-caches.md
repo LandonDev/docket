@@ -78,6 +78,11 @@
   spreads `chunk.intent` (hover or focus warms the chunk, so a click on a
   warm machine never shows the skeleton); the first thread on screen warms
   the diff and thread-view chunks in an idle slot (`preloadWhenIdle`).
+  Every warm-up (`preloadWhenIdle`, a job's views by `preloadInTurn`) waits
+  its turn in one queue: one import at a time, in an idle slot, and none
+  started within `PRESS_QUIET_MS` (1 s) of a press, so 55 chunks no longer
+  land on the first press after a launch. A press's own open never queues: it
+  calls `load()`.
   The skeleton is drawn in bones, and Skullet rides a chunk of its own
   (`bonesEngine`, 81 kB, asked for as components/bones.tsx loads, never in
   the entry's static closure): [loading-bones.md](loading-bones.md).

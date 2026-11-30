@@ -231,3 +231,13 @@
   hourly `first-paint-hist` line counts every open, and an open past 500 ms
   writes `first-paint … why= queued= fetch= fold= text=` to stalls.log
   (the words in docs/box.md).
+
+## Opening a thread the rail knows
+
+A thread whose meta the store holds (the rail lists it) opens in the press's
+own task: `heldSession` (App.tsx) puts it in the open set and the door gives it
+its tab at once, and the pane loads its rows under its own bones
+(`PaneTree`, `ensureLoaded(id, "pane")`), the bones keeping their 150 ms hold.
+Only a thread no host has named yet waits for its meta (`openableSession`,
+300 ms before a provisional shell). A workspace's landing (`openLanding`)
+drops a host's late answer when he has gone to another place meanwhile.

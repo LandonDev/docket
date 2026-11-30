@@ -32,3 +32,33 @@ describe("the doors to a place", () => {
     expect(door.indexOf("takePane();", last)).toBeGreaterThan(last);
   });
 });
+
+/** M4: the first frame never waits on a host for a thread the rail already knows. */
+describe("a landing's first frame", () => {
+  const app = readFileSync(join(__dirname, "../App.tsx"), "utf8");
+  const body = (name: string): string => {
+    const start = app.indexOf(`const ${name} = useCallback(`);
+    return app.slice(start, app.indexOf("\n  );\n", start));
+  };
+
+  it("takes the tab in the press's own task from the meta the rail holds, before anything is awaited", () => {
+    const door = body("openLanding");
+    const held = door.indexOf("const held = heldSession(sessionId);");
+    expect(held).toBeGreaterThan(-1);
+    expect(door.indexOf("await")).toBeGreaterThan(held);
+    expect(door).toContain("const session = held ?? (await ensureOpenSession(sessionId));");
+  });
+
+  it("drops a host's late answer when he has gone to another place meanwhile", () => {
+    expect(body("openLanding")).toContain("if (!held && normalizeProjectPath(projectStore.getState().projectCwd) !== normalizeProjectPath(cwd)) return;");
+  });
+
+  it("opens a held thread with no wait on its rows: the pane loads them under its own bones", () => {
+    const start = app.indexOf("const heldSession = useCallback(");
+    const held = app.slice(start, app.indexOf("}, []);", start));
+    expect(held).not.toContain("await");
+    expect(held).toContain("sessionStore.isProvisional(sessionId)");
+    expect(body("ensureOpenSession").indexOf("heldSession(sessionId)")).toBeLessThan(body("ensureOpenSession").indexOf("await"));
+    expect(readFileSync(join(__dirname, "../surfaces/PaneTree.tsx"), "utf8")).toContain('if (!loaded) void sessionStore.ensureLoaded(id, "pane")');
+  });
+});

@@ -1654,12 +1654,25 @@ export default function App() {
     return true;
   }, []);
 
+  /** A thread open already, or one whose meta the rail holds, opened in this task with no wait on its host: its
+   *  rows load under the pane's own bones (PaneTree). Null for a thread only a host can name. */
+  const heldSession = useCallback((sessionId: string): Session | null => {
+    const open = sessionStore.getSnapshot().find((session) => session.id === sessionId);
+    if (open) return open;
+    const held = sessionStore.get(sessionId);
+    if (!held || sessionStore.isProvisional(sessionId) || sessionStore.isDraft(sessionId)) return null;
+    const restored = restoreSessionCheckout(held);
+    // Shielded from the hidden-session sweep until the caller's tab lands, as below.
+    skipForgetSessionIds.add(restored.id);
+    setTimeout(() => skipForgetSessionIds.delete(restored.id), 0);
+    setSessions([...sessionStore.getSnapshot(), restored]);
+    return restored;
+  }, []);
+
   const ensureOpenSession = useCallback(
     async (sessionId: string): Promise<Session | null> => {
-      const open = sessionStore.getSnapshot().find(
-        (session) => session.id === sessionId,
-      );
-      if (open) return open;
+      const held = heldSession(sessionId);
+      if (held) return held;
 
       // The last turns are enough to open on; the rest of the log folds
       // behind. A host slow to answer opens on the skeleton instead of
@@ -1684,7 +1697,7 @@ export default function App() {
       }
       return restored;
     },
-    [sidebarCwd],
+    [heldSession, sidebarCwd],
   );
 
   /** A view's jump to another thread (the plan's handoff chip). */
@@ -1839,8 +1852,12 @@ export default function App() {
   const openLanding = useCallback(
     async (sessionId: string, cwd: string) => {
       if (focusOpenSession(sessionId)) return;
-      const session = await ensureOpenSession(sessionId);
+      // The first frame never waits: a thread the rail knows takes its tab in this task (the door's own commit).
+      const held = heldSession(sessionId);
+      const session = held ?? (await ensureOpenSession(sessionId));
       if (!session) return;
+      // An answer that comes after he went elsewhere takes nothing: the later place wins.
+      if (!held && normalizeProjectPath(projectStore.getState().projectCwd) !== normalizeProjectPath(cwd)) return;
       if (focusOpenSession(sessionId)) return;
       const tab = currentActiveTab();
       const lone =
@@ -1854,7 +1871,7 @@ export default function App() {
       setActiveTabId(next.id);
       setComposerFocused(true);
     },
-    [appendTab, ensureOpenSession, focusOpenSession, replaceBlankPaneWithSession],
+    [appendTab, ensureOpenSession, focusOpenSession, heldSession, replaceBlankPaneWithSession],
   );
 
   // A thread the server created whole after boot — a plan's Start button or
