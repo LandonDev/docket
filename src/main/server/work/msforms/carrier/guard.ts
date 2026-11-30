@@ -62,7 +62,7 @@ const TITLE: Control[] = [
 const QUESTIONS: Control[] = [
   { roles: BUTTON, name: /^(Add new question|Quick start with)$/i },
   { roles: BUTTON, name: /^(Choice|Text|Rating|Date|Section)$/i },
-  { roles: BUTTON, name: /^\d+\.\s*Question title\b/ },
+  { roles: BUTTON, name: /^\d+\.\s*(?:Question|Section) title\b/ },
   { roles: FIELD, name: /^Question title\b/i },
   { roles: FIELD, name: /^Choice Option Text\b/i },
   { roles: BUTTON, name: /^Add option$/i },

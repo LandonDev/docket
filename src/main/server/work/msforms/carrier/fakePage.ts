@@ -199,12 +199,23 @@ export class FakeForms implements FormsComputer {
     if (ui.titleEdit) el(1, `text area "Form title" = ${q(f.title)} focused`, { what: 'title field', run: (t) => t !== undefined && (f.title = t) })
     else for (let n = this.twoTitles ? 2 : 1; n > 0; n--) el(1, `button ${q(`Form title ${f.title}`)}`, { what: 'Form title', run: () => void (ui.titleEdit = true) })
     el(1, `input "Form description" = ${q(f.description)}`, { what: 'description', run: (t) => t !== undefined && (f.description = t) })
+    // As Forms does (live, 2026-11-29): a section at rest is "N. Section title <title> Section", numbered among the
+    // sections apart from the questions, and a form with any section shows its own untitled "1. Section" at its top.
+    const sectioned = f.questions.some((x) => x.type === 'section')
+    let qn = 0
+    let sn = sectioned ? 1 : 0
+    if (sectioned) el(1, 'button "1. Section"', { what: 'the form\'s own section', run: () => {} })
     f.questions.forEach((question, i) => {
+      const n = question.type === 'section' ? ++sn : ++qn
       if (ui.editing?.at === i) return this.drawEdit(el, f, ui, i)
+      if (question.type === 'section') {
+        el(1, `button ${q(`${n}. Section title ${question.title} Section`)}`, { what: `question ${i + 1}`, run: () => (ui.editing = { at: i, draft: structuredClone(question) as MsQuestion }) })
+        return
+      }
       // at rest the real page says "Single choice" / "Multiple choice" (P1), where the add buttons say "Choice"
       const kind = question.type === 'other' ? question.kind : question.type === 'choice' ? (question.multiple ? 'Multiple choice' : 'Single choice') : question.type === 'text' ? (question.long ? 'Multi line text' : 'Single line text') : TYPE_WORD[question.type]
-      const req = question.type !== 'other' && question.type !== 'section' && question.required ? ' Required to answer' : ''
-      const b = el(1, `button ${q(`${i + 1}. Question title ${question.title} ${kind}${req}`)}`, { what: `question ${i + 1}`, run: () => (ui.editing = { at: i, draft: structuredClone(question) as MsQuestion }) })
+      const req = question.type !== 'other' && question.required ? ' Required to answer' : ''
+      const b = el(1, `button ${q(`${n}. Question title ${question.title} ${kind}${req}`)}`, { what: `question ${i + 1}`, run: () => (ui.editing = { at: i, draft: structuredClone(question) as MsQuestion }) })
       void b
       if (question.type === 'choice') for (const o of question.options ?? []) el(2, `${question.multiple ? 'checkbox' : 'radio'} ${q(o)} unchecked`)
     })

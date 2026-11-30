@@ -122,7 +122,7 @@ to do in the page.
     `carrierPages()` in browser/box/service.ts), or from the folder's page itself. Another new Forms page is never
     taken, and two from the folder's page are refused.
 - **Reading a form** (read.ts `formOf`): the trial's names (a question at rest "N. Question title <title> <type>
-  [Required to answer]", the Settings toggles, the Collect responses link, the Responses count). Tested on fixtures
+  [Required to answer]", a section "N. Section title <title> Section", the Settings toggles, the Collect responses link, the Responses count). Tested on fixtures
   in the trial's words and on a fake Forms page (carrier/fakePage.ts) the real operations drive.
 - **A stop says what was done** (`CarrierStop`): "Did 1 of 3 changes (added "Phone"); the next … did not take …". The
   row keeps the page as the stop read it and `stopped` shows on the form's state line.
@@ -222,6 +222,12 @@ How an add is driven on the real page (live, 2026-11-25), each a cause of a fail
   builder scrolls its document 33 px, and the box browser's hit test (`landsOn`, work-browser.md) read the point
   that far above the button. With that fixed, his Accept all of a Text, a Choice and a Date on a 4-question form,
   which stopped at the third before, ran in one visit in 41.3 s (P5 notes).
+- Sections are read in the page's own order (`atRestButtons`, read.ts), and a question is opened by its place there:
+  Forms numbers sections apart from questions and shows its own untitled "1. Section" atop any form with a section,
+  which is no item of the form's. Before 2026-11-29 the read knew questions alone: an added section never "showed
+  after Add", so his Accept stopped, and each next Accept added it again (the owner's five sections; two "Player"
+  sections on a dummy after two tries). A section a failed try left now stops the next write as drift, named, before
+  anything is added. An untitled section a try might leave reads like Forms' own and is not seen.
 - The read back after a write whose Settings were read in that visit, with nothing in edit since, does not open
   Settings again (`finalRead`).
 

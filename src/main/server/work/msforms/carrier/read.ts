@@ -10,6 +10,9 @@ import type { FormRead } from './types'
  * - the title: button "Form title <title> Saved" (the save state rides the
  *   name), or text area "Form title" while it is being typed;
  * - the description: input "Form description";
+ * - a section at rest: button "N. Section title <title> Section", numbered
+ *   among the sections apart from the questions, and Forms' own untitled
+ *   "1. Section" at the top of a form with any section (live, 2026-11-29);
  * - a question at rest: button "N. Question title <title> <type> [Required to
  *   answer]", its options the radios or checkboxes inside it;
  * - a question in edit: text area "Question title N …" holding the title,
@@ -55,7 +58,7 @@ const TYPE_WORD: { word: RegExp; type: MsQuestion['type'] | 'other'; kind?: stri
   { word: /Net Promoter Score®?$/i, type: 'other', kind: 'Net Promoter Score' }
 ]
 
-const AT_REST = /^(\d+)\.\s*Question title\s+([\s\S]+?)\s*$/
+const AT_REST = /^(\d+)\.\s*(?:Question|Section) title\s+([\s\S]+?)\s*$/
 const REQUIRED_TAIL = /\s+Required to answer$/i
 
 /** One question read at rest from its button's name and what lies inside it. */
@@ -218,16 +221,16 @@ export function signInOf(screen: Screen, address: string | null): boolean {
 
 /** Every question the builder shows at rest, in order (and the one in edit, read from its fields). */
 export function questionsOf(screen: Screen): MsAnyQuestion[] {
-  const out: { n: number; q: MsAnyQuestion }[] = []
-  for (const e of all(screen)) {
-    if (e.role !== 'button') continue
-    const m = AT_REST.exec(e.name ?? '')
-    if (!m) continue
-    const q = questionAtRest(screen, e)
-    if (q) out.push({ n: Number(m[1]), q })
-  }
-  // A section heading carries no number in some layouts: kept in place by its index.
-  return out.sort((a, b) => a.n - b.n).map((x) => x.q)
+  return atRestButtons(screen).map((e) => questionAtRest(screen, e)!)
+}
+
+/**
+ * The questions and sections at rest, in the page's own order: Forms numbers sections apart from questions, so a
+ * number places nothing once a form has a section (live, 2026-11-29: an added section was never read back, so a second
+ * Accept added it again). Forms' own untitled first section ("1. Section") is no item of the form's.
+ */
+export function atRestButtons(screen: Screen): ScreenElement[] {
+  return all(screen).filter((e) => e.role === 'button' && AT_REST.test(e.name ?? '') && questionAtRest(screen, e) !== null)
 }
 
 /** The whole form as one read of the builder shows it. `settings` comes from the panel when it is open, else `was`. */

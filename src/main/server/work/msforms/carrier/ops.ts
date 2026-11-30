@@ -1,7 +1,7 @@
 import type { Screen } from '@shared/computer/outward'
 import type { ComputerAction } from '@shared/computer/protocol'
 import { builderOf, changeWords, diffQuestions, formIdOf, isFormsUrl, isOther, MSFORM_NEW_SETTINGS, respondOf, type MsAnyQuestion, type MsChange, type MsFormSettings, type MsQuestion } from '@shared/work/msforms'
-import { ACCEPT_RESPONSES, countOf, formOf, formTitleButton, linkOf, questionInEdit, questionsOf, savingOf, settingsOf, SETTINGS_CLOSE, titleOf } from './read'
+import { ACCEPT_RESPONSES, atRestButtons, countOf, formOf, formTitleButton, linkOf, questionInEdit, questionsOf, savingOf, settingsOf, SETTINGS_CLOSE, titleOf } from './read'
 import { click, first, isOn, one, Page, tab, typeInto, type FormsComputer } from './steps'
 import { RESPONSES_VIEW_MS } from './pull'
 import { CarrierBusy, CarrierRefused, CarrierSignIn, CarrierStop, checkAuth, makePayload, pullPayload, readPayload, settingsPayload, type ApplyStage, type CarrierAuth, type CarrierOp, type FormRead, type MakeAsk, type MsCarrier, type PullAsk } from './types'
@@ -51,7 +51,7 @@ export interface OpsDeps {
 }
 
 /** The last question at rest on the page: what the form's box is wheeled on. */
-const lastAtRest = (x: Screen) => [...x.elements.values()].filter((e) => BUTTON.includes(e.role) && /^\d+\.\s*Question title\b/.test(e.name ?? '')).at(-1)
+const lastAtRest = (x: Screen) => atRestButtons(x).at(-1)
 const wheelUp = (e: { index: number }): ComputerAction => ({ action: 'scroll', element: e.index, scroll_direction: 'up', scroll_amount: 10 }) as ComputerAction
 
 const short = (title: string): string => (title.length > 60 ? `${title.slice(0, 59)}…` : title)
@@ -327,7 +327,8 @@ export function opsCarrier(deps: OpsDeps): MsCarrier {
   /** Puts a question at rest into edit by its place. */
   const openQuestion = async (page: Page, at: number, list: readonly MsAnyQuestion[]): Promise<void> => {
     await page.act((x) => {
-      const b = one(x, BUTTON, new RegExp(`^${at + 1}\\.\\s*Question title\\b`))
+      // by its place in the page: sections are numbered apart from questions
+      const b = atRestButtons(x)[at]
       return b ? [click(b)] : null
     }, `the question "${short(list[at]?.title ?? String(at + 1))}"`)
   }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { screenOfObservation } from '@shared/computer/outward'
 import type { ComputerAction } from '@shared/computer/protocol'
-import type { MsFormSettings } from '@shared/work/msforms'
+import type { MsFormSettings, MsQuestion } from '@shared/work/msforms'
 import { FakeForms, type FakeFormState } from './fakePage'
 import { guardStep } from './guard'
 import { opsCarrier } from './ops'
@@ -580,5 +580,59 @@ describe('Agent writes and his Accept, live on 2026-11-25', () => {
     await carrier.write(auth('write', { changes, before: now }, { by: 'pillar' }), ID, changes, now)
     // the first write kept its page; the warm found it kept, and the write that could not load it opened its own
     expect(page.log.filter((l) => l.startsWith('open '))).toHaveLength(2)
+  })
+})
+
+describe('sections, as Forms draws them (live, 2026-11-29)', () => {
+  const ID = 'FakeFormId00000000000001'
+  const role: MsQuestion = { title: 'Role', type: 'choice', options: ['One', 'Two', 'Three', 'Four', 'Five'], required: false }
+
+  it("his Accept all of five Section adds, a Text inside the first, writes them in order and reads them back", async () => {
+    const { page, carrier, auth } = rig()
+    page.add(form({ questions: [role] }))
+    const before = structuredClone(page.forms.get(ID)!.questions)
+    const section = (title: string) => ({ op: 'add' as const, question: { title, type: 'section' as const, required: false } })
+    const changes = [section('Player'), { op: 'add' as const, question: { title: 'Gamertag', type: 'text' as const, required: false } }, section('Casual Player/APGL User'), section('None, but interested'), section('APGL Student Staff'), section('Club Leader')]
+    const { read } = await carrier.write(auth('write', { changes, before }), ID, changes, before)
+    expect(read.questions.map((q) => `${q.type} ${q.title}`)).toEqual(['choice Role', 'section Player', 'text Gamertag', 'section Casual Player/APGL User', 'section None, but interested', 'section APGL Student Staff', 'section Club Leader'])
+  })
+
+  it('a Section a failed try left on the form stops the next Accept before it adds another, and the read names it', async () => {
+    const { page, carrier, auth } = rig()
+    // two failed tries on 1.0.417/418 each left a "Player" the read could not see; the row still holds the one question
+    page.add(form({ questions: [role, { title: 'Player', type: 'section', required: false }, { title: 'Player', type: 'section', required: false }] }))
+    const before = [role]
+    const changes = [{ op: 'add' as const, question: { title: 'Player', type: 'section' as const, required: false } }]
+    const err = await carrier.write(auth('write', { changes, before }), ID, changes, before).catch((e) => e)
+    expect(err).toBeInstanceOf(CarrierStop)
+    expect(err.message).toContain('not as it was read')
+    expect(err.read?.questions.map((q: MsQuestion) => `${q.type} ${q.title}`)).toEqual(['choice Role', 'section Player', 'section Player'])
+    expect(page.forms.get(ID)!.questions).toHaveLength(3)
+  })
+
+  it("reads sections in the page's order, numbered apart from the questions, without Forms' own untitled first section", () => {
+    const screen = screenOfObservation(
+      [
+        'app "Chromium" · window "F" · 1280×800',
+        '[1] window "F"',
+        `  [2] input "Address and search bar" = "https://forms.cloud.microsoft/Pages/DesignPageV2.aspx?subpage=design&id=${ID}"`,
+        '  [3] button "1. Section"',
+        '  [4] button "1. Question title Role Single choice"',
+        '  [5] button "2. Section title Player Section"',
+        '  [6] button "2. Question title Gamertag Single line text"',
+        '  [7] button "3. Section title Club Leader Section"'
+      ].join('\n'),
+      { bundleId: 'org.chromium.Chromium', name: 'Chromium' }
+    )!
+    expect(formOf(screen).questions.map((q) => `${q.type} ${q.title}`)).toEqual(['choice Role', 'section Player', 'text Gamertag', 'section Club Leader'])
+  })
+
+  it('changes and removes a question on a form with sections, found by its place in the page, not its number', async () => {
+    const { page, carrier, auth } = rig()
+    page.add(form({ questions: [role, { title: 'Player', type: 'section', required: false }, { title: 'Gamertag', type: 'text', required: false }] }))
+    const before = structuredClone(page.forms.get(ID)!.questions)
+    const changes = [{ op: 'change' as const, at: 2, question: { title: 'Gamer tag', type: 'text' as const, required: false } }, { op: 'remove' as const, at: 1 }]
+    const { read } = await carrier.write(auth('write', { changes, before }), ID, changes, before)
+    expect(read.questions.map((q) => `${q.type} ${q.title}`)).toEqual(['choice Role', 'text Gamer tag'])
   })
 })
