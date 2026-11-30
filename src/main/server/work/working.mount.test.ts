@@ -1,0 +1,166 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { z } from 'zod'
+import { LOCAL_PRINCIPAL } from '@shared/capabilities'
+import type { ClientRequest } from '@shared/contract'
+import type { SessionMeta } from '@shared/events'
+import type { CanvasSource } from '@shared/work/canvas'
+import type { WorkScope } from '@shared/work'
+import { openDb, Store } from '../db'
+import { ensureCanvasTables } from './canvas/store'
+import type { SessionRegistry } from '../sessions'
+import type { ToolCtx, WorkModule } from './modules'
+
+// The mount alone, as mount.test.ts has it: a thread's scope is what the test says.
+const scopes = new Map<string, WorkScope>()
+vi.mock('./scope', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./scope')>()),
+  scopePart: () => ({
+    scopeOf: (id: string) => scopes.get(id) ?? null,
+    createWorkspace: async () => {
+      throw new Error('not in this test')
+    },
+    admitSession: () => {}
+  })
+}))
+const { startWork } = await import('./ctx')
+
+/**
+ * `ToolCtx.touch` through the one dispatch (`tools.call`): what a tool says it did is kept for a Work subagent, as
+ * the call goes; a call refused before its tool runs says nothing; what was said stands when the call then fails;
+ * calls finishing out of order keep the order of their touches; nothing is kept once Work is off.
+ */
+
+const sheet: CanvasSource = { at: 'lifeos', table: 'sheets', id: 'S1' }
+const doc: CanvasSource = { at: 'lifeos', table: 'docs', id: 'D1' }
+let release: (() => void) | null = null
+
+const reporter: WorkModule = {
+  id: 'mail',
+  ensure: () => {},
+  tools: () => [
+    {
+      name: 'mail_fake_write',
+      description: 'Writes, then says so',
+      input: z.object({ fail: z.boolean().optional() }),
+      readOnly: false,
+      run: async (args, ctx: ToolCtx) => {
+        ctx.touch?.({ kind: 'sheet', source: sheet, effect: 'write' })
+        if ((args as { fail?: boolean }).fail) throw new Error('the write landed, then the answer failed')
+        return { content: [{ type: 'text', text: 'written' }] }
+      }
+    },
+    {
+      name: 'mail_fake_slow',
+      description: 'Waits for the test, then writes the document',
+      input: z.object({ first: z.boolean().optional() }),
+      readOnly: false,
+      run: async (args, ctx: ToolCtx) => {
+        if ((args as { first?: boolean }).first) ctx.touch?.({ kind: 'document', source: doc, effect: 'write' })
+        await new Promise<void>((resolve) => (release = resolve))
+        if (!(args as { first?: boolean }).first) ctx.touch?.({ kind: 'document', source: doc, effect: 'write' })
+        return { content: [{ type: 'text', text: 'written late' }] }
+      }
+    }
+  ]
+}
+
+let dir: string
+let db: ReturnType<typeof openDb>
+let store: Store
+let work: ReturnType<typeof startWork>
+const sessions = new Map<string, SessionMeta>()
+const published: string[][] = []
+const registry = {
+  get: (id: string) => sessions.get(id) ?? null,
+  listWorkspaces: () => [],
+  onRemoved: () => () => {},
+  onWorkspaceDeleted: () => () => {},
+  refreshOwnMeta: (ids: Iterable<string>) => void published.push([...ids]),
+  workingOf: null
+} as unknown as SessionRegistry
+const scopeFor = (id: string): WorkScope => ({ sessionId: id, workspaceId: 'w1', sector: 'purdue', host: 'env_test', away: false, routineRunId: null, shared: () => false })
+const req = (method: string, params?: unknown): ClientRequest => ({ id: '1', method, params }) as ClientRequest
+const things = (id: string) => (registry as unknown as { workingOf: (m: SessionMeta) => { things: { kind: string }[] } | null }).workingOf(sessions.get(id)!)?.things.map((t) => t.kind) ?? []
+
+beforeEach(async () => {
+  dir = mkdtempSync(join(tmpdir(), 'tc-work-touch-'))
+  db = openDb(join(dir, 'test.db'))
+  store = new Store(db)
+  ensureCanvasTables(db)
+  sessions.clear()
+  scopes.clear()
+  published.length = 0
+  release = null
+  for (const [id, parentId] of [
+    ['root', null],
+    ['kid', 'root']
+  ] as const) {
+    sessions.set(id, { id, parentId, provider: 'claude', scope: 'work' } as SessionMeta)
+    scopes.set(id, scopeFor(id))
+    db.prepare(`INSERT INTO sessions (id, parent_id, provider, model, reasoning, agent_type, title, cwd, status, created_at, updated_at) VALUES (?, ?, 'claude', 'm', 'medium', 'implementer', 't', '/', 'idle', 1, 1)`).run(id, parentId)
+  }
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  work = startWork({ db, store, registry, environmentId: 'env_test', dataDir: dir, log: () => {} }, [reporter])
+  await work.handle(req('work.set', { enabled: true }), LOCAL_PRINCIPAL)
+})
+afterEach(() => {
+  work.close()
+  db.close()
+  vi.restoreAllMocks()
+  rmSync(dir, { recursive: true, force: true })
+})
+
+const call = (id: string, tool: string, args: Record<string, unknown> = {}) => work.tools.call(sessions.get(id)!, tool, args, new AbortController().signal)
+
+describe('a tool’s report through the one dispatch', () => {
+  it('keeps what a subagent’s call said once it succeeds, and publishes its row', async () => {
+    expect(await call('kid', 'mail_fake_write')).toMatchObject({ content: [{ text: 'written' }] })
+    expect(things('kid')).toEqual(['sheet'])
+    expect(published).toEqual([['kid']])
+    expect(store.sessionWorking('kid')).toContain('S1')
+  })
+
+  it('keeps what was said when the call then throws: the change happened', async () => {
+    await expect(call('kid', 'mail_fake_write', { fail: true })).rejects.toThrow('the answer failed')
+    expect(things('kid')).toEqual(['sheet'])
+  })
+
+  it('never fails a call when the record cannot be kept', async () => {
+    db.exec('DROP TABLE work_canvas_items')
+    expect(await call('kid', 'mail_fake_write')).toMatchObject({ content: [{ text: 'written' }] })
+  })
+
+  it('says nothing for a call refused before its tool runs', async () => {
+    expect(await call('kid', 'mail_fake_write', { fail: 'yes' })).toMatchObject({ isError: true })
+    expect(things('kid')).toEqual([])
+    expect(published).toEqual([])
+  })
+
+  it('keeps the order of the touches when calls finish out of order', async () => {
+    const slow = call('kid', 'mail_fake_slow', { first: true })
+    await vi.waitFor(() => expect(release).not.toBeNull())
+    await call('kid', 'mail_fake_write')
+    release!()
+    await slow
+    expect(things('kid')).toEqual(['sheet', 'document'])
+  })
+
+  it('keeps nothing for a root, which shows its own pane', async () => {
+    await call('root', 'mail_fake_write')
+    expect(things('root')).toEqual([])
+    expect(store.sessionWorking('root')).toBeNull()
+  })
+
+  it('keeps nothing a call says after Work turned off mid-call, and keeps what it had', async () => {
+    await call('kid', 'mail_fake_write')
+    const slow = call('kid', 'mail_fake_slow')
+    await vi.waitFor(() => expect(release).not.toBeNull())
+    await work.handle(req('work.set', { enabled: false }), LOCAL_PRINCIPAL)
+    release!()
+    await slow
+    expect(things('kid')).toEqual(['sheet'])
+  })
+})

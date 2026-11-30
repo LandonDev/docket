@@ -50,6 +50,7 @@ import type {
 } from '@shared/events'
 import { type AgentTitleOf, waitLine, watchSubject } from '@shared/watch'
 import type { ThreadOutcome } from '@shared/work/threadRecord'
+import type { WorkingOn } from '@shared/work/working'
 import { blockedDetail, blockedWords } from '@shared/batchWords'
 import { classifyFailure, type GatewayRefusal, NO_META_KEY_MESSAGE } from './failureKind'
 import {
@@ -6767,13 +6768,20 @@ export class SessionRegistry {
       treeHasPaused: tree.hasPaused,
       treeFrozenActiveElapsed: tree.frozenActiveElapsed
     }
+    if (session.scope !== 'work') return decorated
+    // A Work subagent's record, as ids and kinds (work/working.ts); absent when it keeps none.
+    if (session.parentId) {
+      const working = this.workingOf?.(session) ?? null
+      return working ? { ...decorated, working } : decorated
+    }
     // A Work root's outcome line, read from what it is decorated with (work/threads/record.ts); a code thread's meta is as it was.
-    if (session.scope !== 'work' || session.parentId || !this.workOutcomeOf) return decorated
-    return { ...decorated, workOutcome: this.workOutcomeOf(decorated) }
+    return this.workOutcomeOf ? { ...decorated, workOutcome: this.workOutcomeOf(decorated) } : decorated
   }
 
   /** A Work root's outcome line from its decorated meta; set by Work (work/threads/record.ts). */
   workOutcomeOf: ((session: SessionMeta) => ThreadOutcome | null) | null = null
+  /** A Work subagent's record for its row; set by Work (work/working.ts). */
+  workingOf: ((session: SessionMeta) => WorkingOn | null) | null = null
 
   /** Says these threads' metas again: what Work folds into them changed (an Outbox item, a Result). Unknown ids are skipped. */
   refreshMeta(ids: Iterable<string>): void {
@@ -6781,6 +6789,23 @@ export class SessionRegistry {
     for (const id of ids) {
       const meta = index.byId.get(id)
       if (meta) this.notifyMeta(meta, 'work')
+    }
+  }
+
+  /** Says these threads' own metas again, and no root's or parent's: what Work keeps on a subagent's row changed (work/working.ts), one frame for that row. Unknown ids are skipped. */
+  refreshOwnMeta(ids: Iterable<string>): void {
+    if (this.closed) return
+    const index = this.indexOf()
+    for (const id of ids) {
+      const meta = index.byId.get(id)
+      if (!meta) continue
+      const session = this.carryRead(meta)
+      if (this.deferredMeta) {
+        this.deferredMeta.set(session.id, session)
+        continue
+      }
+      const decorated = this.decorate(session, index)
+      for (const l of this.metaListeners) l(decorated, 'work')
     }
   }
 

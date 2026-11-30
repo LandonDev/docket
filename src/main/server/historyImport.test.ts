@@ -341,6 +341,26 @@ describe('importHistory', () => {
     expect(writerAlive(into)).toMatch(/SingletonLock/)
   })
 
+  it("keeps of a Work subagent's record only what means the same on this host", () => {
+    seedSource()
+    const src = open(from)
+    const things = [
+      { ref: 'r1', kind: 'sheet', effect: 'write', source: { at: 'lifeos', table: 'sheets', id: 'S1' } },
+      { ref: 'r2', kind: 'file', effect: 'write', source: { at: 'file', host: 'mac', path: '/Users/me/Plan.md' } },
+      { ref: 'r3', kind: 'document', effect: 'open', source: { at: 'thread' }, item: 'i1' }
+    ]
+    src.prepare('UPDATE sessions SET working_json = ? WHERE id = ?').run(JSON.stringify(things), 's-app')
+    src.prepare('UPDATE sessions SET working_json = ? WHERE id = ?').run(JSON.stringify([things[1]]), 's-wt')
+    src.close()
+    importHistory({ from, into, mapping: MAPPING })
+    const dst = open(into)
+    const kept = (id: string) => one<{ working_json: string | null }>(dst, 'SELECT working_json FROM sessions WHERE id = ?', id).working_json
+    expect(JSON.parse(kept('s-app')!).map((t: { ref: string }) => t.ref)).toEqual(['r1', 'r3'])
+    expect(kept('s-wt')).toBeNull()
+    expect(kept('s-home')).toBeNull()
+    dst.close()
+  })
+
   it("carries Work's per-thread rows and canvas folders, by name, once", () => {
     const CANVAS = `CREATE TABLE work_canvas_items (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, workspace_id TEXT, kind TEXT NOT NULL,
       title TEXT NOT NULL, source TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'open', position INTEGER NOT NULL,

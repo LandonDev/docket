@@ -52,7 +52,8 @@ export const canvasPart: CtxPart<'canvas'> = (ctx, deps) => {
       forWorkspace: (workspaceId, opts) => store.forWorkspace(workspaceId, opts),
       get: (itemId) => store.get(itemId),
       paneOf: (sessionId) => store.paneOf(sessionId),
-      announce: (owner) => void store.announce(owner)
+      announce: (owner) => void store.announce(owner),
+      onListChanged: (fn) => store.onListChanged(fn)
     }
   }
 }

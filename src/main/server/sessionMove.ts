@@ -33,6 +33,7 @@ import type { WorkHome } from '@shared/contract-crosshost'
 import type { EnsureLinkedArgs, ProjectLinkFacts } from '@shared/projectLinks'
 import type { EnsureLinkedResult } from '@shared/wireSchemas'
 import { stripSlash, type HistoryMapping } from './pathMap'
+import { landedWorking } from './historyImport'
 import { BlobLanding, landBranch, planBranchLanding, runGit, undoBranchLanding, type GitRunner, type PreparedBranch } from './sessionMoveBranch'
 
 /**
@@ -928,6 +929,8 @@ export class MoveImports {
     try {
       dropRows(db, ids)
       for (const row of rows) {
+        // A Work subagent's record keeps only what means the same here (historyImport.ts `landedWorking`).
+        if ('working_json' in row) row.working_json = landedWorking(row.working_json)
         const keys = Object.keys(row).filter((k) => cols.has(k))
         db.prepare(`INSERT INTO sessions (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`).run(...keys.map((k) => row[k] ?? null))
       }

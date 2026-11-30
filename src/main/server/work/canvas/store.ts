@@ -109,6 +109,8 @@ export interface CanvasOpen {
 }
 
 export class CanvasStore {
+  /** Who hears an owner's list said again (work/working.ts re-projects its subagents' rows). */
+  private readonly listChanged = new Set<(owner: string) => void>()
   /** Rows already said to be broken, so each is logged once. */
   private readonly broken = new Set<string>()
   /** While a caller's transaction is open (`inside`): the owners to announce once it has landed, each with the item last opened. */
@@ -216,6 +218,12 @@ export class CanvasStore {
     return row.n === null ? 0 : row.n + 1
   }
 
+  /** Hears each owner whose open list is said again; returns its off. */
+  onListChanged(fn: (owner: string) => void): () => void {
+    this.listChanged.add(fn)
+    return () => void this.listChanged.delete(fn)
+  }
+
   /** Pushes the thread's open list (a thread that moved here says its items this way), split for remote keys as every change is. */
   announce(sessionId: string, opened?: string): CanvasItem[] {
     const items = this.list(sessionId)
@@ -224,6 +232,7 @@ export class CanvasStore {
       return items
     }
     const p: CanvasPush = { push: 'work.canvas', sessionId, items, ...(opened ? { opened } : {}) }
+    for (const fn of this.listChanged) fn(sessionId)
     // A remote key sees the paths its fence admits; the rest are cut to file names, in a push of their own.
     const reaches = this.deps.remoteReaches ?? (() => false)
     const remote = items.map((i) => fencedItem(i, reaches))

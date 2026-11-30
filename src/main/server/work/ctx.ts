@@ -74,6 +74,7 @@ import { inputShapeOf } from './toolInput'
 import { inputProblemWords, unknownToolWords, WORK_OFF_WORDS } from './inputWords'
 import { threadsPart } from './threads'
 import { threadRecordsOf, threadRecordsPart } from './threads/record'
+import { workingPart } from './working'
 import { mirrorFiles, projectsOverview } from './projects/overview'
 import { shortHostName } from '@shared/hostNames'
 import { hostLabel } from '../../hostLabel'
@@ -207,6 +208,7 @@ export function buildWorkCtx(deps: WorkPartDeps, settings: WorkSettingsStore, pu
     part('peer.ts', ['peer'], () => peerPart(ctx, deps)),
     part('lifeos/ctx.ts', ['lifeos', 'links'], () => lifeosPart(ctx, deps)),
     part('canvas/ctx.ts', ['canvas'], () => canvasPart(ctx, deps)),
+    part('working.ts', ['working'], () => workingPart(ctx, deps)),
     part('outbox/ctx.ts', ['held'], () => heldPart(ctx, deps)),
     part('outbox/results.ts', ['results'], () => resultsPart(ctx, deps)),
     part('formats/jobs.ts', ['convert'], () => convertPart(ctx, deps)),
@@ -487,7 +489,16 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
       const parsed = tool.input.safeParse(args ?? {})
       if (!parsed.success) return { content: [{ type: 'text', text: zoneWords(Date.now())(inputProblemWords(name, tool.input, args ?? {}, parsed.error.issues)) }], isError: true }
       // The caller's signal (the harness's cancel, the bridge's socket) or Work turning off, whichever comes first.
-      const toolCtx: ToolCtx = { ...ctx, scope: mounted.scope, sessionId: session.id, signal: AbortSignal.any([signal, period.signal]) }
+      // What the call did to its thing, as the tool says it once true (work/working.ts): kept for a Work subagent alone.
+      // A report never fails the call it is about.
+      const touch: ToolCtx['touch'] = (thing, where) => {
+        try {
+          ctx.working.touch(session.id, thing, where)
+        } catch (err) {
+          ctx.log(`working: ${name} did not report: ${err instanceof Error ? err.message : String(err)}`)
+        }
+      }
+      const toolCtx: ToolCtx = { ...ctx, scope: mounted.scope, sessionId: session.id, signal: AbortSignal.any([signal, period.signal]), touch }
       // A guest link's address never reaches a thread, whatever a tool read (a sent mail, a pasted note): its chip does.
       try {
         return maskDeep(await tool.run(parsed.data, toolCtx))

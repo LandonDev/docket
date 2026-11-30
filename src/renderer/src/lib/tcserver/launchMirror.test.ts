@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { installLaunchMirrorWriter, summarize, type WriterCatalogSource, type WriterSessionSource } from "./launchMirror";
+import { installLaunchMirrorWriter, sameSummary, summarize, type WriterCatalogSource, type WriterSessionSource } from "./launchMirror";
 import type { MirrorCursor, MirrorWrite } from "@server/shared/launchMirror";
 import type { ProjectMeta, SessionMeta, WorkspaceMeta } from "./types";
 
@@ -251,5 +251,22 @@ describe("installLaunchMirrorWriter", () => {
     vi.advanceTimersByTime(100);
     expect(writes[2].removed).toEqual(["t3"]);
     expect(reads).toBe(0);
+  });
+});
+
+describe("a Work subagent's record in the mirror", () => {
+  const working = { things: [{ ref: "r1", kind: "sheet" as const, item: "i1", effect: "write" as const }] };
+
+  it("keeps it: a launch paints the subagent's file before the host lists again", () => {
+    expect(summarize(meta({ parentId: "root", working })).working).toEqual(working);
+  });
+
+  it("tells a new record, a changed one and a cleared one from what it wrote", () => {
+    const old = meta({ parentId: "root" });
+    const kept = meta({ parentId: "root", working });
+    expect(sameSummary(old, kept)).toBe(false);
+    expect(sameSummary(kept, meta({ parentId: "root", working: { things: [{ ...working.things[0], effect: "suggest" }] } }))).toBe(false);
+    expect(sameSummary(kept, meta({ parentId: "root", working: null }))).toBe(false);
+    expect(sameSummary(kept, meta({ parentId: "root", working: { things: [...working.things] } }))).toBe(true);
   });
 });

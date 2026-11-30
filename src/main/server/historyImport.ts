@@ -8,6 +8,29 @@ import { parseMapping, remapper, stripSlash, type HistoryMapping, type Remapper 
 export { parseMapping, remapper, type HistoryMapping, type Remapper }
 
 /**
+ * A Work subagent's record (`sessions.working_json`, work/working.ts) as it lands on another host, by a move or a
+ * history import: only the things whose source means the same there are kept, a LifeOS row, a Google file and a
+ * thread's own item (it rides with the thread). A path, an Office file, another host's browser or form is dropped.
+ * Null when nothing is left. It lives here, where node runs
+ * it straight from a checkout, and the move imports it; the keeper checks every entry again when it reads the record.
+ */
+export function landedWorking(json: unknown): string | null {
+  if (typeof json !== 'string' || !json) return null
+  let raw: unknown
+  try {
+    raw = JSON.parse(json)
+  } catch {
+    return null
+  }
+  if (!Array.isArray(raw)) return null
+  const kept = raw.filter((t) => {
+    const at = (t as { source?: { at?: unknown } } | null)?.source?.at
+    return at === 'lifeos' || at === 'google' || at === 'thread'
+  })
+  return kept.length ? JSON.stringify(kept) : null
+}
+
+/**
  * Moves one host's thread history into another host's database
  * (docs/history-move.md). Node builtins only, and no repo imports, so the
  * box runs it straight from a checkout with `node src/main/server/
@@ -252,7 +275,9 @@ function run(
       workspace_id: wsId(s.workspace_id),
       cwd: mapped ? remap.path(String(s.cwd)) : s.cwd,
       plan_path: mapped && typeof plan === 'string' && isAbsolute(plan) ? remap.path(plan) : plan,
-      archived: mapped ? s.archived : 1
+      archived: mapped ? s.archived : 1,
+      // A Work subagent's record keeps only what means the same here (`landedWorking` below).
+      ...('working_json' in s ? { working_json: landedWorking(s.working_json) } : {})
     })
   }
   counts.push({ table: 'sessions', have: have('sessions'), add: sessionRows.length })

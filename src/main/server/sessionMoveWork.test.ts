@@ -125,6 +125,21 @@ describe('where a Work thread may land', () => {
     expect(landedIn(box)).toEqual(['ws-box', 'ws-box'])
   })
 
+  it("keeps of a subagent's record only what means the same on the host it lands on", async () => {
+    purdueOnMac()
+    workspace(box, 'ws-box', 'Purdue', { kind: 'work', sector: 'purdue' })
+    const things = [
+      { ref: 'r1', kind: 'document', effect: 'write', source: { at: 'lifeos', table: 'docs', id: 'D1' } },
+      { ref: 'r2', kind: 'file', effect: 'write', source: { at: 'file', host: MAC, path: '/Users/me/Budget.xlsx' } },
+      { ref: 'r3', kind: 'sheet', effect: 'write', source: { at: 'google', account: 'a', fileId: 'f', mime: 'x' } }
+    ]
+    mac.store.setSessionWorking(CHILD, JSON.stringify(things))
+    const exp = await MoveExport.build(mac.move, ROOT, 'm1', BOX)
+    await new MoveImports(box.move).begin(exp.manifest)
+    expect(JSON.parse(box.store.sessionWorking(CHILD)!).map((t: { ref: string }) => t.ref)).toEqual(['r1', 'r3'])
+    expect(box.store.sessionWorking(ROOT)).toBeNull()
+  })
+
   it("is refused in another job's workspace, reached by the folder", async () => {
     purdueOnMac()
     // The box's workspace at the same folder is linked to another sector.

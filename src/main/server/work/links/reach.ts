@@ -85,7 +85,8 @@ export interface LinkRun {
  * other (peer.ts). The read is the job's, made for a linked code thread, never the code thread's own.
  */
 export function linkToolCtx(ctx: ToolCtx, scope: WorkScope): ToolCtx {
-  return { ...ctx, scope, scopeOf: (id: string) => (id === ctx.sessionId || id === scope.sessionId ? scope : ctx.scopeOf(id)) }
+  // No reporter: a linked code thread's read is not a Work subagent's work (work/working.ts).
+  return { ...ctx, scope, scopeOf: (id: string) => (id === ctx.sessionId || id === scope.sessionId ? scope : ctx.scopeOf(id)), touch: undefined }
 }
 
 /**

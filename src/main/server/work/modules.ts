@@ -290,7 +290,11 @@ export interface WorkCtx {
     paneOf(sessionId: string): string
     /** says an owner's open items again, for a caller that changed their rows itself (Files re-points a renamed file's items) */
     announce(owner: string): void
+    /** hears each owner whose open list was said again (an open, a close, a replace, a reorder); returns its off */
+    onListChanged?(fn: (owner: string) => void): () => void
   }
+  /** what each Work subagent works on (work/working.ts): its record, its row's part and its touches */
+  working: import('./working').WorkingKeeper
   /** milestone 10 */
   held: {
     /** holds the act, or runs it at once if a grant fits */
@@ -368,6 +372,13 @@ export interface ToolCtx extends WorkCtx {
   scope: WorkScope
   sessionId: string
   signal: AbortSignal
+  /**
+   * Says what the call did to its thing (docs/agents/work-subagent-file.md): called once the target is resolved and
+   * admitted and the effect is true, never for a refused call; what was said stands if the call then fails, since the
+   * change happened. `where` is a place in it (a document's block, a deck's slide, a PDF's page), never content.
+   * Absent where nothing records (a linked code thread's read, a Result's undo, a test).
+   */
+  touch?(thing: import('./working').TouchReport, where?: import('@shared/contract-work-working').WorkingWhere): void
 }
 
 /** What an act's `execute` gets: the context, the held item and who decided. */

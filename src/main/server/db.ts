@@ -359,6 +359,8 @@ export function openDb(path: string): DatabaseSync {
     `ALTER TABLE sessions ADD COLUMN routine_run_id TEXT`,
     // JSON LinkFrom: the other side of a workspace link this thread came across, stamped once (docs/agents/workspace-links.md).
     `ALTER TABLE sessions ADD COLUMN link_from TEXT`,
+    // JSON: what a Work subagent works on, with each thing's private source (work/working.ts); host-only, never on the row's meta.
+    `ALTER TABLE sessions ADD COLUMN working_json TEXT`,
     // The LifeOS project this project mirrors.
     `ALTER TABLE projects ADD COLUMN lifeos_project_id TEXT`,
     // What paired the key: 'desktop' | 'phone' (`KeyClient`); NULL for a key from before, a browser's or a bot's.
@@ -989,6 +991,17 @@ export class Store {
     if (!cur || (cur.readAt ?? 0) === 0) return null
     this.stmt(`UPDATE sessions SET read_at = 0 WHERE id = ?`).run(id)
     return this.rowWritten(id)
+  }
+
+  /** A Work subagent's record as stored (work/working.ts reads it); null when it keeps none. Host-only: no meta carries it. */
+  sessionWorking(id: string): string | null {
+    const row = this.stmt(`SELECT working_json FROM sessions WHERE id = ?`).get(id) as { working_json: string | null } | undefined
+    return row?.working_json ?? null
+  }
+
+  /** Keeps a Work subagent's record (null clears it). Not an edit: updated_at stays put, and the row's meta is unchanged, so the index has nothing to hear; the keeper publishes the row's projection itself. */
+  setSessionWorking(id: string, json: string | null): void {
+    this.stmt(`UPDATE sessions SET working_json = ? WHERE id = ?`).run(json, id)
   }
 
   /** The account a thread spends from now, as the gateway reports it. Not
