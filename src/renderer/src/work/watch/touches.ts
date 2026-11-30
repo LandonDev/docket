@@ -44,6 +44,8 @@ interface Pane {
 
 const panes = new Map<string, Pane>();
 const listeners = new Map<string, Set<() => void>>();
+/** Who hears each touch of an item (a kind's body: a document's tint, a deck's slide), by `env pane item`. */
+const itemListeners = new Map<string, Set<(touch: Touch) => void>>();
 const clockListeners = new Set<() => void>();
 const keyOf = (env: string, pane: string): string => `${env}\n${pane}`;
 const CHANGES: ReadonlySet<WorkingEffect> = new Set(["write", "suggest", "held"]);
@@ -123,12 +125,25 @@ export function applyTouch(env: string, push: WorkingPush, now = Date.now()): vo
     const agents = pane.items.get(push.item) ?? new Map<string, Touch>();
     agents.set(push.by, touch);
     pane.items.set(push.item, agents);
+    for (const listener of itemListeners.get(`${keyOf(env, push.pane)}\n${push.item}`) ?? []) listener(touch);
   }
   if (CHANGES.has(push.effect)) {
     pane.writes.set(`${push.by} ${push.ref}`, now);
     for (const listener of clockListeners) listener();
   }
   rebusy(pane);
+}
+
+/** Hears each touch of one item as it lands: the item's body alone wakes, never the pane. Returns its off. */
+export function onItemTouch(env: string, paneId: string, item: string, listener: (touch: Touch) => void): () => void {
+  const key = `${keyOf(env, paneId)}\n${item}`;
+  const set = itemListeners.get(key) ?? new Set<(touch: Touch) => void>();
+  itemListeners.set(key, set);
+  set.add(listener);
+  return () => {
+    set.delete(listener);
+    if (set.size === 0) itemListeners.delete(key);
+  };
 }
 
 /** The newest touch of an item by an agent, or null: where it last wrote (a document's block, a deck's slide). */

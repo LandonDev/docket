@@ -4,7 +4,7 @@ import type { CanvasItem } from "@shared/work";
 import type { SheetMutationJson } from "@shared/contract-work-sheets";
 import { WRITTEN } from "../../lib/ease";
 import { sessionStore } from "../../lib/tcserver/store";
-import { useWatchState } from "../canvas/store";
+import { useWatchState, watchOf } from "../canvas/store";
 import { onRejoin } from "../watch/follow";
 import { agentHues, agentsOn, busyOf, useBusyKey } from "../watch/touches";
 import type { SheetSync } from "./sync";
@@ -93,7 +93,17 @@ export function useAgentMarks({ sync, item, env, handle, people }: { sync: Sheet
     [sync],
   );
   // Following again brings the subagent's last write into view.
-  useEffect(() => onRejoin(item.sessionId, () => followingRef.current && revealRef.current(lastRef.current.get(followingRef.current))), [item.sessionId]);
+  // Read from the store: the rejoin is told before the view renders again.
+  useEffect(
+    () =>
+      onRejoin(item.sessionId, () => {
+        const now = watchOf(item.sessionId);
+        if (!now?.following) return;
+        followingRef.current = now.child;
+        revealRef.current(lastRef.current.get(now.child));
+      }),
+    [item.sessionId],
+  );
   // A grid that comes up after a write it was owed shows it.
   useEffect(() => {
     if (handle && owed.current) reveal(owed.current);

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useFollowedPlace } from "../watch/live";
 import { renderDetail } from "./renderWords";
 import type { Bbox } from "@shared/contract-work-pdf";
 import type { DeckShape, DeckSlide, DeckView, SlideChange } from "@shared/contract-work-slides";
@@ -23,7 +24,7 @@ import { OpenFailed, progressWords } from "../canvas/FetchState";
 import { BAR_NARROW } from "../canvas/KindBar";
 import { pdfjsEngine, type PdfDoc, type PdfEngine } from "../pdf/engine";
 import { boxStyle } from "../pdf/layout";
-import { deckStoreOf, linkDeckHost, openDeck, showHostOf, useDeck, useDeckView, useRender, type DeckHost, type DeckStore, type StageZoom } from "./deck";
+import { deckStoreOf, linkDeckHost, slideKeyOf, openDeck, showHostOf, useDeck, useDeckView, useRender, type DeckHost, type DeckStore, type StageZoom } from "./deck";
 import { pictureIn, useFilePictures } from "./filePictures";
 import { DeckRow, keyAct, officeTheme, targetOf, type Target } from "./edit/DeckRow";
 import { FormatSheet, SHEET_BESIDE, SHEET_WIDTH } from "./edit/FormatSheet";
@@ -197,6 +198,11 @@ export function Body(props: CanvasBodyProps<SlidesState> & SlidesDeps) {
   const host = props.host ?? hostFor(props.env, props.item.id);
   const store = deckStoreOf(props.item.id);
   useDeckView(host, store);
+  // A subagent's view that follows the writer picks the slide its touch names in the strip (work/watch/live.ts).
+  useFollowedPlace(props.env, props.item, (touch) => {
+    const key = slideKeyOf(store.get().view, touch.where?.slide);
+    if (key) store.set({ current: key });
+  });
   // At phone width, a show of this deck running on another of his devices makes the item its clicker.
   const show = useClickerShow(host.remote);
   // A read key may watch the show; its presses need operate (the host's rule).

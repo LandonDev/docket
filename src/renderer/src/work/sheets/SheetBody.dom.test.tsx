@@ -61,6 +61,7 @@ import { CanvasSeat } from "../canvas/CanvasSeat";
 import { contextChipsOf, resetContextChips } from "../canvas/chips";
 import { resetCanvasStore, setWatch, watchOf } from "../canvas/store";
 import { rejoined } from "../watch/follow";
+import { rejoin } from "../watch/watchSeat";
 import { sessionStore } from "../../lib/tcserver/store";
 import { WRITTEN } from "../../lib/ease";
 import { applyTouch, resetTouches } from "../watch/touches";
@@ -2284,6 +2285,20 @@ describe("an agent's writes", () => {
     expect(document.querySelector("[data-presence='agent:kid']")?.textContent).toBe("");
     act(() => rejoined("t1"));
     expect(grid.revealed).toHaveLength(2);
+  });
+
+  it("brings the last write into view when he presses Follow after taking over: the rejoin is read from the store, before any render", async () => {
+    agentRow();
+    open(sheetView({ store: "tcsheet", rev: 3 }), { watching: "kid" });
+    await gridUp();
+    act(() => setWatch("t1", { ...watchOf("t1")!, following: false }));
+    await landed(AGENT);
+    expect(grid.revealed).toEqual([]);
+    act(() => {
+      setWatch("t1", rejoin(watchOf("t1")!));
+      rejoined("t1");
+    });
+    expect(grid.revealed).toEqual([{ sheet: "budget", startRow: 4, endRow: 4, startColumn: 3, endColumn: 3 }]);
   });
 
   it("brings nothing into view once he has taken over, nor for another agent", async () => {

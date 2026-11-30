@@ -1,9 +1,10 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { WrittenTints, type BlockEditor } from "./writtenTint";
 import { DOCUMENT_SCHEMA } from "work-kit/collab";
 import { createPortal } from "react-dom";
 import type { DocMode, DocNote, DocOpen, DocWritten } from "@shared/contract-work-docs";
 import { AgentMarkdown } from "../../surfaces/AgentMarkdown";
-import type { CanvasSource, ContextChip, Principal } from "@shared/work";
+import type { CanvasItem, CanvasSource, ContextChip, Principal } from "@shared/work";
 import {
   DOCUMENT_LADDER,
   DocumentEditor,
@@ -568,6 +569,7 @@ function DocBody({ item, source, env, state, setState, shell, more: own = NO_MOR
                   onUnreadable={() => setUnreadable(true)}
                   {...(workspace ? { onSaveAs: saveAs } : {})}
                   shareable={!!shareTargetOf(source, "document")}
+                  pane={{ env, item }}
                 />
               ) : null
             }
@@ -699,7 +701,10 @@ function Opened({
   onSaveAs,
   onUnreadable,
   shareable = false,
+  pane,
 }: {
+  /** the pane's host and the item there, whose agents' touches the document marks (work/docs/writtenTint.tsx) */
+  pane?: { env: string; item: Pick<CanvasItem, "id" | "sessionId"> };
   host: DocHost;
   open: DocOpen;
   shell: CanvasShell;
@@ -881,6 +886,8 @@ function Opened({
   return (
     // A copy is written as mail clients and sheets read it, after the editor wrote its own (work-kit/formats/clipboard).
     <div onCopy={(e) => mailSafeCopy(e.nativeEvent)} onCut={(e) => mailSafeCopy(e.nativeEvent)}>
+      {/* What an agent just wrote, tinted over its block; a following subagent's view brought to it. */}
+      {pane ? <WrittenTints env={pane.env} item={pane.item} editor={editor as BlockEditor | null} /> : null}
       <DocumentFrame
         doc={doc}
         open={open}

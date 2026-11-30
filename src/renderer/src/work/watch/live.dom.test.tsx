@@ -1,0 +1,105 @@
+// @vitest-environment jsdom
+import { act, render, renderHook } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { WorkingPush } from "@shared/contract-work-working";
+
+/** A kind's body and its item's touches: every agent's heard, the followed subagent's taken to its place, again on a rejoin. */
+
+vi.mock("../../lib/connection", async (original) => {
+  const link = { environmentId: "local", request: async () => ({ pane: "t1", names: [] }), onPush: () => () => undefined, onOpen: () => () => undefined };
+  return { ...(await original<typeof import("../../lib/connection")>()), registry: { linkOf: () => link, onLink: () => () => undefined } };
+});
+
+import { resetCanvasStore, setWatch, watchOf } from "../canvas/store";
+import { rejoined } from "./follow";
+import { useFollowedPlace, useItemTouches } from "./live";
+import { applyTouch, resetTouches, watchPane } from "./touches";
+import { rejoin, startWatch } from "./watchSeat";
+import { blockElement, WrittenTints } from "../docs/writtenTint";
+import { WRITTEN } from "../../lib/ease";
+
+const ITEM = { id: "doc", sessionId: "t1" };
+let seq = 0;
+const touch = (over: Partial<WorkingPush>) => act(() => applyTouch("local", { push: "work.touch", pane: "t1", by: "kid", ref: "r", item: "doc", effect: "write", seq: ++seq, at: 0, ...over }));
+let off = () => {};
+
+beforeEach(() => {
+  resetTouches();
+  resetCanvasStore();
+  off = watchPane("local", "t1");
+});
+afterEach(() => {
+  off();
+  vi.useRealTimers();
+});
+
+describe("the item's touches", () => {
+  it("are heard by the item's body alone, from any agent", () => {
+    const heard = vi.fn();
+    renderHook(() => useItemTouches("local", ITEM, heard));
+    touch({ by: "a" });
+    touch({ by: "b", item: "other" });
+    expect(heard.mock.calls.map(([t]) => t.by)).toEqual(["a"]);
+  });
+
+  it("take a following view to the followed subagent's place, never another's or once he took over, and to its last on a rejoin", () => {
+    setWatch("t1", startWatch("kid", false, true));
+    const place = vi.fn();
+    renderHook(() => useFollowedPlace("local", ITEM, place));
+    touch({ where: { page: 3 } });
+    touch({ by: "sib", where: { page: 9 } });
+    expect(place.mock.calls.map(([t]) => t.where)).toEqual([{ page: 3 }]);
+    act(() => setWatch("t1", { ...watchOf("t1")!, following: false }));
+    touch({ where: { page: 4 } });
+    expect(place).toHaveBeenCalledTimes(1);
+    // Follow: the store moves, then the rejoin is told before anything renders again.
+    setWatch("t1", rejoin(watchOf("t1")!));
+    rejoined("t1");
+    expect(place.mock.calls.at(-1)?.[0].where).toEqual({ page: 4 });
+  });
+});
+
+describe("a document's written tint", () => {
+  function editorOf() {
+    const dom = document.createElement("div");
+    dom.innerHTML = '<div data-doc-scroller><div data-id="b0">Title</div><div data-id="b1">The second block</div></div>';
+    document.body.append(dom);
+    return { document: [{ id: "b0" }, { id: "b1" }], domElement: dom };
+  }
+
+  it("names a block by its place among the top-level blocks, and none past the end", () => {
+    const editor = editorOf();
+    expect(blockElement(editor, 1)?.textContent).toBe("The second block");
+    expect(blockElement(editor, 5)).toBeNull();
+    expect(blockElement(editor, undefined)).toBeNull();
+  });
+
+  it("tints the block a write landed in at once, fades it after its hold, and lets it go; a read tints nothing", () => {
+    vi.useFakeTimers();
+    const view = render(<WrittenTints env="local" item={ITEM} editor={editorOf()} />);
+    touch({ effect: "read", where: { block: 1 } });
+    expect(view.container.querySelector("[data-written]")).toBeNull();
+    touch({ where: { block: 1 } });
+    expect(view.container.querySelector("[data-written]")?.getAttribute("data-written")).toBe("on");
+    act(() => vi.advanceTimersByTime(WRITTEN.holdMs));
+    expect(view.container.querySelector("[data-written]")?.getAttribute("data-written")).toBe("fading");
+    act(() => vi.advanceTimersByTime(WRITTEN.fadeMs));
+    expect(view.container.querySelector("[data-written]")).toBeNull();
+    touch({ where: { block: 7 } });
+    expect(view.container.querySelector("[data-written]")).toBeNull();
+  });
+
+  it("brings the followed subagent's block into view, and leaves one in view where it is", () => {
+    setWatch("t1", startWatch("kid", false, true));
+    const editor = editorOf();
+    const block = blockElement(editor, 1)!;
+    const scroll = vi.fn();
+    block.scrollIntoView = scroll;
+    render(<WrittenTints env="local" item={ITEM} editor={editor} />);
+    touch({ where: { block: 1 } });
+    expect(scroll).not.toHaveBeenCalled();
+    block.getBoundingClientRect = () => ({ top: 900, bottom: 940, left: 0, right: 10, width: 10, height: 40, x: 0, y: 900, toJSON: () => ({}) });
+    touch({ where: { block: 1 } });
+    expect(scroll).toHaveBeenCalledTimes(1);
+  });
+});

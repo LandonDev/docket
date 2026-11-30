@@ -1,4 +1,5 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useFollowedPlace } from "../watch/live";
 import type { PdfCite, PdfField, PdfSignature, PdfView } from "@shared/contract-work-pdf";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Search, X } from "../../chrome/icons";
 import { RowsMenu, type MenuRow } from "../../chrome/menuRows";
@@ -71,9 +72,13 @@ export function Body(props: CanvasBodyProps<PdfState> & PdfDeps) {
   return <PdfBody {...props} host={host} pdf={item} />;
 }
 
-export function PdfBody({ item: canvasItem, source, shell, host, pdf: item, width, height }: CanvasBodyProps<PdfState> & { host: PdfHost; pdf: ReturnType<typeof usePdfItem>; width?: number; height?: number }) {
+export function PdfBody({ item: canvasItem, source, env: paneEnv, shell, host, pdf: item, width, height }: CanvasBodyProps<PdfState> & { host: PdfHost; pdf: ReturnType<typeof usePdfItem>; width?: number; height?: number }) {
   const { view, viewError, doc, setView } = item;
   const nav = navOf(canvasItem.id);
+  // A subagent's view that follows the writer goes to the page its touch names (work/watch/live.ts).
+  useFollowedPlace(paneEnv, canvasItem, (touch) => {
+    if (touch.where?.page) nav.goTo(touch.where.page);
+  });
   const [current, setCurrent] = useState(0);
   const [cite, setCite] = useState<PdfCite | null>(null);
   const [signature, setSignature] = useState<PdfSignature | null>(null);

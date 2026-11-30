@@ -200,6 +200,9 @@ export class DeckStore {
   }
 }
 
+/** The strip's key of the slide a touch names (`where.slide`, the slide's id), or null when the deck has no such slide. */
+export const slideKeyOf = (view: DeckView | null, slide: string | undefined): string | null => (slide === undefined ? null : (view?.slides.find((s) => String(s.id) === slide)?.key ?? null));
+
 const stores = new Map<string, DeckStore>();
 // A closed item's deck goes with it.
 forgetWithItems(stores);

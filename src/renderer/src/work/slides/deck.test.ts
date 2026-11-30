@@ -21,7 +21,7 @@ vi.mock("../../lib/connection", () => ({
   },
 }));
 
-import { ATTACH_PIECE, linkDeckHost, RENDER_CHANGED } from "./deck";
+import { ATTACH_PIECE, linkDeckHost, RENDER_CHANGED, slideKeyOf } from "./deck";
 
 beforeEach(() => {
   calls.length = 0;
@@ -61,5 +61,16 @@ describe("linkDeckHost", () => {
     // Each piece's base64 fits the method's limit.
     expect(Math.max(...pieces.map((p) => (p.data as string).length))).toBeLessThanOrEqual(5_600_000);
     expect(atob(pieces[2].data as string).charCodeAt(0)).toBe((ATTACH_PIECE * 2) % 251);
+  });
+});
+
+// A subagent's view that follows the writer picks the slide its touch names (work/watch/live.ts).
+describe("the slide a touch names", () => {
+  const view = { slides: [{ key: "5", id: 5 }, { key: "ghost:7", id: 7 }, { key: "9", id: 9 }] } as never;
+  it("is the strip's key of the slide with that id, and none for a slide the deck no longer has", () => {
+    expect(slideKeyOf(view, "9")).toBe("9");
+    expect(slideKeyOf(view, "3")).toBeNull();
+    expect(slideKeyOf(view, undefined)).toBeNull();
+    expect(slideKeyOf(null, "9")).toBeNull();
   });
 });
