@@ -12,6 +12,7 @@ import { frameioItem, frameioOf } from './live'
 import { openFile, syncComments } from './media'
 import { holdCopy, postWords } from './post'
 import { heldReceipt } from '../outbox/words'
+import { itemTouch } from '../working'
 
 /**
  * The agent's Frame.io tools (docs/agents/work-frameio.md, "Tools"): look
@@ -53,9 +54,10 @@ const itemInput = z.string().describe('the media item id, as frameio_open answer
 const versionInput = z.number().int().positive().optional().describe('the version number (1 for v1); the newest when left out')
 const momentInput = z.union([z.number().int().nonnegative(), z.string().min(1).max(40)]).describe('A frame number from 0, a time such as 0:41, or a clip timecode such as 00:00:41:12.')
 
-/** Holds a post and says so. */
-function hold(ctx: ToolCtx, payload: FrameioPost): WorkToolResult {
+/** Holds a post, says so, and reports it held, or written when a grant sent it at once. */
+function hold(ctx: ToolCtx, itemId: string, payload: FrameioPost): WorkToolResult {
   const item = ctx.held.create({ kind: 'frameio.post', sessionId: ctx.sessionId, payload })
+  ctx.touch?.(itemTouch(mediaItem(ctx, itemId), item.state === 'held' ? 'held' : 'write'))
   const { summary } = postWords(payload)
   return workText(item.state === 'sent' ? `Sent: ${summary}.` : heldReceipt({ ...item, summary }, 'Nothing went to Frame.io.'))
 }
@@ -92,6 +94,7 @@ export const frameioTools: WorkTool[] = [
       try {
         signedIn()
         const item = await openFile(ctx, ctx.sessionId, a.account, a.file, agentPrincipal(ctx.host, ctx.sessionId))
+        ctx.touch?.(itemTouch(item, 'open'))
         const { store } = mediaOf(ctx)
         const notes = store.notes(item.id).filter((n) => n.external?.service === 'frameio' && !n.parentId).length
         return workText(`Opened ${item.title} as media item ${item.id}: ${store.versions(item.id).length} version(s), ${notes} Frame.io comment(s). Others review it, so your notes wait for the person.`)
@@ -138,7 +141,7 @@ export const frameioTools: WorkTool[] = [
         const r = note.anchor.region
         const shapes: MediaShape[] = [...(note.anchor.shapes ?? []), ...(r ? [{ tool: 'rect' as const, color: '#F22237', width: 0.004, x: r.x, y: r.y, w: r.w, h: r.h }] : [])]
         const frame = note.anchor.frame
-        return hold(ctx, {
+        return hold(ctx, itemId, {
           what: 'comment',
           account,
           fileId: v.source.fileId,
@@ -173,7 +176,7 @@ export const frameioTools: WorkTool[] = [
         const versions = mediaOf(ctx).store.versions(itemId).filter((v) => v.source.at === 'frameio')
         const top = versions[versions.length - 1]
         if (!top || top.source.at !== 'frameio') throw new Error('the item has no Frame.io version to stack onto')
-        return hold(ctx, { what: 'version', account, onto: top.source.fileId, ontoName: top.name, from: a.file, path: copy.path, name: basename(a.file), size: copy.size, itemId })
+        return hold(ctx, itemId, { what: 'version', account, onto: top.source.fileId, ontoName: top.name, from: a.file, path: copy.path, name: basename(a.file), size: copy.size, itemId })
       } catch (err) {
         return fail(message(err))
       }
@@ -189,6 +192,7 @@ export const frameioTools: WorkTool[] = [
         signedIn()
         const { itemId } = ownItem(ctx, (args as { item: string }).item)
         const changed = await syncComments(ctx, itemId, ctx.signal)
+        ctx.touch?.(itemTouch(mediaItem(ctx, itemId), 'read'))
         return workText(changed ? `${changed} note(s) changed.` : 'Nothing new.')
       } catch (err) {
         return fail(message(err))

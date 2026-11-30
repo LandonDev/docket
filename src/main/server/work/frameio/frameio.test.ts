@@ -2,7 +2,7 @@ import { createHmac } from 'node:crypto'
 import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { join } from 'node:path'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { FrameioEntry, FrameioStatus } from '@shared/contract-work-frameio'
 import { VIEWER_DEFAULT_PLAYS, type MediaView } from '@shared/contract-work-media'
 import type { OutboxItem } from '@shared/contract-work-outbox'
@@ -13,6 +13,7 @@ import { formats } from '../formats/index'
 import { media } from '../media/index'
 import { loadWorkModules } from '../modules'
 import { outbox as outboxModule } from '../outbox/index'
+import { WorkingKeeper } from '../working'
 import { cast, makeRig, until, type Rig } from '../outbox/rig'
 import { challengeOf, configureFrameio, frameioConfig, memoryTokens } from './auth'
 import { FakeFrameio } from './fakeFrameio'
@@ -281,6 +282,51 @@ describe('held posts', () => {
     expect(fake.files.get(stack.files[0])!.bytes.equals(Buffer.alloc(5000, 7))).toBe(true)
     const view = await rig.rpc<MediaView>('work.media.view', { itemId: item.id })
     expect(view.versions.map((v) => v.name)).toEqual(['cut12_v1.mov', 'cut12_v2.mov', 'cut12_v3.mp4'])
+  })
+})
+
+describe("what a subagent's Frame.io call says it did (work/working.ts)", () => {
+  const reports = () => {
+    const seen: [string | undefined, string][] = []
+    const spy = vi.spyOn(WorkingKeeper.prototype, 'touch').mockImplementation((_id, t) => void seen.push([t.item, t.effect]))
+    return { seen, done: () => spy.mockRestore() }
+  }
+
+  it('an open, a read, and a comment and a version held for his press', async () => {
+    await signIn()
+    const r = reports()
+    try {
+      expect(text(await tool('frameio_open', { account: fake.account, file: 'file-v2' }))).toMatch(/^Opened cut12_v2.mov as media item /)
+      const [item] = await rig.rpc<{ items: CanvasItem[] }>('work.canvas.list', { sessionId: 't-work' }).then((l) => l.items)
+      await readyView(item.id)
+      expect((await tool('frameio_refresh', { item: item.id })).isError).toBeFalsy()
+      expect(text(await tool('frameio_comment', { item: item.id, at: 48, text: 'Hold the title' }))).toMatch(/^Held as item \d+/)
+      const file = join(rig.dir, 'ws', 'cut12_v3.mp4')
+      writeFileSync(file, Buffer.alloc(5000, 7))
+      expect(text(await tool('frameio_add_version', { item: item.id, file }))).toMatch(/^Held as item \d+/)
+      expect(r.seen).toEqual([
+        [item.id, 'open'],
+        [item.id, 'read'],
+        [item.id, 'held'],
+        [item.id, 'held']
+      ])
+    } finally {
+      r.done()
+    }
+  })
+
+  it('says nothing for a refused call or a browse', async () => {
+    const item = await openCut()
+    const r = reports()
+    try {
+      expect((await tool('frameio_browse', {})).isError).toBeFalsy()
+      expect((await tool('frameio_comment', { item: item.id })).isError).toBe(true)
+      expect((await tool('frameio_add_version', { item: item.id, file: join(rig.dir, 'ws', 'none.mp4') })).isError).toBe(true)
+      expect((await tool('frameio_refresh', { item: 'nope' })).isError).toBe(true)
+      expect(r.seen).toEqual([])
+    } finally {
+      r.done()
+    }
   })
 })
 
