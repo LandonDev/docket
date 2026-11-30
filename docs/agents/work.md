@@ -1115,6 +1115,24 @@ input that is not a `z.object` is left out and logged.
   itself. work/toolWords.test.ts walks every tool a workspace thread is
   listed and fails on a bare one.
 
+### When a tool changes
+
+A thread answers from the tool descriptions and results already in its
+transcript, and a schema it fetched with ToolSearch stays there. After the
+deploy that let `guest_link` make links, his Unify thread kept saying it could
+only file a request. So each thread's Work tools are kept as one digest a tool
+(its description and input schema, `toolDigest`) in `work_tool_seen` at the
+turn it last started (work/toolNotice.ts). At the next turn's start the mount's
+`noticeFor` compares, and a change since rides ahead of the turn's first
+message once, as the app's other host lines do (`SessionRegistry.setToolNotice`,
+read in `takeNotices`; index.ts sets it), never starting a turn: a
+`<tools-changed>` line naming what changed, is new or is gone, telling the
+thread to read a tool's description again before saying what it can or cannot
+do, and naming the changed tools to fetch again
+(`select:mcp__work__<name>,…`). A thread with no digest kept (from before the
+rule) hears the general line once it has had a turn. Tests:
+work/toolNotice.test.ts, sessions-watching.test.ts.
+
 ### Narrowing a thread
 
 A pillar may take powers from one thread (the mail chat is the first:

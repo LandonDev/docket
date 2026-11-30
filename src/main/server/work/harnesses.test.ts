@@ -37,6 +37,7 @@ const tool: WorkTool = {
 }
 /** The mount as work/ctx.ts builds it, reduced to what the harness side asks of it. */
 const mount: WorkToolMount = {
+  noticeFor: () => null,
   of: (session) => (session.scope === 'work' ? { scope, tools: [tool] } : null),
   listing: (session) => (session.scope === 'work' ? [{ name: tool.name, description: tool.description, readOnly: true, inputSchema: z.toJSONSchema(tool.input) as Record<string, unknown> }] : []),
   call: async (session, name, args) => {

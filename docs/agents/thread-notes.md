@@ -28,7 +28,8 @@
   last 15 minutes; with a queued message the reminder rides ahead of it
   instead.
 - A host line (a notes reminder, the notes block, a `<dev-server>` line, a
-  master pin notice) never starts a turn of its own: `SessionRegistry.whisper`
+  master pin notice, Work's `<tools-changed>` line, work.md "When a tool
+  changes") never starts a turn of its own: `SessionRegistry.whisper`
   hands it to `DriverHandle.whisper`, which adds it to the open turn only
   where the model reads it before the turn ends (claude: the next tool's
   PostToolUse `additionalContext`, a matcher-less hook; codex and Muse:

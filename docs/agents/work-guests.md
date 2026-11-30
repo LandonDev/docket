@@ -247,7 +247,21 @@ Now:
   Edit, ends Dec 29", in warning when it no longer opens).
 - **From before.** A `share.guestLink` still waiting (made by the old tool)
   is made by his Create as before; the thread is then told its chip, and the
-  item's Copy address asks for the address every time.
+  item's Copy address asks for the address every time. A thread is not stuck
+  on one: `outbox_list` says of each "superseded by guest_link: make the link
+  directly", `outbox_request` refuses one with the same words, and when the
+  thread's own tree calls `guest_link` for the same thing and guest (name
+  compared without case), the link is made and that old request is withdrawn
+  (`HeldStore.supersede`: stale, dismissed by the host, out of his count,
+  never run; `OutboxRequests.supersede`). Another guest's request stays.
+- **Live on the box, 2026-11-30.** A Sonnet Work thread in the Life job made a
+  dummy LifeOS sheet and its edit link with downloads; it got the chip, the
+  owner's `work.guests.address` gave a share.landonhale.com address, the page
+  opened and the Excel and CSV downloads held the rows. It first called
+  `guest_link` without its schema (a deferred tool) and then with the canvas
+  item id as a LifeOS id: `guest_link` now leads its description with
+  "Creates the link now. No Outbox item, no Create press.", takes the item id
+  as `item`, and says what to give for an id LifeOS lacks.
 - **What else holds an address back.** A mail or Outlook mail that names a
   guest link anywhere (its words, the quote LifeOS puts under a reply), an
   Outlook forward (Outlook builds its original, unseen here) and a calendar

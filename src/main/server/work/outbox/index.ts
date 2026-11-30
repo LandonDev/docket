@@ -1,4 +1,4 @@
-import { maskDeep } from '@shared/work/guestChip'
+import { holdsGuest, maskDeep } from '@shared/work/guestChip'
 import { readFile } from 'node:fs/promises'
 import type { AddonRow } from '@shared/contract-addons'
 import type { FileAct } from '@shared/contract-work-files'
@@ -61,7 +61,7 @@ export function unreviewedCount(host: OutboxHost): number {
  */
 export function seenBy(by: Caller, item: OutboxItem): OutboxItem {
   // A guest link's address in a held mail (one Send later filled) is his press's screens' alone: a read key gets its chip.
-  if (!pressesFor(by)) item = maskDeep(item)
+  if (!pressesFor(by) && holdsGuest(item)) item = maskDeep(item)
   // Who wrote back, and their first line, is a read of his mail: his press's screens alone get it.
   if (!pressesFor(by) && item.replied) {
     const { replied: _replied, ...rest } = item

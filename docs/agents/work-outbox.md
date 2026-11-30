@@ -1429,4 +1429,8 @@ send is.
 - A `share.guestLink` held from before still waits for his Create; after it
   the thread is told the link's chip, and the item's Copy address asks the
   host for the address every time.
+  `outbox_list` says of one "superseded by guest_link: make the link
+  directly", `outbox_request` refuses it, and the thread's own `guest_link`
+  for the same thing and guest withdraws it (`HeldStore.supersede`: stale,
+  dismissed by the host, out of `needsHim`, never run).
 
