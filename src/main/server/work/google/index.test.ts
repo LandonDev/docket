@@ -38,8 +38,8 @@ let pushes: unknown[]
 const local: Caller = { kind: 'local', caps: ['read', 'operate'] }
 const call = <T>(method: string, params: unknown, by: Caller = local) =>
   module.handle!({ id: '1', method, params } as unknown as ClientRequest, ctx, by).then((r) => (r as { result: T }).result)
-const run = (name: string, args: unknown): Promise<WorkToolResult> =>
-  GOOGLE_TOOLS.find((t) => t.name === name)!.run(args, { ...ctx, sessionId: 's1', scope: {} } as unknown as ToolCtx)
+const run = (name: string, args: unknown, touch?: ToolCtx['touch']): Promise<WorkToolResult> =>
+  GOOGLE_TOOLS.find((t) => t.name === name)!.run(args, { ...ctx, sessionId: 's1', scope: {}, touch } as unknown as ToolCtx)
 const text = (r: WorkToolResult) => r.content.map((c) => ('text' in c ? c.text : '')).join('')
 
 beforeEach(() => {
@@ -539,6 +539,34 @@ describe('the google tools', () => {
     expect((await run('google_unshare', { account: ME, fileId: 'sh1', permissionId: 'anyoneWithLink' })).isError).toBe(true)
     expect(googleShare.matches!({ domains: ['example.com'], upTo: 'reader' }, payload)).toBe(false)
     expect(googleShare.matches!({ domains: ['example.com'], upTo: 'commenter' }, payload)).toBe(true)
+  })
+
+  it("says what a subagent's call did to the file: a read, a suggestion, a share held (work/working.ts)", async () => {
+    const seen: Array<[string | undefined, string]> = []
+    const touch: ToolCtx['touch'] = (t) => void seen.push([t.item, t.effect])
+    fake.addDoc(ME, 'doc2', 'Brief', [['NORMAL_TEXT', 'We ship in March.']])
+    const doc = (await call<{ itemId: string }>('work.google.open', { sessionId: 's1', account: ME, fileId: 'doc2' })).itemId
+    const sheet = (await call<{ itemId: string }>('work.google.open', { sessionId: 's1', account: ME, fileId: 'sh1' })).itemId
+    expect((await run('google_doc_read', { item: doc }, touch)).isError).toBeFalsy()
+    expect((await run('google_doc_suggest', { item: doc, edits: [{ find: 'March', replace: 'May' }] }, touch)).isError).toBeFalsy()
+    expect((await run('google_sheet_suggest', { item: sheet, cells: { "'Q1'!B1": 1300 } }, touch)).isError).toBeFalsy()
+    expect((await run('google_share', { item: sheet, email: 'dana@example.com', role: 'reader' }, touch)).isError).toBeFalsy()
+    expect(seen).toEqual([
+      [doc, 'read'],
+      [doc, 'suggest'],
+      [sheet, 'suggest'],
+      [sheet, 'held']
+    ])
+  })
+
+  it('says nothing for a refused call', async () => {
+    const seen: unknown[] = []
+    const touch: ToolCtx['touch'] = (t) => void seen.push(t)
+    const sheet = (await call<{ itemId: string }>('work.google.open', { sessionId: 's1', account: ME, fileId: 'sh1' })).itemId
+    expect((await run('google_sheet_read', { item: sheet, range: 'A1:B1' }, touch)).isError).toBe(true)
+    expect((await run('google_doc_read', { item: sheet }, touch)).isError).toBe(true)
+    expect((await run('google_unshare', { account: ME, fileId: 'sh1', permissionId: 'anyoneWithLink' }, touch)).isError).toBe(true)
+    expect(seen).toEqual([])
   })
 
   it('refuses an item of another thread, or one that is not Google', async () => {

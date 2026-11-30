@@ -4,6 +4,7 @@ import { agentPrincipal, workText, type CanvasItem, type WorkToolResult } from '
 import { errorText } from '@shared/work/ids'
 import type { SheetCell } from 'work-kit/sheet/source'
 import type { ToolCtx, WorkTool } from '../modules'
+import { itemTouch } from '../working'
 import { parseA1, READ_MAX_CELLS, rangeCells, cellName } from '../sheets/a1'
 import { GOOGLE_MIME } from './client'
 import { checkEdits, readDoc, type GoogleSource } from './docs'
@@ -48,9 +49,10 @@ const tool = <S extends z.ZodRawShape>(t: { name: string; description: string; i
   }
 })
 
-/** An agent's change, held on this host for his press: nothing of it is in Google until then. */
-function held(ctx: ToolCtx, edit: GoogleEdit): WorkToolResult {
+/** An agent's change, held on this host for his press: nothing of it is in Google until then. A subagent's record says it as a suggestion in the file, or a write when a grant made it at once. */
+function held(ctx: ToolCtx, file: CanvasItem, edit: GoogleEdit): WorkToolResult {
   const item = ctx.held.create({ kind: 'google.edit', sessionId: ctx.sessionId, account: edit.account, payload: edit })
+  ctx.touch?.(itemTouch(file, item.state === 'held' ? 'suggest' : 'write'))
   return workText(heldChange(item as { n?: number | null; ref?: { id: string } }, 'Nothing went to Google.'))
 }
 
@@ -63,7 +65,12 @@ export const GOOGLE_TOOLS: WorkTool[] = [
     description: 'Reads a Google Doc open in the canvas as Google has it now: its words by paragraph, then its open comments and the suggestions waiting in it.',
     input: { item: Item },
     readOnly: true,
-    run: async (a, ctx) => workText(await readDoc(googleOf(ctx), itemOf(ctx, a.item, GOOGLE_MIME.doc, 'Doc').source))
+    async run(a, ctx) {
+      const item = itemOf(ctx, a.item, GOOGLE_MIME.doc, 'Doc')
+      const text = await readDoc(googleOf(ctx), item.source)
+      ctx.touch?.(itemTouch(item, 'read'))
+      return workText(text)
+    }
   }),
   tool({
     name: 'google_doc_suggest',
@@ -74,7 +81,7 @@ export const GOOGLE_TOOLS: WorkTool[] = [
     async run(a, ctx) {
       const item = itemOf(ctx, a.item, GOOGLE_MIME.doc, 'Doc')
       const { revisionId, within, tabs, at } = await checkEdits(googleOf(ctx), item.source, a.edits)
-      return held(ctx, { app: 'doc', account: item.source.account, fileId: item.source.fileId, name: item.title, edits: a.edits.map((e, i) => ({ ...e, within: within[i], tab: tabs[i], at: at[i] })), revisionId })
+      return held(ctx, item, { app: 'doc', account: item.source.account, fileId: item.source.fileId, name: item.title, edits: a.edits.map((e, i) => ({ ...e, within: within[i], tab: tabs[i], at: at[i] })), revisionId })
     }
   }),
   tool({
@@ -99,6 +106,7 @@ export const GOOGLE_TOOLS: WorkTool[] = [
         }
         rows.push(row)
       }
+      ctx.touch?.(itemTouch(item, 'read'))
       return workText(JSON.stringify({ range: a.range, rows }))
     }
   }),
@@ -122,6 +130,7 @@ export const GOOGLE_TOOLS: WorkTool[] = [
       })
       if (!cells.length) return fail('Name at least one cell.')
       const got = await suggest(ctx, { ...ref, name: item.title }, agentPrincipal(ctx.host, ctx.sessionId), a.reason, cells)
+      ctx.touch?.(itemTouch(item, 'suggest'))
       return workText(`${suggestedIn('sheet', `${got.count} ${got.count === 1 ? 'cell' : 'cells'} in ${item.title}`)} Nothing went to Google.`)
     }
   }),
@@ -132,7 +141,9 @@ export const GOOGLE_TOOLS: WorkTool[] = [
     readOnly: true,
     async run(a, ctx) {
       const item = itemOf(ctx, a.item, GOOGLE_MIME.slides, 'Slides deck')
-      return workText(deckText(await readDeck(googleOf(ctx), item.source.account, item.source.fileId)))
+      const deck = await readDeck(googleOf(ctx), item.source.account, item.source.fileId)
+      ctx.touch?.(itemTouch(item, 'read'))
+      return workText(deckText(deck))
     }
   }),
   tool({
@@ -150,7 +161,7 @@ export const GOOGLE_TOOLS: WorkTool[] = [
     async run(a, ctx) {
       const item = itemOf(ctx, a.item, GOOGLE_MIME.slides, 'Slides deck')
       const got = await checkDeckEdits(googleOf(ctx), item.source.account, item.source.fileId, a.edits)
-      return held(ctx, { app: 'slides', account: item.source.account, fileId: item.source.fileId, name: item.title, edits: got.held, revisionId: got.revisionId })
+      return held(ctx, item, { app: 'slides', account: item.source.account, fileId: item.source.fileId, name: item.title, edits: got.held, revisionId: got.revisionId })
     }
   }),
   tool({
@@ -166,6 +177,7 @@ export const GOOGLE_TOOLS: WorkTool[] = [
     async run(a, ctx) {
       const item = itemOf(ctx, a.item, '', 'file')
       const held = ctx.held.create({ kind: 'share.google', sessionId: ctx.sessionId, account: item.source.account, payload: { account: item.source.account, fileId: item.source.fileId, name: item.title, email: a.email, role: a.role, notify: a.notify } })
+      ctx.touch?.(itemTouch(item, held.state === 'held' ? 'held' : 'write'))
       return workText(heldReceipt(held, 'Nothing was shared.'))
     }
   }),
