@@ -12,13 +12,16 @@ import type { Session } from "../../lib/session";
 
 vi.mock("../chunks", () => ({
   threadViewsChunk: { surface: () => () => null },
+  // A Work subagent's column (work/watch), asked for when one shows.
+  workWatchChunk: { surface: () => (props: { child: { id: string } }) => <div data-watch-column={props.child.id} /> },
   // The canvas seat (work/canvas), asked for by a Work thread alone.
   workCanvasChunk: {
     surface: (name: string) => {
       canvas.asked.push(name);
-      return (props: { session: Session; children: ReactNode }) => (
+      return (props: { session: Session; children: ReactNode; watch?: { column(back: () => void): ReactNode } }) => (
         <div data-canvas-seat data-session={props.session.id}>
           {props.children}
+          {props.watch?.column(() => {})}
         </div>
       );
     },
@@ -52,6 +55,7 @@ const store = vi.hoisted(() => new Map<string, unknown>());
 vi.mock("../../lib/threads/agents", () => ({ useSessionById: (id: string | null) => (id ? store.get(id) : undefined) }));
 
 import { ThreadView } from "./ThreadView";
+import { subagentPort } from "../../lib/subagentPort";
 
 let resize: (width: number) => void = () => {};
 class FakeResizeObserver {
@@ -236,5 +240,38 @@ describe("a Work thread's canvas seat", () => {
     expect(seat?.querySelector("[data-no-rows]")?.textContent).toBe("No messages yet");
     expect(seat?.querySelector("[data-chat]")).toBeNull();
     canvas.work.clear();
+  });
+});
+
+// A Work subagent opens in its root's chat place (docs/agents/work-subagent-file.md): the root stays mounted and its
+// panel the root's; the router goes in place only while the root's seat is mounted.
+describe("a Work subagent in the chat's place", () => {
+  beforeEach(() => {
+    subagentPort.rows((id) => ({ t1: { id: "t1", parentId: null, environmentId: "local", scope: "work" }, kid: { id: "kid", parentId: "t1", environmentId: "local", scope: "work" } })[id]);
+    canvas.work.add("t1");
+  });
+  afterEach(() => {
+    subagentPort.closeSubagent("t1");
+    canvas.work.clear();
+  });
+
+  it("hands the subagent's column to the seat beside the root's own view, the panel staying the root's", () => {
+    rightPanel.open("t1");
+    view();
+    act(() => resize(1200));
+    const otherwise = vi.fn();
+    act(() => subagentPort.openChild("kid", otherwise));
+    expect(otherwise).not.toHaveBeenCalled();
+    expect(document.querySelector("[data-canvas-seat] [data-watch-column='kid']")).toBeTruthy();
+    expect(document.querySelector("[data-canvas-seat] [data-chat]")).toBeTruthy();
+    expect(panel()?.getAttribute("data-session")).toBe("t1");
+  });
+
+  it("sends the child by today's path once the root's seat is gone", () => {
+    const shown = view();
+    shown.unmount();
+    const otherwise = vi.fn();
+    subagentPort.openChild("kid", otherwise);
+    expect(otherwise).toHaveBeenCalledWith("kid");
   });
 });

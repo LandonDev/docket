@@ -90,6 +90,10 @@ export interface CanvasShell {
   held(ref: HeldRef): void;
   /** The kind's own verbs in the pane's More (Export transcript, Download recording), first, above the frame's own. The pane always gives it; it is optional only so a stand-in shell written before it (a proof page's) still types. */
   more?(entries: MoreEntry[] | null): void;
+  /** He took over the item: a wheel, a press or a key in it. A subagent's view stops following (work/watch/follow.ts).
+   *  The pane's body reports what reaches it; a kind calls it only for input its body hears alone (a frame of its own).
+   *  Optional only so a stand-in shell written before it still types. */
+  touched?(): void;
   /** What saved means for this item now: feeds the one line under a file's name where the item is open as a file (the Files place). A kind that never says is drawn by the frame's own rule. The pane always gives it; it is optional only so a stand-in shell written before it still types. */
   saved?(line: SavedLine | null): void;
 }

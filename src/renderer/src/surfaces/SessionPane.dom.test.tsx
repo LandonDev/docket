@@ -34,7 +34,8 @@ vi.mock("./threads/ThreadView", () => ({
   ThreadView: ({ quiet }: { quiet?: React.ReactNode }) => <div data-testid="thread-view">{quiet}</div>,
 }));
 vi.mock("./threads/WorkingStrip", () => ({ WorkingStrip: () => null }));
-vi.mock("../lib/tcserver/commands", () => ({ focusSignal: { pane: () => {}, left: () => {} } }));
+const focus = vi.hoisted(() => ({ pane: [] as string[] }));
+vi.mock("../lib/tcserver/commands", () => ({ focusSignal: { pane: (environmentId: string, id: string) => void focus.pane.push(`${environmentId} ${id}`), left: () => {} } }));
 vi.mock("../lib/preconnect", () => ({ askPreconnect: () => {}, idleForPreconnect: () => false }));
 vi.mock("../lib/notes", () => ({ createNote: () => {}, noteTitle: () => "" }));
 
@@ -42,6 +43,7 @@ import { PANE_FADE, SessionPane, loadLineText } from "./SessionPane";
 import { markKeyNav, resetKeyNav } from "../lib/navByKey";
 import { DUR, EASE_OUT } from "../lib/ease";
 import { SessionActionsContext } from "./threadChat";
+import { subagentPort } from "../lib/subagentPort";
 
 const NOW = 1_000_000;
 
@@ -365,4 +367,17 @@ describe("a pane switched by the keyboard", () => {
     expect(root().hasAttribute("data-switch-by-key")).toBe(false);
   });
 });
+});
+
+// A Work subagent shown in the thread's chat place is the thread he looks at (docs/agents/work-subagent-file.md).
+describe("a subagent in the chat's place", () => {
+  it("tells the host the shown subagent is on screen, so its read mark and session.focus are its, and the thread's again on Back", () => {
+    focus.pane.length = 0;
+    pane(session({ phase: "loaded" }));
+    expect(focus.pane.at(-1)).toBe("env_box s1");
+    act(() => subagentPort.openSubagent("s1", { id: "kid", environmentId: "env_box" }));
+    expect(focus.pane.at(-1)).toBe("env_box kid");
+    act(() => subagentPort.closeSubagent("s1"));
+    expect(focus.pane.at(-1)).toBe("env_box s1");
+  });
 });

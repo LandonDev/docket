@@ -30,6 +30,7 @@ import { NoRowsLine } from "./NoRowsLine";
 import { PaneHeader } from "./paneChrome";
 import { SurfaceSkeleton } from "./SurfaceSkeleton";
 import { ThreadView } from "./threads/ThreadView";
+import { useShownSubagent } from "../lib/shownSubagent";
 import { isWorkThread } from "../lib/workRow";
 import { ChatFooter, COLUMN_GUTTER_CLASS, columnClass } from "./threads/chatSlots";
 import { isMasterThread } from "../lib/masterThread";
@@ -144,17 +145,19 @@ export const SessionPane = memo(function SessionPane({
   const workView = useWorkView();
   const viewOver = useShell((s) => anyViewOpen(s) || s.settingsOpen);
   const covered = workView !== null || viewOver;
+  // A Work subagent shown in the chat's place is the thread he looks at: the read mark and `session.focus` are its.
+  const looked = useShownSubagent(session.id) ?? session;
   useEffect(() => {
     if (!focused || !visible) return;
     noteActiveSession(session.id);
-    if (!covered) serverCommands.focusSignal.pane(session.environmentId, session.id);
+    if (!covered) serverCommands.focusSignal.pane(looked.environmentId, looked.id);
     // Among visible panes the focused one is the panel's thread.
     rightPanel.focus(session.id);
     return () => {
       noteActiveSession(null);
-      if (!covered) serverCommands.focusSignal.left(session.id);
+      if (!covered) serverCommands.focusSignal.left(looked.id);
     };
-  }, [focused, session.environmentId, session.id, visible, covered]);
+  }, [focused, session.id, looked.environmentId, looked.id, visible, covered]);
   // The right panel's toggle, ⌘⇧R, "show Changes" and "Debug this file" act
   // on the thread on screen, whether or not its panel is open (a closed panel
   // is not mounted) and while an editor or the dock holds the focus.

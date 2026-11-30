@@ -223,6 +223,7 @@ export function CanvasPane({
 }) {
   const def = kindDefOf(kinds, item.kind);
   const { module, failed } = useKindLoad(def.chunk);
+  const touch = (): void => shell.touched?.();
   const [state, setState] = useKeptState(item.id);
   const Body = def.chunk.surface("Body", <ItemSkeleton />, bodyFailed(def.kind, def.chunk));
   const props: CanvasBodyProps = { item, source: item.source, env: environmentId, state, setState, shell };
@@ -263,7 +264,8 @@ export function CanvasPane({
       />
       <FailedHost.Provider value={environmentId}>
         {line ? <StateLine line={line} onHistory={history} /> : null}
-        <div data-canvas-body className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
+        {/* His wheel, press or key in the body is his: a subagent's view stops following (CanvasShell `touched`). */}
+        <div data-canvas-body onWheelCapture={touch} onPointerDownCapture={touch} onKeyDownCapture={touch} className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
           {waiting ? <FetchState fetch={waiting} kind={item.kind} name={item.title} onRetry={fetched!.retry} /> : (
             <PaneShell.Provider value={shell}>
               <BarShut.Provider value={setShut}>

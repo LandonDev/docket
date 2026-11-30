@@ -6,7 +6,9 @@ import { sameSessionChrome, type Session } from "../../lib/session";
 import { useKept } from "../../lib/keptValue";
 import { heldRowOf, type ChatSource } from "./chatSlots";
 import { ChatView } from "./ChatView";
-import { threadViewsChunk, workCanvasChunk } from "../chunks";
+import { threadViewsChunk, workCanvasChunk, workWatchChunk } from "../chunks";
+import { subagentPort } from "../../lib/subagentPort";
+import { useShownSubagent } from "../../lib/shownSubagent";
 import { SurfaceSkeleton } from "../SurfaceSkeleton";
 import { isMasterThread } from "../../lib/masterThread";
 
@@ -21,6 +23,8 @@ const ResearchView = threadViewsChunk.surface("ResearchView", skeleton);
 // A Work thread's view sits in the canvas seat (work/canvas), which holds its open items beside it. Its chunk is asked
 // for by a Work thread alone, so a code thread loads nothing of Work.
 const CanvasSeat = workCanvasChunk.surface("CanvasSeat", skeleton);
+// A Work subagent shown in the thread's chat place (work/watch): its chunk is asked for when one shows.
+const SubagentColumn = workWatchChunk.surface("SubagentColumn", <SurfaceSkeleton kind="transcript" label="Loading thread" />);
 // The panel's place while it loads: its own frame at the width the row gives it (`--pane-width`, set on the row), so
 // the thread keeps its column and nothing moves when the panel lands.
 const panelLoading = (
@@ -89,8 +93,16 @@ export function ThreadView(props: ThreadViewProps) {
   const own = props.quiet ? <div className="flex min-h-0 min-w-0 flex-1 flex-col">{props.quiet}</div> : master ? <MasterView {...props} /> : typeView(props);
   // The row decides, never the Work switch: a thread stamped Work shows its canvas beside it.
   const work = useSessionMetaValue(session.id, isWorkThread) === true;
+  // A Work root's seat takes its subagents in the chat's place; the thread stays mounted under them, its panel its own.
+  const seated = work && props.seat !== false && root;
+  useEffect(() => (seated ? subagentPort.seat(session.id) : undefined), [seated, session.id]);
+  const child = useShownSubagent(seated ? session.id : null);
   const view = work && props.seat !== false ? (
-    <CanvasSeat session={session} held={heldRowOf(props, session)}>
+    <CanvasSeat
+      session={session}
+      held={heldRowOf(props, session)}
+      watch={child ? { child, column: (back) => <SubagentColumn key={`${child.environmentId}:${child.id}`} child={child} onBack={back} onOpenFile={props.onOpenFile} onOpenDiff={props.onOpenDiff} onOpenSession={props.onOpenSession} /> } : undefined}
+    >
       {own}
     </CanvasSeat>
   ) : (

@@ -1,0 +1,354 @@
+// @vitest-environment jsdom
+/**
+ * A Work subagent in its thread's chat place (docs/agents/work-subagent-file.md "The view"), on the real seat: the
+ * same item stays one mount with one flush registration across the swap and Back, the tabs narrow to the subagent's
+ * record and close nothing, Follow, Back's reach, the narrow pane, the toast's thread on screen and Ask's composer.
+ */
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useEffect, useSyncExternalStore } from "react";
+import type { CanvasItem } from "@shared/work";
+import type { WorkingThing } from "@shared/work/working";
+import { openMenus } from "../../chrome/menuRows";
+import { canvasClosePort } from "../../lib/canvasClosePort";
+import { subagentPort } from "../../lib/subagentPort";
+import { registerToastAnchor, seatedSession } from "../../lib/toastAnchor";
+import { sessionStore } from "../../lib/tcserver/store";
+import { contextChipsOf, resetContextChips } from "./chips";
+import { registerFlush } from "./flush";
+import type { CanvasBodyProps, CanvasShell } from "./kind";
+import { canvasItem, fakeHost } from "./testkit";
+
+const host = vi.hoisted(() => ({
+  current: null as ReturnType<typeof import("./testkit").fakeHost> | null,
+  pushes: new Set<(push: never) => void>(),
+  opens: new Set<() => void>(),
+}));
+vi.mock("../../lib/connection", async (original) => {
+  const link = {
+    environmentId: "local",
+    connected: true,
+    request: (method: string, params?: Record<string, unknown>) => host.current!.link.request(method, params),
+    onPush: (listener: (push: never) => void) => (host.pushes.add(listener), () => host.pushes.delete(listener)),
+    onOpen: (listener: () => void) => (host.opens.add(listener), () => host.opens.delete(listener)),
+    onClose: () => () => undefined,
+  };
+  return { ...(await original<typeof import("../../lib/connection")>()), registry: { linkOf: () => link, onLink: (listener: (l: typeof link, event: string) => void) => (listener(link, "added"), () => undefined) } };
+});
+
+import { CanvasSeat } from "./CanvasSeat";
+import { canvasOf, resetCanvasStore, selectItem, setFolded } from "./store";
+
+const GRID = canvasItem("grid", { title: "Travel budget" });
+const NOTES = canvasItem("notes", { title: "Run of show" });
+
+/** A body that stands for a sheet's grid: it counts its mounts and its flush registrations, and holds an unsent edit. */
+const grid = { mounts: 0, registered: 0, live: 0, shell: null as CanvasShell | null, sent: [] as string[] };
+async function gridKinds() {
+  const { defineChunk } = await import("../../lib/lazyChunk");
+  const { CANVAS } = await import("./registry");
+  function Body({ item, shell }: CanvasBodyProps) {
+    useEffect(() => {
+      grid.mounts++;
+      grid.shell = shell;
+      let held = "";
+      const input = document.querySelector<HTMLInputElement>(`[data-cell="${item.id}"]`);
+      const read = () => (held = input?.value ?? "");
+      input?.addEventListener("input", read);
+      grid.registered++;
+      grid.live++;
+      const off = registerFlush(item.id, async () => void grid.sent.push(held));
+      return () => {
+        // A body that unmounts with no close sends what it holds on its own.
+        if (held) grid.sent.push(held);
+        grid.live--;
+        off();
+        input?.removeEventListener("input", read);
+      };
+    }, [item.id, shell]);
+    return <input data-cell={item.id} aria-label={`Cell of ${item.title}`} />;
+  }
+  const chunk = defineChunk("watch-test-kind", () => Promise.resolve({ Body }));
+  return { ...CANVAS, document: { ...CANVAS.document, history: false, chunk } };
+}
+
+/** The child's row in the store, with its record. */
+function childRow(id: string, things: WorkingThing[]) {
+  sessionStore.adopt({ id, parentId: "t1", environmentId: "local", status: "running", archived: false, workspaceId: "w1", projectId: null, scope: "work", title: `Agent ${id}`, working: { things }, createdAt: 0, updatedAt: 0 } as never);
+}
+const wrote = (ref: string, item?: string): WorkingThing => ({ ref, kind: "document", ...(item ? { item } : {}), effect: "write" });
+
+/** The seat as ThreadView mounts it: the port says which subagent shows, the column is a stand-in with its own footer. */
+function Seat({ kinds }: { kinds: Awaited<ReturnType<typeof gridKinds>> }) {
+  const child = useSyncExternalStore(subagentPort.subscribe, () => subagentPort.shownOf("t1"));
+  return (
+    <CanvasSeat
+      session={{ id: "t1", environmentId: "local" }}
+      kinds={kinds}
+      watch={
+        child
+          ? {
+              child,
+              column: (back) => (
+                <div key={child.id} data-watch-column={child.id}>
+                  <button type="button" data-testid="column-back" onClick={(e) => back(e.detail === 0)}>
+                    Back
+                  </button>
+                  <div data-composer-input tabIndex={0} data-testid={`composer-${child.id}`} />
+                  <div data-toast-anchor={child.id} ref={registerToastAnchor} />
+                </div>
+              ),
+            }
+          : undefined
+      }
+    >
+      <div data-testid="thread">
+        <button type="button" data-testid="opener">
+          Spawned
+        </button>
+        <div data-composer-input tabIndex={0} data-testid="composer-t1" />
+        <div data-toast-anchor="t1" ref={registerToastAnchor} />
+      </div>
+    </CanvasSeat>
+  );
+}
+
+async function seat(items: CanvasItem[] = [GRID, NOTES]) {
+  host.current = fakeHost(items, host as never);
+  const kinds = await gridKinds();
+  const view = render(<Seat kinds={kinds} />);
+  await waitFor(() => expect(canvasOf("t1").loaded).toBe(true));
+  await act(async () => {});
+  return view;
+}
+const show = (id: string, how: { byKey?: boolean; from?: Element | null } = {}) => act(() => subagentPort.openSubagent("t1", { id, environmentId: "local" }, how));
+const own = () => document.querySelector<HTMLElement>("[data-thread-own]")!;
+const tabRow = () => document.querySelector<HTMLElement>("[data-view-lead]")!;
+
+beforeEach(async () => {
+  HTMLElement.prototype.setPointerCapture ??= () => undefined;
+  HTMLElement.prototype.releasePointerCapture ??= () => undefined;
+  localStorage.clear();
+  resetCanvasStore();
+  resetContextChips();
+  Object.assign(grid, { mounts: 0, registered: 0, live: 0, shell: null, sent: [] });
+  await new Promise<void>((done) => openMenus(done));
+});
+afterEach(() => {
+  act(() => subagentPort.closeSubagent("t1"));
+  cleanup();
+});
+
+describe("the swap", () => {
+  it("keeps the item one mount with one flush registration, and his unsent edit, from the thread to a subagent on it and Back", async () => {
+    await seat();
+    selectItem("t1", "grid");
+    const cell = await screen.findByLabelText<HTMLInputElement>("Cell of Travel budget");
+    fireEvent.input(cell, { target: { value: "42" } });
+    childRow("kid", [wrote("r1", "grid")]);
+    await show("kid");
+    expect(document.querySelector("[data-watch-column='kid']")).toBeTruthy();
+    expect(own().hasAttribute("inert")).toBe(true);
+    expect(screen.getByLabelText<HTMLInputElement>("Cell of Travel budget")).toBe(cell);
+    await act(() => fireEvent.click(screen.getByTestId("column-back")));
+    expect(document.querySelector("[data-watch-column]")).toBeNull();
+    expect(own().hasAttribute("inert")).toBe(false);
+    expect(screen.getByLabelText<HTMLInputElement>("Cell of Travel budget")).toBe(cell);
+    expect(cell.value).toBe("42");
+    expect({ mounts: grid.mounts, registered: grid.registered, live: grid.live, sent: grid.sent }).toEqual({ mounts: 1, registered: 1, live: 1, sent: [] });
+    expect(canvasOf("t1").selected).toBe("grid");
+  });
+
+  it("sends what the item held when a subagent on another item takes the pane, and seats it again on Back", async () => {
+    await seat();
+    selectItem("t1", "grid");
+    fireEvent.input(await screen.findByLabelText("Cell of Travel budget"), { target: { value: "7" } });
+    childRow("kid", [wrote("r2", "notes")]);
+    await show("kid");
+    expect(await screen.findByLabelText("Cell of Run of show")).toBeTruthy();
+    expect(screen.queryByLabelText("Cell of Travel budget")).toBeNull();
+    expect(grid.sent).toEqual(["7"]);
+    expect(grid.live).toBe(1);
+    await act(() => fireEvent.click(screen.getByTestId("column-back")));
+    expect(await screen.findByLabelText("Cell of Travel budget")).toBeTruthy();
+    expect(grid.live).toBe(1);
+    expect(canvasOf("t1").selected).toBe("grid");
+  });
+
+  it("is the transcript alone for a subagent with no file, and Back seats the thread's item again", async () => {
+    await seat();
+    selectItem("t1", "grid");
+    await screen.findByLabelText("Cell of Travel budget");
+    childRow("kid", []);
+    await show("kid");
+    expect(document.querySelector("[data-board]")).toBeNull();
+    expect(grid.live).toBe(0);
+    await act(() => fireEvent.click(screen.getByTestId("column-back")));
+    expect(await screen.findByLabelText("Cell of Travel budget")).toBeTruthy();
+    expect(grid.live).toBe(1);
+  });
+
+  it("shows the first file the moment it lands on the record, the conversation still open", async () => {
+    await seat();
+    childRow("kid", []);
+    await show("kid");
+    expect(document.querySelector("[data-board]")).toBeNull();
+    await act(async () => childRow("kid", [wrote("r1", "grid")]));
+    expect(await screen.findByLabelText("Cell of Travel budget")).toBeTruthy();
+    expect(document.querySelector("[data-chat]")?.hasAttribute("inert")).toBe(false);
+  });
+});
+
+describe("the view's tab row", () => {
+  it("lists only the subagent's things, draws no × and closes nothing by middle click, and offers no Close or Open in More", async () => {
+    await seat();
+    childRow("kid", [wrote("r2", "notes"), wrote("r1", "grid")]);
+    await show("kid");
+    const row = within(tabRow());
+    expect(row.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Travel budget", "Run of show"]);
+    expect(row.queryByRole("button", { name: /^Close/ })).toBeNull();
+    fireEvent(row.getAllByRole("tab")[0], new MouseEvent("auxclick", { bubbles: true, button: 1 }));
+    await act(async () => {});
+    expect(host.current!.calls.some((call) => call.method === "work.canvas.close")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).queryByRole("menuitem", { name: /Close|Open/ })).toBeNull();
+  });
+
+  it("draws a thing with no item yet as a tab under its kind's name, over its kind's bones", async () => {
+    await seat();
+    childRow("kid", [wrote("r9")]);
+    await show("kid");
+    expect(within(tabRow()).getByText("Document")).toBeTruthy();
+    expect(document.querySelector("[data-watch-unseated='r9'] [data-canvas-skeleton]")).toBeTruthy();
+  });
+
+  it("an item another opens while the subagent shows takes neither view", async () => {
+    const view = await seat();
+    selectItem("t1", "notes");
+    childRow("kid", [wrote("r1", "grid")]);
+    await show("kid");
+    act(() => host.current!.push([GRID, NOTES, canvasItem("third")], "third"));
+    expect(screen.getByLabelText("Cell of Travel budget")).toBeTruthy();
+    await act(() => fireEvent.click(screen.getByTestId("column-back")));
+    expect(canvasOf("t1").selected).toBe("notes");
+    view.unmount();
+  });
+});
+
+describe("Follow", () => {
+  it("leaves on his press in the file, shows Follow at the tab row's end, and Follow rejoins", async () => {
+    await seat();
+    childRow("kid", [wrote("r2", "notes"), wrote("r1", "grid")]);
+    await show("kid");
+    expect(screen.queryByRole("button", { name: "Follow" })).toBeNull();
+    fireEvent.pointerDown(await screen.findByLabelText("Cell of Run of show"));
+    const follow = await screen.findByRole("button", { name: "Follow" });
+    expect(tabRow().contains(follow)).toBe(true);
+    // Writes still land; the pane stays where he put it.
+    await act(async () => childRow("kid", [wrote("r1", "grid"), wrote("r2", "notes")]));
+    expect(screen.getByLabelText("Cell of Run of show")).toBeTruthy();
+    fireEvent.click(follow);
+    expect(await screen.findByLabelText("Cell of Travel budget")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Follow" })).toBeNull();
+  });
+
+  it("a press on another tab leaves Follow, and one on the tab the subagent is on rejoins", async () => {
+    await seat();
+    childRow("kid", [wrote("r2", "notes"), wrote("r1", "grid")]);
+    await show("kid");
+    fireEvent.pointerDown(within(tabRow()).getByRole("tab", { name: /Travel budget/ }), { button: 0 });
+    expect(await screen.findByRole("button", { name: "Follow" })).toBeTruthy();
+    expect(screen.getByLabelText("Cell of Travel budget")).toBeTruthy();
+    fireEvent.pointerDown(within(tabRow()).getByRole("tab", { name: /Run of show/ }), { button: 0 });
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Follow" })).toBeNull());
+  });
+});
+
+describe("Back's reach", () => {
+  it("goes Back on ⌘W from anywhere in the view, never closing the item or the thread, and on Escape from the tab row", async () => {
+    await seat();
+    childRow("kid", [wrote("r1", "grid")]);
+    await show("kid");
+    expect(canvasClosePort.run(screen.getByTestId("composer-kid"))).toBe(true);
+    await act(async () => {});
+    expect(subagentPort.shownOf("t1")).toBeNull();
+    expect(host.current!.calls.some((call) => call.method === "work.canvas.close")).toBe(false);
+    await show("kid");
+    fireEvent.keyDown(within(tabRow()).getByText("Travel budget"), { key: "Escape" });
+    await act(async () => {});
+    expect(subagentPort.shownOf("t1")).toBeNull();
+  });
+
+  it("returns the focus to the control that opened the view", async () => {
+    await seat();
+    childRow("kid", []);
+    const opener = screen.getByTestId("opener");
+    opener.focus();
+    await show("kid", { from: opener });
+    await act(() => fireEvent.click(screen.getByTestId("column-back")));
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it("opens folded on the file in a narrow pane, with Back leading the tab row, and the toggle lays the conversation over it", async () => {
+    await seat();
+    childRow("kid", [wrote("r1", "grid")]);
+    const shell = document.querySelector<HTMLElement>("[data-board]")!.parentElement!;
+    vi.spyOn(shell, "getBoundingClientRect").mockReturnValue({ width: 500, height: 600, top: 0, left: 0, right: 500, bottom: 600, x: 0, y: 0, toJSON: () => ({}) });
+    await show("kid");
+    expect(document.querySelector("[data-chat]")?.hasAttribute("inert")).toBe(true);
+    const back = tabRow().querySelector<HTMLElement>("[data-watch-back]")!;
+    expect(back.className).not.toContain("hidden");
+    fireEvent.click(screen.getByRole("button", { name: "Conversation" }));
+    expect(document.querySelector("[data-chat]")?.hasAttribute("inert")).toBe(false);
+    // Open over the file, Back stays the tab row's alone (the head's yields by the same container query).
+    expect(tabRow().querySelector("[data-watch-back]")?.className).toContain("@max-[680px]/split:inline-flex");
+    expect(canvasOf("t1").folded).toBe(false);
+  });
+
+  it("opens with the conversation showing for a thread that was folded, and Back folds it again", async () => {
+    await seat();
+    setFolded("t1", true);
+    childRow("kid", [wrote("r1", "grid")]);
+    await show("kid");
+    expect(document.querySelector("[data-chat]")?.hasAttribute("inert")).toBe(false);
+    await act(() => fireEvent.click(screen.getByTestId("column-back")));
+    expect(document.querySelector("[data-chat]")?.hasAttribute("inert")).toBe(true);
+  });
+});
+
+describe("asks while a subagent shows", () => {
+  it("the shown subagent is the thread on screen: the thread's own ask toasts, the subagent's does not", async () => {
+    await seat();
+    expect(seatedSession()).toBe("t1");
+    childRow("kid", [wrote("r1", "grid")]);
+    await show("kid");
+    expect(seatedSession()).toBe("kid");
+    await act(() => fireEvent.click(screen.getByTestId("column-back")));
+    expect(seatedSession()).toBe("t1");
+  });
+});
+
+describe("Ask in the view", () => {
+  it("puts the chip in the shown subagent's composer, and each session keeps its own across A, B and Back; History stays the item's", async () => {
+    await seat();
+    childRow("a", [wrote("r1", "grid")]);
+    childRow("b", [wrote("r1", "grid")]);
+    const chip = (label: string) => ({ kind: "cells", label, source: GRID.source, itemId: "grid" }) as never;
+    await show("a");
+    await screen.findByLabelText("Cell of Travel budget");
+    act(() => grid.shell!.ask!(chip("A1")));
+    await show("b");
+    act(() => grid.shell!.ask!(chip("B1")));
+    await act(() => fireEvent.click(screen.getByTestId("column-back")));
+    act(() => grid.shell!.ask!(chip("T1")));
+    expect(contextChipsOf("a").map((c) => c.label)).toEqual(["A1"]);
+    expect(contextChipsOf("b").map((c) => c.label)).toEqual(["B1"]);
+    expect(contextChipsOf("t1").map((c) => c.label)).toEqual(["T1"]);
+    expect(grid.mounts).toBe(1);
+    // History opens on the thread's pane, from a subagent's view as from the thread's.
+    await show("a");
+    await act(async () => grid.shell!.openHistory());
+    expect(host.current!.calls.find((call) => call.method === "work.canvas.open")?.params).toMatchObject({ sessionId: "t1", kind: "history" });
+  });
+});

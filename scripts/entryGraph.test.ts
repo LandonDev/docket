@@ -14,6 +14,9 @@ const WORK_GLUE = /\/(use)?work(?!space|ing|tree)[^/]*$/i
 /** Their source, 21.8 kB on 2026-11-23, with room for a row or two; 1 kB more on 2026-11-24 for lib/workRow.ts,
  *  the one rule by which the shell's own chrome (composer, title bar, panel, menus) hides its code parts for Work. */
 const WORK_GLUE_BYTES = 27_000
+/** The subagent router and which child each pane shows (lib/subagentPort.ts): 4.6 kB of source on 2026-11-30, most of it comments. */
+const SUBAGENT_PORT = 'src/renderer/src/lib/subagentPort.ts'
+const SUBAGENT_PORT_BYTES = 5_000
 
 describe('the renderer entry, read from source', () => {
   const root = resolve(__dirname, '..')
@@ -53,6 +56,15 @@ describe('the renderer entry, read from source', () => {
     ])
     const bytes = glue.reduce((sum, id) => sum + statSync(resolve(root, id)).size, 0)
     expect(bytes, 'the Work rows the first paint carries grew past their room: move what is not a row into a lazy chunk').toBeLessThanOrEqual(WORK_GLUE_BYTES)
+  })
+
+  // A Work subagent's view in the chat's place (docs/agents/work-subagent-file.md) costs the first paint one port, counted
+  // here by name: it imports nothing, and its source stays small. The view itself is the `work-watch` chunk.
+  it('holds the subagent port alone of the subagent view, importing nothing', () => {
+    expect(graph.has(SUBAGENT_PORT)).toBe(true)
+    expect([...graph].filter(([, from]) => from === SUBAGENT_PORT).map(([id]) => id)).toEqual([])
+    expect([...graph.keys()].filter((id) => id.includes('/work/watch/'))).toEqual([])
+    expect(statSync(resolve(root, SUBAGENT_PORT)).size, 'the subagent port grew past its room: what is not the port goes in the work-watch chunk').toBeLessThanOrEqual(SUBAGENT_PORT_BYTES)
   })
 })
 

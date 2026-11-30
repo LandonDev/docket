@@ -23,8 +23,22 @@ import { shownName } from "../files/model";
  * More and the conversation toggle end it. Past what fits, the tabs shrink to
  * a few letters of their name (`tabMin`) and then scroll, as the title strip's settled row does: no bar,
  * a faded edge where there is more, a mouse wheel turned sideways, and the
- * selected tab brought into view. More and the toggle never move.
+ * selected tab brought into view. More and the toggle never move. A
+ * subagent's view (work/watch) passes no close and no reorder: its tabs keep
+ * the close's room but draw no ×, take no middle click and do not move, and a
+ * tab may be a thing of the subagent's record with no item yet (`TabRef`).
  */
+
+/** A tab drawn from a subagent's record before the pane holds its item: its kind's glyph and a name. */
+export interface TabRef {
+  id: string;
+  kind: CanvasKind;
+  title: string;
+}
+export type CanvasTab = CanvasItem | TabRef;
+const isItem = (tab: CanvasTab): tab is CanvasItem => "source" in tab;
+const glyphOfTab = (kinds: Record<CanvasKind, CanvasKindDef>, tab: CanvasTab) => (isItem(tab) ? glyphOf(kindDefOf(kinds, tab.kind), tab) : kindDefOf(kinds, tab.kind).icon);
+const NO_REORDER = (): void => undefined;
 
 /** A tab's element id and its panel's: the tab names the panel (`aria-controls`), the panel takes its name from the tab. */
 export const canvasTabId = (itemId: string): string => `canvas-tab-${itemId}`;
@@ -43,13 +57,15 @@ export function CanvasTabs({
   onReorder,
   kinds = CANVAS,
 }: {
-  items: readonly CanvasItem[];
+  items: readonly CanvasTab[];
   selected: string | null;
   /** One muted fact after a lone item's name. */
   detail?: string | null;
   onSelect(itemId: string): void;
-  onClose(itemId: string): void;
-  onReorder(order: string[]): void;
+  /** Absent in a subagent's view: no ×, no middle click. */
+  onClose?(itemId: string): void;
+  /** Absent in a subagent's view: the tabs keep the pane's order. */
+  onReorder?(order: string[]): void;
   /** The registry; a test's or a preview's own kinds in its place. */
   kinds?: Record<CanvasKind, CanvasKindDef>;
 }) {
@@ -58,7 +74,7 @@ export function CanvasTabs({
   const names = items.map((item) => shownName(item.title));
   // Tabs that share a start keep the ends that differ.
   const ends = tabEnds(names);
-  const sortable = useSortable(ids, onReorder);
+  const sortable = useSortable(ids, onReorder ?? NO_REORDER);
   const edges = useOverflowEdges<HTMLDivElement>();
   const list = useRef<HTMLDivElement | null>(null);
   const setList = useCallback(
@@ -73,7 +89,7 @@ export function CanvasTabs({
   const refocus = useRef(false);
   const closeFrom = (itemId: string): void => {
     refocus.current = !!document.activeElement?.closest("[data-canvas-close]");
-    onClose(itemId);
+    onClose?.(itemId);
   };
   // The selected tab comes into view when it changes, and when a tab opens or closes beside it.
   useEffect(() => {
@@ -88,7 +104,7 @@ export function CanvasTabs({
   }, [selected, items.length]);
   if (items.length === 1) {
     const [item] = items;
-    const Glyph = glyphOf(kindDefOf(kinds, item.kind), item);
+    const Glyph = glyphOfTab(kinds, item);
     return (
       <div data-canvas-title className="flex min-w-0 flex-1 items-center gap-2 px-1.5">
         <Glyph className="size-3.5 shrink-0 text-muted-foreground" />
@@ -104,7 +120,7 @@ export function CanvasTabs({
             </span>
           ) : null}
         </div>
-        <CloseButton title={names[0]!} tabbable onClose={() => closeFrom(item.id)} />
+        {onClose ? <CloseButton title={names[0]!} tabbable onClose={() => closeFrom(item.id)} /> : <span aria-hidden className="size-6 shrink-0" />}
       </div>
     );
   }
@@ -131,7 +147,7 @@ export function CanvasTabs({
       onWheel={wheelToX}
     >
       {items.map((item, index) => {
-        const Glyph = glyphOf(kindDefOf(kinds, item.kind), item);
+        const Glyph = glyphOfTab(kinds, item);
         const active = item.id === selected;
         const dragging = sortable.draggingId === item.id;
         const moving = sortable.draggingId !== null && sortable.toIndex === index && sortable.fromIndex !== null;
@@ -156,14 +172,14 @@ export function CanvasTabs({
                   onPointerDown={(event) => {
                     if (event.button !== 0) return;
                     onSelect(item.id);
-                    sortable.onItemPointerDown(item.id, event);
+                    if (onReorder) sortable.onItemPointerDown(item.id, event);
                   }}
                   onClick={(event) => {
                     // A pointer selected on its press; this is Enter and Space.
                     if (event.detail === 0) onSelect(item.id);
                   }}
                   onAuxClick={(event) => {
-                    if (event.button === 1) onClose(item.id);
+                    if (event.button === 1) onClose?.(item.id);
                   }}
                   // The close control lies over the tab's end: every tab keeps its room, so a name is cut at one
                   // point and nothing moves under the pointer when the close appears.
@@ -174,9 +190,11 @@ export function CanvasTabs({
                 </Button>
               )}
             </TitleTip>
-            <div className={`absolute end-0.5 top-0.5 ${active ? "" : reveal("dock-tab", { row: true })}`}>
-              <CloseButton title={names[index]!} tabbable={active} onClose={() => closeFrom(item.id)} />
-            </div>
+            {onClose ? (
+              <div className={`absolute end-0.5 top-0.5 ${active ? "" : reveal("dock-tab", { row: true })}`}>
+                <CloseButton title={names[index]!} tabbable={active} onClose={() => closeFrom(item.id)} />
+              </div>
+            ) : null}
           </div>
         );
       })}

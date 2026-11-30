@@ -1,5 +1,6 @@
-import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { CanvasKind, ContextChip } from "@shared/work";
+import { workingKey, workingOf } from "@shared/work/working";
 import { Check, FolderOpen, PanelLeft, X } from "../../chrome/icons";
 import { Button } from "../../components/ui/button";
 import { Progress } from "../../components/ui/progress";
@@ -8,11 +9,14 @@ import type { MenuRow } from "../../chrome/menuRows";
 import { addContextChip } from "./chips";
 import { canvasClosePort } from "../../lib/canvasClosePort";
 import { openBesidePicker } from "../../lib/besidePort";
+import { subagentPort, type ShownSubagent } from "../../lib/subagentPort";
+import { useSessionMetaValue } from "../../lib/tcserver/store";
+import { refreshToastAnchor } from "../../lib/toastAnchor";
 import { closeThroughDoor } from "./closeDoor";
 import type { Session } from "../../lib/session";
-import { SplitShell, useSplit, type ChatToggleWords } from "../../surfaces/threads/SplitShell";
+import { NARROW_FOLD, SplitShell, useSplit, type ChatToggleWords } from "../../surfaces/threads/SplitShell";
 import { CanvasPane, useKindModule } from "./CanvasPane";
-import { CanvasMore, CanvasTabs } from "./CanvasTabs";
+import { CanvasMore, CanvasTabs, type CanvasTab } from "./CanvasTabs";
 import { sayError, useFrame } from "./frame";
 import { useLinkHeld } from "./KindBar";
 import { useHostLinkDown } from "../shell/hostLinkDown";
@@ -20,7 +24,12 @@ import type { CanvasKindDef, CanvasSelection } from "./kind";
 import { useOpening, type Opening } from "./fileDrop";
 import { itemVerbsFor } from "./itemVerbs";
 import { CANVAS, kindDefOf } from "./registry";
-import { reorderItems, selectItem, setFolded, useCanvas, useKeptState } from "./store";
+import { reorderItems, selectItem, setFolded, setWatch, useCanvas, useKeptState, useWatchState } from "./store";
+import { ItemSkeleton } from "./ItemBones";
+import { SheetBones } from "../sheets/bones";
+import { fold, leave, pick, rejoin, settled, startWatch, watchEntries } from "../watch/watchSeat";
+import { rejoined, useWatchShown } from "../watch/follow";
+import { FollowButton, WatchBack } from "../watch/WatchControls";
 
 /** Google's Picker, loaded when asked for (work/google). */
 const PickDialog = lazy(() => import("../google/PickDialog").then((m) => ({ default: m.PickDialog })));
@@ -28,9 +37,18 @@ const PickDialog = lazy(() => import("../google/PickDialog").then((m) => ({ defa
 /** A kind's own row in More is named apart from the frame's, and a pillar's verb apart from both. */
 const KIND_ROW = "kind:";
 const VERB_ROW = "verb:";
+/** A subagent's tab for a thing the pane holds no item of yet, named apart from every item's. */
+const REF_TAB = "ref:";
 
 /** The item's share of the pane while the thread shows: it takes the room, and the thread keeps its 360px. */
 export const ITEM_SPLIT = 70;
+
+/** A subagent shown in the thread's chat place (work/watch, ThreadView). */
+export interface SeatWatch {
+  child: ShownSubagent;
+  /** The subagent's column, given the seat's Back (`byKey`: the swap is at once, else it fades). */
+  column(back: (byKey: boolean) => void): ReactNode;
+}
 
 /**
  * A Work thread's view with its canvas beside it (docs/DESIGN.md "The canvas
@@ -38,6 +56,15 @@ export const ITEM_SPLIT = 70;
  * thread at the right, one toggle that folds the thread away. With no item
  * open the thread fills the pane as it always did, in the same place in the
  * tree, so an item arriving never remounts the transcript.
+ *
+ * With a subagent shown (`watch`, docs/agents/work-subagent-file.md) the
+ * subagent's column takes the chat's place and the thread's own view stays
+ * mounted under it, hidden and inert, so Back finds it at the scroll he left.
+ * The pane narrows to the things on the subagent's record and follows it
+ * (work/watch/watchSeat.ts), its tab and fold its own (`setWatch`): the same
+ * item stays the same mount, so nothing he has not sent is lost. Its tabs
+ * close nothing, More offers no Close or Open, and ⌘W and Escape on the tab
+ * row go Back.
  */
 export function CanvasSeat({
   session,
@@ -45,6 +72,7 @@ export function CanvasSeat({
   kinds = CANVAS,
   onAsk,
   chatToggle,
+  watch,
   children,
 }: {
   session: Pick<Session, "id" | "environmentId">;
@@ -56,32 +84,90 @@ export function CanvasSeat({
   onAsk?: (chip: ContextChip) => void;
   /** The toggle's word and glyph when `children` is not a thread. */
   chatToggle?: ChatToggleWords;
+  /** A subagent shown in the chat's place. */
+  watch?: SeatWatch;
   /** The thread's own view. */
   children: ReactNode;
 }) {
   const { id: sessionId, environmentId } = session;
   const view = useCanvas(environmentId, sessionId);
   const split = useSplit(ITEM_SPLIT);
-  const shown = view.items.find((item) => item.id === view.selected) ?? view.items[0] ?? null;
+
+  // The subagent's view: its record's things as tabs, followed or as he left them, folded on its own.
+  const child = watch?.child ?? null;
+  const record = useSessionMetaValue(child?.id ?? null, (meta) => workingKey(meta.working)) ?? "";
+  const things = useMemo(() => workingOf(record), [record]);
+  const entries = useMemo(() => (child ? watchEntries(things, view.items) : []), [child, things, view.items]);
+  const stored = useWatchState(sessionId);
+  const narrow = (): boolean => {
+    const width = split.rootRef.current?.getBoundingClientRect().width ?? 0;
+    return width > 0 && width < NARROW_FOLD;
+  };
+  const watching = child ? (stored?.child === child.id ? stored : startWatch(child.id, narrow(), entries.length > 0)) : null;
+  const showRef = useWatchShown(watching, things);
+  const entry = watching ? (entries.find((e) => e.ref === showRef) ?? null) : null;
+  useLayoutEffect(() => {
+    if (watching) setWatch(sessionId, settled(watching, showRef));
+    else setWatch(sessionId, null);
+  });
+  const hasFile = entries.length > 0;
+  const shown = watching ? (entry?.item ?? null) : (view.items.find((item) => item.id === view.selected) ?? view.items[0] ?? null);
+  const watchingRef = useRef(watching);
+  watchingRef.current = watching;
+  const shownRef = useRef(showRef);
+  shownRef.current = showRef;
+  // His wheel, press or key in the file leaves Follow; the view stays where he put it.
+  const touched = (): void => {
+    const now = watchingRef.current;
+    if (now?.following) setWatch(sessionId, leave(now, shownRef.current));
+  };
+  const follow = (next: NonNullable<typeof watching>): void => {
+    setWatch(sessionId, next);
+    if (next.following && !watchingRef.current?.following) rejoined(sessionId);
+  };
+
+  // Back: the thread's own view again, at once on a key or with one fade on a press, the focus on what opened the view.
+  const fadeBack = useRef(false);
+  const [fading, setFading] = useState(false);
+  const opener = useRef<Element | null>(null);
+  if (child?.from) opener.current = child.from;
+  const back = (byKey: boolean): void => {
+    fadeBack.current = !byKey;
+    subagentPort.closeSubagent(sessionId);
+  };
+  const childId = child?.id ?? null;
+  useLayoutEffect(() => {
+    refreshToastAnchor();
+    if (childId) return;
+    const from = opener.current;
+    opener.current = null;
+    if (fadeBack.current) setFading(true);
+    fadeBack.current = false;
+    if (from instanceof HTMLElement && from.isConnected && !from.closest("[inert]")) from.focus({ preventScroll: true });
+  }, [childId]);
+
   // Ask, from the selection bar or a kind's own menu: the chip goes in, the thread unfolds, and its composer takes the caret once it is back in its slot.
+  // With a subagent shown, its composer is the one on screen.
   const putChip = (chip: ContextChip): void => {
     if (onAsk) {
       window.getSelection()?.removeAllRanges();
       return onAsk(chip);
     }
-    addContextChip(sessionId, chip);
+    addContextChip(child?.id ?? sessionId, chip);
     window.getSelection()?.removeAllRanges();
-    setFolded(sessionId, false);
-    requestAnimationFrame(() => split.rootRef.current?.querySelector<HTMLElement>("[data-chat] [data-composer-input]")?.focus());
+    if (watching) setWatch(sessionId, fold(watching, false, hasFile));
+    else setFolded(sessionId, false);
+    const composer = child ? "[data-watch-column] [data-composer-input]" : "[data-chat] [data-composer-input]";
+    requestAnimationFrame(() => split.rootRef.current?.querySelector<HTMLElement>(composer)?.focus());
   };
-  const { feeds, shell } = useFrame(environmentId, sessionId, shown, putChip);
+  const { feeds, shell } = useFrame(environmentId, sessionId, shown, putChip, touched);
   const module = useKindModule((shown ? kindDefOf(kinds, shown.kind) : kinds.document).chunk);
   const TabEnd = shown ? module?.TabEnd : undefined;
   const [kept, keep] = useKeptState(shown?.id ?? "");
   const [picking, setPicking] = useState(false);
   // A file from outside is said in the pane until it lands, items or none.
   const opening = useOpening(sessionId);
-  const board = shown !== null || opening !== null;
+  const board = (watching ? hasFile : shown !== null) || opening !== null;
 
   // Every close goes through the door a Files tab's close uses, so what the item holds is sent before it goes.
   const closeOne = async (itemId: string): Promise<void> => {
@@ -92,9 +178,9 @@ export function CanvasSeat({
   const closeMany = async (itemIds: readonly string[]): Promise<void> => {
     for (const id of itemIds) await closeOne(id);
   };
-  // ⌘W with focus on the item's side closes the item shown, never the thread (lib/canvasClosePort.ts).
+  // ⌘W with focus on the item's side closes the item shown, never the thread (lib/canvasClosePort.ts); anywhere in a subagent's view it goes Back.
   const closeShown = useRef(() => {});
-  closeShown.current = () => (shown ? close(shown.id) : undefined);
+  closeShown.current = () => (watching ? back(true) : shown ? close(shown.id) : undefined);
   useEffect(() => canvasClosePort.set(sessionId, () => closeShown.current()), [sessionId]);
   // The thread's own seat: its composer's + offers Open beside chat… (chrome/ComposerBar.tsx `BesideRow`). A pane with no thread is none.
   useEffect(() => {
@@ -103,6 +189,13 @@ export function CanvasSeat({
     root.setAttribute("data-beside-seat", sessionId);
     return () => root.removeAttribute("data-beside-seat");
   }, [sessionId, onAsk, split.rootRef]);
+  // A subagent's view marks the seat, so ⌘W from its column finds its Back.
+  useEffect(() => {
+    const root = split.rootRef.current;
+    if (!root || !childId) return;
+    root.setAttribute("data-watching", sessionId);
+    return () => root.removeAttribute("data-watching");
+  }, [sessionId, childId, split.rootRef]);
   const ask = (selection: CanvasSelection): void => {
     shell.selection(null);
     putChip(selection.chip);
@@ -114,7 +207,7 @@ export function CanvasSeat({
   const own = feeds.more ?? [];
   // A pillar's verbs for this item (canvas/itemVerbs.ts), after the pane's own rows and before Close.
   const verbs = shown ? itemVerbsFor(shown, shown.kind) : [];
-  // The kind's own verbs first, then the verbs on every pending change, then the tab's.
+  // The kind's own verbs first, then the verbs on every pending change, then the tab's. A subagent's view opens and closes nothing: the items are the thread's.
   const rows: MenuRow[] = [
     ...own.map((entry): MenuRow => ({ kind: "item", id: KIND_ROW + entry.id, label: entry.label, icon: entry.icon, disabled: entry.disabled })),
     ...(own.length > 0 ? ([{ kind: "sep" }] satisfies MenuRow[]) : []),
@@ -126,7 +219,7 @@ export function CanvasSeat({
         ] satisfies MenuRow[])
       : []),
     // A pane with no thread (the Mail view's) holds what its mail opens, and nothing else.
-    ...(onAsk
+    ...(onAsk || watching
       ? []
       : ([
           // The one picker over the job's things, the desktop's pick its last row (work/beside).
@@ -136,10 +229,16 @@ export function CanvasSeat({
         ] satisfies MenuRow[])),
     ...verbs.map((verb): MenuRow => ({ kind: "item", id: VERB_ROW + verb.id, label: verb.label, icon: verb.icon })),
     ...(verbs.length > 0 ? ([{ kind: "sep" }] satisfies MenuRow[]) : []),
-    { kind: "item", id: "close", label: "Close", icon: X, disabled: down },
-    ...(view.items.length > 1 ? ([{ kind: "item", id: "close-others", label: "Close others", icon: X, disabled: down }] satisfies MenuRow[]) : []),
+    ...(watching
+      ? []
+      : ([
+          { kind: "item", id: "close", label: "Close", icon: X, disabled: down },
+          ...(view.items.length > 1 ? ([{ kind: "item", id: "close-others", label: "Close others", icon: X, disabled: down }] satisfies MenuRow[]) : []),
+        ] satisfies MenuRow[])),
   ];
-  const pick = (id: string): void => {
+  // A menu that ends on a separator (a subagent's view: no Close after the verbs) ends on its last row.
+  while (rows.at(-1)?.kind === "sep") rows.pop();
+  const pick_ = (id: string): void => {
     if (!shown) return;
     if (down && (id === "open-beside" || id === "google-open" || id === "close" || id === "close-others")) return;
     const entry = id.startsWith(KIND_ROW) ? own.find((e) => KIND_ROW + e.id === id) : undefined;
@@ -156,6 +255,7 @@ export function CanvasSeat({
         .catch((error: unknown) => sayError(error, `Couldn't ${verb.label.charAt(0).toLowerCase()}${verb.label.slice(1)}`, environmentId));
       return;
     }
+    if (watching) return;
     if (id === "google-open") setPicking(true);
     if (id === "open-beside") openBesidePicker(sessionId);
     if (id === "close") close(shown.id);
@@ -164,6 +264,22 @@ export function CanvasSeat({
       const accept = id === "accept-all";
       review[accept ? "accept" : "reject"]("all").catch((error: unknown) => sayError(error, accept ? "Couldn't accept the changes" : "Couldn't reject the changes", environmentId));
     }
+  };
+
+  // The view's tabs: an item where the pane holds one, else the record's ref under its kind's name until it is seated.
+  const tabs: readonly CanvasTab[] = watching ? entries.map((e) => e.item ?? { id: REF_TAB + e.ref, kind: e.kind, title: kindDefOf(kinds, e.kind).label }) : view.items;
+  const tabOf = (id: string): string | undefined => entries.find((e) => (e.item?.id ?? REF_TAB + e.ref) === id)?.ref;
+  const selectedTab = watching ? (entry ? (entry.item?.id ?? REF_TAB + entry.ref) : null) : (shown?.id ?? null);
+  const onSelect = (id: string): void => {
+    if (!watching) return selectItem(sessionId, id);
+    const ref = tabOf(id);
+    if (ref) follow(pick(watching, ref, things));
+  };
+  // Escape on the view's tab row goes Back; inside the file it stays the kind's.
+  const tabKeys = (event: KeyboardEvent): void => {
+    if (!watching || event.key !== "Escape" || event.defaultPrevented) return;
+    event.preventDefault();
+    back(true);
   };
 
   return (
@@ -175,31 +291,34 @@ export function CanvasSeat({
       ) : null}
       <SplitShell
         hasBoard={board}
-        collapsed={view.folded}
-        onToggleChat={(open) => setFolded(sessionId, !open)}
+        collapsed={watching ? watching.folded : view.folded}
+        onToggleChat={(open) => (watching ? setWatch(sessionId, fold(watching, !open, hasFile)) : setFolded(sessionId, !open))}
         splitState={split}
         // Under the thread's 360px and the item's 320px, the item keeps the pane and the open thread lies over it, under the tab row and its toggle.
         narrowFold
         chatToggle={chatToggle}
-        held={held}
+        held={watching ? undefined : held}
         lead={
-          shown ? (
-            <div data-canvas-seat={sessionId} className="contents">
+          selectedTab ? (
+            <div data-canvas-seat={sessionId} className="contents" onKeyDown={tabKeys}>
+              {/* While the conversation is folded or lies over the file, Back leads the tab row, and only there. */}
+              {watching ? <WatchBack onBack={back} className={watching.folded ? "me-0.5" : "me-0.5 hidden @max-[680px]/split:inline-flex"} /> : null}
               <CanvasTabs
-                items={view.items}
-                selected={shown.id}
+                items={tabs}
+                selected={selectedTab}
                 detail={feeds.detail}
-                onSelect={(itemId) => selectItem(sessionId, itemId)}
-                onClose={close}
+                onSelect={onSelect}
+                onClose={watching ? undefined : close}
                 kinds={kinds}
-                onReorder={(order) => void reorderItems(environmentId, sessionId, order).catch((error: unknown) => sayError(error, "Couldn't move the tab", environmentId))}
+                onReorder={watching ? undefined : (order) => void reorderItems(environmentId, sessionId, order).catch((error: unknown) => sayError(error, "Couldn't move the tab", environmentId))}
               />
+              {watching && !watching.following ? <FollowButton onFollow={() => follow(rejoin(watching))} /> : null}
             </div>
           ) : undefined
         }
         actions={
           shown ? (
-            <CanvasMore rows={rows} onPick={pick}>
+            <CanvasMore rows={rows} onPick={pick_}>
               {TabEnd ? <TabEnd item={shown} source={shown.source} env={environmentId} state={kept} setState={keep} shell={shell} /> : null}
             </CanvasMore>
           ) : undefined
@@ -207,12 +326,32 @@ export function CanvasSeat({
         board={
           board ? (
             <>
-              {shown ? <CanvasPane key={shown.id} item={shown} environmentId={environmentId} feeds={feeds} shell={shell} onAsk={ask} kinds={kinds} tabbed={view.items.length > 1} /> : null}
+              {shown ? (
+                <CanvasPane key={shown.id} item={shown} environmentId={environmentId} feeds={feeds} shell={shell} onAsk={ask} kinds={kinds} tabbed={tabs.length > 1} />
+              ) : entry ? (
+                // A thing with no item yet: its kind's bones, until the pane seats it.
+                <div data-watch-unseated={entry.ref} className="flex min-h-0 flex-1 flex-col bg-background">
+                  {entry.kind === "sheet" ? <SheetBones /> : <ItemSkeleton />}
+                </div>
+              ) : null}
               {opening ? <OpeningState opening={opening} docked={shown !== null} /> : null}
             </>
           ) : null
         }
-        chat={children}
+        chat={
+          <>
+            {/* The thread's own view, kept mounted under a subagent's so Back finds it as he left it. */}
+            <div
+              data-thread-own
+              inert={child ? true : undefined}
+              className={`flex min-h-0 min-w-0 flex-1 flex-col ${child ? "invisible absolute inset-0" : fading ? "z-fade-in" : ""}`}
+              onAnimationEnd={(event) => (event.target === event.currentTarget ? setFading(false) : undefined)}
+            >
+              {children}
+            </div>
+            {watch ? watch.column(back) : null}
+          </>
+        }
       />
     </>
   );

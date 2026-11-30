@@ -49,12 +49,15 @@ export function errorDescription(error: unknown, environmentId?: string | null):
  * The frame's state for the item shown, and the `shell` its kind talks to.
  * The feeds belong to one item: another item shown starts from nothing, and
  * a call that arrives from the body of an item no longer shown is dropped.
- * `ask` is the seat's Ask, which a kind's own selection menu goes through.
+ * `ask` is the seat's Ask, which a kind's own selection menu goes through;
+ * `touched` the seat's word that he took the item over (a subagent's Follow).
  */
-export function useFrame(environmentId: string, sessionId: string, item: CanvasItem | null, ask?: (chip: ContextChip) => void): { feeds: Feeds; shell: CanvasShell } {
+export function useFrame(environmentId: string, sessionId: string, item: CanvasItem | null, ask?: (chip: ContextChip) => void, touched?: () => void): { feeds: Feeds; shell: CanvasShell } {
   const id = item?.id ?? null;
   const asking = useRef(ask);
   asking.current = ask;
+  const touching = useRef(touched);
+  touching.current = touched;
   const [state, setState] = useState<{ id: string | null; feeds: Feeds }>({ id, feeds: NO_FEEDS });
   if (state.id !== id) setState({ id, feeds: NO_FEEDS });
   const kind = item?.kind;
@@ -73,6 +76,7 @@ export function useFrame(environmentId: string, sessionId: string, item: CanvasI
       review: readOnly ? ignored : feed("review"),
       selection: feed("selection"),
       ask: (chip) => asking.current?.(chip),
+      touched: () => touching.current?.(),
       presence: (people) => feed("presence")(people.length === 0 ? NO_PEOPLE : people),
       mode: readOnly ? ignored : feed("mode"),
       statusLine: feed("status"),
