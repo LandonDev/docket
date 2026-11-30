@@ -83,8 +83,13 @@ let store: Store
 let work: ReturnType<typeof startWork>
 const sessions = new Map<string, SessionMeta>()
 const published: string[][] = []
+// As the real registry decorates: a Work subagent's meta carries the keeper's answer (sessions.ts `decorate`).
 const registry = {
-  get: (id: string) => sessions.get(id) ?? null,
+  get: (id: string) => {
+    const meta = sessions.get(id)
+    const working = meta?.parentId ? (registry as unknown as { workingOf: ((m: SessionMeta) => unknown) | null }).workingOf?.(meta) : null
+    return meta ? { ...meta, ...(working ? { working } : {}) } : null
+  },
   listWorkspaces: () => [],
   onRemoved: () => () => {},
   onWorkspaceDeleted: () => () => {},
@@ -132,6 +137,11 @@ describe('a tool’s report through the one dispatch', () => {
     expect(things('kid')).toEqual(['sheet'])
     expect(published).toEqual([['kid']])
     expect(store.sessionWorking('kid')).toContain('S1')
+  })
+
+  it("gives the registry's decorated meta the record, and reads no decorated row itself (it would ask the keeper again)", async () => {
+    await call('kid', 'mail_fake_write')
+    expect(registry.get('kid')?.working?.things.map((t) => t.kind)).toEqual(['sheet'])
   })
 
   it('keeps what was said when the call then throws: the change happened', async () => {

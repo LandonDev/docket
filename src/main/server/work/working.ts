@@ -224,6 +224,18 @@ export class WorkingKeeper {
     this.fresh()
     const cached = this.projected.get(sessionId)
     if (cached) return cached.working
+    // Held as none while it is projected: the registry's reads below (records, paneOf) decorate this very row, and
+    // decorating asks here again (sessions.ts `decorate`, `workingOf`). Without the hold that is a loop with no end.
+    this.projected.set(sessionId, { key: '', working: null })
+    try {
+      return this.project(sessionId)
+    } catch (err) {
+      this.projected.delete(sessionId)
+      throw err
+    }
+  }
+
+  private project(sessionId: string): WorkingOn | null {
     const list = this.things(sessionId)
     let working: WorkingOn | null = null
     if (list.length && this.records(sessionId)) {
