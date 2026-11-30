@@ -59,3 +59,38 @@ export function falseSaveLine(line: string | null, committed: boolean, landed: b
   // The holder's disk settles whether "Saved" is true. OneDrive sync can still be pending.
   return !landed && /^(?:Saved\b|On\b|Uploading\b|Waiting to upload\b)/.test(line)
 }
+
+/** The grid's Univer API in any page that mounts work-kit's sheet (the app's canvas, the guest's page): the handle
+ *  its format row holds, found through React's props. An expression; null until the grid is ready. */
+export const GRID_API = `(() => {
+  for (const el of document.querySelectorAll('body *')) {
+    const key = Object.keys(el).find((name) => name.startsWith('__reactFiber$'));
+    let depth = 0;
+    for (let fiber = el[key]; fiber && depth < 30; fiber = fiber.return, depth++) {
+      const api = fiber.memoizedProps?.sheet?.api;
+      if (api?.getActiveWorkbook?.()) return api;
+    }
+  }
+  return null;
+})()`
+
+/** A cell's middle on screen: the grid's canvas, at the cell's place on it (headers counted, less its scroll); null when it is out of view. */
+export function cellPoint(page: Window, ref: string): Promise<{ x: number; y: number } | null> {
+  return page.eval(`(() => {
+    const api = ${GRID_API};
+    const canvas = [...document.querySelectorAll('canvas[id^="univer-sheet-main-canvas"]')].find((el) => el.getBoundingClientRect().width > 100);
+    if (!api || !canvas) return null;
+    const ws = api.getActiveWorkbook().getActiveSheet();
+    const r = canvas.getBoundingClientRect(), cell = ws.getRange(${JSON.stringify(ref)}).getCellRect();
+    // Scrolled: the first row and column in view, and how far into them.
+    const view = ws.getScrollState(), origin = ws.getRange(0, 0).getCellRect(), first = ws.getRange(view.sheetViewStartRow, view.sheetViewStartColumn).getCellRect();
+    const x = r.x + cell.x - (first.x - origin.x + view.offsetX) + cell.width / 2, y = r.y + cell.y - (first.y - origin.y + view.offsetY) + cell.height / 2;
+    // A cell past the canvas's edge is out of view: a press there lands on something else.
+    return x > r.x && y > r.y && x < r.right && y < r.bottom ? { x, y } : null;
+  })()`)
+}
+
+/** What a cell shows in the grid (a typed cell may be kept as a document of its own, with no value of its own). */
+export function shownCell(page: Window, ref: string): Promise<string | null> {
+  return page.eval(`(() => { const api = ${GRID_API}; return api ? api.getActiveWorkbook().getActiveSheet().getRange(${JSON.stringify(ref)}).getDisplayValue() : null })()`)
+}
