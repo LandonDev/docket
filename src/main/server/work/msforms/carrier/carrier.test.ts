@@ -768,3 +768,87 @@ describe('sections moved and removed as Forms does it (live, 2026-11-30)', () =>
   })
 })
 
+describe("Forms' branching (live, 2026-11-30)", () => {
+  const ID = 'FakeFormId00000000000001'
+  const role: MsQuestion = { title: 'Role', type: 'choice', options: ['Player', 'Staff', 'Other'], required: false }
+  const sec = (title: string): MsQuestion => ({ title, type: 'section', required: false })
+  const text = (title: string): MsQuestion => ({ title, type: 'text', required: false })
+  const shape = () => [role, sec('Player'), text('Gamertag'), sec('Staff'), text('Shift')]
+  const write = async (page: FakeForms, changes: MsChange[], by: 'owner' | 'pillar' = 'owner') => {
+    const { carrier, auth } = rig(page)
+    const before = structuredClone(page.forms.get(ID)!.questions)
+    return carrier.write(auth('write', { changes, before }, { by }), ID, changes, before)
+  }
+
+  it("sends an answer and a section's end forward through the Branching options, and reads every rule back", async () => {
+    const page = new FakeForms()
+    page.add(form({ questions: shape() }))
+    const { read } = await write(page, [
+      { op: 'branch', at: 0, option: 'Staff', to: 3 },
+      { op: 'branch', at: 0, option: 'Other', to: 'end' },
+      { op: 'branch', at: 1, to: 'end' }
+    ])
+    expect(read.questions[0]).toMatchObject({ branches: [{ option: 'Staff', to: { section: 'Staff' } }, { option: 'Other', to: 'end' }] })
+    expect(read.questions[1]).toMatchObject({ then: 'end' })
+    // entered by the question's own menu and left by Back; a section's by its own menu
+    expect(page.log).toEqual(expect.arrayContaining(['click More settings for question', 'click Add branching', 'click to section 3', 'click End of the form', 'click Back']))
+    // a fresh read (a window at the branching's address, since the builder says the form branches) shows the same
+    const { carrier, auth } = rig(page)
+    const fresh = await carrier.read(auth('read', readPayload(ID)), ID)
+    expect(fresh.title).toBe('TempCode proof survey')
+    expect(fresh.questions).toEqual(read.questions)
+    expect(page.log.some((l) => /open .*topview=Branch/.test(l))).toBe(true)
+  })
+
+  it("takes a rule away with 'next', and runs other changes after a rule from the builder again", async () => {
+    const page = new FakeForms()
+    page.add(form({ questions: shape() }))
+    await write(page, [{ op: 'branch', at: 0, option: 'Staff', to: 3 }])
+    const { read } = await write(page, [{ op: 'branch', at: 0, option: 'Staff', to: 'next' }, { op: 'add', question: text('Phone') }])
+    expect(read.questions[0]).not.toHaveProperty('branches')
+    expect(read.questions.at(-1)!.title).toBe('Phone')
+  })
+
+  it('refuses a rule backward, to no section, or on an answer the question lacks, before the page is touched', async () => {
+    for (const c of [{ op: 'branch', at: 3, to: 1 }, { op: 'branch', at: 0, option: 'Staff', to: 2 }, { op: 'branch', at: 0, option: 'Coach', to: 'end' }] as MsChange[]) {
+      const page = new FakeForms()
+      page.add(form({ questions: shape() }))
+      const err = await write(page, [c]).catch((e) => e)
+      expect(err).toBeInstanceOf(CarrierStop)
+      expect(page.log.filter((l) => l.startsWith('click'))).toEqual([])
+    }
+  })
+
+  it('reads a form with no rule without opening the branching', async () => {
+    const page = new FakeForms()
+    page.add(form({ questions: shape() }))
+    const { carrier, auth } = rig(page)
+    await carrier.read(auth('read', readPayload(ID)), ID)
+    expect(page.log.some((l) => /topview=Branch/.test(l))).toBe(false)
+  })
+
+  it('lets a read open a question in the branching and nothing more; a write its "Go to", a row and Back; Reset never', () => {
+    const s = screen(`
+[1] window "F"
+  [2] button "Back"
+  [3] heading "Branching options"
+  [4] button "More options"
+  [5] menu item "Reset"
+  [6] heading "Player"
+    [7] text "Section 2"
+  [8] button "1. Role Single choice"
+  [9] text "Go to"
+  [10] button "Next" expanded
+    [11] list "Go to"
+      [12] row "End of the form"
+      [13] row "3. Staff"
+  [14] button "1. Question title Role Single choice"
+`)
+    const click = (element: number) => ({ action: 'left_click', element }) as ComputerAction
+    expect(() => guardStep('read', s, click(8))).not.toThrow()
+    for (const no of [2, 10, 12, 14]) expect(() => guardStep('read', s, click(no))).toThrow(CarrierRefused)
+    for (const ok of [2, 8, 10, 12, 13]) expect(() => guardStep('write', s, click(ok))).not.toThrow()
+    for (const no of [4, 5]) expect(() => guardStep('write', s, click(no))).toThrow(CarrierRefused)
+  })
+})
+

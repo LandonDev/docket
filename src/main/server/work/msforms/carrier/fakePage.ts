@@ -1,6 +1,9 @@
 import { screenOfObservation, type Screen } from '@shared/computer/outward'
 import type { ComputerAction } from '@shared/computer/protocol'
-import { builderOf, type MsAnyQuestion, type MsFormSettings, type MsQuestion } from '@shared/work/msforms'
+import { builderOf, type MsAnyQuestion, type MsFormSettings, type MsGoTo, type MsQuestion } from '@shared/work/msforms'
+
+/** Whether any answer or section of the list has a rule. */
+const branched = (list: readonly MsAnyQuestion[]): boolean => list.some((x) => x.type !== 'other' && (!!x.then || !!x.branches?.length))
 import type { FormsComputer } from './steps'
 
 /**
@@ -44,6 +47,14 @@ interface Ui {
   sectionMenu?: number | null
   /** its Remove section submenu */
   removing?: boolean
+  /** Forms' Branching options are shown in place of the builder (live, 2026-11-30) */
+  branching?: boolean
+  /** the choice expanded there, by its place in the list */
+  expanded?: number | null
+  /** the "Go to" list open there: an item's place and, for a choice, the answer */
+  goList?: { at: number; option?: string } | null
+  /** the question in edit's "More settings for question" menu is open */
+  questionMenu?: boolean
   /** Forms' question before a section goes with its questions (live, 2026-11-30) */
   confirm?: { start: number; end: number; own: boolean } | null
   /** the Move section list: the sections' order as it is being arranged (ordinals), and the one moved */
@@ -78,6 +89,8 @@ export class FakeForms implements FormsComputer {
   readonly log: string[] = []
   /** pages by window id: a builder of a form, or a folder */
   private pages = new Map<string, { kind: 'builder'; formId: string; results?: boolean } | { kind: 'folder'; menu: boolean } | { kind: 'site'; url: string }>()
+  /** a builder window opened at its Branching options (`&topview=Branch`) */
+  private branchOpened = new Set<string>()
   /** the page each popup was opened from, as Chromium's openerId says it */
   private openers = new Map<string, string>()
   /** another Forms page opens at the same moment as a make's, from some other page, after the make's own */
@@ -135,7 +148,8 @@ export class FakeForms implements FormsComputer {
     if (/forms\.cloud\.microsoft/.test(url) && m) this.pages.set(id, { kind: 'builder', formId: decodeURIComponent(m[1]), results: /analysis=true/.test(url) })
     else if (/\/_api\//.test(url) || !/AllItems\.aspx/.test(url)) this.pages.set(id, { kind: 'site', url })
     else this.pages.set(id, { kind: 'folder', menu: false })
-    this.ui.set(id, { panel: false, dialog: false, adding: false, editing: null, titleEdit: false })
+    if (/topview=Branch/.test(url)) this.branchOpened.add(id)
+    this.ui.set(id, { panel: false, dialog: false, adding: false, editing: null, titleEdit: false, branching: this.branchOpened.has(id) })
     this.log.push(`open ${url}`)
     return id
   }
@@ -229,6 +243,10 @@ export class FakeForms implements FormsComputer {
       el(1, 'button "Customer feedback template"', { what: 'template', run: () => {} })
       return screenOfObservation(`app "Chromium" · window "Microsoft Forms" · 1280×800\n${lines.join('\n')}`, { bundleId: 'org.chromium.Chromium', name: 'Chromium' })!
     }
+    if (ui.branching) {
+      el(1, `button ${q(`Form title ${f.title} Saved`)}`, { what: 'top bar title', run: () => {} })
+      return this.drawBranching(el, f, ui, lines)
+    }
     el(1, 'button "Settings"', { what: 'Settings', run: () => void (ui.panel = true) })
     el(1, 'button "Collect responses"', { what: 'Collect responses', run: () => void (ui.dialog = true) })
     el(1, 'button "View responses"', { what: 'View responses', run: () => void (page.results = true) })
@@ -241,7 +259,8 @@ export class FakeForms implements FormsComputer {
     // the real page draws the title twice: in its top bar with the save state, and on the form (P1)
     el(1, `button ${q(`Form title ${f.title} ${this.neverSaves || this.saving > 0 ? (this.saving--, 'Saving...') : 'Saved'}`)}`, { what: 'top bar title', run: () => {} })
     if (ui.titleEdit) el(1, `text area "Form title" = ${q(f.title)} focused`, { what: 'title field', run: (t) => t !== undefined && (f.title = t) })
-    else for (let n = this.twoTitles ? 2 : 1; n > 0; n--) el(1, `button ${q(`Form title ${f.title}`)}`, { what: 'Form title', run: () => void (ui.titleEdit = true) })
+    // a form with a rule says so after its title, on the form (live, 2026-11-30)
+    else for (let n = this.twoTitles ? 2 : 1; n > 0; n--) el(1, `button ${q(`Form title ${f.title}${branched(f.questions) ? ' This form contains branching' : ''}`)}`, { what: 'Form title', run: () => void (ui.titleEdit = true) })
     el(1, `input "Form description" = ${q(f.description)}`, { what: 'description', run: (t) => t !== undefined && (f.description = t) })
     // As Forms does (live, 2026-11-29): a section at rest is "N. Section title <title> Section", numbered among the
     // sections apart from the questions, and a form with any section shows its own untitled "1. Section" at its top.
@@ -256,7 +275,7 @@ export class FakeForms implements FormsComputer {
       el(2, 'menu item "Duplicate section"', { what: 'Duplicate section', run: () => {} })
       el(2, 'menu item "Remove section"', { what: 'Remove section', run: () => void (ui.removing = true) })
       el(2, 'menu item "Move section"', { what: 'Move section', run: () => ((ui.moving = { order: blocks.map((_, k) => k + 1), at: ordinal }), (ui.sectionMenu = null)) })
-      el(2, 'menu item "Add branching"', { what: 'Add branching', run: () => {} })
+      el(2, 'menu item "Add branching"', { what: 'Add branching', run: () => ((ui.branching = true), (ui.sectionMenu = null)) })
       if (ui.removing) {
         const block = blocks[ordinal - 1]!
         el(1, 'menu item "Just section"', { what: 'Just section', run: () => this.removeSection(f, ui, block, false) })
@@ -393,6 +412,21 @@ export class FakeForms implements FormsComputer {
     if (d.type === 'text') el(2, `switch "Long answer" ${d.long ? 'checked' : 'unchecked'}`, { what: 'Long answer', run: () => (d.long = !d.long) })
     el(2, `switch "Required" ${d.required ? 'checked' : 'unchecked'}`, { what: 'Required', run: () => (d.required = !d.required) })
     el(2, `button ${q(`Delete question ${i + 1}`)}`, { what: 'Delete question', run: () => (f.questions.splice(i, 1), (ui.editing = null)) })
+    el(2, `button "More settings for question"${ui.questionMenu ? ' expanded' : ''}`, { what: 'More settings for question', run: () => void (ui.questionMenu = !ui.questionMenu) })
+    if (ui.questionMenu) {
+      el(2, 'menu')
+      el(3, 'menu item "Shuffle options"', { what: 'Shuffle options', run: () => {} })
+      el(3, 'menu item "Add branching"', {
+        what: 'Add branching',
+        run: () => {
+          // the question went to rest (the click committed it), and Forms shows its branching with it opened
+          ui.editing = null
+          ui.questionMenu = false
+          ui.branching = true
+          ui.expanded = i
+        }
+      })
+    }
     // Forms' Move question swaps it with the item above or below, a section's header too, and leaves it in edit
     // (live, 2026-11-30); nothing goes above a section the form opens with
     const swap = (to: number) => () => {
@@ -405,6 +439,71 @@ export class FakeForms implements FormsComputer {
       el(2, `button ${q(`Move question down ${i + 1}. Question title ${d.title}`)}${i >= f.questions.length - 1 ? ' disabled' : ''}`, { what: 'Move question down', run: i >= f.questions.length - 1 ? () => {} : swap(i + 1) })
       el(2, `button ${q(`Move question up ${i + 1}. Question title ${d.title}`)}${upOff ? ' disabled' : ''}`, { what: 'Move question up', run: upOff ? () => {} : swap(i - 1) })
     }
+  }
+
+  /** Forms' Branching options: each section's heading, its questions, a choice's answers when opened, each "Go to". */
+  private drawBranching(el: (d: number, l: string, h?: Hit) => number, f: FakeFormState, ui: Ui, lines: string[]): Screen {
+    const blocks = sectionBlocks(f.questions)
+    const sections = blocks.map((b, k) => ({ k: k + 1, title: b.own ? '' : f.questions[b.start]!.title, at: b.own ? -1 : b.start }))
+    const nameOf = (to: MsGoTo | undefined): string => {
+      if (!to) return 'Next'
+      if (to === 'end') return 'End of the form'
+      const t = 'section' in to ? sections.find((x) => x.title === to.section) : null
+      return t ? `${t.k}. ${t.title}`.trim() : 'Next'
+    }
+    const goList = (depth: number, here: number) => {
+      el(depth, 'list "Go to"')
+      const pick = (to: MsGoTo | undefined) => () => {
+        const g = ui.goList!
+        ui.goList = null
+        const item = f.questions[g.at] as MsQuestion
+        if (g.option === undefined) {
+          const { then: _t, ...rest } = item
+          f.questions[g.at] = to ? { ...rest, then: to } : rest
+        } else {
+          const kept = (item.branches ?? []).filter((b) => b.option !== g.option)
+          const { branches: _b, ...rest } = item
+          const all = to ? [...kept, { option: g.option, to }] : kept
+          f.questions[g.at] = all.length ? { ...rest, branches: all } : rest
+        }
+      }
+      el(depth + 1, 'row "Next" selected', { what: 'Next', run: pick(undefined) })
+      el(depth + 1, 'row "End of the form"', { what: 'End of the form', run: pick('end') })
+      el(depth + 1, 'row "Other sections" disabled')
+      // Forms lists the sections above too (live, 2026-11-30)
+      for (const x of sections) if (x.k !== here) el(depth + 1, `row ${q(`${x.k}. ${x.title}`.trim())}`, { what: `to section ${x.k}`, run: pick({ section: x.title }) })
+    }
+    el(1, 'button "Back"', { what: 'Back', run: () => ((ui.branching = false), (ui.goList = null)) })
+    el(1, 'heading "Branching options"')
+    el(1, 'button "More options"', { what: 'More options', run: () => {} })
+    let n = 0
+    for (const [k, b] of blocks.entries()) {
+      el(1, `heading ${q(sections[k]!.title || 'Section title')}`)
+      el(2, `text "Section ${k + 1}"`)
+      for (let i = b.own ? b.start : b.start + 1; i < b.end; i++) {
+        const x = f.questions[i]!
+        n++
+        const kind = x.type === 'choice' ? (x.multiple ? 'Multiple choice' : 'Single choice') : x.type === 'other' ? x.kind : x.type === 'text' ? 'Single line text' : TYPE_WORD[x.type]
+        if (ui.expanded === i && x.type === 'choice') {
+          el(1, `text "${n}."`)
+          el(1, `text ${q(x.title)}`)
+          el(1, `group ${q(`${n}. ${x.title} ${kind}.`)}`)
+          for (const o of x.options ?? []) {
+            const target = nameOf(x.branches?.find((r) => r.option === o)?.to)
+            el(2, `radio ${q(`${o} Go to ${target}`)} unchecked`)
+            el(3, `text ${q(o)}`)
+            el(3, 'text "Go to"')
+            el(3, `button ${q(target)}`, { what: `rule ${o}`, run: () => void (ui.goList = { at: i, option: o }) })
+            if (ui.goList?.at === i && ui.goList.option === o) goList(4, k + 1)
+          }
+        } else el(1, `button ${q(`${n}. ${x.title} ${kind}`)}`, { what: `branch question ${n}`, run: () => void ((ui.expanded = i), (ui.goList = null)) })
+      }
+      el(1, 'text "Go to"')
+      const own = sections[k]!.at
+      el(1, `button ${q(nameOf(own >= 0 ? (f.questions[own] as MsQuestion).then : undefined))}`, { what: `section rule ${k + 1}`, run: () => void (own >= 0 && (ui.goList = { at: own })) })
+      if (own >= 0 && ui.goList?.at === own && ui.goList.option === undefined) goList(2, k + 1)
+    }
+    return screenOfObservation(`app "Chromium" · window ${q(f.title)} · 1280×800\n${lines.join('\n')}`, { bundleId: 'org.chromium.Chromium', name: 'Chromium' })!
   }
 
   /** Remove section: just the section (its questions go to the section above), or it and its questions. */
@@ -448,7 +547,7 @@ export class FakeForms implements FormsComputer {
         this.log.push(`click ${hit.what}`)
         // A click elsewhere commits the question in edit, as Forms does.
         const opens = this.insertsBetween && hit.what === 'Add new question' && !!this.ui.get(window)?.editing
-        if (page?.kind === 'builder' && !opens && !/question title|option|Required|Multiple|Long|Add option|Delete|Move/.test(hit.what)) this.commit(this.forms.get(page.formId)!, this.ui.get(window)!)
+        if (page?.kind === 'builder' && !opens && !/question title|option|Required|Multiple|Long|Add option|Delete|Move|More settings for question|Shuffle options/.test(hit.what)) this.commit(this.forms.get(page.formId)!, this.ui.get(window)!)
         // the header closes on a click anywhere but its own fields
         if (page?.kind === 'builder' && !/title field|description|Form title|top bar title/.test(hit.what)) this.ui.get(window)!.header = false
         hit.run()

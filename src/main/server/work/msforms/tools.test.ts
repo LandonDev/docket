@@ -314,6 +314,19 @@ describe('making and changing', () => {
     expect(store.get('w1', view.formId)!.suggestions.map((x) => x.id)).toEqual([row.suggestions[0]!.id])
   })
 
+  it("shows each branching rule under its item, and takes a thread's rule like any change: written under Agent writes, refused backward in one sentence", async () => {
+    const view = await aForm({ mode: 'writes' })
+    const list = [{ title: 'Role', type: 'choice' as const, options: ['Player', 'Staff'], required: false }, { title: 'Player', type: 'section' as const, required: false }, { title: 'Staff', type: 'section' as const, required: false }]
+    carrier.forms.get(view.formId)!.questions = structuredClone(list)
+    new MsformsStore(db).update('w1', view.formId, { questions: structuredClone(list) })
+    const wrote = await tool('msform_edit', { form: view.formId, changes: [{ op: 'branch', question: 1, option: 'Staff', to: 3 }, { op: 'branch', question: 2, to: 'end' }] })
+    expect(wrote.text).toContain('Written in Forms.')
+    const read = await tool('msform_read', { form: view.formId })
+    expect(read.text).toContain('1. Choice “Role” with Player, Staff\n   “Staff” → Section “Staff”\n2. Section “Player”\n   after this section → End of the form\n3. Section “Staff”')
+    const back = await tool('msform_edit', { form: view.formId, changes: [{ op: 'branch', question: 3, to: 2 }] })
+    expect(back).toMatchObject({ isError: true, text: expect.stringContaining('Forms branches forward only: “Player” comes before “Staff”.') })
+  })
+
   it('refuses a section move Forms cannot make in one sentence, before anything waits or the page is touched', async () => {
     const view = await aForm()
     new MsformsStore(db).update('w1', view.formId, { questions: [{ title: 'Role', type: 'text', required: false }, { title: 'Player', type: 'section', required: false }, { title: 'Gamertag', type: 'text', required: false }, { title: 'Staff', type: 'section', required: false }] })

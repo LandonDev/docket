@@ -1,5 +1,5 @@
 import type { Screen, ScreenElement } from '@shared/computer/outward'
-import { formIdOf, MSFORM_NEW_SETTINGS, type MsAnyQuestion, type MsFormSettings, type MsQuestion } from '@shared/work/msforms'
+import { formIdOf, MSFORM_NEW_SETTINGS, sectionNumberOf, type MsAnyQuestion, type MsFormSettings, type MsGoTo, type MsQuestion } from '@shared/work/msforms'
 import type { FormRead } from './types'
 
 /**
@@ -291,4 +291,91 @@ export function formOf(screen: Screen, o: { formId?: string; was?: MsFormSetting
     signedInAs: accountOf(screen),
     link: linkOf(screen)
   }
+}
+
+// ── Forms' Branching options (live, 2026-11-30) ─────────────────────────
+
+/** Whether the page shows Forms' Branching options in place of the builder. */
+export const branchingShown = (screen: Screen): boolean => all(screen).some((e) => e.role === 'heading' && /^Branching options$/i.test(e.name ?? ''))
+
+/**
+ * The Branching options as read: each section by Forms' number with its "Go to" button, and each question by its
+ * number among the questions, with its button while closed or, once opened, each answer's "Go to" button.
+ *  - a section: heading "<title>" (or "Section title" with none) holding text "Section N";
+ *  - a question closed: button "N. <title> <type>"; opened: group "N. <title> <type>." of radios "<answer> Go to
+ *    <target>", each holding text "<answer>", text "Go to" and the button that names the target;
+ *  - a section's own rule: text "Go to", then its button, after its last question.
+ */
+export interface BranchingRead {
+  sections: { k: number; title: string; rule: ScreenElement | null }[]
+  questions: { n: number; title: string; button: ScreenElement | null; answers: { option: string; rule: ScreenElement }[] | null }[]
+}
+
+export function branchingOf(screen: Screen): BranchingRead {
+  const list = all(screen)
+  const out: BranchingRead = { sections: [], questions: [] }
+  const afterGoTo = (k: number): boolean => list[k - 1]?.role === 'text' && /^Go to$/i.test(list[k - 1]?.name ?? '')
+  const inRadio = (e: ScreenElement): boolean => {
+    for (let p = e.parent; p !== null; p = screen.elements.get(p)?.parent ?? null) if (screen.elements.get(p)?.role === 'radio') return true
+    return false
+  }
+  const titled = (rest: string): string => {
+    const typed = TYPE_WORD.find((t) => t.word.test(rest))
+    return (typed ? rest.replace(typed.word, '') : rest).trim()
+  }
+  list.forEach((e, k) => {
+    if (e.role === 'heading') {
+      const label = childrenOf(screen, e.index).find((c) => c.role === 'text' && /^Section \d+$/.test(c.name ?? ''))
+      if (label) out.sections.push({ k: Number(/\d+/.exec(label.name!)![0]), title: /^Section title$/i.test(e.name ?? '') ? '' : (e.name ?? '').trim(), rule: null })
+      return
+    }
+    if (e.role === 'button' && afterGoTo(k)) {
+      if (!inRadio(e) && out.sections.length) out.sections.at(-1)!.rule = e
+      return
+    }
+    const m = /^(\d+)\.\s+(.+?)\.?$/.exec(e.name ?? '')
+    if (m && e.role === 'button' && !/^\d+\.\s*(Question|Section) title\b/.test(e.name ?? '')) out.questions.push({ n: Number(m[1]), title: titled(m[2]!), button: e, answers: null })
+    if (m && e.role === 'group') {
+      const answers = childrenOf(screen, e.index)
+        .filter((r) => r.role === 'radio')
+        .flatMap((r) => {
+          const kids = childrenOf(screen, r.index)
+          const option = kids.find((c) => c.role === 'text' && !/^Go to$/i.test(c.name ?? ''))?.name
+          const rule = kids.find((c) => c.role === 'button')
+          return option !== undefined && rule ? [{ option, rule }] : []
+        })
+      out.questions.push({ n: Number(m[1]), title: titled(m[2]!), button: null, answers })
+    }
+  })
+  return out
+}
+
+/** A "Go to" button's words as a rule: Next is none; "N. <title>" is section N where Forms has one of that title, else a question. */
+export function goToOf(name: string, sections: readonly { k: number; title: string }[]): MsGoTo | null {
+  const words = name.replace(/\s+/g, ' ').trim()
+  if (/^Next$/i.test(words)) return null
+  if (/^End of the form$/i.test(words)) return 'end'
+  const m = /^(\d+)\.\s*(.*)$/.exec(words)
+  if (!m) return null
+  const section = sections.find((x) => x.k === Number(m[1]) && x.title === m[2])
+  return section ? { section: section.title } : { question: m[2]! }
+}
+
+/**
+ * The list with the rules a Branching read showed laid on it: a section's by Forms' number, a choice's by its number
+ * among the questions. `answers` holds the choices read opened (by number); a choice not there keeps no rule.
+ */
+export function withRules(list: readonly MsAnyQuestion[], view: BranchingRead, answers: ReadonlyMap<number, { option: string; to: MsGoTo }[]>): MsAnyQuestion[] {
+  let n = 0
+  return list.map((item, i) => {
+    if (item.type === 'other') return (n++, item)
+    const { branches: _b, then: _t, ...plain } = item
+    if (item.type === 'section') {
+      const rule = view.sections.find((x) => x.k === sectionNumberOf(list, i))?.rule
+      const to = rule ? goToOf(rule.name ?? '', view.sections) : null
+      return to ? { ...plain, then: to } : plain
+    }
+    const got = answers.get(++n)
+    return got?.length ? { ...plain, branches: got } : plain
+  })
 }

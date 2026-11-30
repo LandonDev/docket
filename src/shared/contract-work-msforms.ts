@@ -34,7 +34,8 @@ export const MsChangeSchema: z.ZodType<MsChange> = z.discriminatedUnion('op', [
   z.object({ op: z.literal('add'), question: MsQuestionSchema, after: z.number().int().min(-1).max(200).nullable().optional() }),
   z.object({ op: z.literal('change'), at: z.number().int().min(0).max(200), question: MsQuestionSchema }),
   z.object({ op: z.literal('remove'), at: z.number().int().min(0).max(200), withQuestions: z.boolean().optional() }),
-  z.object({ op: z.literal('move'), at: z.number().int().min(0).max(200), to: z.number().int().min(0).max(200) })
+  z.object({ op: z.literal('move'), at: z.number().int().min(0).max(200), to: z.number().int().min(0).max(200) }),
+  z.object({ op: z.literal('branch'), at: z.number().int().min(0).max(200), option: z.string().max(200).optional(), to: z.union([z.number().int().min(0).max(200), z.literal('next'), z.literal('end')]) })
 ]) as z.ZodType<MsChange>
 
 /** The Teams or OneDrive library folder a form was made in, as Files names it. */

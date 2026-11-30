@@ -186,6 +186,23 @@ export interface MsQuestion {
   options?: string[]
   required: boolean
   scale?: 5 | 10
+  /** a choice's answers that lead elsewhere than the next question, as Forms' branching shows them */
+  branches?: { option: string; to: MsGoTo }[]
+  /** a section's own "after this section, go to", where it is not the next section */
+  then?: MsGoTo
+}
+
+/**
+ * Where Forms' branching sends a person: the end of the form, a section (by its title as Forms shows it), or a
+ * question further on in the same section (set in the page only). The next item is no rule at all.
+ */
+export type MsGoTo = 'end' | { section: string } | { question: string }
+
+/** A rule's target in words: "End of the form", Section “Player”. */
+export function goToWords(to: MsGoTo): string {
+  if (to === 'end') return 'End of the form'
+  if ('section' in to) return to.section ? `Section “${to.section}”` : 'the section with no title'
+  return `question “${to.question}”`
 }
 
 /** A question Forms offers that no tool changes (Ranking, Likert, Upload File, Net Promoter Score): shown, never changed. */
@@ -258,6 +275,11 @@ export type MsChange =
   | { op: 'remove'; at: number; withQuestions?: boolean }
   /** a section moves with its questions, and lands only between sections (`sectionPlaces`) */
   | { op: 'move'; at: number; to: number }
+  /**
+   * Forms' branching: a choice's answer (`option`) or a section's end (no `option`) leads to a section further on (its
+   * place in the list), the end of the form, or the next item again. Forward only, as Forms branches.
+   */
+  | { op: 'branch'; at: number; option?: string; to: number | 'next' | 'end' }
 
 /** A change in his words, for the stepper's sheet and the held card. `list` is the form as it stands. */
 export function changeWords(change: MsChange, list: readonly MsAnyQuestion[]): string {
@@ -269,6 +291,11 @@ export function changeWords(change: MsChange, list: readonly MsAnyQuestion[]): s
       return list[change.at]?.type === 'section' ? `Remove the section “${titleAt(change.at)}”${change.withQuestions ? ' and its questions' : ', keeping its questions'}` : `Remove “${titleAt(change.at)}”`
     case 'move':
       return `Move ${list[change.at]?.type === 'section' ? 'the section ' : ''}“${titleAt(change.at)}” to place ${change.to + 1}`
+    case 'branch': {
+      const to = change.to === 'next' ? null : change.to === 'end' ? 'End of the form' : goToWords({ section: list[change.to]?.title ?? '' })
+      if (change.option === undefined) return `After the section “${titleAt(change.at)}”, go to ${to ?? 'the next section'}`
+      return `On “${titleAt(change.at)}”, answering “${change.option}” goes to ${to ?? 'the next question'}`
+    }
     case 'change': {
       const old = list[change.at]
       if (old && !isOther(old) && old.title !== change.question.title && sameShape(old, change.question)) return `Rename “${old.title}” to “${change.question.title}”`
@@ -316,12 +343,43 @@ export function applyChange(list: readonly MsAnyQuestion[], change: MsChange): M
       if (isOther(next[change.at])) throw new Error(`“${next[change.at].title}” is a kind of question only the Forms page changes.`)
       // Forms changes a question's words and switches, never its type: a type changed in place was typed in and lost
       if (next[change.at].type !== change.question.type) throw new Error(`Forms does not change “${next[change.at].title}” into another type: remove it and add a new one.`)
-      next[change.at] = { ...change.question, ref: next[change.at].ref }
+      {
+        // Forms keeps an item's rules through a change of its words, an answer's for as long as that answer stays
+        const was = next[change.at] as MsQuestion
+        const branches = was.branches?.filter((b) => change.question.options?.includes(b.option))
+        next[change.at] = { ...change.question, ref: was.ref, ...(branches?.length ? { branches } : {}), ...(was.then ? { then: was.then } : {}) }
+      }
       return next
     case 'remove':
       at(change.at)
       next.splice(change.at, change.withQuestions && next[change.at].type === 'section' ? blockOf(next, change.at) : 1)
       return next
+    case 'branch': {
+      at(change.at)
+      const item = next[change.at]
+      let to: MsGoTo | null = null
+      if (change.to === 'end') to = 'end'
+      else if (change.to !== 'next') {
+        const target = next[change.to]
+        if (!Number.isInteger(change.to) || target?.type !== 'section') throw new Error(`Forms branches to a section, the end of the form or the next item: place ${change.to + 1} is no section.`)
+        // forward only, as Forms branches: a rule back up the form could send a person round for ever
+        if (change.to <= change.at) throw new Error(`Forms branches forward only: “${target.title || 'the section with no title'}” comes before “${item.title}”.`)
+        to = { section: target.title }
+      }
+      if (item.type === 'section') {
+        if (change.option !== undefined) throw new Error(`“${item.title}” is a section: its rule takes no answer.`)
+        const { then: _was, ...rest } = item
+        next[change.at] = to ? { ...rest, then: to } : rest
+        return next
+      }
+      if (item.type !== 'choice' || item.multiple) throw new Error(`Forms branches a choice with one answer, or a section's end: “${item.title}” is neither.`)
+      if (change.option === undefined || !(item.options ?? []).includes(change.option)) throw new Error(`“${item.title}” has no answer “${change.option ?? ''}”: its answers are ${(item.options ?? []).map((o) => `“${o}”`).join(', ')}.`)
+      const branches = (item.branches ?? []).filter((b) => b.option !== change.option)
+      if (to) branches.push({ option: change.option, to })
+      const { branches: _old, ...plain } = item
+      next[change.at] = branches.length ? { ...plain, branches: (item.options ?? []).flatMap((o) => branches.filter((b) => b.option === o)) } : plain
+      return next
+    }
     case 'move': {
       at(change.at)
       if (!Number.isInteger(change.to) || change.to < 0 || change.to >= next.length) throw new Error(`The form has no place ${change.to + 1}.`)

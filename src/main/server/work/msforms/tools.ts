@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { MsQuestionSchema, type MsFormMake, type MsFormResponses } from '@shared/contract-work-msforms'
 import { agentPrincipal, workText, type WorkToolResult } from '@shared/work'
 import { errorText } from '@shared/work/ids'
-import { applyChange, isOther, MSFORM_NEW_SETTINGS, type MsAnyQuestion, questionWords, settingsWords, widens, type MsChange, type MsFormSettings, type MsQuestion } from '@shared/work/msforms'
+import { applyChange, goToWords, isOther, MSFORM_NEW_SETTINGS, type MsAnyQuestion, questionWords, settingsWords, widens, type MsChange, type MsFormSettings, type MsQuestion } from '@shared/work/msforms'
 import type { Caller, ToolCtx, WorkTool } from '../modules'
 import { heldReceipt } from '../outbox/words'
 import type { HeldItem } from '@shared/work/acts'
@@ -46,12 +46,19 @@ const run = async (body: () => Promise<WorkToolResult> | WorkToolResult): Promis
 
 const stateWords = (row: MsFormRow): string => (row.state === 'draft' ? 'a draft, not taking answers' : row.state === 'collecting' ? 'collecting responses' : 'closed')
 
+/** An item's branching under it: "   “Yes” → Section “Player”", "   after it → End of the form". */
+function ruleLines(q: MsAnyQuestion): string[] {
+  if (isOther(q)) return []
+  if (q.type === 'section') return q.then ? [`   after this section → ${goToWords(q.then)}`] : []
+  return (q.branches ?? []).map((b) => `   “${b.option}” → ${goToWords(b.to)}`)
+}
+
 function outline(row: MsFormRow, o: { link?: string | null } = {}): string {
   const lines = [`${row.title} (form ${row.formId}), ${stateWords(row)}${row.count ? `, ${row.count} response(s)` : ''}`]
   lines.push(`Folder: ${row.folder.label ?? row.folder.path}`)
   if (row.state !== 'draft') lines.push(`Link people answer at: ${o.link ?? `https://forms.cloud.microsoft/Pages/ResponsePage.aspx?id=${row.formId}`}`)
   lines.push(`Who can answer: ${settingsWords(row.settings)}`)
-  lines.push('', ...row.questions.map((q, i) => `${i + 1}. ${questionWords(q)}${isOther(q) ? ' (changed only in the Forms page)' : ''}`))
+  lines.push('', ...row.questions.flatMap((q, i) => [`${i + 1}. ${questionWords(q)}${isOther(q) ? ' (changed only in the Forms page)' : ''}`, ...ruleLines(q)]))
   if (row.workbook) lines.push('', `Answers are kept in ${row.workbook.name} in the form's folder; read them with msform_answers.`)
   else if (row.state !== 'draft') lines.push('', 'No answers have reached a workbook yet.')
   if (row.suggestions.length) lines.push('', `${row.suggestions.length} change(s) wait for the owner: ${row.suggestions.map((s) => s.words).join('; ')}.`)
@@ -74,7 +81,13 @@ const Change = z.discriminatedUnion('op', [
   z.object({ op: z.literal('add'), question: Question, after: z.number().int().min(0).max(200).optional().describe('The number of the question it follows; 0 puts it first; absent: at the end.') }),
   z.object({ op: z.literal('change'), question: at, to: Question }),
   z.object({ op: z.literal('remove'), question: at, withQuestions: z.boolean().optional().describe("For a section: also remove the questions in it. Absent, the section alone goes and its questions join the section above.") }),
-  z.object({ op: z.literal('move'), question: at, to: at })
+  z.object({ op: z.literal('move'), question: at, to: at }),
+  z.object({
+    op: z.literal('branch'),
+    question: at.describe("A choice question's number, or a section's, as msform_read lists it."),
+    option: z.string().max(200).optional().describe("For a choice question: the answer that leads elsewhere, in its words. Absent for a section's own rule (after this section, go to)."),
+    to: z.union([at, z.enum(['next', 'end'])]).describe("A section's number further on (forward only), 'end' for the end of the form, or 'next' to take the rule away.")
+  })
 ])
 type ChangeIn = z.infer<typeof Change>
 
@@ -85,7 +98,9 @@ const asChange = (c: ChangeIn): MsChange =>
       ? { op: 'change', at: c.question - 1, question: c.to as MsQuestion }
       : c.op === 'remove'
         ? { op: 'remove', at: c.question - 1, ...(c.withQuestions ? { withQuestions: true } : {}) }
-        : { op: 'move', at: c.question - 1, to: c.to - 1 }
+        : c.op === 'move'
+          ? { op: 'move', at: c.question - 1, to: c.to - 1 }
+          : { op: 'branch', at: c.question - 1, ...(c.option !== undefined ? { option: c.option } : {}), to: typeof c.to === 'number' ? c.to - 1 : c.to }
 
 /** What a thread is told of a change that waits: the form is in Agent suggests, and what he can do about it. */
 export const SUGGESTS_WAITS = "The form is in Agent suggests: he can press Accept all on the form, or switch it to Agent writes, and changes are written at once from then on."
@@ -161,7 +176,7 @@ export const msformsTools: WorkTool[] = [
   }),
   defineTool({
     name: 'msform_read',
-    description: 'Reads a Microsoft form from its page now: title, every question and section numbered in one list (a section holds the questions after it up to the next), who can answer, its state and link, where its answers are kept, and what waits for the owner. The numbers are what msform_edit takes.',
+    description: 'Reads a Microsoft form from its page now: title, every question and section numbered in one list (a section holds the questions after it up to the next), each branching rule under its item ("“Yes” → Section “Player”", "after this section → End of the form"), who can answer, its state and link, where its answers are kept, and what waits for the owner. The numbers are what msform_edit takes.',
     input: z.object({ form }),
     readOnly: true,
     run: (args, ctx) =>
@@ -251,7 +266,7 @@ export const msformsTools: WorkTool[] = [
   defineTool({
     name: 'msform_edit',
     description:
-      "Changes a Microsoft form's questions and sections: add, change, remove or move, by the numbers msform_read lists (sections are numbered with the questions). A section holds the questions after it up to the next section. Moving a question past a section's edge carries it into that section. A section moves with its questions, only to the top, a place where a section starts, or the end. Removing a section keeps its questions in the section above unless withQuestions is true. Nothing goes above a section the form opens with. Under Agent writes (the form's mode, his alone) every change is written in Forms now, whatever thread asks and whether or not the form takes answers; do not wait for approval. Under Agent suggests each change waits for his Accept. A change that fails is not kept for later: read the form and try again.",
+      "Changes a Microsoft form's questions and sections: add, change, remove or move, by the numbers msform_read lists (sections are numbered with the questions). A section holds the questions after it up to the next section. Moving a question past a section's edge carries it into that section. A section moves with its questions, only to the top, a place where a section starts, or the end. Removing a section keeps its questions in the section above unless withQuestions is true. Nothing goes above a section the form opens with. branch sets Forms' branching: an answer of a choice with one answer, or a section's end, goes to a section further on, the end of the form, or 'next' again; forward only, and never to a single question (that is his to set in the page). Under Agent writes (the form's mode, his alone) every change is written in Forms now, whatever thread asks and whether or not the form takes answers; do not wait for approval. Under Agent suggests each change waits for his Accept. A change that fails is not kept for later: read the form and try again.",
     input: z.object({ form, changes: z.array(Change).min(1).max(50), reason: z.string().max(300).optional() }),
     readOnly: false,
     run: (args, ctx) =>

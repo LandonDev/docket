@@ -147,6 +147,25 @@ describe('questions', () => {
       expect(blockOf(form, 3)).toBe(2)
     })
 
+    it("branches a choice's answer or a section's end forward, to a section, the end or the next item again (live, 2026-11-30)", () => {
+      const role: MsAnyQuestion = { title: 'Role', type: 'choice', options: ['Player', 'Staff'], required: false }
+      const list = [role, sec('Player'), q('Gamertag'), sec('Staff'), q('Shift')]
+      const one = applyChange(list, { op: 'branch', at: 0, option: 'Staff', to: 3 })
+      expect(one[0]).toMatchObject({ branches: [{ option: 'Staff', to: { section: 'Staff' } }] })
+      const two = applyChange(one, { op: 'branch', at: 1, to: 'end' })
+      expect(two[1]).toMatchObject({ then: 'end' })
+      // next again clears the rule
+      expect(applyChange(two, { op: 'branch', at: 0, option: 'Staff', to: 'next' })[0]).not.toHaveProperty('branches')
+      expect(applyChange(two, { op: 'branch', at: 1, to: 'next' })[1]).not.toHaveProperty('then')
+      // forward only, a section alone as a target, a known answer, a choice with one answer
+      expect(() => applyChange(list, { op: 'branch', at: 3, to: 1 })).toThrow('Forms branches forward only: “Player” comes before “Staff”.')
+      expect(() => applyChange(list, { op: 'branch', at: 0, option: 'Staff', to: 2 })).toThrow('place 3 is no section')
+      expect(() => applyChange(list, { op: 'branch', at: 0, option: 'Coach', to: 'end' })).toThrow('has no answer “Coach”')
+      expect(() => applyChange(list, { op: 'branch', at: 2, to: 'end' })).toThrow('Forms branches a choice with one answer')
+      expect(changeWords({ op: 'branch', at: 0, option: 'Staff', to: 3 }, list)).toBe('On “Role”, answering “Staff” goes to Section “Staff”')
+      expect(changeWords({ op: 'branch', at: 1, to: 'end' }, list)).toBe('After the section “Player”, go to End of the form')
+    })
+
     it('says a section change in words', () => {
       expect(changeWords({ op: 'remove', at: 1 }, form)).toBe('Remove the section “Player”, keeping its questions')
       expect(changeWords({ op: 'remove', at: 1, withQuestions: true }, form)).toBe('Remove the section “Player” and its questions')

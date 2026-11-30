@@ -50,7 +50,9 @@ export const NEVER: readonly Control[] = [
   { roles: [...BUTTON, ...ITEM], name: /\btemplate\b/i },
   { roles: [...BUTTON, ...ITEM], name: /^Print( Form| summary)?$/i },
   { roles: [...BUTTON, ...ITEM], name: /^Delete( form)?$/i },
-  { roles: [...BUTTON, ...ITEM], name: /^(Outlook|Teams)$/i, under: /Send and collect responses/i }
+  { roles: [...BUTTON, ...ITEM], name: /^(Outlook|Teams)$/i, under: /Send and collect responses/i },
+  // the Branching options' More options: Reset clears every rule of the form
+  { roles: [...BUTTON, ...ITEM], name: /^Reset$/i }
 ]
 
 const TITLE: Control[] = [
@@ -85,6 +87,19 @@ const QUESTIONS: Control[] = [
   { roles: BUTTON, name: /^Yes$/, under: SECTION_AND_QUESTIONS },
   { roles: ITEM, name: /^Drop-down$/i, under: /More settings for question/i },
   { roles: FIELD, name: /^(Levels|Symbol)$/i }
+]
+
+/**
+ * Forms' Branching options (live, 2026-11-30): a question there opened to show its answers. Reading presses only that;
+ * a change also enters by an item's own menu, presses a "Go to" and a row of its list, and goes Back.
+ */
+const BRANCH_READ: Control[] = [{ roles: BUTTON, name: /^\d+\.\s(?!(?:Question|Section) title\b).+\s(?:(?:Single|Multiple) choice|Choice)$/i }]
+const BRANCH_WRITE: Control[] = [
+  ...BRANCH_READ,
+  { roles: ['menu item'], name: /^Add branching$/i },
+  { roles: BUTTON, name: /.+/, follows: /^Go to$/i },
+  { roles: ['row'], name: /^(Next|End of the form|\d+\..*)$/, under: /^Go to$/i },
+  { roles: BUTTON, name: /^Back$/ }
 ]
 
 const SETTINGS_PANEL: Control[] = [
@@ -128,8 +143,8 @@ const MAKE: Control[] = [
 export const ALLOWED: Record<CarrierOp, readonly Control[]> = {
   make: [...MAKE, ...SETTINGS_PANEL, ...ACCEPT_OFF, ...TITLE, ...QUESTIONS, ...NARROW, ...DATES],
   // a read opens Settings to read it, and closes it: nothing else
-  read: SETTINGS_PANEL,
-  write: [...TITLE, ...QUESTIONS, ...SETTINGS_PANEL],
+  read: [...SETTINGS_PANEL, ...BRANCH_READ],
+  write: [...TITLE, ...QUESTIONS, ...SETTINGS_PANEL, ...BRANCH_WRITE],
   settings: [...SETTINGS_PANEL, ...ACCEPT_OFF, ...NARROW, ...DATES],
   collect: [...SETTINGS_PANEL, ...NARROW, ...WIDEN, ...DATES, ...ACCEPT_ON, ...COLLECT],
   audience: [...SETTINGS_PANEL, ...NARROW, ...WIDEN],

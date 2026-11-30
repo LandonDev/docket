@@ -1,7 +1,7 @@
 import type { Screen } from '@shared/computer/outward'
 import type { ComputerAction } from '@shared/computer/protocol'
-import { applyChange, builderOf, sectionNumberOf as ordinalOf, changeWords, diffQuestions, formIdOf, isFormsUrl, isOther, MSFORM_NEW_SETTINGS, respondOf, type MsAnyQuestion, type MsChange, type MsFormSettings, type MsQuestion } from '@shared/work/msforms'
-import { ACCEPT_RESPONSES, atRestButtons, countOf, editingOf, formOf, formTitleButton, linkOf, placesOf, questionInEdit, questionsOf, savingOf, sectionMenuOf, settingsOf, SETTINGS_CLOSE, titleOf } from './read'
+import { applyChange, builderOf, sectionNumberOf as ordinalOf, type MsGoTo, changeWords, diffQuestions, formIdOf, isFormsUrl, isOther, MSFORM_NEW_SETTINGS, respondOf, type MsAnyQuestion, type MsChange, type MsFormSettings, type MsQuestion } from '@shared/work/msforms'
+import { ACCEPT_RESPONSES, atRestButtons, branchedOf, branchingOf, branchingShown, countOf, editingOf, goToOf, withRules, type BranchingRead, formOf, formTitleButton, linkOf, placesOf, questionInEdit, questionsOf, savingOf, sectionMenuOf, settingsOf, SETTINGS_CLOSE, titleOf } from './read'
 import { click, first, isOn, one, Page, tab, typeInto, type FormsComputer } from './steps'
 import { RESPONSES_VIEW_MS } from './pull'
 import { SECTION_AND_QUESTIONS } from './guard'
@@ -49,6 +49,14 @@ export interface OpsDeps {
   folderOf(workspaceId: string, folder: { libraryId: string; path: string }): { url: string } | null
   /** what the page needs before its controls show (a test's page answers at once) */
   patience?: { mount?: number; made?: number }
+}
+
+/** A row of the open "Go to" list by its words; a section's only among the rows after "Other sections" (a question's read the same). */
+const goToRow = (x: Screen, words: string, section: boolean) => {
+  const rows = [...x.elements.values()].filter((e) => e.role === 'row')
+  const from = section ? rows.findIndex((e) => /^Other sections$/i.test(e.name ?? '')) + 1 : 0
+  if (section && from === 0) return null
+  return rows.slice(from).find((e) => (e.name ?? '').replace(/\s+/g, ' ').trim() === words && !e.states.includes('disabled')) ?? null
 }
 
 /** The Yes of Forms' question before a section goes with its questions. */
@@ -386,6 +394,90 @@ export function opsCarrier(deps: OpsDeps): MsCarrier {
     return next
   }
 
+  /** Forms' Branching options, entered through the item's own menu: a section's, or the question's in edit (live, 2026-11-30). */
+  const toBranching = async (page: Page, at: number, list: readonly MsAnyQuestion[]): Promise<void> => {
+    if (branchingShown(page.last ?? (await page.read()))) return
+    if (list[at]!.type === 'section') await sectionMenu(page, at, list, /^Add branching$/i, 'Add branching')
+    else {
+      await openQuestion(page, at, list)
+      await page.act((x) => {
+        const b = one(x, BUTTON, /^More settings for question$/i)
+        return b ? [click(b)] : null
+      }, 'More settings for question')
+      await page.act((x) => {
+        const m = one(x, ['menu item'], /^Add branching$/i)
+        return m ? [click(m)] : null
+      }, 'Add branching')
+    }
+    const { got } = await page.until(branchingShown, mount)
+    if (!got) page.stop("Forms' branching did not open")
+  }
+
+  /** Back to the builder from the Branching options, before any other change. */
+  const leaveBranching = async (page: Page): Promise<void> => {
+    if (!branchingShown(page.last ?? (await page.read()))) return
+    await page.act((x) => {
+      const b = one(x, BUTTON, /^Back$/)
+      return b ? [click(b)] : null
+    }, 'Back from the branching')
+    const { got } = await page.until((x) => !branchingShown(x) && titleOf(x) !== '', mount)
+    if (!got) page.stop('the form did not come back from its branching')
+  }
+
+  /**
+   * Every rule the Branching options show: the sections' at once, and each choice with one answer opened in turn to
+   * read its answers' (Forms shows a choice's answers only while it is opened).
+   */
+  const readRules = async (page: Page, list: readonly MsAnyQuestion[]): Promise<{ view: BranchingRead; answers: Map<number, { option: string; to: MsGoTo }[]> }> => {
+    const answers = new Map<number, { option: string; to: MsGoTo }[]>()
+    let n = 0
+    for (const item of list) {
+      if (item.type === 'section') continue
+      const at = ++n
+      if (item.type !== 'choice' || item.multiple) continue
+      const shown = (x: Screen) => branchingOf(x).questions.find((y) => y.n === at)
+      if (!shown(page.last ?? (await page.read()))?.answers)
+        await page.act((x) => {
+          const b = shown(x)?.button
+          return b ? [click(b)] : null
+        }, `the question "${short(item.title)}" in the branching`)
+      const sections = branchingOf(page.last!).sections
+      answers.set(at, (shown(page.last!)?.answers ?? []).flatMap((a) => {
+        const to = goToOf(a.rule.name ?? '', sections)
+        return to ? [{ option: a.option, to }] : []
+      }))
+    }
+    return { view: branchingOf(page.last!), answers }
+  }
+
+  /** The rules of a form whose builder says it branches, read in a window of their own at the Branching options' address. */
+  const rulesFor = async (formId: string, list: readonly MsAnyQuestion[], op: CarrierOp): Promise<MsAnyQuestion[]> => {
+    const window = await computer.open(`${builderOf(formId)}&topview=Branch`)
+    const page = new Page(computer, window, op, formId)
+    try {
+      const { got } = await page.until(branchingShown, mount)
+      if (!got) return [...list]
+      const { view, answers } = await readRules(page, list)
+      return withRules(list, view, answers)
+    } finally {
+      await computer.close(window).catch(() => {})
+    }
+  }
+
+  /** The form's final read with its rules: read where the page is at its branching, else in a window of their own when the builder says it branches. */
+  const finalWithRules = async (page: Page, formId: string, op: CarrierOp): Promise<FormRead> => {
+    let rules: Awaited<ReturnType<typeof readRules>> | null = null
+    if (branchingShown(page.last ?? (await page.read()))) {
+      rules = await readRules(page, questionsWhileBranching)
+      await leaveBranching(page)
+    }
+    const read = await finalRead(page, formId)
+    if (rules) return { ...read, questions: withRules(read.questions, rules.view, rules.answers) }
+    return branchedOf(page.last!) ? { ...read, questions: await rulesFor(formId, read.questions, op) } : read
+  }
+  /** the list as the last change left it, for the rules read while the page is at its branching */
+  let questionsWhileBranching: readonly MsAnyQuestion[] = []
+
   /** Reads the builder fresh and stops when its questions are not `before`: someone changed the form since. */
   const noDrift = (page: Page, before: readonly MsAnyQuestion[], after: string): void => {
     const now = questionsOf(page.last!)
@@ -398,7 +490,34 @@ export function opsCarrier(deps: OpsDeps): MsCarrier {
    * (`applyChange`), so the model after each step is what a fresh read shows.
    */
   const changeOne = async (page: Page, c: MsChange, list: MsAnyQuestion[]): Promise<MsAnyQuestion[]> => {
+    if (c.op !== 'branch') await leaveBranching(page)
     switch (c.op) {
+      case 'branch': {
+        // the rules first (forward only, a section as a target, a known answer): nothing is pressed for one Forms refuses
+        const next = applyChange(list, c)
+        await toBranching(page, c.at, list)
+        const k = ordinalOf(list, c.at)
+        const n = list.slice(0, c.at + 1).filter((x) => x.type !== 'section').length
+        const ruleOf = (x: Screen) => (c.option === undefined ? branchingOf(x).sections.find((y) => y.k === k)?.rule : branchingOf(x).questions.find((y) => y.n === n)?.answers?.find((a) => a.option === c.option)?.rule)
+        if (c.option !== undefined && !ruleOf(page.last!))
+          await page.act((x) => {
+            const b = branchingOf(x).questions.find((y) => y.n === n)?.button
+            return b ? [click(b)] : null
+          }, `the question "${short(list[c.at]!.title)}" in the branching`)
+        const want = c.to === 'next' ? 'Next' : c.to === 'end' ? 'End of the form' : `${ordinalOf(list, c.to)}. ${list[c.to]!.title}`.trim()
+        await page.act((x) => {
+          const r = ruleOf(x)
+          return r ? [click(r)] : null
+        }, `"Go to" of ${c.option === undefined ? `the section "${short(list[c.at]!.title)}"` : `"${short(c.option)}"`}`)
+        await page.act((x) => {
+          const row = goToRow(x, want, typeof c.to === 'number')
+          return row ? [click(row)] : null
+        }, `"${short(want)}" in "Go to"`)
+        const { got } = await page.until((x) => (ruleOf(x)?.name ?? '').replace(/\s+/g, ' ').trim() === want, mount)
+        if (!got) page.stop(`the rule did not read "${short(want)}" once set`)
+        questionsWhileBranching = next
+        return next
+      }
       case 'add': {
         // the place is checked before anything is pressed: Forms' own rules for sections (`applyChange`)
         const want = applyChange(list, c)
@@ -456,7 +575,7 @@ export function opsCarrier(deps: OpsDeps): MsCarrier {
   }
 
   const changeWordsDone = (c: MsChange, list: readonly MsAnyQuestion[]): string =>
-    c.op === 'add' ? `added "${short(c.question.title)}"` : c.op === 'remove' ? `removed "${short(list[c.at]?.title ?? '')}"` : c.op === 'move' ? `moved "${short(list[c.at]?.title ?? '')}"` : `changed "${short(list[c.at]?.title ?? '')}"`
+    c.op === 'add' ? `added "${short(c.question.title)}"` : c.op === 'remove' ? `removed "${short(list[c.at]?.title ?? '')}"` : c.op === 'move' ? `moved "${short(list[c.at]?.title ?? '')}"` : c.op === 'branch' ? `set where "${short(c.option ?? list[c.at]?.title ?? '')}" goes` : `changed "${short(list[c.at]?.title ?? '')}"`
 
   /**
    * The form as a final read sees it. Settings this visit already read, with nothing in edit since, are not opened
@@ -489,7 +608,7 @@ export function opsCarrier(deps: OpsDeps): MsCarrier {
       // a read grant of its own: it presses only Settings open and closed, and changes nothing
       return checked(auth, 'read', formId, readPayload(formId), async () => {
         const page = await openBuilder(formId, 'read')
-        return closing(page, () => finalRead(page, formId), true)
+        return closing(page, () => finalWithRules(page, formId, 'read'), true)
       })
     },
 
@@ -657,7 +776,7 @@ export function opsCarrier(deps: OpsDeps): MsCarrier {
             did = i + 1
           }
           stage?.({ stage: 'reading' })
-          return { read: await finalRead(page, formId) }
+          return { read: await finalWithRules(page, formId, 'write') }
         }, true).catch((err) => Promise.reject(err instanceof CarrierStop && err.done === null ? Object.assign(err, { done: did }) : err))
       })
     },
