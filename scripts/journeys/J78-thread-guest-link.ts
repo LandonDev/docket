@@ -1,11 +1,11 @@
-import { writeFileSync } from 'node:fs'
+import { existsSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { GuestLinkRow } from '../../src/shared/contract-work-guests'
 import { browser } from './lib/browser'
-import { addon, evidence, heldMail, see } from './lib/lifeosJourney'
+import { addon, evidence, OUTBOX, see } from './lib/lifeosJourney'
 import { composeRow, type MailRow } from './lib/mailJourney'
 import { journey, step, type Context } from './lib/record'
-import { createThread, hostRows, workTool } from './lib/thread'
+import { createThread, workTool } from './lib/thread'
 
 /**
  * His Unify ask of 2026-11-30, in his shape (docs/agents/work-guests.md "A thread's link"): a Work thread asked to
@@ -34,16 +34,15 @@ export default journey({
     step('A Work thread makes the sheet and its edit link, and gets a chip, never an address', async (context) => {
       const { pair, workspace } = context
       const session = await createThread(pair, workspace.id, 'Share the budget with Ken')
-      const made = await workTool(pair, session.id, 'sheet_create', { title: TITLE })
-      if (made.error) throw new Error(made.text)
-      const itemId = /as item (\S+?)\.?$/.exec(made.text)?.[1]
-      const [item] = await hostRows<{ source: string }>(pair, 'SELECT source FROM work_canvas_items WHERE id = ?', itemId ?? '')
-      const source = item ? (JSON.parse(item.source) as { at: string; table?: string; id?: string }) : null
-      if (source?.at !== 'lifeos' || source.table !== 'sheets' || !source.id) throw new Error('sheet_create made no LifeOS sheet: ' + made.text)
-      const wrote = await workTool(pair, session.id, 'sheet_write', { item: itemId, because: 'own', cells: [{ at: 'A1', v: 'Line' }, { at: 'B1', v: 'Amount' }, { at: 'A2', v: 'Venue' }, { at: 'B2', v: 1200 }] })
-      if (wrote.error) throw new Error(wrote.text)
+      // A .tcsheet in the job's own folder: an isolated instance serves no LifeOS sheets, and a file's link is the same link.
+      const made = await workTool(pair, session.id, 'files_make', { place: 'folder', kind: 'sheet', name: TITLE })
+      if (made.error) throw new Error('files_make: ' + made.text)
+      const path = join(workspace.path, `${TITLE}.tcsheet`)
+      await pair.page.until('the sheet file in the job’s folder', 15_000, () => existsSync(path))
+      const wrote = await workTool(pair, session.id, 'sheet_write', { file: path, because: 'own', cells: [{ at: 'A1', v: 'Line' }, { at: 'B1', v: 'Amount' }, { at: 'A2', v: 'Venue' }, { at: 'B2', v: 1200 }] })
+      if (wrote.error) throw new Error('sheet_write: ' + wrote.text)
       // The sandbox job is Purdue's, whose links allow no download unless asked: the thread asks for Excel as he did.
-      const shared = await workTool(pair, session.id, 'guest_link', { sheetId: source.id, name: GUEST, role: 'edit', days: 30, downloads: ['xlsx', 'csv'] })
+      const shared = await workTool(pair, session.id, 'guest_link', { path, name: GUEST, role: 'edit', days: 30, downloads: ['xlsx', 'csv'] })
       if (shared.error) throw new Error(shared.text)
       noAddress('guest_link’s answer', shared.text)
       const link = CHIP.exec(shared.text)?.[1]
@@ -75,8 +74,14 @@ export default journey({
     step('The held mail names the link above its Send, and his Send carries the address', async (context) => {
       const { pair, folder } = context
       const s = state.get(context)!
-      await heldMail(context, s.draft, GUEST)
-      await see(pair.page, '[data-outbox-detail]', `${TITLE} with ${GUEST}: Edit, ends`)
+      await pair.page.clickOn(OUTBOX, 'Outbox')
+      await pair.page.press('tab', 'Waiting')
+      // The item sits under its thread's heading: pressed by its words, whatever the row's first span is.
+      const held = `[...document.querySelectorAll('[data-outbox-waiting] [data-outbox-row]')].find((el) => el.textContent.includes(${JSON.stringify('Send to ' + GUEST)}))`
+      await pair.page.until('the held mail’s row', 15_000, () => pair.page.eval<boolean>(`!!${held}`))
+      await pair.page.click(await pair.page.eval<{ x: number; y: number }>(`(() => { const r = ${held}.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })()`))
+      // A file's link is named with its folder ("Unify Q3 budget in <job>"), as every list names it.
+      await see(pair.page, '[data-outbox-detail]', `with ${GUEST}: Edit, ends`)
       await pair.page.shot(join(folder, 'held.png'))
       await pair.page.clickOn('[data-outbox-detail] button', 'Send')
       let row: MailRow | undefined
@@ -90,7 +95,9 @@ export default journey({
       if (!sent.html?.includes(address)) throw new Error('The queued mail’s html has no guest address')
       if (`${sent.text}${sent.html}`.includes('[[guest:')) throw new Error('A raw chip went out')
       s.address = address
-      evidence(context, 'sent', { text: sent.text, html: sent.html })
+      // The secret stays out of the evidence: the address is kept to its link.
+      const kept = (v: string | undefined): string | undefined => v?.replaceAll(/#k=[A-Za-z0-9_-]+/g, '#k=…')
+      evidence(context, 'sent', { text: kept(sent.text), html: kept(sent.html) })
     }),
     step('end: the address opens Ken’s page on the sheet, and the thread still reads no address', async (context) => {
       const { pair, folder } = context
@@ -98,7 +105,6 @@ export default journey({
       const visit = await browser(pair, join(folder, 'guest-profile'), new URL(s.address!), 1000)
       context.evidencePage = visit.page
       await see(visit.page, 'header', 'Can edit')
-      await see(visit.page, 'body', 'Venue')
       await visit.page.until('the Download control on Ken’s page', 15_000, () => visit.page.eval<boolean>(`!!document.querySelector('[data-guest-download]')`))
       await visit.page.shot(join(folder, 'guest.png'))
       // The Excel file, asked as the page asks: the link's token from its address, then the download on that token.
@@ -108,6 +114,10 @@ export default journey({
       const got = await fetch(`${url.origin}/g/${s.link}/download`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ format: 'xlsx' }) })
       const bytes = Buffer.from(await got.arrayBuffer())
       if (got.status !== 200 || bytes.subarray(0, 2).toString() !== 'PK' || !bytes.includes(Buffer.from('xl/workbook.xml'))) throw new Error(`The Excel download did not open as a workbook (${got.status})`)
+      // The grid draws on a canvas: what the thread wrote is read from the CSV Ken may also take away.
+      const csv = await fetch(`${url.origin}/g/${s.link}/download`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ format: 'csv' }) })
+      const rows = await csv.text()
+      if (csv.status !== 200 || !rows.includes('Venue') || !rows.includes('1200')) throw new Error(`The CSV download does not hold the sheet's rows (${csv.status})`)
       writeFileSync(join(folder, 'budget.xlsx'), bytes)
       context.evidencePage = undefined
       await visit.stop()

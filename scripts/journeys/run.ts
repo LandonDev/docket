@@ -105,7 +105,7 @@ export function walkSetup({ spec, shape }: Job, desk?: boolean) {
       capture: id === 'J49',
       fakeWin: id === 'J76',
       hosted: id === 'J22' || id === 'J29' || (id === 'J59' && shape === 'A'),
-      guests: id === 'J20',
+      guests: id === 'J20' || id === 'J78',
       guestTheme: id === 'J59',
       cut: id === 'J56' || id === 'J75',
       sector: id === 'J45' ? 'ref' : id === 'J46' ? 'unify' : id === 'J48' ? PLAY_SECTOR : spec.shapes.includes('S') ? SECTOR : undefined
