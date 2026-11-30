@@ -74,7 +74,11 @@ export async function landAgents(moment: WatchMoment): Promise<void> {
   await new Promise((done) => setTimeout(done, 20));
 }
 
-export function SubagentViewPreview({ moment = "following" }: { moment?: WatchMoment }) {
+/**
+ * `capture`: the page width a shot is taken at (`--props '{"capture":500}' --shot-widths 500`), so each scene opens as
+ * the seat's measure would open it in a pane that wide: the page's 24px padding and the frame's border off each side.
+ */
+export function SubagentViewPreview({ moment = "following", capture }: { moment?: WatchMoment; capture?: number }) {
   resetCanvasStore();
   resetSheetSyncs();
   resetTouches();
@@ -123,7 +127,10 @@ export function SubagentViewPreview({ moment = "following" }: { moment?: WatchMo
   if (moment === "copy" || moment === "away") noteSeat("local", KID, `r-${sheet}`, { item: items[0]!, copy: { host: PREVIEW_MAC, at: COPY_AT } });
   const shown = moment !== "thread";
   const child: ShownSubagent | null = shown ? { id: KID, environmentId: "local", byKey: false, from: null } : null;
-  if (moment === "left") setWatch(pane, { ...startWatch(KID, false, true), following: false, picked: `r-${sheet}` });
+  // A general scene's pane is the page's width less its padding and border: below 680px it opens folded on its file.
+  const narrowPage = capture !== undefined && capture - 2 * 24 - 2 < 680;
+  if (child && narrowPage) setWatch(pane, startWatch(KID, true, own.length > 0));
+  if (moment === "left") setWatch(pane, { ...startWatch(KID, narrowPage, true), following: false, picked: `r-${sheet}` });
   // The width scenes are panes of that width, in the shot as in the window: CSS folds the split below 680px by its
   // container. The view's opening state is the one the seat's measure stores at that width (a static page has no
   // layout to measure; CanvasSeat.watch.dom.test.tsx proves the measure): folded on the file below 680px.

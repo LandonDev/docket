@@ -1,5 +1,6 @@
 // Fixtures for `bun run ui:preview src/renderer/src/work/watch/SubagentView.preview.tsx#SubagentViewPreview --width 864`
-// (the seat's also at 680 and 500: `--shot-widths 864,680,500,400`). Each lands its agents' ops once the grid is up.
+// Shot one width a run, so each scene opens as the seat would at that page width:
+// `--props '{"capture":500}' --shot-widths 500`. Each lands its agents' ops once the grid is up.
 import { landAgents, type WatchMoment } from "./SubagentView.preview";
 
 const moment = (name: string, at: WatchMoment) => ({ name, props: { moment: at }, prepare: () => landAgents(at) });

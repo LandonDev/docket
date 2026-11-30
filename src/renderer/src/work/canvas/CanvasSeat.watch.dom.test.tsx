@@ -729,6 +729,19 @@ describe("the focus", () => {
     expect(document.activeElement?.getAttribute("aria-selected")).toBe("true");
   });
 
+  it("goes to the lone title after Follow by a key, which draws the house focus ring", async () => {
+    await seat();
+    childRow("kid", [wrote("r1", "grid")]);
+    await show("kid");
+    fireEvent.pointerDown(await screen.findByLabelText("Cell of Travel budget"));
+    const follow = await screen.findByRole("button", { name: "Follow" });
+    follow.focus();
+    await act(async () => fireEvent.click(follow, { detail: 0 }));
+    await act(async () => new Promise((done) => requestAnimationFrame(() => done(undefined))));
+    expect(document.activeElement?.hasAttribute("data-canvas-title")).toBe(true);
+    expect(document.activeElement?.classList.contains("focus-ring")).toBe(true);
+  });
+
   it("goes to Back in the tab row when the view opens folded on its file, its conversation inert", async () => {
     await seat();
     childRow("kid", [wrote("r1", "grid")]);

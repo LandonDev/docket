@@ -120,7 +120,7 @@ export function CanvasTabs({
     const Glyph = glyphOfTab(kinds, item);
     return (
       // A focus target for the keys (a subagent's view hands it the focus after Follow by a key), never a Tab stop.
-      <div data-canvas-title tabIndex={-1} className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 outline-none">
+      <div data-canvas-title tabIndex={-1} className="focus-ring flex min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 outline-none">
         <span className="flex shrink-0 text-muted-foreground">
           <TabGlyph busy={!!busy?.has(item.id)} Glyph={Glyph} />
         </span>
