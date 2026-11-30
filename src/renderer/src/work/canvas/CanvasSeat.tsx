@@ -36,6 +36,7 @@ import { hasRecord } from "../watch/record";
 import { barAgentsOf, busyOf, pruneItems, useBusyKey, useWatchNames, useWatchPane, useWritingKey } from "../watch/touches";
 // Where a child opens: in place in a mounted Work seat (the port's rule, installed as this chunk loads).
 import "../watch/route";
+import { PARKED } from "../../lib/parked";
 
 /** Google's Picker, loaded when asked for (work/google). */
 const PickDialog = lazy(() => import("../google/PickDialog").then((m) => ({ default: m.PickDialog })));
@@ -185,7 +186,7 @@ export function CanvasSeat({
     opener.current = null;
     const root = split.rootRef.current;
     const face = was?.agent ? root?.querySelector<HTMLElement>(`[data-agent="${CSS.escape(was.agent)}"]`) : null;
-    const target = was?.el instanceof HTMLElement && was.el.isConnected && !was.el.closest("[inert]") ? was.el : face;
+    const target = was?.el instanceof HTMLElement && was.el.isConnected && !was.el.closest(PARKED) ? was.el : face;
     // What opened it is gone (a face whose agent stopped): the thread's own composer holds the focus in the view.
     (target ?? (was ? root?.querySelector<HTMLElement>("[data-thread-own] [data-composer-input]") : null))?.focus({ preventScroll: true });
   }, [childId]);

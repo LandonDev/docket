@@ -96,7 +96,7 @@ export function isHiddenEditorHost(node: {
   closest: (selector: string) => unknown;
   checkVisibility?: () => boolean;
 }): boolean {
-  if (node.closest(".hidden, .invisible, [hidden], [aria-hidden='true']")) {
+  if (node.closest(".hidden, .invisible, [hidden], [aria-hidden='true'], [data-parked]")) {
     return true;
   }
   if (typeof node.checkVisibility === "function" && !node.checkVisibility()) {

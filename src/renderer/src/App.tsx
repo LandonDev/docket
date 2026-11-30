@@ -62,6 +62,8 @@ import {
   isHtmlRenderOverlayOpen,
 } from "./surfaces/HtmlRenderOverlay";
 import { perfMark } from "./lib/perfMarks";
+import { leaveFocus } from "./lib/parked";
+import { ParkedTab } from "./chrome/ParkedTab";
 import { openStamps } from "./lib/openStamps";
 import { updateStore } from "./lib/updateStore";
 import { displayAttachments, prepareAttachments } from "./lib/attachments";
@@ -3522,9 +3524,15 @@ export default function App() {
     if (devPaneOpen) applyDockGridStyle(el, devPaneSize);
     else applyDockGridStyle(el, visibleDock ? visibleDock.size : null);
   }, [visibleDock, devPaneOpen, devPaneSize]);
-  // A page over the board (or a Work view over the panes) makes the focused footer inert: the toast stack asks again
+  // A page over the board parks it (lib/parked.ts); focus leaves it first.
+  const boardParked = searchViewOpen || settingsOpen || inboxViewOpen || outboxViewOpen || computersViewOpen || !!workPlace || notesViewOpen || !!accountsPage;
+  const boardRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (boardParked) leaveFocus(boardRef.current);
+  }, [boardParked]);
+  // A page over the board (or a Work view over the panes) parks the focused footer: the toast stack asks again
   // and takes the window's corner, and finds the footer once the page closes (lib/toastAnchor.ts).
-  useLayoutEffect(refreshToastAnchor, [searchViewOpen || settingsOpen || inboxViewOpen || outboxViewOpen || computersViewOpen || !!workPlace || notesViewOpen || !!accountsPage, workViewShown]);
+  useLayoutEffect(refreshToastAnchor, [boardParked, workViewShown]);
 
   const sessionActions = useMemo<SessionActions>(
     () => ({
@@ -3616,9 +3624,9 @@ export default function App() {
 
       <div className="body-glass relative flex min-h-0 min-w-0 flex-1 flex-col">
         <div
-          className={boardClass(searchViewOpen || settingsOpen || inboxViewOpen || outboxViewOpen || computersViewOpen || !!workPlace || notesViewOpen || !!accountsPage)}
-          aria-hidden={searchViewOpen || settingsOpen || inboxViewOpen || outboxViewOpen || computersViewOpen || !!workPlace || notesViewOpen || !!accountsPage}
-          inert={searchViewOpen || settingsOpen || inboxViewOpen || outboxViewOpen || computersViewOpen || !!workPlace || notesViewOpen || !!accountsPage || undefined}
+          ref={boardRef}
+          className={boardClass(boardParked)}
+          data-parked={boardParked || undefined}
         >
         {menuPlace ? (
           <MenuBar
@@ -3709,21 +3717,16 @@ export default function App() {
               {/* A Work workspace's view (Mail, Tasks, Agenda, Docs) over the panes, the strip still above it. */}
               {workViewShown ? <WorkViewSurface /> : null}
               {tabs.map((tab) => mountedTabIds.has(tab.id) && (
-                <div
+                <ParkedTab
                   key={tab.id}
-                  aria-hidden={tab.id !== shownTabId || workViewShown}
-                  // A parked tab keeps its state mounted; Tab never lands in it, nor in the shown one while a Work view covers it.
-                  inert={tab.id !== shownTabId || workViewShown || undefined}
-                  className={
-                    tab.id === shownTabId
-                      ? "absolute inset-0 flex h-full min-h-0 flex-col"
-                      : "tab-parked absolute inset-0 flex h-full min-h-0 flex-col"
-                  }
+                  // A tab behind the shown one, or the shown one under a Work view, is parked: kept mounted, out of
+                  // reach and undrawn, with no attribute that restyles it whole (lib/parked.ts).
+                  parked={tab.id !== shownTabId || workViewShown}
                 >
                   <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
                     <PaneTree
                       tabId={tab.id}
-                      visible={tab.id === shownTabId}
+                      visible={tab.id === shownTabId && !workViewShown}
                       onFocus={onFocusPane}
                       onClose={onClosePane}
                       onSelectFile={onSelectFileSurface}
@@ -3740,7 +3743,7 @@ export default function App() {
                       onTerminalMetaChange={onTerminalMetaChange}
                     />
                   </div>
-                </div>
+                </ParkedTab>
               ))}
                 </div>
             </div>

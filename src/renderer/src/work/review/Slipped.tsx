@@ -10,6 +10,7 @@ import { reveal } from "../../components/ui/reveal";
 import { cn } from "../../lib/cn";
 import type { Target } from "./go";
 import { EmptyLine, Heading, JobHeading } from "./Shipped";
+import { PARKED } from "../../lib/parked";
 
 /**
  * Slipped: what is still open, a group a job. A row is the thing's own
@@ -154,7 +155,7 @@ function focusNear(row: HTMLElement | null): void {
   const rows = [...section.querySelectorAll<HTMLElement>("[data-review-row]")];
   const at = rows.indexOf(row);
   // A row's opener, else its first verb that is on (a meeting with no workspace here has neither an opener nor Follow up).
-  const hold = (r: HTMLElement): HTMLElement | null => (r === row || r.closest("[inert]") ? null : r.querySelector<HTMLElement>("[data-row-open]:not(:disabled), button:not(:disabled)"));
+  const hold = (r: HTMLElement): HTMLElement | null => (r === row || r.closest(PARKED) ? null : r.querySelector<HTMLElement>("[data-row-open]:not(:disabled), button:not(:disabled)"));
   const target =
     rows
       .slice(at + 1)

@@ -4,6 +4,7 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "
 import type { LiveTicketAsk } from "@shared/work/officeLive";
 import { liveAskKey, liveAskUrl, liveLayer, type LiveLayer, type LiveRect } from "./layer";
 import { liveLabel, type LiveApp } from "./liveSwitch";
+import { PARKED } from "../../../lib/parked";
 
 /**
  * How often a shown body checks its place in any case (perf M10: it was every 200 ms). What moves it says so first: a
@@ -13,7 +14,7 @@ import { liveLabel, type LiveApp } from "./liveSwitch";
 export const PLACE_EVERY_MS = 1_000;
 
 /** What parks or covers a seat on an element above it: a class (`.board-parked`, `.tab-parked`), `inert`, `hidden`, a style. */
-const PARKS = ["class", "inert", "hidden", "style"];
+const PARKS = ["class", "inert", "data-parked", "hidden", "style"];
 
 /**
  * Whether the body is on screen for him: not inside a parked board or tab (content-visibility: hidden, which keeps the
@@ -21,7 +22,7 @@ const PARKS = ["class", "inert", "hidden", "style"];
  * Work view over the thread's pane). A guest drawn for a seat he cannot see stays over the page he went to.
  */
 export function seatShown(el: HTMLElement): boolean {
-  if (el.closest("[inert]")) return false;
+  if (el.closest(PARKED)) return false;
   return typeof el.checkVisibility === "function" ? el.checkVisibility() : true;
 }
 

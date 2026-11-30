@@ -145,6 +145,14 @@ describe("a guest's seat on screen", () => {
         expect(calls).toEqual([SHOWN, "hide i1", SHOWN]);
       });
 
+      it("hides while its tab is marked parked alone, with no inert (lib/parked.ts)", async () => {
+        const s = seat(ask, app);
+        await s.set("tab", "data-parked", "");
+        expect(calls).toEqual([SHOWN, "hide i1"]);
+        await s.set("tab", "data-parked", null);
+        expect(calls).toEqual([SHOWN, "hide i1", SHOWN]);
+      });
+
       it("hides once while out of sight, so the slow check does not keep its unload clock from running", async () => {
         vi.useFakeTimers();
         try {

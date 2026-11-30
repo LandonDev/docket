@@ -36,7 +36,7 @@ export function itemOf(target: unknown, doc: Pick<Document, "body" | "querySelec
   const pane = typeof el?.closest === "function" ? el.closest(`[${ITEM_ATTR}]`) : null;
   if (pane) return pane.getAttribute(ITEM_ATTR);
   if (!doc || (target && target !== doc.body)) return null;
-  return doc.querySelector(`[data-files-main]:not([inert]) [${ITEM_ATTR}]`)?.getAttribute(ITEM_ATTR) ?? null;
+  return doc.querySelector(`[data-files-main]:not([inert], [data-parked] *) [${ITEM_ATTR}]`)?.getAttribute(ITEM_ATTR) ?? null;
 }
 
 /** What ⌘S did: a code editor saved, a Work file sent its edits, or nothing held the focus. */

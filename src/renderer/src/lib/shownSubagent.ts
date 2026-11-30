@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { subagentPort, type ShownSubagent } from "./subagentPort";
+import { PARKED } from "./parked";
 
 /** The subagent a Work root's pane shows in its chat's place (lib/subagentPort.ts), or null. */
 export const useShownSubagent = (rootId: string | null): ShownSubagent | null =>
@@ -11,12 +12,12 @@ export const useShownSubagent = (rootId: string | null): ShownSubagent | null =>
  * thread's place; any other field keeps it.
  */
 export function composerOnScreen(field: HTMLElement | null): HTMLElement | null {
-  if (!field?.closest("[inert]")) return field;
+  if (!field?.closest(PARKED)) return field;
   const seat = field.closest("[data-watching]");
   const shown = seat?.querySelector<HTMLElement>("[data-watch-column] [data-composer-input]");
   if (!seat || !shown) return field;
   // Folded away (a narrow pane), the subagent's composer is inert too: the seat unfolds it first and puts the caret there.
-  if (shown.closest("[inert]")) {
+  if (shown.closest(PARKED)) {
     seat.dispatchEvent(new Event(UNFOLD_FOR_COMPOSER));
     return null;
   }

@@ -1,3 +1,5 @@
+import { PARKED } from "./parked";
+
 /**
  * The element the toast stack sits above: the focused thread's strip and
  * composer (ChatFooter marks it), or a master board's foot while its chat is
@@ -58,7 +60,7 @@ export function toastAnchorVersion(): number {
 
 export function toastAnchor(): HTMLElement | null {
   for (let i = anchors.length - 1; i >= 0; i--) {
-    if (!anchors[i].closest("[inert]")) return anchors[i];
+    if (!anchors[i].closest(PARKED)) return anchors[i];
   }
   return null;
 }
@@ -72,7 +74,7 @@ export function seatedSession(): string | null {
 export function toastSeatOver(anchor: HTMLElement): HTMLElement | null {
   const pane = anchor.parentElement;
   for (let i = seats.length - 1; i >= 0; i--) {
-    if (pane?.contains(seats[i]) && !seats[i].closest("[inert]")) return seats[i];
+    if (pane?.contains(seats[i]) && !seats[i].closest(PARKED)) return seats[i];
   }
   return null;
 }

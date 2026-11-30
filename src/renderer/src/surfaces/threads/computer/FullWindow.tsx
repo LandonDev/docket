@@ -17,6 +17,7 @@ import { useVmStates, vmPlate, type VmState } from "../../../lib/winvmWake";
 import { useVmStill } from "../../../work/winvm/vmPresses";
 import { DRIVEN, DRIVEN_CLASS, ENDED_WORDS, PIXELATED, Plate, RETRY_ENDS, ViewportLine, liveFace, streamSize, useDrivingInput, useLiveStream, type LiveStream } from "./Viewport";
 import { drivenScreen } from "../../../lib/video/videoInput";
+import { PARKED } from "../../../lib/parked";
 
 /**
  * Full screen (docs/DESIGN.md "Computers", "Full screen"): one computer over
@@ -370,7 +371,7 @@ export function useFocusScope(root: RefObject<HTMLElement | null>, open: boolean
     const el = root.current;
     if (event.key !== "Tab" || event.defaultPrevented || !el) return;
     if (event.target instanceof Element && event.target.closest("[data-driving]")) return;
-    const stops = [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((node) => !node.closest("[inert]"));
+    const stops = [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((node) => !node.closest(PARKED));
     const first = stops[0];
     const last = stops[stops.length - 1];
     const at = document.activeElement;

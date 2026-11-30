@@ -1,6 +1,7 @@
 import { ctrlOnly, modOrCtrl } from "../../lib/keys";
 import type { AppCommandId } from "../../lib/appCommands";
 import type { FilesCommand, FilesKeys } from "../../lib/filesKeys";
+import { PARKED } from "../../lib/parked";
 
 /**
  * The chord's Files command, or null. The same physical chords tabKeys.ts reads
@@ -57,7 +58,7 @@ export const filesOwnsFocus = (target: EventTarget | null): boolean => within(ta
 export const filesIdle = (target: EventTarget | null, doc: Pick<Document, "body" | "documentElement" | "querySelector"> | null = typeof document === "undefined" ? null : document): boolean => {
   if (!doc || (target && target !== doc.body && target !== doc.documentElement)) return false;
   const view = doc.querySelector<HTMLElement>(FILES_VIEW);
-  if (!view || view.closest("[inert], [hidden]")) return false;
+  if (!view || view.closest(`${PARKED}, [hidden]`)) return false;
   return typeof view.checkVisibility !== "function" || view.checkVisibility();
 };
 
@@ -72,7 +73,7 @@ export const closeOf = (target: EventTarget | null): "side" | "tab" => (within(t
  * some), else the chat that lies over it, else the tab shown.
  */
 export function landFocus(root: ParentNode): void {
-  const file = root.querySelector<HTMLElement>("[data-files-main]:not([inert])");
+  const file = root.querySelector<HTMLElement>("[data-files-main]:not([inert], [data-parked] *)");
   const to =
     (file && (file.querySelector<HTMLElement>('[contenteditable="true"], textarea') ?? file)) ??
     root.querySelector<HTMLElement>("[data-files-dock] [data-composer-input]") ??
