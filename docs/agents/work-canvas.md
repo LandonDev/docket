@@ -94,6 +94,26 @@ A subagent's `canvas_open` opens beside its root thread. A research or a
 master thread of Work scope keeps its own board; its canvas sits to the
 left of that view, which nobody has designed.
 
+### A subagent in the chat's place
+
+Opening a Work subagent from its root's transcript or Agents rows shows it in the root's chat place
+(docs/agents/work-subagent-file.md). One router decides: `subagentPort.openChild`
+(lib/subagentPort.ts, first-paint code with no imports) sends a child of `scope: 'work'` whose every
+parent row is listed on its own host into its root's pane while the root's seat is mounted
+(`ThreadView` calls `subagentPort.seat`); every other child keeps its old path. `ThreadView` keeps
+the root's view mounted, hidden and inert under the subagent's column (work/watch/SubagentColumn.tsx,
+the `work-watch` chunk), and hands the column to `CanvasSeat` as `watch`. The seat then lists only
+the things on the subagent's record (`SessionMeta.working`) in the pane's order and follows the
+subagent (work/watch/watchSeat.ts, follow.ts); the same item keeps its one mount, so what it holds
+is never sent or lost by the swap. The view's tab and fold are memory alone (store.ts `setWatch`):
+`work.canvas.view.v1` is never written from it, and an `opened` push moves no selection while a
+subagent shows, so Back finds the thread's tab and fold as he left them. Its tabs take a
+`TabRef` for a thing with no item yet (`CanvasTabs`), draw no ×, take no middle click and do not
+reorder; More offers no Close and no Open. ⌘W anywhere in the view (the seat's root is marked
+`data-watching`) and Escape on its tab row go Back. A wheel, press or key in a body reaches
+`CanvasShell.touched`, which leaves Follow; a kind calls it itself only for input its body hears
+alone. Ask puts its chip in the shown subagent's composer; History stays the item's.
+
 ## The registries
 
 `CANVAS` (work/canvas/registry.ts) holds one `CanvasKindDef` per kind, each
@@ -752,7 +772,8 @@ carries only the chip port (`lib/contextChips.ts`, a type from
 `@shared/work` and no value), a few lines in the composer, the `@` hook
 (chrome/useWorkMentions.ts: the timing and nothing else), a few lines in
 the bubble (UserMessage.tsx `useSentChips`) and the seat's mount in
-`ThreadView`. Who may mention, the rows, the stale-row filter, the
+`ThreadView`, with the subagent port (`lib/subagentPort.ts`, counted by name in
+scripts/entryGraph.test.ts). Who may mention, the rows, the stale-row filter, the
 sent-chip parser and the chips themselves are the chunk's. Measured in
 the build that moved them there (with the question card's own chunk,
 surfaces/chunks.ts `questionChunk`), the entry is in the commit that says so.

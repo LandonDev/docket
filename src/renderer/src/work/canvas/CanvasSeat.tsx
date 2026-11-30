@@ -24,7 +24,7 @@ import type { CanvasKindDef, CanvasSelection } from "./kind";
 import { useOpening, type Opening } from "./fileDrop";
 import { itemVerbsFor } from "./itemVerbs";
 import { CANVAS, kindDefOf } from "./registry";
-import { reorderItems, selectItem, setFolded, setWatch, useCanvas, useKeptState, useWatchState } from "./store";
+import { reorderItems, selectItem, setFolded, setWatch, useCanvas, useKeptState, useWatchState, watchOf } from "./store";
 import { ItemSkeleton } from "./ItemBones";
 import { SheetBones } from "../sheets/bones";
 import { fold, leave, pick, rejoin, settled, startWatch, watchEntries } from "../watch/watchSeat";
@@ -103,36 +103,37 @@ export function CanvasSeat({
     const width = split.rootRef.current?.getBoundingClientRect().width ?? 0;
     return width > 0 && width < NARROW_FOLD;
   };
-  const watching = child ? (stored?.child === child.id ? stored : startWatch(child.id, narrow(), entries.length > 0)) : null;
+  // Until the view's state is stored (before paint, below) a subagent just opened reads as following, unfolded.
+  const watching = child ? (stored?.child === child.id ? stored : startWatch(child.id, false, entries.length > 0)) : null;
   const showRef = useWatchShown(watching, things);
   const entry = watching ? (entries.find((e) => e.ref === showRef) ?? null) : null;
   useLayoutEffect(() => {
-    if (watching) setWatch(sessionId, settled(watching, showRef));
-    else setWatch(sessionId, null);
+    if (!child) return setWatch(sessionId, null);
+    const now = watchOf(sessionId);
+    setWatch(sessionId, settled(now?.child === child.id ? now : startWatch(child.id, narrow(), entries.length > 0), showRef));
   });
   const hasFile = entries.length > 0;
   const shown = watching ? (entry?.item ?? null) : (view.items.find((item) => item.id === view.selected) ?? view.items[0] ?? null);
-  const watchingRef = useRef(watching);
-  watchingRef.current = watching;
-  const shownRef = useRef(showRef);
-  shownRef.current = showRef;
-  // His wheel, press or key in the file leaves Follow; the view stays where he put it.
+  // His wheel, press or key in the file leaves Follow; the view stays where he put it (the store's state: what it followed).
   const touched = (): void => {
-    const now = watchingRef.current;
-    if (now?.following) setWatch(sessionId, leave(now, shownRef.current));
+    const now = watchOf(sessionId);
+    if (now?.following) setWatch(sessionId, leave(now, now.followed));
   };
   const follow = (next: NonNullable<typeof watching>): void => {
+    const was = watchOf(sessionId);
     setWatch(sessionId, next);
-    if (next.following && !watchingRef.current?.following) rejoined(sessionId);
+    if (next.following && !was?.following) rejoined(sessionId);
   };
 
   // Back: the thread's own view again, at once on a key or with one fade on a press, the focus on what opened the view.
-  const fadeBack = useRef(false);
   const [fading, setFading] = useState(false);
   const opener = useRef<Element | null>(null);
-  if (child?.from) opener.current = child.from;
+  const from = child?.from ?? null;
+  useLayoutEffect(() => {
+    if (from) opener.current = from;
+  }, [from]);
   const back = (byKey: boolean): void => {
-    fadeBack.current = !byKey;
+    setFading(!byKey);
     subagentPort.closeSubagent(sessionId);
   };
   const childId = child?.id ?? null;
@@ -141,8 +142,6 @@ export function CanvasSeat({
     if (childId) return;
     const from = opener.current;
     opener.current = null;
-    if (fadeBack.current) setFading(true);
-    fadeBack.current = false;
     if (from instanceof HTMLElement && from.isConnected && !from.closest("[inert]")) from.focus({ preventScroll: true });
   }, [childId]);
 
