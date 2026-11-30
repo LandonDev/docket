@@ -13,4 +13,7 @@ export default [
   moment("A finished subagent: its file as it left it", "finished"),
   moment("The narrow pane: folded on the file, Back leading the tab row", "narrow"),
   moment("A subagent's rows still loading", "loading"),
+  moment("A subagent's document: the block it just wrote tinted", "document"),
+  moment("A subagent's mail draft, its tab the draft's own view", "mail"),
+  moment("A thing with no tab whose computer could not make one: the kind's failed Empty with Retry", "seating"),
 ];

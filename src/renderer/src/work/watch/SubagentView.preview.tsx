@@ -23,10 +23,11 @@ import { BUDGET } from "../sheets/SheetBody.preview.fixtures";
 import { resetSheetSyncs } from "../sheets/sync";
 import { fakeGrid, fakeSheetHost, sheetView, type FakeGrid, type FakeSheetHost } from "../sheets/testkit";
 import { WatchHead } from "./SubagentColumn";
+import { WrittenTints as WrittenTintsAt } from "../docs/writtenTint";
 import { applyTouch, resetTouches } from "./touches";
 import { startWatch } from "./watchSeat";
 
-export type WatchMoment = "thread" | "two" | "following" | "left" | "nofile" | "finished" | "narrow" | "loading";
+export type WatchMoment = "thread" | "two" | "following" | "left" | "nofile" | "finished" | "narrow" | "loading" | "document" | "mail" | "seating";
 
 void workCanvasChunk.load();
 
@@ -44,7 +45,12 @@ function row(id: string, pane: string, title: string, agentType: string, status:
 /** After the first render: once the grid is up, each agent's op lands on it and its touch reaches the seat. */
 export async function landAgents(moment: WatchMoment): Promise<void> {
   const stage = stages.get(moment);
-  if (!stage || moment === "nofile" || moment === "loading") return;
+  if (!stage || moment === "nofile" || moment === "loading" || moment === "mail" || moment === "seating") return;
+  if (moment === "document") {
+    applyTouch("local", { push: "work.touch", pane: stage.pane, by: KID, ref: `r-${stage.notes}`, item: stage.notes, effect: "write", where: { block: 2 }, seq: 1, at: 0 });
+    await new Promise((done) => setTimeout(done, 20));
+    return;
+  }
   for (let i = 0; i < 40 && !stage.grid.listening(); i++) await new Promise((done) => setTimeout(done, 10));
   const touch = (by: string, item: string, seq: number) => applyTouch("local", { push: "work.touch", pane: stage.pane, by, ref: `r-${item}`, item, effect: "write", seq, at: 0 });
   if (moment !== "finished") {
@@ -76,7 +82,19 @@ export function SubagentViewPreview({ moment = "following" }: { moment?: WatchMo
 
   sessionStore.adopt({ id: pane, parentId: null, environmentId: "local", status: "running", archived: false, workspaceId: "ws", projectId: null, scope: "work", title: "Nationals travel", createdAt: 0, updatedAt: 0 } as never);
   const onSheet: WorkingThing = { ref: `r-${sheet}`, kind: "sheet", item: sheet, effect: "write" };
-  row(KID, pane, "Rate the flights", "implementer", moment === "finished" ? "done" : "running", moment === "nofile" ? [] : [onSheet]);
+  const mail = `${pane}-mail`;
+  if (moment === "mail") items.push({ id: mail, sessionId: pane, workspaceId: "ws", kind: "mail" as CanvasKind, title: "Hotel block for nationals", source: { at: "lifeos", table: "outbox", id: "draft-1" }, state: "open", position: 2, rev: 0, createdAt: 0, updatedAt: 0 });
+  const own: WorkingThing[] =
+    moment === "nofile"
+      ? []
+      : moment === "document"
+        ? [{ ref: `r-${notes}`, kind: "document", item: notes, effect: "write" }]
+        : moment === "mail"
+          ? [{ ref: `r-${mail}`, kind: "mail", item: mail, effect: "write" }]
+          : moment === "seating"
+            ? [{ ref: "r-new", kind: "sheet", effect: "write" }]
+            : [onSheet];
+  row(KID, pane, "Rate the flights", "implementer", moment === "finished" ? "done" : "running", own);
   row(SIB, pane, "Price the meals", "explorer", "running", moment === "two" || moment === "following" ? [onSheet] : [{ ref: `r-${notes}`, kind: "document", item: notes, effect: "write" }, onSheet]);
 
   const deps = { host, grid };
@@ -86,7 +104,9 @@ export function SubagentViewPreview({ moment = "following" }: { moment?: WatchMo
   };
   const chunk = defineChunk(`preview-watch-sheet-${moment}`, () => Promise.resolve(module));
   void chunk.load();
-  const kinds: Record<CanvasKind, CanvasKindDef> = { ...CANVAS, sheet: { ...CANVAS.sheet, chunk: chunk as never } };
+  const docChunk = defineChunk(`preview-watch-doc-${moment}`, () => Promise.resolve({ Body: NotesBody }));
+  void docChunk.load();
+  const kinds: Record<CanvasKind, CanvasKindDef> = { ...CANVAS, sheet: { ...CANVAS.sheet, chunk: chunk as never }, document: { ...CANVAS.document, history: false, chunk: docChunk as never } };
   applyCanvasPush({ sessionId: pane, items, opened: sheet });
 
   const shown = moment !== "thread" && moment !== "two";
@@ -105,6 +125,33 @@ export function SubagentViewPreview({ moment = "following" }: { moment?: WatchMo
           <ChatFooter slots={{ transcript: <Transcript lines={THREAD_LINES} />, strip: null, composer }} />
         </div>
       </CanvasSeat>
+    </div>
+  );
+}
+
+/** A stand-in document whose blocks lie where the static page draws them, so the real tint layer measures them. */
+const NOTES = ["Travel notes", "Flights: 14 seats until Friday.", "Hotel: 7 rooms for 3 nights.", "Meals: $55 a day each."];
+const BLOCK_TOP = [0, 40, 72, 104];
+function NotesBody({ item, env }: CanvasBodyProps) {
+  const editor = {
+    document: NOTES.map((_, i) => ({ id: `b${i}` })),
+    domElement: {
+      querySelector: (sel: string) => {
+        const i = Number(/b(\d+)/.exec(sel)?.[1]);
+        return { getBoundingClientRect: () => ({ top: BLOCK_TOP[i] - 2, bottom: BLOCK_TOP[i] + 26, left: -4, right: 236, width: 240, height: 28 }), closest: () => null };
+      },
+    },
+  };
+  return (
+    <div className="px-6 pt-8">
+      <div className="relative mx-auto max-w-[724px] pl-[52px] max-[640px]:pl-0">
+        <WrittenTintsAt env={env} item={item} editor={editor as never} />
+        {NOTES.map((text, i) => (
+          <div key={text} className={i === 0 ? "h-10 truncate text-lg leading-[26px] font-semibold" : "h-8 truncate text-[15px] leading-6"}>
+            {text}
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

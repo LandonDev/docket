@@ -144,6 +144,23 @@ docs/LAYOUT.md "A subagent in the chat's place".
   following view of that subagent, `handle.reveal` of each write and of the last on a rejoin. Only books whose
   `work.sheets.since` answers ops (LifeOS sheets, `.tcsheet` and package books) can mark cells; an Excel or Google
   snapshot only reloads.
+- **Other kinds.** A kind's body hears its own item's touches (`onItemTouch`; `useItemTouches` and `useFollowedPlace` in
+  `work/watch/live.ts`): a document tints the top-level block a write landed in (`where.block`) with `WRITTEN`'s hold and
+  fade, a layer anchored at the text's top so the editor's DOM is never touched (`work/docs/writtenTint.tsx`), and a
+  following view brings the block into view; a deck picks the touch's slide in its strip (`slideKeyOf`); a PDF goes to
+  the touch's page. A touch that names no place leaves the body as it is. A rejoin is read from the store
+  (`watchOf`), since it is told before the view renders again. A mail draft shows in its tab as its own kind draws it.
+  No agent caret in a document: the editor's presence is what its collaboration socket hears, and an agent's caret
+  would need its writer on the host to publish one.
+- **A tab from the record.** A thing with no item shows as a tab; shown, the seat asks `work.watch.seat` under the
+  subagent's id and shows the item it answers before the record says so, with the pane's 36px "Opening <name>" row over
+  the kind's bones meanwhile and the kind's failed `Empty` with Retry for a refusal (the tab cap's sentence among them).
+- **Every way in.** App's open path asks `openWorkChild` (`src/renderer/src/lib/openWorkChild.ts`) after its focus of a
+  thread already in a pane: a Work child the rule places (`workChildRoot`) opens its root's pane, then shows there. An
+  approval toast, an Outbox item's thread, the Computer section's title, a Work Chats child row and search take it; a
+  child already in a pane of its own (an older split) is focused as before, and search's split beside opens a Work
+  child in place. The Agents row of the shown subagent is selected, and a Work subagent's row has no Open. The
+  focus-composer key reaches the shown subagent's composer (`composerOnScreen`).
 
 ## What it cannot see
 

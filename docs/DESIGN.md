@@ -434,8 +434,9 @@ sit too near failed's red and needs-you's amber. What an agent just wrote
 is tinted `add-bg-soft` under every review mark: it appears at once, holds
 `--dur-written-hold` (1.6s) and fades over `--dur-written-fade` (0.6s),
 `WRITTEN` in lib/ease.ts. A sheet's grid draws on a canvas that takes no
-fade, so there the tint goes when the fade would end. An outline moves at
-once and never travels.
+fade, so there the tint goes when the fade would end. In a document the
+tint lies over the top-level block a write landed in; there is no agent
+caret in a document. An outline moves at once and never travels.
 
 A sector's mark is LifeOS's: one 8px dot in a 16px slot, drawn only where
 sectors mix (the rail's Work rows, the Outbox's groups, a grant list, the
@@ -3420,8 +3421,14 @@ place, in the same split, with the thread's one pane narrowed to its files
   showing and the conversation folded; the conversation toggle lays the
   transcript over it. While the conversation is folded or lies over the
   file, Back leads the tab row at 24px, and is drawn only there.
+- **A thing with no tab yet** (a sheet written by path, a document the
+  LifeOS add-on made) is a tab under its name; shown, the pane's 36px
+  "Opening <name>" row stands over the kind's bones while its tab is made,
+  with no Cancel, and a refusal (the tab cap's sentence among them) is the
+  kind's own failed `Empty` with Retry.
 - **The right panel stays the thread's**; the subagent's view never takes
-  it. The thread's tab and fold are as he left them on Back: nothing in
+  it. The shown subagent's Agents row is selected (`muted` fill), and a Work
+  subagent's row has no Open: its press opens it here. The thread's tab and fold are as he left them on Back: nothing in
   the subagent's view writes them, and an item another subagent opens
   meanwhile takes neither view.
 - **Asks**: the subagent's view is the thread on screen, so the thread's
