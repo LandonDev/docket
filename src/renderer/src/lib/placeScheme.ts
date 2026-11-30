@@ -113,11 +113,16 @@ function flipTo(root: HTMLElement, settle = true): void {
   settleColours();
 }
 
-/** Each frame of a dissolve settles what an effect moved late, for the dissolve's length (a cap, should `finished` never come). */
+/** How many frames after a flip its late colour transitions are settled. */
+export const SETTLE_FRAMES = 3;
+
+/** The first `SETTLE_FRAMES` frames of a dissolve settle what an effect moved late. */
 export function settleWhile(transition: object): void {
   let frames = 0;
   const tick = (): void => {
-    if (placeState.dissolve !== transition || ++frames > 90) return;
+    // The first frames only: an effect's late colour comes within a frame or two of the flip, and each scan of the
+    // document's animations forces a style pass, which on a heavy place slowed every frame of the dissolve.
+    if (placeState.dissolve !== transition || ++frames > SETTLE_FRAMES) return;
     settleColours();
     requestAnimationFrame(tick);
   };

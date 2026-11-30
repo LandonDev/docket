@@ -8,7 +8,7 @@ vi.mock("./placeSwitchStamp", () => ({ stampPlaceSwitch: (from: string, to: stri
 import { initialProjectState, project, projectStore } from "../stores/project";
 import { shell } from "../stores/shell";
 import { saveThemePreference, SCHEME_CHANGE_EVENT } from "./appearance";
-import { applyPlaceScheme, changePlace, changeScheme, currentPlaceKind, initPlaceScheme, placeChangeReady, placeKind, QUICK_MS, settleColours } from "./placeScheme";
+import { applyPlaceScheme, changePlace, changeScheme, currentPlaceKind, initPlaceScheme, placeChangeReady, placeKind, QUICK_MS, SETTLE_FRAMES, settleColours } from "./placeScheme";
 import type { WorkspaceCatalog, WorkspaceMeta } from "./tcserver/types";
 import { WORK_CHATS, workspaceStore } from "./tcserver/workspaces";
 
@@ -429,6 +429,19 @@ describe("settleColours", () => {
     made[0].finish();
     await Promise.resolve();
     await Promise.resolve();
+  });
+
+  it("scans for late colours on the first frames of a dissolve only: each scan forces a style pass", () => {
+    const { made } = stubTransitions();
+    const frames: FrameRequestCallback[] = [];
+    vi.mocked(window.requestAnimationFrame).mockImplementation((cb) => (frames.push(cb), frames.length));
+    let scans = 0;
+    Object.defineProperty(document, "getAnimations", { value: () => (scans++, []), configurable: true });
+    changeScheme("light");
+    made[0].run();
+    const before = scans;
+    for (let i = 0; i < 20 && frames.length; i++) frames.shift()!(0);
+    expect(scans - before).toBe(SETTLE_FRAMES);
   });
 
   it("settles a plain flip too", () => {
