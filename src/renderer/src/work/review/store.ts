@@ -187,7 +187,14 @@ function put(from: number, environmentId: string, host: HostWeek): void {
  * One host's sums of money for the week, from Money's own wire: Money owns every sum of money, and the review
  * only shows them. A host with no Money, or one that does not answer, simply has none to show.
  */
+/** The newest money read a host and week: an older one that answers late lands nothing. */
+const moneyReads = new Map<string, number>();
+
 function loadHostMoney(environmentId: string, week: ReviewWeek, after = false): void {
+  const key = `${environmentId}\n${week.from}`;
+  const read = (moneyReads.get(key) ?? 0) + 1;
+  moneyReads.set(key, read);
+  const newest = (): boolean => moneyReads.get(key) === read;
   const tz = reviewZone();
   const range = { from: localDay(week.from, tz), to: localDay(week.to, tz) };
   // The warm on the row's intent and the page's own read ask at once: one ask a host and range (`joinAsk`), sent anew
@@ -195,6 +202,7 @@ function loadHostMoney(environmentId: string, week: ReviewWeek, after = false): 
   void joinAsk(environmentId, "work.money.sums", range, () => registry.linkOf(environmentId).request<MoneySums>("work.money.sums", range), after)
     .then(
       (got) => {
+        if (!newest()) return;
         let hosts = money.get(week.from);
         if (!hosts) money.set(week.from, (hosts = new Map()));
         hosts.set(environmentId, got?.rows ?? []);
@@ -205,6 +213,7 @@ function loadHostMoney(environmentId: string, week: ReviewWeek, after = false): 
       // A read that failed says nothing of now: the sums it answered before are dropped, never shown as current, and
       // the host's jobs show none until it answers.
       (err: unknown) => {
+        if (!newest()) return;
         money.get(week.from)?.delete(environmentId);
         if (err instanceof TimeoutError || moneyAnswered.has(environmentId)) {
           let failed = moneyFailed.get(week.from);
@@ -431,6 +440,7 @@ export function resetReviewStore(opts: { now?: () => number; zone?: string | nul
   money.clear();
   moneyFailed.clear();
   moneyAnswered.clear();
+  moneyReads.clear();
   making.clear();
   loading.clear();
   forgetAsks();

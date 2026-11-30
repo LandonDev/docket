@@ -475,6 +475,27 @@ describe("money", () => {
     expect(sums()).toBe(4);
   });
 
+  it("lands only the newest sums read of a host and week: an older read that answers late changes nothing", async () => {
+    const row = (inCents: number) => ({ rows: [{ workspaceId: "w-cosmic", sector: "cosmic", in: inCents, out: 0, owedToHim: 0, heOwes: 0, miles: 0, currency: "USD" }] });
+    const answer = links["env-box"]!.answer;
+    const mac = links["env-mac"]!.answer;
+    links["env-mac"]!.answer = (method, params) => (method === "work.money.sums" ? { rows: [] } : mac(method, params));
+    let release!: (value: unknown) => void;
+    const late = new Promise((resolve) => (release = resolve));
+    let asked = 0;
+    links["env-box"]!.answer = (method, params) => (method === "work.money.sums" ? (++asked === 1 ? late : row(2_00)) : answer(method, params));
+    await loadZone();
+    const first = loadWeek(WEEK);
+    // His Retry asks anew and answers first.
+    await loadWeek(WEEK, true);
+    await new Promise((r) => setTimeout(r, 0));
+    expect([...reviewNow(WEEK).money]).toEqual([["cosmic", { in: 2_00, out: 0 }]]);
+    release(row(9_00));
+    await first;
+    await new Promise((r) => setTimeout(r, 0));
+    expect([...reviewNow(WEEK).money]).toEqual([["cosmic", { in: 2_00, out: 0 }]]);
+  });
+
   it("shows Money's own sums by job, the two ledgers of one job added, and nothing where Money does not answer", async () => {
     const answer = links["env-box"]!.answer;
     links["env-box"]!.answer = (method, params) =>

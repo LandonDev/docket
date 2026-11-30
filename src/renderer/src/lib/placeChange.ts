@@ -53,11 +53,13 @@ export function changePlace(target: PlaceKind | null, run: () => void): void {
     } finally {
       if (placeState.carrying === token) placeState.carrying = null;
     }
-    // One style read, and the colour transitions the flip started are finished.
-    if (differs) {
-      void getComputedStyle(document.documentElement).opacity;
-      settleColours();
-    }
+    // One style read once React has committed the place (a click's updates flush before its microtasks), and the
+    // colour transitions the flip started are finished.
+    if (differs)
+      queueMicrotask(() => {
+        void getComputedStyle(document.documentElement).opacity;
+        settleColours();
+      });
     return;
   }
   const root = document.documentElement;
