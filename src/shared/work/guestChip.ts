@@ -23,15 +23,31 @@ export function chipIds(text: string | null | undefined): string[] {
 export const looseChip = (text: string | null | undefined): boolean => !!text && text.replace(GUEST_CHIP_RE, '').includes('[[guest:')
 
 /**
- * A guest address with its secret, on any origin (`…/g/<id>#k=<secret>`), plain, URL-encoded or HTML-escaped. What
- * a thread reads never holds one: every read a thread makes passes `maskGuestAddresses`.
+ * A guest address's core with its secret (`/g/<id>#k=<secret>`), plain, URL-encoded or HTML-escaped, on any origin.
+ * What a thread reads never holds one: every read a thread makes passes `maskGuestAddresses`. The core alone is
+ * matched, so a long text costs one pass; the scheme and host before it are taken back by hand.
  */
+const SLASH = '(?:/|%2F|&#0*47;|&#x0*2f;|&sol;)'
 const HASH = '(?:#|%23|&#0*35;|&#x0*23;|&num;)'
 const EQ = '(?:=|%3D|&#0*61;|&#x0*3d;|&equals;)'
-export const GUEST_ADDRESS_RE = new RegExp(`(?:https?(?::|%3A)(?://|%2F%2F))?[^\\s"'<>()]*?(?:/|%2F|&#0*47;|&#x0*2f;|&sol;)g(?:/|%2F|&#0*47;|&#x0*2f;|&sol;)(${ID})${HASH}k${EQ}[A-Za-z0-9_-]+`, 'gi')
+export const GUEST_ADDRESS_RE = new RegExp(`${SLASH}g${SLASH}(${ID})${HASH}k${EQ}[A-Za-z0-9_-]+`, 'gi')
 
-/** Every guest address in a text put back to its chip. */
-export const maskGuestAddresses = (text: string): string => text.replace(GUEST_ADDRESS_RE, (_m, id: string) => chipOf(id))
+/** How far back an address's scheme and host may reach before its `/g/`, and what ends them. */
+const HOST_MAX = 300
+const ENDS = new Set([' ', '\t', '\n', '\r', '"', "'", '<', '>', '(', ')', '[', ']', '`'])
+
+/** Every guest address in a text put back to its chip, the scheme and host before it with it. */
+export function maskGuestAddresses(text: string): string {
+  let out = ''
+  let last = 0
+  for (const m of text.matchAll(GUEST_ADDRESS_RE)) {
+    let from = m.index
+    while (from > last && m.index - from < HOST_MAX && !ENDS.has(text[from - 1]!)) from--
+    out += text.slice(last, from) + chipOf(m[1]!)
+    last = m.index + m[0].length
+  }
+  return last ? out + text.slice(last) : text
+}
 
 /** `maskGuestAddresses` through a JSON-like value: every string in it, keys left as they are. */
 export function maskDeep<T>(value: T): T {

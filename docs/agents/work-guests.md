@@ -248,12 +248,22 @@ Now:
 - **From before.** A `share.guestLink` still waiting (made by the old tool)
   is made by his Create as before; the thread is then told its chip, and the
   item's Copy address asks for the address every time.
-- **Not closed.** A Work thread's shell on the box can read the host's
-  database and, as the same user, the vault's files: the same gap every Work
-  thread has for every secret this host keeps (work-scope.md). A thread with
-  computer use could read an address he has open on screen. A link a Mac
-  thread makes is made on the host that serves LifeOS's documents; the chip's
-  send there resolves on that host.
+- **What else holds an address back.** A mail or Outlook mail that names a
+  guest link anywhere (its words, the quote LifeOS puts under a reply), an
+  Outlook forward (Outlook builds its original, unseen here) and a calendar
+  invite naming one fit no grant; a read key's Outbox reads get chips; reports
+  to a parent, thread references and digest files are masked. The mask matches
+  the `/g/<id>#k=` core and walks back over the scheme and host by hand, so a
+  12 MB answer costs one pass.
+- **Not closed** (GPT-6.2 Sol's review, `.temp-code/plans/landed/F-guest-links-threads/sol-review.md`).
+  A Work thread's shell on the box runs as the host's user: it can read the
+  database, the vault's key file and reach the loopback socket as the owner,
+  the same gap every Work thread has for every secret this host keeps
+  (work-scope.md). A thread with computer use could read an address on screen;
+  an address he pastes into a thread reaches its model. An approve key may read
+  addresses, as it may make links. A mail taken back from Send later is a draft
+  with its addresses in it (every read a thread makes is masked). Retry of a
+  mail whose first send carried an address sends that address again.
 
 ## A project's link
 

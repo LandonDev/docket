@@ -43,3 +43,13 @@ describe('the mask', () => {
     expect(maskDeep({ content: [{ type: 'text', text: URL }], structuredContent: { body: [URL], [URL]: 1 }, n: 3 })).toEqual({ content: [{ type: 'text', text: `[[guest:${ID}]]` }], structuredContent: { body: [`[[guest:${ID}]]`], [`[[guest:${ID}]]`]: 1 }, n: 3 })
   })
 })
+
+describe('the mask on a long answer', () => {
+  it('takes one pass over 12 MB with no address, and finds one at its end', () => {
+    const long = 'x'.repeat(12 * 1024 * 1024)
+    const at = performance.now()
+    expect(maskGuestAddresses(long)).toBe(long)
+    expect(maskGuestAddresses(`${long} ${URL}`).endsWith(` [[guest:${ID}]]`)).toBe(true)
+    expect(performance.now() - at).toBeLessThan(5_000)
+  })
+})
