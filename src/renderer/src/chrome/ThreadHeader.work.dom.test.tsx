@@ -2,9 +2,10 @@
 /**
  * The title bar with a Work thread in front: its ⋯ menu has no terminal row
  * and no project plan chip shows, and it is the thread's crumb with no strip
- * of chips. A code thread in front keeps all three.
+ * of chips. A code thread in front keeps all three. A Work thread in its own seat has
+ * Open a file beside this chat, left of ⋯.
  */
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -44,6 +45,8 @@ import { ThreadHeader } from "./ThreadHeader";
 import { sessionStore } from "../lib/tcserver/store";
 import { openWorkView } from "../lib/workSwitch";
 import { shell } from "../stores/shell";
+import { onBesidePicker, type BesideAsk } from "../lib/besidePort";
+import { rightPanel } from "../lib/rightPanel";
 
 afterEach(cleanup);
 
@@ -114,6 +117,41 @@ describe("ThreadHeader", () => {
       expect(screen.getByTestId("crumb").dataset.type).toBe("chat");
       unmount();
     }
+    scope.work = false;
+  });
+
+  it("a Work thread in front has Open a file beside this chat, left of ⋯, which opens the picker for that thread", () => {
+    scope.work = true;
+    const asks: BesideAsk[] = [];
+    const off = onBesidePicker((ask) => void asks.push(ask));
+    mount();
+    const button = screen.getByRole("button", { name: "Open a file beside this chat" });
+    expect(button.compareDocumentPosition(screen.getByTestId("thread-menu")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(button);
+    expect(asks).toEqual([{ sessionId: "t1" }]);
+    off();
+    scope.work = false;
+  });
+
+  it("no Open a file beside this chat for a code thread, a Work draft, a view over the thread (Mail's chat) or a subagent's view", () => {
+    const none = () => expect(screen.queryByRole("button", { name: "Open a file beside this chat" })).toBeNull();
+    mount();
+    none();
+    cleanup();
+    scope.work = true;
+    sessionStore.mutate((prev) => [...prev, { id: "d3", environmentId: "local", workspaceId: "w1", projectId: null, blocks: [] } as never]);
+    mount({ activeId: null, onScreenId: "d3" });
+    none();
+    cleanup();
+    act(() => openWorkView({ workspaceId: "w1", view: "mail" }));
+    mount();
+    none();
+    act(() => openWorkView(null));
+    screen.getByRole("button", { name: "Open a file beside this chat" });
+    act(() => rightPanel.showThread("t1", { id: "sub1", environmentId: "local" }));
+    none();
+    act(() => rightPanel.showThread("t1", null));
+    screen.getByRole("button", { name: "Open a file beside this chat" });
     scope.work = false;
   });
 

@@ -4,7 +4,10 @@
 import { workspaceStore } from "../lib/tcserver/workspaces";
 import type { ProjectMeta, ThreadType, WorkspaceMeta } from "../lib/tcserver/types";
 import { answerAs, JOB, Unsettled } from "../work/kit.preview";
+import { TooltipProvider } from "../components/ui/tooltip";
 import { ThreadHeaderStrip, type StripChip } from "./ThreadHeaderStrip";
+import { OpenBesideButton } from "./OpenBesideButton";
+import { ThreadMenu } from "./ThreadMenu";
 import { WorkCrumb } from "./WorkCrumb";
 
 const MIRROR = { id: "m-lan", workspaceId: JOB.id, name: "Spring LAN", mode: "local", branch: null, cwd: JOB.path, archived: false, createdAt: 2, lifeosProjectId: "lan", environmentId: "local" } as ProjectMeta;
@@ -36,6 +39,15 @@ function Bar({ heading, thread }: { heading: StripChip; thread: { projectId?: st
         renamingId={null}
         onStartRename={fn}
         onRename={fn}
+        end={
+          // The title bar's end group as ThreadHeader draws it, 12px from the window's edge (TitleBar's pe-3).
+          <TooltipProvider>
+            <div className="flex shrink-0 items-center gap-0.5 pe-3">
+              <OpenBesideButton threadId={heading.id} />
+              <ThreadMenu host={null} cost={null} rows={[]} onPick={fn} running={0} onPauseAll={() => Promise.resolve()} terminal={{ active: false }} recent={[]} onOpenRecent={fn} archived={[]} onRestore={fn} panel={{ open: false, onToggle: fn }} />
+            </div>
+          </TooltipProvider>
+        }
       />
     </div>
   );

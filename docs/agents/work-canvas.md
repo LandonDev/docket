@@ -580,7 +580,12 @@ was), Open beside chat… first in the composer's + (chrome/ComposerBar.tsx
 CanvasSeat marks `data-beside-seat`: a chat docked beside a file or a mail
 has none), and File → Open Beside Chat… with ⌥⌘O (menu-bar.md; greyed with
 no Work thread in front, gone with Work off). With no item open there is no
-pane; the composer's + and the key reach it.
+pane; the composer's +, the key and the title bar's button reach it: Open a
+file beside this chat (chrome/OpenBesideButton.tsx, `FilePlus`, left of ⋯ at
+its size), drawn for a sent Work thread in front and in its own seat, never
+under a Work view or place, on a subagent's view or a draft. A docked chat's
+head has none, as its composer's + has none: the dock draws no pane, so the
+file would open out of sight.
 
 **The picker** (work/beside/Picker.tsx `BesidePicker`, rules in
 work/beside/model.ts) is Work search's own shell and rows (`PickerDialog`,

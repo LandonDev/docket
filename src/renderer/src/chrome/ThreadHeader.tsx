@@ -7,6 +7,7 @@ import { TooltipProvider } from "../components/ui/tooltip";
 import { AgentsCue } from "./AgentsCue";
 import { ComputerCue } from "./ComputerCue";
 import { NewThreadChooser } from "./NewThreadChooser";
+import { OpenBesideButton } from "./OpenBesideButton";
 import { ProjectPlanChip } from "./ProjectPlanChip";
 import {
   ThreadHeaderStrip,
@@ -180,6 +181,8 @@ export function ThreadHeader({
               {work ? null : <ProjectPlanChip />}
               <AgentsCue threadId={model.activeId} room={panelRoom} />
               <ComputerCue threadId={model.activeId} room={panelRoom} />
+              {/* A Work thread on screen in its own seat: a view or place over it, or a draft, has nothing to open beside. */}
+              {workHeading && !covered ? <OpenBesideButton threadId={activeChip.id} /> : null}
               <ThreadMenu
                 host={activeChip ? host.host : null}
                 cost={cost}

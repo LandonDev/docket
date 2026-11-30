@@ -130,7 +130,8 @@ chrome/ThreadHeaderStrip.tsx).
 The live row's right end is the end group: the project plan's chip when
 the project has one, the agents cue while a subagent of the thread on
 screen is live (the two are one control size: the quiet 24px
-`ROW_CONTROL`, 12px words, the glyph 8px from them), then two ghost icon buttons, each with a `Tooltip`: the ⋯
+`ROW_CONTROL`, 12px words, the glyph 8px from them), then the ghost icon buttons, each with a `Tooltip`: for a Work thread in its own seat
+Open a file beside this chat (chrome/OpenBesideButton.tsx; work-canvas.md "Open beside chat"), the ⋯
 thread menu, then the panel toggle (`aria-pressed` while the right panel
 is open, "Panel ⌘⇧R"; disabled with "No room: hide the sidebar ⌘B" (the key through
 `keyHint`, `NO_ROOM_LABEL` and `NO_ROOM_KEY`) while the thread's row is too narrow for it), last because it is nearest the panel

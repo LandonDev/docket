@@ -4710,7 +4710,10 @@ Work search's shell and rows, held to one Work thread's job, for what its
 pane can show (`work/beside/Picker.tsx`; docs/agents/work-canvas.md "Open
 beside chat"). No scope button: the thread is of one job. Opened by Open…
 in the pane's ⋯, "Open beside chat…" first in the composer's + (with ⌥⌘O,
-only in a thread's own seat) and File → Open Beside Chat…; nothing animates.
+only in a thread's own seat), the title bar's Open a file beside this chat
+(a 28px ghost icon button, `FilePlus`, left of ⋯ and Panel in the end group, its
+tip with ⌥⌘O; a sent Work thread in its own seat alone) and File → Open Beside
+Chat…; nothing animates.
 
 - **Nothing typed**: "This chat", the thread's closed items under the
   group label (a tab already shows the open ones), then Recent held to
