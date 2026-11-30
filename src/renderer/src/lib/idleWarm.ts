@@ -5,7 +5,9 @@
  * thread's rows, lib/placeIntent.ts), so a first visit after a launch reads as
  * a seen one. The chunks wait their turn in the one preload queue; the LifeOS
  * session is the one a visit would open, inside its 8-session cap, closed by its
- * own 15-minute idle rule.
+ * own 15-minute idle rule. One import is the exception, made at once with the
+ * module: the press through a dissolve (lib/pressThrough.ts), so a dissolve in
+ * the launch's first seconds hears its presses.
  */
 import { projectStore } from "../stores/project";
 import { settingsChunk } from "../surfaces/chunks";
