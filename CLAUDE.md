@@ -134,10 +134,9 @@ Read the file a task touches before changing that subject.
   src/renderer/src/components/ui, mapped in components/README.md; guards in
   src/renderer/src/lib. Typecheck, run touched tests; `ui:preview` for parts (sweep:
   `script:preview-smoke`), `script:docket-walk` for windows. No prettier on the renderer. [docs/agents/ui-standard.md](docs/agents/ui-standard.md)
-- **Appearance** — two themes: Settings holds one for Code and one for Work
-  (lib/appearance.ts), a window wears its place's (`placeKind`,
-  `changeScheme` in lib/placeScheme.ts), the next launch opens in it
-  (`appearance:scheme`, windowFrame.ts, boot.js).
+- **Appearance** — a theme for Code, one for Work (lib/appearance.ts); a
+  window wears its place's (`placeKind`, `changeScheme`, lib/placeScheme.ts)
+  and opens in it (`appearance:scheme`, windowFrame.ts, boot.js).
   `lib/tokenContrast.test.ts` holds token pairs to the contrast contract;
   `lib/colourGuard.test.ts` refuses `dark:`, `.theme-light`, black or white
   by name, text as an opacity. **Dark is held** (`lib/darkHeld.test.ts`,
@@ -315,9 +314,9 @@ Read the file a task touches before changing that subject.
   browser's carrier drives Forms (`CARRIER_ONLY_HOSTS`),
   `msform.make` and `msform.publish` are held, answers live in memory alone, Purdue's withhold.
   [docs/agents/work-msforms.md](docs/agents/work-msforms.md)
-- **Speed** — the budgets (D, H, G, L, P and Work's B), `bun run perf` (scripts/perf),
-  the soak's scenes, the stamps, a cache's rules. [docs/agents/docket-perf.md](docs/agents/docket-perf.md),
-  [work-perf.md](docs/agents/work-perf.md)
+- **Speed** — the budgets (D, H, G, L, P, Work's B), `bun run perf` (scripts/perf),
+  the soak's scenes, stamps, a cache's rules. [docs/agents/docket-perf.md](docs/agents/docket-perf.md),
+  [work-perf.md](docs/agents/work-perf.md); navigation, [navigation.md](docs/agents/navigation.md)
 - **work-kit** — the private package shared with LifeOS, pinned as a devDependency at
   `git+https://www.github.com/LandonDev/work-kit.git#<sha>` (bun cannot fetch a private
   `github:` spec), kept out of the app by electron-builder; scripts/workKitPin.test.ts.
