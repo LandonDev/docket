@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { SessionMeta } from '@shared/events'
 import type { CanvasItem, CanvasSource } from '@shared/work/canvas'
 import { landedWorking } from '../historyImport'
-import { WorkingKeeper, parseWorking, refOf, type WorkingDeps, type WorkingTouch } from './working'
+import { WorkingKeeper, addonTouch, parseWorking, refOf, type WorkingDeps, type WorkingTouch } from './working'
 
 const row = (id: string, parentId: string | null, scope: 'work' | 'code' = 'work'): SessionMeta => ({ id, parentId, scope }) as SessionMeta
 const sheet: CanvasSource = { at: 'lifeos', table: 'sheets', id: 'S1' }
@@ -190,5 +190,53 @@ describe('a record landing on another host', () => {
     expect(landedWorking(JSON.stringify([kept(doc)]))).toBeNull()
     expect(landedWorking(null)).toBeNull()
     expect(landedWorking('{')).toBeNull()
+  })
+})
+
+describe("a LifeOS add-on call's answer (addonTouch)", () => {
+  const answer = (body: unknown, isError = false) => ({ content: [{ type: 'text', text: typeof body === 'string' ? body : JSON.stringify(body) }], ...(isError ? { isError } : {}) })
+  const outbox = (id: string): CanvasSource => ({ at: 'lifeos', table: 'outbox', id })
+
+  it('reads a new draft, a rewrite and an update as a draft written, with its subject', () => {
+    expect(addonTouch('draft_mail', answer({ id: 'o1', subject: 'Pay sheet', body: '…' }))).toEqual({ kind: 'mail', source: outbox('o1'), effect: 'write', title: 'Pay sheet' })
+    expect(addonTouch('draft_mail', answer({ id: 'o2' }))).toEqual({ kind: 'mail', source: outbox('o2'), effect: 'write' })
+    expect(addonTouch('update_mail_draft', answer({ id: 'o1', applied: true, round: 3, overruled: ['his words stand'] }))).toMatchObject({ source: outbox('o1'), effect: 'write' })
+  })
+
+  it('reads documents and sheets, a suggestion as one', () => {
+    expect(addonTouch('add_doc', answer({ id: 'kd1' }))).toEqual({ kind: 'document', source: { at: 'lifeos', table: 'docs', id: 'kd1' }, effect: 'write' })
+    expect(addonTouch('update_project_doc', answer({ updated: 'pd1', mode: 'branch' }))?.effect).toBe('suggest')
+    expect(addonTouch('update_project_doc', answer({ updated: 'pd1', mode: 'direct' }))).toEqual({ kind: 'document', source: { at: 'lifeos', table: 'projectDocs', id: 'pd1' }, effect: 'write' })
+    expect(addonTouch('write_sheet_range', answer({ id: 'S1', mode: 'suggest' }))?.effect).toBe('suggest')
+    expect(addonTouch('write_sheet_range', answer({ id: 'S1', mode: 'direct' }))?.effect).toBe('write')
+    expect(addonTouch('suggest_sheet_cells', answer({ id: 'S1' }))?.effect).toBe('suggest')
+  })
+
+  it('records nothing for an error, an answer with no id, one it cannot read, or another tool', () => {
+    expect(addonTouch('draft_mail', answer('A second reply in this thread is refused', true))).toBeNull()
+    expect(addonTouch('draft_mail', answer({ subject: 'no id' }))).toBeNull()
+    expect(addonTouch('draft_mail', answer('not json'))).toBeNull()
+    expect(addonTouch('draft_mail', answer([1, 2]))).toBeNull()
+    expect(addonTouch('draft_mail', { content: [] })).toBeNull()
+    expect(addonTouch('send_mail', answer({ id: 'o1' }))).toBeNull()
+  })
+
+  it("is the subagent's draft, found in the pane whether the mail watcher seats it before or after, and not once he closed it", () => {
+    const after = host()
+    const k = after.keeper()
+    k.touch('kid', addonTouch('draft_mail', answer({ id: 'o1', subject: 'Pay sheet' }))!)
+    expect(k.working('kid')!.things[0]).toMatchObject({ kind: 'mail', effect: 'write' })
+    expect(k.working('kid')!.things[0].item).toBeUndefined()
+    after.pane.push(item('i-draft', 'mail', outbox('o1')))
+    k.paneChanged('root')
+    expect(k.working('kid')!.things[0].item).toBe('i-draft')
+    after.pane.length = 0
+    k.paneChanged('root')
+    expect(k.working('kid')!.things[0].item).toBeUndefined()
+    const before = host()
+    before.pane.push(item('i-draft', 'mail', outbox('o1')))
+    const k2 = before.keeper()
+    k2.touch('kid', addonTouch('update_mail_draft', answer({ id: 'o1', applied: true }))!)
+    expect(k2.working('kid')!.things[0].item).toBe('i-draft')
   })
 })

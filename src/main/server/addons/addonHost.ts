@@ -155,6 +155,16 @@ export class AddonHost {
     return { ungated: (addonId, tool, args, opts = {}) => this.send(addonId, tool, args, opts) }
   }
 
+  private observer: ((call: GatedCall, result: AddonCallResult) => void) | null = null
+
+  /**
+   * Hears each call the gate let run, with its answer, once that answer is back (work/outbox/ctx.ts installs it: a
+   * Work subagent's LifeOS writes say what they made, docs/agents/work-subagent-file.md). Its fault never reaches the call.
+   */
+  observe(observer: ((call: GatedCall, result: AddonCallResult) => void) | null): void {
+    this.observer = observer
+  }
+
   /** What the gate would do with a call, changing nothing: `run` for a code thread and on a host with no gate and no Work caller. */
   verdict(addonId: string, tool: string, by: { sessionId?: string | null; work?: boolean } = {}): 'run' | 'hold' | 'refuse' {
     const row = this.options.store.get(addonId)
@@ -180,7 +190,14 @@ export class AddonHost {
     }
     const answer = await this.gate.decide({ row, tool, args, sessionId: opts.sessionId ?? null, work })
     if (!answer.run) return answer.result
-    return this.send(addonId, tool, answer.args ?? args, opts)
+    const ran = answer.args ?? args
+    const result = await this.send(addonId, tool, ran, opts)
+    try {
+      this.observer?.({ row, tool, args: ran, sessionId: opts.sessionId ?? null, work }, result)
+    } catch (err) {
+      console.error(`[addons] a call's observer failed for ${row.name}: ${(err as Error).message}`)
+    }
+    return result
   }
 
   /** The call itself, past the gate: `call` for one it let run, the installer's door for one the owner pressed. */

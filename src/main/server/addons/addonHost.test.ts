@@ -110,6 +110,29 @@ describe('AddonHost', () => {
     expect(host.status().pid).toBe(process.pid)
   })
 
+  it("tells the observer each call the gate let run, with its answer, and never one it held; the observer's fault stays its own", async () => {
+    const spawnChild = (): AddonHostLink => {
+      const [main, other] = wirePair<AddonWireMessage>()
+      childs.push(runAddonChild(other, { watchMainMs: 0, exit: () => {} }))
+      return { wire: main, kill: () => {}, onExit: () => {} }
+    }
+    const { store, host } = setup({ spawnChild })
+    const row = store.set({ name: 'fake', workspaceId: null, spec: stdio }, person)
+    await host.start()
+    await until(() => store.status()[row.id]?.state === 'ready')
+    host.setGate({ decide: (c) => (c.args.text === 'hold' ? { run: false, result: { content: [{ type: 'text', text: 'held' }] } } : { run: true }), peek: () => 'run' })
+    const heard: { tool: string; sessionId: string | null; text: unknown }[] = []
+    host.observe((call, result) => void heard.push({ tool: call.tool, sessionId: call.sessionId, text: (result.content[0] as { text?: unknown }).text }))
+    await host.call(row.id, 'echo', { text: 'through' }, { sessionId: 'kid', work: true })
+    await host.call(row.id, 'echo', { text: 'hold' }, { sessionId: 'kid', work: true })
+    expect(heard).toEqual([{ tool: 'echo', sessionId: 'kid', text: 'through' }])
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    host.observe(() => {
+      throw new Error('observer broke')
+    })
+    expect((await host.call(row.id, 'echo', { text: 'still' }, { sessionId: 'kid', work: true })).content).toEqual([{ type: 'text', text: 'still' }])
+  })
+
   it('drops a tools list under a stale digest and follows the launches when a row changes', async () => {
     const m = manualSpawner()
     const { store, host } = setup({ spawnChild: m.spawn })

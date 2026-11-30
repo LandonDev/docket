@@ -15,7 +15,8 @@ import { ActKinds, ActStale } from './kinds'
 import { calendarOpKind, LifeosHeldItems, mailSendKind } from './lifeosHeld'
 import { EarnedStore } from './earned'
 import { Outbox } from './outbox'
-import { isLifeosSpec, type RuleAddons } from './rules'
+import { isLifeosRow, isLifeosSpec, type RuleAddons } from './rules'
+import { addonTouch } from '../working'
 import { HeldStore, HELD_TABLE, LIVE_LOST } from './store'
 import { heldKey, syncTells, tellHeld, type TellsDeps } from './tells'
 import { heldLine } from './words'
@@ -179,6 +180,12 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
     }
     const gate = makeAddonGate({ outbox, store, addons, sessions: deps.registry, mcpUrl, isWorkScope, originOf: origin, modules: () => WORK_MODULES, ctx, log: ctx.log })
     const door = deps.addonHost.setGate(gate)
+    // What a Work subagent's LifeOS write made, read from LifeOS's own answer, kept by the subagent (work/working.ts).
+    deps.addonHost.observe((call, result) => {
+      if (!call.work || !call.sessionId || !isLifeosRow(addons, call.row, mcpUrl())) return
+      const report = addonTouch(call.tool, result)
+      if (report) ctx.working.touch(call.sessionId, report)
+    })
     kinds.register(addonCallKind({ addons, ungated: (addonId, tool, args) => door.ungated(addonId, tool, args) }))
   }
   // The row that holds a LifeOS key keeps LifeOS's address, whoever writes it.

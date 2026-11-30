@@ -34,6 +34,49 @@ export interface TouchReport {
 /** The report for an item a tool reached: its kind, its source and the item itself. */
 export const itemTouch = (item: Pick<CanvasItem, 'id' | 'kind' | 'source' | 'title'>, effect: WorkingEffect): TouchReport => ({ kind: item.kind, source: item.source, item: item.id, effect, title: item.title })
 
+/**
+ * What a LifeOS add-on call made, read from LifeOS's own answer (its tools answer JSON in their first text part):
+ * a draft written or rewritten, a document added or rewritten, a sheet's cells written or suggested. Null for any
+ * other tool, an error, or an answer it cannot read: then nothing is recorded, never a guess.
+ */
+export function addonTouch(tool: string, result: { content?: readonly unknown[]; isError?: boolean }): TouchReport | null {
+  if (result.isError) return null
+  const first = result.content?.[0] as { type?: unknown; text?: unknown } | undefined
+  if (first?.type !== 'text' || typeof first.text !== 'string') return null
+  let said: Record<string, unknown>
+  try {
+    const parsed: unknown = JSON.parse(first.text)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
+    said = parsed as Record<string, unknown>
+  } catch {
+    return null
+  }
+  const id = (key: string): string | null => (typeof said[key] === 'string' && (said[key] as string).length > 0 && (said[key] as string).length <= 200 ? (said[key] as string) : null)
+  const title = typeof said.subject === 'string' && said.subject.trim() ? { title: said.subject.trim().slice(0, 300) } : {}
+  switch (tool) {
+    case 'draft_mail':
+    case 'update_mail_draft': {
+      const draft = id('id')
+      return draft ? { kind: 'mail', source: { at: 'lifeos', table: 'outbox', id: draft }, effect: 'write', ...title } : null
+    }
+    case 'add_doc': {
+      const doc = id('id')
+      return doc ? { kind: 'document', source: { at: 'lifeos', table: 'docs', id: doc }, effect: 'write' } : null
+    }
+    case 'update_project_doc': {
+      const doc = id('updated')
+      return doc ? { kind: 'document', source: { at: 'lifeos', table: 'projectDocs', id: doc }, effect: said.mode === 'branch' ? 'suggest' : 'write' } : null
+    }
+    case 'write_sheet_range':
+    case 'suggest_sheet_cells': {
+      const sheet = id('id')
+      return sheet ? { kind: 'sheet', source: { at: 'lifeos', table: 'sheets', id: sheet }, effect: tool === 'suggest_sheet_cells' || said.mode === 'suggest' ? 'suggest' : 'write' } : null
+    }
+    default:
+      return null
+  }
+}
+
 /** A thing as the host keeps it: the row's part, and the private source behind the ref. */
 export interface KeptThing {
   ref: string
