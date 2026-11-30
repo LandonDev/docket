@@ -56,7 +56,7 @@ import { settleDiskRace, writeUnlessRaced } from "../lib/diskRace";
 import { loadAutoSave } from "../lib/settings";
 import { syncWatchedMtime, watchFile } from "../lib/fileWatch";
 import { hostOfCwd } from "../lib/tcserver/projects";
-import { openFailureText } from "../lib/pathHost";
+import { openFailureText } from "../lib/openFailure";
 import { registry } from "../lib/connection";
 import { nameInLine } from "../lib/hostWords";
 import { workErrorWords } from "../lib/workErrorWords";

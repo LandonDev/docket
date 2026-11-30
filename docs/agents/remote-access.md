@@ -124,7 +124,7 @@
   names a key or sign-in`. The computer history stays denied. Writes,
   moves, deletes, `fs.listPath`, git, search and every Work verb keep the
   roots for every key. The viewer says a refusal in one line
-  (lib/pathHost.ts `fenceWords`, also Work's words): "The box does not share
+  (lib/openFailure.ts `fenceWords`, also Work's words): "The box does not share
   keys or sign-ins." or "The box lets this device open only the files of its
   projects."
 - A Mac home's file (`/Users/<name>/…`) that a box thread with the Mac

@@ -14,7 +14,7 @@ import { basename, fileMedia, gitFileMedia, type FileMedia } from "../lib/fs";
 import { watchFile } from "../lib/fileWatch";
 import { hostOfCwd } from "../lib/tcserver/projects";
 import { displayPath } from "../lib/paths";
-import { missingFileText } from "../lib/pathHost";
+import { missingFileText } from "../lib/openFailure";
 import { registry } from "../lib/connection";
 import { cn } from "../lib/cn";
 import { BusyLabel, Button } from "../components/ui/button";

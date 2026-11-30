@@ -42,7 +42,7 @@ import { useLockOverscroll } from "../hooks/useLockOverscroll";
 import { useReportReveal } from "./revealDrain";
 import { useSmoothText } from "./smoothText";
 import { useRevealLead, useTranscriptThread } from "./transcriptSession";
-import { openThreadFile } from "../lib/threadFile";
+import { underMacHome } from "../lib/pathHost";
 import { lifeosLinkOf, type LifeosLink } from "./lifeosLink";
 import { lifeosChipChunk } from "./chunks";
 
@@ -91,6 +91,24 @@ const FileOpenContext = createContext<{
 export const SelectSessionContext = createContext<((sessionId: string) => void) | undefined>(
   undefined,
 );
+
+/** Open a path the thread named on its host. A Mac home's file asks the thread's bridge first, so that code (lib/threadFile.ts) loads only then. */
+function openAt(
+  onOpenFile: OpenFileFn,
+  href: { path: string; line?: number; column?: number },
+  threadHost?: string,
+  sessionId?: string,
+) {
+  if (threadHost && sessionId && underMacHome(href.path)) {
+    void import("../lib/threadFile").then((m) => m.openThreadFile(onOpenFile, href, threadHost, sessionId));
+    return;
+  }
+  onOpenFile(
+    href.path,
+    href.line ? { line: href.line, column: href.column } : undefined,
+    threadHost ? { environmentId: threadHost } : undefined,
+  );
+}
 
 
 const LANGUAGE_FROM_EXT: Record<string, string> = {
@@ -142,7 +160,7 @@ function MarkdownLink({
         }
         if (file && onOpenFile) {
           event.preventDefault();
-          openThreadFile(onOpenFile, file, threadHost, sessionId);
+          openAt(onOpenFile, file, threadHost, sessionId);
           return;
         }
         if (!href || !/^https?:\/\//i.test(href)) {
@@ -176,7 +194,7 @@ function MarkdownCode({
     const { cwd, onOpenFile } = useContext(FileOpenContext);
     const { sessionId, threadHost } = useTranscriptThread();
     const file = fileName ? parseFileHref(text, cwd) : undefined;
-    const open = file && onOpenFile ? () => openThreadFile(onOpenFile, file, threadHost, sessionId) : undefined;
+    const open = file && onOpenFile ? () => openAt(onOpenFile, file, threadHost, sessionId) : undefined;
     const code = (
       <code
         {...props}
@@ -551,7 +569,7 @@ function MarkdownCodePath({ path }: { path: string }) {
             variant="link"
             size="xs"
             className="markdown-code-path h-auto max-w-full justify-start px-0 font-normal text-muted-foreground hover:text-foreground"
-            onClick={() => openThreadFile(onOpenFile, file, threadHost, sessionId)}
+            onClick={() => openAt(onOpenFile, file, threadHost, sessionId)}
           />
         }
       >

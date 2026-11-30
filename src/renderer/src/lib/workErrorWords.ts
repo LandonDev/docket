@@ -1,4 +1,4 @@
-import { fenceWords } from "./pathHost";
+import { fenceWords } from "./openFailure";
 import { refusalWords } from "./settingsHome";
 
 /**
