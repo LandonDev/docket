@@ -930,6 +930,19 @@ opens on the real box: the owner applies the tunnel rule
 LifeOS's public keys so the service trusts LifeOS's tokens (nothing
 publishes them yet). `blockDocs` is to go on only then.
 
+State on 2026-11-29: the tunnel rule is applied (since Nov 20;
+`docket.landonhale.com/w/doc/x` answers 426 from the service), but LifeOS
+still publishes no collab key and the box's `work.lifeos.jwks` is unset, so
+`blockDocs` stays off. LifeOS desktop 0.1.9 (f9dec5a) and 0.1.10 (a01f03e)
+choose the editor by `blockDocs` alone: on, every note opens through the
+shared editor with LifeOS's own token, which the box's service would refuse
+today, so his notes would not open in LifeOS. Off, a note that is already a
+document (one `add_doc` or `doc_create` made in a project) shows its
+mirrored markdown in the old editor, which reads it but refuses a typed
+change. In Docket a note kept as text opens read only ("Sources").
+.temp-code/plans/landed/F-thread-documents.md "For the owner" lists the
+steps.
+
 ## A Word file of a Teams library
 
 A `.docx` opened from a library on another computer, or in the Windows VM, is read into a document kept in the

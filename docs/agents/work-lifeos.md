@@ -313,3 +313,12 @@ the landing note.
 ## When a read or link fails
 
 When a Work view can read LifeOS directly, it keeps those rows while the computer that handles a press is out of reach. The view holds that press under one muted line naming the computer. It frees the press when the link opens. The Work heading’s Add menu uses the same words and retries the home computer’s link.
+
+## Notes and block documents
+
+LifeOS's `blockDocs` setting is off for his account, and stays off until LifeOS publishes its collab key and the box
+holds it as `work.lifeos.jwks` (work-docs.md "LifeOS desktop"). While it is off, a project note is markdown: Docket
+draws it read only with "LifeOS keeps this note as text." (`work.docs.note`), and a thread reads it with LifeOS's
+`read_doc` and changes it with `update_project_doc`. A thread that needs a document it can write makes one with
+`doc_create` (work-docs.md "Making a document"); LifeOS's `add_doc` and `add_comment` take the host's origin since
+the fix in outbox/catch.ts.

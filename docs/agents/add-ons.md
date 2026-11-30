@@ -82,7 +82,11 @@ plan-8YMm3ynnFZYs.md (grants) and plan-vJP8mPAPorvc.md (pages).
   only when the owner set that tool to Runs; else it is held for his
   press or refused, and nothing reaches the server. A server's hints are
   kept beside the tool cache (`AddonStore.toolHints`) for the card where
-  he sets the rules; they decide nothing.
+  he sets the rules; they decide nothing. A call to the app's LifeOS
+  row runs with the host's own `origin` in place of any the model gave,
+  in the shape the tool lists (`snakeOrigin`, outbox/catch.ts): the
+  Work service tools take `{thread_id, host}`, the drafts
+  `{app, threadId, host}`.
   [work-outbox.md](work-outbox.md)
 - **Grants.** One aliax-core profile of the `addon` service per add-on
   (aliax-core/src/adapters/addon.ts, landed in 80345ae;
