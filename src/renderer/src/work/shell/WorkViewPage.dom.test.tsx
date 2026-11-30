@@ -485,6 +485,29 @@ describe("views outside LifeOS's gate, and a view that did not import", () => {
     expect(screen.getByRole("button", { name: "New routine" })).toBeTruthy();
   });
 
+  it("draws a view whose code answers in a microtask with no 300 ms hold: its bones are the frame's, never Suspense's", async () => {
+    vi.spyOn(registry, "linkOf").mockReturnValue({ environmentId: "env_box", connected: true, onPush: () => () => {}, onOpen: () => () => {}, request: vi.fn(async () => ({})) } as never);
+    setLifeosStatus("env_box", { lifeos: { state: "connected", ownerId: "landon", since: 1 }, keys: [] });
+    const was = WORK_VIEWS.routines.chunk;
+    WORK_VIEWS.routines.chunk = defineChunk("test-routines", async () => ({ View: () => <p>The routines</p> })) as never;
+    // Outside act, as the app runs: React holds what follows a committed Suspense fallback back 300 ms.
+    const actWas = (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT;
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
+    const { createRoot } = await import("react-dom/client");
+    const { flushSync } = await import("react-dom");
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    try {
+      flushSync(() => root.render(<ViewFrame view="routines" environmentId="env_box" workspaceId="ws" sector="purdue" />));
+      await new Promise((r) => setTimeout(r, 100));
+      expect(host.textContent).toContain("The routines");
+    } finally {
+      root.unmount();
+      (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = actWas;
+      WORK_VIEWS.routines.chunk = was;
+    }
+  });
+
   it("imports the view again on Retry after its import failed", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     vi.spyOn(registry, "linkOf").mockReturnValue({ environmentId: "env_box", connected: true, onPush: () => () => {}, onOpen: () => () => {}, request: vi.fn(async () => ({})) } as never);

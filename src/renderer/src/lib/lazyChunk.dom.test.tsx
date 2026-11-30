@@ -1,5 +1,7 @@
 import React from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { flushSync } from "react-dom";
+import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChunkBoundary, defineChunk, PRESS_QUIET_MS, preloadInTurn, preloadQueue, preloadWhenIdle, resetPreloadQueue } from "./lazyChunk";
 
@@ -59,6 +61,28 @@ describe("defineChunk", () => {
     );
     expect(container.querySelector("[data-thing]")?.textContent).toBe("warm");
     expect(commits).toEqual([false]);
+  });
+
+  it("reveals a surface whose code answers in a microtask at once: no fallback through Suspense, so no 300 ms hold", async () => {
+    // Outside act, as the app runs: React holds what follows a committed Suspense fallback back 300 ms.
+    const was = (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT;
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
+    const mod: Mod = { Thing: ({ label }) => <div data-thing>{label}</div> };
+    // The module already evaluated (another chunk imported it): its import answers in a microtask, but the chunk was never told.
+    const chunk = defineChunk<Mod>("in-hand", () => Promise.resolve(mod));
+    const Thing = chunk.surface("Thing", <div data-fallback />);
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    try {
+      flushSync(() => root.render(<Thing label="Settings" />));
+      expect(host.querySelector("[data-fallback]")).not.toBeNull();
+      await new Promise((r) => setTimeout(r, 80));
+      expect(host.querySelector("[data-thing]")?.textContent).toBe("Settings");
+      expect(host.querySelector("[data-fallback]")).toBeNull();
+    } finally {
+      root.unmount();
+      (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = was;
+    }
   });
 
   it("intent handlers and preload start the import once", () => {

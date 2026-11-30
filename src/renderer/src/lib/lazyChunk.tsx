@@ -2,6 +2,7 @@ import {
   Component,
   lazy,
   Suspense,
+  useEffect,
   useState,
   type ComponentType,
   type LazyExoticComponent,
@@ -27,7 +28,10 @@ import { Button } from "@renderer/components/ui/button";
  * a warm machine never shows the fallback at all. Once the module has
  * landed, the lazy initializer resolves synchronously (a settled thenable
  * whose `then` calls back at once), so the first mount after a preload
- * commits in one pass instead of suspending for a microtask.
+ * commits in one pass instead of suspending for a microtask. A mount
+ * before that draws the fallback itself and mounts the lazy once the import
+ * lands, so no Suspense fallback commits and React's 300 ms reveal throttle
+ * never holds the surface back.
  *
  * A surface that throws (its import failed, or it threw while rendering)
  * stays inside its own boundary (`ChunkBoundary`): the fallback stays, still,
@@ -125,6 +129,23 @@ export function defineChunk<M extends object>(name: string, load: () => Promise<
         "use no memo";
         // The lazy this mount renders, read again after each retry.
         const [, setAttempt] = useState(0);
+        // A module not in hand at the mount: the fallback is drawn here, not by Suspense, and the lazy renders once the
+        // import has landed (it then resolves in the same pass). A fallback Suspense commits holds what follows it back
+        // 300 ms (React's reveal throttle), even when the import answers in a microtask because the code was already
+        // evaluated: Settings' and Review's first opens paid that hold. A failed import is thrown where the lazy would
+        // stand, so the boundary says it; its Retry renders the fresh lazy, which imports again.
+        const [stage, setStage] = useState<"waiting" | "in" | { failed: unknown }>(() => (module ? "in" : "waiting"));
+        useEffect(() => {
+          if (stage !== "waiting") return;
+          let live = true;
+          start().then(
+            () => live && setStage("in"),
+            (error: unknown) => live && setStage({ failed: error }),
+          );
+          return () => {
+            live = false;
+          };
+        }, [stage]);
         const Rendered = Current;
         return (
           <ChunkBoundary
@@ -133,12 +154,11 @@ export function defineChunk<M extends object>(name: string, load: () => Promise<
             failed={failed}
             onRetry={() => {
               if (Rendered === Current) retry();
+              setStage("in");
               setAttempt((n) => n + 1);
             }}
           >
-            <Suspense fallback={fallback}>
-              <Current {...props} />
-            </Suspense>
+            <Suspense fallback={fallback}>{stage === "in" ? <Current {...props} /> : stage === "waiting" ? fallback : <Thrown error={stage.failed} />}</Suspense>
           </ChunkBoundary>
         );
       }
@@ -203,6 +223,11 @@ export class ChunkBoundary extends Component<BoundaryProps, { failed: boolean; a
       </div>
     );
   }
+}
+
+/** A failed import, thrown where its surface would render, for the boundary to catch. */
+function Thrown({ error }: { error: unknown }): never {
+  throw error;
 }
 
 /** A keyed pass-through: a new attempt is a fresh subtree. */

@@ -1,4 +1,4 @@
-import { Component, lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Component, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { SectorKey } from "@shared/work";
 import type { LifeosStateName } from "@shared/contract-work-lifeos";
 import { HostLinkLine, linkDownWords, useHostLinkDown } from "./hostLinkDown";
@@ -87,10 +87,15 @@ export function ViewFrame({ view, environmentId, workspaceId, sector }: { view: 
   // The header's controls come from the chunk. The module is kept in state: read from the chunk while rendering it is a
   // constant to the React Compiler, so a first render before the chunk landed kept its null and the controls never showed.
   const [loaded, setLoaded] = useState<WorkViewModule | null>(() => def.chunk.loaded());
+  // The chunk's import failed: the body throws it where the view would stand, and the boundary says it with Retry.
+  const [importFailed, setImportFailed] = useState<{ error: unknown } | null>(null);
   useEffect(() => {
     if (loaded) return;
     let live = true;
-    void def.chunk.load().then((module) => live && setLoaded(module), () => {});
+    void def.chunk.load().then(
+      (module) => live && setLoaded(module),
+      (error: unknown) => live && setImportFailed({ error }),
+    );
     return () => {
       live = false;
     };
@@ -102,14 +107,11 @@ export function ViewFrame({ view, environmentId, workspaceId, sector }: { view: 
     () => ({ env: environmentId, workspace, sector, lifeos: session, startThread: (about, at) => startThreadAbout(about, at?.projectId ?? null, at?.cwd) }),
     [environmentId, workspace, sector, session],
   );
-  // React.lazy keeps a rejection for good: the boundary's Retry makes a fresh one, which imports again.
-  const [attempt, setAttempt] = useState(0);
-  const Lazy = useMemo(() => lazy(() => def.chunk.load().then((m) => ({ default: m.View }))), [def, attempt]);
-  // A chunk already in hand draws its view in this frame's first commit. A fresh `lazy` suspends once even then, and
-  // React holds what follows a skeleton back 300 ms: every return to a view he had seen cost that much (perf row
-  // view-*, 2026-11-24: 317 ms, all of it the hold). Chosen once a mount, so a chunk landing later never remounts the view.
-  const [Ready] = useState(() => def.chunk.loaded()?.View ?? null);
-  const View = Ready ?? Lazy;
+  // A chunk already in hand draws its view in this frame's first commit. One not yet in hand draws the view's bones
+  // itself, never through Suspense: React holds what follows a committed fallback back 300 ms, even when the import
+  // answers in a microtask (perf row view-*, 2026-11-24: 317 ms, all of it the hold; Settings and Review paid it too).
+  // The view mounts once, when the import lands.
+  const View = loaded?.View ?? null;
   // The job's other views are warmed behind this one, one at a time in idle slots, in the column's order: his next
   // press then finds its code in hand and draws in its first commit, with no skeleton (perf row view-*: a first press
   // of a view cost a chunk's fetch and React's 300 ms hold after its skeleton).
@@ -256,9 +258,18 @@ export function ViewFrame({ view, environmentId, workspaceId, sector }: { view: 
         ) : (
           <KeptRegion value={kept.scope}>
             {/* Under the frame's own link line (Mail, Messages, Tasks, a meeting's page) the cause is said once, there: the body says only that the view did not load. */}
-            <ViewBoundary label={def.label} cause={actionLinkDown ? null : linkDown} onRetry={() => def.chunk.load().then(() => setAttempt((n) => n + 1))}>
+            <ViewBoundary
+              label={def.label}
+              cause={actionLinkDown ? null : linkDown}
+              onRetry={() =>
+                def.chunk.load().then((module) => {
+                  setLoaded(module);
+                  setImportFailed(null);
+                })
+              }
+            >
               <Suspense fallback={def.bones?.(workspace) ?? <ViewSkeleton label={def.label} />}>
-                <View {...props} />
+                {importFailed ? <Thrown error={importFailed.error} /> : View ? <View {...props} /> : (def.bones?.(workspace) ?? <ViewSkeleton label={def.label} />)}
               </Suspense>
             </ViewBoundary>
           </KeptRegion>
@@ -272,6 +283,10 @@ export function ViewFrame({ view, environmentId, workspaceId, sector }: { view: 
 }
 
 const WAITS = { down: null, waits: true } as const;
+/** A failed import, thrown where its view would render, for the boundary to say. */
+function Thrown({ error }: { error: unknown }): never {
+  throw error;
+}
 /** The views the frame names a down link over (`HostLinkLine`, with Retry): their presses, and Mail's and Messages' reads, go through the host. */
 export const LINK_LINE_VIEWS: ReadonlySet<WorkViewId> = new Set(["mail", "messages", "tasks", "prep"]);
 const noRetry = (): void => {};
