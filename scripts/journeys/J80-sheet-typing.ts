@@ -6,6 +6,7 @@ import { evidence } from './lib/lifeosJourney'
 import { journey, step, type Context } from './lib/record'
 import { cellPoint, GRID_API, shownCell } from './lib/sheet'
 import { createThread, workTool } from './lib/thread'
+import { typedIn } from '../sheet-typing/typedIn'
 import type { Window } from './lib/window'
 
 /**
@@ -66,7 +67,8 @@ const gridReady = (page: Window) => page.eval<boolean>(`!!${GRID_API}`)
 
 // What he types in the window, and what each cell then shows.
 // Columns A to F alone: the window shows no more beside Files' places.
-const TYPED: Record<string, string> = { F2: 'Y', F3: 'Y', B3: 'Over', C4: '250', F4: String((2 * 13) % 97 * 2), A6: 'Person 5X', A7: 'Person 6Z', F8: 'away', F9: 'tab', F5: 'pasted' }
+// A7's Z goes where the double-click put the caret, which a platform's fonts decide: its value is read once typed.
+const TYPED: Record<string, string> = { F2: 'Y', F3: 'Y', B3: 'Over', C4: '250', F4: String((2 * 13) % 97 * 2), A6: 'Person 5X', F8: 'away', F9: 'tab', F5: 'pasted' }
 // The guest types Y down Reviewed below his rows.
 const GUEST_YS = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`F${i + 12}`, 'Y']))
 
@@ -129,7 +131,6 @@ export default journey({
       await page.typeKeys('X')
       await page.key('Enter')
       await click(page, 'A7', 2)
-      await page.key('End')
       await page.typeKeys('Z')
       await page.key('Enter')
       await click(page, 'F8')
@@ -140,16 +141,19 @@ export default journey({
       await page.key('Tab')
       await click(page, 'F5')
       await page.eval('navigator.clipboard.writeText("pasted")')
-      const paste = { key: 'v', code: 'KeyV', modifiers: 2, windowsVirtualKeyCode: 86, commands: ['paste'] }
+      const paste = { key: 'v', code: 'KeyV', modifiers: process.platform === 'darwin' ? 4 : 2, windowsVirtualKeyCode: 86, commands: ['paste'] }
       await page.send('Input.dispatchKeyEvent', { ...paste, type: 'keyDown' })
       await page.send('Input.dispatchKeyEvent', { ...paste, type: 'keyUp' })
       await page.shot(join(folder, 'typed.png'))
       await expectShown(page, 'every typed value in the window’s grid', TYPED)
+      const a7 = await shownCell(page, 'A7')
+      if (!typedIn(a7, 'Person 6', 'Z')) throw new Error(`A7 shows ${JSON.stringify(a7)}, not "Person 6" with "Z" typed in it`)
+      TYPED.A7 = a7!
 
       let host = ''
       await page.until('every typed value on the host', 15_000, async () => {
         host = await held(context, 'A1:F9')
-        return ['Over', '250', '52', 'Person 5X', 'Person 6Z', 'away', 'tab', 'pasted'].every((v) => host.includes(v))
+        return ['Over', '250', '52', 'Person 5X', TYPED.A7!, 'away', 'tab', 'pasted'].every((v) => host.includes(v))
       }).catch(() => {
         throw new Error('The host does not hold every typed value: ' + host.slice(0, 1200))
       })

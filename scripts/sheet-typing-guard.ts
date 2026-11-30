@@ -16,6 +16,7 @@ import { parseArgs } from 'node:util'
 import { freePort, sleep } from './e2e-work-lib'
 import { Window } from './journeys/lib/window'
 import { chromiumForTests } from './lib/chromiumForTests'
+import { typedIn } from './sheet-typing/typedIn'
 import { chromePath, freshStylesheet } from './ui-preview'
 
 const root = resolve(import.meta.dirname, '..')
@@ -45,7 +46,8 @@ async function build(out: string): Promise<void> {
     '<script type="module" src="./page.js"></script></body></html>\n')
 }
 
-interface Case { name: string; ref: string; want: string }
+/** A cell's value: exact, or (`within`) the cell's text whole with this letter added once, anywhere. */
+interface Case { name: string; ref: string; want: string; within?: string }
 
 async function main(): Promise<number> {
   const { values } = parseArgs({ args: process.argv.slice(2), options: { keep: { type: 'string' } } })
@@ -94,11 +96,11 @@ async function main(): Promise<number> {
       await page.click(await at(ref), count)
       await sleep(200)
     }
-    const check = async ({ name, ref, want }: Case) => {
+    const check = async ({ name, ref, want, within }: Case) => {
       await sleep(400)
       const got = await shown(ref)
-      if (got === want) passed.push(`${name}: ${ref} = ${JSON.stringify(got)}`)
-      else misses.push(`${name}: ${ref} shows ${JSON.stringify(got)}, not ${JSON.stringify(want)}`)
+      if (within === undefined ? got === want : typedIn(got, within, want)) passed.push(`${name}: ${ref} = ${JSON.stringify(got)}`)
+      else misses.push(`${name}: ${ref} shows ${JSON.stringify(got)}, not ${within === undefined ? JSON.stringify(want) : `${JSON.stringify(within)} with ${JSON.stringify(want)} typed in it`}`)
     }
 
     await click('G3')
@@ -130,11 +132,11 @@ async function main(): Promise<number> {
     await page.key('Enter')
     await check({ name: 'F2, then typed at the end', ref: 'A7', want: 'Person 6X' })
 
+    // The caret lands where the press did, so the letter may go inside the text (a Mac's font metrics) or past it.
     await click('A8', 2)
-    await page.key('End')
     await page.typeKeys('Z')
     await page.key('Enter')
-    await check({ name: 'a double-click, then typed at the end', ref: 'A8', want: 'Person 7Z' })
+    await check({ name: 'a double-click, then typed', ref: 'A8', want: 'Z', within: 'Person 7' })
 
     await click('G9')
     await page.typeKeys('away')
@@ -148,7 +150,8 @@ async function main(): Promise<number> {
 
     await click('G11')
     await page.eval('navigator.clipboard.writeText("pasted")')
-    const paste = { key: 'v', code: 'KeyV', modifiers: 2, windowsVirtualKeyCode: 86, commands: ['paste'] }
+    // The platform's own chord: ⌘V on a Mac, Ctrl+V elsewhere (CDP's modifier bits: 4 Meta, 2 Ctrl).
+    const paste = { key: 'v', code: 'KeyV', modifiers: process.platform === 'darwin' ? 4 : 2, windowsVirtualKeyCode: 86, commands: ['paste'] }
     await page.send('Input.dispatchKeyEvent', { ...paste, type: 'keyDown' })
     await page.send('Input.dispatchKeyEvent', { ...paste, type: 'keyUp' })
     await check({ name: 'a paste', ref: 'G11', want: 'pasted' })

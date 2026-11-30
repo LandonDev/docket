@@ -1655,7 +1655,9 @@ J02, which types into A1 with real keys, is not a gate row. `scripts/sheet-typin
 commit tier (`sheet-typing`) builds a page of the pinned work-kit's grid and format row
 (`scripts/sheet-typing/page.tsx`, a bold header over 400 rows) and types into it in headless Chromium with
 CDP key events: a letter and Return, the next cell down, over a value, a number, a formula, F2, a
-double-click, a click away, Tab and a paste. It fails on any miss, and with no Chromium to drive. Journey J80 walks the same in the app's window and on a guest's edit link, live and after a reload
+double-click (its letter may land inside the text, where the press put the caret, as in Excel: the case
+holds the text whole with the letter added once, `scripts/sheet-typing/typedIn.ts`), a click away, Tab and a
+paste (⌘V on a Mac, Ctrl+V elsewhere). It fails on any miss, and with no Chromium to drive. Journey J80 walks the same in the app's window and on a guest's edit link, live and after a reload
 ([work-proofs.md](work-proofs.md)).
 
 - **Edits the host never answered are kept on this computer** (work-files.md "Drafts survive a crash"): the batch on
