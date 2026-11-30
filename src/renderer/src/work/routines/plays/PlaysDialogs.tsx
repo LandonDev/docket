@@ -1,5 +1,5 @@
 import type { ContextChip } from "@shared/work";
-import { workspaceStore } from "../../../lib/tcserver/workspaces";
+import { filedWorkspaceIdOf, workspaceStore } from "../../../lib/tcserver/workspaces";
 import { sessionStore } from "../../../lib/tcserver/store";
 import { PlayDialog } from "./PlayDialog";
 import { RunDialog } from "./RunDialog";
@@ -16,7 +16,7 @@ export function RunAsk({ environmentId, workspaceId, chip, onClose }: { environm
 
 export function SaveAsk({ environmentId, sessionId, onClose }: { environmentId: string; sessionId: string; onClose: () => void }) {
   const thread = sessionStore.get(sessionId) ?? sessionStore.metaOf(sessionId);
-  const workspaceId = thread?.workspaceId;
+  const workspaceId = thread ? filedWorkspaceIdOf(thread, workspaceStore.getSnapshot().projects) : null;
   if (!workspaceId) return null;
   // Drafting sends the thread to a model of its own: never a Purdue thread (the host refuses it too).
   const mayDraft = workspaceStore.workspace(workspaceId)?.sector !== "purdue";

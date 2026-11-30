@@ -151,16 +151,25 @@ export function projectOf(
   return session.projectId ? projectIndex(projects).get(session.projectId) : undefined;
 }
 
-/** Where a session belongs: through its project, else its own workspace,
- *  else the workspace whose path is its cwd (sessions from before ids). */
+/** The workspace a session is filed in: its project's, else its own. A thread
+ *  under a project carries no workspace id of its own, so a thread's job is
+ *  asked here, never of `workspaceId` alone. */
+export function filedWorkspaceIdOf(
+  session: Pick<SessionLike, "projectId" | "workspaceId">,
+  projects: readonly ProjectMeta[],
+): string | null {
+  return projectOf(projects, session)?.workspaceId ?? session.workspaceId ?? null;
+}
+
+/** Where a session belongs: where it is filed (`filedWorkspaceIdOf`), else the
+ *  workspace whose path is its cwd (sessions from before ids). */
 export function workspaceIdOf(
   session: SessionLike,
   projects: readonly ProjectMeta[],
   workspaces: readonly WorkspaceMeta[],
 ): string | null {
-  const project = projectOf(projects, session);
-  if (project) return project.workspaceId;
-  if (session.workspaceId) return session.workspaceId;
+  const filed = filedWorkspaceIdOf(session, projects);
+  if (filed) return filed;
   // A Work thread outside every workspace is a Work Chat, never a code chat.
   if (session.scope === "work") return WORK_CHATS;
   return workspaceByPath(workspaces, session.cwd)?.id ?? null;

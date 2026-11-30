@@ -9,6 +9,7 @@ import { cn } from "../../lib/cn";
 import { keyHint, modOrCtrl } from "../../lib/keys";
 import { openUrl, saveDownload } from "../../lib/native";
 import { sessionStore } from "../../lib/tcserver/store";
+import { filedWorkspaceIdOf, workspaceStore } from "../../lib/tcserver/workspaces";
 import { openWorkView, workOpenPort, workViewNow } from "../../lib/workSwitch";
 import { shell } from "../../stores/shell";
 import { currentActiveSession } from "../../stores/subscriptions";
@@ -273,7 +274,8 @@ export const tempcodeMailKit: MailKit = {
   // A sender or recipient who is one of the sector's people opens their page in People, by address: in the
   // workspace whose view is open, else the one of the thread whose pane holds the mail.
   openPerson: ({ address }) => {
-    const workspaceId = workViewNow()?.workspaceId ?? currentActiveSession()?.workspaceId;
+    const thread = currentActiveSession();
+    const workspaceId = workViewNow()?.workspaceId ?? (thread ? filedWorkspaceIdOf(thread, workspaceStore.getSnapshot().projects) : null);
     if (workspaceId) openWorkView({ workspaceId, view: "people", person: address });
   },
   // An invitation's event is in the workspace's Agenda: it opens on that event's week, whatever month it is in.

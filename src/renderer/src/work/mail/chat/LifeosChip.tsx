@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { loadToast } from "../../../components/ui/toaster";
 import { sessionStore } from "../../../lib/tcserver/store";
+import { filedWorkspaceIdOf, workspaceStore } from "../../../lib/tcserver/workspaces";
 import type { LifeosLink } from "../../../surfaces/lifeosLink";
 import { useTranscriptHost, useTranscriptSession } from "../../../surfaces/transcriptSession";
 import { openerOf } from "../../canvas/SentChips";
@@ -19,7 +20,7 @@ export function LifeosChip({ link, children }: { link: LifeosLink; children: Rea
   const label = typeof children === "string" ? children : person ? "A person" : "A mail";
   const open =
     sessionId && host
-      ? openerOf({ noun: person ? "person" : "mail", label, ref: `LifeOS ${link.table} ${link.id}` }, { environmentId: host, sessionId, workspaceId: meta?.workspaceId ?? null })
+      ? openerOf({ noun: person ? "person" : "mail", label, ref: `LifeOS ${link.table} ${link.id}` }, { environmentId: host, sessionId, workspaceId: meta ? filedWorkspaceIdOf(meta, workspaceStore.getSnapshot().projects) : null })
       : null;
   const Glyph = person ? Person : Mail;
   const body = (

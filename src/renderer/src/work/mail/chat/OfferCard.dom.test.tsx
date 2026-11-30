@@ -595,6 +595,19 @@ describe("mails and people named in an answer", () => {
     fireEvent.click(chip);
     await waitFor(() => expect(views).toContainEqual({ workspaceId: "w1", view: "mail", mail: "t1" }));
   });
+
+  it("open in the job of a thread filed under one of its projects, which carries no workspace of its own", async () => {
+    const { workspaceStore } = await import("../../../lib/tcserver/workspaces");
+    workspaceStore.hydrate([{ environmentId: "box", workspaces: [{ id: "w1", path: "/w" }], projects: [{ id: "p1", workspaceId: "w1", name: "Survey", cwd: "/w" }] }]);
+    sessionStore.adopt({ id: "s2", environmentId: "box", status: "idle", archived: false, workspaceId: null, projectId: "p1", scope: "work", createdAt: 0, updatedAt: 0 } as never, { created: true });
+    render(
+      <TranscriptSessionContext.Provider value="s2">
+        <LifeosChip link={{ table: "people", id: "dana" }}>Dana</LifeosChip>
+      </TranscriptSessionContext.Provider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Dana" }));
+    await waitFor(() => expect(views).toContainEqual({ workspaceId: "w1", view: "people", person: "dana" }));
+  });
 });
 
 describe("a card whose LifeOS session failed", () => {

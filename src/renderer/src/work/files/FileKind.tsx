@@ -9,6 +9,7 @@ import { copyText } from "../../lib/clipboard";
 import { draftStore, openUrl } from "../../lib/native";
 import { workErrorWords } from "../../lib/workErrorWords";
 import { sessionStore } from "../../lib/tcserver/store";
+import { filedWorkspaceIdOf, workspaceStore } from "../../lib/tcserver/workspaces";
 import { EmptyState } from "../../surfaces/SurfaceSkeleton";
 import { ItemSkeleton } from "../canvas/ItemBones";
 import { registerFlush } from "../canvas/flush";
@@ -30,7 +31,10 @@ import { useOriginOf } from "./saveAsPort";
  */
 
 /** The workspace an item's files are asked in: the Files pane's own, else its thread's. */
-const workspaceOf = (owner: string): string | null => filesPaneWorkspace(owner) ?? sessionStore.metaOf(owner)?.workspaceId ?? null;
+const workspaceOf = (owner: string): string | null => {
+  const meta = sessionStore.metaOf(owner);
+  return filesPaneWorkspace(owner) ?? (meta ? filedWorkspaceIdOf(meta, workspaceStore.getSnapshot().projects) : null);
+};
 
 /**
  * Sessions whose body went (another tab chosen, or the tab closed from another window) with words the host has not

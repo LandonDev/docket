@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { registry } from "../connection";
 import type { Link } from "./store";
 import type { ProjectMeta, ServerPush, ThreadDefaults, WorkspaceMeta } from "./types";
-import { projectIndex, projectOf, scopeKey, workspaceByPath, workspaceIdOf, workspaceIndex, workspaceNameAt, workspaceStore } from "./workspaces";
+import { filedWorkspaceIdOf, projectIndex, projectOf, scopeKey, workspaceByPath, workspaceIdOf, workspaceIndex, workspaceNameAt, workspaceStore } from "./workspaces";
 import { createProject, createWorkspace } from "./projects";
 
 const ws = (over: Partial<WorkspaceMeta> = {}): WorkspaceMeta => ({
@@ -62,6 +62,12 @@ describe("pure helpers", () => {
     const legacy = { cwd: "/home/me/repo" };
     expect(workspaceIdOf(legacy, projects, workspaces)).toBe("w1");
     expect(workspaceIdOf({ cwd: "/nowhere" }, projects, workspaces)).toBeNull();
+  });
+
+  it("files a thread under a project in its project's workspace, a loose one in its own, and no path counts", () => {
+    expect(filedWorkspaceIdOf({ projectId: "p1", workspaceId: null }, projects)).toBe("w1");
+    expect(filedWorkspaceIdOf({ projectId: null, workspaceId: "w2" }, projects)).toBe("w2");
+    expect(filedWorkspaceIdOf({ projectId: null, workspaceId: null }, projects)).toBeNull();
   });
 
   it("indexes a catalog array once and again only for a new array", () => {
