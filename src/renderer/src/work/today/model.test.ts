@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ALSO, dayAfter, dayBounds, fold, foldKey, foldOf, jobsOf, merge, offlineHosts, page, workspaceFor, type Fed } from "./model";
+import { ALSO, dayAfter, dayBounds, firstScreen, fold, foldKey, foldOf, jobsOf, merge, offlineHosts, page, workspaceFor, type Block, type Fed } from "./model";
 import type { TodayAnswer, TodayRow, TodaySection, TodayWorkspace } from "./types";
 
 const HELD: TodaySection = { id: "held", title: "Waiting on you", order: 10, empty: "Nothing waits on your press", fold: 5 };
@@ -418,5 +418,20 @@ describe("the day's bounds", () => {
     expect(after.from).toBe(before.to);
     expect(dayAfter(before.from, 1)).toBe(before.to);
     expect(dayAfter(before.from, 2)).toBe(after.to);
+  });
+});
+
+describe("firstScreen", () => {
+  const section = (state: "rows" | "bones" | "empty", rows = 0, more = 0): Block => ({
+    kind: "section",
+    section: { id: `${state}${rows}`, title: "T", state, pending: false, partial: false, empty: "", earlier: 0, rows: Array.from({ length: rows }, (_, i) => ({ key: `r${i}` }) as TodayRow), more, failed: [], away: false },
+  });
+  it("takes the blocks whose heading, rows, folds and bones fill the first screen's lines, the one that crosses included", () => {
+    // 1 + 10 + 1 fold = 12; bones 1 + 3 = 4 (16); empty 2 (18); the next 1 + 12 crosses 20.
+    const blocks = [section("rows", 10, 4), section("bones"), section("empty"), section("rows", 12), section("rows", 5)];
+    expect(firstScreen(blocks, 20)).toBe(4);
+    expect(firstScreen(blocks, 100)).toBe(5);
+    expect(firstScreen([section("rows", 50)], 20)).toBe(1);
+    expect(firstScreen([], 20)).toBe(0);
   });
 });

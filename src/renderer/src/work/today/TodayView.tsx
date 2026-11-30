@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
+import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
 import { linkDownWords, useHostLinkDown } from "../shell/hostLinkDown";
 import { BusyLabel, Button } from "../../components/ui/button";
 import { ItemButton } from "../../components/ui/item";
@@ -22,7 +22,7 @@ import { useDownAction } from "../shell/DownSignIn";
 import { connectingWords, lifeosStateOf } from "../shell/lifeosWords";
 import { Spinner } from "../../components/ui/spinner";
 import { HeldSheet } from "./HeldSheet";
-import { foldKey, foldOf, page, type ShownSection, type TodayPage } from "./model";
+import { firstScreen, foldKey, foldOf, page, type ShownSection, type TodayPage } from "./model";
 import { openAddWorkspace } from "./open";
 import { fedOf, focusOfToday, keepFocus, keepScroll, scrollOfToday, unfold, useTodayState } from "./store";
 import { ROW_GRID, ROW_SLOT, TITLE_EDGE, TODAY_COLUMN, TODAY_INSET, TodayRowSlot, TodayRowView, type RowPhase } from "./TodayRow";
@@ -164,6 +164,13 @@ export function TodayPageView({
   /** The live page: focus lands when the page first has a row, and where it stands is kept for his return. */
   landsOnOpen?: boolean;
 }) {
+  // The live page's first commit draws the blocks that fill its first screen (`firstScreen`), and the rest in a
+  // transition right after, which a press can cut into: the open draws what is on screen first. A page he left scrolled
+  // down comes back whole, so its scroll lands where it was.
+  const [whole, setWhole] = useState(() => !landsOnOpen || scrollOfToday() > 0);
+  useEffect(() => {
+    if (!whole) startTransition(() => setWhole(true));
+  }, [whole]);
   const shown = model.kind === "day" ? model.keys : NONE;
   // A row on its way out is no longer one the arrows stop on.
   const keys = useMemo(() => (leaving.size || closing.size ? shown.filter((key) => !leaving.has(key) && !closing.has(key)) : shown), [shown, leaving, closing]);
@@ -174,7 +181,7 @@ export function TodayPageView({
   // The page opened: focus lands where it stood when he left, else on the first row; once, unless he is already somewhere in it.
   const landed = useRef(!landsOnOpen);
   useEffect(() => {
-    if (landed.current || stop === null) return;
+    if (landed.current || stop === null || !whole) return;
     landed.current = true;
     const at = document.activeElement;
     if (at && at !== document.body && roving.listRef.current?.contains(at)) return;
@@ -184,8 +191,8 @@ export function TodayPageView({
     const to = seen.length === 0 || seen.includes(stop) ? stop : seen[0]!;
     if (to !== stop) setFocused(to);
     focusRow(to);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the first row is there
-  }, [stop === null]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the first row is there and the page is whole
+  }, [stop === null, whole]);
   useEffect(() => {
     if (landsOnOpen && focused !== null) keepFocus(focused);
   }, [landsOnOpen, focused]);
@@ -232,7 +239,7 @@ export function TodayPageView({
     <div className={cn("flex flex-1 flex-col", TODAY_COLUMN)}>
       {/* The foot's runway is a toast and its gaps tall: the last row can always be scrolled clear of the stack. */}
       <div ref={roving.listRef} onKeyDown={onKeyDown} onFocus={onFocus} className={cn("flex flex-col pt-6 pb-24", TODAY_INSET)}>
-      {model.blocks.map((block) =>
+      {(whole ? model.blocks : model.blocks.slice(0, firstScreen(model.blocks))).map((block) =>
         block.kind === "section" ? (
           <Section key={block.section.id} section={block.section} hostName={hostName} jobName={jobName} phaseOf={phaseOf} stop={stop} offline={offline} />
         ) : block.kind === "lost" ? (

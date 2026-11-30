@@ -388,6 +388,13 @@ is open the anchor stands down.
 
 ## Speed
 
+- **What is on screen first.** The open's first commit draws the blocks
+  that fill the first screen (model.ts `firstScreen`, 30 lines of 32px: a
+  section's heading, rows and folds, three rows of bones before it answers,
+  or its empty line), and the rest in a transition right after, which a
+  press can cut into (TodayView.tsx). A page he left scrolled down comes
+  back whole, so its scroll lands where it was; focus lands once the page
+  is whole. Tests: `model.test.ts` "firstScreen", `TodayView.dom.test.tsx`.
 - **The first frame has rows.** The Outbox's store is live from boot, and
   the sources are loaded with the page's chunk (`ready`), so Waiting on you
   paints at once. Every source's last answer is kept in `today/store.ts`

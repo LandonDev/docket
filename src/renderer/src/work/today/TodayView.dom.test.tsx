@@ -302,6 +302,36 @@ describe("Today", () => {
     expect(section("held").querySelector('[data-view-state="failed"]')).toBeNull();
   });
 
+  it("draws the sections that fill its first screen in the open's first commit, and the rest right after", async () => {
+    const empty = (i: number) => ({ kind: "section" as const, section: { id: `s${i}`, title: `Section ${i}`, state: "empty" as const, pending: false, partial: false, empty: "Nothing here", earlier: 0, rows: [], more: 0, failed: [], away: false } });
+    const model = { kind: "day" as const, blocks: Array.from({ length: 40 }, (_, i) => empty(i)), offline: [], keys: [] };
+    // Outside act, as the app runs: the rest is a transition after the first commit.
+    const { keepScroll } = await import("./store");
+    keepScroll(0);
+    const was = (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT;
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
+    const { createRoot } = await import("react-dom/client");
+    const { flushSync } = await import("react-dom");
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    try {
+      flushSync(() => root.render(<TodayPageView model={model} hostName={() => "The box"} landsOnOpen />));
+      // Each a heading and its empty line: two of the first screen's 30 lines.
+      expect(host.querySelectorAll("[data-today-section]")).toHaveLength(15);
+      await new Promise((r) => setTimeout(r, 50));
+      expect(host.querySelectorAll("[data-today-section]")).toHaveLength(40);
+      // A page he left scrolled down comes back whole in its first commit, so its scroll lands where it was.
+      flushSync(() => root.render(null));
+      keepScroll(400);
+      flushSync(() => root.render(<TodayPageView model={model} hostName={() => "The box"} landsOnOpen />));
+      expect(host.querySelectorAll("[data-today-section]")).toHaveLength(40);
+    } finally {
+      keepScroll(0);
+      root.unmount();
+      (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = was;
+    }
+  });
+
   it("offers Settings for a host that answered Work is off", () => {
     const retry = vi.fn();
     render(<TodayPageView model={{ kind: "day", blocks: [

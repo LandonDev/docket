@@ -218,6 +218,23 @@ export type TodayPage =
   /** `keys`: every stop of the arrows in page order, the rows and the fold lines between them. */
   | { kind: "day"; blocks: Block[]; offline: string[]; keys: string[] };
 
+/**
+ * The 32px lines a tall window shows of the page at once (a 960px column): its first commit draws the blocks that
+ * fill them, and the rest follows right after it (TodayView.tsx), so the open draws what is on screen first.
+ */
+export const FIRST_SCREEN_LINES = 30;
+
+/** How many of the page's blocks fill its first screen: a section is its heading and its rows and folds, three rows of bones before it answers, or its one empty line; another block one line. At least one. */
+export function firstScreen(blocks: readonly Block[], lines = FIRST_SCREEN_LINES): number {
+  let used = 0;
+  for (let i = 0; i < blocks.length; i++) {
+    const block = blocks[i]!;
+    used += block.kind === "section" ? 1 + (block.section.state === "rows" ? block.section.rows.length + (block.section.more > 0 ? 1 : 0) + (block.section.earlier > 0 ? 1 : 0) : block.section.state === "bones" ? 3 : 1) : 1;
+    if (used >= lines) return i + 1;
+  }
+  return blocks.length;
+}
+
 /** A fold line's place in the arrows' order: "2 earlier" at a section's head, "4 more" at its foot. */
 export const foldKey = (which: keyof Folds, section: string): string => `fold:${which}:${section}`;
 /** The fold a key names, or null for a row's. */
