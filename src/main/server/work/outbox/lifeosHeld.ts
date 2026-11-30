@@ -3,7 +3,8 @@ import type { OutboxItem } from '@shared/contract-work-outbox'
 import { errorText, NotBuilt, type HeldRef } from '@shared/work'
 import type { ActKindDef, WorkCtx } from '../modules'
 import { outgoingHtml } from '../mail/outgoing'
-import { holdsChip, outgoingMessage } from '../guests/fill'
+import { outgoingMessage } from '../guests/fill'
+import { holdsGuest } from '@shared/work/guestChip'
 import { takeWaited } from '../mail/waited'
 import { LifeosConfirmations, type SentFact } from './confirmed'
 import { ActNotSent, ActStale } from './kinds'
@@ -650,14 +651,17 @@ export const mailSendKind: ActKindDef<MailSendPayload, MailSendMatcher> = {
   matcher: MailSendMatcherSchema,
   words: mailWords,
   // A mail that carries a guest link goes on his own press alone: no grant fits it, so its address never leaves unseen.
-  matches: (m, p) => !holdsChip(p.message) && mailGrantFits(m, p),
+  // A mail that names a guest link anywhere (a chip, or an address in its words or the quote under them) goes on his own
+  // press alone: no grant fits it, so no address leaves unseen.
+  matches: (m, p) => !holdsGuest(p) && mailGrantFits(m, p),
   async execute(p, ctx) {
     const owner = ctx.lifeos.owner()
     const cause = ctx.decidedBy === 'owner' ? 'press' : 'grant'
-    if (cause === 'grant' && holdsChip(p.message)) throw new ActNotSent('This mail carries a guest link, so it goes only on his press.')
     // What LifeOS holds now decides how it goes: a draft is sent with the mail he was shown, a failed send is queued again.
-    const now = await owner.query<{ row: OutboxDoc } | null>(LIFEOS_HELD_FNS.mailGet, { id: p.id })
+    const now = await owner.query<{ row: OutboxDoc; quote?: string } | null>(LIFEOS_HELD_FNS.mailGet, { id: p.id })
     if (!now?.row) throw new ActStale('LifeOS no longer has this mail')
+    // A grant's send of a mail that names a guest link anywhere, the quote LifeOS puts under a reply included, waits for his press.
+    if (cause === 'grant' && (holdsGuest(p) || holdsGuest(now.row.message) || holdsGuest(now.quote))) throw new ActNotSent('This mail carries a guest link, so it goes only on his press.')
     // What goes is the mail as it was shown: a row edited since (in another app, by the thread's agent) is refused, as a calendar act is.
     const waiting = now.row.status === 'draft' || now.row.status === 'failed'
     if (waiting && p.editedAt !== undefined && now.row.editedAt !== p.editedAt) throw new ActStale('The mail was edited since it was shown')
@@ -690,7 +694,8 @@ export const calendarOpKind: ActKindDef<CalendarOpPayload, CalendarOpMatcher> = 
   payload: CalendarOpPayloadSchema,
   matcher: CalendarOpMatcherSchema,
   words: calendarWords,
-  matches: calendarGrantFits,
+  // An invite whose words name a guest link is his press, as a mail's is.
+  matches: (m, p) => !holdsGuest(p) && calendarGrantFits(m, p),
   // Too late once the event has begun: the one it answers, or the one it makes.
   by: (p) => p.eventStartsAt ?? p.payload?.startsAt ?? null,
   async execute(p, ctx) {

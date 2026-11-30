@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { chipIds, chipOf, looseChip, maskDeep, maskGuestAddresses } from './guestChip'
+import { chipIds, chipOf, holdsGuest, looseChip, maskDeep, maskGuestAddresses } from './guestChip'
 
 /* A guest link's chip and the mask every thread's read passes (docs/agents/work-guests.md "A thread's link"). */
 
@@ -28,7 +28,18 @@ describe('the mask', () => {
     expect(maskGuestAddresses(`https://share.landonhale.com/g/${ID}`)).toBe(`https://share.landonhale.com/g/${ID}`)
   })
 
+  it('reads the separators as HTML may name them', () => {
+    expect(maskGuestAddresses(`https://share.landonhale.com&sol;g&sol;${ID}&num;k&equals;abc`)).toBe(`[[guest:${ID}]]`)
+    expect(maskGuestAddresses(`https://share.landonhale.com/g/${ID}&#x00023;k&#0061;abc`)).toBe(`[[guest:${ID}]]`)
+  })
+
+  it('tells what names a guest link anywhere in a value', () => {
+    expect(holdsGuest({ message: { text: 'hi' }, quote: `<p>${URL}</p>` })).toBe(true)
+    expect(holdsGuest({ message: { html: '[[guest:short' } })).toBe(true)
+    expect(holdsGuest({ message: { text: 'no link', to: ['a@b.c'] } })).toBe(false)
+  })
+
   it('reaches every string in a tool answer', () => {
-    expect(maskDeep({ content: [{ type: 'text', text: URL }], structuredContent: { body: [URL] }, n: 3 })).toEqual({ content: [{ type: 'text', text: `[[guest:${ID}]]` }], structuredContent: { body: [`[[guest:${ID}]]`] }, n: 3 })
+    expect(maskDeep({ content: [{ type: 'text', text: URL }], structuredContent: { body: [URL], [URL]: 1 }, n: 3 })).toEqual({ content: [{ type: 'text', text: `[[guest:${ID}]]` }], structuredContent: { body: [`[[guest:${ID}]]`], [`[[guest:${ID}]]`]: 1 }, n: 3 })
   })
 })

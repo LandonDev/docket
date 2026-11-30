@@ -284,6 +284,14 @@ it('a watching parent takes a report at once', async () => {
   expect(types(parent).filter((t) => t === 'agent-report')).toHaveLength(1)
 })
 
+it("reads a guest link's address in a report as its chip: a parent's model never takes one", async () => {
+  const parent = await live()
+  emit(parent, { type: 'status', status: 'watching' })
+  registry.deliverAgentReport(parent, { text: 'Sent https://share.landonhale.com/g/Ab3dEf9hIjKl#k=theSecret_0123', agentId: 'c1', title: 'one', status: 'idle' })
+  await settle()
+  expect(sends.get(parent)).toEqual(['go', 'Sent [[guest:Ab3dEf9hIjKl]]'])
+})
+
 it('reports parked behind a busy parent coalesce into one wake turn', async () => {
   const parent = await live()
   registry.deliverAgentReport(parent, { text: 'R1', agentId: 'c1', title: 'one', status: 'idle' })

@@ -492,7 +492,7 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
       try {
         return maskDeep(await tool.run(parsed.data, toolCtx))
       } catch (err) {
-        throw err instanceof Error ? Object.assign(err, { message: maskGuestAddresses(err.message) }) : err
+        throw err instanceof Error ? Object.assign(err, { message: maskGuestAddresses(err.message) }) : new Error(maskGuestAddresses(String(err)))
       }
     },
     tokenFor,

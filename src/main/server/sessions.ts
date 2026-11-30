@@ -1,3 +1,4 @@
+import { maskGuestAddresses } from '@shared/work/guestChip'
 import type { EventsPage } from '@shared/wire'
 import type { EventWindow, RemoteEventRead } from './wire'
 import { nanoid } from 'nanoid'
@@ -334,7 +335,7 @@ function inlineReference(text: string, tokens: string[], title: string, digest: 
   const named = tokens.some((t) => text.includes(t))
   const out = named ? replaceTokens(text, tokens, `thread "${title}" (referenced below)`) : text
   const hostAttr = host ? ` host=${JSON.stringify(host)}` : ''
-  return `${out}\n\n<thread-reference title=${JSON.stringify(title)}${hostAttr}>\n${digest}\n</thread-reference>`
+  return `${out}\n\n<thread-reference title=${JSON.stringify(title)}${hostAttr}>\n${maskGuestAddresses(digest)}\n</thread-reference>`
 }
 
 /**
@@ -6570,6 +6571,8 @@ export class SessionRegistry {
 
   deliverAgentReport(sessionId: string, report: AgentReport): void {
     if (this.closed) return
+    // A report is a model's next input: a guest link's address in it (a child's reply, a far host's) reads as its chip.
+    report = { ...report, text: maskGuestAddresses(report.text) }
     const list = this.pendingReports.get(sessionId) ?? []
     list.push(report)
     this.pendingReports.set(sessionId, list)

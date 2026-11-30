@@ -1,4 +1,4 @@
-import { maskDeep } from '@shared/work/guestChip'
+import { maskDeep, maskGuestAddresses } from '@shared/work/guestChip'
 import type { ChildProcess } from 'node:child_process'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js'
@@ -286,8 +286,8 @@ export class Downstream {
         ...(structured !== undefined ? { structuredContent: structured } : {})
       }
     } catch (error) {
-      if (conn.failure) return errorResult(conn.failure)
-      const message = this.redact((error as Error)?.message ?? String(error))
+      if (conn.failure) return errorResult(maskGuestAddresses(conn.failure))
+      const message = maskGuestAddresses(this.redact((error as Error)?.message ?? String(error)))
       if (conn.kind !== 'stdio' && !conn.closing && isNetworkError(error)) this.crash(conn, `Disconnected: ${message}`)
       return errorResult(message)
     } finally {

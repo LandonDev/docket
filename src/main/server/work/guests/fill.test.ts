@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { OutboxItem } from '@shared/contract-work-outbox'
 import { looseChip, maskGuestAddresses } from '@shared/work/guestChip'
-import { cast, makeRig, type Rig } from '../outbox/rig'
+import { approveKey, cast, makeRig, readKey, type Rig } from '../outbox/rig'
 import { memoryAddressKey, setAddressKey } from './addressKey'
 import { fillGuestChips, holdsChip } from './fill'
 import { ensureGuestTables, GuestStore } from './store'
@@ -93,6 +93,34 @@ describe("a thread's held mail that carries a chip", () => {
     expect(went).not.toContain(withChip)
     expect(went).toHaveLength(1)
     expect((await list()).map((i) => i.ref.id)).toContain(withChip)
+  })
+
+  it('fits no grant when the quote under a reply holds a guest address, though its own words hold none', async () => {
+    const first = rig.lifeos.draft({ to: ['ken@unify.example'], subject: 'first' })
+    rig.lifeos.fire()
+    await settled()
+    await rig.rpc('work.outbox.grant', { from: { at: 'lifeos', table: 'outbox', id: first }, matcher: { recipients: ['ken@unify.example'] } })
+    await settled()
+    const before = sends().length
+    const reply = rig.lifeos.draft({ to: ['ken@unify.example'], subject: 'Re: sheet', text: 'See below.' })
+    rig.lifeos.quotes.set(reply, '<blockquote>https://share.example/g/Ab3dEf9hIjKl#k=s3cret</blockquote>')
+    rig.lifeos.fire()
+    await settled()
+    await settled()
+    expect(sends().slice(before).map((c) => c.args.id)).not.toContain(reply)
+  })
+
+  it('reads a held mail\'s guest address as its chip for a key that may not press', async () => {
+    const { link: l, secret } = link()
+    const id = rig.lifeos.draft({ to: ['ken@unify.example'], subject: 'Budget', text: `https://share.example/g/${l.id}#k=${secret}` })
+    rig.lifeos.fire()
+    await settled()
+    const ref = { at: 'lifeos', table: 'outbox', id }
+    const read = await rig.rpc<OutboxItem>('work.outbox.get', { ref }, readKey)
+    expect(JSON.stringify(read)).not.toContain(secret)
+    expect(JSON.stringify(read)).toContain(`[[guest:${l.id}]]`)
+    // His press's screens see the mail as it will go.
+    expect(JSON.stringify(await rig.rpc<OutboxItem>('work.outbox.get', { ref }, approveKey))).toContain(secret)
   })
 
   it('stops at his press when its link was revoked, and nothing reaches LifeOS', async () => {

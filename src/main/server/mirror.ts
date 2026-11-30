@@ -1,3 +1,4 @@
+import { maskGuestAddresses } from '@shared/work/guestChip'
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { timed, untilLoopIdle, yieldUntilIdle } from './stalls'
 import { appendFile, mkdir, open, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
@@ -660,7 +661,8 @@ export function writeThreadDigest(
 export async function writeDigestFile(targetCwd: string, sessionId: string, text: string): Promise<string> {
   await mkdir(join(targetCwd, '.temp-code', 'refs'), { recursive: true })
   const rel = join('.temp-code', 'refs', `${sessionId}.md`)
-  await writeAtomic(join(targetCwd, rel), text)
+  // A digest a thread reads: a guest link's address in it reads as its chip.
+  await writeAtomic(join(targetCwd, rel), maskGuestAddresses(text))
   return rel
 }
 

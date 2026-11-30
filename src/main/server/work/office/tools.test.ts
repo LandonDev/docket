@@ -243,6 +243,16 @@ describe('nothing is sent without his press', () => {
     expect(mail.matches!({ domains: ['example.com'] }, OfficeMailSchema.parse({ host: 'env_mac', to: [], subject: 's', html: '' }))).toBe(false)
   })
 
+  it('a forward, or a mail that names a guest link, fits no grant: Outlook builds the original this host never reads', () => {
+    const mail = officeActs({ carrier: () => office }).find((a) => a.kind === 'office.mail.send')!
+    const grant = { recipients: ['lee@example.com'] }
+    const plain = OfficeMailSchema.parse({ host: 'env_mac', to: ['lee@example.com'], subject: 'Plan', html: '<p>Hi</p>' })
+    expect(mail.matches!(grant, plain)).toBe(true)
+    expect(mail.matches!(grant, { ...plain, forward: '42' })).toBe(false)
+    expect(mail.matches!(grant, { ...plain, html: '<p>[[guest:Ab3dEf9hIjKl]]</p>' })).toBe(false)
+    expect(mail.matches!(grant, { ...plain, html: '<a href="https://share.landonhale.com/g/Ab3dEf9hIjKl#k=s">x</a>' })).toBe(false)
+  })
+
   it('an edit in the Outbox keeps what Outlook fixes: the account, the mail answered, a reply\'s recipients and a reply or forward\'s subject', () => {
     const reply = OfficeMailSchema.parse({ host: 'env_mac', account: 'me@example.com', to: ['dana@example.com'], subject: 'Re: Budget', html: '<p>Yes</p>', replyTo: '42', outlookAdds: 'x' })
     const edited = keepOfficeMail(reply, { ...reply, host: 'env_box', account: 'other@example.com', to: ['boss@example.com'], subject: 'Hi', html: '<p>No</p>', cc: ['lee@example.com'], replyTo: undefined, outlookAdds: undefined })

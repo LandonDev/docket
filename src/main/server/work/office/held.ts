@@ -1,3 +1,5 @@
+import { holdsGuest } from '@shared/work/guestChip'
+import { fillGuestChips } from '../guests/fill'
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import type { ActKindDef, WorkCtx } from '../modules'
@@ -199,6 +201,9 @@ export function officeActs(deps: HeldDeps): ActKindDef[] {
       return { summary: `${verb}${who ? ` to ${who}` : ''}: ${p.subject || '(no subject)'}`, verb }
     },
     matches(m, p) {
+      // A forward carries an original Outlook builds and this host never reads, which may hold a guest address; a mail
+      // that names a guest link is his press alone.
+      if (p.forward || holdsGuest(p)) return false
       if (m.account && m.account.toLowerCase() !== (p.account ?? '').toLowerCase()) return false
       if ((!m.recipients?.length && !m.domains?.length) || everyone(p).length === 0) return false
       const people = new Set((m.recipients ?? []).map((r) => r.toLowerCase()))
@@ -209,7 +214,15 @@ export function officeActs(deps: HeldDeps): ActKindDef[] {
     async execute(p, ctx) {
       // A new mail held before its account was bound would go from whatever Outlook's default is now: refused, never sent blind.
       if (!p.replyTo && !p.forward && !p.account) throw new ActStale('it was held before the account it goes from was kept: ask for it again')
-      const sent = await carrierHere(deps, p.host, ctx.host).sendMail({ ...p, html: cleanMailHtml(p.html) })
+      if (ctx.decidedBy !== 'owner' && (p.forward || holdsGuest(p))) throw new ActNotSent('This mail carries a guest link, so it goes only on his press.')
+      // A guest link's chip becomes its address at his press, or the send stops in words (guests/fill.ts).
+      let filled: { subject?: string; html?: string }
+      try {
+        filled = fillGuestChips(ctx, { subject: p.subject, html: p.html })
+      } catch (err) {
+        throw new ActNotSent(err instanceof Error ? err.message : String(err))
+      }
+      const sent = await carrierHere(deps, p.host, ctx.host).sendMail({ ...p, subject: filled.subject ?? p.subject, html: cleanMailHtml(filled.html ?? p.html) })
       const { summary } = mail.words(p)
       return { summary: summary.replace(/^(Send|Reply|Forward)/, (v) => ({ Send: 'Sent', Reply: 'Replied', Forward: 'Forwarded' })[v] ?? v), ...(sent.id ? { ref: { outlook: sent.id } } : {}) }
     },

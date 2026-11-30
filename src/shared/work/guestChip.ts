@@ -26,7 +26,9 @@ export const looseChip = (text: string | null | undefined): boolean => !!text &&
  * A guest address with its secret, on any origin (`…/g/<id>#k=<secret>`), plain, URL-encoded or HTML-escaped. What
  * a thread reads never holds one: every read a thread makes passes `maskGuestAddresses`.
  */
-export const GUEST_ADDRESS_RE = new RegExp(`(?:https?(?::|%3A)(?://|%2F%2F))?[^\\s"'<>()]*?(?:/|%2F)g(?:/|%2F)(${ID})(?:#|%23|&#35;|&#x23;)k(?:=|%3D|&#61;|&#x3d;)[A-Za-z0-9_-]+`, 'gi')
+const HASH = '(?:#|%23|&#0*35;|&#x0*23;|&num;)'
+const EQ = '(?:=|%3D|&#0*61;|&#x0*3d;|&equals;)'
+export const GUEST_ADDRESS_RE = new RegExp(`(?:https?(?::|%3A)(?://|%2F%2F))?[^\\s"'<>()]*?(?:/|%2F|&#0*47;|&#x0*2f;|&sol;)g(?:/|%2F|&#0*47;|&#x0*2f;|&sol;)(${ID})${HASH}k${EQ}[A-Za-z0-9_-]+`, 'gi')
 
 /** Every guest address in a text put back to its chip. */
 export const maskGuestAddresses = (text: string): string => text.replace(GUEST_ADDRESS_RE, (_m, id: string) => chipOf(id))
@@ -35,6 +37,14 @@ export const maskGuestAddresses = (text: string): string => text.replace(GUEST_A
 export function maskDeep<T>(value: T): T {
   if (typeof value === 'string') return maskGuestAddresses(value) as T
   if (Array.isArray(value)) return value.map((v) => maskDeep(v)) as T
-  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, maskDeep(v)])) as T
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [maskGuestAddresses(k), maskDeep(v)])) as T
   return value
+}
+
+/** Whether any string in a value names a guest link: a chip, a broken chip or an address. What carries one goes only on his press. */
+export function holdsGuest(value: unknown): boolean {
+  if (typeof value === 'string') return value.includes('[[guest:') || new RegExp(GUEST_ADDRESS_RE.source, 'i').test(value)
+  if (Array.isArray(value)) return value.some(holdsGuest)
+  if (value && typeof value === 'object') return Object.values(value).some(holdsGuest)
+  return false
 }
