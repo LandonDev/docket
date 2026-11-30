@@ -45,6 +45,12 @@ Tools that report now:
 | `sheet_write`, `sheet_suggest`, `sheet_format`, `sheet_rule`, `sheet_table`, `sheet_page`, `sheet_note`, `sheet_chart` | `write`, or `suggest` when the write rule keeps it as a suggestion |
 | `sheet_create`, `doc_create`, `slides_new`, `template_make` | `write`, of the item made |
 | `doc_read` | `read` |
+| `slides_read`, `slides_image` | `read`, with the slide it shows `{ slide }` |
+| `slides_edit` | `write` or `suggest`, with the first slide it changes |
+| `pdf_extract`, `pdf_page_image`, `pdf_fields` | `read`, with the page `{ page }` |
+| `pdf_fill` | `write` or `suggest`, with the page of its first box or field |
+| `pdf_export` | `write`, of the new copy as a file |
+| LifeOS's `draft_mail`, `update_mail_draft`, `add_doc`, `update_project_doc`, `write_sheet_range`, `suggest_sheet_cells` | `write` or `suggest`, read from LifeOS's own answer by `addonTouch` (`AddonHost.observe`, installed beside the gate in `src/main/server/work/outbox/ctx.ts`); an answer it cannot read records nothing |
 | `doc_write`, `doc_suggest`, `doc_format` | `write` or `suggest`; a rewrite says where it landed, `{ block }` (`firstChangedBlock`, the first top-level block that differs: a hint, history keeps the author) |
 
 A sheet or document tool given a `file` rather than an item reports the file's source; the view draws its tab from the
@@ -62,6 +68,20 @@ fence does not admit (a remote key and a path its roots do not reach), the newes
 times a second with the last always sent (`TOUCH_GAP_MS`), and `seq` rising per pane. A watch ends with its socket, on
 `on: false`, and when Work turns off; a reconnect asks again. It is never relayed (`WORK_CORE_RELAY`): the pushes go to
 the socket that asked, on the pane's own host.
+
+## A thing with no tab
+
+A sheet written by path, a document the LifeOS add-on made, a file a subagent made or copied has no item in the pane.
+The view draws its tab from the record, and when it shows it the window asks `work.watch.seat { sessionId, ref }`
+(operate, handled in `src/main/server/work/ctx.ts`). The caller's reach to the source is checked first, before any
+copy or open; a thing whose item is in the pane answers it; else a file opens through the files pillar's own door
+(`work.files.toThread` with `recent: false`: its kind, a dated copy of another computer's file, no recent) and any
+other source through the canvas's open, which reuses a closed item of the same kind and source. Two asks at once make
+one item. At the pane's 32-tab cap it is refused with the store's sentence, and the view offers Retry. It changes no
+file and makes no held act.
+
+`files_make`, `files_copy` and `files_move` say `write` of each file they made, copied, moved or renamed that a thread's
+pane can show (`threadCanvasOf`); a change held for his press says `held` of the files it waits on.
 
 ## What it cannot see
 

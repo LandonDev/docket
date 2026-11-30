@@ -581,7 +581,7 @@ async function open(ctx: WorkCtx, by: Caller, p: OpenAsk, method: string, signal
 }
 export const BESIDE_HERE = 'A file on another computer opens in a tab of its own.'
 
-type ToThreadAsk = { workspaceId: string; sessionId: string; ref: CanvasSource; name?: string }
+type ToThreadAsk = { workspaceId: string; sessionId: string; ref: CanvasSource; name?: string; recent?: false }
 export const NOT_THIS_JOB = 'That chat is not one of this job.'
 export const noThreadViewer = (name: string): string => `${name} has no viewer beside a chat. Open it in Files.`
 
@@ -600,7 +600,7 @@ async function toThread(ctx: WorkCtx, by: Caller, p: ToThreadAsk, method: string
   const seat = await threadSeat(ctx, by, { ...p, sessionId: pane }, method, signal)
   const item = ctx.canvas.open(pane, seat.kind, seat.source, seat.name)
   if (seat.google) googleSeated(ctx, seat.google, item.id)
-  filesState(ctx).marks.seen(workspace.id, refKey(p.ref), { file: p.ref }, seat.name)
+  if (p.recent !== false) filesState(ctx).marks.seen(workspace.id, refKey(p.ref), { file: p.ref }, seat.name)
   return { item: fencedItem(item, (path) => reaches(ctx, by, path)) }
 }
 

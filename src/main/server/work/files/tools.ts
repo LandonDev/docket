@@ -7,7 +7,8 @@ import { z } from 'zod'
 import type { ClientRequest } from '@shared/contract'
 import { FILE_MAKE_KINDS, FileActSchema, type FileAct, type FileActVerb, type FileDone, type FileRef, type FileMakeKind, type FilesListing, type FilesPlaces } from '@shared/contract-work-files'
 import { canvasSourcePath, workText, type CanvasSource, type WorkScope, type WorkToolResult } from '@shared/work'
-import { audienceOf, MAKE_WORDS, refKey, refusal, type FileEntry, type FilePlace, type FileVerb, type FolderRef } from '@shared/work/files'
+import { audienceOf, MAKE_WORDS, refKey, refusal, threadCanvasOf, type FileEntry, type FilePlace, type FileVerb, type FolderRef } from '@shared/work/files'
+import type { WorkingEffect } from '@shared/work/working'
 import { errorText } from '@shared/work/ids'
 import type { ActKindDef, Caller, ToolCtx, WorkCtx, WorkTool } from '../modules'
 import { ActNotSent, ActStale } from '../outbox/kinds'
@@ -376,6 +377,14 @@ async function statAll(ctx: ToolCtx, host: string, workspaceId: string, refs: re
   })
 }
 
+/** Says what the call did to each file a thread's pane can show, once true (work/working.ts): a made, copied, moved or renamed one, or one a held act waits on. */
+function report(ctx: ToolCtx, entries: readonly Pick<FileEntry, 'ref' | 'name'>[], effect: WorkingEffect): void {
+  for (const e of entries) {
+    const kind = e.ref ? threadCanvasOf(e.name) : null
+    if (e.ref && kind) ctx.touch?.({ kind, source: e.ref, effect, title: e.name })
+  }
+}
+
 /** A change through the door: run now in his own place with its Undo, or held as a `file.act` where others can open it. */
 async function change(ctx: ToolCtx, workspaceId: string, a: Asked): Promise<WorkToolResult> {
   const { host, place } = a.named
@@ -403,6 +412,7 @@ async function change(ctx: ToolCtx, workspaceId: string, a: Asked): Promise<Work
   const done = await runHere(ctx, me, workspaceId, a, op, method)
   ctx.db.prepare(`UPDATE work_files_ops SET session_id = ?, seal = ? WHERE id = ?`).run(ctx.sessionId, JSON.stringify(sealsOf(ctx.host, done.entries)), op)
   if (a.verb === 'make') markMade(ctx, workspaceId, ctx.sessionId, done.entries)
+  if (a.verb !== 'trash') report(ctx, done.entries, 'write')
   const what = done.entries.map((e) => (pathOf(e) !== null ? wordsIn(place.id === a.into?.named.place.id || !a.into ? place : a.into.named.place, pathOf(e)!) : [a.into ? a.into.words : a.verb === 'make' ? a.paths[0] : dirOfWords(a.paths[0] ?? ''), e.name].filter(Boolean).join('/')))
   const left = done.refused.map((r) => `${r.name}: ${r.text}`)
   if (!done.entries.length && !done.trashed?.length) return fail(left.join('\n') || 'Nothing was done.')
@@ -470,6 +480,7 @@ async function hold(ctx: ToolCtx, workspaceId: string, a: Asked, things: FileEnt
   if (place.group && place.group !== place.name) payload.from = { ...payload.from, name: `${place.group}, ${place.name}` }
   if (payload.into && at.group && at.group !== at.name) payload.into = { ...payload.into, name: `${at.group}, ${at.name}` }
   const held = ctx.held.create({ kind: 'file.act', sessionId: ctx.sessionId, payload }) as { n?: number | null; summary: string; ref: { id: string } }
+  report(ctx, things, 'held')
   return {
     ...workText(heldChange(held, 'Nothing in the place changed.')),
     structuredContent: { held: held.n ?? held.ref.id }

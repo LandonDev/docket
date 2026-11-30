@@ -18,10 +18,12 @@ import { filesTools } from './tools'
 
 let rig: Rig
 let held: unknown[]
+let touched: { kind: string; effect: string; title?: string }[]
 beforeEach(() => {
   rig = makeRig()
   setThreadsMayWrite(true)
   held = []
+  touched = []
 })
 afterEach(() => {
   setThreadsMayWrite(false)
@@ -37,7 +39,8 @@ function toolCtx(): ToolCtx {
     held: { create: (act: { payload: unknown }) => (held.push(act.payload), { n: held.length, summary: 'held', ref: { at: 'host', id: `h${held.length}` }, state: 'held' }), onDecided: () => () => {} },
     results: { add: () => {} }
   }) as WorkCtx
-  return Object.assign(Object.create(null), ctx, { scope: ctx.scopeOf('t1')!, sessionId: 't1', signal: new AbortController().signal }) as ToolCtx
+  const touch = (t: { kind: string; effect: string; title?: string }) => void touched.push({ kind: t.kind, effect: t.effect, ...(t.title ? { title: t.title } : {}) })
+  return Object.assign(Object.create(null), ctx, { scope: ctx.scopeOf('t1')!, sessionId: 't1', signal: new AbortController().signal, touch }) as ToolCtx
 }
 async function tool(name: string, args: Record<string, unknown>): Promise<WorkToolResult & { text: string }> {
   const t = filesTools.find((x) => x.name === name)!
@@ -74,6 +77,21 @@ describe('every agent route into a folder others can open', () => {
     // The one file there now is the one this test put there: nothing an agent did reached the team.
     expect(tree(rig.team).filter((n) => !before.includes(n))).toEqual(['General/Agenda.md'])
     expect(before.every((n) => tree(rig.team).includes(n))).toBe(true)
+  })
+})
+
+describe('what a file tool says it did (work/working.ts)', () => {
+  it('says held of the file a held act waits on', async () => {
+    expect((await tool('files_move', { place: 'General', paths: ['Plan.docx'], name: 'Plan v2.docx' })).text).toMatch(/^Held as item/)
+    expect(touched).toEqual([{ kind: 'document', effect: 'held', title: 'Plan.docx' }])
+  })
+
+  it('says written of a file it made in his own folder, and nothing of a refused one', async () => {
+    const made = await tool('files_make', { place: 'folder', kind: 'text', name: 'Notes' })
+    expect(made.isError, made.text).toBeFalsy()
+    expect(touched).toEqual([{ kind: 'document', effect: 'write', title: 'Notes.md' }])
+    expect((await tool('files_make', { place: 'nowhere', kind: 'text', name: 'X' })).isError).toBe(true)
+    expect(touched).toHaveLength(1)
   })
 })
 

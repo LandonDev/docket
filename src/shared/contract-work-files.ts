@@ -238,7 +238,8 @@ export const FilesRequestSchemas = [
    * docked thread's first send makes it (`work.office.filesCopy`). The pane keeps one item a source: a file it held
    * before opens again as that item. Nothing is said to the thread.
    */
-  request('work.files.toThread', z.object({ workspaceId: Workspace, sessionId: z.string().min(1).max(100), ref: CanvasSourceSchema, name: Name.optional() })),
+  // `recent: false`: a seat made for a subagent's view (work.watch.seat), which writes no recent.
+  request('work.files.toThread', z.object({ workspaceId: Workspace, sessionId: z.string().min(1).max(100), ref: CanvasSourceSchema, name: Name.optional(), recent: z.literal(false).optional() })),
   /** → FilesTabs: a new page tab, after `after` (last when absent). `first`: only while the workspace has no tab at all, so two windows that open an empty place at once make one tab between them. */
   request('work.files.tabOpen', z.object({ workspaceId: Workspace, page: FilePageSchema, after: z.string().max(100).optional(), first: z.boolean().optional() })),
   /**

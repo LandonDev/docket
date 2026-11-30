@@ -307,7 +307,7 @@ export class WorkingKeeper {
     return this.members(pane).flatMap((by) =>
       this.things(by)
         .filter((t) => !this.itemOf(t, items) && admits(t.source))
-        .map((t) => ({ by, ref: t.ref, kind: t.kind, title: t.title ?? titleOf(t.source, t.kind) }))
+        .map((t) => ({ by, ref: t.ref, kind: t.kind, title: thingTitle(t) }))
     )
   }
 
@@ -333,12 +333,13 @@ export class WorkingKeeper {
   }
 }
 
-/** A name for a thing no tool named: its file's name, else its kind. */
-function titleOf(source: CanvasSource, kind: CanvasKind): string {
-  if (source.at === 'microsoft' || source.at === 'mail') return source.name
-  const path = source.at === 'file' ? source.path : null
+/** A thing's name: the one its tool gave, else its file's name, else its kind. */
+export function thingTitle(t: Pick<KeptThing, 'title' | 'source' | 'kind'>): string {
+  if (t.title) return t.title
+  if (t.source.at === 'microsoft' || t.source.at === 'mail') return t.source.name
+  const path = t.source.at === 'file' ? t.source.path : null
   const base = path?.split(/[\\/]/).filter(Boolean).pop()
-  return base ?? KIND_WORDS[kind]
+  return base ?? KIND_WORDS[t.kind]
 }
 
 const KIND_WORDS: Record<CanvasKind, string> = {

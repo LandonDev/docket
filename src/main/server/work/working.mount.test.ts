@@ -9,7 +9,7 @@ import type { SessionMeta } from '@shared/events'
 import type { CanvasSource } from '@shared/work/canvas'
 import type { WorkScope } from '@shared/work'
 import { openDb, Store } from '../db'
-import { ensureCanvasTables } from './canvas/store'
+import { CANVAS_OPEN_MAX, canvasStoreOf, ensureCanvasTables } from './canvas/store'
 import type { SessionRegistry } from '../sessions'
 import type { ToolCtx, WorkModule } from './modules'
 
@@ -49,6 +49,16 @@ const reporter: WorkModule = {
       run: async (args, ctx: ToolCtx) => {
         ctx.touch?.({ kind: 'sheet', source: sheet, effect: 'write' })
         if ((args as { fail?: boolean }).fail) throw new Error('the write landed, then the answer failed')
+        return { content: [{ type: 'text', text: 'written' }] }
+      }
+    },
+    {
+      name: 'mail_fake_path',
+      description: 'Writes a file by its path',
+      input: z.object({}),
+      readOnly: false,
+      run: async (_args, ctx: ToolCtx) => {
+        ctx.touch?.({ kind: 'sheet', source: { at: 'file', host: 'env_test', path: '/private/Pay.xlsx' }, effect: 'write' })
         return { content: [{ type: 'text', text: 'written' }] }
       }
     },
@@ -192,5 +202,45 @@ describe('work.watch through the router', () => {
     await expect(work.handle(req('work.watch', { sessionId: 'root', on: true }), LOCAL_PRINCIPAL)).rejects.toThrow('over a socket')
     sessions.set('code', { id: 'code', parentId: null, provider: 'claude' } as SessionMeta)
     await expect(work.handle(req('work.watch', { sessionId: 'code', on: true }), LOCAL_PRINCIPAL, { send: () => {} })).rejects.toThrow('not a Work thread')
+  })
+})
+
+describe('work.watch.seat through the router', () => {
+  const refOfKid = () => (registry as unknown as { workingOf: (m: SessionMeta) => { things: { ref: string; item?: string }[] } | null }).workingOf(sessions.get('kid')!)!.things[0]
+  const remoteKey = { kind: 'remote' as const, keyId: 'k', name: 'Phone', audience: 'client' as const, caps: ['read', 'operate'] as const }
+
+  it("opens a tab in the root's pane for a thing with none, once, and answers its own item after", async () => {
+    await call('kid', 'mail_fake_write')
+    const { ref } = refOfKid()
+    const [a, b] = await Promise.all([
+      work.handle(req('work.watch.seat', { sessionId: 'kid', ref }), LOCAL_PRINCIPAL),
+      work.handle(req('work.watch.seat', { sessionId: 'kid', ref }), LOCAL_PRINCIPAL)
+    ])
+    const item = (a as { result: { item: { id: string; sessionId: string; kind: string } } }).result.item
+    expect(item).toMatchObject({ sessionId: 'root', kind: 'sheet' })
+    expect((b as { result: { item: { id: string } } }).result.item.id).toBe(item.id)
+    expect(refOfKid().item).toBe(item.id)
+    expect(store.sessionWorking('kid')).toContain('S1')
+  })
+
+  it("refuses with a sentence at the pane's tab cap, and opens once a tab is free", async () => {
+    await call('kid', 'mail_fake_write')
+    const { ref } = refOfKid()
+    const panes = canvasStoreOf(db)
+    const made = Array.from({ length: CANVAS_OPEN_MAX }, (_, i) => panes.open('root', { kind: 'file', source: { at: 'file', host: 'env_test', path: `/w/${i}.txt` }, title: `${i}.txt` }))
+    await expect(work.handle(req('work.watch.seat', { sessionId: 'kid', ref }), LOCAL_PRINCIPAL)).rejects.toThrow(/already has 32 items open/)
+    panes.close(made[0]!.id)
+    await expect(work.handle(req('work.watch.seat', { sessionId: 'kid', ref }), LOCAL_PRINCIPAL)).resolves.toMatchObject({ result: { item: { kind: 'sheet' } } })
+  })
+
+  it('refuses a ref the subagent keeps no record of', async () => {
+    await expect(work.handle(req('work.watch.seat', { sessionId: 'kid', ref: 'nope' }), LOCAL_PRINCIPAL)).rejects.toThrow('keeps no such thing')
+  })
+
+  it("refuses a remote key a file its roots do not reach, before anything opens", async () => {
+    // A file the fence admits for no remote key (this rig hands in no roots).
+    expect((await call('kid', 'mail_fake_path')).isError).toBeFalsy()
+    const thing = refOfKid()
+    await expect(work.handle(req('work.watch.seat', { sessionId: 'kid', ref: thing.ref }), remoteKey as never)).rejects.toThrow("roots do not reach")
   })
 })

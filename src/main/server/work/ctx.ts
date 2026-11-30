@@ -9,6 +9,7 @@ import type { WorkPush } from '@shared/contract-work'
 import type { WorkspaceMeta } from '@shared/domain'
 import type { SessionMeta } from '@shared/events'
 import {
+  canvasSourcePath,
   filesPaneOf,
   handled,
   HIS_ZONE,
@@ -19,6 +20,7 @@ import {
   pillarOfMethod,
   WORK_TOOL_SERVER,
   workToolNameProblem,
+  type CanvasItem,
   type Handled,
   type PillarId,
   type WorkScope,
@@ -74,7 +76,8 @@ import { inputShapeOf } from './toolInput'
 import { inputProblemWords, unknownToolWords, WORK_OFF_WORDS } from './inputWords'
 import { threadsPart } from './threads'
 import { threadRecordsOf, threadRecordsPart } from './threads/record'
-import { watchHubOf, workingPart } from './working'
+import { thingTitle, watchHubOf, workingPart } from './working'
+import { fencedItem } from './canvas/store'
 import type { WatchAnswer } from '@shared/contract-work-working'
 import { mirrorFiles, projectsOverview } from './projects/overview'
 import { shortHostName } from '@shared/hostNames'
@@ -527,6 +530,40 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
     if (!session) throw new Error(`unknown thread: ${params.sessionId}`)
     return session
   }
+  /** Seats in flight, by pane and ref: two windows asking at once wait on one. */
+  const seating = new Map<string, Promise<{ item: CanvasItem }>>()
+  /**
+   * A tab for a thing a subagent's record names (work.watch.seat): reach first, then the item it already has, else one
+   * opened through the files pillar's checked door (a file: its kind, a copy of another computer's, no recent) or, for a
+   * source that names no path (a LifeOS row, a Google file, a draft), the canvas's own open, which reuses a closed item.
+   */
+  const seatThing = (sessionId: string, ref: string, by: Caller, signal?: AbortSignal): Promise<{ item: CanvasItem }> => {
+    const thing = ctx.working.thing(sessionId, ref)
+    if (!thing) throw new Error('This subagent keeps no such thing.')
+    const path = canvasSourcePath(thing.source)
+    if (path && !ctx.reaches(by, path)) throw new Error("refused: names a file this key's roots do not reach")
+    const pane = ctx.canvas.paneOf(sessionId)
+    const fenced = (item: CanvasItem): { item: CanvasItem } => ({ item: fencedItem(item, (p) => ctx.reaches(by, p)) })
+    const have = ctx.working.working(sessionId)?.things.find((t) => t.ref === ref)?.item
+    const seated = have ? ctx.canvas.get(have) : null
+    if (seated) return Promise.resolve(fenced(seated))
+    const key = `${pane}\0${ref}`
+    const running = seating.get(key)
+    if (running) return running
+    const run = (async () => {
+      const workspaceId = ctx.scopeOf(pane)?.workspaceId ?? null
+      if (thing.source.at === 'file' && workspaceId) {
+        const files = byId.get('files')
+        const asked = files?.handle ? await files.handle({ id: 'seat', method: 'work.files.toThread', params: { workspaceId, sessionId: pane, ref: thing.source, ...(thing.title ? { name: thing.title } : {}), recent: false } } as ClientRequest, ctx, by, signal ?? period.signal) : NOT_HANDLED
+        if (!asked.handled) throw new Error('Files is not running on this host.')
+        return asked.result as { item: CanvasItem }
+      }
+      return fenced(ctx.canvas.open(pane, thing.kind, thing.source, thingTitle(thing)))
+    })()
+    seating.set(key, run)
+    void run.finally(() => seating.delete(key)).catch(() => {})
+    return run
+  }
   /** The bridge's running tool calls, by thread and the bridge's own request id, so a cancel reaches the tool's signal. */
   const running = new Map<string, AbortController>()
   const callKey = (sessionId: string, call: string | number): string => `${sessionId}\0${typeof call}:${call}`
@@ -652,6 +689,12 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
           // Keyed by the socket's own send, the same function for the life of its connection.
           const names = hub.set({ send: socket.send, ...(socket.signal ? { signal: socket.signal } : {}) }, callerOf(principal), pane, req.params.on)
           return handled({ pane, names } satisfies WatchAnswer)
+        }
+        case 'work.watch.seat': {
+          if (!settings.enabled()) throw new Error('Work is off on this host')
+          const session = deps.registry.get(req.params.sessionId)
+          if (!session || session.scope !== 'work') throw new Error(`not a Work thread: ${req.params.sessionId}`)
+          return handled(await seatThing(session.id, req.params.ref, callerOf(principal), socket?.signal))
         }
         case 'app.workTools':
           return handled({ tools: tools.listing(bridgeSession(req.params)) })

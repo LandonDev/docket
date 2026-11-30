@@ -14,7 +14,15 @@ export const WorkingRequestSchemas = [
    * answers the names of its subagents' things that have no item there, each cut by the caller's fence; `off`
    * stops it and answers no names. While on, the socket gets `work.touch` for that pane alone.
    */
-  request('work.watch', z.object({ sessionId: z.string().min(1).max(200), on: z.boolean() }))
+  request('work.watch', z.object({ sessionId: z.string().min(1).max(200), on: z.boolean() })),
+  /**
+   * → { item: CanvasItem }: a tab, in the thread's pane, for a thing a subagent's record names that has none (a sheet
+   * written by path, a document the LifeOS add-on made), so its view can show it. The caller's reach to the source is
+   * checked before anything is copied or opened; a source already seated, open or closed, answers its own item, and two
+   * asks at once make one. It changes no file, makes no held act and writes no recent. At the pane's tab cap it is
+   * refused with a sentence.
+   */
+  request('work.watch.seat', z.object({ sessionId: z.string().min(1).max(200), ref: z.string().min(1).max(80) }))
 ] as const
 
 /** A thing's name, for a tab drawn from the record: the subagent's id, its ref, its kind and a title the caller may read. */
@@ -55,5 +63,6 @@ export type WorkingPush = {
 }
 
 export const WORKING_CAPS = {
-  'work.watch': 'read'
+  'work.watch': 'read',
+  'work.watch.seat': 'operate'
 } satisfies CapsOf<typeof WorkingRequestSchemas>
