@@ -1,5 +1,5 @@
 {
-  "n": 428,
-  "notes": "Microsoft Forms: a thread can move and remove sections, and a change Forms cannot take is dropped instead of left waiting.",
-  "ts": 1796080697064
+  "n": 429,
+  "notes": "Microsoft Forms: a thread can set branching (an answer or a section goes to a later section, the next one or the end), and reading a form shows each rule.",
+  "ts": 1796081906269
 }
