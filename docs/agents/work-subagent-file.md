@@ -162,6 +162,13 @@ docs/LAYOUT.md "A subagent in the chat's place".
   child in place. The Agents row of the shown subagent is selected, and a Work subagent's row has no Open. The
   focus-composer key reaches the shown subagent's composer (`composerOnScreen`).
 
+## The journey
+
+J79 (`scripts/journeys/J79-subagent-file.ts`, shape A, fake provider) walks the feature in a built window: two
+subagents, a sheet and a document, each opened from its Agents row, a second write in the open view, Follow and Back.
+Its row in [work-proofs.md](work-proofs.md) lists what it checks and what it cannot: a sheet `sheet_create` made
+without LifeOS lies under `<data>/sheets/made`, outside a paired window's reach, so the window cannot draw its cells.
+
 ## What it cannot see
 
 A file a shell or a script wrote, work in a Windows VM app by clicks (no file identity), LifeOS activity outside the

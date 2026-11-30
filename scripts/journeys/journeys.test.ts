@@ -103,7 +103,7 @@ it('filters by id, shape and tier and only adds desk when asked or needed', () =
 })
 
 it('plans a sandbox and launch options for each walk without borrowing settings from neighboring walks', () => {
-  const selected = options(['--only', 'J02,J20,J22,J55,J60', '--no-table'])
+  const selected = options(['--only', 'J02,J20,J22,J55,J60,J79', '--no-table'])
   const plan = Object.fromEntries(selected.jobs.map(job => [job.spec.id + ' ' + job.shape, walkSetup(job, selected.desk)]))
   expect(selected.noTable).toBe(true)
   expect(plan['J02 B1']).toMatchObject({ sandbox: false, desk: false, launch: { guests: false, browser: false } })
@@ -112,6 +112,7 @@ it('plans a sandbox and launch options for each walk without borrowing settings 
   expect(plan['J22 A']).toMatchObject({ sandbox: false, launch: { hosted: true, guests: false } })
   expect(plan['J55 K']).toMatchObject({ sandbox: true, seededMail: false })
   expect(plan['J60 A']).toMatchObject({ sandbox: false, launch: { fake: true, browser: true } })
+  expect(plan['J79 A']).toMatchObject({ sandbox: false, launch: { fake: true, browser: false, hosted: false } })
   for (const job of options(['--only', 'J35,J50', '--shape', 'A']).jobs) expect(walkSetup(job).sandbox).toBe(true)
 })
 
