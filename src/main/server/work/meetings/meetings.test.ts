@@ -134,7 +134,8 @@ const removed: ((ids: string[]) => void)[] = []
 const registry = {
   get: (id: string) => sessions.get(id) ?? null,
   onRemoved: (fn: (ids: string[]) => void) => (removed.push(fn), () => {}),
-  onWorkspaceDeleted: () => () => {}
+  onWorkspaceDeleted: () => () => {},
+  refreshOwnMeta: () => {}
 } as unknown as SessionRegistry
 const boot = (): void => {
   work = startWork({ db, store: new Store(db), registry, environmentId: 'env_test', dataDir: dir, log: () => {} }, [canvas, meetings])
@@ -439,6 +440,25 @@ describe('the tools', () => {
     // Another tree's thread has no such meeting.
     expect(await work.tools.call(thread('t2'), 'meeting_read', { meeting: itemId }, new AbortController().signal)).toMatchObject({ isError: true })
     expect(await work.tools.call(child, 'meeting_open', { file: join(dir, 'files', 'nope.wav') }, new AbortController().signal)).toMatchObject({ isError: true })
+  })
+
+  it("says what a subagent's call did to the meeting, and nothing for a refused one (work/working.ts)", async () => {
+    const said = (id: string) => (registry as unknown as { workingOf: (m: SessionMeta) => { things: { item?: string; effect: string }[] } | null }).workingOf(sessions.get(id)!)?.things.map((t) => [t.item ?? null, t.effect]) ?? []
+    const m = await readyMeeting()
+    const reader = thread('t1-reader', { parentId: 't1' })
+    expect((await work.tools.call(reader, 'meeting_find', { meeting: m.itemId, query: 'contingency' }, new AbortController().signal)).isError).toBeUndefined()
+    expect(said('t1-reader')).toEqual([[m.itemId, 'read']])
+    const child = thread('t1-child', { parentId: 't1' })
+    const opened = await work.tools.call(child, 'meeting_open', { file: drop('Budget.m4a') }, new AbortController().signal)
+    const itemId = (opened.structuredContent as { item: string }).item
+    expect(said('t1-child')).toEqual([[itemId, 'open']])
+    await work.tools.call(child, 'meeting_notes', { meeting: m.itemId, summary: [{ text: 'Dana needs the number by Friday.', refs: ['s1'] }] }, new AbortController().signal)
+    expect(said('t1-child')).toEqual([[m.itemId, 'write'], [itemId, 'open']])
+    // another tree's subagent has no such meeting, and a missing file opens nothing
+    const other = thread('t2-child', { parentId: thread('t2').id })
+    expect(await work.tools.call(other, 'meeting_read', { meeting: m.itemId }, new AbortController().signal)).toMatchObject({ isError: true })
+    expect(await work.tools.call(other, 'meeting_open', { file: join(dir, 'files', 'nope.wav') }, new AbortController().signal)).toMatchObject({ isError: true })
+    expect(said('t2-child')).toEqual([])
   })
 
   it('every Work thread hears that a recording never leaves the host and that meeting tasks wait for the owner', () => {

@@ -4,6 +4,8 @@ import { z } from 'zod'
 import { meetingTime, type Meeting } from '@shared/contract-work-meetings'
 import { errorText, workText, type WorkToolResult } from '@shared/work'
 import type { ToolCtx, WorkTool } from '../modules'
+import type { WorkingEffect } from '@shared/work/working'
+import { itemTouch } from '../working'
 import { tokensOf } from './quotes'
 import { NotesInputSchema, type NotesInput } from './notes'
 import { isRecording, isTranscript, meetingsOf, titleOf } from './service'
@@ -51,6 +53,12 @@ function mine(ctx: ToolCtx, itemId: string): Meeting | string {
   return meetings.get(ctx, itemId) ?? `Meeting ${itemId} has no recording yet; open a file with meeting_open.`
 }
 
+/** What a subagent's call did to the meeting, said once it happened (work/working.ts). */
+function report(ctx: ToolCtx, itemId: string, effect: WorkingEffect): void {
+  const item = ctx.canvas.get(itemId)
+  if (item) ctx.touch?.(itemTouch(item, effect))
+}
+
 const MEETING = z.string().describe('The meeting item id meeting_open answered, not a calendar event id.')
 
 export const meetingTools: WorkTool[] = [
@@ -70,6 +78,7 @@ export const meetingTools: WorkTool[] = [
       const meetings = meetingsOf(ctx)
       try {
         const item = ctx.canvas.open(meetings.paneOf(ctx.sessionId), 'meeting', { at: 'file', host: ctx.host, path: a.file }, a.title ?? titleOf(a.file))
+        ctx.touch?.(itemTouch(item, 'open'))
         let meeting = await meetings.start(ctx, item.id)
         if (meeting.status === 'transcribing') {
           await meetings.settled(item.id, ctx.signal, WAIT_MS)
@@ -100,6 +109,7 @@ export const meetingTools: WorkTool[] = [
       if (m.status !== 'ready') return workText(stateLine(m))
       const start = a.from ? m.segments.findIndex((s) => s.id === a.from) : 0
       if (start < 0) return fail(`There is no segment ${a.from} in this meeting.`)
+      report(ctx, a.meeting, 'read')
       const lines: string[] = []
       let chars = 0
       let i = start
@@ -123,6 +133,7 @@ export const meetingTools: WorkTool[] = [
       const m = mine(ctx, a.meeting)
       if (typeof m === 'string') return fail(m)
       if (m.status !== 'ready') return workText(stateLine(m))
+      report(ctx, a.meeting, 'read')
       const want = tokensOf(a.query)
       const hits = m.segments.filter((seg) => {
         const have = tokensOf(seg.text)
@@ -148,6 +159,7 @@ export const meetingTools: WorkTool[] = [
       if (typeof m === 'string') return fail(m)
       try {
         const { meeting, dropped } = await meetingsOf(ctx).writeNotes(ctx, id, input)
+        report(ctx, id, 'write')
         const n = meeting.notes!
         const waiting = n.actions.filter((a) => a.state === 'proposed').length
         const kept = `Kept ${n.summary.length} summary line${n.summary.length === 1 ? '' : 's'}, ${n.decisions.length} decision${n.decisions.length === 1 ? '' : 's'}, ${n.questions.length} question${n.questions.length === 1 ? '' : 's'} and ${n.actions.length} task${n.actions.length === 1 ? '' : 's'}.`
