@@ -149,8 +149,8 @@ export function changedParts(before: string, after: string): { count: number; un
 
 /**
  * The index of the first top-level block that differs between two texts, for where a write landed (a hint: the
- * document's history keeps the true author). A block is a paragraph, a heading, a fenced code block, or one item of
- * a list or a quote line, as the editor lays them out; null when the texts have the same blocks.
+ * document's history keeps the true author). A block is a paragraph, a heading, a fenced code block, a quote (its
+ * lines together) or one item of a list, as the editor lays them out; null when the texts have the same blocks.
  */
 export function firstChangedBlock(before: string, after: string): number | null {
   const blocks = (md: string): string[] => {
@@ -172,7 +172,11 @@ export function firstChangedBlock(before: string, after: string): number | null 
         end()
         fence = [line]
       } else if (!line.trim()) end()
-      else if (/^\s*(#{1,6}\s|[-*+]\s|\d+[.)]\s|>)/.test(line)) {
+      else if (/^\s*>/.test(line)) {
+        // A quote's lines are one block: a quote line after a quote line joins it.
+        if (!(para.length && /^\s*>/.test(para[0]))) end()
+        para.push(line)
+      } else if (/^\s*(#{1,6}\s|[-*+]\s|\d+[.)]\s)/.test(line)) {
         end()
         para = [line]
         if (/^\s*#{1,6}\s/.test(line)) end()
@@ -237,7 +241,8 @@ async function write(ctx: ToolCtx, a: TargetArgs & WhyWrite & { markdown: string
     const done = (await ctx.service.internal('/internal/docs/write', { ...serviceTarget(t, shared, fence), markdown: a.markdown, because: verdict, suggest, principal, ...(a.revision ? { revision: a.revision } : {}) })) as ServiceWrite | { stale: true }
     direct = !('stale' in done) && done.mode === 'direct'
     if ('stale' in done) return fail(CHANGED)
-    const block = firstChangedBlock(before, a.markdown)
+    // Where a direct write landed; a suggestion changes nothing in the live text, so it names no place there.
+    const block = done.mode === 'branch' ? null : firstChangedBlock(before, a.markdown)
     touch(done.mode === 'branch' ? 'suggest' : 'write', block === null ? undefined : { block })
     const parts = changedParts(before, a.markdown)
     if (done.mode === 'branch') {

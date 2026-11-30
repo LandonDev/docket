@@ -104,6 +104,8 @@ export interface WorkingTouch {
   effect: WorkingEffect
   where?: WorkingWhere
   at: number
+  /** the thing's source, for each watcher's fence: never sent (the record may not keep this thing, a read after a write) */
+  source: CanvasSource
 }
 
 const KeptSchema = z.object({
@@ -292,6 +294,9 @@ export class WorkingKeeper {
       ...(report.title ? { title: report.title.slice(0, 300) } : {})
     }
     const prev = this.things(sessionId)
+    // A copy's seat stays with its thing when the thing is touched again: one copy, one date, until his Retry.
+    const had = prev.find((t) => t.ref === thing.ref)
+    if (had?.seat) Object.assign(thing, { seat: had.seat, ...(had.seatAt !== undefined ? { seatAt: had.seatAt } : {}) })
     const next = touched(prev, thing)
     if (next !== prev) {
       this.kept.set(sessionId, next)
@@ -301,7 +306,7 @@ export class WorkingKeeper {
     if (!this.listeners.size) return
     const pane = this.deps.paneOf(sessionId)
     const item = report.item ?? this.itemOf(thing, this.deps.paneItems(pane))
-    const touch: WorkingTouch = { sessionId, pane, ref: thing.ref, kind: thing.kind, ...(item ? { item } : {}), effect: thing.effect, ...(where ? { where } : {}), at: this.deps.now?.() ?? Date.now() }
+    const touch: WorkingTouch = { sessionId, pane, ref: thing.ref, kind: thing.kind, ...(item ? { item } : {}), effect: thing.effect, ...(where ? { where } : {}), at: this.deps.now?.() ?? Date.now(), source: thing.source }
     for (const listener of this.listeners) listener(touch)
   }
 
@@ -330,6 +335,11 @@ export class WorkingKeeper {
         .filter((t) => !this.itemOf(t, items) && admits(t.source))
         .map((t) => ({ by, ref: t.ref, kind: t.kind, title: thingTitle(t) }))
     )
+  }
+
+  /** The subagents of a pane whose record names this ref (one source has one ref in every record). */
+  namedBy(pane: string, ref: string): { sessionId: string; ref: string }[] {
+    return this.members(pane).flatMap((sessionId) => (this.thing(sessionId, ref) ? [{ sessionId, ref }] : []))
   }
 
   /** A thing was seated as an item whose source is not its own (a copy of another host's file): kept, so the row finds it. */

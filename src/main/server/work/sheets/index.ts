@@ -625,6 +625,26 @@ export function sectorOf(ctx: WorkCtx, owner: string): string | null | undefined
   return row ? row.sector : undefined
 }
 
+/**
+ * Where a sheet made with no LifeOS lies: in the job's own folder, as a document does (docs/create.ts), so Files lists it
+ * and a window paired from another computer can open it; never over a file there, and not in a folder others can open.
+ * A thread with no folder (a Work Chat) keeps it among the host's own data, as before.
+ */
+export function madeSheetPath(ctx: WorkCtx, pane: string, title: string): string {
+  const base = title.replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^\.+/, '') || 'Sheet'
+  const ws = ctx.scopeOf(pane)?.workspaceId ?? null
+  const folder = ws ? (workspaceHere(ctx.db, ws)?.path ?? null) : null
+  if (folder && !sharedOf(ctx, { at: 'file', host: ctx.host, path: join(folder, `${base}.tcsheet`) })) {
+    for (let n = 1; ; n++) {
+      const path = join(folder, `${n === 1 ? base : `${base} ${n}`}.tcsheet`)
+      if (!existsSync(path)) return path
+    }
+  }
+  const dir = join(ctx.dataDir, 'sheets', 'made', newId())
+  mkdirSync(dir, { recursive: true })
+  return join(dir, `${base}.tcsheet`)
+}
+
 export async function createSheet(s: Sheets, sessionId: string, title: string): Promise<CanvasItem> {
   const ctx = s.ctx
   const pane = ctx.canvas.paneOf(sessionId)
@@ -635,9 +655,7 @@ export async function createSheet(s: Sheets, sessionId: string, title: string): 
     if (!('lifeos' in got.sheet)) throw new Error('LifeOS did not make the sheet.')
     return ctx.canvas.open(pane, 'sheet', { at: 'lifeos', table: 'sheets', id: got.sheet.lifeos }, title)
   }
-  const dir = join(ctx.dataDir, 'sheets', 'made', newId())
-  mkdirSync(dir, { recursive: true })
-  const path = join(dir, `${title.replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').trim() || 'Sheet'}.tcsheet`)
+  const path = madeSheetPath(ctx, pane, title)
   await host(ctx, 'create', { title, at: { tcsheet: path } })
   return ctx.canvas.open(pane, 'sheet', { at: 'file', host: ctx.host, path }, title)
 }

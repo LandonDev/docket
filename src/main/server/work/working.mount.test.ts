@@ -135,7 +135,8 @@ beforeEach(async () => {
   release = null
   for (const [id, parentId] of [
     ['root', null],
-    ['kid', 'root']
+    ['kid', 'root'],
+    ['kid2', 'root']
   ] as const) {
     sessions.set(id, { id, parentId, provider: 'claude', scope: 'work' } as SessionMeta)
     scopes.set(id, scopeFor(id))
@@ -281,6 +282,18 @@ describe('work.watch.seat through the router', () => {
     const retried = await seat(true)
     expect([retried.result.item.id, copies]).toEqual([first.result.item.id, 2])
     expect(retried.result.copy!.at).toBeGreaterThan(first.result.copy!.at)
+  })
+
+  it('makes one copy for two subagents on one far file, and both records find it', async () => {
+    await call('kid', 'mail_fake_far')
+    await call('kid2', 'mail_fake_far')
+    copies = 0
+    const { ref } = refOfKid()
+    const [a, b] = await Promise.all([work.handle(req('work.watch.seat', { sessionId: 'kid', ref }), LOCAL_PRINCIPAL), work.handle(req('work.watch.seat', { sessionId: 'kid2', ref }), LOCAL_PRINCIPAL)])
+    const id = (a as { result: { item: { id: string } } }).result.item.id
+    expect([(b as { result: { item: { id: string } } }).result.item.id, copies]).toEqual([id, 1])
+    const of = (sid: string) => (registry as unknown as { workingOf: (m: SessionMeta) => { things: { item?: string }[] } | null }).workingOf(sessions.get(sid)!)?.things[0]?.item
+    expect([of('kid'), of('kid2')]).toEqual([id, id])
   })
 
   it('refuses a ref the subagent keeps no record of', async () => {

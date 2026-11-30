@@ -69,10 +69,13 @@ describe('the watch wire', () => {
     hub.set(s, local, 'root', true)
     keeper.touch('a', { kind: 'sheet', source: sheet, effect: 'write' })
     keeper.touch('b', { kind: 'document', source: open, effect: 'read' }, { block: 2 })
-    expect(s.heard.map((p) => [p.by, p.effect, p.where ?? null, p.seq])).toEqual([
-      ['a', 'write', null, 1],
-      ['b', 'read', { block: 2 }, 2]
+    expect(s.heard.map((p) => [p.by, p.effect, p.where ?? null])).toEqual([
+      ['a', 'write', null],
+      ['b', 'read', { block: 2 }]
     ])
+    // Seeded from the clock: a host that restarted never sends below what a window holds.
+    expect(s.heard[1].seq).toBe(s.heard[0].seq + 1)
+    expect(s.heard[0].seq).toBeGreaterThan(Date.now() - 60_000)
     expect(s.heard[0]).toMatchObject({ push: 'work.touch', pane: 'root', at: 1_000 })
   })
 
@@ -96,6 +99,16 @@ describe('the watch wire', () => {
     keeper.touch('a', { kind: 'sheet', source: secret, effect: 'write' })
     keeper.touch('a', { kind: 'sheet', source: open, effect: 'write' })
     expect(s.heard.map((p) => p.ref)).toHaveLength(1)
+  })
+
+  it('fences a read the record does not keep by its own source: a remote socket never hears one out of its reach', () => {
+    const s = socket()
+    hub.set(s, remote, 'root', true)
+    keeper.touch('a', { kind: 'sheet', source: open, effect: 'write' })
+    keeper.touch('a', { kind: 'sheet', source: secret, effect: 'read' })
+    expect(keeper.thing('a', s.heard[0].ref)).not.toBeNull()
+    expect(s.heard).toHaveLength(1)
+    expect(s.heard[0].effect).toBe('write')
   })
 
   it('sends a burst at most four times a second for one item and agent, the last one always', () => {

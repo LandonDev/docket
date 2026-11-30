@@ -158,11 +158,12 @@ async function rig(o: { ownerSaid?: string[]; shared?: boolean; routineRunId?: s
 const docsPushes = (pushes: WorkPush[]) => pushes.filter((p): p is DocsPush => (p as { push: string }).push === 'work.docs')
 
 describe('where a write landed', () => {
-  it('is the first top-level block that differs, a list item or a quote line each its own', () => {
+  it('is the first top-level block that differs, a list item its own and a quote one block', () => {
     expect(firstChangedBlock(md('# A', 'one', '# B', 'two'), md('# A', 'one', '# B', 'three'))).toBe(3)
     expect(firstChangedBlock(md('# A', 'one'), md('# A', 'one'))).toBeNull()
     expect(firstChangedBlock('- a\n- b\n- c', '- a\n- B\n- c')).toBe(1)
-    expect(firstChangedBlock('> a\n> b', '> a\n> c')).toBe(1)
+    expect(firstChangedBlock('> a\n> b\n\nafter', '> a\n> c\n\nafter')).toBe(0)
+    expect(firstChangedBlock('> a\n> b\n\nafter', '> a\n> b\n\nlater')).toBe(1)
     expect(firstChangedBlock('# T\nline one\nline two', '# T\nline one\nline 2')).toBe(1)
     expect(firstChangedBlock('```\na\n\nb\n```\n\nafter', '```\na\n\nb\n```\n\nlater')).toBe(1)
   })
@@ -190,7 +191,8 @@ describe("what a subagent's document call says it did (work/working.ts)", () => 
     expect(r.touches.at(-1)).toMatchObject({ effect: 'suggest', item: 'i1' })
     const mine = await rig()
     await mine.tool('doc_suggest', { item: 'i1', markdown: md('# Week 1', 'Meet at 10', '# Week 2', 'Shadow the front desk') })
-    expect(mine.touches).toEqual([{ effect: 'suggest', item: 'i1', at: 'file', where: { block: 1 } }])
+    // A suggestion names no place in the live text: the review marks show it.
+    expect(mine.touches).toEqual([{ effect: 'suggest', item: 'i1', at: 'file' }])
   })
 
   it('says nothing for a refused or stale call', async () => {

@@ -77,7 +77,7 @@ import { inputShapeOf } from './toolInput'
 import { inputProblemWords, unknownToolWords, WORK_OFF_WORDS } from './inputWords'
 import { threadsPart } from './threads'
 import { threadRecordsOf, threadRecordsPart } from './threads/record'
-import { thingTitle, watchHubOf, workingPart } from './working'
+import { refOf, thingTitle, watchHubOf, workingPart } from './working'
 import { fencedItem } from './canvas/store'
 import type { WatchAnswer, WatchSeatAnswer } from '@shared/contract-work-working'
 import { mirrorFiles, projectsOverview } from './projects/overview'
@@ -544,44 +544,55 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
     return session
   }
   /** Seats in flight, by pane and ref: two windows asking at once wait on one. */
-  const seating = new Map<string, Promise<{ item: CanvasItem }>>()
+  const seating = new Map<string, Promise<CanvasItem>>()
   /**
    * A tab for a thing a subagent's record names (work.watch.seat): reach first, then the item it already has, else one
    * opened through the files pillar's checked door (a file: its kind, a copy of another computer's, no recent) or, for a
    * source that names no path (a LifeOS row, a Google file, a draft), the canvas's own open, which reuses a closed item.
    */
-  const seatThing = (sessionId: string, ref: string, by: Caller, fresh: boolean, signal?: AbortSignal): Promise<WatchSeatAnswer> => {
+  const seatThing = async (sessionId: string, ref: string, by: Caller, fresh: boolean): Promise<WatchSeatAnswer> => {
     const thing = ctx.working.thing(sessionId, ref)
     if (!thing) throw new Error('This subagent keeps no such thing.')
+    // A file of another computer, or in this host's Windows VM, opens as a copy here. Its path is checked by the host
+    // that holds it, as Files reads it; a path on this host is checked here, before anything is copied or opened.
     const path = canvasSourcePath(thing.source)
-    if (path && !ctx.reaches(by, path)) throw new Error("refused: names a file this key's roots do not reach")
+    // (a Windows path on a host that is not Windows is a file in its VM, as Files reads it)
+    const inVm = (p: string): boolean => /^[A-Za-z]:\\/.test(p) && process.platform !== 'win32'
+    const elsewhere = thing.source.at === 'file' && (thing.source.host !== ctx.host || inVm(thing.source.path))
+    if (path && !elsewhere && !ctx.reaches(by, path)) throw new Error("refused: names a file this key's roots do not reach")
+    const copyHost = elsewhere && thing.source.at === 'file' ? thing.source.host : null
+    const answer = (item: CanvasItem): WatchSeatAnswer => ({
+      item: fencedItem(item, (p) => ctx.reaches(by, p)),
+      ...(copyHost ? { copy: { host: copyHost, at: ctx.working.thing(sessionId, ref)?.seatAt ?? item.createdAt } } : {})
+    })
     const pane = ctx.canvas.paneOf(sessionId)
-    // A file of another computer opens as a copy here: the answer says whose and since when, for its line in the view.
-    const far = thing.source.at === 'file' && thing.source.host !== ctx.host ? thing.source.host : null
-    const answer = (item: CanvasItem): WatchSeatAnswer => ({ item: fencedItem(item, (p) => ctx.reaches(by, p)), ...(far ? { copy: { host: far, at: ctx.working.thing(sessionId, ref)?.seatAt ?? item.createdAt } } : {}) })
     // `fresh`: his Retry on a copy, which reads the file again from its computer; anything else answers the tab it has.
-    const have = fresh && far ? undefined : ctx.working.working(sessionId)?.things.find((t) => t.ref === ref)?.item
+    const have = fresh && copyHost ? undefined : ctx.working.working(sessionId)?.things.find((t) => t.ref === ref)?.item
     const seated = have ? ctx.canvas.get(have) : null
-    if (seated) return Promise.resolve(answer(seated))
-    const key = `${pane}\0${ref}`
-    const running = seating.get(key)
-    if (running) return running
-    const run = (async () => {
-      const workspaceId = ctx.scopeOf(pane)?.workspaceId ?? null
-      if (thing.source.at === 'file' && workspaceId) {
-        const files = byId.get('files')
-        const asked = files?.handle ? await files.handle({ id: 'seat', method: 'work.files.toThread', params: { workspaceId, sessionId: pane, ref: thing.source, ...(thing.title ? { name: thing.title } : {}), recent: false } } as ClientRequest, ctx, by, signal ?? period.signal) : NOT_HANDLED
-        if (!asked.handled) throw new Error('Files is not running on this host.')
-        const { item } = asked.result as { item: CanvasItem }
-        // The copy's own source is its path here: the record keeps which item it is, so the row finds it.
-        if (far) ctx.working.seated(sessionId, ref, item.id, Date.now())
-        return answer(ctx.canvas.get(item.id) ?? item)
-      }
-      return answer(ctx.canvas.open(pane, thing.kind, thing.source, thingTitle(thing)))
-    })()
-    seating.set(key, run)
-    void run.finally(() => seating.delete(key)).catch(() => {})
-    return run
+    if (seated) return answer(seated)
+    // One seat a source at a time, shared by whoever asks meanwhile: made under Work's own signal as this host's own
+    // window, then fenced and dated for each caller. A remote caller's reach was asked above.
+    const key = `${pane}\0${refOf(thing.kind, thing.source, thing.item)}`
+    let run = seating.get(key)
+    if (!run) {
+      run = (async () => {
+        const workspaceId = ctx.scopeOf(pane)?.workspaceId ?? null
+        if (thing.source.at === 'file' && workspaceId) {
+          const files = byId.get('files')
+          const asked = files?.handle ? await files.handle({ id: 'seat', method: 'work.files.toThread', params: { workspaceId, sessionId: pane, ref: thing.source, ...(thing.title ? { name: thing.title } : {}), recent: false } } as ClientRequest, ctx, by, period.signal) : NOT_HANDLED
+          if (!asked.handled) throw new Error('Files is not running on this host.')
+          return (asked.result as { item: CanvasItem }).item
+        }
+        return ctx.canvas.open(pane, thing.kind, thing.source, thingTitle(thing))
+      })()
+      seating.set(key, run)
+      void run.finally(() => seating.delete(key)).catch(() => {})
+    }
+    const made = await run
+    const item = ctx.canvas.get(made.id) ?? made
+    // The copy's own source is its path here: the record keeps which item it is, for every subagent that names the source.
+    if (copyHost) for (const by of ctx.working.namedBy(pane, ref)) ctx.working.seated(by.sessionId, by.ref, item.id, Date.now())
+    return answer(item)
   }
   /** The bridge's running tool calls, by thread and the bridge's own request id, so a cancel reaches the tool's signal. */
   const running = new Map<string, AbortController>()
@@ -713,7 +724,7 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
           if (!settings.enabled()) throw new Error('Work is off on this host')
           const session = deps.registry.get(req.params.sessionId)
           if (!session || session.scope !== 'work') throw new Error(`not a Work thread: ${req.params.sessionId}`)
-          return handled(await seatThing(session.id, req.params.ref, callerOf(principal), req.params.fresh === true, socket?.signal))
+          return handled(await seatThing(session.id, req.params.ref, callerOf(principal), req.params.fresh === true))
         }
         case 'app.workTools':
           return handled({ tools: tools.listing(bridgeSession(req.params)) })

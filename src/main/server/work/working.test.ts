@@ -157,6 +157,17 @@ describe("a Work subagent's record on its host", () => {
     expect(k.working('kid')!.things.map((t) => t.kind)).toEqual(['sheet'])
   })
 
+  it("keeps a copy's seat when its thing is touched again", () => {
+    const h = host()
+    const k = h.keeper()
+    k.touch('kid', { kind: 'file', source: doc, effect: 'write' })
+    const ref = refOf('file', doc)
+    k.seated('kid', ref, 'i-copy', 5)
+    k.touch('kid', { kind: 'sheet', source: sheet, effect: 'write' })
+    k.touch('kid', { kind: 'file', source: doc, effect: 'suggest' })
+    expect(k.thing('kid', ref)).toMatchObject({ seat: 'i-copy', seatAt: 5, effect: 'suggest' })
+  })
+
   it('forgets a deleted thread', () => {
     const h = host()
     const k = h.keeper()

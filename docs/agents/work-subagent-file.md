@@ -69,7 +69,10 @@ Tools that report now:
 A listing or search with no single target says nothing: `msform_list`, `msform_find` with no form, `frameio_browse`.
 Nor do `msform_create`, which makes no form until his press, and `google_unshare`, which has no item to name.
 
-A sheet or document tool given a `file` rather than an item reports the file's source; the view draws its tab from the
+`sheet_create` with no LifeOS makes its `.tcsheet` in the job's own folder (`madeSheetPath`), as `doc_create` makes a
+`.tcdoc`, so a window paired from another computer can open it; a thread with no folder keeps it among the host's data.
+A rewrite's `{ block }` is sent for a direct write alone (a quote's lines count as one block); a suggestion names no
+place in the live text. A sheet or document tool given a `file` rather than an item reports the file's source; the view draws its tab from the
 record. `slides_new` and `template_make` open a subagent's new item in its root's pane, where every other tool looks.
 
 ## Watching
@@ -80,8 +83,9 @@ A window that shows a Work thread whose subagents keep a record asks `work.watch
 its subagents' things that have no item there (`WatchName`: the subagent, the ref, the kind and a title: the one the
 tool gave, the file's name, or the kind's word), each cut by the caller's fence. While on, that socket alone gets
 `{ push: 'work.touch', pane, by, ref, item?, effect, where?, seq, at }` for that pane: never a touch whose source its
-fence does not admit (a remote key and a path its roots do not reach), the newest for each item and agent at most four
-times a second with the last always sent (`TOUCH_GAP_MS`), and `seq` rising per pane. A watch ends with its socket, on
+fence does not admit (a remote key and a path its roots do not reach; each touch is fenced by its own source, kept or
+not), the newest for each item and agent at most four
+times a second with the last always sent (`TOUCH_GAP_MS`), and `seq` rising per pane from the host's clock, so a host that restarted never sends one below what a window holds. A watch ends with its socket, on
 `on: false`, and when Work turns off; a reconnect asks again. It is never relayed (`WORK_CORE_RELAY`): the pushes go to
 the socket that asked, on the pane's own host.
 
@@ -93,7 +97,8 @@ The view draws its tab from the record, and when it shows it the window asks `wo
 copy or open; a thing whose item is in the pane answers it; else a file opens through the files pillar's own door
 (`work.files.toThread` with `recent: false`: its kind, a dated copy of another computer's file, no recent) and any
 other source through the canvas's open, which reuses a closed item of the same kind and source. Two asks at once make
-one item. A file of another computer opens as a copy here: the answer carries `copy: { host, at }` (whose file, and
+one item, made under Work's own signal and fenced and dated for each caller; a file of another computer or the
+Windows VM has its path checked by the host that holds it, through Files. A file of another computer opens as a copy here: the answer carries `copy: { host, at }` (whose file, and
 when the copy was made), and the keeper keeps which item the copy is (`seat` on the thing, `WorkingKeeper.seated`),
 since the copy's own source is its path here and no lookup by source would find it. At the pane's 32-tab cap it is
 refused with the store's sentence, and the view offers Retry. It changes no

@@ -94,9 +94,9 @@ export class WatchHub {
   touch(t: WorkingTouch): void {
     const watchers = this.panes.get(t.pane)
     if (!watchers?.size) return
-    const thing = this.keeper.thing(t.sessionId, t.ref)
     for (const watcher of watchers.values()) {
-      if (thing && !this.admits(watcher.by, thing.source)) continue
+      // Fenced by the touch's own source, never by the record, which may not keep this thing (a read after a write).
+      if (!this.admits(watcher.by, t.source)) continue
       const key = `${t.sessionId}\0${t.item ?? t.ref}`
       watcher.waiting.set(key, {
         push: 'work.touch',
@@ -125,7 +125,8 @@ export class WatchHub {
       }
       watcher.waiting.delete(key)
       watcher.sentAt.set(key, now)
-      const seq = (this.seqs.get(pane) ?? 0) + 1
+      // Seeded from the clock, so a host that restarted never sends a seq below one a window already holds.
+      const seq = (this.seqs.get(pane) ?? Date.now()) + 1
       this.seqs.set(pane, seq)
       try {
         watcher.send({ ...push, seq })
