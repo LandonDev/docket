@@ -1,4 +1,5 @@
 import type { GuestProjection } from "@shared/work/guestProjection";
+import { DOWNLOAD_REFUSALS, type GuestDownload } from "@shared/work/guestDownloads";
 
 /**
  * The hosted page's side of the Work service (docs/agents/work-guests.md "The
@@ -58,6 +59,18 @@ export interface Opened {
   comments?: false;
   /** the owner's hosted editor: his own name, for his caret on a guest's page */
   self?: string;
+  /** the formats the guest may download the item as; none drawn when empty or absent */
+  downloads?: GuestDownload[];
+}
+
+/** A download the host refused, in the words the page says; `off`: the link does not allow it (any more). */
+export class DownloadFailed extends Error {
+  constructor(
+    message: string,
+    readonly off = false,
+  ) {
+    super(message);
+  }
 }
 
 /** A document or sheet of a project's link. */
@@ -205,6 +218,34 @@ export class Session {
     return (await (await this.authed(`/g/${this.mode.id}/threads`)).json()) as ThreadRows;
   }
 
+  /**
+   * The item as a file in one of the formats the link allows (`sheet`: the sheet the page shows, for a CSV), made by
+   * the host from the item as it stands now. A link that is gone throws `OpenFailed("gone")`; any other refusal
+   * `DownloadFailed` in the host's words.
+   */
+  async download(format: GuestDownload, sheet?: string): Promise<{ name: string; blob: Blob }> {
+    if (this.mode.kind !== "guest") throw new DownloadFailed(DOWNLOAD_REFUSALS.off, true);
+    const { token } = await this.token();
+    let res: Response;
+    try {
+      res = await this.fetchFn(`${this.origin}/g/${this.mode.id}/download`, {
+        method: "POST",
+        credentials: "omit",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ format, ...(sheet ? { sheet } : {}) }),
+      });
+    } catch {
+      throw new DownloadFailed("This page cannot be reached right now. Try again in a minute.");
+    }
+    if (!res.ok) {
+      const error = ((await res.json().catch(() => ({}))) as { error?: unknown }).error;
+      if (res.status === 403 && error === "gone") throw new OpenFailed("gone");
+      if (res.status === 403) throw new DownloadFailed(DOWNLOAD_REFUSALS.off, true);
+      throw new DownloadFailed(typeof error === "string" && error && error.length < 200 ? error : DOWNLOAD_REFUSALS.failed);
+    }
+    return { name: fileNameOf(res.headers.get("Content-Disposition"), format), blob: await res.blob() };
+  }
+
   /** A new comment on the words `quote`, or a reply on a thread: plain words only. */
   async comment(c: { quote: string; text: string } | { threadId: string; text: string }): Promise<{ threadId?: string; commentId?: string }> {
     if (this.mode.kind !== "guest") throw new Error("Comments are made in Docket.");
@@ -213,6 +254,19 @@ export class Session {
       commentId?: string;
     };
   }
+}
+
+/** A download's name from its `Content-Disposition` (the UTF-8 one first); a plain name of its format else. */
+export function fileNameOf(disposition: string | null, format: GuestDownload): string {
+  const utf = /filename\*=UTF-8''([^;]+)/i.exec(disposition ?? "")?.[1];
+  if (utf) {
+    try {
+      return decodeURIComponent(utf);
+    } catch {
+      // a name the host would never send: the plain one below
+    }
+  }
+  return /filename="([^"]+)"/i.exec(disposition ?? "")?.[1] ?? `download.${format}`;
 }
 
 /** How often a page asks again while the host says it is starting, and for how long before it says the page cannot be reached. */

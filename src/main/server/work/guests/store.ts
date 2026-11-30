@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { canonicalPath } from '../service/ctx'
-import { GUEST_KEEP_MS, type GuestLinkRow, type GuestLinkSource, type GuestRole } from '@shared/contract-work-guests'
+import { GUEST_KEEP_MS, type GuestDownload, type GuestLinkRow, type GuestLinkSource, type GuestRole } from '@shared/contract-work-guests'
 
 /**
  * The guest link rows (`work_guest_links`, architecture §8.6). The secret is
@@ -35,10 +35,16 @@ export function ensureGuestTables(db: DatabaseSync): void {
   // When the link was first opened, and when its guest last changed the item: what the owner has been told of (tells.ts).
   if (!columns.has('first_opened_at')) db.exec(`ALTER TABLE ${GUEST_LINKS_TABLE} ADD COLUMN first_opened_at INTEGER`)
   if (!columns.has('last_wrote_at')) db.exec(`ALTER TABLE ${GUEST_LINKS_TABLE} ADD COLUMN last_wrote_at INTEGER`)
+  // What the guest may download (a JSON list; null, as for every link made before downloads: none), and their last one.
+  if (!columns.has('downloads')) db.exec(`ALTER TABLE ${GUEST_LINKS_TABLE} ADD COLUMN downloads TEXT`)
+  if (!columns.has('last_download_at')) db.exec(`ALTER TABLE ${GUEST_LINKS_TABLE} ADD COLUMN last_download_at INTEGER`)
+  if (!columns.has('last_download_format')) db.exec(`ALTER TABLE ${GUEST_LINKS_TABLE} ADD COLUMN last_download_format TEXT`)
 }
 
 /** A link's row as main keeps it: the public row and what only the host may read. */
-export interface StoredLink extends Omit<GuestLinkRow, 'lastOpenedAt' | 'open'> {
+export interface StoredLink extends Omit<GuestLinkRow, 'lastOpenedAt' | 'open' | 'downloads' | 'lastDownload'> {
+  downloads: GuestDownload[]
+  lastDownload: { format: GuestDownload; at: number } | null
   secretHash: string
   /** the thread whose request his press granted; null for his own */
   bySession: string | null
@@ -64,6 +70,18 @@ type Raw = {
   file_uid?: string | null
   first_opened_at?: number | null
   last_wrote_at?: number | null
+  downloads?: string | null
+  last_download_at?: number | null
+  last_download_format?: string | null
+}
+
+const downloadsOf = (json: string | null | undefined): GuestDownload[] => {
+  try {
+    const v = JSON.parse(json ?? '[]') as unknown
+    return Array.isArray(v) ? (v.filter((f) => typeof f === 'string') as GuestDownload[]) : []
+  } catch {
+    return []
+  }
 }
 
 const rowOf = (r: Raw): StoredLink => ({
@@ -80,7 +98,9 @@ const rowOf = (r: Raw): StoredLink => ({
   bySession: r.by_session,
   fileUid: r.file_uid ?? null,
   firstOpenedAt: r.first_opened_at ?? null,
-  lastWroteAt: r.last_wrote_at ?? null
+  lastWroteAt: r.last_wrote_at ?? null,
+  downloads: downloadsOf(r.downloads),
+  lastDownload: r.last_download_at && r.last_download_format ? { format: r.last_download_format as GuestDownload, at: r.last_download_at } : null
 })
 
 export const hashSecret = (secret: string): string => createHash('sha256').update(secret, 'utf8').digest('hex')
@@ -97,13 +117,24 @@ export class GuestStore {
   constructor(private readonly db: DatabaseSync) {}
 
   /** A new link and its secret; the secret is returned here and nowhere else. */
-  create(o: { name: string; source: GuestLinkSource; title: string; role: GuestRole; expiresAt: number; bySession: string | null; fileUid?: string | null }, now = Date.now()): { link: StoredLink; secret: string } {
+  create(o: { name: string; source: GuestLinkSource; title: string; role: GuestRole; expiresAt: number; bySession: string | null; fileUid?: string | null; downloads?: readonly GuestDownload[] }, now = Date.now()): { link: StoredLink; secret: string } {
     const id = randomBytes(12).toString('base64url')
     const secret = randomBytes(32).toString('base64url')
     this.db
       .prepare(`INSERT INTO ${GUEST_LINKS_TABLE} (id, secret_hash, name, source, title, role, created_at, expires_at, revoked_at, by_session, file_uid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`)
       .run(id, hashSecret(secret), o.name, JSON.stringify(o.source), o.title, o.role, now, o.expiresAt, o.bySession, o.fileUid ?? null)
+    if (o.downloads?.length) this.setDownloads(id, o.downloads, now)
     return { link: this.get(id)!, secret }
+  }
+
+  /** What a live link's guest may download, changed; false for a link that is not live. */
+  setDownloads(id: string, downloads: readonly GuestDownload[], now = Date.now()): boolean {
+    return Number(this.db.prepare(`UPDATE ${GUEST_LINKS_TABLE} SET downloads = ? WHERE id = ? AND revoked_at IS NULL AND expires_at > ?`).run(downloads.length ? JSON.stringify(downloads) : null, id, now).changes) > 0
+  }
+
+  /** The guest's last download: what his lists say of the link ("downloaded as PDF Dec 1"). */
+  noteDownload(id: string, format: GuestDownload, at = Date.now()): void {
+    this.db.prepare(`UPDATE ${GUEST_LINKS_TABLE} SET last_download_at = ?, last_download_format = ? WHERE id = ?`).run(at, format, id)
   }
 
   /** What the owner has been told of a link: its first open, its guest's last change (tells.ts). */

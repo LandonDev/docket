@@ -91,8 +91,9 @@ export const formatsRoutes: InternalRoute[] = [
       await ctx.collab.edit(t.name, 'owner', (doc) => void (state = Y.encodeStateAsUpdate(doc)), t.file)
       const doc = new Y.Doc()
       Y.applyUpdate(doc, state)
-      // Markdown has no tracked changes: every suggestion stays out of it, and none is read.
-      const pending = format === 'docx' ? await ctx.history.branches(t.name, t.file) : []
+      // Markdown has no tracked changes: every suggestion stays out of it, and none is read. A guest's download
+      // (`suggestions: false`, guests/downloads.ts) is the document as it stands: no one's suggestion goes in it.
+      const pending = format === 'docx' && body.suggestions !== false ? await ctx.history.branches(t.name, t.file) : []
       const held = EXPORT_HOLDS_AGENT_SUGGESTIONS ? pending.filter(isAgentBranch) : []
       const branches = pending.filter((b) => !held.includes(b))
       const out = documentForExport(doc, { branches, threads: threads as never, sidecar: t.file ? await readStoredSidecar(t.file.path) : {}, nameOf: (p) => names[p] ?? defaultName(p) })

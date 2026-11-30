@@ -100,6 +100,7 @@ export function SheetPage({
   onGone,
   onDown,
   onPeople,
+  onSheetOf,
   frame = null,
 }: {
   session: Session;
@@ -109,6 +110,8 @@ export function SheetPage({
   onDown(): void;
   /** who else is on the sheet, as their selections come and go: the page's line draws their faces */
   onPeople?(people: { id: string; name: string; color: string }[]): void;
+  /** how the page's Download reads the sheet shown now (its id), once the grid is up; null when it goes */
+  onSheetOf?(of: (() => string | null) | null): void;
   /** The phone's bridge (frame.ts): the grid says when it has drawn, and takes Undo and Redo. No format or find of the grid. */
   frame?: Frame | null;
 }) {
@@ -134,8 +137,8 @@ export function SheetPage({
   const at = useRef({ unit: "", want: 0 });
   // An edit was made since the standing line was said: the next time every edit is answered, the line goes.
   const editedSince = useRef(false);
-  const told = useRef({ onGone, onDown, onPeople });
-  told.current = { onGone, onDown, onPeople };
+  const told = useRef({ onGone, onDown, onPeople, onSheetOf });
+  told.current = { onGone, onDown, onPeople, onSheetOf };
 
   useEffect(() => {
     let stopped = false;
@@ -285,6 +288,7 @@ export function SheetPage({
         onReady={(h) => {
           handle.current = h;
           setGrid(h);
+          told.current.onSheetOf?.(h ? () => h.api.getActiveWorkbook()?.getActiveSheet()?.getSheetId() ?? null : null);
           if (!h) return;
           if (edits)
             h.onMutation((made) => {

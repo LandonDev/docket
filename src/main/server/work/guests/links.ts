@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import { SHARE_REFUSALS } from '@shared/work/guestRoles'
+import { downloadsRefusal, type GuestDownload } from '@shared/work/guestDownloads'
 import { guestRefusal, guestTableOf, type GuestCreated, type GuestLinkRow, type GuestLinkSource, type GuestRole, type GuestSource, type LifeosGuestSource, type TicketSource } from '@shared/contract-work-guests'
 import { guestProjectionOf, projectionItems, type GuestProjection } from '@shared/work/guestProjection'
 import { fileDocName, type CollabClaims as KitClaims } from 'work-kit/collab-server'
@@ -18,6 +19,7 @@ import type { ServiceSupervisor } from '../service/supervisor'
 import type { LinkSeen } from '../service/routes/seen'
 import type { GuestAsk, ServiceProject } from '../service/wire'
 import { answerGuestAsk } from './comments'
+import { answerDownload } from './downloads'
 import { fileUid } from './fileIdent'
 import { fileLinkId, GuestStore, hashSecret, isLive, setEditEnder, setGuestsPresent, sourceKey, type StoredLink } from './store'
 import { EDITED_TELL, editedKey, editedTitle, OPENED_TELL, openedKey, openedTitle, openOf, seenTells, workspaceOfLink } from './tells'
@@ -316,7 +318,7 @@ export class GuestRuntime {
     if (ended) this.ctx.push({ push: 'work.guests' })
   }
 
-  async create(o: { source: GuestSource; title: string; name: string; role: GuestRole; expiresAt: number; bySession: string | null; by?: Caller; fileId?: string; fileUid?: string }): Promise<GuestCreated> {
+  async create(o: { source: GuestSource; title: string; name: string; role: GuestRole; expiresAt: number; bySession: string | null; by?: Caller; fileId?: string; fileUid?: string; downloads?: GuestDownload[] }): Promise<GuestCreated> {
     const refused = guestRefusal(o)
     if (refused) throw new Error(refused)
     const source = this.resolve(o.source, o.by, 'work.guests.create', o.role)
@@ -405,6 +407,21 @@ export class GuestRuntime {
     if (role === 'edit' && link.source.at === 'file') this.resolve(link.source, undefined, 'work.guests.setRole', role)
     if (!this.store.setRole(id, role)) return false
     await this.retoken(id)
+    return true
+  }
+
+  /**
+   * What a live link's guest may download, changed at once: the service is told before this answers, so a format
+   * turned off is refused from the next request, and an open page learns it when it next asks (on coming forward).
+   */
+  async setDownloads(id: string, downloads: GuestDownload[]): Promise<boolean> {
+    const link = this.store.get(id)
+    if (!link || !isLive(link)) return false
+    const refused = downloadsRefusal(link.source.table, downloads)
+    if (refused) throw new Error(refused)
+    if (!this.store.setDownloads(id, downloads)) return false
+    await this.sync()
+    this.ctx.push({ push: 'work.guests' })
     return true
   }
 
@@ -777,6 +794,7 @@ export class GuestRuntime {
           ...(l.source.at === 'file' && l.source.table === 'sheets' ? { sheetFile: l.source.path } : {}),
           // The file it was made for, which the service checks as it opens it (fileIdent.ts).
           ...(l.source.at === 'file' && l.fileUid ? { file: { path: canonicalPath(l.source.path), uid: l.fileUid } } : {}),
+          ...(l.downloads.length ? { downloads: l.downloads } : {}),
         }
       })
     }
@@ -850,6 +868,7 @@ export class GuestRuntime {
 
   /** What the service asks of a link's own item that only main holds (comments.ts): a file document's comments. */
   answerAsk(ask: GuestAsk): Promise<unknown> {
+    if (ask.what === 'download') return answerDownload(this.ctx, this.store, this.ownerName(), ask)
     return answerGuestAsk(this.ctx, this.store, this.ownerName(), ask)
   }
 

@@ -178,11 +178,12 @@ link word the expiry day in `hisZone(ctx)`.
 |---|---|---|
 | `work.guests.list {}` | read | every listed link, live first, with when the service last saw each opened and how many sockets it holds |
 | `work.guests.forItem {source}` | read | one item's links, for its Share popover |
-| `work.guests.create {source, title, name, role, expiresAt, attempt?}` | approve | his own link; answers `{link, url}`, the only time the address exists. `attempt` (the phone's, 8 to 64 characters): a repeat of the key makes no second link (below) |
+| `work.guests.create {source, title, name, role, expiresAt, downloads?, attempt?}` | approve | his own link; answers `{link, url}`, the only time the address exists. `attempt` (the phone's, 8 to 64 characters): a repeat of the key makes no second link (below) |
 | `work.guests.attempt {attempt}` | approve | what became of a Create link by its key, read without making anything: `{state: none \| making \| made \| refused \| unknown, linkId?, words?}` |
 | `work.guests.rekey {linkId, attempt?}` | approve | a new address for a live link, shown once; the one before opens nothing from then on. `attempt` (the phone's) is answered once on Create's rows (`rekeyOnce`): a repeat answers `{again: true}` with no address, and `work.guests.attempt` reads it back |
 | `work.guests.revoke {linkId}` | operate | at once |
 | `work.guests.setRole {linkId, role}` | approve | what a live link may do, at once; the address stays |
+| `work.guests.setDownloads {linkId, downloads}` | approve | the formats a live link's guest may download, at once (`[]`: none); a project's link takes none ("Downloads" below) |
 | `work.guests.ticket {source, title}` | operate | the owner's hosted editor (below); `source` is a LifeOS row or `{at: 'item', itemId}` for a document or sheet kept as a file |
 
 A thread's call to any but the two reads is refused: an agent asks with
@@ -393,6 +394,7 @@ told apart by `CF-Connecting-IP`, else the peer address.
 | `GET /g/ws/<id>` | a document's or a sheet's link: the item's socket, bound to the link's item whatever the client names (a project's link has none: 404); the token is still checked inside (Hocuspocus for a document, the sheet route's hello for a sheet), and must be this link's own: another link's token for the same item opens nothing here, and a link's token opens nothing on `/w/doc/*` or `/w/sheet/*` reached directly |
 | `GET /g/<id>/threads` | a document's comments, `Authorization: Bearer <token>`; authors other than the owner and this guest are named, not identified |
 | `POST /g/<id>/comment` | `{quote, text}` or `{threadId, text}`, bearer; plain words only, 4,000 at most, built into the comment by the service; a reply only on a thread of this document |
+| `POST /g/<id>/download` | `{format, sheet?}`, bearer: the item as a file main makes ("Downloads" below); a format the link does not allow 403, ten a minute a link, 25 MiB at most |
 | internal `/internal/guests/seen` | for the audit list: when each link was last opened, and its open sockets |
 
 Limits: 240 requests a minute per caller; ten failed secrets or tickets per
@@ -445,6 +447,68 @@ his client's word stands.
 An edit link's guest leaving a document cuts a `guest-end` version.
 History and the document's comments name a guest by their link's name
 (`guestNameOf`).
+
+## Downloads
+
+The owner's words: "when viewing guest links, there should be an option for the guest on the page to download the
+file as a certain format depending on what the file is. This should be a setting when creating the guest link."
+
+- **The setting.** A link keeps the formats its guest may download (`work_guest_links.downloads`, a JSON list; null is
+  none; `last_download_at` and `last_download_format` its last one). A document's link offers Word (.docx), PDF and
+  Markdown; a sheet's Excel (.xlsx), CSV of the sheet the page shows, and PDF; a project's link takes none, and Create,
+  `setDownloads` and the held act refuse one (`downloadsRefusal`, src/shared/work/guestDownloads.ts, through
+  `guestRefusal`). `work.guests.create` and `GuestLinkActSchema` take `downloads` (absent: none), and so does
+  `GuestRuntime.create`. A link made before downloads allows none until he changes it.
+- **Defaults.** `defaultDownloads(kind, sector)` (guestDownloads.ts): every format of the kind, none in the Purdue
+  workspace (sector `purdue`) until he turns them on for that link. The Share sheet starts a new link with his last
+  choice for the kind (localStorage `tc-share-downloads:doc` and `:sheet`, `keptDownloads` in renderer
+  work/guests/downloads.ts), and a Purdue workspace's link with none whatever he chose for other jobs; a choice in a Purdue
+  sheet is not kept for the others. The phone's Share sheet sends none, so its links allow none until he changes them.
+  A thread's `guest_link` request allows none until that tool passes `defaultDownloads` for its job.
+- **The Share sheet.** A Download row under Can: a toggle per format, all pressed by default, none pressed meaning
+  the guest cannot download. A live link's menu holds "Guest can download" with a check row per format
+  (`work.guests.setDownloads`). Settings' Shared with guests list shows no switch: its facts line says the last
+  download, as the sheet's does (`linkFacts`: "…, opened Nov 22 3:10 PM, downloaded as PDF Dec 1, until Dec 20").
+- **At once.** `setDownloads` sends the list to the service before it answers (`sync`, `GuestLinkFacts.downloads`),
+  so a format turned off is refused from the next request. An open page reads the formats from `/open`, and asks again
+  whenever its window comes forward (`focus`, `visibilitychange` in GuestApp.tsx), so a format he turned on shows
+  when the guest comes back to the page; a refusal of a download takes the control away at once.
+- **The route.** `POST /g/<id>/download {format, sheet?}` (service/routes/guests.ts `download`) on the guest's token,
+  as `/threads` and `/comment` are (`bearer`: this link's own token, live, no older than its address or role; a
+  project's link has none), with the POST's Origin check. A format that is not the kind's, or not the link's, is 403
+  "This link does not allow that download." and main is not asked. Ten a minute a link (`LIMITS.downloads`), then
+  429. The service holds no exporter: it asks main (`{t: 'guest-ask', ask: {what: 'download'}}`, waited on two
+  minutes, `GUEST_ASK_MS`), and hands the file back only while the link still stands, its token still good and the
+  format still allowed, as an attachment (`Content-Disposition` with the UTF-8 name, `no-store`, `nosniff`). Main's
+  refusals are said in its words (413 for the cap), anything else as "The file could not be made right now. Try again
+  in a minute." and logged. No route answers without a token.
+- **What main makes** (guests/downloads.ts `answerDownload`, `makeFile`): the link read again (live, not a project's,
+  the format allowed, a file's link still the file it was made for, `fileUid`), then from the item as it stands now:
+  a document's Word and Markdown by the service's own writer (`/internal/formats/export` with `suggestions: false`: no
+  suggestion, an agent's or anyone's, and none read); Word carries the comments only for a Comment or Edit link, as
+  the page shows them (`guestRows`: another guest is "A guest", no reactions, the guest's own under their name);
+  PDF is that Word file without comments through LibreOffice. A sheet's Excel is the model writer's
+  (`writeXlsxWhole` of the service's snapshot, whose suggestions wait beside the cells), CSV the sheet the page
+  shows (its id from the grid, `writeCsv`; named "Budget - Q1.csv" when the workbook has several), PDF that Excel
+  file through LibreOffice. A conversion runs on this host alone (`shared: true`). Past 25 MiB it is refused, "This
+  file is over 25 MB, too large to download from here." The link was revoked or narrowed while the file was made:
+  nothing is handed over.
+- **His record.** Each download is kept as the link's last (`noteDownload`), logged, and pushed (`work.guests`), so
+  his lists say it at once.
+- **The page.** Download is a ghost extra-small verb in the line, before the faces, drawn only where the link allows
+  a format (never on his own hosted page); under 640px its glyph alone. Its menu lists the formats ("Word (.docx)",
+  "PDF", "Markdown (.md)"; "Excel (.xlsx)", "CSV of this sheet", "PDF"). While the host makes the file the glyph is the
+  spinner in its place; the browser saves it under the host's name. A refusal is the page's own line under the header,
+  the `failed` mark "Download failed" with the host's words and a Close (`DownloadLine`, Download.tsx); a link the
+  host says is gone ends the page.
+- **Tests.** guests/downloads.test.ts (main's answer and its refusals, each exporter's input and what it hands
+  back, the route's guards against the real service, `setDownloads` told at once and a thread's call refused, the
+  export holding no suggestion); src/shared/work/guestDownloads.test.ts; hosted/guest/Download.dom.test.tsx (the
+  control, its menu by kind, the save, the refusal line, the control taken away, a change shown on focus, none on his
+  own page) and SheetPage.dom.test.tsx (the sheet shown handed to Download); renderer work/guests/guests.dom.test.tsx
+  (the Download row, his kept choice, Purdue, the link menu, the facts line). `scripts/e2e-guest-public.ts` step 3b
+  on the live host: the control on an allowing link and not on a reader's, every format's bytes opening, a forged
+  request 403, a revoked link no file.
 
 ## Comments on a file's link
 

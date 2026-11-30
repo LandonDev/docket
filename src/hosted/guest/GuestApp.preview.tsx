@@ -1,11 +1,12 @@
 // A preview frame for `bun run ui:preview src/hosted/guest/GuestApp.preview.tsx#GuestPagePreview --width 864`:
 // the guest's page (docs/DESIGN.md "The guest's page") over a stand-in host that answers the link's reads: a project's
 // link with its line and screens, a project's document that did not open, and an Edit link's document and sheet as far
-// as they draw with no live socket (the editor and the grid wait for theirs).
+// as they draw with no live socket (the editor and the grid wait for theirs), each with Download in its line, and a
+// download the host refused.
 import type { GuestProjection } from "@shared/work/guestProjection";
 import { GuestApp } from "./GuestApp";
 
-export type GuestMoment = "project" | "child-failed" | "doc" | "sheet";
+export type GuestMoment = "project" | "child-failed" | "doc" | "sheet" | "download-failed";
 
 const UNTIL = Date.UTC(2026, 11, 18);
 const projection: GuestProjection = {
@@ -31,12 +32,13 @@ function standIn(moment: GuestMoment): typeof fetch {
     const path = new URL(url, "http://localhost").pathname;
     const body = JSON.parse(String(init?.body ?? "{}")) as { table?: string };
     if (path.endsWith("/open")) {
-      if (moment === "doc") return answer(200, { ...LINK, kind: "doc", title: "Run of show", doc: "kdocrun" });
-      if (moment === "sheet") return answer(200, { ...LINK, kind: "sheet", title: "Budget", sheet: "kbudget" });
+      if (moment === "doc" || moment === "download-failed") return answer(200, { ...LINK, kind: "doc", title: "Run of show", doc: "kdocrun", downloads: ["docx", "pdf", "md"] });
+      if (moment === "sheet") return answer(200, { ...LINK, kind: "sheet", title: "Budget", sheet: "kbudget", downloads: ["xlsx", "csv", "pdf"] });
       return answer(200, { ...LINK, kind: "project", role: "view", title: "Spring LAN", projection });
     }
     if (path.endsWith("/item")) return moment === "child-failed" && body.table === "docs" ? answer(500, { error: "down" }) : answer(200, { ...LINK, kind: "doc", role: "view", title: "Run of show", markdown: "Doors open at 9:00 AM." });
     if (path.endsWith("/threads")) return answer(200, { rows: [], names: {} });
+    if (path.endsWith("/download")) return answer(413, { error: "This file is over 25 MB, too large to download from here." });
     return answer(404, {});
   }) as typeof fetch;
 }

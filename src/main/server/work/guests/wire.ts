@@ -1,4 +1,4 @@
-import type { GuestRole } from '@shared/contract-work-guests'
+import type { GuestDownload, GuestRole } from '@shared/contract-work-guests'
 import type { ServiceLink } from '../service/wire'
 
 /**
@@ -33,6 +33,8 @@ export interface GuestLinkFacts {
   file?: { path: string; uid: string }
   /** false: the document keeps no comments a guest can reach (a `.tcdoc`'s are in the app's own database) */
   comments?: false
+  /** the formats the guest may download the item as (`POST /g/<id>/download`); none when absent */
+  downloads?: GuestDownload[]
 }
 
 /** The owner's hosted editor: a ticket that opens once, then a session renewed by a key the service makes. */

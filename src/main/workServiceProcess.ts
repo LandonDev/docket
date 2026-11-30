@@ -1,5 +1,5 @@
 import { startWorkService, type RunningService } from './server/work/service/serve'
-import type { FromService, ToService } from './server/work/service/wire'
+import { GUEST_ASK_MS, type FromService, type ToService } from './server/work/service/wire'
 
 /**
  * Entry of the Work service's utility process (docs/agents/work-service.md):
@@ -46,7 +46,7 @@ const guestAsk = (ask: Extract<FromService, { t: 'guest-ask' }>['ask']): Promise
     send({ t: 'guest-ask', id, ask })
     setTimeout(() => {
       if (guestAsks.delete(id)) reject(new Error('main did not answer'))
-    }, 15_000)
+    }, GUEST_ASK_MS[ask.what])
   })
 
 const fault = (err: unknown): void => {

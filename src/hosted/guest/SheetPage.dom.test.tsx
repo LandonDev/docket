@@ -98,6 +98,17 @@ async function edit(row: number, cellData?: unknown) {
 }
 
 describe("the hosted sheet", () => {
+  it("hands the page's Download the sheet it shows now, once the grid is up", async () => {
+    let active = "s1";
+    grid.handle = { ...handleOf(), api: { getActiveWorkbook: () => ({ getActiveSheet: () => ({ getSheetId: () => active }) }) } };
+    const heard: ((() => string | null) | null)[] = [];
+    await up({ onSheetOf: (of) => void heard.push(of) });
+    const of = heard.at(-1)!;
+    expect(of()).toBe("s1");
+    active = "s2";
+    expect(of()).toBe("s2");
+  });
+
   it("waits in the sheet's own shape, a grid with the format row an Edit link will have, never a list of bars", async () => {
     const { container, unmount } = render(<SheetPage session={session} opened={opened} onGone={() => {}} onDown={() => {}} />);
     await flush();

@@ -5,6 +5,8 @@ import { isAbsolute, join } from 'node:path'
 import { createCollabVerifier, type VerifiedClaims } from 'work-kit/collab-server'
 import { DOCUMENT_FRAGMENT, findQuote, knownSchema, SCHEMA_PARAM, setThreadMark } from 'work-kit/collab'
 import { projectionLists } from '../../../../../shared/work/guestProjection'
+import { DOWNLOAD_REFUSALS, DOWNLOADS_OF, GUEST_DOWNLOAD_MAX_BYTES, GUEST_DOWNLOADS_PER_MINUTE, isDownloadRefusal, type GuestDownload } from '../../../../../shared/work/guestDownloads'
+import type { GuestDownloadFile } from '../wire'
 import { ensureDocUid, fileUid } from '../../guests/fileIdent'
 import type { GuestServiceLink } from '../../guests/wire'
 import { encodeStateAsUpdate } from 'yjs'
@@ -28,6 +30,7 @@ import { sheetRoute } from './sheet'
  *   GET  /g/ws/<id>         the item's socket, bound to the link's item whatever the client names
  *   GET  /g/<id>/threads    a document's comments (Bearer: the token)
  *   POST /g/<id>/comment    {quote, text} or {threadId, text}: plain words; the service builds the comment and marks the words
+ *   POST /g/<id>/download   {format, sheet?} (Bearer): the item as it stands, as a file main makes (guests/downloads.ts)
  *
  * A project's link (view only; "A project's link" in the same doc) opens to
  * the projection main last sent for it and nothing else of the project:
@@ -54,7 +57,7 @@ import { sheetRoute } from './sheet'
 
 const ID = '([A-Za-z0-9_-]{1,40})'
 const PAGE = new RegExp(`^/g/${ID}$`)
-const ACTION = new RegExp(`^/g/${ID}/(open|item|threads|comment)$`)
+const ACTION = new RegExp(`^/g/${ID}/(open|item|threads|comment|download)$`)
 const SOCKET = new RegExp(`^/g/ws/${ID}(?:/sheets/([A-Za-z0-9]{1,64}))?$`)
 const MAX_BODY = 16 * 1024
 export const COMMENT_MAX = 4000
@@ -96,8 +99,8 @@ export class Window {
   }
 }
 
-/** Requests per caller per minute, failed secrets per caller per ten minutes, comments per link per minute. */
-export const LIMITS = { requests: new Window(240, 60_000), failures: new Window(10, 10 * 60_000), comments: new Window(20, 60_000) }
+/** Requests per caller per minute, failed secrets per caller per ten minutes, comments and downloads per link per minute. */
+export const LIMITS = { requests: new Window(240, 60_000), failures: new Window(10, 10 * 60_000), comments: new Window(20, 60_000), downloads: new Window(GUEST_DOWNLOADS_PER_MINUTE, 60_000) }
 
 /** Bytes each link's document sockets may send (budget.ts): one bucket a link, whatever sockets it holds. */
 export const DOC_BYTES = new Buckets((now) => new Bucket(BUDGET.bytes, BUDGET.bytesPerMinute / 60_000, now))
@@ -382,7 +385,9 @@ async function open(req: IncomingMessage, res: ServerResponse, ctx: RouteCtx, id
     me: `guest:${id}`,
     ...('doc' in link.item ? { doc: link.item.doc } : {}),
     // A document kept as a file keeps its comments where the page cannot reach them: the page draws none.
-    ...(link.guest.comments === false ? { comments: false } : {})
+    ...(link.guest.comments === false ? { comments: false } : {}),
+    // What the page offers to download; none drawn when empty.
+    downloads: link.guest.downloads ?? []
   })
 }
 
@@ -522,6 +527,54 @@ async function comment(req: IncomingMessage, res: ServerResponse, ctx: RouteCtx,
   json(res, 200, { threadId })
 }
 
+/** The formats a link allows of its item now, as main last said. */
+const allowed = (link: NonNullable<ReturnType<typeof guestLink>>): readonly GuestDownload[] => link.guest.downloads ?? []
+
+/**
+ * A download of the link's item as it stands (docs/agents/work-guests.md "Downloads"): on the guest's token, as the
+ * comments are; only a format the link allows; ten a minute a link; made by main, which holds the exporters, and
+ * handed back only while the link still stands and still allows it, at most 25 MiB.
+ */
+async function download(req: IncomingMessage, res: ServerResponse, ctx: RouteCtx, id: string): Promise<void> {
+  const got = await bearer(req, ctx, id)
+  if (!got) return json(res, 403, { error: 'gone' })
+  const body = await readJson(req)
+  const kind = 'doc' in got.link.item ? 'doc' : 'sheet'
+  const format = DOWNLOADS_OF[kind].find((f) => f === body?.format)
+  if (!format || !allowed(got.link).includes(format)) return json(res, 403, { error: DOWNLOAD_REFUSALS.off })
+  // eslint-disable-next-line no-control-regex
+  const sheet = kind === 'sheet' && format === 'csv' && typeof body?.sheet === 'string' && /^[^\u0000-\u001f\u007f]{1,64}$/.test(body.sheet) ? body.sheet : undefined
+  if (!LIMITS.downloads.take(id)) return json(res, 429, { error: DOWNLOAD_REFUSALS.busy })
+  if (!ctx.guestAsk) return json(res, 503, { error: DOWNLOAD_REFUSALS.failed })
+  let file: GuestDownloadFile
+  try {
+    file = (await ctx.guestAsk({ what: 'download', linkId: id, format, ...(sheet ? { sheet } : {}) })) as GuestDownloadFile
+  } catch (err) {
+    const words = err instanceof Error ? err.message : ''
+    if (words === 'gone') return json(res, 403, { error: 'gone' })
+    if (words === DOWNLOAD_REFUSALS.off) return json(res, 403, { error: words })
+    if (words === DOWNLOAD_REFUSALS.tooBig) return json(res, 413, { error: words })
+    if (isDownloadRefusal(words)) return json(res, 422, { error: words })
+    ctx.log(`[guests] ${id}: a ${format} download was not made: ${words}`)
+    return json(res, 503, { error: DOWNLOAD_REFUSALS.failed })
+  }
+  // Asked again now that the file is made: a link revoked, given a new address or narrowed meanwhile hands nothing over.
+  const now = guestLink(ctx, id)
+  if (!now || !ctx.claimLive(got.claims) || !allowed(now).includes(format)) return json(res, 403, { error: 'gone' })
+  const bytes = Buffer.from(typeof file?.data === 'string' ? file.data : '', 'base64')
+  if (bytes.byteLength > GUEST_DOWNLOAD_MAX_BYTES) return json(res, 413, { error: DOWNLOAD_REFUSALS.tooBig })
+  const name = typeof file?.name === 'string' && file.name ? file.name.slice(0, 200) : `download.${format}`
+  // The name as plain ASCII for old clients, and whole in UTF-8 for the rest.
+  const ascii = name.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_')
+  res.writeHead(200, {
+    ...BASE_HEADERS,
+    'Content-Type': typeof file?.type === 'string' ? file.type : 'application/octet-stream',
+    'Content-Length': String(bytes.byteLength),
+    'Content-Disposition': `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`
+  })
+  res.end(bytes)
+}
+
 /** A guest's leaving cuts a version at most every five minutes per link and document: reconnecting in a loop makes no pile of them. */
 const lastCut = new Map<string, number>()
 export function cutDue(key: string, now = Date.now()): boolean {
@@ -603,7 +656,7 @@ export const guestsRoute: PublicRoute = {
     }
     const m = ACTION.exec(path)
     if (!m || other) return sendText(res, 404, 'not found')
-    const [, id, what] = m as unknown as [string, string, 'open' | 'item' | 'threads' | 'comment']
+    const [, id, what] = m as unknown as [string, string, 'open' | 'item' | 'threads' | 'comment' | 'download']
     if (what === 'threads' ? req.method !== 'GET' : req.method !== 'POST') return sendText(res, 405, what === 'threads' ? 'GET only' : 'POST only')
     if (!ctx.settled()) return json(res, 503, STARTING)
     // A body from a page of another origin is refused: the guest's page is this origin's.
@@ -612,6 +665,7 @@ export const guestsRoute: PublicRoute = {
     if (what === 'open') return open(req, res, ctx, id)
     if (what === 'item') return item(req, res, ctx, id)
     if (what === 'threads') return threads(req, res, ctx, id)
+    if (what === 'download') return download(req, res, ctx, id)
     return comment(req, res, ctx, id)
   },
   upgrade(req, socket, head, ctx) {

@@ -1,5 +1,6 @@
 import type { TrustedIssuer } from 'work-kit/collab-server'
 import type { GuestProjection } from '@shared/work/guestProjection'
+import type { GuestDownload } from '@shared/work/guestDownloads'
 
 /**
  * The wire between main and the Work service's utility process
@@ -110,7 +111,24 @@ export type SheetPresent = { key: string; people: { id: string; name: string; hu
  * app's database (docs/threads.ts), which this process never opens. `body` is the comment as the service built it
  * from a guest's plain words. Main answers for that link's own file alone (guests/comments.ts).
  */
-export type GuestAsk = { what: 'threads'; linkId: string } | { what: 'comment'; linkId: string; body: string; quote?: string; threadId?: string }
+export type GuestAsk =
+  | { what: 'threads'; linkId: string }
+  | { what: 'comment'; linkId: string; body: string; quote?: string; threadId?: string }
+  /**
+   * A download of the link's item as it stands (docs/agents/work-guests.md "Downloads"): main holds the exporters, and
+   * answers `GuestDownloadFile` or refuses in a guest's words. `sheet`: the sheet the page shows, for a CSV.
+   */
+  | { what: 'download'; linkId: string; format: GuestDownload; sheet?: string }
+
+/** Main's answer to a download: the file's name for the guest's disk and its bytes. */
+export interface GuestDownloadFile {
+  name: string
+  type: string
+  data: string
+}
+
+/** How long the service waits on main for each kind of ask: a download may be a LibreOffice run. */
+export const GUEST_ASK_MS = { threads: 15_000, comment: 15_000, download: 120_000 } as const satisfies Record<GuestAsk['what'], number>
 
 /** Service → main. */
 export type FromService =

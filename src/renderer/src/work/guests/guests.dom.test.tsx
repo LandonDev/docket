@@ -48,6 +48,7 @@ vi.mock("../../lib/connection", async (original) => {
         return { ok: true };
       }
       if (method === "work.guests.setRole") return { ok: true };
+      if (method === "work.guests.setDownloads") return { ok: true };
       if (method === "work.guests.rekey") return { url: "https://tempcode.landonhale.com/g/new#k=secret" };
       throw new Error(`unexpected ${method}`);
     },
@@ -473,6 +474,78 @@ describe("Share", () => {
     await act(async () => open());
     await screen.findByText("Sam Ortiz");
     expect(screen.queryByText("LifeOS did not answer")).toBeNull();
+  });
+});
+
+describe("Share: what the guest can download", () => {
+  afterEach(() => localStorage.clear());
+  const pressed = () => ["Word", "PDF", "Markdown"].filter((f) => screen.getByRole("button", { name: f }).getAttribute("aria-pressed") === "true");
+  const openSheet = async (o: { purdue?: boolean; source?: { at: "lifeos"; table: "docs" | "sheets"; id: string } } = {}) => {
+    const { ShareButton } = await import("./Share");
+    const shown = render(<ShareButton env="box" source={o.source ?? { at: "lifeos", table: "docs", id: "kd1" }} kind={o.source?.table === "sheets" ? "sheet" : "document"} title="Run of show" purdue={o.purdue} />);
+    fireEvent.click(screen.getByRole("button", { name: "Share" }));
+    await screen.findByRole("textbox", { name: "For" });
+    return shown;
+  };
+  const create = async () => {
+    fireEvent.change(screen.getByRole("textbox", { name: "For" }), { target: { value: "Dana Lee" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create link" }));
+    await screen.findByText("https://tempcode.landonhale.com/g/abc#k=secret");
+    return calls.list.filter((c) => c.method === "work.guests.create").at(-1)!.params.downloads;
+  };
+
+  it("offers every format of the kind at first, sends what he leaves pressed, and starts the next sheet of that kind with his choice", async () => {
+    const first = await openSheet();
+    expect(screen.getByRole("group", { name: "Download" })).toBeTruthy();
+    expect(pressed()).toEqual(["Word", "PDF", "Markdown"]);
+    fireEvent.click(screen.getByRole("button", { name: "PDF" }));
+    expect(await create()).toEqual(["docx", "md"]);
+    first.unmount();
+    await openSheet();
+    expect(pressed()).toEqual(["Word", "Markdown"]);
+  });
+
+  it("offers a sheet Excel, CSV and PDF, kept apart from a document's choice", async () => {
+    localStorage.setItem("tc-share-downloads:doc", "[]");
+    await openSheet({ source: { at: "lifeos", table: "sheets", id: "ks1" } });
+    const sheet = ["Excel", "CSV", "PDF"].filter((f) => screen.getByRole("button", { name: f }).getAttribute("aria-pressed") === "true");
+    expect(sheet).toEqual(["Excel", "CSV", "PDF"]);
+    expect(screen.queryByRole("button", { name: "Word" })).toBeNull();
+    expect(await create()).toEqual(["xlsx", "csv", "pdf"]);
+  });
+
+  it("starts a Purdue workspace's link with none, whatever he chose for other jobs, and keeps his Purdue choice to that link", async () => {
+    localStorage.setItem("tc-share-downloads:doc", JSON.stringify(["docx", "pdf", "md"]));
+    await openSheet({ purdue: true });
+    expect(pressed()).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "PDF" }));
+    expect(await create()).toEqual(["pdf"]);
+    expect(localStorage.getItem("tc-share-downloads:doc")).toBe(JSON.stringify(["docx", "pdf", "md"]));
+  });
+
+  it("changes a live link's downloads from its menu, and says its last download in its facts", async () => {
+    calls.links = [{ ...LINK, downloads: ["docx", "md"], lastDownload: { format: "pdf", at: NOW - 86_400_000 } }];
+    await openSheet();
+    expect(screen.getByText(/^Edit, made \w{3} \d+, in it now, downloaded as PDF \w{3} \d+, until \w{3} \d+$/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Sam Ortiz's link" }));
+    expect((await screen.findByRole("menuitemcheckbox", { name: "Word" })).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("menuitemcheckbox", { name: "PDF" }).getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "PDF" }));
+    await waitFor(() => expect(calls.list.find((c) => c.method === "work.guests.setDownloads")?.params).toEqual({ linkId: "abc", downloads: ["docx", "pdf", "md"] }));
+  });
+
+  it("draws no Download row for a project, whose link takes none", async () => {
+    const { linkFacts } = await import("./api");
+    const { default: ShareSheet } = await import("./ShareSheet");
+    render(<ShareSheet env="box" target={{ source: { at: "lifeos", table: "projects", id: "kp1" } }} title="Spring LAN" onClose={() => {}} />);
+    await screen.findByRole("textbox", { name: "For" });
+    expect(screen.queryByRole("group", { name: "Download" })).toBeNull();
+    fireEvent.change(screen.getByRole("textbox", { name: "For" }), { target: { value: "Dana Lee" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create link" }));
+    await waitFor(() => expect(calls.list.some((c) => c.method === "work.guests.create")).toBe(true));
+    expect(calls.list.find((c) => c.method === "work.guests.create")!.params).not.toHaveProperty("downloads");
+    // A link from an older host has no downloads: its facts are as before.
+    expect(linkFacts({ ...LINK, open: 0 })).not.toContain("downloaded");
   });
 });
 

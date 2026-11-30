@@ -169,6 +169,9 @@ export const guests: WorkModule = {
       case 'work.guests.setRole':
         if (!(await rt.setRole(req.params.linkId, req.params.role))) throw new Error('That link no longer opens anything.')
         return handled({ ok: true })
+      case 'work.guests.setDownloads':
+        if (!(await rt.setDownloads(req.params.linkId, req.params.downloads))) throw new Error('That link no longer opens anything.')
+        return handled({ ok: true })
       case 'work.guests.rekey': {
         const { linkId, attempt } = req.params
         const linkOf = async (id: string) => (await rt.list()).find((l) => l.id === id) ?? null

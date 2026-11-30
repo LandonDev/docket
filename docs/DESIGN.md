@@ -1551,14 +1551,17 @@ thread; nothing answers inside the canvas.
 - **Share** is a ghost extra-small verb in the bar of every document and
   sheet, and Share… in More, in File and in a Files row's menu; each opens
   one sheet, the medium modal: "Share" over the item's name, then For (a
-  field), Can (a toggle row, only where there is a choice) and Ends (a
+  field), Can (a toggle row, only where there is a choice), Download (a
+  toggle per format of the kind, a document's or a sheet's, none pressed
+  meaning no download; no row for a project) and Ends (a
   select); Create link puts the address in the form's place, once, with Copy,
   and the footer's start holds New link. Under a hairline, the item's live
   links, 44px rows: the 24px face, the name, one 12px muted line ("Edit,
   made Nov 20, opened Nov 22 3:10 PM, until Dec 20", no role where there
   is no choice; `linkFacts`, guests/api.ts, the one way a link's facts are
   said, Settings' Guest links adding what it is to) and a ⋯ menu: Replace
-  address…, the roles as radio rows, Revoke…. Replace address… and Revoke…
+  address…, the roles as radio rows, "Guest can download" with a check
+  row per format, Revoke…. Replace address… and Revoke…
   each ask first; Replace shows the new address once, with Copy, in the
   form's place (in Settings, in the link-made dialog); Revoke has no Undo,
   since an old address must never open again. No links: nothing under the
@@ -3327,7 +3330,13 @@ Around the canvas:
   ended Dec 18" over "Ask Landon Hale for a new one if you still need it.",
   else "This link no longer opens anything"; out of reach, "This page cannot
   be reached right now" with Retry. A styled document is sheets of its paper from 640px ("Work editors: Document pages"). What a guest may not
-  do is absent, never disabled. A project's link draws the project
+  do is absent, never disabled. A link that allows downloads draws
+  Download in the line before the faces: a ghost extra-small verb, its
+  glyph alone under 640px, its menu the formats the link allows ("Word
+  (.docx)", "PDF", "Markdown (.md)"; "Excel (.xlsx)", "CSV of this sheet",
+  "PDF"); while the file is made its glyph is the spinner in place, and a
+  refusal is the `failed` mark "Download failed" with its reason in the
+  page's one line under the header, with a Close. A project's link draws the project
   screens there on the Projects view's own measures, read only: the line
   holds the List or Board switch before the guest's facts, no way back
   to a list of projects, and no Activity. A document or sheet of the

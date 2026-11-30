@@ -4118,20 +4118,53 @@ public enum Methods {
                     }
                 }
             }
+            public enum Download: RawRepresentable, Codable, Hashable, Sendable {
+                case docx
+                case pdf
+                case md
+                case xlsx
+                case csv
+                /// A value this build does not know; `rawValue` keeps it.
+                case unknown(String)
+
+                public init(rawValue: String) {
+                    switch rawValue {
+                    case "docx": self = .docx
+                    case "pdf": self = .pdf
+                    case "md": self = .md
+                    case "xlsx": self = .xlsx
+                    case "csv": self = .csv
+                    default: self = .unknown(rawValue)
+                    }
+                }
+
+                public var rawValue: String {
+                    switch self {
+                    case .docx: "docx"
+                    case .pdf: "pdf"
+                    case .md: "md"
+                    case .xlsx: "xlsx"
+                    case .csv: "csv"
+                    case .unknown(let value): value
+                    }
+                }
+            }
 
             public let source: Source
             public let title: String
             public let name: String
             public let role: Role
             public let expiresAt: Int
+            public let downloads: [Download]?
             public let attempt: String?
 
-            public init(source: Source, title: String, name: String, role: Role, expiresAt: Int, attempt: String? = nil) {
+            public init(source: Source, title: String, name: String, role: Role, expiresAt: Int, downloads: [Download]? = nil, attempt: String? = nil) {
                 self.source = source
                 self.title = title
                 self.name = name
                 self.role = role
                 self.expiresAt = expiresAt
+                self.downloads = downloads
                 self.attempt = attempt
             }
         }

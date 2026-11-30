@@ -18,6 +18,11 @@
  *      link reading, a reload, Revoke of B's link (its page ends within 2 s, A's stays live). Expiry is "not run": no
  *      method sets a link's end, an end under an hour is refused, and this script reaches the host through tc-local
  *      alone, never its store
+ *   2b downloads (docs/agents/work-guests.md "Downloads"): A's links allow every format of their kind, the others none.
+ *      A's page draws Download and the reader's none; each format of A's link comes back and opens (Word and Excel are
+ *      zips holding their main part, a PDF has pages, Markdown and CSV hold the words and rows typed in 2); the
+ *      reader's link answers a forged PDF 403, and B's link, revoked in 2, answers 403 `gone` and no file. Needs a live
+ *      host at or after the commit that added downloads
  *   3  each file's History over tc-local names both guests (`work.history.versions` for the document;
  *      `work.sheets.history` for the sheet, which takes a canvas item: a Files tab of the Life workspace is opened for
  *      that read alone and closed at once)
@@ -397,6 +402,65 @@ async function item(kind: ItemKind, n: string, a: Browser, b: Browser): Promise<
   }
 }
 
+// ── downloads ────────────────────────────────────────────────────────────
+/** A link's token, asked as its page asks: the secret from the address's fragment, which nothing here prints. */
+async function tokenOf(link: MadeLink): Promise<string | null> {
+  const id = new URL(link.url).pathname.split('/').pop()!
+  const secret = new URLSearchParams(new URL(link.url).hash.slice(1)).get('k') ?? ''
+  const res = await fetch(`${ORIGIN}/g/${id}/open`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ secret }) })
+  return res.ok ? (((await res.json()) as { token?: string }).token ?? null) : null
+}
+async function fetchDownload(link: MadeLink, format: string, token: string | null): Promise<{ status: number; bytes: Buffer; name: string | null }> {
+  const res = await fetch(`${ORIGIN}/g/${link.id}/download`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify({ format }) })
+  return { status: res.status, bytes: Buffer.from(await res.arrayBuffer()), name: res.headers.get('content-disposition') }
+}
+/** Whether a zip holds an entry of this name (its local header spells it). */
+const zipHolds = (bytes: Buffer, entry: string): boolean => bytes.subarray(0, 2).toString() === 'PK' && bytes.includes(Buffer.from(entry))
+/** A PDF's page count, by its page objects. */
+const pdfPages = (bytes: Buffer): number => (bytes.subarray(0, 5).toString() === '%PDF-' ? (bytes.toString('latin1').match(/\/Type\s*\/Page[^s]/g) ?? []).length : 0)
+
+async function downloads(kind: ItemKind, n: string, a: Browser): Promise<void> {
+  step = n
+  const links = made.links.filter((l) => l.item === kind)
+  const [la, lb, lr] = [links.find((l) => l.name === NAMES.a)!, links.find((l) => l.name === NAMES.b)!, links.find((l) => l.name === NAMES.reader)!]
+  const doc = kind === 'document'
+  const pages: Page[] = []
+  try {
+    // The control: drawn for A's link, absent for the reader's.
+    const pa = await open(a, la.url)
+    pages.push(pa)
+    check(`${NAMES.a}'s ${kind} page draws Download`, await until(60_000, () => pa.eval<boolean>(`!!document.querySelector('[data-guest-download]')`), 250))
+    const pr = await open(a, lr.url)
+    pages.push(pr)
+    const readerUp = await until(60_000, async () => (await bodyText(pr)).includes('Can view'), 250)
+    check(`${NAMES.reader}'s ${kind} page draws no Download`, readerUp && !(await pr.eval<boolean>(`!!document.querySelector('[data-guest-download]')`)))
+    await shot(pa, `${n}-${doc ? 'doc' : 'sheet'}-download-control`)
+
+    // Every format of A's link, and that its bytes open.
+    const token = await tokenOf(la)
+    if (!check(`${NAMES.a}'s link opens and hands a token`, !!token)) return
+    const formats = doc ? ['docx', 'pdf', 'md'] : ['xlsx', 'csv', 'pdf']
+    for (const format of formats) {
+      const got = await fetchDownload(la, format, token)
+      const opens =
+        format === 'docx' ? zipHolds(got.bytes, 'word/document.xml')
+        : format === 'xlsx' ? zipHolds(got.bytes, 'xl/workbook.xml')
+        : format === 'pdf' ? pdfPages(got.bytes) > 0
+        : format === 'md' ? got.bytes.toString().includes('Bus at 7:30.') && got.bytes.toString().includes('Seats: 42.')
+        : got.bytes.toString().includes('Bus at 7:30') && /\r?\n42\b/.test(got.bytes.toString())
+      const detail = `${got.status}, ${got.bytes.length} bytes${format === 'pdf' ? `, ${pdfPages(got.bytes)} pages` : ''}, ${got.name ?? 'no name'}`
+      check(`${kind} as ${format}: 200, an attachment, and the bytes open`, got.status === 200 && !!got.name?.startsWith('attachment;') && opens, detail)
+    }
+    // A forged request on a link with none, and a revoked link: no file.
+    const forged = await fetchDownload(lr, 'pdf', await tokenOf(lr))
+    check(`${NAMES.reader}'s link (no downloads) answers a forged PDF 403`, forged.status === 403 && !forged.bytes.includes(Buffer.from('%PDF')), String(forged.status))
+    const gone = await fetchDownload(lb, formats[0]!, null)
+    check(`${NAMES.b}'s revoked link answers nothing: 403 and no file`, gone.status === 403 && gone.bytes.toString().includes('gone'), `${gone.status} ${gone.bytes.toString().slice(0, 40)}`)
+  } finally {
+    for (const p of pages) await closeTab(p)
+  }
+}
+
 // ── the run ──────────────────────────────────────────────────────────────
 const startedAt = new Date()
 let profiles: string | null = null
@@ -447,7 +511,9 @@ try {
   const expiresAt = Date.now() + ENDS_IN_MS
   for (const kind of ['document', 'sheet'] as const) {
     for (const [name, role] of [[NAMES.a, 'edit'], [NAMES.b, 'edit'], [NAMES.reader, 'view']] as const) {
-      const got = await tc<{ link: { id: string }; url: string }>('work.guests.create', { source: fileRef(made.files[kind]!), title: 'Guest proof', name, role, expiresAt })
+      // Guest A's link allows every format of its kind (step 2b); the others none.
+      const downloads = name === NAMES.a ? (kind === 'document' ? ['docx', 'pdf', 'md'] : ['xlsx', 'csv', 'pdf']) : []
+      const got = await tc<{ link: { id: string }; url: string }>('work.guests.create', { source: fileRef(made.files[kind]!), title: 'Guest proof', name, role, expiresAt, downloads })
       made.links.push({ id: got.link.id, name, role, item: kind, url: got.url, revoked: false })
       if (!check(`${role === 'edit' ? 'an Edit' : 'a View'} link on the ${kind} for ${name} (${got.link.id}), on ${ORIGIN}`, new URL(got.url).origin === ORIGIN, new URL(got.url).origin)) throw new Error('a link names another origin')
     }
@@ -461,6 +527,15 @@ try {
       await item(kind, n, a, b)
     } catch (err) {
       check(`the ${kind}'s cases ran to their end`, false, (err as Error).message)
+    }
+  }
+
+  // 2b: downloads, once both items have their guests' edits and B's links are revoked.
+  for (const kind of ['document', 'sheet'] as const) {
+    try {
+      await downloads(kind, '3b', a)
+    } catch (err) {
+      check(`the ${kind}'s downloads ran to their end`, false, (err as Error).message)
     }
   }
 

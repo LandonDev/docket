@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { request, type CapsOf, type RelayOf } from './work/wire'
 import { GUEST_ROLES, guestTableOf, SHARE_REFUSALS, type GuestRole } from './work/guestRoles'
+import { downloadsRefusal, GUEST_DOWNLOADS, type GuestDownload } from './work/guestDownloads'
 
 /**
  * The guests pillar's wire (docs/agents/work-guests.md). Its methods are
@@ -18,6 +19,7 @@ import { GUEST_ROLES, guestTableOf, SHARE_REFUSALS, type GuestRole } from './wor
  */
 
 export { GUEST_ROLES, type GuestRole } from './work/guestRoles'
+export { defaultDownloads, GUEST_DOWNLOADS, type GuestDownload } from './work/guestDownloads'
 
 /** A LifeOS document, sheet or project. */
 export const LifeosGuestSourceSchema = z.object({ at: z.literal('lifeos'), table: z.enum(['docs', 'sheets', 'projects']), id: z.string().regex(/^[A-Za-z0-9]{1,64}$/) })
@@ -73,9 +75,15 @@ export interface GuestLinkRow {
   /** when the guest last opened it, and how many of their sockets are open now; null when the service is not running */
   lastOpenedAt: number | null
   open: number
+  /** the formats the guest may download the item as; none for a project's link, and for a link made before downloads (absent from an older host) */
+  downloads?: GuestDownload[]
+  /** the guest's last download, as main recorded it; null before any (absent from an older host) */
+  lastDownload?: { format: GuestDownload; at: number } | null
 }
 
 const linkId = z.string().regex(/^[A-Za-z0-9_-]{1,40}$/)
+/** The formats a link lets its guest download (shared/work/guestDownloads.ts): a document's Word, PDF and Markdown; a sheet's Excel, CSV and PDF. */
+const downloads = z.array(z.enum(GUEST_DOWNLOADS)).max(GUEST_DOWNLOADS.length)
 /** The phone's name for one press of Create link, answered once (guests/attempts.ts). */
 const attempt = z.string().min(8).max(64)
 
@@ -88,7 +96,7 @@ export const GuestsRequestSchemas = [
    * The owner's own link: shown once in the answer, kept only as a hash. `attempt` (the phone's): a repeat of the key
    * makes no second link; it answers `GuestCreatedAgain`, the link with no address, since the address is never kept.
    */
-  request('work.guests.create', z.object({ source: GuestSourceSchema, title: GuestTitleSchema, name: GuestNameSchema, role: z.enum(GUEST_ROLES), expiresAt: z.number().int(), attempt: attempt.optional() })),
+  request('work.guests.create', z.object({ source: GuestSourceSchema, title: GuestTitleSchema, name: GuestNameSchema, role: z.enum(GUEST_ROLES), expiresAt: z.number().int(), downloads: downloads.optional(), attempt: attempt.optional() })),
   /** → GuestAttemptAnswer: what became of a Create link named by its `attempt` key, read without making anything. */
   request('work.guests.attempt', z.object({ attempt })),
   /**
@@ -101,6 +109,8 @@ export const GuestsRequestSchemas = [
   request('work.guests.revoke', z.object({ linkId })),
   /** What a live link lets its guest do, changed at once: the guest's page opens again as the new role; the address stays. */
   request('work.guests.setRole', z.object({ linkId, role: z.enum(GUEST_ROLES) })),
+  /** What a live link lets its guest download, changed at once (none: `[]`); a project's link takes none. */
+  request('work.guests.setDownloads', z.object({ linkId, downloads })),
   /**
    * The origin guest pages are served on (`https://share.landonhale.com`), or null for the host's own. Taken only
    * once that origin has answered as this very host's Work service, so a wrong name cannot break links.
@@ -145,6 +155,8 @@ export const GUESTS_CAPS = {
   'work.guests.revoke': 'operate',
   // A role can widen what someone outside may do: as making the link, a key that may approve.
   'work.guests.setRole': 'approve',
+  // A download hands a copy outside for good: as widening what a link may do.
+  'work.guests.setDownloads': 'approve',
   // Where every guest's page is served from: the host's own setting, as its other addresses are.
   'work.guests.setOrigin': 'admin',
   'work.guests.ticket': 'operate'
@@ -161,14 +173,18 @@ export const GuestLinkActSchema = z.object({
   title: GuestTitleSchema,
   name: GuestNameSchema,
   role: z.enum(GUEST_ROLES),
-  expiresAt: z.number().int()
+  expiresAt: z.number().int(),
+  /** the formats the guest may download (`defaultDownloads` for the thread's job); none when absent */
+  downloads: downloads.optional()
 })
 export type GuestLinkAct = z.infer<typeof GuestLinkActSchema>
 
 /** Why a link cannot be made as asked, in words a screen shows; null when it can. */
-export function guestRefusal(p: { source: GuestSource; role: GuestRole; expiresAt: number }, now = Date.now()): string | null {
+export function guestRefusal(p: { source: GuestSource; role: GuestRole; expiresAt: number; downloads?: readonly string[] }, now = Date.now()): string | null {
   const table = guestTableOf(p.source)
   if (!table) return SHARE_REFUSALS.other
+  const downloads = downloadsRefusal(table, p.downloads)
+  if (downloads) return downloads
   if (table === 'projects' && p.role !== 'view') return 'A project link can view.'
   if (table === 'sheets' && p.role === 'comment') return 'A sheet link can view or edit.'
   if (p.expiresAt < now + GUEST_MIN_MS) return 'A link ends at least an hour from now.'

@@ -6,6 +6,7 @@ import type { OfficeLiveAddress } from "@shared/contract-work-office";
 import { registry } from "../../lib/connection";
 import { clockTime } from "../../lib/duration";
 import { guestRolesOf } from "@shared/work/guestRoles";
+import { downloadedWords, type GuestDownload } from "@shared/work/guestDownloads";
 
 /**
  * The guests pillar's calls from the renderer (docs/agents/work-guests.md).
@@ -109,13 +110,15 @@ export function linkItem(l: Pick<GuestLinkRow, "source" | "title">): string {
 /**
  * A link's facts, the one way they are said (docs/DESIGN.md "Share"): one comma sentence, never a run set apart by
  * dots. What the guest may do (only where the item offers a choice), what it is to (`item`: a list of every item's
- * links), when it was made, when it was last opened, and until when; an ended link says when it ended or was revoked.
+ * links), when it was made, when it was last opened, the last download, and until when; an ended link says when it ended or was revoked.
  */
 export function linkFacts(l: GuestLinkRow, o: { item?: boolean; now?: number } = {}): string {
   const roles = guestRolesOf(l.source.at === "file" ? l.source : { at: "lifeos", table: l.source.table });
   const seen = l.open > 0 ? "in it now" : l.lastOpenedAt ? `opened ${shortDay(l.lastOpenedAt)} ${clockTime(l.lastOpenedAt)}` : "not opened yet";
-  const end = isLive(l, o.now) ? [seen, `until ${shortDay(l.expiresAt)}`] : [l.revokedAt ? `revoked ${shortDay(l.revokedAt)}` : `ended ${shortDay(l.expiresAt)}`];
+  // The last download goes before the end, so the date a link ends stays the line's last word.
+  const downloaded = l.lastDownload ? downloadedWords(l.lastDownload.format, shortDay(l.lastDownload.at)) : null;
+  const end = isLive(l, o.now) ? [seen, downloaded, `until ${shortDay(l.expiresAt)}`] : [downloaded, l.revokedAt ? `revoked ${shortDay(l.revokedAt)}` : `ended ${shortDay(l.expiresAt)}`];
   return [roles.length > 1 ? ROLE_WORDS[l.role] : null, o.item ? linkItem(l) : null, `made ${shortDay(l.createdAt)}`, ...end].filter(Boolean).join(", ");
 }
 
-export type { GuestCreated, GuestLinkRow, GuestRole, GuestSource };
+export type { GuestCreated, GuestDownload, GuestLinkRow, GuestRole, GuestSource };

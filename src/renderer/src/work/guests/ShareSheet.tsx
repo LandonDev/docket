@@ -7,14 +7,42 @@ import { Region, useInBones } from "../../components/bones";
 import { ChoiceSelect } from "../../components/choice-select";
 import { BusyLabel, Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../../components/ui/dropdown-menu";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "../../components/ui/dropdown-menu";
 import { Input } from "../../components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "../../components/ui/toggle-group";
 import { hostFailure } from "../../lib/hostFailure";
 import { registry } from "../../lib/connection";
 import { Face } from "../mail/face";
 import { confirmReplace, confirmRevoke, MadeAddress } from "./Share";
-import { dayOf, ENDS, guestRolesOf, guestsCall, isLive, isShareRefusal, linkFacts, ROLE_WORDS, SHARE_REFUSALS, type GuestCreated, type GuestLinkRow, type GuestRole, type GuestSource } from "./api";
+import { DOWNLOAD_NAMES, DOWNLOADS_OF, type GuestItemKind } from "@shared/work/guestDownloads";
+import {
+  dayOf,
+  ENDS,
+  guestRolesOf,
+  guestsCall,
+  isLive,
+  isShareRefusal,
+  linkFacts,
+  ROLE_WORDS,
+  SHARE_REFUSALS,
+  type GuestCreated,
+  type GuestDownload,
+  type GuestLinkRow,
+  type GuestRole,
+  type GuestSource,
+} from "./api";
+import { downloadKindOfSource, keepDownloads, keptDownloads } from "./downloads";
 
 /** What a Share sheet is for: a source a link can take, or the one line that says what to do instead. */
 export type ShareTarget = { source: GuestSource } | { why: string };
@@ -77,6 +105,9 @@ function Sharing({
   onClose(): void;
 }) {
   const roles = guestRolesOf(source);
+  // What the guest may download: a document's or a sheet's formats (a project's link takes none), his last choice for the kind.
+  const kind = downloadKindOfSource(source);
+  const [downloads, setDownloads] = useState<GuestDownload[]>(() => (kind ? keptDownloads(kind, purdue) : []));
   const [name, setName] = useState("");
   const [role, setRole] = useState<GuestRole>("view");
   const [days, setDays] = useState<string>("30");
@@ -112,7 +143,8 @@ function Sharing({
     onPending(true);
     setError(null);
     try {
-      const got = await guestsCall<GuestCreated>(env, "work.guests.create", { source, title, name: name.trim(), role, expiresAt: at(Number(days)) });
+      const got = await guestsCall<GuestCreated>(env, "work.guests.create", { source, title, name: name.trim(), role, expiresAt: at(Number(days)), ...(kind ? { downloads } : {}) });
+      if (kind) keepDownloads(kind, downloads, purdue);
       onMade({ url: got.value.url, link: got.value.link });
       setName("");
       void load();
@@ -127,11 +159,11 @@ function Sharing({
   const loading = rows === null && !listError && !made;
   return (
     <>
-      <Region loading={loading} label="Loading" bones={() => <ShareForm roles={roles} name="" role="view" days="30" error={null} bones />}>
+      <Region loading={loading} label="Loading" bones={() => <ShareForm roles={roles} kind={kind} downloads={downloads} name="" role="view" days="30" error={null} bones />}>
         {made ? (
           <MadeAddress url={made.url} link={made.link} />
         ) : (
-          <ShareForm roles={roles} name={name} onName={setName} role={role} onRole={setRole} days={days} onDays={setDays} error={error} onSubmit={(event) => void submit(event)} />
+          <ShareForm roles={roles} kind={kind} downloads={downloads} onDownloads={setDownloads} name={name} onName={setName} role={role} onRole={setRole} days={days} onDays={setDays} error={error} onSubmit={(event) => void submit(event)} />
         )}
         <LiveLinks env={home} rows={rows} error={listError} onRetry={() => load()} onChanged={() => void load()} onAddress={onMade} onRevoked={(id) => made?.link.id === id && onMade(null)} />
       </Region>
@@ -150,6 +182,9 @@ const NO_CHANGE = (): void => undefined;
 /** A new link's form: who it is for, what they can do, the day it ends. At rest, with no handlers, it is the sheet's bones. */
 function ShareForm({
   roles,
+  kind,
+  downloads,
+  onDownloads = NO_CHANGE,
   name,
   onName = NO_CHANGE,
   role,
@@ -161,6 +196,10 @@ function ShareForm({
   bones = false,
 }: {
   roles: readonly GuestRole[];
+  /** the item's kind for its downloads; null (a project) draws no Download row */
+  kind: GuestItemKind | null;
+  downloads: readonly GuestDownload[];
+  onDownloads?(downloads: GuestDownload[]): void;
   name: string;
   onName?(name: string): void;
   role: GuestRole;
@@ -191,6 +230,18 @@ function ShareForm({
               {roles.map((r) => (
                 <ToggleGroupItem key={r} value={r}>
                   {ROLE_WORDS[r]}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+          </FieldRow>
+        ) : null}
+        {kind ? (
+          // None pressed: the guest cannot download. Each press is one format the page offers.
+          <FieldRow label="Download">
+            <ToggleGroup size="xs" multiple value={[...downloads]} onValueChange={(value) => onDownloads(DOWNLOADS_OF[kind].filter((f) => value.includes(f)))}>
+              {DOWNLOADS_OF[kind].map((f) => (
+                <ToggleGroupItem key={f} value={f}>
+                  {DOWNLOAD_NAMES[f]}
                 </ToggleGroupItem>
               ))}
             </ToggleGroup>
@@ -253,6 +304,8 @@ function LiveLinks({
 
 function LinkRow({ env, link, onChanged, onAddress, onRevoked }: { env: string; link: GuestLinkRow; onChanged(): void; onAddress(made: { url: string; link: GuestLinkRow }): void; onRevoked(linkId: string): void }) {
   const roles = guestRolesOf(link.source.at === "file" ? link.source : { at: "lifeos", table: link.source.table });
+  const kind = downloadKindOfSource(link.source);
+  const allowed = link.downloads ?? [];
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const act = async (run: () => Promise<void>, failed: string): Promise<void> => {
@@ -307,6 +360,26 @@ function LinkRow({ env, link, onChanged, onAddress, onRevoked }: { env: string; 
                   </DropdownMenuRadioItem>
                 ))}
               </DropdownMenuRadioGroup>
+            </>
+          ) : null}
+          {kind ? (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuGroup>
+                <DropdownMenuLabel>Guest can download</DropdownMenuLabel>
+                {DOWNLOADS_OF[kind].map((f) => (
+                  <DropdownMenuCheckboxItem
+                    key={f}
+                    checked={allowed.includes(f)}
+                    onCheckedChange={(on) => {
+                      const next = DOWNLOADS_OF[kind].filter((x) => (x === f ? on : allowed.includes(x)));
+                      void act(() => registry.linkOf(env).request("work.guests.setDownloads", { linkId: link.id, downloads: next }).then(() => undefined), "did not change what they can download");
+                    }}
+                  >
+                    {DOWNLOAD_NAMES[f]}
+                  </DropdownMenuCheckboxItem>
+                ))}
+              </DropdownMenuGroup>
             </>
           ) : null}
           <DropdownMenuSeparator />

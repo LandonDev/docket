@@ -11,6 +11,8 @@ import { frameFor, frameOf, keptHash } from "./frame";
 import { wipeOffline } from "./offline";
 import { tellPhone } from "./phone";
 import { endWords, modeOf, OpenFailed, openWhenUp, Session, untilDay, type ChildItem, type Failure, type Opened, type Remembered } from "./session";
+import { DownloadButton, DownloadLine } from "./Download";
+import type { GuestDownload } from "@shared/work/guestDownloads";
 // The type alone: the sheet stays in its own lazy chunk.
 
 /**
@@ -151,6 +153,31 @@ export function GuestApp() {
   // A document or sheet the project no longer lists is closed at the page's next read: its socket is already shut.
   const shown = useCallback((p: GuestProjection) => setChild((open) => (open && !projectionLists(p, open.table, open.id) ? null : open)), []);
 
+  // What the link lets this guest download: the open's answer, asked again whenever the window comes forward, so a
+  // change he made shows when the guest comes back to the page; a refusal of a download takes the control away at once.
+  const [downloads, setDownloads] = useState<readonly GuestDownload[]>([]);
+  const [downloadFailed, setDownloadFailed] = useState<string | null>(null);
+  const sheetOf = useRef<(() => string | null) | null>(null);
+  const openedNow = state.at === "open" ? state.opened : null;
+  useEffect(() => setDownloads(openedNow?.downloads ?? []), [openedNow]);
+  const asksDownloads = session?.mode.kind === "guest" && (openedNow?.kind === "doc" || openedNow?.kind === "sheet");
+  useEffect(() => {
+    if (!asksDownloads || !session) return;
+    const again = (): void => {
+      if (document.visibilityState !== "visible") return;
+      session.refresh().then(
+        (o) => setDownloads(o.downloads ?? []),
+        (err: unknown) => (err instanceof OpenFailed && err.why === "gone" ? gone() : undefined),
+      );
+    };
+    window.addEventListener("focus", again);
+    document.addEventListener("visibilitychange", again);
+    return () => {
+      window.removeEventListener("focus", again);
+      document.removeEventListener("visibilitychange", again);
+    };
+  }, [asksDownloads, session, gone]);
+
   // A page that will draw no editor is drawn as it is: the frame shows it at once.
   const failed = state.at === "failed";
   useEffect(() => {
@@ -184,6 +211,17 @@ export function GuestApp() {
                       <span className="hidden tabular-nums sm:inline">until {untilDay(opened.expiresAt)}</span>
                     </>
                   ) : null}
+                  {asksDownloads && downloads.length ? (
+                    <DownloadButton
+                      session={session!}
+                      kind={opened.kind === "sheet" ? "sheet" : "doc"}
+                      allowed={downloads}
+                      sheet={() => sheetOf.current?.() ?? null}
+                      onFailed={setDownloadFailed}
+                      onOff={() => setDownloads([])}
+                      onGone={gone}
+                    />
+                  ) : null}
                   <Faces people={people} />
                   {opened.name ? (
                     <span role="img" aria-label={opened.name} title={opened.name} className="grid">
@@ -204,6 +242,7 @@ export function GuestApp() {
           )}
         </header>
       ) : null}
+      {downloadFailed ? <DownloadLine words={downloadFailed} onClose={() => setDownloadFailed(null)} /> : null}
       {/* Where a document is drawn as sheets (DocPage.tsx), the page under the header is their stage, to its edges and its foot. */}
       <main className="relative flex min-h-0 flex-1 flex-col overflow-auto has-[.te-pages-stage]:bg-(--stage)">
         {opened ? (
@@ -216,7 +255,7 @@ export function GuestApp() {
             ) : opened.kind === "doc" ? (
               <DocPage session={session!} opened={opened} scheme={scheme} onGone={gone} onPeople={setPeople} bare={chrome === "none"} frame={frame} />
             ) : (
-              <SheetPage session={session!} opened={opened} onGone={gone} onDown={down} onPeople={setPeople} frame={frame} />
+              <SheetPage session={session!} opened={opened} onGone={gone} onDown={down} onPeople={setPeople} onSheetOf={(of) => (sheetOf.current = of)} frame={frame} />
             )}
           </Suspense>
         ) : (

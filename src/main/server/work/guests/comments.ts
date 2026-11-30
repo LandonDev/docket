@@ -62,7 +62,7 @@ export function guestRows(rows: readonly DocThreadRow[], me: string, owner: stri
 }
 
 /** Main's answer to the service about a guest link's own file document. Throws 'gone' for a link that is none. */
-export async function answerGuestAsk(ctx: WorkCtx, store: GuestStore, owner: string, ask: GuestAsk): Promise<unknown> {
+export async function answerGuestAsk(ctx: WorkCtx, store: GuestStore, owner: string, ask: Exclude<GuestAsk, { what: 'download' }>): Promise<unknown> {
   const link = linkOf(store, ask.linkId)
   const { doc, path } = docOf(link)
   const me = `guest:${link.id}`
