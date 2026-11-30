@@ -3,6 +3,7 @@ import type { MergedJob } from "@shared/work/review";
 import { registry } from "../../lib/connection";
 import type { WorkspaceMeta } from "../../lib/tcserver/types";
 import { workspaceStore } from "../../lib/tcserver/workspaces";
+import { changePlace, placeKind } from "../../lib/placeScheme";
 import { openWorkView, workOpenPort } from "../../lib/workSwitch";
 import { project } from "../../stores/project";
 import { shell } from "../../stores/shell";
@@ -39,11 +40,14 @@ export function openTarget(job: Pick<MergedJob, "at">, target: Target): void {
   if (target.at === "held") return void shell.openOutbox();
   const workspace = workspaceOf(job);
   if (!workspace) return;
-  shell.closeViews();
-  project.enterWorkspace(workspace.path);
-  if (target.at === "task") openWorkView({ workspaceId: workspace.id, view: "tasks", task: target.id });
-  else if (target.at === "mail") openWorkView({ workspaceId: workspace.id, view: "mail", mail: target.threadId });
-  else openWorkView({ workspaceId: workspace.id, view: "agenda", event: target.eventId });
+  // One picture: the job and its view land together, in the job's theme (lib/placeScheme.ts).
+  changePlace(placeKind(workspace.path, workspaceStore.getSnapshot()), () => {
+    shell.closeViews();
+    project.enterWorkspace(workspace.path);
+    if (target.at === "task") openWorkView({ workspaceId: workspace.id, view: "tasks", task: target.id });
+    else if (target.at === "mail") openWorkView({ workspaceId: workspace.id, view: "mail", mail: target.threadId });
+    else openWorkView({ workspaceId: workspace.id, view: "agenda", event: target.eventId });
+  });
 }
 
 /**
@@ -54,9 +58,11 @@ export function followUp(job: Pick<MergedJob, "at">, event: { id: string; title:
   const workspace = workspaceOf(job);
   if (!workspace) return;
   if ("prep" in WORK_VIEWS) {
-    shell.closeViews();
-    project.enterWorkspace(workspace.path);
-    return openWorkView({ workspaceId: workspace.id, view: "prep", event: event.id });
+    return changePlace(placeKind(workspace.path, workspaceStore.getSnapshot()), () => {
+      shell.closeViews();
+      project.enterWorkspace(workspace.path);
+      openWorkView({ workspaceId: workspace.id, view: "prep", event: event.id });
+    });
   }
   startThreadAbout({ kind: "event", label: event.title, ref: { at: "lifeos", table: "events", id: event.id } }, null, workspace.path);
 }

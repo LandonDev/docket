@@ -33,7 +33,8 @@ describe("the warm on intent", () => {
     expect(calls.request).toEqual(["t:/work/purdue"]);
     expect(calls.queued).toBe(1);
     expect(calls.preload).toBe(0);
-    expect(calls.lifeos).toEqual(["box/purdue"]);
+    // A hover opens no LifeOS session: a pointer swept down the rail would open one a job.
+    expect(calls.lifeos).toEqual([]);
   });
 
   it("warms nothing when the pointer leaves before the dwell, and one place at a time", () => {
@@ -50,6 +51,7 @@ describe("the warm on intent", () => {
   it("warms at once on focus, and on a press with the chunk ahead of the queue", () => {
     focusPlace("/work/purdue");
     expect(calls.queued).toBe(1);
+    expect(calls.lifeos).toEqual(["box/purdue"]);
     pressPlace("/work/purdue");
     expect(calls.preload).toBe(1);
     expect(calls.request).toHaveLength(2);

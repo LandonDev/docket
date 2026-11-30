@@ -30,6 +30,19 @@ describe("a row that acts on the way down", () => {
     }
   });
 
+  it("keeps focus where the act put it: the mousedown after a taken press does nothing by default", () => {
+    const gesture = { taken: false };
+    const row = pressAct(vi.fn(), gesture);
+    const mousedown = () => ({ preventDefault: vi.fn() }) as never as { preventDefault: ReturnType<typeof vi.fn> };
+    const plain = mousedown();
+    row.onMouseDown(plain as never);
+    expect(plain.preventDefault).not.toHaveBeenCalled();
+    row.onPointerDown(down());
+    const after = mousedown();
+    row.onMouseDown(after as never);
+    expect(after.preventDefault).toHaveBeenCalled();
+  });
+
   it("acts on the keyboard's click always, even right after a press", () => {
     const act = vi.fn();
     const row = pressAct(act);

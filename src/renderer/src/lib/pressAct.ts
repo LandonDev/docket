@@ -22,9 +22,15 @@ export function pressAct<T extends Element>(
   gesture: { taken: boolean } = { taken: false },
 ): {
   onPointerDown: (event: ReactPointerEvent<T>) => void;
+  onMouseDown: (event: ReactMouseEvent<T>) => void;
   onClick: (event: ReactMouseEvent<T>) => void;
 } {
   return {
+    // The press acted already: the mousedown that follows must not take focus from where the act put it (a draft's
+    // composer, a view's list).
+    onMouseDown(event) {
+      if (gesture.taken) event.preventDefault();
+    },
     onPointerDown(event) {
       gesture.taken = actsOnPress(event);
       if (gesture.taken) act(event);

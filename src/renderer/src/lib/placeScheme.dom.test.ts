@@ -610,6 +610,25 @@ describe("changePlace", () => {
     await flush();
   });
 
+  it("plays no dissolve when its writes turn no theme, and leaves the next change free to dissolve", async () => {
+    launch(CODE, { code: "dark", work: "light" });
+    const { start, made } = stubPlaceTransitions();
+    // The door thought it went to Work; its writes stayed on code (he was already there, say).
+    changePlace("work", () => project.setProjectCwd(CODE));
+    made[0].run();
+    expect(made[0].skipped).toBe(true);
+    expect(light()).toBe(false);
+    made[0].finish();
+    await flush();
+    clock += 50;
+    changePlace("work", () => project.setProjectCwd(WORK));
+    expect(start).toHaveBeenCalledTimes(2);
+    made[1].run();
+    expect(made[1].skipped).toBe(false);
+    made[1].finish();
+    await flush();
+  });
+
   it("tells main once a change", () => {
     const setAppearance = vi.fn();
     Object.defineProperty(window, "api", { value: { win: { setAppearance } }, configurable: true });

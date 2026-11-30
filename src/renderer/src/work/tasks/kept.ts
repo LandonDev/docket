@@ -1,4 +1,4 @@
-import { useMemo, useRef } from "react";
+import { useMemo, useState } from "react";
 import type { SectorKey } from "@shared/work";
 import { useLifeosQuery, type LifeosQuery, type LifeosSession } from "../shell/lifeos";
 import type { AgendaClient, AgendaEvent, Task, TasksClient } from "./client";
@@ -40,9 +40,10 @@ export function keptAgenda(client: AgendaClient, session: LifeosSession, sector:
       // The arguments in the kit's own order, so the column's next-event read (tasks/facts.ts) shares today's answer.
       const rows = rowsOf(useLifeosQuery<AgendaEvent[]>(session, "events:range", { from, to, sector }), session);
       // The last range stands in while the next one loads, so a step forward never blanks the page (the kit's rule).
-      const last = useRef<AgendaEvent[] | undefined>(undefined);
-      if (rows) last.current = rows;
-      return rows ?? last.current;
+      // Kept in state, set while rendering when it changes (React's rule for a value from an earlier render).
+      const [last, setLast] = useState<AgendaEvent[] | undefined>(undefined);
+      if (rows && rows !== last) setLast(rows);
+      return rows ?? last;
     },
   };
 }

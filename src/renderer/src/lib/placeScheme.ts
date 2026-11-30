@@ -49,6 +49,8 @@ let pending: (() => void) | null = null;
 let lastKindChange = -Infinity;
 /** Quick changes do not animate: a held key or quick presses never queue dissolves. */
 export const QUICK_MS = 300;
+/** How many times the class has turned: a change of place whose writes turned none plays no dissolve. */
+let flips = 0;
 
 /** The kind of place this window is on. */
 export const currentPlaceKind = (): PlaceKind => kind;
@@ -100,6 +102,7 @@ export function settleColours(): number {
 function flipTo(root: HTMLElement): void {
   const light = wanted === "light";
   if (root.classList.contains("theme-light") === light) return;
+  flips++;
   root.classList.toggle("theme-light", light);
   window.dispatchEvent(new CustomEvent<ColorScheme>(SCHEME_CHANGE_EVENT, { detail: light ? "light" : "dark" }));
   void getComputedStyle(root).opacity;
@@ -246,9 +249,16 @@ export function changePlace(target: PlaceKind | null, run: () => void): void {
   const held = holdHover();
   try {
     transition = start(() => {
+      const before = flips;
       once();
       void getComputedStyle(root).opacity;
       settleColours();
+      // The writes turned no theme (he was in the place already, or the door misjudged it): no dissolve plays, and
+      // the next real change is not taken for a quick one.
+      if (flips === before) {
+        lastKindChange = -Infinity;
+        transition?.skipTransition();
+      }
     }) as PlaceTransition;
   } catch {
     root.classList.remove("place-dissolve");

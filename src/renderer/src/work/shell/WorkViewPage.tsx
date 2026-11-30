@@ -72,7 +72,17 @@ export function WorkViewSurface() {
     if (unknown) openWorkView(null);
   }, [unknown]);
   const shown = !elsewhere && open && workspace?.sector && def ? { key: frameKey(workspace.id, def.id), view: def.id, workspaceId: workspace.id, environmentId: workspace.environmentId, sector: workspace.sector as SectorKey } : null;
-  const frames = useKeptFrameList(shown, !!def?.kept);
+  // Until a view opts in to being kept, the surface draws the shown frame alone: no list, no host subscriptions.
+  if (!anyKept()) return shown ? <ViewFrame key={shown.key} view={shown.view} environmentId={shown.environmentId} workspaceId={shown.workspaceId} sector={shown.sector} /> : null;
+  return <KeptFrames shown={shown} keepShown={!!def?.kept} />;
+}
+
+/** Whether any view keeps its frame (`WorkViewDef.kept`). */
+const anyKept = (): boolean => Object.values(WORK_VIEWS).some((view) => view.kept);
+
+/** The shown frame and the kept ones (lib/keptPlaces.ts), each kept frame inside React's Activity. */
+function KeptFrames({ shown, keepShown }: { shown: Omit<FrameOf, "kept"> | null; keepShown: boolean }) {
+  const frames = useKeptFrameList(shown, keepShown);
   return frames.map((frame) =>
     // A kept frame hidden is `display: none` with its DOM and state kept and every effect stopped (React's Activity);
     // shown again, its effects start again. The order is the keys', never the visits', so no frame's DOM moves.
