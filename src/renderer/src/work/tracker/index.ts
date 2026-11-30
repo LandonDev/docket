@@ -3,6 +3,16 @@
  * workspaces, one lazy chunk (`work-place-projects`, work/places/registry.ts), never in the first paint.
  */
 export { Head, View } from "./TrackerPage";
-/** The overview read ahead of a visit, for the Projects row's hover or press. Not `warm`: the places' registry calls a
- *  module's `warm` on every intent, and wiring that is the row's own change. */
-export { warmOverview } from "./data";
+import { warmOverview } from "./data";
+
+export { warmOverview };
+
+/**
+ * A hover or focus on the rail's Projects row reads the overview ahead (kept by its own rules), so a first visit opens
+ * on rows in place of the host's 300 ms answer. Nothing is read at idle: every Work host answers it, and he may never
+ * open the page this launch.
+ */
+export function warm(why: "intent" | "idle"): void {
+  if (why !== "intent") return;
+  void warmOverview().catch(() => {});
+}

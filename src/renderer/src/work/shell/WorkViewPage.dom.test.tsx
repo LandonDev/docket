@@ -457,6 +457,9 @@ describe("the job's other views", () => {
     expect(viewChunksAfter("tasks")).toEqual(workViewRows().filter((view) => view.id !== "tasks").map((view) => view.chunk));
     expect(viewChunksAfter("tasks").length).toBe(rows.length - 1);
     // The frame asks for them in idle slots: the first slot is taken as it mounts, and it is not Tasks' own chunk.
+    // (The one preload queue is the module's: an earlier test's warm-up may still hold it.)
+    const { resetPreloadQueue } = await import("../../lib/lazyChunk");
+    resetPreloadQueue();
     const asked: (() => void)[] = [];
     (globalThis as { requestIdleCallback?: unknown }).requestIdleCallback = (cb: () => void) => (asked.push(cb), asked.length);
     try {
