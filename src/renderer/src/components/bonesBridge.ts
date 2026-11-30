@@ -60,6 +60,18 @@ function keepSweep(copy: HTMLElement, bars: Bars) {
   });
 }
 
+/**
+ * Ends the sweep of an element taken out of the page and of every bar in its layers (in the shadow root, or a copy's
+ * plain children). A sweep never ends on its own, and one left on a removed bar keeps the window drawing a frame on
+ * every vsync, unseen: the document's own list no longer holds it, so only the element can answer for it.
+ */
+export function endSweeps(root: Element) {
+  const layers = [...root.querySelectorAll("[skullet-layer]")];
+  for (const element of [root, ...layers.flatMap((layer) => [...(layer.shadowRoot?.children ?? []), ...layer.children])]) {
+    for (const animation of element.getAnimations?.() ?? []) animation.cancel();
+  }
+}
+
 const overlaps = (a: DOMRect, b: DOMRect) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 /** Drawn at all: a tab parked behind the one on screen lies in the same box, unseen (`content-visibility: hidden`). */
 const drawn = (element: Element) => element.checkVisibility?.() ?? true;
@@ -124,7 +136,10 @@ export function bridgeBones(node: HTMLElement, reveal: Reveal, stood?: DOMRect |
       parent.append(node);
       const anchor = (node.offsetParent as HTMLElement | null) ?? document.documentElement;
       const origin = anchor.getBoundingClientRect();
-      const done = () => node.remove();
+      const done = () => {
+        node.remove();
+        endSweeps(node);
+      };
       // The content's own short fade gives way to the reveal.
       arrived.removeAttribute("data-arrive");
       void reveal
@@ -162,7 +177,10 @@ export function bridgeBones(node: HTMLElement, reveal: Reveal, stood?: DOMRect |
     }
     windowLayer().append(copy);
     keepSweep(copy, bars);
-    const done = () => copy.remove();
+    const done = () => {
+      copy.remove();
+      endSweeps(copy);
+    };
     const fade = copy.animate(BONES.copyOut.keyframes, BONES.copyOut.timing);
     fade.finished.then(done, done);
     // A window that hides mid-fade draws no frame for it to end on.

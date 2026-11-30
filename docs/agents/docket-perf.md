@@ -53,10 +53,10 @@ The pair reports times by case. A missing or cut-short navigation press fails it
 - **The host bench** (`bun scripts/perf/host.ts --scene connect|loop|read|flush|settle|watch [--browser]`, and
   `--boot [--copy <scrubbed dir>]`): a headless instance under load, the loop's windows and the asks' times.
 - **The renderer soak** (`bun scripts/measure-renderer-soak.ts --scene idle|long|day`): idle's CPU, running
-  animations and renders for an off-screen push in three phases (focused, covered, hidden); long's open, stream,
+  animations (and any left on an element out of the page), main frames with the load held and renders for an off-screen push in three phases (focused, covered, hidden); long's open, stream,
   top and jump in the 30,000-row thread; day's heap, loaded transcripts and raw rows after ten threads opened and
   left. Publish rows `renderer-soak-idle` and `renderer-soak-long` judge what separates a fault (animations,
-  renders, the open, a jump that never lands); CPU and the 4 ms frame are reported, since the box cannot meet
+  idle main frames, renders, the open, a jump that never lands); CPU and the 4 ms frame are reported, since the box cannot meet
   them on any tree.
 - **Launch on real-size data** (`bun scripts/launch-timing-linux.ts --copy <dir>`): only on a scratch copy that
   `scripts/perf/scrubCopy.ts` scrubbed (no resume ledger, no saved hosts or keys, every thread idle, Work off, a

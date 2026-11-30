@@ -152,9 +152,17 @@
     global hook installed before the page loads (`REACT_HOOK`): armed, it
     walks each commit's tree as DevTools does (a subtree whose child list did
     not change was not visited; a component fiber new or with PerformedWork
-    rendered). `IDLE_RULE`: 5%, 3% and 1% of a core, running animations no
-    more than the working rows on screen while seen, a flush at p95 within
-    2 ms, a push 3 components at most. The gate's form reports the CPU
+    rendered). The focused phase also traces 5 s with the load held and
+    counts the main thread's frames (`mainFramesOf`), and every phase counts
+    the animations still running on an element out of the page, which
+    `document.getAnimations()` cannot see: a second hook installed before
+    the page loads (`ANIMATE_HOOK`) keeps each `animate()` by a weak
+    reference (a loading bone's sweep left on a removed bar drew a frame on
+    every vsync, docs/agents/loading-bones.md "Speed"). `IDLE_RULE`: 5%, 3%
+    and 1% of a core, running animations no more than the working rows on
+    screen while seen, a flush at p95 within 2 ms, a push 3 components at
+    most, 5 main frames a second at most focused and held, and no
+    animation running on a detached target. The gate's form reports the CPU
     against its bound and passes whatever it reads (`judgeIdle(..., {
     cpuReportOnly })`): on the box the fixed renderer reads 9.6, 10.2 and
     3.9 % (perf2 M8's report), and a run on the Mac sizes the gate's.

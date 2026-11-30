@@ -12,7 +12,7 @@ import { profileSummary, type CpuProfile } from '../profile-summary'
 import { summarizeTrace, TRACE_CATEGORIES, type TraceEvent } from './soakTrace'
 import type { Verdict } from './soakJudge'
 import { spread } from './soakTyping'
-import { CENSUS, flushesBetween, IDLE_PAGE, IDLE_PHASES, IDLE_RULE, IDLE_TIMING, judgeIdle, summarizeIdlePhase, type Census, type FlushRecord, type IdlePhase, type IdlePhaseName } from './soakIdle'
+import { CENSUS, DETACHED, flushesBetween, IDLE_PAGE, IDLE_PHASES, IDLE_RULE, IDLE_TIMING, judgeIdle, mainFramesOf, summarizeIdlePhase, type Census, type Detached, type FlushRecord, type IdlePhase, type IdlePhaseName } from './soakIdle'
 import { frameMainMs, judgeLong, LONG_JUMP_SEQ, LONG_PAGE, LONG_RULE, LONG_TIMING, taskList, type LongResult } from './soakLong'
 import { DAY_RULE, DAY_TIMING, extraLoaded, judgeDay, rawRows, STORE_CENSUS, type DayResult, type StoreCensus } from './soakDay'
 
@@ -106,10 +106,16 @@ export async function recordIdle(ctx: QuietCtx): Promise<boolean> {
     const wallS = (Date.now() - w0) / 1000
     const t1 = await now()
     const census = await c.eval<Census>(CENSUS)
+    const detached = await c.eval<Detached | null>(DETACHED)
     const seen = await c.eval<{ flushes: FlushRecord[]; tasks: { start: number; duration: number }[] }>(`window.__idle.since(${t0})`)
     // One push at a time with the load held, each counted by the flushes it caused.
     await host.ask('pause', (o) => o.paused === true)
     await sleep(1_500)
+    // The window settled with nothing arriving: how often its main thread still draws.
+    let mainFrames: { frames: number; seconds: number } | null = null
+    if (IDLE_RULE.framePhases.includes(phase)) {
+      mainFrames = mainFramesOf(await trace(c, () => sleep(IDLE_TIMING.framesMs)), ctx.rendererPid, IDLE_TIMING.framesMs / 1000)
+    }
     await c.eval('window.__idle.arm(true)')
     const pushes: FlushRecord[][] = []
     for (let k = 0; k < IDLE_TIMING.pushes; k++) {
@@ -131,19 +137,21 @@ export async function recordIdle(ctx: QuietCtx): Promise<boolean> {
       census,
       flushes: flushesBetween(seen.flushes, t0, t1),
       tasks: seen.tasks.filter((t) => t.start < t1),
-      pushes
+      pushes,
+      mainFrames,
+      detached
     })
     phases.push(summary)
-    log(`${phase} (${state.visibility}, ${state.focus ? 'focused' : 'not focused'}): CPU ${summary.cpuPct}%, ${census.running} running animations (${census.onScreen} on screen) for ${census.workingRows} working rows on screen, ${summary.flushes.count} flushes p50 ${summary.flushes.ms.p50} / p95 ${summary.flushes.ms.p95} ms, a push renders ${summary.pushes.map((p) => p.rendered).join(', ')}`)
+    log(`${phase} (${state.visibility}, ${state.focus ? 'focused' : 'not focused'}): CPU ${summary.cpuPct}%, ${census.running} running animations (${census.onScreen} on screen) for ${census.workingRows} working rows on screen, ${summary.flushes.count} flushes p50 ${summary.flushes.ms.p50} / p95 ${summary.flushes.ms.p95} ms, a push renders ${summary.pushes.map((p) => p.rendered).join(', ')}, ${summary.mainFramesPerSecond ?? '–'} main frames a second held, ${detached?.count ?? 'no hook:'} running on detached targets`)
   }
   host.close()
   const verdict = judgeIdle(phases, IDLE_RULE, { cpuReportOnly: ctx.gate })
   const md = [
     `# ${ctx.label}: idle scene, ${ctx.children.length} running threads behind a settled chat (${process.platform})`,
     '',
-    '| phase | page | renderer CPU % | running animations (on screen) | working rows on screen | flushes (meta) | flush ms p50 / p95 / max | to commits done p95 | long tasks (worst ms) | components a push |',
-    '|---|---|---|---|---|---|---|---|---|---|',
-    ...phases.map((p) => `| ${p.phase} | ${p.state.visibility}, ${p.state.focus ? 'focused' : 'not focused'} | ${p.cpuPct} | ${p.census.running} (${p.census.onScreen}) | ${p.census.workingRows} | ${p.flushes.count} (${p.flushes.meta}) | ${p.flushes.ms.p50} / ${p.flushes.ms.p95} / ${p.flushes.ms.max} | ${p.flushes.settledMs.p95} | ${p.longTasks.count} (${p.longTasks.maxMs}) | ${p.pushes.map((x) => x.rendered).join(', ')} |`),
+    '| phase | page | renderer CPU % | running animations (on screen) | working rows on screen | flushes (meta) | flush ms p50 / p95 / max | to commits done p95 | long tasks (worst ms) | components a push | main frames a second, held | running on detached targets |',
+    '|---|---|---|---|---|---|---|---|---|---|---|---|',
+    ...phases.map((p) => `| ${p.phase} | ${p.state.visibility}, ${p.state.focus ? 'focused' : 'not focused'} | ${p.cpuPct} | ${p.census.running} (${p.census.onScreen}) | ${p.census.workingRows} | ${p.flushes.count} (${p.flushes.meta}) | ${p.flushes.ms.p50} / ${p.flushes.ms.p95} / ${p.flushes.ms.max} | ${p.flushes.settledMs.p95} | ${p.longTasks.count} (${p.longTasks.maxMs}) | ${p.pushes.map((x) => x.rendered).join(', ')} | ${p.mainFramesPerSecond ?? '–'} | ${p.detached ? `${p.detached.count}${p.detached.count ? ` (${Object.entries(p.detached.kinds).map(([k, n]) => `${k} ${n}`).join(', ')})` : ''}` : 'no hook'} |`),
     '',
     ...phases.flatMap((p) => [`**${p.phase}**: ${p.how}.`, '', '| running animation | count |', '|---|---|', ...Object.entries(p.census.kinds).sort((a, b) => b[1] - a[1]).map(([k, n]) => `| ${k} | ${n} |`), '', `Working rows on screen by kind: ${Object.entries(p.census.rowKinds ?? {}).map(([k, n]) => `${k} ${n}`).join(', ') || 'none'}.`, '', '| rendered for the pushes | count |', '|---|---|', ...p.pushNames.map(([k, n]) => `| ${k} | ${n} |`), ''])
   ]

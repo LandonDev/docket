@@ -17,29 +17,40 @@
  *   CENSUS       `document.getAnimations()` filtered to running, by name, element and whether its target
  *                is on screen, and the working rows on screen (a spinner's row in the viewport, outside a
  *                parked tab or board).
+ *   ANIMATE_HOOK installed before the page loads: every `Element.prototype.animate` kept by a weak reference, so
+ *                `DETACHED` can count the ones still running on an element no longer in the page. The document's
+ *                own list cannot see them, and each keeps the window drawing a frame on every vsync (a loading
+ *                bone's sweep left on a removed bar did, docs/agents/loading-bones.md "Speed").
+ *
+ * The focused phase also reads how often the main thread draws with the load held (a trace, `framesMs` long):
+ * a settled window with nothing arriving asks for almost no frame.
  *
  * The rest is pure (scripts/soak-idle-long-day.test.ts): a phase's summary and judgeIdle against IDLE_RULE.
  */
 import type { Verdict } from './soakJudge'
+import type { TraceEvent } from './soakTrace'
 import { spread, type Spread } from './soakTyping'
 
 export const IDLE_PHASES = ['focused', 'unfocused', 'hidden'] as const
 export type IdlePhaseName = (typeof IDLE_PHASES)[number]
 
 /** Each phase's measured window, and the meta pushes timed one at a time after it with the load held. */
-export const IDLE_TIMING = { phaseMs: 20_000, settleMs: 5_000, pushes: 5, pushGapMs: 1_000 }
+export const IDLE_TIMING = { phaseMs: 20_000, settleMs: 5_000, pushes: 5, pushGapMs: 1_000, framesMs: 5_000 }
 
 /**
  * D17: renderer CPU by phase, in % of one core, and running animations no more than the working rows on
  * screen while the window is seen (a hidden page ticks none). D20: a flush at p95 within 2 ms, and one meta
- * push of a thread no screen shows renders 3 components at most.
+ * push of a thread no screen shows renders 3 components at most. The focused window with the load held draws 5 main
+ * frames a second at most, and no phase has an animation running on an element out of the page.
  */
 export const IDLE_RULE = {
   name: 'idle',
   cpuPct: { focused: 5, unfocused: 3, hidden: 1 } as Record<IdlePhaseName, number>,
   animationPhases: ['focused', 'unfocused'] as IdlePhaseName[],
   flushP95Ms: 2,
-  rendersPerPush: 3
+  rendersPerPush: 3,
+  framePhases: ['focused'] as IdlePhaseName[],
+  mainFramesPerSecond: 5
 }
 
 export const REACT_HOOK = `(() => {
@@ -141,6 +152,59 @@ export const CENSUS = `(() => {
   return { running: running.length, onScreen, kinds, workingRows: rows.size, rowKinds }
 })()`
 
+export const ANIMATE_HOOK = `(() => {
+  if (window.__detached) return
+  const animate = Element.prototype.animate
+  const kept = new Set()
+  const ended = (a) => !a || a.playState === 'finished' || a.playState === 'idle'
+  const prune = () => { for (const r of kept) if (ended(r.deref())) kept.delete(r) }
+  Element.prototype.animate = function () {
+    const a = animate.apply(this, arguments)
+    kept.add(new WeakRef(a))
+    if (kept.size % 4096 === 0) prune()
+    return a
+  }
+  window.__detached = () => {
+    prune()
+    const kinds = {}
+    let count = 0
+    for (const r of kept) {
+      const a = r.deref()
+      const t = a && a.playState === 'running' && a.effect && a.effect.target
+      if (!t || t.isConnected) continue
+      count++
+      const el = ['skullet-rect', 'data-bone', 'data-slot'].find((x) => t.hasAttribute(x)) || t.tagName.toLowerCase()
+      kinds[el] = (kinds[el] || 0) + 1
+    }
+    return { count, kinds }
+  }
+})()`
+
+/**
+ * Main-thread frames in a trace `seconds` long: `ProxyMain::BeginMainFrame` on the main thread (`CrRendererMain`) of
+ * the renderer `pid`, else of the renderer that ran the most. None at all is the settled window's due, not a fault.
+ */
+export function mainFramesOf(events: readonly TraceEvent[], pid: number, seconds: number): { frames: number; seconds: number } {
+  const mains = new Set(events.filter((e) => e.ph === 'M' && e.name === 'thread_name' && e.args?.name === 'CrRendererMain').map((e) => `${e.pid}:${e.tid}`))
+  const counts = new Map<string, number>()
+  for (const e of events) {
+    const key = `${e.pid}:${e.tid}`
+    if (e.name === 'ProxyMain::BeginMainFrame' && (e.ph === 'X' || e.ph === 'B') && mains.has(key)) counts.set(key, (counts.get(key) ?? 0) + 1)
+  }
+  const own = [...mains].filter((key) => key.startsWith(`${pid}:`))
+  const frames = own.length ? own.reduce((n, key) => n + (counts.get(key) ?? 0), 0) : Math.max(0, ...counts.values())
+  return { frames, seconds }
+}
+
+/** What ANIMATE_HOOK holds of the running animations whose element is out of the page. */
+export const DETACHED = `window.__detached ? window.__detached() : null`
+
+export interface Detached {
+  count: number
+  /** by the element's marking attribute (`skullet-rect`, `data-bone`, `data-slot`), else its tag */
+  kinds: Record<string, number>
+}
+
 export interface Census {
   running: number
   onScreen: number
@@ -176,6 +240,10 @@ export interface IdlePhase {
   pushes: { rendered: number; flushes: number; commits: number; ms: number }[]
   /** the components those pushes rendered, by name, most first */
   pushNames: [string, number][]
+  /** main-thread frames a second with the load held, where the phase reads them (`IDLE_RULE.framePhases`) */
+  mainFramesPerSecond: number | null
+  /** running animations on elements out of the page; null where the hook never loaded */
+  detached: Detached | null
 }
 
 /** A phase's readings into its summary: CPU from the renderer's CPU seconds over the wall seconds. */
@@ -190,6 +258,9 @@ export function summarizeIdlePhase(input: {
   tasks: readonly { start: number; duration: number }[]
   /** per push, the flushes that came after it and before the next */
   pushes: readonly (readonly FlushRecord[])[]
+  /** main-thread frames over a trace's seconds, with the load held */
+  mainFrames?: { frames: number; seconds: number } | null
+  detached?: Detached | null
 }): IdlePhase {
   const names = new Map<string, number>()
   for (const push of input.pushes) for (const f of push) for (const [k, n] of Object.entries(f.names)) names.set(k, (names.get(k) ?? 0) + n)
@@ -213,7 +284,9 @@ export function summarizeIdlePhase(input: {
       commits: p.reduce((s, f) => s + f.commits, 0),
       ms: Math.round(p.reduce((s, f) => s + f.settledMs, 0) * 10) / 10
     })),
-    pushNames: [...names].sort((a, b) => b[1] - a[1]).slice(0, 25)
+    pushNames: [...names].sort((a, b) => b[1] - a[1]).slice(0, 25),
+    mainFramesPerSecond: input.mainFrames?.seconds ? Math.round((input.mainFrames.frames / input.mainFrames.seconds) * 10) / 10 : null,
+    detached: input.detached ?? null
   }
 }
 
@@ -233,6 +306,13 @@ export function judgeIdle(phases: readonly IdlePhase[], rule = IDLE_RULE, opts: 
     // No push timed is a run that measured nothing: it fails rather than passing at 0.
     const worst = p.pushes.length ? Math.max(...p.pushes.map((x) => x.rendered)) : Number.POSITIVE_INFINITY
     verdicts.push({ what: `${p.phase}: components rendered for one off-screen meta push, the most`, got: worst, limit: rule.rendersPerPush, ok: worst <= rule.rendersPerPush })
+    // As with the pushes, a reading not taken fails rather than passing at 0.
+    if (rule.framePhases.includes(p.phase)) {
+      const frames = p.mainFramesPerSecond ?? Number.POSITIVE_INFINITY
+      verdicts.push({ what: `${p.phase}: main frames a second, the load held`, got: frames, limit: rule.mainFramesPerSecond, ok: frames <= rule.mainFramesPerSecond })
+    }
+    const detached = p.detached?.count ?? Number.POSITIVE_INFINITY
+    verdicts.push({ what: `${p.phase}: running animations on detached targets`, got: detached, limit: 0, ok: detached === 0 })
   }
   if (phases.length !== IDLE_PHASES.length) verdicts.push({ what: 'phases measured', got: phases.length, limit: IDLE_PHASES.length, ok: false })
   return { ok: verdicts.every((v) => v.ok || v.reportOnly), verdicts }

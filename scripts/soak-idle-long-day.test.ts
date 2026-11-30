@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { perfThread } from './lib/ios-perf-seeds'
 import { DAY_PROFILE, declaredRates, IDLE_PROFILE, liveTail, LONG_INDEX, LONG_PROFILE, LONG_STREAM_PROFILE, owedAt, profileOf, RUNNING_THREADS } from './lib/soakLoad'
 import { gateBudgetMs, parseSoakArgs } from './lib/soakJudge'
-import { flushesBetween, IDLE_PHASES, IDLE_RULE, judgeIdle, summarizeIdlePhase, type Census, type FlushRecord, type IdlePhase } from './lib/soakIdle'
+import { flushesBetween, IDLE_PHASES, IDLE_RULE, judgeIdle, mainFramesOf, summarizeIdlePhase, type Census, type FlushRecord, type IdlePhase } from './lib/soakIdle'
 import { frameMainMs, judgeLong, LONG_RULE, taskList, type LongResult } from './lib/soakLong'
 import { DAY_RULE, DAY_TIMING, extraLoaded, judgeDay, rawRows, type DayResult, type StoreCensus } from './lib/soakDay'
 import type { TraceEvent } from './lib/soakTrace'
@@ -10,7 +10,7 @@ import type { TraceEvent } from './lib/soakTrace'
 const flush = (at: number, ms: number, rendered = 0, names: Record<string, number> = {}): FlushRecord => ({ at, ms, meta: true, commits: rendered ? 1 : 0, rendered, names, settledMs: ms + 1 })
 const census = (running: number, workingRows: number): Census => ({ running, onScreen: running, kinds: { 'transform on [data-slot=spinner]': running }, workingRows })
 
-function phase(name: (typeof IDLE_PHASES)[number], o: { cpuS?: number; running?: number; rows?: number; flushMs?: number[]; rendered?: number[] } = {}): IdlePhase {
+function phase(name: (typeof IDLE_PHASES)[number], o: { cpuS?: number; running?: number; rows?: number; flushMs?: number[]; rendered?: number[]; frames?: number | null; detached?: number | null } = {}): IdlePhase {
   return summarizeIdlePhase({
     phase: name,
     state: { visibility: name === 'hidden' ? 'hidden' : 'visible', focus: name === 'focused' },
@@ -20,7 +20,9 @@ function phase(name: (typeof IDLE_PHASES)[number], o: { cpuS?: number; running?:
     census: census(o.running ?? 2, o.rows ?? 2),
     flushes: (o.flushMs ?? [0.5, 1, 1.5]).map((ms, i) => flush(i * 100, ms)),
     tasks: [],
-    pushes: (o.rendered ?? [2, 3]).map((n, i) => [flush(i * 1000, 0.4, n, { RailRow: n })])
+    pushes: (o.rendered ?? [2, 3]).map((n, i) => [flush(i * 1000, 0.4, n, { RailRow: n })]),
+    mainFrames: o.frames === null ? null : { frames: o.frames ?? 10, seconds: 5 },
+    detached: o.detached === null ? null : { count: o.detached ?? 0, kinds: o.detached ? { 'skullet-rect': o.detached } : {} }
   })
 }
 
@@ -76,8 +78,9 @@ describe('judgeIdle', () => {
     const v = judgeIdle(phases)
     expect(v.ok).toBe(true)
     // A hidden page ticks no animation: its census is read, not judged.
-    expect(v.verdicts.some((x) => x.what.startsWith('hidden: running animations'))).toBe(false)
-    expect(v.verdicts).toHaveLength(3 * 3 + 2)
+    expect(v.verdicts.some((x) => x.what.startsWith('hidden: running animations over'))).toBe(false)
+    // Each phase: CPU, a flush, a push, animations on detached targets; the seen two their animations, the focused its frames.
+    expect(v.verdicts).toHaveLength(3 * 4 + 2 + 1)
   })
 
   it('fails each bound on its own', () => {
@@ -105,6 +108,37 @@ describe('judgeIdle', () => {
     const none = phase('focused', { rendered: [] })
     expect(judgeIdle([none, phase('unfocused'), phase('hidden')]).verdicts.find((x) => x.what.startsWith('focused: components'))!.ok).toBe(false)
     expect(judgeIdle([phase('focused')]).verdicts.at(-1)).toMatchObject({ what: 'phases measured', got: 1, ok: false })
+  })
+
+  it('fails a settled window that still draws, or an animation left running on an element out of the page', () => {
+    const v = judgeIdle([phase('focused', { frames: 830 }), phase('unfocused', { detached: 24 }), phase('hidden', { detached: 1 })], IDLE_RULE, { cpuReportOnly: true })
+    expect(v.ok).toBe(false)
+    expect(v.verdicts.filter((x) => !x.ok).map((x) => [x.what, x.got])).toEqual([
+      ['focused: main frames a second, the load held', 166],
+      ['unfocused: running animations on detached targets', 24],
+      ['hidden: running animations on detached targets', 1]
+    ])
+    // Five a second is the bound, and only the focused phase is traced.
+    expect(judgeIdle([phase('focused', { frames: 25 }), phase('unfocused'), phase('hidden')]).ok).toBe(true)
+    expect(judgeIdle([phase('focused', { frames: 26 }), phase('unfocused'), phase('hidden')]).ok).toBe(false)
+    expect(phase('unfocused').mainFramesPerSecond).toBe(2)
+    expect(v.verdicts.some((x) => x.what.startsWith('unfocused: main frames'))).toBe(false)
+  })
+
+  it('fails a phase whose frames or detached animations were never read', () => {
+    const v = judgeIdle([phase('focused', { frames: null }), phase('unfocused', { detached: null }), phase('hidden')])
+    expect(v.verdicts.filter((x) => !x.ok).map((x) => x.what)).toEqual(['focused: main frames a second, the load held', 'unfocused: running animations on detached targets'])
+  })
+
+  it("counts the main frames of the window's own renderer, and none as none", () => {
+    const meta = (pid: number, tid: number, name: string): TraceEvent => ({ name: 'thread_name', ph: 'M', pid, tid, ts: 0, args: { name } })
+    const frame = (pid: number, tid: number, ts: number): TraceEvent => ({ name: 'ProxyMain::BeginMainFrame', ph: 'X', pid, tid, ts, dur: 100 })
+    const events = [meta(7, 1, 'CrRendererMain'), meta(7, 2, 'Compositor'), meta(9, 1, 'CrRendererMain'), frame(7, 1, 10), frame(7, 1, 20), frame(7, 2, 30), ...[1, 2, 3, 4].map((ts) => frame(9, 1, ts))]
+    expect(mainFramesOf(events, 7, 5)).toEqual({ frames: 2, seconds: 5 })
+    // A pid the trace never named: the renderer that drew the most.
+    expect(mainFramesOf(events, 8, 5).frames).toBe(4)
+    expect(mainFramesOf([meta(7, 1, 'CrRendererMain')], 7, 5).frames).toBe(0)
+    expect(mainFramesOf([], 7, 5).frames).toBe(0)
   })
 
   it('sums a push over its flushes and names what rendered', () => {

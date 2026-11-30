@@ -300,7 +300,9 @@ Converted examples to copy:
 ## Tests
 
 A test that mocks `Element.prototype.animate` must answer with an animation
-(`{ cancel() {} }`): a lone `Bone` joins the sweep through it. Count a piece's
+(`{ cancel() {} }`): a lone `Bone` joins the sweep through it. A test that
+asks whether a sweep ended fakes `getAnimations` beside it, by element, as
+`components/bonesSweep.dom.test.tsx` does. Count a piece's
 own animations by their timing or element, never all calls
 (`surfaces/threads/computer/Viewport.dom.test.tsx`).
 
@@ -381,6 +383,21 @@ the commit that mounts it.
   longer than its screen, and `--skullet-animation: pulse` in
   `components/bones.css` swaps the sweep for an opacity loop if a machine
   cannot hold it.
+- **A sweep ends with its bone.** A sweep never ends on its own, and Skullet
+  takes bars out of the page without ending theirs; a sweep left on a removed
+  bar kept the window drawing a frame on every vsync, unseen, with nothing on
+  screen (166 main frames a second on his Mac, 2 once they were ended). The
+  document's own list cannot see such a sweep, only the bar can
+  (`bar.getAnimations()`), so the engine ends it where the bar leaves:
+  `endSweeps` (bonesBridge.ts) on whatever bones are taken away, a
+  `MutationObserver` on each drawing's layer and its shadow root for the bars
+  a remeasure drops, one on each region for a leaving pane and the bars a
+  reveal laid over images on their way, the region's own end when it is
+  unmounted whole, and the bridge's `done` for the bones it put back and the
+  copy it faded. Each observer goes with its drawing or region.
+  `components/bonesSweep.dom.test.tsx` holds every way bones leave to it, and
+  the soak's idle scene counts any animation left running on a detached
+  element (`ANIMATE_HOOK`, docs/agents/renderer-over-time.md).
 - A hidden or minimised window draws no frames. There, content lands at once
   (`still`), the hold is a timer, and a leaving pane is dropped by a timer.
 - While bones leave, one sweep a frame ends each bar that lies over text
@@ -430,8 +447,9 @@ a live list 250 ms after every change to it); a bone with no row landing on
 it leaves by its own place in the window (`byPlace`); the content's own fills
 settle under its pieces; the 150 ms hold of a region's first bones, and
 measuring them only then; the bridge for bones unmounted whole; ending a
-leaving bone once the text over it is half in (`sweepBones`); and every wait
-capped by a timer.
+leaving bone once the text over it is half in (`sweepBones`); every wait
+capped by a timer; and ending each bar's sweep as it leaves the page
+(`endSweeps`), which Skullet does not.
 
 Not ported from the tracker: its kept shapes (a list's last shape kept in
 `localStorage` and a cookie for the server's first paint). The app has no

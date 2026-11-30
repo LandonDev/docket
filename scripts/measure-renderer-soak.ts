@@ -101,7 +101,7 @@ import { parseSoakLink } from './lib/soakLink'
 import { recordNav, type NavSeed } from './lib/soakNav'
 import { gateBudgetMs, isQuietScene } from './lib/soakJudge'
 import { recordDay, recordIdle, recordLong, type QuietCtx } from './lib/soakQuietRun'
-import { REACT_HOOK } from './lib/soakIdle'
+import { ANIMATE_HOOK, REACT_HOOK } from './lib/soakIdle'
 import { recordReconnect, type ReconnectSeed } from './lib/soakReconnectRun'
 
 /** The reconnect scene's own options, taken out before the shared parse. */
@@ -667,6 +667,8 @@ async function skipFirstRun(c: Cdp): Promise<void> {
   await c.send('Page.addScriptToEvaluateOnNewDocument', { source: mark })
   // The idle scene counts React's components a push renders through a stand-in for DevTools' hook (soakIdle.ts).
   if (args.scene === 'idle') await c.send('Page.addScriptToEvaluateOnNewDocument', { source: REACT_HOOK })
+  // And counts the animations left running on elements out of the page, which `document.getAnimations()` cannot see.
+  if (args.scene === 'idle') await c.send('Page.addScriptToEvaluateOnNewDocument', { source: ANIMATE_HOOK })
   await c.send('Page.reload')
   await waitFor(c, 'window.__soakFirstRunOffered === true', 30_000, 'the window loaded again with the first run marked as offered')
 }
