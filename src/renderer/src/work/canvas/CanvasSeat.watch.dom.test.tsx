@@ -17,6 +17,7 @@ import { sessionStore } from "../../lib/tcserver/store";
 import { contextChipsOf, resetContextChips } from "./chips";
 import { applyTouch, resetTouches } from "../watch/touches";
 import { resetElsewhere } from "../watch/elsewhere";
+import { onRejoin } from "../watch/follow";
 import { registerFlush } from "./flush";
 import type { CanvasBodyProps, CanvasShell } from "./kind";
 import { canvasItem, fakeHost } from "./testkit";
@@ -298,6 +299,41 @@ describe("Follow", () => {
     expect(screen.getByLabelText("Cell of Travel budget")).toBeTruthy();
     fireEvent.pointerDown(within(tabRow()).getByRole("tab", { name: /Run of show/ }), { button: 0 });
     await waitFor(() => expect(screen.queryByRole("button", { name: "Follow" })).toBeNull());
+  });
+});
+
+describe("Follow to a thing with no tab yet", () => {
+  async function pressFollowOnUnseated() {
+    await seat();
+    childRow("kid", [wrote("r2", "notes")]);
+    await show("kid");
+    fireEvent.pointerDown(await screen.findByLabelText("Cell of Run of show"));
+    const follow = await screen.findByRole("button", { name: "Follow" });
+    // The newest thing has no item: Follow shows it over its bones while the seat asks for its tab.
+    await act(async () => childRow("kid", [wrote("r9"), wrote("r2", "notes")]));
+    const heard = vi.fn();
+    const off = onRejoin("t1", GRID.id, heard);
+    fireEvent.click(follow);
+    await waitFor(() => expect(host.seats.at(-1)).toEqual({ sessionId: "kid", ref: "r9" }));
+    expect(heard).not.toHaveBeenCalled();
+    return { heard, off };
+  }
+
+  it("brings its last place into view once the seat answers its item", async () => {
+    const { heard, off } = await pressFollowOnUnseated();
+    await act(async () => host.answer!.resolve({ item: GRID }));
+    expect(await screen.findByLabelText("Cell of Travel budget")).toBeTruthy();
+    expect(heard).toHaveBeenCalledTimes(1);
+    off();
+  });
+
+  it("drops it when he takes over before the seat answers", async () => {
+    const { heard, off } = await pressFollowOnUnseated();
+    fireEvent.pointerDown(within(tabRow()).getByRole("tab", { name: /Run of show/ }), { button: 0 });
+    expect(await screen.findByRole("button", { name: "Follow" })).toBeTruthy();
+    await act(async () => host.answer!.resolve({ item: GRID }));
+    expect(heard).not.toHaveBeenCalled();
+    off();
   });
 });
 

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { dayTime } from "../../lib/duration";
-import { elsewhereLine, withCopyLine } from "./elsewhere";
+import { elsewhereLine, noteSeat, resetElsewhere, seatCopyOf, withCopyLine } from "./elsewhere";
+import { canvasItem } from "../canvas/testkit";
 
 /** A copy of another computer's file, as its item's line says it. */
 describe("a copy's line", () => {
@@ -24,6 +25,22 @@ describe("a copy's line", () => {
   it("says a Retry that could not read the file again, its reason after the copy's time", () => {
     const line = elsewhereLine(copy, { name: "the box", away: false }, async () => undefined, now, "The file was moved.");
     expect(line).toMatchObject({ tone: "failed", word: "Couldn't read it again", detail: `A copy as of ${dayTime(copy.at, now)}. The file was moved.` });
+  });
+
+  it("says a failed Retry over the holder away: his press's answer comes first", () => {
+    const line = elsewhereLine(copy, { name: "the box", away: true }, async () => undefined, now, "The box is not answering.");
+    expect(line).toMatchObject({ tone: "failed", word: "Couldn't read it again", detail: `A copy as of ${dayTime(copy.at, now)}. The box is not answering.` });
+  });
+
+  it("is one date for every view of one copy: a sibling's view of the item takes a Retry's new date", () => {
+    resetElsewhere();
+    const item = canvasItem("copy-1", { kind: "sheet" });
+    noteSeat("local", "kid", "r1", { item, copy });
+    noteSeat("local", "sib", "r7", { item, copy });
+    noteSeat("local", "kid", "r1", { item, copy: { ...copy, at: copy.at + 3_600_000 } });
+    expect(seatCopyOf("local", "sib", "r7")?.at).toBe(copy.at + 3_600_000);
+    expect(seatCopyOf("local", "sib", "r1")).toBeNull();
+    resetElsewhere();
   });
 
   it("folds the copy's time into a kind's own quiet line, and gives way to a kind's failure but not to the holder away", () => {

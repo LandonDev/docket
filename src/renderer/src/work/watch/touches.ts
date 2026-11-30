@@ -1,6 +1,6 @@
 import { useEffect, useSyncExternalStore } from "react";
 import type { WatchAnswer, WatchName, WorkingPush, WorkingWhere } from "@shared/contract-work-working";
-import { busyOn, type WorkingEffect } from "@shared/work/working";
+import { busyOn, DWELL_MS, type WorkingEffect } from "@shared/work/working";
 import { registry } from "../../lib/connection";
 import { subagentPort } from "../../lib/subagentPort";
 import { AGENT_GLYPHS } from "../../surfaces/threads/threadTypes";
@@ -35,7 +35,9 @@ interface Pane {
   names: readonly WatchName[];
   /** item → agent → its newest touch there, agents in the order they first touched the item */
   items: Map<string, Map<string, Touch>>;
-  /** `by ref` → when it was last written */
+  /** item → agent → its newest write there, kept apart so a read after it moves neither the dot nor Follow's place */
+  wrote: Map<string, Map<string, Touch>>;
+  /** `by ref` → when it was last written, kept for Follow's dwell (`DWELL_MS`) and no longer */
   writes: Map<string, number>;
   /** an item and the agents at work on it, one line each, items in the pane's touch order (`busyOf`) */
   busy: string;
@@ -69,13 +71,20 @@ function rebusy(pane: Pane): void {
   let wait: number | null = null;
   const lines: string[] = [];
   const writing: string[] = [];
+  const sooner = (at: number | null): void => {
+    if (at !== null) wait = wait === null ? at : Math.min(wait, at);
+  };
   for (const [item, agents] of pane.items) {
-    const touches = [...agents.values()];
-    const busy = busyOn(touches, now, working);
+    const busy = busyOn([...agents.values()], now, working);
     if (busy.by.length) lines.push(`${item}\u0001${busy.by.join("\u0001")}`);
-    // A tab says "being written" only for a write: a read, an open or a suggestion is work on the file, not writing it.
-    if (busyOn(touches.filter((t) => t.effect === "write"), now, working).by.length) writing.push(item);
-    if (busy.wait !== null) wait = wait === null ? busy.wait : Math.min(wait, busy.wait);
+    sooner(busy.wait);
+  }
+  // A tab says "being written" only for a write, held through a read that came after it: a read, an open or a suggestion
+  // is work on the file, not writing it.
+  for (const [item, agents] of pane.wrote) {
+    const wrote = busyOn([...agents.values()], now, working);
+    if (wrote.by.length) writing.push(item);
+    sooner(wrote.wait);
   }
   const next = lines.join("\n");
   const wrote = writing.join("\n");
@@ -105,7 +114,7 @@ export function watchPane(env: string, paneId: string): () => void {
   const key = keyOf(env, paneId);
   let pane = panes.get(key);
   if (!pane) {
-    pane = { env, id: paneId, watchers: 0, seq: -1, names: [], items: new Map(), writes: new Map(), busy: "", writing: "", timer: null };
+    pane = { env, id: paneId, watchers: 0, seq: -1, names: [], items: new Map(), wrote: new Map(), writes: new Map(), busy: "", writing: "", timer: null };
     panes.set(key, pane);
   }
   const held = pane;
@@ -133,9 +142,15 @@ export function applyTouch(env: string, push: WorkingPush, now = Date.now()): vo
     const agents = pane.items.get(push.item) ?? new Map<string, Touch>();
     agents.set(push.by, touch);
     pane.items.set(push.item, agents);
+    if (push.effect === "write") {
+      const wrote = pane.wrote.get(push.item) ?? new Map<string, Touch>();
+      wrote.set(push.by, touch);
+      pane.wrote.set(push.item, wrote);
+    }
     for (const listener of itemListeners.get(`${keyOf(env, push.pane)}\n${push.item}`) ?? []) listener(touch);
   }
   if (CHANGES.has(push.effect)) {
+    for (const [key, at] of pane.writes) if (now - at >= DWELL_MS) pane.writes.delete(key);
     pane.writes.set(`${push.by} ${push.ref}`, now);
     for (const listener of clockListeners) listener();
   }
@@ -154,9 +169,10 @@ export function onItemTouch(env: string, paneId: string, item: string, listener:
   };
 }
 
-/** The newest touch of an item by an agent, or null: where it last wrote (a document's block, a deck's slide). */
+/** Where an agent last wrote in an item (a document's block, a deck's slide), else its newest touch there, or null: a read after a write leaves Follow's place on the write. */
 export function touchOf(env: string, paneId: string, item: string, by: string): Touch | null {
-  return panes.get(keyOf(env, paneId))?.items.get(item)?.get(by) ?? null;
+  const pane = panes.get(keyOf(env, paneId));
+  return pane?.wrote.get(item)?.get(by) ?? pane?.items.get(item)?.get(by) ?? null;
 }
 
 const subscribers = new Map<string, (listener: () => void) => () => void>();
@@ -200,6 +216,7 @@ export function pruneItems(env: string, paneId: string, open: ReadonlySet<string
   if (!pane) return;
   let gone = false;
   for (const item of pane.items.keys()) if (!open.has(item)) gone = pane.items.delete(item) || gone;
+  for (const item of pane.wrote.keys()) if (!open.has(item)) gone = pane.wrote.delete(item) || gone;
   if (gone) rebusy(pane);
 }
 
@@ -283,8 +300,13 @@ registry.onLink((link, event) => {
     if (push.push === "work.touch") applyTouch(link.environmentId, push);
   });
   // A socket that came back holds no watch: each watched pane of its host asks again.
+  // Its seq is the new socket's own, from wherever its host starts counting: the old high-water mark is forgotten.
   link.onOpen(() => {
-    for (const pane of panes.values()) if (pane.env === link.environmentId && pane.watchers > 0) ask(pane, true);
+    for (const pane of panes.values()) {
+      if (pane.env !== link.environmentId || pane.watchers === 0) continue;
+      pane.seq = -1;
+      ask(pane, true);
+    }
   });
 });
 

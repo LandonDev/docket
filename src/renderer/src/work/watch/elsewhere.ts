@@ -11,7 +11,7 @@ import { workErrorWords } from "../../lib/workErrorWords";
 /**
  * A subagent's file that lives on another computer (docs/agents/work-subagent-file.md "Elsewhere"): its tab is a copy the
  * pane's host made, dated. The seat's answer says so (`WatchSeatAnswer.copy`: whose file, and when the copy was made);
- * the view asks once a thing it shows and keeps the answer for the window. While the holder answers, the item says it is
+ * the view asks once a thing it shows and keeps the answer for the window, by the item, so every view of one copy agrees. While the holder answers, the item says it is
  * a copy in its quiet line ("A copy", as of when); while its link is down, one StatusLine names the computer ("The box is
  * not answering", the copy's time, Retry), the one place the view names it. Retry asks again on his press; nothing
  * reads the file again by itself.
@@ -19,17 +19,26 @@ import { workErrorWords } from "../../lib/workErrorWords";
 
 export type SeatCopy = NonNullable<WatchSeatAnswer["copy"]>;
 
-const known = new Map<string, SeatCopy | null>();
+/** Each thing a seat answered, by `env child ref`: its item, as `env item`. */
+const known = new Map<string, string>();
+/** The copy facts of each item, by `env item`, shared by every view of it, so siblings on one copy agree on its date; null for a file of this computer. */
+const copies = new Map<string, SeatCopy | null>();
 const asking = new Set<string>();
 const listeners = new Set<() => void>();
 const keyOf = (env: string, child: string, ref: string): string => `${env}\n${child}\n${ref}`;
+const copyOf = (key: string): SeatCopy | null => {
+  const item = known.get(key);
+  return item === undefined ? null : (copies.get(item) ?? null);
+};
 const emit = (): void => {
   for (const listener of listeners) listener();
 };
 
 /** What a seat answered of a thing: its copy, or null for a file of this computer. */
 export function noteSeat(env: string, child: string, ref: string, answer: WatchSeatAnswer): void {
-  known.set(keyOf(env, child, ref), answer.copy ?? null);
+  const item = `${env}\n${answer.item.id}`;
+  known.set(keyOf(env, child, ref), item);
+  copies.set(item, answer.copy ?? null);
   emit();
 }
 
@@ -47,12 +56,15 @@ export function askSeat(env: string, child: string, ref: string, fresh = false):
     .finally(() => asking.delete(key));
 }
 
+/** The copy a thing a seat answered is, or null: its item's, the same for every view of it. */
+export const seatCopyOf = (env: string, child: string, ref: string): SeatCopy | null => copyOf(keyOf(env, child, ref));
+
 /** The copy a shown thing is, asked once for the window when its tab came from the pane (the record named its item). */
 export function useSeatCopy(env: string, child: string | null, ref: string | null): SeatCopy | null {
   const key = child && ref ? keyOf(env, child, ref) : "";
   const copy = useSyncExternalStore(
     (listener) => (listeners.add(listener), () => listeners.delete(listener)),
-    () => (key ? (known.get(key) ?? null) : null),
+    () => (key ? copyOf(key) : null),
   );
   useEffect(() => {
     if (!child || !ref || known.has(key) || asking.has(key)) return;
@@ -105,8 +117,9 @@ const refused = new Map<string, string>();
 export function elsewhereLine(copy: SeatCopy, holder: { name: string; away: boolean } | null, retry: () => Promise<void>, now = Date.now(), failed?: string): StatusLine {
   const at = `as of ${dayTime(copy.at, now)}`;
   const action = { label: "Retry", run: retry };
-  if (holder?.away) return { tone: "needs", word: `${head(holder.name)} is not answering`, detail: `A copy ${at}`, action, wrap: true };
+  // His press's answer first, even while the holder stays away.
   if (failed) return { tone: "failed", word: "Couldn't read it again", detail: `A copy ${at}. ${failed}`, action };
+  if (holder?.away) return { tone: "needs", word: `${head(holder.name)} is not answering`, detail: `A copy ${at}`, action, wrap: true };
   return { tone: "quiet", word: "A copy", detail: at, action };
 }
 
@@ -120,18 +133,22 @@ export function withCopyLine(kind: StatusLine | null, line: StatusLine): StatusL
 /** Retry: the holder's link asked to open again where it is down, then the file read again from it into the copy. A refusal is kept for the line. */
 export async function retryCopy(env: string, child: string, ref: string, holder: { env: string; away: boolean } | null): Promise<void> {
   if (holder?.away) await retryLink(holder.env).catch(() => undefined);
-  const key = keyOf(env, child, ref);
   try {
     await askSeat(env, child, ref, true);
-    refused.delete(key);
+    refused.delete(refusedKey(env, child, ref));
   } catch (error) {
-    refused.set(key, workErrorWords(error) || "The file could not be read.");
+    refused.set(refusedKey(env, child, ref), workErrorWords(error) || "The file could not be read.");
   }
   emit();
 }
 
+/** A refusal is the item's, as its copy is, so every view of it says it. */
+const refusedKey = (env: string, child: string, ref: string): string => {
+  const key = keyOf(env, child, ref);
+  return known.get(key) ?? key;
+};
 /** What the last Retry of a thing could not do, or undefined. */
-export const refusedOf = (env: string, child: string, ref: string): string | undefined => refused.get(keyOf(env, child, ref));
+export const refusedOf = (env: string, child: string, ref: string): string | undefined => refused.get(refusedKey(env, child, ref));
 /** `refusedOf`, live: a refusal renders the line that says it. */
 export function useRefused(env: string, child: string | null, ref: string | null): string | undefined {
   return useSyncExternalStore(
@@ -143,6 +160,7 @@ export function useRefused(env: string, child: string | null, ref: string | null
 /** Test seam: forget what the seats said. */
 export function resetElsewhere(): void {
   known.clear();
+  copies.clear();
   asking.clear();
   refused.clear();
   holders.clear();

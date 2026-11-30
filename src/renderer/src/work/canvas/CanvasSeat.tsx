@@ -141,14 +141,28 @@ export function CanvasSeat({
   const shown = watching ? (entry?.item ?? null) : (view.items.find((item) => item.id === view.selected) ?? view.items[0] ?? null);
   // His wheel, press or key in the file leaves Follow; the view stays where he put it (the store's state: what it followed).
   const touched = (): void => {
+    owedSeat.current = null;
     const now = watchOf(sessionId);
     if (now?.following) setWatch(sessionId, leave(now, now.followed, entries.find((e) => e.ref === now.followed)));
   };
+  // A rejoin to a thing with no tab yet, owed until the seat answers its item (`Unseated`); his takeover drops it.
+  const owedSeat = useRef<{ child: string; ref: string } | null>(null);
   const follow = (next: NonNullable<typeof watching>): void => {
     const was = watchOf(sessionId);
     setWatch(sessionId, next);
+    owedSeat.current = null;
+    if (!next.following || was?.following) return;
     // The rejoin goes to the item the view now shows: the newest thing's, its body told as it mounts if it has not.
-    if (next.following && !was?.following) rejoined(sessionId, entries.find((e) => e.ref === things[0]?.ref)?.item?.id ?? null);
+    const newest = entries.find((e) => e.ref === things[0]?.ref);
+    rejoined(sessionId, newest?.item?.id ?? null);
+    if (newest && !newest.item) owedSeat.current = { child: next.child, ref: newest.ref };
+  };
+  const seatedRejoin = (ref: string, item: string): void => {
+    const owed = owedSeat.current;
+    const now = watchOf(sessionId);
+    if (!owed || owed.ref !== ref || !now?.following || now.child !== owed.child) return;
+    owedSeat.current = null;
+    rejoined(sessionId, item);
   };
 
   // Back: the thread's own view again, at once on a key or with one fade on a press, the focus on what opened the view.
@@ -410,6 +424,7 @@ export function CanvasSeat({
                   onSeated={(item) => {
                     setSeated((was) => new Map(was).set(entry.ref, item.id));
                     showOpened(sessionId, item);
+                    seatedRejoin(entry.ref, item.id);
                   }}
                 />
               ) : null}

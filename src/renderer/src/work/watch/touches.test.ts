@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkingPush } from "@shared/contract-work-working";
-import { BUSY_MS } from "@shared/work/working";
+import { BUSY_MS, DWELL_MS } from "@shared/work/working";
 
 /** What this window hears of a thread's subagents' touches: the watch, the pushes it keeps, who is at work, the hues. */
 
@@ -99,6 +99,43 @@ describe("who is at work", () => {
     expect(lastWriteAt("a", "r1")).toBe(70);
     expect(lastWriteAt("a", "r2")).toBeNull();
     expect(lastWriteAt("b", "r1")).toBeNull();
+    off();
+  });
+});
+
+describe("a write and what comes after it", () => {
+  it("keeps the dot and Follow's place on a write through a read that comes after it, until the write's ten seconds end", async () => {
+    const { readWriting } = await import("./touches");
+    vi.useFakeTimers();
+    vi.setSystemTime(1_000_000);
+    const off = watchPane("local", "root");
+    applyTouch("local", touch({ seq: 1, where: { block: 3 } }));
+    vi.advanceTimersByTime(1000);
+    applyTouch("local", touch({ seq: 2, effect: "read", where: { block: 0 } }));
+    expect(readWriting("local", "root")).toBe("i1");
+    expect(touchOf("local", "root", "i1", "a")).toMatchObject({ effect: "write", where: { block: 3 } });
+    vi.advanceTimersByTime(BUSY_MS - 1000);
+    expect(readWriting("local", "root")).toBe("");
+    // The face holds for the read's own ten seconds.
+    expect(busy()).toEqual(new Map([["i1", ["a"]]]));
+    off();
+  });
+
+  it("forgets when a thing was written once Follow's dwell is past", () => {
+    const off = watchPane("local", "root");
+    applyTouch("local", touch({ seq: 1 }), 0);
+    applyTouch("local", touch({ seq: 2, ref: "r2" }), DWELL_MS);
+    expect(lastWriteAt("a", "r1")).toBeNull();
+    expect(lastWriteAt("a", "r2")).toBe(DWELL_MS);
+    off();
+  });
+
+  it("hears a new socket from its first touch, though its count starts below the old one's", () => {
+    const off = watchPane("local", "root");
+    applyTouch("local", touch({ seq: 40, where: { block: 1 } }));
+    for (const open of host.opens) open();
+    applyTouch("local", touch({ seq: 1, where: { block: 2 } }));
+    expect(touchOf("local", "root", "i1", "a")?.where).toEqual({ block: 2 });
     off();
   });
 });
