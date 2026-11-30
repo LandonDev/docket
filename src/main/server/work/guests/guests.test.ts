@@ -901,10 +901,15 @@ describe('a thread making a link', () => {
     const secret = url.split('#k=')[1]!
     expect(words).not.toContain(secret)
     expect(words).not.toContain('/g/')
-    expect(r.rt.store.get(id!)).toMatchObject({ bySession: 'thread1', role: 'edit' })
+    expect(r.rt.store.get(id!)).toMatchObject({ bySession: 'thread1', role: 'edit', downloads: ['docx', 'pdf', 'md'] })
+    expect(words).toContain('Dana Lee can download it as Word, PDF, Markdown.')
     expect(r.shared).toContainEqual({ id: DOC, shared: true })
     // Live at once: the guest's page opens it by the address he sends.
     expect((await post(r, `/g/${id}/open`, { secret })).status).toBe(200)
+    // Downloads as the thread asks: none, or only what a document offers.
+    const none = await tool.run(tool.input.parse({ docId: DOC, name: 'Sam', downloads: [] }), ctx as never)
+    expect(r.rt.store.get(chipIds((none.content[0] as { text: string }).text)[0]!)!.downloads).toEqual([])
+    expect((await tool.run(tool.input.parse({ docId: DOC, name: 'Sam', downloads: ['xlsx'] }), ctx as never)).isError).toBe(true)
     // Another sector's document is not this thread's to share.
     r.convex.docs.get(OTHER)!.sector = 'cosmic'
     expect((await tool.run(tool.input.parse({ docId: OTHER, name: 'X' }), ctx as never)).isError).toBe(true)

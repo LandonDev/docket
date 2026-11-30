@@ -1,3 +1,4 @@
+import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { GuestLinkRow } from '../../src/shared/contract-work-guests'
 import { browser } from './lib/browser'
@@ -11,7 +12,7 @@ import { createThread, hostRows, workTool } from './lib/thread'
  * "share this sheet with Ken with edit and put the link in a draft to him" makes the link at once and gets its chip,
  * never its address; it puts the chip in a LifeOS draft; its own reads of the draft show the chip; the held mail
  * names the link above its Send; his Send puts the real address in both parts of the outgoing mail; and the address
- * opens the guest's page.
+ * opens the guest's page, which downloads the sheet as Excel.
  */
 
 const TITLE = 'Unify Q3 budget'
@@ -26,7 +27,7 @@ const noAddress = (where: string, text: string): void => {
 
 export default journey({
   id: 'J78',
-  title: 'A thread shares a sheet with Ken and drafts the mail; his Send carries the address',
+  title: 'A thread shares a sheet with Ken and drafts the mail; his Send carries the address, and Ken downloads it',
   tier: 2,
   shapes: ['S'],
   steps: [
@@ -41,7 +42,8 @@ export default journey({
       if (source?.at !== 'lifeos' || source.table !== 'sheets' || !source.id) throw new Error('sheet_create made no LifeOS sheet: ' + made.text)
       const wrote = await workTool(pair, session.id, 'sheet_write', { item: itemId, because: 'own', cells: [{ at: 'A1', v: 'Line' }, { at: 'B1', v: 'Amount' }, { at: 'A2', v: 'Venue' }, { at: 'B2', v: 1200 }] })
       if (wrote.error) throw new Error(wrote.text)
-      const shared = await workTool(pair, session.id, 'guest_link', { sheetId: source.id, name: GUEST, role: 'edit', days: 30 })
+      // The sandbox job is Purdue's, whose links allow no download unless asked: the thread asks for Excel as he did.
+      const shared = await workTool(pair, session.id, 'guest_link', { sheetId: source.id, name: GUEST, role: 'edit', days: 30, downloads: ['xlsx', 'csv'] })
       if (shared.error) throw new Error(shared.text)
       noAddress('guest_link’s answer', shared.text)
       const link = CHIP.exec(shared.text)?.[1]
@@ -97,7 +99,16 @@ export default journey({
       context.evidencePage = visit.page
       await see(visit.page, 'header', 'Can edit')
       await see(visit.page, 'body', 'Venue')
+      await visit.page.until('the Download control on Ken’s page', 15_000, () => visit.page.eval<boolean>(`!!document.querySelector('[data-guest-download]')`))
       await visit.page.shot(join(folder, 'guest.png'))
+      // The Excel file, asked as the page asks: the link's token from its address, then the download on that token.
+      const url = new URL(s.address!)
+      const opened = await fetch(`${url.origin}/g/${s.link}/open`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ secret: new URLSearchParams(url.hash.slice(1)).get('k') }) })
+      const { token } = (await opened.json()) as { token?: string }
+      const got = await fetch(`${url.origin}/g/${s.link}/download`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ format: 'xlsx' }) })
+      const bytes = Buffer.from(await got.arrayBuffer())
+      if (got.status !== 200 || bytes.subarray(0, 2).toString() !== 'PK' || !bytes.includes(Buffer.from('xl/workbook.xml'))) throw new Error(`The Excel download did not open as a workbook (${got.status})`)
+      writeFileSync(join(folder, 'budget.xlsx'), bytes)
       context.evidencePage = undefined
       await visit.stop()
       // The sent mail, read back by the thread through LifeOS, masks the address to its chip.

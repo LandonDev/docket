@@ -2,6 +2,8 @@ import { z } from 'zod'
 import { basename } from 'node:path'
 import { GUEST_DEFAULT_DAYS, GUEST_ROLES, GuestLinkActSchema, guestRefusal, GuestsRequestSchemas, type GuestLinkAct, type GuestLinkRow, type GuestLinkSource, type GuestSource, type LifeosGuestSource } from '@shared/contract-work-guests'
 import { chipOf } from '@shared/work/guestChip'
+import { defaultDownloads, downloadKindOf, downloadsRefusal, GUEST_DOWNLOADS, type GuestDownload } from '@shared/work/guestDownloads'
+import { guestTableOf } from '@shared/work/guestRoles'
 import { handled, NOT_HANDLED, workText, type WorkToolResult } from '@shared/work'
 import { errorText } from '@shared/work/ids'
 import type { ActKindDef, Caller, WorkCtx, WorkModule, WorkTool } from '../modules'
@@ -71,6 +73,8 @@ export const CHIP_USE =
 /** Said with a Purdue job's link, as the Share sheet says it beside Create link. */
 export const PURDUE_SHARE_LINE = "Purdue's data: this shares it outside Purdue."
 
+const FORMAT_WORDS: Record<GuestDownload, string> = { docx: 'Word', pdf: 'PDF', md: 'Markdown', xlsx: 'Excel', csv: 'CSV' }
+
 const thing = (source: GuestLinkSource): string => (source.at === 'file' ? (source.table === 'sheets' ? 'sheet' : 'document') : source.table === 'sheets' ? 'sheet' : source.table === 'projects' ? 'project' : 'document')
 
 /** One link as a thread may read it: who, what, what they can do, until when, whether opened. Never its address. */
@@ -92,11 +96,16 @@ export const guestsTools: WorkTool[] = [
       path: z.string().optional().describe("The absolute path of a .tcdoc or .tcsheet in your workspace (a file's link can view or edit)."),
       name: z.string().min(1).max(80).describe('The one person the link is for, as he would name them.'),
       role: z.enum(GUEST_ROLES).default('view').describe('view, comment or edit (a sheet: view or edit; a project: view).'),
-      days: z.number().int().min(1).max(365).default(GUEST_DEFAULT_DAYS).describe('How many days until it ends.')
+      days: z.number().int().min(1).max(365).default(GUEST_DEFAULT_DAYS).describe('How many days until it ends.'),
+      downloads: z
+        .array(z.enum(GUEST_DOWNLOADS))
+        .max(5)
+        .optional()
+        .describe('What the guest may download from the page: a document docx, pdf, md; a sheet xlsx, csv, pdf; [] for none. Leave it out for the default: every format, none in a Purdue job.')
     }),
     readOnly: false,
     run: async (args, ctx) => {
-      const a = args as { docId?: string; sheetId?: string; projectId?: string; path?: string; name: string; role: GuestLinkAct['role']; days: number }
+      const a = args as { docId?: string; sheetId?: string; projectId?: string; path?: string; name: string; role: GuestLinkAct['role']; days: number; downloads?: GuestDownload[] }
       const named = ([['docs', a.docId], ['sheets', a.sheetId], ['projects', a.projectId], ['file', a.path]] as const).filter(([, id]) => !!id)
       if (named.length !== 1) return fail('Give a docId, a sheetId, a projectId or a path, one of the four.')
       try {
@@ -118,13 +127,17 @@ export const guestsTools: WorkTool[] = [
           if (ctx.scope.sector && row.sector !== ctx.scope.sector) return fail('LifeOS has no such item.')
           title = row.title
         }
+        const table = guestTableOf(source) ?? ''
+        const kind = downloadKindOf(table)
+        const downloads = a.downloads ?? (kind ? defaultDownloads(kind, ctx.scope.sector) : [])
         const ask = { source, title: title.slice(0, 200), name: a.name.trim(), role: a.role, expiresAt: Date.now() + a.days * 24 * 60 * 60_000 }
-        const refused = guestRefusal(ask)
+        const refused = guestRefusal(ask) ?? downloadsRefusal(table, downloads)
         if (refused) return fail(refused)
         // Made at once: a link lets nobody in until its address reaches them, and only his Send carries it (the hold).
-        const { link } = await rt.create({ ...ask, bySession: ctx.sessionId, by })
+        const { link } = await rt.create({ ...ask, bySession: ctx.sessionId, by, downloads })
         const purdue = ctx.scope.sector === 'purdue' ? ` ${PURDUE_SHARE_LINE} Say so to him.` : ''
-        return workText(`Made a guest link for ${link.name}: ${link.title}, can ${roleWords(link.role)}, ends ${day(hisZone(ctx), link.expiresAt)}. Its chip is ${chipOf(link.id)}. ${CHIP_USE}${purdue}`)
+        const takes = kind ? (downloads.length ? ` ${link.name} can download it as ${downloads.map((f) => FORMAT_WORDS[f]).join(', ')}.` : ' It allows no download.') : ''
+        return workText(`Made a guest link for ${link.name}: ${link.title}, can ${roleWords(link.role)}, ends ${day(hisZone(ctx), link.expiresAt)}.${takes} Its chip is ${chipOf(link.id)}. ${CHIP_USE}${purdue}`)
       } catch (err) {
         return fail(errorText(err))
       }

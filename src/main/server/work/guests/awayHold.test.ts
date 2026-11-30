@@ -65,6 +65,9 @@ describe("a thread's guest link", () => {
       expect(text(answer)).not.toContain('/g/')
       expect(text(answer)).toContain('Its chip is [[guest:')
       expect(text(answer)).toContain("Purdue's data: this shares it outside Purdue.")
+      // A Purdue job's link allows no download until he turns one on.
+      expect(link.downloads).toEqual([])
+      expect(text(answer)).toContain('It allows no download.')
     }
     // Nothing waits in the Outbox: a link is not a send. The document was marked shared before either went live.
     expect(await guestHeld()).toEqual([])

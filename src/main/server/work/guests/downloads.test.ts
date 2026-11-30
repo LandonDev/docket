@@ -458,7 +458,7 @@ describe('work.guests.setDownloads', () => {
     const link = r.doc(['md'])
     const { guests } = await import('.')
     const req = { method: 'work.guests.setDownloads', params: { linkId: link.id, downloads: ['docx', 'pdf', 'md'] } } as never
-    await expect(guests.handle!(req, r.ctx, { kind: 'model', caps: [], sessionId: 's1' } as never)).rejects.toThrow('Only the owner makes or changes a guest link')
+    await expect(guests.handle!(req, r.ctx, { kind: 'model', caps: [], sessionId: 's1' } as never)).rejects.toThrow('Only the owner changes a guest link')
     expect(r.store.get(link.id)!.downloads).toEqual(['md'])
   })
 
