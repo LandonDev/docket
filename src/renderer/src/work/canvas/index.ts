@@ -13,3 +13,4 @@ export { sentChipsOf } from "./sentChipsOf";
 export { CANVAS, kindFor, kindForFile } from "./registry";
 export { onOpenHeld } from "./held";
 export { openItem } from "./store";
+export { workChildRoot } from "../watch/route";

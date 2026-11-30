@@ -19,6 +19,7 @@ vi.mock("./AgentRow", () => ({
 vi.mock("./AgentDetail", () => ({ AgentDetail: ({ agentId }: { agentId: string }) => <div data-testid="detail">{agentId}</div> }));
 
 import { FleetList, FleetSectionsView } from "./FleetPanel";
+import { subagentPort } from "../../../lib/subagentPort";
 
 afterEach(cleanup);
 
@@ -99,5 +100,14 @@ describe("FleetList", () => {
     expect(screen.getByTestId("detail").textContent).toBe("grand");
     fireEvent.click(screen.getByRole("button", { name: "Waiting one" }));
     expect(model.setDetailId).toHaveBeenCalledWith("wait");
+  });
+
+  it("selects the row of the subagent shown in the thread's chat place", () => {
+    model.tree = agentTree(FLEET, "ios-orch");
+    model.detailId = null;
+    subagentPort.openSubagent("s1", { id: "wait", environmentId: "local" });
+    render(<FleetList sessionId="s1" parentCwd="/p" />);
+    expect(screen.getByRole("button", { name: "Waiting one" }).getAttribute("aria-current")).toBe("true");
+    subagentPort.closeSubagent("s1");
   });
 });

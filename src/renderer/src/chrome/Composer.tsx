@@ -1,4 +1,5 @@
 import { modKey } from '../lib/keys'
+import { composerOnScreen } from '../lib/shownSubagent'
 import { registry } from '../lib/connection'
 import { environmentOfCwd, hostOfCwd } from '../lib/tcserver/projects'
 import { AnimatePresence, motion } from 'motion/react'
@@ -755,7 +756,11 @@ export function Composer({
       )
     )
       return
-    inputRef.current?.focus()
+    // A thread under a subagent's view hands the caret to the subagent's composer on screen (lib/shownSubagent.ts).
+    const field = fieldOf()
+    const onScreen = composerOnScreen(field)
+    if (onScreen && onScreen !== field) onScreen.focus()
+    else inputRef.current?.focus()
   }, [focused])
 
   useEffect(() => {

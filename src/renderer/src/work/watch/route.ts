@@ -46,4 +46,7 @@ export function placeChild(id: string, rowOf: (id: string) => ChildRow | null | 
   return true;
 }
 
+/** The local root a Work child goes in place under, read from the store: for an open from anywhere (lib/openWorkChild.ts). */
+export const workChildRoot = (id: string): string | null => rootIn(id, (at) => sessionStore.metaOf(at));
+
 subagentPort.route((id) => placeChild(id));

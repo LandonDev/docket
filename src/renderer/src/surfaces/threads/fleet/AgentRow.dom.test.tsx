@@ -350,6 +350,16 @@ describe("AgentRow", () => {
     expect(h.interrupt).toHaveBeenCalledWith("ios-orch-a1", { subtree: true });
   });
 
+  // A Work subagent opens in its thread's chat place by its row's press: no Open of a tab of its own beside it.
+  it("offers Open for a code subagent and none for a Work subagent", () => {
+    const { meta } = row("Build the shell");
+    const code = render(<AgentRow agent={meta} onOpen={() => {}} onOpenSession={() => {}} />);
+    expect(code.queryByRole("button", { name: "Open" })).toBeTruthy();
+    cleanup();
+    const work = render(<AgentRow agent={{ ...meta, scope: "work" }} onOpen={() => {}} onOpenSession={() => {}} />);
+    expect(work.queryByRole("button", { name: "Open" })).toBeNull();
+  });
+
   // D5: a key that may only read is offered no Stop, as every other Stop.
   it("draws no Stop for a key that may only read", async () => {
     const { registry } = await import("../../../lib/connection");

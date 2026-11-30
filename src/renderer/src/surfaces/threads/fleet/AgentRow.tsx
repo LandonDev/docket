@@ -276,7 +276,8 @@ export function AgentRow({
       selected={selected}
       hostGlyph={storeHostGlyph}
       onOpen={onOpen}
-      onOpenSession={onOpenSession ? () => onOpenSession(agent.id) : undefined}
+      // A Work subagent opens in its thread's chat place, its row's press: no Open of a tab of its own.
+      onOpenSession={onOpenSession && agent.scope !== "work" ? () => onOpenSession(agent.id) : undefined}
       // A key that may not interrupt has no Stop, as every other Stop (D5); a map read, no subscription per row.
       onStop={linkMay(agent.environmentId, "session.interrupt") ? () => stopAgent(agent) : undefined}
     />

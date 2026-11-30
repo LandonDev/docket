@@ -31,6 +31,7 @@ import { Sidebar } from "./chrome/Sidebar";
 import { confirmAction } from "./chrome/ConfirmDialog";
 import { deleteThreadWords } from "./chrome/DeleteThreadDialog";
 import { actionFailed } from "./lib/threadActionToast";
+import { openWorkChild } from "./lib/openWorkChild";
 import { HiddenApprovalToasts } from "./chrome/ApprovalToasts";
 import { refreshToastAnchor } from "./lib/toastAnchor";
 import { MoveToasts } from "./chrome/ThreadHostChip";
@@ -886,7 +887,7 @@ export default function App() {
   );
 
   const onSelectHistorySessionRef = useRef<
-    ((sessionId: string, seq?: number) => Promise<void>) | null
+    ((sessionId: string, seq?: number, o?: { behind?: boolean }) => Promise<void>) | null
   >(null);
   /** Card click: select the project and bring its latest open tab forward. */
   const onSelectProjectCard = useCallback(
@@ -1718,6 +1719,9 @@ export default function App() {
       const mine = o.behind ? null : choose();
       if (seq !== undefined) requestTranscriptJump(sessionId, seq);
       if (focusOpenSession(sessionId, o)) return;
+      // A Work subagent opens in its thread's chat place: the thread's pane, then the subagent in it. One already in a
+      // pane of its own (an older split) was focused above.
+      if (await openWorkChild(sessionId, (root) => onSelectHistorySessionRef.current?.(root, undefined, o))) return;
       // On screen from the click: its fetch goes ahead of background ones while the pane waits to mount.
       sessionStore.pressOnScreen(sessionId);
       const session = await ensureOpenSession(sessionId);
@@ -1773,7 +1777,8 @@ export default function App() {
       const sourceId = currentActiveTab()?.focusedId;
       const session = await ensureOpenSession(sessionId);
       if (!session) return;
-      if (!sourceId || !openSessionBesideRef.current) {
+      // A Work subagent never splits: it opens in its thread's chat place.
+      if (!sourceId || !openSessionBesideRef.current || (session.parentId && sessionStore.metaOf(sessionId)?.scope === "work")) {
         await onSelectHistorySession(sessionId, seq);
         return;
       }

@@ -1,0 +1,21 @@
+import { workCanvasChunk } from "../surfaces/chunks";
+import { subagentPort } from "./subagentPort";
+import { sessionStore } from "./tcserver/store";
+
+/**
+ * A Work subagent named from anywhere (an approval toast, an Outbox item's thread, the Computer section's title, a Work
+ * Chats row, search) opens in its thread's chat place (docs/agents/work-subagent-file.md "Every way in"): its root's pane
+ * first, as any thread opens (`openRoot`), then the subagent shown there; the seat draws it once it mounts. A child the
+ * rule does not place (a code thread's, one whose parent row is missing or on another host) answers false, for the open
+ * it has today. The rule rides the Work canvas chunk, which the root's pane loads anyway.
+ */
+export async function openWorkChild(sessionId: string, openRoot: (rootId: string) => unknown): Promise<boolean> {
+  const meta = sessionStore.metaOf(sessionId);
+  if (meta?.scope !== "work" || !meta.parentId) return false;
+  const root = (await workCanvasChunk.load()).workChildRoot(sessionId);
+  if (!root) return false;
+  const from = globalThis.document?.activeElement ?? null;
+  await openRoot(root);
+  subagentPort.openSubagent(root, { id: sessionId, environmentId: meta.environmentId }, { from });
+  return true;
+}
