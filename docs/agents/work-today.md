@@ -69,7 +69,7 @@ place's label. With Work off the rail is what it was
 | Due | `today/due.ts` | LifeOS `tasks:list {}`, kept by work-kit's `isTodayTask` | LifeOS, once |
 | Waiting on others | `today/waiting.ts` | LifeOS `mailWaits:list {paginationOpts}`, one page of 100, ready after one answer; where LifeOS says there is more past it, the section never says it is empty (`away`) | LifeOS, once |
 | Changed by others | `today/files.ts` | `work.files.changed {workspaceId}` per job | each host; not in `TODAY_SOURCES` and out of DESIGN's order until a host answers that read (the owner, Nov 26) |
-| Responses | `msforms/today.ts` | `work.msforms.list {workspaceId}` per job, live on the `work.msforms` push: one row a Microsoft form with unseen answers ("3 new responses"), section order 70, folded past five, drawn only while it has a row; a press opens the form in its Files tab (`openInFiles`, the `msform` source) | each host |
+| Responses | `msforms/today.ts` | `work.msforms.list {workspaceId}` per job, live on the `work.msforms` push: one row a Microsoft form with an agent's changes waiting or unseen answers ("2 changes wait, 3 new responses"; nothing is accepted from the row, the form's bar has Accept all), section order 70, folded past five, drawn only while it has a row; a press opens the form in its Files tab (`openInFiles`, the `msform` source) | each host |
 
 The Files source is written and tested against a fake wire and is **not**
 in `TODAY_SOURCES`: Files has not built `work.files.changed`. Registering it

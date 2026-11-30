@@ -7,15 +7,25 @@ import type { TodayAnswer, TodayEnv, TodayRow, TodaySource, TodayWorkspace } fro
 
 /**
  * Microsoft forms on Today (docs/agents/work-msforms.md "Answers as data in
- * Work"): one row a form with answers he has not seen, opening the form in
- * its Files tab as the Forms view does. Drawn only while some form has one.
+ * Work"): one row a form with an agent's changes waiting or answers he has not
+ * seen, opening the form in its Files tab as the Forms view does, where Accept
+ * all is: nothing is accepted from the row. Drawn only while some form has one.
  * Counts and titles alone: no answer and no name is on the page.
  */
+
+/** A form's row facts: an agent's changes waiting for his Accept all, then answers he has not seen. */
+function formDetail(f: Pick<MsFormView, "unseen" | "suggestions">): string {
+  const waiting = f.suggestions?.length ?? 0;
+  return [
+    ...(waiting ? [`${waiting} ${waiting === 1 ? "change waits" : "changes wait"}`] : []),
+    ...(f.unseen > 0 ? [`${f.unseen} new ${f.unseen === 1 ? "response" : "responses"}`] : []),
+  ].join(", ");
+}
 
 export function responseRows(answers: readonly { workspace: TodayWorkspace; value: { forms: MsFormView[] } }[]): TodayRow[] {
   return answers.flatMap(({ workspace, value }) =>
     value.forms
-      .filter((f) => f.unseen > 0)
+      .filter((f) => f.unseen > 0 || (f.suggestions?.length ?? 0) > 0)
       .map(
         (f): TodayRow => ({
           key: `msforms:${workspace.environmentId}:${workspace.workspaceId}:${f.formId}`,
@@ -23,7 +33,7 @@ export function responseRows(answers: readonly { workspace: TodayWorkspace; valu
           sector: workspace.sector,
           job: workspace.name,
           title: f.title,
-          detail: `${f.unseen} new ${f.unseen === 1 ? "response" : "responses"}`,
+          detail: formDetail(f),
           // the longest waiting first
           ...(f.lastAnswerAt !== null ? { at: f.lastAnswerAt } : {}),
           open: () =>

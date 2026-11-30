@@ -29,4 +29,12 @@ describe("Microsoft forms on Today", () => {
     rows[0]!.open!();
     expect(opened).toEqual([[{ id: "ws-purdue", environmentId: "box" }, { ref: { at: "msform", host: "box", workspaceId: "ws-purdue", formId: "f1", tenant: "purdue0" }, name: "Spring LAN sign-up" }]]);
   });
+
+  it("lists a form with an agent's changes waiting, first in its line, and accepts nothing from the row", () => {
+    const waiting = [{ id: "s1" }, { id: "s2" }] as unknown as MsFormView["suggestions"];
+    const rows = responseRows([{ workspace: purdue, value: { forms: [form({ suggestions: waiting }), form({ formId: "f2", suggestions: waiting.slice(0, 1), unseen: 2 })] } }]);
+    expect(rows.map((r) => r.detail)).toEqual(["2 changes wait", "1 change waits, 2 new responses"]);
+    // the row only opens the form, where Accept all is
+    expect(Object.keys(rows[0]!).sort()).toEqual(["detail", "job", "key", "open", "section", "sector", "title"]);
+  });
 });
