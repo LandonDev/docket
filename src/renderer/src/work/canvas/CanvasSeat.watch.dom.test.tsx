@@ -6,7 +6,7 @@
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useEffect, useSyncExternalStore } from "react";
+import { Profiler, useEffect, useSyncExternalStore } from "react";
 import type { CanvasItem } from "@shared/work";
 import type { WorkingThing } from "@shared/work/working";
 import { openMenus } from "../../chrome/menuRows";
@@ -50,11 +50,12 @@ const GRID = canvasItem("grid", { title: "Travel budget" });
 const NOTES = canvasItem("notes", { title: "Run of show" });
 
 /** A body that stands for a sheet's grid: it counts its mounts and its flush registrations, and holds an unsent edit. */
-const grid = { mounts: 0, registered: 0, live: 0, shell: null as CanvasShell | null, sent: [] as string[] };
+const grid = { mounts: 0, registered: 0, live: 0, renders: 0, shell: null as CanvasShell | null, sent: [] as string[] };
 async function gridKinds() {
   const { defineChunk } = await import("../../lib/lazyChunk");
   const { CANVAS } = await import("./registry");
   function Body({ item, shell }: CanvasBodyProps) {
+    grid.renders++;
     useEffect(() => {
       grid.mounts++;
       grid.shell = shell;
@@ -141,7 +142,7 @@ beforeEach(async () => {
   resetTouches();
   host.watched = [];
   host.names = [];
-  Object.assign(grid, { mounts: 0, registered: 0, live: 0, shell: null, sent: [] });
+  Object.assign(grid, { mounts: 0, registered: 0, live: 0, renders: 0, shell: null, sent: [] });
   await new Promise<void>((done) => openMenus(done));
 });
 afterEach(() => {
@@ -422,5 +423,47 @@ describe("what the subagents touch", () => {
     await seat();
     await show("kid");
     expect(await within(tabRow()).findByText("Budget notes.md")).toBeTruthy();
+  });
+});
+
+// renderer-over-time.md: a push re-renders only what it changed. The seat reads its child's record and its pane's
+// busy agents as primitives, so an equal push and another child's push render nothing, and a touch of the open item
+// renders once when it changes who is at work there, then nothing for the same agent's next touch.
+describe("what a push renders", () => {
+  it("renders nothing for an equal push or another child's push, the body once for the open item's first touch, and nothing for its next", async () => {
+    sessionStore.adopt({ id: "t1", parentId: null, environmentId: "local", status: "idle", archived: false, workspaceId: "w1", projectId: null, scope: "work", title: "The thread", createdAt: 0, updatedAt: 0 } as never);
+    childRow("kid", [wrote("r1", "grid")]);
+    childRow("sib", [wrote("r2", "notes")]);
+    host.current = fakeHost([GRID, NOTES], host as never);
+    const kinds = await gridKinds();
+    let commits = 0;
+    render(
+      <Profiler id="seat" onRender={() => void commits++}>
+        <Seat kinds={kinds} />
+      </Profiler>,
+    );
+    await waitFor(() => expect(canvasOf("t1").loaded).toBe(true));
+    await show("kid");
+    await screen.findByLabelText("Cell of Travel budget");
+    await act(async () => {});
+    const at = () => {
+      const n = { commits, body: grid.renders };
+      commits = 0;
+      grid.renders = 0;
+      return n;
+    };
+    at();
+    await act(async () => childRow("kid", [wrote("r1", "grid")]));
+    expect(at(), "an equal push of the shown child").toEqual({ commits: 0, body: 0 });
+    await act(async () => childRow("sib", [wrote("r2", "notes"), wrote("r3", "notes")]));
+    expect(at(), "another child's push").toEqual({ commits: 0, body: 0 });
+    await act(async () => applyTouch("local", { push: "work.touch", pane: "t1", by: "sib", ref: "r9", item: "grid", effect: "write", seq: 1, at: 0 }));
+    // The seat draws the face in the bar (the bar then measures itself), the body once.
+    const first = at();
+    expect(first.commits, "the open item's first touch").toBeGreaterThan(0);
+    expect(first.body, "the open item's first touch").toBe(1);
+    expect(document.querySelector("[data-agent='sib']")).toBeTruthy();
+    await act(async () => applyTouch("local", { push: "work.touch", pane: "t1", by: "sib", ref: "r9", item: "grid", effect: "write", seq: 2, at: 0 }));
+    expect(at(), "the same agent's next touch").toEqual({ commits: 0, body: 0 });
   });
 });

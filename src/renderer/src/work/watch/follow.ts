@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { WorkingThing } from "@shared/work/working";
 import { DUR, EASE_OUT } from "../../lib/ease";
 import { watchShown, type WatchState } from "./watchSeat";
@@ -28,30 +28,41 @@ export function setWriteClock(next: WriteClock | null): void {
   for (const listener of clockListeners) listener();
 }
 
-/** Bumps whenever the clock, or a time in it, moves. */
-function useClockTick(): number {
-  const [tick, setTick] = useState(0);
-  const current = useSyncExternalStore(
+/** The clock in use, followed as the touches store sets it. */
+const useClock = (): WriteClock =>
+  useSyncExternalStore(
     (listener) => (clockListeners.add(listener), () => clockListeners.delete(listener)),
     () => clock,
   );
-  useEffect(() => current.subscribe(() => setTick((n) => n + 1)), [current]);
-  return tick;
-}
 
 /**
  * The ref a following or left view shows now. A dwell that holds the shown thing asks again when its five seconds end,
- * one timer for the view; nothing polls.
+ * one timer for the view; nothing polls. A write renders the view only when it changes what shows or starts or ends a
+ * hold: one that only stretches a hold is met by the timer, which asks again and waits on.
  */
 export function useWatchShown(state: WatchState | null, things: readonly WorkingThing[]): string | null {
-  const tick = useClockTick();
+  const current = useClock();
   const [, setWake] = useState(0);
-  const answer = state ? watchShown(state, things, (ref) => clock.lastWriteAt(state.child, ref), Date.now()) : { show: null, wait: null };
+  const answer = state ? watchShown(state, things, (ref) => current.lastWriteAt(state.child, ref), Date.now()) : { show: null, wait: null };
+  const seen = useRef({ state, things, answer });
+  useEffect(() => {
+    seen.current = { state, things, answer };
+  });
+  useEffect(
+    () =>
+      current.subscribe(() => {
+        const { state: now, things: listed, answer: was } = seen.current;
+        if (!now) return;
+        const next = watchShown(now, listed, (ref) => current.lastWriteAt(now.child, ref), Date.now());
+        if (next.show !== was.show || (next.wait === null) !== (was.wait === null)) setWake((n) => n + 1);
+      }),
+    [current],
+  );
   useEffect(() => {
     if (answer.wait === null) return;
     const timer = setTimeout(() => setWake((n) => n + 1), answer.wait);
     return () => clearTimeout(timer);
-  }, [answer.wait, answer.show, tick]);
+  }, [answer.wait, answer.show]);
   return answer.show;
 }
 
