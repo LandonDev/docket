@@ -145,19 +145,29 @@ docs/LAYOUT.md "A subagent in the chat's place".
   (`hasRecord`, `work/watch/record.ts`), again on a reconnect, and lets go with the last seat. It keeps the newest
   `work.touch` per item and agent, drops one older than the pane's `seq`, and turns them into who is at work on each
   item (`busyOn`, one timer a pane, one primitive key a seat reads: `useBusyKey`), the write clock, and the names of
-  things with no item (`useWatchNames`, a ref tab's title). Times are this window's arrival times. Agents' hues
+  things with no item (`useWatchNames`, a ref tab's title). Each agent's newest write in an item, with its place, is
+  kept apart from its later reads, so the tab's writing dot keeps its ten seconds and Follow's place stays on the write
+  (`touchOf`). A reopened socket starts the pane's `seq` again, and the write clock forgets a write once Follow's dwell
+  is past. Times are this window's arrival times. Agents' hues
   (`agentHues`) are distinct in a file, clear of the people's and never 4 or 7.
 - **Marks.** A busy tab draws working's still dot and is named "being written" (`CanvasTabs`); the kind's bar draws the
   agents at work beside the people (`barAgentsOf`, `KindBar`). A sheet marks each agent op it lays from elsewhere
   (`SheetSync.onApplied`, `work/sheets/agentMarks.ts`): the cells tinted with the grid's `recent` mark for `WRITTEN`'s
   hold and fade, the agent's outline on the cells it last wrote while the touches say it is at work there, and, in a
-  following view of that subagent, `handle.reveal` of each write and of the last on a rejoin. Only books whose
+  following view of that subagent, each write and the last on a rejoin brought into view by a scroll alone
+  (`showRange`, through Univer's Facade on `handle.api`): the range's tab picked, the grid scrolled at once, his
+  selection never touched. Whether to scroll is read from the store as the write lands. It is a jump, not a glide:
+  Univer glides only on its own curve and gives the seat no way to stop one, so nothing is left moving under his
+  takeover. Each agent's last range lives on the item's `SheetSync` (`agentLast`), so a body shown again finds it. Only books whose
   `work.sheets.since` answers ops (LifeOS sheets, `.tcsheet` and package books) can mark cells; an Excel or Google
   snapshot only reloads.
 - **Other kinds.** A kind's body hears its own item's touches (`onItemTouch`; `useItemTouches` and `useFollowedPlace` in
   `work/watch/live.ts`): a document tints the top-level block a write landed in (`where.block`) with `WRITTEN`'s hold and
-  fade, a layer anchored at the text's top so the editor's DOM is never touched (`work/docs/writtenTint.tsx`), and a
-  following view brings the block into view; a deck picks the touch's slide in its strip (`slideKeyOf`); a PDF goes to
+  fade, a layer anchored at the text's top so the editor's DOM is never touched (`work/docs/writtenTint.tsx`), laid
+  once the editor shows the block (or after `WRITTEN.waitMs` on the text as it stands). A following view brings the
+  block into view with it, by the seat's glide (`glideScroll` in `work/watch/follow.ts`: the transcript's `DUR.drawer`
+  on `EASE_OUT`, at once under reduced motion, one glide a pane at a time), and only while the view still follows that
+  author on that item when the mark lands and at each frame; his takeover stops it, and the tint is laid either way; a deck picks the touch's slide in its strip (`slideKeyOf`); a PDF goes to
   the touch's page. A touch that names no place leaves the body as it is. A rejoin is read from the store
   (`watchOf`), since it is told before the view renders again. A mail draft shows in its tab as its own kind draws it.
   No agent caret in a document: the editor's presence is what its collaboration socket hears, and an agent's caret
@@ -168,10 +178,14 @@ docs/LAYOUT.md "A subagent in the chat's place".
   A file no kind of a thread shows is refused in the host's sentence, with no Retry.
 - **Elsewhere.** A file of another computer is a copy the pane's host made (`WatchSeatAnswer.copy`: whose file, and the
   copy's time). The view asks the seat once for each thing it shows and keeps the answer for the window
-  (`work/watch/elsewhere.ts`). While the holder answers, the item's quiet line says "A copy", as of its time, with Retry;
-  while the holder's link is down (`linkIsDown`), the last copy stays under one failed line, the one place that names
-  the computer: "<computer> is not answering", the copy's time, Retry. Retry asks the holder's link to open again and the
-  seat again; nothing reads a copy again by itself. A holder this window has no link to is never said to be away.
+  (`work/watch/elsewhere.ts`), by the item, so every view of one copy shows one date. While the holder answers, the
+  item's quiet line says "A copy", as of its time, with Retry; a kind's own quiet line (Read only) keeps its words and
+  takes the copy's time after them (`withCopyLine`). While the holder's link is down (`linkIsDown`), the last copy stays
+  under one amber (`needs`) line, the one place that names the computer: "<computer> is not answering", a copy as of
+  its time, Retry; the copy still works, and a computer away is no fault of his. A Retry that could not read the file
+  again says so in red, its reason after the copy's time, over the amber line too. Retry asks the holder's link to open
+  again and the seat again (`fresh`); nothing reads a copy again by itself. A holder this window has no link to is
+  never said to be away. A copy offers no Share and no History (`CanvasBodyProps.copy`).
 - **Every way in.** App's open path asks `openWorkChild` (`src/renderer/src/lib/openWorkChild.ts`) after its focus of a
   thread already in a pane: a Work child the rule places (`workChildRoot`) opens its root's pane, then shows there. An
   approval toast, an Outbox item's thread, the Computer section's title, a Work Chats child row and search take it; a
@@ -183,8 +197,8 @@ docs/LAYOUT.md "A subagent in the chat's place".
 
 J79 (`scripts/journeys/J79-subagent-file.ts`, shape A, fake provider) walks the feature in a built window: two
 subagents, a sheet and a document, each opened from its Agents row, a second write in the open view, Follow and Back.
-Its row in [work-proofs.md](work-proofs.md) lists what it checks and what it cannot: a sheet `sheet_create` made
-without LifeOS lies under `<data>/sheets/made`, outside a paired window's reach, so the window cannot draw its cells.
+Its row in [work-proofs.md](work-proofs.md) lists what it checks and what it cannot. A sheet `sheet_create` makes
+without LifeOS lies in the job's own folder, so a paired window draws its cells and the agent's tint on them.
 
 ## What it cannot see
 

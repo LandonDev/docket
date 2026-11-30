@@ -12,7 +12,7 @@ import { defineChunk } from "../../lib/lazyChunk";
 import type { ShownSubagent } from "../../lib/subagentPort";
 import { sessionStore } from "../../lib/tcserver/store";
 import { workCanvasChunk } from "../../surfaces/chunks";
-import { ChatFooter } from "../../surfaces/threads/chatSlots";
+import { ChatColumn } from "../../surfaces/threads/chatSlots";
 import { SurfaceSkeleton } from "../../surfaces/SurfaceSkeleton";
 import { CanvasSeat } from "../canvas/CanvasSeat";
 import type { CanvasBodyProps, CanvasKindDef } from "../canvas/kind";
@@ -56,6 +56,8 @@ export async function landAgents(moment: WatchMoment): Promise<void> {
   }
   if (moment === "document") {
     applyTouch("local", { push: "work.touch", pane: stage.pane, by: KID, ref: `r-${stage.notes}`, item: stage.notes, effect: "write", where: { block: 2 }, seq: 1, at: 0 });
+    // The editor takes the write's change, as the app's does once its frames come: the mark is laid then.
+    for (const changed of [...notesChanged]) changed();
     await new Promise((done) => setTimeout(done, 20));
     return;
   }
@@ -122,19 +124,22 @@ export function SubagentViewPreview({ moment = "following" }: { moment?: WatchMo
   const shown = moment !== "thread";
   const child: ShownSubagent | null = shown ? { id: KID, environmentId: "local", byKey: false, from: null } : null;
   if (moment === "left") setWatch(pane, { ...startWatch(KID, false, true), following: false, picked: `r-${sheet}` });
-  // The narrow scenes open as the app does: the seat measures its pane (here, the width the scene names) and folds on the
-  // file below NARROW_FOLD (680px).
-  measured.width = moment === "at680" ? 680 : moment === "at679" ? 679 : moment === "at500" ? 500 : 0;
+  // The width scenes are panes of that width, in the shot as in the window: CSS folds the split below 680px by its
+  // container. The view's opening state is the one the seat's measure stores at that width (a static page has no
+  // layout to measure; CanvasSeat.watch.dom.test.tsx proves the measure): folded on the file below 680px.
+  const paneWidth = moment === "at680" ? 680 : moment === "at679" ? 679 : moment === "at500" ? 500 : 0;
+  if (paneWidth) setWatch(pane, startWatch(KID, paneWidth < 680, true));
   const composer = <Composer {...composerFixtureBase} sessionId={child ? KID : pane} />;
   return (
-    <div className="flex h-[560px] w-full overflow-hidden rounded-xl border border-border">
+    // The frame's 1px border sits outside the pane's width.
+    <div className={`flex h-[560px] overflow-hidden rounded-xl border border-border ${paneWidth ? "max-w-none shrink-0" : "w-full"}`} style={paneWidth ? { width: paneWidth + 2 } : undefined}>
       <CanvasSeat
         session={{ id: pane, environmentId: "local" }}
         kinds={kinds}
         watch={child ? { child, column: (back) => <Column moment={moment} composer={composer} onBack={back} /> } : undefined}
       >
         <div className="flex min-h-0 flex-1 flex-col justify-end">
-          <ChatFooter slots={{ transcript: <Transcript lines={THREAD_LINES} />, strip: null, composer }} />
+          <ChatColumn slots={{ transcript: <Transcript lines={THREAD_LINES} />, strip: null, composer }} />
         </div>
       </CanvasSeat>
     </div>
@@ -144,16 +149,20 @@ export function SubagentViewPreview({ moment = "following" }: { moment?: WatchMo
 /** A stand-in document whose blocks lie where the static page draws them, so the real tint layer measures them. */
 const NOTES = ["Travel notes", "Flights: 14 seats until Friday.", "Hotel: 7 rooms for 3 nights.", "Meals: $55 a day each."];
 const BLOCK_TOP = [0, 40, 72, 104];
-function NotesBody({ item, env }: CanvasBodyProps) {
-  const editor = {
-    document: NOTES.map((_, i) => ({ id: `b${i}` })),
-    domElement: {
-      querySelector: (sel: string) => {
-        const i = Number(/b(\d+)/.exec(sel)?.[1]);
-        return { getBoundingClientRect: () => ({ top: BLOCK_TOP[i] - 2, bottom: BLOCK_TOP[i] + 26, left: -4, right: 236, width: 240, height: 28 }), closest: () => null };
-      },
+/** Who hears the stand-in editor take a change: the tint layer, which lays a write's mark then. */
+const notesChanged = new Set<() => void>();
+const NOTES_EDITOR = {
+  document: NOTES.map((_, i) => ({ id: `b${i}` })),
+  domElement: {
+    querySelector: (sel: string) => {
+      const i = Number(/b(\d+)/.exec(sel)?.[1]);
+      return { getBoundingClientRect: () => ({ top: BLOCK_TOP[i] - 2, bottom: BLOCK_TOP[i] + 26, left: -4, right: 236, width: 240, height: 28 }), closest: () => null };
     },
-  };
+  },
+  onChange: (listener: () => void) => (notesChanged.add(listener), () => notesChanged.delete(listener)),
+};
+function NotesBody({ item, env }: CanvasBodyProps) {
+  const editor = NOTES_EDITOR;
   return (
     <div className="px-6 pt-8">
       <div className="relative mx-auto max-w-[724px] pl-[52px] max-[640px]:pl-0">
@@ -181,16 +190,6 @@ const macDown = { on: false };
   registry.environment = ((id: string) => (id === "preview-mac" ? { id, name: "Landon's Mac" } : environment(id))) as typeof registry.environment;
 }
 
-/** The pane's width a narrow scene says the seat measures, as the window would; 0 for the page's own (none, in a static render). */
-const measured = { width: 0 };
-{
-  const own = HTMLElement.prototype.getBoundingClientRect;
-  HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
-    if (measured.width && this.className.includes("@container/split")) return { width: measured.width, height: 560, top: 0, left: 0, right: measured.width, bottom: 560, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
-    return own.call(this);
-  };
-}
-
 const THREAD_LINES = ["Spawned Rate the flights", "Spawned Price the meals", "Two agents are filling in the budget. I'll check the totals when they finish."];
 const KID_LINES = ["Read Nationals travel budget.xlsx", "Wrote D4:E4 on Budget", "The flights are $425 a seat on the group fare, so the line comes to $5,950."];
 
@@ -213,7 +212,7 @@ function Column({ moment, composer, onBack }: { moment: WatchMoment; composer: R
     <div data-watch-column={KID} className="flex min-h-0 min-w-0 flex-1 flex-col">
       <WatchHead title="Rate the flights" onBack={onBack} />
       <div className="flex min-h-0 flex-1 flex-col justify-end">
-        {moment === "loading" ? <SurfaceSkeleton kind="transcript" label="Loading thread" /> : <ChatFooter slots={{ transcript: <Transcript lines={moment === "nofile" ? KID_LINES.slice(2) : KID_LINES} />, strip: null, composer }} />}
+        {moment === "loading" ? <SurfaceSkeleton kind="transcript" label="Loading thread" /> : <ChatColumn slots={{ transcript: <Transcript lines={moment === "nofile" ? KID_LINES.slice(2) : KID_LINES} />, strip: null, composer }} />}
       </div>
     </div>
   );

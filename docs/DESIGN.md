@@ -3428,8 +3428,11 @@ place, in the same split, with the thread's one pane narrowed to its files
   and their menus among it). Follow, or a press on the tab the subagent is
   on, rejoins, and the file it shows goes to the place last written, its
   body told as it mounts; Follow pressed by a key hands the focus to that
-  tab. In a sheet the place comes into view by a scroll alone: his
-  selection never moves. While following, the
+  tab. In a document the place comes into view on the transcript's glide
+  (`--dur-drawer` on `--ease-out`, at once under reduced motion), stopped
+  the frame he takes over. In a sheet it comes by a scroll alone, at once:
+  his selection never moves, and nothing is left moving under him. While
+  following, the
   shown file holds five seconds after its last write before a newer file
   takes the pane (`DWELL_MS`), and a write already in view never scrolls.
   The word is "Follow", never "Go live", which beside a form reads as
@@ -3459,7 +3462,9 @@ place, in the same split, with the thread's one pane narrowed to its files
   on screen under one amber `StatusLine`, "<computer> is not answering", "A
   copy as of 2:04 PM" and Retry: the one place the view names the computer,
   amber since the copy still works. A Retry that could not read the file
-  again says so in red, its reason after the copy's time. Nothing reads a
+  again says so in red, its reason after the copy's time, over the amber
+  line while the computer stays away. Every view of one copy shows one
+  date. Nothing reads a
   copy again but his Retry. A copy offers no Share and no History: they
   would act on the copy, not the file.
 - **The right panel stays the thread's**; the subagent's view never takes
