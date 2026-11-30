@@ -138,17 +138,22 @@ docs/LAYOUT.md "A subagent in the chat's place".
   it, and an `opened` push moves nothing while a subagent shows. The same item stays one mount, so an unsent edit is
   kept. The shown child feeds `session.focus` and the read mark; the right panel stays the root's.
 - **Follow.** `watchShown` follows the newest thing with shared `dwell`; a wheel, press or key in the file
-  (`CanvasShell.touched`, reported by the pane's body) leaves it; Follow or the subagent's own tab rejoins and tells
-  the kind's body (`onRejoin`, `rejoinGlide` in `work/watch/follow.ts`). Dwell's last-write times come through
-  `setWriteClock`.
+  (`CanvasShell.touched`, reported by the pane's body) leaves it. A following view tells the kind's body to go to the
+  place last written (`onRejoin`, `rejoined` in `work/watch/follow.ts`) each time it comes to an item: on Follow or a
+  press on the subagent's own tab, on opening, when dwell moves it to another file, and when a thing with no tab gets
+  its item, from the seat's reply or the host's own pushes, whichever comes first (one effect in `CanvasSeat`, read from
+  the store, so a takeover since the render tells nothing; a body not yet mounted hears it as it mounts). Dwell's
+  last-write times come through `setWriteClock`.
 - **Touches.** `work/watch/touches.ts` asks `work.watch` while a mounted seat's thread has a subagent with a record
   (`hasRecord`, `work/watch/record.ts`), again on a reconnect, and lets go with the last seat. It keeps the newest
   `work.touch` per item and agent, drops one older than the pane's `seq`, and turns them into who is at work on each
   item (`busyOn`, one timer a pane, one primitive key a seat reads: `useBusyKey`), the write clock, and the names of
   things with no item (`useWatchNames`, a ref tab's title). Each agent's newest write in an item, with its place, is
   kept apart from its later reads, so the tab's writing dot keeps its ten seconds and Follow's place stays on the write
-  (`touchOf`). A reopened socket starts the pane's `seq` again, and the write clock forgets a write once Follow's dwell
-  is past. Times are this window's arrival times. Agents' hues
+  (`touchOf`). A write with a place but no item (a document written by path) is kept under its agent and ref until the
+  item is known, then handed to it (`seatRef`). A record that gains a thing with no item and no name after the watch
+  answered asks `work.watch` on again for its name, once (`askNames`). A reopened socket starts the pane's `seq` again,
+  and the write clock forgets a write once Follow's dwell is past. Times are this window's arrival times. Agents' hues
   (`agentHues`) are distinct in a file, clear of the people's and never 4 or 7.
 - **Marks.** A busy tab draws working's still dot and is named "being written" (`CanvasTabs`); the kind's bar draws the
   agents at work beside the people (`barAgentsOf`, `KindBar`). A sheet marks each agent op it lays from elsewhere
@@ -174,7 +179,8 @@ docs/LAYOUT.md "A subagent in the chat's place".
   would need its writer on the host to publish one.
 - **A tab from the record.** A thing with no item shows as a tab; shown, the seat asks `work.watch.seat` under the
   subagent's id and shows the item it answers before the record says so, with the pane's 36px "Opening <name>" row over
-  the kind's bones meanwhile and the kind's failed `Empty` with Retry for a refusal (the tab cap's sentence among them).
+  the kind's bones meanwhile and the kind's failed `Empty` with Retry for a refusal (the tab cap's sentence among them),
+  headed by the file's name where the watch gave one.
   A file no kind of a thread shows is refused in the host's sentence, with no Retry.
 - **Elsewhere.** A file of another computer is a copy the pane's host made (`WatchSeatAnswer.copy`: whose file, and the
   copy's time). The view asks the seat once for each thing it shows and keeps the answer for the window
@@ -184,14 +190,18 @@ docs/LAYOUT.md "A subagent in the chat's place".
   under one amber (`needs`) line, the one place that names the computer: "<computer> is not answering", a copy as of
   its time, Retry; the copy still works, and a computer away is no fault of his. A Retry that could not read the file
   again says so in red, its reason after the copy's time, over the amber line too. Retry asks the holder's link to open
-  again and the seat again (`fresh`); nothing reads a copy again by itself. A holder this window has no link to is
-  never said to be away. A copy offers no Share and no History (`CanvasBodyProps.copy`).
+  again and the seat again (`fresh`); nothing reads a copy again by itself. A copy read again mounts its item's body
+  again (a per-item count in the pane's key, raised by a fresh answer or a later date, never by `item.rev`, which a move
+  or a reopen raises too), so a reader shows the new bytes under the new date; another window hears the item's rev
+  move and asks the seat again, not fresh. A holder this window has no link to is never said to be away. A copy offers no Share and no History (`CanvasBodyProps.copy`).
 - **Every way in.** App's open path asks `openWorkChild` (`src/renderer/src/lib/openWorkChild.ts`) after its focus of a
   thread already in a pane: a Work child the rule places (`workChildRoot`) opens its root's pane, then shows there. An
   approval toast, an Outbox item's thread, the Computer section's title, a Work Chats child row and search take it; a
   child already in a pane of its own (an older split) is focused as before, and search's split beside opens a Work
   child in place. The Agents row of the shown subagent is selected, and a Work subagent's row has no Open. The
-  focus-composer key reaches the shown subagent's composer (`composerOnScreen`).
+  focus-composer key reaches the shown subagent's composer (`composerOnScreen`). The thread a shown subagent hides still
+  asks: the Needs you banner reads the thread on screen as the approval toasts do (`seatedSession`), and its Open, like
+  a toast's title, sends the subagent Back (`bringThreadForward`).
 
 ## The journey
 
