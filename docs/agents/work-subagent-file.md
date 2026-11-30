@@ -1,0 +1,56 @@
+# A subagent's file in view
+
+A Work thread hands work to subagents. This is how the host knows which file each one works on, and how the window
+shows that file beside the subagent's transcript. The plan is `.temp-code/plan-ZzuLb4S9VV-n.md`.
+
+## The record
+
+One source, kept by the host from the subagent's own tool calls, never guessed in the window.
+
+- **The rules** are pure and shared: `src/shared/work/working.ts`. A thing is an opaque `ref`, a canvas `kind`, the
+  pane's `item` when it has one now, and the `effect` of the call: `read`, `open`, `write`, `suggest` or `held`.
+  `touched` folds one touch: a change or an open moves its thing to the front and drops what was only read; a read is
+  listed only while nothing was changed or opened, and then alone; an open never undoes a change; an equal touch answers
+  the same list. At most `WORKING_MAX` (8) things, newest first.
+- **The keeper** is `ctx.working`, `src/main/server/work/working.ts` (`WorkingKeeper`). It keeps each thing's private
+  `CanvasSource` behind its ref in `sessions.working_json`, a host-only column no meta carries (`Store.sessionWorking`,
+  `setSessionWorking`). The ref is a hash of the kind and the source (a thread's own item by its id), so it is the same
+  after a restart and says nothing of the file.
+- **Who records**: a Work subagent (`scope: 'work'`, a parent) whose every parent row is on this host. A root, a code
+  thread, and a child whose parent is missing or on another host keep no record. Nothing records while Work is off;
+  what was kept stays.
+- **The row** carries the safe part as `SessionMeta.working` (refs, kinds, effects, items): never a title, a path or a
+  range, since session rows go to every key with no path fence. The registry asks `workingOf` for a Work subagent in
+  `decorate`; a change says that row alone again (`refreshOwnMeta`), and an equal report says nothing. `item` is never
+  stored: it is looked up in the root's pane by kind and source each time the row is projected, and again when the
+  pane's list changes (`CanvasStore.onListChanged`), so a tab closed or seated later reads true.
+- **A move or a history import** carries the column with the row and keeps only what means the same on the other
+  host: LifeOS rows, Google files and a thread's own items (`landedWorking` in `src/main/server/historyImport.ts`, which
+  the move imports).
+
+## How a tool reports
+
+`tools.call` in `src/main/server/work/ctx.ts`, the one dispatch for Claude Code, Codex and Muse, gives each call
+`ToolCtx.touch(thing, where?)`. A tool calls it once its target is resolved and admitted and the effect is true; a
+refused call never reaches it, and what was said stands if the call then fails, since the change happened. A report
+never fails the call: the keeper's fault is logged. A linked code thread's read and a Result's undo get no reporter.
+`itemTouch(item, effect)` is the report for an item a tool reached.
+
+Tools that report now:
+
+| Tool | Says |
+| --- | --- |
+| `canvas_open` | `open` |
+| `sheet_read` | `read` |
+| `sheet_write`, `sheet_suggest`, `sheet_format`, `sheet_rule`, `sheet_table`, `sheet_page`, `sheet_note`, `sheet_chart` | `write`, or `suggest` when the write rule keeps it as a suggestion |
+| `sheet_create`, `doc_create`, `slides_new`, `template_make` | `write`, of the item made |
+| `doc_read` | `read` |
+| `doc_write`, `doc_suggest`, `doc_format` | `write` or `suggest`; a rewrite says where it landed, `{ block }` (`firstChangedBlock`, the first top-level block that differs: a hint, history keeps the author) |
+
+A sheet or document tool given a `file` rather than an item reports the file's source; the view draws its tab from the
+record. `slides_new` and `template_make` open a subagent's new item in its root's pane, where every other tool looks.
+
+## What it cannot see
+
+A file a shell or a script wrote, work in a Windows VM app by clicks (no file identity), LifeOS activity outside the
+add-on path, and his own later edits.
