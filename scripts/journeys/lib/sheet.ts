@@ -94,3 +94,23 @@ export function cellPoint(page: Window, ref: string): Promise<{ x: number; y: nu
 export function shownCell(page: Window, ref: string): Promise<string | null> {
   return page.eval(`(() => { const api = ${GRID_API}; return api ? api.getActiveWorkbook().getActiveSheet().getRange(${JSON.stringify(ref)}).getDisplayValue() : null })()`)
 }
+
+export interface GridMark { id: string; kind: string; range: { sheet: string; startRow: number; endRow: number; startColumn: number; endColumn: number } }
+export interface GridPresence { id: string; name: string; hue: number; range: GridMark['range'] }
+
+/** The marks and presence the sheet body hands the grid (SheetBody.tsx, work/sheets/agentMarks.ts), read from the
+ *  grid's props: Univer paints them on its canvas, with no DOM of their own. Null until the grid is mounted. */
+export function gridMarks(page: Window): Promise<{ marks: GridMark[]; presence: GridPresence[] } | null> {
+  return page.eval(`(() => {
+    for (const el of document.querySelectorAll('[data-sheet-item] *')) {
+      const key = Object.keys(el).find((name) => name.startsWith('__reactFiber$'));
+      let depth = 0;
+      for (let fiber = el[key]; fiber && depth < 30; fiber = fiber.return, depth++) {
+        const props = fiber.memoizedProps;
+        if (props && Array.isArray(props.marks) && Array.isArray(props.presence))
+          return JSON.parse(JSON.stringify({ marks: props.marks, presence: props.presence }));
+      }
+    }
+    return null;
+  })()`)
+}

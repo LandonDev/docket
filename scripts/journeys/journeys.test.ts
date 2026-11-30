@@ -13,6 +13,7 @@ import { scrubFrame, soundAppOpened } from './J09-library-media'
 import { guestAddress } from './J20-guest-link'
 import { queuedAge } from './J32-held-mail'
 import { earlySent } from './J33-mail-undo'
+import { CHILD_ASK, SPAWN, startSubagentProvider, subagentReply } from './lib/subagentProvider'
 import { keptSchedule, scheduledWords } from './J34-mail-scheduled'
 import { queuedChatWords } from './J39-messages'
 import { toldOnce } from './J50-digest'
@@ -113,7 +114,21 @@ it('plans a sandbox and launch options for each walk without borrowing settings 
   expect(plan['J55 K']).toMatchObject({ sandbox: true, seededMail: false })
   expect(plan['J60 A']).toMatchObject({ sandbox: false, launch: { fake: true, browser: true } })
   expect(plan['J79 A']).toMatchObject({ sandbox: false, launch: { fake: true, browser: false, hosted: false } })
+  expect(plan['J79 A']!.launch.provider).toBe(startSubagentProvider)
+  expect(plan['J60 A']!.launch.provider).toBeUndefined()
   for (const job of options(['--only', 'J35,J50', '--shape', 'A']).jobs) expect(walkSetup(job).sandbox).toBe(true)
+})
+
+it('scripts the turns of J79: each tool once, only where the harness offers it', async () => {
+  const tools = [{ name: 'mcp__orchestrator__spawn_agent' }, { name: 'Bash' }]
+  const said = async (response: Response | undefined) => response ? await response.text() : null
+  const spawn = await said(subagentReply({ messages: [{ role: 'user', content: [{ type: 'text', text: SPAWN }] }], tools }, 'm1'))
+  expect(spawn).toContain('"name":"mcp__orchestrator__spawn_agent"')
+  expect(spawn).toContain('Budget subagent')
+  expect(subagentReply({ messages: [{ role: 'user', content: SPAWN }], tools: [{ name: 'Bash' }] }, 'm2')).toBeUndefined()
+  expect(subagentReply({ messages: [{ role: 'user', content: SPAWN }, { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_j79_spawn', content: 'ok' }] }], tools }, 'm3')).toBeUndefined()
+  expect(await said(subagentReply({ messages: [{ role: 'user', content: CHILD_ASK }], tools }, 'm4'))).toContain('budget-notes.txt')
+  expect(subagentReply({ messages: [{ role: 'user', content: 'Something else.' }], tools }, 'm5')).toBeUndefined()
 })
 
 it('keeps cleanup proof from each walk and checks a reused port once in the run summary', () => {

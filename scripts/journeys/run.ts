@@ -75,6 +75,7 @@ import j77 from './J77-thread-mail-draft'
 import j78 from './J78-thread-guest-link'
 import j79 from './J79-subagent-file'
 import j80 from './J80-sheet-typing'
+import { startSubagentProvider } from './lib/subagentProvider'
 import computers from './settings/J-computers'
 import { freePort } from '../e2e-work-lib'
 import { startSandbox } from './lib/lifeos'
@@ -105,6 +106,8 @@ export function walkSetup({ spec, shape }: Job, desk?: boolean) {
       localTools: ['J43', 'J45', 'J46', 'J59', 'J60'].includes(id),
       fake: ['J12', 'J31', 'J76', 'J36', 'J37', 'J38', 'J42', 'J44', 'J47', 'J48', 'J49', 'J51', 'J58', 'J60', 'J61', 'J62', 'J63', 'J79'].includes(id),
       capture: id === 'J49',
+      // J79's root spawns a subagent and both ask an approval: scripted turns.
+      provider: id === 'J79' ? startSubagentProvider : undefined,
       fakeWin: id === 'J76',
       hosted: id === 'J22' || id === 'J29' || (id === 'J59' && shape === 'A'),
       guests: id === 'J20' || id === 'J78' || id === 'J80',

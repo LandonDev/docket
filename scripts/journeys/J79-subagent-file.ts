@@ -1,10 +1,14 @@
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { REPLY } from './lib/fakeProvider'
 import { journey, step, type Context } from './lib/record'
-import { createThread, hostRows, workTool } from './lib/thread'
+import { gridMarks, shownCell, type GridMark } from './lib/sheet'
+import { CHILD_ASK, ROOT_ASK, SPAWN, SPAWNED_TASK, SPAWNED_TITLE } from './lib/subagentProvider'
+import { hostRows, workTool } from './lib/thread'
+import type { Window } from './lib/window'
 
 const ROOT = 'Season planner'
-const SHEET_CHILD = 'Budget subagent'
+const SHEET_CHILD = SPAWNED_TITLE
 const DOC_CHILD = 'Notes subagent'
 const SHEET = 'Season budget'
 const DOC = 'Season notes'
@@ -12,6 +16,7 @@ const FIRST = 'Practice moves to Tuesday.'
 const SECOND = 'Practice moves to Tuesday.\n\nThe bus leaves at four.'
 const PANEL = 'aside[aria-label="Thread panel"]'
 const FOLLOW = '[data-slot="follow"]'
+const SPAWNED_ROW = `[data-thread-own] button[aria-label=${JSON.stringify('Spawned ' + SHEET_CHILD)}]`
 
 interface Run {
   root: string
@@ -28,6 +33,7 @@ interface Run {
 }
 interface Counts { held: number; needsHim: number; results: number }
 interface Thing { ref: string; kind: string; item?: string; effect: string }
+interface EventRow { seq: number; event: { type: string } }
 
 const runs = new WeakMap<Context, Run>()
 const runOf = (context: Context): Run => runs.get(context)!
@@ -38,12 +44,26 @@ export default journey({
   tier: 1,
   shapes: ['A'],
   steps: [
-    step('Two subagents of one Work thread each write their own file', async (context) => {
+    step('The root spawns the sheet’s subagent, which answers in a turn of its own; it and a second subagent each write their own file', async (context) => {
       const { pair, workspace, folder } = context
-      const { id: root } = await createThread(pair, workspace.id, ROOT)
+      // Not full access, so Bash asks his approval (step 5); the orchestrator's tools never ask (drivers/claude.ts).
+      const { id: root } = await pair.rpc<{ id: string }>(pair.box, 'session.create', {
+        workspaceId: workspace.id, title: ROOT, provider: 'claude', permission: 'safe', threadType: 'chat', scope: 'work' })
+      await pair.rpc(pair.box, 'session.send', { sessionId: root, text: SPAWN })
+      let sheetChild = ''
+      try {
+        await pair.page.until('the spawned subagent, and its turn and the root’s to end', 90_000, async () => {
+          const [row] = await hostRows<{ id: string }>(pair, 'SELECT id FROM sessions WHERE parent_id = ? AND title = ?', root, SHEET_CHILD)
+          if (!row) return false
+          sheetChild = row.id
+          return (await ended(context, root)) && (await ended(context, sheetChild))
+        })
+      } finally {
+        writeFileSync(join(folder, 'turns.json'), JSON.stringify({ root: await events(context, root), child: sheetChild ? await events(context, sheetChild) : null }, null, 2))
+      }
+      if (!JSON.stringify(await events(context, sheetChild)).includes(REPLY)) throw new Error('The spawned subagent’s turn gave no answer')
       const child = (title: string) => pair.rpc<{ id: string }>(pair.box, 'session.create', {
         workspaceId: workspace.id, parentId: root, title, provider: 'claude', permission: 'auto', threadType: 'chat', scope: 'work' })
-      const sheetChild = (await child(SHEET_CHILD)).id
       const docChild = (await child(DOC_CHILD)).id
       const calls: Record<string, unknown> = {}
       const call = async (session: string, tool: string, args: object) => {
@@ -74,7 +94,7 @@ export default journey({
       const panes = await hostRows<{ id: string; session_id: string }>(pair, 'SELECT id, session_id FROM work_canvas_items WHERE id IN (?, ?)', sheet, doc)
       if (panes.length !== 2 || panes.some((row) => row.session_id !== root)) throw new Error('Both files should lie in the root thread’s pane: ' + JSON.stringify(panes))
     }),
-    step('He opens the root thread and the panel’s Agents section lists both subagents', async (context) => {
+    step('He opens the root thread: its transcript shows the Spawned row, and the panel’s Agents section lists both subagents', async (context) => {
       const { pair } = context
       const { page } = pair
       const run = runOf(context)
@@ -91,33 +111,72 @@ export default journey({
       const on = await page.eval(`document.elementFromPoint(${tab.x},${tab.y})?.closest('[role="tab"]')?.getAttribute('aria-selected') === 'true'`)
       if (!on) await page.click(tab)
       for (const title of [SHEET_CHILD, DOC_CHILD]) await page.until(`the ${title} row`, 10_000, () => page.centre(agentRow(title)))
+      await page.until('the Spawned row in the root’s transcript', 10_000, () => page.centre(SPAWNED_ROW))
       await shots(context, 'agents')
     }),
-    step('He opens the sheet’s subagent: its sheet beside its transcript, and looking makes no row', async (context) => {
+    step('He opens the sheet’s subagent from its Spawned row: its turn fills its column, its sheet’s grid beside it, and looking makes no row', async (context) => {
+      const { page } = context.pair
       const run = runOf(context)
       run.counts = await counts(context)
-      await openChild(context, SHEET_CHILD, run.sheetChild, run.sheet)
-      // What the sheet's body says, kept: a made .tcsheet lies outside what a paired window may reach (M9-journey.md).
+      await page.clickOn(SPAWNED_ROW)
+      await shown(context, SHEET_CHILD, run.sheetChild, run.sheet)
+      await page.until('the subagent’s task and answer in its column', 10_000, () => page.eval(`(() => {
+        const words = document.querySelector('[data-watch-column=${JSON.stringify(run.sheetChild)}]')?.innerText ?? ''
+        return words.includes(${JSON.stringify(SPAWNED_TASK)}) && words.includes(${JSON.stringify(REPLY)})
+      })()`))
+      await drawn(context, run.sheet, 'the sheet’s grid with the first write', cells(page, { A1: 'Bus', B1: '120' }))
       writeFileSync(join(context.folder, 'sheet-body.txt'), await paneText(context, run.sheet))
       await shots(context, 'sheet-child')
       await unmoved(context, run.counts, 'Opening the sheet’s subagent')
     }),
     step('A second sheet write while he looks keeps its view, and the other subagent does not move', async (context) => {
       const { pair } = context
+      const { page } = pair
       const run = runOf(context)
       const sibling = await siblingState(context, DOC_CHILD, run.docChild)
+      // The tint lasts WRITTEN's hold and fade (2.2 s from the op's landing): watched from before the write.
+      const marked = markOn(page, { startRow: 1, endRow: 1, startColumn: 0, endColumn: 1 })
       const result = await workTool(pair, run.sheetChild, 'sheet_write', { item: run.sheet, cells: [{ at: 'A2', v: 'Fields' }, { at: 'B2', v: 80 }], because: 'own' })
       if (result.error) throw new Error('The second sheet write failed: ' + result.text)
+      const seen = await marked
+      writeFileSync(join(context.folder, 'grid-marks.json'), JSON.stringify(seen, null, 2))
+      await shots(context, 'sheet-second-write')
       run.sheetRevs.push(await sheetRev(context, run.sheet))
-      await new Promise((resolve) => setTimeout(resolve, 1_000))
+      await drawn(context, run.sheet, 'the grid with the second write', cells(page, { A1: 'Bus', B1: '120', A2: 'Fields', B2: '80' }))
       await shown(context, SHEET_CHILD, run.sheetChild, run.sheet)
       const after = await siblingState(context, DOC_CHILD, run.docChild)
       if (JSON.stringify(after) !== JSON.stringify(sibling)) throw new Error('The other subagent changed: ' + JSON.stringify({ before: sibling, after }))
-      await shots(context, 'sheet-second-write')
+    }),
+    step('While the subagent shows, the root asks: its toast comes; the shown subagent’s own ask stays in its column with no toast', async (context) => {
+      const { pair } = context
+      const { page } = pair
+      const run = runOf(context)
+      const before = await counts(context)
+      await pair.rpc(pair.box, 'session.send', { sessionId: run.root, text: ROOT_ASK })
+      await page.until('the root’s ask on the host', 45_000, async () => asked(await events(context, run.root)) > 0)
+      await page.until('the root’s toast', 10_000, async () => !!(await toastOf(page, ROOT)))
+      await shown(context, SHEET_CHILD, run.sheetChild, run.sheet)
+      await shots(context, 'root-ask-toast')
+      await page.click(await page.steadyPoint('Deny on the root’s toast', () => toastOf(page, ROOT, 'Deny'), 10_000))
+      await page.until('the root’s toast to go', 10_000, async () => !(await toastOf(page, ROOT)))
+      await page.until('the root’s ask answered on the host', 10_000, async () => answered(await events(context, run.root)) > 0)
+
+      await pair.rpc(pair.box, 'session.send', { sessionId: run.sheetChild, text: CHILD_ASK })
+      await page.until('the subagent’s ask on the host', 45_000, async () => asked(await events(context, run.sheetChild)) > 0)
+      const card = `[data-watch-column=${JSON.stringify(run.sheetChild)}] [data-slot="approval"]`
+      await page.until('the subagent’s ask in its column', 10_000, () => page.centre(card))
+      // A toast comes in the same push as the card: a second and a half is long past it.
+      await new Promise((resolve) => setTimeout(resolve, 1_500))
+      if (await toastOf(page, SHEET_CHILD)) throw new Error('The shown subagent’s ask raised a toast')
+      await shots(context, 'child-ask-card')
+      await page.clickOn(`${card} button`, 'Deny')
+      await page.until('the subagent’s ask answered on the host', 10_000, async () => answered(await events(context, run.sheetChild)) > 0)
+      await shown(context, SHEET_CHILD, run.sheetChild, run.sheet)
+      await drawn(context, run.sheet, 'the grid after the asks', cells(page, { A2: 'Fields', B2: '80' }))
+      await unmoved(context, before, 'The two asks')
     }),
     step('He opens the document’s subagent from its row: its document takes the place, and its second write lands there', async (context) => {
       const { pair } = context
-      const { page } = pair
       const run = runOf(context)
       const before = await counts(context)
       await openChild(context, DOC_CHILD, run.docChild, run.doc)
@@ -128,7 +187,7 @@ export default journey({
       const read = await docRead(context, run.docChild, run.doc)
       run.docRevs.push(read.revision)
       if (!read.text.includes('The bus leaves at four.')) throw new Error('The document does not hold the second write: ' + read.text)
-      await page.until('the document to show the second write', 15_000, async () => (await paneText(context, run.doc)).includes('The bus leaves at four.'))
+      await drawn(context, run.doc, 'the document with the second write', async () => (await paneText(context, run.doc)).includes('The bus leaves at four.'))
       await shown(context, DOC_CHILD, run.docChild, run.doc)
       const after = await siblingState(context, SHEET_CHILD, run.sheetChild)
       if (JSON.stringify(after) !== JSON.stringify(sibling)) throw new Error('The sheet’s subagent changed on the document’s write: ' + JSON.stringify({ before: sibling, after }))
@@ -146,6 +205,8 @@ export default journey({
       await page.clickOn(FOLLOW)
       await page.until('Follow to go', 10_000, async () => !(await page.centre(FOLLOW)))
       await shown(context, DOC_CHILD, run.docChild, run.doc)
+      await drawn(context, run.doc, 'the document after Follow', async () => (await paneText(context, run.doc)).includes('The bus leaves at four.'))
+      await shots(context, 'followed')
     }),
     step('end: Back returns the thread’s own view; looking added nothing for him, and each file stands at its two writes', async (context) => {
       const { pair, folder } = context
@@ -173,6 +234,72 @@ export default journey({
     })
   ]
 })
+
+/** A thread's events on the host. */
+async function events(context: Context, session: string): Promise<EventRow[]> {
+  const answer = await context.pair.rpc<EventRow[] | { events: EventRow[] }>(context.pair.box, 'session.events', { sessionId: session })
+  return Array.isArray(answer) ? answer : answer.events
+}
+const count = (rows: EventRow[], type: string): number => rows.filter(({ event }) => event.type === type).length
+const ended = async (context: Context, session: string): Promise<boolean> => count(await events(context, session), 'turn-complete') > 0
+const asked = (rows: EventRow[]): number => count(rows, 'approval-request')
+const answered = (rows: EventRow[]): number => count(rows, 'approval-resolved')
+
+/** A shown approval toast whose title link names the thread; with a button's words, that button's centre. */
+function toastOf(page: Window, title: string, button?: string): Promise<{ x: number; y: number } | null> {
+  return page.eval(`(() => {
+    const toast = [...document.querySelectorAll('[data-sonner-toast]')].find((t) =>
+      t.getClientRects().length && t.querySelector('[data-approval-title]')?.textContent?.includes(${JSON.stringify(title)}))
+    if (!toast) return null
+    const target = ${button ? `[...toast.querySelectorAll('button')].find((b) => b.textContent.trim() === ${JSON.stringify(button)})` : 'toast'}
+    const r = target?.getBoundingClientRect()
+    return r && r.width ? { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) } : null
+  })()`)
+}
+
+/** The pane's body: failed (the step fails at once), still loading, or drawn. */
+function bodyState(context: Context, item: string): Promise<string> {
+  return context.pair.page.eval<string>(`(() => {
+    const pane = document.querySelector('[data-canvas-pane][data-canvas-item=${JSON.stringify(item)}]')
+    if (!pane) return 'absent'
+    const failed = pane.querySelector('[data-canvas-failed], [data-canvas-state="failed"]')
+    if (failed) return 'failed: ' + failed.textContent.trim().slice(0, 300)
+    if (pane.querySelector('[aria-busy="true"], [data-canvas-again], [data-bones="held"]')) return 'loading'
+    return 'drawn'
+  })()`)
+}
+
+/** The pane's body drawn and showing what the step wants; a failed body fails at once, one still loading at the timeout fails too. */
+async function drawn(context: Context, item: string, what: string, ready: () => Promise<boolean>, ms = 20_000): Promise<void> {
+  let state = 'absent'
+  try {
+    await context.pair.page.until(what, ms, async () => {
+      state = await bodyState(context, item)
+      if (state.startsWith('failed')) throw new Error(`${what}: the body ${state}`)
+      return state === 'drawn' && (await ready())
+    })
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith('Timed out')) throw new Error(`${error.message} (its body was ${state})`)
+    throw error
+  }
+}
+
+/** Each cell shows its value in the grid (Univer's display value: the grid paints on a canvas). */
+const cells = (page: Window, want: Record<string, string>) => async (): Promise<boolean> => {
+  for (const [ref, value] of Object.entries(want)) if ((await shownCell(page, ref)) !== value) return false
+  return true
+}
+
+/** Waits for the agent's written tint on the range, as the sheet body hands it to the grid, and returns what the grid held then. */
+async function markOn(page: Window, range: Omit<GridMark['range'], 'sheet'>): Promise<Awaited<ReturnType<typeof gridMarks>>> {
+  let seen: Awaited<ReturnType<typeof gridMarks>> = null
+  await page.until('the agent’s mark on the written cells', 15_000, async () => {
+    seen = await gridMarks(page)
+    return !!seen?.marks.some((mark) => mark.kind === 'recent' && mark.range.startRow === range.startRow && mark.range.endRow === range.endRow
+      && mark.range.startColumn === range.startColumn && mark.range.endColumn === range.endColumn)
+  })
+  return seen
+}
 
 const agentRow = (title: string): string => `[data-agent-row] [data-row-open][aria-label^=${JSON.stringify(title)}]`
 
