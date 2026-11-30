@@ -1,5 +1,5 @@
 {
-  "n": 426,
-  "notes": "Sheets: freeze rows and columns as a sticky header and filter by column, in the app's sheet editor and on a guest's page. Freeze from the sheet's Freeze menu or a right-click on a header, saved with the sheet and into an Excel file; a filter in each header cell by value or by condition, with a count of rows shown; a guest filters for themself; a thread can freeze and filter with sheet_view.",
-  "ts": 1796064458371
+  "n": 427,
+  "notes": "Open beside a chat… lists the job's threads filed under its projects, not only the threads outside a project.",
+  "ts": 1796077658128
 }
