@@ -22,6 +22,7 @@ import { answerGuestAsk } from './comments'
 import { answerDownload } from './downloads'
 import { fileUid } from './fileIdent'
 import { fileLinkId, GuestStore, hashSecret, isLive, setEditEnder, setGuestsPresent, sourceKey, type StoredLink } from './store'
+import type { AddressKey } from './addressKey'
 import { EDITED_TELL, editedKey, editedTitle, OPENED_TELL, openedKey, openedTitle, openOf, seenTells, workspaceOfLink } from './tells'
 import { PASS_PREFIX, type GuestServiceLink } from './wire'
 
@@ -183,9 +184,11 @@ export class GuestRuntime {
     /** the host's Work service; a test hands in its own */
     private readonly service: () => (Pick<ServiceSupervisor, 'tokenSigner' | 'setLinks' | 'setProject'> & Partial<Pick<ServiceSupervisor, 'mark' | 'refreshOrigins'>>) | undefined = () => serviceOf(ctx),
     /** how an origin is asked for its health mark (a test's own) */
-    private readonly fetchFn: typeof fetch = (input, init) => fetch(input, init)
+    private readonly fetchFn: typeof fetch = (input, init) => fetch(input, init),
+    /** what seals each link's secret in its row (a test's own) */
+    key?: AddressKey
   ) {
-    this.store = new GuestStore(ctx.db)
+    this.store = new GuestStore(ctx.db, key)
     for (const key of this.store.marks()) {
       this.told.set(key, true)
       this.unconfirmed.add(key)
@@ -384,6 +387,12 @@ export class GuestRuntime {
     supervisor?.refreshOrigins?.()
     this.ctx.push({ push: 'work.guests' })
     return { origin }
+  }
+
+  /** A live link's address, again, for its owner alone; null for a link not live or one whose secret was never kept. */
+  address(id: string): string | null {
+    const secret = this.store.secret(id)
+    return secret ? guestUrl(guestOrigin(this.ctx), id, secret) : null
   }
 
   /** A new address for a live link (the one before stops opening); null when it is not live. */

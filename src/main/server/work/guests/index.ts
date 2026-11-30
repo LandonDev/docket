@@ -1,9 +1,10 @@
 import { z } from 'zod'
 import { basename } from 'node:path'
-import { GUEST_DEFAULT_DAYS, GUEST_ROLES, GuestLinkActSchema, guestRefusal, GuestsRequestSchemas, type GuestLinkAct, type GuestSource, type LifeosGuestSource } from '@shared/contract-work-guests'
+import { GUEST_DEFAULT_DAYS, GUEST_ROLES, GuestLinkActSchema, guestRefusal, GuestsRequestSchemas, type GuestLinkAct, type GuestLinkRow, type GuestLinkSource, type GuestSource, type LifeosGuestSource } from '@shared/contract-work-guests'
+import { chipOf } from '@shared/work/guestChip'
 import { handled, NOT_HANDLED, workText, type WorkToolResult } from '@shared/work'
 import { errorText } from '@shared/work/ids'
-import type { ActKindDef, WorkCtx, WorkModule, WorkTool } from '../modules'
+import type { ActKindDef, Caller, WorkCtx, WorkModule, WorkTool } from '../modules'
 import { ActStale } from '../outbox/kinds'
 import { serviceOf } from '../service/ctx'
 import { GuestRuntime, TICK_MS } from './links'
@@ -12,19 +13,20 @@ import { EDITED_TELL, OPENED_TELL } from './tells'
 import { askOf, ensureGuestAttemptsTable, guestAttemptOf, makeOnce, rekeyOnce } from './attempts'
 import { guestsHealth } from './health'
 import { hisZone } from '../clock'
-import { heldReceipt } from '../outbox/words'
 
 /**
  * The guests pillar's server module (docs/agents/work-guests.md): one named
  * guest on one LifeOS document or sheet, to view, comment or edit, or on one
- * LifeOS project, to view, until the link ends or is revoked. The owner makes one from Share; an agent can only
- * ask, and its request waits in the Outbox as `share.guestLink` for his
- * press. The Work service serves the guest's page and checks every connect
+ * LifeOS project, to view, until the link ends or is revoked. The owner makes one from Share; a thread makes one
+ * with `guest_link` and gets its chip (`[[guest:<id>]]`), never its address, which reaches a person only in
+ * something he sends. A request held as `share.guestLink` from before is still made by his press. The Work service serves the guest's page and checks every connect
  * and write against what this module tells it (service/routes/guests.ts).
  */
 
 /** One runtime per host, by its database: a tool's and an act's context are copies of the host's. */
 const runtimes = new WeakMap<object, GuestRuntime>()
+/** A test's or a proof's own runtime for a host database, in place of the one `guestRuntime` would make. */
+export const bindGuestRuntime = (db: WorkCtx['db'], rt: GuestRuntime): void => void runtimes.set(db, rt)
 export const guestRuntime = (ctx: WorkCtx): GuestRuntime => {
   let rt = runtimes.get(ctx.db)
   if (!rt) runtimes.set(ctx.db, (rt = new GuestRuntime(ctx)))
@@ -48,7 +50,7 @@ export const guestLinkKind: ActKindDef<GuestLinkAct, never> = {
       await act.threads
         .resume(
           act.item.sessionId,
-          `The owner made the guest link you asked for (${made.link.id}): ${p.name} can ${roleWords(p.role)} ${p.title} until ${day(hisZone(act), p.expiresAt)}. Its address is his alone to send: he copies it from Settings, Work, Guest links. Never ask him for it.`
+          `The owner made the guest link you asked for: ${p.name} can ${roleWords(p.role)} ${p.title} until ${day(hisZone(act), p.expiresAt)}. Its chip is ${chipOf(made.link.id)}. ${CHIP_USE}`
         )
         .catch((err: Error) => act.log(`guests: the thread was not told: ${err.message}`))
     }
@@ -62,11 +64,27 @@ export const guestLinkKind: ActKindDef<GuestLinkAct, never> = {
 
 const fail = (text: string): WorkToolResult => ({ ...workText(text), isError: true })
 
+/** What a thread is told to do with a chip: the one way a link it made reaches anyone. */
+export const CHIP_USE =
+  'Put the chip, exactly as written, wherever the link should go: your reply to him, a mail draft, a chat reply draft or a document. He sees it as the link, and its address goes in only when he sends. You never see the address: never ask him for it, and never say there is no link.'
+
+/** Said with a Purdue job's link, as the Share sheet says it beside Create link. */
+export const PURDUE_SHARE_LINE = "Purdue's data: this shares it outside Purdue."
+
+const thing = (source: GuestLinkSource): string => (source.at === 'file' ? (source.table === 'sheets' ? 'sheet' : 'document') : source.table === 'sheets' ? 'sheet' : source.table === 'projects' ? 'project' : 'document')
+
+/** One link as a thread may read it: who, what, what they can do, until when, whether opened. Never its address. */
+function linkLine(l: GuestLinkRow, zone: string, now = Date.now()): string {
+  const state = l.revokedAt !== null ? `revoked ${day(zone, l.revokedAt)}` : now >= l.expiresAt ? `ended ${day(zone, l.expiresAt)}` : `ends ${day(zone, l.expiresAt)}`
+  const opened = l.lastOpenedAt ? `opened ${day(zone, l.lastOpenedAt)}` : 'not opened yet'
+  return `${chipOf(l.id)}: ${l.name}, ${thing(l.source)} ${l.title}, can ${roleWords(l.role)}, ${state}, ${opened}, made by ${l.by === 'owner' ? 'him' : 'a thread'}`
+}
+
 export const guestsTools: WorkTool[] = [
   {
     name: 'guest_link',
     description:
-      'Asks for a guest link: one named person outside may open one LifeOS document or sheet, or one Docket document or sheet kept as a file (.tcdoc, .tcsheet), on a web page with no sign-in, to view, comment or edit, or one LifeOS project to view (its tasks, and its documents and sheets read-only), until the day it ends. It is held: nothing is made until the owner presses Create in the Outbox; you are then told the link is made, and he sends its address himself (you never see it). Use it when he asks to send someone one of his documents or to show someone a project.',
+      "Makes a guest link, live at once: one named person outside may open one LifeOS document or sheet, or one Docket document or sheet kept as a file (.tcdoc, .tcsheet), on a web page with no sign-in, to view, comment or edit, or one LifeOS project to view (its tasks, and its documents and sheets read-only), until the day it ends. You get the link's chip, `[[guest:<id>]]`, never its address: put the chip wherever the link should go (your reply, a mail draft, a chat reply draft); he sees the link and its address goes in when he sends. Use it whenever he asks to share or send one of his documents or sheets, or to show someone a project. Widening what a link can do, or a later end, is a new link.",
     input: z.object({
       docId: z.string().optional().describe('A LifeOS document id (from the doc tools). Give one of docId, sheetId, projectId and path.'),
       sheetId: z.string().optional().describe('A LifeOS sheet id.'),
@@ -83,17 +101,13 @@ export const guestsTools: WorkTool[] = [
       if (named.length !== 1) return fail('Give a docId, a sheetId, a projectId or a path, one of the four.')
       try {
         const rt = guestRuntime(ctx)
+        const by = { kind: 'model', caps: [], sessionId: ctx.sessionId } as Caller
         let source: GuestSource
         let title: string
-        let fileId: string | undefined
-        let fileUid: string | undefined
         if (a.path) {
           source = { at: 'file', host: ctx.host, path: a.path }
-          // A file outside this thread's own workspace is not its to share; the rest is checked as for the owner's own,
-          // and his press makes the link only for this same file.
-          fileId = rt.threadFile(a.path, ctx.scope.workspaceId)
-          const resolved = rt.resolve(source, { kind: 'model', caps: [], sessionId: ctx.sessionId }, 'guest_link', a.role)
-          if (resolved.at === 'file') fileUid = await rt.identOf(resolved)
+          // A file outside this thread's own workspace is not its to share; the rest is checked as for the owner's own.
+          rt.threadFile(a.path, ctx.scope.workspaceId)
           title = basename(a.path).replace(/\.tc(doc|sheet)$/i, '') || 'Untitled'
         } else {
           const [table, id] = named[0] as [LifeosGuestSource['table'], string]
@@ -104,13 +118,29 @@ export const guestsTools: WorkTool[] = [
           if (ctx.scope.sector && row.sector !== ctx.scope.sector) return fail('LifeOS has no such item.')
           title = row.title
         }
-        const payload: GuestLinkAct = { source, ...(fileId ? { fileId } : {}), ...(fileUid ? { fileUid } : {}), title: title.slice(0, 200), name: a.name.trim(), role: a.role, expiresAt: Date.now() + a.days * 24 * 60 * 60_000 }
-        const refused = guestRefusal(payload)
+        const ask = { source, title: title.slice(0, 200), name: a.name.trim(), role: a.role, expiresAt: Date.now() + a.days * 24 * 60 * 60_000 }
+        const refused = guestRefusal(ask)
         if (refused) return fail(refused)
-        const held = ctx.held.create({ kind: 'share.guestLink', sessionId: ctx.sessionId, payload })
-        return workText(
-          heldReceipt({ ...held, summary: `a guest link for ${payload.name} to ${payload.title}, can ${roleWords(payload.role)}, ends ${day(hisZone(ctx), payload.expiresAt)}` }, 'No link exists yet, and nothing was shared; he sends the address himself once he creates it.')
-        )
+        // Made at once: a link lets nobody in until its address reaches them, and only his Send carries it (the hold).
+        const { link } = await rt.create({ ...ask, bySession: ctx.sessionId, by })
+        const purdue = ctx.scope.sector === 'purdue' ? ` ${PURDUE_SHARE_LINE} Say so to him.` : ''
+        return workText(`Made a guest link for ${link.name}: ${link.title}, can ${roleWords(link.role)}, ends ${day(hisZone(ctx), link.expiresAt)}. Its chip is ${chipOf(link.id)}. ${CHIP_USE}${purdue}`)
+      } catch (err) {
+        return fail(errorText(err))
+      }
+    }
+  },
+  {
+    name: 'guest_link_list',
+    description: "Lists this job's guest links: each one's chip, who it is for, the document, sheet or project, what they can do, when it ends, and whether it was opened. Never an address. Reuse a live link's chip rather than making a second link for the same person and thing.",
+    input: z.object({}),
+    readOnly: true,
+    run: async (_args, ctx) => {
+      try {
+        const rt = guestRuntime(ctx)
+        const mine = await jobLinks(ctx, rt)
+        if (!mine.length) return workText('This job has no guest links.')
+        return workText(mine.map((l) => linkLine(l, hisZone(ctx))).join('\n'))
       } catch (err) {
         return fail(errorText(err))
       }
@@ -118,15 +148,15 @@ export const guestsTools: WorkTool[] = [
   },
   {
     name: 'guest_link_revoke',
-    description: 'Revokes a guest link this thread asked for and the owner created: the guest is shut out at once.',
-    input: z.object({ linkId: z.string().min(1).max(40).describe("The link's id, from its Outbox row or the note that it was made.") }),
+    description: 'Revokes a guest link this thread made or asked for: the guest is shut out at once, and its chip opens nothing.',
+    input: z.object({ linkId: z.string().min(1).max(40).describe("The link's id, the part of its chip after guest:.") }),
     readOnly: false,
     run: async (args, ctx) => {
       const { linkId } = args as { linkId: string }
       const rt = guestRuntime(ctx)
       const link = rt.store.get(linkId)
-      // Revoking only narrows, but a thread revokes only what its own tree asked for.
-      if (!link || !link.bySession || ctx.canvas.paneOf(link.bySession) !== ctx.canvas.paneOf(ctx.sessionId)) return fail('This thread asked for no such guest link.')
+      // Revoking only narrows, but a thread revokes only what its own tree made or asked for.
+      if (!link || !link.bySession || ctx.canvas.paneOf(link.bySession) !== ctx.canvas.paneOf(ctx.sessionId)) return fail('This thread made no such guest link.')
       try {
         await rt.revoke(linkId)
         return workText(`Revoked the guest link for ${link.name}.`)
@@ -136,6 +166,31 @@ export const guestsTools: WorkTool[] = [
     }
   }
 ]
+
+/** The links of the calling thread's job: a LifeOS item's of its sector, a file's in its workspace's folder, and any its own tree made. */
+async function jobLinks(ctx: Parameters<WorkTool['run']>[1], rt: GuestRuntime): Promise<GuestLinkRow[]> {
+  const out: GuestLinkRow[] = []
+  for (const row of await rt.list()) {
+    const stored = rt.store.get(row.id)
+    if (!stored) continue
+    if (stored.bySession && ctx.canvas.paneOf(stored.bySession) === ctx.canvas.paneOf(ctx.sessionId)) out.push(row)
+    else if (stored.source.at === 'lifeos' ? !!ctx.scope.sector && (await rt.itemRow(stored.source).catch(() => null))?.sector === ctx.scope.sector : inFolder(rt, stored.source.path, ctx.scope.workspaceId)) out.push(row)
+  }
+  return out
+}
+
+const inFolder = (rt: GuestRuntime, path: string, workspaceId: string | null | undefined): boolean => {
+  try {
+    rt.threadFile(path, workspaceId)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** The Work preamble's line for sharing: make the link, put its chip in the draft; he sees the address and sends. */
+export const GUESTS_PREAMBLE =
+  "To share one of the owner's documents or sheets with someone outside, make a guest link with `guest_link` (one named person; view, comment or edit; days until it ends). It is live at once and you get its chip, `[[guest:<id>]]`, never its address: put the chip in the draft or reply where the link should go, and he sees the address and sends. Sending one of his documents means such a link unless he asks for a file. Docket has guest links: never tell him it has none or that you cannot hand one over. A whole project can be shown the same way (`guest_link` with `projectId`, view only): its tasks as they stand, and its documents and sheets read-only. `guest_link_list` lists this job's links."
 
 const METHODS: ReadonlySet<string> = new Set(GuestsRequestSchemas.map((s) => s.shape.method.value))
 
@@ -148,8 +203,8 @@ export const guests: WorkModule = {
   },
   async handle(req, ctx, by) {
     if (!METHODS.has(req.method)) return NOT_HANDLED
-    // His screens' methods: a thread asks through `guest_link`, where the hold applies.
-    if (by.kind === 'model' && req.method !== 'work.guests.list' && req.method !== 'work.guests.forItem') throw new Error('Only the owner makes or changes a guest link; a thread asks with guest_link.')
+    // His screens' methods: a thread makes its links with `guest_link`, which hands it a chip and never an address.
+    if (by.kind === 'model' && req.method !== 'work.guests.list' && req.method !== 'work.guests.forItem') throw new Error('Only the owner changes a guest link or reads its address; a thread makes one with guest_link.')
     const rt = guestRuntime(ctx)
     switch (req.method) {
       case 'work.guests.list':
@@ -185,6 +240,8 @@ export const guests: WorkModule = {
         // The phone's press, answered once by its key: a repeat after a lost answer replaces the address no second time.
         return handled(await rekeyOnce(ctx.db, { attempt, linkId }, rekey, linkOf))
       }
+      case 'work.guests.address':
+        return handled({ url: rt.address(req.params.linkId) })
       case 'work.guests.setOrigin':
         return handled(await rt.setOrigin(req.params.origin))
       case 'work.guests.revoke':
@@ -198,8 +255,7 @@ export const guests: WorkModule = {
   tools: () => guestsTools,
   acts: [guestLinkKind as ActKindDef],
   tells: [OPENED_TELL, EDITED_TELL],
-  preamble: () =>
-    "To let someone outside open one of the owner's LifeOS documents or sheets, ask with `guest_link` (one named person, view, comment or edit, a number of days): it waits for his press, and he sends the address himself; you never see it. Sending one of his documents means such a link unless he asks for a file. A whole project can be shown the same way (`guest_link` with `projectId`, view only): the guest sees its tasks as they stand, and its documents and sheets read-only.",
+  preamble: () => GUESTS_PREAMBLE,
   start(ctx) {
     const rt = guestRuntime(ctx)
     // A file document's comments are rows only main holds: the service asks, and the runtime answers for the link's own file.

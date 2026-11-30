@@ -105,6 +105,12 @@ export const GuestsRequestSchemas = [
    * `{again: true}` with no address; `work.guests.attempt` reads it back.
    */
   request('work.guests.rekey', z.object({ linkId, attempt: attempt.optional() })),
+  /**
+   * → GuestAddress: a live link's address, for the owner's Copy address and Open, every time he asks (the secret is
+   * kept sealed with the host's key, guests/addressKey.ts). Null for a link that is not live, or one made before the
+   * host kept its secrets: Replace address… gives that one an address that can be shown again.
+   */
+  request('work.guests.address', z.object({ linkId })),
   /** Revoked at once: the guest's sockets close within a second. */
   request('work.guests.revoke', z.object({ linkId })),
   /** What a live link lets its guest do, changed at once: the guest's page opens again as the new role; the address stays. */
@@ -122,8 +128,12 @@ export const GuestsRequestSchemas = [
 
 export interface GuestCreated {
   link: GuestLinkRow
-  /** the address with its secret: never stored, never shown again */
+  /** the address with its secret; the host can show it again to its owner (`work.guests.address`), never to a thread */
   url: string
+}
+
+export interface GuestAddress {
+  url: string | null
 }
 
 /**
@@ -150,6 +160,8 @@ export const GUESTS_CAPS = {
   // Letting someone outside in is an outward act: a key must be able to approve one.
   'work.guests.create': 'approve',
   'work.guests.rekey': 'approve',
+  // The address lets someone outside in: as much as making the link.
+  'work.guests.address': 'approve',
   // Says whether a press made a link: as much as making it may know.
   'work.guests.attempt': 'approve',
   'work.guests.revoke': 'operate',

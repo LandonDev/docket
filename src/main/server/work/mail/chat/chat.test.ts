@@ -245,7 +245,7 @@ const REFUSED_WORK = [
   'office_doc_read', 'office_doc_edit', 'office_slides_read', 'office_slides_replace', 'office_mail_list', 'office_mail_read', 'office_mail_draft',
   'office_mail_send', 'office_calendar_list', 'office_calendar_create', 'office_calendar_answer', 'teams_libraries', 'teams_list', 'teams_search',
   'teams_read', 'teams_open', 'teams_reply', 'google_doc_read', 'google_doc_suggest', 'google_sheet_read', 'google_sheet_suggest', 'google_slides_read',
-  'google_slides_revise', 'google_share', 'google_unshare', 'guest_link', 'guest_link_revoke', 'pdf_extract', 'pdf_page_image', 'pdf_fields', 'pdf_fill',
+  'google_slides_revise', 'google_share', 'google_unshare', 'guest_link', 'guest_link_list', 'guest_link_revoke', 'pdf_extract', 'pdf_page_image', 'pdf_fields', 'pdf_fill',
   'pdf_export', 'slides_read', 'slides_image', 'slides_edit', 'slides_new', 'media_info', 'media_frames', 'media_note', 'media_chapters', 'media_version',
   'frameio_browse', 'frameio_open', 'frameio_comment', 'frameio_add_version', 'frameio_refresh', 'meeting_open', 'meeting_read', 'meeting_find',
   'meeting_notes', 'form_create', 'form_read', 'form_edit', 'form_publish', 'form_close', 'dashboard_create', 'dashboard_read', 'dashboard_add',

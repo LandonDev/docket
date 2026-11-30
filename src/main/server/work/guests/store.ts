@@ -2,12 +2,15 @@ import { createHash, randomBytes } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { canonicalPath } from '../service/ctx'
 import { GUEST_KEEP_MS, type GuestDownload, type GuestLinkRow, type GuestLinkSource, type GuestRole } from '@shared/contract-work-guests'
+import { hostAddressKey, seal, unseal, type AddressKey } from './addressKey'
 
 /**
  * The guest link rows (`work_guest_links`, architecture §8.6). The secret is
- * 32 random bytes, shown once in the address's fragment and kept only as its
- * SHA-256: a guess has 2^256 to cover, so no slow hash is needed. Rows are
- * never deleted while they matter: a revoked or ended one stays listed a week.
+ * 32 random bytes in the address's fragment. The service checks it by its
+ * SHA-256: a guess has 2^256 to cover, so no slow hash is needed. The row also
+ * keeps it sealed with this host's address key (addressKey.ts), so the host can
+ * give the owner the address again; never a thread. Rows are never deleted
+ * while they matter: a revoked or ended one stays listed a week.
  */
 
 export const GUEST_LINKS_TABLE = 'work_guest_links'
@@ -39,6 +42,8 @@ export function ensureGuestTables(db: DatabaseSync): void {
   if (!columns.has('downloads')) db.exec(`ALTER TABLE ${GUEST_LINKS_TABLE} ADD COLUMN downloads TEXT`)
   if (!columns.has('last_download_at')) db.exec(`ALTER TABLE ${GUEST_LINKS_TABLE} ADD COLUMN last_download_at INTEGER`)
   if (!columns.has('last_download_format')) db.exec(`ALTER TABLE ${GUEST_LINKS_TABLE} ADD COLUMN last_download_format TEXT`)
+  // The secret sealed with this host's address key (addressKey.ts); null for a link made before, or where no key could be kept.
+  if (!columns.has('secret_sealed')) db.exec(`ALTER TABLE ${GUEST_LINKS_TABLE} ADD COLUMN secret_sealed TEXT`)
 }
 
 /** A link's row as main keeps it: the public row and what only the host may read. */
@@ -114,15 +119,31 @@ export const sourceKey = (s: Pick<GuestLinkSource, 'at' | 'table' | 'id'>): stri
 export const fileLinkId = (resolved: string): string => createHash('sha256').update(resolved, 'utf8').digest('hex').slice(0, 40)
 
 export class GuestStore {
-  constructor(private readonly db: DatabaseSync) {}
+  constructor(
+    private readonly db: DatabaseSync,
+    /** what seals each secret in its row; a test hands in its own */
+    private readonly key: AddressKey = hostAddressKey
+  ) {}
+
+  private sealed(id: string, secret: string): string | null {
+    const key = this.key.get()
+    return key ? seal(key, id, secret) : null
+  }
+
+  /** A live link's secret, unsealed for its owner's Copy address; null for a link not live, or one whose secret was never kept. */
+  secret(id: string, now = Date.now()): string | null {
+    const r = this.db.prepare(`SELECT secret_sealed FROM ${GUEST_LINKS_TABLE} WHERE id = ? AND revoked_at IS NULL AND expires_at > ?`).get(id, now) as { secret_sealed?: string | null } | undefined
+    const key = r?.secret_sealed ? this.key.get() : null
+    return key && r?.secret_sealed ? unseal(key, id, r.secret_sealed) : null
+  }
 
   /** A new link and its secret; the secret is returned here and nowhere else. */
   create(o: { name: string; source: GuestLinkSource; title: string; role: GuestRole; expiresAt: number; bySession: string | null; fileUid?: string | null; downloads?: readonly GuestDownload[] }, now = Date.now()): { link: StoredLink; secret: string } {
     const id = randomBytes(12).toString('base64url')
     const secret = randomBytes(32).toString('base64url')
     this.db
-      .prepare(`INSERT INTO ${GUEST_LINKS_TABLE} (id, secret_hash, name, source, title, role, created_at, expires_at, revoked_at, by_session, file_uid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`)
-      .run(id, hashSecret(secret), o.name, JSON.stringify(o.source), o.title, o.role, now, o.expiresAt, o.bySession, o.fileUid ?? null)
+      .prepare(`INSERT INTO ${GUEST_LINKS_TABLE} (id, secret_hash, name, source, title, role, created_at, expires_at, revoked_at, by_session, file_uid, secret_sealed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)`)
+      .run(id, hashSecret(secret), o.name, JSON.stringify(o.source), o.title, o.role, now, o.expiresAt, o.bySession, o.fileUid ?? null, this.sealed(id, secret))
     if (o.downloads?.length) this.setDownloads(id, o.downloads, now)
     return { link: this.get(id)!, secret }
   }
@@ -156,7 +177,9 @@ export class GuestStore {
   /** A new secret for a live link: the address shown before opens nothing from now on. Null for a link that is not live. */
   rekey(id: string, now = Date.now()): string | null {
     const secret = randomBytes(32).toString('base64url')
-    const changed = this.db.prepare(`UPDATE ${GUEST_LINKS_TABLE} SET secret_hash = ? WHERE id = ? AND revoked_at IS NULL AND expires_at > ?`).run(hashSecret(secret), id, now).changes
+    const changed = this.db
+      .prepare(`UPDATE ${GUEST_LINKS_TABLE} SET secret_hash = ?, secret_sealed = ? WHERE id = ? AND revoked_at IS NULL AND expires_at > ?`)
+      .run(hashSecret(secret), this.sealed(id, secret), id, now).changes
     return Number(changed) > 0 ? secret : null
   }
 

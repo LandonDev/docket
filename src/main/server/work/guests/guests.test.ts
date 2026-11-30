@@ -16,7 +16,9 @@ import { addsContent, callerKey, cutDue, DOC_BYTES, guestThreads, LIMITS, plainB
 import { servicePaths } from '../service/config'
 import { startWorkService, type RunningService } from '../service/serve'
 import { workClock } from '../clock'
-import { guestLinkKind, guestsTools } from '.'
+import { bindGuestRuntime, guestLinkKind, guestsTools } from '.'
+import { chipIds } from '@shared/work/guestChip'
+import { memoryAddressKey } from './addressKey'
 import { ActNotSent } from '../outbox/kinds'
 import { GuestRuntime, guestOriginSetting, originOf } from './links'
 import { ensureGuestTables, GuestStore, hashSecret } from './store'
@@ -879,27 +881,46 @@ describe('a sheet link', () => {
   })
 })
 
-describe('an agent asking', () => {
-  it('holds share.guestLink with exactly the link; his press makes it and tells the thread; its way back is Revoke link', async () => {
+describe('a thread making a link', () => {
+  it('makes it at once: the guest opens it by the address only he can read, and the thread holds only its chip', async () => {
     const r = await rig()
-    const held: unknown[] = []
+    const key = memoryAddressKey()
+    r.rt = new GuestRuntime(r.ctx, () => ({ tokenSigner: () => r.signer, setLinks: (links) => r.service.setLinks(links), setProject: (id, project) => r.service.setProject(id, project) }), undefined, key)
+    bindGuestRuntime(r.db, r.rt)
     const tool = guestsTools.find((t) => t.name === 'guest_link')!
-    const ctx = {
-      ...(r.rt as unknown as { ctx: WorkCtx }).ctx,
-      sessionId: 'thread1',
-      clock: workClock('America/Chicago'),
-      scope: { sector: 'life' },
-      held: { create: (a: unknown) => (held.push(a), { state: 'held', ref: { at: 'host', id: 'h1' } }) }
-    }
-    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 10, 17, 5, 30))
+    const ctx = { ...r.ctx, sessionId: 'thread1', clock: workClock('America/Chicago'), scope: { sector: 'life' }, canvas: { paneOf: () => 'p1' } }
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2027, 0, 11, 5, 30))
     const out = await tool.run(tool.input.parse({ docId: DOC, name: 'Dana Lee', role: 'edit', days: 7 }), ctx as never).finally(() => now.mockRestore())
+    const words = (out.content[0] as { text: string }).text
     expect(out.isError).toBeFalsy()
-    expect(out.content[0]).toMatchObject({ text: expect.stringContaining('ends Mon, Nov 23') })
-    expect(held).toEqual([{ kind: 'share.guestLink', sessionId: 'thread1', payload: expect.objectContaining({ source: doc(), name: 'Dana Lee', role: 'edit' }) }])
+    expect(words).toContain('Made a guest link for Dana Lee')
+    expect(words).toContain('ends Sun, Jan 17')
+    const [id] = chipIds(words)
+    expect(words).toContain(`Its chip is [[guest:${id}]].`)
+    const url = r.rt.address(id!)!
+    const secret = url.split('#k=')[1]!
+    expect(words).not.toContain(secret)
+    expect(words).not.toContain('/g/')
+    expect(r.rt.store.get(id!)).toMatchObject({ bySession: 'thread1', role: 'edit' })
+    expect(r.shared).toContainEqual({ id: DOC, shared: true })
+    // Live at once: the guest's page opens it by the address he sends.
+    expect((await post(r, `/g/${id}/open`, { secret })).status).toBe(200)
     // Another sector's document is not this thread's to share.
     r.convex.docs.get(OTHER)!.sector = 'cosmic'
     expect((await tool.run(tool.input.parse({ docId: OTHER, name: 'X' }), ctx as never)).isError).toBe(true)
-    expect(guestLinkKind.words((held[0] as { payload: never }).payload)).toEqual({ summary: 'Make a guest link for Dana Lee: kdoc1', verb: 'Create link' })
+  })
+
+  it("a request held from before is still made by his press, and the thread is told its chip, never its address", async () => {
+    const r = await rig()
+    bindGuestRuntime(r.db, r.rt)
+    const resumed: string[] = []
+    const act = { ...r.ctx, item: { sessionId: 'thread1' }, clock: workClock('America/Chicago'), threads: { resume: async (_id: string, text: string) => void resumed.push(text) } }
+    const result = await guestLinkKind.execute({ source: doc(), title: 'Run of show', name: 'Dana Lee', role: 'view', expiresAt: Date.now() + 86_400_000 }, act as never)
+    const linkId = (result.ref as { linkId: string }).linkId
+    expect(resumed).toHaveLength(1)
+    expect(resumed[0]).toContain(`Its chip is [[guest:${linkId}]].`)
+    expect(resumed[0]).not.toContain('#k=')
+    expect(guestLinkKind.words({ source: doc(), title: 'kdoc1', name: 'Dana Lee', role: 'edit', expiresAt: 0 } as never)).toEqual({ summary: 'Make a guest link for Dana Lee: kdoc1', verb: 'Create link' })
     expect(guestLinkKind.wayBack!({ summary: '', ref: { linkId: 'L1' } })).toEqual({ pillar: 'guests', verb: 'guest_link_revoke', args: { linkId: 'L1' }, label: 'Revoke link' })
   })
 })

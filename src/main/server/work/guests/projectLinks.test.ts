@@ -1,3 +1,4 @@
+import { chipIds } from '@shared/work/guestChip'
 import { request } from 'node:http'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -15,7 +16,7 @@ import { LIMITS } from '../service/routes/guests'
 import { servicePaths } from '../service/config'
 import { startWorkService, type RunningService } from '../service/serve'
 import type { ServiceProject } from '../service/wire'
-import { guestLinkKind, guestsTools } from '.'
+import { bindGuestRuntime, guestLinkKind, guestsTools } from '.'
 import { ActNotSent } from '../outbox/kinds'
 import { GuestRuntime } from './links'
 import { ensureGuestTables } from './store'
@@ -642,23 +643,21 @@ describe("a project's link", () => {
   })
 })
 
-describe('an agent asking for a project', () => {
-  it('holds share.guestLink for the project, view only, inside its sector; his press makes the link', async () => {
+describe('a thread sharing a project', () => {
+  it('makes a view link for the project inside its sector at once; anything wider or elsewhere is refused and makes nothing', async () => {
     const r = await rig()
-    const held: { payload: { source: GuestSource; role: string; title: string } }[] = []
+    bindGuestRuntime(r.db, r.rt)
     const tool = guestsTools.find((t) => t.name === 'guest_link')!
-    const ctx = { ...r.ctx, sessionId: 'thread1', scope: { sector: 'purdue' }, held: { create: (a: never) => (held.push(a), { state: 'held', ref: { at: 'host', id: 'h1' } }) } }
-    const out = await tool.run(tool.input.parse({ projectId: PROJECT, name: 'Dana Lee', days: 7 }), ctx as never)
-    expect(out.isError).toBeFalsy()
-    expect(held).toEqual([{ kind: 'share.guestLink', sessionId: 'thread1', payload: expect.objectContaining({ source: project, name: 'Dana Lee', role: 'view', title: 'Spring LAN' }) }])
-    expect(guestLinkKind.words(held[0]!.payload as never)).toEqual({ summary: 'Make a guest link for Dana Lee: Spring LAN', verb: 'Create link' })
-    // More than view, two things at once, another sector's project and one LifeOS does not have are all refused, and hold nothing.
+    const ctx = { ...r.ctx, sessionId: 'thread1', scope: { sector: 'purdue' }, canvas: { paneOf: () => 'p1' } }
+    const count = (): number => (r.db.prepare('SELECT count(*) AS n FROM work_guest_links').get() as { n: number }).n
+    // More than view, two things at once, another sector's project and one LifeOS does not have are all refused, and make nothing.
     for (const args of [{ projectId: PROJECT, name: 'X', role: 'edit' }, { projectId: PROJECT, docId: RUN, name: 'X' }, { projectId: 'knone', name: 'X' }, { name: 'X' }]) expect((await tool.run(tool.input.parse(args), ctx as never)).isError).toBe(true)
     expect((await tool.run(tool.input.parse({ projectId: PROJECT, name: 'X' }), { ...ctx, scope: { sector: 'cosmic' } } as never)).isError).toBe(true)
-    expect(held).toHaveLength(1)
-    // His press: the link is made, with no thread told an address.
-    const made = await guestLinkKind.execute(held[0]!.payload as never, { ...r.ctx, item: { sessionId: null }, threads: { resume: async () => {} } } as never)
-    const linkId = (made.ref as { linkId: string }).linkId
-    expect(r.rt.store.get(linkId)).toMatchObject({ source: project, role: 'view', name: 'Dana Lee' })
+    expect(count()).toBe(0)
+    const out = await tool.run(tool.input.parse({ projectId: PROJECT, name: 'Dana Lee', days: 7 }), ctx as never)
+    expect(out.isError, JSON.stringify(out.content)).toBeFalsy()
+    const [id] = chipIds((out.content[0] as { text: string }).text)
+    expect(r.rt.store.get(id!)).toMatchObject({ source: project, role: 'view', name: 'Dana Lee', title: 'Spring LAN', bySession: 'thread1' })
+    expect(guestLinkKind.words({ source: project, title: 'Spring LAN', name: 'Dana Lee', role: 'view', expiresAt: 0 } as never)).toEqual({ summary: 'Make a guest link for Dana Lee: Spring LAN', verb: 'Create link' })
   })
 })

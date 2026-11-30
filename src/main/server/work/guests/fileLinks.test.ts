@@ -1,3 +1,4 @@
+import { chipIds } from '@shared/work/guestChip'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -18,7 +19,7 @@ import { servicePaths } from '../service/config'
 import { startWorkService, type RunningService } from '../service/serve'
 import { TcsheetBackend } from '../sheets/host/backends'
 import { readZip, writeZip } from '../sheets/patch/zip'
-import { guestLinkKind, guests, guestsTools } from '.'
+import { bindGuestRuntime, guestLinkKind, guests, guestsTools } from '.'
 import { fileUid } from './fileIdent'
 import { fileSheetId, GuestRuntime } from './links'
 import { endGuestEditOn, ensureGuestTables, fileLinked, guestLinkedFile } from './store'
@@ -595,34 +596,30 @@ describe('a guest on a .tcsheet', () => {
   })
 })
 
-describe('a thread asking to share a file', () => {
-  it('holds share.guestLink for his press, with no grant; a file outside its reach is refused', async () => {
+describe('a thread sharing a file', () => {
+  it('makes the link at once for a file of its own workspace, for that file only; a file outside its reach is refused', async () => {
     const r = await rig()
-    const held: unknown[] = []
+    bindGuestRuntime(r.db, r.rt)
     const tool = guestsTools.find((t) => t.name === 'guest_link')!
-    const ctx = { ...r.ctx, sessionId: 'thread1', scope: { sector: 'life', workspaceId: 'w1' }, held: { create: (a: unknown) => (held.push(a), { state: 'held', ref: { at: 'host', id: 'h1' } }) } }
+    const ctx = { ...r.ctx, sessionId: 'thread1', scope: { sector: 'life', workspaceId: 'w1' }, canvas: { paneOf: () => 'p1' } }
     const out = await tool.run(tool.input.parse({ path: r.doc, name: 'Dana', role: 'edit', days: 7 }), ctx as never)
-    expect(out.isError).toBeFalsy()
-    expect(held).toEqual([{ kind: 'share.guestLink', sessionId: 'thread1', payload: expect.objectContaining({ source: file(r.doc), fileId: expect.any(String), title: 'Field trip plan', role: 'edit' }) }])
-    // Nothing is made until his press.
-    expect(r.db.prepare('SELECT count(*) AS n FROM work_guest_links').get()).toEqual({ n: 0 })
+    expect(out.isError, JSON.stringify(out.content)).toBeFalsy()
+    const [id] = chipIds((out.content[0] as { text: string }).text)
+    const link = r.rt.store.get(id!)!
+    expect(link).toMatchObject({ source: { at: 'file', path: r.doc }, title: 'Field trip plan', role: 'edit', bySession: 'thread1', fileUid: fileUid(r.doc) })
     // A file of this host outside the thread's own workspace is not its to share, though nothing else fences a thread.
     writeFileSync(join(r.outside, 'Private.tcdoc'), '')
     const far = await tool.run(tool.input.parse({ path: join(r.outside, 'Private.tcdoc'), name: 'X' }), ctx as never)
     expect(far.isError).toBe(true)
     expect(far.content[0]).toMatchObject({ text: 'That file is not in this workspace.' })
-    expect(held).toHaveLength(1)
-    // His press makes the link only for the file the thread named: another file at that name since is refused.
-    const p = (held[0] as { payload: GuestLinkAct }).payload
+    expect(r.db.prepare('SELECT count(*) AS n FROM work_guest_links').get()).toEqual({ n: 1 })
+    // A held request from before makes the link only for the file the thread named: another file at that name since is refused.
+    const p = { source: file(r.doc), title: 'Field trip plan', name: 'Dana', role: 'edit', expiresAt: Date.now() + 86_400_000 } as GuestLinkAct
     await expect(r.rt.create({ ...p, fileId: 'f'.repeat(40), bySession: 'thread1' })).rejects.toThrow(SHARE_REFUSALS.moved)
-    // The same name with another file under it (the held act names the id the file carried when the thread asked).
-    expect(p.fileUid).toBe(fileUid(r.doc))
     await expect(r.rt.create({ ...p, fileUid: 'another-file-0000', bySession: 'thread1' })).rejects.toThrow(SHARE_REFUSALS.moved)
-    const made = await r.rt.create({ ...p, bySession: 'thread1' })
-    expect(made.link.source).toMatchObject({ at: 'file', path: r.doc })
-    // A thread's own call to make, widen or revoke is refused: only the owner's screens do.
-    for (const method of ['work.guests.create', 'work.guests.setRole', 'work.guests.revoke'])
+    // A thread's own call to widen, revoke or read an address is refused: only the owner's screens do.
+    for (const method of ['work.guests.create', 'work.guests.setRole', 'work.guests.revoke', 'work.guests.address'])
       await expect(guests.handle!({ method, params: {} } as never, r.ctx, { kind: 'model', caps: [], sessionId: 'thread1' } as never)).rejects.toThrow('Only the owner')
-    expect(guestLinkKind.words((held[0] as { payload: never }).payload).summary).toBe('Make a guest link for Dana: Field trip plan')
+    expect(guestLinkKind.words(p).summary).toBe('Make a guest link for Dana: Field trip plan')
   })
 })

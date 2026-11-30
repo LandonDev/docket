@@ -3,14 +3,16 @@ import type { OutboxItem } from '@shared/contract-work-outbox'
 import { WORK_MODULES, type Caller } from '../modules'
 import { outbox as outboxModule } from '../outbox/index'
 import { cast, makeRig, type Rig } from '../outbox/rig'
-import { guestLinkKind, guestRuntime, guests } from '.'
+import { guestRuntime, guests } from '.'
+import { chipIds } from '@shared/work/guestChip'
+import { memoryAddressKey, setAddressKey } from './addressKey'
 import { guestOriginSetting } from './links'
 
 /*
- * Away lets nobody in (docs/agents/work-guests.md "The methods and the tools", docs/agents/away-from-computer.md): with
- * Away on for the host, a thread's `guest_link` is held as `share.guestLink` and stays held, nothing is made, and no
- * part of Away releases it, since the kind has no matcher and so no grant fits. A thread's own call to any method that
- * makes, widens, re-addresses or revokes a link is refused, whether he is away or not.
+ * A thread's guest link (docs/agents/work-guests.md "A thread's link"): `guest_link` makes the link at once, with or
+ * without Away, and answers its chip, never its address, which reaches a person only in something he sends (a held
+ * send). A thread's own call to any method that widens, re-addresses, revokes, reads the address of, or sets the
+ * origin of a link is refused, whether he is away or not.
  *
  * The outbox's own rig (outbox/rig.ts): the real Work mount, the real hold, Away as the host's switch, with the guests
  * pillar mounted beside the Outbox.
@@ -33,6 +35,7 @@ beforeEach(async () => {
   rig.lifeos.mutation = (<T,>(fn: string, args?: Record<string, unknown>) => (fn.endsWith(':setShared') ? (rig.lifeos.calls.push({ fn, args: args ?? {} }), Promise.resolve(null as T)) : mutation<T>(fn, args))) as typeof mutation
 })
 afterEach(async () => {
+  setAddressKey(null)
   vi.unstubAllEnvs()
   WORK_MODULES.splice(WORK_MODULES.indexOf(guests), 1)
   await rig.close()
@@ -43,37 +46,49 @@ const linkRows = (): number => (rig.work.ctx.db.prepare('SELECT count(*) AS n FR
 const marks = () => rig.lifeos.calls.filter((c) => c.fn.endsWith(':setShared'))
 const guestHeld = async (): Promise<OutboxItem[]> => (await rig.waiting()).filter((i) => i.kind === 'share.guestLink')
 
-describe("a thread's guest link while he is away", () => {
-  it('is held as share.guestLink and stays held: nothing is made, no grant fits it, and no part of Away releases it', async () => {
-    rig.away.enabled = true
-    const answer = await rig.work.tools.call({ id: 't-work', scope: 'work' }, 'guest_link', { docId: DOC, name: 'Dana Lee', role: 'edit', days: 7 }, new AbortController().signal)
-    expect(answer.isError).toBeFalsy()
-    expect(text(answer)).toContain('No link exists yet, and nothing was shared')
-    const [item, ...more] = await guestHeld()
-    expect(more).toEqual([])
-    expect(item).toMatchObject({ kind: 'share.guestLink', state: 'held', sessionId: 't-work', workspaceId: 'ws-purdue' })
-    expect(item!.payload).toMatchObject({ source: { at: 'lifeos', table: 'docs', id: DOC }, name: 'Dana Lee', role: 'edit' })
-    // Nothing is made: no row, no live link, and LifeOS was never asked to mark the document shared.
-    expect(linkRows()).toBe(0)
-    expect(guestRuntime(rig.work.ctx).store.live()).toEqual([])
-    expect(marks()).toEqual([])
-    // The kind has no matcher: no grant can be made from it, so none can ever fit one.
-    expect(guestLinkKind.matcher).toBeUndefined()
-    expect(guestLinkKind.matches).toBeUndefined()
-    await expect(rig.rpc('work.outbox.grant', { from: item!.ref, matcher: {} })).rejects.toThrow('share.guestLink is always held; no grant can be made for it')
-    expect(rig.host.store.grants({ all: true })).toEqual([])
-    // Time passes with nobody there, and the runtime runs its pass: still held, still nothing made. Away had no card
-    // to allow either, since the hold asks no approval.
-    await new Promise((r) => setTimeout(r, 50))
-    await guestRuntime(rig.work.ctx).tick()
-    expect((await guestHeld()).map((i) => i.state)).toEqual(['held'])
+describe("a thread's guest link", () => {
+  // The service is off in this rig: its token is all a LifeOS row's link asks of it here (guests.test.ts runs the real one).
+  beforeEach(() => void vi.spyOn(rig.work.ctx.service, 'token').mockResolvedValue('ok'))
+  it('is made at once, Away on or off, and the thread gets its chip, never its address', async () => {
+    setAddressKey(memoryAddressKey())
+    for (const away of [false, true]) {
+      rig.away.enabled = away
+      const answer = await rig.work.tools.call({ id: 't-work', scope: 'work' }, 'guest_link', { docId: DOC, name: away ? 'Sam Ortiz' : 'Dana Lee', role: 'edit', days: 7 }, new AbortController().signal)
+      expect(answer.isError, text(answer)).toBeFalsy()
+      const [id] = chipIds(text(answer))
+      const link = guestRuntime(rig.work.ctx).store.get(id!)!
+      expect(link).toMatchObject({ name: away ? 'Sam Ortiz' : 'Dana Lee', role: 'edit', bySession: 't-work', revokedAt: null })
+      // The address exists for its owner, and nowhere in what the thread was told.
+      const url = guestRuntime(rig.work.ctx).address(link.id)!
+      expect(url).toContain(`/g/${link.id}#k=`)
+      expect(text(answer)).not.toContain(url.split('#k=')[1]!)
+      expect(text(answer)).not.toContain('/g/')
+      expect(text(answer)).toContain('Its chip is [[guest:')
+      expect(text(answer)).toContain("Purdue's data: this shares it outside Purdue.")
+    }
+    // Nothing waits in the Outbox: a link is not a send. The document was marked shared before either went live.
+    expect(await guestHeld()).toEqual([])
+    expect(marks().length).toBeGreaterThan(0)
+    expect(linkRows()).toBe(2)
     expect(rig.cards).toEqual([])
-    expect(linkRows()).toBe(0)
-    expect(marks()).toEqual([])
-    // A second ask while he is still away waits beside the first.
-    await rig.work.tools.call({ id: 't-work', scope: 'work' }, 'guest_link', { docId: DOC, name: 'Sam Ortiz', days: 1 }, new AbortController().signal)
-    expect((await guestHeld()).map((i) => i.state)).toEqual(['held', 'held'])
-    expect(linkRows()).toBe(0)
+  })
+
+  it("lists the job's links with their chips and no address, and revokes only its own", async () => {
+    setAddressKey(memoryAddressKey())
+    const made = text(await rig.work.tools.call({ id: 't-work', scope: 'work' }, 'guest_link', { docId: DOC, name: 'Dana Lee', role: 'view', days: 7 }, new AbortController().signal))
+    const [id] = chipIds(made)
+    // His own link to the same document, made in the store as his Share would.
+    const his = guestRuntime(rig.work.ctx).store.create({ name: 'Ken Ito', source: { at: 'lifeos', table: 'docs', id: DOC }, title: 'Spring LAN run of show', role: 'edit', expiresAt: Date.now() + 86_400_000, bySession: null })
+    const listed = text(await rig.work.tools.call({ id: 't-work', scope: 'work' }, 'guest_link_list', {}, new AbortController().signal))
+    expect(listed).toContain(`[[guest:${id}]]: Dana Lee, document Spring LAN run of show, can view`)
+    expect(listed).toContain(`[[guest:${his.link.id}]]: Ken Ito`)
+    expect(listed).not.toContain('#k=')
+    expect(listed).not.toContain(his.secret)
+    const refused = await rig.work.tools.call({ id: 't-work', scope: 'work' }, 'guest_link_revoke', { linkId: his.link.id }, new AbortController().signal)
+    expect(refused.isError).toBe(true)
+    expect(guestRuntime(rig.work.ctx).store.get(his.link.id)!.revokedAt).toBeNull()
+    await rig.work.tools.call({ id: 't-work', scope: 'work' }, 'guest_link_revoke', { linkId: id }, new AbortController().signal)
+    expect(guestRuntime(rig.work.ctx).store.get(id!)!.revokedAt).not.toBeNull()
   })
 })
 
@@ -87,12 +102,13 @@ describe("a thread's own call to the owner's guest link methods", () => {
       { method: 'work.guests.create', params: { source: { at: 'lifeos', table: 'docs', id: DOC }, title: 'Spring LAN run of show', name: 'Someone else', role: 'edit', expiresAt: Date.now() + 24 * 60 * 60_000 } },
       { method: 'work.guests.setRole', params: { linkId, role: 'edit' } },
       { method: 'work.guests.rekey', params: { linkId } },
+      { method: 'work.guests.address', params: { linkId } },
       { method: 'work.guests.revoke', params: { linkId } },
       { method: 'work.guests.setOrigin', params: { origin: 'https://share.example' } }
     ]
     for (const away of [false, true]) {
       rig.away.enabled = away
-      for (const c of calls) await expect(guests.handle!({ id: '1', ...c } as never, rig.work.ctx, THREAD), `${c.method}, away ${away}`).rejects.toThrow('Only the owner makes or changes a guest link; a thread asks with guest_link.')
+      for (const c of calls) await expect(guests.handle!({ id: '1', ...c } as never, rig.work.ctx, THREAD), `${c.method}, away ${away}`).rejects.toThrow('Only the owner changes a guest link or reads its address; a thread makes one with guest_link.')
     }
     // Nothing moved: one link, his, as he made it, at the same address, and the origin unset.
     expect(linkRows()).toBe(1)
