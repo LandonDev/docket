@@ -29,8 +29,23 @@ const copies = new Map<string, SeatCopy | null>();
  * the new bytes; not `item.rev`, which a move or a reopen raises too.
  */
 const reread = new Map<string, number>();
-/** The item rev each thing's copy facts were last asked at, by `env child ref`. */
-const askedAt = new Map<string, number>();
+/** The item rev each thing's copy facts were last confirmed at, by `env child ref`: set only by an answer. */
+const checkedAt = new Map<string, number>();
+/** The rev a check of each thing failed at: not asked again until its link opens again. */
+const failedAt = new Map<string, number>();
+/** Moves when a check settles or a link opens again: a hook asks again for a rev that came meanwhile, or one that failed. */
+let settled = 0;
+let reconnects: (() => void) | null = null;
+function hearReconnects(): void {
+  reconnects ??= registry.onLink((link, event) => {
+    if (event === "removed") return;
+    link.onOpen(() => {
+      for (const key of failedAt.keys()) if (key.startsWith(`${link.environmentId}\n`)) failedAt.delete(key);
+      settled++;
+      emit();
+    });
+  });
+}
 const asking = new Set<string>();
 const listeners = new Set<() => void>();
 const keyOf = (env: string, child: string, ref: string): string => `${env}\n${child}\n${ref}`;
@@ -73,27 +88,37 @@ const subscribe = (listener: () => void): (() => void) => (listeners.add(listene
 
 /**
  * The copy a shown thing is, asked once for the window when its tab came from the pane (the record named its item), and
- * again (not fresh) when a copy's item rev moves: another window's Retry wrote new bytes and a new date.
+ * again (never fresh) when a copy's item rev moves: another window's Retry wrote new bytes and a new date. A rev that
+ * comes while a check is out is asked once that one settles; a check that failed is asked again when the link opens.
  */
 export function useSeatCopy(env: string, child: string | null, ref: string | null, rev = 0): SeatCopy | null {
   const key = child && ref ? keyOf(env, child, ref) : "";
   const copy = useSyncExternalStore(subscribe, () => (key ? copyOf(key) : null));
+  const tick = useSyncExternalStore(subscribe, () => settled);
   useEffect(() => {
     if (!child || !ref || asking.has(key)) return;
-    if (known.has(key) && (askedAt.get(key) === rev || !copyOf(key))) return;
-    askedAt.set(key, rev);
-    void askSeat(env, child, ref).catch(() => undefined);
-  }, [env, child, ref, key, rev]);
+    if (known.has(key) && (checkedAt.get(key) === rev || !copyOf(key))) return;
+    if (failedAt.get(key) === rev) return;
+    hearReconnects();
+    void askSeat(env, child, ref)
+      .then(
+        () => {
+          checkedAt.set(key, rev);
+          failedAt.delete(key);
+        },
+        () => void failedAt.set(key, rev),
+      )
+      .finally(() => {
+        settled++;
+        emit();
+      });
+  }, [env, child, ref, key, rev, tick]);
   return copy;
 }
 
-/** How many times a shown thing's copy was read again: a key for its pane. 0 for a file of this computer. */
-export function useReread(env: string, child: string | null, ref: string | null): number {
-  const key = child && ref ? keyOf(env, child, ref) : "";
-  return useSyncExternalStore(subscribe, () => {
-    const item = key ? known.get(key) : undefined;
-    return item ? (reread.get(item) ?? 0) : 0;
-  });
+/** How many times an item's copy was read again, by the item the pane shows: a key for its pane in every view of it (the thread's and each subagent's). 0 for a file of this computer. */
+export function useReread(env: string, item: string | null): number {
+  return useSyncExternalStore(subscribe, () => (item ? (reread.get(`${env}\n${item}`) ?? 0) : 0));
 }
 
 /** The holder's environment in this window, its name, and whether its link is down now; null where it is not one of this window's computers. */
@@ -185,7 +210,8 @@ export function resetElsewhere(): void {
   known.clear();
   copies.clear();
   reread.clear();
-  askedAt.clear();
+  checkedAt.clear();
+  failedAt.clear();
   asking.clear();
   refused.clear();
   holders.clear();

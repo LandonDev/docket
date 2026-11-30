@@ -155,8 +155,10 @@ export function CanvasSeat({
     const now = watchOf(sessionId);
     const at = now?.following && now.child === child?.id ? (shown?.id ?? null) : null;
     if (child) for (const e of entries) if (e.item) seatRef(environmentId, sessionId, child.id, e.ref, e.item.id);
-    if (at && at !== placed.current) rejoined(sessionId, at);
-    placed.current = at;
+    // By the subagent with the item: A to B on one file goes to B's place, its body kept mounted.
+    const here = at && child ? `${child.id}\n${at}` : null;
+    if (at && here !== placed.current) rejoined(sessionId, at);
+    placed.current = here;
   }, [environmentId, sessionId, child, entries, shown?.id, watching?.following]);
   // A thing the record gained since the watch began, with no item and no name yet: the watch is asked for its name.
   useEffect(() => {
@@ -338,7 +340,7 @@ export function CanvasSeat({
   // not (work/watch/elsewhere.ts). Its line stands over the kind's own while the holder is away.
   const copy = useSeatCopy(environmentId, child?.id ?? null, entry?.item ? entry.ref : null, entry?.item?.rev);
   // A copy read again mounts its body again, so each kind's own stamp sees the new file (a PDF's size and mtime).
-  const reread = useReread(environmentId, child?.id ?? null, entry?.item ? entry.ref : null);
+  const reread = useReread(environmentId, shown?.id ?? null);
   const holder = useHolder(copy);
   const refusal = useRefused(environmentId, child?.id ?? null, entry?.ref ?? null);
   const copyLine = copy && child && entry ? elsewhereLine(copy, holder, () => retryCopy(environmentId, child.id, entry.ref, holder), Date.now(), refusal) : null;

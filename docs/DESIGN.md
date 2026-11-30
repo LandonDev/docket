@@ -3461,8 +3461,9 @@ place, in the same split, with the thread's one pane narrowed to its files
   LifeOS add-on made) is a tab under its name; shown, the pane's 36px
   "Opening <name>" row stands over the kind's bones while its tab is made,
   with no Cancel, and a refusal (the tab cap's sentence among them) is the
-  kind's own failed `Empty` with Retry, headed by the file's name
-  ("Couldn't open Budget.xlsx"), never the kind's word.
+  kind's own failed `Empty` with Retry, headed by the file's name where
+  the watch knows it ("Couldn't open Budget.xlsx"), else the kind's word
+  ("Couldn't open this sheet").
 - **A file on another computer** is a dated copy. While its computer
   answers, the item's quiet line says "A copy", "as of 2:04 PM", with Retry;
   a kind's own quiet line (Read only) keeps its words and takes the copy's

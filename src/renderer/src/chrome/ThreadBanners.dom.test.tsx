@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SessionMeta } from "../lib/tcserver/types";
 
@@ -42,23 +42,16 @@ afterEach(() => {
 });
 
 describe("the needs-you banner", () => {
-  it("names the thread a shown subagent hides: the thread on screen is the one whose footer holds the toasts", async () => {
-    const { registerToastAnchor } = await import("../lib/toastAnchor");
-    metas.push(meta("root"));
-    const onOpen = vi.fn();
-    const { rerender } = render(<ThreadBanners projectId="p1" activeSessionId="root" onOpen={onOpen} />);
-    expect(screen.queryByRole("alert")).toBeNull();
-    // The subagent shows in the root's chat place: its footer seats the toasts, the root's question is hidden.
-    const footer = document.createElement("div");
-    footer.setAttribute("data-toast-anchor", "kid");
-    document.body.append(footer);
-    const off = registerToastAnchor(footer);
-    rerender(<ThreadBanners projectId="p1" activeSessionId="root" onOpen={onOpen} />);
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Needs yourootOpen"));
-    within(screen.getByRole("alert")).getByText("Open").click();
-    expect(onOpen).toHaveBeenCalledWith("root");
-    off?.();
-    footer.remove();
+  it("leaves out a thread a shown subagent hides, whatever its footer's state: its question is the toast's", async () => {
+    const { subagentPort } = await import("../lib/subagentPort");
+    metas.push(meta("root"), meta("other"));
+    render(<ThreadBanners projectId="p1" activeSessionId="root" onOpen={() => {}} />);
+    expect(screen.getByRole("alert").textContent).toBe("Needs youotherOpen");
+    // The subagent shows in the root's chat place, folded or wide, no footer seated: the root is hidden, and asked by its toast.
+    act(() => subagentPort.openSubagent("root", { id: "kid", environmentId: "local" }, {}));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Needs youotherOpen"));
+    act(() => subagentPort.closeSubagent("root"));
+    expect(screen.getByRole("alert").textContent).toBe("Needs youotherOpen");
   });
 
   it("carries the waiting thread's State line beside its title", () => {

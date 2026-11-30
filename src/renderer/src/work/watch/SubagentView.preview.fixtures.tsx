@@ -17,7 +17,7 @@ export default [
   moment("A subagent's rows still loading", "loading"),
   moment("A subagent's document: the block it just wrote tinted", "document"),
   moment("A subagent's mail draft, the other agent's face in its bar (the draft's body needs LifeOS)", "mail"),
-  moment("No copy yet: the computer could not make its tab, the kind's failed Empty with Retry", "seating"),
+  moment("No copy yet: the computer could not make its tab, the kind's failed Empty with Retry, named for its file", "seating"),
   moment("A copy of a file on another computer, dated in its quiet line", "copy"),
   moment("The holder away: the last copy under one line that names it", "away"),
 ];

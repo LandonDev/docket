@@ -32,7 +32,7 @@ import { confirmAction } from "./chrome/ConfirmDialog";
 import { deleteThreadWords } from "./chrome/DeleteThreadDialog";
 import { actionFailed } from "./lib/threadActionToast";
 import { bringThreadForward, openWorkChild } from "./lib/openWorkChild";
-import { HiddenApprovalToasts } from "./chrome/ApprovalToasts";
+import { HiddenApprovalToasts, HiddenQuestionToast } from "./chrome/ApprovalToasts";
 import { refreshToastAnchor } from "./lib/toastAnchor";
 import { MoveToasts } from "./chrome/ThreadHostChip";
 import { requestThreadBatch, useBatchPending, type BatchScope } from "./lib/threadBatch";
@@ -3894,6 +3894,7 @@ export default function App() {
         onFocusSession={onOpenApprovalSession}
         onApproval={onApproval}
       />
+      <HiddenQuestionToast activeSessionId={activeTab?.focusedId} onOpen={onOpenApprovalSession} />
       <MacBridgeToasts />
       <ComputerAskToasts />
       {/* The setup link's Allow notice and first screen: local methods, so the desktop alone. */}

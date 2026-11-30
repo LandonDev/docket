@@ -25,6 +25,8 @@ export interface Touch {
   where?: WorkingWhere;
   /** this window's time the touch arrived */
   at: number;
+  /** the host's order of the pane's touches: a later one wins a merge */
+  seq: number;
 }
 
 interface Pane {
@@ -41,6 +43,8 @@ interface Pane {
   answered: boolean;
   /** `by ref` of things with no item the window asked the names of again, once each */
   named: Set<string>;
+  /** `by ref` → the item it was seated as: a later touch naming only the ref is that item's (a write by path) */
+  seated: Map<string, string>;
   /** `by ref` → the newest write with a place but no item (a document written by path), until its item is known (`seatRef`) */
   places: Map<string, Touch>;
   /** `by ref` → when it was last written, kept for Follow's dwell (`DWELL_MS`) and no longer */
@@ -121,7 +125,7 @@ export function watchPane(env: string, paneId: string): () => void {
   const key = keyOf(env, paneId);
   let pane = panes.get(key);
   if (!pane) {
-    pane = { env, id: paneId, watchers: 0, seq: -1, names: [], items: new Map(), wrote: new Map(), places: new Map(), answered: false, named: new Set(), writes: new Map(), busy: "", writing: "", timer: null };
+    pane = { env, id: paneId, watchers: 0, seq: -1, names: [], items: new Map(), wrote: new Map(), places: new Map(), seated: new Map(), answered: false, named: new Set(), writes: new Map(), busy: "", writing: "", timer: null };
     panes.set(key, pane);
   }
   const held = pane;
@@ -144,17 +148,19 @@ export function applyTouch(env: string, push: WorkingPush, now = Date.now()): vo
   const pane = panes.get(keyOf(env, push.pane));
   if (!pane || push.seq <= pane.seq) return;
   pane.seq = push.seq;
-  const touch: Touch = { by: push.by, ref: push.ref, effect: push.effect, ...(push.where ? { where: push.where } : {}), at: now };
-  if (push.item) {
-    const agents = pane.items.get(push.item) ?? new Map<string, Touch>();
+  const touch: Touch = { by: push.by, ref: push.ref, effect: push.effect, ...(push.where ? { where: push.where } : {}), at: now, seq: push.seq };
+  // A touch that names only its ref, of a thing already seated (a write by path after its tab opened), is its item's.
+  const item = push.item ?? pane.seated.get(`${push.by} ${push.ref}`);
+  if (item) {
+    const agents = pane.items.get(item) ?? new Map<string, Touch>();
     agents.set(push.by, touch);
-    pane.items.set(push.item, agents);
+    pane.items.set(item, agents);
     if (push.effect === "write") {
-      const wrote = pane.wrote.get(push.item) ?? new Map<string, Touch>();
+      const wrote = pane.wrote.get(item) ?? new Map<string, Touch>();
       wrote.set(push.by, touch);
-      pane.wrote.set(push.item, wrote);
+      pane.wrote.set(item, wrote);
     }
-    for (const listener of itemListeners.get(`${keyOf(env, push.pane)}\n${push.item}`) ?? []) listener(touch);
+    for (const listener of itemListeners.get(`${keyOf(env, push.pane)}\n${item}`) ?? []) listener(touch);
   } else if (push.effect === "write" && push.where) {
     pane.places.set(`${push.by} ${push.ref}`, touch);
   }
@@ -185,11 +191,15 @@ export function onItemTouch(env: string, paneId: string, item: string, listener:
 export function seatRef(env: string, paneId: string, by: string, ref: string, item: string): void {
   const pane = panes.get(keyOf(env, paneId));
   const key = `${by} ${ref}`;
-  const touch = pane?.places.get(key);
-  if (!pane || !touch) return;
+  if (!pane) return;
+  // Kept after seating, so a later touch naming only the ref reaches the item's body as its own.
+  pane.seated.set(key, item);
+  const touch = pane.places.get(key);
+  if (!touch) return;
   pane.places.delete(key);
   const wrote = pane.wrote.get(item) ?? new Map<string, Touch>();
-  if ((wrote.get(by)?.at ?? -Infinity) > touch.at) return;
+  // The host's order decides: a write it sent later than this one, already the item's, stays.
+  if ((wrote.get(by)?.seq ?? -Infinity) > touch.seq) return;
   wrote.set(by, touch);
   pane.wrote.set(item, wrote);
 }

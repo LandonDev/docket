@@ -13,6 +13,7 @@ import type { SessionMeta } from "../lib/tcserver/types";
 import { stateLine } from "@shared/notes";
 import { useThreadNotes } from "../lib/threadNotes";
 import { seatedSession, subscribeToastAnchor } from "../lib/toastAnchor";
+import { subagentPort } from "../lib/subagentPort";
 import { BusyLabel, Button } from "../components/ui/button";
 import { StatusMark, type ThreadState } from "../components/ui/status";
 import { cn } from "../lib/cn";
@@ -133,9 +134,13 @@ export function ThreadBanners({ projectId, activeSessionId: activeTab, onOpen }:
   // The thread on screen as the approval toasts read it, the one whose footer holds the toast stack: the shown subagent's
   // while one is up, so the hidden thread's own question has its row here. The active tab's where no footer seats one.
   const seated = useSyncExternalStore(subscribeToastAnchor, seatedSession, () => null);
-  const activeSessionId = seated ?? activeTab;
+  // A Work thread under a shown subagent is hidden whatever its footer's state (folded, both footers inert): its own
+  // question is the toast's (HiddenQuestionToast), so its row is left out as an approval's is.
+  const shownChild = useSyncExternalStore(subagentPort.subscribe, () => (activeTab ? (subagentPort.shownOf(activeTab)?.id ?? null) : null));
+  const activeSessionId = shownChild ?? seated ?? activeTab;
   const metas = useSessionMetasWhere(BANNER_HELD);
-  const approvals = usePendingApprovals();
+  const pending = usePendingApprovals();
+  const approvals = useMemo(() => (shownChild && activeTab ? new Map<string, unknown>([...pending, [activeTab, true]]) : pending), [pending, shownChild, activeTab]);
   // One pass per meta change, never per render: the lists feed the buttons below.
   const { paused, recovery, needsYou, batchPaused } = useMemo(
     () => bannerThreads(metas, projectId, activeSessionId, approvals),

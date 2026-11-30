@@ -47,7 +47,12 @@ function row(id: string, pane: string, title: string, agentType: string, status:
 /** After the first render: once the grid is up, each agent's op lands on it and its touch reaches the seat. */
 export async function landAgents(moment: WatchMoment): Promise<void> {
   const stage = stages.get(moment);
-  if (!stage || moment === "nofile" || moment === "loading" || moment === "seating" || moment === "copy" || moment === "away") return;
+  if (!stage || moment === "nofile" || moment === "loading" || moment === "copy" || moment === "away") return;
+  // The watch's answer names the thing with no tab: its tab and its refusal take the file's name.
+  if (moment === "seating") {
+    await new Promise((done) => setTimeout(done, 20));
+    return;
+  }
   // The other agent at work on the draft: its face in the mail kind's bar.
   if (moment === "mail") {
     applyTouch("local", { push: "work.touch", pane: stage.pane, by: SIB, ref: "r-mail", item: `${stage.pane}-mail`, effect: "write", seq: 1, at: 0 });
@@ -195,7 +200,26 @@ const macDown = { on: false };
   registry.statusOf = ((id: string) => (id === "preview-mac" ? { ...status(id), transport: macDown.on ? "closed" : "open", attempts: 1 } : status(id))) as typeof registry.statusOf;
   const environment = registry.environment.bind(registry);
   registry.environment = ((id: string) => (id === "preview-mac" ? { id, name: "Landon's Mac" } : environment(id))) as typeof registry.environment;
+  // This computer's watch answers the names of the "No copy yet" scene's thing, as the host would; nothing else changes.
+  const linkOf = registry.linkOf.bind(registry);
+  registry.linkOf = ((env: string) => {
+    const link = linkOf(env);
+    if (env !== "local") return link;
+    const request = (method: string, params?: { sessionId?: string; on?: boolean }, ...rest: unknown[]) => {
+      const names = method === "work.watch" && params?.on ? WATCH_NAMES.get(params.sessionId ?? "") : undefined;
+      return names ? Promise.resolve({ pane: params!.sessionId, names }) : (link.request as (...args: unknown[]) => Promise<unknown>)(method, params, ...rest);
+    };
+    return new Proxy(link, {
+      get: (target, key) => {
+        if (key === "request") return request;
+        const value = Reflect.get(target, key);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+  }) as typeof registry.linkOf;
 }
+/** The names the preview's watch answers, by pane. */
+const WATCH_NAMES = new Map<string, { by: string; ref: string; kind: CanvasKind; title: string }[]>([["preview-watch-seating", [{ by: KID, ref: "r-new", kind: "sheet", title: "Hotel quotes.xlsx" }]]]);
 
 const THREAD_LINES = ["Spawned Rate the flights", "Spawned Price the meals", "Two agents are filling in the budget. I'll check the totals when they finish."];
 const KID_LINES = ["Read Nationals travel budget.xlsx", "Wrote D4:E4 on Budget", "The flights are $425 a seat on the group fare, so the line comes to $5,950."];
