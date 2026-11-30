@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
-import type { CanvasKind, ContextChip } from "@shared/work";
+import type { CanvasItem, CanvasKind, ContextChip } from "@shared/work";
 import { workingKey, workingOf } from "@shared/work/working";
 import { Check, FolderOpen, PanelLeft, X } from "../../chrome/icons";
 import { Button } from "../../components/ui/button";
@@ -24,10 +24,12 @@ import type { CanvasKindDef, CanvasSelection } from "./kind";
 import { useOpening, type Opening } from "./fileDrop";
 import { itemVerbsFor } from "./itemVerbs";
 import { CANVAS, kindDefOf } from "./registry";
-import { reorderItems, selectItem, setFolded, setWatch, useCanvas, useKeptState, useWatchState, watchOf } from "./store";
+import { reorderItems, selectItem, setFolded, setWatch, showOpened, useCanvas, useKeptState, useWatchState, watchOf } from "./store";
+import { registry } from "../../lib/connection";
+import { OpenFailed } from "./FetchState";
 import { ItemSkeleton } from "./ItemBones";
 import { SheetBones } from "../sheets/bones";
-import { fold, leave, pick, rejoin, settled, startWatch, watchEntries } from "../watch/watchSeat";
+import { fold, leave, pick, rejoin, settled, startWatch, watchEntries, type WatchEntry } from "../watch/watchSeat";
 import { rejoined, useWatchShown } from "../watch/follow";
 import { FollowButton, WatchBack } from "../watch/WatchControls";
 import { hasRecord } from "../watch/record";
@@ -110,7 +112,9 @@ export function CanvasSeat({
   const child = watch?.child ?? null;
   const record = useSessionMetaValue(child?.id ?? null, (meta) => workingKey(meta.working)) ?? "";
   const things = useMemo(() => workingOf(record), [record]);
-  const entries = useMemo(() => (child ? watchEntries(things, view.items) : []), [child, things, view.items]);
+  // A thing the seat asked a tab for (`Unseated`) is shown by the item it answered, before the record says so.
+  const [seated, setSeated] = useState<ReadonlyMap<string, string>>(new Map());
+  const entries = useMemo(() => (child ? watchEntries(things.map((t) => (t.item || !seated.has(t.ref) ? t : { ...t, item: seated.get(t.ref)! })), view.items) : []), [child, things, view.items, seated]);
   const stored = useWatchState(sessionId);
   const narrow = (): boolean => {
     const width = split.rootRef.current?.getBoundingClientRect().width ?? 0;
@@ -346,10 +350,18 @@ export function CanvasSeat({
               {shown ? (
                 <CanvasPane key={shown.id} item={shown} environmentId={environmentId} feeds={feeds} shell={shell} onAsk={ask} kinds={kinds} tabbed={tabs.length > 1} agents={agents} />
               ) : entry ? (
-                // A thing with no item yet: its kind's bones, until the pane seats it.
-                <div data-watch-unseated={entry.ref} className="flex min-h-0 flex-1 flex-col bg-background">
-                  {entry.kind === "sheet" ? <SheetBones /> : <ItemSkeleton />}
-                </div>
+                // A thing with no item yet: the pane asks for its tab, over its kind's bones.
+                <Unseated
+                  key={entry.ref}
+                  env={environmentId}
+                  child={child!.id}
+                  entry={entry}
+                  name={tabs.find((t) => t.id === REF_TAB + entry.ref)?.title ?? kindDefOf(kinds, entry.kind).label}
+                  onSeated={(item) => {
+                    setSeated((was) => new Map(was).set(entry.ref, item.id));
+                    showOpened(sessionId, item);
+                  }}
+                />
               ) : null}
               {opening ? <OpeningState opening={opening} docked={shown !== null} /> : null}
             </>
@@ -376,6 +388,42 @@ export function CanvasSeat({
 
 const subscribeMetas = (listener: () => void): (() => void) => sessionStore.onMetaChange(() => listener());
 
+/**
+ * A thing a subagent touched that the pane holds no item of (a sheet written by path, a document the LifeOS add-on
+ * made): shown, it asks its host for a tab (`work.watch.seat`, under the subagent's id, whose record names it). While
+ * the tab is made the pane's 36px "Opening <name>" row stands over the kind's bones; a refusal (the tab cap's sentence
+ * among them) is the kind's own failed `Empty` with Retry.
+ */
+function Unseated({ env, child, entry, name, onSeated }: { env: string; child: string; entry: WatchEntry; name: string; onSeated(item: CanvasItem): void }) {
+  const [failed, setFailed] = useState<{ why: string } | null>(null);
+  const [tries, setTries] = useState(0);
+  const seated = useRef(onSeated);
+  useEffect(() => {
+    seated.current = onSeated;
+  });
+  useEffect(() => {
+    let live = true;
+    setFailed(null);
+    registry
+      .linkOf(env)
+      .request<{ item: CanvasItem }>("work.watch.seat", { sessionId: child, ref: entry.ref })
+      .then(
+        (answer) => live && seated.current(answer.item),
+        (error: unknown) => live && setFailed({ why: error instanceof Error ? error.message : String(error) }),
+      );
+    return () => {
+      live = false;
+    };
+  }, [env, child, entry.ref, tries]);
+  if (failed) return <OpenFailed kind={entry.kind} why={failed.why} onRetry={() => setTries((n) => n + 1)} />;
+  return (
+    <div data-watch-unseated={entry.ref} className="flex min-h-0 flex-1 flex-col bg-background">
+      <div className="min-h-0 flex-1 overflow-hidden">{entry.kind === "sheet" ? <SheetBones /> : <ItemSkeleton />}</div>
+      <OpeningState opening={{ name, sent: 0, total: 0 }} docked />
+    </div>
+  );
+}
+
 /** An upload under this size opens with the spinner alone: it is over before a bar would mean anything. */
 export const BAR_FROM_BYTES = 4 * 1024 * 1024;
 
@@ -384,7 +432,7 @@ export const BAR_FROM_BYTES = 4 * 1024 * 1024;
  * a while, and Cancel. In an empty pane it is the pane's one content, centred; beside an item it is a 36px row at the
  * pane's foot, under the item, so the item stays readable while a big file goes up.
  */
-function OpeningState({ opening, docked }: { opening: Opening; docked: boolean }) {
+function OpeningState({ opening, docked }: { opening: Omit<Opening, "cancel"> & { cancel?: () => void }; docked: boolean }) {
   const { name, sent, total, cancel } = opening;
   const what = (
     <span aria-live="polite" className={`flex min-w-0 items-center gap-2 text-[13px] text-muted-foreground ${docked ? "flex-1" : ""}`}>
@@ -393,11 +441,11 @@ function OpeningState({ opening, docked }: { opening: Opening; docked: boolean }
     </span>
   );
   const bar = total >= BAR_FROM_BYTES ? <Progress value={(sent / total) * 100} aria-label={`Uploading ${name}`} className={docked ? "w-24 shrink-0" : "w-full"} /> : null;
-  const stop = (
+  const stop = cancel ? (
     <Button variant="ghost" size="xs" onClick={cancel}>
       Cancel
     </Button>
-  );
+  ) : null;
   return docked ? (
     <div data-file-opening className="flex h-9 shrink-0 items-center gap-3 border-t border-border bg-background pr-2 pl-3">
       {what}

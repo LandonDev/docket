@@ -26,6 +26,13 @@ const host = vi.hoisted(() => ({
   opens: new Set<() => void>(),
   watched: [] as unknown[],
   names: [] as unknown[],
+  seats: [] as unknown[],
+  /** The host's answer to a seat: set by a test; pending until then. */
+  seat(params: unknown): Promise<unknown> {
+    this.seats.push(params);
+    return new Promise((resolve, reject) => (this.answer = { resolve, reject }));
+  },
+  answer: null as { resolve(v: unknown): void; reject(e: Error): void } | null,
   watch(params: unknown) {
     this.watched.push(params);
     return { pane: "t1", names: this.names };
@@ -35,7 +42,8 @@ vi.mock("../../lib/connection", async (original) => {
   const link = {
     environmentId: "local",
     connected: true,
-    request: (method: string, params?: Record<string, unknown>) => (method === "work.watch" ? Promise.resolve(host.watch(params)) : host.current!.link.request(method, params)),
+    request: (method: string, params?: Record<string, unknown>) =>
+      method === "work.watch" ? Promise.resolve(host.watch(params)) : method === "work.watch.seat" ? host.seat(params) : host.current!.link.request(method, params),
     onPush: (listener: (push: never) => void) => (host.pushes.add(listener), () => host.pushes.delete(listener)),
     onOpen: (listener: () => void) => (host.opens.add(listener), () => host.opens.delete(listener)),
     onClose: () => () => undefined,
@@ -142,6 +150,8 @@ beforeEach(async () => {
   resetTouches();
   host.watched = [];
   host.names = [];
+  host.seats = [];
+  host.answer = null;
   Object.assign(grid, { mounts: 0, registered: 0, live: 0, renders: 0, shell: null, sent: [] });
   await new Promise<void>((done) => openMenus(done));
 });
@@ -465,5 +475,39 @@ describe("what a push renders", () => {
     expect(document.querySelector("[data-agent='sib']")).toBeTruthy();
     await act(async () => applyTouch("local", { push: "work.touch", pane: "t1", by: "sib", ref: "r9", item: "grid", effect: "write", seq: 2, at: 0 }));
     expect(at(), "the same agent's next touch").toEqual({ commits: 0, body: 0 });
+  });
+});
+
+describe("a thing with no tab yet", () => {
+  it("asks its host for a tab under the subagent's id, says Opening over the kind's bones meanwhile, and shows the item it answers", async () => {
+    host.names = [{ by: "kid", ref: "r9", kind: "document", title: "Budget notes.md" }];
+    childRow("kid", [wrote("r9")]);
+    await seat();
+    await show("kid");
+    await waitFor(() => expect(host.seats).toEqual([{ sessionId: "kid", ref: "r9" }]));
+    const unseated = document.querySelector<HTMLElement>("[data-watch-unseated='r9']")!;
+    expect(unseated.querySelector("[data-canvas-skeleton]")).toBeTruthy();
+    expect(within(unseated).getByText("Opening Budget notes.md")).toBeTruthy();
+    expect(within(unseated).queryByRole("button", { name: "Cancel" })).toBeNull();
+    await act(async () => host.answer!.resolve({ item: GRID }));
+    expect(await screen.findByLabelText("Cell of Travel budget")).toBeTruthy();
+    expect(document.querySelector("[data-watch-unseated]")).toBeNull();
+  });
+
+  it("says a refusal as the kind's failed Empty with Retry, the tab cap's sentence among them, and Retry asks again", async () => {
+    childRow("kid", [wrote("r9")]);
+    await seat();
+    await show("kid");
+    await waitFor(() => expect(host.seats).toHaveLength(1));
+    await act(async () => host.answer!.reject(new Error("This thread has 32 items open. Close one to open another.")));
+    const failed = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>("[data-canvas-failed]");
+      expect(found).toBeTruthy();
+      return found!;
+    });
+    expect(failed.textContent).toContain("Couldn't open this document");
+    expect(failed.textContent).toContain("32 items open");
+    await act(async () => fireEvent.click(within(failed).getByRole("button", { name: "Retry" })));
+    await waitFor(() => expect(host.seats).toHaveLength(2));
   });
 });
