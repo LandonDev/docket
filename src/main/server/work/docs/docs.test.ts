@@ -165,6 +165,9 @@ describe('where a write landed', () => {
     expect(firstChangedBlock('> a\n> b\n\nafter', '> a\n> c\n\nafter')).toBe(0)
     expect(firstChangedBlock('> a\n> b\n\nafter', '> a\n> b\n\nlater')).toBe(1)
     expect(firstChangedBlock('# T\nline one\nline two', '# T\nline one\nline 2')).toBe(1)
+    // A nested item is its parent's child: a write after a nested list names the paragraph that follows it, not a block past it.
+    expect(firstChangedBlock('- a\n  - a1\n  - a2\n- b\n\nafter', '- a\n  - a1\n  - a2\n- b\n\nlater')).toBe(2)
+    expect(firstChangedBlock('- a\n  - a1\n\nafter', '- a\n  - a1\n\nafter')).toBeNull()
     expect(firstChangedBlock('```\na\n\nb\n```\n\nafter', '```\na\n\nb\n```\n\nlater')).toBe(1)
   })
 

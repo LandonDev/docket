@@ -645,6 +645,9 @@ export function madeSheetPath(ctx: WorkCtx, pane: string, title: string): string
   return join(dir, `${base}.tcsheet`)
 }
 
+/** The sheet makes in flight with no LifeOS, one after another (`createSheet`). */
+let making: Promise<unknown> = Promise.resolve()
+
 export async function createSheet(s: Sheets, sessionId: string, title: string): Promise<CanvasItem> {
   const ctx = s.ctx
   const pane = ctx.canvas.paneOf(sessionId)
@@ -655,8 +658,14 @@ export async function createSheet(s: Sheets, sessionId: string, title: string): 
     if (!('lifeos' in got.sheet)) throw new Error('LifeOS did not make the sheet.')
     return ctx.canvas.open(pane, 'sheet', { at: 'lifeos', table: 'sheets', id: got.sheet.lifeos }, title)
   }
-  const path = madeSheetPath(ctx, pane, title)
-  await host(ctx, 'create', { title, at: { tcsheet: path } })
+  // One make at a time: two subagents making "Budget" at once must not both choose "Budget.tcsheet".
+  const run = making.then(async () => {
+    const path = madeSheetPath(ctx, pane, title)
+    await host(ctx, 'create', { title, at: { tcsheet: path } })
+    return path
+  })
+  making = run.catch(() => undefined)
+  const path = await run
   return ctx.canvas.open(pane, 'sheet', { at: 'file', host: ctx.host, path }, title)
 }
 

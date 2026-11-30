@@ -292,6 +292,8 @@ export interface WorkCtx {
     announce(owner: string): void
     /** hears each owner whose open list was said again (an open, a close, a replace, a reorder); returns its off */
     onListChanged?(fn: (owner: string) => void): () => void
+    /** its bytes changed under the same item (a copy read again): a new rev, and its owner's list said again */
+    bump?(itemId: string): void
   }
   /** what each Work subagent works on (work/working.ts): its record, its row's part and its touches */
   working: import('./working').WorkingKeeper

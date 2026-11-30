@@ -10,7 +10,6 @@ import type { WorkPush } from '@shared/contract-work'
 import type { WorkspaceMeta } from '@shared/domain'
 import type { SessionMeta } from '@shared/events'
 import {
-  canvasSourcePath,
   filesPaneOf,
   handled,
   HIS_ZONE,
@@ -77,7 +76,7 @@ import { inputShapeOf } from './toolInput'
 import { inputProblemWords, unknownToolWords, WORK_OFF_WORDS } from './inputWords'
 import { threadsPart } from './threads'
 import { threadRecordsOf, threadRecordsPart } from './threads/record'
-import { refOf, thingTitle, watchHubOf, workingPart } from './working'
+import { pathCheckedHere, refOf, thingTitle, watchHubOf, workingPart } from './working'
 import { fencedItem } from './canvas/store'
 import type { WatchAnswer, WatchSeatAnswer } from '@shared/contract-work-working'
 import { mirrorFiles, projectsOverview } from './projects/overview'
@@ -555,11 +554,9 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
     if (!thing) throw new Error('This subagent keeps no such thing.')
     // A file of another computer, or in this host's Windows VM, opens as a copy here. Its path is checked by the host
     // that holds it, as Files reads it; a path on this host is checked here, before anything is copied or opened.
-    const path = canvasSourcePath(thing.source)
-    // (a Windows path on a host that is not Windows is a file in its VM, as Files reads it)
-    const inVm = (p: string): boolean => /^[A-Za-z]:\\/.test(p) && process.platform !== 'win32'
-    const elsewhere = thing.source.at === 'file' && (thing.source.host !== ctx.host || inVm(thing.source.path))
-    if (path && !elsewhere && !ctx.reaches(by, path)) throw new Error("refused: names a file this key's roots do not reach")
+    const path = pathCheckedHere(thing.source, ctx.host)
+    const elsewhere = thing.source.at === 'file' && path === null
+    if (path && !ctx.reaches(by, path)) throw new Error("refused: names a file this key's roots do not reach")
     const copyHost = elsewhere && thing.source.at === 'file' ? thing.source.host : null
     const answer = (item: CanvasItem): WatchSeatAnswer => ({
       item: fencedItem(item, (p) => ctx.reaches(by, p)),
@@ -570,6 +567,15 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
     const have = fresh && copyHost ? undefined : ctx.working.working(sessionId)?.things.find((t) => t.ref === ref)?.item
     const seated = have ? ctx.canvas.get(have) : null
     if (seated) return answer(seated)
+    // The copy already made, by this subagent or a sibling, its tab closed or never shown to this one: opened again as it
+    // was, with its date, and never read again from its computer (which may be away) until his Retry.
+    const saved = copyHost && !fresh ? ctx.working.savedSeat(pane, ref) : null
+    const kept = saved ? ctx.canvas.get(saved.item) : null
+    if (saved && kept) {
+      const open = kept.state === 'open' ? kept : ctx.canvas.open(pane, kept.kind, kept.source, kept.title)
+      if (ctx.working.thing(sessionId, ref)?.seat !== open.id) ctx.working.seated(sessionId, ref, open.id, saved.at ?? open.createdAt)
+      return answer(open)
+    }
     // One seat a source at a time, shared by whoever asks meanwhile: made under Work's own signal as this host's own
     // window, then fenced and dated for each caller. A remote caller's reach was asked above.
     const key = `${pane}\0${refOf(thing.kind, thing.source, thing.item)}`
@@ -589,6 +595,8 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
       void run.finally(() => seating.delete(key)).catch(() => {})
     }
     const made = await run
+    // His Retry wrote the copy's bytes again under the same item: a new rev, so an open reader reads them again.
+    if (fresh && copyHost) ctx.canvas.bump?.(made.id)
     const item = ctx.canvas.get(made.id) ?? made
     // The copy's own source is its path here: the record keeps which item it is, for every subagent that names the source.
     if (copyHost) for (const by of ctx.working.namedBy(pane, ref)) ctx.working.seated(by.sessionId, by.ref, item.id, Date.now())

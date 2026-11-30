@@ -296,6 +296,24 @@ describe('work.watch.seat through the router', () => {
     expect([of('kid'), of('kid2')]).toEqual([id, id])
   })
 
+  it("opens a closed copy's tab again with its date, and a sibling that joins later takes the same copy, with no read of the far file", async () => {
+    await call('kid', 'mail_fake_far')
+    copies = 0
+    const { ref } = refOfKid()
+    const seat = async (sid: string, fresh?: boolean) => (await work.handle(req('work.watch.seat', { sessionId: sid, ref, ...(fresh ? { fresh } : {}) }), LOCAL_PRINCIPAL)) as { result: { item: { id: string; rev: number; state: string }; copy?: { at: number } } }
+    const first = await seat('kid')
+    canvasStoreOf(db).close(first.result.item.id)
+    const back = await seat('kid')
+    expect([back.result.item.id, back.result.item.state, back.result.copy?.at, copies]).toEqual([first.result.item.id, 'open', first.result.copy?.at, 1])
+    await call('kid2', 'mail_fake_far')
+    const sibling = await seat('kid2')
+    expect([sibling.result.item.id, sibling.result.copy?.at, copies]).toEqual([first.result.item.id, first.result.copy?.at, 1])
+    // His Retry reads it again into the same item, under a new rev, so an open reader reads the new bytes.
+    const retried = await seat('kid', true)
+    expect([retried.result.item.id, copies]).toEqual([first.result.item.id, 2])
+    expect(retried.result.item.rev).toBeGreaterThan(back.result.item.rev)
+  })
+
   it('refuses a ref the subagent keeps no record of', async () => {
     await expect(work.handle(req('work.watch.seat', { sessionId: 'kid', ref: 'nope' }), LOCAL_PRINCIPAL)).rejects.toThrow('keeps no such thing')
   })

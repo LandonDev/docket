@@ -1,7 +1,7 @@
 import type { WorkingPush } from '@shared/contract-work-working'
-import { canvasSourcePath, type CanvasSource } from '@shared/work'
+import type { CanvasSource } from '@shared/work'
 import type { Caller } from './modules'
-import type { WorkingKeeper, WorkingTouch } from './working'
+import { pathCheckedHere, type WorkingKeeper, type WorkingTouch } from './working'
 
 /**
  * The watch wire (docs/agents/work-subagent-file.md "Watching"): a socket that shows a Work thread asks
@@ -30,6 +30,8 @@ interface Watcher {
 }
 
 export interface WatchDeps {
+  /** this host, for which paths it checks itself (`pathCheckedHere`) */
+  host: string
   /** the fence: whether `by` may name this path (ctx.reaches) */
   reaches(by: Caller, path: string): boolean
   now?(): number
@@ -51,7 +53,7 @@ export class WatchHub {
 
   /** Whether the caller's fence admits a source: a path only where the fence reaches it; LifeOS, Google and the rest name no path. */
   admits(by: Caller, source: CanvasSource): boolean {
-    const path = canvasSourcePath(source)
+    const path = pathCheckedHere(source, this.deps.host)
     return !path || this.deps.reaches(by, path)
   }
 
@@ -97,7 +99,8 @@ export class WatchHub {
     for (const watcher of watchers.values()) {
       // Fenced by the touch's own source, never by the record, which may not keep this thing (a read after a write).
       if (!this.admits(watcher.by, t.source)) continue
-      const key = `${t.sessionId}\0${t.item ?? t.ref}`
+      // A write and a later read of one item wait apart: the read never takes the write's place, or its `where`.
+      const key = `${t.sessionId}\0${t.item ?? t.ref}\0${t.effect === 'read' ? 'read' : 'change'}`
       watcher.waiting.set(key, {
         push: 'work.touch',
         pane: t.pane,

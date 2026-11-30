@@ -3,7 +3,7 @@ import { basename, resolve, sep } from 'node:path'
 import { z } from 'zod'
 import type { WorkingWhere } from '@shared/contract-work-working'
 import type { SessionMeta } from '@shared/events'
-import { CanvasKindSchema, CanvasSourceSchema, type CanvasItem, type CanvasKind, type CanvasSource } from '@shared/work/canvas'
+import { CanvasKindSchema, CanvasSourceSchema, canvasSourcePath, type CanvasItem, type CanvasKind, type CanvasSource } from '@shared/work/canvas'
 import { threadCanvasOf } from '@shared/work/files'
 import { WORKING_EFFECTS, WORKING_MAX, touched, workingKey, type WorkingEffect, type WorkingOn, type WorkingThing } from '@shared/work/working'
 import type { CtxPart, WorkPartDeps } from './ctx'
@@ -31,6 +31,16 @@ export interface TouchReport {
   effect: WorkingEffect
   /** its name, when the tool knows it: kept on the host for a tab drawn from the record, never on the row */
   title?: string
+}
+
+/**
+ * The path this host checks against a caller's fence for a thing, or null when it names none here: a file of another
+ * computer, or in this host's Windows VM (a Windows path on a host that is not Windows), is checked by the host that
+ * holds it, as Files reads it. One rule for the watch's names and touches and for the seat.
+ */
+export function pathCheckedHere(source: CanvasSource, host: string): string | null {
+  if (source.at === 'file' && (source.host !== host || (/^[A-Za-z]:\\/.test(source.path) && process.platform !== 'win32'))) return null
+  return canvasSourcePath(source)
 }
 
 /** The report for an item a tool reached: its kind, its source and the item itself. */
@@ -176,6 +186,8 @@ export class WorkingKeeper {
   /** the recording subagents of each pane the keeper has projected, so a change of the pane's list re-projects them */
   private byPane = new Map<string, Set<string>>()
   private listeners = new Set<(touch: WorkingTouch) => void>()
+  /** whether a window watches a pane (the watch hub sets it); unset, every touch is told */
+  watched: ((pane: string) => boolean) | null = null
   private seen: number
 
   constructor(private readonly deps: WorkingDeps) {
@@ -305,6 +317,8 @@ export class WorkingKeeper {
     }
     if (!this.listeners.size) return
     const pane = this.deps.paneOf(sessionId)
+    // A pane no window watches costs no lookup of the touch's item.
+    if (this.watched && !this.watched(pane)) return
     const item = report.item ?? this.itemOf(thing, this.deps.paneItems(pane))
     const touch: WorkingTouch = { sessionId, pane, ref: thing.ref, kind: thing.kind, ...(item ? { item } : {}), effect: thing.effect, ...(where ? { where } : {}), at: this.deps.now?.() ?? Date.now(), source: thing.source }
     for (const listener of this.listeners) listener(touch)
@@ -335,6 +349,16 @@ export class WorkingKeeper {
         .filter((t) => !this.itemOf(t, items) && admits(t.source))
         .map((t) => ({ by, ref: t.ref, kind: t.kind, title: thingTitle(t) }))
     )
+  }
+
+  /** The copy a subagent of this pane was seated with for this ref, the newest, with when it was made; null when none was. */
+  savedSeat(pane: string, ref: string): { item: string; at?: number } | null {
+    let best: { item: string; at?: number } | null = null
+    for (const { sessionId } of this.namedBy(pane, ref)) {
+      const t = this.thing(sessionId, ref)
+      if (t?.seat && (!best || (t.seatAt ?? 0) > (best.at ?? 0))) best = { item: t.seat, ...(t.seatAt !== undefined ? { at: t.seatAt } : {}) }
+    }
+    return best
   }
 
   /** The subagents of a pane whose record names this ref (one source has one ref in every record). */
@@ -414,8 +438,9 @@ export function harnessEdits(folder: string, paths: readonly string[]): { path: 
 /** What a part makes: the keeper, and the registry's hook for a subagent's row. */
 export const workingPart: CtxPart<'working'> = (ctx, deps) => {
   const keeper = makeKeeper(ctx, deps)
-  const hub = new WatchHub(keeper, { reaches: (by, path) => ctx.reaches(by, path) })
+  const hub = new WatchHub(keeper, { host: ctx.host, reaches: (by, path) => ctx.reaches(by, path) })
   hubs.set(ctx, hub)
+  keeper.watched = (pane) => hub.watching(pane) > 0
   deps.registry.workingOf = (meta) => keeper.working(meta.id)
   // A harness's own edit that landed clean (Write, Edit, apply_patch): a file in the job's folder a pane can show.
   deps.registry.harnessEdited = (sessionId, paths) => {

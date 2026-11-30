@@ -36,7 +36,7 @@ beforeEach(() => {
     enabled: () => true,
     now: () => now
   })
-  hub = new WatchHub(keeper, { reaches: (by, path) => by.kind !== 'remote' || !path.startsWith('/private'), now: () => now })
+  hub = new WatchHub(keeper, { host: 'box', reaches: (by, path) => by.kind !== 'remote' || !path.startsWith('/private'), now: () => now })
   keeper.onTouch((t) => hub.touch(t))
 })
 afterEach(() => {
@@ -148,5 +148,22 @@ describe('the watch wire', () => {
     hub.clear()
     keeper.touch('a', { kind: 'sheet', source: sheet, effect: 'write' })
     expect(again.heard).toEqual([])
+  })
+})
+
+describe('the watch queue', () => {
+  it('keeps a queued write and its place apart from a later read of the same file', () => {
+    const s = socket()
+    hub.set(s, local, 'root', true)
+    keeper.touch('a', { kind: 'document', source: open, effect: 'write' }, { block: 1 })
+    keeper.touch('a', { kind: 'document', source: open, effect: 'write' }, { block: 4 })
+    keeper.touch('a', { kind: 'document', source: open, effect: 'read' })
+    now += TOUCH_GAP_MS
+    vi.advanceTimersByTime(TOUCH_GAP_MS)
+    expect(s.heard.map((p) => [p.effect, p.where?.block ?? null])).toEqual([
+      ['write', 1],
+      ['read', null],
+      ['write', 4]
+    ])
   })
 })

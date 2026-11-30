@@ -53,7 +53,8 @@ export const canvasPart: CtxPart<'canvas'> = (ctx, deps) => {
       get: (itemId) => store.get(itemId),
       paneOf: (sessionId) => store.paneOf(sessionId),
       announce: (owner) => void store.announce(owner),
-      onListChanged: (fn) => store.onListChanged(fn)
+      onListChanged: (fn) => store.onListChanged(fn),
+      bump: (itemId) => store.bump(itemId)
     }
   }
 }

@@ -150,7 +150,7 @@ export function changedParts(before: string, after: string): { count: number; un
 /**
  * The index of the first top-level block that differs between two texts, for where a write landed (a hint: the
  * document's history keeps the true author). A block is a paragraph, a heading, a fenced code block, a quote (its
- * lines together) or one item of a list, as the editor lays them out; null when the texts have the same blocks.
+ * lines together) or one item of a list with the items nested under it, as the editor lays them out; null when the texts have the same blocks.
  */
 export function firstChangedBlock(before: string, after: string): number | null {
   const blocks = (md: string): string[] => {
@@ -175,6 +175,9 @@ export function firstChangedBlock(before: string, after: string): number | null 
       else if (/^\s*>/.test(line)) {
         // A quote's lines are one block: a quote line after a quote line joins it.
         if (!(para.length && /^\s*>/.test(para[0]))) end()
+        para.push(line)
+      } else if (/^\s{2,}([-*+]\s|\d+[.)]\s)/.test(line) && para.length && /^\s*([-*+]\s|\d+[.)]\s)/.test(para[0])) {
+        // A nested list item is the item above it's child, not a block of the document's own.
         para.push(line)
       } else if (/^\s*(#{1,6}\s|[-*+]\s|\d+[.)]\s)/.test(line)) {
         end()

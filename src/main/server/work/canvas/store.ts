@@ -218,6 +218,14 @@ export class CanvasStore {
     return row.n === null ? 0 : row.n + 1
   }
 
+  /** An item's bytes changed under it (a copy read again): its rev rises, and its owner's list is said again. */
+  bump(itemId: string): void {
+    const row = this.db.prepare(`SELECT session_id FROM work_canvas_items WHERE id = ?`).get(itemId) as { session_id: string } | undefined
+    if (!row) return
+    this.db.prepare(`UPDATE work_canvas_items SET rev = rev + 1, updated_at = ? WHERE id = ?`).run(Date.now(), itemId)
+    this.announce(row.session_id)
+  }
+
   /** Hears each owner whose open list is said again; returns its off. */
   onListChanged(fn: (owner: string) => void): () => void {
     this.listChanged.add(fn)
