@@ -10,7 +10,7 @@ import { readOnlyOf } from '../files/readOnly'
 import type { ToolCtx, WorkTool } from '../modules'
 import { itemTouch } from '../working'
 import type { WorkingEffect } from '@shared/work/working'
-import { parseA1 } from './a1'
+import { colName, parseA1, rangeName } from './a1'
 import { agentFormat, FORMAT_MAX_CELLS, FormatSchema, formatWords, heldOfPackage, place, ruleClash, ruleListMutation, ruleModel, ruleMutations, RuleSchema, ruleWords, where, type FormatAsk, type Placed, type RuleAsk } from './asks'
 import type { RulesHeld } from './host/wire'
 import type { ChangeAsk } from './changes'
@@ -283,7 +283,12 @@ async function mutationsFor(s: Sheets, held: Target['held'], ask: ChangeAsk, now
     })
   } else {
     const model = ruleModel(ask.rule, at, now.sheets)
-    mutations = held.at === 'package' ? [ruleListMutation(model, await s.jobs.rules(held.path))] : ruleMutations(now.unit, model)
+    if (held.at === 'package') {
+      // No grid runs over an Excel file: the rows a filter's criteria hide are worked out from its cells, for the writer to hide.
+      const columns = model.list === 'filter' ? model.filter?.filterColumns : undefined
+      const out = model.list === 'filter' && model.filter && columns?.length ? await s.jobs.filtered(held.path, model.sheet, model.filter.ref, columns) : undefined
+      mutations = [ruleListMutation(model, await s.jobs.rules(held.path), out)]
+    } else mutations = ruleMutations(now.unit, model, await now.rules())
   }
   return mutations
 }
@@ -391,20 +396,31 @@ export const sheetTools: WorkTool[] = [
     name: 'sheet_read',
     description:
       'Reads cells of a sheet: each cell\'s value, its formula when it has one, and its note\'s words when it has one. `range` is A1 (B4:D9, or \'Q1 Budget\'!A1:F40 for another tab; at most 10,000 cells a call). ' +
-      'Pass `item` for a sheet open in the canvas, or `file` for an .xlsx, .xlsm or .tcsheet path. For an Excel file it also says what only Excel changes there (pivot tables, charts, macros).',
-    input: z.object({ ...target, range: z.string().min(2).max(300).describe("A1: B4:D9 on the first tab, or 'Q1 Budget'!B4:D9 for another.") }),
+      'Pass `item` for a sheet open in the canvas, or `file` for an .xlsx, .xlsm or .tcsheet path. It names the tab\'s filter; `rows: "visible"` leaves out hidden rows.',
+    input: z.object({
+      ...target,
+      range: z.string().min(2).max(300).describe("A1: B4:D9 on the first tab, or 'Q1 Budget'!B4:D9 for another."),
+      rows: z.enum(['all', 'visible']).default('all').describe('visible: leave out rows the filter or a hand has hidden.')
+    }),
     readOnly: true,
     run: async (args, ctx) => {
-      const a = args as { item?: string; file?: string; range: string }
+      const a = args as { item?: string; file?: string; range: string; rows?: 'all' | 'visible' }
       try {
         const t = await targetOf(ctx, a, false)
         const s = await sheetsOf(ctx)
         const got = t.held.at === 'package' ? await s.packages.read(t.held.path, a.range) : await host(ctx, 'range', { sheet: t.held.ref, range: a.range })
         report(ctx, t, 'read')
-        const lines = got.cells.map((row) => row.map(show).filter(Boolean).join('  |  ')).filter(Boolean)
+        const first = parseA1(a.range)?.startRow ?? 0
+        const hidden = new Set(got.hidden ?? [])
+        const visible = a.rows === 'visible'
+        const kept = visible ? got.cells.filter((_, i) => !hidden.has(first + i)) : got.cells
+        const lines = kept.map((row) => row.map(show).filter(Boolean).join('  |  ')).filter(Boolean)
+        const head = [got.sheet, ...(got.filter ? [`Filter on ${rangeName(got.filter.ref)}${got.filter.columns.length ? ` (criteria on ${[...got.filter.columns].sort((a, b) => a - b).map(colName).join(', ')})` : ''}`] : [])]
+        // Where the store cannot say which rows are hidden, every row is given, and said so.
+        const left = !visible ? '' : got.hidden === undefined ? '(hidden rows not known here)' : got.cells.length > kept.length ? `(${got.cells.length - kept.length === 1 ? '1 hidden row' : `${got.cells.length - kept.length} hidden rows`} left out)` : ''
         // What the sheet tools do not reach in this file, so the thread does not claim a change it could not make.
         const waits = t.held.at === 'package' ? waitsNote((await s.packages.open(t.held.path)).inspected.reach?.parts) : ''
-        return workText(`${got.sheet}\n${lines.length ? lines.join('\n') : '(every cell in that range is empty)'}${waits ? `\n\n${waits}` : ''}`)
+        return workText(`${head.join('\n')}\n${lines.length ? lines.join('\n') : '(every cell in that range is empty)'}${left ? `\n${left}` : ''}${waits ? `\n\n${waits}` : ''}`)
       } catch (err) {
         return fail(errorText(err))
       }

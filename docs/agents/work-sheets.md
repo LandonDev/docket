@@ -1461,7 +1461,13 @@ pivot tables: only Excel changes those…", `waitsNote`), so a thread does
 not claim a change it could not make. `sheet_read` gives a cell's note's words beside its
 value (`note`, read from the import's note resource for a package and from
 the engine's resources for a sheet the service holds; a thread's stand-in is
-no note). `sheet_write`, `sheet_format` and `sheet_rule` say
+no note). It names the tab's filter under the tab's name ("Filter on A1:F889
+(criteria on C, D)"), and `rows: "visible"` leaves out the rows the filter or
+his hand hides: an Excel file's from its hidden rows and the filter's
+`cachedFilteredOut`, a sheet the service holds from the grid's own
+`getRowFiltered` and `getRowRawVisible`. A store that cannot tell gives every
+row and says "(hidden rows not known here)". A write to a hidden row still
+writes. `sheet_write`, `sheet_format` and `sheet_rule` say
 why (`because`), and so do `sheet_table` and the tools after it, under one rule (`ruled`):
 
 - `asked` with `quote`, the owner's own words in the thread
@@ -1494,7 +1500,16 @@ duplicates, top and bottom, average, a formula), a colour `scale`, a data
 `bar`, a `list` (typed items or a range), a `check` (a whole number, a
 number, a date, a text's length), a `custom` validation, a `name` (a
 workbook's, or one tab's) and the `filter` (a range, or null to take it
-off, with `sheet` for the tab). A validation made here refuses a bad value, as Excel's own dialog
+off, with `sheet` for the tab). A filter may carry `columns`, up to 50, each
+either `values` to show ('' for blanks) or one `condition` (equals, contains,
+begins with, greater, between, before, after and the rest), turned into
+Univer's own `IFilterColumn` (`filterColumnOf`; a date goes as Excel's day
+number, and after or a date range's end takes the whole day). Given again on
+the same range, the columns replace what it showed before and a column not
+named is cleared. On an Excel file the rows the criteria hide are worked out
+from the cells (`filterRows.ts`, Univer's own matching, since main loads no
+Univer) and the writer hides them. The words: "A filter on Data!A1:F889,
+showing C equal to Yes and D after 2025-10-01". A validation made here refuses a bad value, as Excel's own dialog
 sets a new one (`showErrorMessage`). An agent adds rules; changing or
 removing one is his, in the side sheet.
 
@@ -1582,7 +1597,7 @@ One the sheet has no place for now (its tab renamed, its name taken since)
 turns `orphaned` too (`Unplaced`), and an accept of many goes on past it.
 
 An agent adds; it replaces nothing. A name already there in its scope, a
-filter where one is laid (or none where one is to go), a validation over
+filter where one is laid over another range (or none where one is to go), a validation over
 cells that have one, a rank outside 1 to 1,000, a name Excel keeps for
 itself (`TRUE`, `Print_Area`, any `_xlnm.` name: the writer's own list,
 `patch/names.ts`), a width or height past what Excel keeps: each is refused as it is

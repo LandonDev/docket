@@ -2,7 +2,8 @@ import type { SheetCellDiff, SheetMutationJson } from '@shared/contract-work-she
 import type { A1Range } from './a1'
 import type { ComposeAsk } from './compose'
 import type { ActAnswer, ActAsk } from './actAsks'
-import type { Inspected, PackageRules, ReadCell, SaveAnswer } from './jobs'
+import type { FilterColumn } from './asks'
+import type { Inspected, PackageRules, SaveAnswer, SheetRead } from './jobs'
 import type { EditSpec } from './patch/patch'
 import type { StructuralOp } from './structural'
 
@@ -23,12 +24,14 @@ export type WorkerAsk = { id: number } & (
   | { op: 'compose'; ask: ComposeAsk }
   | { op: 'act'; ask: ActAsk }
   | { op: 'rules'; path: string }
+  | { op: 'filtered'; path: string; sheet: string; ref: Box; columns: FilterColumn[] }
 )
+type Box = { startRow: number; endRow: number; startColumn: number; endColumn: number }
 export type WorkerAnswer = { id: number; ok: true; value: unknown } | { id: number; ok: false; error: string }
 
 export interface SheetJobs {
   inspect(path: string): Promise<Inspected>
-  read(path: string, range: A1Range): Promise<{ sheet: string; cells: ReadCell[][] }>
+  read(path: string, range: A1Range): Promise<SheetRead>
   /** writes the patched package to `output`; the caller moves it into place. `formats` are the grid's formatting mutations, each named by its tab. */
   save(path: string, output: string, edits: EditSpec[], ironcalcDir: string | null, formats?: SheetMutationJson[]): Promise<SaveAnswer>
   compare(from: string, to: string, max: number): Promise<{ cells: SheetCellDiff[]; truncated: boolean }>
@@ -44,6 +47,8 @@ export interface SheetJobs {
   act(ask: ActAsk): Promise<ActAnswer>
   /** the rules a package holds now, as the importer reads them: what one more rule is added to */
   rules(path: string): Promise<PackageRules>
+  /** the rows of a sheet a filter's criteria hide, from the package's cells now (jobs.ts `packageFilteredOut`) */
+  filtered(path: string, sheet: string, ref: Box, columns: FilterColumn[]): Promise<number[]>
   stop(): void
 }
 
@@ -107,6 +112,7 @@ export function workerJobs(fork: () => Child): SheetJobs {
     compose: (ask) => call({ op: 'compose', ask }),
     act: (ask) => call({ op: 'act', ask }),
     rules: (path) => call({ op: 'rules', path }),
+    filtered: (path, sheet, ref, columns) => call({ op: 'filtered', path, sheet, ref, columns }),
     stop() {
       child?.kill()
       child = null
@@ -116,7 +122,7 @@ export function workerJobs(fork: () => Child): SheetJobs {
 
 /** The same jobs in this process: for tests, and for a host that has no utility processes. */
 export async function localJobs(): Promise<SheetJobs> {
-  const { comparePackages, graftPackage, importPackage, inspect, packageCsv, packageRules, packageUnworked, readWorkbookRange, savePackage } = await import('./jobs')
+  const { comparePackages, graftPackage, importPackage, inspect, packageCsv, packageFilteredOut, packageRules, packageUnworked, readWorkbookRange, savePackage } = await import('./jobs')
   const { formatMutations } = await import('./compose')
   const { colName } = await import('./a1')
   const { writeFileSync } = await import('node:fs')
@@ -135,6 +141,7 @@ export async function localJobs(): Promise<SheetJobs> {
     compose: async (ask) => formatMutations(ask),
     act: async (ask) => (await import('./acts')).runAct(ask),
     rules: async (path) => packageRules(path),
+    filtered: async (path, sheet, ref, columns) => packageFilteredOut(path, sheet, ref, columns),
     stop() {}
   }
 }

@@ -21,6 +21,8 @@ export interface RulesHeld {
   names: { name: string; scope?: string }[]
   filters: Record<string, RuleBox>
   validations: Record<string, RuleBox[]>
+  /** each filter's columns that have criteria, by sheet column: the sheets that have any */
+  filtered?: Record<string, number[]>
 }
 export interface RuleBox {
   startRow: number
@@ -52,7 +54,8 @@ interface Answers {
   snapshot: { rev: number; data: string; size: number }
   since: { rev: number; ops: { rev: number; by: string; mutations: SheetMutationJson[] }[] } | { rev: number; reload: true }
   apply: { rev: number } | { conflict: true; rev: number }
-  range: { sheet: string; cells: { at: string; v?: string | number | boolean; f?: string; note?: string }[][] }
+  /** `hidden`: the range's rows hidden by the filter or by hand; `filter`: the tab's, with the columns it has criteria on */
+  range: { sheet: string; cells: { at: string; v?: string | number | boolean; f?: string; note?: string }[][]; hidden?: number[]; filter?: { ref: RuleBox; columns: number[] } }
   /** `rev` when written, `changeSetId` when suggested */
   cells: { rev?: number; changeSetId?: string; count: number }
   review: { rev?: number; decided: number }

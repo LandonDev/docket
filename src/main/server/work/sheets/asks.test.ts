@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { RULES_SET } from '@shared/work/sheets'
 import { agentFormat, colourWord, FormatSchema, formatWords, heldOfPackage, nameProblem, place, ruleClash, ruleListMutation, ruleModel, ruleMutations, RuleSchema, ruleWords, where, type RuleAsk } from './asks'
+import { filteredOutRows } from './filterRows'
 import { sheetTools } from './tools'
 
 /**
@@ -188,6 +189,66 @@ describe('a scale, a bar, a list, a check, a name and the filter', () => {
     expect(ruleWords({ kind: 'filter', range: null }, '')).toBe('The filter taken off')
   })
 
+  it("a filter's columns become Univer's criteria, by the sheet's column", () => {
+    const criteria = (column: Record<string, unknown>) => {
+      const m = ruleModel({ kind: 'filter', range: 'B1:F40', columns: [{ column: 'C', ...column }] } as RuleAsk, at('B1:F40'), SHEETS)
+      return m.list === 'filter' ? m.filter?.filterColumns?.[0] : undefined
+    }
+    const custom = (customFilters: unknown[], and?: 1) => ({ colId: 2, customFilters: { ...(and ? { and } : {}), customFilters } })
+    expect(criteria({ values: ['Yes', 'No', 'Yes'] })).toEqual({ colId: 2, filters: { filters: ['Yes', 'No'] } })
+    expect(criteria({ values: ['Yes', ''] })).toEqual({ colId: 2, filters: { filters: ['Yes'], blank: true } })
+    const is = (condition: Record<string, unknown>) => criteria({ condition })
+    expect(is({ is: 'equals', value: 5 })).toEqual(custom([{ operator: 'equal', val: 5 }]))
+    expect(is({ is: 'equals', value: 'Yes' })).toEqual(custom([{ val: 'Yes' }]))
+    expect(is({ is: 'notEquals', value: 'Yes' })).toEqual(custom([{ operator: 'notEqual', val: 'Yes' }]))
+    expect(is({ is: 'contains', value: 'ab' })).toEqual(custom([{ val: '*ab*' }]))
+    expect(is({ is: 'notContains', value: 'ab' })).toEqual(custom([{ operator: 'notEqual', val: '*ab*' }]))
+    expect(is({ is: 'beginsWith', value: 'ab' })).toEqual(custom([{ val: 'ab*' }]))
+    expect(is({ is: 'endsWith', value: 'ab' })).toEqual(custom([{ val: '*ab' }]))
+    expect(is({ is: 'empty' })).toEqual(custom([{ val: '' }]))
+    expect(is({ is: 'notEmpty' })).toEqual(custom([{ operator: 'notEqual', val: ' ' }]))
+    expect(is({ is: 'greater', value: 10 })).toEqual(custom([{ operator: 'greaterThan', val: 10 }]))
+    expect(is({ is: 'greaterOrEqual', value: '10' })).toEqual(custom([{ operator: 'greaterThanOrEqual', val: 10 }]))
+    expect(is({ is: 'less', value: 10 })).toEqual(custom([{ operator: 'lessThan', val: 10 }]))
+    expect(is({ is: 'lessOrEqual', value: 10 })).toEqual(custom([{ operator: 'lessThanOrEqual', val: 10 }]))
+    expect(is({ is: 'between', value: 9, value2: 1 })).toEqual(custom([{ operator: 'greaterThanOrEqual', val: 1 }, { operator: 'lessThanOrEqual', val: 9 }], 1))
+    // dates as Excel's serials: 2026-01-01 is 46023
+    expect(is({ is: 'before', value: '2026-01-01' })).toEqual(custom([{ operator: 'lessThan', val: 46023 }]))
+    expect(is({ is: 'after', value: '2026-01-01' })).toEqual(custom([{ operator: 'greaterThan', val: 46023.99999 }]))
+    expect(is({ is: 'dateBetween', value: '2026-01-01', value2: '2026-01-31' })).toEqual(custom([{ operator: 'greaterThanOrEqual', val: 46023 }, { operator: 'lessThanOrEqual', val: 46053.99999 }], 1))
+  })
+
+  it('a filter column is refused in words the agent can act on', () => {
+    const refusal = (columns: unknown[], range = 'B1:F40') => () => ruleModel({ kind: 'filter', range, columns } as RuleAsk, at(range), SHEETS)
+    expect(refusal([{ column: 'C', values: ['a'], condition: { is: 'empty' } }])).toThrow('Column C takes values or a condition, not both.')
+    expect(refusal([{ column: 'C' }])).toThrow('Column C needs values or a condition.')
+    expect(refusal([{ column: 'A', values: ['a'] }])).toThrow("A is not a column of the filter's range B1:F40.")
+    expect(refusal([{ column: 'C', condition: { is: 'after', value: '2026-02-30' } }])).toThrow('Column C needs a date written 2026-01-31.')
+    expect(refusal([{ column: 'C', condition: { is: 'before', value: '01/02/2026' } }])).toThrow('Column C needs a date written 2026-01-31.')
+    expect(refusal([{ column: 'C', condition: { is: 'greater', value: 'lots' } }])).toThrow('Column C needs a number.')
+    expect(refusal([{ column: 'C', condition: { is: 'contains' } }])).toThrow('Column C needs the text to look for.')
+    expect(refusal([{ column: 'C', values: ['a'] }, { column: 'c', values: ['b'] }])).toThrow('Column C is named twice.')
+    expect(() => ruleModel({ kind: 'filter', range: null, columns: [{ column: 'C', values: ['a'] }] } as RuleAsk, null, SHEETS)).toThrow('The filter taken off takes no columns.')
+  })
+
+  it("a filter's criteria in his words", () => {
+    const words = (columns: unknown[]) => ruleWords({ kind: 'filter', range: 'Data!A1:F889', columns } as RuleAsk, 'Data!A1:F889')
+    expect(words([{ column: 'C', condition: { is: 'equals', value: 'Yes' } }, { column: 'D', condition: { is: 'after', value: '2025-10-01' } }])).toBe('A filter on Data!A1:F889, showing C equal to Yes and D after 2025-10-01')
+    expect(words([{ column: 'B', values: ['North', 'South', ''] }])).toBe('A filter on Data!A1:F889, showing B one of North, South or blanks')
+    expect(words([{ column: 'A', condition: { is: 'between', value: 1, value2: 5 } }, { column: 'E', condition: { is: 'notEmpty' } }])).toBe('A filter on Data!A1:F889, showing A between 1 and 5 and E not empty')
+    expect(words([])).toBe('A filter on Data!A1:F889, showing every row')
+  })
+
+  it("the filter's criteria are sent column by column; a change on the same range clears the columns it does not name", () => {
+    const box = { startRow: 0, endRow: 39, startColumn: 0, endColumn: 5 }
+    const m = ruleModel({ kind: 'filter', range: 'A1:F40', columns: [{ column: 'C', values: ['Yes'] }] }, at('A1:F40'), SHEETS)
+    const criteria = (col: number, c: unknown) => ({ id: 'sheet.mutation.set-filter-criteria', params: { unitId: 'book', subUnitId: 's1', col, criteria: c } })
+    const yes = { colId: 2, filters: { filters: ['Yes'] } }
+    expect(ruleMutations('book', m)).toEqual([{ id: 'sheet.mutation.set-filter-range', params: { unitId: 'book', subUnitId: 's1', range: box } }, criteria(2, yes)])
+    const held = { names: [], filters: { s1: box }, filtered: { s1: [1, 2] }, validations: {} }
+    expect(ruleMutations('book', m, held)).toEqual([criteria(1, null), criteria(2, yes)])
+  })
+
   it('the filter taken off names its tab: the first when none is said, and no tab that is not there', () => {
     const off = ruleModel({ kind: 'filter', range: null, sheet: 'Q1 Notes' }, null, SHEETS)
     expect(off).toEqual({ list: 'filter', sheet: 's2', filter: null })
@@ -225,6 +286,15 @@ describe('a rule against what the sheet already holds', () => {
     expect(clash({ kind: 'filter', range: null, sheet: 'Q1 Notes' })).toBe('Q1 Notes has no filter.')
   })
 
+  it("a filter's criteria change only on its own range", () => {
+    const columns = [{ column: 'B', values: ['x'] }]
+    expect(clash({ kind: 'filter', range: 'A1:D28', columns })).toBeNull()
+    expect(clash({ kind: 'filter', range: 'A1:D28' })).toBe('Budget already has a filter on A1:D28: take it off first.')
+    expect(clash({ kind: 'filter', range: 'A1:D29', columns })).toBe('Budget already has a filter on A1:D28: give that range to change what it shows, or take it off first.')
+    expect(clash({ kind: 'filter', range: 'A1:D28', columns: [] })).toBe("Budget's filter already shows every row.")
+    expect(ruleClash(model({ kind: 'filter', range: 'A1:D28', columns: [] }), { ...held, filtered: { s1: [1] } }, SHEETS)).toBeNull()
+  })
+
   it('a validation is not laid over cells that have one', () => {
     expect(clash({ kind: 'list', range: 'C2:C9', items: ['a'] })).toBe("C2:C5 already has a validation: change it in the sheet's Rules.")
     expect(clash({ kind: 'check', range: 'C6:C9', of: 'whole', when: 'greater', value: 1 })).toBeNull()
@@ -243,6 +313,8 @@ describe('a rule against what the sheet already holds', () => {
       filter: { s1: { ref: { startRow: 0, endRow: 27, startColumn: 0, endColumn: 3 } }, s2: null }
     } as never)
     expect(got).toEqual({ names: [{ name: 'Rate' }, { name: 'Local', scope: 's2' }, { name: 'All' }], filters: held.filters, validations: held.validations })
+    const ref = { startRow: 0, endRow: 27, startColumn: 0, endColumn: 3 }
+    expect(heldOfPackage({ conditional: {}, validation: {}, names: [], filter: { s1: { ref, filterColumns: [{ colId: 1, filters: { filters: ['x'] } }] } } } as never).filtered).toEqual({ s1: [1] })
   })
 })
 
@@ -269,6 +341,38 @@ describe('a rule for an opened Excel file: the whole list it leaves', () => {
   it('the filter is its range, or null', () => {
     expect(ruleListMutation(ruleModel({ kind: 'filter', range: 'A1:F40' }, at('A1:F40'), SHEETS), held).params).toEqual({ kind: 'filter', subUnitId: 's1', list: { ref: { startRow: 0, endRow: 39, startColumn: 0, endColumn: 5 } } })
     expect(ruleListMutation(ruleModel({ kind: 'filter', range: null }, null, SHEETS), held).params).toEqual({ kind: 'filter', subUnitId: 's1', list: null })
+  })
+
+  it('a filter with criteria carries them, and the rows they hide for the writer to hide', () => {
+    const m = ruleModel({ kind: 'filter', range: 'A1:F40', columns: [{ column: 'C', values: ['Yes'] }] }, at('A1:F40'), SHEETS)
+    expect(ruleListMutation(m, held, [3, 5]).params).toEqual({ kind: 'filter', subUnitId: 's1', list: { ref: { startRow: 0, endRow: 39, startColumn: 0, endColumn: 5 }, filterColumns: [{ colId: 2, filters: { filters: ['Yes'] } }], cachedFilteredOut: [3, 5] } })
+  })
+})
+
+describe('the rows a filter hides where no grid runs', () => {
+  const ref = { startRow: 0, endRow: 6, startColumn: 0, endColumn: 1 }
+  const grid: Record<number, unknown[]> = { 1: ['North', 5], 2: ['south', 60], 3: [null, 70], 4: ['East', 'x'], 5: ['North', 99], 6: ['West', null] }
+  const cell = (r: number, c: number) => (grid[r]?.[c] === null || grid[r]?.[c] === undefined ? undefined : { v: grid[r]![c], t: typeof grid[r]![c] === 'number' ? 2 : 1 })
+  const hidden = (columns: unknown[]) => filteredOutRows(ref, columns as never, cell as never)
+  it('values match the text exactly, with blanks only when asked', () => {
+    expect(hidden([{ colId: 0, filters: { filters: ['North'] } }])).toEqual([2, 3, 4, 6])
+    expect(hidden([{ colId: 0, filters: { filters: ['North'], blank: true } }])).toEqual([2, 4, 6])
+  })
+  it('a condition reads numbers as numbers and text without case; every column must keep a row', () => {
+    expect(hidden([{ colId: 1, customFilters: { customFilters: [{ operator: 'greaterThan', val: 50 }] } }])).toEqual([1, 4, 6])
+    expect(hidden([{ colId: 0, customFilters: { customFilters: [{ val: 's*' }] } }])).toEqual([1, 3, 4, 5, 6])
+    expect(hidden([{ colId: 0, customFilters: { customFilters: [{ operator: 'notEqual', val: ' ' }] } }])).toEqual([3])
+    expect(hidden([{ colId: 0, customFilters: { customFilters: [{ operator: 'notEqual', val: '*th*' }] } }])).toEqual([1, 2, 5])
+    expect(hidden([{ colId: 1, customFilters: { and: 1, customFilters: [{ operator: 'greaterThanOrEqual', val: 60 }, { operator: 'lessThanOrEqual', val: 70 }] } }, { colId: 0, customFilters: { customFilters: [{ val: '' }] } }])).toEqual([1, 2, 4, 5, 6])
+  })
+})
+
+describe('the tools a thread formats and rules a sheet with: a filter column', () => {
+  it('takes values or a condition of a known kind, and no more than 50 columns', () => {
+    expect(RuleSchema.safeParse({ kind: 'filter', range: 'A1:F9', columns: [{ column: 'C', values: ['Yes', ''] }, { column: 'D', condition: { is: 'after', value: '2025-10-01' } }] }).success).toBe(true)
+    expect(RuleSchema.safeParse({ kind: 'filter', range: 'A1:F9', columns: [{ column: 'C', condition: { is: 'sometimes' } }] }).success).toBe(false)
+    expect(RuleSchema.safeParse({ kind: 'filter', range: 'A1:F9', columns: [{ column: 'C', values: [] }] }).success).toBe(false)
+    expect(RuleSchema.safeParse({ kind: 'filter', range: 'A1:F9', columns: Array.from({ length: 51 }, () => ({ column: 'C', values: ['a'] })) }).success).toBe(false)
   })
 })
 

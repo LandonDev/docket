@@ -493,6 +493,96 @@ describe('a format or a rule an agent proposes on an Excel file others can open'
     expect(sha(path)).toBe(bytes)
   })
 
+  describe('a filter with criteria', () => {
+    const quote = 'show the big sales in the north and south'
+    const filter = (columns: unknown[]) => tool('sheet_rule', { item: itemId, rule: { kind: 'filter', range: 'Data!A1:E21', columns }, because: 'asked', quote })
+    const filterOf = (wb: ReturnType<typeof book>) => (JSON.parse(wb.resources?.find((r) => r.name === 'SHEET_FILTER_PLUGIN')?.data ?? '{}') as Record<string, { ref: unknown; filterColumns?: { colId: number }[]; cachedFilteredOut?: number[] }>)[data(wb)]
+    const columnsOf = (wb: ReturnType<typeof book>) => [...(filterOf(wb)?.filterColumns ?? [])].sort((a, b) => a.colId - b.colId)
+    // The importer keeps the rows a filter hides on the filter itself.
+    const hiddenOf = (wb: ReturnType<typeof book>) => [...(filterOf(wb)?.cachedFilteredOut ?? [])].sort((a, b) => a - b)
+    const allBut = (...shown: number[]) => Array.from({ length: 20 }, (_, i) => i + 1).filter((r) => !shown.includes(r))
+    beforeEach(() => {
+      state.said.push(quote)
+    })
+
+    it('asked for, values on one column and a condition on another are written at once: Excel reads them, and the rows they leave out are hidden', async () => {
+      const got = await filter([{ column: 'B', values: ['North', 'South'] }, { column: 'A', condition: { is: 'greater', value: 50 } }])
+      expect(got.text).toBe('A filter on Data!A1:E21, showing B one of North or South and A greater than 50.')
+      const wb = book()
+      expect(filterOf(wb)?.ref).toEqual({ startRow: 0, endRow: 20, startColumn: 0, endColumn: 4 })
+      expect(columnsOf(wb)).toMatchObject([
+        { colId: 0, customFilters: { customFilters: [{ operator: 'greaterThan', val: 50 }] } },
+        { colId: 1, filters: { filters: ['North', 'South'] } }
+      ])
+      // North or South with more than 50: rows 7, 10, 15 and 18 of the sheet
+      expect(hiddenOf(wb)).toEqual(allBut(6, 9, 14, 17))
+    })
+
+    it('a change on the same range replaces the old criteria, and shows again the rows they hid', async () => {
+      await filter([{ column: 'B', values: ['North', 'South'] }, { column: 'A', condition: { is: 'greater', value: 50 } }])
+      const got = await filter([{ column: 'E', values: ['Apple'] }])
+      expect(got.isError, got.text).toBeFalsy()
+      expect(got.text).toBe('A filter on Data!A1:E21, showing E equal to Apple.')
+      const wb = book()
+      expect(columnsOf(wb)).toMatchObject([{ colId: 4, filters: { filters: ['Apple'] } }])
+      expect(columnsOf(wb)).toHaveLength(1)
+      expect(hiddenOf(wb)).toEqual(allBut(1, 6, 11, 16))
+    })
+
+    it('a date condition hides by the day', async () => {
+      // 2026-01-01 is row 2's date; each row is 11 days on
+      expect((await filter([{ column: 'D', condition: { is: 'dateBetween', value: '2026-01-12', value2: '2026-02-02' } }])).text).toBe('A filter on Data!A1:E21, showing D from 2026-01-12 to 2026-02-02.')
+      expect(hiddenOf(book())).toEqual(allBut(2, 3))
+    })
+
+    it('values and a condition both, a column outside the range, and a date it cannot read are refused; nothing is written', async () => {
+      const bytes = sha(path)
+      expect((await filter([{ column: 'B', values: ['North'], condition: { is: 'empty' } }])).text).toContain('Column B takes values or a condition, not both.')
+      expect((await filter([{ column: 'G', values: ['North'] }])).text).toContain("G is not a column of the filter's range A1:E21.")
+      expect((await filter([{ column: 'D', condition: { is: 'before', value: '2026-13-01' } }])).text).toContain('Column D needs a date written 2026-01-31.')
+      expect(sha(path)).toBe(bytes)
+    })
+
+    it("sheet_read names the filter, and leaves out the rows it hides when asked; sheet_write still writes a hidden row", async () => {
+      await filter([{ column: 'B', values: ['North', 'South'] }, { column: 'A', condition: { is: 'greater', value: 50 } }])
+      const rowsOf = (text: string) => text.split('\n').filter((l) => /^A\d/.test(l)).map((l) => l.split(' ')[0])
+      const all = await tool('sheet_read', { file: path, range: 'Data!A1:B21' })
+      expect(all.text.split('\n').slice(0, 2)).toEqual(['Data', 'Filter on A1:E21 (criteria on A, B)'])
+      expect(rowsOf(all.text)).toHaveLength(21)
+      const shown = await tool('sheet_read', { file: path, range: 'Data!A1:B21', rows: 'visible' })
+      expect(rowsOf(shown.text)).toEqual(['A1', 'A7', 'A10', 'A15', 'A18'])
+      expect(shown.text).toContain('(16 hidden rows left out)')
+      const w = await tool('sheet_write', { item: itemId, cells: [{ at: 'Data!A2', v: 4242 }], because: 'asked', quote })
+      expect(w.isError, w.text).toBeFalsy()
+      const wb = book()
+      expect(wb.sheets[data(wb)]?.cellData?.[1]?.[0]?.v).toBe(4242)
+      expect(hiddenOf(wb)).toContain(1)
+    })
+
+    it('on a .tcsheet of his own set to write it is laid at once, read by its hidden rows, and a cold load has it', async () => {
+      const own = join(dir, 'Filtered.tcsheet')
+      TcsheetBackend.create(own, 'Own')
+      const id = open(own, 'Own')
+      await call('work.sheets.mode', { itemId: id, mode: 'writes' })
+      const cells = [['Name', 'Done'], ['a', 'Yes'], ['b', 'No'], ['c', 'Yes']].flatMap((row, r) => row.map((v, c) => ({ at: `${'AB'[c]}${r + 1}`, v })))
+      expect((await tool('sheet_write', { item: id, cells, because: 'own' })).isError).toBeFalsy()
+      const got = await tool('sheet_rule', { item: id, rule: { kind: 'filter', range: 'A1:B4', columns: [{ column: 'B', condition: { is: 'equals', value: 'Yes' } }] }, because: 'own' })
+      expect(got.text).toBe('A filter on A1:B4, showing B equal to Yes.')
+      const shown = await tool('sheet_read', { item: id, range: 'A1:B4', rows: 'visible' })
+      expect(shown.text.split('\n')[1]).toBe('Filter on A1:B4 (criteria on B)')
+      expect(shown.text.split('\n').filter((l) => /^A\d/.test(l)).map((l) => l.split(' ')[0])).toEqual(['A1', 'A2', 'A4'])
+      expect(shown.text).toContain('(1 hidden row left out)')
+      const host = new SheetHost(() => new TcsheetBackend(own, join(dir, 'sheets', 'suggestions')))
+      try {
+        const wb = JSON.parse((await host.snapshotJson({ tcsheet: own })).json) as { resources?: { name: string; data: string }[] }
+        const filters = JSON.parse(wb.resources?.find((r) => r.name === 'SHEET_FILTER_PLUGIN')?.data ?? '{}') as Record<string, { ref: unknown; filterColumns?: unknown[] }>
+        expect(Object.values(filters)[0]).toMatchObject({ ref: { startRow: 0, endRow: 3, startColumn: 0, endColumn: 1 }, filterColumns: [{ colId: 1, customFilters: { customFilters: [{ val: 'Yes' }] } }] })
+      } finally {
+        host.close()
+      }
+    })
+  })
+
   it('an accept of all goes on past a change the sheet has no place for now', async () => {
     // the same name proposed twice: the second has no place once the first is taken
     await tool('sheet_rule', { item: itemId, rule: { kind: 'name', name: 'Markup', refersTo: '=0.08' }, because: 'own' })

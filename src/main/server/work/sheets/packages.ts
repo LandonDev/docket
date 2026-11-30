@@ -8,7 +8,7 @@ import { isObjectList, RULES_SET, type ObjectIds, type RulesSetParams } from '@s
 import { saveFile, versionWord } from '../files/save'
 import { makeFile, versionOf } from '../files/write'
 import { cellName, colName, parseA1 } from './a1'
-import type { Inspected, ReadCell } from './jobs'
+import type { Inspected, SheetRead } from './jobs'
 import { mutationsOf, NotSaved, type CellWrite } from './mutations'
 import { planOf, refuseMove, type Step, type StructuralOp } from './structural'
 import type { EditSpec } from './patch/patch'
@@ -504,7 +504,7 @@ export class PackageStore {
   }
 
   /** Reads the cells of an A1 range as the package holds them now. */
-  async read(path: string, range: string): Promise<{ sheet: string; cells: ReadCell[][] }> {
+  async read(path: string, range: string): Promise<SheetRead> {
     const r = parseA1(range)
     if (!r) throw new Error(`${range} is not a range: write it like B4:D9 or 'Q1 Budget'!B4:D9.`)
     this.sync(path)

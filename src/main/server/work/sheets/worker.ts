@@ -1,7 +1,7 @@
 import { writeFileSync } from 'node:fs'
 import { formatMutations } from './compose'
 import { runAct } from './acts'
-import { comparePackages, graftPackage, importPackage, packageCsv, packageRules, packageUnworked, inspect, readWorkbookRange, savePackage } from './jobs'
+import { comparePackages, graftPackage, importPackage, packageCsv, packageFilteredOut, packageRules, packageUnworked, inspect, readWorkbookRange, savePackage } from './jobs'
 import { colName, type A1Range } from './a1'
 import type { WorkerAsk, WorkerAnswer } from './workerClient'
 
@@ -44,6 +44,8 @@ async function run(ask: WorkerAsk): Promise<unknown> {
       return runAct(ask.ask)
     case 'rules':
       return packageRules(ask.path)
+    case 'filtered':
+      return packageFilteredOut(ask.path, ask.sheet, ask.ref, ask.columns)
   }
 }
 

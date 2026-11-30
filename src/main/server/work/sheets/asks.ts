@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import type { SheetMutationJson } from '@shared/contract-work-sheets'
 import { RULES_SET, type RulesSetParams } from '@shared/work/sheets'
-import { parseA1, rangeName, sheetRef, type A1Range } from './a1'
+import { colName, parseA1, rangeName, sheetRef, type A1Range } from './a1'
 import type { AgentFormat } from './compose'
 import type { RulesHeld } from './host/wire'
 import type { PackageRules } from './jobs'
@@ -52,6 +52,17 @@ const look = z.object({ bold: z.boolean(), italic: z.boolean(), colour: hex, fil
 const WHEN = ['greater', 'less', 'atLeast', 'atMost', 'equal', 'notEqual', 'between', 'notBetween'] as const
 const message = z.string().max(255).optional().describe('What he reads when a value is refused.')
 
+const CONDITIONS = ['equals', 'notEquals', 'contains', 'notContains', 'beginsWith', 'endsWith', 'empty', 'notEmpty', 'greater', 'greaterOrEqual', 'less', 'lessOrEqual', 'between', 'before', 'after', 'dateBetween'] as const
+const FilterColumnSchema = z.object({
+  column: z.string().min(1).max(3).describe('A column letter inside the range: C.'),
+  values: z.array(z.string().max(255)).min(1).max(1000).optional().describe("The values whose rows show; '' keeps blank cells."),
+  condition: z
+    .object({ is: z.enum(CONDITIONS), value: z.union([z.string().max(255), z.number()]).optional(), value2: z.union([z.string().max(255), z.number()]).optional().describe('The upper end of between and dateBetween.') })
+    .optional()
+    .describe('In place of values. Dates are written 2026-01-31.')
+})
+export type FilterColumnAsk = z.infer<typeof FilterColumnSchema>
+
 export const RuleSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('highlight'),
@@ -67,7 +78,12 @@ export const RuleSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('check'), range, of: z.enum(['whole', 'decimal', 'date', 'length']), when: z.enum(WHEN), value: amount, value2: amount.optional(), message }),
   z.object({ kind: z.literal('custom'), range, formula: z.string().min(2).max(2000), message }),
   z.object({ kind: z.literal('name'), name: z.string().min(1).max(255), refersTo: z.string().min(1).max(2000).describe("A range ('Q1'!B2:B9) or a formula."), scope: z.string().max(200).optional().describe("A tab's name, for a name that tab alone knows.") }),
-  z.object({ kind: z.literal('filter'), range: range.nullable().describe('The table with its header row; null takes the filter off.'), sheet: z.string().max(200).optional().describe("With null: the tab whose filter goes; the first when left out.") })
+  z.object({
+    kind: z.literal('filter'),
+    range: range.nullable().describe('The table with its header row; null takes the filter off.'),
+    sheet: z.string().max(200).optional().describe("With null: the tab whose filter goes; the first when left out."),
+    columns: z.array(FilterColumnSchema).max(50).optional().describe("What rows show, by column. Given with the range the tab's filter has, these replace its criteria.")
+  })
 ])
 export type RuleAsk = z.infer<typeof RuleSchema>
 
@@ -196,7 +212,116 @@ export function ruleWords(rule: RuleAsk, on: string): string {
     case 'name':
       return `The name ${rule.name} for ${rule.refersTo}${rule.scope ? ` on ${rule.scope}` : ''}`
     case 'filter':
-      return rule.range === null ? `The filter taken off${on ? ` ${on}` : ''}` : `A filter on ${on}`
+      if (rule.range === null) return `The filter taken off${on ? ` ${on}` : ''}`
+      if (!rule.columns) return `A filter on ${on}`
+      return `A filter on ${on}, showing ${rule.columns.length ? listWords(rule.columns.map(filterColumnWords)) : 'every row'}`
+  }
+}
+
+const CONDITION_WORDS: Record<(typeof CONDITIONS)[number], string> = {
+  equals: 'equal to',
+  notEquals: 'not equal to',
+  contains: 'containing',
+  notContains: 'not containing',
+  beginsWith: 'beginning with',
+  endsWith: 'ending with',
+  empty: 'empty',
+  notEmpty: 'not empty',
+  greater: 'greater than',
+  greaterOrEqual: 'at least',
+  less: 'less than',
+  lessOrEqual: 'at most',
+  between: 'between',
+  before: 'before',
+  after: 'after',
+  dateBetween: 'from'
+}
+const listWords = (parts: string[]): string => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`)
+/** One column of a filter in his words: "C equal to Yes", "D one of North, South or blanks". */
+function filterColumnWords(c: FilterColumnAsk): string {
+  const column = c.column.toUpperCase()
+  if (c.values) {
+    const shown = [...c.values.filter((v) => v !== '').slice(0, 4), ...(c.values.filter((v) => v !== '').length > 4 ? ['…'] : []), ...(c.values.includes('') ? ['blanks'] : [])]
+    if (shown.length === 1) return shown[0] === 'blanks' ? `${column} blank` : `${column} equal to ${shown[0]}`
+    return `${column} one of ${shown.slice(0, -1).join(', ')} or ${shown.at(-1)}`
+  }
+  const { is, value, value2 } = c.condition!
+  const two = is === 'between' ? ` and ${value2}` : is === 'dateBetween' ? ` to ${value2}` : ''
+  return `${column} ${CONDITION_WORDS[is]}${is === 'empty' || is === 'notEmpty' ? '' : ` ${value}`}${two}`
+}
+
+/** A filter column as Univer keeps it: `colId` is the sheet's column, not the range's. */
+export interface FilterColumn {
+  colId: number
+  filters?: { filters: string[]; blank?: true }
+  customFilters?: { and?: 1; customFilters: { operator?: string; val: string | number }[] }
+}
+/** The end of a day as a serial, so a date with a time in it still counts as that day. */
+const DAY_END = 0.99999
+/** A date written 2026-01-31 as Excel's serial: days since 1899-12-30. */
+function serialOf(v: unknown, column: string): number {
+  const ms = typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? Date.parse(`${v}T00:00:00Z`) : Number.NaN
+  if (Number.isNaN(ms) || new Date(ms).toISOString().slice(0, 10) !== v) throw new Error(`Column ${column} needs a date written 2026-01-31.`)
+  return Math.round((ms - Date.UTC(1899, 11, 30)) / 86_400_000)
+}
+
+/** One column the agent named, as Univer's criteria: by its values, or by one condition. */
+function filterColumnOf(c: FilterColumnAsk, box: Box): FilterColumn {
+  const column = c.column.toUpperCase()
+  const at = /^[A-Z]{1,3}$/.test(column) ? parseA1(`${column}1`) : null
+  if (!at || at.startColumn < box.startColumn || at.startColumn > box.endColumn) throw new Error(`${c.column} is not a column of the filter's range ${rangeName(box)}.`)
+  if (c.values && c.condition) throw new Error(`Column ${column} takes values or a condition, not both.`)
+  if (!c.values && !c.condition) throw new Error(`Column ${column} needs values or a condition.`)
+  const colId = at.startColumn
+  if (c.values) {
+    const texts = [...new Set(c.values.filter((v) => v !== ''))]
+    return { colId, filters: { filters: texts, ...(c.values.includes('') ? { blank: true as const } : {}) } }
+  }
+  const { is, value, value2 } = c.condition!
+  const custom = (filters: { operator?: string; val: string | number }[], and = false): FilterColumn => ({ colId, customFilters: { ...(and ? { and: 1 as const } : {}), customFilters: filters } })
+  const text = (): string => {
+    if (value === undefined || value === '') throw new Error(`Column ${column} needs the text to look for.`)
+    return String(value)
+  }
+  const num = (v: unknown): number => number(v, `Column ${column}`)
+  switch (is) {
+    case 'equals':
+      return typeof value === 'number' ? custom([{ operator: 'equal', val: value }]) : custom([{ val: text() }])
+    case 'notEquals':
+      return custom([{ operator: 'notEqual', val: typeof value === 'number' ? value : text() }])
+    case 'contains':
+      return custom([{ val: `*${text()}*` }])
+    case 'notContains':
+      return custom([{ operator: 'notEqual', val: `*${text()}*` }])
+    case 'beginsWith':
+      return custom([{ val: `${text()}*` }])
+    case 'endsWith':
+      return custom([{ val: `*${text()}` }])
+    case 'empty':
+      return custom([{ val: '' }])
+    case 'notEmpty':
+      // (a space is Univer's and Excel's "any value at all")
+      return custom([{ operator: 'notEqual', val: ' ' }])
+    case 'greater':
+      return custom([{ operator: 'greaterThan', val: num(value) }])
+    case 'greaterOrEqual':
+      return custom([{ operator: 'greaterThanOrEqual', val: num(value) }])
+    case 'less':
+      return custom([{ operator: 'lessThan', val: num(value) }])
+    case 'lessOrEqual':
+      return custom([{ operator: 'lessThanOrEqual', val: num(value) }])
+    case 'between': {
+      const [low, high] = [num(value), num(value2)].sort((a, b) => a - b)
+      return custom([{ operator: 'greaterThanOrEqual', val: low! }, { operator: 'lessThanOrEqual', val: high! }], true)
+    }
+    case 'before':
+      return custom([{ operator: 'lessThan', val: serialOf(value, column) }])
+    case 'after':
+      return custom([{ operator: 'greaterThan', val: serialOf(value, column) + DAY_END }])
+    case 'dateBetween': {
+      const [low, high] = [serialOf(value, column), serialOf(value2, column)].sort((a, b) => a - b)
+      return custom([{ operator: 'greaterThanOrEqual', val: low! }, { operator: 'lessThanOrEqual', val: high! + DAY_END }], true)
+    }
   }
 }
 
@@ -228,7 +353,7 @@ export type RuleModel =
   | { list: 'conditional'; sheet: string; rule: Record<string, unknown> & { cfId: string } }
   | { list: 'validation'; sheet: string; rule: Record<string, unknown> & { uid: string } }
   | { list: 'names'; rule: { id: string; name: string; formulaOrRefString: string; localSheetId?: string } }
-  | { list: 'filter'; sheet: string; filter: { ref: Box } | null }
+  | { list: 'filter'; sheet: string; filter: { ref: Box; filterColumns?: FilterColumn[] } | null }
 
 const id = (): string => randomUUID().replace(/-/g, '').slice(0, 12)
 
@@ -341,7 +466,14 @@ export function ruleModel(rule: RuleAsk, at: Placed | null, sheets: readonly { i
       return { list: 'names', rule: { id: id(), name: rule.name, formulaOrRefString: refers, ...(scope ? { localSheetId: scope.id } : {}) } }
     }
     case 'filter': {
-      if (at) return { list: 'filter', sheet: at.sheet, filter: { ref: { ...at.range } } }
+      if (at) {
+        if (!rule.columns) return { list: 'filter', sheet: at.sheet, filter: { ref: { ...at.range } } }
+        const columns = rule.columns.map((c) => filterColumnOf(c, at.range))
+        const twice = columns.find((c, i) => columns.findIndex((x) => x.colId === c.colId) !== i)
+        if (twice) throw new Error(`Column ${colName(twice.colId)} is named twice.`)
+        return { list: 'filter', sheet: at.sheet, filter: { ref: { ...at.range }, filterColumns: columns } }
+      }
+      if (rule.columns) throw new Error('The filter taken off takes no columns.')
       const tab = rule.sheet === undefined ? sheets[0] : sheets.find((x) => x.name === rule.sheet)
       if (!tab) throw new Error(rule.sheet === undefined ? 'The workbook has no sheets.' : `There is no sheet named ${rule.sheet}.`)
       return { list: 'filter', sheet: tab.id, filter: null }
@@ -349,6 +481,7 @@ export function ruleModel(rule: RuleAsk, at: Placed | null, sheets: readonly { i
   }
 }
 
+const sameBox = (a: Box, b: Box): boolean => a.startRow === b.startRow && a.endRow === b.endRow && a.startColumn === b.startColumn && a.endColumn === b.endColumn
 const overlaps = (a: Box, b: Box): boolean => a.startRow <= b.endRow && b.startRow <= a.endRow && a.startColumn <= b.endColumn && b.startColumn <= a.endColumn
 
 /**
@@ -366,7 +499,12 @@ export function ruleClash(model: RuleModel, held: RulesHeld, sheets: readonly { 
   if (model.list === 'filter') {
     const has = held.filters[model.sheet]
     const tab = sheets.find((x) => x.id === model.sheet)?.name ?? 'That sheet'
-    if (model.filter && has) return `${tab} already has a filter on ${rangeName(has)}: take it off first.`
+    if (model.filter && has) {
+      // The same range with columns changes what it shows; any other range is a second filter, which a tab cannot have.
+      if (!model.filter.filterColumns) return `${tab} already has a filter on ${rangeName(has)}: take it off first.`
+      if (!sameBox(has, model.filter.ref)) return `${tab} already has a filter on ${rangeName(has)}: give that range to change what it shows, or take it off first.`
+      if (!model.filter.filterColumns.length && !held.filtered?.[model.sheet]?.length) return `${tab}'s filter already shows every row.`
+    }
     if (!model.filter && !has) return `${tab} has no filter.`
     return null
   }
@@ -381,10 +519,15 @@ export function ruleClash(model: RuleModel, held: RulesHeld, sheets: readonly { 
 /** A package's rules as the checks read them (the same shape the service's host answers). */
 export function heldOfPackage(rules: PackageRules): RulesHeld {
   const box = (r: Box): Box => ({ startRow: r.startRow, endRow: r.endRow, startColumn: r.startColumn, endColumn: r.endColumn })
+  const filtered = Object.fromEntries(Object.entries(rules.filter).flatMap(([id, f]) => {
+    const cols = ((f as { filterColumns?: { colId: number }[] } | null)?.filterColumns ?? []).map((c) => c.colId)
+    return cols.length ? [[id, cols]] : []
+  }))
   return {
     names: (rules.names as { name?: string; localSheetId?: string }[]).filter((n) => typeof n.name === 'string').map((n) => ({ name: n.name!, ...(n.localSheetId && n.localSheetId !== 'AllDefaultWorkbook' ? { scope: n.localSheetId } : {}) })),
     filters: Object.fromEntries(Object.entries(rules.filter).flatMap(([id, f]) => ((f as { ref?: Box } | null)?.ref ? [[id, box((f as { ref: Box }).ref)]] : []))),
-    validations: Object.fromEntries(Object.entries(rules.validation).map(([id, list]) => [id, (list as { ranges?: Box[] }[]).flatMap((rule) => (rule.ranges ?? []).map(box))]))
+    validations: Object.fromEntries(Object.entries(rules.validation).map(([id, list]) => [id, (list as { ranges?: Box[] }[]).flatMap((rule) => (rule.ranges ?? []).map(box))])),
+    ...(Object.keys(filtered).length ? { filtered } : {})
   }
 }
 
@@ -395,8 +538,12 @@ function abs(box: Box): string {
   return box.startRow === box.endRow && box.startColumn === box.endColumn ? head : `${head}:${cell(box.endRow, box.endColumn)}`
 }
 
-/** The mutations that add a rule to a sheet the service holds: the grid's own, which its engine replays. */
-export function ruleMutations(unit: string, model: RuleModel): SheetMutationJson[] {
+/**
+ * The mutations that add a rule to a sheet the service holds: the grid's own, which its engine replays. A filter
+ * given again over the range it has, with columns, changes its criteria alone: each column named is set, each
+ * other that had criteria (in `held`) is cleared.
+ */
+export function ruleMutations(unit: string, model: RuleModel, held?: RulesHeld): SheetMutationJson[] {
   switch (model.list) {
     case 'conditional':
       return [{ id: 'sheet.mutation.add-conditional-rule', params: { unitId: unit, subUnitId: model.sheet, rule: model.rule } }]
@@ -404,13 +551,27 @@ export function ruleMutations(unit: string, model: RuleModel): SheetMutationJson
       return [{ id: 'data-validation.mutation.addRule', params: { unitId: unit, subUnitId: model.sheet, rule: model.rule } }]
     case 'names':
       return [{ id: 'formula.mutation.set-defined-name', params: { unitId: unit, ...model.rule } }]
-    case 'filter':
-      return model.filter ? [{ id: 'sheet.mutation.set-filter-range', params: { unitId: unit, subUnitId: model.sheet, range: model.filter.ref } }] : [{ id: 'sheet.mutation.remove-filter', params: { unitId: unit, subUnitId: model.sheet } }]
+    case 'filter': {
+      if (!model.filter) return [{ id: 'sheet.mutation.remove-filter', params: { unitId: unit, subUnitId: model.sheet } }]
+      const { ref, filterColumns } = model.filter
+      const criteria = (col: number, c: FilterColumn | null): SheetMutationJson => ({ id: 'sheet.mutation.set-filter-criteria', params: { unitId: unit, subUnitId: model.sheet, col, criteria: c } })
+      const named = (filterColumns ?? []).map((c) => criteria(c.colId, c))
+      const has = held?.filters[model.sheet]
+      if (filterColumns && has && sameBox(has, ref)) {
+        const ids = new Set(filterColumns.map((c) => c.colId))
+        return [...(held!.filtered?.[model.sheet] ?? []).filter((col) => !ids.has(col)).map((col) => criteria(col, null)), ...named]
+      }
+      return [{ id: 'sheet.mutation.set-filter-range', params: { unitId: unit, subUnitId: model.sheet, range: ref } }, ...named]
+    }
   }
 }
 
-/** The same rule for an opened Excel file: the whole list it leaves, the file's rules with this one added (`RULES_SET`). */
-export function ruleListMutation(model: RuleModel, held: PackageRules): SheetMutationJson {
+/**
+ * The same rule for an opened Excel file: the whole list it leaves, the file's rules with this one added (`RULES_SET`).
+ * A filter with criteria carries the rows they hide (`filteredOut`, sheet rows, worked out from the file's cells), which
+ * the writer hides.
+ */
+export function ruleListMutation(model: RuleModel, held: PackageRules, filteredOut?: readonly number[]): SheetMutationJson {
   const set = (params: RulesSetParams): SheetMutationJson => ({ id: RULES_SET, params })
   switch (model.list) {
     case 'conditional':
@@ -425,6 +586,6 @@ export function ruleListMutation(model: RuleModel, held: PackageRules): SheetMut
       return set({ kind: 'names', list: [...(held.names as { name?: string; localSheetId?: string }[]).filter((n) => !same(n)), model.rule] })
     }
     case 'filter':
-      return set({ kind: 'filter', subUnitId: model.sheet, list: model.filter })
+      return set({ kind: 'filter', subUnitId: model.sheet, list: model.filter && filteredOut?.length ? { ...model.filter, cachedFilteredOut: [...filteredOut] } : model.filter })
   }
 }

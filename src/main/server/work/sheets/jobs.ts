@@ -19,7 +19,9 @@ import { patchTables, readTables, type TablesEdit } from './patch/tables'
 import { patchText, type TextEdit } from './patch/text'
 import { patchNotes, type NotesEdit } from './patch/notes'
 import { SHEET_NOTE, SHEET_TEXT, type SheetNoteParams, type SheetTextParams } from './mutations'
-import { NOTES_RESOURCE, sheetNotes } from './host/rules'
+import { NOTES_RESOURCE, RULE_RESOURCES, sheetNotes } from './host/rules'
+import type { FilterColumn } from './asks'
+import { filteredOutRows } from './filterRows'
 import { patchCharts, type ChartsEdit } from './patch/charts'
 import { patchPictures, readPictures, type PictureModel, type PicturesEdit } from './patch/pictures'
 import { formatEditsOf } from './formats'
@@ -61,6 +63,17 @@ export interface ReadCell {
   f?: string
   /** its note's words, when it has a note (a thread's stand-in is none) */
   note?: string
+}
+
+type Box = { startRow: number; endRow: number; startColumn: number; endColumn: number }
+/** A range as a read answers it: its tab's name, its cells row by row, and what the tab hides (`hidden` absent where that is not known). */
+export interface SheetRead {
+  sheet: string
+  cells: ReadCell[][]
+  /** the range's rows hidden, by the filter or by hand: sheet rows, zero-based */
+  hidden?: number[]
+  /** the tab's filter: its range and the sheet columns it has criteria on */
+  filter?: { ref: Box; columns: number[] }
 }
 
 export interface SaveAnswer {
@@ -157,7 +170,7 @@ export function sheetOf(workbook: IWorkbookData, name: string | undefined): { id
   return { id, name: workbook.sheets[id]?.name ?? id }
 }
 
-export function readWorkbookRange(workbook: IWorkbookData, range: A1Range, colName: (col: number) => string): { sheet: string; cells: ReadCell[][] } {
+export function readWorkbookRange(workbook: IWorkbookData, range: A1Range, colName: (col: number) => string): SheetRead {
   if (rangeCells(range) > READ_MAX_CELLS) throw new Error(`A read is at most ${READ_MAX_CELLS.toLocaleString('en')} cells: ask for a smaller range.`)
   const sheet = sheetOf(workbook, range.sheet)
   const data = workbook.sheets[sheet.id]?.cellData ?? {}
@@ -172,7 +185,34 @@ export function readWorkbookRange(workbook: IWorkbookData, range: A1Range, colNa
     }
     cells.push(row)
   }
-  return { sheet: sheet.name, cells }
+  // A filter's hidden rows are hidden in the file, as rows hidden by hand are: the importer marks both.
+  const rows = workbook.sheets[sheet.id]?.rowData ?? {}
+  // The importer keeps the rows a filter hides on the filter, not on the rows.
+  const found = filterOf(workbook, sheet.id)
+  const filteredOut = new Set(found?.filteredOut)
+  const hidden: number[] = []
+  for (let r = range.startRow; r <= range.endRow; r++) if (rows[r]?.hd === 1 || filteredOut.has(r)) hidden.push(r)
+  return { sheet: sheet.name, cells, hidden, ...(found ? { filter: found.filter } : {}) }
+}
+
+/** A sheet's filter as the importer models it: its range, the columns it has criteria on and the rows it hides. */
+function filterOf(workbook: IWorkbookData, sheet: string): { filter: NonNullable<SheetRead['filter']>; filteredOut: number[] } | null {
+  const data = workbook.resources?.find((x) => x.name === RULE_RESOURCES.filters)?.data
+  if (!data) return null
+  try {
+    const f = (JSON.parse(data) as Record<string, { ref?: Box; filterColumns?: { colId: number }[]; cachedFilteredOut?: number[] } | null>)[sheet]
+    if (!f?.ref) return null
+    const ref = { startRow: f.ref.startRow, endRow: f.ref.endRow, startColumn: f.ref.startColumn, endColumn: f.ref.endColumn }
+    return { filter: { ref, columns: (f.filterColumns ?? []).map((c) => c.colId) }, filteredOut: f.cachedFilteredOut ?? [] }
+  } catch {
+    return null
+  }
+}
+
+/** The rows of a package's sheet that a filter's criteria hide (filterRows.ts), from its cells as they are now. */
+export function packageFilteredOut(path: string, sheet: string, ref: Box, columns: FilterColumn[]): number[] {
+  const data = importPackage(path).workbook.sheets[sheet]?.cellData ?? {}
+  return filteredOutRows(ref, columns, (row, col) => data[row]?.[col])
 }
 
 /** A date format, read the way Excel reads a pattern: d, m, y or h outside quotes and brackets. */

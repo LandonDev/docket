@@ -503,6 +503,8 @@ export class SheetHost {
     for (const { id } of sheets) {
       const filter = rules.filter.get(id)
       if (filter) held.filters[id] = box(filter.ref)
+      const cols = (filter?.filterColumns ?? []).map((c) => c.colId)
+      if (cols.length) (held.filtered ??= {})[id] = cols
       const ranges = rules.validation.list(id).flatMap((rule) => rule.ranges.map(box))
       if (ranges.length) held.validations[id] = ranges
     }
@@ -531,7 +533,13 @@ export class SheetHost {
         }
         cells.push(line)
       }
-      return { sheet: sheet.name, cells }
+      // Hidden as the grid hides it: by the filter, or by hand.
+      const grid = o.engine.workbook.getSheetBySheetId(sheet.id)?.getSheet()
+      const hidden: number[] = []
+      for (let row = r.startRow; row <= r.endRow; row++) if (grid && (grid.getRowFiltered(row) || grid.getRowRawVisible(row) === false)) hidden.push(row)
+      const filter = createRules(o.engine.api, () => true).filter.get(sheet.id)
+      const box = filter && { startRow: filter.ref.startRow, endRow: filter.ref.endRow, startColumn: filter.ref.startColumn, endColumn: filter.ref.endColumn }
+      return { sheet: sheet.name, cells, ...(grid ? { hidden } : {}), ...(box ? { filter: { ref: box, columns: (filter.filterColumns ?? []).map((c) => c.colId) } } : {}) }
     })
   }
 
