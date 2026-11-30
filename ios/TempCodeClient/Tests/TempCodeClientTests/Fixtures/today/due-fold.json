@@ -41,49 +41,56 @@
           "title": "Overdue yesterday",
           "sector": "purdue",
           "status": "open",
-          "dueAt": 1795471200000
+          "dueAt": 1795471200000,
+          "dueTimed": true
         },
         {
           "_id": "c",
           "title": "Due this morning",
           "sector": "hypixel",
           "status": "open",
-          "dueAt": 1795536000000
+          "dueAt": 1795536000000,
+          "dueTimed": true
         },
         {
           "_id": "d",
           "title": "Due at two",
           "sector": "hypixel",
           "status": "open",
-          "dueAt": 1795550400000
+          "dueAt": 1795550400000,
+          "dueTimed": true
         },
         {
           "_id": "e",
           "title": "Due at three",
           "sector": "purdue",
           "status": "open",
-          "dueAt": 1795554000000
+          "dueAt": 1795554000000,
+          "dueTimed": true
         },
         {
           "_id": "f",
           "title": "Due at four",
           "sector": "purdue",
           "status": "open",
-          "dueAt": 1795557600000
+          "dueAt": 1795557600000,
+          "dueTimed": true
         },
         {
           "_id": "g",
           "title": "Due at five",
           "sector": "hypixel",
           "status": "open",
-          "dueAt": 1795561200000
+          "dueAt": 1795561200000,
+          "dueTimed": true
         },
         {
           "_id": "h",
           "title": "Due late tonight",
           "sector": "hypixel",
           "status": "open",
-          "dueAt": 1795584600000
+          "dueAt": 1795584600000,
+          "dueTimed": true
         },
         {
           "_id": "i",
@@ -169,7 +176,7 @@
                 "sector": "purdue",
                 "title": "Overdue yesterday",
                 "at": 1795471200000,
-                "when": "Yesterday",
+                "when": "Yesterday, 4:00 PM",
                 "late": true,
                 "lead": "tick",
                 "workspace": "mac/mac-purdue",

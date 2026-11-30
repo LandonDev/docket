@@ -1976,6 +1976,7 @@ export const PrepTaskPhoneSchema = z.object({
   id: z.string(),
   title: z.string(),
   dueAt: z.number().optional(),
+  dueTimed: z.boolean().optional(),
   why: z.enum(['asked', 'waiting']).optional(),
   who: z.string().optional()
 })
@@ -1984,6 +1985,7 @@ export const PrepSuggestionPhoneSchema = z.object({
   title: z.string(),
   who: z.string().optional(),
   due: z.number().optional(),
+  dueTimed: z.boolean().optional(),
   quote: z.string().optional(),
   state: z.enum(['proposed', 'filed', 'rejected']),
   lifeosTaskId: z.string().optional()

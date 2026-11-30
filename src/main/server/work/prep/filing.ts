@@ -13,7 +13,7 @@ export async function fileTask(ctx: WorkCtx, sector: SectorKey, page: Pick<PageR
     sector,
     title: task.title,
     description: task.quote ? `${where}\n“${task.quote}”` : where,
-    ...(task.due !== undefined ? { dueAt: task.due } : {}),
+    ...(task.due !== undefined ? { dueAt: task.due, ...(task.dueTimed ? { dueTimed: true } : {}) } : {}),
     key,
     // LifeOS takes a key only as a quick add's own (`createTask`: "a keyed task carries its key as a quick add's source"),
     // as capture's filing does; the channel says where it came from.

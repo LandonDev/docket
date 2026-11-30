@@ -114,14 +114,14 @@ describe("meetings", () => {
 describe("due", () => {
   const task = (id: string, sector: string, title: string, more: Partial<DueTask> = {}): DueTask => ({ _id: id, title, sector: sector as DueTask["sector"], status: "todo", ...more });
   const TASKS = [
-    task("t3", "purdue", "Order jerseys", { dueAt: at(23, 15) }),
+    task("t3", "purdue", "Order jerseys", { dueAt: at(23, 15), dueTimed: true }),
     task("t9", "purdue", "Next week's", { dueAt: at(30, 9) }),
     task("t1", "ref", "Renew registration", { dueAt: at(21, 9) }),
     task("t2", "hypixel", "Pinned, no date", { pinned: true }),
     task("t4", "cosmic", "No job for this sector", { dueAt: at(23, 9) }),
     task("t5", "purdue", "Undated and unpinned"),
-    task("t6", "ref", "Yesterday's", { dueAt: at(22, 17) }),
-    task("t7", "purdue", "Tonight", { dueAt: at(23, 23, 59) }),
+    task("t6", "ref", "Yesterday's", { dueAt: at(22, 17), dueTimed: true }),
+    task("t7", "purdue", "Tonight", { dueAt: at(23, 23, 59), dueTimed: true }),
   ];
   const ways = () => ({ workspaceOf, open: vi.fn(), done: vi.fn(async () => {}), tomorrow: vi.fn(async () => {}) });
   const shown = (rows: TodayRow[]) => merge([{ source: { id: "due", section: { id: "due", title: "Due", order: 30, empty: "" } }, answer: { rows } }])[0]!.rows;
@@ -139,10 +139,18 @@ describe("due", () => {
     const rows = dueRows(TASKS, at(23, 16), ways());
     const by = (key: string) => rows.find((r) => r.key === key)!;
     expect([by("task:t1").when, by("task:t1").late]).toEqual(["Nov 21", true]);
-    expect([by("task:t6").when, by("task:t6").late]).toEqual(["Yesterday", true]);
+    expect([by("task:t6").when, by("task:t6").late]).toEqual(["Yesterday, 5:00 PM", true]);
     expect([by("task:t3").when, by("task:t3").late]).toEqual(["3:00 PM", true]);
     expect([by("task:t7").when, by("task:t7").late]).toEqual(["11:59 PM", undefined]);
     expect([by("task:t2").when, by("task:t2").late]).toEqual([undefined, undefined]);
+  });
+
+  it("says a day alone as the day, never LifeOS's 9:00, and late only once the day is over", () => {
+    const rows = dueRows([task("d1", "purdue", "Pay the deposit", { dueAt: at(23, 9) }), task("d2", "ref", "Renew", { dueAt: at(21, 9) })], at(23, 16), ways());
+    expect(rows.map((r) => [r.key, r.when, r.late])).toEqual([
+      ["task:d1", "Today", undefined],
+      ["task:d2", "Nov 21", true],
+    ]);
   });
 
   it("at midnight a task due tomorrow becomes today's", () => {
@@ -168,7 +176,7 @@ describe("due", () => {
     const lan = { _id: "lp1", name: "Spring LAN" };
     const openProject = vi.fn();
     const w = { ...ways(), projectOf: (t: DueTask) => (t.projectId === "lp1" ? lan : null), openProject };
-    const rows = dueRows([task("t3", "purdue", "Order jerseys", { dueAt: at(23, 15), projectId: "lp1" }), task("t7", "purdue", "Tonight", { dueAt: at(23, 23) })], at(23, 12), w);
+    const rows = dueRows([task("t3", "purdue", "Order jerseys", { dueAt: at(23, 15), dueTimed: true, projectId: "lp1" }), task("t7", "purdue", "Tonight", { dueAt: at(23, 23), dueTimed: true })], at(23, 12), w);
     const [inProject, loose] = rows;
     expect(inProject!.detail).toBe("Spring LAN");
     expect(inProject!.acts!.map((a) => a.label)).toEqual(["Tomorrow", "Open project"]);
@@ -179,7 +187,7 @@ describe("due", () => {
   });
 
   it("a task's project opens by its id while the names are out or failed, and one quiet line says only a failed read", async () => {
-    const t = task("t3", "purdue", "Order jerseys", { dueAt: at(23, 15), projectId: "lp1" });
+    const t = task("t3", "purdue", "Order jerseys", { dueAt: at(23, 15), dueTimed: true, projectId: "lp1" });
     // names not known: the project by its id, no second line
     expect(projectOfTask(t, null)).toEqual({ _id: "lp1", name: "" });
     // LifeOS answered without it: no project at all

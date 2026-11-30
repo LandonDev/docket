@@ -445,7 +445,8 @@ describe('suggested tasks', () => {
     const row = new PrepStore(rig.work.ctx.db).get(params.workspaceId, params.eventId)!
     expect(lifeos.called('tasks:create')).toEqual([{
       sector: 'purdue', title: 'Send the roster', description: 'From “Staff sync”, Mon Nov 23.\n“Maya can send the roster.”',
-      dueAt: Date.parse('2026-11-24T15:00:00-05:00'), key: `prep:${row.id}:s1`,
+      // A due with a time files as a time; a bare date would be the day alone.
+      dueAt: Date.parse('2026-11-24T15:00:00-05:00'), dueTimed: true, key: `prep:${row.id}:s1`,
       // LifeOS takes a key only as a quick add's own source
       source: { kind: 'manual', container: 'quick-add', channel: 'Meeting', messageId: `prep:${row.id}:s1`, sentAt: expect.any(Number) }
     }])

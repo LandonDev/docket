@@ -52,6 +52,24 @@ public enum TodayWords {
         return format(ms, "MMMd", calendar)
     }
 
+    /// A task's due date as it was set, as work-kit's `formatTaskDue` says it: the day alone ("Today", "Tomorrow",
+    /// "Fri", "Dec 12"), never LifeOS's 9:00; with a time, the time today and the day with it after ("Fri, 3:30 PM").
+    public static func taskDue(_ ms: Double, timed: Bool, now: Double, _ calendar: Calendar) -> String {
+        let today = days(from: now, to: ms, calendar) == 0
+        guard timed else { return today ? "Today" : due(ms, now: now, calendar) }
+        return today ? clock(ms, calendar) : "\(due(ms, now: now, calendar)), \(clock(ms, calendar))"
+    }
+
+    /// `taskDue` now, on his calendar: a trail on People's and a meeting's page.
+    public static func taskDue(_ ms: Double, timed: Bool?) -> String {
+        taskDue(ms, timed: timed == true, now: Date().timeIntervalSince1970 * 1000, .current)
+    }
+
+    /// Late: a time once it passes, a day alone once the day is over (work-kit's `isOverdue`).
+    public static func isOverdue(_ ms: Double, timed: Bool, now: Double, _ calendar: Calendar) -> Bool {
+        timed ? ms < now : days(from: now, to: ms, calendar) < 0
+    }
+
     /// Whom he wrote to: "Dana", "Dana and Lee", "Dana and 2 more"; "No one".
     public static func waitingWho(_ to: [TodaySources.Wait.Address]) -> String {
         let names = to.map { a in a.name.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 } ?? a.address }

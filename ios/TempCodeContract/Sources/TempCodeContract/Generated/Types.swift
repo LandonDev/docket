@@ -11517,13 +11517,15 @@ public struct PrepTask: Codable, Hashable, Sendable {
     public let id: String
     public let title: String
     public let dueAt: Double?
+    public let dueTimed: Bool?
     public let why: Why?
     public let who: String?
 
-    public init(id: String, title: String, dueAt: Double? = nil, why: Why? = nil, who: String? = nil) {
+    public init(id: String, title: String, dueAt: Double? = nil, dueTimed: Bool? = nil, why: Why? = nil, who: String? = nil) {
         self.id = id
         self.title = title
         self.dueAt = dueAt
+        self.dueTimed = dueTimed
         self.why = why
         self.who = who
     }
@@ -11560,15 +11562,17 @@ public struct PrepSuggestion: Codable, Hashable, Sendable {
     public let title: String
     public let who: String?
     public let due: Double?
+    public let dueTimed: Bool?
     public let quote: String?
     public let state: State
     public let lifeosTaskId: String?
 
-    public init(id: String, title: String, who: String? = nil, due: Double? = nil, quote: String? = nil, state: State, lifeosTaskId: String? = nil) {
+    public init(id: String, title: String, who: String? = nil, due: Double? = nil, dueTimed: Bool? = nil, quote: String? = nil, state: State, lifeosTaskId: String? = nil) {
         self.id = id
         self.title = title
         self.who = who
         self.due = due
+        self.dueTimed = dueTimed
         self.quote = quote
         self.state = state
         self.lifeosTaskId = lifeosTaskId

@@ -68,6 +68,8 @@ export const PrepSuggestionSchema = z.object({
   /** who it falls to, as the notes said */
   who: z.string().trim().max(120).optional(),
   due: z.number().optional(),
+  /** `due` was given with a time; without, it is the day alone */
+  dueTimed: z.boolean().optional(),
   quote: z.string().trim().max(400).optional(),
   state: z.enum(['proposed', 'filed', 'rejected']),
   lifeosTaskId: z.string().optional(),
@@ -201,6 +203,8 @@ export interface PrepTask {
   id: string
   title: string
   dueAt?: number
+  /** the due date has a time; without, it is the day alone */
+  dueTimed?: boolean
   /** why it is here; absent: its title matches the meeting's subject */
   why?: 'asked' | 'waiting'
   /** the person `why` is about */

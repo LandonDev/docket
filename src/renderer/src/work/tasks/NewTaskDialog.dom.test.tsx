@@ -7,7 +7,7 @@ const lifeos = vi.hoisted(() => ({ add: vi.fn(async (_args: unknown): Promise<st
 vi.mock("convex/react", async (original) => ({ ...(await original<object>()), useMutation: () => lifeos.add, ConvexProvider: ({ children }: { children: unknown }) => children }));
 vi.mock("../jobName", () => ({ jobNameNow: () => "Purdue Esports" }));
 
-const { NewTaskDialog } = await import("./NewTaskDialog");
+const { NewTaskDialog, dueOf } = await import("./NewTaskDialog");
 
 afterEach(() => {
   cleanup();
@@ -18,6 +18,24 @@ describe("New task", () => {
   it("draws no example title: an empty field reads empty", () => {
     render(<NewTaskDialog sector="purdue" onClose={() => {}} />);
     expect(screen.getByRole("textbox", { name: "Task" }).getAttribute("placeholder")).toBeNull();
+  });
+
+  it("files a day alone as the day, and a day with a time as that time; the time waits for a day", async () => {
+    expect(dueOf("2026-12-04")).toEqual({ dueAt: new Date(2026, 11, 4, 9).getTime() });
+    expect(dueOf("2026-12-04", "16:07")).toEqual({ dueAt: new Date(2026, 11, 4, 16, 7).getTime(), dueTimed: true });
+    expect(dueOf("", "16:00")).toBeUndefined();
+    render(<NewTaskDialog sector="purdue" initial={{ title: "Book the hall", due: "2026-12-04" }} onClose={() => {}} />);
+    const time = screen.getByRole("combobox", { name: "Time" }) as HTMLInputElement;
+    expect(time.disabled).toBe(false);
+    expect(time.value).toBe("");
+    fireEvent.change(time, { target: { value: "4:30 pm" } });
+    fireEvent.blur(time);
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(lifeos.add).toHaveBeenCalled());
+    expect(lifeos.add.mock.calls[0]![0]).toMatchObject({ title: "Book the hall", dueAt: new Date(2026, 11, 4, 16, 30).getTime(), dueTimed: true });
+    cleanup();
+    render(<NewTaskDialog sector="purdue" onClose={() => {}} />);
+    expect((screen.getByRole("combobox", { name: "Time" }) as HTMLInputElement).disabled).toBe(true);
   });
 
   it("says LifeOS did not add the task when its refusal has no words of its own", async () => {

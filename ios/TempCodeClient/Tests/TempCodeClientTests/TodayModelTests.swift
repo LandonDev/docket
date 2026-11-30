@@ -219,6 +219,13 @@ struct TodayModelTests {
         #expect(Self.plain(TodayWords.dayTime(Self.at(25, 9), now: Self.at(24, 9), c)) == "Nov 25, 9:00 AM")
         #expect(TodayWords.due(Self.at(25, 9), now: Self.at(24, 9), c) == "Tomorrow")
         #expect(TodayWords.due(Self.at(27, 9), now: Self.at(24, 9), c) == "Fri")
+        // A task's due date as it was set: a day alone is never LifeOS's 9:00, and late only once its day is over.
+        #expect(TodayWords.taskDue(Self.at(24, 9), timed: false, now: Self.at(24, 12), c) == "Today")
+        #expect(Self.plain(TodayWords.taskDue(Self.at(24, 15), timed: true, now: Self.at(24, 12), c)) == "3:00 PM")
+        #expect(Self.plain(TodayWords.taskDue(Self.at(25, 15), timed: true, now: Self.at(24, 12), c)) == "Tomorrow, 3:00 PM")
+        #expect(!TodayWords.isOverdue(Self.at(24, 9), timed: false, now: Self.at(24, 12), c))
+        #expect(TodayWords.isOverdue(Self.at(24, 9), timed: true, now: Self.at(24, 12), c))
+        #expect(TodayWords.isOverdue(Self.at(23, 9), timed: false, now: Self.at(24, 12), c))
         #expect(TodayWords.waitingWho([]) == "No one")
         #expect(TodayWords.sectorName("ref") == "Ref" && TodayWords.sectorName("new") == "new")
     }

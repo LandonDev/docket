@@ -1,7 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
 import { makeFunctionReference } from "convex/server";
 import type { ContextChip } from "@shared/work";
-import { formatDue, formatStamp, formatTime } from "work-kit/views/lib/format";
+import { formatDue, formatStamp, formatTaskDue, formatTime } from "work-kit/views/lib/format";
 import { Search, X } from "../../chrome/icons";
 import { useTruncated } from "../../components/tip";
 import { Button } from "../../components/ui/button";
@@ -526,12 +526,12 @@ export function PersonPageBody({
       </Section>
       <Section label="Asked for by them" show={asked.length > 0}>
         {asked.map((t) => (
-          <PageRow key={t._id} title={t.title} trail={t.dueAt !== undefined ? formatDue(t.dueAt, now) : undefined} onOpen={() => go("tasks", { task: t._id })} />
+          <PageRow key={t._id} title={t.title} trail={t.dueAt !== undefined ? formatTaskDue(t.dueAt, t.dueTimed, now) : undefined} onOpen={() => go("tasks", { task: t._id })} />
         ))}
       </Section>
       <Section label="Waiting on them" show={waiting.length > 0}>
         {waiting.map((t) => (
-          <PageRow key={t._id} title={t.title} trail={t.dueAt !== undefined ? formatDue(t.dueAt, now) : undefined} onOpen={() => go("tasks", { task: t._id })} />
+          <PageRow key={t._id} title={t.title} trail={t.dueAt !== undefined ? formatTaskDue(t.dueAt, t.dueTimed, now) : undefined} onOpen={() => go("tasks", { task: t._id })} />
         ))}
       </Section>
       <Section label="Shared with them" show={page.shared.length > 0}>

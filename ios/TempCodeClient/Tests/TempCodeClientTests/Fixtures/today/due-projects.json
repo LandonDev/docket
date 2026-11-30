@@ -48,6 +48,7 @@
           "sector": "purdue",
           "status": "open",
           "dueAt": 1795554000000,
+          "dueTimed": true,
           "projectId": "proj-spring"
         },
         {
@@ -56,6 +57,7 @@
           "sector": "purdue",
           "status": "open",
           "dueAt": 1795557600000,
+          "dueTimed": true,
           "projectId": "proj-gone"
         },
         {
@@ -64,6 +66,7 @@
           "sector": "ref",
           "status": "open",
           "dueAt": 1795561200000,
+          "dueTimed": true,
           "projectId": "proj-ref"
         },
         {
@@ -71,7 +74,8 @@
           "title": "Call Dana",
           "sector": "purdue",
           "status": "open",
-          "dueAt": 1795564800000
+          "dueAt": 1795564800000,
+          "dueTimed": true
         }
       ],
       "read": {

@@ -28,10 +28,10 @@ const lines = z.array(PrepLineSchema).max(PREP_LINES_MAX).optional()
 const people = PrepAddedPersonSchema.pick({ name: true, address: true })
 const file = PrepFileRefSchema.pick({ title: true }).extend({ url: z.url({ protocol: /^https?$/ }).max(2000) })
 const suggestion = PrepSuggestionSchema.pick({ title: true, who: true, quote: true }).extend({
-  due: z.union([z.iso.date(), z.iso.datetime({ offset: true, local: true })]).optional().describe(`YYYY-MM-DD means 09:00 that day on this host's clock (${HOST_ZONE}); a time with an offset is that instant.`)
+  due: z.union([z.iso.date(), z.iso.datetime({ offset: true, local: true })]).optional().describe(`YYYY-MM-DD is the day alone; a time with an offset is that instant (this host's clock is ${HOST_ZONE}).`)
 })
 
-// A date without a time is due at 9 a.m. on this host, as in Meetings.
+// A date without a time is the day alone, kept as 9 a.m. on this host as LifeOS keeps one.
 const dueAt = (due: string): number => Date.parse(due.length === 10 ? `${due}T09:00:00` : due)
 
 function toolWorkspace(ctx: ToolCtx) {
@@ -188,7 +188,7 @@ const followUp = tool(
       refuseReplaced(row, 'follow', ctx.sessionId)
       refuseOldNotes(row, ctx.sessionId, args.notes)
       const doc = row?.doc ?? startDoc(last)
-      const input = (args.tasks ?? []).map(({ due, ...task }) => ({ ...task, ...(due ? { due: dueAt(due) } : {}) }))
+      const input = (args.tasks ?? []).map(({ due, ...task }) => ({ ...task, ...(due ? { due: dueAt(due), ...(due.length !== 10 ? { dueTimed: true } : {}) } : {}) }))
       const { tasks, suggestionSeq, dismissed, unanswered } = rewriteTasks(input, doc.after?.tasks ?? [], row?.suggestionSeq ?? 0, doc.after?.dismissed ?? [], doc.after?.unanswered ?? [])
       const by = await writersOf(ctx, sector, doc.after?.by ?? [], ctx.sessionId)
       const at = Date.now()

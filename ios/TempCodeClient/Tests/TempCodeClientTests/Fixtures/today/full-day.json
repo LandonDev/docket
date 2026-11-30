@@ -220,14 +220,16 @@
           "title": "Confirm bus for nationals",
           "sector": "purdue",
           "status": "open",
-          "dueAt": 1795388400000
+          "dueAt": 1795388400000,
+          "dueTimed": true
         },
         {
           "_id": "t2",
           "title": "Send Jess the trailer notes",
           "sector": "hypixel",
           "status": "open",
-          "dueAt": 1795561200000
+          "dueAt": 1795561200000,
+          "dueTimed": true
         },
         {
           "_id": "t3",
@@ -242,6 +244,13 @@
           "sector": "ref",
           "status": "open",
           "dueAt": 1795791600000
+        },
+        {
+          "_id": "t5",
+          "title": "Pay the venue deposit",
+          "sector": "hypixel",
+          "status": "open",
+          "dueAt": 1795532400000
         }
       ],
       "read": {
@@ -496,6 +505,7 @@
         "event:e4",
         "event:e2",
         "task:t1",
+        "task:t5",
         "task:t2",
         "task:t3",
         "mail:m1",
@@ -653,10 +663,24 @@
                 "sector": "purdue",
                 "title": "Confirm bus for nationals",
                 "at": 1795388400000,
-                "when": "Nov 22",
+                "when": "Nov 22, 5:00 PM",
                 "late": true,
                 "lead": "tick",
                 "workspace": "mac/mac-purdue",
+                "opens": "tasks",
+                "acts": [
+                  "Tomorrow"
+                ]
+              },
+              {
+                "key": "task:t5",
+                "section": "due",
+                "sector": "hypixel",
+                "title": "Pay the venue deposit",
+                "at": 1795532400000,
+                "when": "Today",
+                "lead": "tick",
+                "workspace": "box/box-hypixel",
                 "opens": "tasks",
                 "acts": [
                   "Tomorrow"

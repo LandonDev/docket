@@ -222,7 +222,7 @@ private struct PersonPageView: View {
             }
         case .asked, .waiting:
             ForEach(page.tasks.filter { $0.relation == section.rawValue }) { task in
-                LineRow(title: task.title, line: nil, trail: task.dueAt.map { TimeFormat.stamp(Int($0)) }) {
+                LineRow(title: task.title, line: nil, trail: task.dueAt.map { TodayWords.taskDue($0, timed: task.dueTimed) }) {
                     host.present(.task(id: task.id), facing: .trailing)
                 }
                 .pageRow()

@@ -381,19 +381,22 @@ public enum TodaySources {
         public var status: String
         public var priority: String?
         public var dueAt: Double?
+        /// The due date was set with a time; nil or false, it is the day alone (LifeOS keeps that day's 9:00).
+        public var dueTimed: Bool?
         public var pinned: Bool?
         /// The LifeOS project it is filed under.
         public var projectId: String?
         enum CodingKeys: String, CodingKey {
             case id = "_id"
-            case title, sector, status, priority, dueAt, pinned, projectId
+            case title, sector, status, priority, dueAt, dueTimed, pinned, projectId
         }
-        public init(id: String, title: String, sector: String, status: String = "open", dueAt: Double? = nil, pinned: Bool? = nil, projectId: String? = nil) {
+        public init(id: String, title: String, sector: String, status: String = "open", dueAt: Double? = nil, dueTimed: Bool? = nil, pinned: Bool? = nil, projectId: String? = nil) {
             self.id = id
             self.title = title
             self.sector = sector
             self.status = status
             self.dueAt = dueAt
+            self.dueTimed = dueTimed
             self.pinned = pinned
             self.projectId = projectId
         }
@@ -473,8 +476,9 @@ public enum TodaySources {
             var row = TodayRow(key: taskKey(task.id), section: due.id, sector: task.sector, title: task.title)
             if let dueAt = task.dueAt {
                 row.at = dueAt
-                row.when = TodayWords.due(dueAt, now: now, calendar)
-                row.late = dueAt < now
+                let timed = task.dueTimed == true
+                row.when = TodayWords.taskDue(dueAt, timed: timed, now: now, calendar)
+                row.late = TodayWords.isOverdue(dueAt, timed: timed, now: now, calendar)
             }
             row.workspace = workspace.place
             row.lead = .tick(label: "Mark \(task.title) done")

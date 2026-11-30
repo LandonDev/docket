@@ -137,7 +137,10 @@ describe("the Tasks view", () => {
     render(<Tasks client={fakeTasksClient([late, ...rows])} startThread={() => {}} />);
     expect(screen.getByText("Due yesterday")).toBeTruthy();
     expect(dueMidLine(due(1, 9, 0), now)).toBe("tomorrow");
-    expect(dueMidLine(due(0, 15, 0), now)).toBe(formatDue(due(0, 15, 0), now));
+    expect(dueMidLine(due(0, 15, 0), now, true)).toBe(formatDue(due(0, 15, 0), now));
+    // A day alone today is "today", never LifeOS's 9:00.
+    expect(dueMidLine(due(0, 9, 0), now)).toBe("today");
+    expect(dueMidLine(due(1, 15, 30), now, true)).toMatch(/^tomorrow, 3:30\sPM$/);
   });
 
   it("keeps the lead's presses on the rows' column when narrow: Open gives way first, the task's menu holds it", () => {

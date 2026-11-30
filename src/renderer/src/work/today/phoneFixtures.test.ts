@@ -165,7 +165,7 @@ const CASES: Case[] = [
     jobs: [PURDUE, REF],
     sources: {
       ...emptySources(),
-      due: { tasks: [task("r1", "ref", "File the game report", { dueAt: at(24, 17) })], read: { built: false, error: "Server error: tasks:list" } },
+      due: { tasks: [task("r1", "ref", "File the game report", { dueAt: at(24, 17), dueTimed: true })], read: { built: false, error: "Server error: tasks:list" } },
     },
   },
   {
@@ -175,7 +175,7 @@ const CASES: Case[] = [
     jobs: [PURDUE, REF],
     sources: {
       ...emptySources(),
-      due: { tasks: [task("r1", "ref", "File the game report", { dueAt: at(24, 17) })], read: { built: false } },
+      due: { tasks: [task("r1", "ref", "File the game report", { dueAt: at(24, 17), dueTimed: true })], read: { built: false } },
     },
   },
   {
@@ -186,10 +186,10 @@ const CASES: Case[] = [
       ...emptySources(),
       due: {
         tasks: [
-          task("p1", "purdue", "Print the brackets", { dueAt: at(24, 15), projectId: "proj-spring" }),
-          task("p2", "purdue", "Order shirts", { dueAt: at(24, 16), projectId: "proj-gone" }),
-          task("p3", "ref", "File the game report", { dueAt: at(24, 17), projectId: "proj-ref" }),
-          task("p4", "purdue", "Call Dana", { dueAt: at(24, 18) }),
+          task("p1", "purdue", "Print the brackets", { dueAt: at(24, 15), dueTimed: true, projectId: "proj-spring" }),
+          task("p2", "purdue", "Order shirts", { dueAt: at(24, 16), dueTimed: true, projectId: "proj-gone" }),
+          task("p3", "ref", "File the game report", { dueAt: at(24, 17), dueTimed: true, projectId: "proj-ref" }),
+          task("p4", "purdue", "Call Dana", { dueAt: at(24, 18), dueTimed: true }),
         ],
         read: OK,
         // Purdue's names came whole (Order shirts' project is gone); Refereeing's failed, so its task opens its project by id.
@@ -225,10 +225,12 @@ const CASES: Case[] = [
       },
       due: {
         tasks: [
-          task("t1", "purdue", "Confirm bus for nationals", { dueAt: at(22, 17) }),
-          task("t2", "hypixel", "Send Jess the trailer notes", { dueAt: at(24, 17) }),
+          task("t1", "purdue", "Confirm bus for nationals", { dueAt: at(22, 17), dueTimed: true }),
+          task("t2", "hypixel", "Send Jess the trailer notes", { dueAt: at(24, 17), dueTimed: true }),
           task("t3", "ref", "Read the new rule book", { pinned: true }),
           task("t4", "ref", "Later thing", { dueAt: at(27, 9) }),
+          // A day alone, due today: "Today", never LifeOS's 9:00, and not late though 9:00 has passed.
+          task("t5", "hypixel", "Pay the venue deposit", { dueAt: at(24, 9) }),
         ],
         read: OK,
       },
@@ -312,13 +314,13 @@ const CASES: Case[] = [
       due: {
         tasks: [
           task("a", "purdue", "Overdue a week", { dueAt: at(17, 9) }),
-          task("b", "purdue", "Overdue yesterday", { dueAt: at(23, 16) }),
-          task("c", "hypixel", "Due this morning", { dueAt: at(24, 10) }),
-          task("d", "hypixel", "Due at two", { dueAt: at(24, 14) }),
-          task("e", "purdue", "Due at three", { dueAt: at(24, 15) }),
-          task("f", "purdue", "Due at four", { dueAt: at(24, 16) }),
-          task("g", "hypixel", "Due at five", { dueAt: at(24, 17) }),
-          task("h", "hypixel", "Due late tonight", { dueAt: at(24, 23, 30) }),
+          task("b", "purdue", "Overdue yesterday", { dueAt: at(23, 16), dueTimed: true }),
+          task("c", "hypixel", "Due this morning", { dueAt: at(24, 10), dueTimed: true }),
+          task("d", "hypixel", "Due at two", { dueAt: at(24, 14), dueTimed: true }),
+          task("e", "purdue", "Due at three", { dueAt: at(24, 15), dueTimed: true }),
+          task("f", "purdue", "Due at four", { dueAt: at(24, 16), dueTimed: true }),
+          task("g", "hypixel", "Due at five", { dueAt: at(24, 17), dueTimed: true }),
+          task("h", "hypixel", "Due late tonight", { dueAt: at(24, 23, 30), dueTimed: true }),
           task("i", "purdue", "Pinned, no date", { pinned: true }),
           task("j", "purdue", "Tomorrow's", { dueAt: at(25, 9) }),
           task("k", "cosmic", "No job's", { dueAt: at(24, 9) }),
@@ -437,7 +439,7 @@ const CASES: Case[] = [
         loaded: true,
         errors: [],
       },
-      due: { tasks: [task("t", "purdue", "Book the bus", { dueAt: at(24, 15) })], read: OK },
+      due: { tasks: [task("t", "purdue", "Book the bus", { dueAt: at(24, 15), dueTimed: true })], read: OK },
       messages: {
         answers: [
           { environmentId: "mac", workspaceId: "mac-purdue", value: [{ chatId: "c", chat: "Staff", who: "Dana", text: "older", at: at(24, 11) }] },
@@ -528,8 +530,8 @@ const CASES: Case[] = [
     jobs: [PURDUE],
     sources: {},
     stable: {
-      before: { now: at(24, 13), tasks: [task("a", "purdue", "First", { dueAt: at(24, 15) }), task("b", "purdue", "Second", { dueAt: at(24, 16) }), task("c", "purdue", "Third", { dueAt: at(24, 13, 30) })] },
-      after: { now: at(24, 14), tasks: [task("c", "purdue", "Third", { dueAt: at(24, 13, 30) }), task("b", "purdue", "Second, renamed", { dueAt: at(24, 16) }), task("a", "purdue", "First", { dueAt: at(24, 15) })] },
+      before: { now: at(24, 13), tasks: [task("a", "purdue", "First", { dueAt: at(24, 15), dueTimed: true }), task("b", "purdue", "Second", { dueAt: at(24, 16), dueTimed: true }), task("c", "purdue", "Third", { dueAt: at(24, 13, 30), dueTimed: true })] },
+      after: { now: at(24, 14), tasks: [task("c", "purdue", "Third", { dueAt: at(24, 13, 30), dueTimed: true }), task("b", "purdue", "Second, renamed", { dueAt: at(24, 16), dueTimed: true }), task("a", "purdue", "First", { dueAt: at(24, 15), dueTimed: true })] },
     },
   },
 ];

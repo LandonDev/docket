@@ -102,7 +102,8 @@
           "title": "Book the bus",
           "sector": "purdue",
           "status": "open",
-          "dueAt": 1795554000000
+          "dueAt": 1795554000000,
+          "dueTimed": true
         }
       ],
       "read": {

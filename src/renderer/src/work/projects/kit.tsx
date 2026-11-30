@@ -9,6 +9,7 @@ import { SectorDot } from "../../chrome/WorkspaceGlyph";
 import { Tip } from "../../components/tip";
 import { Button } from "../../components/ui/button";
 import { StatusMark } from "../../components/ui/status";
+import { TimeField } from "../../components/ui/time-field";
 import { loadToast } from "../../components/ui/toaster";
 import { cn } from "../../lib/cn";
 import { keyCaps, keyHint } from "../../lib/keys";
@@ -417,6 +418,8 @@ export function projectsKitFor(env: string, workspaceId: string): ProjectsKit {
     Face,
     Hint,
     toast,
+    // A task's due time under its calendar: the app's one time field.
+    TimeField,
     keyCaps: (chord) => keyCaps(chord),
     Document: ({ docId, readOnly, lead }) => <Description env={env} docId={docId} readOnly={readOnly} lead={lead} />,
     openItem: (item, project) => openItemIn(workspaceId, item, project),

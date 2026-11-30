@@ -55,7 +55,7 @@ export interface LifeEvent {
 interface PersonPage {
   person: { _id: string; name: string }
   mail: { _id: string; subject: string; lastMessageAt: number; unread: boolean }[]
-  tasks: { _id: string; title: string; status: string; dueAt?: number; relation: 'asked' | 'waiting' }[]
+  tasks: { _id: string; title: string; status: string; dueAt?: number; dueTimed?: boolean; relation: 'asked' | 'waiting' }[]
 }
 
 interface DraftRow {
@@ -65,12 +65,17 @@ interface DraftRow {
   message: { subject: string; to: { name?: string; address: string }[] }
 }
 
+/** A task's due date as LifeOS keeps it, and whether it has a time (a day alone has none). */
+const dueOf = (t: { dueAt?: number; dueTimed?: boolean }): Pick<PrepTask, 'dueAt' | 'dueTimed'> =>
+  t.dueAt === undefined ? {} : { dueAt: t.dueAt, ...(t.dueTimed ? { dueTimed: true } : {}) }
+
 interface TaskDoc {
   _id: string
   sector: string
   title: string
   status: string
   dueAt?: number
+  dueTimed?: boolean
 }
 
 const OPEN = new Set(['todo', 'doing', 'waiting'])
@@ -183,7 +188,7 @@ async function personFacts(client: LifeosClient, sector: SectorKey, person: Prep
     tasks: page.tasks
       .filter((t) => OPEN.has(t.status))
       .slice(0, TASKS_PER_PERSON)
-      .map((t) => ({ id: t._id, title: t.title, ...(t.dueAt !== undefined ? { dueAt: t.dueAt } : {}), why: t.relation, who: name }))
+      .map((t) => ({ id: t._id, title: t.title, ...dueOf(t), why: t.relation, who: name }))
   }
 }
 
@@ -203,7 +208,7 @@ async function lastFacts(client: LifeosClient, sector: SectorKey, last: PageRow)
       })
     )
   )
-  const tasks = got.flatMap((g): PrepTask[] => (g && g.task.sector === sector && OPEN.has(g.task.status) ? [{ id: g.task._id, title: g.task.title, ...(g.task.dueAt !== undefined ? { dueAt: g.task.dueAt } : {}) }] : []))
+  const tasks = got.flatMap((g): PrepTask[] => (g && g.task.sector === sector && OPEN.has(g.task.status) ? [{ id: g.task._id, title: g.task.title, ...dueOf(g.task) }] : []))
   const decided = last.doc.after?.decisions ?? []
   const open = last.doc.after?.questions ?? []
   if (!decided.length && !open.length && !tasks.length) return { last: null, missed }
@@ -363,7 +368,7 @@ export async function gather(ctx: WorkCtx, workspaceId: string, eventId: string,
   const tasks: PrepTask[] = []
   for (const task of people.flatMap((p) => p.tasks)) if (!filedHere.has(task.id) && !tasks.some((t) => t.id === task.id)) tasks.push(task)
   const bySubject = subject.filter((t) => t.sector === sector && OPEN.has(t.status) && !filedHere.has(t._id) && !tasks.some((x) => x.id === t._id)).slice(0, SUBJECT_TASKS)
-  for (const t of bySubject) tasks.push({ id: t._id, title: t.title, ...(t.dueAt !== undefined ? { dueAt: t.dueAt } : {}) })
+  for (const t of bySubject) tasks.push({ id: t._id, title: t.title, ...dueOf(t) })
 
   const page: PrepPage = {
     workspaceId,

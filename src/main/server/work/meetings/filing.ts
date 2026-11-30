@@ -19,6 +19,8 @@ export interface LifeosTaskArgs {
   title: string
   description: string
   dueAt?: number
+  /** the due was given with a time; without, LifeOS keeps the day alone */
+  dueTimed?: true
 }
 
 /** A due date as LifeOS takes it: a bare date means 9:00 that morning on this host's clock, as LifeOS reads a date with no time. */
@@ -33,7 +35,8 @@ export function dueAtOf(due: string | undefined): number | undefined {
 export function taskArgs(action: MeetingAction, meeting: { title: string; durationSec: number }, sector: SectorKey): LifeosTaskArgs {
   const where = action.at === null ? `From “${meeting.title}”.` : `From “${meeting.title}” at ${meetingTime(action.at, meeting.durationSec >= 3600)}.`
   const dueAt = dueAtOf(action.due)
-  return { sector, title: action.text, description: action.quote ? `${where}\n“${action.quote}”` : where, ...(dueAt !== undefined ? { dueAt } : {}) }
+  const timed = dueAt !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(action.due ?? '')
+  return { sector, title: action.text, description: action.quote ? `${where}\n“${action.quote}”` : where, ...(dueAt !== undefined ? { dueAt, ...(timed ? { dueTimed: true as const } : {}) } : {}) }
 }
 
 /** Files one accepted task; answers the LifeOS task's id. Throws a sentence the canvas can show. */

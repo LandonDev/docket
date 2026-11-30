@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import type { SectorKey } from "@shared/work";
 import type { TasksDone } from "@shared/contract-work-tasks";
 import { isTodayTask, snoozeUntil } from "work-kit/lifeos/tasks";
-import { formatDue } from "work-kit/views/lib/format";
+import { formatTaskDue, isOverdue } from "work-kit/views/lib/format";
 import { registry } from "../../lib/connection";
 import { useMinute } from "../tasks/minute";
 import { act, answerOf, mutate, useLifeosRows, type Rows } from "./lifeos";
@@ -26,7 +26,7 @@ import type { TodayAnswer, TodayEnv, TodayRow, TodaySection, TodaySource, TodayW
 
 const SECTION: TodaySection = { id: "due", title: "Due", order: 30, empty: "Nothing due today", fold: 7, lifeos: true, bones: "tick" };
 
-export type DueTask = { _id: string; title: string; sector: SectorKey; status: string; priority?: string; dueAt?: number; pinned?: boolean; projectId?: string };
+export type DueTask = { _id: string; title: string; sector: SectorKey; status: string; priority?: string; dueAt?: number; dueTimed?: boolean; pinned?: boolean; projectId?: string };
 export type DueProject = { _id: string; name: string };
 
 export const taskKey = (id: string): string => `task:${id}`;
@@ -59,7 +59,7 @@ export function dueRows(tasks: readonly DueTask[], now: number, ways: Ways, time
         sector: task.sector,
         title: task.title,
         ...(project?.name ? { detail: project.name } : {}),
-        ...(task.dueAt !== undefined ? { at: task.dueAt, when: formatDue(task.dueAt, now), ...(task.dueAt < now ? { late: true } : {}) } : {}),
+        ...(task.dueAt !== undefined ? { at: task.dueAt, when: formatTaskDue(task.dueAt, task.dueTimed, now), ...(isOverdue(task.dueAt, task.dueTimed, now) ? { late: true } : {}) } : {}),
         workspace: { environmentId: workspace.environmentId, workspaceId: workspace.workspaceId },
         // The job is looked up when he presses, not when the row was built: a row kept from before a reopen acts on the
         // job its column names now.

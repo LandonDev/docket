@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import type { PrepDraft, PrepFileRef, PrepLine, PrepPage, PrepPerson, PrepSuggestion, PrepTask } from "@shared/contract-work-prep";
 import type { ContextChip } from "@shared/work";
-import { formatDue } from "work-kit/views/lib/format";
+import { formatTaskDue } from "work-kit/views/lib/format";
 import { useHostLinkDown } from "../shell/hostLinkDown";
 import { BackTitle } from "../shell/BackTitle";
 import { MoreHorizontal, X } from "../../chrome/icons";
@@ -907,7 +907,7 @@ function ToDo({
             </span>
           );
           // When it is due trails the row, as a task's does under Tasks.
-          const due = task.due !== undefined ? <span className={TRAIL}>{formatDue(task.due, now)}</span> : null;
+          const due = task.due !== undefined ? <span className={TRAIL}>{formatTaskDue(task.due, task.dueTimed, now)}</span> : null;
           return (
             <div key={task.id} role="listitem" data-task={task.id} data-task-state={task.state}>
               {task.state === "filed" ? (
@@ -1007,7 +1007,7 @@ function LineRow({ text, line, trail, wrap = false, whole = false, onOpen }: { t
 }
 
 function TaskRow({ task, line, now, onOpen }: { task: PrepTask; line: string | undefined; now: number; onOpen: () => void }) {
-  return <LineRow text={task.title} line={line} trail={task.dueAt !== undefined ? formatDue(task.dueAt, now) : undefined} onOpen={onOpen} />;
+  return <LineRow text={task.title} line={line} trail={task.dueAt !== undefined ? formatTaskDue(task.dueAt, task.dueTimed, now) : undefined} onOpen={onOpen} />;
 }
 
 /** Someone on the meeting: the face, the name over their newest mail's subject, its day (or "Declined") at the end. */

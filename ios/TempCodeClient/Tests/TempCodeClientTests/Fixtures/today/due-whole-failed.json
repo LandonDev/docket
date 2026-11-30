@@ -47,7 +47,8 @@
           "title": "File the game report",
           "sector": "ref",
           "status": "open",
-          "dueAt": 1795561200000
+          "dueAt": 1795561200000,
+          "dueTimed": true
         }
       ],
       "read": {

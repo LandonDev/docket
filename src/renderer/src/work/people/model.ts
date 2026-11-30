@@ -38,6 +38,7 @@ export interface PageTask {
   title: string;
   status: string;
   dueAt?: number;
+  dueTimed?: boolean;
   /** They asked for it, or he waits on them for it. */
   relation: "asked" | "waiting";
 }

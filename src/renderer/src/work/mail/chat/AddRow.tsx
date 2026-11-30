@@ -156,15 +156,16 @@ function AddForm({ hold, session, onClose }: { hold: AddHold; session?: LifeosSe
         {threadId ? <MailActionsLive session={session} sector={at.sector} into={actions} /> : null}
         <NewTaskDialog
           sector={at.sector}
-          initial={{ title: task.title, due: formOf(task.due)?.day }}
+          // A due the offer gave with a time keeps it; a day alone stays a day.
+          initial={{ title: task.title, due: formOf(task.due)?.day, ...(task.due && !DAY_ONLY.test(task.due) ? { time: formOf(task.due)?.time } : {}) }}
           // Mail's Make task, which links the task to its mail; the card says Added only once LifeOS took the write.
           file={
             threadId
-              ? async ({ title, dueAt }) => {
+              ? async ({ title, dueAt, dueTimed }) => {
                   const now = actions.current;
                   // Add is held while the session has no client, so a press always finds Mail's actions here.
                   if (!now) throw new Error("LifeOS did not add the task");
-                  const answer = await answerOf(() => now.makeTask(threadId, { title, sector: at.sector as Draft["sector"], dueAt, pinned: false, waitingOn: "", notes: task.notes ?? "" }));
+                  const answer = await answerOf(() => now.makeTask(threadId, { title, sector: at.sector as Draft["sector"], dueAt, ...(dueTimed ? { dueTimed } : {}), pinned: false, waitingOn: "", notes: task.notes ?? "" }));
                   if (!answer.ok) throw answer.error;
                 }
               : undefined

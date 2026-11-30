@@ -8,6 +8,7 @@ import { Modal, ModalBody, useModalClose } from "../../chrome/Modal";
 import { ChoiceSelect } from "../../components/choice-select";
 import { DateField } from "../../components/ui/date-field";
 import { Input } from "../../components/ui/input";
+import { TimeField } from "../../components/ui/time-field";
 import { loadToast } from "../../components/ui/toaster";
 import { workErrorWords } from "../../lib/workErrorWords";
 import { jobNameNow } from "../jobName";
@@ -205,10 +206,10 @@ function Body({
                   <DateField required value={form.day} onChange={(day) => patch({ day })} />
                 </Field>
                 <Field label="From">
-                  <Input type="time" value={form.from} onChange={(e) => patch({ from: e.target.value })} />
+                  <TimeField required value={form.from} onChange={(from) => patch({ from })} />
                 </Field>
                 <Field label="To">
-                  <Input type="time" value={form.to} onChange={(e) => patch({ to: e.target.value })} />
+                  <TimeField required value={form.to} onChange={(to) => patch({ to })} />
                 </Field>
               </div>
             </div>

@@ -178,7 +178,7 @@ private struct PrepPageView: View {
         if !page.tasks.isEmpty {
             Section {
                 ForEach(page.tasks, id: \.id) { task in
-                    LineRow(title: task.title, line: PrepRules.taskLine(task), trail: task.dueAt.map { TimeFormat.stamp(Int($0)) }, open: nil)
+                    LineRow(title: task.title, line: PrepRules.taskLine(task), trail: task.dueAt.map { TodayWords.taskDue($0, timed: task.dueTimed) }, open: nil)
                         .padding(.vertical, Layout.rowVertical)
                         .tcRow()
                 }
@@ -310,7 +310,7 @@ private struct PrepPageView: View {
                     }
                 }
                 Spacer(minLength: Layout.rowGap)
-                if let due = task.due { Text(TimeFormat.stamp(Int(due))).textStep(.stamp) }
+                if let due = task.due { Text(TodayWords.taskDue(due, timed: task.dueTimed)).textStep(.stamp) }
             }
             .contentShape(Rectangle())
         }

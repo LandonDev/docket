@@ -83,14 +83,17 @@ public nonisolated struct PersonPage: Codable, Hashable, Sendable {
         public var title: String
         public var status: String
         public var dueAt: Double?
+        /// The due date was set with a time; without, it is the day alone.
+        public var dueTimed: Bool?
         /// They asked for it, or he waits on them for it.
         public var relation: String
-        enum CodingKeys: String, CodingKey { case id = "_id", title, status, dueAt, relation }
-        public init(id: String, title: String, status: String = "open", dueAt: Double? = nil, relation: String) {
+        enum CodingKeys: String, CodingKey { case id = "_id", title, status, dueAt, dueTimed, relation }
+        public init(id: String, title: String, status: String = "open", dueAt: Double? = nil, dueTimed: Bool? = nil, relation: String) {
             self.id = id
             self.title = title
             self.status = status
             self.dueAt = dueAt
+            self.dueTimed = dueTimed
             self.relation = relation
         }
     }

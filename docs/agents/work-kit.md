@@ -100,7 +100,9 @@ runs the same guard on its own lock.
 
 ## Bumping the pin
 
-The pin is `f90d7ee3c3dd5592439194303fdc1e6a12ca6b83` (v123: a stored draft opens in the composer again, the selection bubble no longer reading a view tiptap has not
+The pin is `dc0c0cd1de7486ef18d10d44ce20994be480cee3` (v124: every pop-up's positioner on `--layer-popover`, else 95, so the
+Target calendar opens over a dialog or sheet; a task's due time, `dueTimed`, `formatTaskDue`, `isOverdue`, the due
+calendar's `ProjectsKit.TimeField`, LifeKitCore's `TaskItem.dueTimed`; v123: a stored draft opens in the composer again, the selection bubble no longer reading a view tiptap has not
 mounted; v122: Mail's drafts within reach, `MailKit.draftHead`,
 `draftMark` and `draftsInHead`, and the thread name and wait on an agent draft's row; with v121's LifeKit chat
 models, Swift the phone compiles). v120 gave LifeKitUI LifeOS's ledger look and `LifeLook` with `HostPalette`. It

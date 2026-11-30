@@ -4,7 +4,7 @@ import type { ContextChip } from "@shared/work";
 import { useHostLinkDown } from "../shell/hostLinkDown";
 import { playRunner } from "../routines/plays/runOn";
 import { groupTasks, SNOOZE_CHOICES, SNOOZE_LABELS, TASK_GROUP_LABELS, TASK_GROUPS, type SnoozeChoice } from "work-kit/lifeos/tasks";
-import { formatDue } from "work-kit/views/lib/format";
+import { formatTaskDue, isOverdue } from "work-kit/views/lib/format";
 import { ChevronDown, Plus } from "../../chrome/icons";
 import { Button } from "../../components/ui/button";
 import { Checkbox } from "../../components/ui/checkbox";
@@ -279,8 +279,8 @@ export function Tasks({
                     key={task._id}
                     task={task}
                     meta={meta(task, g === "waiting")}
-                    due={task.dueAt === undefined ? undefined : formatDue(task.dueAt, now)}
-                    overdue={task.dueAt !== undefined && task.dueAt < now}
+                    due={task.dueAt === undefined ? undefined : formatTaskDue(task.dueAt, task.dueTimed, now)}
+                    overdue={task.dueAt !== undefined && isOverdue(task.dueAt, task.dueTimed, now)}
                     actions={actions}
                     onStart={start}
                     onOpen={open}
@@ -306,10 +306,10 @@ export function Tasks({
 
 const idOfTask = (task: Task): string => task._id;
 
-/** A due time inside a line ("Due yesterday"): LifeOS's row label, its day word in lower case after "Due". */
-export function dueMidLine(ms: number, now: number): string {
-  const due = formatDue(ms, now);
-  return due === "Yesterday" || due === "Tomorrow" ? due.toLowerCase() : due;
+/** A due date inside a line ("Due yesterday", "Due today, 3:30 PM" as "Due 3:30 PM"): the row's words, a day word in lower case after "Due". */
+export function dueMidLine(ms: number, now: number, timed?: boolean): string {
+  const due = formatTaskDue(ms, timed, now);
+  return /^(Yesterday|Tomorrow|Today)\b/.test(due) ? due[0]!.toLowerCase() + due.slice(1) : due;
 }
 
 /** A row's second line: who it waits on, else its project, else who asked. Under the Waiting heading the name alone: the heading says the rest. */
@@ -345,7 +345,7 @@ function Lead({
 }) {
   const doneHeld = !!heldWords;
   const offline = useComputerOffline();
-  const overdue = task.dueAt !== undefined && task.dueAt < now;
+  const overdue = task.dueAt !== undefined && isOverdue(task.dueAt, task.dueTimed, now);
   const thread = useTaskThread(useThread, task._id);
   const lead = thread ? taskThreadMark(thread) : null;
   return (
@@ -356,7 +356,7 @@ function Lead({
         {meta || task.dueAt !== undefined ? (
           <p className={LEAD_LINE}>
             {meta ? <span className="min-w-0 truncate">{meta}</span> : null}
-            {task.dueAt !== undefined ? <span className={cn("shrink-0 tabular-nums", overdue ? "text-destructive" : "text-foreground")}>{meta ? ", " : ""}Due {dueMidLine(task.dueAt, now)}</span> : null}
+            {task.dueAt !== undefined ? <span className={cn("shrink-0 tabular-nums", overdue ? "text-destructive" : "text-foreground")}>{meta ? ", " : ""}Due {dueMidLine(task.dueAt, now, task.dueTimed)}</span> : null}
           </p>
         ) : null}
         {/* The presses keep to the column the rows end on: under 22rem Open gives way first, since the task's menu holds it. */}

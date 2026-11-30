@@ -508,7 +508,15 @@ quarter hours under it in the popover's list, those that begin with what
 he typed, matched against the time itself, not its words ("6p" is 6:00 to
 6:45 PM on either clock; bare digits are his clock's hour: "18" on a
 24-hour one), the set one ticked with a muted check and in view. Its value is
-a time input's own ("18:00", "" for none), beside `DateField`'s.
+a time input's own ("18:00", "" for none), beside `DateField`'s. New
+event's From and To, Clash's, a routine's At and New task's Time are all
+this field. A task's due date is a day alone unless it was set with a
+time: New task puts Time (120px, "No time", off until a day is set)
+beside Due on one row (`DueFields`), and a project task's due calendar
+holds the same field under its month. A due is worded as it was set
+(work-kit's `formatTaskDue`): "Today", "Fri", "Dec 12" for a day, never
+"9:00 AM"; "3:30 PM" today and "Fri, 3:30 PM" after with a time. A day
+is late, and red, only once it is over.
 
 ### Spacing
 
@@ -639,7 +647,10 @@ a scroll in which content lands at once.
 
 `--layer-dialog` 90, `--layer-popover` 95 (menus, popovers, selects:
 above a dialog so a picker inside one is never hidden), `--layer-toast`
-100, `--layer-tooltip` 110.
+100, `--layer-tooltip` 110. work-kit's pop-ups take the same layer
+(`z-[var(--layer-popover,95)]` on each positioner): on z-50 a project's
+Target calendar opened under Project settings' sheet. `lib/popupLayerGuard.test.ts`
+holds every positioner, ours and work-kit's, to it.
 
 ### Focus
 

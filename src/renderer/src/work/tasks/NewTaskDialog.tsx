@@ -7,6 +7,7 @@ import { Field } from "../../chrome/DialogField";
 import { Modal, ModalBody, useModalClose } from "../../chrome/Modal";
 import { DateField } from "../../components/ui/date-field";
 import { Input } from "../../components/ui/input";
+import { TimeField } from "../../components/ui/time-field";
 import { loadToast } from "../../components/ui/toaster";
 import { workErrorWords } from "../../lib/workErrorWords";
 import { jobNameNow } from "../jobName";
@@ -27,11 +28,15 @@ import { useComputerOffline } from "./offline";
 const create = makeFunctionReference<"mutation">("tasks:create");
 const takeBack = makeFunctionReference<"mutation">("tasks:takeBack");
 
-/** A due day with no time is 9:00 that morning, as LifeOS reads one. */
-export const dueOf = (day: string): number | undefined => (day ? new Date(`${day}T09:00`).getTime() : undefined);
+/**
+ * A due day and its time ("HH:MM"), as LifeOS keeps them: with a time, that moment and `dueTimed`; with none, 9:00
+ * that morning and the day alone, as LifeOS reads a day. Nothing with no day.
+ */
+export const dueOf = (day: string, time = ""): { dueAt: number; dueTimed?: true } | undefined =>
+  day ? (time ? { dueAt: new Date(`${day}T${time}`).getTime(), dueTimed: true } : { dueAt: new Date(`${day}T09:00`).getTime() }) : undefined;
 
 /** Who files the task in place of the plain write: Mail's Make task, which also links it to its mail. */
-export type FileTask = (task: { title: string; dueAt?: number }) => Promise<void> | void;
+export type FileTask = (task: { title: string; dueAt?: number; dueTimed?: true }) => Promise<void> | void;
 
 type Writes = { add: (args: Record<string, unknown>) => Promise<unknown>; undo: (args: { key: string }) => Promise<unknown> };
 
@@ -52,6 +57,20 @@ function Live({ onWrites }: { onWrites: (writes: Writes | null) => void }) {
   return null;
 }
 
+/** Due and its Time on one row, as New event's Day and From: no time is the day alone, and the time waits for a day. */
+export function DueFields({ day, time, onDay, onTime }: { day: string; time: string; onDay: (day: string) => void; onTime: (time: string) => void }) {
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)_120px] gap-2">
+      <Field label="Due">
+        <DateField value={day} onChange={onDay} />
+      </Field>
+      <Field label="Time">
+        <TimeField value={time} onChange={onTime} disabled={!day} />
+      </Field>
+    </div>
+  );
+}
+
 export function NewTaskDialog({
   sector,
   initial,
@@ -62,7 +81,7 @@ export function NewTaskDialog({
 }: {
   sector: SectorKey;
   /** what the form starts with (a mail chat's proposed task); he still saves it */
-  initial?: { title?: string; due?: string };
+  initial?: { title?: string; due?: string; time?: string };
   file?: FileTask;
   /** after his Add went through */
   onAdded?: () => void;
@@ -94,7 +113,7 @@ function Body({
   session,
 }: {
   sector: SectorKey;
-  initial?: { title?: string; due?: string };
+  initial?: { title?: string; due?: string; time?: string };
   file?: FileTask;
   onAdded?: () => void;
   onClose: () => void;
@@ -114,18 +133,19 @@ function Body({
   const held = (!!session && !session.client) || (!file && !writes) || offline;
   const [title, setTitle] = useState(initial?.title ?? "");
   const [due, setDue] = useState(initial?.due ?? "");
+  const [time, setTime] = useState(initial?.time ?? "");
   const [error, setError] = useState<string | null>(null);
   const save = () => {
     const words = title.trim();
     if (!words) return setError("Say what to do");
     if (held) return;
     const key = crypto.randomUUID();
-    const dueAt = dueOf(due);
+    const when = dueOf(due, time);
     setError(null);
     setPending(true);
     if (file) {
       // Mail's Make task says its own toast, with its own Undo.
-      Promise.resolve(file({ title: words, ...(dueAt !== undefined ? { dueAt } : {}) })).then(
+      Promise.resolve(file({ title: words, ...when })).then(
         () => {
           setPending(false);
           onAdded?.();
@@ -139,7 +159,7 @@ function Body({
       return;
     }
     const { add, undo } = writes!;
-    add({ sector, title: words, key, source: { kind: "manual", container: "quick-add", channel: "Typed", messageId: key, sentAt: Date.now() }, ...(dueAt !== undefined ? { dueAt } : {}) }).then(
+    add({ sector, title: words, key, source: { kind: "manual", container: "quick-add", channel: "Typed", messageId: key, sentAt: Date.now() }, ...when }).then(
       () => {
         setPending(false);
         onAdded?.();
@@ -174,9 +194,7 @@ function Body({
         <Field label="Task">
           <Input value={title} onChange={(e) => setTitle(e.target.value)} autoComplete="off" />
         </Field>
-        <Field label="Due">
-          <DateField value={due} onChange={setDue} />
-        </Field>
+        <DueFields day={due} time={time} onDay={setDue} onTime={setTime} />
         <ErrorLine error={error} />
       </ModalBody>
       <DialogFooter onCancel={onClose} confirmLabel="Add" pending={pending} disabled={held} />

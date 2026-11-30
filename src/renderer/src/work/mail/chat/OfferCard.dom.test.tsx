@@ -74,6 +74,7 @@ const { LifeosChip } = await import("./LifeosChip");
 const { TranscriptSessionContext } = await import("../../../surfaces/transcriptSession");
 const { sessionStore } = await import("../../../lib/tcserver/store");
 const { ASK_AGAIN } = await import("./RewriteCard");
+const { timeWords } = await import("../../../components/ui/time-field");
 const { write } = await import("../client");
 const { NewEventDialog } = await import("../../agenda/NewEventDialog");
 
@@ -411,8 +412,9 @@ describe("a task or an event", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add…" }));
     expect(await screen.findByDisplayValue("Lunch with Dana")).toBeTruthy();
     expect(screen.getByDisplayValue("2026-12-04")).toBeTruthy();
-    expect(screen.getByDisplayValue("12:30")).toBeTruthy();
-    expect(screen.getByDisplayValue("13:30")).toBeTruthy();
+    // From and To are the app's time field, which shows his clock's words.
+    expect(screen.getAllByDisplayValue(timeWords("12:30")).length).toBeGreaterThan(0);
+    expect(screen.getAllByDisplayValue(timeWords("13:30")).length).toBeGreaterThan(0);
     expect(screen.getByDisplayValue("Harry's")).toBeTruthy();
   });
 });

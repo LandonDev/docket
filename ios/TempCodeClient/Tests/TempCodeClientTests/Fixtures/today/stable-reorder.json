@@ -33,21 +33,24 @@
           "title": "First",
           "sector": "purdue",
           "status": "open",
-          "dueAt": 1795554000000
+          "dueAt": 1795554000000,
+          "dueTimed": true
         },
         {
           "_id": "b",
           "title": "Second",
           "sector": "purdue",
           "status": "open",
-          "dueAt": 1795557600000
+          "dueAt": 1795557600000,
+          "dueTimed": true
         },
         {
           "_id": "c",
           "title": "Third",
           "sector": "purdue",
           "status": "open",
-          "dueAt": 1795548600000
+          "dueAt": 1795548600000,
+          "dueTimed": true
         }
       ]
     },
@@ -59,21 +62,24 @@
           "title": "Third",
           "sector": "purdue",
           "status": "open",
-          "dueAt": 1795548600000
+          "dueAt": 1795548600000,
+          "dueTimed": true
         },
         {
           "_id": "b",
           "title": "Second, renamed",
           "sector": "purdue",
           "status": "open",
-          "dueAt": 1795557600000
+          "dueAt": 1795557600000,
+          "dueTimed": true
         },
         {
           "_id": "a",
           "title": "First",
           "sector": "purdue",
           "status": "open",
-          "dueAt": 1795554000000
+          "dueAt": 1795554000000,
+          "dueTimed": true
         }
       ]
     }

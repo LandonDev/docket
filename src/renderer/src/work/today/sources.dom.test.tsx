@@ -183,7 +183,7 @@ describe("the meetings source", () => {
 describe("the due source", () => {
   const TASKS = [
     { _id: "t1", title: "Renew registration", sector: "ref", status: "todo", dueAt: at(21, 9) },
-    { _id: "t2", title: "Order jerseys", sector: "purdue", status: "todo", dueAt: at(23, 15) },
+    { _id: "t2", title: "Order jerseys", sector: "purdue", status: "todo", dueAt: at(23, 15), dueTimed: true },
     { _id: "t3", title: "Next week's", sector: "purdue", status: "todo", dueAt: at(30, 9) },
   ];
 

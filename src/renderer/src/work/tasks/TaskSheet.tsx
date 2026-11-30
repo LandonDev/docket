@@ -6,7 +6,7 @@ import { Button } from "../../components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "../../components/ui/sheet";
 import { Region } from "../../components/bones";
 import { openUrl } from "../../lib/native";
-import { formatDue } from "work-kit/views/lib/format";
+import { formatDue, formatTaskDue } from "work-kit/views/lib/format";
 import type { Task } from "./client";
 import { openTaskThread, useLiveLink } from "./links";
 
@@ -88,7 +88,7 @@ function TaskBody({ full, detail, threadId, projectOf, onClose, onStart, onDone,
   const project = projectOf(full);
   const source = detail?.task.source;
   const rows: { label: string; value: string }[] = [];
-  if (full.dueAt !== undefined) rows.push({ label: "Due", value: formatDue(full.dueAt) });
+  if (full.dueAt !== undefined) rows.push({ label: "Due", value: formatTaskDue(full.dueAt, full.dueTimed) });
   if (project) rows.push({ label: "Project", value: project });
   if (full.waitingOn) rows.push({ label: "Waiting on", value: full.waitingOn });
   if (source?.sender) rows.push({ label: "From", value: source.channel?.startsWith("#") ? `${source.sender} in ${source.channel}` : source.sender });
