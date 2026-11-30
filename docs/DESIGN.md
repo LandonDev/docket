@@ -3426,6 +3426,12 @@ place, in the same split, with the thread's one pane narrowed to its files
   "Opening <name>" row stands over the kind's bones while its tab is made,
   with no Cancel, and a refusal (the tab cap's sentence among them) is the
   kind's own failed `Empty` with Retry.
+- **A file on another computer** is a dated copy. While its computer
+  answers, the item's quiet line says "A copy", as of its time, with Retry.
+  While that computer's link is down, the last copy stays on screen under
+  one failed `StatusLine`, "<computer> is not answering", the copy's time
+  and Retry: the one place the view names the computer. Nothing reads a
+  copy again but his Retry.
 - **The right panel stays the thread's**; the subagent's view never takes
   it. The shown subagent's Agents row is selected (`muted` fill), and a Work
   subagent's row has no Open: its press opens it here. The thread's tab and fold are as he left them on Back: nothing in

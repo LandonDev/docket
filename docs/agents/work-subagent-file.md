@@ -155,6 +155,13 @@ docs/LAYOUT.md "A subagent in the chat's place".
 - **A tab from the record.** A thing with no item shows as a tab; shown, the seat asks `work.watch.seat` under the
   subagent's id and shows the item it answers before the record says so, with the pane's 36px "Opening <name>" row over
   the kind's bones meanwhile and the kind's failed `Empty` with Retry for a refusal (the tab cap's sentence among them).
+  A file no kind of a thread shows is refused in the host's sentence, with no Retry.
+- **Elsewhere.** A file of another computer is a copy the pane's host made (`WatchSeatAnswer.copy`: whose file, and the
+  copy's time). The view asks the seat once for each thing it shows and keeps the answer for the window
+  (`work/watch/elsewhere.ts`). While the holder answers, the item's quiet line says "A copy", as of its time, with Retry;
+  while the holder's link is down (`linkIsDown`), the last copy stays under one failed line, the one place that names
+  the computer: "<computer> is not answering", the copy's time, Retry. Retry asks the holder's link to open again and the
+  seat again; nothing reads a copy again by itself. A holder this window has no link to is never said to be away.
 - **Every way in.** App's open path asks `openWorkChild` (`src/renderer/src/lib/openWorkChild.ts`) after its focus of a
   thread already in a pane: a Work child the rule places (`workChildRoot`) opens its root's pane, then shows there. An
   approval toast, an Outbox item's thread, the Computer section's title, a Work Chats child row and search take it; a
