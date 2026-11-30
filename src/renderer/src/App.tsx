@@ -2994,7 +2994,8 @@ export default function App() {
 
   const onStop = useCallback(
     (sessionId: string) => {
-      const session = sessionStore.getSnapshot().find((s) => s.id === sessionId);
+      // By id, not among the open tabs: a Work subagent in its thread's chat place has no tab of its own.
+      const session = sessionStore.get(sessionId);
       turnGen.current.set(sessionId, (turnGen.current.get(sessionId) ?? 0) + 1);
       // The requests settle what the Stop control shows: it spins until they do.
       const cancels = session ? sessionChildHarnesses(session).map((id) => cancelHarnessTurn(id, sessionId)) : [];
@@ -3023,7 +3024,8 @@ export default function App() {
 
   const onApproval = useCallback(
     (sessionId: string, requestId: string | number, decision: ApprovalDecision) => {
-      const session = sessionStore.getSnapshot().find((s) => s.id === sessionId);
+      // By id: a subagent's card in its thread's chat place answers for a thread with no tab.
+      const session = sessionStore.get(sessionId);
       if (!session) return;
       return respondHarnessApproval(session.harness, sessionId, requestId, decision);
     },
