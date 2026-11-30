@@ -7,7 +7,7 @@ what landed is `.temp-code/plans/landed/NAV-smooth.md`.
 ## The doors and the one picture
 
 A place is a workspace, the Chats, the Work Chats, a Work view or a top page (Today, Projects, Review). A door that
-moves the window to a place of the other kind (code ↔ Work) calls `changePlace(kind, run)` (lib/placeScheme.ts): the
+moves the window to a place of the other kind (code ↔ Work) calls `changePlace(kind, run)` (lib/placeScheme.ts; its body is lib/placeChange.ts, a chunk asked for as placeScheme loads, so the first paint does not carry it; before it lands the writes are made at once): the
 rail's workspace rows (`onSelectProject`, also `workEnterPort`), the Chats and Work Chats rows, and a thread opened in
 the other kind's place (`onSelectHistorySession`, which notices, search, Back and Forward go through). Where the
 place's theme differs, the window's last picture is taken first and the door's whole commit lands inside the view

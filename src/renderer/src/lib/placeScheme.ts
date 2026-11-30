@@ -1,4 +1,3 @@
-import { flushSync } from "react-dom";
 import { projectStore } from "../stores/project";
 import {
   isLightScheme,
@@ -40,17 +39,21 @@ export function placeKind(projectCwd: string, catalog: Pick<WorkspaceCatalog, "l
 let kind: PlaceKind = "code";
 /** The theme the last change asked for: what every flip sets, so one that runs late (a skipped dissolve's) cannot undo a newer one. */
 let wanted: ColorScheme | null = null;
-let dissolve: { skipTransition(): void } | null = null;
-/** The change of place whose callback is running: its theme flips at once, inside it. */
-let carrying: object | null = null;
-/** A change of place whose picture is taken and whose writes are still to run. */
-let pending: (() => void) | null = null;
-/** When the window last changed kind: a second change within `QUICK_MS` is made at once. */
-let lastKindChange = -Infinity;
+/**
+ * What a theme change and a change of place share (lib/placeChange.ts holds the change of place, off the first paint):
+ * the dissolve running; the change of place whose callback is running (its theme flips at once, inside it); one whose
+ * picture is taken and whose writes are still to run; when the window last changed kind (a second change within
+ * `QUICK_MS` is made at once); how many times the class has turned (a change whose writes turned none plays no dissolve).
+ */
+export const placeState: {
+  dissolve: { skipTransition(): void } | null;
+  carrying: object | null;
+  pending: (() => void) | null;
+  lastKindChange: number;
+  flips: number;
+} = { dissolve: null, carrying: null, pending: null, lastKindChange: -Infinity, flips: 0 };
 /** Quick changes do not animate: a held key or quick presses never queue dissolves. */
 export const QUICK_MS = 300;
-/** How many times the class has turned: a change of place whose writes turned none plays no dissolve. */
-let flips = 0;
 
 /** The kind of place this window is on. */
 export const currentPlaceKind = (): PlaceKind => kind;
@@ -102,7 +105,7 @@ export function settleColours(): number {
 function flipTo(root: HTMLElement): void {
   const light = wanted === "light";
   if (root.classList.contains("theme-light") === light) return;
-  flips++;
+  placeState.flips++;
   root.classList.toggle("theme-light", light);
   window.dispatchEvent(new CustomEvent<ColorScheme>(SCHEME_CHANGE_EVENT, { detail: light ? "light" : "dark" }));
   void getComputedStyle(root).opacity;
@@ -110,10 +113,10 @@ function flipTo(root: HTMLElement): void {
 }
 
 /** Each frame of a dissolve settles what an effect moved late, for the dissolve's length (a cap, should `finished` never come). */
-function settleWhile(transition: object): void {
+export function settleWhile(transition: object): void {
   let frames = 0;
   const tick = (): void => {
-    if (dissolve !== transition || ++frames > 90) return;
+    if (placeState.dissolve !== transition || ++frames > 90) return;
     settleColours();
     requestAnimationFrame(tick);
   };
@@ -133,35 +136,35 @@ function settleWhile(transition: object): void {
 export function changeScheme(next: ColorScheme, instant = false): void {
   tellMain(next);
   wanted = next;
-  if (carrying) {
+  if (placeState.carrying) {
     // A change of place carries the theme in its own picture (`changePlace`): the class flips here, at once.
-    if (dissolve && dissolve !== carrying) {
-      dissolve.skipTransition();
-      dissolve = null;
+    if (placeState.dissolve && placeState.dissolve !== placeState.carrying) {
+      placeState.dissolve.skipTransition();
+      placeState.dissolve = null;
     }
     flipTo(document.documentElement);
     return;
   }
   // A dissolve under way has yet to set its class: it will set this one instead.
-  if (!dissolve && isLightScheme() === (next === "light")) return;
+  if (!placeState.dissolve && isLightScheme() === (next === "light")) return;
   const root = document.documentElement;
   const flip = (): void => flipTo(root);
-  dissolve?.skipTransition();
-  dissolve = null;
+  placeState.dissolve?.skipTransition();
+  placeState.dissolve = null;
   const start = instant || document.hidden || reducedMotion() ? undefined : document.startViewTransition?.bind(document);
   if (start) {
     try {
       root.classList.add("place-dissolve");
       const transition = start(flip);
-      dissolve = transition;
+      placeState.dissolve = transition;
       settleWhile(transition);
       const done = (): void => {
         // A later change owns the class by now if this one was skipped.
-        if (dissolve === transition) {
-          dissolve = null;
+        if (placeState.dissolve === transition) {
+          placeState.dissolve = null;
           flip();
         }
-        if (!dissolve) root.classList.remove("place-dissolve");
+        if (!placeState.dissolve) root.classList.remove("place-dissolve");
       };
       transition.finished.then(done, done);
       return;
@@ -173,132 +176,27 @@ export function changeScheme(next: ColorScheme, instant = false): void {
   flip();
   // A colour an effect moves on the next frame is settled too.
   requestAnimationFrame(() => {
-    if (!dissolve) settleColours();
+    if (!placeState.dissolve) settleColours();
   });
 }
 
-type PlaceTransition = {
-  skipTransition(): void;
-  finished: Promise<void>;
-  updateCallbackDone?: Promise<void>;
-  ready?: Promise<void>;
-};
+let placeChange: ((target: PlaceKind | null, run: () => void) => void) | null = null;
 
 /**
- * Change the place: `run` makes the door's writes (the workspace, the tab, the
- * view). Where the new place's theme differs from the one worn, the window's
- * last picture is taken first and `run` lands inside the view transition's
- * callback, in one React commit (`flushSync`), with the theme's class flipped
- * there too (`changeScheme` sees `carrying`): one dissolve from the old place
- * in its theme to the new place in its own, never half of either. Made at once,
- * with no dissolve: a place of the theme worn, a kind not yet known, a hidden
- * window, reduced motion, no view transitions, and a second change of kind
- * within `QUICK_MS`. A change under way is run to its end first, so writes land
- * in the order he pressed. `run` runs once whatever the browser does; a throw or
- * a skip repairs the theme from the place the stores name.
+ * Change the place: `run` makes the door's writes. Where the new place's theme differs, they land inside one
+ * dissolve with the theme (lib/placeChange.ts, its module off the first paint and asked for as this one loads).
+ * Before it lands, in a launch's first moments, the writes are made at once and the theme follows as it always did.
  */
 export function changePlace(target: PlaceKind | null, run: () => void): void {
-  // A door inside another's writes (Back's restore entering a job) rides the outer change's one picture.
-  if (carrying) return run();
-  pending?.();
-  const wear = target ? resolveColorScheme(loadThemePreference(target)) : null;
-  const differs = wear !== null && isLightScheme() !== (wear === "light");
-  const now = performance.now();
-  const quick = now - lastKindChange < QUICK_MS;
-  if (differs && target) {
-    lastKindChange = now;
-    // His own window's numbers: a `place-switch` line in the stall log for each change of kind (scripts/perf/stall-report.ts),
-    // its module off the first paint (the idle warm loads it).
-    const from = kind;
-    void import("./placeSwitchStamp").then((m) => m.stampPlaceSwitch(from, target, now), () => {});
-  }
-  const start = !differs || quick || document.hidden || reducedMotion() ? undefined : document.startViewTransition?.bind(document);
-  if (!start) {
-    // At once: where the kind changes, its theme flips at once too, with no dissolve of its own.
-    const token = {};
-    if (differs) carrying = token;
-    try {
-      run();
-    } finally {
-      if (carrying === token) carrying = null;
-    }
-    return;
-  }
-  const root = document.documentElement;
-  let ran = false;
-  let transition: PlaceTransition | null = null;
-  const once = (): void => {
-    if (ran) return;
-    ran = true;
-    if (pending === once) pending = null;
-    const token = transition ?? {};
-    carrying = token;
-    try {
-      flushSync(run);
-    } finally {
-      if (carrying === token) carrying = null;
-    }
-  };
-  const repair = (): void => {
-    once();
-    applyPlaceScheme(true);
-  };
-  dissolve?.skipTransition();
-  dissolve = null;
-  root.classList.add("place-dissolve");
-  const held = holdHover();
-  try {
-    transition = start(() => {
-      const before = flips;
-      once();
-      void getComputedStyle(root).opacity;
-      settleColours();
-      // The writes turned no theme (he was in the place already, or the door misjudged it): no dissolve plays, and
-      // the next real change is not taken for a quick one.
-      if (flips === before) {
-        // Unless a later door has marked its own change meanwhile.
-        if (lastKindChange === now) lastKindChange = -Infinity;
-        transition?.skipTransition();
-      }
-    }) as PlaceTransition;
-  } catch {
-    root.classList.remove("place-dissolve");
-    held();
-    repair();
-    return;
-  }
-  pending = once;
-  dissolve = transition;
-  settleWhile(transition);
-  const placed = transition;
-  // A press during the dissolve ends it, and lands on the row under it (lib/pressThrough.ts, off the first paint).
-  void import("./pressThrough").then((m) => m.pressThrough(placed, () => dissolve === placed), () => {});
-  // A rejection is a skip, not an error: the writes still run, and the theme follows the place.
-  placed.updateCallbackDone?.catch(repair);
-  placed.ready?.catch(() => {});
-  const done = (): void => {
-    if (!ran) repair();
-    held();
-    if (dissolve === placed) dissolve = null;
-    if (!dissolve) root.classList.remove("place-dissolve");
-  };
-  placed.finished.then(done, done);
+  if (placeChange) return placeChange(target, run);
+  run();
 }
 
-/** The row under the pointer keeps its hover look while the window dissolves (index.css `[data-hover-held]`), until
- *  the dissolve ends or the pointer moves. Answers its release. */
-function holdHover(): () => void {
-  const hovered = document.querySelectorAll(":hover");
-  const row = hovered[hovered.length - 1]?.closest("[data-rail-row], [class*='group/']");
-  if (!row) return () => {};
-  row.setAttribute("data-hover-held", "");
-  const release = (): void => {
-    row.removeAttribute("data-hover-held");
-    window.removeEventListener("pointermove", release, true);
-  };
-  window.addEventListener("pointermove", release, true);
-  return release;
-}
+/** The change of place's module, asked for as soon as this module loads. */
+export const placeChangeReady: Promise<void> = import("./placeChange").then(
+  (m) => void (placeChange = m.changePlace),
+  () => {},
+);
 
 /** Wear the theme chosen for the place the window is on: after a setting
  *  changes, here or in another window, or the system turns over. */
@@ -362,6 +260,6 @@ export function initPlaceScheme(): () => void {
     offPlace();
     query?.removeEventListener("change", onSystem);
     window.removeEventListener("storage", onStorage);
-    dissolve = null;
+    placeState.dissolve = null;
   };
 }

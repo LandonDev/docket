@@ -85,7 +85,8 @@ looks. If it ever reads as a flash, pass `instant` and it is gone.
 ## One picture: `changePlace`
 
 A door that moves the window to a place calls `changePlace(kind, run)`
-(lib/placeScheme.ts): the rail's workspace rows (`onSelectProject`, and Work's
+(lib/placeScheme.ts; its body, lib/placeChange.ts, is a chunk asked for as
+placeScheme loads, off the first paint): the rail's workspace rows (`onSelectProject`, and Work's
 pages entering a job through `workEnterPort`), the Chats and Work Chats rows,
 and a thread opened in a place of the other kind (`onSelectHistorySession`,
 which a notice, Back and Forward and a search hit go through). `run` is the

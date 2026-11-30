@@ -1,14 +1,14 @@
 // @vitest-environment jsdom
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const stamped = vi.hoisted(() => [] as [string, string][]);
 vi.mock("./placeSwitchStamp", () => ({ stampPlaceSwitch: (from: string, to: string) => void stamped.push([from, to]) }));
 import { initialProjectState, project, projectStore } from "../stores/project";
 import { shell } from "../stores/shell";
 import { saveThemePreference, SCHEME_CHANGE_EVENT } from "./appearance";
-import { applyPlaceScheme, changePlace, changeScheme, currentPlaceKind, initPlaceScheme, placeKind, QUICK_MS, settleColours } from "./placeScheme";
+import { applyPlaceScheme, changePlace, changeScheme, currentPlaceKind, initPlaceScheme, placeChangeReady, placeKind, QUICK_MS, settleColours } from "./placeScheme";
 import type { WorkspaceCatalog, WorkspaceMeta } from "./tcserver/types";
 import { WORK_CHATS, workspaceStore } from "./tcserver/workspaces";
 
@@ -442,6 +442,8 @@ describe("settleColours", () => {
 });
 
 describe("changePlace", () => {
+  // Its module loads off the first paint, asked for as placeScheme loads.
+  beforeAll(() => placeChangeReady);
   /** A transition stub that also answers `updateCallbackDone`, as the browser does. */
   function stubPlaceTransitions() {
     const made: { run: () => void; finish: () => void; skipped: boolean; skip: () => void }[] = [];
@@ -643,6 +645,7 @@ describe("changePlace", () => {
 });
 
 describe("the pressed row through a dissolve", () => {
+  beforeAll(() => placeChangeReady);
   it("keeps its hover look until the dissolve ends or the pointer moves", async () => {
     launch(CODE, { code: "dark", work: "light" });
     const row = document.createElement("div");
@@ -673,5 +676,17 @@ describe("the pressed row through a dissolve", () => {
     const css = readFileSync(join(__dirname, "../index.css"), "utf8");
     expect(css).toMatch(/\[data-hover-held\] \.hover-reveal \{\s*opacity: 1;\s*pointer-events: auto;\s*\}/);
     expect(css).toMatch(/\[data-hover-held\] \.hover-yield \{\s*opacity: 0;\s*\}/);
+  });
+});
+
+describe("changePlace before its module lands", () => {
+  it("makes the writes at once, the theme following as it always did", async () => {
+    vi.resetModules();
+    vi.doMock("./placeChange", () => new Promise(() => {}));
+    const fresh = await import("./placeScheme");
+    const run = vi.fn();
+    fresh.changePlace("work", run);
+    expect(run).toHaveBeenCalledTimes(1);
+    vi.doUnmock("./placeChange");
   });
 });

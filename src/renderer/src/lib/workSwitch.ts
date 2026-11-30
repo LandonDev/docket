@@ -314,9 +314,8 @@ export const workOpenPort = {
   },
 };
 
-/** How a page of Work's moves the window to a workspace as its rail row does (App registers it): Today's rows open their
- *  thing in its own job. `after` (the page's own view) runs in the same commit as the entry, inside its one picture
- *  (lib/placeScheme.ts `changePlace`), so the entry's saved view can never land over it. */
+/** How a page of Work's moves the window to a workspace as its rail row does (App registers it); `after`, its view,
+ *  lands in the entry's commit. */
 type EnterPort = (path: string, after?: () => void) => void;
 let enterPort: EnterPort | null = null;
 export const workEnterPort = {
