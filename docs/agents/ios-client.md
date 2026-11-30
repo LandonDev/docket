@@ -337,7 +337,14 @@
   pieces, `FleetSections`, `FleetGather` over every paired host,
   `AgentDetailRoute`), `SubagentListScreen(client:rootSessionId:)` and
   `AgentDetailScreen(client:agentId:parentCwd:hostName:)`
-  (docs/IOS-DESIGN.md "Orchestration"). DEBUG launch hooks (`TC_TEST_SEGMENT`,
+  (docs/IOS-DESIGN.md "Orchestration"). A Work subagent's page draws one row
+  under `AgentIdentity` for the file it is on: `AgentFile.item`
+  (Work/Items/AgentFile.swift, AgentFileTests) takes the newest thing of
+  `SessionMeta.working` and answers its item only while the root's pane, read
+  on the root's host (`PanelHome.root`), holds it open; the row is
+  `FilesRowLabel` with the kind's glyph, and a tap is a `Route.file` link on
+  the stack the page is in, so Back returns to the agent. No item, a stale id
+  or a closed tab: no row. DEBUG launch hooks (`TC_TEST_SEGMENT`,
   `TC_TEST_OPEN=chip|group|diff|page|agent|agents|rename|agent-detail|report|source|item|item-diff|account`,
   `TC_TEST_SCROLL=1`, the Search tab's `TC_TEST_SEARCH=<query>` and
   `TC_TEST_SEARCH_SCOPE=files`, and L5's

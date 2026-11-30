@@ -48,11 +48,15 @@ struct AgentDetailScreen: View {
                         #if DEBUG
                         .padRowFoot("identity.bottom") // Frame's probe: a row of chrome under the bar
                         #endif
+                    AgentFileRow(client: client, agentId: agentId, working: session.working)
+                        .frame(maxWidth: PageMeasure.chat.columnFrame(width: .infinity, frame: frame))
+                        .frame(maxWidth: .infinity)
                 } else {
                     AgentIdentity(agent: session, held: held, parentCwd: parentCwd, environmentId: client.environment.id)
                         #if DEBUG
                         .padRowFoot("identity.bottom") // Frame's probe: a row of chrome under the bar
                         #endif
+                    AgentFileRow(client: client, agentId: agentId, working: session.working)
                 }
             }
             // A lone transcript: the reading measure (768 pt, centred) at any width, and the reader's place kept through a size change.
@@ -212,6 +216,74 @@ private struct AgentIdentity: View {
             Hairline(inset: FleetLayout.textInset)
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// A Work subagent's file, one row under its identity (`AgentFile.item`): the kind's glyph and the file's name, as Files
+/// draws a file. A tap pushes the reader on the stack this screen is in, so Back returns to the agent on a phone and
+/// in the iPad's panel. The session row names an item by id alone, so the root's pane is read on the root's host
+/// (walked up `parentId`, as the panel finds its home) when the newest thing names one; until it is found there open,
+/// and once it is stale or closed, nothing draws.
+private struct AgentFileRow: View {
+    let client: EnvironmentClient
+    let agentId: String
+    let working: SessionMeta.Working?
+    @Environment(AppModel.self) private var app
+    /// The root and its host's client, found when the newest thing names an item; never looked up in the body.
+    @State private var home: PanelHomeFound?
+
+    var body: some View {
+        let wanted = working?.things.first?.item
+        Group {
+            if let home, let item = AgentFile.item(working, in: home.client.work.canvas.items(home.thread.session)) {
+                NavigationLink(value: Route.file(environmentId: home.client.environment.id, item: item, sessionId: item.sessionId)) {
+                    FilesRowLabel(icon: Self.glyph(item.kind), tint: Self.tint(item.kind), title: ReaderVerbs.title(of: item), fact: "")
+                        .padding(.horizontal, Layout.textEdge)
+                }
+                .buttonStyle(.pressableControl)
+                .accessibilityIdentifier("agent-file")
+                Hairline(inset: FleetLayout.textInset)
+            }
+        }
+        .task(id: wanted) {
+            guard wanted != nil else { return }
+            let thread = PanelHome.root(of: agentId, client: client, registry: app.registry)
+            let rootClient = PanelHome.client(thread, fallback: client, registry: app.registry)
+            home = PanelHomeFound(thread: thread, client: rootClient)
+            await rootClient.work.canvas.load(thread.session)
+        }
+    }
+
+    /// The kind's glyph, Files' where the two share a kind (`FilesGlyph`).
+    static func glyph(_ kind: CanvasItem.Kind) -> Icon {
+        switch kind {
+        case .mail: .envelope
+        case .document: .docText
+        case .sheet: .tablecells
+        case .pdf: .docRichtext
+        case .slides: .rectangleOnRectangle
+        case .media: .film
+        case .browser: .globe
+        case .history: .clockArrowCirclepath
+        case .meeting: .waveform
+        case .form: .checklist
+        case .dashboard: .chartBarDocHorizontal
+        case .msform: .listBulletRectangle
+        case .file, .unknown: .doc
+        }
+    }
+
+    /// The kind's tint on the glyph alone, Files' (`FilesGlyph.tint`); a kind with none of its own stays muted.
+    static func tint(_ kind: CanvasItem.Kind) -> Color {
+        switch kind {
+        case .document: KindTint.doc
+        case .sheet: KindTint.sheet
+        case .slides: KindTint.slides
+        case .pdf: KindTint.pdf
+        case .media: KindTint.video
+        case .meeting: KindTint.audio
+        case .mail, .browser, .history, .form, .dashboard, .msform, .file, .unknown: Ink.muted
+        }
     }
 }
 
