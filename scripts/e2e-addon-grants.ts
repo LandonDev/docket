@@ -15,8 +15,9 @@
  *   3. mac signs in: every step pushed, one registration on the fixed
  *      redirect, the grant handed to the box, which refreshes it; mac keeps
  *      an access copy with the client and port; both ready, whoami equal
- *   4. the box refreshes ahead of the end; mac follows by the push, never
- *      presenting a refresh token
+ *   4. the box refreshes ahead of the end and writes the new token; mac
+ *      follows by the push, never presenting a refresh token; both answer
+ *      it within 15 s
  *   5. a revoked token: the box refreshes on its own 401; mac's 401 asks the box
  *   6. three more rotations: mac follows each within 5 s, whoami never fails
  *   7. a sign-in again reuses the client and port; the port taken is named
@@ -49,6 +50,7 @@ import { proofElectron } from './lib/proofElectron'
 import { waitForGateBuild } from './lib/gateBuild'
 import { proofCleanup } from './lib/proofCleanup'
 import { E2E_APP_TOKEN_SEED, withAppToken } from './lib/appToken'
+import { PREFIX_BOUND_MS, prefixVerdict, rotatedFrom } from './lib/grantRotation'
 
 const REPO = resolve(import.meta.dir, '..')
 const GATE = process.argv.includes('--gate')
@@ -155,11 +157,11 @@ function launch(inst: Inst): void {
 }
 const logOf = (inst: Inst): string => (existsSync(inst.log) ? readFileSync(inst.log, 'utf8') : '')
 const count = (text: string, needle: string): number => text.split(needle).length - 1
-const until = async (label: string, ms: number, test: () => Promise<boolean> | boolean): Promise<boolean> => {
+const until = async (label: string, ms: number, test: () => Promise<boolean> | boolean, everyMs = 250): Promise<boolean> => {
   const end = Date.now() + ms
   while (Date.now() < end) {
     if (await Promise.resolve(test()).catch(() => false)) return true
-    await sleep(250)
+    await sleep(everyMs)
   }
   log(`timed out: ${label}`)
   return false
@@ -386,7 +388,12 @@ try {
   // ── 4. the box refreshes; mac follows ────────────────────────────────
   step('4 box refreshes')
   const refreshesBefore = tokenEvents('refresh_token').length
+  const signedInToken = accessOf(box, fakeId)
   check('the fake logs a refresh_token grant within the token life', await until('a refresh', (LIFETIME_SEC + 10) * 1000, () => tokenEvents('refresh_token').length > refreshesBefore))
+  // The fake logs the grant before it answers it: the token to follow is the one the box's vault takes after (scripts/lib/grantRotation.ts).
+  const lineAt = Date.now()
+  check('the box writes the new token to its vault', await until('the box writes it', 10_000, () => rotatedFrom(signedInToken, accessOf(box, fakeId)) !== null, 10))
+  log(`the box wrote it ${Date.now() - lineAt} ms after the fake's line was seen`)
   const rotated = accessOf(box, fakeId)
   let macHeldRefresh = false
   check('within 5 s mac holds the same access token, by the push', await until('mac follows', 5_000, () => {
@@ -394,8 +401,15 @@ try {
     return accessOf(mac, fakeId) === rotated
   }))
   check('mac never held a refresh token, and never refreshed', !macHeldRefresh && !logOf(mac).includes('refreshed now'))
-  const rotatedPrefix = fake.prefix(rotated ?? '')
-  check('whoami answers the new prefix on both', await until('new prefix', 15_000, async () => (await whoami(box, boxThread.id)) === rotatedPrefix && (await whoami(mac, macThread.id)) === rotatedPrefix))
+  // The keeper rotates again 15 s on, so each try reads the box's token afresh; the wait runs past the bound to measure a late answer.
+  const switchFrom = Date.now()
+  const answered = await until('new prefix', 2 * PREFIX_BOUND_MS, async () => {
+    const prefix = fake.prefix(accessOf(box, fakeId) ?? '')
+    return (await whoami(box, boxThread.id)) === prefix && (await whoami(mac, macThread.id)) === prefix
+  })
+  const verdict = prefixVerdict(answered ? Date.now() - switchFrom : null)
+  check(`whoami answers the new prefix on both within ${PREFIX_BOUND_MS / 1000} s`, verdict.ok, verdict.detail)
+  log(`both answered the new prefix: ${verdict.detail}`)
 
   // ── 5. the 401 path ──────────────────────────────────────────────────
   step('5 401 on each host')

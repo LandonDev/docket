@@ -115,6 +115,13 @@ plan-8YMm3ynnFZYs.md (grants) and plan-vJP8mPAPorvc.md (pages).
   and fake MCP servers, scripts/lib/fakeMcpServer.ts, then one real
   claude-haiku-5-5 thread on this user's HOME) and `bun run
   script:e2e-addon-grants` (the same pair and scripts/lib/fakeOAuthServer.ts).
+  The fake logs a refresh grant before it answers it, so step 4 of the
+  grants proof follows the token the box's vault takes after that line,
+  never the one it holds at the line, and fails when both hosts take
+  over 15 s to answer it, printing the time (scripts/lib/grantRotation.ts).
+  Read at the line, the old token made a run wait out a prefix no host
+  would answer again: a few runs in a hundred on a quiet box, more on a
+  loaded one, since the box writes 5 to 60 ms after the line.
   Both are publish rows with `--gate`, which skips the real-Claude leg;
   docs/release-gate.md "The store and computer proofs" has their times and
   the codex first-turn medians with and without add-ons.
