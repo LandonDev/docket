@@ -2,7 +2,7 @@
 import { registry } from "../../lib/connection";
 import { hostOfCwd } from "../../lib/tcserver/projects";
 import { createContext, memo, useContext, useLayoutEffect, useRef, useState } from "react";
-import { HTML_RENDER_COLUMN_WIDTH, htmlRenderFrameHeight, type HtmlRenderReference } from "@shared/htmlRender";
+import { HTML_RENDER_COLUMN_WIDTH, htmlRenderFrameHeight, type HtmlRenderReference } from "@shared/htmlRenderReference";
 import { Bone } from "../../components/bones";
 import type { ApprovalDecision } from "../../lib/harness";
 import { TodoListBlock } from "../TodoListBlock";

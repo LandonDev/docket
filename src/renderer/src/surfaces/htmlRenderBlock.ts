@@ -2,7 +2,7 @@ import {
   HTML_RENDER_TOOL_NAME,
   readHtmlRenderReference,
   type HtmlRenderReference,
-} from "@shared/htmlRender";
+} from "@shared/htmlRenderReference";
 import type { Block } from "../lib/session";
 
 /**

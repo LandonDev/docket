@@ -1,4 +1,4 @@
-import type { HtmlRenderReference } from "@shared/htmlRender";
+import type { HtmlRenderReference } from "@shared/htmlRenderReference";
 
 /**
  * The HTML page viewer's module store, apart from the viewer
