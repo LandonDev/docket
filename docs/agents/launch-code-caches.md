@@ -74,7 +74,14 @@
   point calls `chunk.surface(name, <SurfaceSkeleton kind=… />)`, which
   sits in a `ChunkBoundary` (a failed import or a render throw holds the
   skeleton with "Couldn't load" and Retry, which replaces the lazy and the
-  chunk's promise; the rail and the other panes stay); a trigger
+  chunk's promise; the rail and the other panes stay). A surface whose
+  module `defineChunk` does not hold yet at its mount draws its fallback
+  itself and mounts the lazy once the import lands, so no fallback commits
+  through Suspense: React holds what follows a Suspense fallback back
+  300 ms, and Settings', Review's and Today's first opens paid that hold
+  even when the import answered in a microtask (lib/lazyChunk.dom.test.tsx
+  "no 300 ms hold"). A Work view's frame does the same for its view
+  (work/shell/WorkViewPage.tsx). A trigger
   spreads `chunk.intent` (hover or focus warms the chunk, so a click on a
   warm machine never shows the skeleton); the first thread on screen warms
   the diff and thread-view chunks in an idle slot (`preloadWhenIdle`).

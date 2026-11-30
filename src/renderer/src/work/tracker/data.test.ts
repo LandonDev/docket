@@ -4,7 +4,7 @@ import type { TrackerJob, TrackerProject } from "@shared/work/tracker";
 import { registry } from "../../lib/connection";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { workSwitch } from "../../lib/workSwitch";
-import { askHosts, closedWords, downWords, mergeOverviews, reconcileKept, resetTracker, useTracker } from "./data";
+import { askHosts, closedWords, downWords, mergeOverviews, reconcileKept, resetTracker, useTracker, warmOverview } from "./data";
 
 /** The window's merge: one job a sector, LifeOS's rows from the first host that read them, threads added up across hosts. */
 const project = (id: string, over: Partial<TrackerProject> = {}): TrackerProject => ({
@@ -87,6 +87,32 @@ describe("asking the hosts", () => {
     expect(second.result.current.jobs.map((j) => j.sector)).toEqual(["purdue"]);
     await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
     second.unmount();
+    resetTracker();
+  });
+
+  it("a warm reads the overview ahead: the visit opens on it, its first read joins the warm's ask, and its next reads are sent", async () => {
+    rigged();
+    resetTracker();
+    vi.spyOn(workSwitch, "hosts").mockReturnValue(new Set(["box"]));
+    const answers: ((v: unknown) => void)[] = [];
+    const request = vi.fn(() => new Promise((resolve) => void answers.push(resolve)));
+    vi.spyOn(registry, "linkOf").mockReturnValue({ request } as never);
+    const warmed = warmOverview();
+    const view = renderHook(() => useTracker());
+    expect(request).toHaveBeenCalledTimes(1);
+    answers[0]!({ jobs: [job("b-purdue", "purdue", [project("lan")])] });
+    await warmed;
+    await waitFor(() => expect(view.result.current.jobs.map((j) => j.sector)).toEqual(["purdue"]));
+    view.unmount();
+    // Kept by the page's rule: the next visit opens on it, and asks again.
+    const again = renderHook(() => useTracker());
+    expect(again.result.current.loading).toBe(false);
+    expect(again.result.current.jobs.map((j) => j.sector)).toEqual(["purdue"]);
+    expect(request).toHaveBeenCalledTimes(2);
+    // Retry is sent even with a read out.
+    void act(() => void again.result.current.reload());
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(3));
+    again.unmount();
     resetTracker();
   });
 

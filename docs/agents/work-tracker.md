@@ -59,7 +59,10 @@ whose link is not open is not asked: it answers its own line, "The box is connec
 (`closedWords`). The overview is asked with `retry: true`: a read that changes nothing waits for a socket that is not
 open yet rather than failing on the spot (a cold window once landed on "Box is not connected" for a minute with its
 link open). The last answer is kept for the window's life, so a second visit draws it at once while the hosts
-are asked again; bones show while it reads and while a pending host leaves the page empty: one `Region` round the rows,
+are asked again. `warmOverview` (data.ts, exported from the chunk's index for the Projects row's hover or press) reads
+it ahead into the same keep; a visit's first read joins an ask still out (`joinAsk`, lib/joinAsk.ts), and every later
+read (the poll, a focus, a roster change, Retry) is sent. It is not named `warm`: the places' registry calls a module's
+`warm` on every intent; bones show while it reads and while a pending host leaves the page empty: one `Region` round the rows,
 its bones work-kit's `ProjectFactsSample`, so the rows come in over them (TrackerPage.tsx). `mergeOverviews` makes one job a sector: LifeOS's rows are the same
 from every host of a sector, so a project's facts come from the first host that read them; its threads live on each
 host, so the counts add up and the most pressing lead wins, with the host it lives on. A job one host failed to read

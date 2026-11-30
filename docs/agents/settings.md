@@ -124,7 +124,9 @@ back on a refusal, its reason under the row.
 - **General** (`surfaces/settings/General.tsx`). Transcript: Keep my prompt at the top (`docket.transcriptAnchor`).
   Composer: Enter while a thread is working, Steer or Queue (`docket.midTurnDefault`); Model picker shows, an open row
   naming the agent apps shown, opening a dialog of a switch per installed app (`docket.hiddenPickerProviders`,
-  `PickerRow` in PickerSettings.tsx; absent once the computer says it has none). Sounds and power: Sounds
+  `PickerRow` in PickerSettings.tsx; absent once the computer says it has none; while its `doctor.get` is out it draws
+  from what the window's pickers last heard, its own bones only when nothing was heard, so the page never waits on the
+  ask). Sounds and power: Sounds
   (`docket.sounds`); Keep this Mac awake ("this PC" on Windows; `power.status`, `power.settings.set`; absent where
   the computer says it cannot, and at /ui). Inbox: Linear, "Connected on this Mac" (the computer that keeps the key,
   by its one name), Connect… opening the key's dialog, Disconnect… asking first; Linear teams in the inbox, "1 of 2",

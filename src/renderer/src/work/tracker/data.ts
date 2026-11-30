@@ -3,6 +3,7 @@ import { byPressing, byTarget, type TrackerOverview, type TrackerProject, type T
 import { registry } from "../../lib/connection";
 import { DEGRADED_GRACE_MS, degradedNow } from "../../lib/connection/degraded";
 import { nameInLine } from "../../lib/hostWords";
+import { forgetAsks, joinAsk } from "../../lib/joinAsk";
 import { quietPoll } from "../../lib/quietPoll";
 import { workErrorWords } from "../../lib/workErrorWords";
 import { workSwitch } from "../../lib/workSwitch";
@@ -111,7 +112,10 @@ export type TrackerView = {
 /** The last answers, kept for the window's life: a visit draws them at once and reads again behind them. */
 let kept: HostAnswer[] | null = null;
 /** Nothing kept (tests). */
-export const resetTracker = (): void => void (kept = null);
+export const resetTracker = (): void => {
+  kept = null;
+  forgetAsks();
+};
 
 /** A link not open that is still inside its grace (lib/connection/degraded.ts): a cold window's first connect, a drop
  *  under 1.5 s old. Its host is pending, its page's bones stand, and nothing says it is down yet. */
@@ -132,8 +136,23 @@ export function askHosts(ask: (environmentId: string) => Promise<TrackerOverview
   );
 }
 
-/** A read that changes nothing: asked again when the socket is not open yet or drops (a window's cold open), never failed on the spot. */
-const askOverview = (environmentId: string): Promise<TrackerOverview> => registry.linkOf(environmentId).request<TrackerOverview>("work.projects.overview", {}, { retry: true });
+/**
+ * A read that changes nothing: asked again when the socket is not open yet or drops (a window's cold open), never failed
+ * on the spot. A visit's first read joins one still out (the warm's, `joinAsk`); every later read (the poll, a focus, a
+ * roster change, Retry) is sent.
+ */
+const askOverview = (environmentId: string, fresh = true): Promise<TrackerOverview> =>
+  joinAsk(environmentId, "work.projects.overview", {}, () => registry.linkOf(environmentId).request<TrackerOverview>("work.projects.overview", {}, { retry: true }), fresh);
+
+/**
+ * Reads every Work host's overview ahead of a visit, for a row's hover or press to call: the answers are kept by the
+ * page's own rule (`kept`, the window's life), so the visit opens on them, and its first read joins an ask still out.
+ */
+export function warmOverview(): Promise<void> {
+  return askHosts((environmentId) => askOverview(environmentId, false)).then((got) => {
+    kept = got;
+  });
+}
 
 /**
  * The kept answers as a visit opens on them, held to the Work hosts there are now: a host whose link is not open says
@@ -189,21 +208,22 @@ export function useTracker(): TrackerView {
     const last = { at: 0 };
     // A link inside its grace is pending; when the grace ends with the link still not open, its line is due.
     const graceEnd = { timer: 0 };
-    const read = (): void => {
+    const read = (fresh = true): void => {
       reads.latest += 1;
       const n = reads.latest;
       last.at = Date.now();
       poll.heard();
       window.clearTimeout(graceEnd.timer);
       if ([...workSwitch.hosts()].some((id) => registry.statusOf(id).transport !== "open" && inGraceNow(id))) graceEnd.timer = window.setTimeout(read, DEGRADED_GRACE_MS + 1);
-      void askHosts(askOverview).then((got) => {
+      void askHosts((environmentId) => askOverview(environmentId, fresh)).then((got) => {
         if (n !== reads.latest) return;
         show(got);
         if (alive) for (const done of waiting.current.splice(0)) done();
       });
     };
-    const poll = quietPoll(read, TRACKER_AGAIN_MS);
-    read();
+    const poll = quietPoll(() => read(), TRACKER_AGAIN_MS);
+    // The visit's first read joins the warm's ask if one is out; a Retry (`asked`) is sent.
+    read(asked > 0);
     const focused = (): void => {
       if (!document.hidden && Date.now() - last.at >= TRACKER_AGAIN_MS) read();
     };
