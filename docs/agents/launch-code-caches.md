@@ -82,7 +82,11 @@
   its turn in one queue: one import at a time, in an idle slot, and none
   started within `PRESS_QUIET_MS` (1 s) of a press, so 55 chunks no longer
   land on the first press after a launch. A press's own open never queues: it
-  calls `load()`.
+  calls `load()`. The idle warm (lib/idleWarm.ts, from main.tsx once a launch,
+  3 s after the first paint) puts Settings' chunk in the queue and warms the
+  most recent Work job not on screen as a rested hover on its row would
+  (`warmPlace`, lib/placeIntent.ts: its view's chunk, its LifeOS session, its
+  landing thread's rows), so a first visit after a launch reads as a seen one.
   The skeleton is drawn in bones, and Skullet rides a chunk of its own
   (`bonesEngine`, 81 kB, asked for as components/bones.tsx loads, never in
   the entry's static closure): [loading-bones.md](loading-bones.md).
