@@ -195,6 +195,8 @@ type PlaceTransition = {
  * a skip repairs the theme from the place the stores name.
  */
 export function changePlace(target: PlaceKind | null, run: () => void): void {
+  // A door inside another's writes (Back's restore entering a job) rides the outer change's one picture.
+  if (carrying) return run();
   pending?.();
   const wear = target ? resolveColorScheme(loadThemePreference(target)) : null;
   const differs = wear !== null && isLightScheme() !== (wear === "light");

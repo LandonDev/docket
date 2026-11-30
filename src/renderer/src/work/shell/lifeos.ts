@@ -325,11 +325,12 @@ export function keepLifeosOf(workspaces: readonly Pick<WorkspaceMeta, "environme
   }
 }
 
-/** A session's JWT; two asks for the same host and sector at once (a session's start, its client's first refresh, a
- *  session closed and opened again under the first) send one (`joinAsk`), and every ask after its answer is sent. */
-const jwtOf = (environmentId: string, sector: SectorKey | null): Promise<LifeosJwtAnswer> => {
+/** A session's JWT; two asks for the same host and sector at once (its client's refreshes, a second reader's) send one
+ *  (`joinAsk`), and every ask after its answer is sent. A session's opening ask is `fresh`: a session closed and opened
+ *  again never takes the answer to an ask made before it closed. */
+const jwtOf = (environmentId: string, sector: SectorKey | null, fresh = false): Promise<LifeosJwtAnswer> => {
   const params = sector ? { sector } : {};
-  return joinAsk(environmentId, "work.lifeos.jwt", params, () => registry.linkOf(environmentId).request<LifeosJwtAnswer>("work.lifeos.jwt", params));
+  return joinAsk(environmentId, "work.lifeos.jwt", params, () => registry.linkOf(environmentId).request<LifeosJwtAnswer>("work.lifeos.jwt", params), fresh);
 };
 
 /** The JWT ask out for each session, with the generation it was made in: a second opener waits on it, never asks again. */
@@ -376,7 +377,7 @@ async function askSession(environmentId: string, sector: SectorKey | null, key: 
   }
   let first: LifeosJwtAnswer;
   try {
-    first = await jwtOf(environmentId, sector);
+    first = await jwtOf(environmentId, sector, true);
   } catch (err) {
     // A failure never takes the place of a client that reads.
     // An ask the host itself did not answer is its silence, said by its name (`unanswered`), the same test the status ask uses.

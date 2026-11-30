@@ -49,7 +49,10 @@ beforeEach(() => {
   workspaces = workspaces.slice(0, 2);
   vi.spyOn(workspaceStore, "getSnapshot").mockImplementation(catalog);
   entered.length = 0;
-  workEnterPort.set((path) => void entered.push(path));
+  workEnterPort.set((path, after) => {
+    entered.push(path);
+    after?.();
+  });
   holding = false;
   held.length = 0;
   placeVisits.reset();

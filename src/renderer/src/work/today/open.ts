@@ -27,10 +27,11 @@ export function goTo(workspace: Pick<TodayWorkspace, "path" | "workspaceId">, ta
   shell.closeViews();
   // As a press on the job's rail row: the window's workspace, its column and its landing thread. With no window
   // to ask (a test, a preview) the workspace alone is entered.
+  const open = (): void => openWorkView({ ...target, workspaceId: workspace.workspaceId });
   const enter = workEnterPort.get();
-  if (enter) enter(workspace.path);
-  else project.enterWorkspace(normalizeProjectPath(workspace.path));
-  openWorkView({ ...target, workspaceId: workspace.workspaceId });
+  if (enter) return enter(workspace.path, open);
+  project.enterWorkspace(normalizeProjectPath(workspace.path));
+  open();
 }
 
 /**

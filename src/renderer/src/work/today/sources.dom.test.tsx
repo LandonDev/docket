@@ -440,9 +440,14 @@ describe("goTo and the page's own openers", () => {
     expect(workViewNow()).toEqual({ workspaceId: "box-purdue", view: "tasks", task: "t2" });
   });
 
-  it("goTo enters the workspace as a press on its rail row does, where the window offers that", () => {
+  it("goTo enters the workspace as a press on its rail row does, where the window offers that, its view in the entry's own commit", () => {
     const entered: string[] = [];
-    workEnterPort.set((path) => void entered.push(path));
+    // The window's entry opens the job's saved view, then runs the page's own view after it, in one commit.
+    workEnterPort.set((path, after) => {
+      entered.push(path);
+      openWorkView({ workspaceId: "mac-ref", view: "tasks" });
+      after?.();
+    });
     try {
       goTo(JOBS[1]!, { view: "mail", mail: "m2" });
       expect(entered).toEqual(["/w/ref"]);

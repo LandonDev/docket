@@ -109,13 +109,16 @@ export function DigestHost() {
 
   const routes = useMemo<Routes>(() => {
     /** The job's workspace, entered as a press on its rail row does, with every overlay closed; null: not in this window. */
-    const enter = (workspaceId: string) => {
+    const enter = (workspaceId: string, after?: () => void) => {
       const workspace = workspaces.find((w) => w.id === workspaceId);
       if (!workspace) return null;
       shell.closeOverlays();
       const toRail = workEnterPort.get();
-      if (toRail) toRail(workspace.path);
-      else project.enterWorkspace(normalizeProjectPath(workspace.path));
+      if (toRail) toRail(workspace.path, after);
+      else {
+        project.enterWorkspace(normalizeProjectPath(workspace.path));
+        after?.();
+      }
       return workspace;
     };
     return {
@@ -123,9 +126,8 @@ export function DigestHost() {
       // The window moves to the job's workspace and opens the view on the thing, as a row of Today does (work/today/open.ts
       // `goTo`). Settings closes first: a press from its Digest section, or a toast over it, must not open behind it.
       view: (wanted) => {
-        const workspace = enter(wanted.workspaceId);
-        if (workspace) openWorkView(wanted);
-        return !!workspace;
+        // The view lands in the entry's own commit, so the job's saved view never covers it.
+        return !!enter(wanted.workspaceId, () => openWorkView(wanted));
       },
       // A guest's edit: the document itself, in a Files tab of the job (the host names the tab by the document's title).
       // A refusal is said, and Files shown, only while this press is still his latest choice (`stillChosen`): a thread he

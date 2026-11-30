@@ -589,6 +589,27 @@ describe("changePlace", () => {
     expect(root.classList.contains("place-dissolve")).toBe(false);
   });
 
+  it("rides the outer change's picture for a door called inside another's writes (Back's restore entering a job)", async () => {
+    launch(CODE, { code: "dark", work: "light" });
+    const { start, made } = stubPlaceTransitions();
+    const order: string[] = [];
+    changePlace("work", () => {
+      order.push("outer");
+      changePlace("work", () => {
+        order.push("inner");
+        project.setProjectCwd(WORK);
+      });
+      order.push("view");
+    });
+    made[0].run();
+    expect(order).toEqual(["outer", "inner", "view"]);
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(made[0].skipped).toBe(false);
+    expect(light()).toBe(true);
+    made[0].finish();
+    await flush();
+  });
+
   it("tells main once a change", () => {
     const setAppearance = vi.fn();
     Object.defineProperty(window, "api", { value: { win: { setAppearance } }, configurable: true });

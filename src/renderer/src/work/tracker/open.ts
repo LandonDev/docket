@@ -16,13 +16,15 @@ import { placeOf, setPlace, whenNewDismissed } from "../projects/place";
 export function goToJob(workspaceId: string, target: Omit<OpenWorkView, "workspaceId">): void {
   shell.closeViews();
   const workspace = workspaceStore.getSnapshot().workspaces.find((w) => w.id === workspaceId);
+  const open = (): void => openWorkView({ ...target, workspaceId });
   if (workspace) {
-    // As a press on the job's rail row; with no window to ask (a test, a preview) the workspace alone is entered.
+    // As a press on the job's rail row, the view in the same commit; with no window to ask (a test, a preview) the
+    // workspace alone is entered.
     const enter = workEnterPort.get();
-    if (enter) enter(workspace.path);
-    else project.enterWorkspace(normalizeProjectPath(workspace.path));
+    if (enter) return enter(workspace.path, open);
+    project.enterWorkspace(normalizeProjectPath(workspace.path));
   }
-  openWorkView({ ...target, workspaceId });
+  open();
 }
 
 /** A row's press: the project's page, in its job. */

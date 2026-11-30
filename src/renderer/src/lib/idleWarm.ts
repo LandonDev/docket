@@ -40,6 +40,8 @@ export function warmAtIdle(): void {
     preloadWhenIdle(settingsChunk);
     // The place-switch stamp's module, so the first change of kind is timed from its press.
     void import("./placeSwitchStamp").catch(() => {});
+    // And the press through a dissolve, so the first dissolve's presses are heard from its start.
+    void import("./pressThrough").catch(() => {});
     const job = jobToWarm();
     if (job) void import("./placeIntent").then((m) => m.warmPlace(job), () => {});
   }, IDLE_WARM_AFTER_MS);

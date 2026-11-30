@@ -1,3 +1,4 @@
+import { preloadWhenIdle } from "../../lib/lazyChunk";
 import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import type { ContextChip, SectorKey } from "@shared/work";
 import { projectOrder } from "work-kit/projects/order";
@@ -146,7 +147,8 @@ function ViewRow({ view, workspace, sector, selected, on, onPick }: { view: Work
         onPick?.();
       }}
       actOnPress
-      intent={{ onPointerEnter: view.chunk.preload, onFocus: view.chunk.preload }}
+      // A hover's warm waits its turn in the one preload queue; the press itself loads at once.
+      intent={{ onPointerEnter: () => preloadWhenIdle(view.chunk), onFocus: () => preloadWhenIdle(view.chunk) }}
     />
   );
 }

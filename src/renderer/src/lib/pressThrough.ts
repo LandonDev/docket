@@ -9,6 +9,8 @@
  * first dissolve.
  */
 
+import { actsOnPress } from "./pressAct";
+
 type Skippable = { skipTransition(): void; finished: Promise<void> };
 
 /** Hear presses for as long as `running()` holds: the first ends the dissolve. */
@@ -18,7 +20,8 @@ export function pressThrough(transition: Skippable, running: () => boolean): voi
     off();
     if (!running()) return;
     transition.skipTransition();
-    if (event.button !== 0 || event.pointerType === "touch") return;
+    // Only the press a row would act on: a primary mouse press with no modifier (a Control-click is a context menu).
+    if (!actsOnPress(event)) return;
     const row = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>("[data-nav]");
     if (!row) return;
     event.preventDefault();

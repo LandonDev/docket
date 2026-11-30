@@ -137,10 +137,11 @@ export function restorePlace(place: Place, activateTab: (tabId: string) => void)
     const path = normalizeProjectPath(workspace.path);
     changePlace(placeKind(path, catalog), land(() => {
       shell.closeOverlays();
+      const open = (): void => openWorkView({ ...place.view });
       const enter = workEnterPort.get();
-      if (enter) enter(path);
-      else project.enterWorkspace(path);
-      openWorkView({ ...place.view });
+      if (enter) return enter(path, open);
+      project.enterWorkspace(path);
+      open();
     }));
   });
 }

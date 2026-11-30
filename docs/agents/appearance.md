@@ -104,6 +104,10 @@ the Work view.
   within `QUICK_MS` (300 ms), so a held key or quick presses never queue
   dissolves. A change whose picture is still being taken runs its writes first,
   so writes land in the order he pressed.
+- A door called inside another's writes (Back's restore entering a job through `workEnterPort`) rides the outer
+  change's picture: `changePlace` under `carrying` runs at once. A page entering a job passes its own view to the
+  port (`workEnterPort.get()(path, after)`), so the view lands in the entry's commit and the job's saved view can
+  never land over it; the door claims his choice at the press, not inside the callback.
 - `run` runs once whatever the browser does; a throw, or a skip before the
   callback, repairs the theme from the place the stores name
   (`applyPlaceScheme(true)`).
@@ -114,7 +118,8 @@ the Work view.
 - A press during the dissolve ends it (lib/pressThrough.ts, loaded with the
   first dissolve): the hit test is the page's again at once, and a press on a
   navigation row (`[data-nav]`, every rail row) is passed on to it through its
-  own `click()`, once, so no drag is armed. Any other press only ends it.
+  own `click()`, once, so no drag is armed, if it is a primary mouse press with no modifier (`actsOnPress`; a
+  Control-click is a context menu). Any other press only ends it. The idle warm loads the module ahead.
 - A change no door wrapped (a push, a setting changed here or in another
   window, the system turning over) still dissolves through `changeScheme`.
 - Not shipped: the warm (a zero-length transition after launch for the Mac's

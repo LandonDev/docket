@@ -14,8 +14,9 @@ describe("the doors to a place", () => {
 
   it("wraps a workspace row (and Work's pages entering a job through workEnterPort) whole", () => {
     const door = body("onSelectProject");
-    expect(door).toMatch(/^const onSelectProject = useCallback\(\s*\(path: string\) =>\s*\/\/[^\n]*\n\s*changePlace\(placeKind\(normalizeProjectPath\(path\)/);
-    expect(door.indexOf("choose()")).toBeGreaterThan(door.indexOf("changePlace("));
+    // The choice is claimed at the press; the writes, and a page's own view after them, land inside the one picture.
+    expect(door.indexOf("choose()")).toBeLessThan(door.indexOf("changePlace("));
+    expect(door).toMatch(/changePlace\(placeKind\(normalizeProjectPath\(path\), workspaceStore\.getSnapshot\(\)\), \(\) => \{\s*enterProject\(path\);\s*after\?\.\(\);/);
     expect(app).toContain("workEnterPort.set(onSelectProject)");
   });
 

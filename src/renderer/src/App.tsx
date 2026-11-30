@@ -2170,12 +2170,9 @@ export default function App() {
     [],
   );
 
-  const onSelectProject = useCallback(
-    (path: string) =>
-      // One picture: where the place's theme differs, its whole commit lands inside the dissolve (lib/placeScheme.ts).
-      changePlace(placeKind(normalizeProjectPath(path), workspaceStore.getSnapshot()), () => {
-      // Entering a job is his latest choice: an older door's wait no longer takes the window.
-      choose();
+  /** A workspace row's writes: the views close, the workspace, its landing thread or draft, its saved view. */
+  const enterProject = useCallback(
+    (path: string) => {
       shell.closeViews();
       const normalized = normalizeProjectPath(path);
       if (!looksLikeProject(normalized)) return;
@@ -2203,8 +2200,22 @@ export default function App() {
       else openProjectDraft({ cwd: normalized }, { placement: "tab" });
       // After the landing: opening its tab leaves any view.
       if (work && spot.view) openWorkView({ workspaceId: work.id, view: spot.view, ...(spot.event ? { event: spot.event } : {}) });
-      }),
+    },
     [openLanding, openProjectDraft],
+  );
+
+  const onSelectProject = useCallback(
+    (path: string, after?: () => void) => {
+      // Entering a job is his latest choice, claimed at the press: an older door's wait no longer takes the window.
+      choose();
+      // One picture: where the place's theme differs, its whole commit lands inside the dissolve (lib/placeScheme.ts),
+      // and `after` (a page's own view, workEnterPort) with it, so nothing the entry writes can land over it.
+      changePlace(placeKind(normalizeProjectPath(path), workspaceStore.getSnapshot()), () => {
+        enterProject(path);
+        after?.();
+      });
+    },
+    [enterProject],
   );
 
   /** Rail: the home, the chats outside every workspace. Its open tab stays

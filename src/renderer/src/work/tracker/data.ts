@@ -111,6 +111,8 @@ export type TrackerView = {
 
 /** The last answers, kept for the window's life: a visit draws them at once and reads again behind them. */
 let kept: HostAnswer[] | null = null;
+/** Moves on each write of `kept`: a warm's answer lands only if nothing newer was kept while it was out. */
+const keptWrites = { n: 0 };
 /** Nothing kept (tests). */
 export const resetTracker = (): void => {
   kept = null;
@@ -149,8 +151,11 @@ const askOverview = (environmentId: string, fresh = true): Promise<TrackerOvervi
  * page's own rule (`kept`, the window's life), so the visit opens on them, and its first read joins an ask still out.
  */
 export function warmOverview(): Promise<void> {
+  const at = keptWrites.n;
   return askHosts((environmentId) => askOverview(environmentId, false)).then((got) => {
+    if (keptWrites.n !== at) return;
     kept = got;
+    keptWrites.n += 1;
   });
 }
 
@@ -202,6 +207,7 @@ export function useTracker(): TrackerView {
     const show = (got: HostAnswer[]): void => {
       if (!alive) return;
       kept = got;
+      keptWrites.n += 1;
       setAnswers(got);
     };
     // When the last read began: a focus inside a minute of it asks nothing.

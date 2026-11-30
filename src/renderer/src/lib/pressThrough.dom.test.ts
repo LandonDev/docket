@@ -41,11 +41,11 @@ describe("a press during a dissolve", () => {
     expect(clicked).toHaveBeenCalledTimes(1);
   });
 
-  it("only ends it on anything else: an editor, a control, a secondary button, a touch", () => {
+  it("only ends it on anything else: an editor, a control, a secondary button, a touch, a modified press", () => {
     const field = document.createElement("textarea");
     document.body.append(field);
     Object.defineProperty(document, "elementFromPoint", { value: () => field, configurable: true });
-    for (const init of [{}, { button: 2 }, { pointerType: "touch" }]) {
+    for (const init of [{}, { button: 2 }, { pointerType: "touch" }, { ctrlKey: true }, { metaKey: true }]) {
       const d = dissolve();
       const clicked = vi.fn();
       field.addEventListener("click", clicked);
@@ -54,6 +54,22 @@ describe("a press during a dissolve", () => {
       expect(d.transition.skipTransition).toHaveBeenCalledTimes(1);
       expect(clicked).not.toHaveBeenCalled();
     }
+  });
+
+  it("passes a Control-click or a modified press on a row on to nothing: it is a context menu, not an activation", () => {
+    const row = document.createElement("button");
+    row.setAttribute("data-nav", "");
+    document.body.append(row);
+    const clicked = vi.fn();
+    row.addEventListener("click", clicked);
+    Object.defineProperty(document, "elementFromPoint", { value: () => row, configurable: true });
+    for (const init of [{ ctrlKey: true }, { shiftKey: true }, { button: 1 }]) {
+      const d = dissolve();
+      pressThrough(d.transition, d.running);
+      press(init as PointerEventInit);
+      expect(d.transition.skipTransition).toHaveBeenCalledTimes(1);
+    }
+    expect(clicked).not.toHaveBeenCalled();
   });
 
   it("hears nothing once the dissolve has ended", async () => {
