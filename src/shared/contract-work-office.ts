@@ -256,7 +256,8 @@ export const OfficeRequestSchemas = [
    * and kept there in memory alone (docs/agents/work-mail.md "Faces"). Only a workspace whose sector's mailbox is the one
    * Outlook on the box is signed in as, and only addresses in that mailbox's own mail; never starts the browser.
    */
-  request('work.office.faces', z.object({ workspaceId: z.string().min(1).max(200), addresses: z.array(z.string().min(3).max(320)).min(1).max(20) })),
+  /** `open`: the asks of his entering the Mail view (or its window coming forward after 15 idle minutes), which may start the browser once (owa/faces.ts) */
+  request('work.office.faces', z.object({ workspaceId: z.string().min(1).max(200), addresses: z.array(z.string().min(3).max(320)).min(1).max(20), open: z.literal(true).optional() })),
   /** a tool that changes nothing, run on this host for a thread elsewhere */
   request('work.office.read', ToolCall),
   /** any other tool; `asked`: the calling host found the owner's words for this change; `by`: the calling thread, as a principal */
@@ -337,7 +338,8 @@ export const OfficeRequestSchemas = [
 
 /**
  * One face from Outlook: a picture (`type` and base64 `bytes`, at most 96px a side) or none, and until when the answer
- * holds. `kept`: from the box's memory, no Outlook call; `refused`: the address is not in the mailbox's mail.
+ * holds. `kept`: from the box's memory, no Outlook call; `refused`: the address is not in the mailbox's mail; `later`:
+ * not read now (the browser stopped, the session lapsed, no plain answer), as against Outlook's own "none".
  */
 export interface OfficeFace {
   type?: string
@@ -345,6 +347,7 @@ export interface OfficeFace {
   until: number
   kept?: true
   refused?: true
+  later?: true
 }
 
 /** A pairing code as TempCode shows it. */

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { OfficeRequestSchemas } from '@shared/contract-work-office'
 import type { LifeosClient } from '../../lifeos/ctx'
 import type { PhotoAnswer } from './carrier'
-import { addressOf, Faces, FACES_KEPT, NO_CARRIER, NOT_OUTLOOK, RETRY_MS, type FacesCarrier } from './faces'
+import { addressOf, Faces, FACES_KEPT, mayOpen, NO_CARRIER, NOT_OUTLOOK, RETRY_MS, START_EVERY_MS, type FacesCarrier } from './faces'
 
 const HOUR = 3_600_000
 const PURDUE = 'lphale@purdue.edu'
@@ -14,10 +14,16 @@ function rig(o: { signed?: string | null; running?: boolean; inbox?: string[] } 
   const inbox = o.inbox ?? ['ann.lee@purdue.edu', 'bo.wu@purdue.edu', 'outside@gmail.com']
   const asked: string[] = []
   const finds: string[] = []
+  const starts: string[] = []
   const carrier: FacesCarrier = {
     known: () => t.signed,
     photosNow: () => t.running && !!t.signed,
-    photo: async (a): Promise<PhotoAnswer | null> => {
+    photo: async (a, opts): Promise<PhotoAnswer | null> => {
+      if (opts?.start) {
+        starts.push(a)
+        t.running = true
+      }
+      if (!t.running) return null
       asked.push(a)
       if (a === 'bo.wu@purdue.edu') return { picture: null, until: t.now + 24 * HOUR }
       return { picture: { type: 'image/jpeg', bytes: JPEG }, until: t.now + 72 * HOUR }
@@ -52,7 +58,7 @@ function rig(o: { signed?: string | null; running?: boolean; inbox?: string[] } 
     },
     now: () => t.now
   })
-  return { t, faces, asked, finds }
+  return { t, faces, asked, finds, starts }
 }
 
 describe("Purdue faces from Outlook on the box", () => {
@@ -115,7 +121,7 @@ describe("Purdue faces from Outlook on the box", () => {
 
   it('signed out: every face is "later", nothing asked, and no error', async () => {
     const { faces, asked, finds, t } = rig({ signed: null })
-    expect(await faces.faces('w-purdue', ['ann.lee@purdue.edu'])).toEqual({ 'ann.lee@purdue.edu': { until: t.now + RETRY_MS } })
+    expect(await faces.faces('w-purdue', ['ann.lee@purdue.edu'], { open: true })).toEqual({ 'ann.lee@purdue.edu': { until: t.now + RETRY_MS, later: true } })
     expect([...asked, ...finds]).toEqual([])
   })
 
@@ -136,7 +142,7 @@ describe("Purdue faces from Outlook on the box", () => {
 
   it('never starts the browser: a face asked while it is stopped waits, and fills once it runs for something else', async () => {
     const { faces, asked, t } = rig({ running: false })
-    expect(await faces.faces('w-purdue', ['ann.lee@purdue.edu'])).toEqual({ 'ann.lee@purdue.edu': { until: t.now + RETRY_MS } })
+    expect(await faces.faces('w-purdue', ['ann.lee@purdue.edu'])).toEqual({ 'ann.lee@purdue.edu': { until: t.now + RETRY_MS, later: true } })
     expect(asked).toEqual([])
     await faces.drain()
     expect(faces.sizes()).toEqual({ kept: 0, wanted: 1 })
@@ -153,5 +159,55 @@ describe("Purdue faces from Outlook on the box", () => {
     const { faces } = rig({ inbox })
     for (let i = 0; i < inbox.length; i += 20) await faces.faces('w-purdue', inbox.slice(i, i + 20))
     expect(faces.sizes().kept).toBe(FACES_KEPT)
+  })
+
+  it('his opening Mail starts the stopped browser once, for the first face that needs Outlook, and the rest ride it', async () => {
+    const { faces, asked, starts } = rig({ running: false })
+    const got = await faces.faces('w-purdue', ['ann.lee@purdue.edu', 'bo.wu@purdue.edu'], { open: true })
+    expect(starts).toEqual(['ann.lee@purdue.edu'])
+    expect(asked).toEqual(['ann.lee@purdue.edu', 'bo.wu@purdue.edu'])
+    expect(got['ann.lee@purdue.edu']).toMatchObject({ type: 'image/jpeg' })
+  })
+
+  it('starts nothing without an open: a paint, a list, a pane', async () => {
+    const { faces, starts } = rig({ running: false })
+    await faces.faces('w-purdue', ['ann.lee@purdue.edu', 'bo.wu@purdue.edu'])
+    expect(starts).toEqual([])
+  })
+
+  it('starts at most once in ten minutes per workspace, whatever the opens', async () => {
+    const { faces, starts, t } = rig({ running: false, inbox: ['ann.lee@purdue.edu', 'bo.wu@purdue.edu', 'cy.ng@purdue.edu'] })
+    await faces.faces('w-purdue', ['ann.lee@purdue.edu'], { open: true })
+    // the browser's idle stop ended it; he opens Mail again within ten minutes with a face not read yet
+    t.running = false
+    t.now += START_EVERY_MS - 1
+    expect(await faces.faces('w-purdue', ['cy.ng@purdue.edu'], { open: true })).toMatchObject({ 'cy.ng@purdue.edu': { later: true } })
+    expect(starts).toEqual(['ann.lee@purdue.edu'])
+    t.now += 1
+    await faces.faces('w-purdue', ['cy.ng@purdue.edu'], { open: true })
+    expect(starts).toEqual(['ann.lee@purdue.edu', 'cy.ng@purdue.edu'])
+  })
+
+  it('starts nothing when every face on screen is answered and still holding, or not in the mailbox', async () => {
+    const { faces, starts, t } = rig({ running: false })
+    t.running = true
+    await faces.faces('w-purdue', ['ann.lee@purdue.edu', 'bo.wu@purdue.edu'])
+    t.running = false
+    t.now += START_EVERY_MS
+    // a photo and a "none" both still hold; a stranger is refused before anything
+    const got = await faces.faces('w-purdue', ['ann.lee@purdue.edu', 'bo.wu@purdue.edu', 'stranger@purdue.edu'], { open: true })
+    expect(got['bo.wu@purdue.edu']).toMatchObject({ kept: true })
+    expect(got['stranger@purdue.edu']).toMatchObject({ refused: true })
+    expect(starts).toEqual([])
+  })
+
+  it('lets only his own windows open: this computer, a desktop key; never another host, an MCP client or his phone', () => {
+    expect(mayOpen({ kind: 'local' })).toBe(true)
+    expect(mayOpen({ kind: 'remote', audience: 'client', client: 'desktop' })).toBe(true)
+    expect(mayOpen({ kind: 'remote', audience: 'client' })).toBe(true)
+    expect(mayOpen({ kind: 'remote', audience: 'client', client: 'phone' })).toBe(false)
+    expect(mayOpen({ kind: 'remote', audience: 'mcp' })).toBe(false)
+    expect(mayOpen({ kind: 'remote', audience: 'client', peer: 'env_mac' })).toBe(false)
+    expect(mayOpen({ kind: 'model' })).toBe(false)
   })
 })

@@ -103,19 +103,17 @@ export interface HostFaces {
   subscribe(wake: () => void): () => void;
   /** a blob URL the page may draw, or undefined while there is none */
   get(address: string): string | undefined;
-  /** asks for the address's face, batched; asked again only once the last answer ran out */
-  want(address: string): void;
+  /** asks for the address's face, batched, while it is on screen (the answer lets it go); asked again only once the last answer ran out */
+  want(address: string): () => void;
 }
 export const HostFacesScope = createContext<HostFaces | null>(null);
-const NO_HOST_FACES: HostFaces = { subscribe: () => () => {}, get: () => undefined, want: () => {} };
+const NO_HOST_FACES: HostFaces = { subscribe: () => () => {}, get: () => undefined, want: () => () => {} };
 
 /** The host's picture for an address with none of LifeOS's: undefined until it comes, and then at once on every later frame. */
 function useHostFace(address: string | undefined): string | undefined {
   const faces = useContext(HostFacesScope) ?? NO_HOST_FACES;
   const held = useSyncExternalStore(faces.subscribe, () => (address ? faces.get(address) : undefined));
-  useEffect(() => {
-    if (address) faces.want(address);
-  }, [faces, address]);
+  useEffect(() => (address ? faces.want(address) : undefined), [faces, address]);
   return held;
 }
 

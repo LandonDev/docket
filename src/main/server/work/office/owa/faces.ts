@@ -9,8 +9,10 @@ import type { PhotoAnswer } from './carrier'
  * for a workspace whose sector's mailbox is the one Outlook on the box is signed in as, and only for an address that is
  * in that mailbox's own mail as LifeOS lists it for the sector: never a directory lookup for anyone else.
  *
- * Nothing is written to disk (so nothing reaches a backup), to LifeOS or to another host; a restart starts empty, and a
- * face asked while the browser is stopped is filled the next time something else runs it.
+ * Nothing is written to disk (so nothing reaches a backup), to LifeOS or to another host; a restart starts empty. A
+ * face never starts the browser. His entering a Mail view (`open`) may, once: at most once in ten minutes per
+ * workspace, and only when a face on his screen has no answer still holding (`FacesOpen`). Else a face asked while the
+ * browser is stopped waits, and is filled the next time something else runs it.
  */
 
 export const FACES_MAX = 20
@@ -22,6 +24,8 @@ export const RETRY_MS = 10 * 60_000
 const SEEN_MS = 24 * 3_600_000
 const UNSEEN_MS = 3_600_000
 const ACCOUNTS_MS = 10 * 60_000
+/** how often his opening one workspace's Mail may start the browser */
+export const START_EVERY_MS = 10 * 60_000
 /** how many faces wait for the browser at most, and how often the wait is looked at */
 const WANTED_MAX = 100
 const WANTED_EVERY_MS = 60_000
@@ -36,7 +40,13 @@ export const NO_CARRIER = 'Faces from Outlook come only from the box, where Outl
 export interface FacesCarrier {
   known(): string | null
   photosNow(): boolean
-  photo(address: string): Promise<PhotoAnswer | null>
+  /** `start`: the browser may be started for it (his opening Mail); else it is asked only while the browser runs */
+  photo(address: string, opts?: { start?: boolean }): Promise<PhotoAnswer | null>
+}
+
+/** What an ask may do: `open`, his entering a Mail view, from a caller that may start the browser for it (`mayOpen`). */
+export interface FacesOpen {
+  open?: boolean
 }
 
 export interface FacesDeps {
@@ -70,6 +80,8 @@ export class Faces {
   private readonly seen = new Map<string, { in: boolean; until: number }>()
   private readonly wanted = new Set<string>()
   private accounts: { at: number; list: MailAccount[] } | null = null
+  /** when his opening each workspace's Mail last started the browser */
+  private readonly starts = new Map<string, number>()
   private timer: ReturnType<typeof setInterval> | null = null
   private draining = false
 
@@ -87,20 +99,21 @@ export class Faces {
       this.seen.clear()
       this.wanted.clear()
       this.accounts = null
+      this.starts.clear()
       this.account = account
     }
     return account
   }
 
   /** The faces of up to 20 addresses for a workspace's Mail: each a picture or none, with how long the answer holds. */
-  async faces(workspaceId: string, asked: readonly string[]): Promise<Record<string, OfficeFace>> {
+  async faces(workspaceId: string, asked: readonly string[], opts: FacesOpen = {}): Promise<Record<string, OfficeFace>> {
     if (asked.length > FACES_MAX) throw new Error(`At most ${FACES_MAX} faces are asked at once.`)
     const carrier = this.d.carrier()
     if (!carrier) throw new Error(NO_CARRIER)
     const sector = this.d.sector(workspaceId)
     const addresses = [...new Set(asked.map((a) => a.trim().toLowerCase()).filter((a) => ADDRESS.test(a)))]
     const account = this.signedAs(carrier)
-    const later = (): OfficeFace => ({ until: this.now + RETRY_MS })
+    const later = (): OfficeFace => ({ until: this.now + RETRY_MS, later: true })
     // Signed out: no faces and no word of it here; Connections' Outlook row is what says so.
     if (!account) return Object.fromEntries(addresses.map((a) => [a, later()]))
     const mailbox = await this.mailboxOf(account, sector)
@@ -120,7 +133,9 @@ export class Faces {
         out[a] = { until: this.now + UNSEEN_MS, refused: true }
         continue
       }
-      const got = carrier.photosNow() ? await carrier.photo(a) : null
+      // The browser stopped: his opening Mail starts it once for the first face that needs Outlook; the rest then ride it.
+      const start = !carrier.photosNow() && opts.open === true && this.mayStart(workspaceId)
+      const got = carrier.photosNow() || start ? await carrier.photo(a, start ? { start: true } : {}) : null
       if (got) out[a] = this.keep(a, got)
       else {
         this.want(a)
@@ -128,6 +143,14 @@ export class Faces {
       }
     }
     return out
+  }
+
+  /** One start per workspace in START_EVERY_MS, counted when it is tried, whatever came of it. */
+  private mayStart(workspaceId: string): boolean {
+    const last = this.starts.get(workspaceId)
+    if (last !== undefined && this.now - last < START_EVERY_MS) return false
+    this.starts.set(workspaceId, this.now)
+    return true
   }
 
   /** The mail account of this sector that Outlook on the box is signed in as, or null when the sector's mail goes elsewhere. */
@@ -212,3 +235,10 @@ export class Faces {
     this.timer = null
   }
 }
+
+/**
+ * Who may start the browser by opening Mail: this computer's own window, or one of his desktops' windows through a key
+ * of theirs. Never a thread (refused before this), another host over the peer link, an MCP client or his phone.
+ */
+export const mayOpen = (by: { kind: string; peer?: string; audience?: string; client?: string }): boolean =>
+  by.kind === 'local' || (by.kind === 'remote' && !by.peer && by.audience === 'client' && by.client !== 'phone')

@@ -15,7 +15,7 @@ import { comCarrier, type ComCarrier } from './com/carrier'
 import { macCarrier } from './mac'
 import { owaCarrier } from './owa'
 import { OwaCarrier } from './owa/carrier'
-import { Faces } from './owa/faces'
+import { Faces, mayOpen } from './owa/faces'
 import { workSector } from '../mail/waiting'
 import { ensureRouteTables, OutlookRoute } from './route'
 import { officeTool, runHere, type Env } from './tools'
@@ -207,7 +207,8 @@ export const office: WorkModule = {
       case 'work.office.faces': {
         // His Mail's faces: a window's ask, never a thread's.
         if (by.kind === 'model') throw new Error('Faces are for his Mail, not for a thread.')
-        return handled(await facesOf(ctx).faces(req.params.workspaceId, req.params.addresses))
+        const { workspaceId, addresses, open } = req.params
+        return handled(await facesOf(ctx).faces(workspaceId, addresses, { open: !!open && mayOpen(by) }))
       }
       case 'work.office.read':
       case 'work.office.write': {

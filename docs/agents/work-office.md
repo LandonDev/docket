@@ -375,8 +375,9 @@ a JPEG), so no image tool is needed on the host. `OwaCarrier.photo`
 reads a person's directory photo with it
 (`/owa/service.svc/s/GetPersonaPhoto?email=…&UA=0&size=HR96x96`; the
 size is ignored, so the page shrinks Outlook's 648 px to 96): one at a
-time from a queue, only while the browser is already running and
-someone is known signed in (`photosNow`), never starting it. 200 with a
+time from a queue, while the browser is already running and someone is
+known signed in (`photosNow`); with `start`, his opening Mail
+(work-mail.md "Faces"), it may start the browser as a mail read does. 200 with a
 drawable picture is the photo; Outlook's 42-byte 1×1 GIF is none until
 its `Expires`; anything else is null, ask again later; a 401 after the
 one reload forgets the sign-in as a call does. The address is in no

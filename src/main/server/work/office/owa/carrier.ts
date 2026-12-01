@@ -143,7 +143,8 @@ export class OwaCarrier implements OfficeCarrier {
 
   /**
    * A person's directory photo, read through his own signed-in Outlook on the web (`GetPersonaPhoto`), one at a time.
-   * It never starts the browser: asked while it is stopped, or while no one is known signed in, it answers null, as it
+   * It starts the browser only with `start` (his opening Mail, owa/faces.ts); else, asked while it is stopped, or while
+   * no one is known signed in, it answers null, as it
    * does for anything Outlook did not answer plainly (a lapsed session, an error, a route Microsoft moved): no photo,
    * ask again later. The 1×1 GIF Outlook sends for "none" is `picture: null` until its `Expires`. The address is never
    * logged nor in an error.
@@ -153,15 +154,15 @@ export class OwaCarrier implements OfficeCarrier {
     return !!this.d.page() && this.d.running() && !!this.known()
   }
 
-  photo(address: string): Promise<PhotoAnswer | null> {
-    const next = this.photos.then(() => this.photoNow(address))
+  photo(address: string, opts: { start?: boolean } = {}): Promise<PhotoAnswer | null> {
+    const next = this.photos.then(() => this.photoNow(address, opts.start ?? false))
     this.photos = next.catch(() => undefined)
     return next
   }
 
-  private async photoNow(address: string): Promise<PhotoAnswer | null> {
+  private async photoNow(address: string, start: boolean): Promise<PhotoAnswer | null> {
     const page = this.d.page()
-    if (!page?.get || !this.d.running() || !this.known()) return null
+    if (!page?.get || (!start && !this.d.running()) || !this.known()) return null
     let got: Awaited<ReturnType<NonNullable<typeof page.get>>>
     try {
       got = await page.get(`/owa/service.svc/s/GetPersonaPhoto?email=${encodeURIComponent(address.trim().toLowerCase())}&UA=0&size=HR96x96`, { fit: FACE_PX })

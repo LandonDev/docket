@@ -510,11 +510,29 @@ one already shown; a refused workspace is left alone for an hour. Until
 a picture comes the face is its initials, in the same circle, with no
 motion: the swap happens dozens of times a day.
 
+His entering the Mail view, or its window coming forward after 15
+minutes away (`useMailOpened`), is his own act, as a mail read is
+(the owner's ruling, 2026-12-01): the store's `opened()` sends `open`
+with the one batch after it (held 2 s, so the faces of the view he
+entered ride it), asking again the faces on screen whose answer was
+"not now" (`later`). A face, a paint, a mail item in a thread's pane,
+People, a thread, a routine, a search and the phone never say `open`.
+The host lets `open` start its stopped browser once, through the
+carrier's normal start (`photo(a, {start: true})`), and the rest of
+the batch rides it: only from this computer's window or a desktop's
+key (`mayOpen`: never another host, an MCP client or a phone key), at
+most once in ten minutes per workspace (`START_EVERY_MS`, counted when
+tried), and only when an asked face in the mailbox has no photo or
+"none" still holding in memory. A screen whose faces are all answered
+sends nothing. The browser's own idle stop ends it; a lapsed session
+says only Connections' "not signed in" row.
+
 The host's side is `work.office.faces {workspaceId, addresses ≤ 20}`
 (office pillar, `owa/faces.ts`), answering per address an `OfficeFace`:
 `type` and base64 `bytes` (96 px a side at most) or none, `until` (the
 answer's lifetime), `kept` when memory answered with no Outlook call,
-`refused` when the address is not in the mailbox. It is refused for a
+`refused` when the address is not in the mailbox, `later` when it was
+not read now. It is refused for a
 thread, for a workspace that is not Work, where this host has no
 Outlook on the web (the Mac, Windows), and for a workspace whose
 sector has no LifeOS mail account whose address is the one Outlook on
@@ -528,9 +546,10 @@ memory alone (at most 500; three days for a photo and one for none, by
 Outlook's `Expires`, kept between an hour and a week): nothing on disk,
 so nothing in a backup, nothing in LifeOS, nothing to another host or
 a model. All of it goes when the box's Outlook sign-in changes or ends.
-The method never starts the browser: a face asked while it is stopped
-answers "later" (`until` ten minutes on) and waits, at most 100, until
-something else runs the browser, when a minute's look fills them. A
+Without `open` the method never starts the browser: a face asked while
+it is stopped answers `later` (`until` ten minutes on) and waits, at
+most 100, until something else runs the browser, when a minute's look
+fills them. A
 lapsed session, a 401, an error or a route Microsoft moved is "no
 photo, try later", never a word on screen; Connections' Outlook on the
 web row is the one place that says he is signed out. A restart of the

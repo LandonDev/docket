@@ -9,7 +9,7 @@ import { useHostLinkDown } from "../shell/hostLinkDown";
 import type { WorkViewProps } from "../views/registry";
 import { clampList, LIST_WIDTH, MailBones, readListWidth } from "./bones";
 import { mailClientFor, RevealMailbox, startNudge } from "./client";
-import { hostFacesFor } from "./boxFaces";
+import { hostFacesFor, useMailOpened } from "./boxFaces";
 import { HostFacesScope } from "./face";
 import { tempcodeMailKit } from "./kit";
 import { mailPaneOf, type ContextChip } from "@shared/work";
@@ -71,6 +71,9 @@ export const Kept = MailAddKept;
 export function View(props: WorkViewProps) {
   const { lifeos, env, sector } = props;
   const convex = lifeos.client;
+  // His entering Mail may start the box's browser once for faces it has none of (boxFaces.ts).
+  const faces = hostFacesFor(env, props.workspace.id);
+  useMailOpened(faces);
   // Bones only while the session is on its way; a failed one is the frame's line, with nothing pulsing under it.
   if (!convex) return sessionWaits(lifeos) ? <MailBones /> : null;
   return (
@@ -78,7 +81,7 @@ export function View(props: WorkViewProps) {
       <MailClientProvider client={mailClientFor(env, convex.url, sector ?? "all")}>
         <MailKitProvider kit={tempcodeMailKit}>
           {/* A sender LifeOS holds no picture of may have one through Outlook on the box (boxFaces.ts). */}
-          <HostFacesScope value={hostFacesFor(env, props.workspace.id)}>
+          <HostFacesScope value={faces}>
             <KitWaits>
               <MailPageBody {...props} />
             </KitWaits>

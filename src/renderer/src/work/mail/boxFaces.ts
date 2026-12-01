@@ -1,3 +1,4 @@
+import { useLayoutEffect } from "react";
 import type { OfficeFace } from "@shared/contract-work-office";
 import { registry } from "../../lib/connection";
 import type { HostFaces } from "./face";
@@ -9,6 +10,11 @@ import type { HostFaces } from "./face";
  * and again only after its answer ran out. A picture is drawn from a blob URL (the page's policy lets no picture load
  * from the web). A host that refuses the workspace (its mail does not go through Outlook on the box, or it has no
  * Outlook) is not asked again for an hour, and its faces stay initials, with no word: Connections says what is missing.
+ *
+ * His entering the Mail view, or its window coming forward after 15 idle minutes, is his own act (`opened`): the next
+ * batch says so (`open`), and the host may start its stopped browser for it, once in ten minutes. The faces on screen
+ * whose answer was "not now" are asked again then; a photo or a "none" still holding is not, so a screen whose faces
+ * are all answered sends nothing and starts nothing. Nothing else here ever says `open`: not a face, not a paint.
  */
 
 export const BATCH = 20;
@@ -18,8 +24,13 @@ const REFUSED_MS = 3_600_000;
 const FAILED_MS = 10 * 60_000;
 /** the most pictures one workspace keeps as blob URLs; past it the oldest is let go */
 export const PICTURES_KEPT = 300;
+/** how long an opening stays with the next batch: the faces of a view he entered mount just after it */
+export const OPEN_HOLD_MS = 2000;
+/** how long the window must have been away for its coming forward to count as an opening */
+export const AWAY_MS = 15 * 60_000;
 
-export type Ask = (addresses: string[]) => Promise<Record<string, OfficeFace>>;
+export type Ask = (addresses: string[], open: boolean) => Promise<Record<string, OfficeFace>>;
+export type BoxFaces = HostFaces & { opened(): void; pending(): number };
 
 const bytesOf = (b64: string): Uint8Array<ArrayBuffer> => {
   const raw = atob(b64);
@@ -29,19 +40,22 @@ const bytesOf = (b64: string): Uint8Array<ArrayBuffer> => {
 };
 
 /** One workspace's faces: what its host answered, by address, and the batch on its way. */
-export function makeHostFaces(ask: Ask, now: () => number = Date.now): HostFaces & { pending(): number } {
-  const known = new Map<string, { url: string | null; until: number }>();
+export function makeHostFaces(ask: Ask, now: () => number = Date.now): BoxFaces {
+  const known = new Map<string, { url: string | null; until: number; later: boolean }>();
   const pending = new Set<string>();
+  /** the addresses of the faces on screen now, each with how many show it */
+  const shown = new Map<string, number>();
+  let openUntil = 0;
   const wakes = new Set<() => void>();
   let timer: ReturnType<typeof setTimeout> | null = null;
   let asking = false;
   let refusedUntil = 0;
 
-  const settle = (address: string, url: string | null, until: number): void => {
+  const settle = (address: string, url: string | null, until: number, later = false): void => {
     const was = known.get(address)?.url;
     known.delete(address);
     // An answer that ran out keeps its picture until the new one says otherwise: no flash back to initials.
-    known.set(address, { url, until });
+    known.set(address, { url, until, later });
     if (was && was !== url) URL.revokeObjectURL(was);
     let pictures = [...known.values()].filter((k) => k.url).length;
     for (const [a, k] of known) {
@@ -59,24 +73,37 @@ export function makeHostFaces(ask: Ask, now: () => number = Date.now): HostFaces
     asking = true;
     const batch = [...pending].slice(0, BATCH);
     for (const a of batch) pending.delete(a);
+    // His opening goes with one batch only.
+    const open = now() < openUntil;
+    openUntil = 0;
     try {
-      const got = await ask(batch);
+      const got = await ask(batch, open);
       for (const a of batch) {
         const face = got[a];
         const url = face?.bytes && face.type ? URL.createObjectURL(new Blob([bytesOf(face.bytes)], { type: face.type })) : null;
         // An answer with no picture keeps one already shown: "not now" from the box never takes a face away.
-        settle(a, url ?? known.get(a)?.url ?? null, face?.until ?? now() + FAILED_MS);
+        settle(a, url ?? known.get(a)?.url ?? null, face?.until ?? now() + FAILED_MS, !face || !!face.later);
       }
     } catch {
       // A refusal is the workspace's, not an address's: nothing more is asked for a while, and nothing is said.
       refusedUntil = now() + REFUSED_MS;
       pending.clear();
-      for (const a of batch) settle(a, known.get(a)?.url ?? null, now() + FAILED_MS);
+      for (const a of batch) settle(a, known.get(a)?.url ?? null, now() + FAILED_MS, true);
     } finally {
       asking = false;
       for (const wake of wakes) wake();
       if (pending.size) timer = setTimeout(() => void flush(), WAIT_MS);
     }
+  };
+
+  /** Whether a face's answer still holds: a picture, or a "none" or "not now" inside its time (an opening asks "not now" again). */
+  const holds = (address: string, opening: boolean): boolean => {
+    const k = known.get(address);
+    return !!k && k.until > now() && !(opening && k.later && !k.url);
+  };
+  const ask1 = (address: string): void => {
+    pending.add(address);
+    timer ??= setTimeout(() => void flush(), WAIT_MS);
   };
 
   return {
@@ -87,24 +114,56 @@ export function makeHostFaces(ask: Ask, now: () => number = Date.now): HostFaces
     get: (address) => known.get(address.trim().toLowerCase())?.url ?? undefined,
     want(raw) {
       const address = raw.trim().toLowerCase();
-      const k = known.get(address);
-      if ((k && k.until > now()) || pending.has(address) || now() < refusedUntil) return;
-      pending.add(address);
-      timer ??= setTimeout(() => void flush(), WAIT_MS);
+      shown.set(address, (shown.get(address) ?? 0) + 1);
+      if (!holds(address, now() < openUntil) && !pending.has(address) && now() >= refusedUntil) ask1(address);
+      return () => {
+        const n = (shown.get(address) ?? 1) - 1;
+        if (n > 0) shown.set(address, n);
+        else shown.delete(address);
+      };
+    },
+    opened() {
+      if (now() < refusedUntil) return;
+      openUntil = now() + OPEN_HOLD_MS;
+      for (const address of shown.keys()) if (!holds(address, true) && !pending.has(address)) ask1(address);
     },
     pending: () => pending.size,
   };
 }
 
-const workspaces = new Map<string, HostFaces>();
+const workspaces = new Map<string, BoxFaces>();
 
 /** The faces of a workspace on a host, one store for the window's life, so a face seen once shows from the first frame. */
-export function hostFacesFor(env: string, workspaceId: string): HostFaces {
+export function hostFacesFor(env: string, workspaceId: string): BoxFaces {
   const key = `${env}|${workspaceId}`;
   let faces = workspaces.get(key);
   if (!faces) {
-    faces = makeHostFaces((addresses) => registry.linkOf(env).request<Record<string, OfficeFace>>("work.office.faces", { workspaceId, addresses }));
+    faces = makeHostFaces((addresses, open) => registry.linkOf(env).request<Record<string, OfficeFace>>("work.office.faces", { workspaceId, addresses, ...(open ? { open } : {}) }));
     workspaces.set(key, faces);
   }
   return faces;
+}
+
+/**
+ * The Mail view's openings: its entering (a layout effect, so it is armed before its faces' own effects ask; a view
+ * kept hidden runs its effects again when he comes back to it) and its window coming forward after AWAY_MS away.
+ */
+export function useMailOpened(faces: BoxFaces): void {
+  useLayoutEffect(() => {
+    faces.opened();
+    let awayAt: number | null = document.hasFocus() ? null : Date.now();
+    const away = () => {
+      if (awayAt === null) awayAt = Date.now();
+    };
+    const back = () => {
+      if (awayAt !== null && Date.now() - awayAt >= AWAY_MS) faces.opened();
+      awayAt = null;
+    };
+    window.addEventListener("blur", away);
+    window.addEventListener("focus", back);
+    return () => {
+      window.removeEventListener("blur", away);
+      window.removeEventListener("focus", back);
+    };
+  }, [faces]);
 }
