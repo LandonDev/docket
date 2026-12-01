@@ -299,6 +299,10 @@ function diskHost(start: Record<string, boolean>, o: { home?: boolean } = {}) {
           return { address: world.pages[pathOf(params.ref)] ?? null, app: null };
         case "work.files.read":
           return { data: btoa(`bytes of ${name(pathOf(params.ref))}`), version: "v1", end: true };
+        case "work.files.export": {
+          const stem = name(pathOf(params.ref)).replace(/\.[^.]+$/, "");
+          return { data: btoa(`${stem} as ${params.format as string}`), name: `${stem}.${params.format as string}`, size: 20, made: "a".repeat(32), end: true };
+        }
         case "work.files.home":
           return { waiting: [], starred: [...stars].map(entry), recent: [entry("/w/Budget.xlsx")] };
         case "work.files.searches":
@@ -525,14 +529,37 @@ describe("the selection", () => {
 });
 
 describe("a row's menu", () => {
-  it("offers Export… for a sheet, under Download, and it opens the file in its tab as Open does", async () => {
+  it("offers Export as under Download: the sheet's formats from the one table, less its own, then Export…, which opens the file in its tab", async () => {
     await mount();
     fireEvent.contextMenu(row("Budget.xlsx"));
     const menu = await screen.findByRole("menu");
     const items = within(menu).getAllByRole("menuitem").map((i) => i.textContent?.replace("F2", "").replace("Space", ""));
-    expect(items.indexOf("Export…")).toBe(items.indexOf("Download") + 1);
-    fireEvent.click(within(menu).getByRole("menuitem", { name: "Export…" }));
+    expect(items.indexOf("Export as")).toBe(items.indexOf("Download") + 1);
+    fireEvent.click(await menuItem("Export as"));
+    const sub = (await screen.findAllByRole("menu")).at(-1)!;
+    expect(within(sub).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["PDF", "OpenDocument", "Excel 97-2003", "CSV", "TSV", "Web page", "Export…"]);
+    fireEvent.click(within(sub).getByRole("menuitem", { name: "Export…" }));
     await waitFor(() => expect(calls("work.files.open")).toEqual([expect.objectContaining({ ref: at("/w/Budget.xlsx") })]));
+  });
+
+  it("exports a row as the format picked, saved where a download goes, said in one toast; no tab opens", async () => {
+    await mount();
+    fireEvent.contextMenu(row("Budget.xlsx"));
+    fireEvent.click(await menuItem("Export as"));
+    fireEvent.click(await menuItem("PDF"));
+    await waitFor(() => expect(world.saved).toContain("Budget.pdf"));
+    expect(calls("work.files.export")).toEqual([{ workspaceId: "w1", ref: at("/w/Budget.xlsx"), format: "pdf", offset: 0, length: 4 * 1024 * 1024 }]);
+    await waitFor(() => expect(world.toasts).toMatchObject([{ kind: "message", title: "Exported Budget.pdf", press: "Show" }]));
+    expect(calls("work.files.open")).toEqual([]);
+  });
+
+  it("exports several of one kind each in turn, and offers a mixed selection nothing", async () => {
+    await mount();
+    fireEvent.click(row("Budget.xlsx"));
+    fireEvent.click(row("Plan.docx"), { shiftKey: true });
+    // Budget.xlsx, notes.txt and Plan.docx: three kinds, so no Export as.
+    fireEvent.contextMenu(row("Plan.docx"));
+    expect(within(await screen.findByRole("menu")).queryByRole("menuitem", { name: "Export as" })).toBeNull();
   });
 
   it("is one menu of verbs for the row under the pointer, selected alone first; Delete goes to Trash with Undo", async () => {
@@ -802,7 +829,7 @@ describe("a file open in its tab", () => {
     await waitFor(() => expect(document.querySelector("[data-files-header]")).not.toBeNull());
     fireEvent.click(screen.getByRole("button", { name: "More for Budget.xlsx" }));
     const menu = await screen.findByRole("menu");
-    expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent?.replace(/⌘W|Ctrl\+W/, ""))).toEqual(["Rename", "Move to…", "Copy to…", "Star", "Delete", "Download", "Export…", "Full Window", "Close Tab"]);
+    expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent?.replace(/⌘W|Ctrl\+W/, ""))).toEqual(["Rename", "Move to…", "Copy to…", "Star", "Delete", "Download", "Export as", "Full Window", "Close Tab"]);
     // Polish 2 council round 1 (R1-C7): the row's rule before Rename led the menu as a stray divider.
     const parts = [...menu.querySelectorAll('[role="menuitem"], [role="separator"]')].map((el) => el.getAttribute("role"));
     expect([parts[0], parts.at(-1)]).toEqual(["menuitem", "menuitem"]);

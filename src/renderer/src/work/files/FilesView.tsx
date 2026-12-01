@@ -3,6 +3,7 @@ import { openChatPicker } from "../../lib/besidePort";
 import type { FilePage, FileTab, SavedFileSearch } from "@shared/contract-work-files";
 import { canvasSourcePath, filesPaneOf, type CanvasItem, type CanvasSource } from "@shared/work";
 import { canDo, chipsOf, DEFAULT_SORT, kindOfEntry, PLACE, refKey, type FileEntry, type FilePlace, type FolderRef } from "@shared/work/files";
+import { rowExports } from "@shared/work/exportFormats";
 import { ChevronRight, Clock, Folder, Search, Star, Trash2, Users } from "../../chrome/icons";
 import { confirmAction, confirmChoice } from "../../chrome/ConfirmDialog";
 import { Button } from "../../components/ui/button";
@@ -33,13 +34,13 @@ import { desktopsFor } from "../shell/desktops";
 import { openTemplates, workTemplatePort } from "../templates/open";
 import type { WorkViewProps } from "../views/registry";
 import { openVm, signInOnVm } from "../winvm/signIn";
-import { addFromDrive, carryTo, download, downloadAll, downloadOf, makeIn, purge, renameTo, restore, star, trash, uploadTo, type ActsOf, type UploadProgress, keepMail, setProject } from "./acts";
+import { addFromDrive, carryTo, download, downloadAll, downloadOf, exportAll, makeIn, purge, renameTo, restore, star, trash, uploadTo, type ActsOf, type UploadProgress, keepMail, setProject } from "./acts";
 import { FileTabView, type FileManage } from "./FileTabView";
 import type { GoToRow } from "./GoTo";
 import { filterChoices, HomePage, SaveSearchDialog, SearchFilters } from "./Home";
 import { MoveDialog, placeIcon, type MoveTarget } from "./MoveDialog";
 import { cutsMiddle, lastWord, MiddleCut } from "../canvas/TabName";
-import { carryRefusal, readRefused, tabEnds, tabShowing, samePage, sitsAtSide, HOME_PAGE, isHomePage, isSearchPage, savedIdOf, savedSearchPage, searchPage, actsFor, placeDown, placeDownloads, placeOfRef, placePage, readCopy, deskPlace, sidebarFolds, teamOfPage, teamPage, trailOf, fileTrail, type FilesNote, type PlaceCopy, type Sidebar as SidebarModel, type SidebarRow } from "./model";
+import { carryRefusal, readRefused, tabEnds, tabShowing, samePage, sitsAtSide, HOME_PAGE, isHomePage, isSearchPage, savedIdOf, savedSearchPage, searchPage, actsFor, placeDown, placeDownloads, exportRowsHere, placeOfRef, placePage, readCopy, deskPlace, sidebarFolds, teamOfPage, teamPage, trailOf, fileTrail, type FilesNote, type PlaceCopy, type Sidebar as SidebarModel, type SidebarRow } from "./model";
 import { tellOrigin } from "./saveAsPort";
 import "./bindings";
 import { closeOf, filesKeys, landFocus } from "./chords";
@@ -1004,6 +1005,8 @@ function FolderPage({
           ...(verbs.exportFile ? { export: (entry: FileEntry) => verbs.exportFile!(entry, copy) } : {}),
           // Download as a tab's own file is read: offered only where the host gives this window the bytes.
           ...(placeDownloads(copy.place, { here: copy.link === LOCAL_ENVIRONMENT_ID, ...farOf(copy, workspace.environmentId) }) && may(copy.link, "work.files.read") ? { download: (entries: readonly FileEntry[]) => void downloadAll(of, copy, entries) } : {}),
+          // Export as: made on the place's host and given to this window where the file's own bytes would be, and LifeOS's rows.
+          ...(exportRowsHere(copy.place, { here: copy.link === LOCAL_ENVIRONMENT_ID, ...farOf(copy, workspace.environmentId) }) && may(copy.link, "work.files.export") ? { exportAs: (entries: readonly FileEntry[], format: string) => void exportAll(of, copy.link, entries, format) } : {}),
           share: (entry: FileEntry) => entry.ref && setSharing(entry),
           ...(copy.place.shared && (copy.place.kind === "teams" || copy.place.kind === "onedrive" || copy.place.kind === "folder")
             ? {
@@ -1236,6 +1239,7 @@ function OpenFile({
   // own press stands until it does.
   const starredLens = reach.sidebar.marks.find((m) => m.place.kind === "starred") ?? null;
   const stars = useListing(starredLens ? { workspaceId: workspace.id, copy: starredLens } : null, starredLens?.place.root ?? STARRED_AT);
+  const mayExport = useLinksMay();
   const [pressed, setStarred] = useState<boolean | null>(null);
   const fileKey = tab.key ?? (file ? refKey(file) : null);
   const starred = pressed ?? (!!file && stars.entries.some((e) => e.key === fileKey || (!!e.ref && refKey(e.ref) === refKey(file))));
@@ -1273,8 +1277,16 @@ function OpenFile({
           }),
         }
       : undefined;
+  // Export as from the tab's ⋯: a file of this host's place where its bytes come to this window, or a LifeOS row; never a copy.
+  const exportsOf = file && item && !tab.copyOf ? rowExports(file, file.at === "file" ? tab.name : "") : null;
+  const exportLink = file?.at === "lifeos" ? workspace.environmentId : place && file?.at === "file" && exportRowsHere(place.place, { here: place.link === LOCAL_ENVIRONMENT_ID, ...farOf(place, workspace.environmentId) }) ? place.link : null;
+  const exportAs =
+    exportsOf?.formats.length && exportLink && file && mayExport(exportLink, "work.files.export")
+      ? { formats: exportsOf.formats, run: (format: string) => void exportAll(of, exportLink, [{ key: fileKey!, ref: file, folder: null, name: tab.name, kind: kindOfEntry(tab.name).kind }], format) }
+      : undefined;
   return (
     <FileTabView
+      exportAs={exportAs}
       tab={tab}
       item={item}
       panelId={filesPanelId(tab.id)}

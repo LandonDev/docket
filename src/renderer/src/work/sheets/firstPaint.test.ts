@@ -17,7 +17,7 @@ const shipped = readdirSync(DIR).filter((f) => /\.tsx?$/.test(f) && !/\.(test|do
 const read = (file: string): string => readFileSync(join(DIR, file), "utf8");
 /** The shared modules the canvas takes values from: plain words, no zod, no imports (held below). */
 const WORDS = "@shared/work/sheets";
-const PLAIN = [WORDS, "@shared/work/sheetFormats", "@shared/work/cellInput"];
+const PLAIN = [WORDS, "@shared/work/sheetFormats", "@shared/work/cellInput", "@shared/work/exportFormats"];
 
 describe("the sheet canvas and the first paint", () => {
   it("imports no value from a module with zod schemas", () => {

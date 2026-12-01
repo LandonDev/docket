@@ -5,6 +5,7 @@ import { NotInReach, PictureMoved, type Drawn, type PreviewBytes, type PreviewFo
 import { fromBase64 } from "./host";
 import { KEPT_VALUES } from "@shared/work/sheets";
 import { loadToast } from "../../components/ui/toaster";
+import { exportFormat } from "@shared/work/exportFormats";
 
 /**
  * The sheet's side of Preview (docs/agents/work-sheets.md "Preview and
@@ -35,16 +36,18 @@ export const READ_MAX = 4 * 1024 * 1024;
 /** In the bar's order: what Excel and mail read first. An opened Excel file's own format saves a copy of itself. */
 export function sheetFormats(opts: { store: SheetStoreKind; name: string }): (PreviewFormat & { id: SheetFormat })[] {
   const own = opts.store === "package";
+  // Names and extensions are the one table's (shared/work/exportFormats.ts), which Files' Export as reads too.
+  const sheet = (id: SheetPreviewFormat, paged: boolean): PreviewFormat & { id: SheetFormat } => ({ ...exportFormat("sheet", id), id, paged, verb: "Export" });
   return [
-    { id: "xlsx", label: "Excel", ext: own && /\.xlsm$/i.test(opts.name) ? "xlsm" : "xlsx", paged: true, verb: own ? "Save a copy" : "Export" },
-    { id: "pdf", label: "PDF", ext: "pdf", paged: true, verb: "Export" },
+    { ...sheet("xlsx", true), ext: own && /\.xlsm$/i.test(opts.name) ? "xlsm" : "xlsx", verb: own ? "Save a copy" : "Export" },
+    sheet("pdf", true),
     // What goes to paper is the PDF: the same picture, and the verb is Print….
     { id: "print", label: "Print", paged: true, verb: "Print…" },
-    { id: "ods", label: "OpenDocument", ext: "ods", paged: true, verb: "Export" },
-    { id: "xls", label: "Excel 97-2003", ext: "xls", paged: true, verb: "Export" },
-    { id: "csv", label: "CSV", ext: "csv", paged: false, verb: "Export" },
-    { id: "tsv", label: "TSV", ext: "tsv", paged: false, verb: "Export" },
-    { id: "html", label: "Web page", ext: "html", paged: false, verb: "Export" },
+    sheet("ods", true),
+    sheet("xls", true),
+    sheet("csv", false),
+    sheet("tsv", false),
+    sheet("html", false),
   ];
 }
 

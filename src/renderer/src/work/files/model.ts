@@ -4,6 +4,8 @@ import { canvasSourcePath, type CanvasKind, type CanvasSource } from "@shared/wo
 import type { TeamsEntry, TeamsLibrariesAnswer, TeamsPlace } from "@shared/contract-work-office";
 import { kindOfEntry, PLACE, refKey, refusal, type FileEntry, type FilePlace, type FileSort, type FileVerb, type FolderRef, type PlaceKind, type Refusal } from "@shared/work/files";
 import { placesIn, type LibraryPlace } from "@shared/work/filePlaces";
+import { rowExports, type ExportFormat } from "@shared/work/exportFormats";
+import type { MenuRow } from "../../chrome/menuRows";
 import { passesFilter } from "@shared/work/fileSearch";
 
 /**
@@ -659,6 +661,10 @@ export interface ActRow {
   danger?: boolean;
   /** a rule is drawn above it */
   rule?: boolean;
+  /** Export as: the formats Files makes of it with no tab, each a row of the submenu (`rowExports`) */
+  formats?: readonly ExportFormat[];
+  /** Export as ends in Export…, the file's tab on Preview: one file, where the page keeps tabs */
+  preview?: boolean;
 }
 
 /**
@@ -670,7 +676,7 @@ export interface ActRow {
 export function actsFor(
   entries: readonly FileEntry[],
   place: FilePlace | null,
-  o: { tabs: boolean; /** a file tab he was last in can take a file at its side */ side?: boolean; /** Open beside a chat…: the file may go into one of the job's chats (work/beside) */ beside?: boolean; /** the page can show the folder a row lives in (a lens, a search's results) */ reveal?: boolean; /** the sector has projects a file can be added to */ projects?: boolean; /** Put Back may be offered */ restore?: boolean; /** Delete for Good may be offered */ purge?: boolean; /** false: the place's computer cannot open the file in its app for this window (`appOpens`) */ app?: boolean; /** the place's computer is reached only through another host (`farWhy`): a refused verb says so */ far?: { computer: string; via: string }; /** Share… may be offered for a document or a sheet (its sheet says what to do where no link can be made) */ share?: boolean; /** Quick Look may be offered (a page's row, not a tab's ⋯) */ look?: boolean; /** Export… may be offered: the page opens files in tabs, where Preview is (`exportsAs`) */ exports?: boolean; /** the place's files may be downloaded to this window (`placeDownloads`) */ download?: boolean; /** a place others open: Share… is "Share in Teams" (or OneDrive), its file's own page, greyed with its sentence where the host knows none (decision 9) */ shareIn?: { home: string; refused?: string } } = { tabs: true },
+  o: { tabs: boolean; /** a file tab he was last in can take a file at its side */ side?: boolean; /** Open beside a chat…: the file may go into one of the job's chats (work/beside) */ beside?: boolean; /** the page can show the folder a row lives in (a lens, a search's results) */ reveal?: boolean; /** the sector has projects a file can be added to */ projects?: boolean; /** Put Back may be offered */ restore?: boolean; /** Delete for Good may be offered */ purge?: boolean; /** false: the place's computer cannot open the file in its app for this window (`appOpens`) */ app?: boolean; /** the place's computer is reached only through another host (`farWhy`): a refused verb says so */ far?: { computer: string; via: string }; /** Share… may be offered for a document or a sheet (its sheet says what to do where no link can be made) */ share?: boolean; /** Quick Look may be offered (a page's row, not a tab's ⋯) */ look?: boolean; /** Export… may be offered: the page opens files in tabs, where Preview is (`exportsAs`) */ exports?: boolean; /** Export as may be offered: the host makes a file of the place's in another format for this window (`work.files.export`) */ exportRows?: boolean; /** the place's files may be downloaded to this window (`placeDownloads`) */ download?: boolean; /** a place others open: Share… is "Share in Teams" (or OneDrive), its file's own page, greyed with its sentence where the host knows none (decision 9) */ shareIn?: { home: string; refused?: string } } = { tabs: true },
 ): ActRow[] {
   if (!entries.length) return [];
   const one = entries.length === 1 ? entries[0]! : null;
@@ -710,12 +716,18 @@ export function actsFor(
     const shares = o.shareIn ? !one.folder && (one.kind === "document" || one.kind === "sheet" || one.kind === "deck") : !!o.share && !one.folder && (one.kind === "document" || one.kind === "sheet");
     if (shares) rows.push(o.shareIn ? { act: "share", label: `Share in ${o.shareIn.home}`, rule: true, ...(o.shareIn.refused ? { refused: o.shareIn.refused } : {}) } : { act: "share", label: "Share…", rule: true });
     if (downloads) rows.push({ act: "download", label: "Download", rule: !shares });
-    // Export… beside Download: the file's tab opens on Preview at the format he last used (work-editors.md "Print… and Export…").
-    const exports = !!o.exports && exportsAs(one);
-    if (exports) rows.push({ act: "export", label: "Export…", rule: !shares && !downloads });
+    // Under Download: Export as, the formats the host makes with no tab, ending in Export…, the file's tab on Preview at
+    // the format he last used (work-editors.md "Print… and Export…"); Export… alone where no format is made from here.
+    const preview = !!o.exports && exportsAs(one);
+    const formats = o.exportRows ? (rowExports(one.ref, one.name)?.formats ?? []) : [];
+    const exports = preview || formats.length > 0;
+    if (exports) rows.push({ act: "export", label: formats.length ? "Export as" : "Export…", rule: !shares && !downloads, ...(formats.length ? { formats, preview } : {}) });
     rows.push({ act: "rename", label: "Rename", refused: no("rename"), rule: !shares && !downloads && !exports });
   }
   if (!one && downloads) rows.push({ act: "download", label: "Download" });
+  // Many of one kind, made in the same formats: each exported in turn. A mixed selection is offered nothing.
+  const many = !one && o.exportRows ? sameExports(entries) : null;
+  if (many) rows.push({ act: "export", label: "Export as", formats: many, rule: !downloads });
   rows.push({ act: "move", label: "Move to…", refused: each("move"), rule: !one && !downloads });
   rows.push({ act: "copy", label: "Copy to…", refused: each("copy") });
   // His marks are kept where the workspace lives: a host a release behind keeps none.
@@ -743,6 +755,29 @@ export function exportsAs(entry: Pick<FileEntry, "folder" | "ref" | "name" | "ki
   return entry.ref.at === "file" && entry.kind !== "form" && EXPORTING.has(kindOfEntry(entry.name).canvas);
 }
 
+/** A row's pick of a format under Export as: `export-as:<format>`. */
+export const EXPORT_AS = "export-as:";
+/** Export as: the formats Files makes, then Export… (the file's tab on Preview) where one file is open to it. */
+export const exportAsRow = (formats: readonly ExportFormat[], preview: boolean): MenuRow => ({
+  kind: "sub",
+  id: "export",
+  label: "Export as",
+  items: [...formats.map((f): MenuRow => ({ kind: "item", id: `${EXPORT_AS}${f.id}`, label: f.label })), ...(preview ? ([{ kind: "sep" }, { kind: "item", id: "export", label: "Export…" }] satisfies MenuRow[]) : [])],
+});
+
+/** The formats every one of `entries` is made in from Files, when they are all the same: null for a mixed selection. */
+function sameExports(entries: readonly FileEntry[]): readonly ExportFormat[] | null {
+  let shared: readonly ExportFormat[] | null = null;
+  for (const entry of entries) {
+    if (entry.folder) return null;
+    const formats = rowExports(entry.ref, entry.name)?.formats;
+    if (!formats?.length) return null;
+    if (shared && shared.map((f) => f.id).join() !== formats.map((f) => f.id).join()) return null;
+    shared ??= formats;
+  }
+  return shared;
+}
+
 /** The places whose files a window may be given: a disk's folders and libraries, never a lens, LifeOS, Drive or a mail. */
 const READS_BYTES: readonly PlaceKind[] = ["folder", ...LIBRARY];
 
@@ -755,6 +790,16 @@ const READS_BYTES: readonly PlaceKind[] = ["folder", ...LIBRARY];
 export function placeDownloads(place: FilePlace, o: { /** the place's host is this window's own computer */ here: boolean; far?: unknown }): boolean {
   if (!READS_BYTES.includes(place.kind) || o.far || place.root.at !== "file") return false;
   return o.here || (!place.shared && !place.vm);
+}
+
+/**
+ * Whether Export as is offered on a page's rows (docs/agents/work-files.md "Export as"): the host gives this window a
+ * file made of the place's file where it would give the file itself (`placeDownloads`), never one in the VM, whose
+ * bytes it reads only as a copy; and LifeOS's documents and sheets, held to the workspace's sector on its host.
+ */
+export function exportRowsHere(place: FilePlace, o: { here: boolean; far?: unknown }): boolean {
+  if (place.kind === "lifeos") return !o.far;
+  return !place.vm && placeDownloads(place, o);
 }
 
 /** A row Download takes, in a place `placeDownloads` lets: a file on its disk, not a form, nor one the VM keeps in the cloud (reading it would fetch it). */

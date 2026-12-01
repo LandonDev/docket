@@ -48,6 +48,7 @@ import { driveOf, googleSeated, googleSeatOf } from '../google/drive'
 import { accountOfPlace, driveAccounts, driveList, drivePlace, driveStat, driveTop, itemShared } from './places/drive'
 import { admitDrive, DRIVE_APART, driveMake, driveMove, driveRename, driveTrash, namesDrive } from './driveVerbs'
 import { archiveListing } from './zipdir'
+import { exportFile } from './exportFile'
 import { withPresent } from './present'
 import { waitingFiles, withWaiting } from './waiting'
 import { readOnlyOf } from './readOnly'
@@ -1269,6 +1270,9 @@ export async function filesHandle(req: ClientRequest, ctx: WorkCtx, by: Caller, 
       }
       return handled({ ...bytes, ...(locked ? { locked } : {}) })
     }
+    // Export as (exportFile.ts): the file made in another format, fenced as a read of its own bytes is.
+    case 'work.files.export':
+      return handled(await exportFile(ctx, by, p as never, m, (at) => bytesFence(ctx, by, at), signal))
     // Pictures and an archive's listing (preview.ts, zipdir.ts): each locates its file for the caller itself.
     case 'work.files.preview':
       return handled(await previewOf(ctx, by, p as never, m, signal))

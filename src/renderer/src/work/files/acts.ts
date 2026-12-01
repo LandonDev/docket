@@ -1,5 +1,5 @@
 import { ATTACHMENT_CHUNK_BYTES } from "@shared/contract-attachments";
-import type { FileDone, FileRef, FileTab, SavedAsWord } from "@shared/contract-work-files";
+import type { FileDone, FileExported, FileRef, FileTab, SavedAsWord } from "@shared/contract-work-files";
 import type { CanvasSource } from "@shared/work";
 import { deleteAsk, questionFor, refKey, refusal, type FileEntry, type FolderRef, type MakeKind } from "@shared/work/files";
 import { confirmAction } from "../../chrome/ConfirmDialog";
@@ -544,6 +544,66 @@ export async function downloadAll(of: ActsOf, copy: PlaceCopy, entries: readonly
   if (got) said(`Downloaded ${got} ${got === 1 ? "file" : "files"}`, { description: refusedWords(lost) ?? undefined, ...showOf(last) });
   else failed("Nothing was downloaded", new Error(refusedWords(lost) ?? ""));
   return got;
+}
+
+/**
+ * Export as (docs/agents/work-files.md "Export as"): each file made in `format` on its host (`work.files.export`) and
+ * saved where a download goes, part by part as Download saves one; its row says "Exporting…", then how far once the
+ * made file's size is known. One toast says it came ("Exported Budget.pdf", Show), or for many how many, with what did
+ * not come said file by file.
+ */
+export async function exportAll(of: ActsOf, link: string, entries: readonly FileEntry[], format: string): Promise<number> {
+  const lost: { name: string; text: string }[] = [];
+  let got: { name: string; path: string | null }[] = [];
+  for (const entry of entries) {
+    try {
+      const made = await exportOne(of, link, entry, format);
+      if (made) got = [...got, made];
+    } catch (err) {
+      if (entries.length === 1) return failed(`${entry.name} was not exported`, err), 0;
+      lost.push({ name: entry.name, text: workErrorWords(err) || "It was not exported." });
+    }
+  }
+  const last = got.at(-1);
+  if (entries.length === 1 && last) said(`Exported ${last.name}`, showOf(last.path));
+  else if (got.length) said(`Exported ${got.length} ${got.length === 1 ? "file" : "files"}`, { description: refusedWords(lost) ?? undefined, ...showOf(last?.path ?? null) });
+  else if (lost.length) failed("Nothing was exported", new Error(refusedWords(lost) ?? ""));
+  return got.length;
+}
+
+/** Making a deck's video or a long document's PDF takes minutes on a busy host; each later part is a plain read. */
+const EXPORT_MAKE_MS = 15 * 60_000;
+
+async function exportOne(of: ActsOf, link: string, entry: FileEntry, format: string): Promise<{ name: string; path: string | null } | null> {
+  if (!entry.ref) return null;
+  const marks = rowMarks(of.busy, [entry.key]);
+  marks.say({ word: "Exporting…" });
+  const disk = downloadParts();
+  let id: string | null = null;
+  let kept = false;
+  try {
+    let made: string | undefined;
+    let name = entry.name;
+    for (let offset = 0; ; ) {
+      const got = await registry.linkOf(link).request<FileExported>("work.files.export", { workspaceId: of.workspaceId, ref: entry.ref as CanvasSource, format, offset, length: 4 * 1024 * 1024, ...(made ? { made } : {}) }, made ? {} : { timeoutMs: EXPORT_MAKE_MS });
+      const raw = atob(got.data);
+      const bytes = new Uint8Array(raw.length);
+      for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+      made = got.made;
+      name = got.name;
+      id ??= await disk.begin(name);
+      if (bytes.length) await disk.part(id, bytes);
+      offset += bytes.length;
+      if (got.end || bytes.length === 0) break;
+      marks.say({ word: openingWords(offset, got.size, "Exporting…") });
+    }
+    const path = await disk.end(id!, true);
+    kept = true;
+    return { name, path: path ?? name };
+  } finally {
+    if (id && !kept) await disk.end(id, false).catch(() => undefined);
+    marks.done();
+  }
 }
 
 /**

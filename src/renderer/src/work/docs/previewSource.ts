@@ -9,6 +9,7 @@ import { fileStem, fromBase64, mimeOf, paperFor, saveFile } from "../formats/mod
 import { NotInReach, type CommonSetup, type DocumentSetup, type Drawn, type PaperName, type PreviewBytes, type PreviewFormat, type PreviewSource } from "../formats/preview";
 import { docFonts } from "./fonts";
 import { servedBy } from "./host";
+import { exportFormat } from "@shared/work/exportFormats";
 
 /**
  * The document's side of Preview (docs/agents/work-docs.md "Preview"): each
@@ -37,15 +38,17 @@ import { servedBy } from "./host";
 export type DocFormat = "docx" | "pdf" | "print" | "md" | "html" | "odt" | "rtf";
 
 /** In the bar's order: what Word and mail read first. */
+// Names and extensions are the one table's (shared/work/exportFormats.ts), which Files' Export as reads too.
+const doc = (id: Exclude<DocFormat, "print">, paged: boolean): PreviewFormat & { id: DocFormat } => ({ ...exportFormat("document", id), id, paged, verb: "Export" });
 export const DOC_FORMATS: readonly (PreviewFormat & { id: DocFormat })[] = [
-  { id: "docx", label: "Word", ext: "docx", paged: true, verb: "Export" },
-  { id: "pdf", label: "PDF", ext: "pdf", paged: true, verb: "Export" },
+  doc("docx", true),
+  doc("pdf", true),
   // What goes to paper is the PDF: the same picture, and the verb is Print….
   { id: "print", label: "Print", paged: true, verb: "Print…" },
-  { id: "md", label: "Markdown", ext: "md", paged: false, verb: "Export" },
-  { id: "html", label: "Web page", ext: "html", paged: false, verb: "Export" },
-  { id: "odt", label: "OpenDocument", ext: "odt", paged: true, verb: "Export" },
-  { id: "rtf", label: "Rich Text", ext: "rtf", paged: true, verb: "Export" },
+  doc("md", false),
+  doc("html", false),
+  doc("odt", true),
+  doc("rtf", true),
 ];
 
 /** What of a document a format may not hold, counted. */

@@ -38,7 +38,8 @@ import { saveAsTemplate, workTemplatePort } from "../templates/open";
 import { KindGlyph } from "./KindGlyph";
 import { Dock, DockSash } from "./Dock";
 import type { DockThread } from "./dockThread";
-import { dockShape, shownName, type ActRow, type EntryAct } from "./model";
+import { dockShape, EXPORT_AS, exportAsRow, shownName, type ActRow, type EntryAct } from "./model";
+import type { ExportFormat } from "@shared/work/exportFormats";
 import { saveWordFile, saveWordNow, sendCopyBack, setWordAuto, useDock, useDockWidth } from "./store";
 import { saveAsWord, saveForLive, serviceOf, wordLine, wordPress, wordWaitsWords, type WordSave } from "./wordSave";
 import { wordDefault } from "./wordDefault";
@@ -158,10 +159,11 @@ function wordLosses(item: CanvasItem | null | undefined): string[] | null {
  * Save As…, Save as Template…, and a Word file's own choice, save by itself or ask each time), then Full Window and Close
  * Tab, always last. `wordAuto` is whether that Word file saves by itself; null where it has no such choice.
  */
-export function fileMenuEnd(o: { download: boolean; exports: boolean; saveAs: boolean; template: boolean; wordAuto: boolean | null; full: boolean }): MenuRow[] {
+export function fileMenuEnd(o: { download: boolean; exports: boolean; formats?: readonly ExportFormat[]; saveAs: boolean; template: boolean; wordAuto: boolean | null; full: boolean }): MenuRow[] {
   const saves: MenuRow[] = [
     ...(o.download ? ([{ kind: "item", id: "download", label: "Download" }] satisfies MenuRow[]) : []),
-    ...(o.exports ? ([{ kind: "item", id: "export", label: "Export…" }] satisfies MenuRow[]) : []),
+    // Export as: the formats Files makes of the file, then Export…, this tab's Preview; Export… alone where none is made.
+    ...(o.formats?.length ? [exportAsRow(o.formats, o.exports)] : o.exports ? ([{ kind: "item", id: "export", label: "Export…" }] satisfies MenuRow[]) : []),
     ...(o.saveAs ? ([{ kind: "item", id: "save-as", label: "Save As…" }] satisfies MenuRow[]) : []),
     ...(o.template ? ([{ kind: "item", id: "save-template", label: "Save as Template…" }] satisfies MenuRow[]) : []),
     ...(o.wordAuto !== null ? ([{ kind: "item", id: "word-auto", label: o.wordAuto ? "Ask Before Saving to Word" : "Save to Word Automatically" }] satisfies MenuRow[]) : []),
@@ -330,6 +332,7 @@ export function FileTabView({
   kinds,
   dockPreset,
   desktopsOf,
+  exportAs,
 }: {
   tab: FileTab;
   /** the tab's item; null until the pane's list has come */
@@ -354,6 +357,8 @@ export function FileTabView({
   onClose(): void;
   /** shows the folder the file is kept in, in a page tab */
   onShowFolder?(): void;
+  /** Export as for the file: the formats its host makes of it for this window, and the press that makes one; absent where none is */
+  exportAs?: { formats: readonly ExportFormat[]; run(format: string): void };
   /** a preview's kinds and docked thread (Dock.preview.tsx); the app passes neither */
   kinds?: Record<CanvasKind, CanvasKindDef>;
   dockPreset?: DockThread;
@@ -550,7 +555,7 @@ export function FileTabView({
       ...(row.rule ? ([{ kind: "sep" }] satisfies MenuRow[]) : []),
       { kind: "item", id: row.act, label: row.label, ...(row.refused ? { disabled: true, reason: row.refused } : {}), ...(row.danger ? { danger: true } : {}) },
     ]),
-    ...fileMenuEnd({ download: !!manage?.download, exports, saveAs: wordable, template: !!template, wordAuto: wordAuto ? !!wordAuto.auto : null, full }),
+    ...fileMenuEnd({ download: !!manage?.download, exports, ...(exportAs && !live ? { formats: exportAs.formats } : {}), saveAs: wordable, template: !!template, wordAuto: wordAuto ? !!wordAuto.auto : null, full }),
   ]);
   const liveState = useLiveState(live && item ? item.id : null);
   const link = workspace.environmentId;
@@ -622,6 +627,7 @@ export function FileTabView({
           if (id === "full") return setFull(!full);
           if (id === "download") return manage?.download?.();
           if (id === "export") return askWithin("export", (root) => !!main.current?.contains(root));
+          if (id.startsWith(EXPORT_AS)) return exportAs?.run(id.slice(EXPORT_AS.length));
           if (id === "save-as" && item) return openSaveAs(item.id);
           if (id === "save-template" && template) return void saveAsTemplate({ workspaceId: workspace.id, source: template });
           if (id === "rename") return setRenaming(true);

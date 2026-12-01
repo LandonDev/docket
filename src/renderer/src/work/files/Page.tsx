@@ -57,6 +57,8 @@ import {
   whereWords,
   answersWords,
   formEntryOf,
+  EXPORT_AS,
+  exportAsRow,
   type ActRow,
   type EntryAct,
   type FilesNote,
@@ -724,6 +726,8 @@ export interface PageActs {
   download?(entries: readonly FileEntry[]): void;
   /** Export…: the file opens in its tab on Preview at the format he last used; absent where this page opens no tabs */
   export?(entry: FileEntry): void;
+  /** Export as: each file made in the format by its host and saved where a download goes; absent where the place's files are not given to this window */
+  exportAs?(entries: readonly FileEntry[], format: string): void;
   /** Share…: a document's or a sheet's Share sheet; absent where nothing of this place can be shared from this window */
   share?(entry: FileEntry): void;
   /**
@@ -820,6 +824,7 @@ function NewMenu({ acts, name, onMade }: { acts: PageActs; name: string; onMade(
 /** The verbs a row's LifeOS session runs: none is offered for a row that session shuts. */
 const SESSION_ACTS: ReadonlySet<EntryAct> = new Set<EntryAct>(["open", "open-form", "open-side", "beside", "open-app", "share", "export"]);
 const BULK_WORDS: Partial<Record<EntryAct, string>> = { move: "Move", copy: "Copy" };
+
 /** Share in Teams for one row of a place others open: live once the host names its page, else greyed with where to share it. */
 const shareInOf = (acts: PageActs, on: readonly FileEntry[]): { shareIn?: { home: string; refused?: string } } =>
   acts.shareIn && on.length === 1 ? { shareIn: { home: acts.shareIn.home, ...(acts.shareIn.pageOf(on[0]!) ? {} : { refused: `Share it from ${acts.shareIn.home}.` }) } } : {};
@@ -1126,7 +1131,7 @@ export function PageView({
   const plain = (on: readonly FileEntry[]): ActRow[] => (on.length === 1 ? [{ act: "open", label: "Open" }, ...(onReveal && on[0]!.where ? ([{ act: "reveal", label: "Show in Its Folder" }] satisfies ActRow[]) : [])] : []);
   // A row shut by its LifeOS session offers no verb that session runs: it can still be starred, or shown in its folder.
   const unshut = (list: ActRow[], on: readonly FileEntry[]): ActRow[] => (on.some((e) => sessionHeld?.has(e.key)) ? list.filter((row) => !SESSION_ACTS.has(row.act)) : list);
-  const verbs = unshut(acts ? actsFor(chosen, acts.place, { tabs: acts.tabs, side: !!acts.openSide, beside: !!acts.beside, reveal: !!onReveal, projects: !!acts.projects?.length, restore: !!acts.restore, purge: !!acts.purge, app: !!acts.openApp, share: !!acts.share, look: !inTrash, download: !!acts.download, exports: !!acts.export, ...shareInOf(acts, chosen), ...(acts.far ? { far: acts.far } : {}) }) : plain(chosen), chosen);
+  const verbs = unshut(acts ? actsFor(chosen, acts.place, { tabs: acts.tabs, side: !!acts.openSide, beside: !!acts.beside, reveal: !!onReveal, projects: !!acts.projects?.length, restore: !!acts.restore, purge: !!acts.purge, app: !!acts.openApp, share: !!acts.share, look: !inTrash, download: !!acts.download, exports: !!acts.export, exportRows: !!acts.exportAs, ...shareInOf(acts, chosen), ...(acts.far ? { far: acts.far } : {}) }) : plain(chosen), chosen);
   const run = (act: EntryAct, on: readonly FileEntry[] = chosen): void => {
     const one = on[0];
     if (!one) return;
@@ -1160,7 +1165,7 @@ export function PageView({
   };
   const menuFor = (id: string | null): MenuRow[] | null => {
     const on = id !== null && !picked.keys.has(id) ? entries.filter((e) => e.key === id) : chosen;
-    const list = unshut(acts ? actsFor(on, acts.place, { tabs: acts.tabs, side: !!acts.openSide, beside: !!acts.beside, reveal: !!onReveal, projects: !!acts.projects?.length, restore: !!acts.restore, purge: !!acts.purge, app: !!acts.openApp, share: !!acts.share, look: !inTrash, download: !!acts.download, exports: !!acts.export, ...shareInOf(acts, on), ...(acts.far ? { far: acts.far } : {}) }) : plain(on), on);
+    const list = unshut(acts ? actsFor(on, acts.place, { tabs: acts.tabs, side: !!acts.openSide, beside: !!acts.beside, reveal: !!onReveal, projects: !!acts.projects?.length, restore: !!acts.restore, purge: !!acts.purge, app: !!acts.openApp, share: !!acts.share, look: !inTrash, download: !!acts.download, exports: !!acts.export, exportRows: !!acts.exportAs, ...shareInOf(acts, on), ...(acts.far ? { far: acts.far } : {}) }) : plain(on), on);
     if (!list.length) return null;
     // Add to a Project lists the sector's projects, less the one the file is in, before Delete.
     const one = on.length === 1 && !on[0]!.folder ? on[0]! : null;
@@ -1169,7 +1174,7 @@ export function PageView({
     return list.flatMap((row): MenuRow[] => [
       ...(row.act === "delete" ? add : []),
       ...(row.rule ? ([{ kind: "sep" }] satisfies MenuRow[]) : []),
-      { kind: "item", id: row.act, label: row.label, ...(row.refused ? { disabled: true, reason: row.refused } : {}), ...(row.danger ? { danger: true } : {}), ...(ROW_KEYS[row.act] && (row.act !== "delete" || IS_MAC) ? { shortcut: shortcutFor("Files (Work)", ROW_KEYS[row.act]!) } : {}) },
+      row.formats ? exportAsRow(row.formats, !!row.preview) : { kind: "item", id: row.act, label: row.label, ...(row.refused ? { disabled: true, reason: row.refused } : {}), ...(row.danger ? { danger: true } : {}), ...(ROW_KEYS[row.act] && (row.act !== "delete" || IS_MAC) ? { shortcut: shortcutFor("Files (Work)", ROW_KEYS[row.act]!) } : {}) },
     ]);
   };
   // ⌘⇧N makes a folder here where New would offer one, named in place as New's are (decision 2 of the files pass).
@@ -1442,6 +1447,7 @@ export function PageView({
         const on = id !== null && !picked.keys.has(id) ? entries.filter((e) => e.key === id) : chosen;
         const project = pickId.startsWith("project-add:") ? acts?.projects?.find((p) => p.id === pickId.slice("project-add:".length)) : undefined;
         if (project && on[0]) return acts?.project?.(on[0], project, true);
+        if (pickId.startsWith(EXPORT_AS)) return acts?.exportAs?.(on, pickId.slice(EXPORT_AS.length));
         run(pickId as EntryAct, on);
       }} onOpenChange={(opened, id) => {
         // A right-click on a row that is not selected selects it alone, so the menu is plainly about it.

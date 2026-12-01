@@ -121,6 +121,7 @@ describe('a remote key', () => {
     // An editor's bytes, a copy, an upload and every other pillar's method carry no guest path.
     for (const [method, params] of [
       ['work.files.read', { ref: at(`${guest}\\Plan.docx`), offset: 0, length: 10 }],
+      ['work.files.export', { ref: at(`${guest}\\Plan.docx`), format: 'pdf', offset: 0, length: 10 }],
       ['work.files.write', { ref: at(`${guest}\\Plan.docx`), text: 'x', version: 'v' }],
       ['work.files.copy', { refs: [at(`${guest}\\Plan.docx`)], to: at(guest), op: OP }],
       ['work.files.upload', { at: at(guest), name: 'x.txt', size: 1, sha256: 'a'.repeat(64), op: OP }],
@@ -146,6 +147,20 @@ describe("Download's one route, work.files.read (a row's Download, as a tab's)",
     await expect(call('work.files.read', { ref: lib, offset: 0, length: 1024 }, reader)).rejects.toThrow()
     await expect(call('work.files.read', { ref: lib, offset: 0, length: 1024 }, phone)).rejects.toThrow()
     await expect(call('work.files.read', { ref: lib, offset: 0, length: 1024 }, thread('t1'))).rejects.toThrow()
+  })
+})
+
+describe("Export as's route, work.files.export", () => {
+  const req = (params: Record<string, unknown>) => ClientRequestSchema.parse({ id: '1', method: 'work.files.export', params: { workspaceId: WS, format: 'pdf', offset: 0, length: 10, ...params } })
+  it("is fenced by the listener as a read of the file is: the workspace's folder and a LifeOS row pass; a path outside, another host's file and the VM's do not", () => {
+    const roots = [rig.folder]
+    expect(() => fenceRequest(req({ ref: at(join(rig.folder, 'Plan.docx')) }), roots)).not.toThrow()
+    expect(() => fenceRequest(req({ ref: { at: 'lifeos', table: 'docs', id: 'd1' } }), roots)).not.toThrow()
+    expect(() => fenceRequest(req({ ref: at(join(rig.team, 'General', 'Plan.docx')) }), roots)).toThrow(FenceError)
+    expect(() => fenceRequest(req({ ref: at(join(rig.outside, 'secret.txt')) }), roots)).toThrow(FenceError)
+    // It makes the file here, so it never names another host's file (ELSEWHERE_METHODS) or the guest's (GUEST_METHODS).
+    expect(() => fenceRequest(req({ ref: at('/Users/l/OneDrive/Plan.docx', 'env_mac') }), roots, [], [], 'env_box')).toThrow(FenceError)
+    if (process.platform !== 'win32') expect(guestPath('work.files.export', 'C:\\Users\\tcuser\\Plan.docx')).toBe(false)
   })
 })
 

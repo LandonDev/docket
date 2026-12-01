@@ -777,6 +777,7 @@ export const PART_METHODS: ReadonlySet<string> = new Set([
   'session.events',
   'session.rowBody',
   'work.files.read',
+  'work.files.export',
   'work.office.filesRead',
   'work.canvas.read',
   'mac.readFile',

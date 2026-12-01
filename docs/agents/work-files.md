@@ -413,18 +413,51 @@ Download in a file tab's More menu follows one rule (`downloadOf`, work/files/ac
 computer's; a file of the workspace's own host is read where it lies; a shared library's file with no copy here is
 offered no Download from another computer's window. Facts' Download reads by the item the same way.
 
-Export… stands under Download in a row's menu and in a file tab's More (`exportsAs` and `actsFor`'s `exports`,
-work/files/model.ts; `fileMenuEnd`, FileTabView.tsx), for one file that opens as a document, a sheet or a deck: a
-.tcdoc, a Word file, a .tcsheet, an Excel file, a .csv, a PowerPoint file and their kin, in any place, and a LifeOS
-document or sheet; never a folder, a form, a mail's file, a Drive file or many at once, and only where the page keeps
-tabs. It adds no host method: a row's Export… opens the file as Open does (`exportEntry`, work/files/open.ts), then
+### Export as
+
+Under Download in a row's menu (right-press and ⋯) and in a file tab's More stands Export as: a submenu of the
+formats Files makes of the file with no tab open, then Export…, the file's tab on Preview (`actsFor`'s `exportRows`
+and `exports`, `exportAsRow`, work/files/model.ts; `fileMenuEnd`, FileTabView.tsx). The formats are the one table's,
+`src/shared/work/exportFormats.ts` (`EXPORT_FORMATS`), which each kind's Preview reads for its own names too
+(DOC_FORMATS, `sheetFormats`, DECK_FORMATS); `rowExports` names the ones made from a row, less the file's own format,
+which is Download:
+
+| The file | Export as offers |
+| --- | --- |
+| a `.tcdoc`, a LifeOS document | Word, PDF, Markdown, OpenDocument, Rich Text |
+| a Word file (.docx) | PDF, OpenDocument, Rich Text |
+| a `.tcsheet`, a LifeOS sheet, Excel, a .csv | Excel, PDF, OpenDocument, Excel 97-2003, CSV, TSV, Web page |
+| a deck (.pptx, .ppt, .pps, .ppsx, .odp, .key) | PowerPoint, PDF, Pictures, Video, OpenDocument |
+
+A document's Web page is drawn by the open editor, and a Word file's Markdown and Web page need its import: those,
+and every format of an old Word file (.doc), an .odt, an .rtf, an .xls, an .ods and a .tsv, are under Export… alone.
+A CSV or TSV of a workbook is its first sheet; Preview picks another.
+
+Picking a format asks the host, `work.files.export { workspaceId, ref, format, offset, length, made? }`
+(files/exportFile.ts): the first call makes the file by the makers Preview and a mail's attach use (a document by
+`exportDoc` and, for PDF, `documentFile`; a Word file through LibreOffice, `toPdf` and `ctx.convert`; a sheet by
+`exportPreview`; a deck by `deckOut`, each given a stand-in item that is never stored) and answers its first part and
+`made`; each later call names `made` and reads on, as `work.files.read` does, and the last part lets it go (ten minutes
+at most). The window saves it part by part where a download goes (`exportAll`, acts.ts), its row saying
+"Exporting… 2.1 of 8.4 MB", and one toast says it came ("Exported Budget.pdf", Show). Several rows made in the same
+formats are each exported in turn, under one toast; a selection of mixed kinds is offered no Export as.
+
+The host gives the made file only where it would give the file itself: `bytesFence`, as Download, so the workspace's
+folder to any key that may read, a library others open to the window of its own computer alone, nothing of the VM
+(its bytes are read only as a tab's copy) and nothing to a thread or another host; a LifeOS row is held to the
+workspace's sector (`openLifeos`). The window offers it on the same rule (`exportRowsHere`). It is `read` and
+`screen` (FILES_CAPS, FILES_RELAY) and a part method (wire.ts `PART_METHODS`). The remote fence holds its `ref` to the
+key's roots as every source-carrying verb's: it is neither in `ELSEWHERE_METHODS` (it makes the file here, so never
+names another host's) nor in `GUEST_METHODS` (a file in the VM goes to his own window alone). Where no format is made
+from here, a library from another computer's window, the VM, a file a tab holds as a copy of another computer's, a
+lens or a search, the row offers Export… alone.
+
+Export… adds no host method: a row's Export… opens the file as Open does (`exportEntry`, work/files/open.ts), then
 asks that tab's editor for `export` (`askWithin`, work/formats/command.ts), which opens Preview on the format he last
 used once its file is in (work-editors.md "Print… and Export…"); the ask is held up to two minutes for a file still
 opening, and goes to the tab's own file (`inFileTab`, by `data-files-main`), never a file at its side. A tab's
 Export… asks its own editor at once; a file in Office for the web has none. A file a thread already holds opens in
-that thread, and nothing more is asked there. Each format is still made in Preview, so a row cannot yet export
-without the tab: that needs a host method that makes a file of a ref with no item (every export today,
-`work.sheets.previewExport`, the deck's and the document's Preview and `mail_attach`'s `itemBytes`, takes an item).
+that thread, and nothing more is asked there.
 
 A row's Download (its menu, and the bulk bar for many) takes the same route, `work.files.read` of the file where it
 lies, and adds no method and no path a remote key may name. It is offered only where the host serves those bytes to

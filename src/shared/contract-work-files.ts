@@ -194,6 +194,13 @@ export const FilesRequestSchemas = [
    * for his own window alone.
    */
   request('work.files.read', z.object({ workspaceId: Workspace, ref: CanvasSourceSchema, offset: z.number().int().nonnegative(), length: z.number().int().positive().max(4 * 1024 * 1024), version: z.string().max(200).optional(), itemId: z.string().max(100).optional() })),
+  /**
+   * → FileExported: a file made in another format with no tab open (docs/agents/work-files.md "Export as"), read in
+   * parts as Download reads: the first call (no `made`) makes it and answers its first part and `made`, its name for
+   * the later parts; each later call names the same `ref`, `format` and `made`. The formats are the one table's
+   * (shared/work/exportFormats.ts `rowExports`); the bytes come only where the file's own would (`bytesFence`).
+   */
+  request('work.files.export', z.object({ workspaceId: Workspace, ref: CanvasSourceSchema, format: z.string().min(1).max(8), offset: z.number().int().nonnegative(), length: z.number().int().positive().max(4 * 1024 * 1024), made: z.string().regex(/^[a-f0-9]{32}$/).optional() })),
   /** → FilePreview: one page of a file as a PNG, made on the file's own host. */
   request('work.files.preview', z.object({ workspaceId: Workspace, ref: CanvasSourceSchema, page: z.number().int().min(1).max(20).optional(), width: z.number().int().min(64).max(2048) })),
   /** → { thumbs: (string | null)[] }: a small picture of each file, base64 PNG; null where there is none to show. */
@@ -549,6 +556,15 @@ export interface SavedFileSearch {
   docs?: FindSpec
 }
 
+/** What `work.files.export` answers: a part of the made file (`data` base64), its name, its whole size, and `made`, which names it for the later parts. */
+export interface FileExported {
+  data: string
+  name: string
+  size: number
+  made: string
+  end: boolean
+}
+
 /** What `work.files.read` answers: `data` is base64, `size` the whole file's, `changed` its change time (epoch ms), `end` whether this read reached its end. */
 export interface FileBytes {
   data: string
@@ -610,6 +626,8 @@ export const FILES_CAPS = {
   'work.files.threads': 'read',
   'work.files.fetch': 'read',
   'work.files.read': 'read',
+  // A file's bytes in another format: read as `work.files.read` is, and fenced as it is.
+  'work.files.export': 'read',
   'work.files.preview': 'read',
   'work.files.thumbs': 'read',
   'work.files.archive': 'read',
@@ -658,6 +676,7 @@ export const FILES_CAPS = {
 export const FILES_RELAY = {
   'work.files.fetch': 'screen',
   'work.files.read': 'screen',
+  'work.files.export': 'screen',
   'work.files.preview': 'screen',
   'work.files.thumbs': 'screen',
   'work.files.make': 'screen',

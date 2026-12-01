@@ -44,6 +44,7 @@ import {
   groupHeads,
   tilesAcross,
   actsFor,
+  exportRowsHere,
   placeDownloads,
   farWhy,
   tabShrink,
@@ -480,6 +481,46 @@ describe("the verbs for what is selected", () => {
     const lone = actsFor([{ key: "d", ref: { at: "lifeos", table: "docs", id: "d" }, folder: null, name: "Run of show", kind: "document" }], lifeos, { tabs: true, exports: true });
     expect(lone.find((r) => r.act === "export")?.rule).toBe(true);
     expect(lone.find((r) => r.act === "rename")?.rule).toBe(false);
+  });
+
+  it("offers Export as with the kind's formats where the host makes them for this window, ending in Export… for one file", () => {
+    const o = { tabs: true, download: true, exports: true, exportRows: true };
+    const row = (entry: FileEntry, opts: Parameters<typeof actsFor>[2] = o) => actsFor([entry], own, opts).find((r) => r.act === "export");
+    const ids = (entry: FileEntry): string[] | undefined => row(entry)?.formats?.map((f) => f.id);
+    expect(ids(file("Run of show.tcdoc", { kind: "document" }))).toEqual(["docx", "pdf", "md", "odt", "rtf"]);
+    expect(ids(file("Plan.docx", { kind: "document" }))).toEqual(["pdf", "odt", "rtf"]);
+    expect(ids(file("Budget.xlsx"))).toEqual(["pdf", "ods", "xls", "csv", "tsv", "html"]);
+    expect(ids(file("Budget.tcsheet"))).toEqual(["xlsx", "pdf", "ods", "xls", "csv", "tsv", "html"]);
+    expect(ids(file("Roster.csv"))).toEqual(["xlsx", "pdf", "ods", "xls", "tsv", "html"]);
+    expect(ids(file("Talk.pptx", { kind: "deck" }))).toEqual(["pdf", "pics", "video", "odp"]);
+    expect(ids({ key: "d", ref: { at: "lifeos", table: "docs", id: "d" }, folder: null, name: "Run of show", kind: "document" })).toEqual(["docx", "pdf", "md", "odt", "rtf"]);
+    expect(row(file("Budget.xlsx"))).toMatchObject({ label: "Export as", preview: true });
+    // Only Export… where nothing is made from here: an old Word file, or a page that gives this window no bytes.
+    expect(row(file("Old plan.doc", { kind: "document" }))).toMatchObject({ label: "Export…" });
+    expect(row(file("Old plan.doc", { kind: "document" }))?.formats).toBeUndefined();
+    expect(row(file("Budget.xlsx"), { ...o, exportRows: false })).toMatchObject({ label: "Export…" });
+    // Many of one kind: each made in turn, with no Export…; a mixed selection, nothing.
+    const many = actsFor([file("a.xlsx"), file("b.xlsx")], own, o).find((r) => r.act === "export");
+    expect(many).toMatchObject({ label: "Export as" });
+    expect(many?.preview).toBeUndefined();
+    expect(many?.formats?.map((f) => f.id)).toEqual(["pdf", "ods", "xls", "csv", "tsv", "html"]);
+    expect(actsFor([file("a.xlsx"), file("b.tcsheet")], own, o).some((r) => r.act === "export")).toBe(false);
+    expect(actsFor([file("a.xlsx"), file("Plan.docx", { kind: "document" })], own, o).some((r) => r.act === "export")).toBe(false);
+    expect(actsFor([file("a.xlsx"), dir], own, o).some((r) => r.act === "export")).toBe(false);
+  });
+
+  it("offers Export as in a place whose files come to this window, and LifeOS; never the VM's or a far computer's", () => {
+    const lifeos = place({ id: "lifeos", kind: "lifeos", name: "LifeOS" });
+    const root = { at: "file", host: "h", path: "/w" } as const;
+    const folder = place({ id: "folder", kind: "folder", name: "Dummy Esports", root });
+    const lib = place({ id: "b1", kind: "teams", name: "General", root });
+    const vm = place({ id: "v1", kind: "teams", name: "General", vm: true, shared: true, root });
+    expect(exportRowsHere(folder, { here: false })).toBe(true);
+    expect(exportRowsHere(lib, { here: true })).toBe(true);
+    expect(exportRowsHere(lib, { here: false })).toBe(false);
+    expect(exportRowsHere(vm, { here: true })).toBe(false);
+    expect(exportRowsHere(lifeos, { here: false })).toBe(true);
+    expect(exportRowsHere(folder, { here: false, far: { computer: "Purdue PC", via: "the box" } })).toBe(false);
   });
 
   it("lets a page's files come to this window only by a route the host serves (placeDownloads)", () => {

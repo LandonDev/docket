@@ -232,6 +232,11 @@ describe("a file tab's ⋯", () => {
     expect(ids(fileMenuEnd({ download: false, exports: true, saveAs: false, template: false, wordAuto: null, full: false }))).toEqual(["sep", "export", "sep", "full", "close"]);
     const row = fileMenuEnd({ download: false, exports: true, saveAs: false, template: false, wordAuto: null, full: false }).find((r) => r.kind === "item" && r.id === "export");
     expect(row && row.kind === "item" ? row.label : null).toBe("Export…");
+    // With formats made from here, Export as under Download: each format, then Export….
+    const sub = fileMenuEnd({ download: true, exports: true, formats: [{ id: "pdf", label: "PDF", ext: "pdf" }, { id: "csv", label: "CSV", ext: "csv" }], saveAs: false, template: false, wordAuto: null, full: false });
+    expect(ids(sub)).toEqual(["sep", "download", "sub", "sep", "full", "close"]);
+    const as = sub.find((r) => r.kind === "sub");
+    expect(as && as.kind === "sub" ? [as.label, ...as.items.map((r) => (r.kind === "item" ? `${r.id}:${r.label}` : r.kind))] : null).toEqual(["Export as", "export-as:pdf:PDF", "export-as:csv:CSV", "sep", "export:Export…"]);
   });
 
   it("asks Export… of the tab's own file, never of a file at its side or in another tab", async () => {

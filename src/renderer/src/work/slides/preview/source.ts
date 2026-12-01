@@ -2,6 +2,7 @@ import type { DeckFacts, DeckOut, DeckOutAsk, DeckReach } from "@shared/contract
 import { registry } from "../../../lib/connection";
 import { fromBase64, saveFile } from "../../formats/model";
 import { NotInReach, PictureMoved, type CommonSetup, type DeckSetup, type Drawn, type PreviewBytes, type PreviewFormat, type PreviewSource } from "../../formats/preview";
+import { exportFormat } from "@shared/work/exportFormats";
 
 /**
  * The deck's side of Preview (docs/agents/work-slides.md "Preview and export"): each way a deck goes out, drawn as
@@ -31,13 +32,15 @@ export interface DeckOptions {
   video: Required<NonNullable<DeckOutAsk["video"]>>;
 }
 
+// Names and extensions are the one table's (shared/work/exportFormats.ts), which Files' Export as reads too.
+const deck = (id: Exclude<DeckFormat, "print">, paged: boolean, unit?: "slide"): PreviewFormat & { id: DeckFormat } => ({ ...exportFormat("slides", id), id, paged, verb: "Export", ...(unit ? { unit } : {}) });
 export const DECK_FORMATS: readonly (PreviewFormat & { id: DeckFormat })[] = [
-  { id: "pptx", label: "PowerPoint", ext: "pptx", paged: true, verb: "Export", unit: "slide" },
-  { id: "pdf", label: "PDF", ext: "pdf", paged: true, verb: "Export" },
+  deck("pptx", true, "slide"),
+  deck("pdf", true),
   { id: "print", label: "Print", paged: true, verb: "Print…" },
-  { id: "pics", label: "Pictures", ext: "zip", paged: false, verb: "Export" },
-  { id: "video", label: "Video", ext: "mp4", paged: false, verb: "Export" },
-  { id: "odp", label: "OpenDocument", ext: "odp", paged: true, verb: "Export", unit: "slide" },
+  deck("pics", false),
+  deck("video", false),
+  deck("odp", true, "slide"),
 ];
 
 /** A PDF of the slides counts slides; notes pages and handouts count pages. */
