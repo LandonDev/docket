@@ -26,8 +26,20 @@ export interface CallOptions {
   afterReload?: () => Promise<void>
 }
 
+/** A GET's answer: its status, content type and `Expires`, and its bytes; a picture's decoded size when it was one (`w`, `h`), after `fit`. */
+export interface OwaGot {
+  status: number
+  type: string
+  expires: string
+  bytes: Buffer
+  w?: number
+  h?: number
+}
+
 export interface OwaTransport {
   call<T>(action: string, body: unknown, opts?: CallOptions): Promise<T>
+  /** a GET of a path on the landed origin, signed as `call` is; `fit` shrinks a picture to fit that many pixels a side, in the page */
+  get?(path: string, opts?: { fit?: number }): Promise<OwaGot>
   close(): void
 }
 
@@ -71,13 +83,35 @@ export class OwaPage implements OwaTransport {
   async call<T>(action: string, body: unknown, opts?: CallOptions): Promise<T> {
     const done = this.o.use?.()
     try {
-      return await this.attempt<T>(action, body, opts)
+      const r = await this.attempt(() => this.fetch(action, body), opts)
+      if (r.status < 200 || r.status >= 300) throw new OfficeError(`Outlook on the web answered ${r.status} to ${action}`, 'failed')
+      try {
+        return JSON.parse(r.text) as T
+      } catch {
+        throw new OfficeError(`Outlook on the web answered ${action} with something that is not JSON`, 'failed')
+      }
     } finally {
       done?.()
     }
   }
 
-  private async attempt<T>(action: string, body: unknown, opts?: CallOptions): Promise<T> {
+  /**
+   * A GET from inside the page, as `call` posts: to the landed origin only, with the kept signing headers, the page
+   * opened again once on a lost session. Any status comes back as it is; the caller reads it. The path is never in
+   * an error's words (it may name a person).
+   */
+  async get(path: string, opts: { fit?: number } = {}): Promise<OwaGot> {
+    const done = this.o.use?.()
+    try {
+      const r = await this.attempt(() => this.fetchGet(path, opts.fit ?? 0))
+      return { status: r.status, type: r.type, expires: r.expires, bytes: Buffer.from(r.data, 'base64'), ...(r.w ? { w: r.w, h: r.h } : {}) }
+    } finally {
+      done?.()
+    }
+  }
+
+  /** Opens the page, sends, and opens it again once on a lost session; a sign-in page or a page off Outlook is a refusal. */
+  private async attempt<R extends { status: number; text: string }>(send: () => Promise<R>, opts?: CallOptions): Promise<R> {
     for (let attempt = 0; ; attempt++) {
       // Anything that fails before the request goes out is a plain refusal: nothing was sent, and the route fails the row.
       try {
@@ -86,7 +120,7 @@ export class OwaPage implements OwaTransport {
         if (err instanceof OfficeError) throw err
         throw new OfficeError(`Outlook on the web could not be opened on the box: ${(err as Error).message}`, 'not-running')
       }
-      const r = await this.fetch(action, body)
+      const r = await send()
       // His token ran out, the session ended, or the page left Outlook: it is opened again once, and signs in again by itself if it can.
       const lost = r.status === -1 || r.status === 401 || r.status === 440
       if (lost && attempt === 0) {
@@ -100,12 +134,7 @@ export class OwaPage implements OwaTransport {
       // Still off Outlook: a sign-in page wants him; any other host is no Outlook of his, and nothing went there.
       if (r.status === -1 && !SIGN_IN.test(r.text)) throw new OfficeError(`Outlook on the web landed on ${r.text || 'a page'}, which is not Outlook's own; nothing was sent`, 'not-running')
       if (lost) throw new OfficeError(NEEDS_SIGN_IN, 'needs-consent')
-      if (r.status < 200 || r.status >= 300) throw new OfficeError(`Outlook on the web answered ${r.status} to ${action}`, 'failed')
-      try {
-        return JSON.parse(r.text) as T
-      } catch {
-        throw new OfficeError(`Outlook on the web answered ${action} with something that is not JSON`, 'failed')
-      }
+      return r
     }
   }
 
@@ -197,5 +226,35 @@ export class OwaPage implements OwaTransport {
     const path = `/owa/service.svc?action=${encodeURIComponent(action)}&app=Mail`
     const call = `(async () => { if (!${JSON.stringify(this.origins)}.includes(location.origin)) return { status: -1, text: location.hostname }; const r = await fetch(location.origin + ${JSON.stringify(path)}, { method: 'POST', credentials: 'include', headers: ${JSON.stringify(headers)}, body: ${JSON.stringify(JSON.stringify(body))} }); return { status: r.status, text: await r.text() } })()`
     return this.eval<{ status: number; text: string }>(call)
+  }
+
+  /**
+   * A GET from inside the page, to the landed origin only. A picture larger than `fit` a side is drawn smaller in the
+   * page (a canvas, as a JPEG), so a 648px photo leaves the browser as a few KB; its decoded size comes back with it.
+   */
+  private fetchGet(path: string, fit: number): Promise<{ status: number; text: string; type: string; expires: string; data: string; w?: number; h?: number }> {
+    const call = `(async () => {
+      if (!${JSON.stringify(this.origins)}.includes(location.origin)) return { status: -1, text: location.hostname, type: '', expires: '', data: '' };
+      const r = await fetch(location.origin + ${JSON.stringify(path)}, { method: 'GET', credentials: 'include', headers: ${JSON.stringify({ ...this.headers })} });
+      const type = (r.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+      let blob = await r.blob(), w = 0, h = 0;
+      if (r.ok && type.startsWith('image/')) {
+        try {
+          const bmp = await createImageBitmap(blob);
+          w = bmp.width; h = bmp.height;
+          const fit = ${fit};
+          if (fit && Math.max(w, h) > fit) {
+            const s = fit / Math.max(w, h);
+            w = Math.max(1, Math.round(w * s)); h = Math.max(1, Math.round(h * s));
+            const c = new OffscreenCanvas(w, h);
+            c.getContext('2d').drawImage(await createImageBitmap(blob, { resizeWidth: w, resizeHeight: h, resizeQuality: 'high' }), 0, 0);
+            blob = await c.convertToBlob({ type: 'image/jpeg', quality: 0.85 });
+          }
+        } catch { w = h = 0 }
+      }
+      const data = await new Promise((done) => { const f = new FileReader(); f.onload = () => done(String(f.result).split(',')[1] || ''); f.onerror = () => done(''); f.readAsDataURL(blob) });
+      return { status: r.status, text: '', type: w && blob.type ? blob.type : type, expires: r.headers.get('expires') || '', data, w, h };
+    })()`
+    return this.eval(call)
   }
 }

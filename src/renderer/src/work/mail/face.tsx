@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { createContext, useContext, useEffect, useSyncExternalStore } from "react";
 import type { MailFaceProps } from "work-kit/mail";
 import { loadBytes } from "work-kit/mail/lib/bytes";
 import { Users } from "../../chrome/icons";
@@ -95,21 +95,48 @@ export function useFacePicture(url: string | undefined): string | undefined {
 }
 
 /**
+ * Faces a host finds for addresses LifeOS holds no picture of (work/mail/boxFaces.ts: Purdue senders' directory photos
+ * from his Outlook on the web on the box). Only Mail and People provide one, from their own chunk; anywhere else a face
+ * is LifeOS's picture or initials, and this file stays as small as the first paint needs.
+ */
+export interface HostFaces {
+  subscribe(wake: () => void): () => void;
+  /** a blob URL the page may draw, or undefined while there is none */
+  get(address: string): string | undefined;
+  /** asks for the address's face, batched; asked again only once the last answer ran out */
+  want(address: string): void;
+}
+export const HostFacesScope = createContext<HostFaces | null>(null);
+const NO_HOST_FACES: HostFaces = { subscribe: () => () => {}, get: () => undefined, want: () => {} };
+
+/** The host's picture for an address with none of LifeOS's: undefined until it comes, and then at once on every later frame. */
+function useHostFace(address: string | undefined): string | undefined {
+  const faces = useContext(HostFacesScope) ?? NO_HOST_FACES;
+  const held = useSyncExternalStore(faces.subscribe, () => (address ? faces.get(address) : undefined));
+  useEffect(() => {
+    if (address) faces.want(address);
+  }, [faces, address]);
+  return held;
+}
+
+/**
  * A face in a circle on `muted` (docs/DESIGN.md, avatars), on the shared Avatar: 40px heading a person's page, 28px
  * beside an open message's sender, 24px in a list row, 20px in a bar, 18px in a recipient chip and a fold row, 16px on
  * a line. It is the person's picture where LifeOS holds one (`picture`, read as bytes) or one the page may draw as it
- * is (`src`: a collaborator's avatar); else a glyph for a mailing list or a shared mailbox; else initials, 11px medium
+ * is (`src`: a collaborator's avatar); else one the host found for the `address` (`HostFacesScope`); else a glyph for a mailing list or a shared mailbox; else initials, 11px medium
  * (the label step, docs/DESIGN.md "Type scale"; the page's 13px), one letter in the three sizes under 24px, which reads
  * at 11px where two would not. A picture shows once it has loaded, so one that fails never flashes: what would have
  * stood there stays, quietly.
  */
-export function Face({ name, picture, src: given, mark, size = "row", className }: Omit<MailFaceProps, "size"> & { size?: FaceSize; src?: string | undefined }) {
+export function Face({ name, picture, src: given, mark, address, size = "row", className }: Omit<MailFaceProps, "size"> & { size?: FaceSize; src?: string | undefined }) {
   const letters = initials(name);
   const read = useFacePicture(given ? undefined : picture);
+  // LifeOS's picture always wins: the host is asked only for a person LifeOS holds none of.
+  const hosted = useHostFace(given || picture || mark ? undefined : address);
   const small = size === "chip" || size === "line" || size === "bar";
   const Mark = mark === "list" ? News : mark === "group" ? Users : null;
   return (
-    <Avatar name={name ?? ""} src={given ?? read} size={PX[size]} className={cn(size === "page" && "text-[13px]", className)}>
+    <Avatar name={name ?? ""} src={given ?? read ?? hosted} size={PX[size]} className={cn(size === "page" && "text-[13px]", className)}>
       {Mark ? <Mark className={small ? "size-2.5" : size === "page" ? "size-4" : "size-3.5"} /> : small ? letters.slice(0, 1) : letters}
     </Avatar>
   );

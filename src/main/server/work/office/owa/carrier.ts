@@ -31,10 +31,27 @@ export interface OwaCarrierDeps {
 }
 
 const ASK_EVERY_MS = 3_600_000
+const HOUR = 3_600_000
+/** a face's pixels a side, shrunk to in the page */
+export const FACE_PX = 96
+
+/** What Outlook said of one address's photo: the picture, or none (`picture` null), and until when that holds (its `Expires`). */
+export interface PhotoAnswer {
+  picture: { type: string; bytes: Buffer } | null
+  until: number
+}
+
+/** How long an answer holds: its `Expires`, kept between an hour and a week; else three days for a photo and one for none, as Outlook sends them. */
+export function photoUntil(expires: string, picture: boolean, now: number): number {
+  const at = Date.parse(expires)
+  const fallback = now + (picture ? 72 : 24) * HOUR
+  return Number.isFinite(at) ? Math.min(now + 168 * HOUR, Math.max(now + HOUR, at)) : fallback
+}
 
 export class OwaCarrier implements OfficeCarrier {
   readonly kind = 'owa' as const
   private askedAt = -Infinity
+  private photos: Promise<unknown> = Promise.resolve()
 
   constructor(private readonly d: OwaCarrierDeps) {}
 
@@ -122,6 +139,41 @@ export class OwaCarrier implements OfficeCarrier {
   private async send<R>(req: { action: string; body: unknown }, read: (answer: unknown) => R, want: string | undefined): Promise<R> {
     await this.liveAccount(want)
     return this.call(req, read, { afterReload: async () => void (await this.liveAccount(want)) })
+  }
+
+  /**
+   * A person's directory photo, read through his own signed-in Outlook on the web (`GetPersonaPhoto`), one at a time.
+   * It never starts the browser: asked while it is stopped, or while no one is known signed in, it answers null, as it
+   * does for anything Outlook did not answer plainly (a lapsed session, an error, a route Microsoft moved): no photo,
+   * ask again later. The 1×1 GIF Outlook sends for "none" is `picture: null` until its `Expires`. The address is never
+   * logged nor in an error.
+   */
+  /** Whether a photo may be asked now: the browser already running and someone known signed in. */
+  photosNow(): boolean {
+    return !!this.d.page() && this.d.running() && !!this.known()
+  }
+
+  photo(address: string): Promise<PhotoAnswer | null> {
+    const next = this.photos.then(() => this.photoNow(address))
+    this.photos = next.catch(() => undefined)
+    return next
+  }
+
+  private async photoNow(address: string): Promise<PhotoAnswer | null> {
+    const page = this.d.page()
+    if (!page?.get || !this.d.running() || !this.known()) return null
+    let got: Awaited<ReturnType<NonNullable<typeof page.get>>>
+    try {
+      got = await page.get(`/owa/service.svc/s/GetPersonaPhoto?email=${encodeURIComponent(address.trim().toLowerCase())}&UA=0&size=HR96x96`, { fit: FACE_PX })
+    } catch (err) {
+      if (err instanceof OfficeError && err.code === 'needs-consent') this.remember(null)
+      return null
+    }
+    const now = (this.d.now ?? Date.now)()
+    // Not a picture the page could draw: no answer, asked again later.
+    if (got.status !== 200 || !got.type.startsWith('image/') || !got.bytes.length || got.w === undefined) return null
+    const none = (got.type === 'image/gif' && got.bytes.length <= 64) || (got.w <= 1 && (got.h ?? 0) <= 1)
+    return none ? { picture: null, until: photoUntil(got.expires, false, now) } : { picture: { type: got.type, bytes: got.bytes }, until: photoUntil(got.expires, true, now) }
   }
 
   async listMail(q: { folder: 'inbox' | 'sent' | 'drafts'; limit: number; query?: string }) {

@@ -2676,6 +2676,8 @@ Around the canvas:
   header at 28px, a fold row and a recipient's chip at 18px): the person's
   picture where LifeOS holds one (read from LifeOS's store as bytes, never
   from the web, and kept once read so it never flashes back to initials),
+  else a Purdue sender's directory photo the box read from his Outlook
+  (the same circle, swapped in with no motion),
   else a 14px glyph for a mailing list or a shared mailbox, else initials
   on `muted`, all inside the image outline. A picture that does not load
   gives way to the initials quietly.

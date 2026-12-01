@@ -367,6 +367,22 @@ cookies hold a Microsoft sign-in, `apps()` asks the page at most once an
 hour. Logins come as the browser's do ([work-browser.md](work-browser.md)
 "Logins"). `TEMP_CODE_OWA_URL` points the page at a stand-in.
 
+The page also does a GET (`OwaPage.get`): a path on the landed origin,
+signed with the same kept headers, through the same open, reload and
+sign-in handling, answering status, content type, `Expires` and bytes;
+a picture larger than `fit` is drawn smaller in the page (a canvas, as
+a JPEG), so no image tool is needed on the host. `OwaCarrier.photo`
+reads a person's directory photo with it
+(`/owa/service.svc/s/GetPersonaPhoto?email=…&UA=0&size=HR96x96`; the
+size is ignored, so the page shrinks Outlook's 648 px to 96): one at a
+time from a queue, only while the browser is already running and
+someone is known signed in (`photosNow`), never starting it. 200 with a
+drawable picture is the photo; Outlook's 42-byte 1×1 GIF is none until
+its `Expires`; anything else is null, ask again later; a 401 after the
+one reload forgets the sign-in as a call does. The address is in no
+log and no error. Mail's faces use it ([work-mail.md](work-mail.md)
+"Faces").
+
 ## Office as a renderer
 
 Milestone SLD2 of the editors plan (`.temp-code/plans/editors/slides.md`; the landing note is

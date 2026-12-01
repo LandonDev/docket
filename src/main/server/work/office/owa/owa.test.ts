@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -9,7 +9,7 @@ import { RESERVED_TARGETS } from '../../browser/box/service'
 import type { LifeosClient } from '../../lifeos/ctx'
 import { OfficeError } from '../carrier'
 import { ensureRouteTables, OutlookRoute } from '../route'
-import { OwaCarrier } from './carrier'
+import { FACE_PX, OwaCarrier, photoUntil } from './carrier'
 import * as ews from './ews'
 import { serveOwaFixture, type OwaFixture } from './fixture'
 import { OwaPage } from './page'
@@ -62,6 +62,29 @@ describe("Outlook on the web's requests", () => {
   })
 })
 
+/** A JPEG's width and height, from its frame header. */
+function jpegSize(b: Buffer): { w: number; h: number } {
+  for (let i = 2; i < b.length - 9; ) {
+    if (b[i] !== 0xff) return { w: 0, h: 0 }
+    const marker = b[i + 1]!
+    if (marker >= 0xc0 && marker <= 0xc3) return { h: b.readUInt16BE(i + 5), w: b.readUInt16BE(i + 7) }
+    i += 2 + b.readUInt16BE(i + 2)
+  }
+  return { w: 0, h: 0 }
+}
+
+describe('how long a photo answer holds', () => {
+  const now = Date.UTC(2026, 11, 1)
+  const hour = 3_600_000
+  it("takes Outlook's Expires, kept between an hour and a week, else three days for a photo and one for none", () => {
+    expect(photoUntil(new Date(now + 72 * hour).toUTCString(), true, now)).toBe(now + 72 * hour)
+    expect(photoUntil(new Date(now + 60_000).toUTCString(), false, now)).toBe(now + hour)
+    expect(photoUntil(new Date(now + 900 * hour).toUTCString(), true, now)).toBe(now + 168 * hour)
+    expect(photoUntil('', true, now)).toBe(now + 72 * hour)
+    expect(photoUntil('nonsense', false, now)).toBe(now + 24 * hour)
+  })
+})
+
 const bin = findChromium()
 const d = bin && process.platform === 'linux' ? describe : describe.skip
 
@@ -107,6 +130,46 @@ d('the Outlook on the web carrier, against a page in Outlook\'s shapes', () => {
     expect(RESERVED_TARGETS.size).toBe(1)
   }, 30_000)
 
+  it('reads a directory photo through the page, shrunk there, and reads the 1×1 GIF as none', async () => {
+    // a carrier on the real clock, as the host's: an answer holds until Outlook's Expires
+    const carrier = new OwaCarrier({ page: () => page, marker: () => join(root, 'owa.json'), running: () => browser.running, hasSignIn: () => true })
+    const jpeg = readFileSync(join(__dirname, '../../../../../../docs/agents/work-proofs/routine-held.jpg'))
+    owa.photos.set('pat.kim@contoso.com', jpeg)
+    const got = await carrier.photo('Pat.Kim@contoso.com')
+    expect(got?.picture?.type).toBe('image/jpeg')
+    const size = jpegSize(got!.picture!.bytes)
+    expect(Math.max(size.w, size.h)).toBe(FACE_PX)
+    expect(got!.picture!.bytes.length).toBeLessThan(jpeg.length / 4)
+    expect(got!.until - Date.now()).toBeGreaterThan(71 * 3_600_000)
+    const none = await carrier.photo('nobody@contoso.com')
+    expect(none).toMatchObject({ picture: null })
+    expect(none!.until - Date.now()).toBeLessThan(25 * 3_600_000)
+    // signed as the page's own calls are, and asked one at a time
+    expect(owa.photoAsks.slice(-2)).toEqual([{ email: 'pat.kim@contoso.com', signed: true }, { email: 'nobody@contoso.com', signed: true }])
+    const both = await Promise.all([carrier.photo('pat.kim@contoso.com'), carrier.photo('nobody@contoso.com')])
+    expect(both.map((a) => !!a?.picture)).toEqual([true, false])
+  }, 30_000)
+
+  it('never starts the browser for a photo, and asks nothing while no one is known signed in', async () => {
+    const before = owa.photoAsks.length
+    const stopped = new OwaCarrier({ page: () => page, marker: () => join(root, 'owa.json'), running: () => false, hasSignIn: () => true })
+    expect(await stopped.photo('pat.kim@contoso.com')).toBeNull()
+    const nobody = new OwaCarrier({ page: () => page, marker: () => join(root, 'nobody.json'), running: () => true, hasSignIn: () => true })
+    expect(await nobody.photo('pat.kim@contoso.com')).toBeNull()
+    expect(owa.photoAsks.length).toBe(before)
+  })
+
+  it('reads a 401 as no answer, never an error, and forgets the sign-in Outlook no longer takes', async () => {
+    owa.photos.set('lapsed@contoso.com', 401)
+    expect(await carrier.photo('lapsed@contoso.com')).toBeNull()
+    // opened again once, then given up: no one is known signed in until the page says so again
+    expect(owa.photoAsks.filter((a) => a.email === 'lapsed@contoso.com')).toHaveLength(2)
+    expect(carrier.known()).toBeNull()
+    expect(await carrier.photo('pat.kim@contoso.com')).toBeNull()
+    await carrier.signedIn()
+    expect((await carrier.photo('pat.kim@contoso.com'))?.picture?.type).toBe('image/jpeg')
+  }, 30_000)
+
   it('sends a formatted mail from its account, and reads it back from Sent with its formatting', async () => {
     const html = '<p><b>Plan</b> for <i>Friday</i></p><ul><li>one</li></ul>'
     expect(await carrier.sendMail({ account: 'Dana.Lee@contoso.com', to: ['owner@example.com'], cc: ['cc@example.com'], bcc: [], subject: 'Plan', html })).toEqual({ id: null })
@@ -147,7 +210,8 @@ d('the Outlook on the web carrier, against a page in Outlook\'s shapes', () => {
     const id = await carrier.createEvent({ subject: 'Sync', start: '2026-11-20T15:00:00Z', end: '2026-11-20T15:30:00Z', location: 'Room 2', attendees: ['owner@example.com'] })
     expect(owa.events.find((e) => e.id === id)).toMatchObject({ subject: 'Sync', attendees: ['owner@example.com'], invitations: true })
     const day = 86_400_000
-    const at = (ms: number) => new Date(Date.UTC(2026, 10, 23, 17) + ms).toISOString()
+    // a day from now: the search reaches a week back and half a year on from today
+    const at = (ms: number) => new Date(Math.floor(Date.now() / 3_600_000) * 3_600_000 + ms).toISOString()
     owa.events.push({ id: 'inv-1', uid: 'UID-ABC', subject: 'Review', start: at(day), end: at(day + 3_600_000), location: '', organizer: 'boss@contoso.com', attendees: [], response: 'NoResponseReceived', invitations: false })
     owa.events.push({ id: 'inv-2', uid: 'UID-ABCD', subject: 'Other', start: at(day), end: at(day + 3_600_000), location: '', organizer: 'boss@contoso.com', attendees: [], response: 'NoResponseReceived', invitations: false })
     expect(await carrier.eventByUid('UID-ABC')).toBe('inv-1')

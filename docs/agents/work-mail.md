@@ -491,6 +491,52 @@ read from LifeOS as bytes and drawn from a blob (`useFacePicture`), kept
 for the session by its address in the store: a face seen once is there
 from the first frame, and one that fails falls back to initials.
 
+A Purdue sender LifeOS holds no picture of shows their directory photo,
+read through his own signed-in Outlook on the web in the box's browser
+and kept on the box alone (2026-12-01; the trial is
+`.temp-code/plans/purdue-photos/trial.md`, the landing note
+`.temp-code/plans/landed/F-purdue-faces.md`). work-kit's `SenderFace`
+hands the host's `Face` the `address` (`MailFaceProps.address`, pin v129);
+Docket's `Face` asks for it only when it has no LifeOS picture and no
+list mark, so a LifeOS picture always wins. The asking lives in Mail's
+chunk (`work/mail/boxFaces.ts`) and reaches `Face` through
+`HostFacesScope`, which the Mail view, a mail item in a thread's pane
+(the job's workspace) and People provide; anywhere else a face never
+asks. One store per host and workspace for the window's life: asks go
+in batches of at most 20, 120 ms after the faces that want them mount,
+each address once until its answer runs out; a picture is a blob URL
+(at most 300 kept, the oldest revoked); an answer with no picture keeps
+one already shown; a refused workspace is left alone for an hour. Until
+a picture comes the face is its initials, in the same circle, with no
+motion: the swap happens dozens of times a day.
+
+The host's side is `work.office.faces {workspaceId, addresses ≤ 20}`
+(office pillar, `owa/faces.ts`), answering per address an `OfficeFace`:
+`type` and base64 `bytes` (96 px a side at most) or none, `until` (the
+answer's lifetime), `kept` when memory answered with no Outlook call,
+`refused` when the address is not in the mailbox. It is refused for a
+thread, for a workspace that is not Work, where this host has no
+Outlook on the web (the Mac, Windows), and for a workspace whose
+sector has no LifeOS mail account whose address is the one Outlook on
+the box is signed in as (`mail:accounts`; decided by the route, not
+the sector's name: Purdue's `lphale@purdue.edu` today). An address is
+answered only when one `mail:find` of that account for it (text search,
+then an exact match among a thread's `participants`, in a thread of the
+sector) finds it: a day kept when found, an hour when not, so it is no
+directory lookup for anyone else. Faces are kept in the process's
+memory alone (at most 500; three days for a photo and one for none, by
+Outlook's `Expires`, kept between an hour and a week): nothing on disk,
+so nothing in a backup, nothing in LifeOS, nothing to another host or
+a model. All of it goes when the box's Outlook sign-in changes or ends.
+The method never starts the browser: a face asked while it is stopped
+answers "later" (`until` ten minutes on) and waits, at most 100, until
+something else runs the browser, when a minute's look fills them. A
+lapsed session, a 401, an error or a route Microsoft moved is "no
+photo, try later", never a word on screen; Connections' Outlook on the
+web row is the one place that says he is signed out. A restart of the
+box starts with no faces. It is read for every key that may read,
+so his Mac's window reaches it through the box (`WORK_ASKS`).
+
 TempCode's kit: toasts through its own stack (Undo where the write has
 one; `z` takes back the last such act while its toast still could; a
 failed act is one red toast naming it, "Did not archive", with the reason

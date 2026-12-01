@@ -9,6 +9,8 @@ import { useHostLinkDown } from "../shell/hostLinkDown";
 import type { WorkViewProps } from "../views/registry";
 import { clampList, LIST_WIDTH, MailBones, readListWidth } from "./bones";
 import { mailClientFor, RevealMailbox, startNudge } from "./client";
+import { hostFacesFor } from "./boxFaces";
+import { HostFacesScope } from "./face";
 import { tempcodeMailKit } from "./kit";
 import { mailPaneOf, type ContextChip } from "@shared/work";
 import { CanvasSeat } from "../canvas/CanvasSeat";
@@ -75,9 +77,12 @@ export function View(props: WorkViewProps) {
     <ConvexProvider client={convex}>
       <MailClientProvider client={mailClientFor(env, convex.url, sector ?? "all")}>
         <MailKitProvider kit={tempcodeMailKit}>
-          <KitWaits>
-            <MailPageBody {...props} />
-          </KitWaits>
+          {/* A sender LifeOS holds no picture of may have one through Outlook on the box (boxFaces.ts). */}
+          <HostFacesScope value={hostFacesFor(env, props.workspace.id)}>
+            <KitWaits>
+              <MailPageBody {...props} />
+            </KitWaits>
+          </HostFacesScope>
         </MailKitProvider>
       </MailClientProvider>
     </ConvexProvider>

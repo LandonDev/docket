@@ -14,6 +14,9 @@ import { withAddin } from './addin/carrier'
 import { comCarrier, type ComCarrier } from './com/carrier'
 import { macCarrier } from './mac'
 import { owaCarrier } from './owa'
+import { OwaCarrier } from './owa/carrier'
+import { Faces } from './owa/faces'
+import { workSector } from '../mail/waiting'
 import { ensureRouteTables, OutlookRoute } from './route'
 import { officeTool, runHere, type Env } from './tools'
 import { keyedArgs } from './live/agents'
@@ -79,6 +82,18 @@ export function hereOf(ctx: WorkCtx): Here | null {
 }
 
 const NO_OFFICE = 'Office is not on this host.'
+
+/** Purdue senders' faces from Outlook on the web here (owa/faces.ts): one memory for the process. */
+let faces: Faces | null = null
+const facesOf = (ctx: WorkCtx): Faces =>
+  (faces ??= new Faces({
+    carrier: () => {
+      const c = desktopOnce()
+      return c instanceof OwaCarrier ? c : null
+    },
+    lifeos: () => ctx.lifeos.owner(),
+    sector: (id) => workSector(ctx, id)
+  }))
 
 /** A file in Excel changed by someone else: a routine's `file` trigger on a workbook (architecture §11.1). */
 const excelChanges = (ctx: () => WorkCtx | null): TriggerSource => ({
@@ -188,6 +203,11 @@ export const office: WorkModule = {
       case 'work.office.status': {
         const status: OfficeStatus = { carrier: here?.carrier.kind ?? null, apps: here ? await here.carrier.apps() : [], route: here ? { ...here.route.state } : { accounts: [], beatAt: null, error: null } }
         return handled(status)
+      }
+      case 'work.office.faces': {
+        // His Mail's faces: a window's ask, never a thread's.
+        if (by.kind === 'model') throw new Error('Faces are for his Mail, not for a thread.')
+        return handled(await facesOf(ctx).faces(req.params.workspaceId, req.params.addresses))
       }
       case 'work.office.read':
       case 'work.office.write': {
@@ -308,6 +328,8 @@ export const office: WorkModule = {
       stopRoute?.()
       here?.excel.stop()
       here?.carrier.stop?.()
+      faces?.stop()
+      faces = null
       unfollowAll()
       started = null
       offItemFile?.()

@@ -251,6 +251,12 @@ const ToolCall = z.object({ tool: z.string().regex(/^office_[a-z_]+$/), args: z.
 
 export const OfficeRequestSchemas = [
   request('work.office.status', z.object({})),
+  /**
+   * → Record<address, OfficeFace>: Purdue senders' directory photos, read through his own Outlook on the web on the box
+   * and kept there in memory alone (docs/agents/work-mail.md "Faces"). Only a workspace whose sector's mailbox is the one
+   * Outlook on the box is signed in as, and only addresses in that mailbox's own mail; never starts the browser.
+   */
+  request('work.office.faces', z.object({ workspaceId: z.string().min(1).max(200), addresses: z.array(z.string().min(3).max(320)).min(1).max(20) })),
   /** a tool that changes nothing, run on this host for a thread elsewhere */
   request('work.office.read', ToolCall),
   /** any other tool; `asked`: the calling host found the owner's words for this change; `by`: the calling thread, as a principal */
@@ -329,6 +335,18 @@ export const OfficeRequestSchemas = [
   request('work.office.vmSync', z.object({ libraries: z.array(VmSyncLibrarySchema).max(50) }))
 ] as const
 
+/**
+ * One face from Outlook: a picture (`type` and base64 `bytes`, at most 96px a side) or none, and until when the answer
+ * holds. `kept`: from the box's memory, no Outlook call; `refused`: the address is not in the mailbox's mail.
+ */
+export interface OfficeFace {
+  type?: string
+  bytes?: string
+  until: number
+  kept?: true
+  refused?: true
+}
+
 /** A pairing code as TempCode shows it. */
 export interface OfficeAddinCode {
   code: string
@@ -350,6 +368,7 @@ export type OfficePush = { push: 'work.office.files' }
 
 export const OFFICE_CAPS = {
   'work.office.status': 'read',
+  'work.office.faces': 'read',
   'work.office.read': 'read',
   'work.office.write': 'operate',
   'work.office.switch': 'operate',

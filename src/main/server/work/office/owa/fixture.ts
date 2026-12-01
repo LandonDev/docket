@@ -47,10 +47,16 @@ export interface OwaFixture {
   served: { action: string; host: string }[]
   /** the stand-in for its own new address: its own host serves the page as before, and with `moved` its `/mail/` on 127.0.0.1 sends the page on to localhost, as outlook.office.com now sends it to outlook.cloud.microsoft */
   moved: boolean
+  /** `GetPersonaPhoto`'s answers by address: a JPEG's bytes, or 401; any other address gets the 1×1 GIF Outlook sends for none */
+  photos: Map<string, Buffer | 401>
+  /** the addresses `GetPersonaPhoto` was asked for, in order, and whether each ask was signed */
+  photoAsks: { email: string; signed: boolean }[]
   expire(): void
   close(): Promise<void>
 }
 
+/** Outlook's answer for no photo: a transparent 1×1 GIF of 42 bytes */
+export const NO_PHOTO_GIF = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64')
 const T = (n: string) => `${n}:#Exchange`
 const ok = (items: unknown[], extra: Record<string, unknown> = {}) => ({ Body: { ResponseMessages: { Items: [{ __type: T('ItemInfoResponseMessage'), ResponseClass: 'Success', ResponseCode: 'NoError', Items: items, ...extra }] } } })
 const refused = (code: string, text: string) => ({ Body: { ResponseMessages: { Items: [{ __type: T('ItemInfoResponseMessage'), ResponseClass: 'Error', ResponseCode: code, MessageText: text }] } } })
@@ -70,6 +76,8 @@ export function serveOwaFixture(account = 'Dana.Lee@contoso.com'): Promise<OwaFi
   const calls: OwaFixture['calls'] = []
   const served: OwaFixture['served'] = []
   const state = { moved: false }
+  const photos = new Map<string, Buffer | 401>()
+  const photoAsks: OwaFixture['photoAsks'] = []
 
   const page = () => `<!doctype html><html><head><title>Mail - Dana Lee - Outlook</title></head><body><div role="main">Inbox</div><script>
     const canary = (document.cookie.match(/(?:^|; )X-OWA-CANARY=([^;]+)/) || [])[1];
@@ -192,6 +200,21 @@ export function serveOwaFixture(account = 'Dana.Lee@contoso.com'): Promise<OwaFi
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'set-cookie': `X-OWA-CANARY=${canary}; Path=/` })
       return void res.end(page())
     }
+    // Signed with the page's token alone, as live: cookies alone get 401
+    if (url.pathname === '/owa/service.svc/s/GetPersonaPhoto' && req.method === 'GET') {
+      const email = (url.searchParams.get('email') ?? '').toLowerCase()
+      const isSigned = signed(req)
+      photoAsks.push({ email, signed: isSigned })
+      const day = 86_400_000
+      const photo = photos.get(email)
+      if (!isSigned || photo === 401) return void (res.writeHead(401, { 'www-authenticate': 'Bearer' }), res.end())
+      if (!photo) {
+        res.writeHead(200, { 'content-type': 'image/gif', 'content-length': NO_PHOTO_GIF.length, expires: new Date(Date.now() + day).toUTCString() })
+        return void res.end(NO_PHOTO_GIF)
+      }
+      res.writeHead(200, { 'content-type': 'image/jpeg', etag: '"p1"', expires: new Date(Date.now() + 3 * day).toUTCString() })
+      return void res.end(photo)
+    }
     if (url.pathname !== '/owa/service.svc' || req.method !== 'POST') return void (res.writeHead(404), res.end())
     let raw = ''
     req.on('data', (c) => (raw += c))
@@ -221,6 +244,8 @@ export function serveOwaFixture(account = 'Dana.Lee@contoso.com'): Promise<OwaFi
         events,
         calls,
         served,
+        photos,
+        photoAsks,
         get moved() {
           return state.moved
         },

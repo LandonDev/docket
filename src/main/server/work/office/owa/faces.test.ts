@@ -1,0 +1,149 @@
+import { describe, expect, it } from 'vitest'
+import { OfficeRequestSchemas } from '@shared/contract-work-office'
+import type { LifeosClient } from '../../lifeos/ctx'
+import type { PhotoAnswer } from './carrier'
+import { Faces, FACES_KEPT, NO_CARRIER, NOT_OUTLOOK, RETRY_MS, type FacesCarrier } from './faces'
+
+const HOUR = 3_600_000
+const PURDUE = 'lphale@purdue.edu'
+const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xd9])
+
+/** A Purdue mailbox in LifeOS, Outlook on the box signed in as its owner, and a clock. */
+function rig(o: { signed?: string | null; running?: boolean; inbox?: string[] } = {}) {
+  const t = { now: Date.UTC(2026, 11, 1), signed: o.signed === undefined ? PURDUE : o.signed, running: o.running ?? true }
+  const inbox = o.inbox ?? ['ann.lee@purdue.edu', 'bo.wu@purdue.edu', 'outside@gmail.com']
+  const asked: string[] = []
+  const finds: string[] = []
+  const carrier: FacesCarrier = {
+    known: () => t.signed,
+    photosNow: () => t.running && !!t.signed,
+    photo: async (a): Promise<PhotoAnswer | null> => {
+      asked.push(a)
+      if (a === 'bo.wu@purdue.edu') return { picture: null, until: t.now + 24 * HOUR }
+      return { picture: { type: 'image/jpeg', bytes: JPEG }, until: t.now + 72 * HOUR }
+    }
+  }
+  const lifeos = {
+    query: async (fn: string, args: Record<string, unknown> = {}) => {
+      if (fn === 'mail:accounts')
+        return [
+          { _id: 'acc-cosmic', address: 'landon@cosmic.games', defaultSector: 'cosmic' },
+          { _id: 'acc-purdue', address: PURDUE, defaultSector: 'purdue' }
+        ]
+      if (fn === 'mail:find') {
+        finds.push(String(args.text))
+        expect(args.accountId).toBe('acc-purdue')
+        const text = String(args.text)
+        // the search's words match more than the address: only a participant counts, and only in the sector
+        return { rows: [{ sector: 'purdue', participants: inbox.filter((a) => a === text) }, { sector: 'life', participants: ['private@gmail.com'] }, { sector: 'purdue', participants: ['other@purdue.edu'] }] }
+      }
+      throw new Error(fn)
+    }
+  } as unknown as LifeosClient
+  const sectors: Record<string, string> = { 'w-purdue': 'purdue', 'w-cosmic': 'cosmic' }
+  const faces = new Faces({
+    carrier: () => carrier,
+    lifeos: () => lifeos,
+    sector: (id) => {
+      if (!sectors[id]) throw new Error('Waiting on is for a Work workspace with a sector')
+      return sectors[id] as never
+    },
+    now: () => t.now
+  })
+  return { t, faces, asked, finds }
+}
+
+describe("Purdue faces from Outlook on the box", () => {
+  it('answers a picture or none for addresses in the mailbox, each with how long it holds', async () => {
+    const { faces, asked, t } = rig()
+    const got = await faces.faces('w-purdue', ['Ann.Lee@purdue.edu', 'bo.wu@purdue.edu'])
+    expect(got['ann.lee@purdue.edu']).toEqual({ type: 'image/jpeg', bytes: JPEG.toString('base64'), until: t.now + 72 * HOUR })
+    expect(got['bo.wu@purdue.edu']).toEqual({ until: t.now + 24 * HOUR })
+    expect(asked).toEqual(['ann.lee@purdue.edu', 'bo.wu@purdue.edu'])
+  })
+
+  it('answers again from memory with no call to Outlook, until the answer runs out', async () => {
+    const { faces, asked, finds, t } = rig()
+    await faces.faces('w-purdue', ['ann.lee@purdue.edu', 'bo.wu@purdue.edu'])
+    const again = await faces.faces('w-purdue', ['ann.lee@purdue.edu', 'bo.wu@purdue.edu'])
+    expect(again['ann.lee@purdue.edu']).toMatchObject({ type: 'image/jpeg', kept: true })
+    expect(again['bo.wu@purdue.edu']).toEqual({ until: t.now + 24 * HOUR, kept: true })
+    expect(asked).toHaveLength(2)
+    expect(finds).toHaveLength(2)
+    // a day on, none has run out and is asked again; the photo still holds
+    t.now += 25 * HOUR
+    await faces.faces('w-purdue', ['ann.lee@purdue.edu', 'bo.wu@purdue.edu'])
+    expect(asked).toEqual(['ann.lee@purdue.edu', 'bo.wu@purdue.edu', 'bo.wu@purdue.edu'])
+  })
+
+  it('refuses an address that is not in the mailbox: no photo is asked for it', async () => {
+    const { faces, asked, t } = rig()
+    const got = await faces.faces('w-purdue', ['stranger@purdue.edu', 'private@gmail.com', 'ann.lee@purdue.edu'])
+    expect(got['stranger@purdue.edu']).toEqual({ until: t.now + HOUR, refused: true })
+    // in his mail, but in another sector's thread
+    expect(got['private@gmail.com']).toEqual({ until: t.now + HOUR, refused: true })
+    expect(asked).toEqual(['ann.lee@purdue.edu'])
+  })
+
+  it('refuses a workspace whose mail does not go through Outlook on the box, and one that is not Work', async () => {
+    const { faces, asked } = rig()
+    await expect(faces.faces('w-cosmic', ['ann.lee@purdue.edu'])).rejects.toThrow(NOT_OUTLOOK)
+    await expect(faces.faces('w-code', ['ann.lee@purdue.edu'])).rejects.toThrow('Work workspace')
+    // a sector is decided by its mailbox, not its name: Outlook signed in as someone else has no Purdue faces either
+    const other = rig({ signed: 'someone@contoso.com' })
+    await expect(other.faces.faces('w-purdue', ['ann.lee@purdue.edu'])).rejects.toThrow(NOT_OUTLOOK)
+    expect([...asked, ...other.asked]).toEqual([])
+    const none = new Faces({ carrier: () => null, lifeos: () => ({}) as LifeosClient, sector: () => 'purdue' })
+    await expect(none.faces('w-purdue', ['ann.lee@purdue.edu'])).rejects.toThrow(NO_CARRIER)
+  })
+
+  it('refuses more than 20 at once, here and on the wire', async () => {
+    const many = Array.from({ length: 21 }, (_, i) => `p${i}@purdue.edu`)
+    await expect(rig().faces.faces('w-purdue', many)).rejects.toThrow('At most 20')
+    const schema = OfficeRequestSchemas.find((r) => r.shape.method.value === 'work.office.faces')!
+    expect(schema.safeParse({ id: '1', method: 'work.office.faces', params: { workspaceId: 'w', addresses: many } }).success).toBe(false)
+    expect(schema.safeParse({ id: '1', method: 'work.office.faces', params: { workspaceId: 'w', addresses: many.slice(1) } }).success).toBe(true)
+  })
+
+  it('signed out: every face is "later", nothing asked, and no error', async () => {
+    const { faces, asked, finds, t } = rig({ signed: null })
+    expect(await faces.faces('w-purdue', ['ann.lee@purdue.edu'])).toEqual({ 'ann.lee@purdue.edu': { until: t.now + RETRY_MS } })
+    expect([...asked, ...finds]).toEqual([])
+  })
+
+  it('drops every face when he signs out or Outlook signs in as someone else', async () => {
+    const { faces, t } = rig()
+    await faces.faces('w-purdue', ['ann.lee@purdue.edu'])
+    expect(faces.sizes().kept).toBe(1)
+    t.signed = null
+    await faces.faces('w-purdue', ['ann.lee@purdue.edu'])
+    expect(faces.sizes().kept).toBe(0)
+    t.signed = PURDUE
+    await faces.faces('w-purdue', ['ann.lee@purdue.edu'])
+    expect(faces.sizes().kept).toBe(1)
+    t.signed = 'someone@contoso.com'
+    await faces.faces('w-purdue', ['ann.lee@purdue.edu']).catch(() => null)
+    expect(faces.sizes().kept).toBe(0)
+  })
+
+  it('never starts the browser: a face asked while it is stopped waits, and fills once it runs for something else', async () => {
+    const { faces, asked, t } = rig({ running: false })
+    expect(await faces.faces('w-purdue', ['ann.lee@purdue.edu'])).toEqual({ 'ann.lee@purdue.edu': { until: t.now + RETRY_MS } })
+    expect(asked).toEqual([])
+    await faces.drain()
+    expect(faces.sizes()).toEqual({ kept: 0, wanted: 1 })
+    t.running = true
+    await faces.drain()
+    expect(asked).toEqual(['ann.lee@purdue.edu'])
+    expect(faces.sizes()).toEqual({ kept: 1, wanted: 0 })
+    expect(await faces.faces('w-purdue', ['ann.lee@purdue.edu'])).toMatchObject({ 'ann.lee@purdue.edu': { kept: true } })
+    faces.stop()
+  })
+
+  it(`keeps at most ${FACES_KEPT}, the one asked longest ago going first`, async () => {
+    const inbox = Array.from({ length: FACES_KEPT + 5 }, (_, i) => `p${i}@purdue.edu`)
+    const { faces } = rig({ inbox })
+    for (let i = 0; i < inbox.length; i += 20) await faces.faces('w-purdue', inbox.slice(i, i + 20))
+    expect(faces.sizes().kept).toBe(FACES_KEPT)
+  })
+})

@@ -23,7 +23,8 @@ import { guestsCall, type GuestLinkRow } from "../guests/api";
 import { openDocInFiles, openInFiles } from "../files/openFrom";
 import { sayError } from "../canvas/frame";
 import { readAnswered, type AnsweredForm } from "../msforms/answered";
-import { Face } from "../mail/face";
+import { hostFacesFor } from "../mail/boxFaces";
+import { Face, HostFacesScope } from "../mail/face";
 import { mailTo, writeMail } from "../mail/mailto";
 import { refreshLifeos, sessionWaits, useLifeosQuery, type LifeosSession } from "../shell/lifeos";
 import { useHostLinkDown } from "../shell/hostLinkDown";
@@ -227,7 +228,12 @@ function ReadFailed({ title, error, env, session, name, args, onBack }: { title:
 /** The view, read anew (its live reads too) once a Retry's own read has answered. */
 export function View(props: WorkViewProps) {
   const [round, setRound] = useState(0);
-  return <PeopleBody key={round} {...props} again={() => setRound((n) => n + 1)} />;
+  // A person LifeOS holds no picture of may have one through Outlook on the box, as in Mail (boxFaces.ts).
+  return (
+    <HostFacesScope value={hostFacesFor(props.env, props.workspace.id)}>
+      <PeopleBody key={round} {...props} again={() => setRound((n) => n + 1)} />
+    </HostFacesScope>
+  );
 }
 
 function PeopleBody({ again, ...props }: WorkViewProps & { again(): void }) {
@@ -256,7 +262,12 @@ function PeopleBody({ again, ...props }: WorkViewProps & { again(): void }) {
   const failed = props.lifeos.client && directory.status === "failed" ? directory.error : null;
   return (
     // The list's own rows drawn from sample people, so the names neither step sideways nor jump when the list lands.
-    <Region loading={failed === null && !(props.lifeos.client && rows)} label="Loading people" bones={() => <PeopleRows workspaceId={workspaceId} shown={SAMPLE_PEOPLE} faces={NO_FACES} at={SAMPLE_NOW} />}>
+    <Region loading={failed === null && !(props.lifeos.client && rows)} label="Loading people" bones={() => (
+        // Sample people ask no one for a face.
+        <HostFacesScope value={null}>
+          <PeopleRows workspaceId={workspaceId} shown={SAMPLE_PEOPLE} faces={NO_FACES} at={SAMPLE_NOW} />
+        </HostFacesScope>
+      )}>
       {failed !== null ? (
         <ReadFailed title="People did not load" error={failed} env={props.env} session={props.lifeos} name="people:directory" args={{ sector: props.sector }} onBack={again} />
       ) : rows ? (
@@ -325,7 +336,7 @@ const PersonRow = memo(function PersonRow({ workspaceId, person: p, picture, sta
         <TooltipTrigger
           render={
             <ItemButton data-person-row={p._id} size="xs" onClick={() => setPlace(workspaceId, { person: p._id })} className={cn("-mx-2 h-8 w-[calc(100%+16px)] min-w-0 flex-nowrap gap-2 rounded-md text-[13px]", ROW_PRESS)}>
-              <Face name={p.name} picture={picture} size="row" />
+              <Face name={p.name} picture={picture} address={p.emails[0]} size="row" />
               <span ref={cutRef} className="flex min-w-0 flex-1 items-baseline gap-1">
                 <span className="shrink-0 truncate text-foreground">{p.name}</span>
                 {p.emails[0] ? <span className="min-w-0 truncate text-xs text-muted-foreground">{p.emails[0]}</span> : null}
@@ -495,7 +506,7 @@ export function PersonPageBody({
   return (
     <div onKeyDown={rowKeys} className="mx-auto w-full max-w-[720px] px-6 py-6">
       <header className="flex items-center gap-3">
-        <Face name={person.name} picture={pictureOf(person.emails, faces)} size="page" />
+        <Face name={person.name} picture={pictureOf(person.emails, faces)} address={person.emails[0]} size="page" />
         <div className="flex min-w-0 flex-col gap-0.5">
           <h1 className="truncate text-base leading-6 font-semibold tracking-[-0.01em] text-foreground">{person.name}</h1>
           {contact.length ? (

@@ -23,6 +23,8 @@ import { RuleLine } from "../rules/RuleLine";
 import { mailClientFor, RevealMailbox } from "./client";
 import { placedKit } from "./files";
 import { tempcodeMailKit } from "./kit";
+import { hostFacesFor } from "./boxFaces";
+import { HostFacesScope } from "./face";
 import { showDraft } from "./page";
 import { DraftRounds } from "./DraftRounds";
 import { KitWaits } from "../kitWaits";
@@ -105,14 +107,17 @@ export function Body({ item, source, env, shell }: CanvasBodyProps) {
     <ConvexProvider client={lifeos.client}>
       <MailClientProvider client={mailClientFor(env, lifeos.client.url, sector ?? "all")}>
         <MailKitProvider kit={kit}>
-          <KitWaits>
-            <div className="tc-mail flex h-full min-h-0 flex-col">
-              <EditingHold key={attempt} onError={(error) => setBroke({ error })} fallback={<KeptDraft id={source.id} error={broke?.error} shell={shell} onRetry={again} />}>
-                <Draft id={source.id} />
-                <SentLine env={env} id={source.id} />
-              </EditingHold>
-            </div>
-          </KitWaits>
+          {/* The recipients' faces as the job's Mail draws them, Outlook's from the box included. */}
+          <HostFacesScope value={jobId ? hostFacesFor(env, jobId) : null}>
+            <KitWaits>
+              <div className="tc-mail flex h-full min-h-0 flex-col">
+                <EditingHold key={attempt} onError={(error) => setBroke({ error })} fallback={<KeptDraft id={source.id} error={broke?.error} shell={shell} onRetry={again} />}>
+                  <Draft id={source.id} />
+                  <SentLine env={env} id={source.id} />
+                </EditingHold>
+              </div>
+            </KitWaits>
+          </HostFacesScope>
         </MailKitProvider>
       </MailClientProvider>
     </ConvexProvider>
