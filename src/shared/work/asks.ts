@@ -124,7 +124,7 @@ export const WORK_ASKS: readonly Ask[] = [
   ["work.files.copyKeep", "operate", ok, ok, refused, refused],
   ["work.files.copyReload", "operate", ok, ok, refused, refused],
   ["work.files.dropSearch", "operate", ok, ok, refused, refused],
-  ["work.files.export", "read", ok, ok, ok, ok, [ok, refused, refused]],
+  ["work.files.export", "read", ok, ok, ok, ok, [ok, ok, ok]],
   ["work.files.fetch", "read", ok, ok, ok, ok, [ok, refused, ok]],
   ["work.files.home", "read", ok, ok, ok, ok],
   ["work.files.linkAct", "operate", ok, ok, refused, refused],

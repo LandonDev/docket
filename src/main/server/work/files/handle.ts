@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import { stagePiece } from './pieces'
-import { existsSync, realpathSync, statSync } from 'node:fs'
+import { existsSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import type { ClientRequest } from '@shared/contract'
+import { capabilityRefusal, type Capability } from '@shared/capabilities'
 import { isFileForm } from '@shared/work/fileForms'
 import type { FileBytes, FileCrumb, FileDone, FileOrigin, FilePage, FileRef, FileSaved, FilesListing, FilesOpened, FilesPlaces, FilesTabs, FileTab } from '@shared/contract-work-files'
 import { teamsCanvasOf, teamsKindOf } from '@shared/contract-work-office'
@@ -450,6 +451,40 @@ async function openCopy(ctx: WorkCtx, by: Caller, workspace: WorkspaceRow, p: Op
   })
 }
 const nameOfPath = (path: string): string => path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1)
+
+/**
+ * Export as of a file `open` takes in as a copy (another computer's, or one in this host's VM; docs/agents/work-files.md
+ * "Export as"): allowed exactly where that open is, by its own checks and words. A file a tab holds a copy of is made
+ * from that copy (with his edits in it), as the tab's Export… makes it; any other comes in by the open's copy step
+ * (`copyIn`: the workspace's copy switch, the VM, the other computer) into a folder no copy record holds, and that folder
+ * goes once the file is made. Null for a file of this host's own disk, which is read where it lies.
+ */
+async function exportCopy(ctx: WorkCtx, by: Caller, workspaceId: string, ref: CanvasSource, method: string, signal?: AbortSignal): Promise<{ path: string; done(): void } | null> {
+  const named = canvasSourcePath(ref)
+  const host = (ref as { host?: string }).host
+  if (named === null || !(host !== ctx.host || (isGuestPath(named) && process.platform !== 'win32'))) return null
+  // Open's own capability first: a key that may only read is refused here in the words it would be refused that open.
+  const may = by.kind === 'remote' ? capabilityRefusal(by.caps as readonly Capability[], { method: 'work.files.open', params: { workspaceId, ref } }) : null
+  if (may) throw new Error(may)
+  const workspace = ownRows(ctx, by, workspaceId)
+  // A file in the VM is held to OneDrive's mounts there, and to the caller's reach, as open holds it.
+  if (host === ctx.host) locate(ctx, by, workspaceId, ref, method)
+  const file = { host: host!, path: named }
+  const tab = filesState(ctx).tabs.list(workspace.id).tabs.find((t) => t.kind === 'file' && t.copyOf?.host === file.host && t.copyOf.path === file.path)
+  const shown = tab?.itemId ? ctx.canvas.get(tab.itemId) : null
+  const held = shown ? canvasSourcePath(shown.source) : null
+  if (held && existsSync(held)) return { path: held, done: () => undefined }
+  return oneCopyAtATime(workspace.id, file, async () => {
+    const dir = copyFolderFor(ctx, workspace.id, file, true)
+    try {
+      const copy = await copyIn(ctx, filesPaneOf(workspace.id), { at: 'file', ...file }, signal, undefined, dir)
+      return { path: (copy.source as { path: string }).path, done: () => rmSync(dir, { recursive: true, force: true }) }
+    } catch (err) {
+      rmSync(dir, { recursive: true, force: true })
+      throw err
+    }
+  })
+}
 
 /**
  * The first of `keys` that no tab, side or seat of the workspace holds for another file: free, or held by a tab of
@@ -1272,7 +1307,7 @@ export async function filesHandle(req: ClientRequest, ctx: WorkCtx, by: Caller, 
     }
     // Export as (exportFile.ts): the file made in another format, fenced as a read of its own bytes is.
     case 'work.files.export':
-      return handled(await exportFile(ctx, by, p as never, m, (at) => bytesFence(ctx, by, at), signal))
+      return handled(await exportFile(ctx, by, p as never, m, { fence: (at) => bytesFence(ctx, by, at), copied: (ref) => exportCopy(ctx, by, p.workspaceId, ref, m, signal) }, signal))
     // Pictures and an archive's listing (preview.ts, zipdir.ts): each locates its file for the caller itself.
     case 'work.files.preview':
       return handled(await previewOf(ctx, by, p as never, m, signal))

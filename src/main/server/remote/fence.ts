@@ -358,11 +358,12 @@ export function admitsPath(path: string, roots: readonly string[], denied: reado
  * `rename`, `move`, `trash`: docs/agents/work-files.md "The Windows VM's verbs"). Listed one verb at a time, never
  * a pillar whole. Each handler holds the path to a mount OneDrive names in the guest (work/files/policy.ts
  * `locate`) and a change to the caller's row of the door (`admitWrite`: a key needs `approve` there, since others
- * can open it) before the guest's helper is asked. An editor's `read` and `write` are not here: a file in the VM
- * goes to his own window alone. `work.msforms.make` matches the folder to a library by its words and hands the
+ * can open it) before the guest's helper is asked. `work.files.export` takes the file in by `open`'s own copy step
+ * (work/files/handle.ts `exportCopy`, the same checks and words) and hands back only the file made of that copy. An
+ * editor's `read` and `write` are not here: a file in the VM goes to his own window alone. `work.msforms.make` matches the folder to a library by its words and hands the
  * carrier its web address (msforms/forms.ts `make`, place.ts `libraryAt`), never opening the path.
  */
-const GUEST_METHODS = /^work\.office\.files(List|Fetch|Read|Open|Copy|Threads)$|^work\.office\.live\.address$|^work\.msforms\.make$|^work\.files\.(list|stat|fetch|open|toThread|threads|tabOpen|tabSet|star|seen|make|rename|move|trash|saveAsWord|saveAs)$/
+const GUEST_METHODS = /^work\.office\.files(List|Fetch|Read|Open|Copy|Threads)$|^work\.office\.live\.address$|^work\.msforms\.make$|^work\.files\.(list|stat|fetch|open|export|toThread|threads|tabOpen|tabSet|star|seen|make|rename|move|trash|saveAsWord|saveAs)$/
 
 /**
  * A file in the Windows VM a host keeps (docs/agents/work-teams-files.md "The Windows VM"), named by the guest's own
@@ -383,7 +384,8 @@ export function guestPath(method: string, path: string, platform: NodeJS.Platfor
  * that host holds the path to a library it syncs, office/files/handle.ts `admitted`) or keeps it as words alone
  * (`filesThreads` and `work.files.threads` match it against the canvas's items; a tab or a mark keeps its address,
  * work/files/handle.ts `admitPage`, `markedOf`; `work.files.open` hands it to the same copy `filesCopy` makes,
- * `openCopy`, and never looks at the path here, and so does `work.files.toThread`, for a thread's own copy (`copyIn`); `work.office.live.address` matches it to that host's list of libraries,
+ * `openCopy`, and never looks at the path here, and so does `work.files.toThread`, for a thread's own copy (`copyIn`),
+ * and `work.files.export`, which makes a file of that same copy (`exportCopy`) and lets the copy go; `work.office.live.address` matches it to that host's list of libraries,
  * office/live/handle.ts `libraryFile`), and treats a source as this host's only when its `host` is this
  * host's own id. `work.files.across` sends a listing to the desktop its `host` names and is refused for this host
  * (work/files/across.ts). `work.files.copiesMoved` re-points the workspace's records of another host's file to its
@@ -394,7 +396,7 @@ export function guestPath(method: string, path: string, platform: NodeJS.Platfor
  * this host by its words alone and refuses another host's (msforms/forms.ts `make`). Listed one verb at a time, never a pillar whole; a verb that reads or changes a file here is
  * never among them. docs/agents/work-teams-files.md "Another host's file, from a remote key".
  */
-const ELSEWHERE_METHODS = /^work\.office\.files(Copy|Threads)$|^work\.office\.live\.address$|^work\.msforms\.make$|^work\.files\.(threads|open|toThread|tabOpen|tabSet|star|seen|saveAsWord|saveAs|across|copiesMoved|trash|rename|move)$/
+const ELSEWHERE_METHODS = /^work\.office\.files(Copy|Threads)$|^work\.office\.live\.address$|^work\.msforms\.make$|^work\.files\.(threads|open|export|toThread|tabOpen|tabSet|star|seen|saveAsWord|saveAs|across|copiesMoved|trash|rename|move)$/
 
 /**
  * A file another host holds (his Mac's OneDrive, named by the Mac's own path), in a verb `ELSEWHERE_METHODS` lists:

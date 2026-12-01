@@ -2329,7 +2329,9 @@ Around the canvas:
   used; a format saves the file where a download goes, the row reading
   "Exporting…" and one toast "Exported Budget.pdf" with Show. Several of
   one kind take the formats alone; a mixed selection has no Export as.
-  Where nothing is made from the row it is Export… alone. Download is offered only where the host gives this window
+  A file of the Windows VM or of another computer offers it wherever Open
+  takes it in as a copy, and a tab's copy in its More. Where nothing is
+  made from the row it is Export… alone. Download is offered only where the host gives this window
   the bytes, by the route a tab's own Download takes: never a folder, a
   lens, a Drive file, a computer reached through another host, nor a file
   in a place others open (or the VM) from another computer's window; the

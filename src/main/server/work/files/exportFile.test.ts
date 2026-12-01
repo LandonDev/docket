@@ -1,4 +1,4 @@
-import { writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ClientRequestSchema } from '@shared/contract'
@@ -8,7 +8,10 @@ import type { Caller } from '../modules'
 import { EXPORT_GONE } from './exportFile'
 import { closeFilesState } from './handle'
 import { files } from './index'
-import { at, makeRig, phone, reader, thread, window, WS, type Rig } from './testkit'
+import { copyDirOf } from '../office/files/handle'
+import { setCopyAllowed } from '../office/files/library'
+import { filesPaneOf } from '@shared/work/canvas'
+import { at, approver, makeRig, phone, reader, thread, window, WS, type Rig } from './testkit'
 
 /**
  * Export as from a Files row (docs/agents/work-files.md "Export as"): `work.files.export` makes a document, a sheet or
@@ -162,3 +165,76 @@ describe('work.files.export, Export as from a row', () => {
     await expect(call({ ref: at(join(rig.folder, 'Plan.docx')), format: 'pdf' }, thread('t1'))).rejects.toThrow()
   })
 })
+
+describe('work.files.export of a file Open takes in as a copy (the VM\'s, another computer\'s)', () => {
+  const MAC = 'env_mac'
+  const macFile = { at: 'file', host: MAC, path: '/Users/l/Library/CloudStorage/OneDrive-Dummy U/Plan.docx' } as const
+  let reads = 0
+  beforeEach(() => {
+    reads = 0
+    // His Mac, as the host link reaches it: its file's bytes, a piece at a time (office/files/handle.ts `copyIn`).
+    Object.assign(rig.ctx, {
+      peer(host: string) {
+        return {
+          async call(_module: string, verb: string, args: { offset: number }) {
+            if (host !== MAC) throw new Error(`host offline: ${host} has no live link to this host`)
+            if (verb !== 'filesRead') throw new Error(`${verb} is not answered there`)
+            reads++
+            return { name: 'Plan.docx', data: Buffer.from('word').subarray(args.offset).toString('base64'), version: 'v1', size: 4, end: true }
+          }
+        }
+      }
+    })
+  })
+  const openWords = async (ref: unknown, by: Caller = window): Promise<string> => {
+    const req = ClientRequestSchema.parse({ id: '1', method: 'work.files.open', params: { workspaceId: WS, ref } })
+    return files.handle!(req, rig.ctx, by).then(() => 'opened', (err: Error) => err.message)
+  }
+  const exportWords = (ref: unknown, by: Caller = window): Promise<string> => call({ ref, format: 'pdf' }, by).then(() => 'exported', (err: Error) => err.message)
+  const left = (): string[] => {
+    const dir = copyDirOf(rig.dataDir, filesPaneOf(WS))
+    const walk = (d: string): string[] => (existsSync(d) ? readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)])) : [])
+    return walk(dir)
+  }
+
+  it("is refused where Open is, in Open's own words: the workspace keeps Teams files where they are, the VM is not set up", async () => {
+    const vm = at('C:\\Users\\tcuser\\Dummy U\\Esports Staff - Documents\\General\\Plan.docx')
+    for (const ref of [macFile, vm]) {
+      const words = await openWords(ref)
+      expect(words).not.toBe('opened')
+      expect(await exportWords(ref)).toBe(words)
+    }
+    // A key that may only read opens no copy, so it exports none: refused in the words open's capability check says.
+    setCopyAllowed(rig.db, WS, true)
+    expect(await exportWords(macFile, reader)).toBe('forbidden: work.files.open needs operate')
+    expect(reads).toBe(0)
+  })
+
+  it('makes the file from a copy taken in as Open takes it, for his remote window too, and leaves no copy, tab or record behind', async () => {
+    setCopyAllowed(rig.db, WS, true)
+    made.calls.length = 0
+    expect(text(await call({ ref: macFile, format: 'pdf' }, approver))).toBe('word as pdf')
+    expect(made.calls[0]).toEqual(['toPdf', 'docx'])
+    expect(text(await call({ ref: macFile, format: 'odt' }))).toBe('word as odt')
+    expect(reads).toBe(2)
+    expect(left()).toEqual([])
+    expect(rig.db.prepare('SELECT COUNT(*) AS n FROM work_files_copies').get()).toEqual({ n: 0 })
+    expect((rig.db.prepare('SELECT COUNT(*) AS n FROM work_files_tabs').get() as { n: number }).n).toBe(0)
+    // Its later parts read on from what was made: the copy is not taken in again.
+    const first = await call({ ref: macFile, format: 'rtf', length: 2 })
+    await call({ ref: macFile, format: 'rtf', offset: 2, made: first.made })
+    expect(reads).toBe(3)
+  })
+
+  it("makes a tab's copy's file from the copy that tab holds, and leaves that copy as it was", async () => {
+    setCopyAllowed(rig.db, WS, true)
+    expect(await openWords(macFile)).toBe('opened')
+    const copies = left()
+    expect(copies).toHaveLength(1)
+    const before = reads
+    expect(text(await call({ ref: macFile, format: 'pdf' }))).toBe('word as pdf')
+    expect(reads).toBe(before)
+    expect(left()).toEqual(copies)
+  })
+})
+

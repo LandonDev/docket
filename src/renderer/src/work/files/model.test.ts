@@ -45,6 +45,7 @@ import {
   tilesAcross,
   actsFor,
   exportRowsHere,
+  copiedOnOpen,
   placeDownloads,
   farWhy,
   tabShrink,
@@ -521,6 +522,20 @@ describe("the verbs for what is selected", () => {
     expect(exportRowsHere(vm, { here: true })).toBe(false);
     expect(exportRowsHere(lifeos, { here: false })).toBe(true);
     expect(exportRowsHere(folder, { here: false, far: { computer: "Purdue PC", via: "the box" } })).toBe(false);
+  });
+
+  it("asks the workspace's host for Export as of a file Open takes in as a copy: the VM's, another computer's (openWay)", () => {
+    const root = { at: "file", host: "h", path: "/w" } as const;
+    const vm = place({ id: "v1", kind: "teams", name: "General", vm: true, shared: true, root });
+    const lib = place({ id: "b1", kind: "teams", name: "General", root });
+    expect(copiedOnOpen({ link: "box", place: vm }, "box")).toBe(true);
+    expect(copiedOnOpen({ link: "mac", place: lib }, "box")).toBe(true);
+    expect(copiedOnOpen({ link: "box", place: lib }, "box")).toBe(false);
+    // The same files Open would copy: a copy here, where the workspace's copy switch is on.
+    const ws = { link: "box", tabs: true, copy: true };
+    expect(openWay(file("Budget.xlsx"), { link: "box", place: vm, wire: "files" }, ws)).toBe("tab");
+    expect(openWay(file("Budget.xlsx"), { link: "mac", place: lib, wire: "files" }, ws)).toBe("tab");
+    expect(openWay(file("Budget.xlsx"), { link: "mac", place: lib, wire: "files" }, { ...ws, copy: false })).toBe("app");
   });
 
   it("lets a page's files come to this window only by a route the host serves (placeDownloads)", () => {

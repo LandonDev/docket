@@ -40,7 +40,7 @@ import type { GoToRow } from "./GoTo";
 import { filterChoices, HomePage, SaveSearchDialog, SearchFilters } from "./Home";
 import { MoveDialog, placeIcon, type MoveTarget } from "./MoveDialog";
 import { cutsMiddle, lastWord, MiddleCut } from "../canvas/TabName";
-import { carryRefusal, readRefused, tabEnds, tabShowing, samePage, sitsAtSide, HOME_PAGE, isHomePage, isSearchPage, savedIdOf, savedSearchPage, searchPage, actsFor, placeDown, placeDownloads, exportRowsHere, placeOfRef, placePage, readCopy, deskPlace, sidebarFolds, teamOfPage, teamPage, trailOf, fileTrail, type FilesNote, type PlaceCopy, type Sidebar as SidebarModel, type SidebarRow } from "./model";
+import { carryRefusal, readRefused, tabEnds, tabShowing, samePage, sitsAtSide, HOME_PAGE, isHomePage, isSearchPage, savedIdOf, savedSearchPage, searchPage, actsFor, placeDown, placeDownloads, exportRowsHere, copiedOnOpen, placeOfRef, placePage, readCopy, deskPlace, sidebarFolds, teamOfPage, teamPage, trailOf, fileTrail, type FilesNote, type PlaceCopy, type Sidebar as SidebarModel, type SidebarRow } from "./model";
 import { tellOrigin } from "./saveAsPort";
 import "./bindings";
 import { closeOf, filesKeys, landFocus } from "./chords";
@@ -754,6 +754,8 @@ function Place({ workspace, reach, again, startThread }: WorkViewProps & { reach
     openApp: (entry, copy) => void openInApp(entry, copy, { busy: markBusy }),
     // Export…: opened as Open opens it, then its tab's editor opens Preview. Where the page keeps no tabs there is none.
     ...(openFrom.tabs ? { exportFile: (entry: FileEntry, copy: PlaceCopy) => void exportEntry(entry, copy, openFrom) } : {}),
+    // Export as of a file Open takes in as a copy (the VM's, another computer's): offered where that open is.
+    exportCopies: openFrom.tabs && copyOn,
     ...(sideTab ? { openSide: (entry: FileEntry, copy: PlaceCopy) => (entry.ref && copy.link === link && !copy.place.vm ? toSide({ ref: entry.ref, name: entry.name }, sideTab) : open(entry, copy)), sideOf: sideTab.id } : {}),
   };
 
@@ -893,6 +895,8 @@ interface Verbs {
   openApp(entry: FileEntry, copy: PlaceCopy): void;
   /** Export…: the file's tab, open on Preview; absent where the page keeps no tabs */
   exportFile?(entry: FileEntry, copy: PlaceCopy): void;
+  /** Open takes in a file of the VM or of another computer as a copy here (tabs, and the workspace's copy switch on) */
+  exportCopies: boolean;
   /** Open to the Side, where a file tab he was last in can take a file at its side; `sideOf` is that tab */
   openSide?(entry: FileEntry, copy: PlaceCopy): void;
   sideOf?: string;
@@ -1006,7 +1010,13 @@ function FolderPage({
           // Download as a tab's own file is read: offered only where the host gives this window the bytes.
           ...(placeDownloads(copy.place, { here: copy.link === LOCAL_ENVIRONMENT_ID, ...farOf(copy, workspace.environmentId) }) && may(copy.link, "work.files.read") ? { download: (entries: readonly FileEntry[]) => void downloadAll(of, copy, entries) } : {}),
           // Export as: made on the place's host and given to this window where the file's own bytes would be, and LifeOS's rows.
-          ...(exportRowsHere(copy.place, { here: copy.link === LOCAL_ENVIRONMENT_ID, ...farOf(copy, workspace.environmentId) }) && may(copy.link, "work.files.export") ? { exportAs: (entries: readonly FileEntry[], format: string) => void exportAll(of, copy.link, entries, format) } : {}),
+          // Export as: made where the file's own bytes come to this window, on the place's host; and, where Open takes the
+          // file in as a copy (the VM's, another computer's), by the workspace's host from that same copy.
+          ...(exportRowsHere(copy.place, { here: copy.link === LOCAL_ENVIRONMENT_ID, ...farOf(copy, workspace.environmentId) }) && may(copy.link, "work.files.export")
+            ? { exportAs: (entries: readonly FileEntry[], format: string) => void exportAll(of, copy.link, entries, format) }
+            : verbs.exportCopies && copiedOnOpen(copy, workspace.environmentId) && may(workspace.environmentId, "work.files.open")
+              ? { exportAs: (entries: readonly FileEntry[], format: string) => void exportAll(of, workspace.environmentId, entries, format) }
+              : {}),
           share: (entry: FileEntry) => entry.ref && setSharing(entry),
           ...(copy.place.shared && (copy.place.kind === "teams" || copy.place.kind === "onedrive" || copy.place.kind === "folder")
             ? {
@@ -1278,8 +1288,9 @@ function OpenFile({
         }
       : undefined;
   // Export as from the tab's ⋯: a file of this host's place where its bytes come to this window, or a LifeOS row; never a copy.
-  const exportsOf = file && item && !tab.copyOf ? rowExports(file, file.at === "file" ? tab.name : "") : null;
-  const exportLink = file?.at === "lifeos" ? workspace.environmentId : place && file?.at === "file" && exportRowsHere(place.place, { here: place.link === LOCAL_ENVIRONMENT_ID, ...farOf(place, workspace.environmentId) }) ? place.link : null;
+  // A tab's copy (a file of the VM or another computer): made by the workspace's host from the copy this tab holds.
+  const exportsOf = file && item ? rowExports(file, file.at === "file" ? tab.name : "") : null;
+  const exportLink = file?.at === "lifeos" || tab.copyOf ? workspace.environmentId : place && file?.at === "file" && exportRowsHere(place.place, { here: place.link === LOCAL_ENVIRONMENT_ID, ...farOf(place, workspace.environmentId) }) ? place.link : null;
   const exportAs =
     exportsOf?.formats.length && exportLink && file && mayExport(exportLink, "work.files.export")
       ? { formats: exportsOf.formats, run: (format: string) => void exportAll(of, exportLink, [{ key: fileKey!, ref: file, folder: null, name: tab.name, kind: kindOfEntry(tab.name).kind }], format) }

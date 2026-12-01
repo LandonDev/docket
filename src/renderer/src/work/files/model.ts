@@ -802,6 +802,9 @@ export function exportRowsHere(place: FilePlace, o: { here: boolean; far?: unkno
   return !place.vm && placeDownloads(place, o);
 }
 
+/** Whether Open takes a place's files in as a copy on the workspace's host: the VM's, and another computer's (`openWay`). */
+export const copiedOnOpen = (copy: Pick<PlaceCopy, "link" | "place">, workspaceLink: string): boolean => copy.link !== workspaceLink || !!copy.place.vm;
+
 /** A row Download takes, in a place `placeDownloads` lets: a file on its disk, not a form, nor one the VM keeps in the cloud (reading it would fetch it). */
 const fileDownloads = (entry: FileEntry, place: FilePlace | null): boolean =>
   !entry.folder && entry.ref?.at === "file" && entry.kind !== "form" && !(place?.vm && (entry.local === false || entry.state?.is === "cloud"));

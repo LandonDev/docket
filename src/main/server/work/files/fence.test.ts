@@ -104,6 +104,7 @@ describe('a remote key', () => {
       ['work.files.stat', { refs: [at(`${guest}\\Plan.docx`)] }],
       ['work.files.fetch', { ref: at(`${guest}\\Plan.docx`) }],
       ['work.files.open', { ref: at(`${guest}\\Plan.docx`) }],
+      ['work.files.export', { ref: at(`${guest}\\Plan.docx`), format: 'pdf', offset: 0, length: 10 }],
       ['work.files.threads', { ref: at(`${guest}\\Plan.docx`) }],
       ['work.files.tabOpen', { page: { at: at(guest), name: 'General' } }],
       ['work.files.tabSet', { tabId: 't', page: { at: at(guest), name: 'General' } }],
@@ -121,7 +122,6 @@ describe('a remote key', () => {
     // An editor's bytes, a copy, an upload and every other pillar's method carry no guest path.
     for (const [method, params] of [
       ['work.files.read', { ref: at(`${guest}\\Plan.docx`), offset: 0, length: 10 }],
-      ['work.files.export', { ref: at(`${guest}\\Plan.docx`), format: 'pdf', offset: 0, length: 10 }],
       ['work.files.write', { ref: at(`${guest}\\Plan.docx`), text: 'x', version: 'v' }],
       ['work.files.copy', { refs: [at(`${guest}\\Plan.docx`)], to: at(guest), op: OP }],
       ['work.files.upload', { at: at(guest), name: 'x.txt', size: 1, sha256: 'a'.repeat(64), op: OP }],
@@ -152,15 +152,20 @@ describe("Download's one route, work.files.read (a row's Download, as a tab's)",
 
 describe("Export as's route, work.files.export", () => {
   const req = (params: Record<string, unknown>) => ClientRequestSchema.parse({ id: '1', method: 'work.files.export', params: { workspaceId: WS, format: 'pdf', offset: 0, length: 10, ...params } })
-  it("is fenced by the listener as a read of the file is: the workspace's folder and a LifeOS row pass; a path outside, another host's file and the VM's do not", () => {
+  it("is fenced by the listener as open is: the workspace's folder, a LifeOS row, another host's file and the VM's pass (each copied as open copies it); a path of this host outside the roots does not", () => {
     const roots = [rig.folder]
     expect(() => fenceRequest(req({ ref: at(join(rig.folder, 'Plan.docx')) }), roots)).not.toThrow()
     expect(() => fenceRequest(req({ ref: { at: 'lifeos', table: 'docs', id: 'd1' } }), roots)).not.toThrow()
     expect(() => fenceRequest(req({ ref: at(join(rig.team, 'General', 'Plan.docx')) }), roots)).toThrow(FenceError)
     expect(() => fenceRequest(req({ ref: at(join(rig.outside, 'secret.txt')) }), roots)).toThrow(FenceError)
-    // It makes the file here, so it never names another host's file (ELSEWHERE_METHODS) or the guest's (GUEST_METHODS).
-    expect(() => fenceRequest(req({ ref: at('/Users/l/OneDrive/Plan.docx', 'env_mac') }), roots, [], [], 'env_box')).toThrow(FenceError)
-    if (process.platform !== 'win32') expect(guestPath('work.files.export', 'C:\\Users\\tcuser\\Plan.docx')).toBe(false)
+    // Another host's file and the guest's are taken in by open's own copy step (handle.ts `exportCopy`), never read here.
+    const mac = 'env_MacMacMacMacMacMacMacM'
+    const box = 'env_BoxBoxBoxBoxBoxBoxBoxB'
+    expect(() => fenceRequest(req({ ref: at('/Users/l/OneDrive/Plan.docx', mac) }), roots, [], [], box)).not.toThrow()
+    if (process.platform !== 'win32') expect(guestPath('work.files.export', 'C:\\Users\\tcuser\\Plan.docx')).toBe(true)
+    // Claiming another host never opens a path of this one: a source naming no host's id stays fenced.
+    expect(() => fenceRequest(req({ ref: at('/etc/hostname', 'not a host') }), roots, [], [], box)).toThrow(FenceError)
+    expect(() => fenceRequest(req({ ref: at('/etc/hostname', box) }), roots, [], [], box)).toThrow(FenceError)
   })
 })
 

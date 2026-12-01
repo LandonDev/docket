@@ -442,15 +442,23 @@ at most). The window saves it part by part where a download goes (`exportAll`, a
 "Exporting… 2.1 of 8.4 MB", and one toast says it came ("Exported Budget.pdf", Show). Several rows made in the same
 formats are each exported in turn, under one toast; a selection of mixed kinds is offered no Export as.
 
-The host gives the made file only where it would give the file itself: `bytesFence`, as Download, so the workspace's
-folder to any key that may read, a library others open to the window of its own computer alone, nothing of the VM
-(its bytes are read only as a tab's copy) and nothing to a thread or another host; a LifeOS row is held to the
-workspace's sector (`openLifeos`). The window offers it on the same rule (`exportRowsHere`). It is `read` and
-`screen` (FILES_CAPS, FILES_RELAY) and a part method (wire.ts `PART_METHODS`). The remote fence holds its `ref` to the
-key's roots as every source-carrying verb's: it is neither in `ELSEWHERE_METHODS` (it makes the file here, so never
-names another host's) nor in `GUEST_METHODS` (a file in the VM goes to his own window alone). Where no format is made
-from here, a library from another computer's window, the VM, a file a tab holds as a copy of another computer's, a
-lens or a search, the row offers Export… alone.
+The host gives the made file where it would give the file itself, and where Open would take the file in as a copy.
+A file of this host's disk is fenced as a read of it is (`bytesFence`, as Download): the workspace's folder to any key
+that may read, a library others open to the window of its own computer alone, nothing to a thread or another host. A
+file Open takes in as a copy, one in the Windows VM or a library another computer holds, is taken in by Open's own copy
+step (`exportCopy` in files/handle.ts, then `copyIn`): the same checks and the same words where it is refused (the
+workspace's copy switch off, the VM not set up, the other computer away), and the file is made of that copy. A file a
+tab already holds a copy of is made from that copy, with his edits in it (a Word file's from its kept document), and
+the copy stays as it was; any other copy is taken into a folder no copy record holds and that folder goes once the
+file is made, so nothing is left that an Open would not have left. A LifeOS row is held to the workspace's sector
+(`openLifeos`). The window offers it on the same rules: `exportRowsHere` for this host's places and LifeOS, and
+`copiedOnOpen` (with the copy switch on and tabs kept, as `openWay` asks) for the VM's and another computer's, whose
+request goes to the workspace's host. A tab's copy offers it from its More. It is `read` and `screen` (FILES_CAPS,
+FILES_RELAY) and a part method (wire.ts `PART_METHODS`). The remote fence holds its `ref` to the key's roots as every
+source-carrying verb's, and lists it where Open is: in `GUEST_METHODS` for the VM's paths and `ELSEWHERE_METHODS` for
+another host's, since it reads neither path here. Where no format is made from here (a library of this host from
+another computer's window, a lens or a search) the row offers Export… alone, and where Open takes no copy (the switch
+off) none.
 
 Export… adds no host method: a row's Export… opens the file as Open does (`exportEntry`, work/files/open.ts), then
 asks that tab's editor for `export` (`askWithin`, work/formats/command.ts), which opens Preview on the format he last

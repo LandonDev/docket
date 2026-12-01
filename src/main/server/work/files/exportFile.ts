@@ -29,6 +29,8 @@ interface Made {
   /** the file and format it was made of: a later part names the same */
   key: string
   at: number
+  /** made from a copy `open` would make: a later part is not fenced as a read of this disk */
+  copied: boolean
 }
 const made = new Map<string, Made>()
 
@@ -60,25 +62,47 @@ export interface ExportAsk {
 }
 
 /** `work.files.export`: the first call makes the file and answers its first part; each later call reads on. */
-export async function exportFile(ctx: WorkCtx, by: Caller, p: ExportAsk, method: string, fence: (at: Located) => { roots: string[]; path: string }, signal?: AbortSignal): Promise<FileExported> {
+export interface ExportDoors {
+  /** whether this caller may have the bytes of a file of this host's disk (`bytesFence`) */
+  fence(at: Located): { roots: string[]; path: string }
+  /** a file `open` takes in as a copy (another computer's, the VM's), copied as open copies it; null for this disk's */
+  copied(ref: CanvasSource): Promise<{ path: string; done(): void } | null>
+}
+
+/** Another computer's file, or one in the VM, as its name says: the last part of its path, either separator. */
+const nameOf = (path: string): string => path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1)
+
+export async function exportFile(ctx: WorkCtx, by: Caller, p: ExportAsk, method: string, doors: ExportDoors, signal?: AbortSignal): Promise<FileExported> {
   if (by.kind === 'model' || by.peer) throw new Error('Export as is his own press, from his window.')
   const now = Date.now()
   sweep(now)
-  // Where the file is, and that this caller may have its bytes, asked on every part.
-  const lifeos = p.ref.at === 'lifeos' ? await openLifeos(ctx, by, p.workspaceId, p.ref) : null
-  const path = lifeos ? null : fence(locate(ctx, by, p.workspaceId, p.ref, method)).path
-  const name = lifeos ? lifeos.name : basename(path!)
-  const offer = rowExports(p.ref, lifeos ? '' : name)
-  if (!offer?.formats.some((f) => f.id === p.format)) throw new Error(NOT_HERE(p.format))
   const key = `${refKey(p.ref)}\n${p.format}`
+  const name = p.ref.at === 'lifeos' ? '' : nameOf((p.ref as { path?: string }).path ?? '')
+  const offer = rowExports(p.ref, name)
+  if (!offer?.formats.some((f) => f.id === p.format)) throw new Error(NOT_HERE(p.format))
   let id = p.made
   if (id) {
+    // A later part: the file and the caller are asked again, never copied again.
     const m = made.get(id)
     if (!m || m.key !== key) throw new Error(EXPORT_GONE)
+    if (p.ref.at === 'lifeos') await openLifeos(ctx, by, p.workspaceId, p.ref)
+    else if (!m.copied) doors.fence(locate(ctx, by, p.workspaceId, p.ref, method))
   } else {
-    const out = await make(ctx, by, { ...p, name, path, title: lifeos ? lifeos.name : stemOf(name) }, signal)
-    id = randomUUID().replaceAll('-', '')
-    made.set(id, { ...out, key, at: now })
+    // Where the file is, and that this caller may have it: a LifeOS row of the sector, a file `open` would copy, or one
+    // of this disk whose bytes come to this caller.
+    const lifeos = p.ref.at === 'lifeos' ? await openLifeos(ctx, by, p.workspaceId, p.ref) : null
+    const copy = lifeos ? null : await doors.copied(p.ref)
+    try {
+      const path = lifeos ? null : (copy?.path ?? doors.fence(locate(ctx, by, p.workspaceId, p.ref, method)).path)
+      const source: CanvasSource = copy ? { at: 'file', host: ctx.host, path: copy.path } : p.ref
+      // A Word file's tab keeps his edits in its document (`.tcdoc`): made from that, as the tab's Export… makes it.
+      const as = copy ? nameOf(copy.path) : lifeos ? '' : name
+      const out = await make(ctx, by, { ...p, ref: source, as, path, title: lifeos ? lifeos.name : stemOf(name) }, signal)
+      id = randomUUID().replaceAll('-', '')
+      made.set(id, { ...out, key, at: now, copied: !!copy })
+    } finally {
+      copy?.done()
+    }
   }
   const m = made.get(id)!
   const part = readPart(m.path, p.offset, p.length)
@@ -108,7 +132,7 @@ function readPart(path: string, offset: number, length: number): Buffer {
 }
 
 /** The file made, kept under a name of its own in this host's data, with the name it goes out under. */
-async function make(ctx: WorkCtx, by: Caller, f: ExportAsk & { name: string; path: string | null; title: string }, signal?: AbortSignal): Promise<{ path: string; name: string; size: number }> {
+async function make(ctx: WorkCtx, by: Caller, f: ExportAsk & { as: string; path: string | null; title: string }, signal?: AbortSignal): Promise<{ path: string; name: string; size: number }> {
   const dir = dirOf(ctx)
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   const to = join(dir, randomUUID())
@@ -116,7 +140,7 @@ async function make(ctx: WorkCtx, by: Caller, f: ExportAsk & { name: string; pat
     writeFileSync(to, bytes, { mode: 0o600 })
     return { path: to, name, size: bytes.length }
   }
-  const from = exportFromOf(f.ref, f.ref.at === 'lifeos' ? '' : f.name)!
+  const from = exportFromOf(f.ref, f.as)!
   const ext = exportFormat(from === 'doc' || from === 'word' ? 'document' : from === 'sheet' ? 'sheet' : 'slides', f.format).ext
   const named = `${f.title}.${ext}`
   if (from === 'doc') {
@@ -150,7 +174,7 @@ async function make(ctx: WorkCtx, by: Caller, f: ExportAsk & { name: string; pat
     }
   }
   if (from === 'sheet') {
-    const item = itemOf(f.workspaceId, 'sheet', f.ref, f.ref.at === 'lifeos' ? f.title : f.name)
+    const item = itemOf(f.workspaceId, 'sheet', f.ref, f.ref.at === 'lifeos' ? f.title : f.as)
     const { ensureCsvSheet, heldOf, sheetsOf } = await import('../sheets/held')
     const { exportPreview, storeFor } = await import('../sheets/preview')
     // A .csv is read into its sheet as opening it does.
@@ -162,7 +186,7 @@ async function make(ctx: WorkCtx, by: Caller, f: ExportAsk & { name: string; pat
     copyFileSync(store.fileOf(meta), to)
     return { path: to, name: got.name, size: got.size }
   }
-  const item = itemOf(f.workspaceId, 'slides', f.ref, f.name)
+  const item = itemOf(f.workspaceId, 'slides', f.ref, f.as)
   const { deckOut, outPath } = await import('../slides/out')
   const out = await deckOut(ctx, item, by, { format: f.format as never }, signal)
   copyFileSync(await outPath(ctx, item, out.file.rev), to)
