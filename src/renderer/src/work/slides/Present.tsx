@@ -73,7 +73,7 @@ export function usePresentMenu(onPresent: (ask: PresentAsk) => void, native: Sho
     { kind: "item", id: "here", label: "From this slide", shortcut: keyHint("mod+return") },
     { kind: "item", id: "presenter", label: "Presenter view", shortcut: keyHint("alt+mod+return") },
     ...(native ? ([{ kind: "item", id: "windowed", label: "In a window" }] satisfies MenuRow[]) : []),
-    ...(preview ? ([{ kind: "sep" }, { kind: "item", id: "preview", label: "Preview" }] satisfies MenuRow[]) : []),
+    ...(preview ? ([{ kind: "sep" }, { kind: "item", id: "preview", label: "Export…" }] satisfies MenuRow[]) : []),
     ...(displays.length > 1
       ? ([{ kind: "sep" }, { kind: "label", label: "Slideshow on" }, ...displays.map((d) => ({ kind: "item" as const, id: `display:${d.id}`, label: d.label, checked: d.id === display, keepOpen: true }))] satisfies MenuRow[])
       : []),

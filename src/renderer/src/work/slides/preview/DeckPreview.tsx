@@ -15,7 +15,7 @@ import { deckPreviewSource, type DeckLayout, type DeckOptions } from "./source";
 /**
  * The deck's Preview (docs/agents/work-slides.md "Preview and export"; the look is docs/DESIGN.md "Work editors:
  * Preview"): a state of the item over the deck, which stays mounted under it, unseen and out of reach. Export… in
- * the pane's More, File → Export… and the Present menu's Preview open it on the format he last used; File → Print…
+ * the pane's More, File → Export… and the Present menu's Export… open it on the format he last used; File → Print…
  * and ⌘P open it on Print.
  */
 

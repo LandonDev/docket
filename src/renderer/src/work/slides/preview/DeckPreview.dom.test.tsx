@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * The deck's Preview in the window: the rows each format shows in the frame's column (and none that would change
- * nothing), the ways in (Export… in More, File → Export… and Print…, the Present menu's Preview), and the deck kept
+ * nothing), the ways in (Export… in More, File → Export… and Print…, the Present menu's Export…), and the deck kept
  * mounted and out of reach under it.
  */
 import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -138,7 +138,7 @@ describe("the ways in", () => {
     expect(document.querySelector("[data-slides]")).toBeTruthy();
   });
 
-  it("File → Print… opens it on Print, and the Present menu's Preview on the last format", async () => {
+  it("File → Print… opens it on Print, and the Present menu's Export… on the last format", async () => {
     layer("deck-cmd");
     expect(workCommands.has("print")).toBe(true);
     act(() => workCommands.run("print"));
@@ -152,7 +152,7 @@ describe("the ways in", () => {
     expect(deckStoreOf("deck-cmd").get().previewing).toBe(false);
   });
 
-  it("Present's menu has Preview where a deck gives one, and not elsewhere", async () => {
+  it("Present's menu has Export… where a deck gives one, and not elsewhere", async () => {
     let opened = 0;
     render(
       <PreviewOpener.Provider value={() => void opened++}>
@@ -160,12 +160,12 @@ describe("the ways in", () => {
       </PreviewOpener.Provider>,
     );
     fireEvent.click(screen.getByRole("button", { name: "Ways to present" }));
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Preview" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Export…" }));
     expect(opened).toBe(1);
     cleanup();
     render(<PresentButton native={null} onPresent={() => {}} />);
     fireEvent.click(screen.getByRole("button", { name: "Ways to present" }));
     await screen.findByRole("menuitem", { name: /From the start/ });
-    expect(screen.queryByRole("menuitem", { name: "Preview" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Export…" })).toBeNull();
   });
 });

@@ -127,6 +127,11 @@ return <div ref={root} data-editor-keys="document">…</div>;
 
 The document, the sheet and the deck answer `export` by opening Preview on
 the format he last used and `print` by opening it on Print ("Print" below).
+Every way in has one name, Export: File → Export…, each kind's ⋯ (Export…),
+the sheet's format row (Export, with the Export glyph) and the deck's Present
+menu (Export…). The one exception is the document's format row, which still
+ends in Preview: that button is work-kit's (`DocumentFormatRow`), and its word
+changes only with a work-kit pin.
 The document, the deck and a text file answer `find`: the document opens the
 editor's own find bar (work-docs.md "Find…"), the deck its own (work-slides.md
 "Find"), a text file the code editor's. A document of a Work workspace also answers `save_word`, File →

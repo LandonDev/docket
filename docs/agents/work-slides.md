@@ -996,7 +996,7 @@ toolchain's LibreOffice converter.
 ### Preview and export
 
 Built by SLD7 of the editors plan. Export… in the pane's More, File →
-Export… (⇧⌘E), File → Print… (⌘P) and Preview in the Present menu open the
+Export… (⇧⌘E), File → Print… (⌘P) and Export… in the Present menu open the
 one Preview frame of docs/agents/work-editors.md over the deck
 (`work/slides/preview/DeckPreview.tsx`, `DeckPreviewLayer` around the Body;
 the deck stays mounted under it, `inert` and unseen). The deck's

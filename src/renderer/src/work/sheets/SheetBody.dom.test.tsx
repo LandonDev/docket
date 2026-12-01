@@ -1050,18 +1050,18 @@ describe("the sheet kind", () => {
     open(sheetView(), { selection: "A1:B5" });
     await gridUp();
     fireEvent.click(await screen.findByRole("button", { name: "More" }));
-    await screen.findByRole("menuitem", { name: "Preview…" });
+    await screen.findByRole("menuitem", { name: "Export…" });
     expect(screen.queryByRole("menuitem", { name: "Chart" })).toBeNull();
   });
 
-  it("offers Preview… in More for every sheet, in place of the export rows", async () => {
+  it("offers Export… in More for every sheet, in place of the export rows", async () => {
     for (const store of ["tcsheet", "package", "lifeos"] as const) {
       cleanup();
       resetSheetSyncs();
       open(sheetView({ store }));
       await gridUp();
       fireEvent.click(await screen.findByRole("button", { name: "More" }));
-      expect(await screen.findByRole("menuitem", { name: "Preview…" })).toBeTruthy();
+      expect(await screen.findByRole("menuitem", { name: "Export…" })).toBeTruthy();
       for (const gone of ["Export as Excel", "Export sheet as CSV", "Save as CSV"]) expect(screen.queryByRole("menuitem", { name: gone })).toBeNull();
     }
   });
@@ -1070,7 +1070,7 @@ describe("the sheet kind", () => {
     open(sheetView({ store: "csv" }));
     await gridUp();
     fireEvent.click(await screen.findByRole("button", { name: "More" }));
-    expect(screen.queryByRole("menuitem", { name: "Preview…" })).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: "Export…" })).toBeTruthy();
     fireEvent.click(await screen.findByRole("menuitem", { name: "Save as CSV" }));
     await waitFor(() => expect(sheetHost.calls.filter((c) => c[0] === "export").at(-1)?.[1]).toMatchObject({ format: "csv" }));
     // the toast names the folder it went to, as Preview's does
@@ -1159,7 +1159,7 @@ describe("the sheet kind", () => {
     open(sheetView({ store: "package" }));
     await gridUp();
     fireEvent.click(await screen.findByRole("button", { name: "More" }));
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Preview…" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Export…" }));
     const frame = await waitFor(() => {
       const el = document.querySelector<HTMLElement>("[data-sheet-preview]");
       expect(el).toBeTruthy();
@@ -1174,10 +1174,11 @@ describe("the sheet kind", () => {
     expect(cell("A2").closest("[inert]")).toBeNull();
   });
 
-  it("ends the format row in Preview, as a document's row does, and it opens Preview over the grid", async () => {
+  it("ends the format row in Export, the word the ⋯ and File → Export… use, and it opens Preview over the grid", async () => {
     open(sheetView({ store: "package", rev: 3, row: ROW_ALL }));
     await gridUp();
-    const press = await screen.findByRole("button", { name: "Preview" });
+    const press = await screen.findByRole("button", { name: "Export" });
+    expect(screen.queryByRole("button", { name: "Preview" })).toBeNull();
     // The row's last control: nothing of the row stands after it.
     const row = press.closest("[role=toolbar]")!;
     const presses = within(row as HTMLElement).getAllByRole("button");
@@ -1344,7 +1345,7 @@ describe("the sheet kind", () => {
     open(sheetView());
     await gridUp();
     fireEvent.click(await screen.findByRole("button", { name: "More" }));
-    await screen.findByRole("menuitem", { name: "Preview…" });
+    await screen.findByRole("menuitem", { name: "Export…" });
     expect(screen.queryByRole("menuitem", { name: "Save to Google Sheets" })).toBeNull();
     cleanup();
     resetSheetSyncs();
@@ -1352,7 +1353,7 @@ describe("the sheet kind", () => {
     open(sheetView({ canUpload: true, readOnly: "This file cannot be opened here: it has a password" }));
     await gridUp();
     fireEvent.click(await screen.findByRole("button", { name: "More" }));
-    await screen.findByRole("menuitem", { name: "Preview…" });
+    await screen.findByRole("menuitem", { name: "Export…" });
     expect(screen.queryByRole("menuitem", { name: "Save to Google Sheets" })).toBeNull();
     cleanup();
     resetSheetSyncs();
@@ -1361,8 +1362,8 @@ describe("the sheet kind", () => {
     await gridUp();
     fireEvent.click(await screen.findByRole("button", { name: "More" }));
     const rows = (await screen.findAllByRole("menuitem")).map((row) => row.textContent);
-    // After Preview…, with the other ways out.
-    expect(rows.indexOf("Save to Google Sheets")).toBe(rows.indexOf("Preview…") + 1);
+    // After Export…, with the other ways out.
+    expect(rows.indexOf("Save to Google Sheets")).toBe(rows.indexOf("Export…") + 1);
     fireEvent.click(screen.getByRole("menuitem", { name: "Save to Google Sheets" }));
     expect(await screen.findByRole("dialog", { name: "Save to Google Sheets" })).toBeTruthy();
   });
@@ -1399,7 +1400,7 @@ describe("the sheet kind", () => {
       await gridUp();
       const share = await screen.findByRole("button", { name: "Share" });
       fireEvent.click(await screen.findByRole("button", { name: "More" }));
-      await screen.findByRole("menuitem", { name: "Preview…" });
+      await screen.findByRole("menuitem", { name: "Export…" });
       expect(screen.queryByRole("menuitem", { name: "Share…" })).toBeNull();
       fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
       // The bar's narrow form hides Share whole; the bar says so as it resizes.
@@ -2250,7 +2251,7 @@ describe("old charts on a workbook desktop Excel or Google holds", () => {
       // No row, so nothing to select or change them with, and More offers no Chart.
       expect(screen.queryByRole("toolbar", { name: "Formatting" })).toBeNull();
       fireEvent.click(await screen.findByRole("button", { name: "More" }));
-      await screen.findByRole("menuitem", { name: "Preview…" });
+      await screen.findByRole("menuitem", { name: "Export…" });
       expect(screen.queryByRole("menuitem", { name: "Chart" })).toBeNull();
       // Whatever the grid tells of them goes nowhere.
       act(() => grid.objectsGiven!.onObjects!({ kind: "set", object: { chart: { ...OLD, anchor: { ...anchor, from: { ...anchor.from, row: 9 } } } } }));

@@ -115,6 +115,19 @@ const slot = (): HTMLElement | null => document.querySelector("[data-doc-preview
 const under = (): HTMLElement => document.querySelector<HTMLElement>("[data-doc-scroller]")!.parentElement!;
 
 describe("Preview, a state of the document", () => {
+  // A Word file is this same Body once its import has made the .tcdoc beside it (formats/Import.tsx): the .tcdoc's case is its.
+  it("offers Export…, in More and as File → Export…, for a .tcdoc and a LifeOS document alike", async () => {
+    const sources = [FILE, { at: "lifeos", table: "docs", id: "doc-1" }] as const;
+    for (const source of sources) {
+      cleanup();
+      let more: MoreEntry[] = [];
+      const shell = { statusLine: () => {}, ready: () => {}, more: (rows: MoreEntry[] | null) => void (more = rows ?? []), mode: () => {}, written: () => {}, review: () => {}, presence: () => {}, ask: () => {} } as unknown as CanvasShell;
+      render(<Body item={{ ...ITEM, source } as CanvasItem} source={source} env="box" state={undefined} setState={() => {}} shell={shell} />);
+      await waitFor(() => expect(more.find((row) => row.id === "export")?.label).toBe("Export…"));
+      expect(workCommands.has("export")).toBe(true);
+    }
+  });
+
   it("Export… in the pane's More opens it over the editor, which stays mounted, unseen and out of reach", async () => {
     const view = await mount();
     expect(slot()).toBeNull();

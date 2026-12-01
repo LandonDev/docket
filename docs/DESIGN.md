@@ -3924,8 +3924,10 @@ set by hand.
   the select names the style a cell wears while that part of its look is
   the style's. A border preset too large for one press has its row off; a
   merge that would empty cells asks first, in the app's own confirm. The
-  row ends in Preview, as a document's does (the row's way out, its eye
-  glyph and word), opening Preview on the format he last used.
+  row ends in Export (the row's way out, the Export glyph and word, the
+  name the ⋯ and File → Export… give it), opening Preview on the format he
+  last used. A document's row still ends in work-kit's Preview until
+  work-kit names it Export too.
 - **Find in the sheet** is the document's find bar over the grid's top end, 8px down and
   16px in from its right edge: the same 360px bar, words and keys, with Whole cell in Whole word's place. A match
   is washed at `find-hit`'s weight on the cells; the one he steps to is selected. Replace is there only where he
@@ -4369,7 +4371,7 @@ opening puts the focus on Edit.
   OpenDocument, Excel 97-2003, CSV, TSV, Web page. An opened Excel file's
   own format is already the file: its button reads Save a copy. CSV and TSV
   draw the first 500 rows of one sheet, with the Sheet row over them. The
-  sheet's ⋯ holds one Preview… in place of its export rows; a sheet read
+  sheet's ⋯ holds one Export… in place of its export rows; a sheet read
   from a .csv keeps Save as CSV beside it. Its Page rows wait for the
   sheet's page set-up.
 - **After Export** the system's own save dialog is the answer and nothing
