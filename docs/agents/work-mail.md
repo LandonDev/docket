@@ -521,8 +521,8 @@ sector has no LifeOS mail account whose address is the one Outlook on
 the box is signed in as (`mail:accounts`; decided by the route, not
 the sector's name: Purdue's `lphale@purdue.edu` today). An address is
 answered only when one `mail:find` of that account for it (text search,
-then an exact match among a thread's `participants`, in a thread of the
-sector) finds it: a day kept when found, an hour when not, so it is no
+then an exact match among a thread's `participants`, read as the address
+inside LifeOS's `Name <address>`, in a thread of the sector) finds it: a day kept when found, an hour when not, so it is no
 directory lookup for anyone else. Faces are kept in the process's
 memory alone (at most 500; three days for a photo and one for none, by
 Outlook's `Expires`, kept between an hour and a week): nothing on disk,

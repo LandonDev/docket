@@ -26,6 +26,8 @@ const ACCOUNTS_MS = 10 * 60_000
 const WANTED_MAX = 100
 const WANTED_EVERY_MS = 60_000
 const ADDRESS = /^[^\s@<>"]{1,200}@[^\s@<>"]{1,200}$/
+/** A participant as LifeOS keeps it, mostly `Name <address>` and sometimes the bare address: its address, lower-cased. */
+export const addressOf = (participant: string): string => (/<([^<>]+)>\s*$/.exec(participant)?.[1] ?? participant).trim().toLowerCase()
 
 export const NOT_OUTLOOK = "This workspace's mail does not go through Outlook on the web on the box, so it has no faces from there."
 export const NO_CARRIER = 'Faces from Outlook come only from the box, where Outlook on the web runs.'
@@ -146,7 +148,7 @@ export class Faces {
     let hit = false
     try {
       const { rows } = await this.d.lifeos().query<{ rows: FoundRow[] }>('mail:find', { text: address, accountId })
-      hit = (rows ?? []).some((r) => r.sector === sector && (r.participants ?? []).some((p) => p.trim().toLowerCase() === address))
+      hit = (rows ?? []).some((r) => r.sector === sector && (r.participants ?? []).some((p) => addressOf(p) === address))
     } catch {
       return false
     }

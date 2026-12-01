@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { OfficeRequestSchemas } from '@shared/contract-work-office'
 import type { LifeosClient } from '../../lifeos/ctx'
 import type { PhotoAnswer } from './carrier'
-import { Faces, FACES_KEPT, NO_CARRIER, NOT_OUTLOOK, RETRY_MS, type FacesCarrier } from './faces'
+import { addressOf, Faces, FACES_KEPT, NO_CARRIER, NOT_OUTLOOK, RETRY_MS, type FacesCarrier } from './faces'
 
 const HOUR = 3_600_000
 const PURDUE = 'lphale@purdue.edu'
@@ -35,7 +35,9 @@ function rig(o: { signed?: string | null; running?: boolean; inbox?: string[] } 
         expect(args.accountId).toBe('acc-purdue')
         const text = String(args.text)
         // the search's words match more than the address: only a participant counts, and only in the sector
-        return { rows: [{ sector: 'purdue', participants: inbox.filter((a) => a === text) }, { sector: 'life', participants: ['private@gmail.com'] }, { sector: 'purdue', participants: ['other@purdue.edu'] }] }
+        // as LifeOS keeps them: mostly `Name <Address>` in the address's own case, sometimes bare
+        const named = inbox.filter((a) => a === text).map((a, i) => (i % 2 ? a : `Someone Here <${a.replace(/^./, (c) => c.toUpperCase())}>`))
+        return { rows: [{ sector: 'purdue', participants: named }, { sector: 'life', participants: ['Private One <private@gmail.com>'] }, { sector: 'purdue', participants: ['Other <other@purdue.edu>'] }] }
       }
       throw new Error(fn)
     }
@@ -74,6 +76,12 @@ describe("Purdue faces from Outlook on the box", () => {
     t.now += 25 * HOUR
     await faces.faces('w-purdue', ['ann.lee@purdue.edu', 'bo.wu@purdue.edu'])
     expect(asked).toEqual(['ann.lee@purdue.edu', 'bo.wu@purdue.edu', 'bo.wu@purdue.edu'])
+  })
+
+  it("reads a participant's address whether LifeOS keeps it as `Name <address>` or bare", () => {
+    expect(addressOf('Ann Lee <Ann.Lee@Purdue.edu>')).toBe('ann.lee@purdue.edu')
+    expect(addressOf('"Lee, Ann" <ann.lee@purdue.edu> ')).toBe('ann.lee@purdue.edu')
+    expect(addressOf(' Bo.Wu@purdue.edu')).toBe('bo.wu@purdue.edu')
   })
 
   it('refuses an address that is not in the mailbox: no photo is asked for it', async () => {
