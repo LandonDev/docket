@@ -1,5 +1,5 @@
 {
-  "n": 431,
-  "notes": "Export has one name: a sheet's button and menu row say Export (they said Preview), and a file's row in Files and a file tab's menu offer Export… under Download.",
-  "ts": 1796157928272
+  "n": 432,
+  "notes": "Export as from Files: a file's row and a file tab's menu list the file's formats under Download and save the pick without opening the file.",
+  "ts": 1796160247434
 }
