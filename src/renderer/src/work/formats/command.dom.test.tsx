@@ -7,7 +7,7 @@ import { act, cleanup, render } from "@testing-library/react";
 import { useRef } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import { editorAnswers, workCommands, type WorkCommandId } from "../../lib/appCommands";
-import { useWorkCommands, type WorkCommandHandlers } from "./command";
+import { askWithin, useWorkCommands, type WorkCommandHandlers } from "./command";
 
 afterEach(cleanup);
 
@@ -104,5 +104,31 @@ describe("a Body's commands", () => {
     run("print");
     run("export");
     expect(heard).toEqual(["doc", "sheet"]);
+  });
+
+  it("hands an ask for one place's editor to that editor alone, at once or once it answers, and never after its wait", () => {
+    const heard: string[] = [];
+    const inside = (name: string) => (root: HTMLElement): boolean => root.querySelector(`[data-testid=${name}]`) !== null;
+    // Another editor holds the caret and answers Export: the ask for "tab" is not its.
+    const view = render(<Editor name="other" handlers={{ export: () => heard.push("other") }} />);
+    view.getByTestId("other").focus();
+    act(() => askWithin("export", inside("tab")));
+    expect(heard).toEqual([]);
+    // The tab's editor mounts, its file still opening: it answers nothing yet, and the ask waits.
+    const tab = render(<Editor name="tab" handlers={{}} />);
+    expect(heard).toEqual([]);
+    // Once its file is in it answers Export, and the ask is its, once.
+    tab.rerender(<Editor name="tab" handlers={{ export: () => heard.push("tab") }} />);
+    expect(heard).toEqual(["tab"]);
+    expect(run("export")).toBe(true);
+    expect(heard).toEqual(["tab", "other"]);
+    // An editor already answering takes the ask at once.
+    act(() => askWithin("export", inside("tab")));
+    expect(heard).toEqual(["tab", "other", "tab"]);
+    // An ask whose wait has run out is dropped, not answered by an editor that comes late.
+    tab.unmount();
+    act(() => askWithin("export", inside("late"), -1));
+    render(<Editor name="late" handlers={{ export: () => heard.push("late") }} />);
+    expect(heard).toEqual(["tab", "other", "tab"]);
   });
 });

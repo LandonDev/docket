@@ -43,6 +43,7 @@ import { saveWordFile, saveWordNow, sendCopyBack, setWordAuto, useDock, useDockW
 import { saveAsWord, saveForLive, serviceOf, wordLine, wordPress, wordWaitsWords, type WordSave } from "./wordSave";
 import { wordDefault } from "./wordDefault";
 import { importLosses } from "../formats/importOnce";
+import { askWithin } from "../formats/command";
 import { canvasFlushPort } from "../../lib/canvasFlushPort";
 import { saveKeyPort } from "../../lib/saveKey";
 import { NameField, useSideOver } from "./rowParts";
@@ -153,13 +154,14 @@ function wordLosses(item: CanvasItem | null | undefined): string[] | null {
 }
 
 /**
- * The end of a file tab's ⋯ (docs/DESIGN.md "The Files place"): the ways the file leaves or is saved (Download, Save
- * As…, Save as Template…, and a Word file's own choice, save by itself or ask each time), then Full Window and Close
+ * The end of a file tab's ⋯ (docs/DESIGN.md "The Files place"): the ways the file leaves or is saved (Download, Export…,
+ * Save As…, Save as Template…, and a Word file's own choice, save by itself or ask each time), then Full Window and Close
  * Tab, always last. `wordAuto` is whether that Word file saves by itself; null where it has no such choice.
  */
-export function fileMenuEnd(o: { download: boolean; saveAs: boolean; template: boolean; wordAuto: boolean | null; full: boolean }): MenuRow[] {
+export function fileMenuEnd(o: { download: boolean; exports: boolean; saveAs: boolean; template: boolean; wordAuto: boolean | null; full: boolean }): MenuRow[] {
   const saves: MenuRow[] = [
     ...(o.download ? ([{ kind: "item", id: "download", label: "Download" }] satisfies MenuRow[]) : []),
+    ...(o.exports ? ([{ kind: "item", id: "export", label: "Export…" }] satisfies MenuRow[]) : []),
     ...(o.saveAs ? ([{ kind: "item", id: "save-as", label: "Save As…" }] satisfies MenuRow[]) : []),
     ...(o.template ? ([{ kind: "item", id: "save-template", label: "Save as Template…" }] satisfies MenuRow[]) : []),
     ...(o.wordAuto !== null ? ([{ kind: "item", id: "word-auto", label: o.wordAuto ? "Ask Before Saving to Word" : "Save to Word Automatically" }] satisfies MenuRow[]) : []),
@@ -527,7 +529,7 @@ export function FileTabView({
   // Full window: the file fills the app's window, the rail and the tabs gone; Escape returns.
   const [full, setFull] = useState(false);
   // The file's menu: the verbs its row has, less Open (it is open), then Download, Full Window and Close Tab.
-  const verbs = (manage?.rows ?? []).filter((row) => row.act !== "open" && row.act !== "open-tab");
+  const verbs = (manage?.rows ?? []).filter((row) => row.act !== "open" && row.act !== "open-tab" && row.act !== "export");
   // Save As…: any document of a Work workspace, in a format and a folder of his places (SaveAs.tsx). Its button and the
   // linked files stand in the document's own bar (DocLinks.tsx), under this header; the document's body draws the sheet.
   const wordable = !!meta && item?.kind === "document";
@@ -537,17 +539,19 @@ export function FileTabView({
   const mayTemplate = useLinkMay(workspace.environmentId, "work.templates.save");
   const template = meta && item && !copy && item.source.at === "file" && templateFormOf(item.source.path) && mayTemplate && workTemplatePort.get() ? item.source : null;
   const wordAuto = copy && tab.word ? tab.word : null;
+  // A shared Office file opens here or in Office for the web (docs/agents/work-office-live.md): the header's control
+  // switches it, the line says how far Word has come, and the body is the guest's place (LiveBody).
+  const live = liveSourceOf(item);
+  // Export…: the kind's own Preview, asked of this tab's editor (which answers once its file is open); Office for the web has none.
+  const exports = !live && !!item && (item.kind === "document" || item.kind === "sheet" || item.kind === "slides");
   // Tidied: the first verb kept may carry its row's rule (Share…, Download or Rename), which must not lead the menu.
   const rows: MenuRow[] = tidy([
     ...verbs.flatMap((row): MenuRow[] => [
       ...(row.rule ? ([{ kind: "sep" }] satisfies MenuRow[]) : []),
       { kind: "item", id: row.act, label: row.label, ...(row.refused ? { disabled: true, reason: row.refused } : {}), ...(row.danger ? { danger: true } : {}) },
     ]),
-    ...fileMenuEnd({ download: !!manage?.download, saveAs: wordable, template: !!template, wordAuto: wordAuto ? !!wordAuto.auto : null, full }),
+    ...fileMenuEnd({ download: !!manage?.download, exports, saveAs: wordable, template: !!template, wordAuto: wordAuto ? !!wordAuto.auto : null, full }),
   ]);
-  // A shared Office file opens here or in Office for the web (docs/agents/work-office-live.md): the header's control
-  // switches it, the line says how far Word has come, and the body is the guest's place (LiveBody).
-  const live = liveSourceOf(item);
   const liveState = useLiveState(live && item ? item.id : null);
   const link = workspace.environmentId;
   // Only the four forms Office for the web edits are asked about (the host's `LIVE_FORMS`).
@@ -617,6 +621,7 @@ export function FileTabView({
           if (id === "word-auto") return void setWordAuto(workspace.environmentId, workspace.id, tab.id, !tab.word?.auto).catch((err: unknown) => sayError(err, "The choice was not kept", workspace.environmentId));
           if (id === "full") return setFull(!full);
           if (id === "download") return manage?.download?.();
+          if (id === "export") return askWithin("export", (root) => !!main.current?.contains(root));
           if (id === "save-as" && item) return openSaveAs(item.id);
           if (id === "save-template" && template) return void saveAsTemplate({ workspaceId: workspace.id, source: template });
           if (id === "rename") return setRenaming(true);
@@ -660,7 +665,7 @@ export function FileTabView({
       />
       <div ref={body} data-files-body className="relative flex min-h-0 min-w-0 flex-1">
         {/* Under the chat that lies over it, the file takes no focus. */}
-        <div ref={main} data-files-main tabIndex={-1} inert={(docked && shape.over) || sideOver || undefined} className="flex min-h-0 min-w-0 flex-1 flex-col outline-none">
+        <div ref={main} data-files-main={tab.id} tabIndex={-1} inert={(docked && shape.over) || sideOver || undefined} className="flex min-h-0 min-w-0 flex-1 flex-col outline-none">
           {item && live ? (
             <LiveBody itemId={item.id} ask={live.url} app={live.app} covered={(docked && shape.over) || sideOver || dropSide} full={full} />
           ) : item ? (

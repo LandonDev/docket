@@ -132,6 +132,10 @@ the sheet's format row (Export, with the Export glyph) and the deck's Present
 menu (Export…). The one exception is the document's format row, which still
 ends in Preview: that button is work-kit's (`DocumentFormatRow`), and its word
 changes only with a work-kit pin.
+From Files, Export… in a row's menu and in a file tab's More opens the file's
+tab and asks its editor for `export` (`askWithin`, work/formats/command.ts:
+held until an editor inside that tab answers, two minutes at most;
+work-files.md "Download").
 The document, the deck and a text file answer `find`: the document opens the
 editor's own find bar (work-docs.md "Find…"), the deck its own (work-slides.md
 "Find"), a text file the code editor's. A document of a Work workspace also answers `save_word`, File →

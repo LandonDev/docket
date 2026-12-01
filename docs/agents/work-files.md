@@ -413,6 +413,19 @@ Download in a file tab's More menu follows one rule (`downloadOf`, work/files/ac
 computer's; a file of the workspace's own host is read where it lies; a shared library's file with no copy here is
 offered no Download from another computer's window. Facts' Download reads by the item the same way.
 
+Export… stands under Download in a row's menu and in a file tab's More (`exportsAs` and `actsFor`'s `exports`,
+work/files/model.ts; `fileMenuEnd`, FileTabView.tsx), for one file that opens as a document, a sheet or a deck: a
+.tcdoc, a Word file, a .tcsheet, an Excel file, a .csv, a PowerPoint file and their kin, in any place, and a LifeOS
+document or sheet; never a folder, a form, a mail's file, a Drive file or many at once, and only where the page keeps
+tabs. It adds no host method: a row's Export… opens the file as Open does (`exportEntry`, work/files/open.ts), then
+asks that tab's editor for `export` (`askWithin`, work/formats/command.ts), which opens Preview on the format he last
+used once its file is in (work-editors.md "Print… and Export…"); the ask is held up to two minutes for a file still
+opening, and goes to the tab's own file (`inFileTab`, by `data-files-main`), never a file at its side. A tab's
+Export… asks its own editor at once; a file in Office for the web has none. A file a thread already holds opens in
+that thread, and nothing more is asked there. Each format is still made in Preview, so a row cannot yet export
+without the tab: that needs a host method that makes a file of a ref with no item (every export today,
+`work.sheets.previewExport`, the deck's and the document's Preview and `mail_attach`'s `itemBytes`, takes an item).
+
 A row's Download (its menu, and the bulk bar for many) takes the same route, `work.files.read` of the file where it
 lies, and adds no method and no path a remote key may name. It is offered only where the host serves those bytes to
 this window (`placeDownloads`, work/files/model.ts, the renderer's copy of `bytesFence` in files/handle.ts): the

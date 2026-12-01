@@ -11,6 +11,7 @@ import type { WorkspaceMeta } from "../../lib/tcserver/types";
 import { workOpenPort } from "../../lib/workSwitch";
 import { openItem, setFolded } from "../canvas/store";
 import { CANVAS } from "../canvas/registry";
+import { askWithin } from "../formats/command";
 import { importAhead } from "../formats/importOnce";
 import { noteSlidesOpenedByHand } from "../slides/openShow";
 import { appOpens, openWay, type PlaceCopy } from "./model";
@@ -175,6 +176,22 @@ export async function openEntry(entry: FileEntry, copy: PlaceCopy, from: OpenFro
     stopHearing?.();
     marks.done();
   }
+}
+
+/** Whether an editor's root lies in the given Files tab's own file (its `data-files-main`), not a file at its side. */
+export const inFileTab =
+  (tabId: string) =>
+  (root: HTMLElement): boolean =>
+    root.closest("[data-files-main]")?.getAttribute("data-files-main") === tabId;
+
+/**
+ * Export… from a row (docs/agents/work-files.md "Export…"): the file opens in its tab as Open opens it, and that tab's
+ * editor opens Preview on the format he last used once its file is in. A file that opened elsewhere (a thread holds
+ * it, or its own app) asks nothing more.
+ */
+export async function exportEntry(entry: FileEntry, copy: PlaceCopy, from: OpenFrom): Promise<void> {
+  const tabId = await openEntry(entry, copy, from);
+  if (tabId) askWithin("export", inFileTab(tabId));
 }
 
 /** Starts loading the code of the kind a file opens in (its chunk loads once, whoever asks). */

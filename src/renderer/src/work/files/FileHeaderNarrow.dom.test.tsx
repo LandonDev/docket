@@ -219,10 +219,27 @@ describe("a file tab's ⋯", () => {
   it("ends with Full Window and Close Tab; a Word file's own save choice stands with the other saves above them", async () => {
     const { fileMenuEnd } = await import("./FileTabView");
     const ids = (rows: ReturnType<typeof fileMenuEnd>): string[] => rows.map((r) => (r.kind === "item" ? r.id : r.kind));
-    expect(ids(fileMenuEnd({ download: true, saveAs: false, template: false, wordAuto: false, full: false }))).toEqual(["sep", "download", "word-auto", "sep", "full", "close"]);
-    expect(ids(fileMenuEnd({ download: false, saveAs: false, template: false, wordAuto: null, full: false }))).toEqual(["sep", "full", "close"]);
-    const word = fileMenuEnd({ download: false, saveAs: true, template: false, wordAuto: true, full: false }).find((r) => r.kind === "item" && r.id === "word-auto");
+    expect(ids(fileMenuEnd({ download: true, exports: false, saveAs: false, template: false, wordAuto: false, full: false }))).toEqual(["sep", "download", "word-auto", "sep", "full", "close"]);
+    expect(ids(fileMenuEnd({ download: false, exports: false, saveAs: false, template: false, wordAuto: null, full: false }))).toEqual(["sep", "full", "close"]);
+    const word = fileMenuEnd({ download: false, exports: false, saveAs: true, template: false, wordAuto: true, full: false }).find((r) => r.kind === "item" && r.id === "word-auto");
     expect(word && word.kind === "item" ? word.label : null).toBe("Ask Before Saving to Word");
+  });
+
+  it("holds Export… right under Download for a kind with formats, and alone where nothing downloads", async () => {
+    const { fileMenuEnd } = await import("./FileTabView");
+    const ids = (rows: ReturnType<typeof fileMenuEnd>): string[] => rows.map((r) => (r.kind === "item" ? r.id : r.kind));
+    expect(ids(fileMenuEnd({ download: true, exports: true, saveAs: true, template: false, wordAuto: null, full: false }))).toEqual(["sep", "download", "export", "save-as", "sep", "full", "close"]);
+    expect(ids(fileMenuEnd({ download: false, exports: true, saveAs: false, template: false, wordAuto: null, full: false }))).toEqual(["sep", "export", "sep", "full", "close"]);
+    const row = fileMenuEnd({ download: false, exports: true, saveAs: false, template: false, wordAuto: null, full: false }).find((r) => r.kind === "item" && r.id === "export");
+    expect(row && row.kind === "item" ? row.label : null).toBe("Export…");
+  });
+
+  it("asks Export… of the tab's own file, never of a file at its side or in another tab", async () => {
+    const { inFileTab } = await import("./open");
+    document.body.innerHTML = `<div data-files-main="t1"><div id="own"></div></div><div data-files-side><div id="side"></div></div><div data-files-main="t2"><div id="other"></div></div>`;
+    const at = (id: string): HTMLElement => document.getElementById(id)!;
+    expect([inFileTab("t1")(at("own")), inFileTab("t1")(at("side")), inFileTab("t1")(at("other"))]).toEqual([true, false, false]);
+    document.body.innerHTML = "";
   });
 });
 

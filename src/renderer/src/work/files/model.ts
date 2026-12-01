@@ -1,6 +1,6 @@
 import type { FileCrumb, FilePage, FileSearchFilter, FilesPlaces, FileTab } from "@shared/contract-work-files";
 import { clampDock as clampDockIn, DOCK_SIZE, dockMost as dockMostIn, dockShape as dockShapeIn, sidebarFolds as sidebarFoldsIn } from "../dock/shapes";
-import { canvasSourcePath, type CanvasSource } from "@shared/work/canvas";
+import { canvasSourcePath, type CanvasKind, type CanvasSource } from "@shared/work/canvas";
 import type { TeamsEntry, TeamsLibrariesAnswer, TeamsPlace } from "@shared/contract-work-office";
 import { kindOfEntry, PLACE, refKey, refusal, type FileEntry, type FilePlace, type FileSort, type FileVerb, type FolderRef, type PlaceKind, type Refusal } from "@shared/work/files";
 import { placesIn, type LibraryPlace } from "@shared/work/filePlaces";
@@ -649,7 +649,7 @@ export function pickedAmong(now: Picked, order: readonly string[]): Picked {
 // ── a file's and a folder's menu ──────────────────────────────────────
 
 /** What a row's menu, the bulk bar and the keys can ask. */
-export type EntryAct = "open" | "quick-look" | "open-form" | "open-tab" | "open-side" | "beside" | "reveal" | "keep" | "project-out" | "open-app" | "share" | "download" | "rename" | "move" | "copy" | "star" | "unstar" | "delete" | "restore" | "purge";
+export type EntryAct = "open" | "quick-look" | "open-form" | "open-tab" | "open-side" | "beside" | "reveal" | "keep" | "project-out" | "open-app" | "share" | "download" | "export" | "rename" | "move" | "copy" | "star" | "unstar" | "delete" | "restore" | "purge";
 
 export interface ActRow {
   act: EntryAct;
@@ -670,7 +670,7 @@ export interface ActRow {
 export function actsFor(
   entries: readonly FileEntry[],
   place: FilePlace | null,
-  o: { tabs: boolean; /** a file tab he was last in can take a file at its side */ side?: boolean; /** Open beside a chat…: the file may go into one of the job's chats (work/beside) */ beside?: boolean; /** the page can show the folder a row lives in (a lens, a search's results) */ reveal?: boolean; /** the sector has projects a file can be added to */ projects?: boolean; /** Put Back may be offered */ restore?: boolean; /** Delete for Good may be offered */ purge?: boolean; /** false: the place's computer cannot open the file in its app for this window (`appOpens`) */ app?: boolean; /** the place's computer is reached only through another host (`farWhy`): a refused verb says so */ far?: { computer: string; via: string }; /** Share… may be offered for a document or a sheet (its sheet says what to do where no link can be made) */ share?: boolean; /** Quick Look may be offered (a page's row, not a tab's ⋯) */ look?: boolean; /** the place's files may be downloaded to this window (`placeDownloads`) */ download?: boolean; /** a place others open: Share… is "Share in Teams" (or OneDrive), its file's own page, greyed with its sentence where the host knows none (decision 9) */ shareIn?: { home: string; refused?: string } } = { tabs: true },
+  o: { tabs: boolean; /** a file tab he was last in can take a file at its side */ side?: boolean; /** Open beside a chat…: the file may go into one of the job's chats (work/beside) */ beside?: boolean; /** the page can show the folder a row lives in (a lens, a search's results) */ reveal?: boolean; /** the sector has projects a file can be added to */ projects?: boolean; /** Put Back may be offered */ restore?: boolean; /** Delete for Good may be offered */ purge?: boolean; /** false: the place's computer cannot open the file in its app for this window (`appOpens`) */ app?: boolean; /** the place's computer is reached only through another host (`farWhy`): a refused verb says so */ far?: { computer: string; via: string }; /** Share… may be offered for a document or a sheet (its sheet says what to do where no link can be made) */ share?: boolean; /** Quick Look may be offered (a page's row, not a tab's ⋯) */ look?: boolean; /** Export… may be offered: the page opens files in tabs, where Preview is (`exportsAs`) */ exports?: boolean; /** the place's files may be downloaded to this window (`placeDownloads`) */ download?: boolean; /** a place others open: Share… is "Share in Teams" (or OneDrive), its file's own page, greyed with its sentence where the host knows none (decision 9) */ shareIn?: { home: string; refused?: string } } = { tabs: true },
 ): ActRow[] {
   if (!entries.length) return [];
   const one = entries.length === 1 ? entries[0]! : null;
@@ -710,7 +710,10 @@ export function actsFor(
     const shares = o.shareIn ? !one.folder && (one.kind === "document" || one.kind === "sheet" || one.kind === "deck") : !!o.share && !one.folder && (one.kind === "document" || one.kind === "sheet");
     if (shares) rows.push(o.shareIn ? { act: "share", label: `Share in ${o.shareIn.home}`, rule: true, ...(o.shareIn.refused ? { refused: o.shareIn.refused } : {}) } : { act: "share", label: "Share…", rule: true });
     if (downloads) rows.push({ act: "download", label: "Download", rule: !shares });
-    rows.push({ act: "rename", label: "Rename", refused: no("rename"), rule: !shares && !downloads });
+    // Export… beside Download: the file's tab opens on Preview at the format he last used (work-editors.md "Print… and Export…").
+    const exports = !!o.exports && exportsAs(one);
+    if (exports) rows.push({ act: "export", label: "Export…", rule: !shares && !downloads });
+    rows.push({ act: "rename", label: "Rename", refused: no("rename"), rule: !shares && !downloads && !exports });
   }
   if (!one && downloads) rows.push({ act: "download", label: "Download" });
   rows.push({ act: "move", label: "Move to…", refused: each("move"), rule: !one && !downloads });
@@ -724,6 +727,20 @@ export function actsFor(
   if (one && !one.folder && o.projects && one.project) rows.push({ act: "project-out", label: `Take Out of ${one.project.name}` });
   rows.push({ act: "delete", label: "Delete", refused: each("trash"), danger: true, rule: true });
   return rows;
+}
+
+/** The canvas kinds Preview draws in other formats: a document, a sheet and a deck. */
+const EXPORTING: ReadonlySet<CanvasKind | null> = new Set<CanvasKind | null>(["document", "sheet", "slides"]);
+
+/**
+ * Whether a file has formats to export to once open (docs/agents/work-files.md "Export…"): a file on a disk its tab
+ * seats as a document, a sheet or a deck (.tcdoc, Word, .tcsheet, Excel, .csv, PowerPoint and their kin), or a LifeOS
+ * document or sheet. Not a folder, a form, a mail's file or a Drive file.
+ */
+export function exportsAs(entry: Pick<FileEntry, "folder" | "ref" | "name" | "kind">): boolean {
+  if (entry.folder || !entry.ref) return false;
+  if (entry.ref.at === "lifeos") return entry.kind === "document" || entry.kind === "sheet";
+  return entry.ref.at === "file" && entry.kind !== "form" && EXPORTING.has(kindOfEntry(entry.name).canvas);
 }
 
 /** The places whose files a window may be given: a disk's folders and libraries, never a lens, LifeOS, Drive or a mail. */

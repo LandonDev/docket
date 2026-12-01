@@ -45,7 +45,7 @@ import "./bindings";
 import { closeOf, filesKeys, landFocus } from "./chords";
 import { historyBeside } from "./SideFile";
 import { marked, type Busy, type MarkBusy } from "./busy";
-import { fetchHere, fileOf, openEntry, openInApp, opensInApp } from "./open";
+import { exportEntry, fetchHere, fileOf, openEntry, openInApp, opensInApp, type OpenFrom } from "./open";
 import { PageBar, PageBones, PageView, type NoteFixes, type PageActs, type PageCommands, type PageFind } from "./Page";
 import { formFolderOf, formKindsFor, twinOf } from "../msforms/newForm";
 import { useFormMaking } from "../msforms/useFormMaking";
@@ -589,9 +589,9 @@ function Place({ workspace, reach, again, startThread }: WorkViewProps & { reach
   }, [tab?.id, tab?.kind]);
   const searches = useSavedSearches(link, workspace.id, canFind);
 
-  const open = (entry: FileEntry, copy: PlaceCopy): void =>
-    // "Open copies here" turns the workspace's copy on, the host's admin rule: a key that may not is never offered it.
-    void openEntry(entry, copy, { workspace, tabs: reach.tabs && !view.local, copy: copyOn, opener: tab?.id, busy: markBusy, ...(linkMay(workspace.environmentId, "work.office.filesCopySet") ? { allowed: () => setCopyOn(true) } : {}) });
+  // "Open copies here" turns the workspace's copy on, the host's admin rule: a key that may not is never offered it.
+  const openFrom: OpenFrom = { workspace, tabs: reach.tabs && !view.local, copy: copyOn, opener: tab?.id, busy: markBusy, ...(linkMay(workspace.environmentId, "work.office.filesCopySet") ? { allowed: () => setCopyOn(true) } : {}) };
+  const open = (entry: FileEntry, copy: PlaceCopy): void => void openEntry(entry, copy, openFrom);
   // Open to the Side: a file goes at the side of the file tab he was last in, in that tab. Where he has been in none, it is not offered.
   const [lastFile, setLastFile] = useState<string | null>(null);
   const shownFile = tab?.kind === "file" ? tab.id : null;
@@ -751,6 +751,8 @@ function Place({ workspace, reach, again, startThread }: WorkViewProps & { reach
       startThread(got.chips, { cwd: workspace.path, projectId: null });
     },
     openApp: (entry, copy) => void openInApp(entry, copy, { busy: markBusy }),
+    // Export…: opened as Open opens it, then its tab's editor opens Preview. Where the page keeps no tabs there is none.
+    ...(openFrom.tabs ? { exportFile: (entry: FileEntry, copy: PlaceCopy) => void exportEntry(entry, copy, openFrom) } : {}),
     ...(sideTab ? { openSide: (entry: FileEntry, copy: PlaceCopy) => (entry.ref && copy.link === link && !copy.place.vm ? toSide({ ref: entry.ref, name: entry.name }, sideTab) : open(entry, copy)), sideOf: sideTab.id } : {}),
   };
 
@@ -888,6 +890,8 @@ interface Verbs {
   newTab(page: FilePage): void;
   ask(entries: readonly FileEntry[], copy: PlaceCopy): void;
   openApp(entry: FileEntry, copy: PlaceCopy): void;
+  /** Export…: the file's tab, open on Preview; absent where the page keeps no tabs */
+  exportFile?(entry: FileEntry, copy: PlaceCopy): void;
   /** Open to the Side, where a file tab he was last in can take a file at its side; `sideOf` is that tab */
   openSide?(entry: FileEntry, copy: PlaceCopy): void;
   sideOf?: string;
@@ -997,6 +1001,7 @@ function FolderPage({
               }
             : {}),
           ...(opensInApp(copy) ? { openApp: (entry: FileEntry) => verbs.openApp(entry, copy) } : {}),
+          ...(verbs.exportFile ? { export: (entry: FileEntry) => verbs.exportFile!(entry, copy) } : {}),
           // Download as a tab's own file is read: offered only where the host gives this window the bytes.
           ...(placeDownloads(copy.place, { here: copy.link === LOCAL_ENVIRONMENT_ID, ...farOf(copy, workspace.environmentId) }) && may(copy.link, "work.files.read") ? { download: (entries: readonly FileEntry[]) => void downloadAll(of, copy, entries) } : {}),
           share: (entry: FileEntry) => entry.ref && setSharing(entry),

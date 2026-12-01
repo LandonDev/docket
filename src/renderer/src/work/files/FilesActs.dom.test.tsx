@@ -525,13 +525,23 @@ describe("the selection", () => {
 });
 
 describe("a row's menu", () => {
+  it("offers Export… for a sheet, under Download, and it opens the file in its tab as Open does", async () => {
+    await mount();
+    fireEvent.contextMenu(row("Budget.xlsx"));
+    const menu = await screen.findByRole("menu");
+    const items = within(menu).getAllByRole("menuitem").map((i) => i.textContent?.replace("F2", "").replace("Space", ""));
+    expect(items.indexOf("Export…")).toBe(items.indexOf("Download") + 1);
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Export…" }));
+    await waitFor(() => expect(calls("work.files.open")).toEqual([expect.objectContaining({ ref: at("/w/Budget.xlsx") })]));
+  });
+
   it("is one menu of verbs for the row under the pointer, selected alone first; Delete goes to Trash with Undo", async () => {
     await mount();
     fireEvent.click(row("Budget.xlsx"));
     fireEvent.contextMenu(row("notes.txt"));
     const menu = await screen.findByRole("menu");
     expect(picked()).toEqual(["notes.txt"]);
-    expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent?.replace("F2", "").replace("Space", ""))).toEqual(["Open", "Quick Look", "Download", "Rename", "Move to…", "Copy to…", "Star", "Delete"]);
+    expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent?.replace("F2", "").replace("Space", ""))).toEqual(["Open", "Quick Look", "Open beside a chat…", "Download", "Rename", "Move to…", "Copy to…", "Star", "Delete"]);
     fireEvent.click(within(menu).getByRole("menuitem", { name: "Delete" }));
     await waitFor(() => expect(calls("work.files.trash")).toHaveLength(1));
     expect(calls("work.files.trash")[0]).toMatchObject({ refs: [at("/w/notes.txt")] });
@@ -792,7 +802,7 @@ describe("a file open in its tab", () => {
     await waitFor(() => expect(document.querySelector("[data-files-header]")).not.toBeNull());
     fireEvent.click(screen.getByRole("button", { name: "More for Budget.xlsx" }));
     const menu = await screen.findByRole("menu");
-    expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent?.replace(/⌘W|Ctrl\+W/, ""))).toEqual(["Rename", "Move to…", "Copy to…", "Star", "Delete", "Download", "Full Window", "Close Tab"]);
+    expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent?.replace(/⌘W|Ctrl\+W/, ""))).toEqual(["Rename", "Move to…", "Copy to…", "Star", "Delete", "Download", "Export…", "Full Window", "Close Tab"]);
     // Polish 2 council round 1 (R1-C7): the row's rule before Rename led the menu as a stray divider.
     const parts = [...menu.querySelectorAll('[role="menuitem"], [role="separator"]')].map((el) => el.getAttribute("role"));
     expect([parts[0], parts.at(-1)]).toEqual(["menuitem", "menuitem"]);

@@ -4,6 +4,7 @@ import type { FileSearchFilter, FilesPlaces, FileTab } from "@shared/contract-wo
 import type { MenuRow } from "../../chrome/menuRows";
 import type { TeamsEntry, TeamsLibrariesAnswer, TeamsLibrary } from "@shared/contract-work-office";
 import type { FileEntry, FilePlace } from "@shared/work/files";
+import { kindOfEntry } from "@shared/work/files";
 import {
   carryRefusal,
   appOpens,
@@ -453,6 +454,32 @@ describe("the verbs for what is selected", () => {
     expect(labels(actsFor([file("a.xlsx"), dir], own, { tabs: true, download: true }))).not.toContain("Download");
     const vm = place({ id: "v1", kind: "teams", name: "General", vm: true, shared: true });
     expect(labels(actsFor([file("a.xlsx", { local: false })], vm, { tabs: true, download: true }))).not.toContain("Download");
+  });
+
+  it("offers Export… right under Download for one document, sheet or deck where the page opens tabs, and nowhere else", () => {
+    const exports = (entry: FileEntry, at = own, o: Parameters<typeof actsFor>[2] = { tabs: true, download: true, exports: true }): boolean => actsFor([entry], at, o).some((r) => r.act === "export");
+    for (const name of ["Run of show.tcdoc", "Plan.docx", "Old plan.doc", "Budget.tcsheet", "Budget.xlsx", "Roster.csv", "Talk.pptx", "Old talk.ppt"]) expect(exports(file(name, { kind: kindOfEntry(name).kind })), name).toBe(true);
+    // A LifeOS document or sheet, which has no bytes to download.
+    const lifeos = place({ id: "lifeos", kind: "lifeos", name: "LifeOS" });
+    expect(exports({ key: "d", ref: { at: "lifeos", table: "docs", id: "d" }, folder: null, name: "Run of show", kind: "document" }, lifeos)).toBe(true);
+    expect(exports({ key: "s", ref: { at: "lifeos", table: "sheets", id: "s" }, folder: null, name: "Budget", kind: "sheet" }, lifeos)).toBe(true);
+    // A file of a library, here or in the VM, the same.
+    const vm = place({ id: "v1", kind: "teams", name: "General", vm: true, shared: true });
+    expect(exports(file("Budget.xlsx"), team)).toBe(true);
+    expect(exports(file("Budget.xlsx"), vm)).toBe(true);
+    // No formats: a PDF, a picture, a folder, a form; a Drive file; many at once; a page that keeps no tabs.
+    for (const name of ["Brief.pdf", "Logo.png", "notes.txt"]) expect(exports(file(name, { kind: kindOfEntry(name).kind })), name).toBe(false);
+    expect(exports(dir)).toBe(false);
+    expect(exports(file("Sign-up", { kind: "form" }))).toBe(false);
+    expect(exports({ key: "g", ref: { at: "drive", account: "a", id: "g" } as never, folder: null, name: "Plan", kind: "document" })).toBe(false);
+    expect(actsFor([file("a.xlsx"), file("b.xlsx")], own, { tabs: true, exports: true }).some((r) => r.act === "export")).toBe(false);
+    expect(exports(file("Budget.xlsx"), own, { tabs: true, download: true })).toBe(false);
+    // Its place: right after Download, the ways the file leaves; leading them where nothing downloads.
+    const rows = labels(actsFor([file("Budget.xlsx")], own, { tabs: true, download: true, exports: true }));
+    expect(rows.slice(rows.indexOf("Download"), rows.indexOf("Download") + 3)).toEqual(["Download", "Export…", "Rename"]);
+    const lone = actsFor([{ key: "d", ref: { at: "lifeos", table: "docs", id: "d" }, folder: null, name: "Run of show", kind: "document" }], lifeos, { tabs: true, exports: true });
+    expect(lone.find((r) => r.act === "export")?.rule).toBe(true);
+    expect(lone.find((r) => r.act === "rename")?.rule).toBe(false);
   });
 
   it("lets a page's files come to this window only by a route the host serves (placeDownloads)", () => {

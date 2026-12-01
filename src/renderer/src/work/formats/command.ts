@@ -42,6 +42,31 @@ function onFocus(event: FocusEvent): void {
   if (held) last = held;
 }
 
+/** How long an ask for one place's editor waits for it to open and answer (a large workbook from another computer). */
+export const ASK_WAIT_MS = 120_000;
+
+/** An ask for the editor of one place (a Files tab), held until an editor there answers it or the wait runs out. */
+let held: { id: WorkCommandId; inside(root: HTMLElement): boolean; until: number } | null = null;
+
+const answerHeld = (): void => {
+  if (!held) return;
+  if (Date.now() > held.until) return void (held = null);
+  const ask = held;
+  const target = mounted.find((m) => m.handlers.current[ask.id] && m.root.current && ask.inside(m.root.current));
+  if (!target) return;
+  held = null;
+  target.handlers.current[ask.id]?.();
+};
+
+/**
+ * Hands a command to the editor whose root `inside` accepts, whichever holds the caret: at once where it answers
+ * already, else as soon as it does (a tab whose file is still opening). A newer ask replaces one still held.
+ */
+export function askWithin(id: WorkCommandId, inside: (root: HTMLElement) => boolean, waitMs = ASK_WAIT_MS): void {
+  held = { id, inside, until: Date.now() + waitMs };
+  answerHeld();
+}
+
 /** Answers the commands of `handlers` for the editor whose root is `root`, while mounted. */
 export function useWorkCommands(root: RefObject<HTMLElement | null>, handlers: WorkCommandHandlers): void {
   const latest = useRef(handlers);
@@ -59,6 +84,7 @@ export function useWorkCommands(root: RefObject<HTMLElement | null>, handlers: W
     const el = root.current;
     el?.setAttribute("data-editor-answers", ids.replaceAll(",", " "));
     const offs = ids ? (ids.split(",") as WorkCommandId[]).map((id) => workCommands.offer(id)) : [];
+    answerHeld();
     return () => {
       for (const off of offs) off();
       el?.removeAttribute("data-editor-answers");

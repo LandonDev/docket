@@ -2321,8 +2321,10 @@ Around the canvas:
   verbs the place takes, each refused one greyed with its sentence as the
   tooltip: Open, Quick Look (its key, Space, at the row's end; a press
   plays Quick Look's entrance), Open in New Tab (a folder: a file's Open is
-  already a tab of its own), Share…, Download, Rename, Move to…, Copy to…,
-  Star, Delete. Download is offered only where the host gives this window
+  already a tab of its own), Share…, Download, Export…, Rename, Move to…,
+  Copy to…, Star, Delete. Export…, for one document, sheet or deck (a
+  LifeOS one too), opens the file's tab straight on Preview at the format
+  he last used. Download is offered only where the host gives this window
   the bytes, by the route a tab's own Download takes: never a folder, a
   lens, a Drive file, a computer reached through another host, nor a file
   in a place others open (or the VM) from another computer's window; the
@@ -2455,8 +2457,8 @@ Around the canvas:
   line has presses the name and its line keep 16rem: past that the presses, ⋯ and Ask take a second row at the end, so
   neither is cut to a stub. The name is a press that renames it in place. ⋯ holds
   its row's verbs (one greyed says why in its tooltip: on a computer this window reaches only through another host,
-  "Purdue PC is reached through the box. Change its files on Purdue PC itself."), then Download, Save As… (a
-  document), Save as Template… (a file the template shelf keeps; its dialog is titled "Save as Template", as New's
+  "Purdue PC is reached through the box. Change its files on Purdue PC itself."), then Download, Export… (a document,
+  a sheet or a deck: the tab's own Preview), Save As… (a document), Save as Template… (a file the template shelf keeps; its dialog is titled "Save as Template", as New's
   From a Template… opens "New from a Template") and a Word file's own choice (Save to Word
   Automatically, or Ask Before Saving to Word), then Full Window and Close Tab, always last; Star reads Remove Star
   while the file is starred. Full Window fills
