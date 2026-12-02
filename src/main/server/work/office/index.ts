@@ -207,8 +207,8 @@ export const office: WorkModule = {
       case 'work.office.faces': {
         // His Mail's faces: a window's ask, never a thread's.
         if (by.kind === 'model') throw new Error('Faces are for his Mail, not for a thread.')
-        const { workspaceId, addresses, open } = req.params
-        return handled(await facesOf(ctx).faces(workspaceId, addresses, { open: !!open && mayOpen(by) }))
+        const { workspaceId, sector, addresses, open } = req.params
+        return handled(await facesOf(ctx).faces(workspaceId ?? { sector: sector! }, addresses, { open: !!open && mayOpen(by) }))
       }
       case 'work.office.read':
       case 'work.office.write': {

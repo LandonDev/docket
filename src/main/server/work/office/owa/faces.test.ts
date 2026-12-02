@@ -38,8 +38,10 @@ function rig(o: { signed?: string | null; running?: boolean; inbox?: string[] } 
         ]
       if (fn === 'mail:find') {
         finds.push(String(args.text))
-        expect(args.accountId).toBe('acc-purdue')
         const text = String(args.text)
+        // a thread he moved into Purdue from another of his accounts: found only when all his mail is searched
+        if (!args.accountId) return { rows: text === 'moved.in@purdue.edu' ? [{ sector: 'purdue', participants: ['Moved In <moved.in@purdue.edu>'] }] : [] }
+        expect(args.accountId).toBe('acc-purdue')
         // the search's words match more than the address: only a participant counts, and only in the sector
         // as LifeOS keeps them: mostly `Name <Address>` in the address's own case, sometimes bare
         const named = inbox.filter((a) => a === text).map((a, i) => (i % 2 ? a : `Someone Here <${a.replace(/^./, (c) => c.toUpperCase())}>`))
@@ -77,7 +79,7 @@ describe("Purdue faces from Outlook on the box", () => {
     expect(again['ann.lee@purdue.edu']).toMatchObject({ type: 'image/jpeg', kept: true })
     expect(again['bo.wu@purdue.edu']).toEqual({ until: t.now + 24 * HOUR, kept: true })
     expect(asked).toHaveLength(2)
-    expect(finds).toHaveLength(2)
+    expect(finds).toEqual(['ann.lee@purdue.edu', 'bo.wu@purdue.edu'])
     // a day on, none has run out and is asked again; the photo still holds
     t.now += 25 * HOUR
     await faces.faces('w-purdue', ['ann.lee@purdue.edu', 'bo.wu@purdue.edu'])
@@ -209,5 +211,34 @@ describe("Purdue faces from Outlook on the box", () => {
     expect(mayOpen({ kind: 'remote', audience: 'mcp' })).toBe(false)
     expect(mayOpen({ kind: 'remote', audience: 'client', peer: 'env_mac' })).toBe(false)
     expect(mayOpen({ kind: 'model' })).toBe(false)
+  })
+
+  it("answers a window whose Purdue workspace is on another host by the sector, and shares one start limit per sector", async () => {
+    const { faces, starts, t } = rig({ running: false, inbox: ['ann.lee@purdue.edu', 'bo.wu@purdue.edu'] })
+    const got = await faces.faces({ sector: 'purdue' }, ['ann.lee@purdue.edu'], { open: true })
+    expect(got['ann.lee@purdue.edu']).toMatchObject({ type: 'image/jpeg' })
+    expect(starts).toEqual(['ann.lee@purdue.edu'])
+    // the box's own Purdue Mail opened inside the ten minutes starts nothing more
+    t.running = false
+    await faces.faces('w-purdue', ['bo.wu@purdue.edu'], { open: true })
+    expect(starts).toEqual(['ann.lee@purdue.edu'])
+    // a sector whose mail goes elsewhere is refused by its sector as by its workspace
+    await expect(faces.faces({ sector: 'cosmic' }, ['ann.lee@purdue.edu'])).rejects.toThrow(NOT_OUTLOOK)
+  })
+
+  it('takes a workspace or a sector on the wire, never both or neither', () => {
+    const schema = OfficeRequestSchemas.find((r) => r.shape.method.value === 'work.office.faces')!
+    const ask = (params: object) => schema.safeParse({ id: '1', method: 'work.office.faces', params: { addresses: ['a@b.c'], ...params } }).success
+    expect(ask({ workspaceId: 'w' })).toBe(true)
+    expect(ask({ sector: 'purdue' })).toBe(true)
+    expect(ask({ workspaceId: 'w', sector: 'purdue' })).toBe(false)
+    expect(ask({})).toBe(false)
+  })
+
+  it("finds a sender of a Purdue thread that came from another of his accounts", async () => {
+    const { faces, asked } = rig()
+    const got = await faces.faces('w-purdue', ['moved.in@purdue.edu'])
+    expect(got['moved.in@purdue.edu']).toMatchObject({ type: 'image/jpeg' })
+    expect(asked).toEqual(['moved.in@purdue.edu'])
   })
 })

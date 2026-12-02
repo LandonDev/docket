@@ -30,7 +30,9 @@ export const OPEN_HOLD_MS = 2000;
 export const AWAY_MS = 15 * 60_000;
 
 export type Ask = (addresses: string[], open: boolean) => Promise<Record<string, OfficeFace>>;
-export type BoxFaces = HostFaces & { opened(): void; pending(): number };
+/** What a store holds, in counts alone (no address): the window's `__boxFaces()` and a failed ask's stall line. */
+export type BoxFacesCounts = { known: number; pictures: number; later: number; pending: number; shown: number; asks: number; failures: number; refusedForMs: number; lastError: string | null };
+export type BoxFaces = HostFaces & { opened(): void; pending(): number; counts(): BoxFacesCounts };
 
 const bytesOf = (b64: string): Uint8Array<ArrayBuffer> => {
   const raw = atob(b64);
@@ -40,12 +42,15 @@ const bytesOf = (b64: string): Uint8Array<ArrayBuffer> => {
 };
 
 /** One workspace's faces: what its host answered, by address, and the batch on its way. */
-export function makeHostFaces(ask: Ask, now: () => number = Date.now): BoxFaces {
+export function makeHostFaces(ask: Ask, now: () => number = Date.now, onFail?: (words: string, counts: BoxFacesCounts) => void): BoxFaces {
   const known = new Map<string, { url: string | null; until: number; later: boolean }>();
   const pending = new Set<string>();
   /** the addresses of the faces on screen now, each with how many show it */
   const shown = new Map<string, number>();
   let openUntil = 0;
+  let asks = 0;
+  let failures = 0;
+  let lastError: string | null = null;
   const wakes = new Set<() => void>();
   let timer: ReturnType<typeof setTimeout> | null = null;
   let asking = false;
@@ -76,6 +81,7 @@ export function makeHostFaces(ask: Ask, now: () => number = Date.now): BoxFaces 
     // His opening goes with one batch only.
     const open = now() < openUntil;
     openUntil = 0;
+    asks++;
     try {
       const got = await ask(batch, open);
       for (const a of batch) {
@@ -84,9 +90,14 @@ export function makeHostFaces(ask: Ask, now: () => number = Date.now): BoxFaces 
         // An answer with no picture keeps one already shown: "not now" from the box never takes a face away.
         settle(a, url ?? known.get(a)?.url ?? null, face?.until ?? now() + FAILED_MS, !face || !!face.later);
       }
-    } catch {
-      // A refusal is the workspace's, not an address's: nothing more is asked for a while, and nothing is said.
+    } catch (err) {
+      // A refusal is the workspace's, not an address's: nothing more is asked for a while, and nothing is said to him.
+      // It is said to us: its words (never an address) in the console, the window's stalls.log and the counts.
       refusedUntil = now() + REFUSED_MS;
+      failures++;
+      lastError = (err instanceof Error ? err.message : String(err)).slice(0, 200);
+      console.warn(`work.office.faces failed: ${lastError}`);
+      onFail?.(lastError, counts());
       pending.clear();
       for (const a of batch) settle(a, known.get(a)?.url ?? null, now() + FAILED_MS, true);
     } finally {
@@ -106,7 +117,23 @@ export function makeHostFaces(ask: Ask, now: () => number = Date.now): BoxFaces 
     timer ??= setTimeout(() => void flush(), WAIT_MS);
   };
 
+  const counts = (): BoxFacesCounts => {
+    const all = [...known.values()];
+    return {
+      known: all.length,
+      pictures: all.filter((k) => k.url).length,
+      later: all.filter((k) => k.later && !k.url).length,
+      pending: pending.size,
+      shown: shown.size,
+      asks,
+      failures,
+      refusedForMs: Math.max(0, refusedUntil - now()),
+      lastError,
+    };
+  };
+
   return {
+    counts,
     subscribe(wake) {
       wakes.add(wake);
       return () => void wakes.delete(wake);
@@ -131,17 +158,73 @@ export function makeHostFaces(ask: Ask, now: () => number = Date.now): BoxFaces 
   };
 }
 
+/** A host as the asking needs it: its id, whether its link is up, and a request. */
+export type FaceHost = { environmentId: string; connected: boolean; request<T>(method: string, params: unknown): Promise<T> };
+
+/**
+ * Who answers a workspace's faces: its own host, else (its Outlook on the web is on another host of his: his Mac's
+ * Purdue Mail, the box's Outlook) the first other connected host that answers for the workspace's sector, kept for
+ * the next asks. Every host refusing is the own host's refusal.
+ */
+export function facesAsker(own: () => FaceHost, others: () => FaceHost[], workspaceId: string, sector: string | null): Ask {
+  let via: FaceHost | null = null;
+  return async (addresses, open) => {
+    const base = { addresses, ...(open ? { open } : {}) };
+    if (via && sector) {
+      try {
+        return await via.request<Record<string, OfficeFace>>("work.office.faces", { ...base, sector });
+      } catch {
+        via = null;
+      }
+    }
+    const home = own();
+    try {
+      return await home.request<Record<string, OfficeFace>>("work.office.faces", { ...base, workspaceId });
+    } catch (err) {
+      if (!sector) throw err;
+      for (const host of others()) {
+        if (host.environmentId === home.environmentId || !host.connected) continue;
+        try {
+          const got = await host.request<Record<string, OfficeFace>>("work.office.faces", { ...base, sector });
+          via = host;
+          return got;
+        } catch {
+          // not this one: no Outlook on the web there, or its sector's mail goes elsewhere
+        }
+      }
+      throw err;
+    }
+  };
+}
+
 const workspaces = new Map<string, BoxFaces>();
 
 /** The faces of a workspace on a host, one store for the window's life, so a face seen once shows from the first frame. */
-export function hostFacesFor(env: string, workspaceId: string): BoxFaces {
+export function hostFacesFor(env: string, workspaceId: string, sector: string | null = null): BoxFaces {
   const key = `${env}|${workspaceId}`;
   let faces = workspaces.get(key);
   if (!faces) {
-    faces = makeHostFaces((addresses, open) => registry.linkOf(env).request<Record<string, OfficeFace>>("work.office.faces", { workspaceId, addresses, ...(open ? { open } : {}) }));
+    faces = makeHostFaces(
+      facesAsker(() => registry.linkOf(env), () => registry.links(), workspaceId, sector),
+      Date.now,
+      // One line in this computer's stalls.log per failed ask, so "why no pictures" takes one look.
+      (words, c) =>
+        void registry
+          .primary()
+          .request("stall.report", { line: `faces-failed method=work.office.faces host=${env} failures=${c.failures} asks=${c.asks} words=${encodeURIComponent(words)}` })
+          .catch(() => undefined),
+    );
     workspaces.set(key, faces);
+    installReport();
   }
   return faces;
+}
+
+/** Every workspace's store in counts, by `host|workspace`: `window.__boxFaces()` for a CDP look (no address in it). */
+export const boxFacesReport = (): Record<string, BoxFacesCounts> => Object.fromEntries([...workspaces].map(([key, f]) => [key, f.counts()]));
+function installReport(): void {
+  const w = globalThis as { __boxFaces?: typeof boxFacesReport };
+  w.__boxFaces ??= boxFacesReport;
 }
 
 /**

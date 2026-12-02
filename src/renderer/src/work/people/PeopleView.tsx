@@ -230,7 +230,7 @@ export function View(props: WorkViewProps) {
   const [round, setRound] = useState(0);
   // A person LifeOS holds no picture of may have one through Outlook on the box, as in Mail (boxFaces.ts).
   return (
-    <HostFacesScope value={hostFacesFor(props.env, props.workspace.id)}>
+    <HostFacesScope value={hostFacesFor(props.env, props.workspace.id, props.sector ?? null)}>
       <PeopleBody key={round} {...props} again={() => setRound((n) => n + 1)} />
     </HostFacesScope>
   );

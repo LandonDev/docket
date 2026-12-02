@@ -3,7 +3,7 @@
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OfficeFace } from "@shared/contract-work-office";
-import { AWAY_MS, BATCH, makeHostFaces, useMailOpened, WAIT_MS, type BoxFaces } from "./boxFaces";
+import { AWAY_MS, BATCH, facesAsker, makeHostFaces, useMailOpened, WAIT_MS, type BoxFaces, type FaceHost } from "./boxFaces";
 import { Face, HostFacesScope, type HostFaces } from "./face";
 
 const JPEG = btoa(String.fromCharCode(0xff, 0xd8, 0xff, 0xd9));
@@ -204,5 +204,70 @@ describe("his opening Mail", () => {
     useMailOpened(faces);
     return null;
   }
+});
+
+describe("which host answers", () => {
+  /** His Mac (no Outlook on the web: it refuses) and the box (answers by sector); each call kept with its params. */
+  function hosts() {
+    const calls: { host: string; params: Record<string, unknown> }[] = [];
+    const host = (environmentId: string, answer: (p: Record<string, unknown>) => Record<string, OfficeFace>, connected = true): FaceHost => ({
+      environmentId,
+      connected,
+      request: async <T,>(_m: string, params: unknown) => {
+        calls.push({ host: environmentId, params: params as Record<string, unknown> });
+        return answer(params as Record<string, unknown>) as T;
+      },
+    });
+    const mac = host("mac", () => {
+      throw new Error("Faces from Outlook come only from the box, where Outlook on the web runs.");
+    });
+    const box = host("box", (p) => Object.fromEntries((p.addresses as string[]).map((a) => [a, { type: "image/jpeg", bytes: JPEG, until: 1e12 }])));
+    const phone = host("other", () => ({}), false);
+    return { calls, mac, box, phone };
+  }
+
+  it("asks the box by sector when the workspace is his Mac's, and keeps asking it there", async () => {
+    const { calls, mac, box, phone } = hosts();
+    const ask = facesAsker(() => mac, () => [mac, phone, box], "w-mac-purdue", "purdue");
+    const got = await ask(["ann@purdue.edu"], true);
+    expect(got["ann@purdue.edu"]).toMatchObject({ type: "image/jpeg" });
+    expect(calls.map((c) => c.host)).toEqual(["mac", "box"]);
+    expect(calls[1]!.params).toEqual({ addresses: ["ann@purdue.edu"], open: true, sector: "purdue" });
+    await ask(["bo@purdue.edu"], false);
+    expect(calls.map((c) => c.host)).toEqual(["mac", "box", "box"]);
+  });
+
+  it("asks the workspace's own host alone when it answers (the box's own Purdue Mail)", async () => {
+    const { calls, box, mac } = hosts();
+    await facesAsker(() => box, () => [mac, box], "w-box-purdue", "purdue")(["ann@purdue.edu"], false);
+    expect(calls).toEqual([{ host: "box", params: { addresses: ["ann@purdue.edu"], workspaceId: "w-box-purdue" } }]);
+  });
+
+  it("is the own host's refusal when no host answers, so the store goes quiet and says why", async () => {
+    const { mac } = hosts();
+    await expect(facesAsker(() => mac, () => [mac], "w", "purdue")(["ann@purdue.edu"], false)).rejects.toThrow("only from the box");
+  });
+});
+
+describe("a failed ask, told to us", () => {
+  it("warns with the method and the error's words (no address), counts it, and hands it to the stall line", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const told: { words: string; failures: number }[] = [];
+    const faces = makeHostFaces(
+      async () => {
+        throw new Error("Work is off on this host");
+      },
+      Date.now,
+      (words, c) => void told.push({ words, failures: c.failures }),
+    );
+    faces.want("ann@purdue.edu");
+    await tick();
+    expect(warn).toHaveBeenCalledWith("work.office.faces failed: Work is off on this host");
+    expect(told).toEqual([{ words: "Work is off on this host", failures: 1 }]);
+    expect(faces.counts()).toMatchObject({ asks: 1, failures: 1, lastError: "Work is off on this host", known: 1, pictures: 0 });
+    expect(faces.counts().refusedForMs).toBeGreaterThan(0);
+    expect(JSON.stringify(warn.mock.calls) + JSON.stringify(told)).not.toContain("ann@");
+    warn.mockRestore();
+  });
 });
 

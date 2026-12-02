@@ -1,6 +1,7 @@
 import type { OfficeFace } from '@shared/contract-work-office'
 import type { SectorKey } from '@shared/work'
 import type { LifeosClient } from '../../lifeos/ctx'
+import { noteRequest } from '../../../stalls'
 import type { PhotoAnswer } from './carrier'
 
 /**
@@ -80,7 +81,7 @@ export class Faces {
   private readonly seen = new Map<string, { in: boolean; until: number }>()
   private readonly wanted = new Set<string>()
   private accounts: { at: number; list: MailAccount[] } | null = null
-  /** when his opening each workspace's Mail last started the browser */
+  /** when his opening each sector's Mail last started the browser */
   private readonly starts = new Map<string, number>()
   private timer: ReturnType<typeof setInterval> | null = null
   private draining = false
@@ -106,11 +107,12 @@ export class Faces {
   }
 
   /** The faces of up to 20 addresses for a workspace's Mail: each a picture or none, with how long the answer holds. */
-  async faces(workspaceId: string, asked: readonly string[], opts: FacesOpen = {}): Promise<Record<string, OfficeFace>> {
+  /** The faces for a workspace of this host, or for a sector (a window whose workspace is on another host of his). */
+  async faces(of: string | { sector: string }, asked: readonly string[], opts: FacesOpen = {}): Promise<Record<string, OfficeFace>> {
     if (asked.length > FACES_MAX) throw new Error(`At most ${FACES_MAX} faces are asked at once.`)
     const carrier = this.d.carrier()
     if (!carrier) throw new Error(NO_CARRIER)
-    const sector = this.d.sector(workspaceId)
+    const sector = typeof of === 'string' ? this.d.sector(of) : (of.sector as SectorKey)
     const addresses = [...new Set(asked.map((a) => a.trim().toLowerCase()).filter((a) => ADDRESS.test(a)))]
     const account = this.signedAs(carrier)
     const later = (): OfficeFace => ({ until: this.now + RETRY_MS, later: true })
@@ -128,13 +130,15 @@ export class Faces {
       } else open.push(a)
     }
     const found = await Promise.all(open.map((a) => this.inMailbox(mailbox, sector, a)))
+    let started = false
     for (const [i, a] of open.entries()) {
       if (!found[i]) {
         out[a] = { until: this.now + UNSEEN_MS, refused: true }
         continue
       }
       // The browser stopped: his opening Mail starts it once for the first face that needs Outlook; the rest then ride it.
-      const start = !carrier.photosNow() && opts.open === true && this.mayStart(workspaceId)
+      const start = !carrier.photosNow() && opts.open === true && this.mayStart(sector)
+      started ||= start
       const got = carrier.photosNow() || start ? await carrier.photo(a, start ? { start: true } : {}) : null
       if (got) out[a] = this.keep(a, got)
       else {
@@ -142,14 +146,19 @@ export class Faces {
         out[a] = later()
       }
     }
+    // Counts on the request's stall line (never an address): what this ask got, so "why no pictures" takes one look.
+    const v = Object.values(out)
+    const n = (f: (x: OfficeFace) => boolean) => v.filter(f).length
+    // asked/photo/none/later/refused/kept, and s when it started the browser: `faces=20/p3/n5/l2/r10/k0/s`
+    noteRequest('faces', `${v.length}/p${n((x) => !!x.bytes)}/n${n((x) => !x.bytes && !x.later && !x.refused)}/l${n((x) => !!x.later)}/r${n((x) => !!x.refused)}/k${n((x) => !!x.kept)}${started ? '/s' : ''}`)
     return out
   }
 
-  /** One start per workspace in START_EVERY_MS, counted when it is tried, whatever came of it. */
-  private mayStart(workspaceId: string): boolean {
-    const last = this.starts.get(workspaceId)
+  /** One start per sector in START_EVERY_MS (whichever of his windows or hosts opened its Mail), counted when it is tried. */
+  private mayStart(sector: string): boolean {
+    const last = this.starts.get(sector)
     if (last !== undefined && this.now - last < START_EVERY_MS) return false
-    this.starts.set(workspaceId, this.now)
+    this.starts.set(sector, this.now)
     return true
   }
 
@@ -162,16 +171,19 @@ export class Faces {
 
   /**
    * Whether the address is in this mailbox's mail as LifeOS lists it for the sector: one search of that account for the
-   * address, a thread of the sector naming it among its participants. Kept a day when found and an hour when not.
+   * address, then of all his mail, a thread of the sector naming it among its participants. Kept a day when found and
+   * an hour when not.
    */
   private async inMailbox(accountId: string, sector: SectorKey, address: string): Promise<boolean> {
     const key = `${sector}|${address}`
     const seen = this.seen.get(key)
     if (seen && seen.until > this.now) return seen.in
     let hit = false
+    const names = (rows: FoundRow[] | undefined) => (rows ?? []).some((r) => r.sector === sector && (r.participants ?? []).some((p) => addressOf(p) === address))
     try {
-      const { rows } = await this.d.lifeos().query<{ rows: FoundRow[] }>('mail:find', { text: address, accountId })
-      hit = (rows ?? []).some((r) => r.sector === sector && (r.participants ?? []).some((p) => addressOf(p) === address))
+      hit = names((await this.d.lifeos().query<{ rows: FoundRow[] }>('mail:find', { text: address, accountId })).rows)
+      // A thread of the sector from another of his accounts (a mail he moved into Purdue): the sector's mail as a whole.
+      if (!hit) hit = names((await this.d.lifeos().query<{ rows: FoundRow[] }>('mail:find', { text: address })).rows)
     } catch {
       return false
     }

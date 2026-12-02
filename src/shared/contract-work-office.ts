@@ -257,7 +257,8 @@ export const OfficeRequestSchemas = [
    * Outlook on the box is signed in as, and only addresses in that mailbox's own mail; never starts the browser.
    */
   /** `open`: the asks of his entering the Mail view (or its window coming forward after 15 idle minutes), which may start the browser once (owa/faces.ts) */
-  request('work.office.faces', z.object({ workspaceId: z.string().min(1).max(200), addresses: z.array(z.string().min(3).max(320)).min(1).max(20), open: z.literal(true).optional() })),
+  /** `sector` in place of `workspaceId`: a window whose workspace is on another host of his (his Mac's Purdue Mail) asks the host that carries Outlook on the web by the sector */
+  request('work.office.faces', z.object({ workspaceId: z.string().min(1).max(200).optional(), sector: z.string().min(1).max(64).optional(), addresses: z.array(z.string().min(3).max(320)).min(1).max(20), open: z.literal(true).optional() }).refine((p) => !!p.workspaceId !== !!p.sector, 'Name a workspace or a sector')),
   /** a tool that changes nothing, run on this host for a thread elsewhere */
   request('work.office.read', ToolCall),
   /** any other tool; `asked`: the calling host found the owner's words for this change; `by`: the calling thread, as a principal */

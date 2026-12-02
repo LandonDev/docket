@@ -506,7 +506,13 @@ asks. One store per host and workspace for the window's life: asks go
 in batches of at most 20, 120 ms after the faces that want them mount,
 each address once until its answer runs out; a picture is a blob URL
 (at most 300 kept, the oldest revoked); an answer with no picture keeps
-one already shown; a refused workspace is left alone for an hour. Until
+one already shown; a refused workspace is left alone for an hour. The
+workspace's own host is asked first; when it refuses (his Mac's own
+Purdue workspace: the Mac has no Outlook on the web) the window asks
+his other connected hosts by the workspace's sector (`facesAsker`,
+`{sector}` in place of `workspaceId`) and keeps asking the one that
+answered (the box). This was why his Mac showed no faces at first
+(2026-12-02). Until
 a picture comes the face is its initials, in the same circle, with no
 motion: the swap happens dozens of times a day.
 
@@ -540,8 +546,11 @@ the box is signed in as (`mail:accounts`; decided by the route, not
 the sector's name: Purdue's `lphale@purdue.edu` today). An address is
 answered only when one `mail:find` of that account for it (text search,
 then an exact match among a thread's `participants`, read as the address
-inside LifeOS's `Name <address>`, in a thread of the sector) finds it: a day kept when found, an hour when not, so it is no
-directory lookup for anyone else. Faces are kept in the process's
+inside LifeOS's `Name <address>`, in a thread of the sector), or on a
+miss one of all his mail (a thread moved into the sector from another
+account), finds it: a day kept when found, an hour when not, so it is no
+directory lookup for anyone else. Live, 198 of the 198 Purdue
+participants of the inbox's first page pass. Faces are kept in the process's
 memory alone (at most 500; three days for a photo and one for none, by
 Outlook's `Expires`, kept between an hour and a week): nothing on disk,
 so nothing in a backup, nothing in LifeOS, nothing to another host or
@@ -555,6 +564,15 @@ photo, try later", never a word on screen; Connections' Outlook on the
 web row is the one place that says he is signed out. A restart of the
 box starts with no faces. It is read for every key that may read,
 so his Mac's window reaches it through the box (`WORK_ASKS`).
+
+**When no faces show**, one look each: the window's `__boxFaces()` (over
+CDP; counts by `host|workspace`: known, pictures, later, pending,
+shown, asks, failures, refusedForMs, lastError, never an address); a
+failed ask's `faces-failed method=work.office.faces host=… words=…`
+line in that window's own computer's stalls.log and its console
+warning; and on the box each slow ask's `faces=asked/p/n/l/r/k[/s]`
+note on its `slow-request` line (photos, none, later, refused, kept,
+and `s` when it started the browser).
 
 TempCode's kit: toasts through its own stack (Undo where the write has
 one; `z` takes back the last such act while its toast still could; a

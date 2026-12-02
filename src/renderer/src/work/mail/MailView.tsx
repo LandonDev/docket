@@ -72,7 +72,7 @@ export function View(props: WorkViewProps) {
   const { lifeos, env, sector } = props;
   const convex = lifeos.client;
   // His entering Mail may start the box's browser once for faces it has none of (boxFaces.ts).
-  const faces = hostFacesFor(env, props.workspace.id);
+  const faces = hostFacesFor(env, props.workspace.id, sector ?? null);
   useMailOpened(faces);
   // Bones only while the session is on its way; a failed one is the frame's line, with nothing pulsing under it.
   if (!convex) return sessionWaits(lifeos) ? <MailBones /> : null;
