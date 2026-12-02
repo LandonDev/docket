@@ -448,14 +448,14 @@ export function OutboxView({ besideRail = false, onClose, onToggleSidebar, onOpe
               onClear={clearTicks}
               onPress={(items, choice) => {
                 setTicked(new Set());
-                void pressMany(items, choice, setBatch);
+                void pressMany(items, choice, setBatch, (item) => hostName(item.environmentId));
               }}
               // Only an item that still stands at the revision its result shows goes again, with that revision; one whose
               // words moved since opens in its own detail (review round 5, finding 6).
               canRetry={(key, rev) => outbox.waiting.some((i) => itemKey(i) === key && tickable(i) && rev !== undefined && i.updatedAt === rev)}
               onSendAgain={(keys) => {
                 const again = outbox.waiting.filter((i) => keys.includes(itemKey(i)) && tickable(i) && batch?.revs.get(itemKey(i)) === i.updatedAt);
-                if (again.length) void pressMany(again, { do: "send" }, setBatch);
+                if (again.length) void pressMany(again, { do: "send" }, setBatch, (item) => hostName(item.environmentId));
               }}
               onOpenItem={(key) => {
                 clearTicks();

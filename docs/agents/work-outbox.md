@@ -1147,9 +1147,22 @@ What the store asks (the perf pass's M2; `outbox/store.dom.test.tsx`):
     (read whole) say "Open to send" and stay out of Send N. The bar is
     Clear, Discard N (the same popover) and Send N joined to Send later
     (when every item may wait). The press is one `work.outbox.decide` per
-    host (`decideMany`, `via: outbox`); each row shows the working mark,
-    then a check and what happened ("Queued in LifeOS", "Posted"), or the
-    red mark and the host's reason (a plain send's check alone); the head
+    host (`decideMany`, `via: outbox`), which waits as long as the host's
+    work (`decideWaitMs`: a minute and 15 s an item, at most ten minutes;
+    the host runs them in turn, 25 took 99 s), never a read's 30 s. Each
+    row shows the working mark until its own act ends, read from the
+    host's `work.outbox` push of that item (`settledBy`), then a check and
+    what happened ("Queued in LifeOS", "Posted"), or the red mark and its
+    own reason (a plain send's check alone); the bar counts them, a 4px
+    `Progress` and "9 of 25". An answer lost or late fails nothing: each
+    row still open is read from its host (`work.outbox.get`, every 3 s and
+    on each push and reconnect) until it settles; a row the host never
+    reached reads "Not started" (muted) once no row has moved for 30 s,
+    and one whose host stays out of reach five minutes reads "Not known
+    yet". No row reads failed unless its own row on the host failed
+    (pressMany.dom.test.tsx; on 2026-12-02 the 30 s limit marked 25 rows
+    "did not answer" while the host sent 23). Once every row settled the
+    ones that did not go lead, each with its reason; the head
     sums them as they are, "Sent 2, queued 3 in LifeOS, 1 not sent"
     (`resultsHead`), and Send N again takes the ones that failed and still
     stand at the revision their result showed (`Batch.revs`), with it; one

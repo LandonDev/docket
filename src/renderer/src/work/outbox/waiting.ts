@@ -157,7 +157,8 @@ export const openOnly = (item: Pick<Item, "state" | "kind">, quoted = false): bo
 // ── the summary list's head ────────────────────────────────────────────────
 
 /** A press's result on one item, as the summary list shows it. */
-export type RowResult = { state: "working" } | { state: "done"; words: string } | { state: "failed"; words: string };
+/** A row's press, once made: going, done, failed by its own act, or with no end (the host never reached it, or could not be asked). */
+export type RowResult = { state: "working" } | { state: "done"; words: string } | { state: "failed"; words: string } | { state: "idle"; words: string };
 
 /** What one item's press left, in its row's words: "Queued in LifeOS", "Posted", "Accepted", "Discarded", "Scheduled"; nothing for a plain send, whose check says it. */
 export function doneWords(after: Pick<OutboxItem, "state" | "verb" | "lifeos" | "decidedAt" | "kind">, did: "send" | "discard" | "later"): string {
@@ -178,8 +179,9 @@ export function resultsHead(results: readonly RowResult[], did: "send" | "discar
   const queued = did === "send" ? done.filter((r) => r.words.startsWith("Queued in LifeOS")).length : 0;
   const went = done.length - queued;
   const failed = results.filter((r) => r.state === "failed").length;
+  const idle = results.filter((r) => r.state === "idle").length;
   const word = { send: ["Sent", "not sent"], discard: ["Discarded", "not discarded"], later: ["Scheduled", "not scheduled"] }[did];
-  const parts = [went ? `${word[0]} ${went}` : null, queued ? `queued ${queued} in LifeOS` : null, failed ? `${failed} ${word[1]}` : null].filter((p): p is string => p !== null);
+  const parts = [went ? `${word[0]} ${went}` : null, queued ? `queued ${queued} in LifeOS` : null, failed ? `${failed} ${word[1]}` : null, idle ? `${idle} not started` : null].filter((p): p is string => p !== null);
   const line = parts.join(", ");
   return line ? line[0]!.toUpperCase() + line.slice(1) : "";
 }

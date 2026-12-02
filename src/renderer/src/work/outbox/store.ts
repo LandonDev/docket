@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import type { Decision, DecisionResult, GrantOffer, OutboxGrant, OutboxItem, WorkResult } from "@shared/contract-work-outbox";
 import type { HeldRef } from "@shared/work";
-import { registry } from "../../lib/connection";
+import { isConnectionFailure, registry } from "../../lib/connection";
 import { setOutboxFailed, setOutboxWaiting, workSwitch } from "../../lib/workSwitch";
 import { applyResult, loadResults as reloadResultsOf, reloadResults, resetResults, resultsHeld, seedResults } from "./results";
 import { workErrorWords } from "../../lib/workErrorWords";
@@ -471,20 +471,82 @@ export async function removeGrant(grant: HostGrant): Promise<void> {
 export type DecideDo = { do: "send" } | { do: "discard"; reason?: string } | { do: "later"; at: number; zone: string };
 
 /**
+ * How long a press on many waits for its one answer: the host runs the items in turn, a few seconds each (25 took 99 s
+ * on the box), so the wait grows with them. A lost or late answer is never read as a failure (`decideMany`).
+ */
+export const decideWaitMs = (n: number): number => Math.min(10 * 60_000, 60_000 + n * 15_000);
+/** With the answer lost, how long no row may move before one never reached reads "Not started". */
+export const QUIET_MS = 30_000;
+/** With the answer lost, how often each unsettled row is read again from the host. */
+export const REREAD_MS = 3_000;
+/** With the answer lost and the host out of reach, how long the rows wait before they read "Not known". */
+export const LOST_MS = 5 * 60_000;
+
+/** A row's end, or why it has none yet: the host never reached it, or its host could not be asked. */
+export type PressResult = DecisionResult & { unsettled?: "not started" | "unknown" };
+
+/**
+ * What an item as its host now holds it says of the press made on it: the press's end once its own act ended (sent,
+ * failed, out of date, discarded, scheduled), else null (still going, or not reached yet). A row that has not moved
+ * since the press (the same state and revision) says nothing.
+ */
+export function settledBy(pressed: Pick<OutboxItem, "ref" | "state" | "updatedAt">, now: OutboxItem, did: DecideDo["do"]): PressResult | null {
+  if (now.state === pressed.state && now.updatedAt === pressed.updatedAt) return null;
+  if (did === "discard") return now.state === "discarded" || (now.state === "stale" && now.dismissedAt != null) ? { ref: pressed.ref, ok: true, item: now } : null;
+  if (did === "later") return now.state === "scheduled" ? { ref: pressed.ref, ok: true, item: now } : null;
+  if (now.state === "sent") return { ref: pressed.ref, ok: true, item: now };
+  if (now.state === "failed" || now.state === "stale") return { ref: pressed.ref, ok: false, item: now, error: now.error ?? "It was not sent." };
+  return null;
+}
+
+/** Each pushed item as it changed on its host: a press on many settles its rows by them as they land. */
+const pushedItems = new Set<(environmentId: string, item: OutboxItem) => void>();
+const hostOpens = new Set<(environmentId: string) => void>();
+
+/**
  * One press on many items (ticked rows, a group's Select N): one `work.outbox.decide` per host, in parallel,
  * each item with the revision it was shown with. The host judges each (one out of date, a live screen's act, a
- * computer act and a LifeOS reply that quotes its mail are refused inside a press on many) and answers each in
- * the order asked. `onHost` hears each host's answers as they land, so rows show their results as they come.
- * A host that did not answer fails each of its items with why.
+ * computer act and a LifeOS reply that quotes its mail are refused inside a press on many) and runs them in turn.
+ *
+ * `onItem` hears each row's end as it lands: from the host's `work.outbox` push of that item, then from the answer,
+ * which has the last word. The answer can take as long as the host's work (`decideWaitMs`); one that is lost or late
+ * fails nothing: each row still open is read from its host until it settles, and a row the host never reached reads
+ * "not started" once nothing has moved for QUIET_MS. A host's own refusal of the whole press fails each of its items.
  */
 export async function decideMany(
   items: readonly HostItem[],
   choice: DecideDo,
-  opts: { via?: PressVia; onHost?: (results: Map<string, DecisionResult>) => void; /** a press that is many whatever its size (a request's retry) */ many?: boolean } = {},
-): Promise<Map<string, DecisionResult>> {
+  opts: { via?: PressVia; onItem?: (key: string, result: PressResult) => void; /** a press that is many whatever its size (a request's retry) */ many?: boolean } = {},
+): Promise<Map<string, PressResult>> {
   const byHost = new Map<string, HostItem[]>();
   for (const item of items) byHost.set(item.environmentId, [...(byHost.get(item.environmentId) ?? []), item]);
-  const all = new Map<string, DecisionResult>();
+  const keyOf = (environmentId: string, ref: Pick<OutboxItem["ref"], "at" | "id">): string => `${environmentId}:${ref.at}:${ref.id}`;
+  const pressed = new Map(items.map((i) => [keyOf(i.environmentId, i.ref), i]));
+  const all = new Map<string, PressResult>();
+  let moved = Date.now();
+  const nudges = new Set<() => void>();
+  const nudge = () => {
+    for (const fn of [...nudges]) fn();
+  };
+  const settle = (key: string, result: PressResult, final = false): void => {
+    if (!final && all.has(key) && !all.get(key)!.unsettled) return;
+    moved = Date.now();
+    all.set(key, result);
+    opts.onItem?.(key, result);
+  };
+  const offPush = (() => {
+    const fn = (environmentId: string, item: OutboxItem) => {
+      const key = keyOf(environmentId, item.ref);
+      const was = pressed.get(key);
+      if (!was || (all.has(key) && !all.get(key)!.unsettled)) return;
+      moved = Date.now();
+      const end = settledBy(was, item, choice.do);
+      if (end) settle(key, end);
+      nudge();
+    };
+    pushedItems.add(fn);
+    return () => pushedItems.delete(fn);
+  })();
   const decision = (item: HostItem): Decision => ({
     ref: item.ref,
     do: choice.do,
@@ -492,24 +554,76 @@ export async function decideMany(
     ...(choice.do === "discard" && choice.reason?.trim() ? { reason: choice.reason.trim().slice(0, 500) } : {}),
     ...(choice.do === "later" ? { at: choice.at, zone: choice.zone } : {}),
   });
-  await Promise.all(
-    [...byHost].map(async ([environmentId, list]) => {
-      const mine = new Map<string, DecisionResult>();
-      try {
-        const { results } = await registry
-          .linkOf(environmentId)
-          // A press that spans hosts is many on each host, so a part of one item earns no grant offer.
-          .request<{ results: DecisionResult[] }>("work.outbox.decide", { items: list.map(decision), ...(byHost.size > 1 || opts.many ? { many: true } : {}), ...(opts.via ? { via: opts.via } : {}) });
-        list.forEach((item, i) => mine.set(`${environmentId}:${item.ref.at}:${item.ref.id}`, results[i] ?? { ref: item.ref, ok: false, error: "No answer for it" }));
-      } catch (err) {
-        for (const item of list) mine.set(`${environmentId}:${item.ref.at}:${item.ref.id}`, { ref: item.ref, ok: false, error: errorText(err) });
-      } finally {
-        void loadHost(environmentId);
+
+  /** The answer was lost or late, and the host may be at it still: each open row read from it until every one settled. */
+  const follow = async (environmentId: string, list: readonly HostItem[], lost: unknown): Promise<void> => {
+    const since = Date.now();
+    for (;;) {
+      const open = list.filter((i) => !all.has(keyOf(environmentId, i.ref)));
+      if (!open.length) return;
+      let reached = false;
+      for (const item of open) {
+        try {
+          const now = await registry.linkOf(environmentId).request<OutboxItem>("work.outbox.get", { ref: item.ref }, { retry: false });
+          reached = true;
+          const end = settledBy(item, now, choice.do);
+          if (end) settle(keyOf(environmentId, item.ref), end);
+          else if (now.state !== item.state || now.updatedAt !== item.updatedAt) moved = Date.now();
+        } catch {
+          // Out of reach for now: read again when the link opens, or on the next round.
+        }
       }
-      for (const [k, v] of mine) all.set(k, v);
-      opts.onHost?.(mine);
-    }),
-  );
+      const still = list.filter((i) => !all.has(keyOf(environmentId, i.ref)));
+      if (!still.length) return;
+      // Nothing moved for a while: what the host never reached was not started. A row it holds as sending waits on.
+      if (reached && Date.now() - moved >= QUIET_MS) {
+        for (const item of still) settle(keyOf(environmentId, item.ref), { ref: item.ref, ok: false, error: "not started", unsettled: "not started" });
+        return;
+      }
+      if (!reached && Date.now() - since >= LOST_MS) {
+        for (const item of still) settle(keyOf(environmentId, item.ref), { ref: item.ref, ok: false, error: errorText(lost), unsettled: "unknown" });
+        return;
+      }
+      await new Promise<void>((resolve) => {
+        const done = () => {
+          clearTimeout(timer);
+          nudges.delete(done);
+          hostOpens.delete(opened);
+          resolve();
+        };
+        const opened = (id: string) => id === environmentId && done();
+        const timer = setTimeout(done, REREAD_MS);
+        nudges.add(done);
+        hostOpens.add(opened);
+      });
+    }
+  };
+
+  try {
+    await Promise.all(
+      [...byHost].map(async ([environmentId, list]) => {
+        try {
+          const { results } = await registry
+            .linkOf(environmentId)
+            // A press that spans hosts is many on each host, so a part of one item earns no grant offer.
+            .request<{ results: DecisionResult[] }>(
+              "work.outbox.decide",
+              { items: list.map(decision), ...(byHost.size > 1 || opts.many ? { many: true } : {}), ...(opts.via ? { via: opts.via } : {}) },
+              { timeoutMs: decideWaitMs(list.length) },
+            );
+          list.forEach((item, i) => settle(keyOf(environmentId, item.ref), results[i] ?? { ref: item.ref, ok: false, error: "No answer for it" }, true));
+        } catch (err) {
+          // A lost or late answer says nothing of the rows: the host may be running them still.
+          if (isConnectionFailure(err)) await follow(environmentId, list, err);
+          else for (const item of list) if (!all.has(keyOf(environmentId, item.ref)) || all.get(keyOf(environmentId, item.ref))!.unsettled) settle(keyOf(environmentId, item.ref), { ref: item.ref, ok: false, error: errorText(err) }, true);
+        } finally {
+          void loadHost(environmentId);
+        }
+      }),
+    );
+  } finally {
+    offPush();
+  }
   return all;
 }
 
@@ -554,6 +668,7 @@ registry.onLink((link, event) => {
   }
   link.onPush((push) => {
     if (push.push === "work.outbox") {
+      if (push.item) for (const fn of [...pushedItems]) fn(link.environmentId, push.item);
       const state = hosts.get(link.environmentId) ?? emptyHost();
       // The count is the push's own: patched in place, with no ask.
       if (state.count !== push.waiting || state.failed !== (push.failed ?? state.failed)) {
@@ -570,6 +685,7 @@ registry.onLink((link, event) => {
   });
   // At boot and after a reconnect, the count is asked for whatever the push missed, and the open Results lists too.
   link.onOpen(() => {
+    for (const fn of [...hostOpens]) fn(link.environmentId);
     if (workSwitch.hosts().has(link.environmentId)) void loadHost(link.environmentId);
     reloadResults(link.environmentId);
   });

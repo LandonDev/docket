@@ -140,6 +140,7 @@ function RowLead({ row, act, onToggle }: { row: SummaryRow; act: string; onToggl
   if (row.result?.state === "working") return <StatusMark state="working" word={false} />;
   if (row.result?.state === "done") return <Check aria-label="Done" className="size-3.5 text-muted-foreground" />;
   if (row.result?.state === "failed") return <StatusMark state="failed" word={false} />;
+  if (row.result?.state === "idle") return <StatusMark state="stopped" word={false} />;
   if (row.pending) return <Checkbox aria-label={`Include ${act}`} checked={false} disabled />;
   if (row.locked || !onToggle) return null;
   return <Checkbox aria-label={`Include ${act}`} checked={row.on} onCheckedChange={(on) => onToggle(row.item, on)} />;

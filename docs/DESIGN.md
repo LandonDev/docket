@@ -1822,8 +1822,10 @@ Around the canvas:
   word, a chevron that opens the item in place with no border), and a bar of
   Clear, Discard N and Send N joined to Send later; after the press each row
   shows its own result (the working mark, a check and its word, or the red
-  mark and its reason; a plain send's check stands alone) and the sentence
-  sums them as they are ("Sent 2, queued 3 in LifeOS, 1 not sent"); a row
+  mark and its reason; a plain send's check stands alone), the bar counts
+  them as they land (a 4px `Progress` beside "9 of 25", 12px muted), and the
+  sentence sums them as they are ("Sent 2, queued 3 in LifeOS, 1 not sent");
+  once all landed the rows that did not go lead; a row
   keeps its act whole when narrow, what it is about giving way and its side
   word wrapping under it. Groups stand 12px apart; a row's trailing word keeps
   its column at every width and gives way first on a very narrow row; the

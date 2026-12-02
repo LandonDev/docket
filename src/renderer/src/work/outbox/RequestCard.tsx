@@ -19,6 +19,7 @@ import { NoticeLine } from "../../surfaces/transcript/NoticeLine";
 import { useTranscriptHost } from "../../surfaces/transcriptSession";
 import { pressFailWords } from "./failWords";
 import { PickTime, useKeyVerbs, type DetailCommands } from "./HeldDetail";
+import { rowResultOf } from "./Ticked";
 import { WORK_CHATS_KEY } from "./model";
 import { DetailColumn, VerbBar } from "./parts";
 import { answerRequest, declineRequest, requestName, useRequest, viewRow, type HostRequest } from "./requests";
@@ -254,7 +255,7 @@ function useRequestPress(request: HostRequest) {
     setAgain((prev) => {
       const next = new Map(prev);
       for (const [key, r] of results)
-        next.set(key, r.ok ? { state: "done", words: doneWords({ ...items.find((i) => itemKey(i) === key)!, ...r.item }, choice.do) } : { state: "failed", words: workErrorWords(r.error ?? "") || "It did not go" });
+        next.set(key, rowResultOf(items.find((i) => itemKey(i) === key)!, r, choice.do));
       return next;
     });
     setBusy(null);

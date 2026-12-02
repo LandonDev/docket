@@ -638,9 +638,10 @@ describe("the Outbox", () => {
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Select 3" })));
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Send 3" })));
     await waitFor(() => expect(document.querySelector("[data-outbox-summary] h1")!.textContent).toBe("Sent 2, 1 not sent"), { timeout: 5000 });
+    // Once every row settled, the one that did not go leads, with its reason.
     const rows = [...document.querySelectorAll("[data-summary-row]")];
-    expect(rows[1]!.querySelector("[data-summary-side]")!.textContent).toBe("This went out of date: discard it, or ask the thread again.");
-    expect(rows[0]!.textContent).not.toContain("out of date");
+    expect(rows[0]!.querySelector("[data-summary-side]")!.textContent).toBe("This went out of date: discard it, or ask the thread again.");
+    expect(rows[1]!.textContent).not.toContain("out of date");
     expect(screen.getByRole("button", { name: "Send 1 again" })).toBeTruthy();
   });
 

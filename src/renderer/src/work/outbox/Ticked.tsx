@@ -1,12 +1,13 @@
 import { useEffect, useState, type RefObject } from "react";
 import { Button } from "../../components/ui/button";
 import { Tip } from "../../components/tip";
-import { workErrorWords } from "../../lib/workErrorWords";
 import { shortcutFor } from "../../lib/settings";
 import { ownZone } from "work-kit/mail/lib/zones";
 import { DiscardButton, PickTime, SendSplit, useKeyVerbs, type DetailCommands } from "./HeldDetail";
 import { DetailColumn, VerbBar } from "./parts";
-import { decideMany, fetchDetail, type DecideDo, type HostItem } from "./store";
+import { decideMany, fetchDetail, notSentWords, type DecideDo, type HostItem, type PressResult } from "./store";
+import { pressFailWords } from "./failWords";
+import { Progress } from "../../components/ui/progress";
 import { SummaryList } from "./SummaryList";
 import { doneWords, itemKey, openOnly, resultsHead, summaryHead, type RowResult } from "./waiting";
 
@@ -40,31 +41,40 @@ function useQuoted(items: readonly HostItem[]): ReadonlySet<string> {
   return quoted;
 }
 
-/** One press on many: the results land on `batch` as each host answers. */
-export async function pressMany(items: readonly HostItem[], choice: DecideDo, setBatch: (update: (b: Batch | null) => Batch | null) => void): Promise<void> {
+/** A row's end in its row's words: what it did, its own act's failure, or why it has none (never the link's word for a row the host carried out). */
+export function rowResultOf(item: HostItem, answer: PressResult, did: Batch["did"], host?: string): RowResult {
+  if (answer.unsettled === "not started") return { state: "idle", words: "Not started" };
+  if (answer.unsettled === "unknown") return { state: "idle", words: "Not known yet: look in the Outbox" };
+  if (answer.ok) return { state: "done", words: doneWords({ ...item, ...answer.item }, did) };
+  if (answer.item && (answer.item.state === "failed" || answer.item.state === "stale" || answer.item.state === "discarded")) return { state: "failed", words: notSentWords(answer.item) };
+  return { state: "failed", words: pressFailWords(answer.error ?? "", did === "discard" ? "It was not discarded" : "It did not go", host) };
+}
+
+/** One press on many: each row's end lands on `batch` as it settles on its host. */
+export async function pressMany(items: readonly HostItem[], choice: DecideDo, setBatch: (update: (b: Batch | null) => Batch | null) => void, host?: (item: HostItem) => string): Promise<void> {
   const did = choice.do;
   setBatch(() => ({ items: [...items], did, results: new Map(items.map((i) => [itemKey(i), { state: "working" } as RowResult])), revs: new Map(items.map((i) => [itemKey(i), i.updatedAt])) }));
   const byKey = new Map(items.map((i) => [itemKey(i), i]));
   await decideMany(items, choice, {
     via: "outbox",
-    onHost: (answers) =>
+    onItem: (key, answer) =>
       setBatch((b) => {
-        if (!b) return b;
+        const item = byKey.get(key);
+        if (!b || !item || !b.items.includes(item)) return b;
         const results = new Map(b.results);
         const revs = new Map(b.revs);
-        for (const [key, answer] of answers) {
-          const item = byKey.get(key)!;
-          revs.set(key, answer.item?.updatedAt ?? item.updatedAt);
-          results.set(
-            key,
-            answer.ok
-              ? { state: "done", words: doneWords({ ...item, ...answer.item }, did) }
-              : { state: "failed", words: workErrorWords(answer.error ?? "") || (did === "discard" ? "It was not discarded" : "It did not go") },
-          );
-        }
+        revs.set(key, answer.item?.updatedAt ?? item.updatedAt);
+        results.set(key, rowResultOf(item, answer, did, host?.(item)));
         return { ...b, results, revs };
       }),
   });
+}
+
+/** Once every row settled, the ones that did not go lead, each with its reason; until then the rows keep the order pressed. */
+export function batchRows(batch: Batch): HostItem[] {
+  const rank = (r: RowResult | undefined): number => (r?.state === "failed" ? 0 : r?.state === "idle" ? 1 : 2);
+  if ([...batch.results.values()].some((r) => r.state === "working")) return batch.items;
+  return [...batch.items].sort((a, b) => rank(batch.results.get(itemKey(a))) - rank(batch.results.get(itemKey(b))));
 }
 
 export function TickedDetail({
@@ -105,7 +115,9 @@ export function TickedDetail({
   const goes = items.filter((i) => !only(i));
   const later = goes.length > 0 && goes.every((i) => i.later === true);
   const busy = !!batch && [...batch.results.values()].some((r) => r.state === "working");
-  const failedKeys = batch ? [...batch.results].filter(([, r]) => r.state === "failed").map(([k]) => k) : [];
+  const settled = batch ? [...batch.results.values()].filter((r) => r.state !== "working").length : 0;
+  // What did not go and still may: failed by its own act, or never started.
+  const failedKeys = batch ? [...batch.results].filter(([, r]) => r.state === "failed" || (r.state === "idle" && r.words === "Not started")).map(([k]) => k) : [];
   const failed = batch ? failedKeys.filter((k) => canRetry(k, batch.revs.get(k))) : [];
   // A failed row whose item moved since its result, or may have gone, is looked at in its own detail, never retried here.
   const toDetail = batch && batch.did === "send" ? failedKeys.filter((k) => !failed.includes(k)) : [];
@@ -128,7 +140,7 @@ export function TickedDetail({
     return (
       <>
         <DetailColumn>
-          <SummaryList head={resultsHead([...batch.results.values()], batch.did) || "Working"} rows={batch.items.map((item) => ({ item, on: true, result: batch.results.get(itemKey(item)) }))} host={host} />
+          <SummaryList head={resultsHead([...batch.results.values()], batch.did) || "Working"} rows={batchRows(batch).map((item) => ({ item, on: true, result: batch.results.get(itemKey(item)) }))} host={host} />
         </DetailColumn>
         <VerbBar>
           <Tip label="Clear" shortcut={shortcutFor("Work", "Clear Ticks")}>
@@ -137,6 +149,14 @@ export function TickedDetail({
             </Button>
           </Tip>
           <span className="flex-1" />
+          {busy ? (
+            // How far the host is: each row counts as its own act ends.
+            <Progress data-outbox-progress aria-label={batch.did === "discard" ? "Discarding" : batch.did === "later" ? "Scheduling" : "Sending"} value={settled} max={batch.items.length} className="w-44 flex-nowrap items-center">
+              <span className="shrink-0 text-xs leading-4 text-muted-foreground tabular-nums">
+                {settled} of {batch.items.length}
+              </span>
+            </Progress>
+          ) : null}
           {!busy && toDetail.length && onOpenItem ? (
             <Button variant="ghost" size="sm" onClick={() => onOpenItem(toDetail[0]!)}>
               Open in the Outbox
