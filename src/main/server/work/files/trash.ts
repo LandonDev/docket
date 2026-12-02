@@ -2,13 +2,13 @@ import { createHash, randomUUID } from 'node:crypto'
 import { lstatSync, readdirSync, realpathSync, rmSync, statSync, type Stats } from 'node:fs'
 import { mkdir, rm } from 'node:fs/promises'
 import { basename, dirname, join, relative, sep } from 'node:path'
-import type { FileDone, FileRef } from '@shared/contract-work-files'
+import type { FileDone, FileGoneTo, FileRef } from '@shared/contract-work-files'
 import { freeName, kindOfEntry, LIST_PAGE_MAX, noBinDrive, PLACE, refKey, refusal, type FileEntry } from '@shared/work/files'
 import type { Caller, WorkCtx } from '../modules'
 import { doorPlace, filesState } from './handle'
 import { libraryEntry, libraryKey, teamsPlaces, type LibraryPlace } from './places/teams'
 import { settleVmRecycle, vmRecycle, vmRestore, type VmTrashRef, type VmWhere } from './vmVerbs'
-import { gioBin, macBin, type SystemBin } from './bin'
+import { gioBin, macBin, type BinGone, type SystemBin } from './bin'
 import { desktopHelper } from '../office/index'
 import { copyClosing, copyDeleted, type ShownWrites } from './copies'
 import { folderEntry, folderName } from './places/folder'
@@ -214,14 +214,17 @@ async function trashOne(ctx: TrashCtx, workspace: WorkspaceRow, root: string, pa
 export function trashFiles(ctx: LocateCtx, by: Caller, workspaceId: string, refs: FileRef[], op: string, o: { forGood?: boolean; writes?: ShownWrites } = {}): Promise<FileDone> {
   return runOp(ctx.db, { id: op, workspaceId, verb: 'trash', refs }, async () => {
     const trashed: string[] = []
+    const gone: NonNullable<FileDone['gone']> = []
     const refused: FileDone['refused'] = []
+    // A delete no bin holds (a cloud took it, `BinGone`) is said where it went, with no Trash row to put back from.
+    const took = (name: string, at: string | BinGone | null): void => void (typeof at === 'string' ? trashed.push(at) : at && gone.push({ name, to: at.gone }))
     for (const [i, ref] of refs.entries()) {
       const at = locate(ctx, by, workspaceId, ref, 'work.files.trash')
       if (at.in === 'library' && at.library.vm) {
         // A delete in the Windows VM goes to its Recycle Bin (vmVerbs.ts); the door has let it through only where the place's `can` holds `trash`.
         try {
           const { library } = doorPlace(ctx as WorkCtx, by, at)
-          trashed.push(await vmRecycle(ctx as WorkCtx, workspaceId, { path: at.path, place: library!.place, library: library!, key: libraryKey(library!, at.path) }, op, i, o.writes))
+          took(at.path.slice(at.path.lastIndexOf('\\') + 1), await vmRecycle(ctx as WorkCtx, workspaceId, { path: at.path, place: library!.place, library: library!, key: libraryKey(library!, at.path) }, op, i, o.writes))
         } catch (e) {
           if (e instanceof OpLost) throw e
           refused.push({ name: at.path.slice(at.path.lastIndexOf('\\') + 1), text: textOf(e) })
@@ -232,8 +235,7 @@ export function trashFiles(ctx: LocateCtx, by: Caller, workspaceId: string, refs
         // A library on this host's disk: to this computer's own bin, from where OneDrive takes it to the library's.
         try {
           const { library } = doorPlace(ctx as WorkCtx, by, at)
-          const id = await trashInLibrary(ctx, workspaceId, library!, at.path, op, i, binHere(), o)
-          if (id) trashed.push(id)
+          took(basename(at.path), await trashInLibrary(ctx, workspaceId, library!, at.path, op, i, binHere(), o))
         } catch (e) {
           refused.push({ name: basename(at.path), text: textOf(e), ...(e instanceof FileRefused && e.code === 'unknown' ? { unknown: true } : {}) })
         }
@@ -249,8 +251,28 @@ export function trashFiles(ctx: LocateCtx, by: Caller, workspaceId: string, refs
         refused.push({ name: basename(at.path), text: textOf(e) })
       }
     }
-    return { entries: [], refused, trashed, op }
+    return { entries: [], refused, trashed, ...(gone.length ? { gone } : {}), op }
   })
+}
+
+const GONE_TO: Record<FileGoneTo, { one: string; many: string }> = {
+  team: { one: "It is in the Teams site's recycle bin online.", many: "They are in the Teams site's recycle bin online." },
+  onedrive: { one: "It is in OneDrive's recycle bin online.", many: "They are in OneDrive's recycle bin online." },
+  pc: { one: "Windows deleted it, and it is not in this computer's Recycle Bin.", many: "Windows deleted them, and they are not in this computer's Recycle Bin." }
+}
+
+/**
+ * Where the things a delete removed with no bin entry went, in a sentence or two: "It is in the Teams site's recycle
+ * bin online." for all of one kind, else each group by its names ("Plan.docx: …"). Empty when every thing has a row.
+ */
+export function goneWords(gone: readonly { name: string; to: FileGoneTo }[], all = gone.length): string {
+  const groups = new Map<FileGoneTo, string[]>()
+  for (const g of gone) groups.set(g.to, [...(groups.get(g.to) ?? []), g.name])
+  if (groups.size === 1 && gone.length === all) {
+    const [to, list] = [...groups][0]!
+    return list.length === 1 ? GONE_TO[to].one : GONE_TO[to].many
+  }
+  return [...groups].map(([to, list]) => `${list.join(', ')}: ${list.length === 1 ? GONE_TO[to].one : GONE_TO[to].many}`).join(' ')
 }
 
 /** For a move across places, once its copy is checked and with the file's lock held by that move: the source, a file of the workspace's folder, goes to Trash. Journalled under its own id within `op`, so a retry does it once. Answers its row id. */
@@ -491,7 +513,10 @@ export function systemBin(): SystemBin {
       return got
     }
     return {
-      put: async (path, op) => (await helper().call<{ bin?: string }>('files.recycle', { path, op: `${op}:bin` })).bin || null,
+      put: async (path, op) => {
+        const got = await helper().call<{ bin?: string; gone?: BinGone['gone'] }>('files.recycle', { path, op: `${op}:bin` })
+        return got.gone ? { gone: got.gone } : got.bin || null
+      },
       back: async (bin, to, op) => (await helper().call<{ entry: { path: string } }>('files.restore', { bin, to, op: `${op}:back` })).entry.path
     }
   }
@@ -515,9 +540,11 @@ const sameDir = (a: string, b: string): boolean => a.replace(/[\\/]+$/, '').toLo
  * this computer's own bin, never for good, and the row is held with `provider: 'onedrive'`, no bytes here, and where
  * the bin says it lies (`bin` in its ref), from where Put back takes it. OneDrive then takes the delete to the
  * library's own recycle bin. A Files tab on it closes once the bin has taken it, never before: a bin that refuses
- * leaves the file, and the tab with the changes its copy has not sent. Answers the row's id.
+ * leaves the file, and the tab with the changes its copy has not sent. Answers the row's id; `{ gone }` where the
+ * computer deleted it with no bin entry (a folder a cloud syncs, `BinGone`): no row is kept, as nothing here can put
+ * it back, and the answer says where it went.
  */
-export async function trashInLibrary(ctx: TrashCtx, workspaceId: string, library: LibraryPlace, path: string, op: string, i = 0, bin: SystemBin = binHere(), o: { forGood?: boolean; writes?: ShownWrites } = {}): Promise<string | null> {
+export async function trashInLibrary(ctx: TrashCtx, workspaceId: string, library: LibraryPlace, path: string, op: string, i = 0, bin: SystemBin = binHere(), o: { forGood?: boolean; writes?: ShownWrites } = {}): Promise<string | BinGone | null> {
   if (sameDir(path, library.top) || sameDir(path, library.library.path)) throw new FileRefused('busy', PLACE_ITSELF)
   const keys = keysOf(ctx, library, path)
   if (keys.some(fileLocked)) throw new FileRefused('busy', WRITING)
@@ -532,7 +559,7 @@ export async function trashInLibrary(ctx: TrashCtx, workspaceId: string, library
     ctx.db
       .prepare(`INSERT INTO work_files_trash (id, workspace_id, ref, name, place, was_at, state, deleted_at, by, provider) VALUES (?, ?, ?, ?, ?, ?, 'moving', ?, 'owner', 'onedrive')`)
       .run(id, workspaceId, JSON.stringify(file), basename(path), library.place.id, JSON.stringify({ ...file, path: dirname(path) }), Date.now())
-    let where: string | null
+    let where: string | BinGone | null
     try {
       where = await bin.put(path, `${op}:${i}`)
     } catch (e) {
@@ -569,8 +596,9 @@ export async function trashInLibrary(ctx: TrashCtx, workspaceId: string, library
     const workspace = workspaceHere(ctx.db, workspaceId)
     if (workspace) closeTabsOn(ctx, workspace, keys, sep, o.writes ?? {})
     dropName(ctx.db, workspaceId, keys[0]!)
-    if (where) ctx.db.prepare(`UPDATE work_files_trash SET ref = ? WHERE id = ?`).run(JSON.stringify({ ...file, bin: where }), id)
-    holdRow(ctx, id, 'moving')
+    if (typeof where === 'string') ctx.db.prepare(`UPDATE work_files_trash SET ref = ? WHERE id = ?`).run(JSON.stringify({ ...file, bin: where }), id)
+    if (where && typeof where === 'object') dropRow(ctx, id)
+    else holdRow(ctx, id, 'moving')
     const dir = dirname(path)
     filesState(ctx).lister.forget(dir)
     try {
@@ -579,7 +607,7 @@ export async function trashInLibrary(ctx: TrashCtx, workspaceId: string, library
       ctx.log(`files: a changed folder's push failed: ${textOf(err)}`)
     }
     changed(ctx, workspaceId, null)
-    return id
+    return where && typeof where === 'object' ? where : id
   })
 }
 

@@ -70,7 +70,7 @@ export const FileOriginSchema = z.discriminatedUnion('from', [
     id: z.string().min(1).max(200),
     digest: z.string().min(16).max(128),
     /** each thing the card named, by the order of the refs, as it was held (its key, version and, where the card said it, who could open it): the host that writes checks them as it acts */
-    things: z.array(z.object({ key: z.string().max(5000), version: z.string().max(200), shared: z.boolean().optional() })).max(100).optional(),
+    things: z.array(z.object({ key: z.string().max(5000), version: z.string().max(200), shared: z.boolean().optional(), /** a folder's rename: its version is not held, only its key (a host before this checks `version`, which the press sends as it is now) */ unversioned: z.boolean().optional() })).max(100).optional(),
     /** the folder a move or copy was held to go to, by its key */
     into: z.string().max(5000).optional(),
     /** who could open that folder as the card said it: a Drive move holds each thing's move to it */
@@ -97,7 +97,8 @@ export type FileActVerb = (typeof FILE_ACT_VERBS)[number]
  * (`size:changed:`) and whether others could open it (`shared`, as its place said; absent in an act held before it
  * was bound). The press finds each the same or does nothing.
  */
-const FileActThing = z.object({ key: z.string().max(5000), name: Name, version: z.string().max(200), shared: z.boolean().optional() })
+/** `folder`: the thing was a folder when held (an act held before it was said reads a folder from a version of size 0). */
+const FileActThing = z.object({ key: z.string().max(5000), name: Name, version: z.string().max(200), shared: z.boolean().optional(), folder: z.boolean().optional() })
 /** Where a thing is or goes, in words: the place's id and name, and the folders inside it. */
 const FileActWhere = z.object({ place: z.string().max(200), name: z.string().max(500), trail: z.array(z.string().max(500)).max(64) })
 
@@ -591,6 +592,12 @@ export interface FileArchive {
 /** `version`: the file's version the page is of, as a digest; pages of one file read across a save differ in it. */
 export type FilePreview = { png: string; pages: number; width: number; height: number; version?: string } | { none: string; version?: string }
 
+/**
+ * Where a delete went that Windows made with no Recycle Bin entry: a cloud's recycle bin online (`onedrive`, his own
+ * OneDrive's; `team`, a Teams or SharePoint site's), or `pc`, deleted with no bin this PC can name.
+ */
+export type FileGoneTo = 'onedrive' | 'team' | 'pc'
+
 /** What a change did, and how to take it back. */
 export interface FileDone {
   /** the things as they are now: what was made, renamed, moved or copied */
@@ -599,6 +606,8 @@ export interface FileDone {
   refused: { name: string; text: string; unknown?: boolean }[]
   /** Trash rows a delete made: Put back restores them */
   trashed?: string[]
+  /** what a delete removed that no bin of the computer holds, and where it went (`goneWords`): no Trash row, no Put back */
+  gone?: { name: string; to: FileGoneTo }[]
   /** the same change again answers this, and does nothing twice */
   op: string
 }

@@ -18,7 +18,7 @@ it: the Outbox, a Work thread's Results and the return from Away
 | computer act the host reads as outward, or the model flagged | kept as a live hold: nothing of the call runs | `computer/run.ts`, `shared/computer/outward.ts` |
 | act of a pillar's own kind (a Teams post, a guest link, …) | held through `ctx.held.create` | the pillar, against `work/outbox/outbox.ts` |
 | change of its own idea to a file others can open (a Word document, a PowerPoint deck, a Google Doc or deck) | held as `office.edit` or `google.edit`; nothing of it reaches the file, its sync folder, its co-authors or Google before his press, which writes it as a plain edit. No grant covers it and Away releases none. Cells wait as suggestions in the grid. Below: "An agent's suggestion stays his" | `office/tools.ts`, `google/tools.ts` |
-| change to a file others can open, through the `files_*` tools (make, rename, move, copy in a Teams or OneDrive place, here or on another host of his) | held as `file.act`: one sentence with every fact, bound to each file's key and version, the destination and the audience; the press checks them again on the file's own host and runs his window's verb there, or reads `stale` and does nothing. No edit, no grant, no earned offer | `work/files/tools.ts`, [work-files.md](work-files.md) "Agents" |
+| change to a file others can open, through the `files_*` tools (make, rename, move, copy or delete in a Teams or OneDrive place, here or on another host of his) | held as `file.act`: one sentence with every fact, bound to each file's key and version (a folder's rename to its key, name, kind and audience alone), the destination and the audience; the press checks them again on the file's own host and runs his window's verb there, or reads `stale` and does nothing. A refusal that changed nothing reads failed, not sent; a delete a cloud's bin took reads Sent with where it went. No edit, no grant, no earned offer | `work/files/tools.ts`, [work-files.md](work-files.md) "Agents" |
 | Microsoft form made, collected, widened or reopened (`msform_create`, `msform_publish`, `msform_settings`, `msform_close`) | held as `msform.make` or `msform.publish`; no matcher, so no grant, no earned offer, and Away releases none. The press reads the form fresh and is stale when it moved; Collect responses reads the link and sends nothing. A change to a collecting form waits for his Accept in the form's own stepper. The carrier is the only hand on Forms | `work/msforms/`, [work-msforms.md](work-msforms.md) "The hold" |
 | `addon_add` | a card for a person with an admin key; never allowed by Away, never by a model | `shared/away.ts`, `sessions.ts` |
 | `addon_remove` | a card over a row a person wrote (none over a thread's own), never allowed by Away; it reaches only rows the thread can see. Nothing leaves by it | `addons/tools.ts` |
@@ -126,7 +126,13 @@ refuses a plain press (`MAY_HAVE_GONE`) and takes it only with `again:
 true`, which the Outbox offers as "Send again" beside "Check Sent first" in
 place of Send. No group send or tick takes such a row. A LifeOS row is never
 marked: LifeOS holds what became of it, and its kind reads that before it
-sends again. On the phone the item's button already reads Send Again for any failed send; for one that may have gone the press carries `again: true` (`WorkHost.send`) and the line reads the desktop's words (`OutboxModel.checkFirst`, `failureLine`; milestone 47).
+sends again. A kind is told which press of the row this is (`ActCtx.attempt`, the
+row's `attempts` after the claim), so one that runs under an operation id asks a
+fresh one once an earlier press is known to have failed (`file.act`'s `pressOp`). A
+kind whose call throws may look before it answers: `file.act` reads its things on
+their host, and says not sent when all are as they were, Sent when the change is
+there to see, and may have gone only when it cannot tell (work-files.md "The held
+act"). On the phone the item's button already reads Send Again for any failed send; for one that may have gone the press carries `again: true` (`WorkHost.send`) and the line reads the desktop's words (`OutboxModel.checkFirst`, `failureLine`; milestone 47).
 
 ## An agent's suggestion stays his
 

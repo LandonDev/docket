@@ -4,6 +4,8 @@ import { TEAMS_FILE_KINDS, teamsAppOf, teamsCanvasOf, teamsKindOf, type TeamsEnt
 import type { ClientRequest } from '@shared/contract'
 import { workText, type WorkToolResult } from '@shared/work'
 import { errorText } from '@shared/work/ids'
+import { whenIn } from '@shared/work/clock'
+import { hisZone } from '../../clock'
 import type { ToolCtx, WorkTool } from '../../modules'
 import type { OfficeCarrier } from '../carrier'
 import { copyIn, filesHandle, type FilesDeps } from './handle'
@@ -74,12 +76,12 @@ async function libraryFor(ctx: ToolCtx, carrier: Deps, id: string): Promise<Team
 const placeIn = (library: TeamsLibrary, path: string): string =>
   library.vm ? path.slice(library.path.length).split('\\').filter(Boolean).join('/') : relative(library.path, path).split('\\').join('/')
 
-/** An entry as a thread reads it: its place in the library, not the host's path. */
-const shown = (library: TeamsLibrary, e: TeamsEntry) => ({
+/** An entry as a thread reads it: its place in the library, not the host's path; its time in his zone, said. */
+const shown = (library: TeamsLibrary, e: TeamsEntry, zone: string) => ({
   file: placeIn(library, e.path),
   kind: e.kind,
   ...(e.kind === 'folder' ? {} : { size: e.size, downloaded: e.local }),
-  modified: new Date(e.modified).toISOString(),
+  modified: whenIn(zone, e.modified),
   ...(e.by ? { by: e.by } : {})
 })
 
@@ -167,7 +169,7 @@ export function teamsTools(carrier: Deps): WorkTool[] {
           // Named as the thread named the folder's library: a twin's entries keep their place below the folder asked for.
           const base = (a.folder ?? '').split('/').filter(Boolean)
           const under = folder.split('/').filter(Boolean).length
-          return json(entries.map((e) => ({ ...shown(library, e), file: [...base, ...placeIn(library, e.path).split('/').slice(under)].join('/') })))
+          return json(entries.map((e) => ({ ...shown(library, e, hisZone(ctx)), file: [...base, ...placeIn(library, e.path).split('/').slice(under)].join('/') })))
         })
       }
     }),
@@ -201,7 +203,7 @@ export function teamsTools(carrier: Deps): WorkTool[] {
             const key = place ? `${place.key}\u0000${placeIn(library, e.path).split('/').slice(place.top ? 1 : 0).join('/').toLowerCase()}` : null
             if (key && seen.has(key)) continue
             if (key) seen.add(key)
-            found.push({ library: library.id, ...shown(library, e) })
+            found.push({ library: library.id, ...shown(library, e, hisZone(ctx)) })
           }
           if (got.more) found.push({ host, more: 'There are more: name the library or add a word.' })
         }

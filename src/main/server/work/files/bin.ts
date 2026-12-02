@@ -5,14 +5,18 @@ import { basename, dirname, extname, join } from 'node:path'
 /**
  * A computer's own bin, for a delete in a library on this host's disk (docs/agents/work-files.md "A delete in a
  * library"). `put` sends a file or folder there, never deleting it for good (a thing the bin will not take is
- * refused, and left), and answers where it lies in the bin, or null when the bin does not say. `back` puts a thing
+ * refused, and left), and answers where it lies in the bin, or null when the bin does not say; `{ gone }` where the
+ * computer deleted it and no bin of its own holds it (a PC's folder a cloud syncs: `FileGoneTo`). `back` puts a thing
  * from the bin where it was, never over anything, and answers its path; absent where the bin cannot be asked so.
  * Node alone, no other module of the app: a Mac proof runs it as it is (scripts/proof-mac-bin.ts).
  */
 export interface SystemBin {
-  put(path: string, op: string): Promise<string | null>
+  put(path: string, op: string): Promise<string | null | BinGone>
   back?(bin: string, to: string, op: string): Promise<string>
 }
+
+/** A delete no bin of this computer holds, and where it went. */
+export type BinGone = { gone: 'onedrive' | 'team' | 'pc' }
 
 /**
  * The Mac's Trash through the Foundation call the Finder's own Move to Trash makes (`trashItemAtURL`), from

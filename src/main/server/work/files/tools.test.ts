@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ClientRequest } from '@shared/contract'
@@ -15,8 +15,8 @@ import { NEEDS_APPROVE, NEEDS_PRESS, PEER_WRONG_ACT, setThreadsMayWrite } from '
 import { forgetLibraries } from './places/libraries'
 import { setRoots } from '../office/files/library'
 import { makeRig, peer, WS, type Rig } from './testkit'
-import { setSystemBin } from './trash'
-import { fileActKind, fileActWords, filesPreamble, filesTools, NO_PLACE_IN_CHAT } from './tools'
+import { goneWords, setSystemBin } from './trash'
+import { fileActKind, fileActWords, filesPreamble, filesTools, notSent, NO_PLACE_IN_CHAT, pressOp } from './tools'
 
 /**
  * The agents' side of Files (docs/agents/work-files.md "Agents"): the `files_*` tools by place and caller, the
@@ -589,11 +589,148 @@ describe('in a place others can open a change is held as a file.act', () => {
   })
 })
 
+describe('what a press says it did (docs/agents/work-files.md "The held act")', () => {
+  /** His Mac presses an act whose files lie on the box (`rig.ctx.host`): `far` answers as the box, after `before` runs. */
+  function onTheBox(before: (verb: string, params: Record<string, unknown>) => Promise<void> | void) {
+    rig.settings.set(WS, { mayUseDesktop: [rig.ctx.host] })
+    const asked: { verb: string; op?: string }[] = []
+    const mac = workCtx({
+      host: 'env_mac',
+      far: async (verb, params) => {
+        const p = params as Record<string, unknown>
+        if (!['stat', 'places', 'list'].includes(verb)) asked.push({ verb, op: p.op as string })
+        await before(verb, p)
+        return farBox(verb, params)
+      }
+    })
+    const macOutbox = new Outbox({ ctx: mac, store: outbox.store, kinds: new ActKinds(() => [{ id: 'files', ensure() {}, acts: [fileActKind as ActKindDef] }]), scopeKeyOf: () => WS, routineOf: () => null, rootOf: (id) => id, routineRunOf: () => null, whisper: () => {} })
+    return { ctx: toolCtx(mac), asked, outbox: macOutbox }
+  }
+
+  it('says a refused change changed nothing, never "may have gone", and a later press runs it again under an id of its own', async () => {
+    let refuse = true
+    const box = onTheBox((verb) => {
+      if (verb === 'rename' && refuse) throw new Error('Windows would not rename Budgets: OneDrive is still working on something in it. Try again once OneDrive has finished. Nothing changed.')
+    })
+    await call('files_move', { place: TEAM_GENERAL, host: rig.ctx.host, paths: ['Budgets'], name: 'Budget archive' }, box.ctx)
+    const row = outbox.store.list({})[0]!
+    const first = await box.outbox.send({ at: 'host', id: row.id })
+    expect(first).toMatchObject({ state: 'failed', error: 'Windows would not rename Budgets: OneDrive is still working on something in it. Try again once OneDrive has finished. Nothing changed.' })
+    expect(first.outcomeUnknown).toBeFalsy()
+    // The journals keep the first press's failure under its id: the next press asks under its own, and is done.
+    refuse = false
+    expect(await box.outbox.send({ at: 'host', id: row.id })).toMatchObject({ state: 'sent', result: { summary: 'Renamed: Budget archive.' } })
+    expect(box.asked.map((a) => a.op)).toEqual([(row.payload as FileAct).op, `${(row.payload as FileAct).op}#2`])
+    expect(existsSync(join(rig.team, 'General', 'Budget archive'))).toBe(true)
+  })
+
+  it('says a change it can see was done is done though its answer was lost, and one it cannot tell may have gone', async () => {
+    let lose = true
+    const box = onTheBox(async (verb, params) => {
+      if (verb !== 'rename' || !lose) return
+      // The box renamed it, and the answer never came back.
+      await farBox(verb, params)
+      throw new Error('The box stopped answering.')
+    })
+    await call('files_move', { place: TEAM_GENERAL, host: rig.ctx.host, paths: ['Plan.docx'], name: 'Plan v2.docx' }, box.ctx)
+    const row = outbox.store.list({})[0]!
+    expect(await box.outbox.send({ at: 'host', id: row.id })).toMatchObject({ state: 'sent', result: { summary: 'Renamed: Plan v2.docx.' } })
+    // Something else took the new name too: neither as it was nor done, so it may have gone.
+    lose = false
+    const odd = onTheBox((verb) => {
+      if (verb === 'rename') {
+        writeFileSync(join(rig.team, 'General', 'Notes v2.txt'), 'theirs')
+        throw new Error('The box stopped answering.')
+      }
+    })
+    writeFileSync(join(rig.team, 'General', 'Notes.txt'), 'mine')
+    await call('files_move', { place: TEAM_GENERAL, host: rig.ctx.host, paths: ['Notes.txt'], name: 'Notes v2.txt' }, odd.ctx)
+    const other = outbox.store.list({}).at(-1)!
+    expect(await odd.outbox.send({ at: 'host', id: other.id })).toMatchObject({ state: 'failed', outcomeUnknown: true })
+  })
+
+  it("renames a folder whose size or time moved since it was held, but not one renamed, moved or turned into a file; a folder's move stays bound", async () => {
+    const ctx = toolCtx(workCtx())
+    const budgets = join(rig.team, 'General', 'Budgets')
+    const later = (path: string) => utimesSync(path, new Date(Date.now() + 60_000), new Date(Date.now() + 60_000))
+    await call('files_move', { place: TEAM_GENERAL, paths: ['Budgets'], name: 'Finance' }, ctx)
+    const rename = outbox.store.list({}).at(-1)!
+    expect((rename.payload as FileAct).things[0]).toMatchObject({ name: 'Budgets', folder: true })
+    // A file deleted and one added inside it: its time moved, which a folder's rename does not hold.
+    writeFileSync(join(budgets, 'New.xlsx'), 'new')
+    later(budgets)
+    expect(await press({ ref: { at: 'host', id: rename.id } })).toMatchObject({ state: 'sent', result: { summary: 'Renamed: Finance.' } })
+    renameSync(join(rig.team, 'General', 'Finance'), budgets)
+    // A folder's move is bound to it as it was.
+    mkdirSync(join(rig.team, 'General', 'Archive'))
+    await call('files_move', { place: TEAM_GENERAL, paths: ['Budgets'], to: { place: TEAM_GENERAL, path: 'Archive' } }, ctx)
+    const move = outbox.store.list({}).at(-1)!
+    writeFileSync(join(budgets, 'Another.xlsx'), 'more')
+    later(budgets)
+    expect(await press({ ref: { at: 'host', id: move.id } })).toMatchObject({ state: 'stale', error: 'Budgets changed since this was held, so nothing was done. Ask the thread again if it is still wanted.' })
+    // A folder of that name put in its place, made a file: its kind changed.
+    await call('files_move', { place: TEAM_GENERAL, paths: ['Budgets'], name: 'Finance' }, ctx)
+    const again = outbox.store.list({}).at(-1)!
+    rmSync(budgets, { recursive: true })
+    writeFileSync(budgets, 'a file now')
+    expect(await press({ ref: { at: 'host', id: again.id } })).toMatchObject({ state: 'stale' })
+    expect(existsSync(join(rig.team, 'General', 'Finance'))).toBe(false)
+  })
+
+  it("says where a delete went that no bin of the computer holds, keeps no Trash row for it, and says a delete Windows did not make changed nothing", async () => {
+    let gone = true
+    setSystemBin({
+      async put(path) {
+        if (!gone) throw new Error(`Windows did not delete ${path.split('/').pop()}: it is still in its folder. Nothing changed.`)
+        rmSync(path, { recursive: true })
+        return { gone: 'team' }
+      }
+    })
+    try {
+      await call('files_trash', { place: TEAM_GENERAL, paths: ['Plan.docx'] }, toolCtx(workCtx()))
+      const row = outbox.store.list({})[0]!
+      expect(await press({ ref: { at: 'host', id: row.id } })).toMatchObject({ state: 'sent', result: { summary: "Deleted: Plan.docx. It is in the Teams site's recycle bin online." } })
+      expect(rig.db.prepare('SELECT COUNT(*) AS n FROM work_files_trash').get()).toEqual({ n: 0 })
+      gone = false
+      writeFileSync(join(rig.team, 'General', 'Notes.txt'), 'notes')
+      await call('files_trash', { place: TEAM_GENERAL, paths: ['Notes.txt'] }, toolCtx(workCtx()))
+      const kept = outbox.store.list({}).at(-1)!
+      const out = await press({ ref: { at: 'host', id: kept.id } })
+      expect(out).toMatchObject({ state: 'failed', error: 'Notes.txt: Windows did not delete Notes.txt: it is still in its folder. Nothing changed.' })
+      expect(out.outcomeUnknown).toBeFalsy()
+      expect(existsSync(join(rig.team, 'General', 'Notes.txt'))).toBe(true)
+    } finally {
+      setSystemBin(null)
+    }
+  })
+
+  it("gives a thread a file's time in the owner's zone with the zone said, not UTC", async () => {
+    const zoned = Object.assign(workCtx(), { clock: { lifeos: () => 'America/Chicago', desktop: () => null, host: 'UTC' } }) as WorkCtx
+    const at = Date.UTC(2026, 11, 2, 23, 9, 56)
+    utimesSync(join(rig.team, 'General', 'Plan.docx'), at / 1000, at / 1000)
+    const got = await call('files_list', { place: TEAM_GENERAL }, toolCtx(zoned))
+    const plan = (got.structuredContent as { entries: { file: string; changed?: string }[] }).entries.find((e) => e.file === 'Plan.docx')!
+    expect(plan.changed).toMatch(/^Dec 2(, 2026)?, 5:09 PM Central$/)
+  })
+})
+
 describe('the words', () => {
   it('says each verb in one sentence, a phone drawing only the summary included', () => {
     const base = { things: [{ key: 'k', name: 'Spring budget.xlsx', version: '1:1:' }], from: { place: 'p', name: 'Esports Staff, General', trail: [] }, audience: 'Everyone in Esports Staff can open it.' }
     expect(fileActWords({ ...base, verb: 'move', request: { refs: [] as never }, into: { place: 'e', name: 'Esports Staff, Events', trail: [], key: 'e' } })).toEqual({ summary: 'Move Spring budget.xlsx to Esports Staff, Events. Everyone in Esports Staff can open it.', verb: 'Move' })
     expect(fileActWords({ ...base, verb: 'copy', things: [...base.things, { key: 'a', name: 'A.docx', version: '' }, { key: 'b', name: 'B.docx', version: '' }], request: { refs: [] as never }, into: { place: 'e', name: 'Esports Staff, Events', trail: ['2026'], key: 'e' } }).summary).toBe('Copy Spring budget.xlsx, A.docx and 1 more to Esports Staff, Events, 2026. Everyone in Esports Staff can open it.')
+  })
+
+  it('says where a delete with no bin entry went, a press that changed nothing, and names each press its own id', () => {
+    expect(goneWords([{ name: 'A.docx', to: 'team' }])).toBe("It is in the Teams site's recycle bin online.")
+    expect(goneWords([{ name: 'A.docx', to: 'onedrive' }, { name: 'B.mp4', to: 'onedrive' }])).toBe("They are in OneDrive's recycle bin online.")
+    expect(goneWords([{ name: 'A.docx', to: 'pc' }])).toBe("Windows deleted it, and it is not in this computer's Recycle Bin.")
+    // Some went to the Recycle Bin too, or to two places: each group by its names.
+    expect(goneWords([{ name: 'B.mp4', to: 'team' }], 2)).toBe("B.mp4: It is in the Teams site's recycle bin online.")
+    expect(goneWords([{ name: 'A.docx', to: 'team' }, { name: 'B.mp4', to: 'pc' }])).toBe("A.docx: It is in the Teams site's recycle bin online. B.mp4: Windows deleted it, and it is not in this computer's Recycle Bin.")
+    expect(notSent('Windows could not rename Budgets (error 87)')).toBe('Windows could not rename Budgets (error 87). Nothing changed; press again.')
+    expect(notSent('Windows would not rename Budgets: something has it open. Close what uses it, then try again. Nothing changed.')).toBe('Windows would not rename Budgets: something has it open. Close what uses it, then try again. Nothing changed.')
+    expect([pressOp('act:x', 1), pressOp('act:x', 2), pressOp('act:x')]).toEqual(['act:x', 'act:x#2', 'act:x'])
   })
 
   it('tells a workspace thread how files in shared places are changed, and a Work Chat nothing', () => {

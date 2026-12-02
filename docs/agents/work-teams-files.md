@@ -259,7 +259,20 @@ none.
 - `files.rename {path, name, op}` keeps the folder; `files.move {path, dir,
   op}` keeps the mount (a move to another mount is refused: that would be one
   library's file leaving it). The mount's own top is never renamed, moved or
-  deleted.
+  deleted. Both are one `MoveFileEx` without replace. On access denied or a
+  sharing violation it is tried again over about three seconds
+  (`MoveWaits`, `MovedRetried`); still refused, with the thing where it was
+  and nothing at the new name, the answer is `busy` by the thing's own name
+  with why, as far as Windows says (`StillRefused`, `WhyRefused`): "this
+  account may not change it" when it will not open for delete (or its folder
+  for a new entry), the program that holds a file in it open by the Restart
+  Manager ("Windows PowerShell has something in it open. Close it there, then
+  try again."; OneDrive by its own words), under a cloud's sync root with
+  neither "OneDrive or the site refused it", else "something has it open".
+  Each ends "Nothing changed.". The Restart Manager answers only on his
+  desktop (it refuses SSH's network logon) and names nothing when a folder is
+  among what it is asked about, so it is asked the files under the thing,
+  2,000 at most; a program whose working folder lies inside is not named.
 - `files.write {path, data, expect, op}` replaces a file's bytes only while
   it is still the version `expect` names (`size:mtime:sha256` as the box's
   `versionWord`, the hash for 64 MB or less; `files.read {version: true}`
@@ -279,7 +292,15 @@ none.
   one Windows would not recycle (no bin on that drive, the bin turned off,
   too big for it), so nothing is lost, and the answer says where it lies in
   the bin (`bin`). OneDrive then takes the delete to the library's own
-  recycle bin.
+  recycle bin. In a folder a cloud syncs Windows deletes with no bin entry
+  (the cloud keeps it in its own bin online): a delete the shell called done
+  with no entry is looked at until `GoneWait` (10 s). Gone, it is done and
+  says where it went, `gone`: `team` or `onedrive` (by the mount's type) when
+  the folder lies under a sync root a cloud registered with Windows' cloud
+  filter (`CfGetSyncRootInfoByPath`, `UnderSyncRoot`), else `pc` (deleted,
+  in no bin of this computer); `bin` is empty. Still there, it is `busy`:
+  "Windows did not delete X: it is still in its folder. Nothing changed.".
+  A delete Windows would make for good is still refused before it happens.
 - `files.restore {bin, to, op}` puts a thing `files.recycle` sent to the bin
   back: the `$R` item at `bin` moves to `to`, or beside a thing of that name
   as "Name (restored)" (then "(restored) 2"), never over anything and never
@@ -322,6 +343,24 @@ as the first; a file and a folder found whole in the Recycle Bin; with the bin
 turned off for the user, a delete refused and the file left. Not proven there:
 OneDrive itself (none is signed in on the rig), so neither its own recycle bin
 nor a cloud-only file, nor the helper on his desktop rather than over SSH.
+
+Proven in the rig again 2026-12-02 (`scripts/proof-tc-office-files.sh`, the helper's
+source compiled with `native/tc-office-win/proof/FilesProof.cs` and run on
+tcuser's desktop), 14 of 14: a local delete answers its `$Recycle.Bin` entry; the
+sync-root test false on a plain folder and true under a stand-in sync root
+registered with `CfRegisterSyncRoot` (and a folder inside it); through the
+helper's seams at the shell (`RecycleBin.Send`, `Guest.UnderSyncRoot`), a delete
+with no bin entry answers `gone: team`, or `pc` with no sync root, one gone 1.5 s
+after the shell's answer is waited for, and one that stays is `busy`, nothing
+changed; a folder holding a file another program keeps open is tried for about
+three seconds, then refused naming "Windows PowerShell", nothing changed, and the
+shell's own `IFileOperation.RenameItem` (Explorer's way) is refused there too; the
+same `op` answers the kept refusal at once and a new one renames once the program
+lets go; a folder a program works in is refused ("something has it open"); a
+read-only folder renames; a folder this account may not delete in a folder it may
+not delete from is refused as "this account may not change it". Not proven: a
+real OneDrive or Teams folder (no sign-in on the rig), so neither its delete with
+no bin entry nor a cloud's veto of a rename.
 
 ### Signing in
 

@@ -1,0 +1,250 @@
+// A proof of tc-office's delete and rename on real Windows (docs/agents/work-files.md "The held act"), compiled with
+// TcOffice.cs by scripts/proof-tc-office-files.sh and run in the Windows rig as tcuser. Dummy files only, named
+// "TempCode proof …", under a stand-in OneDrive mount (a provider row in HKCU, removed after). C# 5, as TcOffice.cs.
+//
+// The rig has no OneDrive sign-in, so a cloud folder's delete (Windows deletes, names no bin entry) is made by the
+// helper's own seams at the shell's boundary: RecycleBin.Send and Guest.UnderSyncRoot. Everything else is Windows.
+
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using System.Threading;
+using System.Web.Script.Serialization;
+using Microsoft.Win32;
+using TcOffice;
+
+namespace TcOfficeProof {
+
+public static class Proof {
+  const string Provider = @"Software\SyncEngines\Providers\OneDrive\TempCodeProof";
+  static int failed;
+  static readonly JavaScriptSerializer Json = new JavaScriptSerializer();
+
+  static void Say(string step, bool ok, object got) {
+    if (!ok) failed++;
+    Console.WriteLine(Json.Serialize(new Dictionary<string, object> { { "step", step }, { "ok", ok }, { "got", got } }));
+  }
+
+  static Dictionary<string, object> Args(params object[] kv) {
+    var d = new Dictionary<string, object>();
+    for (var i = 0; i < kv.Length; i += 2) d[(string)kv[i]] = kv[i + 1];
+    return d;
+  }
+
+  // One verb as the host asks it: its answer, or its refusal as "code: words".
+  static object Ask(string verb, Dictionary<string, object> a, out string refused) {
+    refused = null;
+    try { return Guest.Run(verb, a); } catch (Refusal r) { refused = r.Code + ": " + r.Message; return null; }
+  }
+  static string Op() { return "proof-" + Guid.NewGuid().ToString("N"); }
+  static object Field(object o, string key) { var d = o as Dictionary<string, object>; return d != null && d.ContainsKey(key) ? d[key] : null; }
+
+  // A program that keeps something under `dir` open until it is killed.
+  static Process Holder(string file, string args) {
+    var p = Process.Start(new ProcessStartInfo(file, args) { UseShellExecute = false, CreateNoWindow = true });
+    Thread.Sleep(2500);
+    return p;
+  }
+  // The holder and what it started (cmd's ping keeps the folder it works in).
+  static void End(Process p) {
+    try { using (var k = Process.Start(new ProcessStartInfo("taskkill.exe", "/T /F /PID " + p.Id) { UseShellExecute = false, CreateNoWindow = true })) k.WaitForExit(10000); } catch (Exception) { }
+    try { p.WaitForExit(5000); } catch (Exception) { }
+  }
+
+  // Explorer's own way to rename: the shell's file operation, for comparison with MoveFileEx.
+  static string ShellRename(string path, string name) {
+    string said = null;
+    var t = new Thread(() => {
+      try {
+        var iid = typeof(RecycleBin.IShellItem).GUID;
+        RecycleBin.IShellItem item;
+        SHCreateItemFromParsingName(path, IntPtr.Zero, ref iid, out item);
+        var op = (RecycleBin.IFileOperation)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("3ad05575-8857-4850-9277-11b85bdb8e09")));
+        op.SetOperationFlags(0x4 | 0x10 | 0x400);  // silent, no questions, no error windows
+        op.RenameItem(item, name, null);
+        try { op.PerformOperations(); said = op.GetAnyOperationsAborted() ? "aborted" : "done"; } catch (COMException e) { said = "0x" + ((uint)e.ErrorCode).ToString("X8"); }
+      } catch (Exception e) { said = e.GetType().Name + ": " + e.Message; }
+    });
+    t.SetApartmentState(ApartmentState.STA);
+    t.Start();
+    t.Join();
+    return said;
+  }
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  struct SyncRegistration {
+    public uint Size;
+    [MarshalAs(UnmanagedType.LPWStr)] public string Name;
+    [MarshalAs(UnmanagedType.LPWStr)] public string Version;
+    public IntPtr RootIdentity; public uint RootIdentityLength;
+    public IntPtr FileIdentity; public uint FileIdentityLength;
+    public Guid Id;
+  }
+  [StructLayout(LayoutKind.Sequential)]
+  struct SyncPolicies { public uint Size; public ushort Hydration, HydrationModifier, Population, PopulationModifier; public uint InSync, HardLink, Placeholders; }
+  [DllImport("cldapi.dll", CharSet = CharSet.Unicode)] static extern int CfRegisterSyncRoot(string path, ref SyncRegistration registration, ref SyncPolicies policies, int flags);
+  [DllImport("cldapi.dll", CharSet = CharSet.Unicode)] static extern int CfUnregisterSyncRoot(string path);
+
+  [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
+  static extern void SHCreateItemFromParsingName(string path, IntPtr pbc, [In] ref Guid riid, [MarshalAs(UnmanagedType.Interface)] out RecycleBin.IShellItem item);
+
+  // The proof's folder gone, read-only marks and all.
+  static void Wipe(string root) {
+    if (!Directory.Exists(root)) return;
+    foreach (var d in Directory.GetDirectories(root, "*", SearchOption.AllDirectories)) File.SetAttributes(d, FileAttributes.Directory);
+    Directory.Delete(root, true);
+  }
+
+  public static int Main(string[] argv) {
+    var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "TempCode proof library");
+    Wipe(root);
+    Directory.CreateDirectory(root);
+    using (var k = Registry.CurrentUser.CreateSubKey(Provider)) { k.SetValue("MountPoint", root); k.SetValue("LibraryType", "teamsite"); }
+    try {
+      Deletes(root);
+      Renames(root);
+    } finally {
+      Registry.CurrentUser.DeleteSubKeyTree(Provider, false);
+      Wipe(root);
+    }
+    Console.WriteLine(failed == 0 ? "PROOF OK" : "PROOF FAILED " + failed);
+    return failed;
+  }
+
+  static void Deletes(string root) {
+    string no;
+    // A plain folder's delete: the real shell, to the real Recycle Bin, which says where it lies.
+    var a = Path.Combine(root, "TempCode proof local.txt");
+    File.WriteAllText(a, "local");
+    var got = Ask("files.recycle", Args("path", a, "op", Op()), out no);
+    var bin = Field(got, "bin") as string ?? "";
+    Say("a local delete answers its Recycle Bin entry", no == null && bin.StartsWith(@"C:\$Recycle.Bin\", StringComparison.OrdinalIgnoreCase) && Field(got, "gone") == null && !File.Exists(a), got ?? no);
+
+    // The sound test for a cloud's folder, on a folder no cloud registered: no sync root.
+    Say("a folder no cloud syncs is under no sync root", !Guest.UnderSyncRoot(root), Guest.UnderSyncRoot(root));
+
+    // The same test where a cloud has registered the folder as its sync root with Windows' cloud filter (as OneDrive does
+    // for each library it syncs): a stand-in provider, registered and never connected, then taken away.
+    var synced = Path.Combine(root, "TempCode proof sync root");
+    Directory.CreateDirectory(Path.Combine(synced, "inside"));
+    var reg = new SyncRegistration { Size = (uint)Marshal.SizeOf(typeof(SyncRegistration)), Name = "TempCodeProof", Version = "1.0", Id = Guid.NewGuid() };
+    var pol = new SyncPolicies { Size = (uint)Marshal.SizeOf(typeof(SyncPolicies)), Hydration = 2, Population = 2 };
+    var made = CfRegisterSyncRoot(synced, ref reg, ref pol, 0);
+    try {
+      Say("a folder a cloud registered is under a sync root, and a folder inside it too", made == 0 && Guest.UnderSyncRoot(synced) && Guest.UnderSyncRoot(Path.Combine(synced, "inside")) && !Guest.UnderSyncRoot(root), "0x" + made.ToString("X8"));
+    } finally { CfUnregisterSyncRoot(synced); }
+
+    // The seams: Windows deletes it and names no bin entry, as in a folder OneDrive syncs.
+    var shell = RecycleBin.Send;
+    var probe = Guest.UnderSyncRoot;
+    try {
+      RecycleBin.Send = p => { File.Delete(p); return null; };
+      Guest.UnderSyncRoot = d => true;
+      var b = Path.Combine(root, "TempCode proof cloud.docx");
+      File.WriteAllText(b, "cloud");
+      got = Ask("files.recycle", Args("path", b, "op", Op()), out no);
+      Say("a cloud folder's delete with no bin entry is done, in the Teams site's bin online", no == null && (Field(got, "gone") as string) == "team" && !File.Exists(b), got ?? no);
+
+      Guest.UnderSyncRoot = d => false;
+      var c = Path.Combine(root, "TempCode proof plain.docx");
+      File.WriteAllText(c, "plain");
+      got = Ask("files.recycle", Args("path", c, "op", Op()), out no);
+      Say("no sync root: done, and said deleted with no bin entry on this PC", no == null && (Field(got, "gone") as string) == "pc" && !File.Exists(c), got ?? no);
+
+      // The sync engine finishes the delete a moment after the shell's answer: looked at again until it has.
+      Guest.UnderSyncRoot = d => true;
+      var late = Path.Combine(root, "TempCode proof late.mp4");
+      File.WriteAllText(late, "late");
+      RecycleBin.Send = p => { ThreadPool.QueueUserWorkItem(_ => { Thread.Sleep(1500); File.Delete(p); }); return null; };
+      var clock = Stopwatch.StartNew();
+      got = Ask("files.recycle", Args("path", late, "op", Op()), out no);
+      Say("a delete that leaves the folder 1.5 s after the shell's answer is done", no == null && (Field(got, "gone") as string) == "team" && clock.ElapsedMilliseconds >= 1400, new object[] { got ?? no, clock.ElapsedMilliseconds });
+
+      // Windows said done, named no entry, and the thing stayed: nothing went.
+      RecycleBin.Send = p => null;
+      Guest.GoneWait = 1500;
+      var d0 = Path.Combine(root, "TempCode proof stays.txt");
+      File.WriteAllText(d0, "stays");
+      got = Ask("files.recycle", Args("path", d0, "op", Op()), out no);
+      Say("a delete Windows called done whose thing stayed changed nothing", got == null && no != null && no.StartsWith("busy: Windows did not delete TempCode proof stays.txt: it is still in its folder. Nothing changed.") && File.Exists(d0), no);
+    } finally {
+      RecycleBin.Send = shell;
+      Guest.UnderSyncRoot = probe;
+      Guest.GoneWait = 10000;
+    }
+  }
+
+  static void Renames(string root) {
+    string no;
+    // A folder with a file in it that another program holds open: tried again for about three seconds, then refused,
+    // with that program named, by the folder's own name, nothing changed.
+    var f = Path.Combine(root, "TempCode proof folder");
+    Directory.CreateDirectory(f);
+    var inside = Path.Combine(f, "TempCode proof open.txt");
+    File.WriteAllText(inside, "open");
+    var holder = Holder("powershell.exe", "-NoProfile -Command \"$f=[IO.File]::Open('" + inside + "','Open','Read','ReadWrite'); Start-Sleep 90\"");
+    var renamed = Path.Combine(root, "TempCode proof renamed");
+    var op = Op();
+    var clock = Stopwatch.StartNew();
+    var got = Ask("files.rename", Args("path", f, "name", "TempCode proof renamed", "op", op), out no);
+    var took = clock.ElapsedMilliseconds;
+    Say("a folder with a file held open inside is tried again, then refused naming the program, nothing changed",
+      got == null && no != null && no.StartsWith("busy: Windows would not rename TempCode proof folder: ") && no.Contains("PowerShell") && no.EndsWith("Nothing changed.") && took >= 3000 && Directory.Exists(f) && !Directory.Exists(renamed),
+      new object[] { no, took });
+    Say("Explorer's own rename (the shell's file operation) is refused there too", !Directory.Exists(renamed), new object[] { ShellRename(f, "TempCode proof renamed"), Directory.Exists(renamed) });
+    if (Directory.Exists(renamed)) Directory.Move(renamed, f);
+    // The same operation id again answers the first refusal from the journal: a press asked again takes its own id.
+    clock.Restart();
+    Ask("files.rename", Args("path", f, "name", "TempCode proof renamed", "op", op), out no);
+    Say("the same id answers the journal's refusal at once", no != null && clock.ElapsedMilliseconds < 1000, no);
+    End(holder);
+    got = Ask("files.rename", Args("path", f, "name", "TempCode proof renamed", "op", Op()), out no);
+    Say("let go, the folder renames under a new id", no == null && Directory.Exists(renamed) && !Directory.Exists(f), got ?? no);
+
+    // A folder that a program's working directory lies in.
+    var g = Path.Combine(root, "TempCode proof cwd");
+    var sub = Path.Combine(g, "inside");
+    Directory.CreateDirectory(sub);
+    holder = Holder("cmd.exe", "/c \"cd /d \"" + sub + "\" && ping -n 90 127.0.0.1 > nul\"");
+    got = Ask("files.rename", Args("path", g, "name", "TempCode proof cwd 2", "op", Op()), out no);
+    Say("a folder a program works in is refused, nothing changed", got == null && no != null && no.StartsWith("busy: Windows would not rename TempCode proof cwd: ") && Directory.Exists(g), no);
+    End(holder);
+
+    // A read-only folder: Windows renames it all the same.
+    var h = Path.Combine(root, "TempCode proof read-only");
+    Directory.CreateDirectory(h);
+    File.SetAttributes(h, File.GetAttributes(h) | FileAttributes.ReadOnly);
+    got = Ask("files.rename", Args("path", h, "name", "TempCode proof read-only 2", "op", Op()), out no);
+    Say("a read-only folder renames", no == null && Directory.Exists(h + " 2"), got ?? no);
+
+    // A folder this account may not delete or rename (no Delete on it, no delete-child on the folder it is in, as a
+    // library that lets him read but not change gives): said so, nothing changed.
+    var j = Path.Combine(root, "TempCode proof denied");
+    Directory.CreateDirectory(j);
+    var me = WindowsIdentity.GetCurrent().User;
+    var deny = new FileSystemAccessRule(me, FileSystemRights.Delete, AccessControlType.Deny);
+    var denyChild = new FileSystemAccessRule(me, FileSystemRights.DeleteSubdirectoriesAndFiles, AccessControlType.Deny);
+    var acl = Directory.GetAccessControl(j);
+    acl.AddAccessRule(deny);
+    Directory.SetAccessControl(j, acl);
+    var top = Directory.GetAccessControl(root);
+    top.AddAccessRule(denyChild);
+    Directory.SetAccessControl(root, top);
+    try {
+      got = Ask("files.rename", Args("path", j, "name", "TempCode proof denied 2", "op", Op()), out no);
+      Say("a folder this account may not change is refused saying so, nothing changed", got == null && no != null && no.Contains("this account may not change it") && Directory.Exists(j) && !Directory.Exists(j + " 2"), no);
+    } finally {
+      top = Directory.GetAccessControl(root);
+      top.RemoveAccessRule(denyChild);
+      Directory.SetAccessControl(root, top);
+      acl = Directory.GetAccessControl(j);
+      acl.RemoveAccessRule(deny);
+      Directory.SetAccessControl(j, acl);
+    }
+  }
+}
+
+}

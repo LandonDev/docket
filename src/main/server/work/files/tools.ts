@@ -5,11 +5,13 @@ import { heldChange } from '../outbox/words'
 import { basename, dirname, join } from 'node:path'
 import { z } from 'zod'
 import type { ClientRequest } from '@shared/contract'
-import { FILE_MAKE_KINDS, FileActSchema, type FileAct, type FileActVerb, type FileDone, type FileRef, type FileMakeKind, type FilesListing, type FilesPlaces } from '@shared/contract-work-files'
+import { FILE_MAKE_KINDS, FileActSchema, type FileAct, type FileActVerb, type FileDone, type FileOrigin, type FileRef, type FileMakeKind, type FilesListing, type FilesPlaces } from '@shared/contract-work-files'
 import { canvasSourcePath, workText, type CanvasSource, type WorkScope, type WorkToolResult } from '@shared/work'
 import { audienceOf, MAKE_WORDS, refKey, refusal, threadCanvasOf, type FileEntry, type FilePlace, type FileVerb, type FolderRef } from '@shared/work/files'
 import type { WorkingEffect } from '@shared/work/working'
 import { errorText } from '@shared/work/ids'
+import { whenIn } from '@shared/work/clock'
+import { hisZone } from '../clock'
 import type { ActKindDef, Caller, ToolCtx, WorkCtx, WorkTool } from '../modules'
 import { ActNotSent, ActStale } from '../outbox/kinds'
 import { admitChange, filesHandle, filesState, openAs, restoresShared } from './handle'
@@ -17,7 +19,7 @@ import { formIn } from './make'
 import { changeDigest, locate, workspaceHere } from './policy'
 import { vmReadVersioned } from './vmVerbs'
 import { bytesSink, farBytes, type FarPiece } from '../office/files/handle'
-import { restoreRows, trashFiles } from './trash'
+import { goneWords, restoreRows, trashFiles } from './trash'
 import { copyVerb, isHeldMoved, isNameTaken, makeFolderRef, makeVerb, moveVerb, renameVerb, replayed, type MoveDone } from './verbs'
 import { admitDrive, driveMake, driveMove, driveRename, driveTrash, type DriveDone } from './driveVerbs'
 import { DRIVE_ROOT, googleSeated, googleSeatOf } from '../google/drive'
@@ -164,14 +166,14 @@ const refOfEntry = (e: FileEntry): FileRef => (e.ref ?? e.folder!) as FileRef
 /** A file's version as a held act binds it: its size and when it last changed, read from its place's listing. No byte of a shared file is read for it. */
 export const versionOfEntry = (e: Pick<FileEntry, 'size' | 'changed' | 'revision'>): string => `${e.size ?? 0}:${e.changed ?? 0}:${e.revision ?? ''}`
 
-/** One row as a thread reads it: its path in the place, never the host's. */
-function line(place: FilePlace, e: FileEntry, dir = ''): Record<string, unknown> {
+/** One row as a thread reads it: its path in the place, never the host's; its time in his zone, said (a host's UTC read as his wall clock was hours off). */
+function line(place: FilePlace, e: FileEntry, zone: string, dir = ''): Record<string, unknown> {
   const path = pathOf(e)
   return {
     file: path !== null ? wordsIn(place, path) : [dir, e.name].filter(Boolean).join('/'),
     kind: e.kind,
     ...(e.size !== undefined && e.kind !== 'folder' ? { size: e.size } : {}),
-    ...(e.changed ? { changed: new Date(e.changed).toISOString() } : {}),
+    ...(e.changed ? { changed: whenIn(zone, e.changed) } : {}),
     ...(e.local === false ? { downloaded: false } : {}),
     ...(e.madeBy ? { madeBy: e.madeBy } : {})
   }
@@ -282,24 +284,45 @@ export const fileActKind: ActKindDef<FileAct, never> = {
     if (changeDigest({ workspaceId: p.workspaceId, verb: p.verb, refs: p.request.refs, to: p.request.to, name: p.request.name, kind: p.request.kind }) !== p.digest) throw new ActStale(STALE.digest)
     const signal = AbortSignal.timeout(5 * 60_000)
     const toolCtx = { ...act, scope, sessionId: item.sessionId, signal } as ToolCtx
-    // The things the card named, as held, go with the press: the host that writes checks them as it acts (verbs.ts `boundThing`).
-    const origin = { from: 'act' as const, id: item.ref.id, digest: p.digest, things: p.things.map((t) => ({ key: t.key, version: t.version, ...(t.shared !== undefined ? { shared: t.shared } : {}) })), ...(p.into ? { into: p.into.key, ...(p.into.shared !== undefined ? { intoShared: p.into.shared } : {}) } : {}) }
-    const params = { workspaceId: p.workspaceId, ...(p.verb === 'rename' ? { ref: p.request.refs[0], name: p.request.name } : p.verb === 'make' ? { at: p.request.refs[0], kind: p.request.kind, ...(p.request.name ? { name: p.request.name } : {}) } : { refs: p.request.refs, to: p.request.to }), op: p.op, origin, asked: true }
+    // Each press runs under its own operation id (`pressOp`): a later press of a row whose earlier one failed runs again,
+    // where the act's one id would have the journals answer the old failure.
+    const attempt = act.attempt ?? 1
+    const paramsOf = (op: string, things?: FileOrigin['things']) => {
+      // The things the card named, as held, go with the press: the host that writes checks them as it acts (verbs.ts `boundThing`).
+      const origin = { from: 'act' as const, id: item.ref.id, digest: p.digest, things: things ?? p.things.map((t) => ({ key: t.key, version: t.version, ...(t.shared !== undefined ? { shared: t.shared } : {}) })), ...(p.into ? { into: p.into.key, ...(p.into.shared !== undefined ? { intoShared: p.into.shared } : {}) } : {}) }
+      return { workspaceId: p.workspaceId, ...(p.verb === 'rename' ? { ref: p.request.refs[0], name: p.request.name } : p.verb === 'make' ? { at: p.request.refs[0], kind: p.request.kind, ...(p.request.name ? { name: p.request.name } : {}) } : { refs: p.request.refs, to: p.request.to }), op, origin, asked: true }
+    }
     // A press whose answer was lost, pressed again: the change ran under its own operation id, and its receipt here
     // answers what it did, before the facts it moved (an old path gone) can call it stale. (Another host's receipt is
     // that host's to answer: see docs/agents/work-files.md "The held act".)
-    const asked = p.verb === 'make' ? { ...params, at: makeFolderRef(act, WINDOW, p.request.refs[0] as FolderRef) } : params
-    const receipt = p.host !== act.host ? null : p.verb === 'trash' ? trashReceipt(act, p, params, signal) : replayed(act, WINDOW, p.verb, asked as never)
-    if (receipt) return pressed(act, p, item.sessionId, await receipt)
+    if (p.host === act.host) {
+      for (let n = attempt; n >= 1; n--) {
+        const params = paramsOf(pressOp(p.op, n))
+        const asked = p.verb === 'make' ? { ...params, at: makeFolderRef(act, WINDOW, p.request.refs[0] as FolderRef) } : params
+        // An earlier press's journal answers only what it did; one that failed is pressed again under this press's id.
+        const receipt = p.verb === 'trash' ? trashReceipt(act, p, params, signal) : n === attempt || opDone(act, params.op) ? replayed(act, WINDOW, p.verb, asked as never) : null
+        if (receipt) return pressed(act, p, item.sessionId, await receipt)
+      }
+    }
     // The fence and the facts, again, on the file's own host: the thread must still reach each thing as it was.
     const now = await ask<{ entries: (FileEntry | null)[] }>(toolCtx, p.host, 'stat', { workspaceId: p.workspaceId, refs: p.request.refs })
+    const bound: NonNullable<FileOrigin['things']> = []
     p.things.forEach((thing, i) => {
       const e = now.entries[i]
       if (!e || e.key !== thing.key) throw new ActStale(p.verb === 'make' ? STALE.folder(thing.name) : STALE.gone(thing.name))
-      if (p.verb !== 'make' && versionOfEntry(e) !== thing.version) throw new ActStale(STALE.changed(thing.name))
+      if (thing.folder !== undefined && p.verb !== 'make' && (e.kind === 'folder') !== thing.folder) throw new ActStale(STALE.changed(thing.name))
+      // A folder's rename holds its key, name, kind and who can open it, not its size or time: they move with what is
+      // inside it (a delete in it a moment before), which the rename does not touch. A folder's move or delete, and
+      // every file, stay bound to their version.
+      const loose = renamesFolder(p, thing, e)
+      if (loose && e.name !== thing.name) throw new ActStale(STALE.renamed(thing.name))
+      if (p.verb !== 'make' && !loose && versionOfEntry(e) !== thing.version) throw new ActStale(STALE.changed(thing.name))
       // The sentence he read said who can open it: a thing whose sharing changed under the same key is not that act.
       if (thing.shared !== undefined && !!e.shared !== thing.shared) throw new ActStale(STALE.audience(thing.name))
+      // A host before `unversioned` checks the version: the folder's as it is now.
+      bound.push({ key: thing.key, version: loose ? versionOfEntry(e) : thing.version, ...(thing.shared !== undefined ? { shared: thing.shared } : {}), ...(loose ? { unversioned: true } : {}) })
     })
+    const params = paramsOf(pressOp(p.op, attempt), bound)
     if (p.request.to) {
       const into = (await ask<{ entries: (FileEntry | null)[] }>(toolCtx, p.host, 'stat', { workspaceId: p.workspaceId, refs: [p.request.to] })).entries[0]
       const name = p.into?.trail.at(-1) ?? p.into?.name ?? 'it was to go in'
@@ -332,10 +355,66 @@ export const fileActKind: ActKindDef<FileAct, never> = {
     } catch (err) {
       // The name it showed was taken, or a thing it names changed, between the check and the write: nothing was done.
       if (err instanceof Error && (isNameTaken(err.message) || isHeldMoved(err.message))) throw new ActStale(err.message)
+      if (err instanceof ActNotSent || err instanceof ActStale) throw err
+      // Before the row is marked, the things are looked at: all as they were is not sent, the change there to see is
+      // done, and only what cannot be told may have gone.
+      const seen = await seenAfter(toolCtx, p).catch(() => null)
+      if (seen?.as === 'was') throw new ActNotSent(notSent(errorText(err)))
+      if (seen?.as === 'done') return { summary: `${PAST_ACT[p.verb]}: ${seen.names.join(', ')}.`, ref: { keys: seen.keys, asked: fileActWords(p).summary } }
       throw err
     }
     return pressed(act, p, item.sessionId, done)
   }
+}
+
+/** A press's operation id: the act's own for the first press, `#2`, `#3`… for each later one (the Outbox's attempt). */
+export const pressOp = (op: string, attempt = 1): string => (attempt > 1 ? `${op}#${attempt}` : op)
+const opDone = (act: WorkCtx, op: string): boolean => !!act.db.prepare(`SELECT 1 FROM work_files_ops WHERE id = ? AND state = 'done'`).get(op)
+
+/** A rename of a thing held as a folder and a folder now: its version is not held (rule 3, docs/agents/work-files.md "The held act"). An act held before `folder` was kept reads a folder from a version of size 0. */
+const renamesFolder = (p: Pick<FileAct, 'verb'>, thing: FileAct['things'][number], e: Pick<FileEntry, 'kind'>): boolean =>
+  p.verb === 'rename' && e.kind === 'folder' && (thing.folder ?? thing.version.startsWith('0:'))
+
+const PAST_ACT: Record<FileActVerb, string> = { make: 'Made', rename: 'Renamed', move: 'Moved', copy: 'Copied', trash: 'Deleted' }
+
+/** A refusal's words for a press where nothing changed: they say so, and that a press sends it again. */
+export const notSent = (text: string): string => (/Nothing changed/.test(text) ? text : `${text.trim().replace(/\.?$/, '.')} Nothing changed; press again.`)
+
+/** The folder a disk ref lies in. */
+function parentRef(ref: FileRef): FileRef | null {
+  if (ref.at !== 'file') return null
+  const cut = Math.max(ref.path.lastIndexOf('/'), ref.path.lastIndexOf('\\'))
+  return cut > 0 ? { ...ref, path: ref.path.slice(0, cut) } : null
+}
+
+/**
+ * A press whose call threw, looked at on the file's own host: `was` when every thing is where it was and nothing is at
+ * the name or folder it was to take, `done` when the change is there to see (each thing at its new place, none at its
+ * old), null when it cannot be told (a Drive's things have no path to look for, or the look is mixed).
+ */
+export async function seenAfter(ctx: ToolCtx, p: FileAct): Promise<{ as: 'was' } | { as: 'done'; names: string[]; keys: string[] } | null> {
+  const olds = p.verb === 'make' || p.verb === 'copy' ? [] : p.request.refs
+  const newName = (i: number): string | undefined => (p.verb === 'rename' ? p.request.name : p.verb === 'make' ? p.request.name : p.things[i]?.name)
+  const into = (i: number): FileRef | null => (p.verb === 'rename' ? parentRef(p.request.refs[i]!) : p.verb === 'make' ? (p.request.refs[0] as FileRef) : p.request.to ? (p.request.to as FileRef) : null)
+  const count = p.verb === 'trash' ? 0 : p.verb === 'make' ? (p.request.name ? 1 : 0) : p.verb === 'rename' ? 1 : p.things.length
+  const news: FileRef[] = []
+  for (let i = 0; i < count; i++) {
+    const folder = into(i)
+    const ref = folder && newName(i) ? childRef(folder, newName(i)!) : null
+    if (!ref) return null
+    news.push(ref)
+  }
+  if (!olds.length && !news.length) return null
+  const got = await ask<{ entries: (FileEntry | null)[] }>(ctx, p.host, 'stat', { workspaceId: p.workspaceId, refs: [...olds, ...news] })
+  const old = got.entries.slice(0, olds.length)
+  const now = got.entries.slice(olds.length)
+  const stands = old.every((e, i) => !!e && e.key === p.things[i]?.key)
+  if (stands && now.every((e) => !e)) return { as: 'was' }
+  if (old.every((e) => !e) && now.every((e) => !!e)) {
+    const shown = now.length ? (now as FileEntry[]) : p.things.map((t) => ({ key: t.key, name: t.name }))
+    return { as: 'done', names: shown.map((e) => e.name), keys: shown.map((e) => e.key) }
+  }
+  return null
 }
 
 /** What a press did, as the Outbox records it: what went, and what was refused. */
@@ -343,13 +422,19 @@ function pressed(act: WorkCtx, p: FileAct, sessionId: string, done: FileDone): {
   // A delete answers what it sent to the bin, not entries: what was not refused went.
   const went = p.verb === 'trash' ? p.things.filter((t) => !done.refused.some((r) => r.name === t.name)).map((t) => ({ key: t.key, name: t.name })) : done.entries
   const why = done.refused.map((r) => `${r.name}: ${r.text}`).join(' ')
-  // Nothing done because what it names is not as shown (a taken name, a changed file): stale, as a New's is. Else not sent.
-  if (!went.length && done.refused.length) throw done.refused.every((r) => isNameTaken(r.text) || isHeldMoved(r.text)) ? new ActStale(why) : new ActNotSent(why)
+  // Nothing done because what it names is not as shown (a taken name, a changed file): stale, as a New's is. A disk
+  // that did not say whether its delete went: may have gone. Else not sent.
+  if (!went.length && done.refused.length) {
+    if (done.refused.every((r) => isNameTaken(r.text) || isHeldMoved(r.text))) throw new ActStale(why)
+    if (done.refused.some((r) => r.unknown)) throw new Error(why)
+    throw new ActNotSent(notSent(why))
+  }
   if (p.verb === 'make') markMade(act, p.workspaceId, sessionId, done.entries)
   const words = fileActWords(p)
-  const past = { make: 'Made', rename: 'Renamed', move: 'Moved', copy: 'Copied', trash: 'Deleted' }[p.verb]
+  // A delete Windows made with no bin entry here says where it went: no Undo or Put back can bring it from this computer.
+  const where = p.verb === 'trash' && done.gone?.length ? ` ${goneWords(done.gone, went.length)}` : ''
   const left = done.refused.length ? ` Not done: ${done.refused.map((r) => `${r.name} (${r.text})`).join('; ')}` : ''
-  return { summary: `${past}: ${went.map((e) => e.name).join(', ')}.${left}`, ref: { keys: went.map((e) => e.key), asked: words.summary } }
+  return { summary: `${PAST_ACT[p.verb]}: ${went.map((e) => e.name).join(', ')}.${where}${left}`, ref: { keys: went.map((e) => e.key), asked: words.summary } }
 }
 
 // ── a change, run or held ─────────────────────────────────────────────
@@ -415,7 +500,7 @@ async function change(ctx: ToolCtx, workspaceId: string, a: Asked): Promise<Work
   if (a.verb !== 'trash') report(ctx, done.entries, 'write')
   const what = done.entries.map((e) => (pathOf(e) !== null ? wordsIn(place.id === a.into?.named.place.id || !a.into ? place : a.into.named.place, pathOf(e)!) : [a.into ? a.into.words : a.verb === 'make' ? a.paths[0] : dirOfWords(a.paths[0] ?? ''), e.name].filter(Boolean).join('/')))
   const left = done.refused.map((r) => `${r.name}: ${r.text}`)
-  if (!done.entries.length && !done.trashed?.length) return fail(left.join('\n') || 'Nothing was done.')
+  if (!done.entries.length && !done.trashed?.length && !done.gone?.length) return fail(left.join('\n') || 'Nothing was done.')
   const shown = a.verb === 'trash' ? things.map((t) => t.name) : what
   const summary = `${PAST[a.verb]} ${names(shown)}${a.into ? ` in ${whereWords(whereOf(a.into.named.place, a.into.words), a.into.named.place.group)}` : ` in ${place.name}`}`
   // What it left, for the thread's head to open in Files (work/threads/record.ts `openOf`).
@@ -471,7 +556,7 @@ async function hold(ctx: ToolCtx, workspaceId: string, a: Asked, things: FileEnt
     op: `act:${randomUUID()}`,
     request: { ...a.request, refs: [...a.request.refs] },
     digest: changeDigest({ workspaceId, verb, refs: a.request.refs, to: a.request.to, name: a.request.name, kind: a.request.kind }),
-    things: things.map((e) => ({ key: e.key, name: e.name, version: versionOfEntry(e), shared: !!e.shared })),
+    things: things.map((e) => ({ key: e.key, name: e.name, version: versionOfEntry(e), shared: !!e.shared, folder: e.kind === 'folder' })),
     from: whereOf(place, verb === 'make' ? (a.paths[0] ?? '') : dirOfWords(a.paths[0] ?? '')),
     ...(a.into ? { into: { ...whereOf(a.into.named.place, a.into.words), key: a.into.entry.key, shared: !!a.into.entry.shared, ...(parents ? { parents } : {}) } } : {}),
     audience: audienceOf(at, true)
@@ -864,7 +949,7 @@ export const filesTools: WorkTool[] = [
       const named = await placeNamed(ctx, workspaceId, a.place, a.host)
       const page = await ask<FilesListing>(ctx, named.host, 'list', { workspaceId, at: a.path ? await refOf(ctx, workspaceId, named, a.path) : named.place.root, ...(a.cursor ? { cursor: a.cursor } : {}) })
       if (page.stale) return fail('The folder changed while it was read: list it again from the start.')
-      const entries = page.entries.map((e) => line(named.place, e, wordsOf(a.path)))
+      const entries = page.entries.map((e) => line(named.place, e, hisZone(ctx), wordsOf(a.path)))
       return { ...workText(JSON.stringify({ entries, ...(page.next ? { cursor: page.next } : {}) }, null, 1)), structuredContent: { entries } }
     }
   }),
@@ -879,7 +964,7 @@ export const filesTools: WorkTool[] = [
       const one = a.place ? await placeNamed(ctx, workspaceId, a.place, a.host) : null
       const far = one && (one.host !== ctx.host || one.place.vm)
       const hits = far ? await searchByName(ctx, workspaceId, a.query, [one]) : await searchHere(ctx, workspaceId, a.query, (await allPlaces(ctx, workspaceId, ctx.host)).named, one ?? undefined)
-      const found = hits.map((h) => ({ place: h.named.place.id, ...(h.named.host !== ctx.host ? { host: h.named.host } : {}), ...line(h.named.place, h.entry) }))
+      const found = hits.map((h) => ({ place: h.named.place.id, ...(h.named.host !== ctx.host ? { host: h.named.host } : {}), ...line(h.named.place, h.entry, hisZone(ctx)) }))
       return { ...workText(found.length ? JSON.stringify({ found }, null, 1) : `Nothing named like "${a.query}".`), structuredContent: { found } }
     }
   }),

@@ -77,7 +77,9 @@ async function boundDrive(ctx: WorkCtx, origin: FileOrigin | undefined, i: numbe
   if (!t) return
   // The card's version word (tools.ts `versionOfEntry`): its size, its time and Drive's revision counter.
   const e = driveEntry(at.account, item)
-  if (keyOfItem(at.account, item) !== t.key || `${e.size ?? 0}:${e.changed ?? 0}:${e.revision ?? ''}` !== t.version) throw new Error(notAsNamed(origin, item.name))
+  // A folder's rename holds its key alone (`unversioned`).
+  const loose = 'unversioned' in t && t.unversioned === true
+  if (keyOfItem(at.account, item) !== t.key || (!loose && `${e.size ?? 0}:${e.changed ?? 0}:${e.revision ?? ''}` !== t.version)) throw new Error(notAsNamed(origin, item.name))
   // Who can open it, its folders read from Drive now, never from what was kept a few seconds.
   if ('shared' in t && t.shared !== undefined && (await itemShared(ctx, at.account, item, { fresh: true })) !== t.shared) throw new Error(notAsNamed(origin, item.name))
 }

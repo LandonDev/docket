@@ -1195,7 +1195,7 @@ export class Outbox {
     let started = false
     try {
       const payload = def.payload.parse(row.payload)
-      const ctx: ActCtx = { ...this.deps.ctx, item: itemOfRow(row), decidedBy }
+      const ctx: ActCtx = { ...this.deps.ctx, item: itemOfRow(row), decidedBy, attempt: row.attempts }
       started = true
       result = await def.execute(payload, ctx)
       end = this.store.settle(row.id, 'sent', { result: keepable(result) })

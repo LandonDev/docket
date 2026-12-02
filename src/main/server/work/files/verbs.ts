@@ -154,7 +154,8 @@ function boundThing(p: { origin?: FileOrigin }, i: number, w: Where, o: { versio
   } catch {
     now = null
   }
-  if (now === null || (o.version && now !== t.version)) throw new Error(notAsNamed(p.origin, basename(w.path)))
+  // A folder's rename holds its key alone (`unversioned`): its time moves with what is inside it.
+  if (now === null || (o.version && !unversioned(t) && now !== t.version)) throw new Error(notAsNamed(p.origin, basename(w.path)))
 }
 /**
  * A held act's thing in the Windows VM, as the guest's own helper finds it just before the verb goes to it (round 4):
@@ -172,12 +173,14 @@ async function boundGuest(p: { origin?: FileOrigin }, i: number, w: Where): Prom
   } catch {
     now = null
   }
-  if (now !== t.version) throw new Error(notAsNamed(p.origin, guestName(w.path)))
+  if (now === null || (!unversioned(t) && now !== t.version)) throw new Error(notAsNamed(p.origin, guestName(w.path)))
 }
 const guestName = (path: string): string => path.slice(path.lastIndexOf('\\') + 1)
 /** What a held act (or his Undo) bound each thing to, for the helper's change and the proof of its answer (vmVerbs.ts `VmBound`). */
 const guestBound = (p: { origin?: FileOrigin }): VmBound | undefined =>
-  p.origin?.things ? { version: (i) => p.origin!.things![i]?.version, says: (name) => notAsNamed(p.origin, name) } : undefined
+  p.origin?.things ? { version: (i) => (unversioned(p.origin!.things![i]) ? undefined : p.origin!.things![i]?.version), says: (name) => notAsNamed(p.origin, name) } : undefined
+/** A held act's thing whose version is not held: a folder's rename (tools.ts `renamesFolder`). */
+const unversioned = (t: NonNullable<FileOrigin['things']>[number] | undefined): boolean => !!t && 'unversioned' in t && t.unversioned === true
 /** The folder a held act's move or copy was held to go to, by its key, as this host finds it at the write. */
 function boundInto(p: { origin?: FileOrigin }, to: Where): void {
   if (p.origin?.from === 'act' && p.origin.into !== undefined && p.origin.into !== to.key) throw new Error(HELD_MOVED(basename(to.path)))

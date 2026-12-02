@@ -51,6 +51,8 @@ describe.skipIf(process.platform === 'win32')('the Windows VM changed through it
   let journal: Map<string, unknown>
   let lose: number
   let refuseRecycle: boolean
+  /** where the stand-in says a delete went with no bin entry (a cloud's bin), when set */
+  let goneTo: 'onedrive' | 'team' | 'pc' | null
   /** runs while the stand-in's Recycle Bin takes a file: his words landing in its copy meanwhile */
   let onRecycle: (() => void) | null
   /** what the stand-in's `files.stat` says of OneDrive's upload (absent: a helper that cannot say) */
@@ -134,6 +136,10 @@ describe.skipIf(process.platform === 'win32')('the Windows VM changed through it
           if (refuseRecycle) throw new Error('The Recycle Bin refused the file.')
           onRecycle?.()
           const path = args.path as string
+          if (goneTo) {
+            disk.delete(path.toLowerCase())
+            return { name: path.slice(path.lastIndexOf('\\') + 1), bin: '', gone: goneTo }
+          }
           const bin = `C:\\$Recycle.Bin\\S-1-5-21\\$R${journal.size}`
           recycled.set(bin, { path, f: disk.get(path.toLowerCase())! })
           disk.delete(path.toLowerCase())
@@ -179,6 +185,7 @@ describe.skipIf(process.platform === 'win32')('the Windows VM changed through it
     recycled = new Map()
     lose = 0
     refuseRecycle = false
+    goneTo = null
     onRecycle = null
     synced = undefined
     disk = new Map()
@@ -469,6 +476,27 @@ describe.skipIf(process.platform === 'win32')('the Windows VM changed through it
       expect(changes().at(-1)).toEqual({ verb: 'files.restore', args: { bin: JSON.parse(row.ref).bin, to: `${GENERAL}\\Plan.txt`, op: expect.stringMatching(/^tc-files:restore:/) } })
       expect(disk.has(`${GENERAL}\\Plan.txt`.toLowerCase())).toBe(true)
       expect(rig.db.prepare(`SELECT 1 FROM work_files_trash`).get()).toBeUndefined()
+    })
+
+    it("keeps no Trash row for a delete Windows made with no bin entry, and says where it went: nothing here can put it back", async () => {
+      goneTo = 'team'
+      const done = await call<FileDone>('work.files.trash', { refs: [at(`${GENERAL}\\Plan.txt`)], op: op(), asked: true })
+      expect(done).toMatchObject({ refused: [], trashed: [], gone: [{ name: 'Plan.txt', to: 'team' }] })
+      expect(rig.db.prepare(`SELECT 1 FROM work_files_trash`).get()).toBeUndefined()
+      expect((await call<{ entries: unknown[] }>('work.files.list', { at: { at: 'place', id: 'trash' } })).entries).toEqual([])
+      expect(disk.has(`${GENERAL}\\Plan.txt`.toLowerCase())).toBe(false)
+    })
+
+    it("renames a held act's folder whose time moved inside it, asking the guest no version for it", async () => {
+      const folder = `${GENERAL}\\Budgets`
+      const [entry] = (await call<{ entries: { key: string }[] }>('work.files.stat', { refs: [at(folder)] })).entries
+      // Held at another time than the folder has now: a delete inside it since moved it.
+      disk.get(folder.toLowerCase())!.modified = 5000
+      const origin = (unversioned: boolean) => ({ from: 'act', id: 'h1', digest: 'd'.repeat(64), things: [{ key: entry!.key, version: '0:1000:', ...(unversioned ? { unversioned: true } : {}) }] })
+      await expect(call('work.files.rename', { ref: at(folder), name: 'Finance', op: op(), origin: origin(false) })).rejects.toThrow('Budgets is not as it was when this was held')
+      await call('work.files.rename', { ref: at(folder), name: 'Finance', op: op(), origin: origin(true) })
+      expect(changes().at(-1)).toEqual({ verb: 'files.rename', args: { path: folder, name: 'Finance', op: expect.stringMatching(/^tc-files:/) } })
+      expect(disk.has(`${GENERAL}\\Finance`.toLowerCase())).toBe(true)
     })
 
     it('lets a paired key list and undo its VM delete through the OneDrive mount fence', async () => {

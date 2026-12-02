@@ -12783,16 +12783,53 @@ public struct FileDone: Codable, Hashable, Sendable {
             self.unknown = unknown
         }
     }
+    public struct Gone: Codable, Hashable, Sendable {
+        public enum To: RawRepresentable, Codable, Hashable, Sendable {
+            case onedrive
+            case team
+            case pc
+            /// A value this build does not know; `rawValue` keeps it.
+            case unknown(String)
+
+            public init(rawValue: String) {
+                switch rawValue {
+                case "onedrive": self = .onedrive
+                case "team": self = .team
+                case "pc": self = .pc
+                default: self = .unknown(rawValue)
+                }
+            }
+
+            public var rawValue: String {
+                switch self {
+                case .onedrive: "onedrive"
+                case .team: "team"
+                case .pc: "pc"
+                case .unknown(let value): value
+                }
+            }
+        }
+
+        public let name: String
+        public let to: To
+
+        public init(name: String, to: To) {
+            self.name = name
+            self.to = to
+        }
+    }
 
     public let entries: [FileEntry]
     public let refused: [Refused]
     public let trashed: [String]?
+    public let gone: [Gone]?
     public let op: String
 
-    public init(entries: [FileEntry], refused: [Refused], trashed: [String]? = nil, op: String) {
+    public init(entries: [FileEntry], refused: [Refused], trashed: [String]? = nil, gone: [Gone]? = nil, op: String) {
         self.entries = entries
         self.refused = refused
         self.trashed = trashed
+        self.gone = gone
         self.op = op
     }
 }

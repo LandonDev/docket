@@ -1121,6 +1121,17 @@ PC the Delete key), or from the bar for many.
     none, the bin turned off) and says where the thing lies in the bin.
   - **A PC host:** the same helper verbs, through its own tc-office
     (`desktopHelper`, office/index.ts).
+  - **A cloud's folder (the VM, a PC).** In a folder OneDrive syncs, Windows
+    deletes and names no Recycle Bin entry: the cloud keeps the thing in its
+    own recycle bin online. The helper looks: gone, it answers `gone` (where it
+    went: the Teams site's or OneDrive's bin online under a cloud's sync root,
+    else deleted with no bin on that computer; work-teams-files.md); still
+    there, nothing went. The bin's `put` answers `{ gone }` (`BinGone`,
+    bin.ts), `trashInLibrary` and `vmRecycle` keep no row for it, since
+    nothing here can put it back (no Undo, no Put back, nothing in Trash), and
+    the delete's answer lists it in `FileDone.gone` with where it went
+    (`goneWords`, trash.ts: "It is in the Teams site's recycle bin online.").
+    A Mac's Trash call never answers this way: it moves the thing or refuses.
   - Linux has no library; `gio trash` stands for it, with no way back by
     path.
 - **The row.** `trashInLibrary` (disk) and `vmRecycle` (VM), under the
@@ -1415,7 +1426,7 @@ files place."), and a thread of another workspace reaches only its own.
 | Tool | Does |
 |---|---|
 | `files_places` | the places on this host and on each desktop the workspace may use (`mayUseDesktop`, over `ctx.peer`), each with who else can open it (`audienceOf(place, true)`) |
-| `files_list {place, path?, cursor?}` | one folder, 500 a page, each row by its path in the place |
+| `files_list {place, path?, cursor?}` | one folder, 500 a page, each row by its path in the place, its `changed` in his zone with the zone said ("Dec 2, 5:09 PM Central", `whenIn` over `hisZone`), never a UTC stamp a thread reads as his wall clock; `files_search` and the `teams_*` tools say times the same way |
 | `files_search {query, place?}` | names holding every word of the query, 50 at most: a walk of this host's places (300 folders at most; the VM and other hosts only when named). A stand-in until F4's `work.files.search`: swap `searchByName` for that call |
 | `files_open {place, path}` or `{name}` | opens the file beside the thread in its canvas, as `canvas_open` does, in the kind `openAs` picks; by name it searches first and lists the matches when there are several. A file on another computer answers "open it with teams_open" |
 | `files_make {place, path?, kind, name?}` | New, in the place's form |
@@ -1478,7 +1489,7 @@ start turns `setThreadsMayWrite` on.
 
 **The held act, `file.act`** (`fileActKind`; payload `FileActSchema` in
 contract-work-files.ts; pillar `files`). Verbs `make`, `rename`, `move`,
-`copy`.
+`copy`, `trash`.
 
 - **One sentence the host writes** (`fileActWords`) carries every fact, so a
   phone or an older window that draws only the summary still shows them
@@ -1566,6 +1577,31 @@ contract-work-files.ts; pillar `files`). Verbs `make`, `rename`, `move`,
   is exactly this change's (`PEER_WRONG_ACT` otherwise). Under the act's
   own operation id, so a retry does nothing twice. A file a held `make`
   made is marked as the thread's.
+- **A folder's rename** (the master thread's ruling, 2026-12-02) holds the
+  folder's key, name, kind (`things[].folder`; an act held before it reads a
+  folder from a version of size 0) and who can open it, not its size or
+  changed time, which move with what is inside it (a delete in it a moment
+  before made two renames stale). The press sends it `unversioned` with the
+  version as it is now (a host before this checks that), and `boundThing`,
+  `boundGuest` and `boundDrive` hold its key alone; no `expect` goes to the
+  VM's helper for it. A folder's move or delete, and every file, stay bound
+  to their version.
+- **Each press its own id** (`pressOp`): the act's `op` for its first press,
+  `op#2`, `op#3`… after (the Outbox's `attempt` on `ActCtx`). Both journals
+  (here `runOp`, in the guest `Journalled`) keep a failure under its id and
+  answer it again, so one id would make a press after a refusal answer the
+  old refusal. On this host the receipts of the earlier presses are looked up
+  first, and one that is done answers.
+- **What the row says.** A call that throws is followed by a look at the
+  bound things on the file's own host before the row is marked (`seenAfter`):
+  every thing where it was and nothing at its new name or folder is not sent
+  (`ActNotSent`, words ending "Nothing changed." or "Nothing changed; press
+  again.", `notSent`); the change there to see (old gone, new there) is Sent
+  ("Renamed: Budget & Contracts."); anything else, or a look that fails, may
+  have gone. A delete whose refusals all say nothing changed is not sent; one
+  whose disk did not say (`refused[].unknown`) may have gone. A delete that
+  went with no bin entry is Sent with where it went: "Deleted: Plan.docx. It
+  is in the Teams site's recycle bin online."
 - **No edit** (it is not in `EDITABLE_KINDS`), **no grant** (no matcher:
   "file.act is always held"), **no earned offer** (`earnedOf` has no case),
   and Away presses nothing: no verdict releases a held act.

@@ -1816,6 +1816,122 @@ public static class Guest {
     return new Refusal("failed", "Windows could not " + what + " " + BaseOf(name) + " (error " + err + ").");
   }
 
+  // A rename or move Windows refuses for a moment: access denied or a sharing violation, which OneDrive's sync engine
+  // gives while it holds something in a folder (a delete inside it a second ago). Tried again over about three seconds.
+  public static int[] MoveWaits = { 250, 500, 750, 750, 750 };
+  static bool MovedRetried(string from, string to, out int err) {
+    for (var i = 0; ; i++) {
+      if (MoveFileExW(Long(from), Long(to), MOVEFILE_WRITE_THROUGH)) { err = 0; return true; }
+      err = Marshal.GetLastWin32Error();
+      if (!(err == 5 || err == 32 || err == 33) || i >= MoveWaits.Length) return false;
+      Thread.Sleep(MoveWaits[i]);
+    }
+  }
+  // Still refused after the tries: when the thing is where it was and nothing took the new name, nothing changed, and
+  // the refusal says so by the thing's own name, with why as far as Windows tells (`busy`: it may be asked again).
+  static Exception StillRefused(string what, string path, string to, int err) {
+    var stands = GetFileAttributesW(Long(path)) != INVALID;
+    var free = to.Equals(path, StringComparison.OrdinalIgnoreCase) || GetFileAttributesW(Long(to)) == INVALID;
+    if ((err == 5 || err == 32 || err == 33) && stands && free)
+      return new Refusal("busy", "Windows would not " + what + " " + BaseOf(path) + ": " + WhyRefused(path, what == "move" ? null : ParentOf(path)) + " Nothing changed.");
+    return Failed(what, err == 80 || err == 183 ? to : path, err);
+  }
+
+  [DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)] static extern int RmStartSession(out uint session, int flags, StringBuilder key);
+  [DllImport("rstrtmgr.dll")] static extern int RmEndSession(uint session);
+  [DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)] static extern int RmRegisterResources(uint session, uint files, string[] names, uint apps, IntPtr unique, uint services, string[] serviceNames);
+  [DllImport("rstrtmgr.dll")] static extern int RmGetList(uint session, out uint needed, ref uint count, [In, Out] RmProcess[] list, ref uint reasons);
+  [StructLayout(LayoutKind.Sequential)] struct RmUnique { public int Pid; public System.Runtime.InteropServices.ComTypes.FILETIME Start; }
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  struct RmProcess {
+    public RmUnique Process;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)] public string App;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)] public string Service;
+    public int Type, Status, Session;
+    [MarshalAs(UnmanagedType.Bool)] public bool Restartable;
+  }
+  // The most paths under a folder asked about: what holds something in a bigger one is looked for in these alone.
+  const int WhoMost = 2000;
+
+  // Why Windows refuses to rename or move a thing, in words, with what to do: this account may not change it (or the
+  // folder it is in, `parent`), a program has it or something in it open (by the Restart Manager, which names the
+  // program), or, under a cloud's sync root with neither, the cloud refused it.
+  static string WhyRefused(string path, string parent) {
+    var item = OpenFor(path, 0x00010000);  // DELETE: what a rename needs of the thing itself
+    if (item == 5) return "this account may not change it. Ask whoever owns the library for edit rights.";
+    if (parent != null && OpenFor(parent, IsDir(path) ? 0x4u : 0x2u) == 5) return "this account may not change the folder it is in.";
+    var who = Holders(path);
+    if (who.Count > 0) {
+      if (who.Count == 1 && who[0] == "OneDrive") return "OneDrive is still working on something in it. Try again once OneDrive has finished; if it does not, look at OneDrive on that computer.";
+      return Names(who) + (who.Count == 1 ? " has " : " have ") + (IsDir(path) ? "something in it" : "it") + " open. Close it there, then try again.";
+    }
+    if (UnderSyncRoot(ParentOf(path))) return "nothing on this computer has it open, so OneDrive or the site refused it: a file in it may be open or checked out online. Rename it in Teams, or try again later.";
+    return "something has it open. Close what uses it, then try again.";
+  }
+
+  // Windows' own error for opening `path` with `access` and every sharing mode, or 0 when it opens.
+  static int OpenFor(string path, uint access) {
+    using (var h = CreateFileW(Long(path), access, 7, IntPtr.Zero, 3, 0x02000000 | 0x00200000, IntPtr.Zero)) return h.IsInvalid ? Marshal.GetLastWin32Error() : 0;
+  }
+
+  static string Names(List<string> list) {
+    return list.Count == 1 ? list[0] : list.Count == 2 ? list[0] + " and " + list[1] : list[0] + ", " + list[1] + " and " + (list.Count - 2) + " more";
+  }
+
+  // The programs that hold the thing, or a file under a folder, open: their names as Windows gives them, OneDrive's as
+  // "OneDrive", this helper's as "TempCode's helper". Empty when none is found, or the Restart Manager cannot be asked
+  // (it refuses a network logon, and names nothing when a folder is among what it is asked about: files alone go).
+  static List<string> Holders(string path) {
+    var paths = new List<string>();
+    if (!IsDir(path)) paths.Add(path);
+    else {
+      var queue = new Queue<string>();
+      queue.Enqueue(path);
+      var dirs = 0;
+      while (queue.Count > 0 && paths.Count < WhoMost && dirs++ < WhoMost) {
+        var dir = queue.Dequeue();
+        FindData d;
+        var h = FindFirstFileW(Long(dir + @"\*"), out d);
+        if (h == new IntPtr(-1)) continue;
+        try {
+          do {
+            if (d.name == "." || d.name == "..") continue;
+            var at = dir + "\\" + d.name;
+            if ((d.attrs & DIRECTORY) == 0) paths.Add(at);
+            else if ((d.attrs & REPARSE) == 0) queue.Enqueue(at);
+          } while (paths.Count < WhoMost && FindNextFileW(h, out d));
+        } finally { FindClose(h); }
+      }
+    }
+    var names = new List<string>();
+    if (paths.Count == 0) return names;
+    uint session;
+    try {
+      if (RmStartSession(out session, 0, new StringBuilder(64)) != 0) return names;
+    } catch (DllNotFoundException) { return names; }
+    try {
+      if (RmRegisterResources(session, (uint)paths.Count, paths.ToArray(), 0, IntPtr.Zero, 0, null) != 0) return names;
+      uint needed, count = 0, reasons = 0;
+      var got = RmGetList(session, out needed, ref count, null, ref reasons);
+      if (got != 234 || needed == 0) return names;  // ERROR_MORE_DATA: that many hold something
+      var list = new RmProcess[needed];
+      count = needed;
+      if (RmGetList(session, out needed, ref count, list, ref reasons) != 0) return names;
+      var me = Process.GetCurrentProcess().Id;
+      for (var i = 0; i < count; i++) {
+        string name;
+        if (list[i].Process.Pid == me) name = "TempCode's helper";
+        else {
+          var exe = "";
+          try { using (var p = Process.GetProcessById(list[i].Process.Pid)) exe = p.ProcessName; } catch (Exception) { }
+          name = exe.Equals("OneDrive", StringComparison.OrdinalIgnoreCase) ? "OneDrive" : !string.IsNullOrEmpty(list[i].App) ? list[i].App : exe;
+        }
+        if (!string.IsNullOrEmpty(name) && !names.Contains(name)) names.Add(name);
+      }
+    } finally { RmEndSession(session); }
+    return names;
+  }
+
   // A thing that is no mount's own top: the place itself is never renamed, moved or deleted.
   static string Inner(object raw) {
     var path = Admit(raw);
@@ -1899,7 +2015,8 @@ public static class Guest {
     var to = dir + "\\" + name;
     if (to == path) return Office.Obj("entry", Stat(to));
     using (var held = new Held(dir)) {
-      if (!MoveFileExW(Long(path), Long(to), MOVEFILE_WRITE_THROUGH)) throw Failed("rename", to.Equals(path, StringComparison.OrdinalIgnoreCase) ? path : to);
+      int err;
+      if (!MovedRetried(path, to, out err)) throw StillRefused("rename", path, to, err);
       held.Check();
     }
     return Office.Obj("entry", Stat(to));
@@ -1915,7 +2032,8 @@ public static class Guest {
     if (to.Equals(path, StringComparison.OrdinalIgnoreCase)) return Office.Obj("entry", Stat(path));
     using (var from = new Held(ParentOf(path)))
     using (var into = new Held(dir)) {
-      if (!MoveFileExW(Long(path), Long(to), MOVEFILE_WRITE_THROUGH)) { var err = Marshal.GetLastWin32Error(); throw Failed("move", err == 80 || err == 183 ? to : path, err); }
+      int err;
+      if (!MovedRetried(path, to, out err)) throw StillRefused("move", path, to, err);
       from.Check();
       into.Check();
     }
@@ -1968,15 +2086,62 @@ public static class Guest {
 
   // To the Windows Recycle Bin, never deleted for good: Windows' own file operation, asked to recycle and refused
   // before anything happens where it would delete the thing outright instead (RecycleBin.Send).
+  // In a folder a cloud syncs (OneDrive's Files On-Demand), Windows deletes and names no bin entry: the cloud keeps it in
+  // its own recycle bin online. So a delete Windows called done with no entry is looked at: gone, it is done, and `gone`
+  // says where it went as far as this PC can tell (`onedrive` or `team` under a cloud's sync root, else `pc`: Windows
+  // deleted it and this PC's bin does not hold it); still there after GoneWait, nothing went.
   static object Recycle(Dictionary<string, object> a) {
     var path = Inner(a["path"]);
     var name = BaseOf(path);
+    var parent = ParentOf(path);
+    var cloud = UnderSyncRoot(parent);
     string bin;
-    using (var held = new Held(ParentOf(path))) {
+    using (var held = new Held(parent)) {
       bin = RecycleBin.Send(path);
       held.Check();
     }
-    return Office.Obj("name", name, "bin", bin);
+    if (bin != null) return Office.Obj("name", name, "bin", bin);
+    if (!GoneFrom(path, parent)) throw new Refusal("busy", "Windows did not delete " + name + ": it is still in its folder. Nothing changed.");
+    return Office.Obj("name", name, "bin", "", "gone", cloud ? (MountType(path) == "mine" ? "onedrive" : "team") : "pc");
+  }
+
+  // How long a delete Windows called done may take to leave the folder: a cloud's sync engine finishes it on its own time.
+  public static int GoneWait = 10000;
+  // Whether the thing at `path` has left, looked at again until GoneWait: the folder it was in must still be there.
+  static bool GoneFrom(string path, string parent) {
+    var until = DateTime.UtcNow.AddMilliseconds(GoneWait);
+    while (true) {
+      if (GetFileAttributesW(Long(path)) == INVALID) {
+        var err = Marshal.GetLastWin32Error();
+        if ((err == 2 || err == 3) && IsDir(parent)) return true;
+      }
+      if (DateTime.UtcNow >= until) return false;
+      Thread.Sleep(200);
+    }
+  }
+
+  // The kind of OneDrive mount a path lies in: "mine" (his own OneDrive) or "team" (a SharePoint or Teams library).
+  static string MountType(string path) {
+    var root = MountOf(path);
+    foreach (var m in Mounts()) if (root != null && root.Equals((string)m["path"], StringComparison.OrdinalIgnoreCase)) return (string)m["type"];
+    return null;
+  }
+
+  // Whether a folder lies under a sync root a cloud provider registered with Windows' cloud filter (cldapi): the sound
+  // test for "a delete here goes to that cloud's bin". A proof swaps it for a fake (no OneDrive sign-in in the rig).
+  public static Func<string, bool> UnderSyncRoot = SyncRootHolds;
+  [DllImport("cldapi.dll", CharSet = CharSet.Unicode)] static extern int CfGetSyncRootInfoByPath(string path, int infoClass, byte[] info, uint length, out uint returned);
+  static bool SyncRootHolds(string dir) {
+    sbyte was = -1;
+    try {
+      was = RtlSetThreadPlaceholderCompatibilityMode(2);
+      uint got;
+      // CF_SYNC_ROOT_INFO_BASIC: the root's file id, 8 bytes; S_OK only for a path under a registered sync root.
+      return CfGetSyncRootInfoByPath(dir, 0, new byte[8], 8, out got) == 0;
+    }
+    catch (DllNotFoundException) { return false; }
+    catch (EntryPointNotFoundException) { return false; }
+    finally { if (was >= 0) RtlSetThreadPlaceholderCompatibilityMode(was); }
   }
 
   // Put back: a thing `files.recycle` sent to the Recycle Bin (`bin`, where it said it lies there) goes back to the
@@ -2385,9 +2550,12 @@ public static class RecycleBin {
     public int ResumeTimer() { return 0; }
   }
 
-  // Sends one file or folder to the bin on a thread of its own (the shell wants a single-threaded apartment). Answers
-  // where it lies in the bin.
-  public static string Send(string path) {
+  // Sends one file or folder to the bin. Answers where it lies in the bin, or null where Windows deleted it and named no
+  // bin entry (a folder a cloud syncs). A proof swaps the shell's delete for a fake (the rig has no OneDrive sign-in).
+  public static Func<string, string> Send = SendByShell;
+
+  // The shell's own delete, on a thread of its own (the shell wants a single-threaded apartment).
+  static string SendByShell(string path) {
     var sink = new Sink();
     Exception failed = null;
     var t = new Thread(() => {
@@ -2411,7 +2579,6 @@ public static class RecycleBin {
     if (sink.WouldNuke) throw new Refusal("refused", "Windows would delete " + Path.GetFileName(path) + " for good rather than keep it in the Recycle Bin, so it was left where it is.");
     if (failed != null) throw failed as Refusal ?? new Refusal("failed", "Windows could not move " + Path.GetFileName(path) + " to the Recycle Bin: " + failed.Message);
     if (sink.Hr < 0) throw new Refusal("failed", "Windows could not move " + Path.GetFileName(path) + " to the Recycle Bin (0x" + sink.Hr.ToString("X8") + ").");
-    if (sink.Bin == null) throw new Refusal("failed", "Windows did not say that " + Path.GetFileName(path) + " reached the Recycle Bin. Look in the Recycle Bin before trying again.");
     return sink.Bin;
   }
 }

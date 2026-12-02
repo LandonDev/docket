@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import type { FileDone, FileMakeKind } from '@shared/contract-work-files'
+import type { FileDone, FileGoneTo, FileMakeKind } from '@shared/contract-work-files'
 import { freeName, refKey, UNTITLED, type FileEntry } from '@shared/work/files'
 import type { WorkCtx } from '../modules'
 import { entryOfGuest, vmList, vmVerbs, type GuestEntry } from '../office/vm/files'
@@ -261,7 +261,8 @@ export interface VmTrashRef {
   recycleOp?: string
 }
 
-type Recycled = { bin?: string }
+/** What the helper's `files.recycle` answers: where the thing lies in the bin, or `gone` where Windows deleted it with no bin entry (a cloud's bin took it). */
+type Recycled = { bin?: string; gone?: FileGoneTo }
 type RecycleOutcome =
   | { state: 'done'; verb: string; value: Recycled }
   | { state: 'failed'; verb: string; message: string }
@@ -278,11 +279,13 @@ async function recycleOutcome(op: string, opts?: { wake?: boolean; signal?: Abor
   }
 }
 
-/** Called under the file's lock when the helper has confirmed the delete. */
+/** Called under the file's lock when the helper has confirmed the delete. One no bin holds (`gone`) keeps no row: nothing here can put it back. */
 function keepRecycled(ctx: WorkCtx, workspaceId: string, w: VmWhere, id: string, ref: VmTrashRef, got: Recycled, shown: ShownWrites | false): void {
-  ctx.db
-    .prepare("UPDATE work_files_trash SET ref = ?, state = 'held', held_at = COALESCE(held_at, ?) WHERE id = ? AND state = 'moving'")
-    .run(JSON.stringify({ ...ref, bin: got.bin || undefined }), Date.now(), id)
+  if (got.gone) ctx.db.prepare("DELETE FROM work_files_trash WHERE id = ? AND state = 'moving'").run(id)
+  else
+    ctx.db
+      .prepare("UPDATE work_files_trash SET ref = ?, state = 'held', held_at = COALESCE(held_at, ?) WHERE id = ? AND state = 'moving'")
+      .run(JSON.stringify({ ...ref, bin: got.bin || undefined }), Date.now(), id)
   const workspace = workspaceHere(ctx.db, workspaceId)
   if (workspace) closeTabsOn(ctx, workspace, [w.key, refKey(ref)], '\\', shown)
   dropName(ctx.db, workspaceId, w.key)
@@ -305,8 +308,10 @@ export async function settleVmRecycle(ctx: WorkCtx, workspaceId: string, w: VmWh
 /**
  * A delete in the VM goes to the Windows Recycle Bin. Keep a pending Trash row and the helper op through lost
  * replies, so a retry can settle it by that same id. Tabs and copies close only when the helper confirms the move.
+ * Answers the row's id, or `{ gone }` where Windows deleted it with no bin entry (OneDrive's or a Teams site's bin
+ * online took it), which keeps no row.
  */
-export async function vmRecycle(ctx: WorkCtx, workspaceId: string, w: VmWhere, op: string, i: number, shown: ShownWrites = {}): Promise<string> {
+export async function vmRecycle(ctx: WorkCtx, workspaceId: string, w: VmWhere, op: string, i: number, shown: ShownWrites = {}): Promise<string | { gone: FileGoneTo }> {
   if (isTop(w)) throw new FileRefused('busy', 'A place itself cannot be deleted.')
   if (fileLocked(w.key)) throw new FileRefused('busy', WRITING)
   return withFileLocks([w.key], async () => {
@@ -341,7 +346,7 @@ export async function vmRecycle(ctx: WorkCtx, workspaceId: string, w: VmWhere, o
     }
     // His question's watermark: a copy written while the bin was slow keeps what it took since.
     keepRecycled(ctx, workspaceId, w, id, ref, got, shown)
-    return id
+    return got.gone ? { gone: got.gone } : id
   })
 }
 

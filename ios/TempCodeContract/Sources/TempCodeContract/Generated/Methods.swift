@@ -8149,11 +8149,13 @@ public enum Methods {
                         public let key: String
                         public let version: String
                         public let shared: Bool?
+                        public let unversioned: Bool?
 
-                        public init(key: String, version: String, shared: Bool? = nil) {
+                        public init(key: String, version: String, shared: Bool? = nil, unversioned: Bool? = nil) {
                             self.key = key
                             self.version = version
                             self.shared = shared
+                            self.unversioned = unversioned
                         }
                     }
 
@@ -8278,11 +8280,13 @@ public enum Methods {
                         public let key: String
                         public let version: String
                         public let shared: Bool?
+                        public let unversioned: Bool?
 
-                        public init(key: String, version: String, shared: Bool? = nil) {
+                        public init(key: String, version: String, shared: Bool? = nil, unversioned: Bool? = nil) {
                             self.key = key
                             self.version = version
                             self.shared = shared
+                            self.unversioned = unversioned
                         }
                     }
 
@@ -8401,11 +8405,13 @@ public enum Methods {
                         public let key: String
                         public let version: String
                         public let shared: Bool?
+                        public let unversioned: Bool?
 
-                        public init(key: String, version: String, shared: Bool? = nil) {
+                        public init(key: String, version: String, shared: Bool? = nil, unversioned: Bool? = nil) {
                             self.key = key
                             self.version = version
                             self.shared = shared
+                            self.unversioned = unversioned
                         }
                     }
 
@@ -8526,11 +8532,13 @@ public enum Methods {
                         public let key: String
                         public let version: String
                         public let shared: Bool?
+                        public let unversioned: Bool?
 
-                        public init(key: String, version: String, shared: Bool? = nil) {
+                        public init(key: String, version: String, shared: Bool? = nil, unversioned: Bool? = nil) {
                             self.key = key
                             self.version = version
                             self.shared = shared
+                            self.unversioned = unversioned
                         }
                     }
 
@@ -8751,11 +8759,13 @@ public enum Methods {
                         public let key: String
                         public let version: String
                         public let shared: Bool?
+                        public let unversioned: Bool?
 
-                        public init(key: String, version: String, shared: Bool? = nil) {
+                        public init(key: String, version: String, shared: Bool? = nil, unversioned: Bool? = nil) {
                             self.key = key
                             self.version = version
                             self.shared = shared
+                            self.unversioned = unversioned
                         }
                     }
 
@@ -8856,11 +8866,13 @@ public enum Methods {
                         public let key: String
                         public let version: String
                         public let shared: Bool?
+                        public let unversioned: Bool?
 
-                        public init(key: String, version: String, shared: Bool? = nil) {
+                        public init(key: String, version: String, shared: Bool? = nil, unversioned: Bool? = nil) {
                             self.key = key
                             self.version = version
                             self.shared = shared
+                            self.unversioned = unversioned
                         }
                     }
 

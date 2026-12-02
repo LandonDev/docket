@@ -389,6 +389,8 @@ export interface ToolCtx extends WorkCtx {
 export interface ActCtx extends WorkCtx {
   item: HeldItem
   decidedBy: 'owner' | `grant:${string}`
+  /** which press of this row this is, from 1: a kind that runs under an operation id asks a fresh one once an earlier press is known to have failed */
+  attempt?: number
 }
 
 export { inputShapeOf } from './toolInput'

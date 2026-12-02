@@ -50,3 +50,6 @@ export function dateIn(zone: string, at: number, now = at): string {
   }
   return f.format(at)
 }
+
+/** A moment as a thread reads it, in his zone with the zone said: "Dec 2, 5:09 PM Central", the year when not this one. */
+export const whenIn = (zone: string, at: number, now = Date.now()): string => `${dateIn(zone, at, now)}, ${timeIn(zone, at, 'named')}`
