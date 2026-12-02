@@ -8,6 +8,7 @@ import { registry } from "../../lib/connection";
 import { workErrorWords } from "../../lib/workErrorWords";
 import { workOpenPort } from "../../lib/workSwitch";
 import { mailPeopleFor } from "./people";
+import { lastSentFrom, newMailFrom, rememberSentFrom } from "./newMailFrom";
 import { claimAnswer } from "./writeAnswer";
 
 /**
@@ -35,7 +36,8 @@ function seenOf(m: ComposeMessage): MailSeen {
   return { to: m.to.map((a) => a.address), cc: m.cc.map((a) => a.address), bcc: m.bcc.map((a) => a.address), subject: m.subject, text: m.text, html: m.html ?? "", attachments, accountId: m.accountId, ...(m.from ? { from: { ...(m.from.name ? { name: m.from.name } : {}), address: m.from.address } } : {}) };
 }
 
-export function sendThroughHost(env: string, actions: OutboxActions): OutboxActions {
+/** `sentFrom`: told the account each mail he sends leaves from, once the host has it. */
+export function sendThroughHost(env: string, actions: OutboxActions, sentFrom?: (accountId: string) => void): OutboxActions {
   return {
     ...actions,
     send: async (args) => {
@@ -44,6 +46,7 @@ export function sendThroughHost(env: string, actions: OutboxActions): OutboxActi
       const time = args.sendAt !== undefined ? { sendAt: args.sendAt, ...(args.sendZone ? { sendZone: args.sendZone } : {}), ...(args.cancelIfReply !== undefined ? { cancelIfReply: args.cancelIfReply } : {}) } : {};
       const answer = await registry.linkOf(env).request<MailSendAnswer>("work.mail.send", { id, seen: seenOf(args.message), ...time, ...(args.waited ? { waited: true } : {}) });
       if (answer.via === "hold") heldSends.add(id);
+      sentFrom?.(args.message.accountId);
       return id;
     },
     cancel: (id) => (heldSends.has(id) ? Promise.resolve(false) : actions.cancel(id)),
@@ -135,9 +138,27 @@ export function RevealMailbox(props: ComponentProps<typeof Mailbox>) {
   return createElement(MailReadThread.Provider, { value: props.nav.threadId }, createElement(Mailbox, props));
 }
 
-function wrapClient(env: string, inner: MailClient): MailClient {
+/** A job's own default for a new mail's From (newMailFrom.ts), answered over any mail client. */
+export function jobFrom(inner: MailClient, job: string): Required<Pick<MailClient, "useNewMailFrom">> {
+  return {
+    useNewMailFrom(selected) {
+      const accounts = inner.useMailAccounts();
+      const settings = inner.useMailSettings();
+      return accounts ? newMailFrom(accounts, job, selected, lastSentFrom(job), settings?.defaultAccountId) : undefined;
+    },
+  };
+}
+
+/**
+ * `scope`: the sector the client reads, or "all". A sector's client starts a new mail from the job's own
+ * account (newMailFrom.ts) and keeps the one he last sent from for that job alone; "all" keeps the kit's rule.
+ */
+function wrapClient(env: string, inner: MailClient, scope: string): MailClient {
+  const job = scope === "all" ? null : scope;
+  const sentFrom = job ? (accountId: string) => rememberSentFrom(job, accountId) : undefined;
   return {
     ...inner,
+    ...(job ? jobFrom(inner, job) : {}),
     useMailActions() {
       const actions = inner.useMailActions();
       const openId = useContext(MailReadThread);
@@ -167,7 +188,7 @@ function wrapClient(env: string, inner: MailClient): MailClient {
     },
     useOutboxActions() {
       const actions = inner.useOutboxActions();
-      return useMemo(() => sendThroughHost(env, actions), [actions]);
+      return useMemo(() => sendThroughHost(env, actions, sentFrom), [actions]);
     },
   };
 }
@@ -185,7 +206,7 @@ export function mailClientFor(env: string, convexUrl: string, scope: string): Ma
   if (!client) {
     // A sender or recipient who is one of the sector's people is a press into People (people.ts).
     const people = mailPeopleFor(scope);
-    client = wrapClient(env, createLifeosMailClient({ convexUrl, write, ...(people ? { people } : {}) }));
+    client = wrapClient(env, createLifeosMailClient({ convexUrl, write, ...(people ? { people } : {}) }), scope);
     clients.set(key, client);
   }
   return client;

@@ -1,7 +1,8 @@
 import { createRoot } from "react-dom/client";
 import { ConvexProvider } from "convex/react";
 import { roundsStandIn } from "./rounds";
-import { MailClientProvider, MailKitProvider, opening, type ComposeState, type MailBox } from "work-kit/mail";
+import { useMemo } from "react";
+import { MailClientProvider, MailKitProvider, opening, type ComposeState, type MailBox, type MailClient } from "work-kit/mail";
 import { corpusOutbox, corpusSignatures, corpusThreads, createFixtureMailClient, generateThreads } from "work-kit/mail/fixtures";
 import { Page, PageRow, PageSection } from "../../../components/page";
 import { Toaster } from "../../../components/ui/toaster";
@@ -9,7 +10,7 @@ import { changeScheme } from "../../../lib/placeScheme";
 import { nameOrigins, tempcodeMailKit } from "../kit";
 import { MailScreen, patch, type MailPage } from "../MailView";
 import { MailSettingsBody } from "../MailSettingsSection";
-import { write } from "../client";
+import { jobFrom, write } from "../client";
 import { ChatActions, ChatSide, chatClient, chatDrafts, CHAT_WORKSPACE, prepareChat } from "./chat";
 
 /**
@@ -22,7 +23,8 @@ import { ChatActions, ChatSide, chatClient, chatDrafts, CHAT_WORKSPACE, prepareC
  * The address sets the scene: `?theme=light`, `?pictures=ask|show|never`,
  * `?density=two`, `?threads=5000`, `?late=1` (a fake worker that answers
  * slowly, to show what a late picture does), `?box=trash`, `?links=1` (a
- * draft, `c-links`, with a link and a guest link chip, read by a stand-in host).
+ * draft, `c-links`, with a link and a guest link chip, read by a stand-in host), `?job=purdue` (one job's Mail and
+ * its new mail's From, `job=all` the whole session's, on made-up addresses).
  * `window.__mail` moves it on from there.
  */
 
@@ -69,7 +71,28 @@ const client = createFixtureMailClient({
 });
 // `chat=1`: the chat beside the mail on, its dock on a stand-in host, and its cards beside the page (preview/chat.tsx).
 const chat = params.get("chat") ? prepareChat() : null;
-const shown = chat ? chatClient(client) : client;
+const shown = withJob(chat ? chatClient(client) : client, params.get("job"));
+
+/**
+ * `job=<sector>`: Mail as one job's workspace draws it, a new mail's From by the job's rule (client.ts `jobFrom`);
+ * `job=all`, the whole session's, with the kit's own rule. Either way the accounts read as made-up addresses.
+ */
+function withJob(inner: MailClient, job: string | null): MailClient {
+  if (!job) return inner;
+  const made = (label: string): string => `${label.toLowerCase()}@example.test`;
+  const masked: MailClient = {
+    ...inner,
+    useMailAccounts() {
+      const all = inner.useMailAccounts();
+      return useMemo(() => all?.map((a) => ({ ...a, address: made(a.label) })), [all]);
+    },
+    useComposeAccounts() {
+      const all = inner.useComposeAccounts();
+      return useMemo(() => all?.map((a) => ({ ...a, address: made(a.label), identities: [{ address: made(a.label), isDefault: true }] })), [all]);
+    },
+  };
+  return job === "all" ? masked : { ...masked, ...jobFrom(masked, job) };
+}
 
 // The dummy mail is made by now: what follows is Mail's own work, which the speed run times from here.
 (window as unknown as { __mailBuiltAt: number }).__mailBuiltAt = performance.now();

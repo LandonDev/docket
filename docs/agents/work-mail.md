@@ -1025,6 +1025,34 @@ docs/DESIGN.md "The Mail view"):
   refused adopt. Purdue is not in it: a Purdue mail chat reads university
   mail only when he sends.
 
+## A new mail's From
+
+A new mail in a job's Mail starts from that job's own account, every way it
+opens (the compose button and key, a `mailto:` link, Write from People, a
+form's or a clash's mail, Money's send): all of them reach the kit's
+`resolveNew` through `writeMail` and `onMailto`. LifeOS's `mail:accounts` lists every
+account on a sector's session too, and the kit's own rule (the sidebar's
+account, else Settings' default, else the window's one last-used key, else
+the first that is not Purdue) would start a Purdue mail from another job's
+account. So a sector's mail client (`mailClientFor`, client.ts) answers
+work-kit's optional `useNewMailFrom` (`newMailFrom.ts`): of the accounts whose
+`defaultSector` is the job's, the sidebar's pick, else the one he last sent
+from in this job (`docket.mail.lastFrom.<sector>`, written on each send that
+goes through the host), else Settings' default, else the first by LifeOS's
+order. A pick of another job's account never wins. A job with no account of
+its own names none and the kit's rule stands; the whole session's client
+(`"all"`: a Work Chat, Settings) has no hook. He changes From by hand in the
+composer as before, and that send moves only this job's default. A reply, a
+forward and an opened draft, an agent's included, keep their own account.
+LifeOS desktop gives no hook and keeps the kit's rule.
+
+An agent's new mail names its account itself: LifeOS's `draft_mail` refuses
+a new mail without `account_id` and picks no default, and `list_mail_accounts`
+lists every account with its sector. The mail preamble of a job's thread says
+the new mail goes from the account `list_mail_accounts` gives the job's sector
+unless he names another (`fromLine`, mail/index.ts). Nothing on Docket's side
+can hold LifeOS's MCP to it.
+
 ## Settings
 
 Settings → Mail is a page of its own (docs/agents/settings.md "The pages:
@@ -1095,6 +1123,10 @@ runs it under another app's policy (LifeOS desktop's). `--shots <dir>`
 writes the review shots: every scene in `preview/scenes.ts`, dark and
 light, at 1280 and 640 wide. The box's sans is DejaVu, so the shots use
 Selawik as the stand-in for the system face.
+
+A new mail's From has `new-mail-job-purdue`, `new-mail-job-unify` and
+`new-mail-job-all` (`?job=`: one job's Mail through `jobFrom`, or the whole
+session's with the kit's rule, the accounts as made-up addresses).
 
 Waiting on's scenes are `list-waiting`, `list-waiting-hover` (its acts),
 `list-waiting-empty` and `new-mail-remind` (the composer's menu); the

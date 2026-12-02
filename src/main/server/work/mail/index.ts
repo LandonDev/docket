@@ -284,6 +284,8 @@ const PREAMBLE = [
   'To change a draft, edit it with update_mail_draft (find yours with list_mail_drafts mine: true): it changes at once where he sees it, and he sends. Attach a job file or a document with mail_attach; take one off with mail_detach.'
 ].join(' ')
 const WAITING_LINE = 'mail_waiting lists the mail he sent in this sector that no one has answered.'
+/** A new mail's account_id: LifeOS's draft_mail needs one and lists every account, so the job's is named here, as his composer starts from it. */
+const fromLine = (sector: string): string => `A new mail goes from this job's own account: the one list_mail_accounts gives sector ${sector}, unless he names another.`
 
 export const mail: WorkModule = {
   id: 'mail',
@@ -333,7 +335,7 @@ export const mail: WorkModule = {
       offDrops()
     }
   },
-  preamble: (scope) => [scope.sector ? `${PREAMBLE} ${WAITING_LINE}` : PREAMBLE, chatPreambleOf(scope.sessionId)].filter(Boolean).join('\n\n'),
+  preamble: (scope) => [scope.sector ? `${PREAMBLE} ${fromLine(scope.sector)} ${WAITING_LINE}` : PREAMBLE, chatPreambleOf(scope.sessionId)].filter(Boolean).join('\n\n'),
   sessionsRemoved(sessionIds, ctx) {
     const drop = ctx.db.prepare('DELETE FROM work_mail_opened WHERE session_id = ?')
     for (const id of sessionIds) drop.run(id)

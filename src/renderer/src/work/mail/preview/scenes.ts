@@ -123,6 +123,8 @@ export const SCENES: Scene[] = [
   { name: "reader-arabic", set: opened("c-arabic"), ready: FRAMES_READY },
   { name: "reply", set: then(opened("c-invoice"), press("[data-mail-pane] button.mail-reply-row")), ready: `document.querySelector("[aria-label=Compose] .tiptap")` },
   { name: "new-mail", set: async (page) => void (await page.eval(`window.__mail.compose({ open: { kind: "new" }, full: true })`)), ready: `document.querySelector("[aria-label=Compose] .tiptap")` },
+  // A new mail's From in one job's Mail (the job's account) and in the whole session's (the kit's rule), on made-up addresses.
+  ...["purdue", "unify", "all"].map((job) => ({ name: `new-mail-job-${job}`, query: `job=${job}`, set: async (page: Page) => void (await page.eval(`window.__mail.compose({ open: { kind: "new" }, full: true })`)), ready: `document.querySelector("[aria-label=Compose] .tiptap")` })),
   { name: "held-draft", set: async (page) => void (await page.eval(`window.__mail.compose({ open: { kind: "row", id: "c-held" }, full: true })`)), ready: `document.querySelector("[aria-label=Compose] .tiptap")` },
   {
     name: "held-sending",

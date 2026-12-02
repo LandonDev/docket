@@ -518,4 +518,9 @@ describe("a thread's draft beside it", () => {
   it('tells every Work thread how mail goes', () => {
     expect(mail.preamble?.({} as never)).toMatch(/draft_mail.*never send.*update_mail_draft/s)
   })
+
+  it("tells a job's thread that a new mail goes from the job's own account, and a Work Chat nothing of one", () => {
+    expect(mail.preamble?.({ sector: 'purdue', sessionId: 's1' } as never)).toContain('the one list_mail_accounts gives sector purdue')
+    expect(mail.preamble?.({ sessionId: 's1' } as never)).not.toContain('list_mail_accounts')
+  })
 })
