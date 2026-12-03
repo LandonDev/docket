@@ -356,11 +356,29 @@ foreground, the same words the group line uses); the components only draw it.
   so an open row's height is that cap and the window reads it as measured.
 - **Anchoring.** The scroll engine's modes are unchanged (`follow` rides
   the bottom on a spring, `parked` holds the prompt at the top over the
-  runway, `free` leaves the reader alone; only the wheel, a scrollbar drag
-  and keys release a mode). The reader's anchor row is read on every
-  reader scroll and every engine write; rows landing above (a page of
-  history, a turn regrouping) put it back where it was unless the
-  transcript is glued to its end. Scroll memory across a remount is the
+  runway, `free` leaves the reader alone). The wheel, a scrollbar drag,
+  keys and any move up the engine did not write (a selection or find
+  carrying the view; the browser pulling the offset in to a shorter end is
+  not one) release a mode. Once released, nothing the thread does moves
+  the view: only the reader scrolling down to the very end (`AT_END`, 2px),
+  End, the jump control or a send of their own follows again; a move up
+  that stops near the end, or rows landing, never does. Outside a park the
+  runway is only the blank on screen under the last row (`trimRunway`):
+  what lies past the fold goes, so a short answer's runway is never taken
+  for rows still below. Before 2026-12-02 the re-follow rule counted
+  anything within 70px of the end, minus the runway, as the end: scrolled
+  up less than the runway (most of a screen while a turn's calls fold into
+  one group), the next tool call glided the reader back down (the soak's
+  scenarios scene, `--scrolled-up`: 0 of 113 steps of turn 6 in place,
+  then all of them; .temp-code/plans/landed/F-transcript-scroll.md). At
+  turn end a reader who scrolled away keeps the view to the pixel; the
+  parked reader's runway retires as before. Away from the end, the jump
+  control carries the unread dot once a running thread added rows below
+  (`JumpState` `new`). The reader's anchor row is read on every reader
+  scroll and every engine write, and again after each measurement (the
+  row now at the top); rows landing above (a page of history, a turn
+  regrouping) put it back where it was unless the transcript is glued to
+  its end. Scroll memory across a remount is the
   anchor row and the offset into it (`TranscriptScrollMemory.anchor`), so
   the place survives heights being estimates again.
 - **Jumps go through the window.** The message list and a search hit name a
@@ -613,8 +631,10 @@ over 200 ms.
   one frame with the box still on both sides of it (a glide's frames have
   motion beside them; a box hidden or shown again, to or from 0, is a fold).
   Under `--reduced-motion` it reports and never fails; with `--scrolled-up`
-  the reader's top row must hold through turn 6 (each send parks the
-  prompt, by design). On the box (2026-11-05): no jump with motion (the
+  the reader flicks up with real wheel input after turn 6's send (a
+  trackpad's strokes and momentum, `trackpadUp`, sent through CDP), and the
+  top row must hold at every step after, each tool call's landing among
+  them (each send parks the prompt, by design). On the box (2026-11-05): no jump with motion (the
   turn-6 table drawn at 65 heights, the fence at 188), and the top row held
   scrolled up, with motion and without. The gate scenes, base master
   against the branch, interleaved, under another load on the box (load

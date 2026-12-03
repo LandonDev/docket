@@ -15,7 +15,7 @@ const h = vi.hoisted(() => ({
   stripProps: [] as Record<string, unknown>[],
   panelOpen: [] as unknown[][],
   metas: {} as Record<string, { background: unknown }>,
-  jump: null as ((show: boolean) => void) | null,
+  jump: null as ((state: string) => void) | null,
 }));
 vi.mock("../lib/rightPanel", async (importOriginal) => ({
   watchSection: (await importOriginal<typeof import("../lib/rightPanel")>()).watchSection,
@@ -44,7 +44,7 @@ vi.mock("../chrome/MessageQueue", () => ({ MessageQueue: () => null, visibleQueu
 vi.mock("../chrome/SessionReview", () => ({ SessionReview: () => null }));
 vi.mock("./DeferredMount", () => ({ DeferredMount: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock("./AgentTranscript", () => ({
-  AgentTranscript: ({ liveState, onOpenActivity, onJumpToBottomChange }: { liveState?: boolean; onOpenActivity?: () => void; onJumpToBottomChange?: (show: boolean) => void }) => {
+  AgentTranscript: ({ liveState, onOpenActivity, onJumpToBottomChange }: { liveState?: boolean; onOpenActivity?: () => void; onJumpToBottomChange?: (state: string) => void }) => {
     h.jump = onJumpToBottomChange ?? null;
     h.liveState.push(liveState);
     h.openActivity.push(onOpenActivity);
@@ -143,7 +143,7 @@ describe("useThreadChat", () => {
 describe("jump to latest", () => {
   it("floats on opaque fills: muted on hover, and a press lays foreground/12 over it at once", async () => {
     const { container } = render(<Chat session={thread({ threadType: "chat", status: "idle" })} />);
-    act(() => h.jump?.(true));
+    act(() => h.jump?.("shown"));
     const button = await new Promise<HTMLElement>((resolve) => {
       const find = () => container.querySelector<HTMLElement>("[data-jump-to-bottom]");
       const poll = () => (find() ? resolve(find()!) : setTimeout(poll, 5));
@@ -152,5 +152,18 @@ describe("jump to latest", () => {
     const cls = button.className;
     for (const c of ["bg-popover", "hover:bg-muted", "active:bg-muted", "active:from-foreground/12", "active:transition-none"]) expect(cls).toContain(c);
     expect(cls).not.toMatch(/hover:bg-popover|active:bg-foreground\/12/);
+    expect(button.querySelector('[data-slot="unread-mark"]')).toBeNull();
+  });
+
+  it("carries the unread dot once rows landed below, and says so", async () => {
+    const { container } = render(<Chat session={thread({ threadType: "chat", status: "running" })} />);
+    act(() => h.jump?.("new"));
+    const button = await new Promise<HTMLElement>((resolve) => {
+      const find = () => container.querySelector<HTMLElement>("[data-jump-to-bottom]");
+      const poll = () => (find() ? resolve(find()!) : setTimeout(poll, 5));
+      poll();
+    });
+    expect(button.querySelector('[data-slot="unread-mark"]')).not.toBeNull();
+    expect(button.getAttribute("aria-label")).toBe("Jump to latest: new activity");
   });
 });

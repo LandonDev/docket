@@ -61,11 +61,16 @@ import { TranscriptBlock } from "./transcript/TranscriptBlock";
  * One scroll engine (ported from temp-code). Three modes: `follow` rides the
  * bottom on a spring, `parked` holds the prompt at the top of the viewport
  * over a runway spacer while the answer grows, `free` leaves the reader
- * alone. Only wheel, scrollbar drags and keys release a mode; the engine's
- * own writes never do.
+ * alone. The wheel, scrollbar drags, keys and any move up that is not the
+ * engine's own (a selection or find carrying the view) release a mode; the
+ * engine's own writes never do. Only the reader coming down to the very end
+ * (`AT_END`), End, the jump control or a send of their own follows again.
  */
 const TOP_INSET = 12;
 const STICK_THRESHOLD = 70;
+/** How near the end a reader moving down must come to follow again: the end
+ *  itself, give or take a retina offset's rounding. */
+const AT_END = 2;
 const PILL_AT = 320;
 const MAX_GLIDE_VIEWPORTS = 2.5;
 const FOLLOW_LEAD = 32;
@@ -115,6 +120,10 @@ export function shouldRestoreScroll(
   return !!saved && !!busy;
 }
 
+/** The jump control's state: hidden at the end, shown away from it, and
+ *  `new` once rows landed below since the reader left. */
+export type JumpState = "hidden" | "shown" | "new";
+
 type Props = {
   blocks: Block[];
   /** the session shown, for rows that remember state per session */
@@ -133,7 +142,7 @@ type Props = {
   onSelectSession?: (sessionId: string) => void;
   onSecondOpinion?: SecondOpinionHandler;
   onHandoff?: HandoffHandler;
-  onJumpToBottomChange?: (show: boolean) => void;
+  onJumpToBottomChange?: (state: JumpState) => void;
   onJumpToBottomReady?: (jump: () => void) => void;
   /** Where the column sits beside the message list, for a footer that
    *  lines its own column up with it (chatSlots.tsx). */
@@ -182,7 +191,11 @@ export const AgentTranscript = memo(function AgentTranscript({
   // The rows' wrapper: the scroller's content, after the message list's
   // zero-height wrapper.
   const inner = useRef<HTMLDivElement>(null);
-  const showJumpRef = useRef(false);
+  const jumpRef = useRef<JumpState>("hidden");
+  /** Rows landed below since the reader left the end, and how far below the
+   *  viewport the end sat when last looked at. */
+  const newBelow = useRef(false);
+  const belowAt = useRef(0);
   const wasVisible = useRef(false);
   const everVisible = useRef(false);
   const [scrollerEl, setScrollerEl] = useState<HTMLDivElement | null>(null);
@@ -194,6 +207,8 @@ export const AgentTranscript = memo(function AgentTranscript({
   const glide = useRef<Glide | null>(null);
   const velocity = useRef(0);
   const expectedTop = useRef(-1);
+  /** The offset last seen, the engine's write or the reader's scroll: which way a scroll went. */
+  const seenTop = useRef(0);
   const dragging = useRef(false);
   const spacerH = useRef(0);
   const spacerAnim = useRef<{ from: number; start: number } | null>(null);
@@ -203,6 +218,8 @@ export const AgentTranscript = memo(function AgentTranscript({
   const pinBottom = useRef(true);
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
   // The window: the layout of every row, the mounted range, the mounted
   // elements by row key, the reader's anchor row, and a jump still landing.
   const layoutRef = useRef<RowLayout | null>(null);
@@ -250,9 +267,11 @@ export const AgentTranscript = memo(function AgentTranscript({
   const promptAnchor = useTranscriptAnchor();
   const setShowJump = useCallback(
     (show: boolean) => {
-      if (showJumpRef.current === show) return;
-      showJumpRef.current = show;
-      onJumpToBottomChange?.(show);
+      if (!show) newBelow.current = false;
+      const next: JumpState = !show ? "hidden" : newBelow.current ? "new" : "shown";
+      if (jumpRef.current === next) return;
+      jumpRef.current = next;
+      onJumpToBottomChange?.(next);
     },
     [onJumpToBottomChange],
   );
@@ -270,6 +289,23 @@ export const AgentTranscript = memo(function AgentTranscript({
     spacerH.current = h;
     const el = spacer.current;
     if (el) el.style.height = `${h}px`;
+  };
+
+  /**
+   * Outside a park the runway is only the blank on screen under the last
+   * row: what lies past the fold goes, so it never counts as rows still
+   * below and never holds the end away. The offset stays where it is (the
+   * content's height never drops under the viewport's bottom), and rows
+   * that land eat into what is left. Returns the new scroll height.
+   */
+  const trimRunway = (el: HTMLElement, scrollHeight = el.scrollHeight, clientHeight = el.clientHeight): number => {
+    const h = spacerH.current;
+    if (h <= 0 || mode.current === "parked" || spacerAnim.current) return scrollHeight;
+    const blank = el.scrollTop + clientHeight - (scrollHeight - h);
+    const next = Math.max(0, Math.min(h, blank));
+    if (next === h) return scrollHeight;
+    setSpacer(next);
+    return scrollHeight + next - h;
   };
 
   /**
@@ -319,6 +355,7 @@ export const AgentTranscript = memo(function AgentTranscript({
       el.scrollTop = top;
       expectedTop.current = el.scrollTop;
     }
+    seenTop.current = expectedTop.current;
     anchorRef.current = rowLayout.anchorAt(expectedTop.current);
     reconcileWindow(el);
   };
@@ -368,10 +405,11 @@ export const AgentTranscript = memo(function AgentTranscript({
 
   const syncPill = useCallback(
     (el: HTMLElement, ext?: Extent) => {
-      setShowJump(
-        mode.current !== "follow" &&
-          fromBottomOf(el, ext) - spacerH.current > PILL_AT,
-      );
+      const below = fromBottomOf(el, ext) - spacerH.current;
+      // The end moved away from a reader who did not: the running thread added below.
+      if (mode.current !== "follow" && busyRef.current && below > belowAt.current + 1) newBelow.current = true;
+      belowAt.current = below;
+      setShowJump(mode.current !== "follow" && below > PILL_AT);
       syncReader(el, ext);
     },
     [setShowJump, syncReader],
@@ -393,6 +431,7 @@ export const AgentTranscript = memo(function AgentTranscript({
     const clientHeight = el.clientHeight;
     let scrollHeight = el.scrollHeight;
     let again = false;
+    scrollHeight = trimRunway(el, scrollHeight, clientHeight);
     const anim = spacerAnim.current;
     if (anim) {
       const t = Math.min(1, (now - anim.start) / RUNWAY.ms);
@@ -521,6 +560,14 @@ export const AgentTranscript = memo(function AgentTranscript({
     setMode("free");
   }, []);
 
+  /** The reader came back to the end: follow it again. A settled thread's
+   *  runway, still on screen, retires as a parked one's does. */
+  const rejoin = () => {
+    setMode("follow");
+    if (!busyRef.current) collapseSpacer();
+    schedule();
+  };
+
   const jumpToBottom = useCallback(() => {
     const el = scroller.current;
     if (!el) return;
@@ -600,22 +647,34 @@ export const AgentTranscript = memo(function AgentTranscript({
     if (!scrollerEl) return;
     const el = scrollerEl;
     const onScroll = () => {
-      if (el.scrollTop === expectedTop.current) return;
-      anchorRef.current = rowLayout.anchorAt(el.scrollTop);
+      const top = el.scrollTop;
+      const from = seenTop.current;
+      seenTop.current = top;
+      if (top === expectedTop.current) return;
+      anchorRef.current = rowLayout.anchorAt(top);
       reconcileWindow(el);
-      if (dragging.current) release();
-      if (mode.current === "free" && fromBottomOf(el) - spacerH.current <= STICK_THRESHOLD) {
-        setMode("follow");
-      }
+      trimRunway(el);
+      // The reader's own move is not activity below.
+      belowAt.current = fromBottomOf(el) - spacerH.current;
+      // Up by the reader's means, not the wheel's (a selection or find
+      // carrying the view, a key the handler below did not see): released
+      // the same. The browser pulling the offset in to a shorter end, or a
+      // parked pane with no layout, is no move of theirs.
+      const shown = visibleRef.current && el.clientHeight > 0;
+      if (dragging.current || (shown && mode.current !== "free" && top < from - 1 && fromBottomOf(el) > AT_END)) release();
+      // Only down to the very end follows again: a move up that ends near
+      // it, or rows landing, never does.
+      if (mode.current === "free" && top > from && fromBottomOf(el) <= AT_END) rejoin();
       syncPill(el);
       askOlder(el);
     };
     const onWheel = (e: WheelEvent) => {
       if (e.deltaY === 0) return;
       release();
-      if (e.deltaY > 0 && fromBottomOf(el) - spacerH.current <= STICK_THRESHOLD) {
-        setMode("follow");
-        schedule();
+      // Down at the end already (no scroll to come): follow again.
+      if (e.deltaY > 0) {
+        trimRunway(el);
+        if (fromBottomOf(el) <= AT_END) rejoin();
       }
       syncPill(el);
     };
@@ -636,10 +695,8 @@ export const AgentTranscript = memo(function AgentTranscript({
       if (e.key === "PageUp" || e.key === "Home" || e.key === "ArrowUp") release();
       else if (e.key === "PageDown" || e.key === "End" || e.key === "ArrowDown") {
         release();
-        if (e.key === "End" || fromBottomOf(el) - spacerH.current <= STICK_THRESHOLD) {
-          setMode("follow");
-          schedule();
-        }
+        trimRunway(el);
+        if (e.key === "End" || fromBottomOf(el) <= AT_END) rejoin();
       }
     };
     el.addEventListener("scroll", onScroll, { passive: true });
@@ -753,7 +810,7 @@ export const AgentTranscript = memo(function AgentTranscript({
       const anchorIndex = anchor ? rowLayout.indexOf(anchor.key) : -1;
       const shift = anchorIndex >= 0 ? anchorShift(changes, anchorIndex) : 0;
       if (shift !== 0) {
-        expectedTop.current = restoreScrollTop(el, el.scrollTop + shift);
+        expectedTop.current = seenTop.current = restoreScrollTop(el, el.scrollTop + shift);
         // A glide in flight moves with the content, so a row landing above
         // it never snaps it.
         const g = glide.current;
@@ -762,6 +819,10 @@ export const AgentTranscript = memo(function AgentTranscript({
           g.to += shift;
         }
       }
+      // The anchor is the row now at the top: an estimate measured above the
+      // old one may have moved another row there, and the next change must
+      // keep that one, the row being read, in place.
+      if (anchor) anchorRef.current = rowLayout.anchorAt(el.scrollTop);
       if (!glide.current) land(el);
       reconcileWindow(el);
     },
@@ -809,7 +870,7 @@ export const AgentTranscript = memo(function AgentTranscript({
       if (anchor && !(mode.current === "follow" && pinBottom.current)) {
         const top = rowLayout.scrollTopFor(anchor);
         if (top != null && Math.abs(top - el.scrollTop) > 0.5) {
-          expectedTop.current = restoreScrollTop(el, top);
+          expectedTop.current = seenTop.current = restoreScrollTop(el, top);
         }
       }
       reconcileWindow(el);
@@ -899,19 +960,25 @@ export const AgentTranscript = memo(function AgentTranscript({
   });
 
   // Turn end: a parked reader keeps their place while the runway retires, so
-  // a settled transcript never keeps blank space below its last row.
+  // a settled transcript never keeps blank space below its last row. A
+  // reader who scrolled away keeps their view to the pixel: only the runway
+  // past the fold goes, and what is on screen goes as they scroll.
   useLayoutEffect(() => {
     if (busy) {
       schedule();
       return;
     }
-    if (mode.current === "parked") {
-      setMode("free");
-      parkedTurn.current = null;
-      pendingPark.current = false;
-    }
-    collapseSpacer();
     const el = scroller.current;
+    if (mode.current === "free") {
+      if (el) trimRunway(el);
+    } else {
+      if (mode.current === "parked") {
+        setMode("free");
+        parkedTurn.current = null;
+        pendingPark.current = false;
+      }
+      collapseSpacer();
+    }
     if (el) syncPill(el);
   }, [busy, collapseSpacer, schedule, syncPill]);
 

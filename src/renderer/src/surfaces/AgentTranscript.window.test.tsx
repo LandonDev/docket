@@ -83,7 +83,9 @@ Object.defineProperty(HTMLElement.prototype, "scrollHeight", {
     if (!this.classList.contains("agent-transcript")) return 0;
     // The rows' container alone: the message list's wrapper has no height.
     const box = this.querySelector<HTMLElement>(":scope > div:not([data-transcript-outline]) > div");
-    return box ? parseFloat(box.style.height) || 0 : 0;
+    // The runway under a parked prompt is content too.
+    const runway = this.querySelector<HTMLElement>(":scope > div[aria-hidden]");
+    return (box ? parseFloat(box.style.height) || 0 : 0) + (runway ? parseFloat(runway.style.height) || 0 : 0);
   },
 });
 
@@ -664,13 +666,22 @@ describe("AgentTranscript scrollbar drag", () => {
     expect(el.dataset.scrollMode).toBe("free");
   });
 
-  it("a press inside the content is no drag: a scroll there leaves follow alone", () => {
+  it("a press inside the content is no drag: a scroll down there leaves follow alone", () => {
     const { container } = render(<AgentTranscript sessionId="d2" blocks={chat(200)} busy visible />);
     const el = scrollerOf(container);
     const total = parseFloat(boxOf(container).style.height);
     press(el, 400);
-    scrollWithoutWheel(el, total / 2);
+    scrollWithoutWheel(el, total);
     expect(el.dataset.scrollMode).not.toBe("free");
+  });
+
+  it("a move up with no wheel (a selection or find carrying the view) releases follow", () => {
+    const { container } = render(<AgentTranscript sessionId="d4" blocks={chat(200)} busy visible />);
+    const el = scrollerOf(container);
+    const total = parseFloat(boxOf(container).style.height);
+    press(el, 400);
+    scrollWithoutWheel(el, total / 2);
+    expect(el.dataset.scrollMode).toBe("free");
   });
 
   it("a wheel releases follow as before", () => {
@@ -844,5 +855,161 @@ describe("AgentTranscript follow loop", () => {
     settle();
     expect(queue).toHaveLength(0);
     expect(el.dataset.scrollMode).toBe("follow");
+  });
+});
+
+describe("AgentTranscript scrolled up while the thread works", () => {
+  // The same frame clock: rAF callbacks queue, performance.now reads the clock.
+  let clock = 0;
+  let queue: FrameRequestCallback[] = [];
+  beforeEach(() => {
+    clock = 1_000;
+    queue = [];
+    vi.spyOn(performance, "now").mockImplementation(() => clock);
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => queue.push(cb));
+    vi.stubGlobal("cancelAnimationFrame", () => {});
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+  const frame = (ms = 16) =>
+    act(() => {
+      clock += ms;
+      const due = queue;
+      queue = [];
+      for (const cb of due) cb(clock);
+    });
+  const settle = () => {
+    for (let i = 0; i < 90 && queue.length > 0; i++) frame();
+  };
+  const runwayOf = (container: HTMLElement) =>
+    parseFloat(scrollerOf(container).querySelector<HTMLElement>(":scope > div[aria-hidden]")!.style.height) || 0;
+  const sent = (blocks: Block[]): Block[] => [...blocks, { id: "u30", role: "user", text: "Next", seq: 999 }];
+  /** The live turn with `n` tool calls landed under the prompt. */
+  const calls = (blocks: Block[], n: number): Block[] => [
+    ...blocks,
+    ...Array.from({ length: n }, (_, i): Block => ({
+      id: `call${i}`,
+      role: "tool",
+      text: `Read f${i}.ts`,
+      tool: { callId: `k${i}`, name: "Read", kind: "read", status: i === n - 1 ? "running" : "completed", title: `Read f${i}.ts`, input: { file_path: `/repo/f${i}.ts` } },
+    })),
+  ];
+
+  it("a short answer's runway is not the end: scrolled up into it, ten tool calls land and the view never moves", () => {
+    reducedMotion = false;
+    const history = chat(30);
+    const { container, rerender } = render(<AgentTranscript sessionId="up1" blocks={history} busy={false} visible />);
+    const el = scrollerOf(container);
+    rerender(<AgentTranscript sessionId="up1" blocks={sent(history)} busy visible />);
+    settle();
+    // Parked: the prompt at the top over a runway most of a screen tall.
+    expect(el.dataset.scrollMode).toBe("parked");
+    expect(runwayOf(container)).toBeGreaterThan(400);
+    // He scrolls up 300px to reread the last answer: less than the runway below him.
+    const read = el.scrollTop - 300;
+    scrollTo(el, read);
+    expect(el.dataset.scrollMode).toBe("free");
+    for (let n = 1; n <= 10; n++) {
+      rerender(<AgentTranscript sessionId="up1" blocks={calls(sent(history), n)} busy visible />);
+      settle();
+      expect(el.scrollTop).toBe(read);
+    }
+    // The turn ends: still where he was, the runway past the fold gone.
+    rerender(<AgentTranscript sessionId="up1" blocks={[...calls(sent(history), 10), { id: "a30", role: "assistant", text: "Done." }]} busy={false} visible />);
+    settle();
+    expect(el.scrollTop).toBe(read);
+    expect(el.dataset.scrollMode).toBe("free");
+    expect(el.scrollHeight).toBeLessThanOrEqual(read + VIEWPORT);
+  });
+
+  it("a few pixels up from the end is up: rows landing never pull him back", () => {
+    reducedMotion = false;
+    const blocks = chat(30);
+    const { container, rerender } = render(<AgentTranscript sessionId="up2" blocks={blocks} busy visible />);
+    const el = scrollerOf(container);
+    measureRows(() => 48);
+    const max = () => el.scrollHeight - VIEWPORT;
+    scrollTo(el, max() - 40);
+    measureRows(() => 48);
+    const read = el.scrollTop;
+    for (let n = 1; n <= 5; n++) {
+      rerender(<AgentTranscript sessionId="up2" blocks={calls(blocks, n)} busy visible />);
+      measureRows(() => 48);
+      settle();
+      expect(el.scrollTop).toBe(read);
+    }
+    expect(el.dataset.scrollMode).toBe("free");
+  });
+
+  it("at the end, a new row is followed", () => {
+    reducedMotion = false;
+    const blocks = chat(30);
+    const { container, rerender } = render(<AgentTranscript sessionId="up3" blocks={blocks} busy visible />);
+    const el = scrollerOf(container);
+    const max = () => el.scrollHeight - VIEWPORT;
+    // Opened at the end, following it.
+    rerender(<AgentTranscript sessionId="up3" blocks={calls(blocks, 3)} busy visible />);
+    measureRows(() => 48);
+    settle();
+    expect(el.dataset.scrollMode).not.toBe("free");
+    // jsdom does not clamp the pinned write past the end.
+    expect(el.scrollTop).toBeGreaterThanOrEqual(max() - 1);
+  });
+
+  it("scrolled up, a row above him growing keeps what he reads in place", () => {
+    reducedMotion = false;
+    const blocks = chat(30);
+    const { container, rerender } = render(<AgentTranscript sessionId="up4" blocks={blocks} busy visible />);
+    const el = scrollerOf(container);
+    measureRows(() => 48);
+    scrollTo(el, el.scrollHeight - VIEWPORT - 400);
+    // Every row mounted there measured, so the one change is the row above his.
+    measureRows(() => 48);
+    const key = anchorKeyOf(container, el.scrollTop);
+    const seen = topOf(container.querySelector<HTMLElement>(`[data-row="${key}"]`)!) - el.scrollTop;
+    // The row above his grows by 120px as a call lands below.
+    const above = rowKeys(container)[rowKeys(container).indexOf(key) - 1]!;
+    rerender(<AgentTranscript sessionId="up4" blocks={calls(blocks, 1)} busy visible />);
+    measureRows((k) => (k === above ? 168 : 48));
+    settle();
+    expect(topOf(container.querySelector<HTMLElement>(`[data-row="${key}"]`)!) - el.scrollTop).toBe(seen);
+    expect(el.dataset.scrollMode).toBe("free");
+  });
+
+  it("comes back to the end by scrolling down there, then follows again", () => {
+    reducedMotion = false;
+    const blocks = chat(30);
+    const { container, rerender } = render(<AgentTranscript sessionId="up5" blocks={blocks} busy visible />);
+    const el = scrollerOf(container);
+    const max = () => el.scrollHeight - VIEWPORT;
+    scrollTo(el, max() - 300);
+    // Down, but short of the end: still his.
+    act(() => {
+      el.scrollTop = max() - 30;
+      fireEvent.scroll(el);
+    });
+    expect(el.dataset.scrollMode).toBe("free");
+    act(() => {
+      el.scrollTop = max();
+      fireEvent.scroll(el);
+    });
+    expect(el.dataset.scrollMode).toBe("follow");
+  });
+
+  it("tells the jump control that rows landed below while he was away", () => {
+    reducedMotion = false;
+    const states: string[] = [];
+    const onJump = (state: string) => states.push(state);
+    const blocks = chat(30);
+    const { container, rerender } = render(<AgentTranscript sessionId="up6" blocks={blocks} busy visible onJumpToBottomChange={onJump} />);
+    const el = scrollerOf(container);
+    scrollTo(el, el.scrollHeight - VIEWPORT - 800);
+    expect(states.at(-1)).toBe("shown");
+    rerender(<AgentTranscript sessionId="up6" blocks={calls(blocks, 2)} busy visible onJumpToBottomChange={onJump} />);
+    measureRows(() => 48);
+    settle();
+    expect(states.at(-1)).toBe("new");
   });
 });

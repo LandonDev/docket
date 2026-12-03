@@ -90,7 +90,7 @@ import { REVEAL_OBSERVER, revealLine, summarizeReveal, type RevealRecord } from 
 import { HEIGHT_OBSERVER, heightLine, summarizeHeights, type HeightRecord } from './lib/heightReport'
 import { REVEAL } from '../src/renderer/src/lib/ease'
 import { FAMILY, GATE_TIMING, gateRule, handRule, judgeScroll, judgeSend, judgeSoak, judgeSwitch, judgeTyping, parseSoakArgs, REACT_MEASURE_PREFIX, SCROLL_RULE, SEND_RULE, SWITCH_RULE, TYPING_RULE, type GateScene, type SoakSample } from './lib/soakJudge'
-import { scenarioLength, questionClicks } from './lib/soakScenarios'
+import { scenarioLength, questionClicks, trackpadUp } from './lib/soakScenarios'
 import { spread, summarizePhase, typingGaps, typingMarkdown, typingPhases, typingProse, type PhaseSummary, type TypingRecords } from './lib/soakTyping'
 import { summarizeSwitch, switchMarkdown, type SwitchClick, type SwitchView } from './lib/soakSwitch'
 import { displayInterval, SCROLLERS, scrollMarkdown, summarizeFrames, wheelPlan, type FrameRun, type ScrollResult, type ScrollSurface } from './lib/soakScroll'
@@ -1622,7 +1622,9 @@ async function recordScroll(c: Cdp): Promise<void> {
  * first; `--trace <s>` traces the same run. Fails on a long task over 200 ms,
  * and with `--height-report` on a tool table or code block that jumped
  * (never under reduced motion) or, scrolled up, on the reader's top row moving
- * through turn 6.
+ * through turn 6: the scroll up is real wheel input over CDP, a trackpad's
+ * small deltas and its momentum (`trackpadUp`), and the top row is read at
+ * every step of the turn, each tool call's landing among them.
  */
 async function recordScenarios(c: Cdp): Promise<void> {
   if (!soakHost?.stdin || !soakHost.stdout) throw new Error('the scenarios need the synthetic host')
@@ -1663,21 +1665,32 @@ async function recordScenarios(c: Cdp): Promise<void> {
     if (!el) return null
     const top = el.getBoundingClientRect().top
     const row = [...el.querySelectorAll('[data-row]')].find((r) => r.getBoundingClientRect().bottom > top + 1)
-    return row ? { row: row.dataset.row, top: Math.round(row.getBoundingClientRect().top - top) } : null
+    return row ? { row: row.dataset.row, top: Math.round(row.getBoundingClientRect().top - top), scrollTop: Math.round(el.scrollTop), fromEnd: Math.round(el.scrollHeight - el.scrollTop - el.clientHeight) } : null
   })()`
   // Each send parks the transcript on its prompt, by design, so the reader's
   // place is held over turn 6 alone: scrolled up once its calls start, its top
   // row read again as it settles, through the landings, the fence and the list.
-  const SCROLL_UP = `(() => {
-    const el = document.querySelector('.agent-transcript')
-    if (!el) return -1
-    el.dispatchEvent(new WheelEvent('wheel', { deltaY: -600, bubbles: true }))
-    el.scrollTop = Math.max(0, el.scrollTop - 600)
-    el.dispatchEvent(new Event('scroll'))
-    return el.scrollTop
-  })()`
+  // A trackpad's flick up over the transcript: real wheel input through the
+  // browser, small deltas 16 ms apart, then its momentum dying away.
+  const scrollUp = async (): Promise<number> => {
+    const at = await c.eval<{ x: number; y: number } | null>(`(() => {
+      const el = document.querySelector('.agent-transcript')
+      if (!el) return null
+      const r = el.getBoundingClientRect()
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 }
+    })()`)
+    if (!at) return -1
+    for (const deltaY of trackpadUp()) {
+      await c.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: at.x, y: at.y, deltaX: 0, deltaY })
+      await sleep(16)
+    }
+    return c.eval<number>(`document.querySelector('.agent-transcript')?.scrollTop ?? -1`)
+  }
   let topBefore: Promise<{ row: string; top: number } | null> | null = null
   let topAfter: Promise<{ row: string; top: number } | null> | null = null
+  /** The top row at each step of turn 6 after the scroll up, the calls' landings among them. */
+  const topSteps: Promise<{ step: string; row: string; top: number } | null>[] = []
+  let reading = false
   const steps: { label: string; t: number }[] = []
   const lines = createInterface({ input: soakHost.stdout })
   lines.on('line', (l) => {
@@ -1687,8 +1700,10 @@ async function recordScenarios(c: Cdp): Promise<void> {
     steps.push({ label, t: Date.now() })
     if (step.clicks) void c.eval(questionClicks(step.clicks)).catch(() => {})
     if (!args.scrolledUp) return
-    if (label === 'turn 6: ten calls start') topBefore = c.eval<number>(SCROLL_UP).then(() => sleep(300)).then(() => c.eval(TOP_ROW))
-    if (label === 'turn 6: settles') topAfter = c.eval(TOP_ROW)
+    // Once the send's park has settled, the reader flicks up; every step after the flick is read.
+    if (label === 'turn 6: sent') topBefore = sleep(400).then(scrollUp).then((top) => (log(`scrolled up by wheel to ${top}`), sleep(200))).then(() => c.eval<{ row: string; top: number } | null>(TOP_ROW)).then((r) => ((reading = true), r))
+    else if (reading && label.startsWith('turn 6:')) topSteps.push(c.eval<{ row: string; top: number } | null>(TOP_ROW).then((r) => (r ? { step: label, ...r } : null)))
+    if (label === 'turn 6: settles') topAfter = sleep(600).then(() => c.eval(TOP_ROW))
   })
   const length = scenarioLength()
   soakHost.stdin.write('go\n')
@@ -1703,7 +1718,10 @@ async function recordScenarios(c: Cdp): Promise<void> {
   const heights = args.heightReport ? summarizeHeights(await c.eval<HeightRecord[]>('window.__heightRecords()'), steps) : null
   const before = topBefore ? await topBefore : null
   const after = topAfter ? await topAfter : null
-  const anchored = !args.scrolledUp || (!!before && !!after && after.row === before.row && Math.abs(after.top - before.top) <= 1)
+  const steps6 = await Promise.all(topSteps)
+  const same = (r: { row: string; top: number } | null) => !!before && !!r && r.row === before.row && Math.abs(r.top - before.top) <= 1
+  const moved = steps6.filter((r) => !same(r))
+  const anchored = !args.scrolledUp || (same(after) && moved.length === 0)
   const index = {
     steps: steps.map((s) => ({ ...s, frames: frames.filter((f) => f.t >= s.t - 50 && f.t <= s.t + 600).map((f) => f.file) })),
     frames: frames.length,
@@ -1712,7 +1730,7 @@ async function recordScenarios(c: Cdp): Promise<void> {
     longestTaskMs: longest,
     trace: traced,
     heights,
-    topRow: args.scrolledUp ? { before, after } : null,
+    topRow: args.scrolledUp ? { before, after, steps: steps6 } : null,
   }
   if (dir) writeFileSync(join(dir, 'index.json'), JSON.stringify(index, null, 1))
   if (traced) writeFileSync(join(ROOT, `${args.label}.trace.md`), traceMarkdown(traced).join('\n') + '\n')
@@ -1728,7 +1746,9 @@ async function recordScenarios(c: Cdp): Promise<void> {
   }
   if (args.scrolledUp) {
     const at = (r: { row: string; top: number } | null) => (r ? `${r.row} at ${r.top}px` : 'none')
-    console.log(`${anchored ? '✓' : '✗'} the reader's top row through turn 6: ${at(before)}, then ${at(after)}`)
+    for (const r of moved.slice(0, 12)) log(`moved at "${r?.step}": ${r ? `${r.row} at ${r.top}px (scrollTop ${(r as { scrollTop?: number }).scrollTop})` : 'none'}`)
+    log(`before: ${JSON.stringify(before)}; after: ${JSON.stringify(after)}`)
+    console.log(`${anchored ? '✓' : '✗'} the reader's top row through turn 6: ${at(before)}, then ${at(after)}; ${steps6.length - moved.length} of ${steps6.length} steps in place`)
     if (!anchored) ok = false
   }
   process.exitCode = ok ? 0 : 1

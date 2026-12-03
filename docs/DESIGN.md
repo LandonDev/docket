@@ -889,9 +889,12 @@ medium `foreground`. A row that gathers threads says it with one 6px
 `foreground` dot (`UnreadMark`), still, in a 14px box where a status glyph
 would sit: a workspace row's after its diff (both give way to the hover
 actions), the Chats and Work Chats rows' before their state, a project
-card's on its name line before the time. The dot is the same at every level
-and Mail's and Messages' own; it is never a count, never tinted, and never
-on a line inside a card, where a still dot is a working batch thread.
+card's on its name line before the time, and the jump-to-latest button's
+inside its top corner once a running thread added rows below a reader who
+scrolled away (the label then "Jump to latest: new activity"). The dot is
+the same at every level and Mail's and Messages' own; it is never a count,
+never tinted, and never on a line inside a card, where a still dot is a
+working batch thread.
 
 Nothing loops. Every status glyph is still except working's spinner, a
 rotation and the one moving glyph. A row has one moving mark at most: a

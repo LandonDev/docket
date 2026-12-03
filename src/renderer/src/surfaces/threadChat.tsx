@@ -2,6 +2,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useReducedMotion } from "../lib/motion";
 import { Button } from "../components/ui/button";
 import { Tip } from "../components/tip";
+import { UnreadMark } from "../components/ui/status";
 import {
   createContext,
   memo,
@@ -50,7 +51,7 @@ import { sessionStore, useQueue } from "../lib/tcserver/store";
 import { useWorkspaceCatalog } from "../lib/tcserver/workspaces";
 import type { ThreadType } from "../lib/tcserver/types";
 import type { DraftPlace } from "../lib/projectDrafts";
-import { AgentTranscript } from "./AgentTranscript";
+import { AgentTranscript, type JumpState } from "./AgentTranscript";
 import { DeferredMount } from "./DeferredMount";
 import { ChatColumn, type ChatOpts, type ChatSlots } from "./threads/chatSlots";
 import { WorkingStrip } from "./threads/WorkingStrip";
@@ -352,7 +353,7 @@ export function useThreadChat({
   );
   const jumpToBottomRef = useRef<(() => void) | null>(null);
   const quoteRequestId = useRef(0);
-  const [showJumpToBottom, setShowJumpToBottom] = useState(false);
+  const [jumpState, setJumpState] = useState<JumpState>("hidden");
   // The transcript's column placement, which the footer's column follows.
   const [placement, setPlacement] = useState<OutlinePlacement>("hidden");
   const [quoteRequest, setQuoteRequest] = useState<QuoteRequest>();
@@ -463,13 +464,13 @@ export function useThreadChat({
             onSecondOpinion={onTurnSecondOpinion}
             onHandoff={onTurnHandoff}
             onOpenActivity={openActivity}
-            onJumpToBottomChange={setShowJumpToBottom}
+            onJumpToBottomChange={setJumpState}
             onPlacementChange={setPlacement}
             onJumpToBottomReady={onJumpToBottomReady}
           />
         </DeferredMount>
         <AnimatePresence>
-          {showJumpToBottom ? (
+          {jumpState !== "hidden" ? (
             <motion.div
               key="jump"
               className="pointer-events-none absolute inset-x-0 bottom-2 z-30 flex justify-center"
@@ -477,7 +478,7 @@ export function useThreadChat({
               animate={JUMP_AT}
               exit={FADE_OUT}
             >
-              <JumpToLatest onClick={() => jumpToBottomRef.current?.()} />
+              <JumpToLatest fresh={jumpState === "new"} onClick={() => jumpToBottomRef.current?.()} />
             </motion.div>
           ) : null}
         </AnimatePresence>
@@ -497,20 +498,24 @@ export function useThreadChat({
   return { composerOf, renderSlots, renderChat, newPassArmed, armNewPass, addSelectionToChat };
 }
 
-/** Floats above the transcript on an opaque fill. */
-export function JumpToLatest({ onClick }: { onClick: () => void }) {
+/** Floats above the transcript on an opaque fill. `fresh`: the running
+ *  thread added rows below since the reader scrolled away, said by the one
+ *  still dot (`UnreadMark`) inside the button's top corner. */
+export function JumpToLatest({ onClick, fresh = false }: { onClick: () => void; fresh?: boolean }) {
+  const label = fresh ? "Jump to latest: new activity" : "Jump to latest";
   return (
-    <Tip label="Jump to latest">
+    <Tip label={label}>
       <Button
         variant="ghost"
         size="icon"
         rounded
-        aria-label="Jump to latest"
+        aria-label={label}
         data-jump-to-bottom
         onClick={onClick}
-        className="pointer-events-auto border border-border bg-popover text-muted-foreground shadow-overlay hover:bg-muted hover:text-foreground active:bg-muted active:bg-linear-to-b active:from-foreground/12 active:to-foreground/12 data-pressed:bg-muted"
+        className="relative pointer-events-auto border border-border bg-popover text-muted-foreground shadow-overlay hover:bg-muted hover:text-foreground active:bg-muted active:bg-linear-to-b active:from-foreground/12 active:to-foreground/12 data-pressed:bg-muted"
       >
         <ChevronDown className="size-4" />
+        {fresh ? <UnreadMark className="absolute top-0 right-0" /> : null}
       </Button>
     </Tip>
   );

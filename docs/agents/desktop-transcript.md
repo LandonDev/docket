@@ -18,7 +18,13 @@
   reader's anchor row, `anchorShift`). A measurement writes the container
   height and the offsets below it to the DOM and moves the scroll offset by
   the growth above the anchor row; the tail row growing while streaming
-  touches its own box and the container height only. Scroll memory is the
+  touches its own box and the container height only. A reader who scrolled
+  up is never moved by the thread: only coming down to the very end, End,
+  the jump control or a send of their own follows again, and the runway counts
+  only where it is on screen (docs/TRANSCRIPT.md "Anchoring";
+  AgentTranscript.window.test.tsx "scrolled up while the thread works"; the
+  real-wheel proof is `measure-renderer-soak.ts --scene scenarios
+  --scrolled-up`). Scroll memory is the
   anchor row (`TranscriptScrollMemory.anchor`). Returning to a tab or
   restoring a workspace column's offset leaves `data-scrolling` and
   `data-scroll-quiet` alone. The message list

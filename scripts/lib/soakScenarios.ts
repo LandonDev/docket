@@ -122,7 +122,8 @@ export function scenarioTimeline(): ScenarioStep[] {
   // 8 items and a table of 6 rows.
   steps.push({ at: at(4_000), label: 'turn 6: sent', events: [{ type: 'user-text', text: 'Check every module, then show the new one.' }, status('running')] })
   const reads = Array.from({ length: 10 }, (_, i) => `convex/module${i}.ts`)
-  steps.push({ at: at(300), label: 'turn 6: ten calls start', events: reads.map((file, i) => call(`t6-r${i}`, 'Read', { file_path: file })) })
+  // The calls start 1.5 s after the send: the soak's reader scrolls up in that time (`--scrolled-up`), so all ten land while they read.
+  steps.push({ at: at(1_500), label: 'turn 6: ten calls start', events: reads.map((file, i) => call(`t6-r${i}`, 'Read', { file_path: file })) })
   for (let i = 0; i < 6; i++) steps.push({ at: at(300), label: `turn 6: call ${i + 1} lands in the table`, events: [result(`t6-r${i}`, 'ok')] })
   steps.push({ at: at(300), label: 'turn 6: four calls land at once', events: [6, 7, 8, 9].map((i) => result(`t6-r${i}`, 'ok')) })
   steps.push(...stream(at(600), 60, 't6-p', 'Here is the new module:', 2, 'turn 6: prose before the fence'))
@@ -216,4 +217,13 @@ export function playScenarios(
   return () => {
     for (const timer of timers) clearTimeout(timer)
   }
+}
+
+/** A trackpad's flick up as wheel deltas 16 ms apart (negative scrolls up):
+ *  the finger's even strokes, then the momentum the Mac adds, each delta a
+ *  tenth smaller, down to a pixel. About 370px in all. */
+export function trackpadUp(): number[] {
+  const deltas: number[] = Array.from({ length: 12 }, () => -14)
+  for (let d = 20; d >= 1; d *= 0.9) deltas.push(-Math.round(d * 10) / 10)
+  return deltas
 }
