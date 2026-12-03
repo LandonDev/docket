@@ -1688,6 +1688,13 @@ export class SessionRegistry {
     return meta ? this.decorate(meta, index) : null
   }
 
+  /** The row as the index holds it, undecorated: for a read of its parent, scope or workspace. `get` decorates, and a
+   *  Work root's decoration reads the Outbox, so a walk up the parents through `get` inside an Outbox read re-entered
+   *  it once per item and held the loop for minutes (docs/agents/work-outbox.md "What a press costs the host"). */
+  rowOf(sessionId: string): SessionMeta | null {
+    return this.indexOf().byId.get(sessionId) ?? null
+  }
+
   /** Whether this host shows the id: a row of the index, so not a move's
    *  tombstone or a landing still hidden (what `session.list` lists). */
   knows(sessionId: string): boolean {

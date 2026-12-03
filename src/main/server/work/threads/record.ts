@@ -289,6 +289,8 @@ const TASKS_READ = 5
 export class ThreadRecords {
   /** What waits, by root: built from one Outbox read at the first ask after a change. */
   private held: Map<string, OutboxItem[]> | null = null
+  /** `heldMap` is building: a read it sets off gets an empty map */
+  private building = false
   /** Each root's Results, read at its first ask after one of them changed. */
   private results = new Map<string, WorkResult[]>()
   /** How many open requests each root holds: built from one read at the first ask after a request moved. */
@@ -305,15 +307,24 @@ export class ThreadRecords {
 
   private heldMap(): Map<string, OutboxItem[]> {
     if (this.held) return this.held
+    // A read the build itself sets off (a root's meta decorated, which asks its outcome) gets nothing, never a build
+    // of its own: one such loop rebuilt the map once per item down to the stack's end and held the box's loop for
+    // minutes on a press of 25 (docs/agents/work-outbox.md "What a press costs the host").
+    if (this.building) return new Map()
+    this.building = true
     const map = new Map<string, OutboxItem[]>()
     try {
       for (const item of this.sources.waiting()) {
         if (!item.sessionId) continue
         const root = this.sources.rootOf(item.sessionId)
-        map.set(root, [...(map.get(root) ?? []), item])
+        const list = map.get(root)
+        if (list) list.push(item)
+        else map.set(root, [item])
       }
     } catch (err) {
       this.sources.log(`threads: the Outbox was not read for the records: ${errorText(err)}`)
+    } finally {
+      this.building = false
     }
     return (this.held = map)
   }

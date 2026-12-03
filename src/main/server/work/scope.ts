@@ -9,6 +9,7 @@ import { WORK_PROVIDERS } from '@shared/work/providers'
 import { configureAddonScope } from '../addons/scope'
 import { workRoot } from '../workRoot'
 import type { ScopePart, WorkDeps } from './ctx'
+import { rowOf } from './sessionRow'
 import { keySectorsOf, linked, notLinkedWords, type LinkSide } from './links/rule'
 import { allLinks } from './links/store'
 
@@ -542,9 +543,10 @@ export const scopePart: ScopePart = (ctx, deps) => {
   })
   return {
     scopeOf: (sessionId) => {
-      const scope = workScopeOf(facts, deps.registry.get(sessionId), here)
+      // Rows read undecorated: a Work root's decoration reads the Outbox, which asks this (`rowOf`).
+      const scope = workScopeOf(facts, rowOf(deps.registry, sessionId), here)
       // the run a delegated child acts for, up its line (provenance.ts): the Forms withhold holds for it too
-      return scope ? { ...scope, routineRun: routineRunUp((id) => deps.registry.get(id), sessionId) } : null
+      return scope ? { ...scope, routineRun: routineRunUp((id) => rowOf(deps.registry, id), sessionId) } : null
     },
     mentionReach: (sessionId, draft) => mentionReachOf(facts, deps.registry.get(sessionId) ?? null, draft),
     async createWorkspace(params) {

@@ -1395,6 +1395,23 @@ to another host: it stays on the host that held it. A card skipped for a
 Claude thread's add-on call that will be held (in `safe` it asks, then
 holds).
 
+## What a press costs the host
+
+Every change to an Outbox row (a hold, a claim, an end, a discard) drops the thread records' map of what waits by
+root (work/threads/record.ts `heldChanged`) and says that root's meta again, and the next decoration of a Work root
+builds the map once from one `outbox.list`. Inside an Outbox read, a thread's parent, scope or workspace is read from
+its undecorated row (`rowOf`, work/sessionRow.ts over sessions.ts `SessionRegistry.rowOf`), never through
+`registry.get`: `get` decorates, a Work root's decoration asks its outcome, and the outcome reads the map. Until Dec 2
+the canvas's `paneOf`, the Outbox's `rootOf` and `scopeOf` went through `get`, so the build re-entered itself once
+per item down to the end of the stack; `heldMap` now also answers a read made during its own build with an empty map.
+
+On a scrubbed copy of the box's database (17,611 threads, 60 held `file.act` items, their host out of reach), before
+and after: one discard 1,064 ms → 5 ms; a press of 25 held the loop 114 s at one stretch → done in 89 ms, the loop's
+longest block in the window under 100 ms; RSS +1.3 GB → under 10 MB. The same cost lay on every Work action that
+changed a row or decorated a Work root: a thread's hold, a Result, a request, a Work tool call's `scopeOf`, the session
+list. `work/outbox/pressCost.test.ts` holds a discard under 50 ms and a press of 25 under a 100 ms block on the real
+registry and mount, seeded with 6,000 threads and 60 held items, and counts the Outbox reads each makes.
+
 ## Proofs
 
 Offered grants: `work/outbox/earned.test.ts` (the reading, the count, and

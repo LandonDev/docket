@@ -225,6 +225,15 @@ describe('the keeper', () => {
     expect(results).toHaveBeenCalledTimes(2)
   })
 
+  it('builds the held map once when a root it looks up asks its own outcome on the way', () => {
+    // As the box did: rootOf read a parent through registry.get, whose decoration of a Work root asks its outcome.
+    let records: ThreadRecords | null = null
+    const made = keeper({ rootOf: (id) => (records!.outcome(made.meta), id === 'child' ? 'root' : id) })
+    records = made.records
+    expect(records.outcome(made.meta)).toEqual({ words: '2 mails to send', tone: 'held' })
+    expect(made.waiting).toHaveBeenCalledTimes(1)
+  })
+
   it('reads again only on a change, and says the touched root again', () => {
     const { records, waiting, results, refreshMeta, meta } = keeper()
     records.outcome(meta)

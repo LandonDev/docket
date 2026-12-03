@@ -10,6 +10,7 @@ import type { CtxPart } from '../ctx'
 import { lifeosAddress, lifeosSeamsFor } from '../lifeos/ctx'
 import { WORK_MODULES, type ActKindDef, type WorkCtx } from '../modules'
 import { scopeFactsOf, workAddonScope, WORK_ORPHAN } from '../scope'
+import { rowOf } from '../sessionRow'
 import { addonCallKind, makeAddonGate, sealAddonMatcher } from './catch'
 import { ActKinds, ActStale } from './kinds'
 import { calendarOpKind, LifeosHeldItems, mailSendKind } from './lifeosHeld'
@@ -88,8 +89,9 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
   const isWorkScope = (workspaceId: string): boolean =>
     workspaceId === WORK_HOME || workspaceId === WORK_ORPHAN || facts.workspaces().some((w) => w.id === workspaceId && workspaceKindOf(w) === 'work')
   const rootOf = (sessionId: string): string => {
-    let at = deps.registry.get(sessionId)
-    for (let hops = 0; at?.parentId && hops < 32; hops++) at = deps.registry.get(at.parentId)
+    // Undecorated: this runs inside Outbox reads, and a Work root's decoration reads the Outbox.
+    let at = rowOf(deps.registry, sessionId)
+    for (let hops = 0; at?.parentId && hops < 32; hops++) at = rowOf(deps.registry, at.parentId)
     return at?.id ?? sessionId
   }
   /**
