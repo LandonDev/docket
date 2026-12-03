@@ -2,12 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import type { OutboxItem, OutboxRequest } from '@shared/contract-work-outbox'
 import type { SessionMeta } from '@shared/events'
-import { NOT_HIS } from '@shared/work/outboxAsk'
 import type { ActKindDef, WorkModule } from '../modules'
 import { outbox as outboxModule, NOT_A_PERSON } from './index'
 import { outboxHostOf } from './ctx'
 import { approveKey, cast, makeRig, readKey, type Rig } from './rig'
-import { answerNote, ASK_ANSWERED, ASK_COOLING, ASK_LATER_WORDS, ASK_NEEDS_WORDS, ASK_UNKNOWN, BAD_RECEIPT, REQUEST_TTL_MS, requestTools } from './requests'
+import { answerNote, ASK_CLOSED, ASK_NO_TIME, ASK_UNKNOWN, BAD_RECEIPT, requestTools } from './requests'
 import { ActNotSent } from './kinds'
 
 /**
@@ -70,26 +69,18 @@ describe('a thread asks', () => {
     expect(text(await call('outbox_list', {})).split('\n')[0]).toBe('#1 · Post in Staff · held · this thread')
     expect(sent).toEqual([])
     const r = await card(id)
-    expect(r).toMatchObject({ state: 'open', n: 1, head: 'Post 3 messages', quote: 'send all three posts' })
+    expect(r).toMatchObject({ state: 'open', n: 1, head: 'Post 3 messages', quote: '' })
     expect(r.rows.every((row) => !!row.receipt && !row.changed)).toBe(true)
     expect(rig.tells.filter((t) => t.kind === 'outbox.request')).toEqual([expect.objectContaining({ title: 'Asked: Post 3 messages', open: { thread: 't-work' } })])
   })
 
-  it('is refused without his words in this thread: his parent\'s, a thread\'s, the app\'s, an old message and a fourth one back never count', async () => {
+  it('needs no words of his: a quote an older thread still sends is ignored, never judged', async () => {
     const a = post('Staff')
-    const ask = () => call('outbox_request', { items: [{ ref: `#${a.n}`, do: 'send' }], quote: 'send the post to Staff' })
-    expect(text(await ask())).toBe(NOT_HIS)
-    rig.say('t-work', 'send the post to Staff', { by: { kind: 'thread', sessionId: 't-other' } })
-    rig.say('t-work', 'send the post to Staff', { by: { kind: 'app' } })
-    rig.say('t-work', 'send the post to Staff', { by: undefined })
-    expect(text(await ask())).toBe(NOT_HIS)
-    rig.say('t-work', 'send the post to Staff', { at: Date.now() - REQUEST_TTL_MS - 1 })
-    expect(text(await ask())).toBe(NOT_HIS)
-    rig.say('t-work', 'send the post to Staff')
-    for (const n of [1, 2, 3]) rig.say('t-work', `something else ${n}`)
-    expect(text(await ask())).toBe(NOT_HIS)
-    rig.say('t-work', 'send the post to Staff')
-    expect((await ask()).isError).toBeUndefined()
+    // words that tell nobody to do anything, from no message of his: still a card
+    const r = await call('outbox_request', { items: [{ ref: `#${a.n}`, do: 'send' }], quote: "don't send this, it is a question?" })
+    expect(r.isError, text(r)).toBeUndefined()
+    expect((await card(asked(r))).quote).toBe('')
+    expect(sent).toEqual([])
   })
 
   it('never reaches another job\'s item', async () => {
@@ -102,15 +93,35 @@ describe('a thread asks', () => {
     expect(text(r)).toBe(ASK_UNKNOWN(`#${theirs.n}`))
   })
 
-  it('one message of his gives one request: the same ask again answers it, and after his answer only new words do', async () => {
+  it('a new ask joins the open card; after his Not now the next ask waits for a word of his or two minutes', async () => {
     const { id } = await threeAsked()
-    const again = await call('outbox_request', { items: [1, 2, 3].map((n) => ({ ref: `#${n}`, do: 'send' })), quote: 'send all three posts' })
+    const again = await call('outbox_request', { items: [1, 2, 3].map((n) => ({ ref: `#${n}`, do: 'send' })) })
     expect(asked(again)).toBe(id)
     await rig.rpc('work.outbox.decline', { request: id })
-    const after = await call('outbox_request', { items: [1, 2, 3].map((n) => ({ ref: `#${n}`, do: 'send' })), quote: 'send all three posts' })
-    expect(text(after)).toBe(ASK_ANSWERED)
-    expect(rig.whispers.at(-1)!.text).toBe('The owner chose Not now on request 1. The items still wait in his Outbox. Do not ask for them again within 30 minutes unless he asks in words.')
+    expect(rig.whispers.at(-1)!.text).toBe('The owner chose Not now on request 1. The items still wait in his Outbox. Ask again once he writes in this thread, or in two minutes.')
+    const soon = await call('outbox_request', { items: [{ ref: '#1', do: 'send' }] })
+    expect(text(soon)).toBe(ASK_CLOSED)
+    expect(soon.structuredContent).toBeUndefined()
+    // he writes anything in the thread: the card may come back
+    rig.say('t-work', 'what was in the third one?')
+    const back = await call('outbox_request', { items: [{ ref: '#1', do: 'send' }] })
+    expect(back.isError, text(back)).toBeUndefined()
+    expect(asked(back)).not.toBe(id)
   })
+
+  it('after his Not now, two minutes bring the card back with no word of his', async () => {
+    const { id } = await threeAsked()
+    await rig.rpc('work.outbox.decline', { request: id })
+    const later = Date.now() + 2 * 60_000 + 1
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(later)
+    try {
+      const back = await call('outbox_request', { items: [{ ref: '#2', do: 'send' }] })
+      expect(back.isError, text(back)).toBeUndefined()
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
 })
 
 describe('his press on the card', () => {
@@ -304,26 +315,22 @@ describe('a thread asks for its own work with no words of his', () => {
     expect(sent.map((s) => s.chat)).toEqual(['Captains', 'Staff', 'Coaches'])
   })
 
-  it('never lists another thread\'s item without his words, nor a later send', async () => {
+  it('lists another thread\'s item on the card with no words; a later send at the time the thread proposes, or now on his press', async () => {
     rig.thread('t-peer', { scope: 'work', workspaceId: 'ws-purdue' } as Partial<SessionMeta>)
     const theirs = post('Staff', 't-peer')
     const mine = post('Coaches')
-    expect(text(await call('outbox_request', { items: [{ ref: `#${mine.n}`, do: 'send' }, { ref: `#${theirs.n}`, do: 'send' }] }))).toBe(ASK_NEEDS_WORDS(`#${theirs.n}`))
-    expect(text(await call('outbox_request', { items: [{ ref: `#${mine.n}`, do: 'later', at: Date.now() + 3_600_000 }] }))).toBe(ASK_LATER_WORDS)
-    // with his words naming it, another thread's item may join
-    rig.say('t-work', `send #${theirs.n} and #${mine.n}`)
-    const r = await call('outbox_request', { items: [{ ref: `#${mine.n}`, do: 'send' }, { ref: `#${theirs.n}`, do: 'send' }], quote: `send #${theirs.n} and #${mine.n}` })
+    expect(text(await call('outbox_request', { items: [{ ref: `#${mine.n}`, do: 'later' }] }))).toBe(ASK_NO_TIME(`#${mine.n}`))
+    const at = Date.now() + 3_600_000
+    const r = await call('outbox_request', { items: [{ ref: `#${mine.n}`, do: 'later', at }, { ref: `#${theirs.n}`, do: 'send' }] })
     expect(r.isError, text(r)).toBeUndefined()
-  })
-
-  it('after his Not now, the same items are not asked for again for 30 minutes without his words', async () => {
-    const a = post('Staff')
-    const first = asked(await call('outbox_request', { items: [{ ref: `#${a.n}`, do: 'send' }] }))
-    await rig.rpc('work.outbox.decline', { request: first })
-    expect(text(await call('outbox_request', { items: [{ ref: `#${a.n}`, do: 'send' }] }))).toBe(ASK_COOLING(1))
-    // another item of its own is asked for at once
-    const b = post('Coaches')
-    expect((await call('outbox_request', { items: [{ ref: `#${b.n}`, do: 'send' }] })).isError).toBeUndefined()
+    const drawn = await card(asked(r))
+    expect(drawn.rows.map((row) => [row.do, row.at ?? null])).toEqual([['later', at], ['send', null]])
+    // Send now takes only the later row, never turns a send into anything else
+    await expect(rig.rpc('work.outbox.decide', { request: drawn.id, receipts: [drawn.rows[1]!.receipt!], now: [drawn.rows[1]!.receipt!] })).rejects.toThrow(BAD_RECEIPT)
+    vi.spyOn(rig.work.ctx.threads, 'resume').mockResolvedValue(undefined as never)
+    await rig.rpc('work.outbox.decide', { request: drawn.id, receipts: [drawn.rows[0]!.receipt!], now: [drawn.rows[0]!.receipt!] })
+    expect(sent.map((s) => s.chat)).toEqual(['Coaches'])
+    expect(outboxHostOf(rig.work.ctx)!.store.byRef(mine.ref)!.state).toBe('sent')
   })
 
   it('only his press releases it: a thread, an MCP key and a read key cannot press, and Away answers nothing', async () => {

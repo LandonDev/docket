@@ -5548,10 +5548,11 @@ it on the head's text column, the summary list (36px rows parted by
 hairlines: tick, kind glyph, act, what it is about, a side word, a chevron
 that opens the item in place), then Not now and the press (Send N, Discard
 N, Approve N when the actions mix; "Send 2 of 3" when fewer are ticked than
-were asked) at its foot, right-aligned; "You asked" is left out when the
-thread asked for its own work with no words of his. A row opened in place
+were asked) at its foot, right-aligned; "You asked" shows only on a request from
+before, when a thread still quoted him. A row opened in place
 carries its own presses under the item, a ghost Discard on the text edge and
-a secondary "<Verb> this one"; a row that goes only from its own page says
+a secondary "<Verb> this one" ("<Verb> now" on a later send, whose time the
+thread proposed reads "Goes Thu 8:00 AM" at the row's end); a row that goes only from its own page says
 "Open to send" and opens in the Outbox. Return presses the ticked rows while
 the focus is inside the card, never from a button, field or menu. While a
 press of several runs, the foot is a 4px `Progress` beside "5 of 17" (12px

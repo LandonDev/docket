@@ -1,10 +1,9 @@
 import type { HeldStore } from './store'
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { z } from 'zod'
 import type { DecisionResult, OutboxItem, OutboxRequest, OutboxRequestRow } from '@shared/contract-work-outbox'
 import { errorText, needsHim, workText, type HeldRef, type WorkToolResult } from '@shared/work'
-import { judgeAsk, type AskAction, type AskItem } from '@shared/work/outboxAsk'
 import { summaryHead } from '@shared/work/outboxHead'
 import type { Caller, ToolCtx, WorkCtx, WorkTool } from '../modules'
 import { pressesFor } from '../files/policy'
@@ -12,9 +11,9 @@ import { LATER, type Outbox } from './outbox'
 import { PRIVATE_CHANGE, PRIVATE_CHANGE_KINDS } from './words'
 
 /**
- * A thread asks for his press (docs/agents/work-outbox.md "A thread asks for his press"). When he tells a Work thread
- * in so many words to send, discard or schedule some of its held items, the thread calls `outbox_request`: the host
- * checks his words (shared/work/outboxAsk.ts), stores one request and answers "asked". It performs nothing. The
+ * A thread asks for his press (docs/agents/work-outbox.md "A thread asks for his press"). Whenever something waits on
+ * him, a Work thread calls `outbox_request` with the items: the host checks only facts (the item is in its reach, waits,
+ * is listed once), stores one request, the thread's one card, and answers "asked". It performs nothing. The
  * transcript draws a card from the request's id; every press on it is his window's or his phone's own
  * `work.outbox.decide({request, receipts})` or `decline`, behind the Outbox's person gate. Away, a model, a routine,
  * a guest and a far parent have no way to reach either: no tool names them.
@@ -25,32 +24,27 @@ import { PRIVATE_CHANGE, PRIVATE_CHANGE_KINDS } from './words'
  */
 
 export const REQUESTS_TABLE = 'work_outbox_requests'
-/** A request lasts a day from the message of his that asked for it. */
+/** A request lasts a day from the ask that made it, or the last that joined it. */
 export const REQUEST_TTL_MS = 24 * 3_600_000
-/** How many of his newest messages may carry the words, and how old they may be. */
-const OWNER_MESSAGES = 3
-/** The most items of one job a request is judged against; past it the host refuses rather than judge part of them. */
+/** The most waiting items of one job a thread's reach reads. */
 const REACH_MAX = 1000
 
 export const ASK_NO_THREAD = 'Refused: only a Work thread with a job asks for his press.'
 /** One refusal for a ref unknown here and one of another job's: a thread learns nothing of what waits elsewhere. */
 export const ASK_UNKNOWN = (ref: string): string => `Refused: there is no waiting item ${ref} in this thread's job. Call outbox_list for the refs.`
-export const ASK_TOO_MANY = 'Refused: too many items wait in this job to check his words against all of them. Ask him to send them from his Outbox.'
-export const ASK_SINCE = 'Refused: some of the items his words cover were decided since he wrote them. Ask him again in words.'
 export const ASK_NOT_WAITING = (ref: string): string => `Refused: item ${ref} is not waiting on him (it is being sent, scheduled or done).`
 /** An old held guest link request: a thread makes the link itself now (docs/agents/work-guests.md "A thread's link"). */
 export const GUEST_SUPERSEDED = 'superseded by guest_link: make the link directly'
 export const ASK_GUEST_LINK = (ref: string): string => `Refused: item ${ref} is an old guest link request, ${GUEST_SUPERSEDED}. guest_link makes it now, with no press, and withdraws this request.`
 export const ASK_STALE = (ref: string): string => `Refused: item ${ref} went out of date. Only a discard can be asked for it.`
 export const ASK_NO_LATER = (ref: string): string => `Refused: item ${ref} cannot be sent later.`
-export const ASK_ANSWERED = 'Refused: he already answered a request from those words. Only new words of his give another; tell him the items wait in his Outbox.'
 export const ASK_TWICE = 'Refused: an item is listed twice.'
-export const ASK_NEEDS_WORDS = (ref: string): string => `Refused: item ${ref} is another thread's. Ask for it only when the owner tells you in words, and quote them.`
-export const ASK_LATER_WORDS = 'Refused: a later send needs his words with the day and the time. Ask for a send now, or quote him.'
-/** After his Not now, how long the same items are not asked for again without new words of his. */
-export const ASK_COOL_MS = 30 * 60_000
-export const ASK_COOLING = (mins: number): string =>
-  `Refused: he chose Not now on a card with these items ${mins === 1 ? 'a minute' : `${mins} minutes`} ago. Do not ask for them again within 30 minutes of that unless he asks in words; they wait in his Outbox.`
+/** After his Not now, a thread's next ask waits for a message of his in the thread, or this long. */
+export const ASK_CLOSED_MS = 2 * 60_000
+export const ASK_CLOSED = 'Not asked: the owner just closed the card. It comes back once he writes in this thread, or in two minutes; carry on meanwhile.'
+export const ASK_NO_TIME = (ref: string): string => `Refused: a later send of item ${ref} needs \`at\`, a time ahead (ms since the epoch); the card shows it to him.`
+/** The one kind of thing a request does to each item: send now, put away, or send at a time. */
+export type AskAction = 'send' | 'discard' | 'later'
 export const NO_SUCH_REQUEST = 'There is no such request on this host.'
 export const REQUEST_CLOSED = 'This request was already answered, or it ran out.'
 export const BAD_RECEIPT = 'refused: a press on a request names only the rows this host showed for it'
@@ -201,7 +195,6 @@ export class OutboxRequests {
     const root = this.deps.rootOf(sessionId)
     // The job's whole waiting set, filtered by job before any cap: a cut list could pass part of a group as all of it.
     const listed = this.deps.outbox.list({ show: 'waiting', workspaceId: job.workspaceId ?? null, limit: REACH_MAX })
-    if (listed.items.length >= REACH_MAX) throw new Error(ASK_TOO_MANY)
     return listed.items
       .filter((i) => needsHim(i) && (i.workspaceId ?? null) === (job.workspaceId ?? null) && (i.sector ?? null) === (job.sector ?? null))
       .flatMap((item) => {
@@ -243,10 +236,8 @@ export class OutboxRequests {
   }
 
   /**
-   * `outbox_request`: one request stored, or a refusal an agent can act on. Never performs anything. Items of the
-   * asking thread's own tree need no words of his (his rule of 2026-12-02: a thread asks for its own work in the
-   * thread); another thread's need his words, quoted, as `judgeAsk` reads them. A thread holds one open request: a new
-   * ask joins it rather than stacking a second card.
+   * `outbox_request`: one request stored, or a refusal of fact. The card is the check, never his words: any waiting
+   * item in the thread's reach may be asked for, and a new ask joins the thread's open card rather than stacking a second.
    */
   async ask(sessionId: string, args: { items: { ref: string; do: AskAction; at?: number }[]; quote?: string }): Promise<WorkToolResult> {
     const refuse = (text: string): WorkToolResult => ({ ...workText(text), isError: true })
@@ -271,6 +262,8 @@ export class OutboxRequests {
       if (item.kind === 'share.guestLink') return refuse(ASK_GUEST_LINK(a.ref))
       if (item.state === 'stale' && a.do !== 'discard') return refuse(ASK_STALE(a.ref))
       if (a.do === 'later' && !LATER[item.kind]) return refuse(ASK_NO_LATER(a.ref))
+      // A later send at the time the thread proposes: the card shows it on the row, and nothing is scheduled without his press.
+      if (a.do === 'later' && (a.at === undefined || a.at <= this.now())) return refuse(ASK_NO_TIME(a.ref))
       // An item that goes only from its own page is listed all the same: its row says so, and no press on the card takes
       // it. The list's copy of a LifeOS reply lacks the mail it quotes: read fresh, as the press will.
       let ownPage = ownPageOf(item)
@@ -282,30 +275,12 @@ export class OutboxRequests {
     }
     const now = this.now()
     const root = this.deps.rootOf(sessionId)
-    const quote = args.quote?.trim() ?? ''
-    let source: { seq: number; at: number } | null = null
-    let digest = ''
-    if (quote) {
-      const messages = this.deps.ctx.threads.ownerRecent(sessionId, OWNER_MESSAGES).filter((m) => m.at <= now && now - m.at <= REQUEST_TTL_MS)
-      const items: AskItem[] = reach.map(({ item, own }) => ({ ref: toolRef(item), n: item.n, kind: item.kind, names: namesOf(item), own, heldAt: item.createdAt, ...(item.ref.at === 'host' ? { chipId: item.ref.id } : {}), ...(opOf(item) ? { op: opOf(item)! } : {}), ...(mayAsk(item) ? { may: mayAsk(item)! } : {}) }))
-      // A LifeOS draft with no row here keeps no history: one of the tree's edited after his words makes "all" unprovable.
-      const lifeosSince = (at: number): number => reach.filter(({ item, own }) => own && item.ref.at === 'lifeos' && item.updatedAt > at).length
-      const verdict = judgeAsk({ quote, messages, items, asked: args.items, zone: this.deps.zone(), decidedSince: (at) => this.decidedSince(root, job.workspaceId ?? null, at) + lifeosSince(at) })
-      if (!verdict.ok) return refuse(verdict.refusal)
-      source = verdict.source
-      digest = createHash('sha256').update(verdict.clause).digest('hex').slice(0, 32)
-      // One message of his gives one request: once he answered it, only new words of his give another.
-      const prior = this.db.prepare(`SELECT rowid AS n, * FROM ${REQUESTS_TABLE} WHERE session_id = ? AND source_seq = ?`).get(sessionId, verdict.source.seq) as unknown as Row | undefined
-      if (prior && prior.state !== 'open') return refuse(ASK_ANSWERED)
-    } else {
-      // No words of his: the thread's own tree's items alone, sent now or put away, and none he just turned away.
-      const outside = args.items.find((a) => !byTool.get(a.ref)!.own)
-      if (outside) return refuse(ASK_NEEDS_WORDS(outside.ref))
-      if (args.items.some((a) => a.do === 'later')) return refuse(ASK_LATER_WORDS)
-      const closedAt = this.declinedWith(root, asked.map((a) => a.ref), now)
-      if (closedAt !== null) return refuse(ASK_COOLING(Math.max(1, Math.round((now - closedAt) / 60_000))))
-    }
-    const expires = (source?.at ?? now) + REQUEST_TTL_MS
+    // The card is the check: a thread brings it up for any waiting item in its reach, with no words of his. A quote an
+    // older thread still sends is ignored, never judged. Only his press on the card releases anything.
+    // He closed this thread's card without pressing: the next ask waits for a word of his here, or two minutes.
+    const closed = this.closedAt(sessionId)
+    if (closed !== null && now - closed < ASK_CLOSED_MS && !this.deps.ctx.threads.ownerRecent(sessionId, 1).some((m) => m.at > closed)) return refuse(ASK_CLOSED)
+    const expires = now + REQUEST_TTL_MS
     // One open card a thread: a new ask joins it, so the rows stack on one card and never as a second one.
     const open = (this.db.prepare(`SELECT rowid AS n, * FROM ${REQUESTS_TABLE} WHERE session_id = ? AND state = 'open' ORDER BY created_at DESC`).all(sessionId) as unknown as Row[]).map((r) => this.settleIfDone(r)).filter((r) => r.state === 'open')
     for (const extra of open.slice(1)) this.void(this.row(extra.id)!, 'The thread asked again.')
@@ -313,11 +288,8 @@ export class OutboxRequests {
     if (joined) {
       const had = json<Asked[]>(joined.items, [])
       const adds = asked.filter((a) => !had.some((h) => refKey(h.ref) === refKey(a.ref)))
-      if (adds.length || (quote && !joined.quote)) {
-        this.db
-          // His words now carried keep their message's one request: a card with none takes that message's seq.
-          .prepare(`UPDATE ${REQUESTS_TABLE} SET items = ?, expires_at = MAX(expires_at, ?), quote = CASE WHEN ? != '' AND quote = '' THEN ? ELSE quote END, source_seq = CASE WHEN ? IS NOT NULL AND source_seq < 0 THEN ? ELSE source_seq END, clause_digest = CASE WHEN ? != '' AND clause_digest = '' THEN ? ELSE clause_digest END WHERE id = ? AND state = 'open'`)
-          .run(JSON.stringify([...had, ...adds]), expires, quote, quote.slice(0, 2000), source?.seq ?? null, source?.seq ?? null, digest, digest, joined.id)
+      if (adds.length) {
+        this.db.prepare(`UPDATE ${REQUESTS_TABLE} SET items = ?, expires_at = MAX(expires_at, ?) WHERE id = ? AND state = 'open'`).run(JSON.stringify([...had, ...adds]), expires, joined.id)
         const v = this.view(this.row(joined.id)!)
         this.told(v)
         return this.asked(v)
@@ -329,31 +301,30 @@ export class OutboxRequests {
     const still = this.deps.ctx.scopeOf(sessionId)
     if (!this.deps.alive(sessionId) || !still || (still.workspaceId ?? null) !== (job.workspaceId ?? null) || (still.sector ?? null) !== (job.sector ?? null)) return refuse(ASK_NO_THREAD)
     const id = `rq_${randomUUID().replace(/-/g, '').slice(0, 16)}`
-    // A request with no words of his keeps a seq of its own below zero: the one-request-a-message rule is for his words.
-    const seq = source?.seq ?? -(now * 1000 + Math.floor(Math.random() * 1000))
+    // No message of his stands behind a request: its seq is its own, below zero, unique for the thread.
+    const seq = -(now * 1000 + Math.floor(Math.random() * 1000))
     this.db
       .prepare(
         `INSERT INTO ${REQUESTS_TABLE} (id, session_id, root_id, workspace_id, sector, quote, source_seq, clause_digest, items, state, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)`
       )
-      .run(id, sessionId, root, job.workspaceId ?? null, job.sector ?? null, quote.slice(0, 2000), seq, digest, JSON.stringify(asked), now, expires)
+      .run(id, sessionId, root, job.workspaceId ?? null, job.sector ?? null, '', seq, '', JSON.stringify(asked), now, expires)
     const made = this.view(this.row(id)!)
     this.told(made)
     return this.asked(made)
   }
 
-  /** When he last chose Not now on a request of this tree that listed any of these items, within ASK_COOL_MS; else null. */
-  private declinedWith(root: string, refs: readonly HeldRef[], now: number): number | null {
-    const keys = new Set(refs.map(refKey))
-    const rows = this.db.prepare(`SELECT items, answered_at FROM ${REQUESTS_TABLE} WHERE root_id = ? AND state = 'declined' AND answered_at > ?`).all(root, now - ASK_COOL_MS) as { items: string; answered_at: number }[]
-    const hit = rows.filter((r) => json<Asked[]>(r.items, []).some((a) => keys.has(refKey(a.ref))))
-    return hit.length ? Math.max(...hit.map((r) => Number(r.answered_at))) : null
+  /** When he last chose Not now on this thread's card, else null. */
+  private closedAt(sessionId: string): number | null {
+    const row = this.db.prepare(`SELECT MAX(answered_at) AS at FROM ${REQUESTS_TABLE} WHERE session_id = ? AND state = 'declined'`).get(sessionId) as { at: number | null } | undefined
+    return row?.at == null ? null : Number(row.at)
   }
+
 
   /** The tool's answer: the request's id and host alone, so the card loads it from its host; and plain words for the thread. */
   private asked(r: OutboxRequest, opts: { again?: boolean } = {}): WorkToolResult {
     const said = opts.again
       ? `Already asked: request ${r.n} lists these items, and its card waits for the owner's press. Do not ask again; carry on.`
-      : `Asked: request ${r.n} lists ${r.rows.length} item${r.rows.length === 1 ? '' : 's'} (${r.head}). It waits for the owner's press on the card in this thread; nothing has been sent. You will hear how each item ended; carry on with what does not wait on them.`
+      : `Asked: request ${r.n} lists ${r.rows.length} item${r.rows.length === 1 ? '' : 's'} (${genericHead(r)}). It waits for the owner's press on the card in this thread; nothing has been sent. You will hear how each item ended; carry on with what does not wait on them.`
     // `ask`: how many rows the request had at this call, so the transcript draws the card once, at the newest call that
     // grew it (an earlier call's place reads one muted line); 0 for a call that added nothing.
     const card = { outboxRequest: { id: r.id, host: this.deps.ctx.host, ask: opts.again ? 0 : r.rows.length } }
@@ -404,10 +375,11 @@ export class OutboxRequests {
    * the generation, the time left, each receipt this request's and not pressed before), one `UPDATE` that adds these
    * receipts to the ones pressed before (the claim: a second press, device or tab of the same rows gets the request as
    * it stands), then each row through the Outbox's own decide in the order the thread listed them, as one press of
-   * many. `discard`: of these receipts, the rows he put away in place of what the thread asked. The rows he left wait,
+   * many. `discard`: of these receipts, the rows he put away in place of what the thread asked; `now`: later sends he
+   * sends now. The rows he left wait,
    * and the request stays open for them until each is pressed or decided elsewhere.
    */
-  async answer(id: string, receipts: readonly string[], by: string, discard: readonly string[] = []): Promise<OutboxRequest> {
+  async answer(id: string, receipts: readonly string[], by: string, discard: readonly string[] = [], now: readonly string[] = []): Promise<OutboxRequest> {
     const row = this.row(id)
     if (!row) throw new Error(NO_SUCH_REQUEST)
     if (row.state !== 'open' || row.expires_at <= this.now()) return this.view(row.state === 'open' ? this.void(row, 'It ran out.') : row)
@@ -416,6 +388,8 @@ export class OutboxRequests {
     const chosen = unique.map((rid) => issued[rid])
     if (!unique.length || chosen.some((r) => !r || r.gen !== Number(row.generation))) throw new Error(BAD_RECEIPT)
     if (discard.some((rid) => !unique.includes(rid))) throw new Error(BAD_RECEIPT)
+    // Send now takes only a row the thread asked to send later: it never turns a discard into a send.
+    if (now.some((rid) => !unique.includes(rid) || discard.includes(rid) || issued[rid]?.do !== 'later')) throw new Error(BAD_RECEIPT)
     const refs = new Set(chosen.map((r) => refKey(r!.ref)))
     if (refs.size !== chosen.length) throw new Error(BAD_RECEIPT)
     const asked = json<Asked[]>(row.items, [])
@@ -432,7 +406,14 @@ export class OutboxRequests {
     if (Number(claimed.changes) !== 1) return this.view(this.row(id)!)
     // In the order the thread listed them: the order it said they must run.
     const order = (r: Receipt): number => asked.findIndex((a) => refKey(a.ref) === refKey(r.ref))
-    const run = unique.map((rid) => ({ ...issued[rid]!, ...(discard.includes(rid) ? { do: 'discard' as const } : {}) })).sort((a, b) => order(a) - order(b))
+    const run = unique
+      .map((rid) => {
+        const r = issued[rid]!
+        if (discard.includes(rid)) return { ...r, do: 'discard' as const }
+        if (now.includes(rid)) return { ref: r.ref, rev: r.rev, gen: r.gen, do: 'send' as const }
+        return r
+      })
+      .sort((a, b) => order(a) - order(b))
     // Claimed, and its items still to go: a read meanwhile says so, so a press read back now is not called done.
     this.running.set(id, (this.running.get(id) ?? 0) + 1)
     let results: DecisionResult[] = []
@@ -528,7 +509,7 @@ export class OutboxRequests {
     if (row.state === 'open' && row.expires_at <= this.now()) return this.view(this.void(row, 'It ran out.'))
     const done = this.db.prepare(`UPDATE ${REQUESTS_TABLE} SET state = 'declined', answered_by = ?, answered_at = ? WHERE id = ? AND state = 'open' AND expires_at > ?`).run(by, this.now(), id, this.now())
     if (Number(done.changes) === 1) {
-      this.tellThread(row, `The owner chose Not now on request ${row.n}. The items still wait in his Outbox. Do not ask for them again within 30 minutes unless he asks in words.`)
+      this.tellThread(row, `The owner chose Not now on request ${row.n}. The items still wait in his Outbox. Ask again once he writes in this thread, or in two minutes.`)
       this.deps.ctx.tell.done(requestKey(id))
       this.pushed(id)
     }
@@ -614,16 +595,7 @@ export class OutboxRequests {
     return !!now && (now.workspaceId ?? null) === row.workspace_id && (now.sector ?? null) === row.sector
   }
 
-  /** How many of the asking tree's items, held before `at` and waiting then, were decided after it. */
-  private decidedSince(root: string, workspaceId: string | null, at: number): number {
-    const rows = this.db
-      .prepare(
-        `SELECT session_id FROM work_held_acts WHERE ${workspaceId === null ? 'workspace_id IS NULL' : 'workspace_id = ?'} AND created_at <= ? AND ((decided_at IS NOT NULL AND decided_at > ?) OR (dismissed_at IS NOT NULL AND dismissed_at > ?) OR (state IN ('held', 'failed', 'scheduled', 'stale') AND updated_at > ?))`
-      )
-      .all(...(workspaceId === null ? [] : [workspaceId]), at, at, at, at) as { session_id: string | null }[]
-    return rows.filter((r) => !!r.session_id && this.deps.rootOf(r.session_id) === root).length
-  }
-
+  
   private itemOf(ref: HeldRef): OutboxItem | null {
     return this.deps.outbox.itemNow(ref)
   }
@@ -709,9 +681,7 @@ export class OutboxRequests {
     try {
       // Counts and verbs alone: a digest read needs only read, and his quote can name a person or a file.
       // Counts and kinds, never a tool's or an add-on's own words: a digest read needs only read.
-      const items = r.rows.every((row) => row.item) && r.rows.length
-      const title = items ? summaryHead(r.rows.filter((row) => row.do === 'send').map((row) => row.item!), r.rows.filter((row) => row.do === 'discard').map((row) => row.item!), { later: r.rows.filter((row) => row.do === 'later').map((row) => row.item!), generic: true }) : r.head
-      this.deps.ctx.tell({ kind: 'outbox.request', workspaceId: r.workspaceId, title: `Asked: ${title}`, key: requestKey(r.id), open: { thread: r.sessionId }, by: r.createdAt + 60_000 })
+      this.deps.ctx.tell({ kind: 'outbox.request', workspaceId: r.workspaceId, title: `Asked: ${genericHead(r)}`, key: requestKey(r.id), open: { thread: r.sessionId }, by: r.createdAt + 60_000 })
     } catch (err) {
       this.deps.ctx.log(`outbox: request ${r.n} was not told: ${errorText(err)}`)
     }
@@ -740,14 +710,15 @@ export class OutboxRequests {
 export const requestKey = (id: string): string => `request:${id}`
 
 /**
- * What a request may ask for an item, where not every action: one from its own page none, one out of date a discard
- * alone, one that cannot wait no later send (`ask`'s own refusals). A range or an "all" covers it only for those.
+ * A request's name in counts and kinds alone ("Post 3 messages"), never an item's own words: what a thread's tool result
+ * and the notice carry, since another thread's private change reads only as one to them (`seenBy`'s rule).
  */
-function mayAsk(item: OutboxItem): AskAction[] | null {
-  if (item.kind === 'share.guestLink' || ownPageOf(item)) return []
-  if (item.state === 'stale') return ['discard']
-  return LATER[item.kind] ? null : ['send', 'discard']
+function genericHead(r: OutboxRequest): string {
+  if (!r.rows.length || !r.rows.every((row) => row.item)) return headOf(r.rows.map((row) => ({ do: row.do, kind: row.item?.kind ?? 'mail.send' })))
+  const of = (action: AskAction) => r.rows.filter((row) => row.do === action).map((row) => row.item!)
+  return summaryHead(of('send'), of('discard'), { later: of('later'), generic: true })
 }
+
 
 /** One item's end in the asking thread's note: what it did, or why not; another thread's reason in fixed words alone. */
 function lineOf(r: DecisionResult, item: OutboxItem | undefined, own: boolean): string {
@@ -770,38 +741,7 @@ export function whyOf(item: Pick<OutboxItem, 'state' | 'error' | 'outcomeUnknown
 /** A live screen's act, a computer act and a LifeOS reply that quotes its mail go only from their own page, alone. */
 const ownPageOf = (item: OutboxItem): boolean => item.state === 'live' || item.kind === 'computer.act' || (item.kind === 'mail.send' && !!(item.payload as { quote?: unknown } | null)?.quote)
 
-/** A calendar act's own answer, so "accept" never names a decline. */
-function opOf(item: OutboxItem): string | null {
-  const p = (item.payload ?? {}) as Record<string, unknown>
-  if (item.kind === 'calendar.op') return typeof p.kind === 'string' ? p.kind : null
-  if (item.kind === 'office.calendar.op') return p.op === 'create' ? 'create' : typeof p.answer === 'string' ? p.answer : null
-  return null
-}
 
-/** What names an item exactly, for "a unique full name": its people, its place, its file, its title. */
-function namesOf(item: OutboxItem): string[] {
-  const p = (item.payload ?? {}) as Record<string, unknown>
-  const out: string[] = []
-  const add = (v: unknown): void => {
-    if (typeof v === 'string' && v.trim().length >= 3) out.push(v.trim())
-  }
-  const people = (list: unknown): void => {
-    if (Array.isArray(list)) for (const a of list) typeof a === 'string' ? add(a) : (add((a as { name?: unknown })?.name), add((a as { address?: unknown })?.address))
-  }
-  const m = (p.message ?? null) as Record<string, unknown> | null
-  if (m) {
-    people(m.to)
-    add(m.subject)
-  }
-  people(p.to)
-  add(p.subject)
-  add(p.chat)
-  add(p.title)
-  add(p.name)
-  add(p.email)
-  add(p.eventTitle)
-  return [...new Set(out)]
-}
 
 /** What the asking thread hears once his press settled: counts and safe reasons, never another thread's words. */
 export function answerNote(n: number, results: readonly DecisionResult[], left: number): string {
@@ -837,14 +777,14 @@ const AskInputSchema = z
         z.object({
           ref: z.string().min(1).max(200).describe('the ref outbox_list gave'),
           do: z.enum(['send', 'discard', 'later']),
-          at: z.number().int().optional().describe('for later: the exact time he named, ms since the epoch')
+          at: z.number().int().optional().describe('for later: when it should go, ms since the epoch; the card shows it to him and he can send it now instead')
         }).strict()
       )
       .min(1)
-      .max(50),
-    quote: z.string().min(1).max(2000).optional().describe("his own words in this thread that tell you to do this, quoted exactly; needed only for another thread's items")
+      .max(50)
   })
-  .strict()
+  // Not strict: an older thread's `quote` is dropped here, never judged. The card is the check.
+  .strip()
 
 export function requestTools(): WorkTool[] {
   const need = (ctx: ToolCtx): OutboxRequests => {
@@ -864,7 +804,7 @@ export function requestTools(): WorkTool[] {
     {
       name: 'outbox_request',
       description:
-        "Ask the owner to approve held items on a card in this thread, where he approves all, some or one, or discards them. When you have held everything a step needs, call this once with all of this thread's held items (and its subagents'), in the order they must run; they need no words of his. Another thread's items you may list only when he told you in words to send or discard them: quote his words. A thread has one open card, and a new ask joins it. It only asks: nothing goes until his press on the card, and you hear how each item ended.",
+        "Bring up a card in this thread where the owner approves held items: all, some or one, or discards them. Whenever something waits on him and he is in the conversation, call this with every item that waits (this thread's, its subagents', and with outbox_list's workspace scope the job's other threads'), in the order they must run. It needs no words of his: never ask him to phrase a command, list numbers or go to the Outbox. A thread has one open card, and a new ask joins it. It only asks: nothing goes until his press on the card, and you hear how each item ended.",
       input: AskInputSchema,
       readOnly: true,
       run: (args, ctx) => need(ctx).ask(ctx.sessionId, AskInputSchema.parse(args))

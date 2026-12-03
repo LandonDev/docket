@@ -12,7 +12,7 @@ import type { HeldRow } from './store'
  * ApprovalCard and the phone's `OutboxModel.heldOf`: keep it as it is.
  */
 const CARRY_ON =
-  "This is a finished step, not a failure: do not look for another way to do it. When you have held everything this step needs, call outbox_request once with all of it, in the order it must run, so the owner can approve it in this thread; then carry on."
+  "This is a finished step, not a failure: do not look for another way to do it. When you have held everything this step needs, call outbox_request with all of it, in the order it must run: the owner approves it on a card in this thread. Never ask him to phrase a command or go to the Outbox. Then carry on."
 /** What has not happened yet, said right after the head: an act that sends, posts, shares or books, and a change to a file others can open. */
 export const NOT_SENT = 'Nothing was sent.'
 export const NOT_CHANGED = 'The file has not changed.'

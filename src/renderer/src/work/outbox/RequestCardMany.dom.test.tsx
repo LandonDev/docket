@@ -49,7 +49,7 @@ const { setWorkOn, workSwitch } = await import("../../lib/workSwitch");
 
 const N = 17;
 const item = (n: number, over: Partial<OutboxItem> = {}): OutboxItem =>
-  ({ ref: { at: "host", id: `h${n}` }, n, kind: "file.act", workspaceId: "ws1", sessionId: "t1", sector: "purdue", summary: `Move Report ${n}.docx to Archive`, verb: "Move", state: "held", payload: {}, createdAt: 1_000, updatedAt: 500, error: null, result: null }) as unknown as OutboxItem;
+  ({ ref: { at: "host", id: `h${n}` }, n, kind: "file.act", workspaceId: "ws1", sessionId: "t1", sector: "purdue", summary: `Move Report ${n}.docx to Archive`, verb: "Move", state: "held", payload: { workspaceId: "ws1", host: "box", verb: "move", op: `act:${n}`, request: { refs: [] }, digest: "d", things: [{ key: `k${n}`, name: `Report ${n}.docx`, version: "" }], from: { place: "folder", name: "Reports", trail: [] }, into: { place: "p", name: "Archive", trail: [] }, audience: "Everyone in Esports Staff can open it." }, createdAt: 1_000, updatedAt: 500, error: null, result: null }) as unknown as OutboxItem;
 const open = (): OutboxRequest => ({
   id: "r1",
   n: 4,
@@ -175,6 +175,22 @@ describe("one card for a thread's own work", () => {
     await waitFor(() => expect(within(card()).getAllByRole("checkbox")).toHaveLength(3));
     expect(within(card()).getAllByRole("checkbox").map((t) => t.getAttribute("aria-checked"))).toEqual(["true", "true", "false"]);
     expect(within(card()).getByRole("button", { name: /Send 2 of 3/ })).toBeTruthy();
+  });
+
+  it("a later send shows its time on the row, and its own press sends it now", async () => {
+    const at = Date.now() + 26 * 3_600_000;
+    world.request = { ...open(), id: "r3", rows: [{ ...open().rows[0]!, do: "later", at }] };
+    world.decide = async () => {
+      world.request = settle(world.request, { 24: "sent" }, false);
+      return world.request;
+    };
+    render(<RequestCard environmentId="box" id="r3" />);
+    await waitFor(() => expect(card()).toBeTruthy());
+    const row = card().querySelector('[data-summary-row="box:host:h24"]') as HTMLElement;
+    expect(row.querySelector("[data-summary-side]")!.textContent).toMatch(/^Goes /);
+    await act(async () => void fireEvent.click(within(row).getByRole("button", { name: /^Open/ })));
+    await act(async () => void fireEvent.click(within(row).getByRole("button", { name: "Move now" })));
+    await waitFor(() => expect(world.calls.find((c) => c.method === "work.outbox.decide")!.params).toEqual({ request: "r3", receipts: ["rc24"], now: ["rc24"] }));
   });
 
   it("an older call of a request a later ask joined reads one line; the newest draws the card", async () => {

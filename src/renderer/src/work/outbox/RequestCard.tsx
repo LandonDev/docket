@@ -221,18 +221,19 @@ function useRequestPress(request: HostRequest) {
   const ticked = request.rows.filter(isOn);
 
   /** His press on these rows (the ticked ones, or one by itself); `discard`: put away in place of what the thread asked. */
-  const press = async (rows: readonly Row[], opts: { discard?: boolean; alone?: boolean } = {}) => {
+  const press = async (rows: readonly Row[], opts: { discard?: boolean; now?: boolean; alone?: boolean } = {}) => {
     if (!open || !rows.length || busy) return;
     setBusy("send");
-    if (opts.alone) setAlone(`${rowKey(env, rows[0]!)}|${opts.discard ? "discard" : "send"}`);
+    if (opts.alone) setAlone(`${rowKey(env, rows[0]!)}|${opts.discard ? "discard" : opts.now ? "now" : "send"}`);
     setSending(new Set(rows.map((r) => rowKey(env, r))));
     setAttempted((prev) => new Map([...prev, ...rows.flatMap((r) => (r.item ? [[rowKey(env, r), r.item.updatedAt] as const] : []))]));
     const receipts = rows.map((r) => r.receipt!);
     // Worked out before the try: the React Compiler leaves a hook whose try holds a conditional unmemoised.
     const discarded = opts.discard ? receipts : [];
+    const sentNow = opts.now ? receipts : [];
     const otherwise = opts.discard ? "Nothing was discarded" : "Nothing was sent";
     try {
-      await answerRequest(env, request.id, receipts, discarded);
+      await answerRequest(env, request.id, receipts, discarded, sentNow);
       // The Outbox's list read again at once: a retry on the card is judged against what the host now holds.
       void loadHost(env);
     } catch (err) {
@@ -353,13 +354,15 @@ function useRequestPress(request: HostRequest) {
   const settledAll = request.state === "answered" && !request.running && !busy && request.rows.every((r) => !r.result || r.result.ok) && !failedRows.length;
   const rowPress = (r: Row) => press([r], { alone: true });
   const rowDiscard = (r: Row) => press([r], { discard: true, alone: true });
+  // A later send the thread proposed, sent now in place of its time.
+  const rowNow = (r: Row) => press([r], { now: true, alone: true });
   const openInOutbox = (r: Row) => {
     wantOutboxItem(rowKey(env, r));
     shell.openOutbox();
   };
   // This card pressed (it holds the revisions its press attempted): the answer was his own, from this window.
   const mine = attempted.size > 0;
-  return { open, rows, gone, head, ticked, busy, alone, mine, send, decline, failed, failedLater, toDetail, sendAgain, laterAgain, openDetail, toggle, open1, progress, settledAll, pressable, rowPress, rowDiscard, openInOutbox, label: pressLabel(ticked.map((r) => r.do), asked) };
+  return { open, rows, gone, head, ticked, busy, alone, mine, rowNow, send, decline, failed, failedLater, toDetail, sendAgain, laterAgain, openDetail, toggle, open1, progress, settledAll, pressable, rowPress, rowDiscard, openInOutbox, label: pressLabel(ticked.map((r) => r.do), asked) };
 }
 
 /** Where a request came from, as an item's facts line says it: the job's dot and name, the thread, when it asked. */
@@ -529,7 +532,12 @@ function RequestBody({ request, frame, host, onOpenSession, commands }: { reques
         <Button variant="ghost" size="sm" className="-ms-2.5" disabled={p.busy !== null} onClick={() => void p.rowDiscard(r)}>
           <BusyLabel busy={p.alone === `${key}|discard`} label="Discard" align="start" />
         </Button>
-        {r.do === "discard" ? null : (
+        {r.do === "discard" ? null : r.do === "later" ? (
+          // The time the thread proposed is on the row; the ticked press keeps it, this sends it now.
+          <Button variant="secondary" size="sm" disabled={p.busy !== null} onClick={() => void p.rowNow(r)}>
+            <BusyLabel busy={p.alone === `${key}|now`} label={`${r.item.verb} now`} />
+          </Button>
+        ) : (
           <Button variant="secondary" size="sm" disabled={p.busy !== null} onClick={() => void p.rowPress(r)}>
             <BusyLabel busy={p.alone === `${key}|send`} label={`${r.item.verb} this one`} />
           </Button>

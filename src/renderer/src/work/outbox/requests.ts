@@ -128,15 +128,16 @@ export async function viewRow(environmentId: string, id: string, ref: HeldRef): 
 
 /** His Send on the card: exactly the ticked rows' receipts. The host answers the request as it stands after. */
 /**
- * His press on a request's card, for the rows he chose (`discard`: of those, the ones he put away instead). The host runs
+ * His press on a request's card, for the rows he chose (`discard`: of those, the ones he put away instead; `now`: later
+ * sends he sends now). The host runs
  * them in turn, so the answer waits as long as the work (`decideWaitMs`); each row's end reaches the card first by the
  * `work.outbox.request` push. An answer lost or late fails nothing: the request is read again, and the push goes on.
  */
-export async function answerRequest(environmentId: string, id: string, receipts: readonly string[], discard: readonly string[] = []): Promise<HostRequest | null> {
+export async function answerRequest(environmentId: string, id: string, receipts: readonly string[], discard: readonly string[] = [], now: readonly string[] = []): Promise<HostRequest | null> {
   try {
     const { request } = await registry
       .linkOf(environmentId)
-      .request<{ request: OutboxRequest }>("work.outbox.decide", { request: id, receipts, ...(discard.length ? { discard } : {}) }, { timeoutMs: decideWaitMs(receipts.length) });
+      .request<{ request: OutboxRequest }>("work.outbox.decide", { request: id, receipts, ...(discard.length ? { discard } : {}), ...(now.length ? { now } : {}) }, { timeoutMs: decideWaitMs(receipts.length) });
     return put(environmentId, request);
   } catch (err) {
     if (!isConnectionFailure(err)) throw err;

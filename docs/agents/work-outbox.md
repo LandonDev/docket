@@ -22,7 +22,7 @@ it: the Outbox, a Work thread's Results and the return from Away
 | Microsoft form made, collected, widened, reopened or moved (`msform_create`, `msform_publish`, `msform_settings`, `msform_close`, `msform_move`) | held as `msform.make`, `msform.publish` or `msform.move`; no matcher, so no grant, no earned offer, and Away releases none. The press reads the form fresh and is stale when it moved; Collect responses reads the link and sends nothing. A change to a collecting form waits for his Accept in the form's own stepper. The carrier is the only hand on Forms | `work/msforms/`, [work-msforms.md](work-msforms.md) "The hold" |
 | `addon_add` | a card for a person with an admin key; never allowed by Away, never by a model | `shared/away.ts`, `sessions.ts` |
 | `addon_remove` | a card over a row a person wrote (none over a thread's own), never allowed by Away; it reaches only rows the thread can see. Nothing leaves by it | `addons/tools.ts` |
-| `outbox_request` (asks him to press for its own held items, or ones he named) | performs nothing: stores one request, the thread's one card, and answers "Asked"; only his press on the card releases any item, each as he saw it. Below: "A thread asks for his press" | `work/outbox/requests.ts`, `shared/work/outboxAsk.ts` |
+| `outbox_request` (brings up a card in the thread for any held item in its reach) | performs nothing: stores one request, the thread's one card, and answers "Asked"; only his press on the card releases any item, each as he saw it. Below: "A thread asks for his press" | `work/outbox/requests.ts` |
 | shell | **not caught.** The owner accepted this; the Work preamble is the rule there | |
 
 A code thread is outside all of it: its add-on calls, cards, Away and
@@ -417,115 +417,53 @@ change to a file others can open". `outbox_list` also gives each of the thread's
 its `why`, the words his Outbox shows ("Not sent. …", "It may or may not
 have gone; …", "Out of date. …"), so a thread reports facts and never
 guesses; another thread's item keeps its reason to him (`seenBy`'s rule).
-`outbox_request({items: [{ref, do, at?}], quote?})` asks; it answers
+`outbox_request({items: [{ref, do, at?}]})` asks; it answers
 "Asked: request R lists N items (…). It waits for the owner's press on the
 card in this thread; nothing has been sent." with `structuredContent:
 {outboxRequest: {id, host, ask}}` alone (`ask`: the request's row count at
 this call, 0 when it added nothing), and the card loads the request from
 its host.
 
-**Its own work needs no words** (his order of 2026-12-02: "the thread
-should be able to approve outbox actions … I can approve one or several or
-all directly there in the thread"). A Work thread may list any waiting item
-of its own tree (itself and its subagents) at any time with no `quote`.
-Every held answer's tail tells it to: "When you have held everything this
-step needs, call outbox_request once with all of it, in the order it must
-run, so the owner can approve it in this thread" (outbox/words.ts), and the
-Work preamble says the same. Without a quote: another thread's item is
-refused (`ASK_NEEDS_WORDS`), a later send too (`ASK_LATER_WORDS`), and so
-is any item he chose Not now on within the last 30 minutes (`ASK_COOL_MS`,
-`ASK_COOLING`): new words of his are the only way round that. Another
-thread's items keep every rule below, on his quoted words. The card is
-still his alone to press: nothing in the hold changed.
-
-**When it is refused** (`judgeAsk`, shared/work/outboxAsk.ts, table-tested;
-each refusal is words an agent can act on):
-- **His words.** The quote must lie inside one sentence of one of his three
-  newest messages in this thread (`ctx.threads.ownerRecent`: `user-text`
-  rows whose author is his, `writtenByOwner`; no ancestor, no row without an
-  author, no app or thread text), each at most a day old by the server's
-  time. Every chip Ask put in a message is taken out first (`ownWords`, by
-  every kind in `CHIP_NOUN`); a held chip counts only as the item it points
-  at. A queued message whose words someone else rewrote (`queue.update`)
-  is that caller's from then on.
-- **A command.** Not a question (a polite "can you …?" is a command), not
-  negated ("don't", "never", "not"), not inside quotation marks, no "if",
-  "unless", "once", "after", "when" or "until". A clause under twelve
-  characters tells only when it names its item ("send #12").
-- **The verb.** Each action needs its verb in the sentence: send, approve,
-  release, go ahead (any kind); post, reply, forward, accept, decline,
-  invite, share, publish, submit, make (the kinds each can mean); discard,
-  drop, delete, scrap, cancel for a discard; a later send also needs a day
-  (today, tonight, tomorrow, a weekday) and a clock time with its half of
-  the day, read in his zone (`hisZone`) from the message's time, and `at`
-  must be that moment.
-- **Names, groups and counts.** An item is named by `#N`, its ref, a held
-  chip, or (its own tree's only) a full name, address, channel, file or
-  title that matches exactly one item. A number is a name after "item",
-  "items", "#", "no.", "number" or "numbers", and that lead carries across
-  a list and a range ("approve items 24–40", "items 24, 25 and 27–30",
-  "#24–#40", with a hyphen, an en dash or an em dash, "to", "through" or
-  "thru"; "24 through 40" needs no lead) (`numbersNamed`). A range names
-  every waiting item in the thread's reach whose number lies in it, and the
-  request must list exactly those that still wait and that the action fits
-  (`RANGE_LEFT`), as "all" must be the whole set. A bare number with no
-  lead stays a count ("send the 3 replies"). "All", "every", "everything", "both",
-  "them", "those", "these", "the rest" cover the asking tree's whole waiting
-  set for that action as it stood at his message: the request must list all
-  of it, and an item held after his words is out. A count in the sentence
-  must equal the number listed; two counts are unclear. A number inside a
-  name is no count.
-- **Eligibility.** Each item waits on him (`needsHim`); a live act, a
-  computer act and a LifeOS reply that quotes its mail go only from their
-  own page; an item out of date may only be discarded; a later send only for
-  a kind in `LATER`.
-- **What he named, then.** An item held after his message is never his,
-  however it is named; an "all" when some of the tree's items were decided
-  since his words is no exact set; a time in his words makes the ask a later
-  send, never a send now; "accept" and "decline" name only an invite whose
-  own answer is that one; a quote that takes in a quotation mark is
-  refused; one clock time, which must exist once in his zone (not skipped
-  or repeated at a clock change). A chip's lines run to the blank line
-  before his words, so a label that ran onto a second line is the chip's,
-  and the composer writes every label on one line.
-- **The act is the command he leads with**: "discard the draft titled Send
-  #12" asks for a discard, never a send. A 24-hour clock is a time too; two
-  days named are no day; "both" means exactly two; a fenced code block is
-  never his words; "all" is refused when any of the tree's items changed
-  after he wrote.
-- **A command.** His sentence must begin with the command, after the words
-  people put before one ("ok, please send …", "can you post …"): a sentence
-  that only mentions a send tells nobody. Any time words at all (a day, a
-  part of a day, a clock) make it a later send, never a send now, even when
-  they read as no one moment. "One" is a count. A quoted block (`>`) is
-  someone else's words, never his command. Noon beside another clock time
-  is no time.
-- **What a thread learns.** `outbox_list` shows only what waits on him
-  (`needsHim`), from the job's whole set (never a cut list: past 1,000 the
-  host refuses rather than judge part); another job's ref is refused in
-  the same words as one that does not exist; the thread's note after his
-  press names fixed reasons, never a provider's own error. A request whose
-  thread was archived or moved to another job, or whose item moved, ends
-  and sends nothing.
-- **One open card a thread.** A new ask joins the thread's open request
-  (its rows added at the end, its time to run out the later of the two),
-  never a second card; the transcript draws the card at the newest call
-  that grew it, and an older call's place reads "Joined the card below"
-  (`ask`). One message of his gives one request: once he answered it or
-  chose Not now, only new words of his give another.
-- **A refusal says what works.** Each tells the thread the words to give
-  him, from the items it listed (`namingWords`): "…Ask him to name them as
-  "items 24–40" or one by one as "#24, #25".".
+**The card is the check; his words are not** (his orders of 2026-12-02 and
+12-03: "Don't make the thread be so strict about me having to give an exact
+direct command for it to bring up a card, thats the point of an approval
+card."). A Work thread brings up a card for any waiting item in its reach,
+its own tree's and, with `outbox_list`'s workspace scope, the job's other
+threads', at any time, with no words of his. A `quote` an older thread
+still sends is dropped by the tool's schema, never judged. Every held
+answer's tail, the tool's description and the Work preamble tell it to:
+whenever something waits on him and he is in the conversation, bring up
+the card; never ask him to phrase a command, list numbers or go to the
+Outbox. The only refusals are facts: an unknown ref (another job's reads
+the same), an item listed twice, one not waiting, one out of date asked
+for anything but a discard, an old guest-link request, a kind that cannot
+be sent later, and a later send with no time ahead (`ASK_NO_TIME`). A later
+send goes at the time the thread proposes (`at`); the card shows it on the
+row, and he presses it as asked or sends it now (`now` on decide).
+**After his Not now** the thread's next ask waits for any message of his in
+that thread, or two minutes (`ASK_CLOSED_MS`); within that window an ask
+answers "the owner just closed the card" in one line and draws nothing.
+**One open card a thread**: a new ask joins it (its rows added at the end,
+its time to run out the later of the two), never a second card; the
+transcript draws the card at the newest call that grew it, and an older
+call's place reads "Joined the card below" (`ask`). What the asking thread
+reads of another thread's item is unchanged: its tool result names the
+request in counts and kinds (`genericHead`), and `outbox_list` gives a
+private change as "a change to a file others can open"; the card shown to
+him carries the full facts. Nothing in the hold changed: only his press on
+the card releases anything.
 
 **The request** (`work_outbox_requests`, requests.ts): its thread and tree
-root, job and sector, his quote, the source message's seq and the clause's
-digest, the items with the revision each had when asked, the receipts
-issued, a generation, its state (`open`, `answered`, `declined`, `void`),
-and an end a day after his message. Methods, each behind the person gate
+root, job and sector, the items with the revision each had when asked (and
+whether each goes only from its own page), the receipts issued and the ones
+pressed, a generation, its state (`open`, `answered`, `declined`, `void`),
+and an end a day after the last ask that grew it (the `quote`,
+`source_seq` and `clause_digest` columns stay, empty, for requests from
+before). Methods, each behind the person gate
 with `approve`: `work.outbox.requests`, `request.get` (each row's item now
 and, for a row unchanged since the ask and still waiting, a receipt),
 `request.view` (he opened a changed row: a fresh receipt at what he sees,
-which he then ticks himself), `decide({request, receipts})` and `decline`.
+which he then ticks himself), `decide({request, receipts, discard?, now?})` and `decline`.
 The push `work.outbox.request` goes to approve keys alone.
 
 **Where it stands** is checked when the request is stored (after any
@@ -540,9 +478,7 @@ stored rows, judging nothing decided before LifeOS's list arrives), and
 takes every closed request's notice out of the ledger, so no row from
 before keeps a quote.
 
-**Known gaps**, each listed by the hold's review and left by choice: the
-host reads his words from the flattened message, so a plain line shaped
-like a held chip can name an item (it never makes a command); LifeOS's
+**Known gaps**, each listed by the hold's review and left by choice: LifeOS's
 `compose:discard` takes an id alone, so its delete is not bound to
 LifeOS's revision; a press cut off before its first result reads every
 chosen row as not started; a Work Chat's reach is capped before its tree
@@ -551,9 +487,7 @@ stays down past the mail's time cannot stop LifeOS's own timer (the drain
 takes it back if the host is up first; it runs from boot, Work on or off,
 and asks LifeOS again once Work is on: with Work off the host holds no
 LifeOS session, so a removed thread's mail he scheduled can go at his time
-while Work stays off, the schedule he set being what lets it go); a LifeOS draft
-deleted in LifeOS itself after his words leaves no trace here, so "all"
-cannot see it was once in the set; Mail's own scheduled controls
+while Work stays off, the schedule he set being what lets it go); Mail's own scheduled controls
 (work-kit's) name no revision, so Send now, Move and Cancel from an older
 Mail window act on the schedule as it stands; the browser fence checks a
 step's address once, as the step begins, so a page that moves focus to a
@@ -564,10 +498,7 @@ it is closed.
 
 Each round of the hold's review also closed: a later send refused on a
 LifeOS draft whose thread is gone; every unmarked LifeOS schedule checked
-by the drain, with no cap; relative times ("in an hour", "soon") as later
-sends; a 24-hour clock beside a 12-hour one, or a half-hour clock change,
-as no time; a tilde fence as pasted text; an "all" refused when one of the
-tree's LifeOS drafts changed after his words; a request never voided
+by the drain, with no cap; a request never voided
 before LifeOS's list arrived; and the digest never reading a request's
 detail out of its ledger. Forms' Publish names the form revision its canvas
 drew (`work.forms.publish {rev}`), refused when a thread changed it since.
@@ -615,8 +546,7 @@ next turn; the press that settles the last row wakes it once with every
 item's end (`finishIfSettled`, `ctx.threads.resume`), so it carries on by
 itself.
 Not now: "The owner chose Not now on request R. The items still wait in his
-Outbox. Do not ask for them again within 30 minutes unless he asks in
-words." Void (its day ran out, every item
+Outbox. Ask again once he writes in this thread, or in two minutes." Void (its day ran out, every item
 was decided elsewhere): "Request R ran out; the items still wait in his
 Outbox." A removed thread's requests end with it, unsaid.
 
@@ -640,10 +570,8 @@ network dispatch, and the computer tools refuse a browser on one).
 
 **What this cannot catch.** A thread's shell runs as the same user as the
 server and can reach the local socket, as it can for every held act; a
-press there is a press. The word rules are a heuristic: they can refuse a
-fair ask ("yes, do it") or let a thread list more than he meant, and both
-are safe, since a refusal tells the thread to ask him in words and an
-over-wide list is still only a card he reads and ticks. A browser the
+press there is a press. A thread may list more than he meant: it is still
+only a card he reads and ticks, each row bound to what it shows. A browser the
 computer service cannot recognize, or one at an address this host does not
 know as its own (a new tunnel name before the host learns it), is outside
 the fences.
@@ -1318,7 +1246,9 @@ What the store asks (the perf pass's M2; `outbox/store.dom.test.tsx`):
   (Send N, Discard N, Approve N when the actions mix; "Send 2 of 3" when
   fewer are ticked than were asked, so the press never disagrees with the
   request's name in the head), or one row by itself: a row opened in place
-  carries its own "<Verb> this one" and Discard (`discard`). Return presses
+  carries its own "<Verb> this one" and Discard (`discard`); a later send's
+  row reads "Goes <time>" and offers "<Verb> now" (`now`) in place of
+  "<Verb> this one". Return presses
   the ticked rows while the focus is inside the card and not on a button,
   a field or a menu (a tick is a checkbox, so Return there presses too).
   While a press of several runs the bar is a 4px `Progress` and "5 of 17",
@@ -1326,8 +1256,8 @@ What the store asks (the perf pass's M2; `outbox/store.dom.test.tsx`):
   rows he left stay ticked and pressable on the same card; a row a later
   ask joins while the card is up starts unticked (`firstMarks`), so a
   press meant for the rows he read never takes one he may not have. Not now is
-  `decline`. A request with no quote (a thread's own work) shows no "You
-  asked" line. Once every row he pressed went, the card folds to one line,
+  `decline`. "You asked" shows only on a request from before, when a
+  thread still quoted him. Once every row he pressed went, the card folds to one line,
   what happened and "by you at 9:41 AM"; with any that did not go it stays,
   those rows with their reasons, and the head names the rows he left out
   ("Sent 9, 1 left out").
