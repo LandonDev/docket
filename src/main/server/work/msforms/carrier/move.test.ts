@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { screenOfObservation } from '@shared/computer/outward'
-import { moveWorkbook, OTHER_LIBRARY } from './move'
+import { AUDIENCE_CHANGED, audienceOf, CANNOT_TELL, MOVE_REFUSED, MOVE_TRIES, moveWorkbook, OTHER_LIBRARY, permissionScope } from './move'
 import { opsCarrier, type RowFacts } from './ops'
 import { pullWorkbook } from './pull'
 import { Page, type FormsComputer } from './steps'
@@ -19,10 +19,13 @@ const ID = '409be6fe-e9b1-46bc-b8b1-c2d7b153524b'
 const FORM = 'FakeFormId00000000000001'
 const A = `${LIB}/TempCode proof A`
 const B = `${LIB}/TempCode proof B`
-const ask: MoveAsk = { siteUrl: SITE, uniqueId: ID, from: A, to: B }
+const ask: MoveAsk = { siteUrl: SITE, uniqueId: ID, from: A, to: B, audience: 'same' }
 
 /** SharePoint as the site page answers it: one file by id, the folders that exist, and the move. */
-function sharepoint(o: { at?: string; folders?: string[]; taken?: boolean; moves?: boolean } = {}) {
+function sharepoint(o: { at?: string; folders?: string[]; taken?: boolean; moves?: boolean; lockedFor?: number; unique?: string[]; unreadable?: string[] } = {}) {
+  const unique = new Set((o.unique ?? []).map((f) => f.toLowerCase()))
+  const unreadable = new Set((o.unreadable ?? []).map((f) => f.toLowerCase()))
+  let locked = o.lockedFor ?? 0
   let at = o.at ?? `${A}/Survey.xlsx`
   const folders = new Set((o.folders ?? [A, B]).map((f) => f.toLowerCase()))
   const asked: { url: string; o?: Parameters<FormsComputer['fetch']>[2] }[] = []
@@ -37,8 +40,16 @@ function sharepoint(o: { at?: string; folders?: string[]; taken?: boolean; moves
       asked.push({ url, o: f })
       if (url.includes('MoveFileByPath')) {
         const body = JSON.parse(f!.body!) as { destPath: { DecodedUrl: string } }
+        // a file open in Excel for the web is locked: the move is refused while the lock lasts
+        if (locked > 0) return (locked--, { status: 423, json: {} })
         if (o.moves !== false) at = decodeURIComponent(new URL(body.destPath.DecodedUrl).pathname)
         return { status: o.moves === false ? 500 : 200, json: {} }
+      }
+      // who opens a folder: its own permissions or not; a member reads the flag, never who holds them
+      if (url.includes('ListItemAllFields') || url.includes('GetList(')) {
+        const path = /'(.*)'/.exec(url)![1]!.replace(/''/g, "'").toLowerCase()
+        if (unreadable.has(path)) return { status: 403 }
+        return { status: 200, json: { HasUniqueRoleAssignments: url.includes('GetList(') ? true : unique.has(path) } }
       }
       if (url.includes('GetFileById')) return { status: 200, json: { UniqueId: ID, Name: 'Survey.xlsx', ServerRelativeUrl: at } }
       if (url.includes('GetFolderByServerRelativeUrl')) {
@@ -87,11 +98,38 @@ describe('moving the workbook', () => {
     }
   })
 
-  it('says SharePoint refused when the file is still where it was after the POST', async () => {
-    const sp = sharepoint({ moves: false })
-    const err = await moveWorkbook(sp.computer, '#site', FORM, ask).catch((e: unknown) => e)
+  it('tries a refused move again while the file is locked, and says so in plain words when it stays refused', async () => {
+    const freed = sharepoint({ lockedFor: 2 })
+    await expect(moveWorkbook(freed.computer, '#site', FORM, ask)).resolves.toMatchObject({ serverPath: `${B}/Survey.xlsx` })
+    expect(freed.asked.filter((a) => a.o?.method === 'POST')).toHaveLength(3)
+    const held = sharepoint({ lockedFor: 99 })
+    const err = await moveWorkbook(held.computer, '#site', FORM, ask).catch((e: unknown) => e)
     expect(err).toBeInstanceOf(CarrierStop)
-    expect((err as Error).message).toBe('SharePoint refused to move the results workbook. Nothing changed.')
+    expect((err as Error).message).toBe(MOVE_REFUSED)
+    expect(held.asked.filter((a) => a.o?.method === 'POST')).toHaveLength(MOVE_TRIES)
+    expect(held.where()).toBe(`${A}/Survey.xlsx`)
+  })
+})
+
+describe('who opens each folder', () => {
+  it('is the nearest folder with its own permissions, else the library: two folders under one scope are opened by the same people', async () => {
+    const sp = sharepoint({ unique: [`${LIB}/Team`] })
+    expect(await permissionScope(sp.computer, '#site', SITE, `${LIB}/Team/Spring/Night`)).toBe(`${LIB}/Team`.toLowerCase())
+    expect(await permissionScope(sp.computer, '#site', SITE, A)).toBe(LIB.toLowerCase())
+    expect(await audienceOf(sp.computer, '#site', SITE, A, B)).toBe('same')
+    expect(await audienceOf(sp.computer, '#site', SITE, A, `${LIB}/Team/Spring`)).toBe('differs')
+    expect(await audienceOf(sp.computer, '#site', SITE, `${LIB}/Team/Spring`, `${LIB}/Team`)).toBe('same')
+    // a flag his session cannot read: no one can tell
+    expect(await audienceOf(sharepoint({ unreadable: [B] }).computer, '#site', SITE, A, B)).toBeNull()
+  })
+
+  it('is read again in the move’s own visit: a move whose folders now say otherwise, or cannot be told apart, does not run', async () => {
+    const changed = sharepoint({ unique: [B] })
+    await expect(moveWorkbook(changed.computer, '#site', FORM, ask)).rejects.toThrow(AUDIENCE_CHANGED)
+    await expect(moveWorkbook(changed.computer, '#site', FORM, { ...ask, audience: 'differs' })).resolves.toMatchObject({ serverPath: `${B}/Survey.xlsx` })
+    const unknown = sharepoint({ unreadable: [A] })
+    await expect(moveWorkbook(unknown.computer, '#site', FORM, ask)).rejects.toThrow(CANNOT_TELL)
+    expect([...changed.asked, ...unknown.asked].filter((a) => a.o?.method === 'POST')).toHaveLength(1)
   })
 })
 
@@ -118,6 +156,9 @@ describe('the carrier’s move', () => {
     await expect(c.move(grant('owner', { ...ask, uniqueId: 'other' }), FORM, { ...ask, uniqueId: 'other' })).rejects.toThrow("not the one the form's row names")
     await expect(c.move(grant('owner', { ...ask, from: B }), FORM, { ...ask, from: B })).rejects.toThrow("not the one the form's row names")
     await expect(carrierOn(sp.computer, { ...facts, pull: { ...facts.pull!, uniqueId: null, workbookFolder: null } }).move(grant('owner'), FORM, ask)).rejects.toThrow("not the one the form's row names")
+    // a move that was never told who opens the folders does not run
+    const { audience: _a, ...untold } = ask
+    await expect(c.move(grant('owner', untold), FORM, untold)).rejects.toThrow('once who can open each folder was said')
     const far = { ...ask, to: '/sites/RecWell/FormServerTemplates' }
     await expect(c.move(grant('owner', far), FORM, far)).rejects.toThrow(OTHER_LIBRARY)
     expect(sp.asked).toEqual([])
@@ -129,21 +170,26 @@ describe('a first workbook made in the folder the form moved from', () => {
   const rig = (movingFrom: string | null) => {
     const sp = sharepoint({ at: `${A}/Survey.xlsx` })
     const windows = [{ id: '#1', url: 'https://forms.cloud.microsoft/Pages/DesignPageV2.aspx?analysis=true' }]
+    const closed: string[] = []
     const computer: FormsComputer = {
       ...sp.computer,
+      close: async (w) => void closed.push(w),
       read: async () => RESULTS,
       act: async () => (windows.push({ id: '#9', url: `${SITE}/_layouts/15/Doc.aspx?sourcedoc=%7B${ID.toUpperCase()}%7D&file=Survey.xlsx` }), { ok: true }),
       windows: async () => windows,
       open: async () => '#site',
-      fetch: async (w, url, f) => (url.includes('$value') ? { status: 200, bytes: new Uint8Array([1]) } : url.includes('TimeLastModified') ? { status: 200, json: { UniqueId: ID, Name: 'Survey.xlsx', ServerRelativeUrl: sp.where(), TimeLastModified: 't' } } : sp.computer.fetch(w, url, f))
+      fetch: async (w, url, f) => (f?.method === 'POST' && closed.push('POST'), url.includes('$value') ? { status: 200, bytes: new Uint8Array([1]) } : url.includes('TimeLastModified') ? { status: 200, json: { UniqueId: ID, Name: 'Survey.xlsx', ServerRelativeUrl: sp.where(), TimeLastModified: 't' } } : sp.computer.fetch(w, url, f))
     }
     const run = () => pullWorkbook({ computer, mount: 0, openResponses: async () => new Page(computer, '#1', 'pull', FORM), timing: { still: 0, noMove: 0, every: 0 } }, FORM, { siteUrl: SITE, folderServerPath: B, uniqueId: null, name: 'Survey.xlsx', lastModified: null, movingFrom })
-    return { run, sp }
+    return { run, sp, closed }
   }
 
-  it('is moved to the form’s folder by the pull that finds it, before a byte is read', async () => {
-    const { run, sp } = rig(A)
+  it('is moved to the form’s folder by the pull that finds it, with Excel for the web closed first, before a byte is read', async () => {
+    const { run, sp, closed } = rig(A)
     const got = await run()
+    // the Excel window (#9) was closed before the move's POST, which it would lock
+    expect(closed.indexOf('#9')).toBeGreaterThanOrEqual(0)
+    expect(closed.indexOf('#9')).toBeLessThan(closed.indexOf('POST'))
     expect(got).toMatchObject({ workbook: { serverPath: `${B}/Survey.xlsx`, parentId: 'id:TempCode proof B' } })
     expect(sp.asked.filter((a) => a.o?.method === 'POST')).toHaveLength(1)
   })

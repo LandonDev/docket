@@ -152,7 +152,9 @@ export const ALLOWED: Record<CarrierOp, readonly Control[]> = {
   count: RESPONSES,
   pull: [...RESPONSES, ...PULL],
   // a move presses nothing: it is one SharePoint request from the site page (move.ts)
-  move: []
+  move: [],
+  // nor does reading who opens two folders
+  scope: []
 }
 
 /** Keys an operation may press: Tab commits (Escape drops an edit, Return in an option field takes a suggestion chip). */

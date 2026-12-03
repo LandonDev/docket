@@ -182,7 +182,8 @@ the file keeps its id but Forms loses it ("Sorry, the Excel file is missing"); m
   own library id.
 - **With a workbook**: the carrier's `move` (carrier/move.ts), then the row's `folder`, and its workbook's `path` and
   `parentId`, in one store write. `rev` stays: no question changed. Each window showing the form hears
-  `work.msforms.moving` (`opening`, `moving`, `checking`, then null) and the view.
+  `work.msforms.moving` (`opening`, `moving`, `checking`, then null) and the view, and Files is told both folders
+  changed (files/verbs.ts `said`), so a listing drops the form from one and shows it in the other.
 - **With no workbook yet**: the row's folder alone moves, and `moved_from` (`MsFormRow.movedFrom`) keeps the folder it
   was in, by his press (`owner`) or a claimed act (`act`); a second move keeps the first. Forms makes the first workbook
   where the form was made, whatever the row says (live: form two's went to the old folder), so the next pull accepts it
@@ -202,6 +203,23 @@ the file keeps its id but Forms loses it ("Sorry, the Excel file is missing"); m
   `carrierPostAllowed`); any other POST, and a body or digest on a GET, is refused before the page is asked. The
   request carries the page's own digest: the page's `_spPageContextInfo`, else its site's `/_api/contextinfo`, which
   issues a digest and changes nothing. `redirect: 'error'` and the origin checks stand as before.
+- **Who opens each folder** (2026-12-03): a folder with its own permissions changes who can read the answers. His
+  session reads a folder's `HasUniqueRoleAssignments` but not who holds the permissions (RoleAssignments answers 403 to
+  a member, and so does breaking inheritance; live on a dummy), so each folder's scope is the nearest folder, up from
+  it, with its own permissions, else the library when it has its own, else the site (move.ts `permissionScope`). The
+  same scope is the same people. The folders compared are where the answers are now (the workbook's own folder, or the
+  form's before there is one) and the target. The carrier's `scope` (owner, act, pillar; it reads and presses nothing)
+  answers `same` or `differs`; a flag it cannot read refuses: "Docket could not tell who can open those folders, so
+  the form did not move." `work.msforms.movePlan` answers his confirm's words (`MsMovePlan`), with "People who can open
+  <to> differ from <from>: they will be able to read the answers' workbook." when they differ; `work.msforms.move`
+  takes the `audience` he was told, a move without it to a folder other people open is refused with those words, and
+  the move's own visit reads the folders again: a word that no longer holds stops it ("Who can open those folders
+  changed since you were asked"). The held card adds the same line, and its payload keeps the `audience` his press
+  runs on.
+- **A file held open in Excel is locked** (live, 2026-12-03): SharePoint refuses to move it. A refused move is tried
+  again four times, five seconds apart (`MOVE_TRIES`), read back by its id after each, and then says "If it is open in
+  Excel, close it and try again." The pull's move of a first workbook closes its own Excel window first: on the
+  deployed 1.0.443 its move was refused for that lock.
 - **A thread**: `msform_move {form, folder}` holds `msform.move` for his press (acts.ts): no matcher, so no grant, no
   earned offer, and Away releases none. Its card (`content`, drawn by FormActView) names the form, both folders and who
   can open each, from Files' policy (`sharedOf`): the Team's members, or him alone. His press runs `moveForm` as `act`,
@@ -211,11 +229,16 @@ the file keeps its id but Forms loses it ("Sorry, the Excel file is missing"); m
   VM, across places (copy then the bin) or between computers (`carryRead`, `carryTake`), is refused: "This is a form's
   results workbook: move the form instead." (`ReadOnlyFile.moveRefused`, files/readOnly.ts `moveRefusalOf`). A copy
   between places gives the file a new id, which Forms never finds.
-- `msform_read` says the form's folder as files_list names it, so a thread can name a target beside it.
+- `msform_read` says the form's folder as files_list names it, so a thread can name a target beside it. `msform_move`
+  takes that path, the folder's label ("RecWell › Team": a Sonnet thread passed the label on the live proof), or a
+  path inside the form's library (`moveFolderOf`).
+- **Proofs copy rows by the whole id**: `scripts/lib/msformsRows.ts` `copyDummyRow` (the rig's `/copyRow`) copies a
+  deployed row into the rig only by an equality on the full form id, exactly one row, and only a dummy's
+  ("TempCode proof …"). A prefix match once copied his real form's row into a rig (the move trial).
 
 Not handled: a move of the folder that holds a form (inside the library the form keeps working in Forms, but the row
-still names the old path and its reads stop with the moved words until he moves the form); a folder with its own
-permissions (a move there changes who can read the answers); a move between sites.
+still names the old path and its reads stop with the moved words until he moves the form); who exactly opens a
+folder with its own permissions (only that it differs is known); a move between sites.
 
 ## The hold
 

@@ -147,6 +147,16 @@ export interface MsFormResponses {
 
 const both = { workspaceId, formId }
 
+const MoveFolder = z.union([MsFormFolderSchema, z.object({ at: z.literal('file'), host: z.string().max(200), path: z.string().min(1).max(2000) })])
+/** What his confirm says before a move (`work.msforms.movePlan`). */
+export interface MsMovePlan {
+  from: string
+  to: string
+  audience: 'same' | 'differs'
+  /** the line his confirm adds when other people open the new folder; null when the same people do */
+  words: string | null
+}
+
 export const MsformsRequestSchemas = [
   /** The job's Microsoft forms, newest first. */
   request('work.msforms.list', z.object({ workspaceId })),
@@ -188,11 +198,13 @@ export const MsformsRequestSchemas = [
   request('work.msforms.history', z.object(both)),
   /** The forms each address answered, from what was read (People's Answered). */
   request('work.msforms.byPerson', z.object({ workspaceId, emails: z.array(z.string().max(320)).min(1).max(50) })),
-  /** His Move to…: the form, by its results workbook, to another folder of its own library (forms.ts `moveForm`). */
-  request(
-    'work.msforms.move',
-    z.object({ ...both, folder: z.union([MsFormFolderSchema, z.object({ at: z.literal('file'), host: z.string().max(200), path: z.string().min(1).max(2000) })]) })
-  ),
+  /** → `MsMovePlan`: what his confirm says before a move, both folders and whether the same people open them; nothing moves. */
+  request('work.msforms.movePlan', z.object({ ...both, folder: MoveFolder })),
+  /**
+   * His Move to…: the form, by its results workbook, to another folder of its own library (forms.ts `moveForm`).
+   * `audience` is what his confirm said (`movePlan`); absent, a move to a folder other people open is refused.
+   */
+  request('work.msforms.move', z.object({ ...both, folder: MoveFolder, audience: z.enum(['same', 'differs']).optional() })),
   /** A meeting's follow-up survey: starts a Work thread about the event. */
   request('work.msforms.survey', z.object({ workspaceId, event: z.string().min(1).max(200) }))
 ] as const
@@ -223,7 +235,8 @@ export const MSFORMS_OWNER_ONLY: ReadonlySet<string> = new Set([
   'work.msforms.seen',
   'work.msforms.survey',
   'work.msforms.workbook',
-  'work.msforms.move'
+  'work.msforms.move',
+  'work.msforms.movePlan'
 ])
 
 export const MSFORMS_CAPS = {
@@ -244,7 +257,8 @@ export const MSFORMS_CAPS = {
   'work.msforms.workbook': 'operate',
   'work.msforms.byPerson': 'read',
   'work.msforms.survey': 'operate',
-  'work.msforms.move': 'operate'
+  'work.msforms.move': 'operate',
+  'work.msforms.movePlan': 'operate'
 } satisfies CapsOf<typeof MsformsRequestSchemas>
 export const MSFORMS_RELAY = {} satisfies RelayOf<typeof MsformsRequestSchemas>
 
@@ -306,6 +320,8 @@ export const MsFormMoveSchema = z.object({
   /** the folder the form was in when held: the press is stale once it moved since */
   from: MovedFolderSchema,
   to: MovedFolderSchema,
+  /** whether the same people open both folders, as the card said: his press runs only while that holds */
+  audience: z.enum(['same', 'differs']).default('same'),
   /** the card: the form, both folders and who can open each */
   content: z.string().max(4000)
 })

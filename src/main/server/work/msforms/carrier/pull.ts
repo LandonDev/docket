@@ -179,8 +179,13 @@ export async function pullWorkbook(deps: PullDeps, formId: string, ask: PullAsk)
     // A form moved before its workbook existed: the workbook Forms just made in the old folder follows the form, under
     // the move the row records (bound by this pull's grant, `movingFrom`), before a byte is read.
     let workbook: PulledWorkbook = { uniqueId: file.UniqueId, parentId, serverPath: file.ServerRelativeUrl, name: file.Name }
-    if (movingFrom !== null && same(dirOf(last.ServerRelativeUrl), movingFrom) && !same(movingFrom, ask.folderServerPath))
+    if (movingFrom !== null && same(dirOf(last.ServerRelativeUrl), movingFrom) && !same(movingFrom, ask.folderServerPath)) {
+      // Excel for the web holds the workbook open, which SharePoint takes for a lock (live, 2026-12-03): what Forms wrote
+      // is saved by now, so every page this pull opened but the site page closes before the move.
+      for (const w of opened.filter((w) => w !== site)) await computer.close(w).catch(() => {})
+      opened.splice(0, opened.length, site)
       workbook = await moveWorkbook(computer, site, formId, { siteUrl: ask.siteUrl, uniqueId: docId!, from: movingFrom, to: ask.folderServerPath })
+    }
     const body = await computer.fetch(site, `${api}/GetFileById('${q(docId!)}')/$value`, { bytes: true })
     if (body.status !== 200 || !body.bytes) throw new CarrierStop('SharePoint did not give the workbook. The answers were not read.', null, formId)
     return { workbook, bytes: body.bytes, modified }

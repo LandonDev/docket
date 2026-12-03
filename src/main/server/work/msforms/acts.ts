@@ -132,7 +132,7 @@ async function carryMove(act: ActCtx, p: MsFormMove): Promise<{ summary: string;
   // held for the folder it was in then: a form moved since is not moved again on this press
   if (row.folder.libraryId !== p.from.libraryId || row.folder.path.toLowerCase() !== p.from.path.toLowerCase()) throw new ActStale(`${row.title} is not in ${p.from.label ?? p.from.path} any more. It did not move.`)
   try {
-    const view = await moveForm(act, reached, HOST, { libraryId: p.to.libraryId, path: p.to.path }, { by: 'act', madeBy: principalOf(act) })
+    const view = await moveForm(act, reached, HOST, { libraryId: p.to.libraryId, path: p.to.path }, { by: 'act', madeBy: principalOf(act) }, p.audience)
     return { summary: `Moved ${view.title} to ${view.folder.label ?? view.folder.path}`, ref: { workspaceId: view.workspaceId, formId: view.formId } }
   } catch (err) {
     if (err instanceof CarrierGone) throw goneAct(act, row)

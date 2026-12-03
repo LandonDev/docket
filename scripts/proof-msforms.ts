@@ -27,6 +27,8 @@
  *   /poll {at}                         one tick of the answers poller at time `at`
  *   /tasks {formId, fromId, toId}      the routine's job "File a task for each answer", LifeOS stood in
  *   /isWorkbook {libraryId, path}      whether msforms names that file its workbook
+ *   /copyRow {workspaceId, formId, patch?}   a deployed DUMMY's row into the rig's database, by its whole id alone
+ *                                       (scripts/lib/msformsRows.ts: a real form's row is never copied)
  *   /state                              the tells, pushes and log lines so far, and the form rows
  *   /quit                               stops the browser and the frame
  */
@@ -37,7 +39,8 @@ import { writeChanges } from '../src/main/server/work/msforms/forms'
 import { fileAnswerTasks } from '../src/main/server/work/msforms/routine'
 import { MsformsStore } from '../src/main/server/work/msforms/store'
 import { isFormsWorkbook } from '../src/main/server/work/msforms/workbook'
-import { bootRig } from './lib/msformsRig'
+import { bootRig, LIVE_DATA } from './lib/msformsRig'
+import { copyDummyRow } from './lib/msformsRows'
 
 const dir = process.argv[2]
 const port = Number(process.argv[3] ?? 9381)
@@ -204,6 +207,10 @@ const routes: Record<string, (body: Record<string, unknown>) => Promise<unknown>
     const lifeos = { connected: () => true, owner: () => ({ mutation: async (name: string, args: unknown) => (made.push({ name, args }), `task-${made.length}`) }) }
     const out = await fileAnswerTasks({ ...work.ctx, lifeos } as never, { workspaceId: WORKSPACE, trigger: { on: 'file', source: { at: 'msform', workspaceId: WORKSPACE, formId: String(b.formId) }, by: 'someone-else' }, range: { formId: String(b.formId), fromId: Number(b.fromId), toId: Number(b.toId) } } as never)
     return { out, made }
+  },
+  copyRow: async (b) => {
+    const row = copyDummyRow(`${LIVE_DATA}/docket.db`, db, { workspaceId: String(b.workspaceId), formId: String(b.formId), rigWorkspace: WORKSPACE, patch: (b.patch as Record<string, unknown>) ?? {} })
+    return { copied: row.form_id, title: row.title }
   },
   isWorkbook: async (b) => ({ named: isFormsWorkbook(work.ctx, { libraryId: String(b.libraryId), path: String(b.path) } as never) }),
   state: async () => ({

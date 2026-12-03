@@ -10,7 +10,7 @@ import type { MsAnyQuestion, MsChange, MsFormSettings, MsQuestion } from '@share
  * and the form's `rev`. Nothing a model writes reaches a click.
  */
 
-export const CARRIER_OPS = ['make', 'read', 'write', 'settings', 'collect', 'audience', 'close', 'count', 'pull', 'move'] as const
+export const CARRIER_OPS = ['make', 'read', 'write', 'settings', 'collect', 'audience', 'close', 'count', 'pull', 'move', 'scope'] as const
 export type CarrierOp = (typeof CARRIER_OPS)[number]
 
 /** Who granted the run: his press through the owner RPC, a claimed held act's execute, the pillar under "Agent writes" on a draft, or the poller. */
@@ -20,11 +20,12 @@ export type CarrierBy = 'owner' | 'act' | 'pillar' | 'poller'
  * Which operations each grantor may authorize. The pillar writes only a draft's questions and settings, sets a closing
  * end date, and closes (never reopens); the poller only reads. `read` changes nothing: a read-only grant of its own.
  * A move of the form's workbook is his press or a claimed `msform.move` alone, never the pillar's or the poller's.
+ * `scope` reads who opens two folders and changes nothing: a thread's hold of a move asks it too.
  */
 export const OPS_BY: Record<CarrierBy, readonly CarrierOp[]> = {
-  owner: ['make', 'read', 'write', 'settings', 'collect', 'audience', 'close', 'count', 'pull', 'move'],
-  act: ['make', 'read', 'write', 'settings', 'collect', 'audience', 'close', 'move'],
-  pillar: ['read', 'write', 'settings', 'close'],
+  owner: ['make', 'read', 'write', 'settings', 'collect', 'audience', 'close', 'count', 'pull', 'move', 'scope'],
+  act: ['make', 'read', 'write', 'settings', 'collect', 'audience', 'close', 'move', 'scope'],
+  pillar: ['read', 'write', 'settings', 'close', 'scope'],
   poller: ['read', 'count', 'pull']
 }
 
@@ -64,7 +65,8 @@ export class CarrierRefused extends Error {}
 export const readPayload = (formId: string): { formId: string } => ({ formId })
 export const pullPayload = (formId: string, ask: Pick<PullAsk, 'siteUrl' | 'folderServerPath' | 'uniqueId' | 'name' | 'movingFrom'>) => ({ formId, siteUrl: ask.siteUrl, folder: ask.folderServerPath, uniqueId: ask.uniqueId, name: ask.name, movingFrom: ask.movingFrom ?? null })
 /** A move binds the form, the folder the workbook is in, the folder it goes to and the workbook's own id. */
-export const movePayload = (formId: string, ask: Pick<MoveAsk, 'from' | 'to' | 'uniqueId'>) => ({ formId, from: ask.from, to: ask.to, uniqueId: ask.uniqueId })
+export const movePayload = (formId: string, ask: Pick<MoveAsk, 'from' | 'to' | 'uniqueId' | 'audience'>) => ({ formId, from: ask.from, to: ask.to, uniqueId: ask.uniqueId, audience: ask.audience ?? null })
+export const scopePayload = (formId: string, ask: Pick<ScopeAsk, 'from' | 'to'>) => ({ formId, from: ask.from, to: ask.to })
 export const settingsPayload = (settings: MsFormSettings): { settings: MsFormSettings } => ({ settings })
 export const makePayload = (ask: Pick<MakeAsk, 'title' | 'description' | 'questions' | 'settings' | 'folder' | 'folderUrl'>) => ({
   title: ask.title,
@@ -208,6 +210,19 @@ export interface MoveAsk {
   uniqueId: string
   from: string
   to: string
+  /**
+   * Whether the same people open both folders, as he (or the held card) was told: checked again in the move's own
+   * visit, and a move whose folders now say otherwise, or cannot be told apart, does not run. Absent only on the
+   * pull's move of a first workbook, whose audience his earlier move was checked on.
+   */
+  audience?: 'same' | 'differs'
+}
+
+/** Who opens the folder a form is in and the one it would go to, read from the site page: nothing moves. */
+export interface ScopeAsk {
+  siteUrl: string
+  from: string
+  to: string
 }
 
 /** Where a move stands, for his window's line (`work.msforms.moving`): the site page opening, the move, the read back. */
@@ -230,6 +245,8 @@ export interface MsCarrier {
   pull(auth: CarrierAuth, formId: string, ask: PullAsk): Promise<{ workbook: PulledWorkbook; bytes: Uint8Array; modified: string } | { unchanged: true }>
   /** moves the results workbook to another folder of the same library, by SharePoint's own move from the site page */
   move(auth: CarrierAuth, formId: string, ask: MoveAsk, stage?: (s: MoveStage) => void): Promise<{ workbook: PulledWorkbook }>
+  /** whether the same people open both folders, from the site page; a stop when it cannot be told */
+  scope(auth: CarrierAuth, formId: string, ask: ScopeAsk): Promise<{ audience: 'same' | 'differs' }>
 }
 
 let carrier: MsCarrier | null = null

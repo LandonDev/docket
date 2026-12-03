@@ -5,7 +5,7 @@ import { ACCEPT_RESPONSES, atRestButtons, branchedOf, branchingOf, branchingShow
 import { click, first, isOn, one, Page, tab, typeInto, type FormsComputer } from './steps'
 import { RESPONSES_VIEW_MS } from './pull'
 import { SECTION_AND_QUESTIONS } from './guard'
-import { CarrierBusy, CarrierRefused, CarrierSignIn, CarrierStop, checkAuth, makePayload, movePayload, pullPayload, readPayload, settingsPayload, type ApplyStage, type CarrierAuth, type CarrierOp, type FormRead, type MakeAsk, type MoveAsk, type MoveStage, type MsCarrier, type PullAsk } from './types'
+import { CarrierBusy, CarrierRefused, CarrierSignIn, CarrierStop, checkAuth, makePayload, movePayload, pullPayload, readPayload, scopePayload, settingsPayload, type ApplyStage, type CarrierAuth, type CarrierOp, type FormRead, type MakeAsk, type MoveAsk, type MoveStage, type MsCarrier, type PullAsk, type ScopeAsk } from './types'
 
 /**
  * The carrier's operations on the box browser (docs/agents/work-msforms.md
@@ -900,10 +900,30 @@ export function opsCarrier(deps: OpsDeps): MsCarrier {
         if (want.siteUrl !== ask.siteUrl) refuse("the move was asked on another site than the form's own")
         if (!want.uniqueId || want.uniqueId !== ask.uniqueId || !want.workbookFolder || !samePath(want.workbookFolder, ask.from)) refuse("the workbook asked for is not the one the form's row names")
         if (!sameLibrary(want.folderServerPath, ask.to) || !sameLibrary(ask.from, ask.to)) throw new CarrierRefused(OTHER_LIBRARY)
+        // his press or the card said who can open each folder: a move runs only against that word
+        if (ask.audience === undefined) refuse('a move runs only once who can open each folder was said')
         stage?.('opening')
         const site = await computer.open(ask.siteUrl)
         try {
           return { workbook: await moveWorkbook(computer, site, formId, ask, stage) }
+        } finally {
+          await computer.close(site).catch(() => {})
+        }
+      })
+    },
+
+    async scope(auth, formId, ask: ScopeAsk) {
+      const { audienceOf, sameLibrary, CANNOT_TELL, OTHER_LIBRARY } = await import('./move')
+      return checked(auth, 'scope', formId, scopePayload(formId, ask), async (row) => {
+        const want = row.pull
+        if (!want) return refuse('the folder that form was made in is not one this computer reaches now')
+        if (want.siteUrl !== ask.siteUrl) refuse("the folders were asked on another site than the form's own")
+        if (!sameLibrary(want.folderServerPath, ask.to) || !sameLibrary(ask.from, ask.to)) throw new CarrierRefused(OTHER_LIBRARY)
+        const site = await computer.open(ask.siteUrl)
+        try {
+          const audience = await audienceOf(computer, site, ask.siteUrl, ask.from, ask.to)
+          if (audience === null) throw new CarrierStop(CANNOT_TELL, null, formId)
+          return { audience }
         } finally {
           await computer.close(site).catch(() => {})
         }

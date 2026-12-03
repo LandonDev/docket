@@ -1,6 +1,6 @@
 import type { TeamsLibrary } from '@shared/contract-work-office'
 import { applyChange, MSFORM_NEW_SETTINGS, type MsAnyQuestion, type MsChange, type MsFormSettings } from '@shared/work/msforms'
-import { CarrierRefused, CarrierStop, checkAuth, makePayload, movePayload, pullPayload, readPayload, settingsPayload, type ApplyStage, type CarrierAuth, type CarrierOp, type FormRead, type MakeAsk, type MoveAsk, type MoveStage, type MsCarrier, type PullAsk } from './carrier/types'
+import { CarrierRefused, CarrierStop, checkAuth, makePayload, movePayload, pullPayload, readPayload, scopePayload, settingsPayload, type ApplyStage, type CarrierAuth, type CarrierOp, type FormRead, type MakeAsk, type MoveAsk, type MoveStage, type MsCarrier, type PullAsk, type ScopeAsk } from './carrier/types'
 
 /**
  * A carrier for tests (no browser): forms kept in memory as Forms would keep
@@ -180,12 +180,26 @@ export class FakeCarrier implements MsCarrier {
     }
     return { workbook: { uniqueId: 'fce429aa-7efc-4bac-93c5-6219e85183f4', parentId: this.parentId, serverPath: this.pullPath, name: this.pullPath.split('/').pop()! }, bytes: this.pullBytes, modified: '2026-11-24T17:22:33Z' }
   }
+  /** who opens the folders a move would join, as SharePoint would say it; null: it cannot be told */
+  folderAudience: 'same' | 'differs' | null = 'same'
+  /** what each scope read was asked */
+  scopes: ScopeAsk[] = []
+  async scope(auth: CarrierAuth, formId: string, ask: ScopeAsk) {
+    this.check(auth, 'scope', formId, scopePayload(formId, ask))
+    this.calls.push({ op: 'scope', formId, by: auth.by })
+    this.scopes.push(ask)
+    if (this.folderAudience === null) throw new CarrierStop('Docket could not tell who can open those folders, so the form did not move.', null, formId)
+    return { audience: this.folderAudience }
+  }
   /** what each move was asked */
   moves: MoveAsk[] = []
   async move(auth: CarrierAuth, formId: string, ask: MoveAsk, stage?: (s: MoveStage) => void) {
     this.check(auth, 'move', formId, movePayload(formId, ask))
     this.calls.push({ op: 'move', formId, by: auth.by })
     this.moves.push(ask)
+    // the move's own visit reads the folders again: a word that no longer holds stops it
+    if (this.folderAudience === null) throw new CarrierStop('Docket could not tell who can open those folders, so the form did not move.', null, formId)
+    if (ask.audience !== this.folderAudience) throw new CarrierStop('Who can open those folders changed since you were asked, so the form did not move. Ask again.', null, formId)
     stage?.('moving')
     if (this.stopAt.move) {
       const words = this.stopAt.move

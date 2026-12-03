@@ -6,8 +6,8 @@ import { applyChange, changeWords, diffQuestions, isOther, questionWords, respon
 import type { TeamsLibrary } from '@shared/contract-work-office'
 import type { Caller, WorkCtx } from '../modules'
 import { sharedOf } from '../files/policy'
-import { authorize, CarrierGone, CarrierRefused, digestOf, CarrierStop, makePayload, movePayload, msCarrier, NO_CARRIER, type CarrierBy, type CarrierOp, type FormRead, type MsCarrier } from './carrier/types'
-import { OTHER_LIBRARY } from './carrier/move'
+import { authorize, CarrierGone, CarrierRefused, digestOf, CarrierStop, makePayload, movePayload, msCarrier, NO_CARRIER, scopePayload, type CarrierBy, type CarrierOp, type FormRead, type MsCarrier } from './carrier/types'
+import { AUDIENCE_CHANGED, audienceDiffers, OTHER_LIBRARY, type MoveAudience } from './carrier/move'
 import { folderOf, folderPageOf, folderServerPath, libraryAt, siteOf } from './place'
 import { formReach, formsReached, jobOf, librariesFor, MsformsError, type Reached } from './reach'
 import { MsformsStore, type MsFormRow } from './store'
@@ -402,7 +402,59 @@ export function moveTarget(ctx: MsCtx, at: Reached, by: Caller, asked: MoveTo): 
  * the next pull moves it (carrier/pull.ts `movingFrom`), on the strength of this record, made only here, under his
  * press or a claimed act. Each window showing the form hears the stage (`work.msforms.moving`), then null.
  */
-export async function moveForm(ctx: MsCtx, at: Reached, by: Caller, to: MoveTo, grant: { by: 'owner' | 'act'; madeBy: Principal }): Promise<MsFormView> {
+/** What his window shows before a move (`work.msforms.movePlan`) and the held card says: both folders, and whether the same people open them. */
+export interface MovePlanned {
+  from: string
+  to: string
+  audience: MoveAudience
+  /** the sentence his confirm and the card add when the audience differs; null when it does not */
+  words: string | null
+}
+
+/** The folder whose readers read the answers now: the workbook's own, or before there is one the form's. */
+function answersFolder(row: MsFormRow, library: TeamsLibrary): string | null {
+  if (!row.workbook) return folderServerPath(row.folder, library.web)
+  const book = folderServerPath({ ...row.folder, path: row.workbook.path }, library.web)
+  return book ? book.replace(/\/[^/]*$/, '') : null
+}
+
+/**
+ * Who would read the answers after a move: the two folders' permission scopes, read from the site page through the
+ * carrier's `scope` (nothing moves). A refusal when the move cannot run, or when who opens them cannot be told.
+ */
+export async function movePlan(ctx: MsCtx, at: Reached, by: Caller, to: MoveTo, grant: CarrierBy): Promise<MovePlanned> {
+  const { row, library } = at
+  const target = moveTarget(ctx, at, by, to)
+  const from = answersFolder(row, library)
+  if (!from) throw new MsformsError(MOVE_NOT_REACHED)
+  const carrier = carrierOrRefuse()
+  const ask = { siteUrl: row.folder.siteUrl, from, to: target.to }
+  let audience: MoveAudience
+  try {
+    audience = (await carrier.scope(authFor(ctx, row, 'scope', grant, scopePayload(row.formId, ask)), row.formId, ask)).audience
+  } catch (err) {
+    goneOrThrow(ctx, row, err)
+    if (err instanceof CarrierStop || err instanceof CarrierRefused) throw new MsformsError(err.message)
+    throw err
+  }
+  const fromLabel = row.folder.label ?? row.folder.path
+  const toLabel = target.folder.label ?? target.folder.path
+  return { from: fromLabel, to: toLabel, audience, words: audience === 'differs' ? audienceDiffers(fromLabel, toLabel) : null }
+}
+
+/**
+ * His Move to… (or a claimed `msform.move`): the form goes to another folder of its own library. A group form is no
+ * file; Forms finds its results workbook by the library's drive and the file's id (the move trial), so moving the form
+ * is moving that workbook with SharePoint's own move, which keeps its id, then the row's folder and workbook follow.
+ * With no workbook yet the row alone moves, and records where the form was: Forms makes the first workbook there, and
+ * the next pull moves it (carrier/pull.ts `movingFrom`), on the strength of this record, made only here, under his
+ * press or a claimed act. Each window showing the form hears the stage (`work.msforms.moving`), then null.
+ *
+ * `audience` is what he (or the card) was told of who opens the two folders (`movePlan`). Absent, it is read now, and a
+ * move to a folder other people open is refused with the words his confirm shows; given, the folders must still say
+ * so, read again in the move's own visit.
+ */
+export async function moveForm(ctx: MsCtx, at: Reached, by: Caller, to: MoveTo, grant: { by: 'owner' | 'act'; madeBy: Principal }, audience?: MoveAudience): Promise<MsFormView> {
   const { row, library } = at
   const target = moveTarget(ctx, at, by, to)
   const carrier = carrierOrRefuse()
@@ -410,17 +462,26 @@ export async function moveForm(ctx: MsCtx, at: Reached, by: Caller, to: MoveTo, 
   const folder = { libraryId: row.folder.libraryId, path: target.folder.path, siteUrl: target.folder.siteUrl, label: target.folder.label }
   const moving = (stage: MsMoveStage | null): void => ctx.push({ push: 'work.msforms.moving', workspaceId: row.workspaceId, formId: row.formId, stage })
   try {
+    moving('opening')
+    // with no workbook the row alone moves, so who opens the folders is read here; with one, in the move's own visit
+    if (!row.workbook || audience === undefined) {
+      const plan = await movePlan(ctx, at, by, to, grant.by)
+      if (audience === undefined && plan.audience === 'differs') throw new MsformsError(`${plan.words} Confirm the move to go on; nothing moved.`)
+      if (audience !== undefined && plan.audience !== audience) throw new MsformsError(AUDIENCE_CHANGED)
+      audience = plan.audience
+    }
     if (!row.workbook) {
       // the first folder is kept across moves: it is where Forms will make the workbook; back there, nothing is pending
       const first = row.movedFrom ?? { libraryId: row.folder.libraryId, path: row.folder.path, by: grant.by, at: Date.now() }
       const back = first.path.toLowerCase() === folder.path.toLowerCase()
-      return announce(ctx, store.update(row.workspaceId, row.formId, { folder, movedFrom: back ? null : first }))
+      const view = announce(ctx, store.update(row.workspaceId, row.formId, { folder, movedFrom: back ? null : first }))
+      await foldersChanged(ctx, by, row.workspaceId, library, [row.folder.path, folder.path])
+      return view
     }
     const lib = siteOf(library.web)!.libraryPath
-    const bookAt = folderServerPath({ ...row.folder, path: row.workbook.path }, library.web)
-    if (!bookAt) throw new MsformsError(MOVE_NOT_REACHED)
-    const ask = { siteUrl: row.folder.siteUrl, uniqueId: row.workbook.uniqueId, from: bookAt.replace(/\/[^/]*$/, ''), to: target.to }
-    moving('opening')
+    const from = answersFolder(row, library)
+    if (!from) throw new MsformsError(MOVE_NOT_REACHED)
+    const ask = { siteUrl: row.folder.siteUrl, uniqueId: row.workbook.uniqueId, from, to: target.to, audience }
     const { workbook } = await carrier.move(authFor(ctx, row, 'move', grant.by, movePayload(row.formId, ask)), row.formId, ask, moving)
     let server = workbook.serverPath
     try {
@@ -431,7 +492,9 @@ export async function moveForm(ctx: MsCtx, at: Reached, by: Caller, to: MoveTo, 
     const path = server.toLowerCase().startsWith(`${lib.toLowerCase()}/`) ? server.slice(lib.length + 1) : `${folder.path ? `${folder.path}/` : ''}${workbook.name}`
     const next = store.update(row.workspaceId, row.formId, { folder, workbook: { ...row.workbook, path, parentId: workbook.parentId, name: workbook.name }, movedFrom: null })
     ctx.log('msforms: a form moved with its results workbook')
-    return announce(ctx, next)
+    const view = announce(ctx, next)
+    await foldersChanged(ctx, by, row.workspaceId, library, [row.folder.path, folder.path])
+    return view
   } catch (err) {
     goneOrThrow(ctx, row, err)
     // a stop once the carrier ran is a failure he sees; a refusal before anything ran is not
@@ -440,6 +503,18 @@ export async function moveForm(ctx: MsCtx, at: Reached, by: Caller, to: MoveTo, 
     throw err
   } finally {
     moving(null)
+  }
+}
+
+/** Every window listing either folder lists it again (Files' own push, files/verbs.ts `said`): the form leaves one and shows in the other. */
+async function foldersChanged(ctx: MsCtx, by: Caller, workspaceId: string, library: TeamsLibrary, paths: readonly string[]): Promise<void> {
+  try {
+    const { said } = await import('../files/verbs')
+    const sep = library.path.includes('\\') ? '\\' : '/'
+    const dirs = paths.map((p) => [library.path.replace(/[\\/]+$/, ''), ...p.split('/').filter(Boolean)].join(sep))
+    said(ctx as unknown as WorkCtx, by, workspaceId, dirs, 'work.msforms.move')
+  } catch (err) {
+    ctx.log(`msforms: the moved form's folders were not told: ${err instanceof Error ? err.message : String(err)}`)
   }
 }
 
@@ -455,9 +530,11 @@ function whoOpens(ctx: MsCtx & Pick<WorkCtx, 'dataDir'>, library: TeamsLibrary, 
  * A thread's move (`msform_move`): held as `msform.move` for his press, never run here. The card names the form, both
  * folders and who can open each. Refused before it is held for the same reasons his own Move to is.
  */
-export function holdMove(ctx: MsCtx & Pick<WorkCtx, 'dataDir'>, at: Reached, by: Caller, to: MoveTo, sessionId: string | null): HeldItem {
+export async function holdMove(ctx: MsCtx & Pick<WorkCtx, 'dataDir'>, at: Reached, by: Caller, to: MoveTo, sessionId: string | null): Promise<HeldItem> {
   const { row, library } = at
   const target = moveTarget(ctx, at, by, to)
+  // who opens each folder is read before anything is held: a move no one can tell about is refused
+  const plan = await movePlan(ctx, at, by, to, 'pillar')
   const from = { libraryId: row.folder.libraryId, path: row.folder.path, siteUrl: row.folder.siteUrl, label: row.folder.label ?? row.folder.path }
   const dest = { libraryId: row.folder.libraryId, path: target.folder.path, siteUrl: target.folder.siteUrl, label: target.folder.label }
   const content = [
@@ -465,9 +542,10 @@ export function holdMove(ctx: MsCtx & Pick<WorkCtx, 'dataDir'>, at: Reached, by:
     '',
     `From ${from.label}: ${whoOpens(ctx, library, from.path)}.`,
     `To ${dest.label}: ${whoOpens(ctx, library, dest.path)}.`,
+    ...(plan.words ? ['', plan.words] : []),
     '',
     row.workbook ? 'Its results workbook moves with it. The link people answer at stays the same.' : 'Its results workbook will follow once Forms makes it. The link people answer at stays the same.'
   ].join('\n')
-  const payload: MsFormMove = { workspaceId: row.workspaceId, formId: row.formId, title: row.title, from, to: dest, content }
+  const payload: MsFormMove = { workspaceId: row.workspaceId, formId: row.formId, title: row.title, from, to: dest, audience: plan.audience, content }
   return ctx.held.create({ kind: 'msform.move', sessionId, payload })
 }

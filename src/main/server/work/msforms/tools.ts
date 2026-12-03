@@ -11,7 +11,7 @@ import type { WorkingEffect } from '@shared/work/working'
 import { responsesOf } from './answers/read'
 import { CarrierRefused, CarrierStop, msCarrier, readPayload } from './carrier/types'
 import { shortens } from './carrier/ops'
-import { announce, authFor, carrierOrRefuse, formWords, holdMove, holdPublish, setOpen, storeRead, suggestionOf, writeChanges } from './forms'
+import { announce, authFor, carrierOrRefuse, formWords, holdMove, holdPublish, type MoveTo, setOpen, storeRead, suggestionOf, writeChanges } from './forms'
 import { folderOf, libraryAt } from './place'
 import { formReach, formsReached, jobOf, librariesFor, MsformsError, type Reached } from './reach'
 import { MsformsStore, type MsFormRow } from './store'
@@ -136,6 +136,30 @@ async function agentChanges(ctx: ToolCtx, at: Reached, changes: MsChange[], reas
   // his Accept finds the builder open: a read grant, nothing pressed, kept a few minutes (carrier/wire.ts)
   void msCarrier()?.warm(authFor(ctx, next, 'read', 'pillar', readPayload(next.formId)), next.formId).catch(() => {})
   return { wrote: false, row: next }
+}
+
+// ── the folder a form moves to ───────────────────────────────────────
+
+/**
+ * The folder `msform_move` names, three ways (live, 2026-12-03: a thread passed the label msform_read shows): a path
+ * as files_list shows it; the folder's label, "RecWell › Documents › Team" (the form's own library's label, then the
+ * folders); or a path inside the form's library, "Sport Programs/Team".
+ */
+export function moveFolderOf(ctx: ToolCtx, at: Reached, named: string): MoveTo {
+  const text = named.trim()
+  if (/^[a-zA-Z]:[\\/]|^[\\/]/.test(text)) return { at: 'file', host: ctx.host, path: text }
+  const top = folderOf(at.library, '')?.label ?? ''
+  const parts = (s: string): string[] => s.split(/\s*›\s*/).map((p) => p.trim()).filter(Boolean)
+  const lead = parts(top)
+  let inside = parts(text)
+  // the label as msform_read says it may leave out the library's own name: "RecWell › Team" for "RecWell › Documents › Team"
+  for (const prefix of [lead, lead.slice(0, 1)]) {
+    if (prefix.length && inside.length > prefix.length && prefix.every((p, i) => p.toLowerCase() === inside[i]!.toLowerCase())) {
+      inside = inside.slice(prefix.length)
+      break
+    }
+  }
+  return { libraryId: at.library.id, path: inside.join('/').split(/[\\/]+/).filter(Boolean).join('/') }
 }
 
 // ── the folder a new form goes in ────────────────────────────────────
@@ -273,13 +297,13 @@ export const msformsTools: WorkTool[] = [
   defineTool({
     name: 'msform_move',
     description:
-      "Moves a Microsoft form to another folder of the same Teams or OneDrive library, with its results workbook, so its link, its answers and Forms' sync all stay. Held for the owner's press: the folder is where the Team finds the form. A folder in another library is refused, since Forms loses its workbook there. Name the folder by its path as files_list shows it.",
-    input: z.object({ form, folder: z.string().min(1).max(2000).describe('The folder to move it to, by its path as files_list shows it, in the same library as the form.') }),
+      "Moves a Microsoft form to another folder of the same Teams or OneDrive library, with its results workbook, so its link, its answers and Forms' sync all stay. Held for the owner's press: the folder is where the Team finds the form, and the card says when other people open the new folder. A folder in another library is refused, since Forms loses its workbook there, and so is a move when who opens the folders cannot be told.",
+    input: z.object({ form, folder: z.string().min(1).max(2000).describe('The folder to move it to, in the same library as the form: its path as files_list shows it, its label as msform_read shows one ("RecWell › Team"), or its path inside the library ("Sport Programs/Team").') }),
     readOnly: false,
     run: (args, ctx) =>
       run(async () => {
         const at = reached(ctx, args.form)
-        const item = holdMove(ctx, at, callerOf(ctx), { at: 'file', host: ctx.host, path: args.folder }, ctx.sessionId)
+        const item = await holdMove(ctx, at, callerOf(ctx), moveFolderOf(ctx, at, args.folder), ctx.sessionId)
         report(ctx, at.row, heldEffect(item))
         return workText(heldReceipt(item, 'Nothing moved yet: the form and its workbook move when he presses.'))
       })

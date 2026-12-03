@@ -35,6 +35,9 @@ vi.mock('../scope', async (orig) => ({
     admitSession: () => {}
   })
 }))
+const told = vi.hoisted(() => [] as string[][])
+// Files' own push of a changed folder: what the move tells it, recorded (its locate is the Files tests' to prove)
+vi.mock('../files/verbs', async (orig) => ({ ...(await orig<typeof import('../files/verbs')>()), said: (_ctx: unknown, _by: unknown, _ws: string, dirs: Iterable<string>) => void told.push([...dirs]) }))
 const libs = vi.hoisted(() => ({ list: [] as unknown[] }))
 vi.mock('../files/places/libraries', () => ({ librariesHere: () => libs.list, vmLibrariesHere: () => [], forgetLibraries: () => {} }))
 
@@ -47,6 +50,7 @@ const { configureMsCarrier } = await import('./carrier/types')
 const { MsformsStore } = await import('./store')
 const { resetAnswerReads } = await import('./answers/read')
 const { OTHER_LIBRARY, MOVE_NOT_REACHED, MOVE_SAME } = await import('./forms')
+const { MOVE_REFUSED } = await import('./carrier/move')
 const { WORK_MODULES } = await import('../modules')
 WORK_MODULES.push(msforms)
 afterAll(() => void WORK_MODULES.splice(WORK_MODULES.indexOf(msforms), 1))
@@ -56,6 +60,7 @@ let db: ReturnType<typeof openDb>
 let work: ReturnType<typeof startWork>
 let carrier: FakeCarrier
 const pushes: unknown[] = []
+const logged: string[] = []
 const sessions = new Map<string, SessionMeta>()
 const registry = { get: (id: string) => sessions.get(id) ?? null, onRemoved: () => () => {}, onWorkspaceDeleted: () => () => {}, refreshOwnMeta: () => {} } as unknown as SessionRegistry
 
@@ -85,7 +90,7 @@ beforeEach(async () => {
   carrier.modeOf = (id) => new MsformsStore(db).get('w1', id)?.mode ?? 'suggests'
   configureMsCarrier(carrier)
   resetAnswerReads()
-  work = startWork({ db, store: new Store(db), registry, environmentId: 'env_test', dataDir: dir, log: () => {}, remoteFence: { roots: () => [dir], denied: () => [] } }, [outbox, canvas, msforms])
+  work = startWork({ db, store: new Store(db), registry, environmentId: 'env_test', dataDir: dir, log: (line: string) => void logged.push(line), remoteFence: { roots: () => [dir], denied: () => [] } }, [outbox, canvas, msforms])
   work.pushes.onPush((p) => pushes.push(p))
   pushes.length = 0
   await call('work.set', { enabled: true })
@@ -123,13 +128,15 @@ describe('his Move to', () => {
     expect(new MsformsStore(db).get('w1', view.formId)!.workbook).toMatchObject({ path: 'Esports/x.xlsx', parentId: 'parent-1' })
     pushes.length = 0
     const moved = await call<MsFormView>('work.msforms.move', { ...ask(view.formId), folder: { libraryId: TEST_LIBRARY.id, path: 'Sport Programs/Team' } })
-    expect(carrier.moves).toEqual([{ siteUrl: 'https://purdue0.sharepoint.com/sites/RecWell', uniqueId: 'fce429aa-7efc-4bac-93c5-6219e85183f4', from: `${LIB}/Esports`, to: `${LIB}/Sport Programs/Team` }])
+    expect(carrier.moves).toEqual([{ siteUrl: 'https://purdue0.sharepoint.com/sites/RecWell', uniqueId: 'fce429aa-7efc-4bac-93c5-6219e85183f4', from: `${LIB}/Esports`, to: `${LIB}/Sport Programs/Team`, audience: 'same' }])
     expect(carrier.calls.at(-1)).toMatchObject({ op: 'move', by: 'owner' })
     expect(moved.folder).toMatchObject({ libraryId: TEST_LIBRARY.id, path: 'Sport Programs/Team', label: 'RecWell › Documents › Sport Programs › Team' })
     expect(moved.workbook).toMatchObject({ path: 'Sport Programs/Team/x.xlsx', parentId: 'parent-2', uniqueId: 'fce429aa-7efc-4bac-93c5-6219e85183f4' })
     expect(moved.rev).toBe(view.rev)
     // every window showing it hears the stage, then nothing, then the view
     expect(moving()).toEqual(['opening', 'moving', 'checking', null])
+    // both folders are told, so Files lists the form in its new folder
+    expect(told.at(-1)).toEqual(['C:\\Users\\tcuser\\purdue.edu\\RecWell - Documents\\Esports', 'C:\\Users\\tcuser\\purdue.edu\\RecWell - Documents\\Sport Programs\\Team'])
     expect(pushes.some((p) => (p as { push: string; view?: MsFormView }).push === 'work.msforms' && (p as { view: MsFormView }).view?.folder.path === 'Sport Programs/Team')).toBe(true)
     // an answer after the move is read from the workbook where it is now
     carrier.forms.get(view.formId)!.count = 2
@@ -164,7 +171,7 @@ describe('his Move to', () => {
     await call('work.msforms.refresh', ask(view.formId))
     const asThread = msforms.handle!({ id: '1', method: 'work.msforms.move', params: { ...ask(view.formId), folder: { libraryId: TEST_LIBRARY.id, path: 'Team' } } } as ClientRequest, work.ctx, { kind: 'model', caps: [], sessionId: 't1' })
     await expect(asThread).rejects.toThrow('only the owner')
-    carrier.stopAt.move = 'SharePoint refused to move the results workbook. Nothing changed.'
+    carrier.stopAt.move = MOVE_REFUSED
     await expect(call('work.msforms.move', { ...ask(view.formId), folder: { libraryId: TEST_LIBRARY.id, path: 'Team' } })).rejects.toThrow('SharePoint refused')
     expect(new MsformsStore(db).get('w1', view.formId)).toMatchObject({ folder: { path: 'Esports' }, workbook: { path: 'Esports/x.xlsx' } })
   })
@@ -206,7 +213,9 @@ describe("a thread's move, held", () => {
     carrier.calls.length = 0
     const said = await tool('msform_move', { form: view.formId, folder: `${VM}\\Team` })
     expect(said.text).toContain('Nothing moved yet')
-    expect(carrier.calls).toEqual([])
+    // who opens each folder is read before the hold; nothing moved
+    expect(carrier.calls).toEqual([{ op: 'scope', formId: view.formId, by: 'pillar' }])
+    carrier.calls.length = 0
     const [held] = (await call<{ items: OutboxItem[] }>('work.outbox.list', {})).items.filter((i) => i.kind === 'msform.move')
     expect(held).toMatchObject({ kind: 'msform.move', state: 'held', verb: 'Move form', summary: 'Move Spring sign-up to RecWell › Documents › Team' })
     const content = (held!.payload as { content: string }).content
@@ -245,5 +254,67 @@ describe("a thread's move, held", () => {
     const { requests } = await call<{ requests: { head: string; state: string; rows: unknown[] }[] }>('work.outbox.requests', {})
     expect(requests.at(-1)).toMatchObject({ head: 'Move 1 form', state: 'open' })
     expect(requests.at(-1)!.rows).toHaveLength(1)
+  })
+})
+
+describe('who opens the new folder', () => {
+  const VM = 'C:\\Users\\tcuser\\purdue.edu\\RecWell - Documents'
+  it('his confirm is told when other people open the new folder, and a move not told so is refused before it runs', async () => {
+    const view = await aForm({ answers: 1 })
+    await call('work.msforms.refresh', ask(view.formId))
+    carrier.folderAudience = 'differs'
+    const plan = await call<{ from: string; to: string; audience: string; words: string | null }>('work.msforms.movePlan', { ...ask(view.formId), folder: { libraryId: TEST_LIBRARY.id, path: 'Private' } })
+    expect(plan).toEqual({ from: 'RecWell › Documents › Esports', to: 'RecWell › Documents › Private', audience: 'differs', words: "People who can open RecWell › Documents › Private differ from RecWell › Documents › Esports: they will be able to read the answers' workbook." })
+    carrier.moves.length = 0
+    await expect(call('work.msforms.move', { ...ask(view.formId), folder: { libraryId: TEST_LIBRARY.id, path: 'Private' } })).rejects.toThrow('Confirm the move to go on; nothing moved.')
+    expect(carrier.moves).toEqual([])
+    // told, it moves, and the move's own visit checks the word again
+    const moved = await call<MsFormView>('work.msforms.move', { ...ask(view.formId), folder: { libraryId: TEST_LIBRARY.id, path: 'Private' }, audience: 'differs' })
+    expect(moved.folder.path).toBe('Private')
+    expect(carrier.moves.at(-1)).toMatchObject({ audience: 'differs' })
+  })
+
+  it('refuses when who opens the folders cannot be told, his move and a thread’s hold alike', async () => {
+    const view = await aForm({ answers: 1 })
+    await call('work.msforms.refresh', ask(view.formId))
+    carrier.folderAudience = null
+    await expect(call('work.msforms.move', { ...ask(view.formId), folder: { libraryId: TEST_LIBRARY.id, path: 'Team' } })).rejects.toThrow('could not tell who can open those folders')
+    expect((await tool('msform_move', { form: view.formId, folder: `${VM}\\Team` })).text).toContain('could not tell who can open those folders')
+    expect((await call<{ items: OutboxItem[] }>('work.outbox.list', {})).items.filter((i) => i.kind === 'msform.move')).toEqual([])
+    expect(new MsformsStore(db).get('w1', view.formId)!.folder.path).toBe('Esports')
+  })
+
+  it('the held card says it, and his press runs only while it holds', async () => {
+    const view = await aForm({ answers: 1 })
+    await call('work.msforms.refresh', ask(view.formId))
+    carrier.folderAudience = 'differs'
+    await tool('msform_move', { form: view.formId, folder: `${VM}\\Private` })
+    const [held] = (await call<{ items: OutboxItem[] }>('work.outbox.list', {})).items.filter((i) => i.kind === 'msform.move')
+    expect((held!.payload as { content: string; audience: string }).content).toContain("they will be able to read the answers' workbook.")
+    expect((held!.payload as { audience: string }).audience).toBe('differs')
+    // the folder's permissions changed back meanwhile: the press does not move it on the old word
+    carrier.folderAudience = 'same'
+    expect(await call<OutboxItem>('work.outbox.send', { ref: held!.ref })).toMatchObject({ state: 'failed' })
+    expect(new MsformsStore(db).get('w1', view.formId)!.folder.path).toBe('Esports')
+  })
+
+  it('a form with no workbook reads who opens the folders too, before its row moves', async () => {
+    const view = await aForm()
+    carrier.folderAudience = 'differs'
+    await expect(call('work.msforms.move', { ...ask(view.formId), folder: { libraryId: TEST_LIBRARY.id, path: 'Private' } })).rejects.toThrow('Confirm the move')
+    expect(new MsformsStore(db).get('w1', view.formId)).toMatchObject({ folder: { path: 'Esports' }, movedFrom: null })
+    await call('work.msforms.move', { ...ask(view.formId), folder: { libraryId: TEST_LIBRARY.id, path: 'Private' }, audience: 'differs' })
+    expect(new MsformsStore(db).get('w1', view.formId)).toMatchObject({ folder: { path: 'Private' }, movedFrom: { path: 'Esports' } })
+  })
+
+  it('msform_move takes the folder by its label or its path in the library, as a thread names it (live, 2026-12-03)', async () => {
+    const view = await aForm({ answers: 1 })
+    await call('work.msforms.refresh', ask(view.formId))
+    for (const [i, named] of ['RecWell › Documents › Team', 'RecWell › Team 2', 'Sport Programs/Team 3'].entries()) {
+      expect((await tool('msform_move', { form: view.formId, folder: named })).text, named).toContain('Nothing moved yet')
+      const items = (await call<{ items: OutboxItem[] }>('work.outbox.list', {})).items.filter((x) => x.kind === 'msform.move')
+      expect((items[0]!.payload as { to: { path: string } }).to.path).toBe(['Team', 'Team 2', 'Sport Programs/Team 3'][i])
+      await call('work.outbox.discard', { ref: items[0]!.ref })
+    }
   })
 })
