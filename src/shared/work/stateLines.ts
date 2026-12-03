@@ -260,6 +260,9 @@ export const STATE_LINES: Readonly<Record<string, readonly Line[]>> = {
     ["Copied", "answer"],
     ["Moved back", "answer"],
     ["Moved back", "answer"],
+    // A move between two computers: each end's own answer (files/carry.ts `carryPut`, `carryTake`).
+    ["`Moved: ${moved.map((e) => e.name).join(', ')}.`", "answer"],
+    ["`Copied, but the original stayed on ${from}: ${done.kept.map((k) => `${k.name} (${reason(k.text)})`).join('; ')}. Delete it there, or ask the thread again.`", "answer"],
   ],
   [`${H}/frameio/auth.ts`]: [
     ["Signed in to Frame.io. You can close this tab.", "answer"],

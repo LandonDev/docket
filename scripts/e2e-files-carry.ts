@@ -9,7 +9,10 @@
  *  3. A file changed on its computer after it was held: the press is stale and copies nothing.
  *  4. A name taken in the folder since it was held: stale, the file there left as it was.
  *  5. A file over 1 GB (90 GB, sparse) is refused when the thread asks, before anything goes.
- *  6. The link cut mid-copy (mac stopped while its pieces arrive): the row says mac is not reachable and nothing
+ *  6. A move of mac's file into box's library: the copy checked on box, then the original to mac's own bin (a stand-in
+ *     `gio trash` on mac's PATH, the OS's bin call: this machine has none); one mac's bin refuses is said as copied,
+ *     its original kept; a move of a file of box's own workspace folder into mac's library sends that one to Trash.
+ *  7. The link cut mid-copy (mac stopped while its pieces arrive): the row says mac is not reachable and nothing
  *     changed, mac's library holds no part of it, mac's next start removes what it staged; mac back, a press copies it.
  *
  * Run: env -u ELECTRON_RUN_AS_NODE bun scripts/e2e-files-carry.ts   (electron-vite build first)
@@ -65,6 +68,12 @@ const bytes = (n: number, seed: number): Buffer => {
 writeFileSync(join(macLib, 'General', 'TempCode proof plan.docx'), bytes(300 * 1024, 1))
 writeFileSync(join(macLib, 'General', 'TempCode proof changed.docx'), bytes(1000, 2))
 writeFileSync(join(macLib, 'General', 'TempCode proof taken.docx'), bytes(1000, 3))
+writeFileSync(join(macLib, 'General', 'TempCode proof move.docx'), bytes(5000, 6))
+writeFileSync(join(macLib, 'General', 'TempCode proof keep.docx'), bytes(5000, 7))
+// mac's bin: the OS call Docket makes on Linux (`gio trash -- path`), stood in for; it refuses a file named "keep".
+const fakeBin = join(root, 'mac-bin')
+mkdirSync(fakeBin, { recursive: true })
+writeFileSync(join(fakeBin, 'gio'), '#!/bin/sh\n[ "$1" = trash ] || exit 2\nshift; [ "$1" = -- ] && shift\ncase "$1" in *keep*) echo "The bin refused it" >&2; exit 1;; esac\nmkdir -p "$HOME/.local/share/Trash/files" && mv "$1" "$HOME/.local/share/Trash/files/"\n', { mode: 0o755 })
 writeFileSync(join(boxLib, 'Sport Programs', 'TempCode proof highlights.mp4'), bytes(24 * 1024 * 1024 + 77, 4))
 writeFileSync(join(boxLib, 'Sport Programs', 'TempCode proof cut.mp4'), bytes(120 * 1024 * 1024, 5))
 truncateSync((writeFileSync(join(macLib, 'General', 'TempCode proof 90 GB.mp4'), ''), join(macLib, 'General', 'TempCode proof 90 GB.mp4')), 90 * 1024 ** 3)
@@ -91,7 +100,8 @@ function launch(inst: Inst): void {
     TEMP_CODE_WORK_TOKEN_SEED: WORK_SEED,
     AGENT_CLI_CREDENTIAL_STORE: 'file',
     NODE_ENV: 'production',
-    SHELL: '/bin/bash'
+    SHELL: '/bin/bash',
+    ...(inst.name === 'mac' ? { PATH: `${fakeBin}:${process.env.PATH ?? ''}` } : {})
   }
   for (const key of Object.keys(env)) if (/^TEMP_CODE_(HUB|APNS|DEBUG)_/.test(key)) delete env[key]
   delete env.ELECTRON_RUN_AS_NODE
@@ -214,7 +224,22 @@ try {
   const huge = await tool('files_copy', { place: general!.place, host: macId, paths: ['TempCode proof 90 GB.mp4'], to: { place: sport!.place, path: 'Sport Programs', host: boxId } })
   check('a 90 GB file is refused in words before anything goes', !!huge.isError && /is over 1 GB, too big to copy between computers/.test(text(huge)), text(huge))
 
-  // 6. the link cut mid-copy: mac stopped while its pieces arrive
+  // 6. moves
+  await tool('files_move', { place: general!.place, host: macId, paths: ['TempCode proof move.docx'], to: { place: sport!.place, path: 'Sport Programs', host: boxId } })
+  const move = (await newest())!
+  check("a move's card names both ends", /^Move TempCode proof move\.docx from .*General.* to .*Sport Programs/.test(move.summary), move.summary)
+  const moved = await press(move)
+  check("his press moves it: box holds it, mac's original went to mac's own bin", moved.state === 'sent' && /^Moved: TempCode proof move\.docx\.$/.test(moved.result?.summary ?? '') && existsSync(join(boxLib, 'Sport Programs', 'TempCode proof move.docx')) && !existsSync(join(macLib, 'General', 'TempCode proof move.docx')) && existsSync(join(mac.home, '.local', 'share', 'Trash', 'files', 'TempCode proof move.docx')), `${moved.state} ${moved.result?.summary ?? moved.error}`)
+  await tool('files_move', { place: general!.place, host: macId, paths: ['TempCode proof keep.docx'], to: { place: sport!.place, path: 'Sport Programs', host: boxId } })
+  const kept = await press((await newest())!)
+  check("a move whose original mac's bin refuses: copied, the original kept, and said so", kept.state === 'sent' && /^Copied, but the original stayed on .*TempCode proof keep\.docx/.test(kept.result?.summary ?? '') && existsSync(join(boxLib, 'Sport Programs', 'TempCode proof keep.docx')) && existsSync(join(macLib, 'General', 'TempCode proof keep.docx')), `${kept.state} ${kept.result?.summary ?? kept.error}`)
+  writeFileSync(join(ws.path, 'TempCode proof own.txt'), 'his own notes')
+  await tool('files_move', { place: 'folder', paths: ['TempCode proof own.txt'], to: { place: general!.place, host: macId } })
+  const own = await press((await newest())!)
+  const trash = await rpc<{ entries: { name: string }[] }>(box, 'work.files.list', { workspaceId: ws.id, at: { at: 'place', id: 'trash' } })
+  check("a move of box's own file into mac's library: mac has it, box's original in Trash", own.state === 'sent' && readFileSync(join(macLib, 'General', 'TempCode proof own.txt'), 'utf8') === 'his own notes' && !existsSync(join(ws.path, 'TempCode proof own.txt')) && trash.entries.some((e) => e.name === 'TempCode proof own.txt'), `${own.state} ${own.result?.summary ?? own.error}`)
+
+  // 7. the link cut mid-copy: mac stopped while its pieces arrive
   await tool('files_copy', { place: sport!.place, paths: ['Sport Programs/TempCode proof cut.mp4'], to: { place: general!.place, host: macId } })
   const cutRow = (await newest())!
   const pressing = press(cutRow).catch((err: Error) => ({ state: 'error', error: err.message }) as unknown as OutboxItem)

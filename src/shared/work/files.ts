@@ -503,10 +503,12 @@ export function refusal(place: AskedOf, verb: FileVerb, entry?: AskedEntry | nul
     if (place.shared && place.kind !== 'drive') {
       if (!sharesFiles(place) || !sharesFiles(to!)) return { text: `${serviceOf(place)} files stay in ${serviceOf(place)}.`, press: 'open-here' }
       if (place.env !== to!.env) {
-        // Between two computers a copy goes, a file at a time, up to `CARRY_MAX`; a move in a later build.
-        if (verb === 'move') return { text: `Files move between two computers' shared places in a later build. Copy it to ${to!.host || 'that computer'}, or move it on ${place.host || 'the computer that has it'}.` }
-        if (entry?.kind === 'folder') return { text: 'Between two computers a folder\'s files are copied one by one: copy the files.' }
-        if ((entry?.size ?? 0) > CARRY_MAX) return { text: `${entry!.name} is over ${CARRY_MAX / 1024 ** 3} GB, too big to copy between computers. Copy it on ${place.host || 'its own computer'} into a folder OneDrive syncs there.` }
+        // Between two computers a file goes, one at a time, up to `CARRY_MAX`; a move is that copy, then the source's
+        // delete on its own computer, so its place must take one.
+        const go = verb === 'move' ? 'moved' : 'copied'
+        if (entry?.kind === 'folder') return { text: `Between two computers a folder's files are ${go} one by one: ${verb} the files.` }
+        if ((entry?.size ?? 0) > CARRY_MAX) return { text: `${entry!.name} is over ${CARRY_MAX / 1024 ** 3} GB, too big to ${verb} between computers. ${verb === 'move' ? 'Move' : 'Copy'} it on ${place.host || 'its own computer'} into a folder OneDrive syncs there.` }
+        if (verb === 'move' && !place.can.includes('trash')) return cannot(place, 'move')
         if (!to!.can.includes('copy')) return cannot(to!, 'copy')
         return null
       }

@@ -43,7 +43,7 @@ import { guestChange, guestOp, vmReadVersioned, vmSave, type VmWhere } from './v
 import { TabStore } from './tabs'
 import { copyVerb, makeFolderRef, makeVerb, moveVerb, offeredIn, renameVerb, replayed, type MoveDone } from './verbs'
 import { purgeRows, restoreRows, trashEntries, trashFiles } from './trash'
-import { carryDrop, carryPut, carryRead } from './carry'
+import { carryDrop, carryPut, carryRead, carryTake } from './carry'
 import { beginUpload } from './upload'
 import { previewOf, thumbsOf } from './preview'
 import { driveOf, googleSeated, googleSeatOf } from '../google/drive'
@@ -1442,6 +1442,8 @@ export async function filesHandle(req: ClientRequest, ctx: WorkCtx, by: Caller, 
       return handled(await carryPut(ctx, by, p as never, signal))
     case 'work.files.carryDrop':
       return handled(await carryDrop(ctx, by, p as never, signal))
+    case 'work.files.carryTake':
+      return handled(await carryTake(ctx, by, p as never, signal))
     case 'work.files.move':
     case 'work.files.copy': {
       const verb = m === 'work.files.move' ? 'move' : 'copy'

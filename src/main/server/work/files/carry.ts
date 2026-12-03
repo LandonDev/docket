@@ -6,12 +6,13 @@ import type { FileDone, FileOrigin, FileRef } from '@shared/contract-work-files'
 import { CARRY_MAX, type FileEntry, type FolderRef } from '@shared/work/files'
 import type { Caller, WorkCtx } from '../modules'
 import { vmCall } from '../office/vm/link'
-import { guestChange, guestEntryOf, guestSaid } from './vmVerbs'
+import { guestChange, guestEntryOf, guestSaid, vmRecycle } from './vmVerbs'
 import { vmList, type GuestEntry } from '../office/vm/files'
-import { changeDigest } from './policy'
 import { readPiece } from './save'
 import { checkName, copyNoReplace, NAME_TAKEN } from './write'
-import { boundGuest, boundInto, boundThing, entryOf, exactIn, fenceOf, said, where, type Where } from './verbs'
+import { boundGuest, boundInto, boundThing, entryOf, exactIn, fenceOf, said, trashAfterMove, where, type Where } from './verbs'
+import { trashInLibrary } from './trash'
+import { changeDigest, workspaceHere } from './policy'
 
 /**
  * A held copy between two of his computers (docs/agents/work-files.md "Between two computers"): a thread's `file.act`
@@ -93,6 +94,34 @@ const baseOf = (path: string): string => path.slice(Math.max(path.lastIndexOf('/
 const gb = (n: number): string => (n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : `${Math.round(n / 1024 / 1024)} MB`)
 /** A file over the most one copy between computers carries: said before anything goes. */
 export const tooBig = (name: string, size: number): string => `${name} is ${gb(size)}; between two computers a file of ${gb(CARRY_MAX)} at most is copied. Copy it on its own computer into a folder OneDrive syncs there.`
+
+/**
+ * `work.files.carryTake`: a held move's last step on the file's host, asked only once its copy landed and was checked
+ * on the folder's host: the file, still as held (`boundThing`, `boundGuest`), goes to this computer's own bin, or for
+ * good from a drive with no bin (the card said so), or from the workspace's own folder to Trash. Answers how it went.
+ */
+export async function carryTake(ctx: WorkCtx, by: Caller, p: CarryAsk & { op: string }, signal?: AbortSignal): Promise<{ taken: true; gone?: string }> {
+  admitCarry(by, p)
+  if (p.verb !== 'move') throw new Error(ONLY_ACTS)
+  const w = where(ctx, by, p.workspaceId, p.refs[p.index]!, 'work.files.carryTake')
+  const op = `${p.op}:take`
+  if (w.vm) {
+    await boundGuest(p, p.index, w)
+    const got = await vmRecycle(ctx, p.workspaceId, { path: w.path, place: w.library!.place, library: w.library!, key: w.key }, op, p.index)
+    return { taken: true, ...(typeof got === 'object' ? { gone: got.gone } : {}) }
+  }
+  boundThing(p, p.index, w, { version: true })
+  if (w.library) {
+    const got = await trashInLibrary(ctx, p.workspaceId, w.library, w.path, op, p.index, undefined, { forGood: w.library.place.bin === false })
+    return { taken: true, ...(got && typeof got === 'object' ? { gone: got.gone } : {}) }
+  }
+  if (by.kind !== 'local' || w.place.kind !== 'folder') throw new Error(ONLY_LIBRARIES)
+  const workspace = workspaceHere(ctx.db, p.workspaceId)
+  if (!workspace) throw new Error(ONLY_LIBRARIES)
+  void signal
+  await trashAfterMove(ctx, workspace, w.path, op)
+  return { taken: true }
+}
 
 // ── the folder's host ─────────────────────────────────────────────────
 
@@ -229,7 +258,10 @@ export function pruneCarry(dataDir: string, olderThan = 0): number {
 // ── the workspace's host: the press ───────────────────────────────────
 
 /** How a press reaches either end: this host's own verbs, or another host of his. */
-export type CarryCall = (host: string, verb: 'carryRead' | 'carryPut' | 'carryDrop', params: Record<string, unknown>) => Promise<unknown>
+export type CarryCall = (host: string, verb: 'carryRead' | 'carryPut' | 'carryDrop' | 'carryTake', params: Record<string, unknown>) => Promise<unknown>
+
+/** What a carry did: the files that landed, those that did not, and for a move those that landed but whose original stayed (`kept`). */
+export type CarryDone = FileDone & { kept: { name: string; text: string }[] }
 
 /**
  * A held copy between two computers, pressed: each file read from its host a piece at a time, each piece handed on
@@ -238,9 +270,10 @@ export type CarryCall = (host: string, verb: 'carryRead' | 'carryPut' | 'carryDr
  * of what was staged there, and is that file's refused row (`away` words a host that did not answer); the files before
  * it stay copied. A stop during a last piece is thrown: whether that file landed is the caller's to look at.
  */
-export async function carryAcross(call: CarryCall, p: { workspaceId: string; verb: 'copy' | 'move'; refs: FileRef[]; to: FolderRef & { host: string }; origin: FileOrigin; op: string; from: string }, away: (err: unknown) => string | null, signal?: AbortSignal): Promise<FileDone> {
+export async function carryAcross(call: CarryCall, p: { workspaceId: string; verb: 'copy' | 'move'; refs: FileRef[]; to: FolderRef & { host: string }; origin: FileOrigin; op: string; from: string }, away: (err: unknown) => string | null, signal?: AbortSignal): Promise<CarryDone> {
   const entries: FileEntry[] = []
   const refused: FileDone['refused'] = []
+  const kept: CarryDone['kept'] = []
   const base = { workspaceId: p.workspaceId, verb: p.verb, refs: p.refs, to: p.to, origin: p.origin }
   for (let index = 0; index < p.refs.length; index++) {
     const ask = { ...base, index }
@@ -267,6 +300,11 @@ export async function carryAcross(call: CarryCall, p: { workspaceId: string; ver
         if (last) {
           if (!('entry' in put)) throw new Error(`${name} did not land.`)
           entries.push(put.entry)
+          // A move: the original goes on its own computer, only now that the copy landed and was checked there. One that
+          // will not go stays where it was, and its copy stays too: said so, never as nothing changed.
+          if (p.verb === 'move') {
+            await call(p.from, 'carryTake', { ...ask, op: p.op }).catch((err: unknown) => void kept.push({ name, text: away(err) ?? (err instanceof Error ? err.message : String(err)) }))
+          }
           break
         }
       }
@@ -276,7 +314,7 @@ export async function carryAcross(call: CarryCall, p: { workspaceId: string; ver
       refused.push({ name, text: away(err) ?? (err instanceof Error ? err.message : String(err)) })
     }
   }
-  return { entries, refused, op: p.op }
+  return { entries, refused, op: p.op, kept }
 }
 
 /** A fresh operation id for a copy no journal answers twice. */

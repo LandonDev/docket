@@ -356,6 +356,8 @@ export const FilesRequestSchemas = [
   request('work.files.carryPut', z.object({ ...CarryAsk, op: Op, name: Name, offset: z.number().int().nonnegative(), data: z.string().max(6 * 1024 * 1024), size: z.number().int().nonnegative(), sha256: z.string().regex(/^[0-9a-f]{64}$/).optional() })),
   /** → { dropped: true }: a copy that stopped lets go of what it staged on the folder's host. */
   request('work.files.carryDrop', z.object({ ...CarryAsk, op: Op })),
+  /** → { taken: true, gone? }: a held move's last step on the file's host, once its copy landed and was checked: the file to that computer's bin, or for good from a drive with none. */
+  request('work.files.carryTake', z.object({ ...CarryAsk, op: Op })),
   /** → FileDone */
   request('work.files.trash', z.object({ workspaceId: Workspace, refs: z.array(FileRefSchema).min(1).max(100), op: Op, origin: FileOriginSchema.optional(), asked: z.boolean().optional(), /** his yes to a delete for good, on a drive with no bin (`FilePlace.bin`) */ forGood: z.boolean().optional(), /** the writes his question showed of each open copy, by the key of its file: a copy written since keeps its changes */ writes: z.record(z.string(), z.number().int().nonnegative()).optional() })),
   /** → FileDone: puts Trash rows back where they were. */
@@ -698,6 +700,7 @@ export const FILES_CAPS = {
   'work.files.carryRead': 'operate',
   'work.files.carryPut': 'operate',
   'work.files.carryDrop': 'operate',
+  'work.files.carryTake': 'operate',
   'work.files.trash': 'operate',
   'work.files.restore': 'operate',
   'work.files.upload': 'operate',

@@ -1199,14 +1199,14 @@ PC the Delete key), or from the bar for many.
 
 A thread's copy of a file from a shared place on one of his computers into a shared place on another (his PC's R:
 into the Teams folder his Mac or the box's Windows VM syncs, and every other direction): files/carry.ts, the
-owner's word of 2026-12-02 that the rest be finished. A copy only; a move is the next build.
+owner's word of 2026-12-02 that the rest be finished. A copy, and a move: the same copy, then the original's delete.
 
 - **Asked.** `files_copy` with `to.host`, or a destination place found on another computer when the files' own has
   none of that name (tools.ts `intoNamed`). The grammar (`refusal`) allows a copy between two computers' shared
   places for a file of `CARRY_MAX` (1 GB) or less, and says the rest before anything is held: a folder ("Between two
-  computers a folder's files are copied one by one: copy the files."), a bigger file ("… is over 1 GB, too big to
-  copy between computers. Copy it on Purdue PC into a folder OneDrive syncs there."), a move ("Files move between
-  two computers' shared places in a later build."). 1 GB because the press carries it at his VPN's measured rate
+  computers a folder's files are copied one by one: copy the files.", "moved … move" for a move), a bigger file ("… is
+  over 1 GB, too big to copy between computers. Copy it on Purdue PC into a folder OneDrive syncs there."), a move out
+  of a place that takes no delete. 1 GB because the press carries it at his VPN's measured rate
   (about 0.45 MB/s from his R:, F-pc-drive-speed), about 40 minutes; the press may run `CARRY_MS` (90 minutes).
 - **Held** as one `file.act` with the files' host in `host` and the folder's in `request.to.host`, so the digest
   binds both ends; each end's sentence says its computer ("from R: Esports on Purdue PC to RecWell, Sport Programs
@@ -1226,9 +1226,17 @@ owner's word of 2026-12-02 that the rest be finished. A copy only; a move is the
   changed; press again." A stop during the last piece is looked at on the folder's host (`seenAfter`): there is
   Sent, not there is not sent. What a computer staged when it stopped goes at its next start (`pruneCarry`), and
   any left six hours goes at the next copy.
+- **A move** (`files_move` with `to.host`) is the copy, then, for each file only once its copy landed and was checked
+  on the folder's computer, the original's delete on its own computer (`work.files.carryTake`, bound to the act's
+  digest and the file's held version): a library's to that computer's own bin, a drive with no bin's for good (the
+  card said so: "R: has no bin: once the copy is checked, Roster.xlsx is deleted from R: for good."), a file of the
+  workspace's own folder to Trash. A copy that did not land deletes nothing. An original that will not go (its bin
+  refused, its computer gone after the copy) stays, its copy stays too, and the row is Sent with both said: "Copied,
+  but the original stayed on Purdue PC: Roster.xlsx (…). Delete it there, or ask the thread again." (tools.ts
+  `movedAcross`), never "nothing changed". Taking a landed copy back across a link would be the riskier act.
 - **Each look alone.** A held act's checks stat each ref by itself (`statEach`): `work.files.stat` of several on a
   network drive answers null for each without looking, which read as gone.
-- **Not yet:** a folder; a move (B2); his own window (B3); progress on the Outbox row (its push and row view are
+- **Not yet:** a folder; his own window (B3); progress on the Outbox row (its push and row view are
   being changed by others; it comes with B3).
 
 ## The Windows VM's verbs

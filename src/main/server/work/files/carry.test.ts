@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { existsSync, readdirSync, readFileSync, truncateSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ClientRequest } from '@shared/contract'
@@ -15,6 +15,7 @@ import { withRequestMemo } from '../../requestMemo'
 import { filesHandle } from './handle'
 import { setThreadsMayWrite } from './policy'
 import { makeRig, peer, WS, type Rig } from './testkit'
+import { setSystemBin } from './trash'
 import { fileActKind, filesTools } from './tools'
 
 /**
@@ -208,6 +209,65 @@ describe('a copy between two computers, held for his press', () => {
     expect(out).toMatchObject({ state: 'failed', error: 'Live.bin: Live.bin changed while it was copied, so nothing was copied. Ask the thread again if it is still wanted. Nothing changed; press again.' })
     expect(existsSync(join(mac.team, 'Events', 'Live.bin'))).toBe(false)
     expect(staged(mac)).toEqual([])
+  })
+
+  it("moves the Mac's file into the box's library: the copy checked there, then the original to the Mac's own bin", async () => {
+    const binned: string[] = []
+    setSystemBin({
+      async put(path) {
+        // The copy is in the box's folder, whole, before the Mac's file is asked to go.
+        expect(readFileSync(join(box.team, 'Events', 'Plan.docx'), 'utf8')).toBe('word')
+        binned.push(path)
+        rmSync(path)
+        return null
+      }
+    })
+    try {
+      await call('files_move', { place: 'General', host: MAC, paths: ['Plan.docx'], to: { place: 'Events', host: BOX } })
+      const row = last()
+      expect(row.summary).toBe('Move Plan.docx from Esports Staff, General to Esports Staff, Events. Everyone in Esports Staff can open it. Everyone in Esports Staff can open it where it is now.')
+      expect(await press(row)).toMatchObject({ state: 'sent', result: { summary: 'Moved: Plan.docx.' } })
+      expect(binned).toEqual([join(mac.team, 'General', 'Plan.docx')])
+      expect(asked.map((a) => a.verb).filter((v) => v.startsWith('carry'))).toEqual(['carryRead', 'carryTake'])
+    } finally {
+      setSystemBin(null)
+    }
+  })
+
+  it('says a file was copied but its original stayed when its computer will not delete it, never that nothing changed', async () => {
+    setSystemBin({ put: async () => Promise.reject(new Error('Plan.docx could not go to the Trash, so it was left where it is.')) })
+    try {
+      await call('files_move', { place: 'General', host: MAC, paths: ['Plan.docx'], to: { place: 'Events', host: BOX } })
+      expect(await press(last())).toMatchObject({ state: 'sent', result: { summary: 'Copied, but the original stayed on its computer: Plan.docx (Plan.docx could not go to the Trash, so it was left where it is). Delete it there, or ask the thread again.' } })
+      expect(readFileSync(join(box.team, 'Events', 'Plan.docx'), 'utf8')).toBe('word')
+      expect(readFileSync(join(mac.team, 'General', 'Plan.docx'), 'utf8')).toBe('word')
+    } finally {
+      setSystemBin(null)
+    }
+  })
+
+  it('deletes nothing when the copy does not land: a link cut mid-move leaves the original and an empty folder', async () => {
+    writeFileSync(join(box.team, 'General', 'Roster.xlsx'), Buffer.alloc(10 * 1024 * 1024, 7))
+    const binned: string[] = []
+    setSystemBin({ put: async (path) => (binned.push(path), null) })
+    try {
+      await call('files_move', { place: 'General', host: BOX, paths: ['Roster.xlsx'], to: { place: 'Events', host: MAC } })
+      let down = false
+      cut = (verb, params) => (down ||= verb === 'carryPut' && params.offset === 4 * 1024 * 1024)
+      const out = await press(last())
+      expect(out).toMatchObject({ state: 'failed', error: 'Roster.xlsx: That computer is not reachable now. Nothing changed; press again.' })
+      expect(binned).toEqual([])
+      expect(existsSync(join(box.team, 'General', 'Roster.xlsx'))).toBe(true)
+      expect(existsSync(join(mac.team, 'Events', 'Roster.xlsx'))).toBe(false)
+    } finally {
+      setSystemBin(null)
+    }
+  })
+
+  it('refuses a folder or a file over 1 GB for a move between computers in words', async () => {
+    expect(await call('files_move', { place: 'General', host: MAC, paths: ['Budgets'], to: { place: 'Events', host: BOX } })).toMatchObject({ isError: true, text: "Between two computers a folder's files are moved one by one: move the files." })
+    truncateSync((writeFileSync(join(mac.team, 'General', 'Big.mp4'), ''), join(mac.team, 'General', 'Big.mp4')), 2 * 1024 ** 3)
+    expect(await call('files_move', { place: 'General', host: MAC, paths: ['Big.mp4'], to: { place: 'Events', host: BOX } })).toMatchObject({ isError: true, text: 'Big.mp4 is over 1 GB, too big to move between computers. Move it on its own computer into a folder OneDrive syncs there.' })
   })
 
   it('answers no call that does not carry the act its own digest', async () => {

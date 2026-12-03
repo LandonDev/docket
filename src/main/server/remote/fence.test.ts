@@ -447,7 +447,8 @@ describe("a file another host of his holds, named by a remote key (F-files-refus
     // digest alone, and opens only its own.
     ['work.files.carryRead', (ref) => ({ workspaceId: 'w', verb: 'copy', refs: [ref], to: ref, origin: { from: 'act', id: 'h', digest: 'd'.repeat(64) }, index: 0, offset: 0, length: 1 })],
     ['work.files.carryPut', (ref) => ({ workspaceId: 'w', verb: 'copy', refs: [ref], to: ref, origin: { from: 'act', id: 'h', digest: 'd'.repeat(64) }, index: 0, op: 'carry:1', name: 'x', offset: 0, data: '', size: 0 })],
-    ['work.files.carryDrop', (ref) => ({ workspaceId: 'w', verb: 'copy', refs: [ref], to: ref, origin: { from: 'act', id: 'h', digest: 'd'.repeat(64) }, index: 0, op: 'carry:1' })]
+    ['work.files.carryDrop', (ref) => ({ workspaceId: 'w', verb: 'copy', refs: [ref], to: ref, origin: { from: 'act', id: 'h', digest: 'd'.repeat(64) }, index: 0, op: 'carry:1' })],
+    ['work.files.carryTake', (ref) => ({ workspaceId: 'w', verb: 'move', refs: [ref], to: ref, origin: { from: 'act', id: 'h', digest: 'd'.repeat(64) }, index: 0, op: 'carry:1' })]
   ]
 
   it("is that host's to fence in the verbs that send it there or keep it as words: this host's roots say nothing of it", () => {

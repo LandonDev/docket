@@ -20,7 +20,7 @@ import { changeDigest, locate, workspaceHere } from './policy'
 import { vmReadVersioned } from './vmVerbs'
 import { bytesSink, farBytes, type FarPiece } from '../office/files/handle'
 import { goneWords, restoreRows, trashFiles } from './trash'
-import { carryAcross, carryDrop, carryPut, carryRead, CARRY_MS, type CarryCall } from './carry'
+import { carryAcross, carryDrop, carryPut, carryRead, carryTake, CARRY_MS, type CarryCall, type CarryDone } from './carry'
 import { hostReadOf } from '../peer'
 import { withRequestMemo } from '../../requestMemo'
 import { copyVerb, isHeldMoved, isNameTaken, makeFolderRef, makeVerb, moveVerb, renameVerb, replayed, type MoveDone } from './verbs'
@@ -376,7 +376,9 @@ export const fileActKind: ActKindDef<FileAct, never> = {
           return `${hostReadOf(act)?.name?.(host) ?? 'That computer'} is not reachable now. Nothing changed; press again.`
         }
         carryAway = away
-        done = await carryAcross(call, { workspaceId: p.workspaceId, verb: p.verb as 'copy', refs: [...p.request.refs], to: p.request.to as FolderRef & { host: string }, origin: params.origin, op: params.op, from: p.host }, away, signal)
+        const carriedDone = await carryAcross(call, { workspaceId: p.workspaceId, verb: p.verb as 'copy' | 'move', refs: [...p.request.refs], to: p.request.to as FolderRef & { host: string }, origin: params.origin, op: params.op, from: p.host }, away, signal)
+        if (p.verb === 'move' && carriedDone.entries.length) return movedAcross(p, carriedDone, hostReadOf(act)?.name?.(p.host) ?? 'its computer')
+        done = carriedDone
       } else if (p.host === act.host) {
         const answer = await filesHandle({ id: 'act', method: `work.files.${p.verb}`, params } as unknown as ClientRequest, act, WINDOW, signal)
         if (!answer.handled) throw new ActNotSent(`work.files.${p.verb} is not answered on this host`)
@@ -399,6 +401,23 @@ export const fileActKind: ActKindDef<FileAct, never> = {
   }
 }
 
+/**
+ * A held move between two computers, pressed, as the Outbox records it: what moved, what was copied but whose original
+ * stayed on its computer (its delete refused or its computer gone after the copy: said, never as nothing changed), and
+ * what did not go.
+ */
+function movedAcross(p: FileAct, done: CarryDone, from: string): { summary: string; ref: unknown } {
+  const stayed = new Set(done.kept.map((k) => k.name))
+  const moved = done.entries.filter((e) => !stayed.has(e.name))
+  const reason = (text: string): string => text.replace(/\s*Nothing changed; press again\.$/, '').replace(/\.$/, '')
+  const parts = [
+    moved.length ? `Moved: ${moved.map((e) => e.name).join(', ')}.` : '',
+    done.kept.length ? `Copied, but the original stayed on ${from}: ${done.kept.map((k) => `${k.name} (${reason(k.text)})`).join('; ')}. Delete it there, or ask the thread again.` : '',
+    done.refused.length ? `Not done: ${done.refused.map((r) => `${r.name} (${reason(r.text)})`).join('; ')}.` : ''
+  ]
+  return { summary: parts.filter(Boolean).join(' '), ref: { keys: done.entries.map((e) => e.key), asked: fileActWords(p).summary } }
+}
+
 /** The computer a held move or copy lands on: its folder's host, else the files' own. */
 const intoHostOf = (p: Pick<FileAct, 'host' | 'request'>): string => {
   const to = p.request.to as { at?: string; host?: unknown } | undefined
@@ -415,9 +434,10 @@ async function statEach(ctx: ToolCtx, host: string, workspaceId: string, refs: r
 }
 
 /** A copy's call to one of its ends that is this host: its own verbs, as his window's press. */
-function carryHere(act: WorkCtx, verb: 'carryRead' | 'carryPut' | 'carryDrop', args: Record<string, unknown>, signal: AbortSignal): Promise<unknown> {
+function carryHere(act: WorkCtx, verb: 'carryRead' | 'carryPut' | 'carryDrop' | 'carryTake', args: Record<string, unknown>, signal: AbortSignal): Promise<unknown> {
   // A request of its own, as the same call from another host is (`ask`).
-  return withRequestMemo(() => (verb === 'carryRead' ? carryRead(act, WINDOW, args as never, signal) : verb === 'carryPut' ? carryPut(act, WINDOW, args as never, signal) : carryDrop(act, WINDOW, args as never, signal)))
+  const run = { carryRead, carryPut, carryDrop, carryTake }[verb] as (ctx: WorkCtx, by: Caller, p: never, s: AbortSignal) => Promise<unknown>
+  return withRequestMemo(() => run(act, WINDOW, args as never, signal))
 }
 
 /** A press's operation id: the act's own for the first press, `#2`, `#3`… for each later one (the Outbox's attempt). */
@@ -1163,7 +1183,7 @@ export const filesTools: WorkTool[] = [
   }),
   tool({
     name: 'files_move',
-    description: `Moves files or folders into a folder, or renames one (give \`name\` and leave \`to\` out). A move between places is a copy, a check, then the source to Trash. ${HELD_RULE}`,
+    description: `Moves files or folders into a folder, or renames one (give \`name\` and leave \`to\` out). A move between places is a copy, a check, then the source to Trash. Into a folder on another of his computers (\`to.host\`), files of 1 GB at most go one by one, each original deleted on its own computer only once its copy there is checked. ${HELD_RULE}`,
     input: {
       place: Place,
       paths: z.array(PathIn.min(1)).min(1).max(100).describe('What to move, each a path inside `place`.'),
