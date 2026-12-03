@@ -18,7 +18,8 @@ export const NOT_SENT = 'Nothing was sent.'
 export const NOT_CHANGED = 'The file has not changed.'
 
 /** The answer to the tool call that was held. */
-export function heldLine(row: Pick<HeldRow, 'n' | 'summary' | 'why'>): string {
+export function heldLine(row: Pick<HeldRow, 'n' | 'summary' | 'why'> & { decidedBy?: string | null }): string {
+  if (row.decidedBy === 'auto') return `Approved automatically by the owner's setting: item ${row.n} (${row.summary}) is being carried out now. You will hear how it ended; report that, and do not call outbox_request for it.`
   const why =
     row.why === 'unreviewed'
       ? " The owner has not yet said which of this add-on's tools may run by themselves, so every call to it is held until then."
@@ -33,11 +34,17 @@ export function heldLine(row: Pick<HeldRow, 'n' | 'summary' | 'why'>): string {
  * what has not happened (`NOT_SENT` unless the pillar names more, "Nothing was shared."). A grant he made may have
  * let it go at once: then it says so.
  */
-export function heldReceipt(item: { n?: number | null; summary: string; state: string }, notYet: string = NOT_SENT): string {
+export function heldReceipt(item: { n?: number | null; summary: string; state: string; decidedBy?: string | null }, notYet: string = NOT_SENT): string {
   const numbered = item.n != null
+  // His "Approve everything automatically" for the job let it go as it was held: the thread reports, and raises no card.
+  if (item.decidedBy === 'auto')
+    return `Approved automatically by the owner's setting: ${numbered ? `item ${item.n}` : 'this'} (${item.summary}) is being carried out now. You will hear how it ended; report that, and do not call outbox_request for it.`
   if (item.state !== 'held') return `${numbered ? `Item ${item.n}` : 'This'} (${item.summary}) went at once under a standing grant of the owner's (${item.state}).`
   return `Held${numbered ? ` as item ${item.n}` : ''}: ${item.summary}. It waits for the owner's press. ${notYet} ${CARRY_ON}`
 }
+
+/** The answer when his "Approve everything automatically" for the job let the act go as it was held. */
+export const autoLine = (row: Pick<HeldRow, 'n' | 'summary'>): string => `Approved automatically by the owner's setting: item ${row.n} (${row.summary}) went at once.`
 
 /** The answer when a standing grant let the act go at once. */
 export const grantedLine = (row: Pick<HeldRow, 'n' | 'summary'>, label: string): string =>
@@ -60,7 +67,7 @@ const whyOf = (row: Told & Pick<HeldRow, 'error'>, otherwise: string): string =>
 
 /** What the thread hears when the owner (or a grant) carried a held act out. `detail` is what came back, when the thread needs it to go on. */
 export function sentNote(row: Told & Pick<HeldRow, 'decidedBy'>, detail?: string): string {
-  const who = row.decidedBy?.startsWith('grant:') ? "A standing grant of the owner's sent" : 'The owner sent'
+  const who = row.decidedBy?.startsWith('grant:') ? "A standing grant of the owner's sent" : row.decidedBy === 'auto' ? "The owner's setting to approve this job automatically sent" : 'The owner sent'
   const head = `${who} held item ${row.n} (${toldAs(row)}).`
   return detail?.trim() ? `${head} What came back:\n${cut(detail.trim(), 8_000)}` : head
 }

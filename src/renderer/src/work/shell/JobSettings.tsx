@@ -27,6 +27,7 @@ import { ComputerName } from "../../surfaces/settings/parts/ComputerName";
 import { ManagedLine } from "../../surfaces/settings/parts/ManagedLine";
 import { SaveMark } from "../../surfaces/settings/parts/SaveMark";
 import { SettingRow, SettingSection } from "../../surfaces/settings/parts/SettingRow";
+import { AutoRow } from "../outbox/AutoRow";
 import { StartSetRow } from "../../surfaces/settings/parts/StartSetRow";
 import { ReadFailure } from "../../surfaces/settings/parts/ReadFailure";
 import { useSaved } from "../../surfaces/settings/parts/useSaved";
@@ -127,6 +128,8 @@ export function JobPage({ workspace }: { workspace: WorkspaceMeta }) {
   const status = useLifeosStatus(env);
   const mayWrite = useLinkMay(env, "work.workspace.set");
   const mayDefaults = useLinkMay(env, "defaults.set");
+  // Approving automatically is his press's alone: a key that may not approve is not offered the switch.
+  const mayApprove = useLinkMay(env, "work.outbox.setAuto");
   const computerLabel = useEnvironments().find((e) => e.id === env)?.name;
   const job = useJobRead(workspace);
   // This window's own computer is named by what it calls itself: its row waits for that, never a stand-in name.
@@ -155,6 +158,11 @@ export function JobPage({ workspace }: { workspace: WorkspaceMeta }) {
           <SettingSection of="job.threads">
             <StartSetRow id="job.threads" workspace={workspace} whose="job" may={mayDefaults} />
           </SettingSection>
+          {mayApprove ? (
+            <SettingSection of="job.auto">
+              <AutoRow workspace={workspace} />
+            </SettingSection>
+          ) : null}
           <HouseRules workspace={workspace} />
           {workspace.sector ? <WritingSection workspace={workspace} mayVoice={mayWrite} /> : null}
         </>
@@ -167,6 +175,7 @@ export function JobPage({ workspace }: { workspace: WorkspaceMeta }) {
 
 /** The sections after the first while the page's read is out: each heading, its rows in their shape. */
 function JobShapes({ workspace, mayDefaults }: { workspace: WorkspaceMeta; mayDefaults: boolean }) {
+  const mayApprove = useLinkMay(workspace.environmentId, "work.outbox.setAuto");
   const mayWaiting = useLinkMay(workspace.environmentId, "work.mail.setWaiting");
   const mayVoice = useLinkMay(workspace.environmentId, "work.workspace.set");
   return (
@@ -177,6 +186,11 @@ function JobShapes({ workspace, mayDefaults }: { workspace: WorkspaceMeta; mayDe
       <SettingSection of="job.threads">
         <PageRowsSkeleton rows={[{ description: true, control: mayDefaults ? "button" : "none" }]} />
       </SettingSection>
+      {mayApprove ? (
+        <SettingSection of="job.auto">
+          <PageRowsSkeleton rows={[{ description: true, control: "switch" }]} />
+        </SettingSection>
+      ) : null}
       <SettingSection of="job.rules">
         <PageRowsSkeleton rows={3} control="switch" />
       </SettingSection>

@@ -45,6 +45,9 @@ export const ASK_CLOSED = 'Not asked: the owner just closed the card. It comes b
 export const ASK_NO_TIME = (ref: string): string => `Refused: a later send of item ${ref} needs \`at\`, a time ahead (ms since the epoch); the card shows it to him.`
 /** The one kind of thing a request does to each item: send now, put away, or send at a time. */
 export type AskAction = 'send' | 'discard' | 'later'
+/** Why a request ended when his "Approve everything automatically" came on for its job: the card says it in his words. */
+export const AUTO_WHY = 'Approving automatically'
+export const ASK_AUTO = "Not asked: the owner approves everything in this job automatically, so each item goes as it is held and nothing waits for a card. You hear how each ended; report that."
 export const NO_SUCH_REQUEST = 'There is no such request on this host.'
 export const REQUEST_CLOSED = 'This request was already answered, or it ran out.'
 export const BAD_RECEIPT = 'refused: a press on a request names only the rows this host showed for it'
@@ -241,6 +244,8 @@ export class OutboxRequests {
     const refuse = (text: string): WorkToolResult => ({ ...workText(text), isError: true })
     const job = this.deps.ctx.scopeOf(sessionId)
     if (!job || !this.deps.alive(sessionId)) return refuse(ASK_NO_THREAD)
+    // His "Approve everything automatically" is on for the job: each item went as it was held, and nothing waits for a card.
+    if (this.deps.store?.autoOn(job.workspaceId ?? null)) return refuse(ASK_AUTO)
     let reach: { item: OutboxItem; own: boolean }[]
     try {
       reach = this.reach(sessionId, 'workspace')
@@ -303,6 +308,17 @@ export class OutboxRequests {
     const made = this.view(this.row(id)!)
     this.told(made)
     return this.asked(made)
+  }
+
+  /**
+   * His "Approve everything automatically" came on for a job: each open card there ends as "Approving automatically"
+   * (its items go as the Outbox releases them) and its thread hears it once.
+   */
+  autoOn(workspaceId: string): void {
+    for (const row of this.db.prepare(`SELECT rowid AS n, * FROM ${REQUESTS_TABLE} WHERE workspace_id = ? AND state = 'open'`).all(workspaceId) as unknown as Row[]) {
+      if (this.void(row, AUTO_WHY, false).state === 'void')
+        this.tellThread(row, `The owner turned on approving this job automatically: request ${row.n}'s items go without his press, and you will hear how each ended. Do not ask again.`)
+    }
   }
 
   /** When he last chose Not now on this thread's card, else null. */

@@ -1781,7 +1781,12 @@ Around the canvas:
 
 - **The Outbox** is hand-made on the split surface (the Inbox frame),
   built around how he decides (docs/agents/work-outbox.md "The screens").
-  Tabs Waiting and Done, no counts. Waiting's order: Not sent, Starts soon
+  Tabs Waiting and Done, no counts. While a job approves everything
+  automatically (its home is the job's Settings, Approvals), one quiet 13px
+  muted line a job under the header says so, "Approving everything in <job>
+  automatically", with a ghost Turn off at its end; turning it on there asks
+  once in the confirm dialog, the verb "Turn on" in red, the waiting count
+  in the body and what of it deletes in the destructive colour. Waiting's order: Not sent, Starts soon
   (an invite whose event starts before the end of tomorrow), one group per
   thread by the jobs' rail order, then Scheduled; each section only when it
   has rows. A section's heading is 12px medium muted; a thread's group heading

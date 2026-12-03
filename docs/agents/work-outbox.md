@@ -1,7 +1,8 @@
 # Work: the hold, grants and results
 
 The owner's rule is "the press is his": agents draft, and nothing an agent
-does leaves the machine until he presses Send. This file is the server half
+does leaves the machine until he presses Send, or a grant he made, or his own
+"Approve everything automatically" for that job, lets it go (below). This file is the server half
 of that rule (milestone 10 of the Work plan), Results, and the screens over
 it: the Outbox, a Work thread's Results and the return from Away
 (milestone 14; "Results" and "The screens" below).
@@ -23,6 +24,7 @@ it: the Outbox, a Work thread's Results and the return from Away
 | `addon_add` | a card for a person with an admin key; never allowed by Away, never by a model | `shared/away.ts`, `sessions.ts` |
 | `addon_remove` | a card over a row a person wrote (none over a thread's own), never allowed by Away; it reaches only rows the thread can see. Nothing leaves by it | `addons/tools.ts` |
 | `outbox_request` (brings up a card in the thread for any held item in its reach) | performs nothing: stores one request, the thread's one card, and answers "Asked"; only his press on the card releases any item, each as he saw it. Below: "A thread asks for his press" | `work/outbox/requests.ts` |
+| any act held in a job he set to "Approve everything automatically" (his press alone turns it on) | goes as it is held, through the same claim and run his press makes, decided by `auto`; a failure or an out-of-date item waits on him as before. Below: "Approve everything automatically" | `outbox.ts` `hold`, `offer`, `setAuto` |
 | shell | **not caught.** The owner accepted this; the Work preamble is the rule there | |
 
 A code thread is outside all of it: its add-on calls, cards, Away and
@@ -451,7 +453,8 @@ reads of another thread's item is unchanged: its tool result names the
 request in counts and kinds (`genericHead`), and `outbox_list` gives a
 private change as "a change to a file others can open"; the card shown to
 him carries the full facts. Nothing in the hold changed: only his press on
-the card releases anything.
+the card releases anything, unless he turned on "Approve everything
+automatically" for the job.
 
 **The request** (`work_outbox_requests`, requests.ts): its thread and tree
 root, job and sector, the items with the revision each had when asked, the
@@ -585,6 +588,57 @@ only a card he reads and ticks, each row bound to what it shows. A browser the
 computer service cannot recognize, or one at an address this host does not
 know as its own (a new tunnel name before the host learns it), is outside
 the fences.
+
+## Approve everything automatically
+
+His order of 2026-12-03, in his words: "there should be a toggle I can turn
+on that updates live properly where all outbox is approved auto no matter
+what." Per Work workspace (his job), off by default, kept on the job's host
+(`work_outbox_auto`: the job, since when, by whom; outbox/store.ts `autoOn`,
+`setAuto`, `autoList`; a removed workspace's row goes with it).
+
+- **Who turns it on**: his press alone. `work.outbox.setAuto({workspaceId,
+  on})` is behind `mustBePerson(by, 'approve')`: his window or a client key
+  with approve. A thread's own call, a routine (it runs as a thread),
+  another host over the link and a read or operate key are refused; no
+  tool names it; Away answers questions and cards and never this; a grant
+  is never it. The job must be a Work workspace of that host (`isWorkScope`).
+  `work.outbox.auto` (read) lists the jobs it is on for.
+- **What it does**: every act held in that job goes as it is held, a live
+  screen's act too, through the same claim and run his press makes
+  (`hold` and `offer`, outbox.ts, beside the grant's release): decided by
+  `auto`, via `auto`, each kind's own fresh checks, so an item out of date
+  stays out of date and a failure waits on him as before. LifeOS's mail and
+  calendar acts go as his send through LifeOS. What a pillar refuses (a
+  withhold, the fence, the save rules) is not held and is untouched.
+  Earned offers count none of it.
+- **Turning it on releases what waits** in the job (held and live, oldest
+  first, one at a time through `decide` with `card`); each item asks the
+  switch again in its own lock, so a turn off in between leaves the rest to
+  him. Turning it off is at once: the next hold waits on his press.
+- **What the thread hears**: the held answer says "Approved automatically by
+  the owner's setting: item N (…) is being carried out now. You will hear
+  how it ended; report that, and do not call outbox_request for it."
+  (`heldReceipt`, `heldLine`, `autoLine` for an add-on call answered
+  inline), and then how it ended as for any press. `outbox_request` while
+  it is on answers that nothing waits for a card (`ASK_AUTO`); an open card
+  in the job ends as "Approving automatically" (`requests.autoOn`) and its
+  thread is told once.
+- **Live everywhere**: one push, `work.outbox.auto {workspaceId, on}`, to
+  every key that may read; the window keeps it in the Outbox store
+  (`useAutoJobs`, `useAutoApprove`, read with the page's whole read and by
+  the Settings row, `readAuto`).
+- **Where he sees and sets it**: its home is the job's Settings, Approvals,
+  "Approve everything automatically" (`job.auto`, outbox/AutoRow.tsx),
+  shown only to a key that may approve. Turning it on asks once:
+  "Everything a thread holds in <job> will go without asking you: mail,
+  posts, file changes and deletions. N items waiting now will go." with the
+  delete line (`deletesLine`) when what waits deletes anything, and the
+  verb "Turn on" in red; turning it off is at once. While it is on the
+  Outbox says so under its header, one quiet line a job, "Approving
+  everything in <job> automatically", with Turn off. Done says "approved
+  automatically" for what it let go. The phone and the thread's own head
+  do not show it yet.
 
 ## What deletes
 

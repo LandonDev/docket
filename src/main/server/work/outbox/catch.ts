@@ -15,7 +15,7 @@ import { ActNotSent, ActStale } from './kinds'
 import { textOf, type Outbox } from './outbox'
 import { isLifeosRow, standingRule, toolDigest, type RuleAddons } from './rules'
 import type { HeldStore } from './store'
-import { grantedLine, heldLine, REFUSED_NO_HOLD, REFUSED_OFF } from './words'
+import { autoLine, grantedLine, heldLine, REFUSED_NO_HOLD, REFUSED_OFF } from './words'
 
 /**
  * The catch on every add-on call (docs/agents/work-outbox.md). Installed
@@ -206,9 +206,11 @@ export function makeAddonGate(deps: CatchDeps): AddonGate {
       if (!made.released) return { run: false, result: { content: [{ type: 'text', text: heldLine(made.row) }] } }
       // A standing grant of the owner's fit: the call went now, once, and the model reads what came back.
       const end = await made.released
-      if (end.state !== 'sent') return { run: false, result: errorResult(`${grantedLine(end, made.grant!.label)} It failed: ${end.error ?? 'no reason given'}`) }
+      // Let go at once by a standing grant of his, or by his "Approve everything automatically" for the job.
+      const went = made.grant ? grantedLine(end, made.grant.label) : autoLine(end)
+      if (end.state !== 'sent') return { run: false, result: errorResult(`${went} It failed: ${end.error ?? 'no reason given'}`) }
       const ref = end.result?.ref as { content?: unknown[]; structuredContent?: unknown } | undefined
-      return { run: false, result: { content: ref?.content ?? [{ type: 'text', text: textOf(end.result) ?? grantedLine(end, made.grant!.label) }], ...(ref?.structuredContent !== undefined ? { structuredContent: ref.structuredContent } : {}) } }
+      return { run: false, result: { content: ref?.content ?? [{ type: 'text', text: textOf(end.result) ?? went }], ...(ref?.structuredContent !== undefined ? { structuredContent: ref.structuredContent } : {}) } }
     } catch (err) {
       // The hold itself failed. Nothing is sent on the strength of a row that was never written.
       deps.log(`outbox: could not hold ${call.row.name}/${call.tool}: ${errorText(err)}`)

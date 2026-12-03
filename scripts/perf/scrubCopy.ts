@@ -34,7 +34,7 @@ export const EMPTIED = [
   'addons', 'addon_tool_cache',
   'work_routines', 'work_routine_runs', 'work_mail_nudge_routines', 'work_prep_ahead',
   'work_lifeos_keys', 'work_lifeos_pending_links', 'work_office_addin_keys', 'work_guest_links',
-  'work_held_acts', 'work_held_edits', 'work_grants', 'work_grant_offers', 'work_outbox_requests',
+  'work_held_acts', 'work_held_edits', 'work_grants', 'work_grant_offers', 'work_outbox_requests', 'work_outbox_auto',
   'launch_mirror_hosts', 'launch_mirror_sessions'
 ]
 

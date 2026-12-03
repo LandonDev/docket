@@ -146,6 +146,9 @@ export const NO_SUCH_OFFER = 'There is no such offer on this host, or it was alr
 export const REV_NEEDED = 'refused: a press on an item LifeOS holds names what was read (`rev`), so what goes is what was shown'
 export const NOT_OUT_OF_DATE = 'Only an item that went out of date can be asked for again.'
 export const OUT_OF_DATE_SEND = 'This went out of date: discard it, or ask the thread again.'
+/** Who decided an item his "Approve everything automatically" released. */
+export const AUTO = 'auto'
+export const AUTO_OFF = 'He turned off approving this job automatically before it went; it waits for his press.'
 export const OPEN_TO_SEND = 'Open to send: this one is sent from its own page, alone.'
 export const NOT_LATER = 'This cannot be sent later.'
 export const NOT_SCHEDULED = 'This is not scheduled.'
@@ -252,7 +255,7 @@ export class Outbox {
    * standing grant of the thread's workspace fits, the act is claimed for
    * that grant and carried out now; `released` settles with it.
    */
-  hold(act: { kind: ActKind; sessionId: string | null; payload: unknown; account?: string | null; why?: HeldWhy; origin?: string; state?: 'held' | 'live'; /** the caller answers the thread itself with what `released` brings */ inline?: boolean }): Held {
+  hold(act: { kind: ActKind; sessionId: string | null; payload: unknown; account?: string | null; why?: HeldWhy; origin?: string; state?: 'held' | 'live'; /** the caller answers the thread itself with what `released` brings */ inline?: boolean; /** the row as made, before anything may run it (a live act's way to carry it out) */ onRow?: (row: HeldRow) => void }): Held {
     const def = this.def(act.kind)
     if (def.store !== 'host') throw new Error(`${act.kind} is held in LifeOS, not by this host`)
     const payload = def.payload.parse(act.payload)
@@ -273,11 +276,18 @@ export class Outbox {
       routineRunId: (act.sessionId ? this.deps.routineRunOf(act.sessionId) : null) ?? scope?.routineRunId ?? null
     })
     this.noteFirst(row.runKey, row.kind, payload)
+    act.onRow?.(row)
     // A live act is the screen as it was read: only his press carries it out, never a grant.
     const grant = row.state === 'held' ? this.grantFor({ kind: row.kind, payload, sessionId: row.sessionId, routineRunId: row.routineRunId, createdAt: row.createdAt }, def) : null
     if (grant) {
       const claimed = this.store.claim(row.id, `grant:${grant.id}`, grant.id)
       if (claimed) return { row: claimed, released: this.run(claimed, def, { quiet: act.inline === true }), grant }
+    }
+    // His "Approve everything automatically" for this job (docs/agents/work-outbox.md "Approve everything
+    // automatically"): released as it is held, a live screen's act too, through the same claim and run his press makes.
+    if (this.store.autoOn(row.workspaceId)) {
+      const claimed = this.store.claim(row.id, AUTO, null, { via: 'auto' })
+      if (claimed) return { row: claimed, released: this.run(claimed, def, { quiet: act.inline === true }), grant: null }
     }
     this.deps.notify?.(itemOfRow(row))
     return { row, released: null, grant: null }
@@ -294,9 +304,11 @@ export class Outbox {
     if (fresh && typeof editedAt === 'number' && editedAt - item.createdAt <= FIRST_SIGHT_SLACK) this.noteFirst(lifeosRunKey(item.ref.table, item.ref.id), item.kind, item.payload)
     const def = this.deps.kinds.get(item.kind)
     const grant = def && item.state === 'held' ? this.grantFor({ kind: item.kind, payload: item.payload, sessionId: item.sessionId, routineRunId: item.routineRunId, createdAt: item.createdAt }, def) : null
-    if (!def || !grant) return void (opts.quiet ? undefined : this.deps.notify?.(item))
+    // His "Approve everything automatically" for its job sends it as his press would, through LifeOS.
+    const auto = !!def && item.state === 'held' && this.store.autoOn(item.workspaceId)
+    if (!def || (!grant && !auto)) return void (opts.quiet ? undefined : this.deps.notify?.(item))
     const row = this.adopt(item)
-    const claimed = row && this.store.claim(row.id, `grant:${grant.id}`, grant.id)
+    const claimed = row && (grant ? this.store.claim(row.id, `grant:${grant.id}`, grant.id) : this.store.claim(row.id, AUTO, null, { via: 'auto' }))
     if (claimed) await this.run(claimed, def)
   }
 
@@ -494,6 +506,30 @@ export class Outbox {
       }
       return result
     })
+  }
+
+  // ── Approve everything automatically ─────────────────────────────────
+
+  /**
+   * His "Approve everything automatically" for one job, on or off; only his press reaches this (index.ts
+   * `mustBePerson`). On, what already waits in that job goes now, oldest first, one at a time, through the same
+   * decide a card's press makes (every kind, each its own claim and checks): an item out of date stays out of date and
+   * a failure waits on him as before. Off stops at once: nothing held after it goes without him. Answers how many it
+   * started.
+   */
+  setAuto(workspaceId: string, on: boolean, by: string): { on: boolean; released: number } {
+    const changed = this.store.setAuto(workspaceId, on, by)
+    if (!on || !changed) return { on: this.store.autoOn(workspaceId), released: 0 }
+    const waiting = this.list({ show: 'waiting', workspaceId })
+      .items.filter((i) => (i.state === 'held' || i.state === 'live') && i.scheduledFor === undefined)
+      .sort((a, b) => a.createdAt - b.createdAt)
+    if (waiting.length)
+      void this.decide(
+        waiting.map((i) => ({ ref: i.ref, do: 'send' as const, rev: i.updatedAt })),
+        // Each item checks the switch again in its own lock: turned off in between, the rest wait on him.
+        { by: AUTO, via: 'auto', many: true, card: true, admit: () => (this.store.autoOn(workspaceId) ? null : AUTO_OFF) }
+      ).catch((err) => this.deps.ctx.log(`outbox: the waiting items of a job turned to approve automatically did not all go: ${errorText(err)}`))
+    return { on: true, released: waiting.length }
   }
 
   // ── Send later ────────────────────────────────────────────────────────

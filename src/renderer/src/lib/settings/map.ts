@@ -269,6 +269,7 @@ export const SETTINGS_MAP: readonly SettingEntry[] = [
   e("job.copy", "job", "Computers its threads may use", "Copy Teams files to {computer}", "workspace", "host", ["A Work workspace › Where it runs › Copy Teams files"]),
   e("job.code", "job", "Linked code workspaces", "Linked code workspaces", "workspace", "host", [], "list"),
   e("job.threads", "job", "New threads", "Model and access", "workspace", "box", ["A Work workspace › New threads", "The rail's Thread defaults dialog"], "open"),
+  e("job.auto", "job", "Approvals", "Approve everything automatically", "workspace", "host", ["The Outbox's header › Approving automatically"]),
   e("job.rules", "job", "Rules", "Rules", "workspace", "host", ["A Work workspace › House rules"], "list"),
   e("job.proposed", "job", "Proposed", "Proposed", "workspace", "host", ["A Work workspace › Proposed"], "list"),
   e("job.voice", "job", "Writing and mail", "Learn how I write from my sent mail", "workspace", "ws", ["A Work workspace › Voice › Read my sent mail for how I write"]),

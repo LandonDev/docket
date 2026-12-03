@@ -374,7 +374,11 @@ export const OutboxRequestSchemas = [
   /** → { results: WorkResult[] }: a thread's Results (its subagents' with it), or every one since a time (the return from Away), newest first */
   request('work.outbox.results', z.object({ sessionId: z.string().optional(), since: z.number().int().optional(), limit: z.number().int().min(1).max(500).optional() })),
   /** → WorkResult: run its way back, once. A second press, or a press on one that cannot be taken back, is refused. */
-  request('work.outbox.undo', z.object({ id: z.string() }))
+  request('work.outbox.undo', z.object({ id: z.string() })),
+  /** → { workspaces: { workspaceId, since }[] }: the jobs whose held acts go without asking him ("Approve everything automatically") */
+  request('work.outbox.auto', z.object({}).optional()),
+  /** → { on, released }: his press turns it on or off for one Work workspace; on, what waits there goes now, oldest first */
+  request('work.outbox.setAuto', z.object({ workspaceId: z.string().min(1).max(200), on: z.boolean() }))
 ] as const
 
 /**
@@ -388,6 +392,8 @@ export type OutboxPush =
   | { push: 'work.outbox.result'; result: WorkResult }
   /** A thread's request was made, answered, declined or ran out (to keys with approve alone). */
   | { push: 'work.outbox.request'; request: OutboxRequest }
+  /** His "Approve everything automatically" changed for one job: every window and the phone show it at once. */
+  | { push: 'work.outbox.auto'; workspaceId: string; on: boolean }
   /** How far a running press has got: a few a second at most, never a row's change (to keys with approve alone). */
   | { push: 'work.outbox.progress'; ref: HeldRef; progress: ActProgress }
 
@@ -416,7 +422,9 @@ export const OUTBOX_CAPS = {
   'work.outbox.setRules': 'admin',
   'work.outbox.setForWork': 'admin',
   'work.outbox.results': 'read',
-  'work.outbox.undo': 'approve'
+  'work.outbox.undo': 'approve',
+  'work.outbox.auto': 'read',
+  'work.outbox.setAuto': 'approve'
 } satisfies CapsOf<typeof OutboxRequestSchemas>
 export const OUTBOX_RELAY = {} satisfies RelayOf<typeof OutboxRequestSchemas>
 

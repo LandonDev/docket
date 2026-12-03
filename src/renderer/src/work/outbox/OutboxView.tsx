@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { HostLinkLine, useHostLinkDown } from "../shell/hostLinkDown";
 import { Region } from "../../components/bones";
-import { Button } from "../../components/ui/button";
+import { BusyLabel, Button } from "../../components/ui/button";
+import { loadToast } from "../../components/ui/toaster";
+import { pressFailWords } from "./failWords";
 import { StatusMark } from "../../components/ui/status";
 import { Tabs, TabsIndicator, TabsList, TabsTrigger, TABS_PILL_TRIGGER } from "../../components/ui/tabs";
 import { ChevronLeft, Outbox } from "../../chrome/icons";
@@ -11,6 +13,7 @@ import { useDragResize } from "../../hooks/useDragResize";
 import { useSashKeys } from "../../hooks/useSashKeys";
 import { cn } from "../../lib/cn";
 import { useEnvironments } from "../../lib/connection";
+import { useLinkMay } from "../../lib/linkMay";
 import { nameInLine } from "../../lib/hostWords";
 import { bareKey, chordKey, modKey } from "../../lib/keys";
 import { innerLayerOwnsEscape, isTextField, usePageEscape } from "../../lib/pageEscape";
@@ -26,7 +29,7 @@ import { DetailBones, HeldDetail, type DetailCommands } from "./HeldDetail";
 import { DoneList, ListBones, ROW_ATTR, WaitingList } from "./Lists";
 import { WORK_CHATS_KEY } from "./model";
 import { HostRetry } from "./parts";
-import { offerFrom, useOutbox, useOutboxPage, useWantedOutboxItem, wantOutboxItem, type HostItem } from "./store";
+import { offerFrom, setAutoApprove, useAutoJobs, useOutbox, useOutboxPage, useWantedOutboxItem, wantOutboxItem, type HostItem } from "./store";
 import { pressMany, TickedDetail, type Batch } from "./Ticked";
 import { RequestCard } from "./RequestCard";
 import { askedItemKeys, requestKey, useOpenRequests } from "./requests";
@@ -349,6 +352,7 @@ export function OutboxView({ besideRail = false, onClose, onToggleSidebar, onOpe
         </Button>
         {IS_MAC ? null : <WindowControls />}
       </div>
+      <AutoLines jobOf={places.jobOf} />
       {outbox.errors.map((e) => <HostListFailure key={e.environmentId} {...e} host={hostName(e.environmentId)} />)}
       {tab === "waiting" && current && !outbox.errors.some((e) => e.environmentId === current.environmentId)
         ? <HostListFailure key={current.environmentId} environmentId={current.environmentId} host={hostName(current.environmentId)} />
@@ -516,6 +520,42 @@ export function OutboxView({ besideRail = false, onClose, onToggleSidebar, onOpe
   );
 }
 
+
+/**
+ * While any job approves everything automatically, the Outbox says so under its header, one quiet line a job, with Turn
+ * off (at once, no confirm). Its home is the job's Settings (`job.auto`); this is the place he cannot miss it.
+ */
+function AutoLines({ jobOf }: { jobOf: (environmentId: string, workspaceId: string | null) => string }) {
+  const jobs = useAutoJobs();
+  const [busy, setBusy] = useState<string | null>(null);
+  return jobs.map((j) => <AutoLine key={`${j.environmentId}:${j.workspaceId}`} job={j} jobOf={jobOf} busy={busy} setBusy={setBusy} />);
+}
+
+/** One job's line: Turn off only for a key that may turn it off. */
+function AutoLine({ job: j, jobOf, busy, setBusy }: { job: { environmentId: string; workspaceId: string }; jobOf: (environmentId: string, workspaceId: string | null) => string; busy: string | null; setBusy: (key: string | null) => void }) {
+  const may = useLinkMay(j.environmentId, "work.outbox.setAuto");
+  const key = `${j.environmentId}:${j.workspaceId}`;
+  return (
+    <div data-outbox-auto={key} role="status" className="flex min-h-8 min-w-0 shrink-0 items-center gap-2 border-b border-border px-4 py-1 text-[13px] text-muted-foreground">
+      <span className="min-w-0 flex-1 truncate">Approving everything in {jobOf(j.environmentId, j.workspaceId)} automatically</span>
+      {may ? (
+        <Button
+          variant="ghost"
+          size="xs"
+          disabled={busy !== null}
+          onClick={() => {
+            setBusy(key);
+            void setAutoApprove(j.environmentId, j.workspaceId, false)
+              .catch((err: unknown) => void loadToast().then((t) => t.error(pressFailWords(err, "It was not turned off"))))
+              .finally(() => setBusy(null));
+          }}
+        >
+          <BusyLabel busy={busy === key} label="Turn off" />
+        </Button>
+      ) : null}
+    </div>
+  );
+}
 
 function HostListFailure({ environmentId, host, error }: { environmentId: string; host: string; error?: string }) {
   const linkDown = useHostLinkDown(environmentId);

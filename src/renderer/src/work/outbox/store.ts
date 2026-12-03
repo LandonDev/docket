@@ -153,10 +153,12 @@ export function loadHost(environmentId: string, opts: { whole?: boolean } = {}):
     link.request<{ items: OutboxItem[]; waiting: number }>("work.outbox.list", { show: "waiting" }),
     whole ? link.request<{ items: OutboxItem[] }>("work.outbox.list", { show: "done", limit: 100 }) : null,
     whole ? link.request<{ grants: OutboxGrant[] }>("work.outbox.grants", {}) : null,
+    // His "Approve everything automatically", per job: read with the page's whole read, kept current by its push.
+    whole ? readAuto(environmentId) : null,
     // The offers are read beside the list and never in its way: a key without approve, or a host from before offers, has none.
     whole ? link.request<{ offers: GrantOffer[] }>("work.outbox.offers", {}).catch(() => ({ offers: [] as GrantOffer[] })) : null,
   ])
-    .then(([waiting, decided, grants, offers]) => {
+    .then(([waiting, decided, grants, , offers]) => {
       if (asked !== epoch) return;
       const was = hosts.get(environmentId) ?? emptyHost();
       hosts.set(environmentId, {
@@ -626,6 +628,69 @@ export async function decideMany(
   return all;
 }
 
+// ── approve everything automatically ─────────────────────────────────────
+
+/** The jobs, by host, whose held acts go without asking him ("Approve everything automatically"). */
+const autoJobs = new Map<string, ReadonlySet<string>>();
+const autoListeners = new Set<() => void>();
+let autoSnapshot: { environmentId: string; workspaceId: string }[] | null = null;
+function putAuto(environmentId: string, jobs: ReadonlySet<string>): void {
+  const was = autoJobs.get(environmentId);
+  if (was && was.size === jobs.size && [...jobs].every((j) => was.has(j))) return;
+  autoJobs.set(environmentId, jobs);
+  autoSnapshot = null;
+  for (const listener of autoListeners) listener();
+}
+const subscribeAuto = (listener: () => void) => (autoListeners.add(listener), () => void autoListeners.delete(listener));
+const autoNow = () => (autoSnapshot ??= [...autoJobs].flatMap(([environmentId, jobs]) => [...jobs].map((workspaceId) => ({ environmentId, workspaceId }))));
+
+/** One host's jobs it is on for, read now (the page's read, a job's Settings). A host from before reads none. */
+export function readAuto(environmentId: string): Promise<void> {
+  return registry
+    .linkOf(environmentId)
+    .request<{ workspaces: { workspaceId: string }[] }>("work.outbox.auto", {})
+    .then(
+      ({ workspaces }) => {
+        markAutoRead(environmentId, "ok");
+        putAuto(environmentId, new Set(workspaces.map((w) => w.workspaceId)));
+      },
+      // Not known is never read as off: the switch says it could not read it (`useAutoRead`).
+      () => markAutoRead(environmentId, "failed"),
+    );
+}
+
+/** Whether a host's jobs that approve automatically are known: read, failed, or not yet asked. */
+const autoRead = new Map<string, "ok" | "failed">();
+function markAutoRead(environmentId: string, state: "ok" | "failed"): void {
+  if (autoRead.get(environmentId) === state) return;
+  autoRead.set(environmentId, state);
+  for (const listener of autoListeners) listener();
+}
+export function useAutoRead(environmentId: string): "ok" | "failed" | null {
+  return useSyncExternalStore(subscribeAuto, () => autoRead.get(environmentId) ?? null, () => autoRead.get(environmentId) ?? null);
+}
+
+/** Every job it is on for, across hosts: the Outbox's header says so while any is. */
+export function useAutoJobs(): readonly { environmentId: string; workspaceId: string }[] {
+  return useSyncExternalStore(subscribeAuto, autoNow, autoNow);
+}
+
+/** Whether it is on for one job. */
+export function useAutoApprove(environmentId: string, workspaceId: string): boolean {
+  return useAutoJobs().some((j) => j.environmentId === environmentId && j.workspaceId === workspaceId);
+}
+
+/** His press: on or off for one job. On, what waits there goes now; the push tells every window. */
+export async function setAutoApprove(environmentId: string, workspaceId: string, on: boolean): Promise<{ on: boolean; released: number }> {
+  const answer = await registry.linkOf(environmentId).request<{ on: boolean; released: number }>("work.outbox.setAuto", { workspaceId, on });
+  const now = new Set(autoJobs.get(environmentId) ?? []);
+  if (answer.on) now.add(workspaceId);
+  else now.delete(workspaceId);
+  putAuto(environmentId, now);
+  void loadHost(environmentId);
+  return answer;
+}
+
 // ── an item asked for from outside ───────────────────────────────────────
 
 /**
@@ -684,6 +749,12 @@ registry.onLink((link, event) => {
       // the count is enough, and a mount reads what is stale.
       if (listeners.size > 0) loadSoon(link.environmentId);
       else if (hosts.has(link.environmentId)) hosts.set(link.environmentId, { ...hosts.get(link.environmentId)!, readAt: 0 });
+    } else if (push.push === "work.outbox.auto") {
+      markAutoRead(link.environmentId, "ok");
+      const now = new Set(autoJobs.get(link.environmentId) ?? []);
+      if (push.on) now.add(push.workspaceId);
+      else now.delete(push.workspaceId);
+      putAuto(link.environmentId, now);
     } else if (push.push === "work.outbox.result") {
       applyResult(link.environmentId, push.result);
     }

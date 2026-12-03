@@ -45,7 +45,7 @@ export const MISSED = 'Missed its time while the host was off. Send it now or pi
 /** What the count holds (shared/work/outboxCount.ts `needsHim`): the same less a row being sent. */
 const COUNTED_SQL = `(state IN ('held', 'live', 'failed') OR (state = 'stale' AND dismissed_at IS NULL))`
 /** Where a press was made, as Done says it. `request:<id>` is the host's own, for a thread's request he answered. */
-export const VIAS = ['outbox', 'today', 'phone', 'mail', 'scheduled'] as const
+export const VIAS = ['outbox', 'today', 'phone', 'mail', 'scheduled', 'auto'] as const
 export type Via = (typeof VIAS)[number] | `request:${string}`
 /** The longest reason a discard keeps for the thread. */
 export const REASON_MAX = 500
@@ -53,8 +53,12 @@ export const REASON_MAX = 500
 export const INTERRUPTED = 'The app stopped while this was being sent, so it may or may not have gone. Check before you send it again.'
 export const LIVE_LOST = 'The app restarted, so the screen this act was read from is gone.'
 
+/** The jobs whose held acts go without asking him: his "Approve everything automatically", per Work workspace. */
+export const AUTO_TABLE = 'work_outbox_auto'
+
 export function ensureOutboxTables(db: DatabaseSync): void {
   ensureTables(db)
+  db.exec(`CREATE TABLE IF NOT EXISTS ${AUTO_TABLE} (workspace_id TEXT PRIMARY KEY, since INTEGER NOT NULL, by TEXT NOT NULL)`)
   // A database made before the mark: every failed row it holds is taken as a send that may have gone.
   const columns = (db.prepare(`SELECT name FROM pragma_table_info('${HELD_TABLE}')`).all() as { name: string }[]).map((c) => c.name)
   if (!columns.includes('outcome_unknown')) {
@@ -699,6 +703,24 @@ export class HeldStore {
       .prepare(`UPDATE ${HELD_TABLE} SET payload = ?, summary = ?, verb = ?, account = COALESCE(?, account), updated_at = MAX(updated_at + 1, ?) WHERE id = ? AND state IN ('held', 'failed')`)
       .run(JSON.stringify(next.payload ?? null), next.summary, next.verb, next.account ?? null, this.now(), id)
     return Number(done.changes) === 1 ? this.told(id) : null
+  }
+
+  /** Whether his "Approve everything automatically" is on for this job. */
+  autoOn(workspaceId: string | null): boolean {
+    return !!workspaceId && !!this.db.prepare(`SELECT 1 FROM ${AUTO_TABLE} WHERE workspace_id = ?`).get(workspaceId)
+  }
+
+  /** The jobs it is on for, each since when. */
+  autoList(): { workspaceId: string; since: number }[] {
+    return (this.db.prepare(`SELECT workspace_id, since FROM ${AUTO_TABLE} ORDER BY since`).all() as { workspace_id: string; since: number }[]).map((r) => ({ workspaceId: r.workspace_id, since: Number(r.since) }))
+  }
+
+  /** Turned on or off by his press (the caller checked it is his): true when it changed. */
+  setAuto(workspaceId: string, on: boolean, by: string): boolean {
+    const done = on
+      ? this.db.prepare(`INSERT OR IGNORE INTO ${AUTO_TABLE} (workspace_id, since, by) VALUES (?, ?, ?)`).run(workspaceId, this.now(), by)
+      : this.db.prepare(`DELETE FROM ${AUTO_TABLE} WHERE workspace_id = ?`).run(workspaceId)
+    return Number(done.changes) === 1
   }
 
   /**

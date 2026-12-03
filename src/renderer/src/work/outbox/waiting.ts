@@ -229,6 +229,7 @@ export function dayLabel(at: number, now = Date.now()): string {
  * approval in Nationals roster" (a thread's request he answered), "scheduled by you".
  */
 export function whoWords(item: Pick<Item, "decidedBy" | "via">, o: { grantLabel?: string | null; threadTitle?: string | null } = {}): string {
+  if (item.decidedBy === "auto") return "approved automatically";
   if (item.decidedBy?.startsWith("grant:")) return o.grantLabel ? `by the grant ${o.grantLabel}` : "by a grant";
   if (item.via?.startsWith("request:")) return o.threadTitle ? `from your approval in ${o.threadTitle}` : "from your approval in its thread";
   if (item.via === "scheduled") return "scheduled by you";

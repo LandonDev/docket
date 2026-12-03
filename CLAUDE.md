@@ -335,8 +335,8 @@ Read the file a task touches before changing that subject.
   ([work-scope.md](docs/agents/work-scope.md)). The hold: every act that sends,
   posts, shares, books or submits is a held kind made through
   `ctx.held.create`, as is an agent's change to a file others can open
-  (`office.edit`, `google.edit`), and runs only on his press (`mustBePerson`; one `decide` for one item or many,
-  Send later) or a narrow grant he made or took (outbox/earned.ts); a thread asks his press on a card (`outbox_request`); one count, `needsHim`; Away releases none; what it cannot catch (the
+  (`office.edit`, `google.edit`), and runs only on his press (`mustBePerson`; one `decide` for many,
+  Send later), a narrow grant (outbox/earned.ts) or a per-job "Approve everything automatically" (`setAuto`); a thread asks on a card (`outbox_request`); one count, `needsHim`; Away releases none; what it cannot catch (the
   shell, an unnamed control) is in the outbox's account. The
   Work service is
   [work-service.md](docs/agents/work-service.md); whole jobs proven end to end,

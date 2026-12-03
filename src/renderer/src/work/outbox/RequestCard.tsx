@@ -472,6 +472,8 @@ function RequestShown({ request, frame, ask, host, onOpenSession, commands }: { 
   if (frame === "card" && ask !== undefined && ask !== request.rows.length) return <RequestLine lead={ask === 0 ? "Already on the card" : "Joined the card below"} detail={requestName(request)} />;
   // Put away without his press, or by his Not now: one muted line, in the card's place and in the Outbox alike.
   if (request.state === "declined") return <RequestLine lead="Not now" detail={request.head} />;
+  // His "Approve everything automatically" came on for the job: its items go as they are held.
+  if (request.state === "void" && request.why === "Approving automatically") return <RequestLine lead="Approving automatically" detail={requestName(request)} />;
   if (request.state === "void") return <RequestLine lead="No longer open" detail={request.why ? workErrorWords(request.why) || request.why : request.head} />;
   return <RequestBody key={`${request.environmentId}:${request.id}`} request={request} frame={frame} host={host} onOpenSession={onOpenSession} commands={commands} />;
 }

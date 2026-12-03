@@ -238,6 +238,19 @@ export const outbox: WorkModule = {
         box.changed(null)
         return handled(rulesCard(host.store, host.addons, row, host.mcpUrl()))
       }
+      // His "Approve everything automatically", per job (outbox.ts `setAuto`): read by any window, flipped by his press alone.
+      case 'work.outbox.auto':
+        return handled({ workspaces: host.store.autoList() })
+      case 'work.outbox.setAuto': {
+        mustBePerson(by, 'approve')
+        const { workspaceId, on } = req.params
+        if (!host.isWorkScope(workspaceId)) throw new Error('refused: approving automatically is set on a Work workspace of this host')
+        const result = box.setAuto(workspaceId, on, person(by))
+        // A thread's open card there folds: its items go as they are held.
+        if (result.on) host.requests.autoOn(workspaceId)
+        ctx.push({ push: 'work.outbox.auto', workspaceId, on: result.on }, { need: 'read' })
+        return handled(result)
+      }
       // Results (milestone 14, work/outbox/results.ts)
       case 'work.outbox.results':
         return handled({ results: mustResults(ctx).list(req.params) })
@@ -286,6 +299,7 @@ export const outbox: WorkModule = {
     void host.outbox.cancelForRemoval(host.store.scheduledLifeosOf({ workspaceId: id }), 'The workspace this belonged to was deleted.')
     host.store.closeWorkspace(id, 'The workspace this belonged to was deleted.')
     host.store.removeWorkspaceGrants(id)
+    host.store.setAuto(id, false, 'host')
     host.earned.dropWorkspace(id)
   }
 }

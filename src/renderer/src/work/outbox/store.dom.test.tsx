@@ -145,7 +145,7 @@ describe("what each reader reads", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const page = renderHook(() => store.useOutboxPage());
     await settle();
-    expect(methods().sort()).toEqual(["list:done", "list:waiting", "work.outbox.grants", "work.outbox.offers", "work.outbox.requests"]);
+    expect(methods().sort()).toEqual(["list:done", "list:waiting", "work.outbox.auto", "work.outbox.grants", "work.outbox.offers", "work.outbox.requests"]);
     page.unmount();
     world.calls = [];
     vi.setSystemTime(Date.now() + 1_000);

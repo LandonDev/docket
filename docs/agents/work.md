@@ -12,7 +12,9 @@ share, one entry per pillar in every closed list, the tool mount and the two
 build entries; and on that, Work workspaces, Work Chats and Work threads on
 the server, with their fence and their preamble
 ([work-scope.md](work-scope.md)); the hold on what a Work thread does that
-leaves the machine ([work-outbox.md](work-outbox.md)); and the screens that
+leaves the machine ([work-outbox.md](work-outbox.md); a job he set to
+"Approve everything automatically" lets each act go as it is held, his press
+alone turning that on); and the screens that
 make them visible: the rail's Work heading and Work Chats, the Work column
 with its six views, linking a workspace to a sector, and Settings' Work pages
 ("The screens" below). Every pillar is built; each has its own account in

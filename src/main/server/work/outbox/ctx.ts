@@ -242,8 +242,8 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
         mark: call.mark,
         targets: call.targets
       }
-      const { row } = outbox.hold({ kind: 'computer.act', sessionId: call.threadId, payload, why: call.why, origin: 'computer', state: 'live' })
-      carries.set(row.id, call.carryOut)
+      // Its way to run is kept before anything may run it: approved automatically, it goes as it is held.
+      const { row } = outbox.hold({ kind: 'computer.act', sessionId: call.threadId, payload, why: call.why, origin: 'computer', state: 'live', onRow: (made) => carries.set(made.id, call.carryOut) })
       return heldLine(row)
     }
   })
