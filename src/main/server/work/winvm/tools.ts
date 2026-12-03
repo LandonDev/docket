@@ -44,17 +44,26 @@ export function asksMenuPath(args: unknown): boolean {
   return steps(args).some((s) => typeof s?.menu === 'string')
 }
 
+const DRAGS =
+  'Drags work: one left_click_drag does the whole drag, its duration and dwell pacing it for a list that needs them. ' +
+  'Prefer it to left_mouse_down, mouse_move and left_mouse_up: an app in its own drag and drop answers no read between them. ' +
+  'After a drag fails, cursor_position says whether the left button is still down, and left_mouse_up lets it go. ' +
+  'A step refused because another thread or the owner is using the PC: try again in a moment. ' +
+  'In a chat app Return in any field is held as a send: set_value the field and leave Return out.'
+
 const LEAD =
   'A Windows 11 PC on this host, his own, signed in as he left it: Notepad, Edge, Explorer and the apps he installed, as the standard user. ' +
   'One thread uses it at a time. A send, a post or a submit is held for his press on its own: drive up to it and stop. ' +
   'Never type a password: say he must take over. There is no command line here: the consoles and script hosts do not start. ' +
   'To save, press ctrl+s, set_value the dialog\'s File name box and press Return; save_as does not run on Windows. ' +
-  'Below, "computer_*" and "the computer" mean these windows_* tools and this PC.\n\n'
+  DRAGS +
+  ' Below, "computer_*" and "the computer" mean these windows_* tools and this PC.\n\n'
 /** The other tools point to windows_apps for the lead, said once. */
 const SHORT_LEAD =
   'The Windows 11 PC on this host, as windows_apps describes it. A send, a post or a submit is held for his press: drive up to it and stop. Never type a password. ' +
   'To save, press ctrl+s, set_value the dialog\'s File name box and press Return; save_as does not run on Windows. ' +
-  'Below, "computer_*" and "the computer" mean these windows_* tools and this PC.\n\n'
+  DRAGS +
+  ' Below, "computer_*" and "the computer" mean these windows_* tools and this PC.\n\n'
 
 const rename = (name: string): string => name.replace(/^computer_/, 'windows_')
 
@@ -175,4 +184,4 @@ function computerTools(d: VmToolsDeps): WorkTool[] {
 
 /** The Work preamble's line for the VM, where its tools are offered. */
 export const VM_PREAMBLE =
-  "This workspace may use the owner's Windows VM with the `windows_*` tools: a Windows 11 PC on this host, signed in as he left it. One thread uses it at a time; a send or submit there is held for his press; never type a password, ask him to take over."
+  "This workspace may use the owner's Windows VM with the `windows_*` tools: a Windows 11 PC on this host, signed in as he left it. One thread uses it at a time; a send or submit there is held for his press; never type a password, ask him to take over. Drags work there: use left_click_drag."

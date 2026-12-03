@@ -8,9 +8,11 @@
 mod common;
 
 use std::sync::{Arc, Mutex};
+use tc_computer_win::hold::{read as read_record, record_path, Record};
+use tc_computer_win::locks::machine_lock_path;
 use std::time::{Duration, Instant};
 
-use common::{init, Wire};
+use common::{init, lock_dir, Wire, HELD_RELEASE};
 use serde_json::{json, Value};
 use tc_computer_win::capture::Image;
 use tc_computer_win::desktop::{fail, Acted, Clip, Desktop, Event, KeyPhase, PersonInput, Win};
@@ -43,6 +45,10 @@ struct Fake {
     /// a launch opens a second Notepad window, seen from the second listing after it on (the service lists the
     /// windows it knows right after the launch)
     opened: Arc<Mutex<u8>>,
+    /// the left button as Windows reads it: down by a session-tier down, up by its up or `left_up`
+    left: Arc<Mutex<bool>>,
+    /// `left_up` calls
+    left_ups: Arc<Mutex<usize>>,
 }
 
 const FRAME: Rect = Rect { x: 100.0, y: 50.0, w: 800.0, h: 600.0 };
@@ -127,6 +133,7 @@ impl Desktop for Fake {
                 self.value.lock().unwrap().push_str(&c);
             }
             Event::Move { at } | Event::Click { at, .. } if tier == Tier::Session => *self.pointer.lock().unwrap() = *at,
+            Event::Button { down, .. } if tier == Tier::Session => *self.left.lock().unwrap() = *down,
             _ => {}
         }
         self.posted.lock().unwrap().push((tier, e.clone()));
@@ -147,6 +154,13 @@ impl Desktop for Fake {
     }
     fn locked(&self) -> bool {
         *self.locked.lock().unwrap()
+    }
+    fn left_down(&self) -> bool {
+        *self.left.lock().unwrap()
+    }
+    fn left_up(&self) {
+        *self.left.lock().unwrap() = false;
+        *self.left_ups.lock().unwrap() += 1;
     }
     fn watch_person(&self, f: Box<dyn Fn(PersonInput) + Send + Sync>) {
         *self.watcher.lock().unwrap() = Some(f);
@@ -214,7 +228,7 @@ fn a_click_at_a_coordinate_posts_at_the_pixels_centre_and_moves_the_agent_cursor
     let posted = fake.posted.lock().unwrap().clone();
     assert_eq!(posted, vec![(Tier::Process, Event::Click { at: (110.5, 70.5), button: tc_computer_win::desktop::Button::Left, count: 1, hold: Duration::ZERO, mods: Default::default() })]);
     let c = w.ok("action.run", act(&epoch, json!(["process"]), json!({ "action": "cursor_position" })));
-    assert_eq!(c["step"]["text"], json!("X=10, Y=20"));
+    assert_eq!(c["step"]["text"], json!("X=10, Y=20; the left button is up"));
     // neither element nor coordinate: at the agent cursor
     w.ok("action.run", act(&epoch, json!(["process"]), json!({ "action": "double_click" })));
     assert!(matches!(fake.posted.lock().unwrap().last(), Some((_, Event::Click { at: (x, y), count: 2, .. })) if (*x, *y) == (110.5, 70.5)));
@@ -518,4 +532,167 @@ fn where_a_person_sits_a_launch_puts_their_window_back_and_set_value_stays_at_th
     let l = w.ok("apps.launch", json!({ "app": "notepad", "open": ["C:\\Users\\me\\Documents\\a.txt"] }));
     assert_eq!(l["front"]["restored"], json!("restored"), "{l}");
     assert_eq!(*fake.front.lock().unwrap(), Some((20, 99)));
+}
+
+/// As `start`, for a door's child whose machine-wide locks are under `dir`.
+fn start_in(fake: &Fake, dir: std::path::PathBuf, session: &str) -> (Wire, String) {
+    let mut w = Wire::start_sharing(fake.clone(), dir, true);
+    let epoch = init(&mut w)["epoch"].as_str().unwrap().to_string();
+    w.ok("session.open", json!({ "session": session }));
+    w.ok("state.get", json!({ "session": session, "app": { "app": "Notepad" }, "screenshot": "never" }));
+    (w, epoch)
+}
+
+fn act_as(session: &str, epoch: &str, a: Value) -> Value {
+    json!({ "session": session, "app": { "app": "Notepad" }, "epoch": epoch, "action": a, "tiers": ["session"], "observe": { "screenshot": "never" } })
+}
+
+fn session_buttons(fake: &Fake) -> Vec<bool> {
+    fake.posted.lock().unwrap().iter().filter_map(|(t, e)| match e { Event::Button { down, .. } if *t == Tier::Session => Some(*down), _ => None }).collect()
+}
+
+#[test]
+fn a_drag_in_steps_runs_its_moves_and_its_up_under_its_own_held_button() {
+    // the Work thread's drag of 2026-12-03: down, then its own move refused "another app holds it", then its up too
+    let fake = Fake::default();
+    let dir = lock_dir();
+    let (mut w, epoch) = start_in(&fake, dir.clone(), "s");
+    for a in [json!({ "action": "mouse_move", "coordinate": [50, 274] }), json!({ "action": "left_mouse_down" }), json!({ "action": "mouse_move", "coordinate": [50, 262] }), json!({ "action": "mouse_move", "coordinate": [50, 228] })] {
+        let r = w.ok("action.run", act_as("s", &epoch, a));
+        assert_eq!(r["step"]["status"], json!("ok"), "{r}");
+        assert_eq!(r["step"]["tier"], json!("session"));
+    }
+    let record = read_record(&record_path(&machine_lock_path(&dir, "session"))).expect("the lock is held between calls, with its record");
+    assert!(record.button && record.session == "s", "{record:?}");
+    let c = w.ok("action.run", act_as("s", &epoch, json!({ "action": "cursor_position" })));
+    assert!(c["step"]["text"].as_str().unwrap().ends_with("the left button is down, held by this session for 0 s: left_mouse_up lets it go"), "{c}");
+    let r = w.ok("action.run", act_as("s", &epoch, json!({ "action": "left_mouse_up" })));
+    assert_eq!(r["step"]["status"], json!("ok"), "{r}");
+    assert_eq!(session_buttons(&fake), vec![true, false]);
+    assert!(read_record(&record_path(&machine_lock_path(&dir, "session"))).is_none(), "the lock and its record go with the up");
+}
+
+#[test]
+fn another_sessions_step_waits_for_a_held_button_and_is_refused_with_who_holds_it() {
+    let (fake, other) = (Fake::default(), Fake::default());
+    let dir = lock_dir();
+    let (mut a, ea) = start_in(&fake, dir.clone(), "thread-a");
+    let (mut b, eb) = start_in(&other, dir, "thread-b");
+    a.ok("action.run", act_as("thread-a", &ea, json!({ "action": "mouse_move", "coordinate": [10, 10] })));
+    a.ok("action.run", act_as("thread-a", &ea, json!({ "action": "left_mouse_down" })));
+    // past the wait: refused, naming the holder, its button and how long
+    let started = Instant::now();
+    let r = b.ok("action.run", act_as("thread-b", &eb, json!({ "action": "left_click", "coordinate": [20, 20] })));
+    assert!(started.elapsed() >= Duration::from_millis(750), "it waited: {r}");
+    let e = &r["step"]["error"];
+    assert_eq!((e["kind"].clone(), e["reason"].clone()), (json!("session_unavailable"), json!("in-use")), "{r}");
+    assert_eq!((e["holder"]["session"].clone(), e["holder"]["button"].clone()), (json!("thread-a"), json!(true)), "{r}");
+    assert!(e["message"].as_str().unwrap().starts_with("another session of this service has held the left button down"), "{r}");
+    assert!(other.posted.lock().unwrap().is_empty(), "the refused step posted nothing");
+    // inside the wait: the holder's up frees it, and the waiting step runs
+    let waiter = std::thread::spawn(move || b.ok("action.run", act_as("thread-b", &eb, json!({ "action": "left_click", "coordinate": [20, 20] }))));
+    std::thread::sleep(Duration::from_millis(300));
+    a.ok("action.run", act_as("thread-a", &ea, json!({ "action": "left_mouse_up" })));
+    let r = waiter.join().unwrap();
+    assert_eq!(r["step"]["status"], json!("ok"), "{r}");
+}
+
+#[test]
+fn a_button_the_clock_lets_go_is_said_once_to_the_sessions_next_move() {
+    let fake = Fake::default();
+    let (mut w, epoch) = start_in(&fake, lock_dir(), "s");
+    w.ok("action.run", act_as("s", &epoch, json!({ "action": "mouse_move", "coordinate": [10, 10] })));
+    w.ok("action.run", act_as("s", &epoch, json!({ "action": "left_mouse_down" })));
+    std::thread::sleep(HELD_RELEASE + Duration::from_millis(500));
+    assert_eq!(session_buttons(&fake), vec![true, false], "let go by the clock");
+    let r = w.ok("action.run", act_as("s", &epoch, json!({ "action": "mouse_move", "coordinate": [10, 40] })));
+    assert_eq!((r["step"]["error"]["kind"].clone(), r["step"]["error"]["by"].clone()), (json!("interrupted"), json!("timeout")), "{r}");
+    assert!(r["step"]["error"]["message"].as_str().unwrap().contains("with no step and no left_mouse_up, so the drag ended there"), "{r}");
+    let r = w.ok("action.run", act_as("s", &epoch, json!({ "action": "left_mouse_up" })));
+    assert_eq!(r["step"]["status"], json!("ok"), "told once: {r}");
+}
+
+#[test]
+fn a_step_that_fails_while_the_button_is_held_lets_it_go_and_says_so() {
+    let fake = Fake::default();
+    let (mut w, epoch) = start_in(&fake, lock_dir(), "s");
+    w.ok("action.run", act_as("s", &epoch, json!({ "action": "mouse_move", "coordinate": [10, 10] })));
+    w.ok("action.run", act_as("s", &epoch, json!({ "action": "left_mouse_down" })));
+    *fake.locked.lock().unwrap() = true;
+    let r = w.ok("action.run", act_as("s", &epoch, json!({ "action": "mouse_move", "coordinate": [10, 40] })));
+    assert_eq!(r["step"]["error"]["message"], json!("the screen is locked; the left button was let go"), "{r}");
+    assert_eq!(session_buttons(&fake), vec![true, false]);
+    // a wrong argument changes nothing: the button stays held
+    *fake.locked.lock().unwrap() = false;
+    w.ok("action.run", act_as("s", &epoch, json!({ "action": "left_mouse_down" })));
+    let r = w.ok("action.run", act_as("s", &epoch, json!({ "action": "mouse_move", "coordinate": [9000, 40] })));
+    assert_eq!(r["step"]["error"]["kind"], json!("out_of_bounds"), "{r}");
+    assert_eq!(session_buttons(&fake), vec![true, false, true]);
+}
+
+#[test]
+fn a_host_that_goes_mid_drag_leaves_no_button_down_and_a_dead_holders_button_is_let_go_by_the_next() {
+    let fake = Fake::default();
+    let dir = lock_dir();
+    {
+        let (mut w, epoch) = start_in(&fake, dir.clone(), "s");
+        w.ok("action.run", act_as("s", &epoch, json!({ "action": "mouse_move", "coordinate": [10, 10] })));
+        w.ok("action.run", act_as("s", &epoch, json!({ "action": "left_mouse_down" })));
+        drop(w);
+    }
+    let until = Instant::now() + Duration::from_secs(3);
+    while session_buttons(&fake) != vec![true, false] && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(session_buttons(&fake), vec![true, false], "stdin closed: the button let go");
+    // a holder that died with its button down (its record left, its lock freed by Windows): the next holder lets it go
+    let path = machine_lock_path(&dir, "session");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let dead = Record { pid: 999_999, started: 1, session: "old".into(), door: true, parent: Some(1), button: true, since: 0 };
+    std::fs::write(record_path(&path), serde_json::to_vec(&dead).unwrap()).unwrap();
+    *fake.left.lock().unwrap() = true;
+    let (mut w, epoch) = start_in(&fake, dir, "s2");
+    let r = w.ok("action.run", act_as("s2", &epoch, json!({ "action": "left_click", "coordinate": [10, 10] })));
+    assert_eq!(r["step"]["status"], json!("ok"), "{r}");
+    assert_eq!(*fake.left_ups.lock().unwrap(), 1);
+}
+
+#[test]
+fn a_drag_is_one_paced_step_whose_button_is_let_go_when_it_is_cancelled() {
+    let fake = Fake::default();
+    let (mut w, epoch) = start_in(&fake, lock_dir(), "s");
+    let started = Instant::now();
+    let r = w.ok("action.run", act_as("s", &epoch, json!({ "action": "left_click_drag", "start_coordinate": [10, 10], "coordinate": [10, 300], "duration": 0.4, "dwell": 0.2 })));
+    assert_eq!(r["step"]["status"], json!("ok"), "{r}");
+    assert!(started.elapsed() >= Duration::from_millis(700), "paced: {:?}", started.elapsed());
+    let moves = fake.posted.lock().unwrap().iter().filter(|(_, e)| matches!(e, Event::Move { .. })).count();
+    assert!(moves >= 26, "{moves} moves");
+    assert_eq!(session_buttons(&fake), vec![true, false]);
+    // cancelled mid-move: the up still goes, and the lock is free for the next step
+    w.raw(&json!({ "jsonrpc": "2.0", "id": 901, "method": "action.run", "params": act_as("s", &epoch, json!({ "action": "left_click_drag", "start_coordinate": [10, 10], "coordinate": [10, 300], "duration": 5 })) }).to_string());
+    std::thread::sleep(Duration::from_millis(400));
+    w.raw(&json!({ "jsonrpc": "2.0", "method": "$/cancel", "params": { "id": 901 } }).to_string());
+    let f = w.frame();
+    assert_eq!(f["result"]["step"]["error"]["kind"], json!("cancelled"), "{f}");
+    assert_eq!(session_buttons(&fake), vec![true, false, true, false]);
+    assert!(!*fake.left.lock().unwrap());
+    let r = w.ok("action.run", act_as("s", &epoch, json!({ "action": "left_click", "coordinate": [10, 10] })));
+    assert_eq!(r["step"]["status"], json!("ok"), "{r}");
+}
+
+#[test]
+fn the_clock_counts_from_the_sessions_last_step_so_a_slow_drag_in_steps_is_not_cut() {
+    let fake = Fake::default();
+    let (mut w, epoch) = start_in(&fake, lock_dir(), "s");
+    w.ok("action.run", act_as("s", &epoch, json!({ "action": "mouse_move", "coordinate": [10, 10] })));
+    w.ok("action.run", act_as("s", &epoch, json!({ "action": "left_mouse_down" })));
+    // three moves over longer than the clock, none of them further apart than it
+    for y in [40, 80, 120] {
+        std::thread::sleep(HELD_RELEASE * 3 / 5);
+        let r = w.ok("action.run", act_as("s", &epoch, json!({ "action": "mouse_move", "coordinate": [10, y] })));
+        assert_eq!(r["step"]["status"], json!("ok"), "{r}");
+    }
+    let r = w.ok("action.run", act_as("s", &epoch, json!({ "action": "left_mouse_up" })));
+    assert_eq!(r["step"]["status"], json!("ok"), "{r}");
+    assert_eq!(session_buttons(&fake), vec![true, false]);
 }

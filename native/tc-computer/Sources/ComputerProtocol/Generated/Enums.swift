@@ -654,12 +654,14 @@ public enum ComputerErrorKind: RawRepresentable, Codable, Hashable, Sendable {
 
 public enum InterruptedBy: RawRepresentable, Codable, Hashable, Sendable {
     case person
+    case timeout
     /// A value this build does not know; `rawValue` keeps it.
     case unknown(String)
 
     public init(rawValue: String) {
         switch rawValue {
         case "person": self = .person
+        case "timeout": self = .timeout
         default: self = .unknown(rawValue)
         }
     }
@@ -667,6 +669,7 @@ public enum InterruptedBy: RawRepresentable, Codable, Hashable, Sendable {
     public var rawValue: String {
         switch self {
         case .person: "person"
+        case .timeout: "timeout"
         case .unknown(let value): value
         }
     }

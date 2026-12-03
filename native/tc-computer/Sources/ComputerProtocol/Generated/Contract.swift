@@ -109,12 +109,17 @@ public enum ComputerDefaults {
         public static let session = "session.lock"
         public static let clipboardWaitMs = 2000
         public static let clipboardHoldMaxMs = 2500
+        public static let sessionWaitMs = 10000
     }
     public enum ActionLimits {
         public static let scrollAmountMax = 50
         public static let repeatMax = 100
         public static let durationMaxSeconds = 300
         public static let clickDurationMaxSeconds = 10
+        public static let dragDurationMaxSeconds = 10
+        public static let dragDurationDefaultSeconds = 0.6
+        public static let dragDwellMaxSeconds = 5
+        public static let dragDwellDefaultSeconds = 0.3
         public static let pickMenuMs = 500
         public static let readBackMs = 300
     }

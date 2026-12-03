@@ -21,6 +21,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import {
+  ACTION_LIMITS,
   AX_WALK,
   COMPUTER_METHODS,
   COMPUTER_PROTOCOL,
@@ -300,6 +301,7 @@ export function emitContract(): string {
     ...constants('text', 'Observation text (§4.1, §4.5).', OBSERVATION_TEXT),
     ...constants('budget', 'The size budget (§4.5).', OBSERVATION_BUDGET),
     ...constants('locks', 'The machine-wide locks (§1, §5.3).', LOCKS),
+    ...constants('action', "An action's bounds (§5.1).", ACTION_LIMITS),
     ...constants('shot', 'Window screenshots (§6).', SHOT),
     ...constants('preview', 'The preview stream (§6).', PREVIEW_STREAM),
     ...constants('video', 'Live video of one window (§30).', VIDEO_STREAM),

@@ -187,6 +187,15 @@ describe('the tools', () => {
     expect(tools()[2].description).toMatch(/press ctrl\+s, set_value the dialog's File name box and press Return/)
   })
 
+  it('tell a thread that drags work, how to pace one, and how to check and let go of the button after a failure', () => {
+    for (const t of tools().slice(0, 4)) {
+      expect(t.description).toMatch(/Drags work: one left_click_drag does the whole drag, its duration and dwell pacing it/)
+      expect(t.description).toMatch(/cursor_position says whether the left button is still down, and left_mouse_up lets it go/)
+      expect(t.description).toMatch(/In a chat app Return in any field is held as a send: set_value the field and leave Return out/)
+    }
+    expect(VM_PREAMBLE).toMatch(/Drags work there: use left_click_drag\.$/)
+  })
+
   it('read the setting again at every call', async () => {
     const [, observe] = tools()
     windowsVm = false

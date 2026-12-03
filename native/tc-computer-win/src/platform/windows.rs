@@ -17,14 +17,17 @@ use std::ffi::c_void;
 use std::time::Instant;
 
 use windows::core::{Interface, BOOL, BSTR, PCWSTR, PWSTR};
-use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, RECT, WPARAM};
+use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, HWND, LPARAM, RECT, STILL_ACTIVE, WPARAM};
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS};
 use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO};
 use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, SAFEARRAY};
 use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
 use windows::Win32::System::Ole::{SafeArrayDestroy, SafeArrayGetElement, SafeArrayGetLBound, SafeArrayGetUBound};
-use windows::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, WaitForSingleObject, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE};
+use windows::Win32::System::Threading::{
+    GetExitCodeProcess, GetProcessTimes, OpenProcess, QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+    PROCESS_TERMINATE,
+};
 use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, FindWindowExW, GetClassNameW, GetForegroundWindow, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
@@ -55,6 +58,7 @@ unsafe impl Sync for Uia {}
 pub struct WindowsDesktop {
     uia: Uia,
     parent: Option<HANDLE>,
+    parent_pid: Option<i64>,
     wic: Option<windows::Win32::Graphics::Imaging::IWICImagingFactory>,
 }
 unsafe impl Send for WindowsDesktop {}
@@ -128,7 +132,7 @@ impl WindowsDesktop {
                 request.AddPattern(*p)?;
             }
             let view = automation.ControlViewCondition()?;
-            Ok(WindowsDesktop { uia: Uia { automation, request, view }, parent: parent_handle(), wic: super::io::wic() })
+            Ok(WindowsDesktop { uia: Uia { automation, request, view }, parent: parent_handle(), parent_pid: parent_pid(), wic: super::io::wic() })
         }
     }
 }
@@ -266,6 +270,11 @@ fn display_name(path: &str) -> String {
 }
 
 fn parent_handle() -> Option<HANDLE> {
+    unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, parent_pid()? as u32).ok() }
+}
+
+/// The pid of the process that started this one.
+fn parent_pid() -> Option<i64> {
     unsafe {
         let me = std::process::id();
         let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).ok()?;
@@ -283,7 +292,33 @@ fn parent_handle() -> Option<HANDLE> {
             }
         }
         let _ = CloseHandle(snap);
-        OpenProcess(PROCESS_SYNCHRONIZE, false, parent?).ok()
+        parent.map(i64::from)
+    }
+}
+
+/// When `pid` started (its creation time, 100 ns since 1601), while it runs.
+fn started_of(pid: i64) -> Option<i64> {
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid as u32).ok()?;
+        let mut code = 0u32;
+        let running = GetExitCodeProcess(h, &mut code).is_ok() && code == STILL_ACTIVE.0 as u32;
+        let (mut created, mut a, mut b, mut c) = (FILETIME::default(), FILETIME::default(), FILETIME::default(), FILETIME::default());
+        let times = GetProcessTimes(h, &mut created, &mut a, &mut b, &mut c).is_ok();
+        let _ = CloseHandle(h);
+        (running && times).then(|| ((created.dwHighDateTime as i64) << 32) | created.dwLowDateTime as i64)
+    }
+}
+
+/// The file name of `pid`'s program, lower case.
+fn exe_of(pid: i64) -> Option<String> {
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid as u32).ok()?;
+        let mut buf = [0u16; 1024];
+        let mut n = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut n).is_ok();
+        let _ = CloseHandle(h);
+        let path = String::from_utf16_lossy(&buf[..n as usize]);
+        ok.then(|| path.rsplit('\\').next().unwrap_or("").to_lowercase())
     }
 }
 
@@ -836,6 +871,35 @@ impl Desktop for WindowsDesktop {
             Some(h) => unsafe { WaitForSingleObject(h, 0) }.0 != 0,
             None => true,
         }
+    }
+
+    fn parent_pid(&self) -> Option<i64> {
+        self.parent_pid
+    }
+
+    fn process_started(&self, pid: i64) -> Option<i64> {
+        started_of(pid)
+    }
+
+    fn stop_service(&self, pid: i64, started: i64) -> bool {
+        // only this program, and only the process that wrote the record: never one Windows gave its pid since
+        if started_of(pid) != Some(started) || exe_of(pid).as_deref() != Some("tc-computer.exe") {
+            return started_of(pid).is_none();
+        }
+        unsafe {
+            let Ok(h) = OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, false, pid as u32) else { return false };
+            let gone = TerminateProcess(h, 1).is_ok() && WaitForSingleObject(h, 2000).0 == 0;
+            let _ = CloseHandle(h);
+            gone
+        }
+    }
+
+    fn left_down(&self) -> bool {
+        io::left_down()
+    }
+
+    fn left_up(&self) {
+        io::release_event(&Event::Button { at: (0.0, 0.0), button: crate::desktop::Button::Left, down: true, mods: Default::default() })
     }
 
     fn window(&self, pid: i64, window: Option<&WindowRef>) -> Result<Target, ComputerError> {

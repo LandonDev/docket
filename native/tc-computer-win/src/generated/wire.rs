@@ -659,6 +659,8 @@ impl ComputerErrorKind {
 pub enum InterruptedBy {
     #[serde(rename = "person")]
     Person,
+    #[serde(rename = "timeout")]
+    Timeout,
     /// a value this build does not know (a newer host); never sent
     #[serde(other)]
     #[default]
@@ -670,6 +672,7 @@ impl InterruptedBy {
     pub fn as_str(&self) -> &'static str {
         match self {
             InterruptedBy::Person => "person",
+            InterruptedBy::Timeout => "timeout",
             InterruptedBy::Unrecognized => "unrecognized",
         }
     }
@@ -1246,6 +1249,8 @@ pub struct ComputerAction {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub duration: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dwell: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
@@ -1379,6 +1384,45 @@ pub struct ComputerErrorKeyWindow {
     pub title: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+pub enum ComputerErrorHolderKind {
+    #[serde(rename = "session")]
+    Session,
+    #[serde(rename = "service")]
+    Service,
+    #[serde(rename = "unknown")]
+    Unknown,
+    /// a value this build does not know (a newer host); never sent
+    #[serde(other)]
+    #[default]
+    Unrecognized,
+}
+
+impl ComputerErrorHolderKind {
+    /// The wire word.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ComputerErrorHolderKind::Session => "session",
+            ComputerErrorHolderKind::Service => "service",
+            ComputerErrorHolderKind::Unknown => "unknown",
+            ComputerErrorHolderKind::Unrecognized => "unrecognized",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct ComputerErrorHolder {
+    pub kind: ComputerErrorHolderKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pid: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub button: Option<bool>,
+    #[serde(rename = "heldMs", default, skip_serializing_if = "Option::is_none")]
+    pub held_ms: Option<i64>,
+}
+
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct ComputerError {
     pub kind: ComputerErrorKind,
@@ -1415,6 +1459,8 @@ pub struct ComputerError {
     pub focused: Option<ElementBrief>,
     #[serde(rename = "elementCandidates", default, skip_serializing_if = "Option::is_none")]
     pub element_candidates: Option<Vec<ElementBrief>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub holder: Option<ComputerErrorHolder>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]

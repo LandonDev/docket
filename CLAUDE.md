@@ -210,7 +210,7 @@ Read the file a task touches before changing that subject.
   box's service (stop signals blocked, a watcher), restore points taken asleep (disk, firmware, TPM, device);
   live resize on his press (virtio-gpu by `run/machine.json`, the door's `display.set`, §29.9);
   the `windows_*` tools on a third `ComputerService` via the guest's door (work/winvm/vm.ts), one
-  thread at a time; a door for the Office helper as tcuser (`tc-office.exe`, built in the guest,
+  thread at a time; drags §29.4.3; a door for the Office helper as tcuser (`tc-office.exe`, built in the guest,
   winvm/helperDoor.ts), under `conhost --headless`; QEMU's GTK window on a display of its own (`qemu-window`, winvm/window.ts), its
   `vm:windows` video source and idle row (winvm/picture.ts), QMP's 4 fps picture else; `windows_put`/`windows_get` (files.ts) and his clipboard in and out
   (clipboard.ts, §29.8); Take over (drive.ts), thread click rings (vm.ts), Settings → Windows VM, `e2e-winvm-work.ts`.

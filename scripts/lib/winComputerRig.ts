@@ -25,7 +25,8 @@ import { qmp, screendump, sendKey } from '../../src/main/server/work/winvm/machi
 import { STANDARD_USER, rigConfig, rigPaths } from '../../src/main/server/work/winvm/machine/config'
 
 export const repo = resolve(import.meta.dirname, '..', '..')
-export const EXE = join(repo, 'native/tc-computer-win/target/x86_64-pc-windows-msvc/release/tc-computer.exe')
+/** The service a proof copies in: this tree's build, or `TC_COMPUTER_EXE` (an older build, to show what it did). */
+export const EXE = process.env.TC_COMPUTER_EXE || join(repo, 'native/tc-computer-win/target/x86_64-pc-windows-msvc/release/tc-computer.exe')
 const rig = rigConfig()
 const paths = rigPaths(rig)
 
@@ -84,8 +85,9 @@ export const qmpKeys = (...keys: string[]): Promise<unknown> => qmp(paths.qmp, s
  * `serve --listen 127.0.0.1:<guestPort> --token-file`, on tcuser's desktop. Returns the token, or null.
  */
 export async function startService(guestPort: number): Promise<string | null> {
+  // the old service first: a running one holds its exe, and the copy over it fails
+  vm('ssh', '--ps', 'Stop-Process -Name tc-computer -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 500')
   if (vm('scp', EXE, 'guest:tc-computer.exe').status !== 0) return null
-  vm('ssh', '--ps', 'Stop-Process -Name tc-computer -Force -ErrorAction SilentlyContinue')
   const token = randomBytes(32).toString('hex')
   vm('ssh', '--ps', `Set-Content -Encoding ascii -Path "$env:USERPROFILE\\tc-token" -Value '${token}'`)
   vm('ssh', '--ps', `Set-Content -Encoding ascii -Path "$env:USERPROFILE\\tc-serve.cmd" -Value "@echo off\`r\`n""%USERPROFILE%\\tc-computer.exe"" serve --listen 127.0.0.1:${guestPort} --token-file ""%USERPROFILE%\\tc-token"" 2> ""%USERPROFILE%\\tc-computer.log""\`r\`n"`)

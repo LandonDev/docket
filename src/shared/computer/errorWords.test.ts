@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { BROWSER_PROOF_EXPIRED, COMPUTER_ERROR_WORDS, ERROR_LINE_MAX, errorLine } from './errorWords'
+import { BROWSER_PROOF_EXPIRED, BUTTON_LET_GO, COMPUTER_ERROR_WORDS, ERROR_LINE_MAX, errorLine } from './errorWords'
 import { COMPUTER_ERROR_KINDS, type ComputerAction, type ComputerError, type ComputerErrorKind } from './protocol'
 
 const SERVICE = 'the service said so'
@@ -197,6 +197,30 @@ describe('the words of steps that need the app in front (§26)', () => {
     expect(errorLine(err('session_unavailable', { reason: 'activation-refused', front }), { app: 'TextEdit' })).toBe(
       'TextEdit could not come forward now: the app would not come to the front; stay in the background tiers'
     )
+  })
+})
+
+describe('a held button and the session lock on a Windows PC (§29.4.3)', () => {
+  const win = { platform: 'windows' as const }
+  it('names who holds the session lock and says to try again, not to stay in the background', () => {
+    const held = (holder: ComputerError['holder']) => errorLine(err('session_unavailable', { reason: 'in-use', holder }), win)
+    expect(held({ kind: 'session', session: 't-2', button: true, heldMs: 4_400 })).toBe(
+      'another thread has held the left button down there for 4 s (it is let go within 30 s); try again in a moment'
+    )
+    expect(held({ kind: 'service', pid: 812, button: false })).toBe("another thread's step is running there; try again in a moment")
+    expect(held({ kind: 'session', session: 'owner:vm', button: false })).toBe('the owner is using it now; try again in a moment')
+    // nobody it can name: the words of before
+    expect(held({ kind: 'unknown' })).toBe("the session tier can't run now: another app holds it; stay in the background tiers")
+    expect(held(undefined)).toBe("the session tier can't run now: another app holds it; stay in the background tiers")
+  })
+
+  it('says a drag the clock ended, and a failure that let go of the button', () => {
+    expect(errorLine(err('interrupted', { by: 'timeout' }), win)).toBe(
+      'the left button was let go after 30 s with no step and no left_mouse_up, so the drag ended there; start it again, in one left_click_drag'
+    )
+    const locked = { kind: 'session_unavailable', reason: 'locked', message: `the screen is locked${BUTTON_LET_GO}` } as ComputerError
+    expect(errorLine(locked, win)).toBe("the session tier can't run now: the screen is locked; stay in the background tiers; the left button was let go")
+    expect(errorLine(err('session_unavailable', { reason: 'locked' }), win)).not.toContain('let go')
   })
 })
 

@@ -18,6 +18,7 @@ use serde_json::{json, Value};
 use crate::book::Sessions;
 use crate::desktop::{fail, Desktop, PersonInput, Win};
 use crate::generated::contract::{budget, escape as escape_limits, rpc_error, service as limits, walk, COMPUTER_PROTOCOL};
+use crate::hold::SessionLock;
 use crate::locks::{guard, lock_file, AppSlots, FileLock};
 use crate::server::{write_frame, Out, RpcError};
 use crate::stream::Stream;
@@ -55,6 +56,11 @@ pub struct Service<D: Desktop> {
     /// No person sits at this desktop (the door's child, in a VM, §29.9): an app a launch brings forward stays
     /// there, and `set_value` on a text field is typed with real keys when the session tier is allowed.
     pub(crate) no_person: bool,
+    /// where the machine-wide locks are: the signed-in user's temporary folder (a test gives its own)
+    pub(crate) lock_dir: PathBuf,
+    /// how long a session step waits for another's session lock, and a button held between calls lasts (a test's are short)
+    pub(crate) session_wait: Duration,
+    pub(crate) held_release: Duration,
 }
 
 pub(crate) struct State<H> {
@@ -71,6 +77,43 @@ pub(crate) struct State<H> {
     pub(crate) shot_numbers: HashMap<String, u64>,
     /// what the last session step found: the front window and the pointer, for `input.restoreSession`
     pub(crate) restore: Option<(Option<i64>, (f64, f64))>,
+    /// the session lock this process holds, for a step or a button kept down between calls: its session's other
+    /// steps run under it, another session waits (§29.4.3)
+    pub(crate) session_lock: Weak<SessionLock>,
+    /// sessions whose button the clock let go with no up: their next move or up says so (§29.4.3)
+    pub(crate) timed_out: HashSet<String>,
+    /// calls running per session: a held button's clock waits while its session has one (§29.4.3)
+    pub(crate) busy: HashMap<String, usize>,
+}
+
+/// A call of `session` running: its held button's clock stands still until it ends, then starts again.
+struct Busy<'a, D: Desktop> {
+    svc: &'a Service<D>,
+    session: String,
+}
+
+impl<'a, D: Desktop> Busy<'a, D> {
+    fn new(svc: &'a Service<D>, session: &str) -> Self {
+        *guard(&svc.state).busy.entry(session.to_string()).or_default() += 1;
+        Busy { svc, session: session.to_string() }
+    }
+}
+
+impl<D: Desktop> Drop for Busy<'_, D> {
+    fn drop(&mut self) {
+        let mut st = guard(&self.svc.state);
+        if let Some(n) = st.busy.get_mut(&self.session) {
+            *n -= 1;
+            if *n == 0 {
+                st.busy.remove(&self.session);
+            }
+        }
+        for ((s, _), h) in st.held.iter_mut() {
+            if *s == self.session {
+                h.since = Instant::now();
+            }
+        }
+    }
 }
 
 /// A left button held by `left_mouse_down`.
@@ -83,7 +126,7 @@ pub(crate) struct Held {
     pub mods: crate::input::Mods,
     pub since: Instant,
     /// a session-tier button keeps the machine's session lock until it is let go
-    pub _lock: Option<Arc<FileLock>>,
+    pub lock: Option<Arc<SessionLock>>,
 }
 
 /// The person watch: whether a session step runs, whether the person stopped it, and the Escape watch's lease.
@@ -229,6 +272,16 @@ fn encode<T: Serialize>(v: T) -> Result<Value, RpcError> {
     Ok(serde_json::to_value(v).expect("a result serializes"))
 }
 
+/// The left button as `cursor_position` says it (§29.4.3): held by this session (for how long), down by someone
+/// else, or up. A thread asks this after a failed drag instead of guessing, and `left_mouse_up` lets it go either way.
+pub(crate) fn button_words(held_secs: Option<u64>, down: bool) -> String {
+    match (held_secs, down) {
+        (Some(s), _) => format!("the left button is down, held by this session for {s} s: left_mouse_up lets it go"),
+        (None, true) => "the left button is down, not by this session: left_mouse_up lets it go".into(),
+        (None, false) => "the left button is up".into(),
+    }
+}
+
 fn cancelled() -> ComputerError {
     fail(ComputerErrorKind::Cancelled, "cancelled")
 }
@@ -250,6 +303,9 @@ impl<D: Desktop> Service<D> {
                 held: HashMap::new(),
                 shot_numbers: HashMap::new(),
                 restore: None,
+                session_lock: Weak::new(),
+                timed_out: HashSet::new(),
+                busy: HashMap::new(),
             }),
             init: Mutex::new(()),
             slots: AppSlots::default(),
@@ -262,12 +318,28 @@ impl<D: Desktop> Service<D> {
             video: Default::default(),
             front_lock: Mutex::new(()),
             no_person: false,
+            lock_dir: crate::locks::user_temp(),
+            session_wait: Duration::from_millis(crate::generated::contract::locks::SESSION_WAIT_MS as u64),
+            held_release: Duration::from_millis(limits::HELD_INPUT_RELEASE_MS as u64),
         }
     }
 
     /// The service as the door starts it: nobody sits at this desktop (`no_person`).
     pub fn without_person(mut self) -> Self {
         self.no_person = true;
+        self
+    }
+
+    /// The machine-wide locks under `dir` in place of the user's temporary folder.
+    pub fn with_lock_dir(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.lock_dir = dir.into();
+        self
+    }
+
+    /// Shorter waits for a test: the session lock's and the held button's.
+    pub fn with_waits(mut self, session_wait: Duration, held_release: Duration) -> Self {
+        self.session_wait = session_wait;
+        self.held_release = held_release;
         self
     }
 
@@ -887,6 +959,7 @@ impl<D: Desktop> Service<D> {
         cancel: &AtomicBool,
     ) -> Result<BatchResult, RpcError> {
         self.check_session(target)?;
+        let _busy = Busy::new(self, &target.session);
         // expectFocus is an element index too (§2); no step here posts a key, so it is checked for its epoch only
         let names_element = expect_focus || actions.iter().any(|a| a.element.is_some() || a.start_element.is_some());
         if names_element {
@@ -989,8 +1062,13 @@ impl<D: Desktop> Service<D> {
                 return Ok(OkStep { waited: Some(waited), ..ok(None) });
             }
             ComputerActionName::CursorPosition => {
-                let p = guard(&self.state).cursors.get(&(target.session.clone(), pid)).map(|(_, p)| *p).unwrap_or((0, 0));
-                return Ok(OkStep { text: Some(format!("X={}, Y={}", p.0, p.1)), cursor: Some(vec![p.0, p.1]), ..ok(None) });
+                let (p, held) = {
+                    let st = guard(&self.state);
+                    let p = st.cursors.get(&(target.session.clone(), pid)).map(|(_, p)| *p).unwrap_or((0, 0));
+                    (p, st.held.iter().find(|((s, _), _)| *s == target.session).map(|(_, h)| h.since.elapsed().as_secs()))
+                };
+                let text = format!("X={}, Y={}; {}", p.0, p.1, button_words(held, self.desktop.left_down()));
+                return Ok(OkStep { text: Some(text), cursor: Some(vec![p.0, p.1]), ..ok(None) });
             }
             ComputerActionName::Screenshot | ComputerActionName::Zoom => {
                 let win = self.desktop.window(pid, target.window.as_ref())?;

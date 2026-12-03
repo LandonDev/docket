@@ -69,6 +69,21 @@ pub mod locks {
     pub const SESSION: &str = "session.lock";
     pub const CLIPBOARD_WAIT_MS: i64 = 2000;
     pub const CLIPBOARD_HOLD_MAX_MS: i64 = 2500;
+    pub const SESSION_WAIT_MS: i64 = 10000;
+}
+
+/// An action's bounds (§5.1).
+pub mod action {
+    pub const SCROLL_AMOUNT_MAX: i64 = 50;
+    pub const REPEAT_MAX: i64 = 100;
+    pub const DURATION_MAX_SECONDS: i64 = 300;
+    pub const CLICK_DURATION_MAX_SECONDS: i64 = 10;
+    pub const DRAG_DURATION_MAX_SECONDS: i64 = 10;
+    pub const DRAG_DURATION_DEFAULT_SECONDS: f64 = 0.6;
+    pub const DRAG_DWELL_MAX_SECONDS: i64 = 5;
+    pub const DRAG_DWELL_DEFAULT_SECONDS: f64 = 0.3;
+    pub const PICK_MENU_MS: i64 = 500;
+    pub const READ_BACK_MS: i64 = 300;
 }
 
 /// Window screenshots (§6).

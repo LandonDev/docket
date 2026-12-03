@@ -482,6 +482,12 @@ pub fn send_event(e: &Event) -> Result<(), ComputerError> {
 
 /// Lets go of what one real-input event pressed when Windows refused it partway: its button, its key and the
 /// modifiers it pressed with them, and nothing else (never a key the person holds).
+/// Whether Windows reads the left button as down (the logical left: a swapped mouse's right).
+pub fn left_down() -> bool {
+    let key = if unsafe { GetSystemMetrics(SM_SWAPBUTTON) } != 0 { VK_RBUTTON } else { VK_LBUTTON };
+    (unsafe { GetAsyncKeyState(key.0 as i32) }) as u16 & 0x8000 != 0
+}
+
 pub fn release_event(e: &Event) {
     let mut v = Vec::new();
     match e {

@@ -11,6 +11,7 @@ pub mod display;
 pub mod door;
 pub mod flow;
 pub mod generated;
+pub mod hold;
 pub mod input;
 pub mod locks;
 pub mod platform;

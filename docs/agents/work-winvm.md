@@ -509,6 +509,19 @@ names `windows_*` where the shared words say `computer_*`.
   closed" and the body names computer_apps, where it said "can't tell" and "observation failed".
 - **A menu path is refused** (`NO_MENU_PATH`): `menu: "File > Exit"` is the Mac's menu bar route; the words say to
   expand the menu item by its index and click the item by name.
+- **Drags work** (2026-12-03): a Work thread's split drag in Discord was refused at its own first move ("another
+  app holds it"), since its held button's lock shut out its own steps, and its button stayed down 30 s. The
+  service now runs a session's steps under the lock its button keeps, paces `left_click_drag` as one step
+  (`duration`, `dwell`), lets go of the button on any failure, at the end of serving and after a holder that died
+  with it down, says who holds the lock when another does (`holder`), and stops a `serve` left by another door;
+  `cursor_position` says whether the button is down. docs/computer-protocol.md §29.4.3 has the rules; the tools'
+  head (`DRAGS`) and `VM_PREAMBLE` tell a thread. Proven in the rig by `winRig.drag.test.ts`. It reaches the VM
+  with a box deploy from master (box-update rebuilds tc-computer.exe and the keeper copies it in at the next wake),
+  a PC with a signed release.
+- **Return in a chat app stays held**: Discord's colour box sat alone in a button-less modal "Pick a Color", and
+  on Windows every edit field reads `input` (the message box too), while HTML submits a lone-field form on Enter;
+  nothing tells such a field from a composer or a form for certain, so `returnSends` is unchanged and the tools'
+  head says to `set_value` the field and leave Return out.
 - **`save_as` is refused** before the call goes (`NO_SAVE_AS`): the Windows service has no save panel step, and the
   call used to fail as "needs the session tier". The tools' head says how to save instead: Ctrl+S, `set_value` the
   dialog's File name box, Return.

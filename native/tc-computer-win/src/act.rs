@@ -5,7 +5,9 @@
 //! the person's own input); typing by keys or by paste under the clipboard
 //! lock; screenshots and zoom (§6); and the agent cursor.
 
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde_json::json;
@@ -13,9 +15,10 @@ use serde_json::json;
 use crate::capture::{self, geometry, write_shot, Image};
 use crate::clip;
 use crate::desktop::{fail, Button, Desktop, Event, KeyPhase, Win};
-use crate::generated::contract::{locks as lock_limits, service as limits};
+use crate::generated::contract::{action as action_limits, locks as lock_limits};
 use crate::input::{self, in_space, parse_combo, parse_mods, pieces, to_screen, to_space, Mods, Piece};
-use crate::locks::{guard, lock_file, machine_lock_path, user_temp};
+use crate::hold::{self, Judged, Me, Record, SessionLock};
+use crate::locks::{guard, lock_file, machine_lock_path};
 use crate::service::{check_browser_deadline, BrowserDeadline, Held, Service};
 use crate::wire::*;
 
@@ -32,6 +35,32 @@ fn release_of(e: &Event) -> Option<Event> {
         Event::Key { combo, phase: KeyPhase::Down } => Some(Event::Key { combo: *combo, phase: KeyPhase::Up }),
         _ => None,
     }
+}
+
+/// A drag's real motion between moves (about one frame at 60 Hz).
+const DRAG_STEP: Duration = Duration::from_millis(16);
+/// The rest after the press, before the pointer starts to travel: an app takes the press as the start of a drag.
+const DRAG_PRESS_REST: Duration = Duration::from_millis(100);
+
+/// `left_click_drag` as one step (§29.4.3): the pointer to the start, the press, a rest, a move every DRAG_STEP over
+/// `duration` seconds (an app that drags by its own pointer events, or Windows' drag and drop loop, needs real
+/// motion over time, not one jump), the pointer at the drop, a rest of `dwell` seconds over it (a list shows where it
+/// drops only after the pointer has been over it), then the up. Each rest is a hold the person or a cancel cuts
+/// short, and whatever is down then is let go.
+fn drag_parts(from: (f64, f64), to: (f64, f64), mods: Mods, duration: Option<f64>, dwell: Option<f64>) -> Vec<Part> {
+    let travel = Duration::from_secs_f64(duration.unwrap_or(action_limits::DRAG_DURATION_DEFAULT_SECONDS).clamp(0.05, action_limits::DRAG_DURATION_MAX_SECONDS as f64));
+    let dwell = Duration::from_secs_f64(dwell.unwrap_or(action_limits::DRAG_DWELL_DEFAULT_SECONDS).clamp(0.0, action_limits::DRAG_DWELL_MAX_SECONDS as f64));
+    let moves = ((travel.as_millis() / DRAG_STEP.as_millis()) as usize).max(10);
+    let gap = travel / moves as u32;
+    let mut parts = vec![Part::Post(Event::Move { at: from }), Part::Post(Event::Button { at: from, button: Button::Left, down: true, mods }), Part::Hold(DRAG_PRESS_REST)];
+    for k in 1..=moves {
+        let t = k as f64 / moves as f64;
+        parts.push(Part::Post(Event::Move { at: (from.0 + (to.0 - from.0) * t, from.1 + (to.1 - from.1) * t) }));
+        parts.push(Part::Hold(gap));
+    }
+    parts.push(Part::Hold(dwell));
+    parts.push(Part::Post(Event::Button { at: to, button: Button::Left, down: false, mods }));
+    parts
 }
 
 /// What one event step did, beyond its tier.
@@ -79,11 +108,38 @@ impl<D: Desktop> Service<D> {
         Ok(cursor.map(|p| (to_screen(&win.frame, space, p), p)))
     }
 
-    /// One pointer or key step at the first allowed event tier that can express it.
+    /// One pointer or key step at the first allowed event tier that can express it. A step that fails while its
+    /// session holds the left button down between calls lets the button go and says so: nothing is left pressed
+    /// for the thread to guess at (§29.4.3).
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn event_step(&self, session: &str, pid: i64, window: Option<&WindowRef>, a: &ComputerAction, tiers: &[Tier], paste_quiet_ms: Option<i64>, browser_deadline: Option<BrowserDeadline>, cancel: &AtomicBool) -> Result<(Tier, EventDone), ComputerError> {
+        let r = self.event_step_inner(session, pid, window, a, tiers, paste_quiet_ms, browser_deadline, cancel);
+        match r {
+            // a step it never began (a wrong argument, a tier not allowed) leaves the button as it was
+            Err(mut e) if !matches!(e.kind, ComputerErrorKind::ActionUnsupported | ComputerErrorKind::OutOfBounds | ComputerErrorKind::NeedsTier | ComputerErrorKind::InvalidKey) => {
+                if self.release_where(|s, _| s == session, false) {
+                    e.message.push_str("; the left button was let go");
+                }
+                Err(e)
+            }
+            r => r,
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn event_step_inner(&self, session: &str, pid: i64, window: Option<&WindowRef>, a: &ComputerAction, tiers: &[Tier], paste_quiet_ms: Option<i64>, browser_deadline: Option<BrowserDeadline>, cancel: &AtomicBool) -> Result<(Tier, EventDone), ComputerError> {
         use ComputerActionName::*;
         let key = (session.to_string(), pid);
         let held = guard(&self.state).held.get(&key).cloned();
+        // the clock let go of this session's button: its next move or up is told, once, instead of acting on a drag that ended
+        let owed = guard(&self.state).timed_out.remove(session);
+        if owed && held.is_none() && matches!(a.action, MouseMove | LeftMouseUp) {
+            let secs = self.held_release.as_secs();
+            return Err(ComputerError {
+                by: Some(InterruptedBy::Timeout),
+                ..fail(ComputerErrorKind::Interrupted, format!("the left button was let go after {secs} s with no step and no left_mouse_up, so the drag ended there"))
+            });
+        }
         let mut tier = input::event_tier(tiers, a).ok_or_else(|| needs(input::needed_tier(a), &format!("{} needs a tier this call does not allow", a.action.as_str())))?;
         if input::is_pointer(a.action) {
             if let Some(h) = &held {
@@ -144,14 +200,7 @@ impl<D: Desktop> Service<D> {
                     None
                 };
                 let ((s0, _), (s1, p1)) = (start.ok_or_else(|| fail(ComputerErrorKind::ActionUnsupported, "a drag needs its start"))?, need_at()?);
-                events.push(Part::Post(Event::Move { at: s0 }));
-                events.push(Part::Post(Event::Button { at: s0, button: Button::Left, down: true, mods }));
-                // the drag in ten moves, so an app that tracks the pointer sees it travel
-                for k in 1..=10 {
-                    let t = k as f64 / 10.0;
-                    events.push(Part::Post(Event::Move { at: (s0.0 + (s1.0 - s0.0) * t, s0.1 + (s1.1 - s0.1) * t) }));
-                }
-                events.push(Part::Post(Event::Button { at: s1, button: Button::Left, down: false, mods }));
+                events.extend(drag_parts(s0, s1, mods, a.duration, a.dwell));
                 done.cursor = Some(p1);
             }
             LeftMouseDown | LeftMouseUp => {
@@ -283,16 +332,23 @@ impl<D: Desktop> Service<D> {
             }
             r
         };
+        // a session-tier down keeps the PC: the session lock its step runs under stays with the button until its up,
+        // and the same session's moves and up run under it (§5.1, §29.4.3)
+        let keep = if a.action == LeftMouseDown && tier == Tier::Session { Some(self.session_lock(session)?) } else { None };
         done.session = self.at_tier(session, &win, tier, &run)?;
         // the held button: kept per session × app until its up, released after 30 s
         match a.action {
             LeftMouseDown => {
-                // a session-tier button keeps the PC: the machine's session lock until its up (§5.1)
-                let lock = (tier == Tier::Session).then(|| lock_file(&machine_lock_path(&user_temp(), "session"), Duration::from_millis(lock_limits::CLIPBOARD_WAIT_MS as u64)).ok().flatten().map(std::sync::Arc::new)).flatten();
-                guard(&self.state).held.insert(key, Held { tier, window: win.id, at: done.cursor.unwrap_or((0, 0)), mods, since: Instant::now(), _lock: lock });
+                if let Some(l) = &keep {
+                    l.set_button(true);
+                }
+                guard(&self.state).held.insert(key, Held { tier, window: win.id, at: done.cursor.unwrap_or((0, 0)), mods, since: Instant::now(), lock: keep });
             }
             LeftMouseUp => {
-                guard(&self.state).held.remove(&key);
+                let gone = guard(&self.state).held.remove(&key);
+                if let Some(l) = gone.and_then(|h| h.lock) {
+                    l.set_button(false);
+                }
             }
             _ => {}
         }
@@ -316,12 +372,10 @@ impl<D: Desktop> Service<D> {
         match tier {
             Tier::Process => f(tier).map(|_| None),
             Tier::Front => {
-                // the front is one at a time: never in the middle of another step's front or session hold, here or in another service
+                // the front is one at a time: never in the middle of another step's front or session hold, here or in
+                // another service. The lock first: a step waiting for it never holds the front a button's own move needs
+                let _lock = self.session_lock(session)?;
                 let _front = guard(&self.front_lock);
-                let _lock = lock_file(&machine_lock_path(&user_temp(), "session"), Duration::from_millis(lock_limits::CLIPBOARD_WAIT_MS as u64))
-                    .ok()
-                    .flatten()
-                    .ok_or_else(|| ComputerError { reason: Some(ErrorReason::InUse), ..fail(ComputerErrorKind::SessionUnavailable, "another session has the PC") })?;
                 let before = self.desktop.front();
                 if !self.desktop.raise(win.id) {
                     return Err(ComputerError { reason: Some(ErrorReason::ActivationRefused), ..fail(ComputerErrorKind::SessionUnavailable, "Windows did not let the window come forward") });
@@ -350,11 +404,8 @@ impl<D: Desktop> Service<D> {
         if self.desktop.locked() {
             return Err(ComputerError { reason: Some(ErrorReason::Locked), ..fail(ComputerErrorKind::SessionUnavailable, "the screen is locked") });
         }
+        let _lock = self.session_lock(session)?;
         let _front = guard(&self.front_lock);
-        let _lock = lock_file(&machine_lock_path(&user_temp(), "session"), Duration::from_millis(lock_limits::CLIPBOARD_WAIT_MS as u64))
-            .ok()
-            .flatten()
-            .ok_or_else(|| ComputerError { reason: Some(ErrorReason::InUse), ..fail(ComputerErrorKind::SessionUnavailable, "another session has the PC") })?;
         let front_before = self.desktop.front();
         let pointer_before = self.desktop.pointer();
         self.person.interrupted.store(false, Ordering::SeqCst);
@@ -404,7 +455,7 @@ impl<D: Desktop> Service<D> {
     #[allow(clippy::too_many_arguments)]
     fn paste_step(&self, session: &str, win: &Win, element: Option<&D::Handle>, tier: Tier, text: &str, html: Option<&str>, quiet_ms: Option<i64>, browser_deadline: Option<BrowserDeadline>) -> Result<(Tier, EventDone), ComputerError> {
         let busy = |reason: Option<ErrorReason>, why: &str| ComputerError { reason, ..fail(ComputerErrorKind::ClipboardBusy, why) };
-        let _lock = lock_file(&machine_lock_path(&user_temp(), "clipboard"), Duration::from_millis(lock_limits::CLIPBOARD_WAIT_MS as u64))
+        let _lock = lock_file(&machine_lock_path(&self.lock_dir, "clipboard"), Duration::from_millis(lock_limits::CLIPBOARD_WAIT_MS as u64))
             .ok()
             .flatten()
             .ok_or_else(|| busy(None, "another paste holds the clipboard"))?;
@@ -478,27 +529,102 @@ impl<D: Desktop> Service<D> {
         }
     }
 
-    /// Lets go of a held button (`session.close`, `shutdown`, 30 s with no up).
+    /// Lets go of a held button (`session.close`, `shutdown`, the end of serving, 30 s after the session's last call
+    /// ended with no up: then the session's next move or up is told; never while a call of its session runs, whose
+    /// reads of an app in its drag loop can take many seconds).
     pub(crate) fn release_held(&self, session: Option<&str>, older_than: Option<Duration>) {
-        self.release_where(|s, h| session.is_none_or(|x| x == s) && older_than.is_none_or(|d| h.since.elapsed() >= d));
+        let busy: HashSet<String> = if older_than.is_some() { guard(&self.state).busy.keys().cloned().collect() } else { HashSet::new() };
+        self.release_where(|s, h| session.is_none_or(|x| x == s) && !busy.contains(s) && older_than.is_none_or(|d| h.since.elapsed() >= d), older_than.is_some());
     }
 
     /// Every session-tier button let go: the person acted while one was held between calls.
     pub(crate) fn release_held_session(&self) {
-        self.release_where(|_, h| h.tier == Tier::Session);
+        self.release_where(|_, h| h.tier == Tier::Session, false);
     }
 
-    fn release_where(&self, pick: impl Fn(&str, &Held) -> bool) {
+    /// Lets go of the buttons `pick` names; true when there was one.
+    fn release_where(&self, pick: impl Fn(&str, &Held) -> bool, timed_out: bool) -> bool {
         let gone: Vec<((String, i64), Held)> = {
             let mut st = guard(&self.state);
             let keys: Vec<(String, i64)> = st.held.iter().filter(|((s, _), h)| pick(s, h)).map(|(k, _)| k.clone()).collect();
-            keys.into_iter().filter_map(|k| st.held.remove(&k).map(|h| (k, h))).collect()
+            let gone: Vec<((String, i64), Held)> = keys.into_iter().filter_map(|k| st.held.remove(&k).map(|h| (k, h))).collect();
+            if timed_out {
+                st.timed_out.extend(gone.iter().map(|((s, _), _)| s.clone()));
+            }
+            gone
         };
+        let any = !gone.is_empty();
         for ((s, pid), h) in gone {
+            if let Some(l) = &h.lock {
+                l.set_button(false);
+            }
             let Ok(win) = self.desktop.window(pid, Some(&WindowRef { id: Some(h.window), title: None })) else { continue };
             let at = to_screen(&win.frame, &self.space(&s, &win), h.at);
             // at its own tier: a session-tier button is real input and only real input lets it go, with its modifiers
             let _ = self.desktop.post(&win, None, h.tier, &Event::Button { at, button: Button::Left, down: false, mods: h.mods });
+        }
+        any
+    }
+
+    /// This process, as it judges another holder of the session lock.
+    fn me(&self) -> Me {
+        Me { pid: std::process::id() as i64, door: self.no_person, parent: self.desktop.parent_pid() }
+    }
+
+    /// The session lock for a step of `session` (§29.4.3): the one this process holds for that session (its button
+    /// kept down between calls, or another of its steps), else the machine's, waited for up to SESSION_WAIT_MS
+    /// while another step or button has it. A door's `serve` left by a host that is gone is stopped and the wait
+    /// goes on; a button its holder died with is let go. Refused, after the wait, with who holds it.
+    pub(crate) fn session_lock(&self, session: &str) -> Result<Arc<SessionLock>, ComputerError> {
+        let path = machine_lock_path(&self.lock_dir, "session");
+        let me = self.me();
+        let alive = |pid: i64, started: i64| self.desktop.process_started(pid) == Some(started);
+        let deadline = Instant::now() + self.session_wait;
+        let mut stopped: Vec<i64> = Vec::new();
+        loop {
+            let mut st = guard(&self.state);
+            let holder = match st.session_lock.upgrade() {
+                Some(l) if l.session() == session => return Ok(l),
+                Some(l) => {
+                    let other = l.session();
+                    let button = st.held.iter().find(|((s, _), h)| *s == other && h.lock.is_some()).map(|(_, h)| h.since.elapsed().as_millis() as i64);
+                    ComputerErrorHolder { kind: ComputerErrorHolderKind::Session, session: Some(other), pid: Some(me.pid), button: Some(button.is_some()), held_ms: button }
+                }
+                None => {
+                    let prior = hold::read(&hold::record_path(&path));
+                    let rec = Record { pid: me.pid, started: self.desktop.process_started(me.pid).unwrap_or(0), session: session.to_string(), door: me.door, parent: me.parent, button: false, since: crate::service::now_ms() };
+                    match SessionLock::take(&path, Duration::ZERO, rec) {
+                        Ok(Some(l)) => {
+                            let l = Arc::new(l);
+                            st.session_lock = Arc::downgrade(&l);
+                            drop(st);
+                            // the last holder died with its button down (a host gone mid-drag, a service stopped): let it go
+                            if hold::left_down_by_the_dead(prior.as_ref(), &me, alive) && self.desktop.left_down() {
+                                eprintln!("session lock: pid {} left the left button down; let go", prior.as_ref().map_or(0, |r| r.pid));
+                                self.desktop.left_up();
+                            }
+                            return Ok(l);
+                        }
+                        Ok(None) => match hold::judge(prior, &me, crate::service::now_ms(), alive) {
+                            Judged::Stale(r) if !stopped.contains(&r.pid) => {
+                                stopped.push(r.pid);
+                                drop(st);
+                                let gone = self.desktop.stop_service(r.pid, r.started);
+                                eprintln!("session lock: pid {} is a serve left by a host that is gone (door {:?}); {}", r.pid, r.parent, if gone { "stopped" } else { "could not stop it" });
+                                continue;
+                            }
+                            Judged::Stale(r) => ComputerErrorHolder { kind: ComputerErrorHolderKind::Service, session: Some(r.session), pid: Some(r.pid), button: Some(r.button), held_ms: None },
+                            Judged::Held(h) => h,
+                        },
+                        Err(e) => return Err(fail(ComputerErrorKind::SessionUnavailable, format!("the session lock: {e}"))),
+                    }
+                }
+            };
+            drop(st);
+            if Instant::now() >= deadline {
+                return Err(ComputerError { reason: Some(ErrorReason::InUse), holder: Some(holder.clone()), ..fail(ComputerErrorKind::SessionUnavailable, hold::words(&holder)) });
+            }
+            std::thread::sleep(Duration::from_millis(20));
         }
     }
 
@@ -579,7 +705,45 @@ impl<D: Desktop> Service<D> {
 
     /// The held button's 30 s and the clipboard's watch, every 250 ms from the service's watch thread.
     pub(crate) fn tick(&self) {
-        self.release_held(None, Some(Duration::from_millis(limits::HELD_INPUT_RELEASE_MS as u64)));
+        self.release_held(None, Some(self.held_release));
         self.clip.poll(&self.desktop);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn moves(parts: &[Part]) -> Vec<(f64, f64)> {
+        parts.iter().filter_map(|p| if let Part::Post(Event::Move { at }) = p { Some(*at) } else { None }).collect()
+    }
+    fn rests(parts: &[Part]) -> Duration {
+        parts.iter().map(|p| if let Part::Hold(d) = p { *d } else { Duration::ZERO }).sum()
+    }
+
+    #[test]
+    fn a_drag_presses_travels_in_paced_moves_rests_over_the_drop_and_lets_go() {
+        let p = drag_parts((0.0, 0.0), (0.0, 300.0), Mods::default(), None, None);
+        assert!(matches!(p[1], Part::Post(Event::Button { down: true, .. })));
+        assert!(matches!(p.last(), Some(Part::Post(Event::Button { down: false, at, .. })) if *at == (0.0, 300.0)));
+        let m = moves(&p);
+        // the default 0.6 s at a move every 16 ms, each one further down, the last on the drop
+        assert_eq!(m.len(), 1 + 37);
+        assert!(m.windows(2).all(|w| w[1].1 > w[0].1));
+        assert_eq!(*m.last().unwrap(), (0.0, 300.0));
+        let total = rests(&p);
+        assert!(total >= Duration::from_millis(990) && total <= Duration::from_millis(1010), "{total:?}");
+        assert!(matches!(p[p.len() - 2], Part::Hold(d) if d == Duration::from_millis(300)), "the dwell before the up");
+    }
+
+    #[test]
+    fn a_drags_pace_and_dwell_are_its_own_and_kept_in_bounds() {
+        let slow = drag_parts((0.0, 0.0), (100.0, 0.0), Mods::default(), Some(2.0), Some(1.0));
+        assert_eq!(moves(&slow).len(), 1 + 125);
+        assert!(matches!(slow[slow.len() - 2], Part::Hold(d) if d == Duration::from_secs(1)));
+        // a very short drag still travels in ten moves, a long one stops at its bounds
+        assert_eq!(moves(&drag_parts((0.0, 0.0), (100.0, 0.0), Mods::default(), Some(0.01), Some(0.0))).len(), 1 + 10);
+        let capped = drag_parts((0.0, 0.0), (100.0, 0.0), Mods::default(), Some(60.0), Some(60.0));
+        assert!(rests(&capped) <= Duration::from_millis(15_200));
     }
 }

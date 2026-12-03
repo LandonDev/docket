@@ -314,7 +314,7 @@ One flat object, the same on the wire, in `computer_act` and in each `computer_b
 | `screenshot` | none | the focus window; sets the session's space (§6) |
 | `zoom` | `region` | the region at full resolution, scaled to fit `maxEdge`; the space does not change |
 | `left_click`, `right_click`, `middle_click`, `double_click`, `triple_click` | `element?` or `coordinate?`, `text?` (modifiers), `duration?` (seconds, 0 < d ≤ 10) | neither: at the agent cursor; `duration` keeps the button down that long before the release, which `ax` cannot express |
-| `left_click_drag` | `start_element?` or `start_coordinate?`, `element?` or `coordinate?`, `text?` | press, drag, release |
+| `left_click_drag` | `start_element?` or `start_coordinate?`, `element?` or `coordinate?`, `text?`, `duration?` (seconds the move takes), `dwell?` (seconds over the drop) | press, drag, release; Windows paces it (§29.4.3) |
 | `mouse_move` | `element?` or `coordinate?` | hover |
 | `left_mouse_down`, `left_mouse_up` | none | at the agent cursor |
 | `cursor_position` | none | `X=<x>, Y=<y>` |
@@ -587,7 +587,7 @@ type ComputerError = { kind: ComputerErrorKind; message: string } & Partial<{
 | `session/interrupted` | `{ session, by: 'person', at }` | §5.2 |
 | `capture/frame` | `{ stream, seq, ts, width, height, format: 'jpeg', data (base64), cursor?: Point (in this frame's pixels) }` | §6 |
 | `capture/click` | `{ stream, at: Point, width, height }` | the agent clicked on a streamed window; `at` in the pixels of a `width` × `height` frame, sent whether or not a pixel changed (P2, §6) |
-| `capture/desktopClick` | `{ at: Point }` | the Windows guest clicked at this point in desktop pixels, even without a window stream (§29.4.3) |
+| `capture/desktopClick` | `{ at: Point }` | the Windows guest clicked at this point in desktop pixels, even without a window stream (§29.4.4) |
 | `escape/pressed` | `{ at }` (epoch ms) | the person pressed Escape while `escape.watch` was on (P1) |
 | `apps/frontRestored` | `{ session?, pid, name, front: FrontReport, afterMs }` | the front guard undid a steal after the call that armed its watch answered (§23.3); the host says it in that thread's next result |
 | `capture/streamEnded` | `{ stream, reason: 'stopped' \| 'window-closed' \| 'permission' \| 'error' }` | §6 |
@@ -2561,16 +2561,17 @@ On an element, with no coordinate, modifier or duration; the result says
   text, which for markdown is its source.
 - **The pointer**: points are the session space's (§6), mapped to the
   screen at the pixel's centre; an element's point is the centre of its
-  frame, clipped to the window. `left_click_drag` presses, moves in ten
-  steps and releases; `scroll` is one wheel message (or `SendInput` wheel
+  frame, clipped to the window. `left_click_drag` is one paced step
+  (§29.4.3); `scroll` is one wheel message (or `SendInput` wheel
   event) of 120 per click at the point, else the window's centre.
   `left_mouse_down` keeps the button for its session and app at its tier
-  until `left_mouse_up`, `session.close`, `shutdown`, or 30 s; a pointer
-  step at another tier meanwhile is `needs_tier { needed: <the held tier> }`.
-  A session-tier button keeps the machine's session lock until it is let
-  go, and is let go by real input (with the modifiers it went down with) as
-  soon as the person moves or types. Not built: the session owning the
-  app's action slot between calls while a button is held.
+  until `left_mouse_up`, `session.close`, `shutdown`, the end of serving, or
+  30 s after its session's last call; a pointer step at another tier meanwhile is
+  `needs_tier { needed: <the held tier> }`. A session-tier button keeps the
+  machine's session lock, and the same session's steps run under it
+  (§29.4.3); it is let go by real input (with the modifiers it went down
+  with) as soon as the person moves or types. Not built: the session owning
+  the app's action slot between calls while a button is held.
 - **The agent cursor** is per session and app: the last point a pointer
   step used, in the session's space; `cursor_position` reads it and a
   click with no target uses it.
@@ -2578,7 +2579,78 @@ On an element, with no coordinate, modifier or duration; the result says
   `C:/…`, `~\…`) in the zod (`isSaveAsPath`, `refusedOpenItem`); the
   service does not run `save_as`, `menu` or `named` yet.
 
-#### 29.4.3 Capture
+#### 29.4.3 Drags and the session lock
+
+A Work thread on the box's VM (2026-12-03) could not drag a role in
+Discord: `left_mouse_down` answered at the session tier, then its own
+`mouse_move` and `left_mouse_up` were refused "another app holds it". The
+down had taken `session.lock` for its button, and every later step opened a
+fresh handle on the same file, which the button's handle excluded. The
+button stayed down until the 30 s clock let it go. The service now:
+
+- **Holds the session lock per session** (hold.rs, act.rs `session_lock`):
+  the lock this process holds, for a step or for a button kept down between
+  calls, runs every step of the same session under it. Another session's
+  step, here or in another service of the user, waits for it up to
+  `LOCKS.sessionWaitMs` (10 s; a paced drag holds it for seconds), then is
+  refused `session_unavailable { reason: 'in-use', holder }`. The lock is
+  taken before the in-process front lock, so a step that waits never holds
+  the front a held button's own move needs.
+- **Says who holds it**: the holder writes `session.holder` beside the lock
+  (pid, start time, session, whether it is a door's `serve` and its door's
+  pid, whether its button is down, since), cleared with the lock.
+  `holder` is `{ kind: 'session' | 'service' | 'unknown', session?, pid?,
+  button?, heldMs? }`; a record whose writer is gone names nobody. The host
+  words it (errorWords.ts): the owner's own session (`owner:*`), another
+  thread's button held down for N s, another thread's step, or the words of
+  before.
+- **Stops a `serve` left by a host that is gone**: a door's child holding
+  the lock whose door is not this service's door (the door lets one host in
+  at a time and waits for its child) is stopped, once its pid, start time
+  and program name are checked, and the wait goes on.
+- **Never strands the button**: `left_click_drag` is one step under one
+  hold: the pointer to the start, the press, 100 ms, a move every 16 ms over
+  `duration` seconds (default 0.6, at most 10), a rest of `dwell` seconds
+  over the drop (default 0.3, at most 5), the up; whatever is down when the
+  person or a cancel stops it is let go before the lock is. A step that
+  fails while its session holds the button between calls lets it go and
+  ends its message `; the left button was let go` (not for a wrong argument
+  or a tier not allowed, which changed nothing). The end of serving (stdin
+  closed, the parent gone) lets go of every held button. A holder that died
+  with its button down (its record says so) has it let go by the next
+  holder. The 30 s clock still lets go of a button with no up, counted from the
+  end of the session's last call and never while a call of that session
+  runs (in the rig a split drag's read of Edge, in its drag and drop loop,
+  took over 30 s), and
+  that session's next `mouse_move` or `left_mouse_up` answers
+  `interrupted { by: 'timeout' }` once.
+- **Answers the button's state**: `cursor_position`'s text ends "the left
+  button is up", "… is down, held by this session for N s: left_mouse_up
+  lets it go", or "… is down, not by this session: …", read from Windows
+  (`GetAsyncKeyState`). `left_mouse_up` lets go whoever pressed.
+- The door's start at a wake (setup.ts `startDoorScript`) stops a `serve`
+  whose door is gone and starts the door unless a `--listen` process runs:
+  a lone `serve` used to count as the door, and none was started.
+
+A drag in steps reads the app between its steps, and an app inside its own
+drag and drop loop answers no read: in the rig Edge, mid HTML5 drag, said
+"did not answer within 2 s" to every read until the call gave up. A list
+held by drag and drop alone takes one `left_click_drag`; the split calls
+work where the app tracks the pointer itself (pointer events). A drag the
+person or a cancel stops lets go where the pointer is, which the app reads as
+a drop there.
+
+Not built: a step that waits for the session lock already holds its app's
+action slot, so another session's `left_mouse_up` in the same app answers
+`app_busy` until that wait ends (10 s); the holder's button then goes at its
+own up or its clock. On the VM one thread holds the machine at a time
+(lease.ts), so two sessions meet only in a proof.
+
+`duration` and `dwell` on `left_click_drag` are in the shared contract; the
+Mac's service and the box browser's take them and keep their own pace. The
+rig proof is `winRig.drag.test.ts` (TC_WIN_RIG=1).
+
+#### 29.4.4 Capture
 
 - A window's pixels come from `PrintWindow` with full content (a covered
   window draws whole; Chromium's and WinUI's DirectComposition content

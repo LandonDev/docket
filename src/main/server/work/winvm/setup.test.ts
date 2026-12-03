@@ -20,7 +20,15 @@ describe("the door's logon task", () => {
     const script = startDoorScript()
     expect(script).toMatch(/Actions\.Item\(1\)\.Path -ne 'C:\\Windows\\System32\\conhost\.exe'/)
     expect(script).toMatch(/Get-Process tc-computer[^\n]*Stop-Process -Force\n[^\n]*\n\$svc = New-Object/)
-    expect(script).toMatch(/if \(-not \(Get-Process tc-computer[^)]*\)\) \{ \$doorTask\.Run/)
+    // started unless a door runs: a lone serve is not a door
+    expect(script).toMatch(/\$doors = @\(\$procs \| Where-Object \{ \$_\.CommandLine -match ' --listen ' \}\)/)
+    expect(script).toMatch(/if \(\$doors\.Count -eq 0\) \{ \$doorTask\.Run/)
+    expect(script).not.toMatch(/if \(-not \(Get-Process tc-computer/)
+  })
+  it('at a wake, stops a serve whose door is gone and leaves a door and its own serve', () => {
+    const script = startDoorScript()
+    expect(script).toMatch(/\$orphans = @\(\$procs \| Where-Object \{ \$_\.CommandLine -notmatch ' --listen ' -and \$doors\.ProcessId -notcontains \$_\.ParentProcessId \}\)/)
+    expect(script).toMatch(/foreach \(\$o in \$orphans\) \{ Stop-Process -Id \$o\.ProcessId -Force/)
   })
 })
 

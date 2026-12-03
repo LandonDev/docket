@@ -39,6 +39,24 @@ pub trait Desktop: Send + Sync + 'static {
     fn parent_alive(&self) -> bool {
         true
     }
+    /// The process that started this one (for a door's `serve`, its door).
+    fn parent_pid(&self) -> Option<i64> {
+        None
+    }
+    /// When process `pid` started, while it runs: with the pid, it names one process (§29.4.3).
+    fn process_started(&self, _pid: i64) -> Option<i64> {
+        None
+    }
+    /// Ends process `pid` if it is this program and started at `started`; true once it is gone.
+    fn stop_service(&self, _pid: i64, _started: i64) -> bool {
+        false
+    }
+    /// Whether Windows reads the left button as down.
+    fn left_down(&self) -> bool {
+        false
+    }
+    /// The left button let go where the pointer is, as real input carrying the service's tag.
+    fn left_up(&self) {}
 
     /// The active, top-level browser document URL, if UI Automation can read it.
     fn browser_url(&self, _pid: i64, _window: Option<&WindowRef>) -> Option<String> {

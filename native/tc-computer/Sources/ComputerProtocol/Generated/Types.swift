@@ -403,6 +403,7 @@ public struct ComputerAction: Codable, Hashable, Sendable {
     public let scroll_amount: Int?
     public let `repeat`: Int?
     public let duration: Double?
+    public let dwell: Double?
     public let value: String?
     public let name: String?
     public let range: [Int]?
@@ -411,7 +412,7 @@ public struct ComputerAction: Codable, Hashable, Sendable {
     public let named: String?
     public let menu: String?
 
-    public init(action: ComputerActionName, coordinate: Point? = nil, element: Int? = nil, start_coordinate: Point? = nil, start_element: Int? = nil, text: String? = nil, prefix: String? = nil, suffix: String? = nil, place: Placement? = nil, format: PasteFormat? = nil, region: Region? = nil, scroll_direction: ScrollDirection? = nil, scroll_amount: Int? = nil, `repeat`: Int? = nil, duration: Double? = nil, value: String? = nil, name: String? = nil, range: [Int]? = nil, path: String? = nil, replace: Bool? = nil, named: String? = nil, menu: String? = nil) {
+    public init(action: ComputerActionName, coordinate: Point? = nil, element: Int? = nil, start_coordinate: Point? = nil, start_element: Int? = nil, text: String? = nil, prefix: String? = nil, suffix: String? = nil, place: Placement? = nil, format: PasteFormat? = nil, region: Region? = nil, scroll_direction: ScrollDirection? = nil, scroll_amount: Int? = nil, `repeat`: Int? = nil, duration: Double? = nil, dwell: Double? = nil, value: String? = nil, name: String? = nil, range: [Int]? = nil, path: String? = nil, replace: Bool? = nil, named: String? = nil, menu: String? = nil) {
         self.action = action
         self.coordinate = coordinate
         self.element = element
@@ -427,6 +428,7 @@ public struct ComputerAction: Codable, Hashable, Sendable {
         self.scroll_amount = scroll_amount
         self.`repeat` = `repeat`
         self.duration = duration
+        self.dwell = dwell
         self.value = value
         self.name = name
         self.range = range
@@ -613,6 +615,47 @@ public struct ComputerError: Codable, Hashable, Sendable {
             self.title = title
         }
     }
+    public struct Holder: Codable, Hashable, Sendable {
+        public enum Kind: RawRepresentable, Codable, Hashable, Sendable {
+            case session
+            case service
+            case unknown
+            /// A value this build does not know; `rawValue` keeps it.
+            case unrecognized(String)
+
+            public init(rawValue: String) {
+                switch rawValue {
+                case "session": self = .session
+                case "service": self = .service
+                case "unknown": self = .unknown
+                default: self = .unrecognized(rawValue)
+                }
+            }
+
+            public var rawValue: String {
+                switch self {
+                case .session: "session"
+                case .service: "service"
+                case .unknown: "unknown"
+                case .unrecognized(let value): value
+                }
+            }
+        }
+
+        public let kind: Kind
+        public let session: String?
+        public let pid: Int?
+        public let button: Bool?
+        public let heldMs: Int?
+
+        public init(kind: Kind, session: String? = nil, pid: Int? = nil, button: Bool? = nil, heldMs: Int? = nil) {
+            self.kind = kind
+            self.session = session
+            self.pid = pid
+            self.button = button
+            self.heldMs = heldMs
+        }
+    }
 
     public let kind: ComputerErrorKind
     public let message: String
@@ -632,8 +675,9 @@ public struct ComputerError: Codable, Hashable, Sendable {
     public let value: String?
     public let focused: ElementBrief?
     public let elementCandidates: [ElementBrief]?
+    public let holder: Holder?
 
-    public init(kind: ComputerErrorKind, message: String, which: PermissionName? = nil, candidates: [String]? = nil, element: Int? = nil, reason: ErrorReason? = nil, available: [String]? = nil, needed: Tier? = nil, coordinate: Point? = nil, space: CoordinateSpace? = nil, by: InterruptedBy? = nil, keyWindow: KeyWindow? = nil, session: SessionChange? = nil, front: FrontHold? = nil, menu: [String]? = nil, value: String? = nil, focused: ElementBrief? = nil, elementCandidates: [ElementBrief]? = nil) {
+    public init(kind: ComputerErrorKind, message: String, which: PermissionName? = nil, candidates: [String]? = nil, element: Int? = nil, reason: ErrorReason? = nil, available: [String]? = nil, needed: Tier? = nil, coordinate: Point? = nil, space: CoordinateSpace? = nil, by: InterruptedBy? = nil, keyWindow: KeyWindow? = nil, session: SessionChange? = nil, front: FrontHold? = nil, menu: [String]? = nil, value: String? = nil, focused: ElementBrief? = nil, elementCandidates: [ElementBrief]? = nil, holder: Holder? = nil) {
         self.kind = kind
         self.message = message
         self.which = which
@@ -652,6 +696,7 @@ public struct ComputerError: Codable, Hashable, Sendable {
         self.value = value
         self.focused = focused
         self.elementCandidates = elementCandidates
+        self.holder = holder
     }
 }
 

@@ -177,7 +177,9 @@ export const LOCKS = {
   clipboard: 'clipboard.lock',
   session: 'session.lock',
   clipboardWaitMs: 2_000,
-  clipboardHoldMaxMs: 2_500
+  clipboardHoldMaxMs: 2_500,
+  /** how long a session step waits for another step's session lock (a paced drag holds it for seconds) before `in-use` */
+  sessionWaitMs: 10_000
 } as const
 
 /** A lock's path under the given temporary directory. */
@@ -239,6 +241,12 @@ export const ACTION_LIMITS = {
   durationMaxSeconds: 300,
   /** a click's `duration`: how long the button stays down */
   clickDurationMaxSeconds: 10,
+  /** a `left_click_drag`'s `duration`: how long its move from start to drop takes, and its default */
+  dragDurationMaxSeconds: 10,
+  dragDurationDefaultSeconds: 0.6,
+  /** a `left_click_drag`'s `dwell`: how long the pointer rests over the drop point before the up, and its default */
+  dragDwellMaxSeconds: 5,
+  dragDwellDefaultSeconds: 0.3,
   /** the `pick` route's wait for the pop up's menu to open (§25.7) */
   pickMenuMs: 500,
   /** how long a web control's value or state is read back after a route (§25.7, §25.8) */
@@ -490,8 +498,10 @@ export const COMPUTER_ACTION_SHAPE = {
   /** wheel clicks */
   scroll_amount: int().min(1).max(ACTION_LIMITS.scrollAmountMax).optional(),
   repeat: int().min(1).max(ACTION_LIMITS.repeatMax).optional(),
-  /** seconds; on a click, how long the button stays down (at most ACTION_LIMITS.clickDurationMaxSeconds) */
+  /** seconds; on a click, how long the button stays down (at most ACTION_LIMITS.clickDurationMaxSeconds); on a drag, how long the move takes */
   duration: z.number().positive().max(ACTION_LIMITS.durationMaxSeconds).optional(),
+  /** `left_click_drag`: seconds the pointer rests over the drop point before the button goes up */
+  dwell: z.number().nonnegative().max(ACTION_LIMITS.dragDwellMaxSeconds).optional(),
   value: z.string().optional(),
   /** an action word the element lists, or a role default */
   name: z.string().min(1).optional(),
@@ -529,7 +539,7 @@ export const ACTION_PARAMS: Record<
   triple_click: { required: [], optional: [...CLICK] },
   left_click_drag: {
     required: [],
-    optional: ['start_element', 'start_coordinate', 'element', 'coordinate', 'text'],
+    optional: ['start_element', 'start_coordinate', 'element', 'coordinate', 'text', 'duration', 'dwell'],
     oneOf: [
       ['start_element', 'start_coordinate'],
       ['element', 'coordinate']
@@ -592,6 +602,8 @@ export function refineAction(value: { action: ComputerActionName } & Partial<Rec
     ctx.addIssue({ code: 'custom', path: ['text'], message: `${value.action} needs a non-empty text` })
   if (value.action === 'paste' && typeof value.text === 'string' && value.text.length > TYPING.pasteMaxUnits)
     ctx.addIssue({ code: 'custom', path: ['text'], message: `paste takes at most ${TYPING.pasteMaxUnits} UTF-16 units` })
+  if (value.action === 'left_click_drag' && typeof value.duration === 'number' && value.duration > ACTION_LIMITS.dragDurationMaxSeconds)
+    ctx.addIssue({ code: 'custom', path: ['duration'], message: `a drag's move takes at most ${ACTION_LIMITS.dragDurationMaxSeconds} s` })
   if (CLICK_ACTIONS.includes(value.action) && typeof value.duration === 'number' && value.duration > ACTION_LIMITS.clickDurationMaxSeconds)
     ctx.addIssue({ code: 'custom', path: ['duration'], message: `a click holds its button at most ${ACTION_LIMITS.clickDurationMaxSeconds} s` })
   if (value.action === 'save_as' && typeof value.path === 'string' && !isSaveAsPath(value.path))
@@ -714,7 +726,8 @@ export const STEP_ONLY_ERROR_KINDS: readonly ComputerErrorKind[] = [
   'named_target'
 ]
 
-export const InterruptedBySchema = z.enum(['person'])
+/** `timeout`: a button held between calls was let go after `heldInputReleaseMs` with no up (Windows, §29.4.3) */
+export const InterruptedBySchema = z.enum(['person', 'timeout'])
 /**
  * `stale_element`: gone, service-restarted. `session_unavailable`: locked, secure-input, activation-refused, in-use.
  * `clipboard_busy`: recent-copy. `open_refused`: missing, executable, scheme, app (§23.2).
@@ -814,6 +827,19 @@ export type DiskChange = z.infer<typeof DiskChangeSchema>
 /** The most candidates a `named_target` `several` answer lists (§27.9). */
 export const NAMED_CANDIDATES_MAX = 5
 
+/**
+ * Who holds the session lock (§29.4.3): a session of the same service (`session`: its id, `button`: with its left
+ * button down between calls), another service of the signed-in user (`service`: its pid), or nobody it can name.
+ */
+export const SessionHolderSchema = z.object({
+  kind: z.enum(['session', 'service', 'unknown']),
+  session: z.string().max(200).optional(),
+  pid: int().optional(),
+  button: z.boolean().optional(),
+  heldMs: int().nonnegative().optional()
+})
+export type SessionHolder = z.infer<typeof SessionHolderSchema>
+
 export const ComputerErrorSchema = z.object({
   kind: ComputerErrorKindSchema,
   /** one plain sentence a model can act on */
@@ -840,7 +866,9 @@ export const ComputerErrorSchema = z.object({
   /** `focus_moved`: the focused element's line; `element` carries its index (§25.9) */
   focused: ElementBriefSchema.optional(),
   /** `named_target` `several`: up to five of the elements that matched, by their lines (§27.9) */
-  elementCandidates: z.array(ElementBriefSchema).max(NAMED_CANDIDATES_MAX).optional()
+  elementCandidates: z.array(ElementBriefSchema).max(NAMED_CANDIDATES_MAX).optional(),
+  /** `session_unavailable` `in-use` (Windows, §29.4.3): who holds the session lock, as far as the service can tell */
+  holder: SessionHolderSchema.optional()
 })
 export type ComputerError = z.infer<typeof ComputerErrorSchema>
 

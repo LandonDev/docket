@@ -58,7 +58,7 @@ impl Wire {
         let (send, recv) = channel();
         let out = Arc::new(Mutex::new(Vec::new()));
         let sink = Sink(out.clone());
-        let service = Arc::new(Service::new(fake, "test"));
+        let service = Arc::new(Service::new(fake, "test").with_lock_dir(lock_dir()).with_waits(SESSION_WAIT, HELD_RELEASE));
         before(&service);
         std::thread::spawn(move || serve(service, Pipe(recv, Vec::new()), Box::new(sink)));
         Wire { notes: Vec::new(), send, out, next: 1, seen: 0 }
@@ -66,10 +66,17 @@ impl Wire {
 
     /// As `start`, for the door's child: nobody sits at the desktop (`Service::without_person`).
     pub fn start_without_person<D: Desktop>(fake: D) -> Wire {
+        Self::start_sharing(fake, lock_dir(), true)
+    }
+
+    /// A service whose machine-wide locks are under `dir`: two of them share their session lock as two services of
+    /// one signed-in user do.
+    pub fn start_sharing<D: Desktop>(fake: D, dir: std::path::PathBuf, without_person: bool) -> Wire {
         let (send, recv) = channel();
         let out = Arc::new(Mutex::new(Vec::new()));
         let sink = Sink(out.clone());
-        let service = Arc::new(Service::new(fake, "test").without_person());
+        let service = Service::new(fake, "test").with_lock_dir(dir).with_waits(SESSION_WAIT, HELD_RELEASE);
+        let service = Arc::new(if without_person { service.without_person() } else { service });
         std::thread::spawn(move || serve(service, Pipe(recv, Vec::new()), Box::new(sink)));
         Wire { notes: Vec::new(), send, out, next: 1, seen: 0 }
     }
@@ -120,6 +127,16 @@ impl Wire {
         let f = self.call(method, params);
         f["error"]["data"]["kind"].as_str().unwrap_or_else(|| panic!("{method}: {f}")).to_string()
     }
+}
+
+/// The test services' wait for another's session lock, and a held button's life.
+pub const SESSION_WAIT: std::time::Duration = std::time::Duration::from_millis(800);
+pub const HELD_RELEASE: std::time::Duration = std::time::Duration::from_millis(2000);
+
+/// A folder of machine-wide locks of its own, so tests running at once never share one.
+pub fn lock_dir() -> std::path::PathBuf {
+    static RUN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    std::env::temp_dir().join(format!("tc-locks-{}-{}", std::process::id(), RUN.fetch_add(1, std::sync::atomic::Ordering::SeqCst)))
 }
 
 pub fn init(w: &mut Wire) -> Value {

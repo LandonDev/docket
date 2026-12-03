@@ -70,6 +70,18 @@ const SESSION_WHY: Partial<Record<ErrorReason, string>> = {
   secure: "an administrator's window or a Windows prompt has the input"
 }
 
+/** What the Windows service adds to a step's message when that step's failure let go of the session's held button (§29.4.3). */
+export const BUTTON_LET_GO = '; the left button was let go'
+
+/** Who holds the session lock, in words a thread can act on (§29.4.3): the owner, or another thread's step or button. */
+function heldBy(h: NonNullable<ComputerError['holder']>): string {
+  if (h.session?.startsWith('owner:')) return 'the owner is using it now; try again in a moment'
+  const secs = h.heldMs !== undefined ? ` for ${Math.round(h.heldMs / 1000)} s` : ''
+  return h.button
+    ? `another thread has held the left button down there${secs} (it is let go within 30 s); try again in a moment`
+    : "another thread's step is running there; try again in a moment"
+}
+
 /** An element's line, cut to fit a sentence. */
 const cutLine = (line: string): string => (line.length > 60 ? `${line.slice(0, 59)}…` : line)
 
@@ -152,7 +164,10 @@ export const COMPUTER_ERROR_WORDS: Readonly<Record<ComputerErrorKind, Words>> = 
   },
   invalid_key: (_e, ctx) =>
     `${ctx.action?.text ? `no key named ${quote(ctx.action.text)}` : 'no such key'}; use xdotool names such as Return, Tab, Escape, super+c`,
-  interrupted: () => 'the person used the Mac, so this step stopped; carry on in the background or try later',
+  interrupted: (e) =>
+    e.by === 'timeout'
+      ? 'the left button was let go after 30 s with no step and no left_mouse_up, so the drag ended there; start it again, in one left_click_drag'
+      : 'the person used the Mac, so this step stopped; carry on in the background or try later',
   app_busy: () => 'another thread is acting in this app; try again in a moment',
   cancelled: () => 'cancelled before it finished',
   clipboard_busy: () => 'the clipboard was busy; try again',
@@ -201,7 +216,9 @@ export const COMPUTER_ERROR_WORDS: Readonly<Record<ComputerErrorKind, Words>> = 
   tab_in_use: (_e, ctx) =>
     `the person has ${quoteApp(ctx.app)}'s window in front on another tab, so a read won't switch it; switch tabs with an act, which waits for the Mac to be free`,
   session_unavailable: (e, ctx) =>
-    e.front
+    e.reason === 'in-use' && e.holder && e.holder.kind !== 'unknown'
+      ? heldBy(e.holder)
+      : e.front
       ? `${quoteApp(ctx.app)} could not come forward now${e.reason && SESSION_WHY[e.reason] ? `: ${SESSION_WHY[e.reason]}` : ''}; stay in the background tiers`
       : `the session tier can't run now${e.reason && SESSION_WHY[e.reason] ? `: ${SESSION_WHY[e.reason]}` : ''}; stay in the background tiers`,
   not_committed: (_e, ctx) =>
@@ -215,5 +232,8 @@ export const COMPUTER_ERROR_WORDS: Readonly<Record<ComputerErrorKind, Words>> = 
 /** The line a model reads for a service error: the host's words, else the service's own message. */
 export function errorLine(e: ComputerError, ctx: ErrorContext = {}): string {
   const words = (COMPUTER_ERROR_WORDS as Partial<Record<string, Words>>)[e.kind]
-  return hostWords(words?.(e, ctx) ?? e.message, ctx.platform ?? localComputerPlatform())
+  const line = words?.(e, ctx) ?? e.message
+  // a failure that let go of a held button says so, so the thread never guesses whether it is still down
+  const letGo = e.message.endsWith(BUTTON_LET_GO) && !line.endsWith(BUTTON_LET_GO) ? BUTTON_LET_GO : ''
+  return hostWords(line + letGo, ctx.platform ?? localComputerPlatform())
 }

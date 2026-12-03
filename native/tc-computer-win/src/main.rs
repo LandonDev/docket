@@ -6,7 +6,7 @@
 //!                                          an SSH forward, knocks with the file's token and gets a
 //!                                          fresh `serve` child on stdio, one host at a time, with live
 //!                                          video's bytes on a second connection
-//!   tc-computer hold-lock clipboard|session MS
+//!   tc-computer hold-lock clipboard|session MS [door]
 //!   tc-computer version
 //!
 //! stdout carries frames and nothing else while serving; stderr is the log. With
@@ -27,19 +27,32 @@ fn main() {
         Some("serve") => serve(&args[1..]),
         Some("hold-lock") => hold_lock(&args[1..]),
         _ => {
-            eprintln!("usage: tc-computer serve [--listen 127.0.0.1:PORT --token-file FILE] | hold-lock clipboard|session MS | version");
+            eprintln!("usage: tc-computer serve [--listen 127.0.0.1:PORT --token-file FILE] | hold-lock clipboard|session MS [door] | version");
             64
         }
     };
     std::process::exit(code);
 }
 
+/// `hold-lock clipboard|session MS [door]`: holds a machine-wide lock for the proofs. `door` holds the session lock as
+/// a door's `serve` from another door would, with its record, its left button down (a host gone mid-drag, §29.4.3).
 fn hold_lock(args: &[String]) -> i32 {
     let (Some(which), Some(ms)) = (args.first(), args.get(1).and_then(|m| m.parse::<u64>().ok())) else { return 64 };
     if which != "clipboard" && which != "session" {
         return 64;
     }
     let path = tc_computer_win::locks::machine_lock_path(&tc_computer_win::locks::user_temp(), which);
+    if args.get(2).map(String::as_str) == Some("door") && which == "session" {
+        let rec = tc_computer_win::hold::Record { pid: std::process::id() as i64, started: started_here(), session: "a gone host".into(), door: true, parent: Some(0), button: true, since: 0 };
+        return match tc_computer_win::hold::SessionLock::take(&path, Duration::from_secs(5), rec) {
+            Ok(Some(_held)) => {
+                println!("{{\"held\":true}}");
+                std::thread::sleep(Duration::from_millis(ms));
+                0
+            }
+            _ => 1,
+        };
+    }
     match tc_computer_win::locks::lock_file(&path, Duration::from_secs(5)) {
         Ok(Some(_held)) => {
             println!("{{\"held\":true}}");
@@ -55,6 +68,18 @@ fn hold_lock(args: &[String]) -> i32 {
             70
         }
     }
+}
+
+/// This process's start as the desktop reads it, for its holder record.
+#[cfg(windows)]
+fn started_here() -> i64 {
+    use tc_computer_win::desktop::Desktop;
+    tc_computer_win::platform::windows::WindowsDesktop::new().ok().and_then(|d| d.process_started(std::process::id() as i64)).unwrap_or(0)
+}
+
+#[cfg(not(windows))]
+fn started_here() -> i64 {
+    0
 }
 
 #[cfg(not(windows))]

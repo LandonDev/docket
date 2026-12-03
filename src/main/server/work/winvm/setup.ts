@@ -93,7 +93,9 @@ $doorTask = $folder.GetTask(${psQuote(TASK_NAME)})`
 
 /**
  * What a wake runs to start the door (sshGuest.ts `startService`): a task from before the headless console
- * host is registered again and its door, which shows a window, ended; then the door is started unless it runs.
+ * host is registered again and its door, which shows a window, ended; a `serve` whose door is gone is stopped (its
+ * host is gone too, and it would hold the session lock with nothing to end its step); then the door is started
+ * unless a door (`--listen`) runs. A lone `serve` used to count as the door running, and no door was started.
  */
 export function startDoorScript(port: number = DOOR_PORT, user: string = STANDARD_USER): string {
   return `
@@ -108,7 +110,11 @@ if (-not $doorTask -or $doorTask.Definition.Actions.Item(1).Path -ne ${psQuote(C
 ${doorTask(port)}
   'door task registered'
 }
-if (-not (Get-Process tc-computer -ErrorAction SilentlyContinue)) { $doorTask.Run($null) | Out-Null }
+$procs = @(Get-CimInstance Win32_Process -Filter "Name='tc-computer.exe'")
+$doors = @($procs | Where-Object { $_.CommandLine -match ' --listen ' })
+$orphans = @($procs | Where-Object { $_.CommandLine -notmatch ' --listen ' -and $doors.ProcessId -notcontains $_.ParentProcessId })
+foreach ($o in $orphans) { Stop-Process -Id $o.ProcessId -Force -ErrorAction SilentlyContinue; "stopped serve $($o.ProcessId), its door gone" }
+if ($doors.Count -eq 0) { $doorTask.Run($null) | Out-Null }
 `
 }
 

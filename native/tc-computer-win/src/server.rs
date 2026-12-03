@@ -172,7 +172,10 @@ pub fn serve<D: Desktop>(service: Arc<Service<D>>, mut input: impl Read + Send +
     while code.is_none() {
         code = exit.1.wait(code).unwrap_or_else(|e| e.into_inner());
     }
-    Exit(code.unwrap())
+    let code = code.unwrap();
+    // the host gone (stdin closed, its parent ended): nothing this service pressed stays down after it (§29.4.3)
+    service.release_held(None, None);
+    Exit(code)
 }
 
 fn error_frame(id: &Value, e: &RpcError) -> Value {
