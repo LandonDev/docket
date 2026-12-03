@@ -1,5 +1,5 @@
 {
-  "n": 446,
-  "notes": "A thread can drag in the Windows VM: one drag step that moves at a real pace and always lets the button go. A drag made of separate steps no longer blocks itself, and a refusal says who holds the mouse.",
-  "ts": 1796285568312
+  "n": 447,
+  "notes": "A thread's approval card approves every kind, posts typed in the Windows VM included, and never says an item was decided while it waits. New per-job switch \"Approve everything automatically\", off by default, turned on only by your own press.",
+  "ts": 1796288353575
 }
