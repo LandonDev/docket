@@ -134,7 +134,11 @@ export const FileActSchema = z.object({
     parents: z.array(z.string().max(5000)).max(20).optional()
   }).optional(),
   /** who else can open the result: `audienceOf`'s sentence */
-  audience: z.string().max(300)
+  audience: z.string().max(300),
+  /** a move or copy from one shared place into another: who can open it where it is now, `audienceOf`'s sentence of the source */
+  fromAudience: z.string().max(300).optional(),
+  /** a move out of a drive with no bin: the drive ("R:"), whose delete cannot be put back */
+  noBin: z.string().max(300).optional()
 })
 export type FileAct = z.infer<typeof FileActSchema>
 

@@ -7,7 +7,7 @@ import { z } from 'zod'
 import type { ClientRequest } from '@shared/contract'
 import { FILE_MAKE_KINDS, FileActSchema, type FileAct, type FileActVerb, type FileDone, type FileOrigin, type FileRef, type FileMakeKind, type FilesListing, type FilesPlaces } from '@shared/contract-work-files'
 import { canvasSourcePath, workText, type CanvasSource, type WorkScope, type WorkToolResult } from '@shared/work'
-import { audienceOf, MAKE_WORDS, refKey, refusal, threadCanvasOf, type FileEntry, type FilePlace, type FileVerb, type FolderRef } from '@shared/work/files'
+import { audienceOf, driveLabel, MAKE_WORDS, noBinDrive, noBinWords, refKey, refusal, threadCanvasOf, type FileEntry, type FilePlace, type FileVerb, type FolderRef } from '@shared/work/files'
 import type { WorkingEffect } from '@shared/work/working'
 import { errorText } from '@shared/work/ids'
 import { whenIn } from '@shared/work/clock'
@@ -203,7 +203,7 @@ const names = (list: readonly string[]): string => (list.length === 1 ? list[0]!
 // ── the held act ──────────────────────────────────────────────────────
 
 /** The one sentence a held file act shows everywhere, a phone or an older window included: every fact before a press. */
-export function fileActWords(p: Pick<FileAct, 'verb' | 'request' | 'things' | 'from' | 'into' | 'audience'>): { summary: string; verb: string } {
+export function fileActWords(p: Pick<FileAct, 'verb' | 'request' | 'things' | 'from' | 'into' | 'audience' | 'fromAudience' | 'noBin'>): { summary: string; verb: string } {
   const what = names(p.things.map((t) => t.name))
   const from = whereWords(p.from)
   const head =
@@ -213,8 +213,11 @@ export function fileActWords(p: Pick<FileAct, 'verb' | 'request' | 'things' | 'f
         ? `Rename ${what} to ${p.request.name} in ${from}.`
         : p.verb === 'trash'
           ? `Delete ${what} from ${from}.`
-          : `${p.verb === 'move' ? 'Move' : 'Copy'} ${what} to ${whereWords(p.into!)}.`
-  return { summary: `${head} ${p.audience}`, verb: { make: 'Make', rename: 'Rename', move: 'Move', copy: 'Copy', trash: 'Delete' }[p.verb] }
+          : `${p.verb === 'move' ? 'Move' : 'Copy'} ${what}${p.fromAudience ? ` from ${whereWords(p.from)}` : ''} to ${whereWords(p.into!)}.`
+  // From one shared place into another: who can open it at each end, then what a drive with no bin loses for good.
+  const was = p.fromAudience ? ` ${p.fromAudience.replace(/ can open it\.$/, ' can open it where it is now.')}` : ''
+  const lost = p.verb === 'move' && p.noBin ? noBinWords({ bin: false, name: p.noBin }, p.things.map((t) => t.name)) : ''
+  return { summary: `${head} ${p.audience}${was}${lost}`, verb: { make: 'Make', rename: 'Rename', move: 'Move', copy: 'Copy', trash: 'Delete' }[p.verb] }
 }
 
 const STALE = {
@@ -559,11 +562,16 @@ async function hold(ctx: ToolCtx, workspaceId: string, a: Asked, things: FileEnt
     things: things.map((e) => ({ key: e.key, name: e.name, version: versionOfEntry(e), shared: !!e.shared, folder: e.kind === 'folder' })),
     from: whereOf(place, verb === 'make' ? (a.paths[0] ?? '') : dirOfWords(a.paths[0] ?? '')),
     ...(a.into ? { into: { ...whereOf(a.into.named.place, a.into.words), key: a.into.entry.key, shared: !!a.into.entry.shared, ...(parents ? { parents } : {}) } } : {}),
-    audience: audienceOf(at, true)
+    audience: audienceOf(at, true),
+    // From one shared place into another: both ends' audiences; out of a drive with no bin, that its delete is for good.
+    ...(a.into && place.shared && at.shared && at.id !== place.id ? { fromAudience: audienceOf(place, true) } : {}),
+    ...(verb === 'move' && a.into && at.id !== place.id && place.bin === false ? { noBin: (place.root.at === 'file' ? noBinDrive(place.root.path) : null) ?? place.name } : {})
   }
-  // A channel is said with its team: "Esports Staff, Events".
+  // A channel is said with its team: "Esports Staff, Events"; a mapped drive by its letter: "R: Esports".
   if (place.group && place.group !== place.name) payload.from = { ...payload.from, name: `${place.group}, ${place.name}` }
   if (payload.into && at.group && at.group !== at.name) payload.into = { ...payload.into, name: `${at.group}, ${at.name}` }
+  if (driveLabel(place)) payload.from = { ...payload.from, name: driveLabel(place)! }
+  if (payload.into && driveLabel(at)) payload.into = { ...payload.into, name: driveLabel(at)! }
   const held = ctx.held.create({ kind: 'file.act', sessionId: ctx.sessionId, payload }) as { n?: number | null; summary: string; ref: { id: string } }
   report(ctx, things, 'held')
   return {
@@ -833,12 +841,25 @@ const workspaceOf = (ctx: ToolCtx): string => {
 
 /** A folder the thread named, located for it: a move, copy or New lands there. */
 async function folderNamed(ctx: ToolCtx, workspaceId: string, place: string, path: string, host?: string): Promise<{ named: Named; entry: FileEntry; ref: FolderRef; words: string }> {
-  const named = await placeNamed(ctx, workspaceId, place, host)
-  const ref = (await refOf(ctx, workspaceId, named, path)) as FolderRef
-  const [entry] = await statAll(ctx, named.host, workspaceId, [ref], [path || named.place.name])
+  const asked = await placeNamed(ctx, workspaceId, place, host)
+  const ref = (await refOf(ctx, workspaceId, asked, path)) as FolderRef
+  const [entry] = await statAll(ctx, asked.host, workspaceId, [ref], [path || asked.place.name])
   if (entry!.kind !== 'folder') throw new Error(`${path} is a file, not a folder.`)
-  const words = path.split(/[\\/]+/).filter(Boolean).join('/')
+  // The place the folder truly lies in: a shortcut in My files, named through My OneDrive, is its team's folder.
+  const disk = ref.at === 'file' ? ref.path : null
+  const named = disk !== null ? await innermostOf(ctx, workspaceId, asked, disk) : asked
+  const words = named === asked || disk === null ? path.split(/[\\/]+/).filter(Boolean).join('/') : wordsIn(named.place, disk)
   return { named, entry: entry!, ref, words }
+}
+
+/** Of the places on `named`'s host, the one whose top folder holds `path` most closely (a place inside another's folder wins). */
+async function innermostOf(ctx: ToolCtx, workspaceId: string, named: Named, path: string): Promise<Named> {
+  const low = (p: string): string => p.replace(/[\\/]+$/, '').toLowerCase()
+  const inside = (top: string): boolean => low(path) === low(top) || low(path).startsWith(`${low(top)}${sepOf(named.place, top)}`)
+  const { named: all } = await allPlaces(ctx, workspaceId, named.host)
+  const tops = all.filter((n) => n.place.root.at === 'file' && inside((n.place.root as { path: string }).path))
+  tops.sort((a, b) => (b.place.root as { path: string }).path.length - (a.place.root as { path: string }).path.length)
+  return tops[0] ?? named
 }
 const wordsOf = (path: string): string => path.split(/[\\/]+/).filter(Boolean).join('/')
 

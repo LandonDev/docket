@@ -112,7 +112,7 @@ sides read them, so a menu never offers what the host will refuse.
 |---|---|---|---|
 | Rename, move within the place | at once | at once (his own hand) | "A mail's file is read only. Keep it first." Keep |
 | Copy in from elsewhere | at once | asked once: "Copy to Esports Staff? Everyone in that team can open it." | — |
-| Copy out, or move out | at once (a move is a copy, a check, then the source to Trash) | "Teams files stay in Teams." Open it here | Keep copies it to the workspace's folder |
+| Copy out, or move out | at once (a move is a copy, a check, then the source to Trash) | into another place others can open on the same computer (a library, a network drive; never the Windows VM's): asked once, a thread's held; a move from a drive with no bin says first that the source is deleted there for good. Anywhere else: "Teams files stay in Teams." ("R: Esports files stay in R: Esports." for a mapped drive) Open it here. Between two computers' shared places: "Files go between two computers' shared places in a later build." | Keep copies it to the workspace's folder |
 | Delete | to Trash | asked once ("Delete Testing.pptx for everyone? Everyone in Sport Programs can open it."), then to the computer's own bin, with Undo; "Delete it in Teams." Open on the web only where the place has no bin to reach | — |
 
 More refusals: a LifeOS document moved out ("A LifeOS document lives in
@@ -1085,7 +1085,17 @@ in Teams or OneDrive are in their own recycle bin.", `LIBRARY_BINS`).
 - `trashAfterMove(ctx, workspace, path, op)` is the last step of a move
   across places: the checked copy's source, a file of the workspace's
   folder, goes to Trash under an id of its own within `op`, and its row id
-  is answered.
+  is answered. A source in a library goes to its computer's own bin
+  (`trashInLibrary` with `locked`, the move holding the file's lock), or,
+  on a drive with no bin, is deleted for good: his question or the held
+  card said so (`noBinWords`). A move's copy is checked whole first: every
+  file's size and sha256, read back from the copy itself, whatever its size
+  (`copyNoReplace {whole}`; a plain copy hashes files of 64 MB or less). The
+  read-back is from the copy, not its kept version, which skips the hash on
+  a network drive and made every checked copy onto one fail. A copy that
+  does not match is removed and the source stays ("The copy of X did not
+  match it, so the copy was removed and X stayed where it was."); a source
+  that will not go takes the copy away again. Either way nothing changed.
 
 ## A delete in a library
 
@@ -1577,6 +1587,15 @@ contract-work-files.ts; pillar `files`). Verbs `make`, `rename`, `move`,
   is exactly this change's (`PEER_WRONG_ACT` otherwise). Under the act's
   own operation id, so a retry does nothing twice. A file a held `make`
   made is marked as the thread's.
+- **From one shared place into another** (the owner's ruling as the master
+  thread gave it, 2026-12-02): a move or copy between two places others can
+  open on one computer (a network drive, a Teams or OneDrive library) is held
+  with both ends in its sentence: "Move Roster.xlsx from R: Esports to
+  RecWell, Sport Programs. Everyone in RecWell can open it. Everyone with
+  access to R: Esports can open it where it is now. R: has no bin: once the
+  copy is checked, Roster.xlsx is deleted from R: for good." (`fromAudience`
+  and `noBin` on the payload). The press runs the window's move on the files'
+  own computer (copy, whole check, the source to its bin or for good).
 - **A folder's rename** (the master thread's ruling, 2026-12-02) holds the
   folder's key, name, kind (`things[].folder`; an act held before it reads a
   folder from a version of size 0) and who can open it, not its size or

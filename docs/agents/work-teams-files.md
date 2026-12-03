@@ -568,6 +568,17 @@ it uses the system `/usr/bin/sqlite3` to read the checkpointed database.
 of those fields to Files libraries. A library with no OneDrive URL can still use
 a saved folder address.
 
+A shortcut he adds to My files ("Add shortcut to My files") is a provider row of
+its own whose `MountPoint` lies inside My OneDrive's folder (`isShortcut`,
+library.ts): it is read as one folder of its team (kind `folder`, named by its
+folder, never split into channels), others can open it, and a path inside it
+belongs to it, not to My OneDrive: the innermost library wins (`libraryOf`,
+`vmLibraryOf`), and a thread's destination named through My OneDrive is held as
+that folder's (tools.ts `innermostOf`). A shortcut OneDrive records some other
+way stays a folder of My OneDrive, which is shared too: a change there is still
+held, never his alone. Not proven against a real shortcut (no OneDrive sign-in
+on the rig): only a stand-in row.
+
 | Method | Needs | What |
 |---|---|---|
 | `work.office.live.of {workspaceId, tabId}` | operate | `{mode, address, why?, app, tenant, desktops}` for the tab's original file. Each desktop gives a source to pass to `filesOpen` and carries `vm: true` for a VM. |

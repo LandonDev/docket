@@ -16,6 +16,7 @@ import { forgetLibraries } from './places/libraries'
 import { setRoots } from '../office/files/library'
 import { makeRig, peer, WS, type Rig } from './testkit'
 import { goneWords, setSystemBin } from './trash'
+import { writeSeams } from './write'
 import { fileActKind, fileActWords, filesPreamble, filesTools, notSent, NO_PLACE_IN_CHAT, pressOp } from './tools'
 
 /**
@@ -711,6 +712,73 @@ describe('what a press says it did (docs/agents/work-files.md "The held act")', 
     const got = await call('files_list', { place: TEAM_GENERAL }, toolCtx(zoned))
     const plan = (got.structuredContent as { entries: { file: string; changed?: string }[] }).entries.find((e) => e.file === 'Plan.docx')!
     expect(plan.changed).toMatch(/^Dec 2(, 2026)?, 5:09 PM Central$/)
+  })
+})
+
+describe("from one shared place into another (the owner's ruling of 2026-12-02)", () => {
+  it('holds a move from a channel into My OneDrive with both ends and who can open each, and his press copies, checks, then sends the source to its bin', async () => {
+    const binned: string[] = []
+    setSystemBin({
+      async put(path) {
+        // The copy is there, whole, before the source is asked to go.
+        expect(readFileSync(join(rig.mine, 'Plan.docx'), 'utf8')).toBe('word')
+        binned.push(path)
+        rmSync(path, { recursive: true })
+        return null
+      }
+    })
+    try {
+      const got = await call('files_move', { place: TEAM_GENERAL, paths: ['Plan.docx'], to: { place: 'My OneDrive', path: '' } }, toolCtx(workCtx()))
+      expect(got.text).toMatch(/^Held as item 1: /)
+      const [row] = outbox.store.list({})
+      expect(row!.summary).toBe('Move Plan.docx from Esports Staff, General to My OneDrive. Whoever you shared My OneDrive with can open it. Everyone in Esports Staff can open it where it is now.')
+      expect(existsSync(join(rig.mine, 'Plan.docx'))).toBe(false)
+      expect(await press({ ref: { at: 'host', id: row!.id } })).toMatchObject({ state: 'sent', result: { summary: 'Moved: Plan.docx.' } })
+      expect(binned).toEqual([join(rig.team, 'General', 'Plan.docx')])
+      expect(readFileSync(join(rig.mine, 'Plan.docx'), 'utf8')).toBe('word')
+    } finally {
+      setSystemBin(null)
+    }
+  })
+
+  it('deletes nothing when the copy fails its check: the copy is removed, the source stays, and the row says nothing changed', async () => {
+    const binned: string[] = []
+    setSystemBin({ put: async (path) => (binned.push(path), null) })
+    writeSeams.beforeCheck = (copy) => writeFileSync(copy, 'not the same bytes')
+    try {
+      await call('files_move', { place: TEAM_GENERAL, paths: ['Plan.docx'], to: { place: 'My OneDrive', path: '' } }, toolCtx(workCtx()))
+      const [row] = outbox.store.list({})
+      const out = await press({ ref: { at: 'host', id: row!.id } })
+      expect(out).toMatchObject({ state: 'failed', error: 'Plan.docx: The copy of Plan.docx did not match it, so the copy was removed and Plan.docx stayed where it was. Nothing changed; press again.' })
+      expect(out.outcomeUnknown).toBeFalsy()
+      expect(binned).toEqual([])
+      expect(readFileSync(join(rig.team, 'General', 'Plan.docx'), 'utf8')).toBe('word')
+      expect(existsSync(join(rig.mine, 'Plan.docx'))).toBe(false)
+    } finally {
+      delete writeSeams.beforeCheck
+      setSystemBin(null)
+    }
+  })
+
+  it("runs on the files' own computer over the host link: a thread on the Mac, the files on another host", async () => {
+    rig.settings.set(WS, { mayUseDesktop: [rig.ctx.host] })
+    const mac = workCtx({ host: 'env_mac', far: farBox })
+    const got = await call('files_copy', { place: TEAM_GENERAL, host: rig.ctx.host, paths: ['Plan.docx'], to: { place: 'My OneDrive', path: '' } }, toolCtx(mac))
+    expect(got.text).toMatch(/^Held as item 1: /)
+    const [row] = outbox.store.list({})
+    expect(row!.summary).toBe('Copy Plan.docx from Esports Staff, General to My OneDrive. Whoever you shared My OneDrive with can open it. Everyone in Esports Staff can open it where it is now.')
+    const macOutbox = new Outbox({ ctx: mac, store: outbox.store, kinds: new ActKinds(() => [{ id: 'files', ensure() {}, acts: [fileActKind as ActKindDef] }]), scopeKeyOf: () => WS, routineOf: () => null, rootOf: (id) => id, routineRunOf: () => null, whisper: () => {} })
+    expect(await macOutbox.send({ at: 'host', id: row!.id })).toMatchObject({ state: 'sent', result: { summary: 'Copied: Plan.docx.' } })
+    expect([readFileSync(join(rig.mine, 'Plan.docx'), 'utf8'), readFileSync(join(rig.team, 'General', 'Plan.docx'), 'utf8')]).toEqual(['word', 'word'])
+  })
+
+  it("still refuses a team's file into his own folder, and says a move out of a drive with no bin deletes it there for good", async () => {
+    const out = await call('files_move', { place: TEAM_GENERAL, paths: ['Plan.docx'], to: { place: 'folder', path: '' } }, toolCtx(workCtx()))
+    expect(out).toMatchObject({ isError: true, text: 'Teams files stay in Teams.' })
+    const base = { things: [{ key: 'k', name: 'Roster.xlsx', version: '1:1:' }], from: { place: 'r', name: 'R: Esports', trail: [] }, into: { place: 't', name: 'RecWell, Sport Programs', trail: [], key: 't' }, request: { refs: [] as never }, audience: 'Everyone in RecWell can open it.', fromAudience: 'Everyone with access to R: Esports can open it.', noBin: 'R:' }
+    expect(fileActWords({ ...base, verb: 'move' }).summary).toBe('Move Roster.xlsx from R: Esports to RecWell, Sport Programs. Everyone in RecWell can open it. Everyone with access to R: Esports can open it where it is now. R: has no bin: once the copy is checked, Roster.xlsx is deleted from R: for good.')
+    // A copy leaves the original: nothing is said of a delete.
+    expect(fileActWords({ ...base, verb: 'copy' }).summary).toBe('Copy Roster.xlsx from R: Esports to RecWell, Sport Programs. Everyone in RecWell can open it. Everyone with access to R: Esports can open it where it is now.')
   })
 })
 

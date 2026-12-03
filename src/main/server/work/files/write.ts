@@ -197,14 +197,28 @@ async function targetOf(fence: WriteFence, dir: string, name: string): Promise<{
  * it back: its size, and its sha256 when it is 64 MB or less, must match what was read. A copy that fails is
  * removed. `nofollow`: a source that is a link is refused, not followed.
  */
-async function copyOne(from: string, to: string, nofollow: boolean, signal?: AbortSignal): Promise<number> {
+/** A file's sha256, read whole from its disk (a copy's check: no kept version, wherever the file lies). */
+async function sha256Of(path: string, signal?: AbortSignal): Promise<string> {
+  const hash = createHash('sha256')
+  for await (const chunk of createReadStream(path)) {
+    signal?.throwIfAborted()
+    hash.update(chunk as Buffer)
+  }
+  return hash.digest('hex')
+}
+
+/**
+ * One file copied and checked: its size, and its sha256 read back from the copy, for a file of `HASH_MAX` or less,
+ * or of any size when `whole` (a move, whose source is deleted after it).
+ */
+async function copyOne(from: string, to: string, nofollow: boolean, signal?: AbortSignal, whole = false): Promise<number> {
   const input = await open(from, constants.O_RDONLY | (nofollow ? NOFOLLOW : 0)).catch((e) => {
     throw codeOf(e) === 'ELOOP' ? isLink() : codeOf(e) === 'ENOENT' ? gone() : e
   })
   try {
     const info = await input.stat()
     if (!info.isFile()) throw new FileRefused('gone', 'That is not a file.')
-    const hash = info.size <= HASH_MAX ? createHash('sha256') : null
+    const hash = whole || info.size <= HASH_MAX ? createHash('sha256') : null
     const out = await open(to, 'wx')
     try {
       let size = 0
@@ -223,8 +237,9 @@ async function copyOne(from: string, to: string, nofollow: boolean, signal?: Abo
         await out.close()
       }
       await writeSeams.beforeCheck?.(to)
-      const back = await versionOf(to)
-      if (back.size !== size || (hash && back.sha256 !== hash.digest('hex'))) throw new Error('The copy did not match what it came from, so it was removed.')
+      // Read back from the copy itself: a kept version skips the hash on a network drive, which would never match.
+      const back = (await stat(to)).size
+      if (back !== size || (hash && (await sha256Of(to, signal)) !== hash.digest('hex'))) throw new Error(`The copy of ${basename(from)} did not match it, so the copy was removed and ${basename(from)} stayed where it was.`)
       return size
     } catch (e) {
       await unlink(to).catch(() => {})
@@ -236,14 +251,14 @@ async function copyOne(from: string, to: string, nofollow: boolean, signal?: Abo
 }
 
 /** Fills `to`, a new empty folder, with a copy of `tree` (walked from `from`), and checks it whole. Links are left out. */
-async function fillFolder(tree: Awaited<ReturnType<typeof walk>>, from: string, to: string, signal?: AbortSignal): Promise<void> {
+async function fillFolder(tree: Awaited<ReturnType<typeof walk>>, from: string, to: string, signal?: AbortSignal, whole = false): Promise<void> {
   for (const dir of tree.dirs) {
     signal?.throwIfAborted()
     await mkdir(join(to, relative(from, dir)))
   }
-  for (const file of tree.files) await copyOne(file, join(to, relative(from, file)), true, signal)
+  for (const file of tree.files) await copyOne(file, join(to, relative(from, file)), true, signal, whole)
   const copy = await walk(to, tree.files.length + tree.dirs.length + 1)
-  if (copy.files.length !== tree.files.length || copy.dirs.length !== tree.dirs.length || copy.links.length || copy.bytes !== tree.bytes) throw new Error('The copy did not match what it came from, so it was removed.')
+  if (copy.files.length !== tree.files.length || copy.dirs.length !== tree.dirs.length || copy.links.length || copy.bytes !== tree.bytes) throw new Error(`The copy of ${basename(from)} did not match it, so the copy was removed and ${basename(from)} stayed where it was.`)
 }
 
 /** A new empty folder `to`, made exclusively: a taken name is refused, never merged into. Its stats, to undo by. */
@@ -447,14 +462,14 @@ async function moveAcross(fence: WriteFence, src: string, parent: string, to: st
 }
 
 /** Copies a file or a whole folder to `<toDir>/<name>`, never over anything; links inside a folder are neither followed nor copied; the copy is checked whole (count and bytes, and sha256 per file of 64 MB or less) before it answers, and a copy that fails half way is removed. Returns the new path. */
-export async function copyNoReplace(fence: WriteFence, from: string, toDir: string, name: string, opts: { signal?: AbortSignal } = {}): Promise<string> {
+export async function copyNoReplace(fence: WriteFence, from: string, toDir: string, name: string, opts: { signal?: AbortSignal; /** check every file's sha256, whatever its size: a move, which deletes the source after */ whole?: boolean } = {}): Promise<string> {
   checkName(name)
   const src = await admitPath(fence, from)
   const info = await lstat(src)
   const tree = info.isDirectory() ? await walk(src, 50_000) : null
   const { parent, to } = await targetOf(fence, toDir, name)
   if (!tree) {
-    await copyOne(src, to, true, opts.signal).catch(async (e) => {
+    await copyOne(src, to, true, opts.signal, opts.whole).catch(async (e) => {
       throw codeOf(e) === 'EEXIST' ? await taken(name, to) : e
     })
     await landed(parent, to, removeIfSame(await lstat(to)))
@@ -464,7 +479,7 @@ export async function copyNoReplace(fence: WriteFence, from: string, toDir: stri
   const undo = removeIfSame(made)
   await landed(parent, to, undo)
   try {
-    await fillFolder(tree, src, to, opts.signal)
+    await fillFolder(tree, src, to, opts.signal, opts.whole)
     await landed(parent, to, undo)
   } catch (e) {
     await undo(to).catch(() => {})

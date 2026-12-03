@@ -4,7 +4,7 @@ import { join, win32 } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { liveAddress } from '../live/address'
-import { ensureFilesTables, foldersPlace, librariesOf, setCloudDir, setRoots, windowsLibrary } from './library'
+import { ensureFilesTables, foldersPlace, isShortcut, librariesOf, setCloudDir, setRoots, windowsLibrary } from './library'
 import * as macOneDrive from './macOneDrive'
 import * as oneDrive from './oneDrive'
 
@@ -320,6 +320,17 @@ describe('OneDrive on a Windows PC', () => {
     expect(vm).toMatchObject({ web: TEAM_WEB, vm: true })
     expect(liveAddress(pc, win32.join(team, 'General', 'Plan.docx'))).toEqual({ ok: true, url: `${TEAM_WEB}/General/Plan.docx?web=1` })
     expect(oneDrive.parseOneDriveRegistry('ERROR: The system was unable to find the specified registry key or value.')).toEqual([])
+  })
+
+  it("reads a team mount inside My OneDrive's folder as a shortcut: one folder of the team, never split into channels", () => {
+    const mineMount = { path: 'C:\\Users\\Alex\\OneDrive - Example', type: 'mine' as const, web: MINE_WEB }
+    const shortcut = { path: 'C:\\Users\\Alex\\OneDrive - Example\\Sport Programs', type: 'team' as const, web: SHORTCUT_WEB }
+    const library = { path: 'C:\\Users\\Alex\\Example\\Club - Documents', type: 'team' as const, web: TEAM_WEB }
+    const all = [mineMount, shortcut, library]
+    expect([isShortcut(shortcut, all), isShortcut(library, all), isShortcut(mineMount, all)]).toEqual([true, false, false])
+    // Its name begins like My OneDrive's: only a folder inside it counts.
+    expect(isShortcut({ ...library, path: 'C:\\Users\\Alex\\OneDrive - Example Two' }, all)).toBe(false)
+    expect(windowsLibrary('pc', shortcut, ['Rosters'], undefined, true)).toMatchObject({ team: 'Sport Programs', library: null, kind: 'folder', channels: [], web: SHORTCUT_WEB })
   })
 
   it('discovers local provider mounts through librariesOf and uses Settings when a provider has no URL', () => {

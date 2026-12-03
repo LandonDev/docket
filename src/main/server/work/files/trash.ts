@@ -544,11 +544,12 @@ const sameDir = (a: string, b: string): boolean => a.replace(/[\\/]+$/, '').toLo
  * computer deleted it with no bin entry (a folder a cloud syncs, `BinGone`): no row is kept, as nothing here can put
  * it back, and the answer says where it went.
  */
-export async function trashInLibrary(ctx: TrashCtx, workspaceId: string, library: LibraryPlace, path: string, op: string, i = 0, bin: SystemBin = binHere(), o: { forGood?: boolean; writes?: ShownWrites } = {}): Promise<string | BinGone | null> {
+export async function trashInLibrary(ctx: TrashCtx, workspaceId: string, library: LibraryPlace, path: string, op: string, i = 0, bin: SystemBin = binHere(), o: { forGood?: boolean; writes?: ShownWrites; /** a move across places holds the file's lock already: this is that move's own delete */ locked?: boolean } = {}): Promise<string | BinGone | null> {
   if (sameDir(path, library.top) || sameDir(path, library.library.path)) throw new FileRefused('busy', PLACE_ITSELF)
   const keys = keysOf(ctx, library, path)
-  if (keys.some(fileLocked)) throw new FileRefused('busy', WRITING)
-  return withFileLocks([keys[0]!], async () => {
+  if (!o.locked && keys.some(fileLocked)) throw new FileRefused('busy', WRITING)
+  const under = o.locked ? <T,>(_keys: readonly string[], fn: () => Promise<T>): Promise<T> => fn() : withFileLocks
+  return under([keys[0]!], async () => {
     const drive = noBinDrive(path) ?? library.place.name
     const was = presenceOf(path, library.top)
     if (was === 'away') throw new FileRefused('busy', `${drive} is not reachable now.`)
@@ -561,6 +562,8 @@ export async function trashInLibrary(ctx: TrashCtx, workspaceId: string, library
       .run(id, workspaceId, JSON.stringify(file), basename(path), library.place.id, JSON.stringify({ ...file, path: dirname(path) }), Date.now())
     let where: string | BinGone | null
     try {
+      // A drive with no bin, his yes to a delete for good given: no bin is asked, which would only refuse.
+      if (library.place.bin === false && o.forGood) throw new FileRefused('busy', `${drive} has no bin.`)
       where = await bin.put(path, `${op}:${i}`)
     } catch (e) {
       // A bin that failed after the thing left (a crash on its answer's way back) moved it all the same: the row stands,

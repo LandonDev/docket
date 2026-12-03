@@ -47,6 +47,7 @@ const LIFEOS = place({ id: 'lifeos', kind: 'lifeos', name: 'LifeOS', host: '', c
 const TEAMS = place({ id: 'mac~1', kind: 'teams', name: 'Esports Staff', host: 'MacBook', env: 'env_mac', shared: true, can: ['make', 'upload', 'rename', 'move', 'copy'], group: 'Esports Staff' })
 const ONEDRIVE = place({ id: 'mac~2', kind: 'onedrive', name: 'My OneDrive', host: 'MacBook', env: 'env_mac', shared: true, can: ['make', 'upload', 'rename', 'move', 'copy'] })
 const DRIVE = place({ id: 'drive:a@b.c', kind: 'drive', name: 'a@b.c', host: '', can: ['make', 'rename', 'move', 'trash', 'restore'] })
+const R_DRIVE = place({ id: 'pc~r', kind: 'teams', name: 'Esports', host: 'Purdue PC', env: 'env_pc', shared: true, can: [...LIBRARY_CAN], bin: false, root: { at: 'file', host: 'env_pc', path: 'R:\\Esports' } })
 const VM = place({ id: 'box~vm', kind: 'teams', name: 'RecWell', host: 'Windows VM', shared: true, can: [], vm: true })
 const MAIL = place({ id: 'mail', kind: 'mail', name: 'From mail', can: [] })
 const TRASH = place({ id: 'trash', kind: 'trash', name: 'Trash', can: ['restore', 'purge'] })
@@ -217,12 +218,55 @@ describe('the verbs table', () => {
     expect(audienceOf(DRIVE)).toBe('Whoever that folder is shared with can open it.')
   })
 
-  it('refuses a copy or a move out of Teams and OneDrive in one sentence, with Open it here', () => {
+  it('refuses a copy or a move out of a shared place into one only he holds, in one sentence, with Open it here', () => {
     for (const verb of ['copy', 'move'] as const) {
       expect(refusal(TEAMS, verb, FILE, FOLDER)).toEqual({ text: 'Teams files stay in Teams.', press: 'open-here' })
       expect(refusal(ONEDRIVE, verb, FILE, FOLDER)).toEqual({ text: 'OneDrive files stay in OneDrive.', press: 'open-here' })
-      expect(refusal(TEAMS, verb, FILE, ONEDRIVE)).toEqual({ text: 'Teams files stay in Teams.', press: 'open-here' })
+      // A mapped drive is called by its own name, never Teams.
+      expect(refusal(R_DRIVE, verb, FILE, FOLDER)).toEqual({ text: 'R: Esports files stay in R: Esports.', press: 'open-here' })
     }
+  })
+
+  it('lets a file go from one shared place into another of the same computer, and nothing else loosens (every pair of place kinds)', () => {
+    // The owner's ruling of 2026-12-02: shared to shared on one computer is allowed (a thread's is held, his window
+    // asks); out of a shared place into one only he holds stays refused; across computers is a later build.
+    const PC_TEAMS = place({ id: 'pc~1', kind: 'teams', name: 'RecWell', host: 'Purdue PC', env: 'env_pc', shared: true, can: [...LIBRARY_CAN], group: 'RecWell' })
+    const PC_MINE = place({ id: 'pc~2', kind: 'onedrive', name: 'My OneDrive', host: 'Purdue PC', env: 'env_pc', shared: true, can: [...LIBRARY_CAN] })
+    const kinds = { FOLDER, LIFEOS, DRIVE, VM, MAIL, TRASH, R_DRIVE, PC_TEAMS, PC_MINE, TEAMS }
+    const shared = new Set(['R_DRIVE', 'PC_TEAMS', 'PC_MINE'])
+    const allowed: string[] = []
+    for (const verb of ['copy', 'move'] as const) {
+      for (const [a, from] of Object.entries(kinds)) {
+        for (const [b, to] of Object.entries(kinds)) {
+          if (a === b) continue
+          const no = refusal(from, verb, FILE, to)
+          if (!no) allowed.push(`${verb} ${a}>${b}`)
+          // Never allowed out of a shared place but into another shared place of its own computer.
+          if (from.shared && from.kind !== 'drive' && !no) expect(shared.has(a) && shared.has(b)).toBe(true)
+        }
+      }
+    }
+    expect(allowed.sort()).toEqual(
+      [
+        'copy FOLDER>PC_MINE', 'copy FOLDER>PC_TEAMS', 'copy FOLDER>R_DRIVE', 'copy FOLDER>TEAMS', 'copy MAIL>FOLDER',
+        'copy PC_MINE>PC_TEAMS', 'copy PC_MINE>R_DRIVE', 'copy PC_TEAMS>PC_MINE', 'copy PC_TEAMS>R_DRIVE', 'copy R_DRIVE>PC_MINE', 'copy R_DRIVE>PC_TEAMS',
+        'move FOLDER>PC_MINE', 'move FOLDER>PC_TEAMS', 'move FOLDER>R_DRIVE', 'move FOLDER>TEAMS',
+        'move PC_MINE>PC_TEAMS', 'move PC_MINE>R_DRIVE', 'move PC_TEAMS>PC_MINE', 'move PC_TEAMS>R_DRIVE', 'move R_DRIVE>PC_MINE', 'move R_DRIVE>PC_TEAMS'
+      ].sort()
+    )
+    // Between two computers' shared places: not yet, in its own words; into the Windows VM's: never.
+    expect(refusal(R_DRIVE, 'copy', FILE, TEAMS)).toEqual({ text: "Files go between two computers' shared places in a later build. Copy it on Purdue PC for now." })
+    expect(refusal(R_DRIVE, 'move', FILE, VM)).toEqual({ text: 'R: Esports files stay in R: Esports.', press: 'open-here' })
+    expect(refusal(VM, 'copy', FILE, R_DRIVE)).toEqual({ text: 'Teams files stay in Teams.', press: 'open-here' })
+  })
+
+  it('calls a mapped drive by its own name, says who can open it, and says before a move that its delete there is for good', () => {
+    expect(audienceOf(R_DRIVE, true)).toBe('Everyone with access to R: Esports can open it.')
+    expect(audienceOf(R_DRIVE)).toBe('Everyone with access to that drive can open it.')
+    expect(audienceOf({ ...R_DRIVE, name: 'Esports', root: { at: 'file', host: 'env_pc', path: '\\\\fs1\\Esports' } }, true)).toBe('Everyone with access to Esports can open it.')
+    const PC_TEAMS = place({ id: 'pc~1', kind: 'teams', name: 'RecWell', host: 'Purdue PC', env: 'env_pc', shared: true, can: [...LIBRARY_CAN], group: 'RecWell' })
+    expect(questionFor(R_DRIVE, 'move', FILE, PC_TEAMS)).toBe('Move to RecWell? Everyone in that team can open it. R: has no bin: once the copy is checked, Spring budget.xlsx is deleted from R: for good.')
+    expect(questionFor(R_DRIVE, 'copy', FILE, PC_TEAMS)).toBe('Copy to RecWell? Everyone in that team can open it.')
   })
 
   it('deletes where others see it once the place carries out its bin, asking first; a place with no bin to reach says where to delete', () => {

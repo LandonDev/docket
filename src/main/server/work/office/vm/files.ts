@@ -15,7 +15,7 @@ import {
   type VmOfficeStatus,
   type VmSyncLibrary
 } from '@shared/contract-work-office'
-import { BYTES_MAX, FETCH_MS, noText, readText, SEARCH_MAX, TEXT_MAX, windowsLibrary } from '../files/library'
+import { BYTES_MAX, FETCH_MS, noText, readText, SEARCH_MAX, TEXT_MAX, isShortcut, windowsLibrary } from '../files/library'
 import type { WindowsOneDriveMount } from '../files/oneDrive'
 import type { WorkCtx } from '../../modules'
 import { keepOnlyWhere } from '../../files/places/vmKept'
@@ -119,7 +119,7 @@ export function vmLibraries(db: DatabaseSync, host: string): TeamsLibrary[] {
   const stored = storedStatus(db)
   if (!stored) return []
   return stored.status.mounts
-    .map((m) => windowsLibrary(host, m, stored.tops[m.path] ?? [], true))
+    .map((m) => windowsLibrary(host, m, stored.tops[m.path] ?? [], true, isShortcut(m, stored.status.mounts)))
     .sort((a, b) => a.team.localeCompare(b.team) || (a.library ?? '').localeCompare(b.library ?? ''))
 }
 
@@ -127,7 +127,8 @@ export function vmLibraries(db: DatabaseSync, host: string): TeamsLibrary[] {
 export function vmLibraryOf(libs: readonly TeamsLibrary[], path: string): { library: TeamsLibrary; path: string } | null {
   if (!plain(path)) return null
   const at = path.replace(/\\+$/, '')
-  const library = libs.find((l) => l.vm && guestWithin(at, l.path))
+  // The innermost wins: a shortcut in My files is the team's folder, though it lies inside his own OneDrive.
+  const library = libs.filter((l) => l.vm && guestWithin(at, l.path)).sort((a, b) => b.path.length - a.path.length)[0]
   return library ? { library, path: at } : null
 }
 

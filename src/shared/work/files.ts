@@ -449,10 +449,24 @@ export interface Refusal {
   press?: RefusalPress
 }
 
-/** The service a shared place belongs to, as its refusals name it. */
-const serviceOf = (place: Pick<FilePlace, 'kind'>): string => (place.kind === 'teams' ? 'Teams' : place.kind === 'onedrive' ? 'OneDrive' : place.kind === 'drive' ? 'Google Drive' : 'that place')
+/**
+ * A mapped or network drive's own name, as words say it: its letter and the place's name ("R: Esports"), or the
+ * place's name for a `\\\\server\\share`; null for a place that is no such drive.
+ */
+export function driveLabel(place: Pick<FilePlace, 'name'> & Partial<Pick<FilePlace, 'bin' | 'root'>>): string | null {
+  if (place.bin !== false) return null
+  const drive = place.root?.at === 'file' ? noBinDrive(place.root.path) : null
+  return drive && /^[A-Z]:$/.test(drive) && !place.name.toUpperCase().startsWith(drive) ? `${drive} ${place.name}` : place.name
+}
 
-type AskedOf = Pick<FilePlace, 'id' | 'kind' | 'name' | 'host' | 'env' | 'shared' | 'can' | 'state' | 'vm'>
+/** The service a shared place belongs to, as its refusals name it: a mapped drive by its own name, never "Teams". */
+const serviceOf = (place: Pick<FilePlace, 'kind' | 'name'> & Partial<Pick<FilePlace, 'bin' | 'root'>>): string =>
+  driveLabel(place) ?? (place.kind === 'teams' ? 'Teams' : place.kind === 'onedrive' ? 'OneDrive' : place.kind === 'drive' ? 'Google Drive' : 'that place')
+
+/** A place others can open that a file may go to from another such place (the owner's ruling of 2026-12-02): a library or a network drive, never the Windows VM's (its places move nothing across). */
+const sharesFiles = (p: Pick<FilePlace, 'kind' | 'shared' | 'vm'>): boolean => p.shared && (p.kind === 'teams' || p.kind === 'onedrive') && !p.vm
+
+type AskedOf = Pick<FilePlace, 'id' | 'kind' | 'name' | 'host' | 'env' | 'shared' | 'can' | 'state' | 'vm'> & Partial<Pick<FilePlace, 'bin' | 'root'>>
 type AskedEntry = Pick<FileEntry, 'name' | 'size' | 'state' | 'kind' | 'shared'>
 
 /**
@@ -477,8 +491,13 @@ export function refusal(place: AskedOf, verb: FileVerb, entry?: AskedEntry | nul
 
   if (across && (verb === 'move' || verb === 'copy')) {
     if (!isHome(to!.kind)) return { text: `${to!.name} only shows files. Pick a folder to put it in.` }
-    // Out of a shared place: a lasting copy of what a team holds is refused until he rules on it, and a move out is never offered.
-    if (place.shared && place.kind !== 'drive') return { text: `${serviceOf(place)} files stay in ${serviceOf(place)}.`, press: 'open-here' }
+    // Out of a shared place: into another place others can open (a library, a network drive) on the same computer it
+    // is allowed, his press or his question first; anywhere else a lasting copy of what a team holds is refused until
+    // he rules on it.
+    if (place.shared && place.kind !== 'drive') {
+      if (!sharesFiles(place) || !sharesFiles(to!)) return { text: `${serviceOf(place)} files stay in ${serviceOf(place)}.`, press: 'open-here' }
+      if (place.env !== to!.env) return { text: `Files go between two computers' shared places in a later build. Copy it on ${place.host || 'the computer that has it'} for now.` }
+    }
     if (place.kind === 'lifeos') return { text: 'A LifeOS document lives in LifeOS. Export a copy instead.', press: 'export' }
     if (to!.kind === 'lifeos') return { text: 'Only a LifeOS document lives in LifeOS. Make one there instead.' }
     if (place.kind === 'drive' || to!.kind === 'drive') {
@@ -511,7 +530,10 @@ function cannot(place: Pick<FilePlace, 'name' | 'vm' | 'can'>, verb: FileVerb): 
 export const canDo = (place: AskedOf, verb: FileVerb, entry?: AskedEntry | null, to?: AskedOf | null): boolean => refusal(place, verb, entry, to) === null
 
 /** Who can open what is put in a shared place, as its question says it; `named`: the team or folder by its name, as a held act's sentence says it. */
-export function audienceOf(place: Pick<FilePlace, 'kind' | 'name' | 'group'>, named = false): string {
+export function audienceOf(place: Pick<FilePlace, 'kind' | 'name' | 'group'> & Partial<Pick<FilePlace, 'bin' | 'root'>>, named = false): string {
+  // A mapped or network drive is no team: whoever the drive lets in can open it.
+  const drive = driveLabel(place)
+  if (drive) return named ? `Everyone with access to ${drive} can open it.` : 'Everyone with access to that drive can open it.'
   if (place.kind === 'teams') return named ? `Everyone in ${place.group ?? place.name} can open it.` : 'Everyone in that team can open it.'
   if (place.kind === 'onedrive') return named ? `Whoever you shared ${place.name} with can open it.` : 'Whoever you shared that folder with can open it.'
   if (place.kind === 'drive') return named ? `Whoever ${place.name} is shared with can open it.` : 'Whoever that folder is shared with can open it.'
@@ -525,7 +547,7 @@ export function audienceOf(place: Pick<FilePlace, 'kind' | 'name' | 'group'>, na
  */
 export function questionFor(place: AskedOf & Pick<FilePlace, 'group'>, verb: FileVerb, entry?: AskedEntry | null, to?: (AskedOf & Pick<FilePlace, 'group'>) | null): string | null {
   const across = !!to && to.id !== place.id
-  if (across && (verb === 'copy' || verb === 'move') && to!.shared) return `${verb === 'copy' ? 'Copy' : 'Move'} to ${to!.name}? ${audienceOf(to!)}`
+  if (across && (verb === 'copy' || verb === 'move') && to!.shared) return `${verb === 'copy' ? 'Copy' : 'Move'} to ${to!.name}? ${audienceOf(to!)}${verb === 'move' ? noBinWords(place, entry?.name ? [entry.name] : []) : ''}`
   if (verb === 'trash' && (place.shared || entry?.shared)) return 'Delete for everyone?'
   return null
 }
@@ -543,6 +565,17 @@ export function noBinDrive(path: string): string | null {
   if (share) return `\\\\${share[1]}\\${share[2]}`
   const letter = /^([a-bd-zA-BD-Z]):(?:[\\/]|$)/.exec(path)?.[1]
   return letter ? `${letter.toUpperCase()}:` : null
+}
+
+/**
+ * A move out of a drive with no bin, said before it is asked: the source cannot be put back once it goes. Empty for a
+ * place with a bin. Begins with a space, to follow a sentence.
+ */
+export function noBinWords(place: Partial<Pick<FilePlace, 'bin' | 'root' | 'name'>>, names: readonly string[]): string {
+  if (place.bin !== false) return ''
+  const drive = (place.root?.at === 'file' ? noBinDrive(place.root.path) : null) ?? place.name ?? 'That drive'
+  const what = names.length === 1 ? names[0]! : names.length ? 'they' : 'it'
+  return ` ${drive} has no bin: once the copy is checked, ${what} ${names.length > 1 ? 'are' : 'is'} deleted from ${drive} for good.`
 }
 
 export function deleteAsk(place: Pick<FilePlace, 'kind' | 'name' | 'group' | 'bin' | 'root'>, names: readonly string[]): { title: string; body: string } {

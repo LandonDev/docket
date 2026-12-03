@@ -27,4 +27,14 @@ describe('a library path', () => {
     setRealpath((p) => (p.endsWith('Out.docx') ? '/srv/elsewhere/Out.docx' : p))
     expect(libraryOf([lib('/srv/share/Esports')], '/srv/share/Esports/Out.docx')).toBeNull()
   })
+
+  it('puts a path in the innermost library: a shortcut in My files is its team\'s folder, whichever OneDrive lists first', () => {
+    setRealpath((p) => p)
+    const mine = { ...lib('/srv/od'), kind: 'mine' as const }
+    const shortcut = lib('/srv/od/Sport Programs')
+    for (const libs of [[mine, shortcut], [shortcut, mine]]) {
+      expect(libraryOf(libs, '/srv/od/Sport Programs/Roster.xlsx')?.library).toBe(shortcut)
+      expect(libraryOf(libs, '/srv/od/Mine.docx')?.library).toBe(mine)
+    }
+  })
 })

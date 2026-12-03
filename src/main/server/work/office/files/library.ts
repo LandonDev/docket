@@ -116,7 +116,15 @@ export function tenantOfSynced(name: string, tenants: readonly string[]): string
 const hasChannels = (dirs: readonly string[]): boolean => dirs.some((d) => d.toLowerCase() === 'general')
 
 /** Both the PC's registry and the VM helper describe the same kinds of Windows mounts. */
-export function windowsLibrary(host: string, mount: WindowsOneDriveMount, tops: readonly string[], vm?: true): TeamsLibrary {
+/**
+ * Whether a team mount OneDrive registered lies inside his own OneDrive's folder: an "Add shortcut to My files"
+ * folder, which Windows records as a provider row of its own (MountPoint inside My OneDrive). It is the team's
+ * folder, not his: one place, named by its folder, others can open it.
+ */
+export const isShortcut = (mount: Pick<WindowsOneDriveMount, 'path' | 'type'>, mounts: readonly Pick<WindowsOneDriveMount, 'path' | 'type'>[]): boolean =>
+  mount.type === 'team' && mounts.some((m) => m.type === 'mine' && mount.path.toLowerCase().startsWith(`${m.path.replace(/\\+$/, '').toLowerCase()}\\`))
+
+export function windowsLibrary(host: string, mount: WindowsOneDriveMount, tops: readonly string[], vm?: true, shortcut = false): TeamsLibrary {
   const { path, web } = mount
   const base: Pick<TeamsLibrary, 'host' | 'path' | 'id' | 'web' | 'webSource' | 'found' | 'vm'> = {
     host, path, id: libraryId(host, vm ? `vm:${path.toLowerCase()}` : path), web, ...(web ? { webSource: 'onedrive' } : {}), found: true, ...(vm ? { vm } : {})
@@ -125,6 +133,8 @@ export function windowsLibrary(host: string, mount: WindowsOneDriveMount, tops: 
   if (mount.type === 'mine') {
     return { ...base, team: 'My files', library: null, tenant: /^OneDrive - (.+)$/.exec(name)?.[1] ?? null, kind: 'mine', channels: [] }
   }
+  // A shortcut in My files is one folder of a team, whatever it is named: never split into channels.
+  if (shortcut) return { ...base, team: name, library: null, tenant: null, kind: 'folder', channels: [] }
   const { team, library } = splitLibraryName(name)
   const channels = library === null || TEAM_LIBRARIES.test(library)
   const parent = win32.basename(win32.dirname(path))
@@ -132,10 +142,12 @@ export function windowsLibrary(host: string, mount: WindowsOneDriveMount, tops: 
 }
 
 function foundOnWindows(host: string): TeamsLibrary[] {
-  return readWindowsOneDrive().flatMap((mount) => {
+  const mounts = readWindowsOneDrive()
+  return mounts.flatMap((mount) => {
     try {
       if (!statSync(mount.path).isDirectory()) return []
-      return [windowsLibrary(host, mount, mount.type === 'team' ? dirsIn(mount.path) : [])]
+      const shortcut = isShortcut(mount, mounts)
+      return [windowsLibrary(host, mount, mount.type === 'team' && !shortcut ? dirsIn(mount.path) : [], undefined, shortcut)]
     } catch {
       return []
     }
@@ -272,11 +284,13 @@ export function libraryOf(libs: readonly TeamsLibrary[], path: string, o: { real
   // `real`: the caller resolved the path already, by the same rule.
   const at = o.real ? path : real(path)
   if (!at) return null
+  // The innermost wins: a shortcut in My files is the team's folder, though it lies inside his own OneDrive.
+  let best: { library: TeamsLibrary; root: string } | null = null
   for (const library of libs) {
     const root = rootReal(library.path)
-    if (root && within(at, root)) return { library, path: at }
+    if (root && within(at, root) && (!best || root.length > best.root.length)) best = { library, root }
   }
-  return null
+  return best ? { library: best.library, path: at } : null
 }
 
 /** Whether a file's bytes are on this disk: OneDrive's cloud-only file (macOS's "dataless") has its full size and no blocks. */

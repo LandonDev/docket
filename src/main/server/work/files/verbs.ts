@@ -10,7 +10,7 @@ import { fileMakerFor } from './hooks'
 import { blankOf, formIn, MAKER_KIND, notOffered, offersIn, templateExts, templateRefused } from './make'
 import { fileMoved } from './moved'
 import { folderEntry } from './places/folder'
-import { trashAfterMove as trashSource } from './trash'
+import { trashAfterMove as trashSource, trashInLibrary } from './trash'
 import { libraryEntry, libraryKey, teamsPlaces, type LibraryPlace } from './places/teams'
 import { admitCaller, ASK_FIRST, locate, NO_WORKSPACE, workspaceHere, type DoorPlace, type WorkspaceRow } from './policy'
 import { isTop, vmMake, vmMove, vmRename, VM_NO_TEMPLATE, type VmBound, type VmWhere } from './vmVerbs'
@@ -402,8 +402,9 @@ export async function moveVerb(ctx: WorkCtx, by: Caller, p: MoveAsk, method: str
         if (w.place.id === to.place.id) {
           now = await withFileLocks([w.key, key], () => (boundThing(p, i, w, { version: true }), moveInside(ctx, w, fenceOf(w.root, to.root), to.path, name, key)))
         } else {
-          if (!workspace) throw new Error(NO_WORKSPACE)
-          now = await withFileLocks([w.key, key], () => (boundThing(p, i, w, { version: true }), moveAcross(ctx, workspace, w, to, name, key, p.op)))
+          // A library's source goes to its own computer's bin, so it needs no workspace kept here (another host's press).
+          if (!workspace && !w.library) throw new Error(NO_WORKSPACE)
+          now = await withFileLocks([w.key, key], () => (boundThing(p, i, w, { version: true }), moveAcross(ctx, p.workspaceId, workspace, w, to, name, key, p.op, i)))
         }
         done.push(now)
         moved.push({ from: w.path, to: now })
@@ -424,9 +425,14 @@ export async function moveVerb(ctx: WorkCtx, by: Caller, p: MoveAsk, method: str
  */
 export type MoveDone = FileDone & { moved?: { from: string; to: string }[] }
 
-/** One thing moved to another place: copied and checked, carried, then its source to Trash. */
-async function moveAcross(ctx: WorkCtx, workspace: WorkspaceRow, w: Where, to: Where, name: string, key: string, op: string): Promise<string> {
-  const copy = await copyNoReplace(fenceOf(w.root, to.root), w.path, to.path, name)
+/**
+ * One thing moved to another place: copied and checked whole (size and sha256 of every file, read back on this
+ * disk, `whole`), carried, then its source deleted: one of the workspace's folder to Trash, one of a library to its
+ * computer's own bin, one of a drive with no bin for good (his press was told so). A copy that does not match is
+ * removed and the source stays; a source that will not go takes the copy away again. Either way nothing changed.
+ */
+async function moveAcross(ctx: WorkCtx, workspaceId: string, workspace: WorkspaceRow | null, w: Where, to: Where, name: string, key: string, op: string, i: number): Promise<string> {
+  const copy = await copyNoReplace(fenceOf(w.root, to.root), w.path, to.path, name, { whole: true })
   const drop = (): void => rmSync(copy, { recursive: true, force: true })
   try {
     fileMoved(ctx, { path: w.path, key: w.key }, { path: copy, key })
@@ -435,7 +441,9 @@ async function moveAcross(ctx: WorkCtx, workspace: WorkspaceRow, w: Where, to: W
     throw err
   }
   try {
-    await trashAfterMove(ctx, workspace, w.path, op)
+    if (w.library) {
+      await trashInLibrary(ctx, workspaceId, w.library, w.path, `${op}:move`, i, undefined, { forGood: w.library.place.bin === false, locked: true })
+    } else await trashAfterMove(ctx, workspace!, w.path, op)
   } catch (err) {
     // The source stays where it was: what was carried goes back to it, and the copy goes.
     try {
