@@ -11,7 +11,7 @@ import { workRoot } from '../workRoot'
 import type { ScopePart, WorkDeps } from './ctx'
 import { rowOf } from './sessionRow'
 import { keySectorsOf, linked, notLinkedWords, type LinkSide } from './links/rule'
-import { allLinks } from './links/store'
+import { allLinks } from './links/rows'
 
 /**
  * What a Work thread is (docs/agents/work.md "Scope"). Three things decide

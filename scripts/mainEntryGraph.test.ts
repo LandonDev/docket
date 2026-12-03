@@ -12,6 +12,10 @@ const MAIN_ENTRY = 'src/main/index.ts'
 /** Work's files the host imports statically: small helpers with no pillar under them (94 kB of source, 2026-11-26). */
 const HOST_READS_OF_WORK = [
   'src/main/server/work/files/places/winDir.ts',
+  // Workspace links: pure rules and words over a row type (crossHostThreads.ts, scope.ts), and the rows' one read,
+  // which runs nothing at import and catches its own failure; the writers stay in links/store.ts behind load.ts.
+  'src/main/server/work/links/rows.ts',
+  'src/main/server/work/links/rule.ts',
   'src/main/server/work/load.ts',
   'src/main/server/work/modules.ts',
   'src/main/server/work/narrowing.ts',
@@ -19,6 +23,8 @@ const HOST_READS_OF_WORK = [
   'src/main/server/work/office/carrier.ts',
   'src/main/server/work/preamble.ts',
   'src/main/server/work/scope.ts',
+  // A thread's undecorated row: one function over a type-only registry.
+  'src/main/server/work/sessionRow.ts',
   'src/main/server/work/toolInput.ts'
 ]
 
@@ -35,6 +41,6 @@ describe('the main entry, read from source', () => {
     const work = [...graph.keys()].filter((id) => id.startsWith('src/main/server/work/')).sort()
     const strays = work.filter((id) => !HOST_READS_OF_WORK.includes(id))
     expect(strays.map((id) => chainTo(graph, id).join(' -> '))).toEqual([])
-    for (const behind of ['src/main/server/work/ctx.ts', 'src/main/server/work/files/imports.ts']) expect(graph.has(behind)).toBe(false)
+    for (const behind of ['src/main/server/work/ctx.ts', 'src/main/server/work/files/imports.ts', 'src/main/server/work/links/store.ts']) expect(graph.has(behind)).toBe(false)
   })
 })

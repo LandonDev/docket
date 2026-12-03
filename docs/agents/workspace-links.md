@@ -8,8 +8,9 @@ workspace that is not linked. The plan was `.temp-code/plan-qATZtguzDOnA.md`.
 ## The row (src/main/server/work/links/)
 
 - `work_links_rows` lives on the job's host (the box). A row whose `work_host` is this host is its own; any other is
-  a copy pulled from that job's host. `store.ts` reads and writes it and never throws: a host with no table has no
-  links.
+  a copy pulled from that job's host. `store.ts` writes it; its one read, `allLinks`, is `rows.ts`, the only part the
+  host's static graph holds (work/scope.ts, scripts/mainEntryGraph.test.ts), and never throws: a host with no table
+  has no links.
 - `work.links.list` (read) and `work.links.set` (admin) are the `links` pillar's (pillar 66,
   src/shared/contract-work-links.ts). `mustBeHim` refuses a thread, a peer host, an MCP key and a read key: "refused:
   only he links workspaces." No `app.*` method or tool makes, widens or removes a link.

@@ -2,6 +2,9 @@ import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { WorkspaceLink } from '@shared/contract-work-links'
 import { samePair } from './rule'
+import { allLinks, LINKS_TABLE } from './rows'
+
+export { allLinks, LINKS_TABLE }
 
 /**
  * The link rows (docs/agents/workspace-links.md "The row"). One table holds
@@ -9,10 +12,8 @@ import { samePair } from './rule'
  * press here; any other is a copy pulled from that Work host, replaced
  * whole at each pull. The frame reads it through `allLinks` (scope, the app
  * tools, the key pass), so a read never throws: a host whose table was not
- * made yet has no links.
+ * made yet has no links. The read itself is rows.ts.
  */
-
-export const LINKS_TABLE = 'work_links_rows'
 
 export function ensureLinksRows(db: DatabaseSync): void {
   db.exec(`CREATE TABLE IF NOT EXISTS ${LINKS_TABLE} (
@@ -29,32 +30,6 @@ export function ensureLinksRows(db: DatabaseSync): void {
   )`)
 }
 
-type Row = {
-  id: string
-  work_host: string
-  work_workspace_id: string
-  work_name: string
-  work_sector: string | null
-  code_host: string
-  code_workspace_id: string
-  code_link_id: string | null
-  code_name: string
-  made_at: number
-}
-
-const fromRow = (r: Row): WorkspaceLink => ({
-  id: r.id,
-  workHost: r.work_host,
-  workWorkspaceId: r.work_workspace_id,
-  workName: r.work_name,
-  workSector: r.work_sector,
-  codeHost: r.code_host,
-  codeWorkspaceId: r.code_workspace_id,
-  codeLinkId: r.code_link_id,
-  codeName: r.code_name,
-  madeAt: r.made_at
-})
-
 const listeners = new Set<() => void>()
 /** Hears every change to the rows on this host: the key pass and the pushes follow it. */
 export const onLinksChange = (fn: () => void): (() => void) => {
@@ -63,15 +38,6 @@ export const onLinksChange = (fn: () => void): (() => void) => {
 }
 const changed = (): void => {
   for (const fn of [...listeners]) fn()
-}
-
-/** Every row this host holds, its own and its copies. Empty while the table is not made. */
-export function allLinks(db: DatabaseSync): WorkspaceLink[] {
-  try {
-    return (db.prepare(`SELECT * FROM ${LINKS_TABLE} ORDER BY made_at, id`).all() as Row[]).map(fromRow)
-  } catch {
-    return []
-  }
 }
 
 const insert = (db: DatabaseSync, l: WorkspaceLink): void =>

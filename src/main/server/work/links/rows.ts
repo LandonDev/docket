@@ -1,0 +1,44 @@
+import type { DatabaseSync } from 'node:sqlite'
+import type { WorkspaceLink } from '@shared/contract-work-links'
+
+/**
+ * The read of the link rows, apart from their writers (store.ts), so the host's static graph holds only this
+ * (work/scope.ts reads it; scripts/mainEntryGraph.test.ts). It runs nothing at import and its read never throws.
+ */
+
+export const LINKS_TABLE = 'work_links_rows'
+
+type Row = {
+  id: string
+  work_host: string
+  work_workspace_id: string
+  work_name: string
+  work_sector: string | null
+  code_host: string
+  code_workspace_id: string
+  code_link_id: string | null
+  code_name: string
+  made_at: number
+}
+
+const fromRow = (r: Row): WorkspaceLink => ({
+  id: r.id,
+  workHost: r.work_host,
+  workWorkspaceId: r.work_workspace_id,
+  workName: r.work_name,
+  workSector: r.work_sector,
+  codeHost: r.code_host,
+  codeWorkspaceId: r.code_workspace_id,
+  codeLinkId: r.code_link_id,
+  codeName: r.code_name,
+  madeAt: r.made_at
+})
+
+/** Every row this host holds, its own and its copies. Empty while the table is not made. */
+export function allLinks(db: DatabaseSync): WorkspaceLink[] {
+  try {
+    return (db.prepare(`SELECT * FROM ${LINKS_TABLE} ORDER BY made_at, id`).all() as Row[]).map(fromRow)
+  } catch {
+    return []
+  }
+}
