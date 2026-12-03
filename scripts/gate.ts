@@ -212,7 +212,7 @@ const BRIDGE_PATHS = [...COMPUTER_PATHS, 'src/main/server/remote/**', 'src/main/
 
 /** The tests that hold a repo rule rather than a behaviour: the renderer's
  *  guards, the dark theme and the token contrast, the CLAUDE.md budget, the
- *  work-kit pin, the docs' citations, the shown name, the static import graphs, the gate's own rows. Cheap, and the plain commit tier runs
+ *  work-kit pin, the docs' citations, the shown name, the static import graphs, the gate's own rows, the generated Swift and Rust contracts. Cheap, and the plain commit tier runs
  *  no other test, so the `guards` row runs these beside the build. A new
  *  `src/renderer/src/lib/*Guard.test.ts` or `scripts/*guard*.test.ts` must
  *  join the list (gate.test.ts). */
@@ -261,7 +261,9 @@ export const GUARD_TESTS = [
   'scripts/entryGraph.test.ts',
   'scripts/mainEntryGraph.test.ts',
   'scripts/viewGraphs.test.ts',
-  'scripts/gate.test.ts'
+  'scripts/gate.test.ts',
+  'scripts/gen-swift-contract.test.ts',
+  'scripts/gen-rust-computer.test.ts'
 ] as const
 
 export const STEPS: Step[] = [

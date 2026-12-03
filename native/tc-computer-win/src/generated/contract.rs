@@ -37,7 +37,7 @@ pub mod walk {
     pub const MESSAGING_TIMEOUT_MS: i64 = 2000;
     pub const WEB_READ_AHEAD_ABOVE: i64 = 1;
     pub const WEB_READ_AHEAD_BELOW: i64 = 3;
-    pub const TAB_SCAN_MAX_DEPTH: i64 = 12;
+    pub const TAB_SCAN_MAX_DEPTH: i64 = 24;
     pub const TAB_SCAN_MAX_NODES: i64 = 600;
     pub const INTO_VIEW_MAX_NODES: i64 = 400;
 }

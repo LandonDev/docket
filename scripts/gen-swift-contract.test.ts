@@ -125,7 +125,7 @@ describe('the subset', () => {
       expect(files['Methods.swift']).toContain(`"${name}"`)
     expect(pushNames).toEqual(expect.arrayContaining(['work.slides.show']))
     // A file's source and the attempt key on Create link; a repeat's answer has no address.
-    expect(files['Methods.swift']).toContain('public init(source: Source, title: String, name: String, role: Role, expiresAt: Int, attempt: String? = nil)')
+    expect(files['Methods.swift']).toContain('public init(source: Source, title: String, name: String, role: Role, expiresAt: Int, downloads: [Download]? = nil, attempt: String? = nil)')
     expect(files['Methods.swift']).toContain('public let url: String?')
   })
   it("carries Work's names: the scope and kind enums, the switch, and a create's chip and source", () => {
