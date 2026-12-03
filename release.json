@@ -1,5 +1,5 @@
 {
-  "n": 438,
-  "notes": "A press on many Outbox items shows each row's own result and never marks finished work as failed. A delete in a Teams library on Windows ends as done and says where the file went; a refused rename says why and that nothing changed.",
-  "ts": 1796257022683
+  "n": 439,
+  "notes": "An Outbox approve or discard no longer freezes the box: a discard answers in milliseconds and a press on 25 items in about a tenth of a second on the box's side. A thread can ask for your approval of its own held items on one card in the chat; you approve all, some or one there.",
+  "ts": 1796259630958
 }
