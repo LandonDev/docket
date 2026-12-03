@@ -55,7 +55,12 @@ export interface Rig {
   close(): void
 }
 
-export function makeRig(): Rig {
+/** Each rig's cloud folder by its host, so two rigs each find their own libraries. */
+const clouds = new Map<string, string>()
+
+/** A rig: a host with its own folders, libraries and database. `host`: another computer of his, for a test of two (carry.test.ts). */
+export function makeRig(o: { host?: string } = {}): Rig {
+  const host = o.host ?? HOST
   const base = realpathSync(mkdtempSync(join(tmpdir(), 'tc-files-')))
   const folder = join(base, 'Work', 'Dummy Esports')
   const otherFolder = join(base, 'Work', 'Other Job')
@@ -93,7 +98,8 @@ export function makeRig(): Rig {
   ensureFilesTables(db)
   ensureOfficeFiles(db)
   ensureCanvasTables(db)
-  setCloudDir((host) => (host === HOST ? cloud : join(base, 'no-cloud')))
+  clouds.set(host, cloud)
+  setCloudDir((h) => clouds.get(h) ?? join(base, 'no-cloud'))
   setVmState(() => null)
   forgetLibraries(db)
 
@@ -116,13 +122,13 @@ export function makeRig(): Rig {
   setCanvasStore(db, canvas)
   const ctx = {
     db,
-    host: HOST,
+    host,
     dataDir,
     enabled: () => true,
     log: () => {},
     push: (p: WorkPush, to?: PushTo) => void pushes.push({ p, to }),
     reaches,
-    scopeOf: (id: string) => (scopes.has(id) ? ({ sessionId: id, workspaceId: null, sector: null, host: HOST, away: false, routineRunId: null, shared: () => false, ...scopes.get(id) } as WorkScope) : null),
+    scopeOf: (id: string) => (scopes.has(id) ? ({ sessionId: id, workspaceId: null, sector: null, host, away: false, routineRunId: null, shared: () => false, ...scopes.get(id) } as WorkScope) : null),
     settings: { workspace: (id: string) => ({ mayUseDesktop: [], voice: false, ...settings.get(id) }), set: () => {} },
     // No LifeOS session on this host unless a test stands one in (places/lifeos.test.ts).
     lifeos: { connected: () => false, owner: () => ({ query: async () => Promise.reject(new Error('LifeOS is not signed in')), mutation: async () => Promise.reject(new Error('LifeOS is not signed in')), action: async () => null }), jwt: async () => '', subscribe: () => () => {} },
@@ -159,6 +165,7 @@ export function makeRig(): Rig {
     roots,
     close() {
       setVmState(null)
+      clouds.delete(host)
       rmSync(base, { recursive: true, force: true })
     }
   }

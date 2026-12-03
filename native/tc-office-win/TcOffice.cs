@@ -1731,7 +1731,7 @@ public static class Guest {
   // same id again answers what the first did and does nothing twice (Journalled).
 
   // What this helper changes; the host offers a verb only where the helper lists it (`guest.status`'s `verbs`).
-  public static readonly string[] Changes = { "files.mkdir", "files.rename", "files.move", "files.write", "files.recycle", "files.restore", "files.outcome" };
+  public static readonly string[] Changes = { "files.mkdir", "files.rename", "files.move", "files.write", "files.recycle", "files.restore", "files.outcome", "files.carry", "files.land" };
   public const int WriteMax = 16 * 1024 * 1024;
   const long HashMax = 64L * 1024 * 1024;
 
@@ -2144,6 +2144,78 @@ public static class Guest {
     finally { if (was >= 0) RtlSetThreadPlaceholderCompatibilityMode(was); }
   }
 
+  // ---- A copy from another computer of his (the box's files/carry.ts): its pieces are staged one after another in a
+  // folder of this helper's own, outside OneDrive's folders (a half file there would sync), then landed whole.
+
+  static string CarryDir() {
+    var d = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"tc-office\carry");
+    Directory.CreateDirectory(d);
+    return d;
+  }
+  static string CarryOf(string op) { return Path.Combine(CarryDir(), Hex(op) + ".part"); }
+  // Staged pieces of a copy that died: gone after six hours.
+  static void PruneCarry() {
+    foreach (var f in Directory.GetFiles(CarryDir(), "*.part")) try { if (DateTime.UtcNow - File.GetLastWriteTimeUtc(f) > TimeSpan.FromHours(6)) File.Delete(f); } catch (Exception) { }
+  }
+  static string Sha256Of(string path) {
+    using (var f = OpenRead(path)) using (var sha = System.Security.Cryptography.SHA256.Create()) {
+      var sb = new StringBuilder(64);
+      foreach (var b in sha.ComputeHash(f)) sb.Append(b.ToString("x2"));
+      return sb.ToString();
+    }
+  }
+
+  // `{op, offset, data}`: one piece at its offset. A first piece starts the staging afresh, the next goes at its end, a
+  // piece already there (sent again after a lost answer) is taken as sent. Answers the staged size.
+  static object Carry(Dictionary<string, object> a) {
+    var op = OpOf(a);
+    var offset = Convert.ToInt64(a["offset"]);
+    var data = DataOf(a);
+    lock (changing) {
+      PruneCarry();
+      var file = CarryOf(op);
+      long have = File.Exists(file) ? new FileInfo(file).Length : 0;
+      if (offset == 0 && have > 0 && have != data.Length) { File.Delete(file); have = 0; }
+      if (offset + data.Length <= have) return Office.Obj("size", have);
+      if (offset != have) throw new Refusal("failed", "A piece of the copy went missing on the way, so nothing was copied.");
+      // .NET 4's FileStream takes no \\?\ path; the staging folder's own path is short.
+      using (var f = new FileStream(file, FileMode.Append, FileAccess.Write, FileShare.None)) { f.Write(data, 0, data.Length); f.Flush(true); }
+      return Office.Obj("size", have + data.Length);
+    }
+  }
+
+  // `{op, dir, name, size, sha256}`: the staged whole checked (its size, its sha256), then moved into the folder under
+  // exactly that name, never over anything, and read back from where it landed; one that does not match is removed.
+  static object Land(Dictionary<string, object> a) {
+    var op = OpOf(a);
+    var dir = Admit(a["dir"]);
+    var name = (string)a["name"];
+    Name(name);
+    var size = Convert.ToInt64(a["size"]);
+    var sha = (a["sha256"] as string ?? "").ToLowerInvariant();
+    var file = CarryOf(op);
+    long have = File.Exists(file) ? new FileInfo(file).Length : -1;
+    if (have != size) throw new Refusal("failed", "Only " + Math.Max(have, 0) + " of " + size + " bytes of " + name + " arrived, so nothing was copied.");
+    if (Sha256Of(file) != sha) { File.Delete(file); throw new Refusal("failed", "The bytes of " + name + " that arrived are not the file's, so nothing was copied."); }
+    var to = dir + "\\" + name;
+    using (var held = new Held(dir)) {
+      // Same drive: a rename. Another: a copy then the staging's delete (MOVEFILE_COPY_ALLOWED).
+      if (!MoveFileExW(Long(file), Long(to), MOVEFILE_WRITE_THROUGH | 2)) throw Failed("copy", to);
+      held.Check();
+    }
+    if (Sha256Of(to) != sha) {
+      DeleteFileW(Long(to));
+      throw new Refusal("failed", "The copy of " + name + " did not match it where it landed, so it was removed.");
+    }
+    return Office.Obj("entry", Stat(to));
+  }
+
+  // `{op}`: a copy that stopped lets go of what it staged.
+  static object Unstage(Dictionary<string, object> a) {
+    lock (changing) { try { File.Delete(CarryOf(OpOf(a))); } catch (Exception) { } }
+    return null;
+  }
+
   // Put back: a thing `files.recycle` sent to the Recycle Bin (`bin`, where it said it lies there) goes back to the
   // folder it was in (`to`, the path it had), under its own name or the first free "Name (restored)", never over
   // anything and never across drives. The bin's own record of it ($I beside $R) must name `to`, so nothing else in
@@ -2419,6 +2491,9 @@ public static class Guest {
       case "files.write": ForgetVersions(); return Journalled(verb, a, () => Write(a));
       case "files.recycle": ForgetVersions(); return Journalled(verb, a, () => Recycle(a));
       case "files.restore": ForgetVersions(); return Journalled(verb, a, () => Restore(a));
+      case "files.carry": return Carry(a);
+      case "files.land": ForgetVersions(); return Journalled(verb, a, () => Land(a));
+      case "files.unstage": return Unstage(a);
       case "files.outcome": return Outcome(a);
       case "files.fetch": return Fetch(Admit(a["path"]));
       case "files.free": return Free(Admit(a["path"]));

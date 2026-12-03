@@ -106,6 +106,7 @@ public static class Proof {
     try {
       Deletes(root);
       Renames(root);
+      Carries(root);
     } finally {
       Registry.CurrentUser.DeleteSubKeyTree(Provider, false);
       Wipe(root);
@@ -175,6 +176,48 @@ public static class Proof {
       Guest.UnderSyncRoot = probe;
       Guest.GoneWait = 10000;
     }
+  }
+
+  // A copy from another computer: pieces staged outside OneDrive's folders, landed whole only on a matching sha256.
+  static void Carries(string root) {
+    string no;
+    var data = new byte[5 * 1024 * 1024 + 11];
+    for (var i = 0; i < data.Length; i += 997) data[i] = (byte)(i % 251);
+    string sha;
+    using (var h = System.Security.Cryptography.SHA256.Create()) sha = BitConverter.ToString(h.ComputeHash(data)).Replace("-", "").ToLowerInvariant();
+    var piece = 4 * 1024 * 1024;
+    var op = "tc-carry:" + Op() + ":0";
+    var first = new byte[piece];
+    Array.Copy(data, first, piece);
+    var rest = new byte[data.Length - piece];
+    Array.Copy(data, piece, rest, 0, rest.Length);
+    var to = Path.Combine(root, "TempCode proof roster.xlsx");
+    Ask("files.carry", Args("op", op, "offset", 0, "data", Convert.ToBase64String(first)), out no);
+    // The same piece sent again after a lost answer is taken as sent.
+    var again = Ask("files.carry", Args("op", op, "offset", 0, "data", Convert.ToBase64String(first)), out no);
+    var staged = Ask("files.carry", Args("op", op, "offset", piece, "data", Convert.ToBase64String(rest)), out no);
+    Say("pieces are staged in order, one sent twice taken once, and nothing is in the folder", no == null && Convert.ToInt64(Field(again, "size")) == piece && Convert.ToInt64(Field(staged, "size")) == data.Length && !File.Exists(to), staged ?? no);
+    var wrong = Ask("files.land", Args("op", op, "dir", root, "name", "TempCode proof roster.xlsx", "size", data.Length, "sha256", new string('0', 64)), out no);
+    Say("a sha256 that does not match lands nothing", wrong == null && no != null && no.Contains("not the file's") && !File.Exists(to), no);
+    var op2 = "tc-carry:" + Op() + ":0";
+    Ask("files.carry", Args("op", op2, "offset", 0, "data", Convert.ToBase64String(first)), out no);
+    Ask("files.carry", Args("op", op2, "offset", piece, "data", Convert.ToBase64String(rest)), out no);
+    var landed = Ask("files.land", Args("op", op2, "dir", root, "name", "TempCode proof roster.xlsx", "size", data.Length, "sha256", sha), out no);
+    var back = File.Exists(to) ? File.ReadAllBytes(to) : new byte[0];
+    Say("the whole lands under its exact name, byte for byte", no == null && back.Length == data.Length && Convert.ToBase64String(back) == Convert.ToBase64String(data), landed ?? no);
+    string sha3;
+    using (var h = System.Security.Cryptography.SHA256.Create()) sha3 = BitConverter.ToString(h.ComputeHash(rest)).Replace("-", "").ToLowerInvariant();
+    var op3 = "tc-carry:" + Op() + ":0";
+    Ask("files.carry", Args("op", op3, "offset", 0, "data", Convert.ToBase64String(rest)), out no);
+    Ask("files.land", Args("op", op3, "dir", root, "name", "TempCode proof roster.xlsx", "size", rest.Length, "sha256", sha3), out no);
+    Say("a name taken in the folder refuses, the file there left as it was", no != null && no.Contains("already there") && File.ReadAllBytes(to).Length == data.Length, no);
+    var carry = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"tc-office\carry");
+    var op4 = "tc-carry:" + Op() + ":0";
+    Ask("files.carry", Args("op", op4, "offset", 0, "data", Convert.ToBase64String(rest)), out no);
+    var before = Directory.GetFiles(carry, "*.part").Length;
+    Ask("files.unstage", Args("op", op4), out no);
+    Ask("files.unstage", Args("op", op3), out no);
+    Say("a copy that stopped lets go of what it staged", Directory.GetFiles(carry, "*.part").Length == before - 2, new object[] { before, Directory.GetFiles(carry, "*.part").Length });
   }
 
   static void Renames(string root) {

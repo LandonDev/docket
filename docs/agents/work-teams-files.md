@@ -301,6 +301,12 @@ none.
   in no bin of this computer); `bin` is empty. Still there, it is `busy`:
   "Windows did not delete X: it is still in its folder. Nothing changed.".
   A delete Windows would make for good is still refused before it happens.
+- `files.carry {op, offset, data}` stages one piece of a copy from another computer of his in
+  `%LOCALAPPDATA%\tc-office\carry` (outside OneDrive's folders), in order, a piece sent again taken once;
+  `files.land {op, dir, name, size, sha256}` checks the staged whole's size and sha256, moves it into the folder under
+  exactly that name (never over anything), reads it back, and removes it if it does not match; `files.unstage {op}`
+  lets go of a stopped copy's pieces. Pieces older than six hours go at the next one (work-files.md "Between two
+  computers").
 - `files.restore {bin, to, op}` puts a thing `files.recycle` sent to the bin
   back: the `$R` item at `bin` moves to `to`, or beside a thing of that name
   as "Name (restored)" (then "(restored) 2"), never over anything and never

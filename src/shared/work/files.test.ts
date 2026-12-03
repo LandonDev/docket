@@ -233,7 +233,7 @@ describe('the verbs table', () => {
     const PC_TEAMS = place({ id: 'pc~1', kind: 'teams', name: 'RecWell', host: 'Purdue PC', env: 'env_pc', shared: true, can: [...LIBRARY_CAN], group: 'RecWell' })
     const PC_MINE = place({ id: 'pc~2', kind: 'onedrive', name: 'My OneDrive', host: 'Purdue PC', env: 'env_pc', shared: true, can: [...LIBRARY_CAN] })
     const kinds = { FOLDER, LIFEOS, DRIVE, VM, MAIL, TRASH, R_DRIVE, PC_TEAMS, PC_MINE, TEAMS }
-    const shared = new Set(['R_DRIVE', 'PC_TEAMS', 'PC_MINE'])
+    const shared = new Set(['R_DRIVE', 'PC_TEAMS', 'PC_MINE', 'TEAMS'])
     const allowed: string[] = []
     for (const verb of ['copy', 'move'] as const) {
       for (const [a, from] of Object.entries(kinds)) {
@@ -241,7 +241,7 @@ describe('the verbs table', () => {
           if (a === b) continue
           const no = refusal(from, verb, FILE, to)
           if (!no) allowed.push(`${verb} ${a}>${b}`)
-          // Never allowed out of a shared place but into another shared place of its own computer.
+          // Never allowed out of a shared place but into another shared place (of another computer: a copy alone).
           if (from.shared && from.kind !== 'drive' && !no) expect(shared.has(a) && shared.has(b)).toBe(true)
         }
       }
@@ -250,12 +250,17 @@ describe('the verbs table', () => {
       [
         'copy FOLDER>PC_MINE', 'copy FOLDER>PC_TEAMS', 'copy FOLDER>R_DRIVE', 'copy FOLDER>TEAMS', 'copy MAIL>FOLDER',
         'copy PC_MINE>PC_TEAMS', 'copy PC_MINE>R_DRIVE', 'copy PC_TEAMS>PC_MINE', 'copy PC_TEAMS>R_DRIVE', 'copy R_DRIVE>PC_MINE', 'copy R_DRIVE>PC_TEAMS',
+        // Between two computers' shared places: a copy (files/carry.ts), never a move yet.
+        'copy PC_MINE>TEAMS', 'copy PC_TEAMS>TEAMS', 'copy R_DRIVE>TEAMS', 'copy TEAMS>PC_MINE', 'copy TEAMS>PC_TEAMS', 'copy TEAMS>R_DRIVE',
         'move FOLDER>PC_MINE', 'move FOLDER>PC_TEAMS', 'move FOLDER>R_DRIVE', 'move FOLDER>TEAMS',
         'move PC_MINE>PC_TEAMS', 'move PC_MINE>R_DRIVE', 'move PC_TEAMS>PC_MINE', 'move PC_TEAMS>R_DRIVE', 'move R_DRIVE>PC_MINE', 'move R_DRIVE>PC_TEAMS'
       ].sort()
     )
-    // Between two computers' shared places: not yet, in its own words; into the Windows VM's: never.
-    expect(refusal(R_DRIVE, 'copy', FILE, TEAMS)).toEqual({ text: "Files go between two computers' shared places in a later build. Copy it on Purdue PC for now." })
+    // Between two computers' shared places: a copy of a file up to 1 GB; a folder, a bigger file and a move are said so.
+    expect(refusal(R_DRIVE, 'copy', FILE, TEAMS)).toBeNull()
+    expect(refusal(R_DRIVE, 'copy', { ...FILE, size: 90 * 1024 ** 3 }, TEAMS)).toEqual({ text: 'Spring budget.xlsx is over 1 GB, too big to copy between computers. Copy it on Purdue PC into a folder OneDrive syncs there.' })
+    expect(refusal(R_DRIVE, 'copy', { name: 'Rosters', kind: 'folder' }, TEAMS)).toEqual({ text: "Between two computers a folder's files are copied one by one: copy the files." })
+    expect(refusal(R_DRIVE, 'move', FILE, TEAMS)).toEqual({ text: "Files move between two computers' shared places in a later build. Copy it to MacBook, or move it on Purdue PC." })
     expect(refusal(R_DRIVE, 'move', FILE, VM)).toEqual({ text: 'R: Esports files stay in R: Esports.', press: 'open-here' })
     expect(refusal(VM, 'copy', FILE, R_DRIVE)).toEqual({ text: 'Teams files stay in Teams.', press: 'open-here' })
   })

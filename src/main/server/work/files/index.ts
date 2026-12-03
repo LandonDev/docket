@@ -1,3 +1,4 @@
+import { pruneCarry } from './carry'
 import { filesPaneWorkspace } from '@shared/work'
 import { resetStaged } from './pieces'
 import type { ActKindDef, WorkModule } from '../modules'
@@ -55,6 +56,9 @@ export const files: WorkModule = {
     } catch (err) {
       ctx.log(`files: the tabs could not be checked: ${err instanceof Error ? err.message : String(err)}`)
     }
+    // A copy between two computers that this process was landing died with it: what it staged goes (files/carry.ts).
+    const staged = ctx.dataDir ? pruneCarry(ctx.dataDir) : 0
+    if (staged) ctx.log(`files: removed ${staged} pieces of copies between computers a stopped process left`)
     // The journal: a change a dead process left running is marked failed, and rows past a week go, now and once a day.
     const tidy = (): void => {
       try {

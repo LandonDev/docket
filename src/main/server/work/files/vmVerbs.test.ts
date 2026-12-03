@@ -18,8 +18,9 @@ import { closeFilesState } from './handle'
 import { files } from './index'
 import { forgetVmLists } from './places/teams'
 import { makeBytes } from './verbs'
-import { setThreadsMayWrite } from './policy'
+import { changeDigest, setThreadsMayWrite } from './policy'
 import { settleTrash } from './trash'
+import { carryPut } from './carry'
 import { cloudOf, forgetUploads, lookAll } from './uploads'
 import { approver, at, HOST, peer, phone, thread, window, WS, type Rig, makeRig } from './testkit'
 
@@ -59,6 +60,8 @@ describe.skipIf(process.platform === 'win32')('the Windows VM changed through it
   let synced: boolean | undefined
   /** the stand-in's Recycle Bin: where each thing lies there, and the path it had */
   let recycled: Map<string, { path: string; f: { path: string; dir: boolean; data: string; modified: number } }>
+  /** the stand-in helper's staged copies from another computer, by op */
+  let staging: Map<string, Buffer>
 
   const entryOf = (path: string) => {
     const f = disk.get(path.toLowerCase())!
@@ -93,7 +96,7 @@ describe.skipIf(process.platform === 'win32')('the Windows VM changed through it
       if (lost) throw new VmUnreachable('the link dropped')
       return journal.has(op!) ? { state: 'done', verb: 'files.recycle', value: journal.get(op!) } : { state: 'unknown' }
     }
-    if (op && journal.has(op)) {
+    if (op && journal.has(op) && verb !== 'files.carry') {
       if (lost) throw new VmUnreachable('the link dropped')
       return journal.get(op)
     }
@@ -145,6 +148,25 @@ describe.skipIf(process.platform === 'win32')('the Windows VM changed through it
           disk.delete(path.toLowerCase())
           return { name: path.slice(path.lastIndexOf('\\') + 1), bin }
         }
+        case 'files.carry': {
+          const have = staging.get(op!) ?? Buffer.alloc(0)
+          const data = Buffer.from(args.data as string, 'base64')
+          if ((args.offset as number) !== have.length) throw new Error('A piece of the copy went missing on the way, so nothing was copied.')
+          staging.set(op!, Buffer.concat([have, data]))
+          return { size: have.length + data.length }
+        }
+        case 'files.land': {
+          const bytes = staging.get(args.op as string)
+          if (!bytes || bytes.length !== args.size || createHash('sha256').update(bytes).digest('hex') !== args.sha256) throw new Error('The bytes that arrived are not the file\'s, so nothing was copied.')
+          const to = `${args.dir}\\${args.name}`
+          if (disk.has(to.toLowerCase())) throw new Error(`A file named "${args.name}" is already there.`)
+          disk.set(to.toLowerCase(), { path: to, dir: false, data: bytes.toString('base64'), modified: 3000 })
+          staging.delete(args.op as string)
+          return { entry: entryOf(to) }
+        }
+        case 'files.unstage':
+          staging.delete(args.op as string)
+          return null
         case 'files.restore': {
           const held = recycled.get(args.bin as string)
           if (!held) throw new Error('That is not in the Recycle Bin any more.')
@@ -158,7 +180,7 @@ describe.skipIf(process.platform === 'win32')('the Windows VM changed through it
       }
       throw new Error(`unexpected ${verb}`)
     })()
-    if (op) journal.set(op, answer)
+    if (op && verb !== 'files.carry' && verb !== 'files.unstage') journal.set(op, answer)
     if (lost) throw new VmUnreachable('the link dropped')
     return answer
   }
@@ -183,6 +205,7 @@ describe.skipIf(process.platform === 'win32')('the Windows VM changed through it
     calls = []
     journal = new Map()
     recycled = new Map()
+    staging = new Map()
     lose = 0
     refuseRecycle = false
     goneTo = null
@@ -497,6 +520,28 @@ describe.skipIf(process.platform === 'win32')('the Windows VM changed through it
       await call('work.files.rename', { ref: at(folder), name: 'Finance', op: op(), origin: origin(true) })
       expect(changes().at(-1)).toEqual({ verb: 'files.rename', args: { path: folder, name: 'Finance', op: expect.stringMatching(/^tc-files:/) } })
       expect(disk.has(`${GENERAL}\\Finance`.toLowerCase())).toBe(true)
+    })
+
+    it("lands a copy from another computer in a VM folder only whole: staged outside OneDrive's folders, checked, then under its exact name", async () => {
+      const folder = `${GENERAL}\\Budgets`
+      const [entry] = (await call<{ entries: { key: string }[] }>('work.files.stat', { refs: [at(folder)] })).entries
+      const ref = { at: 'file' as const, host: 'env_pc', path: 'R:\\Esports\\Roster.xlsx' }
+      const bytes = Buffer.alloc(5 * 1024 * 1024 + 9, 3)
+      const ask = { workspaceId: WS, verb: 'copy' as const, refs: [ref], to: at(folder), index: 0 }
+      const origin = { from: 'act' as const, id: 'h1', digest: changeDigest({ workspaceId: WS, verb: 'copy', refs: [ref], to: at(folder) }), things: [{ key: 'k', version: '1:1:' }], into: entry!.key }
+      const put = (offset: number, data: Buffer, sha?: string) => carryPut(rig.ctx, peer, { ...ask, origin, op: 'carry:1', name: 'Roster.xlsx', offset, data: data.toString('base64'), size: bytes.length, ...(sha ? { sha256: sha } : {}) })
+      const sha = createHash('sha256').update(bytes).digest('hex')
+      expect(await put(0, bytes.subarray(0, 4 * 1024 * 1024))).toEqual({ staged: 4 * 1024 * 1024 })
+      // Nothing in the folder until the last piece.
+      expect(disk.has(`${folder}\\Roster.xlsx`.toLowerCase())).toBe(false)
+      const landed = await put(4 * 1024 * 1024, bytes.subarray(4 * 1024 * 1024), sha)
+      expect(landed).toMatchObject({ entry: { name: 'Roster.xlsx' } })
+      expect(Buffer.from(disk.get(`${folder}\\Roster.xlsx`.toLowerCase())!.data, 'base64').equals(bytes)).toBe(true)
+      expect(changes().filter((c) => c.verb.startsWith('files.')).map((c) => c.verb)).toEqual(['files.carry', 'files.carry', 'files.land'])
+      // A name taken there is refused before a byte is staged, in the press's own words.
+      await expect(put(0, bytes.subarray(0, 10))).rejects.toThrow(NAME_TAKEN('Roster.xlsx'))
+      // A wrong digest is no press.
+      await expect(carryPut(rig.ctx, peer, { ...ask, origin: { ...origin, digest: 'f'.repeat(64) }, op: 'carry:2', name: 'Other.xlsx', offset: 0, data: '', size: 1 })).rejects.toThrow('Only his press')
     })
 
     it('lets a paired key list and undo its VM delete through the OneDrive mount fence', async () => {

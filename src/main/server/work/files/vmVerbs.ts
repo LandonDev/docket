@@ -77,12 +77,12 @@ export async function guestChange<T>(verb: string, args: Record<string, unknown>
 }
 
 /** A thing the guest answered, as a listing row of its place, with his marks. */
-function entryOf(ctx: WorkCtx, workspaceId: string, at: LibraryPlace, e: GuestEntry): FileEntry {
+export function guestEntryOf(ctx: WorkCtx, workspaceId: string, at: LibraryPlace, e: GuestEntry): FileEntry {
   return withMarks(filesState(ctx), workspaceId, [libraryEntry(at, dirOf(e.path), rowOfGuest(entryOfGuest(at.library.id, e)))])[0]!
 }
 
 /** Each changed folder: what was kept of its listing goes, and every window that may read hears that it changed (a guest path is named by any key that may read, as a listing is). */
-function said(ctx: WorkCtx, workspaceId: string, at: LibraryPlace, dirs: Iterable<string>): void {
+export function guestSaid(ctx: WorkCtx, workspaceId: string, at: LibraryPlace, dirs: Iterable<string>): void {
   for (const dir of new Set(dirs)) {
     forgetVmList(at.library.id, dir)
     try {
@@ -114,11 +114,11 @@ export async function vmMake(ctx: WorkCtx, workspaceId: string, folder: VmWhere,
     const data = p.data ?? (p.kind === 'text' || !form ? Buffer.alloc(0) : await makerBytes(ctx, p.kind, form, name.slice(0, name.length - ext.length)))
     return (await guestChange<{ entry: GuestEntry }>('files.write', { dir: folder.path, name, data: data.toString('base64'), op: guestOp(p.op) })).entry
   })
-  said(ctx, workspaceId, folder.library, [folder.path])
+  guestSaid(ctx, workspaceId, folder.library, [folder.path])
   // Bytes he gave are made with their receipt: the helper's look at the file it made, in its version's words
   // (`VersionOf`), with these bytes' hash; a size that is not theirs is no receipt.
   const version = p.data && made.size === p.data.length ? `${made.size}:${made.modified}:${made.size <= HASH_MAX ? createHash('sha256').update(p.data).digest('hex') : ''}` : undefined
-  return { entries: [entryOf(ctx, workspaceId, folder.library, made)], refused: [], op: p.op, ...(version ? { version } : {}) }
+  return { entries: [guestEntryOf(ctx, workspaceId, folder.library, made)], refused: [], op: p.op, ...(version ? { version } : {}) }
 }
 
 /** A blank Office file from its kind's maker, written in a private folder here and read back. */
@@ -180,8 +180,8 @@ export async function vmRename(ctx: WorkCtx, workspaceId: string, w: VmWhere, na
     carry(ctx, w, e, key)
     return e
   })
-  said(ctx, workspaceId, w.library, [dir])
-  return { entries: [entryOf(ctx, workspaceId, w.library, moved)], refused: [], op }
+  guestSaid(ctx, workspaceId, w.library, [dir])
+  return { entries: [guestEntryOf(ctx, workspaceId, w.library, moved)], refused: [], op }
 }
 
 /** Carries what hangs on a moved thing (its items, star, recent, tab) to where the guest says it went. The thing has moved already; a fault here is said, not undone in the guest. */
@@ -223,8 +223,8 @@ export async function vmMove(ctx: WorkCtx, workspaceId: string, all: readonly Vm
       refused.push({ name, text: message(err) })
     }
   }
-  said(ctx, workspaceId, to.library, changed)
-  return { entries: done.map((e) => entryOf(ctx, workspaceId, to.library, e)), refused, op }
+  guestSaid(ctx, workspaceId, to.library, changed)
+  return { entries: done.map((e) => guestEntryOf(ctx, workspaceId, to.library, e)), refused, op }
 }
 
 /** What a save in the VM answers: as `saveFile` does on this host (save.ts `Saved`). */
@@ -240,7 +240,7 @@ export async function vmSave(ctx: WorkCtx, workspaceId: string, w: VmWhere, data
       op: guestOp(op)
     })
     if ('conflict' in got) return { conflict: got.conflict }
-    said(ctx, workspaceId, w.library, [dirOf(w.path)])
+    guestSaid(ctx, workspaceId, w.library, [dirOf(w.path)])
     return { version: got.version, changed: got.changed }
   })
 }
@@ -289,7 +289,7 @@ function keepRecycled(ctx: WorkCtx, workspaceId: string, w: VmWhere, id: string,
   const workspace = workspaceHere(ctx.db, workspaceId)
   if (workspace) closeTabsOn(ctx, workspace, [w.key, refKey(ref)], '\\', shown)
   dropName(ctx.db, workspaceId, w.key)
-  said(ctx, workspaceId, w.library, [dirOf(w.path)])
+  guestSaid(ctx, workspaceId, w.library, [dirOf(w.path)])
 }
 
 /** Settle a pending delete from the helper's journal, without asking the VM to wake or change a file. */
@@ -362,6 +362,6 @@ export async function vmRestore(ctx: WorkCtx, workspaceId: string, row: { path: 
   const at = teamsPlaces(ctx, OWN).places.find((p) => p.place.id === row.place)
   if (!at) throw new Error(VM_NO_RESTORE)
   const e = await withFileLocks([libraryKey(at, row.path)], async () => (await guestChange<{ entry: GuestEntry }>('files.restore', { bin: row.bin, to: row.path, op: guestOp(op) })).entry)
-  said(ctx, workspaceId, at, [dirOf(e.path)])
-  return entryOf(ctx, workspaceId, at, e)
+  guestSaid(ctx, workspaceId, at, [dirOf(e.path)])
+  return guestEntryOf(ctx, workspaceId, at, e)
 }

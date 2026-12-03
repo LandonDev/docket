@@ -20,6 +20,9 @@ import { changeDigest, locate, workspaceHere } from './policy'
 import { vmReadVersioned } from './vmVerbs'
 import { bytesSink, farBytes, type FarPiece } from '../office/files/handle'
 import { goneWords, restoreRows, trashFiles } from './trash'
+import { carryAcross, carryDrop, carryPut, carryRead, CARRY_MS, type CarryCall } from './carry'
+import { hostReadOf } from '../peer'
+import { withRequestMemo } from '../../requestMemo'
 import { copyVerb, isHeldMoved, isNameTaken, makeFolderRef, makeVerb, moveVerb, renameVerb, replayed, type MoveDone } from './verbs'
 import { admitDrive, driveMake, driveMove, driveRename, driveTrash, type DriveDone } from './driveVerbs'
 import { DRIVE_ROOT, googleSeated, googleSeatOf } from '../google/drive'
@@ -57,10 +60,14 @@ interface Named {
 /** The hosts a thread may reach files on: its own, then the desktops its workspace may use. */
 const hostsOf = (ctx: ToolCtx): string[] => [...new Set([ctx.host, ...(ctx.scope.workspaceId ? ctx.settings.workspace(ctx.scope.workspaceId).mayUseDesktop : [])])]
 
-/** Asks one `work.files.*` verb of a host as this thread: here through the one handler, else over the host link. */
+/**
+ * Asks one `work.files.*` verb of a host as this thread: here through the one handler, else over the host link. Each
+ * ask here is a request of its own, as one over the link is: a press that looked for a name before it made the file
+ * must not read that look's "not there" from the press's own request memo after (requestMemo.ts).
+ */
 async function ask<T>(ctx: ToolCtx, host: string, verb: string, params: Record<string, unknown>): Promise<T> {
   if (host !== ctx.host) return (await ctx.peer(host).call('files', verb, params)) as T
-  const answer = await filesHandle({ id: 'tool', method: `work.files.${verb}`, params } as unknown as ClientRequest, ctx, threadOf(ctx.sessionId), ctx.signal)
+  const answer = await withRequestMemo(() => filesHandle({ id: 'tool', method: `work.files.${verb}`, params } as unknown as ClientRequest, ctx, threadOf(ctx.sessionId), ctx.signal))
   if (!answer.handled) throw new Error(`work.files.${verb} is not answered on this host`)
   return answer.result as T
 }
@@ -252,7 +259,7 @@ function childRef(folder: FileRef | undefined, name: string): FileRef | null {
 async function takenIn(ctx: ToolCtx, host: string, workspaceId: string, to: FileRef | undefined, names: readonly string[]): Promise<string | null> {
   const refs = names.map((n) => childRef(to, n))
   if (refs.some((r) => r === null) || !refs.length) return null
-  const got = await ask<{ entries: (FileEntry | null)[] }>(ctx, host, 'stat', { workspaceId, refs })
+  const got = await statEach(ctx, host, workspaceId, refs as FileRef[])
   const i = got.entries.findIndex((e) => e !== null)
   return i < 0 ? null : names[i]!
 }
@@ -285,7 +292,10 @@ export const fileActKind: ActKindDef<FileAct, never> = {
     const scope = act.scopeOf(item.sessionId)
     if (!scope || scope.workspaceId !== p.workspaceId) throw new ActStale(STALE.moved)
     if (changeDigest({ workspaceId: p.workspaceId, verb: p.verb, refs: p.request.refs, to: p.request.to, name: p.request.name, kind: p.request.kind }) !== p.digest) throw new ActStale(STALE.digest)
-    const signal = AbortSignal.timeout(5 * 60_000)
+    // The folder's own computer, where a copy between two computers lands (files/carry.ts).
+    const there = intoHostOf(p)
+    const carried = there !== p.host
+    const signal = AbortSignal.timeout(carried ? CARRY_MS : 5 * 60_000)
     const toolCtx = { ...act, scope, sessionId: item.sessionId, signal } as ToolCtx
     // Each press runs under its own operation id (`pressOp`): a later press of a row whose earlier one failed runs again,
     // where the act's one id would have the journals answer the old failure.
@@ -308,7 +318,7 @@ export const fileActKind: ActKindDef<FileAct, never> = {
       }
     }
     // The fence and the facts, again, on the file's own host: the thread must still reach each thing as it was.
-    const now = await ask<{ entries: (FileEntry | null)[] }>(toolCtx, p.host, 'stat', { workspaceId: p.workspaceId, refs: p.request.refs })
+    const now = await statEach(toolCtx, p.host, p.workspaceId, p.request.refs)
     const bound: NonNullable<FileOrigin['things']> = []
     p.things.forEach((thing, i) => {
       const e = now.entries[i]
@@ -327,7 +337,7 @@ export const fileActKind: ActKindDef<FileAct, never> = {
     })
     const params = paramsOf(pressOp(p.op, attempt), bound)
     if (p.request.to) {
-      const into = (await ask<{ entries: (FileEntry | null)[] }>(toolCtx, p.host, 'stat', { workspaceId: p.workspaceId, refs: [p.request.to] })).entries[0]
+      const into = (await statEach(toolCtx, there, p.workspaceId, [p.request.to])).entries[0]
       const name = p.into?.trail.at(-1) ?? p.into?.name ?? 'it was to go in'
       if (!into || into.key !== p.into?.key || into.kind !== 'folder') throw new ActStale(STALE.folder(name))
       if (p.into.shared !== undefined && !!into.shared !== p.into.shared) throw new ActStale(STALE.audience(name))
@@ -335,11 +345,11 @@ export const fileActKind: ActKindDef<FileAct, never> = {
       const last = p.into.trail.at(-1)
       if (p.request.to?.at === 'drive' && last !== undefined && into.name !== last) throw new ActStale(STALE.renamed(last))
       if (p.verb === 'copy' || p.verb === 'move') {
-        const taken = await takenIn(toolCtx, p.host, p.workspaceId, p.request.to, p.things.map((t) => t.name))
+        const taken = await takenIn(toolCtx, there, p.workspaceId, p.request.to, p.things.map((t) => t.name))
         if (taken) throw new ActStale(STALE.taken(name, taken))
       }
       // A Drive folder moved under other folders keeps its id, its name and its sharing: the folders above it say so.
-      if (p.into.parents && JSON.stringify(await parentsOf(toolCtx, p.host, p.workspaceId, p.request.to)) !== JSON.stringify(p.into.parents)) throw new ActStale(STALE.folder(name))
+      if (p.into.parents && JSON.stringify(await parentsOf(toolCtx, there, p.workspaceId, p.request.to)) !== JSON.stringify(p.into.parents)) throw new ActStale(STALE.folder(name))
     }
     // A named New lands under that name or not at all (the verb holds it to it at the write, `exactIn`).
     if (p.verb === 'make' && p.request.name) {
@@ -347,8 +357,27 @@ export const fileActKind: ActKindDef<FileAct, never> = {
       if (taken) throw new ActStale(STALE.taken(p.from.trail.at(-1) ?? p.from.name, taken))
     }
     let done: FileDone
+    // A copy between two computers that stopped: who was away, in words, for the row (`away` below).
+    let carryAway: ((err: unknown) => string | null) | null = null
     try {
-      if (p.host === act.host) {
+      if (carried) {
+        // Between two computers: through this host a piece at a time, checked where it lands.
+        // Each failure carries the computer it came from, so an away one is said by its name.
+        const call: CarryCall = async (host, verb, args) => {
+          try {
+            return await (host === act.host ? carryHere(act, verb, args, signal) : (await act.peer.call(toolCtx, host)).call('files', verb, args))
+          } catch (err) {
+            throw Object.assign(err instanceof Error ? err : new Error(String(err)), { carryHost: host })
+          }
+        }
+        const away = (err: unknown): string | null => {
+          if (!AWAY_WORDS.test(errorText(err))) return null
+          const host = (err as { carryHost?: string }).carryHost ?? there
+          return `${hostReadOf(act)?.name?.(host) ?? 'That computer'} is not reachable now. Nothing changed; press again.`
+        }
+        carryAway = away
+        done = await carryAcross(call, { workspaceId: p.workspaceId, verb: p.verb as 'copy', refs: [...p.request.refs], to: p.request.to as FolderRef & { host: string }, origin: params.origin, op: params.op, from: p.host }, away, signal)
+      } else if (p.host === act.host) {
         const answer = await filesHandle({ id: 'act', method: `work.files.${p.verb}`, params } as unknown as ClientRequest, act, WINDOW, signal)
         if (!answer.handled) throw new ActNotSent(`work.files.${p.verb} is not answered on this host`)
         done = answer.result as FileDone
@@ -362,12 +391,33 @@ export const fileActKind: ActKindDef<FileAct, never> = {
       // Before the row is marked, the things are looked at: all as they were is not sent, the change there to see is
       // done, and only what cannot be told may have gone.
       const seen = await seenAfter(toolCtx, p).catch(() => null)
-      if (seen?.as === 'was') throw new ActNotSent(notSent(errorText(err)))
+      if (seen?.as === 'was') throw new ActNotSent(notSent(carryAway?.(err) ?? errorText(err)))
       if (seen?.as === 'done') return { summary: `${PAST_ACT[p.verb]}: ${seen.names.join(', ')}.`, ref: { keys: seen.keys, asked: fileActWords(p).summary } }
       throw err
     }
     return pressed(act, p, item.sessionId, done)
   }
+}
+
+/** The computer a held move or copy lands on: its folder's host, else the files' own. */
+const intoHostOf = (p: Pick<FileAct, 'host' | 'request'>): string => {
+  const to = p.request.to as { at?: string; host?: unknown } | undefined
+  return to && to.at === 'file' && typeof to.host === 'string' ? to.host : p.host
+}
+/** What the host link says of a computer it cannot reach now (files/across.ts says the same). */
+const AWAY_WORDS = /offline|no live link|not connected|connection closed|timed out|not reachable/i
+
+/** Each ref looked at alone: a stat of several on a network drive answers none of them without looking (handle.ts). */
+async function statEach(ctx: ToolCtx, host: string, workspaceId: string, refs: readonly FileRef[]): Promise<{ entries: (FileEntry | null)[] }> {
+  const entries: (FileEntry | null)[] = []
+  for (const ref of refs) entries.push((await ask<{ entries: (FileEntry | null)[] }>(ctx, host, 'stat', { workspaceId, refs: [ref] })).entries[0] ?? null)
+  return { entries }
+}
+
+/** A copy's call to one of its ends that is this host: its own verbs, as his window's press. */
+function carryHere(act: WorkCtx, verb: 'carryRead' | 'carryPut' | 'carryDrop', args: Record<string, unknown>, signal: AbortSignal): Promise<unknown> {
+  // A request of its own, as the same call from another host is (`ask`).
+  return withRequestMemo(() => (verb === 'carryRead' ? carryRead(act, WINDOW, args as never, signal) : verb === 'carryPut' ? carryPut(act, WINDOW, args as never, signal) : carryDrop(act, WINDOW, args as never, signal)))
 }
 
 /** A press's operation id: the act's own for the first press, `#2`, `#3`… for each later one (the Outbox's attempt). */
@@ -408,9 +458,8 @@ export async function seenAfter(ctx: ToolCtx, p: FileAct): Promise<{ as: 'was' }
     news.push(ref)
   }
   if (!olds.length && !news.length) return null
-  const got = await ask<{ entries: (FileEntry | null)[] }>(ctx, p.host, 'stat', { workspaceId: p.workspaceId, refs: [...olds, ...news] })
-  const old = got.entries.slice(0, olds.length)
-  const now = got.entries.slice(olds.length)
+  const old = (await statEach(ctx, p.host, p.workspaceId, olds)).entries
+  const now = (await statEach(ctx, intoHostOf(p), p.workspaceId, news)).entries
   const stands = old.every((e, i) => !!e && e.key === p.things[i]?.key)
   if (stands && now.every((e) => !e)) return { as: 'was' }
   if (old.every((e) => !e) && now.every((e) => !!e)) {
@@ -458,7 +507,7 @@ const UNDO_LABEL: Record<Asked['verb'], string> = { make: 'Delete it', rename: '
 
 /** The thing each ref names now, as its place lists it; a name that finds nothing is refused in words. */
 async function statAll(ctx: ToolCtx, host: string, workspaceId: string, refs: readonly FileRef[], words: readonly string[]): Promise<FileEntry[]> {
-  const got = await ask<{ entries: (FileEntry | null)[] }>(ctx, host, 'stat', { workspaceId, refs })
+  const got = await statEach(ctx, host, workspaceId, refs)
   return got.entries.map((e, i) => {
     if (!e) throw new Error(`${words[i] || 'That'} is not there, or this thread may not reach it.`)
     return e
@@ -483,12 +532,13 @@ async function change(ctx: ToolCtx, workspaceId: string, a: Asked): Promise<Work
   if (host === ctx.host && isDrive(place)) {
     // Drive says now whether others can open each thing, and the folder it would land in.
     verdict = (await admitDrive(ctx, me, a.verb as FileVerb, { workspaceId, refs: [...a.request.refs], to: a.request.to, name: a.request.name }, method)).verdict
-  } else if (host === ctx.host) {
+  } else if (host === ctx.host && (!a.into || a.into.named.host === host)) {
     verdict = admitChange(ctx, me, a.verb as FileVerb, { workspaceId, refs: [...a.request.refs], to: a.request.to, name: a.request.name }, method)
   } else {
-    // Everything a peer reaches is a library others can open: the grammar decides what may be asked, and the rest waits for his press.
+    // Everything a peer reaches is a library others can open, and a folder on another computer than the files' is
+    // one too: the grammar decides what may be asked (a size between computers among it), the rest waits for his press.
     for (const e of things) {
-      const no = refusal(place, a.verb as FileVerb, { name: e.name, kind: e.kind, shared: true }, a.into?.named.place ?? null)
+      const no = refusal(place, a.verb as FileVerb, { name: e.name, kind: e.kind, shared: true, ...(e.size !== undefined ? { size: e.size } : {}) }, a.into?.named.place ?? null)
       if (no) throw new Error(no.text)
     }
     verdict = 'hold'
@@ -543,14 +593,14 @@ async function hold(ctx: ToolCtx, workspaceId: string, a: Asked, things: FileEnt
   // The card says where the things are now as one folder: things from several folders are held one folder at a time.
   if (new Set(a.paths.map(dirOfWords)).size > 1) return fail('Those are in different folders: move or copy the files of one folder at a time.')
   if (verb === 'copy' || verb === 'move') {
-    const taken = await takenIn(ctx, host, workspaceId, a.request.to, things.map((t) => t.name))
+    const taken = await takenIn(ctx, a.into?.named.host ?? host, workspaceId, a.request.to, things.map((t) => t.name))
     if (taken) return fail(`${a.into?.words || 'That folder'} already holds something named ${taken}: rename one first.`)
   }
   if (verb === 'make' && a.request.name) {
     const taken = await takenIn(ctx, host, workspaceId, a.request.refs[0] as FileRef, [a.request.name])
     if (taken) return fail(`${a.paths[0] || place.name} already holds something named ${taken}: give it another name.`)
   }
-  const parents = await parentsOf(ctx, host, workspaceId, a.request.to)
+  const parents = await parentsOf(ctx, a.into?.named.host ?? host, workspaceId, a.request.to)
   const at = a.into?.named.place ?? place
   const payload: FileAct = {
     workspaceId,
@@ -572,6 +622,12 @@ async function hold(ctx: ToolCtx, workspaceId: string, a: Asked, things: FileEnt
   if (payload.into && at.group && at.group !== at.name) payload.into = { ...payload.into, name: `${at.group}, ${at.name}` }
   if (driveLabel(place)) payload.from = { ...payload.from, name: driveLabel(place)! }
   if (payload.into && driveLabel(at)) payload.into = { ...payload.into, name: driveLabel(at)! }
+  // Between two computers each end says its computer: "R: Esports on Purdue PC".
+  if (payload.into && a.into && a.into.named.host !== host) {
+    const on = (named: Named): string => (named.place.host ? ` on ${named.place.host}` : '')
+    payload.from = { ...payload.from, name: `${payload.from.name}${on(a.named)}` }
+    payload.into = { ...payload.into, name: `${payload.into.name}${on(a.into.named)}` }
+  }
   const held = ctx.held.create({ kind: 'file.act', sessionId: ctx.sessionId, payload }) as { n?: number | null; summary: string; ref: { id: string } }
   report(ctx, things, 'held')
   return {
@@ -884,6 +940,20 @@ const workspaceOf = (ctx: ToolCtx): string => {
   return ctx.scope.workspaceId
 }
 
+/**
+ * Where a move or copy lands: the place on the host the thread named (`to.host`); else on the files' own host when it
+ * has a place of that name, else on whichever of his computers has one (a copy between two computers).
+ */
+async function intoNamed(ctx: ToolCtx, workspaceId: string, to: { place: string; path: string; host?: string }, from: Named): Promise<Awaited<ReturnType<typeof folderNamed>>> {
+  if (to.host) return folderNamed(ctx, workspaceId, to.place, to.path, to.host)
+  try {
+    return await folderNamed(ctx, workspaceId, to.place, to.path, from.host)
+  } catch (err) {
+    if (!(err instanceof Error) || err.message !== NO_SUCH_PLACE(to.place)) throw err
+    return folderNamed(ctx, workspaceId, to.place, to.path)
+  }
+}
+
 /** A folder the thread named, located for it: a move, copy or New lands there. */
 async function folderNamed(ctx: ToolCtx, workspaceId: string, place: string, path: string, host?: string): Promise<{ named: Named; entry: FileEntry; ref: FolderRef; words: string }> {
   const asked = await placeNamed(ctx, workspaceId, place, host)
@@ -1097,7 +1167,7 @@ export const filesTools: WorkTool[] = [
     input: {
       place: Place,
       paths: z.array(PathIn.min(1)).min(1).max(100).describe('What to move, each a path inside `place`.'),
-      to: z.object({ place: Place, path: PathIn.default('') }).optional().describe('The folder to move them into: its place and its path there, empty for the top. Leave it out for a rename.'),
+      to: z.object({ place: Place, path: PathIn.default(''), host: Host }).optional().describe('The folder to move them into: its place and its path there, empty for the top. Leave it out for a rename.'),
       name: z.string().min(1).max(500).optional().describe('A new name, for a rename of one thing in its own folder.'),
       host: Host
     },
@@ -1112,18 +1182,18 @@ export const filesTools: WorkTool[] = [
       }
       if (!a.to) return fail('Say where they go (`to`), or give a `name` to rename one.')
       if (a.name) return fail('A move keeps each name; rename it before or after.')
-      const into = await folderNamed(ctx, workspaceId, a.to.place, a.to.path, a.host ?? (named.host !== ctx.host ? named.host : undefined))
+      const into = await intoNamed(ctx, workspaceId, a.to, named)
       return change(ctx, workspaceId, { verb: 'move', named, paths, request: { refs, to: into.ref }, into })
     }
   }),
   tool({
     name: 'files_copy',
     description: `Copies files or folders into a folder; a name already there gets the next free one ("notes 2.txt"). ${HELD_RULE}`,
-    input: { place: Place, paths: z.array(PathIn.min(1)).min(1).max(100).describe('What to copy, each a path inside `place`.'), to: z.object({ place: Place, path: PathIn.default('') }).describe('The folder to copy into: its place and its path there, empty for the top.'), host: Host },
+    input: { place: Place, paths: z.array(PathIn.min(1)).min(1).max(100).describe('What to copy, each a path inside `place`.'), to: z.object({ place: Place, path: PathIn.default(''), host: Host }).describe('The folder to copy into: its place and its path there, empty for the top; its `host` when it is on another computer than the files and two computers have a place of that name.'), host: Host },
     readOnly: false,
     run: async (a, ctx, workspaceId) => {
       const named = await placeNamed(ctx, workspaceId, a.place, a.host)
-      const into = await folderNamed(ctx, workspaceId, a.to.place, a.to.path, a.host ?? (named.host !== ctx.host ? named.host : undefined))
+      const into = await intoNamed(ctx, workspaceId, a.to, named)
       return change(ctx, workspaceId, { verb: 'copy', named, paths: a.paths.map(wordsOf), request: { refs: await Promise.all(a.paths.map((p) => refOf(ctx, workspaceId, named, p))), to: into.ref }, into })
     }
   }),

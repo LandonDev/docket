@@ -43,6 +43,7 @@ import { guestChange, guestOp, vmReadVersioned, vmSave, type VmWhere } from './v
 import { TabStore } from './tabs'
 import { copyVerb, makeFolderRef, makeVerb, moveVerb, offeredIn, renameVerb, replayed, type MoveDone } from './verbs'
 import { purgeRows, restoreRows, trashEntries, trashFiles } from './trash'
+import { carryDrop, carryPut, carryRead } from './carry'
 import { beginUpload } from './upload'
 import { previewOf, thumbsOf } from './preview'
 import { driveOf, googleSeated, googleSeatOf } from '../google/drive'
@@ -1434,6 +1435,13 @@ export async function filesHandle(req: ClientRequest, ctx: WorkCtx, by: Caller, 
       held(admitChange(ctx, by, 'rename', { ...p, refs: [p.ref as FileRef] } as never, m))
       return handled(await renameVerb(ctx, by, p as never, m))
     }
+    // A held copy between two computers: each end answers only the act's own digest (files/carry.ts).
+    case 'work.files.carryRead':
+      return handled(await carryRead(ctx, by, p as never, signal))
+    case 'work.files.carryPut':
+      return handled(await carryPut(ctx, by, p as never, signal))
+    case 'work.files.carryDrop':
+      return handled(await carryDrop(ctx, by, p as never, signal))
     case 'work.files.move':
     case 'work.files.copy': {
       const verb = m === 'work.files.move' ? 'move' : 'copy'

@@ -1195,6 +1195,42 @@ PC the Delete key), or from the bar for many.
 - **A thread** deletes there only through `files_trash`, held as a
   `file.act` (verb `trash`) that runs on his press alone ("Agents").
 
+## Between two computers
+
+A thread's copy of a file from a shared place on one of his computers into a shared place on another (his PC's R:
+into the Teams folder his Mac or the box's Windows VM syncs, and every other direction): files/carry.ts, the
+owner's word of 2026-12-02 that the rest be finished. A copy only; a move is the next build.
+
+- **Asked.** `files_copy` with `to.host`, or a destination place found on another computer when the files' own has
+  none of that name (tools.ts `intoNamed`). The grammar (`refusal`) allows a copy between two computers' shared
+  places for a file of `CARRY_MAX` (1 GB) or less, and says the rest before anything is held: a folder ("Between two
+  computers a folder's files are copied one by one: copy the files."), a bigger file ("… is over 1 GB, too big to
+  copy between computers. Copy it on Purdue PC into a folder OneDrive syncs there."), a move ("Files move between
+  two computers' shared places in a later build."). 1 GB because the press carries it at his VPN's measured rate
+  (about 0.45 MB/s from his R:, F-pc-drive-speed), about 40 minutes; the press may run `CARRY_MS` (90 minutes).
+- **Held** as one `file.act` with the files' host in `host` and the folder's in `request.to.host`, so the digest
+  binds both ends; each end's sentence says its computer ("from R: Esports on Purdue PC to RecWell, Sport Programs
+  on MacBook"). The hold looks at each thing on its host and the name in the folder on the folder's host.
+- **Pressed** on the workspace's host: the things on their host and the folder on its own, each as held (stale
+  otherwise: a file changed, a name taken there). Then `carryAcross` reads each file from its host a piece of 4 MB
+  at a time (`work.files.carryRead`) and hands each piece on to the folder's host as it comes (`work.files.carryPut`),
+  making the sha256 as they pass: the workspace's host writes no byte of the file to its disk. The folder's host
+  stages the pieces in `<userData>/work-files/carry/` (never in the library, which would sync a half file), checks
+  the whole against the sha256 sent with the last piece, then lands it under exactly the name the card showed,
+  read back from where it landed (`copyNoReplace {whole}`). In the Windows VM the helper does the same
+  (`files.carry`, `files.land`, work-teams-files.md). Both ends refuse a call without the act's own digest, a thread
+  and a key without his press; the first piece holds the file to its key and version (`boundThing`, `boundGuest`),
+  the folder to its key (`boundInto`).
+- **What the row says.** A file that changed while read, a link that drops, a computer that stops: that file's
+  row, nothing of it in the folder, what was staged let go (`carryDrop`), "MacBook is not reachable now. Nothing
+  changed; press again." A stop during the last piece is looked at on the folder's host (`seenAfter`): there is
+  Sent, not there is not sent. What a computer staged when it stopped goes at its next start (`pruneCarry`), and
+  any left six hours goes at the next copy.
+- **Each look alone.** A held act's checks stat each ref by itself (`statEach`): `work.files.stat` of several on a
+  network drive answers null for each without looking, which read as gone.
+- **Not yet:** a folder; a move (B2); his own window (B3); progress on the Outbox row (its push and row view are
+  being changed by others; it comes with B3).
+
 ## The Windows VM's verbs
 
 `files/vmVerbs.ts` (F8), for a library OneDrive syncs in the box's Windows VM.
@@ -1441,7 +1477,7 @@ files place."), and a thread of another workspace reaches only its own.
 | `files_open {place, path}` or `{name}` | opens the file beside the thread in its canvas, as `canvas_open` does, in the kind `openAs` picks; by name it searches first and lists the matches when there are several. A file on another computer answers "open it with teams_open" |
 | `files_make {place, path?, kind, name?}` | New, in the place's form |
 | `files_move {place, paths, to?, name?}` | a move into a folder, or a rename of one thing (`name`, no `to`) |
-| `files_copy {place, paths, to}` | a copy, the next free name where one is taken |
+| `files_copy {place, paths, to}` | a copy, the next free name where one is taken; `to.host` names a folder on another of his computers ("Between two computers") |
 | `files_trash {place, paths}` | to Trash in the workspace's folder; in a place others can open, held for his press, which sends them to that computer's own bin |
 | `files_undo {op}` | the inverse of a change this thread's own tool ran in his own place (`work_files_ops.session_id`); another thread's op is refused as unknown |
 

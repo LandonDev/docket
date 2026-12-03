@@ -428,6 +428,12 @@ export function groupEntries<E extends Pick<FileEntry, 'kind' | 'changed' | 'whe
 
 /** The most a file may be to be copied from another computer of his. */
 export const COPY_ACROSS_MAX = 48 * 1024 * 1024
+/**
+ * The most one file may be to go from one computer's shared place into another's (files/carry.ts): it passes through
+ * the workspace's host a piece at a time, at his VPN's rate (measured at about 0.45 MB/s from his R:), so 1 GB is about
+ * 40 minutes. A bigger one is refused in words before anything starts.
+ */
+export const CARRY_MAX = 1024 * 1024 * 1024
 /** The most open file seats a workspace's Files pane holds (the canvas's own cap; a split counts two). */
 export const FILE_SEATS_MAX = 32
 export const SEATS_FULL = `${FILE_SEATS_MAX} files are open. Close one to open another.`
@@ -496,7 +502,14 @@ export function refusal(place: AskedOf, verb: FileVerb, entry?: AskedEntry | nul
     // he rules on it.
     if (place.shared && place.kind !== 'drive') {
       if (!sharesFiles(place) || !sharesFiles(to!)) return { text: `${serviceOf(place)} files stay in ${serviceOf(place)}.`, press: 'open-here' }
-      if (place.env !== to!.env) return { text: `Files go between two computers' shared places in a later build. Copy it on ${place.host || 'the computer that has it'} for now.` }
+      if (place.env !== to!.env) {
+        // Between two computers a copy goes, a file at a time, up to `CARRY_MAX`; a move in a later build.
+        if (verb === 'move') return { text: `Files move between two computers' shared places in a later build. Copy it to ${to!.host || 'that computer'}, or move it on ${place.host || 'the computer that has it'}.` }
+        if (entry?.kind === 'folder') return { text: 'Between two computers a folder\'s files are copied one by one: copy the files.' }
+        if ((entry?.size ?? 0) > CARRY_MAX) return { text: `${entry!.name} is over ${CARRY_MAX / 1024 ** 3} GB, too big to copy between computers. Copy it on ${place.host || 'its own computer'} into a folder OneDrive syncs there.` }
+        if (!to!.can.includes('copy')) return cannot(to!, 'copy')
+        return null
+      }
     }
     if (place.kind === 'lifeos') return { text: 'A LifeOS document lives in LifeOS. Export a copy instead.', press: 'export' }
     if (to!.kind === 'lifeos') return { text: 'Only a LifeOS document lives in LifeOS. Make one there instead.' }

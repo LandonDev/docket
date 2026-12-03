@@ -1,0 +1,224 @@
+import { createHash } from 'node:crypto'
+import { existsSync, readdirSync, readFileSync, truncateSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import type { ClientRequest } from '@shared/contract'
+import type { FileAct } from '@shared/contract-work-files'
+import type { OutboxItem } from '@shared/contract-work-outbox'
+import type { WorkToolResult } from '@shared/work'
+import type { ActKindDef, Caller, ToolCtx, WorkCtx } from '../modules'
+import { ActKinds } from '../outbox/kinds'
+import { Outbox } from '../outbox/outbox'
+import { ensureOutboxTables, HeldStore } from '../outbox/store'
+import { carryDir, carryRead, pruneCarry } from './carry'
+import { withRequestMemo } from '../../requestMemo'
+import { filesHandle } from './handle'
+import { setThreadsMayWrite } from './policy'
+import { makeRig, peer, WS, type Rig } from './testkit'
+import { fileActKind, filesTools } from './tools'
+
+/**
+ * A held copy between two of his computers (files/carry.ts): two rigs stand for the box (the workspace, the thread and
+ * the Outbox) and the Mac (a library of its own), each answering the other's calls as its host link would.
+ */
+
+const BOX = 'env_box'
+const MAC = 'env_mac'
+let box: Rig
+let mac: Rig
+let outbox: Outbox
+/** What the Mac is asked, by verb; `cut` stands in for a link that drops at that call. */
+let asked: { verb: string; offset?: number }[]
+let cut: ((verb: string, params: Record<string, unknown>) => boolean) | null
+/** a call the Mac carries out whose answer is lost on the way back */
+let lose: ((verb: string, params: Record<string, unknown>) => boolean) | null
+
+const answerAs = (rig: Rig) => (verb: string, params: unknown): Promise<unknown> =>
+  filesHandle({ id: 'peer', method: `work.files.${verb}`, params } as unknown as ClientRequest, rig.ctx, peer, undefined).then((a) => (a.handled ? a.result : Promise.reject(new Error('not handled'))))
+
+function boxCtx(): WorkCtx {
+  const base = { ...box.ctx } as WorkCtx & Record<string, unknown>
+  return Object.assign(base, {
+    held: { create: (act: { kind: 'file.act'; sessionId: string | null; payload: unknown }) => outbox.wire(outbox.hold(act).row), onDecided: () => () => {} },
+    results: { add: () => {} },
+    links: { completeFor: async () => {} },
+    threads: { resume: async () => {}, start: async () => '', ownerSaid: () => false },
+    peer(this: { scope?: unknown }, host: string) {
+      return {
+        call: async (_module: string, verb: string, params: unknown) => {
+          if (host !== MAC) throw new Error(`${host} is out of reach`)
+          asked.push({ verb, offset: (params as { offset?: number }).offset })
+          if (cut?.(verb, params as Record<string, unknown>)) throw new Error('MacBook is offline: no live link')
+          const answer = await answerAs(mac)(verb, params)
+          if (lose?.(verb, params as Record<string, unknown>)) throw new Error('MacBook is offline: connection closed')
+          return answer
+        }
+      }
+    }
+  })
+}
+
+function toolCtx(ctx: WorkCtx): ToolCtx {
+  return Object.assign(Object.create(null), ctx, { scope: { ...ctx.scopeOf('t1')! }, sessionId: 't1', signal: new AbortController().signal }) as ToolCtx
+}
+async function call(name: string, args: Record<string, unknown>): Promise<WorkToolResult & { text: string }> {
+  const tool = filesTools.find((t) => t.name === name)!
+  const got = await tool.run(tool.input.parse(args), toolCtx(boxCtx()))
+  return { ...got, text: got.content.map((c) => ('text' in c ? c.text : '')).join('\n') }
+}
+const press = (row: { id: string }): Promise<OutboxItem> => outbox.send({ at: 'host', id: row.id })
+const last = () => outbox.store.list({}).at(-1)!
+const sha = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex')
+const staged = (rig: Rig) => (existsSync(carryDir(rig.dataDir)) ? readdirSync(carryDir(rig.dataDir)) : [])
+
+beforeEach(() => {
+  box = makeRig({ host: BOX })
+  mac = makeRig({ host: MAC })
+  setThreadsMayWrite(true)
+  ensureOutboxTables(box.db)
+  box.db.exec('CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, title TEXT)')
+  box.settings.set(WS, { mayUseDesktop: [MAC] })
+  asked = []
+  cut = null
+  lose = null
+  const ctx = boxCtx()
+  outbox = new Outbox({
+    ctx,
+    store: new HeldStore(box.db),
+    kinds: new ActKinds(() => [{ id: 'files', ensure() {}, acts: [fileActKind as ActKindDef] }]),
+    scopeKeyOf: (id) => ctx.scopeOf(id)?.workspaceId ?? null,
+    routineOf: () => null,
+    rootOf: (id) => id,
+    routineRunOf: () => null,
+    whisper: () => {}
+  })
+})
+afterEach(() => {
+  setThreadsMayWrite(false)
+  box.close()
+  mac.close()
+})
+
+describe('a copy between two computers, held for his press', () => {
+  it("holds a copy of the Mac's file into the box's library, bound to both ends, and his press carries it whole", async () => {
+    const got = await call('files_copy', { place: 'General', host: MAC, paths: ['Plan.docx'], to: { place: 'Events', host: BOX } })
+    expect(got.text).toMatch(/^Held as item 1: /)
+    const row = last()
+    expect(row.summary).toBe('Copy Plan.docx from Esports Staff, General to Esports Staff, Events. Everyone in Esports Staff can open it. Everyone in Esports Staff can open it where it is now.')
+    const p = row.payload as FileAct
+    expect([p.host, (p.request.to as { host: string }).host]).toEqual([MAC, BOX])
+    expect(existsSync(join(box.team, 'Events', 'Plan.docx'))).toBe(false)
+    expect(await press(row)).toMatchObject({ state: 'sent', result: { summary: 'Copied: Plan.docx.' } })
+    expect(readFileSync(join(box.team, 'Events', 'Plan.docx'), 'utf8')).toBe('word')
+    expect(readFileSync(join(mac.team, 'General', 'Plan.docx'), 'utf8')).toBe('word')
+    // The press read the Mac's file through carryRead, and nothing waits staged on either computer.
+    expect(asked.filter((a) => a.verb === 'carryRead')).toHaveLength(1)
+    expect([staged(box), staged(mac)]).toEqual([[], []])
+  })
+
+  it('is pressed inside one request as his press is, and the name looked for before the copy is looked for again after', async () => {
+    // The press's own request memo once kept "not there" from the name's look before the copy, so the landed file
+    // read as missing and a copy that went said nothing changed.
+    await call('files_copy', { place: 'General', host: MAC, paths: ['Plan.docx'], to: { place: 'Events', host: BOX } })
+    const row = last()
+    expect(await withRequestMemo(() => press(row))).toMatchObject({ state: 'sent', result: { summary: 'Copied: Plan.docx.' } })
+    expect(readFileSync(join(box.team, 'Events', 'Plan.docx'), 'utf8')).toBe('word')
+  })
+
+  it("carries a file of several pieces from the box into the Mac's library, checked against every byte", async () => {
+    const big = Buffer.alloc(9 * 1024 * 1024 + 123)
+    for (let i = 0; i < big.length; i += 997) big[i] = i % 251
+    writeFileSync(join(box.team, 'General', 'Highlights.mp4'), big)
+    await call('files_copy', { place: 'General', host: BOX, paths: ['Highlights.mp4'], to: { place: 'Events', host: MAC } })
+    expect(await press(last())).toMatchObject({ state: 'sent', result: { summary: 'Copied: Highlights.mp4.' } })
+    expect(sha(join(mac.team, 'Events', 'Highlights.mp4'))).toBe(sha(join(box.team, 'General', 'Highlights.mp4')))
+    // Three pieces of 4 MB went to the Mac one after another; the box keeps none of them.
+    expect(asked.filter((a) => a.verb === 'carryPut').map((a) => a.offset)).toEqual([0, 4 * 1024 * 1024, 8 * 1024 * 1024])
+    expect([staged(box), staged(mac)]).toEqual([[], []])
+  })
+
+  it('refuses a file too big for a copy between computers in words before anything starts, and a folder', async () => {
+    truncateSync((writeFileSync(join(mac.team, 'General', 'Boilerfrag Day 1.mp4'), ''), join(mac.team, 'General', 'Boilerfrag Day 1.mp4')), 90 * 1024 ** 3)
+    const big = await call('files_copy', { place: 'General', host: MAC, paths: ['Boilerfrag Day 1.mp4'], to: { place: 'Events', host: BOX } })
+    expect(big).toMatchObject({ isError: true, text: 'Boilerfrag Day 1.mp4 is over 1 GB, too big to copy between computers. Copy it on its own computer into a folder OneDrive syncs there.' })
+    const folder = await call('files_copy', { place: 'General', host: MAC, paths: ['Budgets'], to: { place: 'Events', host: BOX } })
+    expect(folder).toMatchObject({ isError: true, text: "Between two computers a folder's files are copied one by one: copy the files." })
+    expect(outbox.store.list({})).toEqual([])
+    expect(asked.filter((a) => a.verb.startsWith('carry'))).toEqual([])
+  })
+
+  it('leaves nothing in the folder when the link drops mid-copy, says which computer, and a later press copies it', async () => {
+    const big = Buffer.alloc(10 * 1024 * 1024, 7)
+    writeFileSync(join(box.team, 'General', 'Roster.xlsx'), big)
+    await call('files_copy', { place: 'General', host: BOX, paths: ['Roster.xlsx'], to: { place: 'Events', host: MAC } })
+    const row = last()
+    // At the second of three pieces the link drops, and stays down.
+    let down = false
+    cut = (verb, params) => (down ||= verb === 'carryPut' && params.offset === 4 * 1024 * 1024)
+    const out = await press(row)
+    expect(out).toMatchObject({ state: 'failed', error: 'Roster.xlsx: That computer is not reachable now. Nothing changed; press again.' })
+    expect(out.outcomeUnknown).toBeFalsy()
+    expect(existsSync(join(mac.team, 'Events', 'Roster.xlsx'))).toBe(false)
+    // What the Mac staged before the link went waits in its private folder, never the library, and goes at its boot.
+    expect(staged(mac)).toHaveLength(1)
+    expect(pruneCarry(mac.dataDir)).toBe(1)
+    cut = null
+    expect(await press(row)).toMatchObject({ state: 'sent', result: { summary: 'Copied: Roster.xlsx.' } })
+    expect(readFileSync(join(mac.team, 'Events', 'Roster.xlsx')).equals(big)).toBe(true)
+  })
+
+  it('looks at the folder when the link drops on the last piece: nothing there is not sent, the file there is copied', async () => {
+    writeFileSync(join(box.team, 'General', 'Roster.xlsx'), Buffer.alloc(6 * 1024 * 1024, 7))
+    await call('files_copy', { place: 'General', host: BOX, paths: ['Roster.xlsx'], to: { place: 'Events', host: MAC } })
+    // Before the last piece arrives: nothing landed.
+    cut = (verb, params) => verb === 'carryPut' && params.offset !== 0
+    const out = await press(last())
+    expect(out).toMatchObject({ state: 'failed', error: 'That computer is not reachable now. Nothing changed; press again.' })
+    expect(out.outcomeUnknown).toBeFalsy()
+    // After it landed, its answer lost: the file is there, so it was copied.
+    await call('files_copy', { place: 'General', host: BOX, paths: ['Roster.xlsx'], to: { place: 'Events', host: MAC } })
+    cut = null
+    lose = (verb, params) => verb === 'carryPut' && params.offset !== 0
+    expect(await press(last())).toMatchObject({ state: 'sent', result: { summary: 'Copied: Roster.xlsx.' } })
+    expect(existsSync(join(mac.team, 'Events', 'Roster.xlsx'))).toBe(true)
+  })
+
+  it('is stale when the file changed after it was held, or its name was taken in the folder since', async () => {
+    await call('files_copy', { place: 'General', host: MAC, paths: ['Plan.docx'], to: { place: 'Events', host: BOX } })
+    const changed = last()
+    writeFileSync(join(mac.team, 'General', 'Plan.docx'), 'a different plan')
+    expect(await press(changed)).toMatchObject({ state: 'stale', error: 'Plan.docx changed since this was held, so nothing was done. Ask the thread again if it is still wanted.' })
+    await call('files_copy', { place: 'General', host: MAC, paths: ['Plan.docx'], to: { place: 'Events', host: BOX } })
+    const taken = last()
+    writeFileSync(join(box.team, 'Events', 'Plan.docx'), 'theirs')
+    expect(await press(taken)).toMatchObject({ state: 'stale', error: expect.stringContaining('already holds something named Plan.docx') })
+    expect(readFileSync(join(box.team, 'Events', 'Plan.docx'), 'utf8')).toBe('theirs')
+    expect(asked.filter((a) => a.verb.startsWith('carry'))).toEqual([])
+  })
+
+  it('refuses a file that changes while it is read, and leaves nothing behind', async () => {
+    writeFileSync(join(box.team, 'General', 'Live.bin'), Buffer.alloc(6 * 1024 * 1024, 1))
+    await call('files_copy', { place: 'General', host: BOX, paths: ['Live.bin'], to: { place: 'Events', host: MAC } })
+    // The file grows between its first piece and its second.
+    cut = (verb, params) => {
+      if (verb === 'carryPut' && params.offset === 0) writeFileSync(join(box.team, 'General', 'Live.bin'), Buffer.alloc(7 * 1024 * 1024, 2))
+      return false
+    }
+    const out = await press(last())
+    expect(out).toMatchObject({ state: 'failed', error: 'Live.bin: Live.bin changed while it was copied, so nothing was copied. Ask the thread again if it is still wanted. Nothing changed; press again.' })
+    expect(existsSync(join(mac.team, 'Events', 'Live.bin'))).toBe(false)
+    expect(staged(mac)).toEqual([])
+  })
+
+  it('answers no call that does not carry the act its own digest', async () => {
+    const window: Caller = { kind: 'local', caps: ['read', 'operate', 'approve', 'admin'] }
+    const ref = { at: 'file' as const, host: MAC, path: join(mac.team, 'General', 'Plan.docx') }
+    const to = { at: 'file' as const, host: BOX, path: join(box.team, 'Events') }
+    const forged = { workspaceId: WS, verb: 'copy' as const, refs: [ref], to, origin: { from: 'act' as const, id: 'h1', digest: 'f'.repeat(64) }, index: 0, offset: 0, length: 10 }
+    await expect(answerAs(mac)('carryRead', forged)).rejects.toThrow('Only his press on a held copy carries a file between computers.')
+    await expect(answerAs(mac)('carryRead', { ...forged, origin: { from: 'window' } })).rejects.toThrow()
+    // A thread's own call, whatever it names, is no press.
+    await expect(carryRead(mac.ctx, { kind: 'model', caps: [], sessionId: 't1' }, forged)).rejects.toThrow('Only his press')
+    void window
+  })
+})

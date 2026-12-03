@@ -442,7 +442,12 @@ describe("a file another host of his holds, named by a remote key (F-files-refus
     ['work.files.rename', (ref) => ({ workspaceId: 'w', ref, name: 'x', op: 'o' })],
     ['work.files.move', (ref) => ({ workspaceId: 'w', refs: [ref], to: ref, op: 'o' })],
     // The same through the window's road to a desktop it cannot reach.
-    ['work.files.across', (ref) => ({ workspaceId: 'w', host: MAC, method: 'work.files.trash', params: { refs: [ref], op: 'o' } })]
+    ['work.files.across', (ref) => ({ workspaceId: 'w', host: MAC, method: 'work.files.trash', params: { refs: [ref], op: 'o' } })],
+    // A held copy between two computers (work/files/carry.ts): each end names the other's file or folder for the act's
+    // digest alone, and opens only its own.
+    ['work.files.carryRead', (ref) => ({ workspaceId: 'w', verb: 'copy', refs: [ref], to: ref, origin: { from: 'act', id: 'h', digest: 'd'.repeat(64) }, index: 0, offset: 0, length: 1 })],
+    ['work.files.carryPut', (ref) => ({ workspaceId: 'w', verb: 'copy', refs: [ref], to: ref, origin: { from: 'act', id: 'h', digest: 'd'.repeat(64) }, index: 0, op: 'carry:1', name: 'x', offset: 0, data: '', size: 0 })],
+    ['work.files.carryDrop', (ref) => ({ workspaceId: 'w', verb: 'copy', refs: [ref], to: ref, origin: { from: 'act', id: 'h', digest: 'd'.repeat(64) }, index: 0, op: 'carry:1' })]
   ]
 
   it("is that host's to fence in the verbs that send it there or keep it as words: this host's roots say nothing of it", () => {

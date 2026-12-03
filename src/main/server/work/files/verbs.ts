@@ -55,7 +55,7 @@ export const offeredIn = (place: Pick<DoorPlace, 'kind' | 'vm' | 'can'>): FileMa
 // ── where things are ──────────────────────────────────────────────────
 
 /** A located file or folder of this host: its place, its key, and the fence root a write in it may touch. */
-interface Where {
+export interface Where {
   path: string
   place: DoorPlace
   library?: LibraryPlace
@@ -76,7 +76,7 @@ const real = (path: string): string => {
   }
 }
 
-function where(ctx: WorkCtx, by: Caller, workspaceId: string, ref: FileRef, method: string): Where {
+export function where(ctx: WorkCtx, by: Caller, workspaceId: string, ref: FileRef, method: string): Where {
   const at = locate(ctx, by, workspaceId, ref.at === 'place' ? placeRoot(ctx, by, workspaceId, ref.id) : ref, method)
   if (at.in === 'place') throw new Error(NOT_BUILT_PLACE)
   if (at.in === 'drive') throw new Error(DRIVE_APART)
@@ -96,7 +96,7 @@ export function makeFolderRef(ctx: WorkCtx, by: Caller, at: FolderRef): FolderRe
 }
 
 /** A thing as a listing shows it now, or null when it is gone. */
-async function entryOf(ctx: WorkCtx, by: Caller, workspaceId: string, path: string, method: string): Promise<FileEntry | null> {
+export async function entryOf(ctx: WorkCtx, by: Caller, workspaceId: string, path: string, method: string): Promise<FileEntry | null> {
   const w = where(ctx, by, workspaceId, { at: 'file', host: ctx.host, path }, method)
   const row = await filesState(ctx).lister.row(w.path)
   if (!row) return null
@@ -105,7 +105,7 @@ async function entryOf(ctx: WorkCtx, by: Caller, workspaceId: string, path: stri
 }
 
 /** Each changed folder: what was kept of it goes, and whoever could name it hears that it changed. */
-function said(ctx: WorkCtx, by: Caller, workspaceId: string, dirs: Iterable<string>, method: string): void {
+export function said(ctx: WorkCtx, by: Caller, workspaceId: string, dirs: Iterable<string>, method: string): void {
   const state = filesState(ctx)
   for (const dir of new Set(dirs)) {
     state.lister.forget(dir)
@@ -128,7 +128,7 @@ function freeIn(dir: string, name: string): string {
 const pressedAct = (p: { origin?: FileOrigin }): boolean => p.origin?.from === 'act'
 export { isHeldMoved, isNameTaken, NAME_TAKEN }
 /** `name` in `dir`, read case-blind as `freeIn` reads it, or the refusal that it is taken. */
-function exactIn(dir: string, name: string): string {
+export function exactIn(dir: string, name: string): string {
   if (freeIn(dir, name) !== name) throw new Error(NAME_TAKEN(name))
   return name
 }
@@ -138,7 +138,7 @@ function exactIn(dir: string, name: string): string {
  * or folder that is changed, its version (`size:changed:`, as the listing says it). The press checked them before;
  * this, under the thing's own lock, is what holds through any gap between that check and the write.
  */
-function boundThing(p: { origin?: FileOrigin }, i: number, w: Where, o: { version: boolean }): void {
+export function boundThing(p: { origin?: FileOrigin }, i: number, w: Where, o: { version: boolean }): void {
   // A held act's things, or his Undo's (`from: 'window'`): each as it was named, or nothing moves it.
   if (!p.origin?.things) return
   const t = p.origin.things[i]
@@ -161,7 +161,7 @@ function boundThing(p: { origin?: FileOrigin }, i: number, w: Where, o: { versio
  * A held act's thing in the Windows VM, as the guest's own helper finds it just before the verb goes to it (round 4):
  * its key, and its version as the guest states it (`size:modified:`, as the listing says it). No path of this disk.
  */
-async function boundGuest(p: { origin?: FileOrigin }, i: number, w: Where): Promise<void> {
+export async function boundGuest(p: { origin?: FileOrigin }, i: number, w: Where): Promise<void> {
   if (!p.origin?.things) return
   const t = p.origin.things[i]
   if (!t) return
@@ -182,7 +182,7 @@ const guestBound = (p: { origin?: FileOrigin }): VmBound | undefined =>
 /** A held act's thing whose version is not held: a folder's rename (tools.ts `renamesFolder`). */
 const unversioned = (t: NonNullable<FileOrigin['things']>[number] | undefined): boolean => !!t && 'unversioned' in t && t.unversioned === true
 /** The folder a held act's move or copy was held to go to, by its key, as this host finds it at the write. */
-function boundInto(p: { origin?: FileOrigin }, to: Where): void {
+export function boundInto(p: { origin?: FileOrigin }, to: Where): void {
   if (p.origin?.from === 'act' && p.origin.into !== undefined && p.origin.into !== to.key) throw new Error(HELD_MOVED(basename(to.path)))
 }
 
@@ -191,7 +191,7 @@ const vmOf = (w: Where): VmWhere => ({ path: w.path, place: w.place, library: w.
 /** The grammar's own sentence for a verb a place does not carry out. */
 const cannotIn = (place: DoorPlace, verb: 'copy'): string => refusal(place, verb)?.text ?? 'That cannot be done here.'
 
-const fenceOf = (...roots: string[]): WriteFence => ({ roots: [...new Set(roots)] })
+export const fenceOf = (...roots: string[]): WriteFence => ({ roots: [...new Set(roots)] })
 const message = (err: unknown): string => (err instanceof Error ? err.message : String(err))
 const asFolder = (w: Where): void => {
   if (!statSync(w.path).isDirectory()) throw new Error(NOT_A_FOLDER)
