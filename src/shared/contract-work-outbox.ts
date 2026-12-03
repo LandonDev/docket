@@ -1,3 +1,4 @@
+import type { Deletes } from './work/deletes'
 import { z } from 'zod'
 import { ActKindSchema, ActProgressSchema, HeldItemSchema, HeldRefSchema, type ActKind, type ActProgress, type ActResult, type HeldItem, type HeldRef, type UndoSpec } from './work/acts'
 import { request, type CapsOf, type RelayOf } from './work/wire'
@@ -64,6 +65,8 @@ export interface OutboxItem extends HeldItem {
   dismissedAt?: number
   /** its kind may be sent later (Send's menu offers Send later) */
   later?: true
+  /** what it deletes of his, read from its payload's facts (shared/work/deletes.ts) */
+  deletes?: Deletes
   updatedAt: number
 }
 export interface OutboxChanged {
@@ -97,6 +100,7 @@ export const OutboxItemSchema = HeldItemSchema.extend({
   via: z.string().optional(),
   dismissedAt: z.number().int().optional(),
   later: z.literal(true).optional(),
+  deletes: z.object({ count: z.number().int(), forGood: z.number().int(), how: z.enum(['delete', 'move', 'cancel']), noun: z.enum(['file', 'folder', 'item', 'event']), off: z.string().optional(), across: z.literal(true).optional() }).optional(),
   updatedAt: z.number().int()
 })
 

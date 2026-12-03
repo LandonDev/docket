@@ -4,6 +4,8 @@ import { BusyLabel, Button } from "../../components/ui/button";
 import { Bone, Region } from "../../components/bones";
 import { Globe, Outbox, Plug, SquareMousePointer } from "../../chrome/icons";
 import { cn } from "../../lib/cn";
+import { Alert, AlertDescription } from "../../components/ui/alert";
+import { deletesLine, type Deletes } from "@shared/work/deletes";
 import { registerToastAnchor } from "../../lib/toastAnchor";
 import { kindHeading } from "../acts/kindRows";
 import { Calendar, Chat, File, Link, Mail, Share, Task, Video } from "../icons";
@@ -207,3 +209,23 @@ export function KeptPicture({ item, picture }: { item: HostItem; picture: Pictur
     </Region>
   );
 }
+
+/**
+ * The line that leads a press with deletes in it (docs/DESIGN.md "The Outbox"): the destructive callout, before the
+ * rows, held at the top while they scroll, its words from what the press would take now ("Deletes 7 files. 2 cannot be
+ * put back."). Nothing when none of them deletes. `surface`: what it stands on, so the rows never show through it.
+ */
+export function DeletesLine({ deletes, surface = "bg-background", className }: { deletes: readonly (Deletes | null | undefined)[]; surface?: string; className?: string }) {
+  const line = deletesLine(deletes);
+  if (!line) return null;
+  return (
+    <div data-outbox-deletes className={cn("sticky top-0 z-10", surface, className)}>
+      <Alert variant="error">
+        <AlertDescription className="text-destructive">{line}</AlertDescription>
+      </Alert>
+    </div>
+  );
+}
+
+/** A press's label with what it deletes in it: "Approve 12, deleting 7". */
+export const withDeleting = (label: string, deleting: number): string => (deleting ? `${label}, deleting ${deleting}` : label);

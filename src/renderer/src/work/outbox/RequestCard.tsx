@@ -22,7 +22,7 @@ import { pressFailWords } from "./failWords";
 import { PickTime, useKeyVerbs, type DetailCommands } from "./HeldDetail";
 import { rowResultOf } from "./Ticked";
 import { WORK_CHATS_KEY } from "./model";
-import { DetailColumn, VerbBar } from "./parts";
+import { DeletesLine, DetailColumn, VerbBar, withDeleting } from "./parts";
 import { answerRequest, declineRequest, requestName, useRequest, viewRow, type HostRequest } from "./requests";
 import { decideMany, loadHost, notSentWords, useOutbox, wantOutboxItem, type DecideDo, type HostItem } from "./store";
 import { shell } from "../../stores/shell";
@@ -161,7 +161,8 @@ function resultOf(row: Row): RowResult | undefined {
   const after = { state: (row.result.state ?? row.item?.state ?? "sent") as HostItem["state"], verb: row.item?.verb ?? "Send", lifeos: row.item?.lifeos, decidedAt: row.item?.decidedAt ?? null, kind: row.item?.kind ?? "mail.send" };
   // He put it away on the card in place of what the thread asked.
   if (after.state === "discarded") return { state: "done", words: "Discarded" };
-  return { state: "done", words: doneWords(after, row.do) };
+  const how = row.do === "discard" ? undefined : row.item?.deletes?.how;
+  return { state: "done", words: doneWords(after, row.do), ...(how ? { how } : {}) };
 }
 
 /**
@@ -326,6 +327,8 @@ function useRequestPress(request: HostRequest) {
         locked: !open || !r.receipt || !r.open || !!r.ownPage,
         ...(waits ? { pending: true, openLabel: "Review the change" } : {}),
         ...(r.do === "discard" ? { doing: "Discard" } : {}),
+        // A discard of the held act deletes nothing of his: only a row the thread asked to carry out says it deletes.
+        ...(r.do !== "discard" && r.item.deletes ? { deletes: r.item.deletes } : {}),
         // A row his press took says its own end, or spins: never "No longer waiting" while it goes.
         side: result ? null : open ? sideOf(r) : "Left out",
         ...(result ? { result } : {}),
@@ -347,6 +350,9 @@ function useRequestPress(request: HostRequest) {
   // What the request asked that still waits and the card can press: the press counts its ticks against it.
   const pressable = request.rows.filter((r) => r.open && r.item && !r.ownPage);
   const asked = pressable.length;
+  // What the ticked rows would delete, said before the rows and in the press: unticking one changes both at once.
+  const deletingTicked = ticked.filter((r) => r.do !== "discard" && r.item?.deletes);
+  const deletesNow = open ? deletingTicked.map((r) => r.item!.deletes!) : [];
   // How far a press is: each row it took counts as its own end lands.
   const pressing = sending ? request.rows.filter((r) => sending.has(rowKey(env, r))) : [];
   const progress = pressing.length > 1 ? { done: pressing.filter((r) => !!r.result).length, of: pressing.length } : null;
@@ -362,7 +368,7 @@ function useRequestPress(request: HostRequest) {
   };
   // This card pressed (it holds the revisions its press attempted): the answer was his own, from this window.
   const mine = attempted.size > 0;
-  return { open, rows, gone, head, ticked, busy, alone, mine, rowNow, send, decline, failed, failedLater, toDetail, sendAgain, laterAgain, openDetail, toggle, open1, progress, settledAll, pressable, rowPress, rowDiscard, openInOutbox, label: pressLabel(ticked.map((r) => r.do), asked) };
+  return { open, rows, gone, head, ticked, busy, alone, mine, rowNow, send, decline, failed, failedLater, toDetail, sendAgain, laterAgain, openDetail, toggle, open1, progress, settledAll, pressable, rowPress, rowDiscard, openInOutbox, label: withDeleting(pressLabel(ticked.map((r) => r.do), asked), deletingTicked.length), deletesNow };
 }
 
 /** Where a request came from, as an item's facts line says it: the job's dot and name, the thread, when it asked. */
@@ -612,6 +618,7 @@ function RequestBody({ request, frame, host, onOpenSession, commands }: { reques
               {p.head}
             </h1>
           </header>
+          <DeletesLine deletes={p.deletesNow} className="mt-3" />
           {request.quote ? (
             <div className="mt-2">
               <Asked quote={request.quote} />
@@ -646,6 +653,7 @@ function RequestBody({ request, frame, host, onOpenSession, commands }: { reques
           {p.head}
         </h3>
       </div>
+      <DeletesLine deletes={p.deletesNow} surface="bg-card" className="mt-3" />
       {request.quote ? (
         <div className="mt-1 ps-[22px]">
           <Asked quote={request.quote} />

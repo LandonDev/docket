@@ -3,7 +3,8 @@ import { Button } from "../../components/ui/button";
 import { Checkbox } from "../../components/ui/checkbox";
 import { DISCLOSURE_CHEVRON } from "../../components/ui/disclosure";
 import { StatusMark } from "../../components/ui/status";
-import { Check, ChevronRight } from "../../chrome/icons";
+import { Check, ChevronRight, CircleAlert } from "../../chrome/icons";
+import { deletesWord, type Deletes } from "@shared/work/deletes";
 import { cn } from "../../lib/cn";
 import { ItemInPlace } from "./HeldDetail";
 import { KindGlyph, rowWords } from "./parts";
@@ -40,6 +41,8 @@ export type SummaryRow = {
   doing?: string;
   /** what the chevron says it does, where it is more than opening ("Review the change") */
   openLabel?: string;
+  /** what it deletes of his: the row says so in the destructive colour until its press's end replaces it */
+  deletes?: Deletes | null;
 };
 
 export function SummaryList({
@@ -151,12 +154,27 @@ function RowLead({ row, act, onToggle }: { row: SummaryRow; act: string; onToggl
   return <Checkbox aria-label={`Include ${act}`} checked={row.on} onCheckedChange={(on) => onToggle(row.item, on)} />;
 }
 
-/** The row's end: its result's words ("Queued in LifeOS", the reason it did not go in red), else its own side word. */
+/**
+ * The row's end: its result's words ("Queued in LifeOS", the reason it did not go in red), else its own side word, led
+ * by the delete mark ("Deletes", "Deletes for good") until the row's press settles.
+ */
 function Side({ row }: { row: SummaryRow }) {
   const result = row.result;
   // A row his press took that says how far it has got, while it goes.
   const going = useCarryProgress(row.item.environmentId, row.item.ref);
+  const settled = !!result && result.state !== "working";
   const words = result && result.state !== "working" ? result.words : result?.state === "working" && going ? progressWords(going) : (row.side ?? null);
-  if (!words) return null;
-  return <span data-summary-side className={cn("ms-auto max-w-full shrink-0 truncate text-xs leading-5 tabular-nums", result?.state === "failed" ? "text-destructive" : "text-muted-foreground")}>{words}</span>;
+  const deletes = !settled && row.deletes ? row.deletes : null;
+  if (!words && !deletes) return null;
+  return (
+    <span className="ms-auto flex max-w-full shrink-0 items-baseline gap-2 text-xs leading-5">
+      {deletes ? (
+        <span data-summary-deletes className="flex shrink-0 items-center gap-1 self-center text-destructive">
+          <CircleAlert aria-hidden className="size-3" />
+          {deletesWord(deletes)}
+        </span>
+      ) : null}
+      {words ? <span data-summary-side className={cn("min-w-0 truncate tabular-nums", result?.state === "failed" ? "text-destructive" : "text-muted-foreground")}>{words}</span> : null}
+    </span>
+  );
 }

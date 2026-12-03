@@ -1,3 +1,4 @@
+import { deletesOf } from '@shared/work/deletes'
 import type { Decision, DecisionResult, GrantOffer, HeldWhy, OutboxChanged, OutboxGrant, OutboxItem, OutboxReplied } from '@shared/contract-work-outbox'
 import { hasFormLink, payloadText } from '@shared/work/msforms'
 import { OUTCOME_UNKNOWN } from '../outcome'
@@ -1090,6 +1091,9 @@ export class Outbox {
 
   /** An item with `changed` when what would go is not what the thread first wrote: his own edit while its revision stands, else the thread's. */
   withChanged<T extends OutboxItem>(item: T): T {
+    // What it deletes of his, from its payload's facts: every surface says it before he presses (shared/work/deletes.ts).
+    const deletes = deletesOf(item.kind, item.payload)
+    if (deletes) item = { ...item, deletes }
     const going = item.state === 'sending' && item.ref.at === 'host' ? this.running.get(item.ref.id) : undefined
     if (going) item = { ...item, progress: { done: going.done, total: going.total, unit: going.unit } }
     const first = this.firstOf(runKeyOfRef(item.ref))

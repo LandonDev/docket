@@ -576,6 +576,32 @@ computer service cannot recognize, or one at an address this host does not
 know as its own (a new tunnel name before the host learns it), is outside
 the fences.
 
+## What deletes
+
+Every item carries `deletes` when its act deletes something of his (`deletesOf`, src/shared/work/deletes.ts, set by
+the host in `withChanged` on every item it hands out: lists, `get`, pushes and a request's rows), read from the
+payload's facts and never from its words: `{count, forGood, how, noun, off?, across?}`.
+
+| Act | Deletes? | For good? |
+|---|---|---|
+| `file.act` trash | each thing, to its place's bin | where the place has no bin (`noBin`) |
+| `file.act` move off a drive with no bin (`noBin`) | the originals, once each copy is checked | yes |
+| `file.act` move to another computer (a file ref's host other than the destination's) | the originals there, once each copy is checked | where there is no bin |
+| `calendar.op` cancel | the event, for everyone invited | yes |
+| a rename, a copy, a make, a move within one computer, `msform.move`, a guest link's revoke, a discard of a held draft, edits | no | |
+| `addon.call`, `computer.act` | not known from their facts: not marked | |
+
+Every press that would take a deleting row says so before the rows and in its press: the destructive callout
+(`DeletesLine`, outbox/parts.tsx: `Alert` in its error tone, held at the top while the rows scroll) with the words of
+`deletesLine` ("Deletes 7 files. 2 cannot be put back.", "Moves 3 folders off R:. The originals are deleted for good
+once each copy is checked.", "Cancels 1 event for everyone invited."), each deleting row's own mark and word at its end
+("Deletes", "Deletes for good", in the thread's order), and the press's label ("Approve 12, deleting 7",
+`withDeleting`). On a request's card and the Outbox's ticked summary they count the ticked rows only, so unticking one
+changes the line and the label at once; an item's detail leads with the line while it waits. A row asked as a discard
+deletes nothing of his and is not marked. The press asks nothing more: the card is the confirmation. Once pressed, the
+sum says what it did ("Sent 1, deleted 7, moved 3": `resultsHead` counts a done row by `how`). The phone reads
+`deletes` through the contract but does not draw it yet.
+
 ## The press, grants, and who may decide
 
 | Method | Needs | |

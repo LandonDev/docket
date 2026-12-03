@@ -31,7 +31,7 @@ import { Chat } from "../icons";
 import { ownZone, scheduleLine } from "work-kit/mail/lib/zones";
 import { itemFailWords, pressFailWords } from "./failWords";
 import { applyEdits, grantFor, isAddress, isAddressList, lifeosWords, offerLine, pastOf, payloadView, timeOf, type Field as PayloadField } from "./model";
-import { canEdit, changeKind, checkWords, DetailColumn, itemTitle, KeptPicture, pictureShown, pressable, splitSummary, usePicture, VerbBar } from "./parts";
+import { canEdit, changeKind, checkWords, DetailColumn, itemTitle, KeptPicture, pictureShown, pressable, splitSummary, usePicture, VerbBar, DeletesLine } from "./parts";
 import { undoResult } from "./results";
 import {
   askAgain,
@@ -970,6 +970,8 @@ export function HeldDetail({
           <DetailFacts item={item} job={workspace} when={alone ? heldWhen(item.createdAt) : timeOf(item.createdAt)} onOpenSession={onOpenSession} />
           <h1 className="mt-1 text-base font-semibold leading-6 tracking-[-0.01em] text-balance">{itemTitle(item, false)}</h1>
         </header>
+        {/* What it deletes of his comes before anything else he reads of it, while it waits. */}
+        {waiting && item.deletes ? <DeletesLine deletes={[item.deletes]} className="mt-3" /> : null}
         {/* A failed item leads with its refusal: what went wrong comes before what the press would do. */}
         {failedFirst ? null : <Effect item={item} />}
         {linkDown && !linkLineInPage ? <HostLinkLine word={linkDown} retryHost={item.environmentId} /> : null}

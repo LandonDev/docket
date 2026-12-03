@@ -12,10 +12,11 @@ import { RequestCard } from "./RequestCard";
  * src/renderer/src/work/outbox/RequestCard.preview.tsx#RequestPreview --props '{"state":"waiting"}'`:
  * `waiting` (three roster mails, one rewritten since the thread asked), `mixed` (two sends and a discard: Approve 3),
  * `done` (answered: one queued in LifeOS, one not sent, one left out), `page` (the Outbox's detail frame), `loading`
- * (the card while its request is read). Rendered by nothing in the app.
+ * (the card while its request is read), `deletes` (a thread's own file changes, five that delete, one move off a drive
+ * with no bin). Rendered by nothing in the app.
  */
 
-type State = "waiting" | "mixed" | "done" | "page" | "loading";
+type State = "waiting" | "mixed" | "done" | "page" | "loading" | "deletes";
 let state: State = "waiting";
 const NOW = Date.now();
 const WS = { id: "ws1", name: "Purdue Esports", path: "/w", kind: "work", sector: "purdue", createdAt: 1 };
@@ -44,7 +45,36 @@ const mail = (id: string, to: string): OutboxItem => ({
   updatedAt: NOW - 3_600_000,
 });
 
+/** A thread's held change to a shared file, with what it deletes as the host reads it. */
+const files = (id: string, summary: string, deletes?: OutboxItem["deletes"]): OutboxItem => ({
+  ...mail(id, "x"),
+  ref: { at: "host", id },
+  kind: "file.act",
+  why: "pillar",
+  n: Number(id.slice(1)),
+  summary,
+  verb: deletes?.how === "move" ? "Move" : deletes ? "Delete" : "Rename",
+  effect: "Changes a file others can open.",
+  payload: { verb: deletes?.how === "move" ? "move" : deletes ? "trash" : "rename", things: [{ key: id, name: summary, version: "" }], from: { place: "p", name: "Esports Staff", trail: ["Spring LAN"] }, audience: "Everyone in Esports Staff can open it." },
+  ...(deletes ? { deletes } : {}),
+});
+
+const deleting = (): OutboxRequest["rows"] => {
+  const trash = { count: 1, forGood: 0, how: "delete" as const, noun: "file" as const };
+  const list: [string, OutboxItem["deletes"]][] = [
+    ["Rename Run of show.docx to Run of show v2.docx", undefined],
+    ["Delete Old roster.xlsx", trash],
+    ["Delete Scrim notes week 3.docx", trash],
+    ["Delete Bracket draft.pdf", trash],
+    ["Move Spring LAN 2025 to Archive", { count: 1, forGood: 1, how: "move", noun: "folder", off: "R:" }],
+    ["Delete Venue quote (old).pdf", { count: 1, forGood: 1, how: "delete", noun: "file" }],
+    ["Delete Volunteer sheet copy.xlsx", trash],
+  ];
+  return list.map(([summary, deletes], i) => ({ ref: { at: "host", id: `h${24 + i}` }, do: "send", item: files(`h${24 + i}`, summary, deletes), changed: false, open: true, receipt: `r${i}` }));
+};
+
 const rows = (): OutboxRequest["rows"] => {
+  if (state === "deletes") return deleting();
   const base: OutboxRequest["rows"] = [
     { ref: { at: "lifeos", table: "outbox", id: "m1" }, do: "send", item: mail("m1", "Alex Kim"), changed: false, open: true, receipt: "a" },
     { ref: { at: "lifeos", table: "outbox", id: "m2" }, do: state === "mixed" ? "discard" : "send", item: mail("m2", "Jordan Patel"), changed: false, open: true, receipt: "b" },
@@ -64,7 +94,7 @@ const request = (): OutboxRequest => ({
   sessionId: "t1",
   workspaceId: "ws1",
   sector: "purdue",
-  quote: "send the roster mails, all three",
+  quote: state === "deletes" ? "" : "send the roster mails, all three",
   head: "Send 3 mails",
   state: state === "done" ? "answered" : "open",
   createdAt: NOW - 120_000,

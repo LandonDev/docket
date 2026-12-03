@@ -676,6 +676,14 @@ describe("the Outbox", () => {
     expect(screen.queryByRole("button", { name: "Open the thread" })).toBeNull();
   });
 
+  it("an item that deletes says so at the top of its detail while it waits", async () => {
+    const act = { workspaceId: "ws1", host: "box", verb: "trash", op: "act:9", request: { refs: [{ at: "file", host: "box", path: "/w/Budget.xlsx" }] }, digest: "d".repeat(64), things: [{ key: "k1", name: "Spring budget.xlsx", version: "1:1:" }], from: { place: "folder", name: "Dummy Esports", trail: [] }, audience: "Everyone in Esports Staff can open it." };
+    world.items.set("box", [{ ...mail("f9", "Dana Lee", "x"), ref: { at: "host", id: "f9" }, n: 40, kind: "file.act", why: null, summary: "Delete Spring budget.xlsx", verb: "Delete", payload: act, createdAt: 1, deletes: { count: 1, forGood: 0, how: "delete", noun: "file" } } as OutboxItem, mail("o2", "Dana Lee", "Scrims")]);
+    render(<OutboxView besideRail onClose={() => undefined} />);
+    fireEvent.click(screen.getByRole("tab", { name: "Waiting" }));
+    await waitFor(() => expect(document.querySelector("[data-outbox-detail] [data-outbox-deletes]")?.textContent).toBe("Deletes 1 file."), { timeout: 5000 });
+  });
+
   it("a change to files that may have happened says to look at the file first", async () => {
     const act = { workspaceId: "ws1", host: "box", verb: "move", op: "act:1", request: { refs: [{ at: "file", host: "box", path: "/w/Budget.xlsx" }], to: { at: "file", host: "box", path: "/t/Events" } }, digest: "d".repeat(64), things: [{ key: "k1", name: "Spring budget.xlsx", version: "1:1:" }], from: { place: "folder", name: "Dummy Esports", trail: [] }, into: { place: "p", name: "Esports Staff, Events", trail: [], key: "k2" }, audience: "Everyone in Esports Staff can open it." };
     world.items.set("box", [{ ...mail("f2", "Dana Lee", "x"), ref: { at: "host", id: "f2" }, n: 33, kind: "file.act", why: null, summary: "Move Spring budget.xlsx to Esports Staff, Events", verb: "Move", payload: act, state: "failed", error: "Windows did not let tc-office rename Budget & Contracts.", outcomeUnknown: true } as OutboxItem, mail("o2", "Dana Lee", "Scrims")]);

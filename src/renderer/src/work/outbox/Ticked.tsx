@@ -4,7 +4,7 @@ import { Tip } from "../../components/tip";
 import { shortcutFor } from "../../lib/settings";
 import { ownZone } from "work-kit/mail/lib/zones";
 import { DiscardButton, PickTime, SendSplit, useKeyVerbs, type DetailCommands } from "./HeldDetail";
-import { DetailColumn, VerbBar } from "./parts";
+import { DeletesLine, DetailColumn, VerbBar, withDeleting } from "./parts";
 import { decideMany, fetchDetail, notSentWords, type DecideDo, type HostItem, type PressResult } from "./store";
 import { pressFailWords } from "./failWords";
 import { Progress } from "../../components/ui/progress";
@@ -45,7 +45,10 @@ function useQuoted(items: readonly HostItem[]): ReadonlySet<string> {
 export function rowResultOf(item: HostItem, answer: PressResult, did: Batch["did"], host?: string): RowResult {
   if (answer.unsettled === "not started") return { state: "idle", words: "Not started" };
   if (answer.unsettled === "unknown") return { state: "idle", words: "Not known yet: look in the Outbox" };
-  if (answer.ok) return { state: "done", words: doneWords({ ...item, ...answer.item }, did) };
+  if (answer.ok) {
+    const how = did === "discard" ? undefined : (answer.item?.deletes ?? item.deletes)?.how;
+    return { state: "done", words: doneWords({ ...item, ...answer.item }, did), ...(how ? { how } : {}) };
+  }
   if (answer.item && (answer.item.state === "failed" || answer.item.state === "stale" || answer.item.state === "discarded")) return { state: "failed", words: notSentWords(answer.item) };
   return { state: "failed", words: pressFailWords(answer.error ?? "", did === "discard" ? "It was not discarded" : "It did not go", host) };
 }
@@ -140,7 +143,7 @@ export function TickedDetail({
     return (
       <>
         <DetailColumn>
-          <SummaryList head={resultsHead([...batch.results.values()], batch.did) || "Working"} rows={batchRows(batch).map((item) => ({ item, on: true, result: batch.results.get(itemKey(item)) }))} host={host} />
+          <SummaryList head={resultsHead([...batch.results.values()], batch.did) || "Working"} rows={batchRows(batch).map((item) => ({ item, on: true, result: batch.results.get(itemKey(item)), ...(batch.did !== "discard" && item.deletes ? { deletes: item.deletes } : {}) }))} host={host} />
         </DetailColumn>
         <VerbBar>
           <Tip label="Clear" shortcut={shortcutFor("Work", "Clear Ticks")}>
@@ -174,9 +177,10 @@ export function TickedDetail({
   return (
     <>
       <DetailColumn>
+        <DeletesLine deletes={goes.map((i) => i.deletes)} className="mb-3" />
         <SummaryList
           head={summaryHead(goes, goes.length ? 0 : items)}
-          rows={items.map((item) => ({ item, on: true, side: only(item) ? "Open to send" : null }))}
+          rows={items.map((item) => ({ item, on: true, side: only(item) ? "Open to send" : null, ...(item.deletes && !only(item) ? { deletes: item.deletes } : {}) }))}
           onToggle={onToggle}
           host={host}
         />
@@ -198,7 +202,7 @@ export function TickedDetail({
         />
         {goes.length ? (
           <SendSplit
-            label={`Send ${goes.length}`}
+            label={withDeleting(`Send ${goes.length}`, goes.filter((i) => i.deletes).length)}
             verb="Send"
             busy={false}
             disabled={false}

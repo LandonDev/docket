@@ -193,6 +193,48 @@ describe("one card for a thread's own work", () => {
     await waitFor(() => expect(world.calls.find((c) => c.method === "work.outbox.decide")!.params).toEqual({ request: "r3", receipts: ["rc24"], now: ["rc24"] }));
   });
 
+  it("says what it deletes before the rows and in the press; unticking a deleting row changes both at once; the fold says what it did", async () => {
+    const trash = { count: 1, forGood: 0, how: "delete" as const, noun: "file" as const };
+    const gone = { count: 1, forGood: 1, how: "delete" as const, noun: "file" as const };
+    const off = { count: 1, forGood: 1, how: "move" as const, noun: "folder" as const, off: "R:" };
+    const base = open();
+    const deletesOf = (i: number) => (i < 5 ? trash : i < 7 ? gone : i === 7 ? off : undefined);
+    world.request = { ...base, id: "r4", rows: base.rows.slice(0, 12).map((row, i) => ({ ...row, item: { ...row.item!, ...(deletesOf(i) ? { deletes: deletesOf(i) } : {}) } })) };
+    render(<RequestCard environmentId="box" id="r4" />);
+    await waitFor(() => expect(card()).toBeTruthy());
+    const line = () => card().querySelector("[data-outbox-deletes]")?.textContent ?? "";
+    // before the rows, in the destructive callout
+    expect(card().querySelector("[data-outbox-deletes] [data-slot=alert]")!.className).toMatch(/destructive/);
+    expect(line()).toBe("Deletes 7 files. 2 cannot be put back. Moves 1 folder off R:. The originals are deleted for good once each copy is checked.");
+    expect(within(card()).getByRole("button", { name: /^Send 12, deleting 8$/ })).toBeTruthy();
+    // each deleting row says so, in the thread's order
+    const marks = [...card().querySelectorAll("[data-summary-row]")].map((r) => r.querySelector("[data-summary-deletes]")?.textContent ?? null);
+    expect(marks).toEqual(["Deletes", "Deletes", "Deletes", "Deletes", "Deletes", "Deletes for good", "Deletes for good", "Deletes for good", null, null, null, null]);
+    // untick the move and the two for good: the line and the label follow at once
+    const ticks = within(card()).getAllByRole("checkbox");
+    for (const i of [5, 6, 7]) await act(async () => void fireEvent.click(ticks[i]!));
+    expect(line()).toBe("Deletes 5 files.");
+    expect(within(card()).getByRole("button", { name: /^Send 9 of 12, deleting 5$/ })).toBeTruthy();
+    // no deleting row ticked: no line, a plain label
+    for (const i of [0, 1, 2, 3, 4]) await act(async () => void fireEvent.click(ticks[i]!));
+    expect(card().querySelector("[data-outbox-deletes]")).toBeNull();
+    expect(within(card()).getByRole("button", { name: /^Send 4 of 12$/ })).toBeTruthy();
+  });
+
+  it("folds to what the press did: deleted and moved, never sent for those", async () => {
+    const base = open();
+    const how = (i: number) => (i < 2 ? { count: 1, forGood: 0, how: "delete" as const, noun: "file" as const } : i < 3 ? { count: 1, forGood: 1, how: "move" as const, noun: "folder" as const, off: "R:" } : undefined);
+    world.request = { ...base, id: "r5", rows: base.rows.slice(0, 4).map((row, i) => ({ ...row, item: { ...row.item!, ...(how(i) ? { deletes: how(i) } : {}) } })) };
+    world.decide = async () => {
+      world.request = { ...settle(world.request, { 24: "sent", 25: "sent", 26: "sent", 27: "sent" }, false), state: "answered" };
+      return world.request;
+    };
+    render(<RequestCard environmentId="box" id="r5" />);
+    await waitFor(() => expect(card()).toBeTruthy());
+    await act(async () => void fireEvent.click(within(card()).getByRole("button", { name: /^Send 4, deleting 3$/ })));
+    await waitFor(() => expect(document.querySelector("[data-outbox-request-line]")?.textContent).toMatch(/Sent 1, deleted 2, moved 1/));
+  });
+
   it("an older call of a request a later ask joined reads one line; the newest draws the card", async () => {
     render(
       <>

@@ -5322,6 +5322,77 @@ public struct OutboxItem: Codable, Hashable, Sendable {
             self.line = line
         }
     }
+    public struct Deletes: Codable, Hashable, Sendable {
+        public enum How: RawRepresentable, Codable, Hashable, Sendable {
+            case delete
+            case move
+            case cancel
+            /// A value this build does not know; `rawValue` keeps it.
+            case unknown(String)
+
+            public init(rawValue: String) {
+                switch rawValue {
+                case "delete": self = .delete
+                case "move": self = .move
+                case "cancel": self = .cancel
+                default: self = .unknown(rawValue)
+                }
+            }
+
+            public var rawValue: String {
+                switch self {
+                case .delete: "delete"
+                case .move: "move"
+                case .cancel: "cancel"
+                case .unknown(let value): value
+                }
+            }
+        }
+        public enum Noun: RawRepresentable, Codable, Hashable, Sendable {
+            case file
+            case folder
+            case item
+            case event
+            /// A value this build does not know; `rawValue` keeps it.
+            case unknown(String)
+
+            public init(rawValue: String) {
+                switch rawValue {
+                case "file": self = .file
+                case "folder": self = .folder
+                case "item": self = .item
+                case "event": self = .event
+                default: self = .unknown(rawValue)
+                }
+            }
+
+            public var rawValue: String {
+                switch self {
+                case .file: "file"
+                case .folder: "folder"
+                case .item: "item"
+                case .event: "event"
+                case .unknown(let value): value
+                }
+            }
+        }
+
+        public let count: Int
+        public let forGood: Int
+        public let how: How
+        public let noun: Noun
+        public let off: String?
+        public let across: Bool?
+
+        public init(count: Int, forGood: Int, how: How, noun: Noun, off: String? = nil, across: Bool? = nil) {
+            self.count = count
+            self.forGood = forGood
+            self.how = how
+            self.noun = noun
+            self.off = off
+            self.across = across
+        }
+    }
 
     public let ref: HeldRef
     public let kind: Kind
@@ -5354,9 +5425,10 @@ public struct OutboxItem: Codable, Hashable, Sendable {
     public let via: String?
     public let dismissedAt: Int?
     public let later: Bool?
+    public let deletes: Deletes?
     public let updatedAt: Int
 
-    public init(ref: HeldRef, kind: Kind, workspaceId: String?, sessionId: String?, sector: String?, summary: String, verb: String, account: String?, state: State, payload: JSONValue? = nil, createdAt: Int, decidedBy: String?, decidedAt: Int?, n: Int?, why: Why, grantId: String?, error: String?, result: Result?, routineRunId: String?, outcomeUnknown: Bool? = nil, progress: Progress? = nil, scheduledFor: Int? = nil, scheduledZone: String? = nil, lifeos: Lifeos? = nil, effect: String? = nil, changed: Changed? = nil, replied: Replied? = nil, reason: String? = nil, via: String? = nil, dismissedAt: Int? = nil, later: Bool? = nil, updatedAt: Int) {
+    public init(ref: HeldRef, kind: Kind, workspaceId: String?, sessionId: String?, sector: String?, summary: String, verb: String, account: String?, state: State, payload: JSONValue? = nil, createdAt: Int, decidedBy: String?, decidedAt: Int?, n: Int?, why: Why, grantId: String?, error: String?, result: Result?, routineRunId: String?, outcomeUnknown: Bool? = nil, progress: Progress? = nil, scheduledFor: Int? = nil, scheduledZone: String? = nil, lifeos: Lifeos? = nil, effect: String? = nil, changed: Changed? = nil, replied: Replied? = nil, reason: String? = nil, via: String? = nil, dismissedAt: Int? = nil, later: Bool? = nil, deletes: Deletes? = nil, updatedAt: Int) {
         self.ref = ref
         self.kind = kind
         self.workspaceId = workspaceId
@@ -5388,11 +5460,12 @@ public struct OutboxItem: Codable, Hashable, Sendable {
         self.via = via
         self.dismissedAt = dismissedAt
         self.later = later
+        self.deletes = deletes
         self.updatedAt = updatedAt
     }
 
     private enum CodingKeys: String, CodingKey {
-        case ref, kind, workspaceId, sessionId, sector, summary, verb, account, state, payload, createdAt, decidedBy, decidedAt, n, why, grantId, error, result, routineRunId, outcomeUnknown, progress, scheduledFor, scheduledZone, lifeos, effect, changed, replied, reason, via, dismissedAt, later, updatedAt
+        case ref, kind, workspaceId, sessionId, sector, summary, verb, account, state, payload, createdAt, decidedBy, decidedAt, n, why, grantId, error, result, routineRunId, outcomeUnknown, progress, scheduledFor, scheduledZone, lifeos, effect, changed, replied, reason, via, dismissedAt, later, deletes, updatedAt
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -5428,6 +5501,7 @@ public struct OutboxItem: Codable, Hashable, Sendable {
         try container.encodeIfPresent(via, forKey: .via)
         try container.encodeIfPresent(dismissedAt, forKey: .dismissedAt)
         try container.encodeIfPresent(later, forKey: .later)
+        try container.encodeIfPresent(deletes, forKey: .deletes)
         try container.encode(updatedAt, forKey: .updatedAt)
     }
 }

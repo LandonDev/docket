@@ -125,4 +125,13 @@ describe("a press on many whose answer is lost", () => {
     expect(rows.slice(0, 2)).toEqual(["box:host:h66", "box:host:h67"]);
     expect(screen.getByText("Windows did not let tc-office move file 66.")).toBeTruthy();
   });
+
+  it("ticked rows that delete say so before the rows and in Send", async () => {
+    const trash = { count: 1, forGood: 1, how: "delete" as const, noun: "file" as const };
+    const items = [...world.host.values()].slice(0, 3).map((i, k) => ({ ...i, environmentId: "box", ...(k < 2 ? { deletes: trash } : {}) }));
+    render(<TickedDetail items={items} batch={null} host={() => "the box"} onToggle={() => {}} onClear={() => {}} onPress={() => {}} onSendAgain={() => {}} />);
+    expect(document.querySelector("[data-outbox-deletes]")!.textContent).toBe("Deletes 2 files for good.");
+    expect(screen.getByRole("button", { name: /^Send 3, deleting 2$/ })).toBeTruthy();
+    expect([...document.querySelectorAll("[data-summary-deletes]")].map((e) => e.textContent)).toEqual(["Deletes for good", "Deletes for good"]);
+  });
 });

@@ -5565,7 +5565,13 @@ left out ("Queued 1 in LifeOS, 1 not sent, 1 left out") and the foot says "by yo
 Send again (a Send), Pick a new time… (a Later, its new time said before it
 goes), or Open in the Outbox (an item that moved since or may have gone).
 When every row he pressed went, the card folds to its one muted line (what
-happened, "by you at 9:41 AM"). A thread's later ask joins its open card,
+happened, "by you at 9:41 AM", "Deleted 7, moved 3" where it deleted). A card,
+the Outbox's ticked summary or an item's detail whose rows delete something of
+his leads with the destructive callout (`Alert`, error tone, 13px, held at the top
+while the rows scroll): "Deletes 7 files. 2 cannot be put back."; each such row
+ends with the same mark and "Deletes" or "Deletes for good" in the destructive
+colour, and the press reads "Approve 12, deleting 7". Unticking a deleting row
+changes the line and the label at once; no second dialog asks again. A thread's later ask joins its open card,
 and an older call's place is one muted line, "Joined the card below". A
 tick holds only while its row keeps the receipt it was given for. A held
 interrupt toast (a request, a held act) takes the Outbox's muted glyph, never

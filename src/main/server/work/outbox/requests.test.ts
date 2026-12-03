@@ -35,7 +35,15 @@ beforeEach(async () => {
       return { summary: `Posted in ${p.chat}` }
     }
   }
-  pillar = { id: 'browser', ensure() {}, acts: [kind as unknown as ActKindDef] }
+  // A stand-in for the files pillar's held change, so an item's deletes are read from a real payload through the real hold.
+  const files: ActKindDef<Record<string, unknown>, never> = {
+    kind: 'file.act',
+    store: 'host',
+    payload: z.record(z.string(), z.unknown()),
+    words: (p) => ({ summary: `${String(p.verb)} ${(p.things as unknown[]).length}`, verb: 'Delete' }),
+    execute: async () => ({ summary: 'done' })
+  }
+  pillar = { id: 'browser', ensure() {}, acts: [kind as unknown as ActKindDef, files as unknown as ActKindDef] }
   rig = await makeRig({ modules: [outboxModule, pillar] })
   const { WORK_MODULES } = await import('../modules')
   WORK_MODULES.push(pillar)
@@ -363,6 +371,22 @@ describe('a thread asks for its own work with no words of his', () => {
     expect(outboxHostOf(rig.work.ctx)!.store.byRef(items[1]!.ref)!.state).toBe('discarded')
     expect(request.state).toBe('answered')
     expect(rig.pushes.filter((p) => (p as { push: string }).push === 'work.outbox.request').length - before).toBeGreaterThanOrEqual(2)
+  })
+})
+
+describe('what a held act deletes', () => {
+  it('rides on the item, in the list and on the card, read from the payload: a trash and a move off a drive with no bin', async () => {
+    const hold = (payload: Record<string, unknown>) => rig.work.ctx.held.create({ kind: 'file.act', sessionId: 't-work', payload }) as OutboxItem
+    const trash = hold({ verb: 'trash', things: [{ name: 'a' }, { name: 'b' }] })
+    const off = hold({ verb: 'move', noBin: 'R:', things: [{ name: 'c', folder: true }], request: { refs: [{ at: 'file', host: 'env_pc', path: '/c' }], to: { at: 'file', host: 'env_pc', path: '/d' } } })
+    const rename = hold({ verb: 'rename', things: [{ name: 'e' }] })
+    const listed = (await rig.rpc<{ items: OutboxItem[] }>('work.outbox.list', { show: 'waiting' })).items
+    const of = (i: OutboxItem) => listed.find((l) => l.ref.id === i.ref.id)!.deletes
+    expect(of(trash)).toEqual({ count: 2, forGood: 0, how: 'delete', noun: 'file' })
+    expect(of(off)).toEqual({ count: 1, forGood: 1, how: 'move', noun: 'folder', off: 'R:' })
+    expect(of(rename)).toBeUndefined()
+    const r = await call('outbox_request', { items: [trash, off, rename].map((i) => ({ ref: `#${i.n}`, do: 'send' })) })
+    expect((await card(asked(r))).rows.map((row) => row.item?.deletes?.how ?? null)).toEqual(['delete', 'move', null])
   })
 })
 

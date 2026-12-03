@@ -1,3 +1,4 @@
+import type { Deletes } from "@shared/work/deletes";
 import type { OutboxItem } from "@shared/contract-work-outbox";
 import type { ActKind } from "@shared/work";
 import { clockTime } from "../../lib/duration";
@@ -158,7 +159,7 @@ export const openOnly = (item: Pick<Item, "state" | "kind">, quoted = false): bo
 
 /** A press's result on one item, as the summary list shows it. */
 /** A row's press, once made: going, done, failed by its own act, or with no end (the host never reached it, or could not be asked). */
-export type RowResult = { state: "working" } | { state: "done"; words: string } | { state: "failed"; words: string } | { state: "idle"; words: string };
+export type RowResult = { state: "working" } | { state: "done"; words: string; /** what it did when it deleted (OutboxItem.deletes) */ how?: Deletes["how"] } | { state: "failed"; words: string } | { state: "idle"; words: string };
 
 /** What one item's press left, in its row's words: "Queued in LifeOS", "Posted", "Accepted", "Discarded", "Scheduled"; nothing for a plain send, whose check says it. */
 export function doneWords(after: Pick<OutboxItem, "state" | "verb" | "lifeos" | "decidedAt" | "kind">, did: "send" | "discard" | "later"): string {
@@ -177,11 +178,24 @@ export function resultsHead(results: readonly RowResult[], did: "send" | "discar
   const done = results.filter((r): r is Extract<RowResult, { state: "done" }> => r.state === "done");
   // What LifeOS holds in its undo time is queued, never sent (docs/DESIGN.md): counted as it is.
   const queued = did === "send" ? done.filter((r) => r.words.startsWith("Queued in LifeOS")).length : 0;
-  const went = done.length - queued;
+  // A press that deleted says so by what it did: "Deleted 7, moved 3", never "Sent" for those.
+  const by = (how: Deletes["how"]) => (did === "discard" ? 0 : done.filter((r) => r.how === how).length);
+  const deleted = by("delete");
+  const moved = by("move");
+  const cancelled = by("cancel");
+  const went = done.length - queued - deleted - moved - cancelled;
   const failed = results.filter((r) => r.state === "failed").length;
   const idle = results.filter((r) => r.state === "idle").length;
   const word = { send: ["Sent", "not sent"], discard: ["Discarded", "not discarded"], later: ["Scheduled", "not scheduled"] }[did];
-  const parts = [went ? `${word[0]} ${went}` : null, queued ? `queued ${queued} in LifeOS` : null, failed ? `${failed} ${word[1]}` : null, idle ? `${idle} not started` : null].filter((p): p is string => p !== null);
+  const parts = [
+    went ? `${word[0]} ${went}` : null,
+    deleted ? `deleted ${deleted}` : null,
+    moved ? `moved ${moved}` : null,
+    cancelled ? `cancelled ${cancelled}` : null,
+    queued ? `queued ${queued} in LifeOS` : null,
+    failed ? `${failed} ${word[1]}` : null,
+    idle ? `${idle} not started` : null,
+  ].filter((p): p is string => p !== null);
   const line = parts.join(", ");
   return line ? line[0]!.toUpperCase() + line.slice(1) : "";
 }
