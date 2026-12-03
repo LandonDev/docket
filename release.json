@@ -1,5 +1,5 @@
 {
-  "n": 437,
-  "notes": "A new mail in a job's Mail starts from that job's own account; with several, the one last used in that workspace. Purdue senders' faces show when the Purdue workspace on screen is on another computer.",
-  "ts": 1796202018840
+  "n": 438,
+  "notes": "A press on many Outbox items shows each row's own result and never marks finished work as failed. A delete in a Teams library on Windows ends as done and says where the file went; a refused rename says why and that nothing changed.",
+  "ts": 1796257022683
 }
