@@ -390,7 +390,7 @@ export function ItemNotes({ item, host, refused, unread, unreadError, onRetry, s
   if (item.state === "stale")
     notes.push(
       <Note key="stale" glyph={<Clock className="size-3.5" />}>
-        Out of date. {workErrorWords(item.error ?? "") || "It changed after it was made."}
+        Out of date. {workErrorWords(item.error ?? "", { host: hostInLine }) || "It changed after it was made."}
       </Note>,
     );
   if (item.changed && item.state !== "stale")

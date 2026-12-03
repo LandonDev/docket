@@ -454,8 +454,8 @@ him carries the full facts. Nothing in the hold changed: only his press on
 the card releases anything.
 
 **The request** (`work_outbox_requests`, requests.ts): its thread and tree
-root, job and sector, the items with the revision each had when asked (and
-whether each goes only from its own page), the receipts issued and the ones
+root, job and sector, the items with the revision each had when asked, the
+receipts issued and the ones
 pressed, a generation, its state (`open`, `answered`, `declined`, `void`),
 and an end a day after the last ask that grew it (the `quote`,
 `source_seq` and `clause_digest` columns stay, empty, for requests from
@@ -529,10 +529,20 @@ undo time, never `again`. Each row's end is kept and pushed as it lands.
 The rows he left wait and the request stays open for them; once every row
 is pressed or decided elsewhere it is `answered`. Nothing unlisted can be
 named, and he may untick, never widen. A request's press is many: it earns
-no offered grant. `via` reads `request:<id>`. A live screen's act, a
-computer act and a LifeOS reply that quotes its mail may be listed, but its
-row says "Open to send" (`ownPage`), carries no receipt and opens in the
-Outbox.
+no offered grant. `via` reads `request:<id>`. Every kind goes from the
+card (his Purdue card of 2026-12-03 held seven computer acts with no press):
+a live screen's act, a computer act and a LifeOS reply that quotes its mail
+have their receipts like any row, and the press (`decide` with `card`) takes
+one row at a time in the thread's order, each through its own claim, its
+screen and revision, and the fresh read its own page's press makes (a
+LifeOS reply read whole); a row whose screen moved or went goes out of date
+alone and the rest go on. An out-of-date row reads "Out of date", is never
+part of a send, and opens to Discard and Ask the thread again. A live act a
+restart took (`LIVE_LOST`) reads "The box restarted, so this step was lost.
+Ask the thread again." and its thread is told at boot, once for all of its
+steps, to do them again and bring up the card (`lostNote`, the boot's
+`recover` handing back `lostRows`). An open card never says "by you" before
+he pressed: the answer's words show only once a press was made.
 
 **What the thread hears.** One note a press, in place of the per-item notes
 for its own tree's items (a kind that wakes its thread still does): "The
@@ -633,8 +643,8 @@ asked. The host decides whether the press is many (more than one item):
 many earns no offered grant and breaks a run. An item out of date is
 Discard or Ask again only ("This went out of date: discard it, or ask the
 thread again."); a live screen's act, a computer act and a LifeOS reply
-that quotes the mail it answers go only from their own page, alone ("Open
-to send"). One item named twice in a press is refused the second time. A
+that quotes the mail it answers go only from their own page, alone, or from
+a thread's card ("Open to send" elsewhere). One item named twice in a press is refused the second time. A
 desktop press across hosts sends one `decide` to each host. A LifeOS
 reply's quote is read fresh at the press (the list's copy lacks it), and a
 LifeOS discard claims the row here before LifeOS deletes its draft.

@@ -706,8 +706,10 @@ export class HeldStore {
    * is never sent again by the host: nobody knows whether it went. A live
    * act's screen is gone with the process.
    */
-  recover(): { interrupted: number; lost: number; missed: number } {
+  recover(): { interrupted: number; lost: number; missed: number; lostRows: { n: number; sessionId: string | null; summary: string }[] } {
     const at = this.now()
+    // The live acts the stop took, read before they are marked: each thread is told to do its step again.
+    const lostRows = (this.db.prepare(`SELECT rowid AS n, session_id, summary FROM ${HELD_TABLE} WHERE state = 'live'`).all() as { n: number; session_id: string | null; summary: string }[]).map((r) => ({ n: Number(r.n), sessionId: r.session_id, summary: r.summary }))
     // A LifeOS row is the exception: LifeOS holds what became of it, and the watcher and the next press both ask it first.
     const interrupted = Number(
       this.db
@@ -721,7 +723,7 @@ export class HeldStore {
         .prepare(`UPDATE ${HELD_TABLE} SET state = 'held', schedule_at = NULL, schedule_zone = NULL, schedule_gen = schedule_gen + 1, decided_by = NULL, decided_at = NULL, error = ?, updated_at = MAX(updated_at + 1, ?) WHERE state = 'scheduled' AND run_key NOT LIKE 'lifeos:%' AND schedule_at < ?`)
         .run(MISSED, at, at - MISSED_MS).changes
     )
-    return { interrupted, lost, missed }
+    return { interrupted, lost, missed, lostRows }
   }
 
   /** A deleted workspace's waiting rows can no longer go: its add-ons and its key went with it. The rows stay, as the log. */

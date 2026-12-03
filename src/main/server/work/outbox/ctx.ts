@@ -19,6 +19,7 @@ import { Outbox } from './outbox'
 import { isLifeosRow, isLifeosSpec, type RuleAddons } from './rules'
 import { addonTouch } from '../working'
 import { HeldStore, HELD_TABLE, LIVE_LOST } from './store'
+import { lostNote } from './words'
 import { heldKey, syncTells, tellHeld, type TellsDeps } from './tells'
 import { heldLine } from './words'
 import { OutboxRequests } from './requests'
@@ -107,8 +108,19 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
   // What a stop left behind: a row that was being sent is never sent again by the host, and a live act's screen went with the process.
   try {
     if (deps.db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`).get(HELD_TABLE)) {
-      const { interrupted, lost, missed } = store.recover()
+      const { interrupted, lost, missed, lostRows } = store.recover()
       if (interrupted || lost || missed) ctx.log(`outbox: ${interrupted} send(s) were cut off by a stop and wait on the owner; ${lost} live act(s) went stale; ${missed} scheduled send(s) missed their time`)
+      // A live act's screen went with the stop: its thread is told at once, once for all of its steps, so it does them
+      // again and brings up the card by itself. After the boot's turn, once the threads can be reached.
+      const byThread = new Map<string, { n: number; summary: string }[]>()
+      for (const r of lostRows) if (r.sessionId) byThread.set(r.sessionId, [...(byThread.get(r.sessionId) ?? []), r])
+      if (byThread.size)
+        setTimeout(() => {
+          for (const [sessionId, rows] of byThread) {
+            const note = lostNote(rows)
+            void ctx.threads.resume(sessionId, note).catch(() => deps.registry.whisper(sessionId, note))
+          }
+        }, 0)
     }
   } catch (err) {
     ctx.log(`outbox: could not put right what a stop left: ${errorText(err)}`)

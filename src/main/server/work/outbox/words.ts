@@ -130,3 +130,9 @@ export function heldChange(item: { n?: number | null; ref?: { id: string } }, al
 /** What a tool answers for an edit it left as suggestions in the file's own editor (a document, a sheet, a deck): not in the Outbox, and not in the file. */
 export const suggestedIn = (where: 'document' | 'sheet' | 'deck' | 'workbook' | 'PDF', what: string): string =>
   `Suggested in the ${where}: ${what}. ${NOT_CHANGED} Tell the owner it waits there for him to accept or reject.`
+
+/** What a thread hears when a stop took the live screens its held steps were read from: do them again, then the card. */
+export function lostNote(rows: readonly { n: number; summary: string }[]): string {
+  const list = rows.map((r) => `item ${r.n} (${r.summary})`).join(', ')
+  return `The app restarted, so ${rows.length === 1 ? 'this held step was' : 'these held steps were'} lost with the screen ${rows.length === 1 ? 'it was' : 'they were'} read from: ${list}. Nothing of ${rows.length === 1 ? 'it' : 'them'} ran. Do ${rows.length === 1 ? 'the step' : 'those steps'} again from what the screen shows now, then bring up the card again with outbox_request.`
+}

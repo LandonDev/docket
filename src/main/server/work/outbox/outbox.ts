@@ -308,12 +308,12 @@ export class Outbox {
    * the row taken (sent, being sent, discarded) answers the row as it
    * stands and runs nothing.
    */
-  async send(ref: HeldRef, opts: { rev?: number; by?: string; again?: boolean; /** one of several sent by one press */ many?: boolean; via?: Via; quiet?: (row: HeldRow) => boolean; admit?: (row: HeldRow) => string | null } = {}): Promise<OutboxItem> {
+  async send(ref: HeldRef, opts: { rev?: number; by?: string; again?: boolean; /** one of several sent by one press */ many?: boolean; /** pressed on a thread's card, where he saw it as it will run */ card?: boolean; via?: Via; quiet?: (row: HeldRow) => boolean; admit?: (row: HeldRow) => string | null } = {}): Promise<OutboxItem> {
     ref = this.canonical(ref)
     return this.serial(ref, () => this.sendNow(ref, opts))
   }
 
-  private async sendNow(ref: HeldRef, opts: { rev?: number; by?: string; again?: boolean; many?: boolean; via?: Via; quiet?: (row: HeldRow) => boolean; admit?: (row: HeldRow) => string | null }): Promise<OutboxItem> {
+  private async sendNow(ref: HeldRef, opts: { rev?: number; by?: string; again?: boolean; many?: boolean; card?: boolean; via?: Via; quiet?: (row: HeldRow) => boolean; admit?: (row: HeldRow) => string | null }): Promise<OutboxItem> {
     let row = this.store.byRef(ref)
     if (row?.state === 'scheduled') throw new Error(SCHEDULED_BY_HIM)
     if (ref.at === 'lifeos' && (!row || PRESSABLE.includes(row.state))) {
@@ -324,8 +324,9 @@ export class Outbox {
       const liveRefused = opts.admit?.({ workspaceId: live.workspaceId, sector: live.sector, sessionId: live.sessionId } as HeldRow)
       if (liveRefused) throw new Error(liveRefused)
       if (live.scheduledFor !== undefined) throw new Error(SCHEDULED_BY_HIM)
-      // A reply that carries the mail it answers is read whole on its own page: the fresh read has the quote the list lacks.
-      if (opts.many && quotesItsMail(live)) throw new Error(OPEN_TO_SEND)
+      // A reply that carries the mail it answers is read whole on its own page or the card's row (each reads the item
+      // whole): the fresh read here has the quote the list lacks, and a press of many elsewhere leaves it to its page.
+      if (opts.many && !opts.card && quotesItsMail(live)) throw new Error(OPEN_TO_SEND)
       // A calendar act binds its event as it was listed to the screens: an event changed since is refused, and the listing
       // catches up (its revision moves on, so every older view is refused too) (milestone 50's hold review, 29).
       if (live.kind === 'calendar.op') {
@@ -435,7 +436,9 @@ export class Outbox {
    * send, discard or schedule a single press does, four at a time, and answers its own result. Whether the press is
    * "many" is the host's call: more than one item, or `many` from the caller (a thread's request always is). Some
    * items are judged here, not by the screen: an item out of date is Discard and Ask again only; a live screen's act,
-   * a computer act and a LifeOS reply that quotes the mail it answers go only from their own detail, alone.
+   * a computer act and a LifeOS reply that quotes the mail it answers go only from their own detail, alone, or from a
+   * thread's card (`card`), where he saw each as it will run: there the press takes one row at a time, in order, each
+   * bound to its own screen and revision, so a row whose screen moved goes out of date alone and the rest go on.
    */
   async decide(
     items: readonly Decision[],
@@ -449,9 +452,13 @@ export class Outbox {
       admit?: (row: HeldRow) => string | null
       /** each item's result as it settles, so a press cut off keeps what it reached */
       onResult?: (result: DecisionResult) => void
+      /** a press on a thread's card: every kind may go, one row at a time in the order given */
+      card?: boolean
     }
   ): Promise<DecisionResult[]> {
     const many = opts.many === true || items.length > 1
+    // A card's press takes the own-page kinds too; only a press of many elsewhere leaves them to their own page.
+    const ownPageRefused = many && !opts.card
     const seen = new Set<string>()
     const run = async (d: Decision): Promise<DecisionResult> => {
       try {
@@ -465,20 +472,20 @@ export class Outbox {
         }
         if (d.do === 'later') {
           if (d.at === undefined) throw new Error(BAD_TIME)
-          const refusal = this.sendRefusal(ref, many)
+          const refusal = this.sendRefusal(ref, ownPageRefused)
           if (refusal) throw new Error(refusal)
-          const item = await this.later(ref, { at: d.at, by: opts.by, ...(d.zone ? { zone: d.zone } : {}), ...(d.rev !== undefined ? { rev: d.rev } : {}), ...(d.cancelIfReply !== undefined ? { cancelIfReply: d.cancelIfReply } : {}), ...(opts.via ? { via: opts.via } : {}), ...(many ? { many: true } : {}), ...(opts.admit ? { admit: opts.admit } : {}) })
+          const item = await this.later(ref, { at: d.at, by: opts.by, ...(d.zone ? { zone: d.zone } : {}), ...(d.rev !== undefined ? { rev: d.rev } : {}), ...(d.cancelIfReply !== undefined ? { cancelIfReply: d.cancelIfReply } : {}), ...(opts.via ? { via: opts.via } : {}), ...(many ? { many: true } : {}), ...(opts.card ? { card: true } : {}), ...(opts.admit ? { admit: opts.admit } : {}) })
           return { ref, ok: item.state === 'scheduled', item }
         }
-        const refusal = this.sendRefusal(ref, many)
+        const refusal = this.sendRefusal(ref, ownPageRefused)
         if (refusal) throw new Error(refusal)
-        const item = await this.send(ref, { ...(d.rev !== undefined ? { rev: d.rev } : {}), ...(d.again ? { again: true } : {}), ...(many ? { many: true } : {}), ...(opts.via ? { via: opts.via } : {}), ...(opts.quiet ? { quiet: opts.quiet } : {}), ...(opts.admit ? { admit: opts.admit } : {}), by: opts.by })
+        const item = await this.send(ref, { ...(d.rev !== undefined ? { rev: d.rev } : {}), ...(d.again ? { again: true } : {}), ...(many ? { many: true } : {}), ...(opts.card ? { card: true } : {}), ...(opts.via ? { via: opts.via } : {}), ...(opts.quiet ? { quiet: opts.quiet } : {}), ...(opts.admit ? { admit: opts.admit } : {}), by: opts.by })
         return { ref, ok: item.state === 'sent' || item.state === 'sending', item, ...(item.state === 'failed' || item.state === 'stale' ? { error: item.error ?? 'It was not sent.' } : {}) }
       } catch (err) {
         return { ref: d.ref, ok: false, error: errorText(err) }
       }
     }
-    return mapLimit(items, DECIDE_AT_ONCE, async (d) => {
+    return mapLimit(items, opts.card ? 1 : DECIDE_AT_ONCE, async (d) => {
       const result = await run(d)
       try {
         opts.onResult?.(result)
@@ -496,7 +503,7 @@ export class Outbox {
    * only timer, and a failure there puts the row back. A host kind waits for the host's timer and its own claim. A
    * time set is his press already: it earns no offered grant.
    */
-  async later(ref: HeldRef, opts: { at: number; by: string; zone?: string; rev?: number; cancelIfReply?: boolean; via?: Via; many?: boolean; admit?: (row: HeldRow) => string | null }): Promise<OutboxItem> {
+  async later(ref: HeldRef, opts: { at: number; by: string; zone?: string; rev?: number; cancelIfReply?: boolean; via?: Via; many?: boolean; card?: boolean; admit?: (row: HeldRow) => string | null }): Promise<OutboxItem> {
     ref = this.canonical(ref)
     return this.serial(ref, async () => {
       const now = Date.now()
@@ -514,7 +521,7 @@ export class Outbox {
           if (liveRefused) throw new Error(liveRefused)
           if (live.scheduledFor !== undefined) throw new Error(SCHEDULED_BY_HIM)
           if (live.updatedAt !== opts.rev) throw new Error(CHANGED_SINCE)
-          if (opts.many && quotesItsMail(live)) throw new Error(OPEN_TO_SEND)
+          if (opts.many && !opts.card && quotesItsMail(live)) throw new Error(OPEN_TO_SEND)
           // A draft whose thread is gone takes no time: nothing would be left here to take it back from LifeOS.
           if (!live.sessionId) throw new Error(SCOPE_GONE)
           row = row ? (this.store.edit(row.id, { payload: live.payload, summary: live.summary, verb: live.verb, account: live.account }) ?? this.store.get(row.id)) : this.adopt(live)

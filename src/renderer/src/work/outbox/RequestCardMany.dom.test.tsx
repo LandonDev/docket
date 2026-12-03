@@ -235,6 +235,45 @@ describe("one card for a thread's own work", () => {
     await waitFor(() => expect(document.querySelector("[data-outbox-request-line]")?.textContent).toMatch(/Sent 1, deleted 2, moved 1/));
   });
 
+  it("a live screen's acts and computer acts are ticked and pressed like any row: never a dead row", async () => {
+    const base = open();
+    world.request = { ...base, id: "r6", rows: base.rows.slice(0, 2).map((row) => ({ ...row, item: { ...row.item!, kind: "computer.act", state: "live", summary: "Type Practice moved to 6 PM in Teams", verb: "Type" } as OutboxItem })) };
+    render(<RequestCard environmentId="box" id="r6" />);
+    await waitFor(() => expect(card()).toBeTruthy());
+    expect(within(card()).getAllByRole("checkbox").map((t) => t.getAttribute("aria-checked"))).toEqual(["true", "true"]);
+    expect(card().textContent).not.toMatch(/Open to send|No longer waiting|by you/);
+    expect(within(card()).getByRole("button", { name: /^Send 2$/ })).toBeTruthy();
+  });
+
+  it("an out-of-date row says so, with Discard and Ask the thread again; a restart says the step was lost", async () => {
+    const base = open();
+    const lost = { ...base.rows[0]!, item: { ...base.rows[0]!.item!, kind: "computer.act", state: "stale", updatedAt: 900, error: "The app restarted, so the screen this act was read from is gone." } as OutboxItem };
+    world.request = { ...base, id: "r7", rows: [lost, base.rows[1]!] };
+    render(<RequestCard environmentId="box" id="r7" />);
+    await waitFor(() => expect(card()).toBeTruthy());
+    const row = card().querySelector('[data-summary-row="box:host:h24"]') as HTMLElement;
+    expect(row.querySelector("[data-summary-side]")!.textContent).toBe("Out of date");
+    // never part of a send: no tick of its own, and the press counts the other row alone
+    expect(within(row).queryByRole("checkbox")).toBeNull();
+    expect(within(card()).getByRole("button", { name: /^Send 1$/ })).toBeTruthy();
+    await act(async () => void fireEvent.click(within(row).getByRole("button", { name: /^Open/ })));
+    expect(row.textContent).toMatch(/restarted, so this step was lost\. Ask the thread again\./);
+    await act(async () => void fireEvent.click(within(row).getByRole("button", { name: "Ask the thread again" })));
+    await waitFor(() => expect(world.calls.some((c) => c.method === "work.outbox.askAgain")).toBe(true));
+    expect(within(row).getByRole("button", { name: "Discard" })).toBeTruthy();
+  });
+
+  it("an open card with nothing left to press never says his press was made", async () => {
+    const base = open();
+    const stale = (i: number) => ({ ...base.rows[i]!, item: { ...base.rows[i]!.item!, state: "stale", updatedAt: 900, error: "The app restarted, so the screen this act was read from is gone." } as OutboxItem });
+    world.request = { ...base, id: "r8", rows: [stale(0), stale(1)] };
+    render(<RequestCard environmentId="box" id="r8" />);
+    await waitFor(() => expect(card()).toBeTruthy());
+    expect(card().querySelector("[data-outbox-request-by]")).toBeNull();
+    expect(card().textContent).not.toMatch(/by you|from another device/);
+    expect(within(card()).getByRole("button", { name: "Not now" })).toBeTruthy();
+  });
+
   it("an older call of a request a later ask joined reads one line; the newest draws the card", async () => {
     render(
       <>

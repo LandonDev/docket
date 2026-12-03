@@ -5552,8 +5552,9 @@ were asked) at its foot, right-aligned; "You asked" shows only on a request from
 before, when a thread still quoted him. A row opened in place
 carries its own presses under the item, a ghost Discard on the text edge and
 a secondary "<Verb> this one" ("<Verb> now" on a later send, whose time the
-thread proposed reads "Goes Thu 8:00 AM" at the row's end); a row that goes only from its own page says
-"Open to send" and opens in the Outbox. Return presses the ticked rows while
+thread proposed reads "Goes Thu 8:00 AM" at the row's end); every kind is pressed from the card, a live
+screen's act too; an out-of-date row reads "Out of date" at its end, has no
+tick, and opens to a ghost Discard and a secondary "Ask the thread again". Return presses the ticked rows while
 the focus is inside the card, never from a button, field or menu. While a
 press of several runs, the foot is a 4px `Progress` beside "5 of 17" (12px
 muted), each row spinning until its own end lands. A row that

@@ -7,7 +7,7 @@ import { outbox as outboxModule, NOT_A_PERSON } from './index'
 import { outboxHostOf } from './ctx'
 import { approveKey, cast, makeRig, readKey, type Rig } from './rig'
 import { answerNote, ASK_CLOSED, ASK_NO_TIME, ASK_UNKNOWN, BAD_RECEIPT, requestTools } from './requests'
-import { ActNotSent } from './kinds'
+import { ActNotSent, ActStale } from './kinds'
 
 /**
  * A thread asks for his press (docs/agents/work-outbox.md "A thread asks for his press"): only on his own words in
@@ -105,6 +105,8 @@ describe('a thread asks', () => {
     const { id } = await threeAsked()
     const again = await call('outbox_request', { items: [1, 2, 3].map((n) => ({ ref: `#${n}`, do: 'send' })) })
     expect(asked(again)).toBe(id)
+    // a tick between his messages and the Not now, as between two presses of a person
+    await new Promise((r) => setTimeout(r, 2))
     await rig.rpc('work.outbox.decline', { request: id })
     expect(rig.whispers.at(-1)!.text).toBe('The owner chose Not now on request 1. The items still wait in his Outbox. Ask again once he writes in this thread, or in two minutes.')
     const soon = await call('outbox_request', { items: [{ ref: '#1', do: 'send' }] })
@@ -371,6 +373,39 @@ describe('a thread asks for its own work with no words of his', () => {
     expect(outboxHostOf(rig.work.ctx)!.store.byRef(items[1]!.ref)!.state).toBe('discarded')
     expect(request.state).toBe('answered')
     expect(rig.pushes.filter((p) => (p as { push: string }).push === 'work.outbox.request').length - before).toBeGreaterThanOrEqual(2)
+  })
+})
+
+describe('every kind goes from the card', () => {
+  it('runs live acts one at a time in the thread\'s order; one whose screen moved goes out of date alone, the rest go on', async () => {
+    // Held as a live screen's act is: by the Outbox's own hold, with the state the computer service gives it.
+    const live = (chat: string) => outboxHostOf(rig.work.ctx)!.outbox.wire(outboxHostOf(rig.work.ctx)!.outbox.hold({ kind: 'teams.post', sessionId: 't-work', payload: { chat, text: `to ${chat}` }, state: 'live' }).row)
+    const items = [live('Staff'), live('Coaches'), live('Captains')]
+    fails = { Coaches: new ActStale('the window no longer holds what was shown when this was held') }
+    const r = await call('outbox_request', { items: items.map((i) => ({ ref: `#${i.n}`, do: 'send' })) })
+    const drawn = await card(asked(r))
+    expect(drawn.rows.map((row) => row.item?.state)).toEqual(['live', 'live', 'live'])
+    // every row may be pressed: a live act has its receipt like any other
+    expect(drawn.rows.map((row) => !!row.receipt)).toEqual([true, true, true])
+    let running = 0
+    let most = 0
+    const kind = pillar.acts![0]!
+    const execute = kind.execute
+    kind.execute = (async (...a: unknown[]) => {
+      most = Math.max(most, ++running)
+      await new Promise((r) => setTimeout(r, 5))
+      try {
+        return await (execute as (...a: unknown[]) => Promise<unknown>)(...a)
+      } finally {
+        running--
+      }
+    }) as never
+    vi.spyOn(rig.work.ctx.threads, 'resume').mockResolvedValue(undefined as never)
+    const { request } = await press(drawn.id, drawn.rows.map((row) => row.receipt!))
+    kind.execute = execute
+    expect(most).toBe(1)
+    expect(sent.map((s) => s.chat)).toEqual(['Staff', 'Captains'])
+    expect(request.rows.map((row) => row.item?.state)).toEqual(['sent', 'stale', 'sent'])
   })
 })
 

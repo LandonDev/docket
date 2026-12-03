@@ -58,8 +58,6 @@ interface Asked {
   do: AskAction
   at?: number
   rev: number
-  /** it goes only from its own page: the card says so on its row and issues it no receipt */
-  ownPage?: true
 }
 interface Receipt {
   ref: HeldRef
@@ -264,14 +262,8 @@ export class OutboxRequests {
       if (a.do === 'later' && !LATER[item.kind]) return refuse(ASK_NO_LATER(a.ref))
       // A later send at the time the thread proposes: the card shows it on the row, and nothing is scheduled without his press.
       if (a.do === 'later' && (a.at === undefined || a.at <= this.now())) return refuse(ASK_NO_TIME(a.ref))
-      // An item that goes only from its own page is listed all the same: its row says so, and no press on the card takes
-      // it. The list's copy of a LifeOS reply lacks the mail it quotes: read fresh, as the press will.
-      let ownPage = ownPageOf(item)
-      if (!ownPage && item.kind === 'mail.send' && item.ref.at === 'lifeos') {
-        const fresh = await this.deps.outbox.get(item.ref).catch(() => null)
-        ownPage = !fresh || ownPageOf(fresh)
-      }
-      asked.push({ ref: item.ref, do: a.do, ...(a.at !== undefined ? { at: a.at } : {}), rev: item.updatedAt, ...(ownPage ? { ownPage: true as const } : {}) })
+      // Every kind goes from the card, a live screen's act and a computer act too: the press runs them one at a time.
+      asked.push({ ref: item.ref, do: a.do, ...(a.at !== undefined ? { at: a.at } : {}), rev: item.updatedAt })
     }
     const now = this.now()
     const root = this.deps.rootOf(sessionId)
@@ -279,7 +271,7 @@ export class OutboxRequests {
     // older thread still sends is ignored, never judged. Only his press on the card releases anything.
     // He closed this thread's card without pressing: the next ask waits for a word of his here, or two minutes.
     const closed = this.closedAt(sessionId)
-    if (closed !== null && now - closed < ASK_CLOSED_MS && !this.deps.ctx.threads.ownerRecent(sessionId, 1).some((m) => m.at > closed)) return refuse(ASK_CLOSED)
+    if (closed !== null && now - closed < ASK_CLOSED_MS && !this.deps.ctx.threads.ownerRecent(sessionId, 1).some((m) => m.at >= closed)) return refuse(ASK_CLOSED)
     const expires = now + REQUEST_TTL_MS
     // One open card a thread: a new ask joins it, so the rows stack on one card and never as a second one.
     const open = (this.db.prepare(`SELECT rowid AS n, * FROM ${REQUESTS_TABLE} WHERE session_id = ? AND state = 'open' ORDER BY created_at DESC`).all(sessionId) as unknown as Row[]).map((r) => this.settleIfDone(r)).filter((r) => r.state === 'open')
@@ -359,9 +351,9 @@ export class OutboxRequests {
     const row = this.row(id)
     if (!row || row.state !== 'open') throw new Error(REQUEST_CLOSED)
     const asked = json<Asked[]>(row.items, []).find((a) => refKey(a.ref) === refKey(this.deps.outbox.canonical(ref)))
-    if (!asked || asked.ownPage) throw new Error(BAD_RECEIPT)
+    if (!asked) throw new Error(BAD_RECEIPT)
     const item = this.itemOf(asked.ref)
-    if (!item || !needsHim(item) || ownPageOf(item) || !this.placed(row, [asked.ref])) throw new Error(REQUEST_CLOSED)
+    if (!item || !needsHim(item) || !this.placed(row, [asked.ref])) throw new Error(REQUEST_CLOSED)
     const issued = json<Record<string, Receipt>>(row.receipts, {})
     if (json<string[]>(row.answer, []).some((rid) => issued[rid] && refKey(issued[rid]!.ref) === refKey(asked.ref))) throw new Error(REQUEST_CLOSED)
     const receipt = this.issue(row, { ref: asked.ref, do: asked.do, ...(asked.at !== undefined ? { at: asked.at } : {}), rev: item.updatedAt })
@@ -393,7 +385,7 @@ export class OutboxRequests {
     const refs = new Set(chosen.map((r) => refKey(r!.ref)))
     if (refs.size !== chosen.length) throw new Error(BAD_RECEIPT)
     const asked = json<Asked[]>(row.items, [])
-    if (chosen.some((r) => !asked.some((a) => refKey(a.ref) === refKey(r!.ref) && a.do === r!.do && a.at === r!.at && !a.ownPage))) throw new Error(BAD_RECEIPT)
+    if (chosen.some((r) => !asked.some((a) => refKey(a.ref) === refKey(r!.ref) && a.do === r!.do && a.at === r!.at))) throw new Error(BAD_RECEIPT)
     // A row pressed before is pressed once: a second press of it gets the request as it stands.
     const before = json<string[]>(row.answer, [])
     const pressed = new Set(before.flatMap((rid) => (issued[rid] ? [refKey(issued[rid]!.ref)] : [])))
@@ -448,6 +440,8 @@ export class OutboxRequests {
         by,
         via: `request:${id}`,
         many: true,
+        // On the card every kind goes, a live screen's act and a computer act too, one row at a time in the thread's order.
+        card: true,
         // The asking thread hears one note for the whole press, in place of a note per item of its own.
         quiet: (item) => !!item.sessionId && this.deps.rootOf(item.sessionId) === root,
         // Where it stands is checked again inside each item's own lock, just before its claim: a thread archived or an
@@ -611,7 +605,7 @@ export class OutboxRequests {
       const chosenHere = answeredRefs.has(refKey(a.ref))
       // While a press runs, an item it has not reached yet has no result: it may still go.
       const result = results.find((r) => refKey(r.ref) === refKey(a.ref)) ?? (chosenHere && results.length && !this.isRunning(row.id) ? { ok: false, error: 'not started' } : undefined)
-      return { ref: a.ref, do: a.do, ...(a.at !== undefined ? { at: a.at } : {}), ...(item ? { item } : {}), changed: !!item && item.updatedAt !== a.rev, open: !!item && needsHim(item) && !chosenHere, ...(a.ownPage || (item && ownPageOf(item)) ? { ownPage: true as const } : {}), ...(result ? { result } : {}) }
+      return { ref: a.ref, do: a.do, ...(a.at !== undefined ? { at: a.at } : {}), ...(item ? { item } : {}), changed: !!item && item.updatedAt !== a.rev && item.state !== 'stale', open: !!item && needsHim(item) && !chosenHere, ...(result ? { result } : {}) }
     })
     return {
       id: row.id,
@@ -640,7 +634,7 @@ export class OutboxRequests {
       ...this.seen(v, by),
       rows: v.rows.map((r) => {
         const shown = { ...r, ...(r.item ? { item: this.shown(r.item, by) } : {}) }
-        if (!r.item || !r.open || r.changed || r.ownPage) return shown
+        if (!r.item || !r.open || r.changed) return shown
         return { ...shown, receipt: this.issue(row, { ref: r.ref, do: r.do, ...(r.at !== undefined ? { at: r.at } : {}), rev: r.item.updatedAt }) }
       })
     }
@@ -737,9 +731,6 @@ export function whyOf(item: Pick<OutboxItem, 'state' | 'error' | 'outcomeUnknown
   if (item.state === 'stale') return `Out of date.${error ? ` ${error}` : ''}`
   return null
 }
-
-/** A live screen's act, a computer act and a LifeOS reply that quotes its mail go only from their own page, alone. */
-const ownPageOf = (item: OutboxItem): boolean => item.state === 'live' || item.kind === 'computer.act' || (item.kind === 'mail.send' && !!(item.payload as { quote?: unknown } | null)?.quote)
 
 
 
