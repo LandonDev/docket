@@ -5212,6 +5212,40 @@ public struct OutboxItem: Codable, Hashable, Sendable {
             self.ref = ref
         }
     }
+    public struct Progress: Codable, Hashable, Sendable {
+        public enum Unit: RawRepresentable, Codable, Hashable, Sendable {
+            case bytes
+            case files
+            /// A value this build does not know; `rawValue` keeps it.
+            case unknown(String)
+
+            public init(rawValue: String) {
+                switch rawValue {
+                case "bytes": self = .bytes
+                case "files": self = .files
+                default: self = .unknown(rawValue)
+                }
+            }
+
+            public var rawValue: String {
+                switch self {
+                case .bytes: "bytes"
+                case .files: "files"
+                case .unknown(let value): value
+                }
+            }
+        }
+
+        public let done: Double
+        public let total: Double
+        public let unit: Unit
+
+        public init(done: Double, total: Double, unit: Unit) {
+            self.done = done
+            self.total = total
+            self.unit = unit
+        }
+    }
     public enum Lifeos: RawRepresentable, Codable, Hashable, Sendable {
         case queued
         case confirmed
@@ -5306,6 +5340,7 @@ public struct OutboxItem: Codable, Hashable, Sendable {
     public let result: Result?
     public let routineRunId: String?
     public let outcomeUnknown: Bool?
+    public let progress: Progress?
     public let scheduledFor: Int?
     public let scheduledZone: String?
     public let lifeos: Lifeos?
@@ -5318,7 +5353,7 @@ public struct OutboxItem: Codable, Hashable, Sendable {
     public let later: Bool?
     public let updatedAt: Int
 
-    public init(ref: HeldRef, kind: Kind, workspaceId: String?, sessionId: String?, sector: String?, summary: String, verb: String, account: String?, state: State, payload: JSONValue? = nil, createdAt: Int, decidedBy: String?, decidedAt: Int?, n: Int?, why: Why, grantId: String?, error: String?, result: Result?, routineRunId: String?, outcomeUnknown: Bool? = nil, scheduledFor: Int? = nil, scheduledZone: String? = nil, lifeos: Lifeos? = nil, effect: String? = nil, changed: Changed? = nil, replied: Replied? = nil, reason: String? = nil, via: String? = nil, dismissedAt: Int? = nil, later: Bool? = nil, updatedAt: Int) {
+    public init(ref: HeldRef, kind: Kind, workspaceId: String?, sessionId: String?, sector: String?, summary: String, verb: String, account: String?, state: State, payload: JSONValue? = nil, createdAt: Int, decidedBy: String?, decidedAt: Int?, n: Int?, why: Why, grantId: String?, error: String?, result: Result?, routineRunId: String?, outcomeUnknown: Bool? = nil, progress: Progress? = nil, scheduledFor: Int? = nil, scheduledZone: String? = nil, lifeos: Lifeos? = nil, effect: String? = nil, changed: Changed? = nil, replied: Replied? = nil, reason: String? = nil, via: String? = nil, dismissedAt: Int? = nil, later: Bool? = nil, updatedAt: Int) {
         self.ref = ref
         self.kind = kind
         self.workspaceId = workspaceId
@@ -5339,6 +5374,7 @@ public struct OutboxItem: Codable, Hashable, Sendable {
         self.result = result
         self.routineRunId = routineRunId
         self.outcomeUnknown = outcomeUnknown
+        self.progress = progress
         self.scheduledFor = scheduledFor
         self.scheduledZone = scheduledZone
         self.lifeos = lifeos
@@ -5353,7 +5389,7 @@ public struct OutboxItem: Codable, Hashable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case ref, kind, workspaceId, sessionId, sector, summary, verb, account, state, payload, createdAt, decidedBy, decidedAt, n, why, grantId, error, result, routineRunId, outcomeUnknown, scheduledFor, scheduledZone, lifeos, effect, changed, replied, reason, via, dismissedAt, later, updatedAt
+        case ref, kind, workspaceId, sessionId, sector, summary, verb, account, state, payload, createdAt, decidedBy, decidedAt, n, why, grantId, error, result, routineRunId, outcomeUnknown, progress, scheduledFor, scheduledZone, lifeos, effect, changed, replied, reason, via, dismissedAt, later, updatedAt
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -5378,6 +5414,7 @@ public struct OutboxItem: Codable, Hashable, Sendable {
         try container.encode(result, forKey: .result)
         try container.encode(routineRunId, forKey: .routineRunId)
         try container.encodeIfPresent(outcomeUnknown, forKey: .outcomeUnknown)
+        try container.encodeIfPresent(progress, forKey: .progress)
         try container.encodeIfPresent(scheduledFor, forKey: .scheduledFor)
         try container.encodeIfPresent(scheduledZone, forKey: .scheduledZone)
         try container.encodeIfPresent(lifeos, forKey: .lifeos)

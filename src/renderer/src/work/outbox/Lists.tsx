@@ -16,6 +16,7 @@ import { KindGlyph, rowWords } from "./parts";
 import type { HostItem } from "./store";
 import { SAMPLE_DAYS, SAMPLE_NOW, SAMPLE_SECTIONS } from "./samples";
 import { doneLine, decidedAt, FOLD_AT, FOLD_SHOWS, itemKey, rowSide, tickable, type Section } from "./waiting";
+import { progressWords, useCarryProgress } from "./progress";
 
 /**
  * Waiting and Done as the list pane draws them (docs/DESIGN.md "The Outbox"):
@@ -248,6 +249,9 @@ const HeldRow = memo(function HeldRow({
   const key = itemKey(item);
   const { act, about } = rowWords(item);
   const can = tickable(item);
+  // A press under way that says how far it has got: in place of "Sending".
+  const going = useCarryProgress(item.environmentId, item.ref) ?? item.progress ?? null;
+  const shown = item.state === "sending" && going ? progressWords(going) : side;
   // While rows are ticked every row shows its box, but a failed one keeps its red mark until it is ticked itself (the box
   // under the pointer, as before any tick): the list still says what failed.
   const boxShown = ticking && (ticked || item.state !== "failed");
@@ -266,7 +270,7 @@ const HeldRow = memo(function HeldRow({
       current={current}
       act={act}
       about={about}
-      side={side}
+      side={shown}
       strong={strong}
       snippet={snippet}
       onPick={() => onPick(item)}

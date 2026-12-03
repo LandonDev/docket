@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { ActKindSchema, HeldItemSchema, HeldRefSchema, type ActKind, type ActResult, type HeldItem, type HeldRef, type UndoSpec } from './work/acts'
+import { ActKindSchema, ActProgressSchema, HeldItemSchema, HeldRefSchema, type ActKind, type ActProgress, type ActResult, type HeldItem, type HeldRef, type UndoSpec } from './work/acts'
 import { request, type CapsOf, type RelayOf } from './work/wire'
 
 /**
@@ -41,6 +41,8 @@ export interface OutboxItem extends HeldItem {
   result: ActResult | null
   /** the routine run that made it, if one did */
   routineRunId: string | null
+  /** a press under way that says how far it has got (a copy between two computers): bytes, or a folder's files */
+  progress?: ActProgress
   /** a failed send whose end nobody knows: it may have gone, so the screen asks him to check Sent and offers "Send again" (`send({again: true})`), never a plain Send */
   outcomeUnknown?: boolean
   /** a mail he scheduled (state `sending` until it goes): when it goes, and the IANA zone he picked the time in */
@@ -83,6 +85,7 @@ export const OutboxItemSchema = HeldItemSchema.extend({
   result: z.object({ summary: z.string(), ref: z.unknown().optional() }).nullable(),
   routineRunId: z.string().nullable(),
   outcomeUnknown: z.boolean().optional(),
+  progress: ActProgressSchema.optional(),
   /** a mail he scheduled: when it goes, and the IANA zone he picked the time in */
   scheduledFor: z.number().int().optional(),
   scheduledZone: z.string().optional(),
@@ -381,6 +384,8 @@ export type OutboxPush =
   | { push: 'work.outbox.result'; result: WorkResult }
   /** A thread's request was made, answered, declined or ran out (to keys with approve alone). */
   | { push: 'work.outbox.request'; request: OutboxRequest }
+  /** How far a running press has got: a few a second at most, never a row's change (to keys with approve alone). */
+  | { push: 'work.outbox.progress'; ref: HeldRef; progress: ActProgress }
 
 export const OUTBOX_CAPS = {
   'work.outbox.list': 'read',

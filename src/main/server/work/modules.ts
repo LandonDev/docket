@@ -17,6 +17,7 @@ import type {
   Handled,
   HealthRow,
   HeldItem,
+  ActProgress,
   Lapse,
   MentionHit,
   MentionReach,
@@ -391,6 +392,8 @@ export interface ActCtx extends WorkCtx {
   decidedBy: 'owner' | `grant:${string}`
   /** which press of this row this is, from 1: a kind that runs under an operation id asks a fresh one once an earlier press is known to have failed */
   attempt?: number
+  /** how far the press has got, for its row while it runs (outbox.ts `progressed`): cheap to call per piece */
+  progress?: (p: ActProgress) => void
 }
 
 export { inputShapeOf } from './toolInput'

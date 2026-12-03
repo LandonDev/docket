@@ -378,7 +378,11 @@ export const fileActKind: ActKindDef<FileAct, never> = {
           return `${hostReadOf(act)?.name?.(host) ?? 'That computer'} is not reachable now. Nothing changed; press again.`
         }
         carryAway = away
-        const carriedDone = await carryAcross(call, { workspaceId: p.workspaceId, verb: p.verb as 'copy' | 'move', refs: [...p.request.refs], to: p.request.to as FolderRef & { host: string }, origin: params.origin, op: params.op, from: p.host }, away, signal)
+        // How far it has got, for its row: bytes over all its files, the sizes the card bound them at.
+        const sizes = p.things.map((t) => Number(t.version.split(':')[0]) || 0)
+        const total = sizes.reduce((a, b) => a + b, 0)
+        const progress = (index: number, done: number): void => act.progress?.({ done: sizes.slice(0, index).reduce((a, b) => a + b, 0) + done, total, unit: 'bytes' })
+        const carriedDone = await carryAcross(call, { workspaceId: p.workspaceId, verb: p.verb as 'copy' | 'move', refs: [...p.request.refs], to: p.request.to as FolderRef & { host: string }, origin: params.origin, op: params.op, from: p.host }, away, signal, progress)
         if (p.verb === 'move' && carriedDone.entries.length) return movedAcross(p, carriedDone, hostReadOf(act)?.name?.(p.host) ?? 'its computer')
         done = carriedDone
       } else if (p.host === act.host) {

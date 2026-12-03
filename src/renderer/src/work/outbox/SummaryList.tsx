@@ -9,6 +9,7 @@ import { ItemInPlace } from "./HeldDetail";
 import { KindGlyph, rowWords } from "./parts";
 import type { HostItem } from "./store";
 import { itemKey, type RowResult } from "./waiting";
+import { progressWords, useCarryProgress } from "./progress";
 
 /**
  * The summary list (docs/DESIGN.md "The Outbox", "Ticks and the summary"):
@@ -153,7 +154,9 @@ function RowLead({ row, act, onToggle }: { row: SummaryRow; act: string; onToggl
 /** The row's end: its result's words ("Queued in LifeOS", the reason it did not go in red), else its own side word. */
 function Side({ row }: { row: SummaryRow }) {
   const result = row.result;
-  const words = result && result.state !== "working" ? result.words : (row.side ?? null);
+  // A row his press took that says how far it has got, while it goes.
+  const going = useCarryProgress(row.item.environmentId, row.item.ref);
+  const words = result && result.state !== "working" ? result.words : result?.state === "working" && going ? progressWords(going) : (row.side ?? null);
   if (!words) return null;
   return <span data-summary-side className={cn("ms-auto max-w-full shrink-0 truncate text-xs leading-5 tabular-nums", result?.state === "failed" ? "text-destructive" : "text-muted-foreground")}>{words}</span>;
 }

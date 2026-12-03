@@ -98,6 +98,17 @@ export const HeldItemSchema = z.object({
   decidedAt: z.number().int().nullable()
 })
 
+/**
+ * How far a running press has got, said while it runs: bytes of a file ("4.0 of 9.0 MB") or files of a folder ("38 of
+ * 212"). Kept by the host in memory alone, never in the store (docs/agents/work-outbox.md "How far a press has got").
+ */
+export interface ActProgress {
+  done: number
+  total: number
+  unit: 'bytes' | 'files'
+}
+export const ActProgressSchema = z.object({ done: z.number().nonnegative(), total: z.number().nonnegative(), unit: z.enum(['bytes', 'files']) })
+
 /** What carrying an act out left behind: a line for Sent, and what to open. */
 export interface ActResult {
   summary: string

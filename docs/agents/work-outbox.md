@@ -117,6 +117,19 @@ then asks LifeOS what became of it (queued or sent: `sent`; still a draft:
 left `failed`). A `live` row at boot reads `stale`: its screen went with the
 process.
 
+### How far a press has got
+
+A press that takes a while says how far it has got while it runs: today a held copy or move between two of his
+computers (work-files.md "Between two computers"), in bytes ("4.0 of 9.0 MB") or a folder's files ("38 of 212").
+The kind calls `ActCtx.progress({done, total, unit})` as each piece goes; the Outbox keeps the last value by row id
+in memory alone (`running` in outbox.ts) and says it in a push of its own, `work.outbox.progress {ref, progress}`, at
+most every `PROGRESS_MS` (250 ms) and always at its end, to keys that may approve. Nothing of it touches the store, a
+row's change, the held map or a root's meta, so a press of many pieces rebuilds none of what F-outbox-loop-block
+found costly (`progress.test.ts`: 400 pieces in one moment make one push and no row change). A row listed while it
+runs carries `progress`; the value goes when the press ends. The window keeps the pushes apart from its lists
+(work/outbox/progress.ts `useCarryProgress`): the Outbox row says it in place of "Sending", the thread's approval
+card's row beside its spinner.
+
 `failed` waits on him as `held` does, and a new press is a new attempt,
 unless nobody knows how the last send ended. A kind's `execute` that
 throws `ActNotSent` (kinds.ts) says nothing went: a plain press may send it

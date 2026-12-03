@@ -2,7 +2,7 @@ import type { Decision, DecisionResult, GrantOffer, HeldWhy, OutboxChanged, Outb
 import { hasFormLink, payloadText } from '@shared/work/msforms'
 import { OUTCOME_UNKNOWN } from '../outcome'
 import { isRefusal } from '../messages/lifeos'
-import { ACT_PILLAR, errorText, needsHim, NotBuilt, PILLAR_MILESTONE, type ActKind, type ActResult, type HeldItem, type HeldRef } from '@shared/work'
+import { ACT_PILLAR, errorText, needsHim, NotBuilt, PILLAR_MILESTONE, type ActKind, type ActProgress, type ActResult, type HeldItem, type HeldRef } from '@shared/work'
 import type { ActCtx, ActKindDef, WorkCtx } from '../modules'
 import { canonical } from '../../addonStore'
 import { hisZone } from '../clock'
@@ -117,6 +117,8 @@ export function sameAs(kind: ActKind, matcher: unknown): unknown {
 
 /** A LifeOS draft first seen this long after it was made, and edited since it was made, holds words nobody can name the writer of. */
 const FIRST_SIGHT_SLACK = 2_000
+/** How often a running press says how far it has got: a few times a second at most, its end always. */
+export const PROGRESS_MS = 250
 
 /** Kinds whose result the thread needs to go on: carrying one out wakes its thread with what came back. The others are told quietly, ahead of the thread's next turn. */
 const WAKES: readonly ActKind[] = ['addon.call', 'computer.act']
@@ -215,6 +217,11 @@ export class Outbox {
   private readonly changeListeners = new Set<(item: OutboxItem | null) => void>()
   /** the press under way on each item, by run key (`serial`) */
   private readonly locks = new Map<string, Promise<unknown>>()
+  /**
+   * How far each running press has got, by row id, and when it was last said. In memory alone: never the store, a
+   * row's change or a root's meta, so a press of many pieces rebuilds nothing (F-outbox-loop-block.md).
+   */
+  private readonly running = new Map<string, ActProgress & { said: number }>()
   /** the host's one Send later timer, while Work is on (`startSchedules`) */
   private timer: ReturnType<typeof setTimeout> | null = null
   private timing = false
@@ -1069,8 +1076,22 @@ export class Outbox {
     }
   }
 
+  /**
+   * A running press says how far it has got: kept here, and said in its own push at most every `PROGRESS_MS` (and at its
+   * end), never as a row's change. A window that lists the row meanwhile reads it from `withChanged`.
+   */
+  private progressed(id: string, p: ActProgress): void {
+    const was = this.running.get(id)
+    const now = Date.now()
+    const say = !was || now - was.said >= PROGRESS_MS || p.done >= p.total
+    this.running.set(id, { done: p.done, total: p.total, unit: p.unit, said: say ? now : was!.said })
+    if (say) this.deps.ctx.push({ push: 'work.outbox.progress', ref: { at: 'host', id }, progress: { done: p.done, total: p.total, unit: p.unit } }, { need: 'approve' })
+  }
+
   /** An item with `changed` when what would go is not what the thread first wrote: his own edit while its revision stands, else the thread's. */
   withChanged<T extends OutboxItem>(item: T): T {
+    const going = item.state === 'sending' && item.ref.at === 'host' ? this.running.get(item.ref.id) : undefined
+    if (going) item = { ...item, progress: { done: going.done, total: going.total, unit: going.unit } }
     const first = this.firstOf(runKeyOfRef(item.ref))
     const now = wordsOf(item.kind, item.payload)
     if (first === null || now === null || sameWords(item.kind, first, now)) return item
@@ -1195,7 +1216,7 @@ export class Outbox {
     let started = false
     try {
       const payload = def.payload.parse(row.payload)
-      const ctx: ActCtx = { ...this.deps.ctx, item: itemOfRow(row), decidedBy, attempt: row.attempts }
+      const ctx: ActCtx = { ...this.deps.ctx, item: itemOfRow(row), decidedBy, attempt: row.attempts, progress: (p) => this.progressed(row.id, p) }
       started = true
       result = await def.execute(payload, ctx)
       end = this.store.settle(row.id, 'sent', { result: keepable(result) })
@@ -1204,6 +1225,8 @@ export class Outbox {
       // exception: LifeOS holds what became of it, and its kind reads that before it sends again.
       const unknown = started && !(err instanceof ActNotSent) && def.store !== 'lifeos'
       end = err instanceof ActStale ? this.store.settle(row.id, 'stale', { error: err.message }) : this.store.settle(row.id, 'failed', { error: errorText(err), unknown })
+    } finally {
+      this.running.delete(row.id)
     }
     const last = end ?? this.store.get(row.id)!
     this.settled(last, result, opts.quiet)

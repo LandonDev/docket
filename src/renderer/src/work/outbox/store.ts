@@ -1,4 +1,5 @@
 import { useEffect, useSyncExternalStore } from "react";
+import { dropProgress, noteProgress } from "./progress";
 import type { Decision, DecisionResult, GrantOffer, OutboxGrant, OutboxItem, WorkResult } from "@shared/contract-work-outbox";
 import type { HeldRef } from "@shared/work";
 import { isConnectionFailure, registry } from "../../lib/connection";
@@ -665,7 +666,13 @@ registry.onLink((link, event) => {
     return;
   }
   link.onPush((push) => {
+    if (push.push === "work.outbox.progress") {
+      if (push.ref.at === "host") noteProgress(link.environmentId, push.ref.id, push.progress);
+      return;
+    }
     if (push.push === "work.outbox") {
+      // A row that changed has ended its run, or not begun one: what it said of its progress goes.
+      if (push.item && push.item.state !== "sending" && push.item.ref.at === "host") dropProgress(link.environmentId, push.item.ref.id);
       if (push.item) for (const fn of [...pushedItems]) fn(link.environmentId, push.item);
       const state = hosts.get(link.environmentId) ?? emptyHost();
       // The count is the push's own: patched in place, with no ask.
