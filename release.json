@@ -1,5 +1,5 @@
 {
-  "n": 441,
-  "notes": "A thread, or you in Files, can copy or move a file between two of your computers' shared places, for example from R: on the Purdue PC into a Teams folder on the Windows VM or the Mac. The copy is checked byte for byte before an original is deleted.",
-  "ts": 1796266979991
+  "n": 442,
+  "notes": "A whole folder can be copied or moved between two of your computers' shared places (up to 2,000 items and 2 GB, any one file up to 1 GB); a second press after a cut carries only what is missing. An Outbox row shows how far a running copy has got.",
+  "ts": 1796272404397
 }
