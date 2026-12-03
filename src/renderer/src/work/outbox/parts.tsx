@@ -75,6 +75,7 @@ const KIND_GLYPH: Record<ActKind, ComponentType<{ className?: string }>> = {
   "form.publish": Task,
   "msform.make": Task,
   "msform.publish": Task,
+  "msform.move": Task,
   "frameio.post": Video,
 };
 /** A held act's glyph by its kind, muted (Today's held rows lead with it too). */

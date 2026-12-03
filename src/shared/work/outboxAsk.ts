@@ -175,7 +175,8 @@ const SEND_VERBS: Record<string, readonly ActKind[] | 'any'> = {
   share: ['share.guestLink', 'share.google'],
   publish: ['form.publish', 'msform.publish', 'msform.make'],
   submit: ['form.publish', 'portal.submit'],
-  make: ['msform.make', 'share.guestLink']
+  make: ['msform.make', 'share.guestLink'],
+  move: ['msform.move']
 }
 const ALL_WORDS = ['all', 'every', 'everything', 'both', 'them', 'those', 'these', 'the rest']
 

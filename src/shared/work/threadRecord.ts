@@ -105,6 +105,7 @@ const HELD_NOUN: Record<ActKind, readonly [one: string, many: string, verb: stri
   'form.publish': ['form', 'forms', 'publish'],
   'msform.publish': ['form', 'forms', 'publish'],
   'msform.make': ['form', 'forms', 'approve'],
+  'msform.move': ['form', 'forms', 'approve'],
   'frameio.post': ['comment', 'comments', 'post'],
   'portal.submit': ['form', 'forms', 'submit'],
   'computer.act': ['step', 'steps', 'approve'],
@@ -149,7 +150,8 @@ const DONE_WORDS: Partial<Record<string, string>> = {
   'frameio.post': 'Comment posted',
   'portal.submit': 'Form submitted',
   'form.publish': 'Form published',
-  'msform.publish': 'Form published'
+  'msform.publish': 'Form published',
+  'msform.move': 'Form moved'
 }
 
 export const doneWords = (kind: string, summary: string): string => DONE_WORDS[kind] ?? summary

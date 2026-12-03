@@ -150,7 +150,9 @@ export const ALLOWED: Record<CarrierOp, readonly Control[]> = {
   audience: [...SETTINGS_PANEL, ...NARROW, ...WIDEN],
   close: [...SETTINGS_PANEL, ...ACCEPT_OFF, ...ACCEPT_ON],
   count: RESPONSES,
-  pull: [...RESPONSES, ...PULL]
+  pull: [...RESPONSES, ...PULL],
+  // a move presses nothing: it is one SharePoint request from the site page (move.ts)
+  move: []
 }
 
 /** Keys an operation may press: Tab commits (Escape drops an edit, Return in an option field takes a suggestion chip). */

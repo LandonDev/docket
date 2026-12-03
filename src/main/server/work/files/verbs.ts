@@ -19,6 +19,7 @@ import { accountOfPlace } from './places/drive'
 import { DRIVE_APART } from './driveVerbs'
 import { checkName, HELD_MOVED, isHeldMoved, notAsNamed, isNameTaken, NAME_TAKEN, copyNoReplace, fileLocked, makeFile, makeFileReceipt, makeFolder, moveNoReplace, runOp, withFileLocks, type WriteFence } from './write'
 import { versionWord } from './save'
+import { moveRefusalOf } from './readOnly'
 
 /**
  * New, rename, move and copy (docs/agents/work-files.md "New, rename, move and copy"), for the workspace's folder
@@ -372,9 +373,12 @@ export async function renameVerb(ctx: WorkCtx, by: Caller, p: RenameAsk, method:
 export async function moveVerb(ctx: WorkCtx, by: Caller, p: MoveAsk, method: string): Promise<FileDone> {
   const to = where(ctx, by, p.workspaceId, p.to, method)
   const all = p.refs.map((ref) => where(ctx, by, p.workspaceId, ref, method))
+  // A pillar's file that moves its own way (a form's results workbook, with its form) is never moved here.
+  const blocked = new Map(all.flatMap((w) => ((no) => (no ? [[w, no] as const] : []))(moveRefusalOf(ctx, { host: ctx.host, path: w.path }))))
   if (to.vm || all.some((w) => w.vm)) {
     // Within one place of the VM: the door has refused a move across places, which no VM place takes.
     if (!to.vm || all.some((w) => !w.vm || w.place.id !== to.place.id)) throw new Error('Files in the Windows VM move only within their place.')
+    if (blocked.size) throw new Error([...blocked.values()][0]!)
     boundInto(p, to)
     return runOp(ctx.db, { id: p.op, workspaceId: p.workspaceId, verb: 'move', refs: journalled('move', p) }, async () => {
       // Every thing as held before any moves, and each again just before its own move: one replaced while the ones
@@ -395,6 +399,7 @@ export async function moveVerb(ctx: WorkCtx, by: Caller, p: MoveAsk, method: str
       const name = basename(w.path)
       try {
         if (w.path === w.top || w.path === w.root) throw new Error(PLACE_ITSELF)
+        if (blocked.has(w)) throw new Error(blocked.get(w)!)
         if (fileLocked(w.key)) throw new Error(WRITING)
         const key = keyIn(ctx, to, join(to.path, name))
         const i = all.indexOf(w)

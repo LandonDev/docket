@@ -64,7 +64,7 @@ Tools that report now:
 | `dashboard_add`, `google_sheet_suggest` | `suggest` |
 | `google_doc_suggest`, `google_slides_revise` | `suggest`, the held `google.edit`; `write` when a grant ran it |
 | `meeting_open`, `frameio_open` | `open` |
-| `form_publish`, `form_close` (reopening), `msform_publish`, `msform_settings`, `msform_close` (reopening), `google_share`, `frameio_comment`, `frameio_add_version` | `held`; `write` when a grant ran it at once. `form_close` and `msform_close` that close say `write` |
+| `form_publish`, `form_close` (reopening), `msform_publish`, `msform_settings`, `msform_close` (reopening), `msform_move`, `google_share`, `frameio_comment`, `frameio_add_version` | `held`; `write` when a grant ran it at once. `form_close` and `msform_close` that close say `write` |
 
 A listing or search with no single target says nothing: `msform_list`, `msform_find` with no form, `frameio_browse`.
 Nor do `msform_create`, which makes no form until his press, and `google_unshare`, which has no item to name.

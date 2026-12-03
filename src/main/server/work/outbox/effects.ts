@@ -58,6 +58,7 @@ const EFFECTS: Partial<Record<ActKind, (p: P, zone: string) => string | undefine
   'form.publish': (p) => `Publishes ${str(p?.title) ?? 'the form'}: anyone with its link can answer.`,
   'frameio.post': (p) => (p?.what === 'version' ? `Uploads ${str(p.name) ?? 'the file'} to Frame.io, where everyone on the project sees it.` : 'Posts your comment in Frame.io, where everyone on the project sees it.'),
   'msform.make': (p) => `Makes ${str(p?.title) ?? 'the form'} in Microsoft Forms, where its Team sees it at once${p?.collect ? ', and starts taking answers' : ''}.`,
+  'msform.move': (p) => `Moves ${str(p?.title) ?? 'the form'} and its results workbook to ${str((p?.to as P)?.label) ?? 'another folder'}, where the same people can open it.`,
   'msform.publish': (p) =>
     p?.act === 'audience' ? `Changes who can answer ${str(p.title) ?? 'the form'}.` : `${p?.act === 'reopen' ? 'Reopens' : 'Opens'} ${str(p?.title) ?? 'the form'} for answers.`,
   // The step itself: its control's word, else what it lands on. The app has its own row under the sentence.

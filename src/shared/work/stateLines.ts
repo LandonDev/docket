@@ -282,6 +282,10 @@ export const STATE_LINES: Readonly<Record<string, readonly Line[]>> = {
     ["`Signed in as ${who}`", "stored token"],
     ["Signed in", "stored token"],
   ],
+  [`${H}/msforms/acts.ts`]: [
+    // said once SharePoint read the moved workbook back by its id in the new folder (carrier/move.ts)
+    ["`Moved ${view.title} to ${view.folder.label ?? view.folder.path}`", "answer"],
+  ],
   [`${H}/msforms/health.ts`]: [
     ["`Signed in as ${who}`", "stored token"],
   ],

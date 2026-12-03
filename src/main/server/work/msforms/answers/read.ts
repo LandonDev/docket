@@ -114,7 +114,9 @@ async function readOnce(ctx: MsCtx, at: Reached, o: { by: ReadBy; rows: boolean 
     }
     const folderPath = folderServerPath(row.folder, at.library.web)
     if (!folderPath) throw new MsformsError(LIBRARY_GONE)
-    const ask = { siteUrl: row.folder.siteUrl, folderServerPath: folderPath, uniqueId: row.workbook?.uniqueId ?? null, name: row.workbook?.name ?? workbookNameOf(row.title), lastModified: kept?.modified ?? null }
+    // a move he made before the workbook existed: Forms makes it in the old folder, and this pull moves it (carrier/move.ts)
+    const movingFrom = !row.workbook && row.movedFrom && row.movedFrom.libraryId === row.folder.libraryId ? folderServerPath({ ...row.folder, path: row.movedFrom.path }, at.library.web) : null
+    const ask = { siteUrl: row.folder.siteUrl, folderServerPath: folderPath, uniqueId: row.workbook?.uniqueId ?? null, name: row.workbook?.name ?? workbookNameOf(row.title), lastModified: kept?.modified ?? null, movingFrom }
     // the grant binds the workbook's own id and name too, as the carrier checks them against the row in its turn
     const got = await carrier.pull(authFor(ctx, row, 'pull', o.by, pullPayload(row.formId, ask)), row.formId, ask)
     const now = Date.now()
@@ -137,7 +139,7 @@ async function readOnce(ctx: MsCtx, at: Reached, o: { by: ReadBy; rows: boolean 
       lastAnswerAt: answers.lastAnswerAt ?? before.lastAnswerAt,
       answersReadAt: now,
       stopped: null,
-      ...(workbook ? { workbook } : {})
+      ...(workbook ? { workbook, movedFrom: null } : {})
     })
     if (answers.maxId > before.lastId)
       emitNewAnswers({ workspaceId: row.workspaceId, formId: row.formId, title: row.title, added: Math.max(1, answers.count - before.count), count: answers.count, fromId: before.lastId + 1, toId: answers.maxId, at: now })

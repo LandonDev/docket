@@ -1,5 +1,6 @@
 import type { Screen, ScreenElement } from '@shared/computer/outward'
 import { WORKBOOK_LINE } from './guard'
+import { moveWorkbook } from './move'
 import { countOf } from './read'
 import { click, first, one, type FormsComputer, type Page } from './steps'
 import { CarrierStop, type PullAsk, type PulledWorkbook } from './types'
@@ -135,13 +136,15 @@ export async function pullWorkbook(deps: PullDeps, formId: string, ask: PullAsk)
     }
     /**
      * The place check, before the first byte and again after the wait: the file is this id, on the form's site, in the
-     * folder the form was made in or (a form made in a Team library: P1, 2026-11-24) that library's root.
+     * folder the form was made in or (a form made in a Team library: P1, 2026-11-24) that library's root, or, for a form
+     * moved before it had a workbook, the folder it moved from, where Forms makes the first one (the move trial).
      */
+    const movingFrom = ask.movingFrom ?? null
     const placed = (f: FileFacts | null): f is FileFacts =>
       !!f &&
       f.UniqueId.toLowerCase() === docId &&
       same(f.ServerRelativeUrl.slice(0, sitePath.length), sitePath) &&
-      (same(dirOf(f.ServerRelativeUrl), ask.folderServerPath) || same(dirOf(f.ServerRelativeUrl), libraryRootOf(ask.folderServerPath)))
+      (same(dirOf(f.ServerRelativeUrl), ask.folderServerPath) || same(dirOf(f.ServerRelativeUrl), libraryRootOf(ask.folderServerPath)) || (movingFrom !== null && same(dirOf(f.ServerRelativeUrl), movingFrom)))
     let file: FileFacts | null = null
     for (let waited = 0; waited <= t.noMove && !file; waited += t.every) {
       file = await facts()
@@ -171,10 +174,16 @@ export async function pullWorkbook(deps: PullDeps, formId: string, ask: PullAsk)
       }
       if (t.every === 0 && waited > t.noMove) break
     }
-    if (!placed(await facts())) throw new CarrierStop(MOVED_WORDS, null, formId)
+    const last = await facts()
+    if (!placed(last)) throw new CarrierStop(MOVED_WORDS, null, formId)
+    // A form moved before its workbook existed: the workbook Forms just made in the old folder follows the form, under
+    // the move the row records (bound by this pull's grant, `movingFrom`), before a byte is read.
+    let workbook: PulledWorkbook = { uniqueId: file.UniqueId, parentId, serverPath: file.ServerRelativeUrl, name: file.Name }
+    if (movingFrom !== null && same(dirOf(last.ServerRelativeUrl), movingFrom) && !same(movingFrom, ask.folderServerPath))
+      workbook = await moveWorkbook(computer, site, formId, { siteUrl: ask.siteUrl, uniqueId: docId!, from: movingFrom, to: ask.folderServerPath })
     const body = await computer.fetch(site, `${api}/GetFileById('${q(docId!)}')/$value`, { bytes: true })
     if (body.status !== 200 || !body.bytes) throw new CarrierStop('SharePoint did not give the workbook. The answers were not read.', null, formId)
-    return { workbook: { uniqueId: file.UniqueId, parentId, serverPath: file.ServerRelativeUrl, name: file.Name }, bytes: body.bytes, modified }
+    return { workbook, bytes: body.bytes, modified }
   } finally {
     for (const w of opened.reverse()) await computer.close(w).catch(() => {})
     await computer.clearData?.([...origins]).catch(() => {})

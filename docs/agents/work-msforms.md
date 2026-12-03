@@ -7,7 +7,7 @@ read through its accessibility tree, and the answers from the workbook Forms kee
 
 Pillar 65 (`PILLAR_MILESTONE.msforms`), beside our own `forms`. Code: `src/main/server/work/msforms/`,
 `src/renderer/src/work/msforms/`, `src/shared/contract-work-msforms.ts`, `src/shared/work/msforms.ts` (pure rules).
-Wire `work.msforms.*`, push `work.msforms`, tools `msform_*`, act kinds `msform.make` and `msform.publish`, canvas and
+Wire `work.msforms.*`, push `work.msforms`, tools `msform_*`, act kinds `msform.make`, `msform.publish` and `msform.move`, push `work.msforms.moving`, canvas and
 chip kind `msform`, view `forms`.
 
 ## Where each part runs
@@ -164,9 +164,62 @@ open answered "A Teams file is named by its path on its host.", which is what th
 His Remove from List on a Forms view row (`work.msforms.forget`, his press alone) drops the row and its history from
 Work; the form stays in Forms as it is.
 
+## Moving a form
+
+A group form made in a Team folder is no file. Forms keeps it in the group's forms, and its folder holds one thing for
+it: the results workbook, once the first pull made it. Forms finds that workbook by the library's drive and the file's
+id, not its path, and the workbook names the form inside its table (`xlmsforms:msForm`). So a form moves by its
+workbook, moved by SharePoint itself inside the same library: the id stays, the response link stays, the answers and
+Forms' sync stay, and collecting is unchanged (the move trial, `.temp-code/plans/ms-forms/move-trial.md`, live
+2026-12-02: SharePoint's Move to took under 3 s, an answer after it reached the moved workbook). Into another library
+the file keeps its id but Forms loses it ("Sorry, the Excel file is missing"); moved back, Forms finds it again.
+
+- **His press**: `work.msforms.move {workspaceId, formId, folder}`, owner only (`MSFORMS_OWNER_ONLY`), the folder by its
+  library and path or as Files names it (`{at: 'file', host, path}`). forms.ts `moveForm`; `moveTarget` refuses before
+  anything runs: another library or site ("A form moves only within its own library: Forms loses its results workbook
+  in another one."), a folder no library of this host reaches for the job, the folder it is in. The same SharePoint
+  library under another of this host's names (the VM's copy and the disk's) is the same library, kept under the row's
+  own library id.
+- **With a workbook**: the carrier's `move` (carrier/move.ts), then the row's `folder`, and its workbook's `path` and
+  `parentId`, in one store write. `rev` stays: no question changed. Each window showing the form hears
+  `work.msforms.moving` (`opening`, `moving`, `checking`, then null) and the view.
+- **With no workbook yet**: the row's folder alone moves, and `moved_from` (`MsFormRow.movedFrom`) keeps the folder it
+  was in, by his press (`owner`) or a claimed act (`act`); a second move keeps the first. Forms makes the first workbook
+  where the form was made, whatever the row says (live: form two's went to the old folder), so the next pull accepts it
+  there and moves it into the row's folder in the same visit, before a byte is read (carrier/pull.ts `movingFrom`), then
+  clears the record. That move rides on the record alone: the carrier reads it from the row in its turn (`RowFacts.pull
+  .movingFrom`), the pull's grant binds it (`pullPayload`), and a call that names another is refused. Only `moveForm`
+  writes the record, under his press or a claimed act, so a poller's pull carries forward a move he made and never
+  starts one. Moved back to where it was made, nothing is recorded.
+- **The carrier's `move`** (`OPS_BY`: `owner` and `act`, never `pillar` or `poller`) is bound to the form, the folder the
+  workbook is in, the folder it goes to and the workbook's id (`movePayload`), and checks them in its turn against the
+  row (`RowFacts.pull.workbookFolder`, `uniqueId`, the site). From the form's site page: the file read by its id (it
+  must be in the folder named), the target folder read, a taken name refused, then SharePoint's
+  `SP.MoveCopyUtil.MoveFileByPath`, then the file read again by its id, which must now be in the target. It presses
+  nothing (`ALLOWED.move` is empty) and opens no Forms page.
+- **The one POST**: the carrier's in-page request was GET alone. The box browser now lets it POST exactly
+  `/<site>/_api/SP.MoveCopyUtil.MoveFileByPath()`, with no query, on the site the page is on (service.ts
+  `carrierPostAllowed`); any other POST, and a body or digest on a GET, is refused before the page is asked. The
+  request carries the page's own digest: the page's `_spPageContextInfo`, else its site's `/_api/contextinfo`, which
+  issues a digest and changes nothing. `redirect: 'error'` and the origin checks stand as before.
+- **A thread**: `msform_move {form, folder}` holds `msform.move` for his press (acts.ts): no matcher, so no grant, no
+  earned offer, and Away releases none. Its card (`content`, drawn by FormActView) names the form, both folders and who
+  can open each, from Files' policy (`sharedOf`): the Team's members, or him alone. His press runs `moveForm` as `act`,
+  and is stale when the form left the folder it was held in. It rides `outbox_request` as the others do ("Move 1
+  form").
+- **Files never moves the workbook itself**: a move in Files of a file `isFormsWorkbook` names, inside its place, in the
+  VM, across places (copy then the bin) or between computers (`carryRead`, `carryTake`), is refused: "This is a form's
+  results workbook: move the form instead." (`ReadOnlyFile.moveRefused`, files/readOnly.ts `moveRefusalOf`). A copy
+  between places gives the file a new id, which Forms never finds.
+- `msform_read` says the form's folder as files_list names it, so a thread can name a target beside it.
+
+Not handled: a move of the folder that holds a form (inside the library the form keeps working in Forms, but the row
+still names the old path and its reads stop with the moved words until he moves the form); a folder with its own
+permissions (a move there changes who can read the answers); a move between sites.
+
 ## The hold
 
-- `msform.publish` (`collect`, `audience`, `reopen`) and `msform.make` have no matcher: no grant carries them, Away
+- `msform.publish` (`collect`, `audience`, `reopen`), `msform.make` and `msform.move` have no matcher: no grant carries them, Away
   releases none, and an earned offer never forms. The press reads the form fresh and is stale when its rev moved or the
   page's questions or settings are not the held words; Collect responses reads the link and never sends it.
 - Not held: his own close and reopen, an agent's close, a closing end date, his edits in the page, his New.
@@ -335,7 +388,7 @@ asks are not withheld. Purdue's policy VII.A.5 is why; empty the list to lift it
 
 ## The agent's tools
 
-`msform_list`, `msform_read`, `msform_answers`, `msform_find` (reads), `msform_create` (held), `msform_edit`,
+`msform_list`, `msform_read`, `msform_answers`, `msform_find` (reads), `msform_create` (held), `msform_move` (held), `msform_edit`,
 `msform_settings`, `msform_publish` (held), `msform_close` (close runs, reopen held). msforms/tools.ts.
 
 ## What it will not do

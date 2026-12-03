@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { MsQuestionSchema, type MsFormMake, type MsFormResponses } from '@shared/contract-work-msforms'
+import type { TeamsLibrary } from '@shared/contract-work-office'
 import { agentPrincipal, workText, type WorkToolResult } from '@shared/work'
 import { errorText } from '@shared/work/ids'
 import { applyChange, goToWords, isOther, MSFORM_NEW_SETTINGS, type MsAnyQuestion, questionWords, settingsWords, widens, type MsChange, type MsFormSettings, type MsQuestion } from '@shared/work/msforms'
@@ -10,7 +11,7 @@ import type { WorkingEffect } from '@shared/work/working'
 import { responsesOf } from './answers/read'
 import { CarrierRefused, CarrierStop, msCarrier, readPayload } from './carrier/types'
 import { shortens } from './carrier/ops'
-import { announce, authFor, carrierOrRefuse, formWords, holdPublish, setOpen, storeRead, suggestionOf, writeChanges } from './forms'
+import { announce, authFor, carrierOrRefuse, formWords, holdMove, holdPublish, setOpen, storeRead, suggestionOf, writeChanges } from './forms'
 import { folderOf, libraryAt } from './place'
 import { formReach, formsReached, jobOf, librariesFor, MsformsError, type Reached } from './reach'
 import { MsformsStore, type MsFormRow } from './store'
@@ -53,9 +54,15 @@ function ruleLines(q: MsAnyQuestion): string[] {
   return (q.branches ?? []).map((b) => `   “${b.option}” → ${goToWords(b.to)}`)
 }
 
-function outline(row: MsFormRow, o: { link?: string | null } = {}): string {
+/** The folder as files_list names it on this host: the library's path, then the folder's. */
+function folderPathOf(library: TeamsLibrary, path: string): string {
+  const sep = library.path.includes('\\') ? '\\' : '/'
+  return [library.path.replace(/[\\/]+$/, ''), ...path.split('/').filter(Boolean)].join(sep)
+}
+
+function outline(row: MsFormRow, o: { link?: string | null; library?: TeamsLibrary } = {}): string {
   const lines = [`${row.title} (form ${row.formId}), ${stateWords(row)}${row.count ? `, ${row.count} response(s)` : ''}`]
-  lines.push(`Folder: ${row.folder.label ?? row.folder.path}`)
+  lines.push(`Folder: ${row.folder.label ?? row.folder.path}${o.library ? ` (as files_list names it: ${folderPathOf(o.library, row.folder.path)})` : ''}`)
   if (row.state !== 'draft') lines.push(`Link people answer at: ${o.link ?? `https://forms.cloud.microsoft/Pages/ResponsePage.aspx?id=${row.formId}`}`)
   lines.push(`Who can answer: ${settingsWords(row.settings)}`)
   lines.push('', ...row.questions.flatMap((q, i) => [`${i + 1}. ${questionWords(q)}${isOther(q) ? ' (changed only in the Forms page)' : ''}`, ...ruleLines(q)]))
@@ -176,7 +183,7 @@ export const msformsTools: WorkTool[] = [
   }),
   defineTool({
     name: 'msform_read',
-    description: 'Reads a Microsoft form from its page now: title, every question and section numbered in one list (a section holds the questions after it up to the next), each branching rule under its item ("“Yes” → Section “Player”", "after this section → End of the form"), who can answer, its state and link, where its answers are kept, and what waits for the owner. The numbers are what msform_edit takes.',
+    description: 'Reads a Microsoft form from its page now: its folder (as files_list names it), title, every question and section numbered in one list (a section holds the questions after it up to the next), each branching rule under its item ("“Yes” → Section “Player”", "after this section → End of the form"), who can answer, its state and link, where its answers are kept, and what waits for the owner. The numbers are what msform_edit takes.',
     input: z.object({ form }),
     readOnly: true,
     run: (args, ctx) =>
@@ -187,7 +194,7 @@ export const msformsTools: WorkTool[] = [
         const row = storeRead(ctx, at.row, read)
         announce(ctx, row)
         report(ctx, row, 'read')
-        return workText(outline(row, { link: read.link }))
+        return workText(outline(row, { link: read.link, library: at.library }))
       })
   }),
   defineTool({
@@ -261,6 +268,20 @@ export const msformsTools: WorkTool[] = [
         const payload: MsFormMake = { workspaceId: job.id, sessionId: ctx.sessionId, folder, title: args.title, description, questions, settings, collect: args.collect ?? false, content: `${formWords(args.title, questions, settings, description)}\n\nMade in ${folder.label ?? folder.path}. In a Team's folder its members can see the form as soon as it is made.` }
         const item = ctx.held.create({ kind: 'msform.make', sessionId: ctx.sessionId, payload })
         return workText(heldReceipt(item, `Nothing was made in Forms yet: the form is made${args.collect ? ' and starts collecting responses' : ''} when he presses.`))
+      })
+  }),
+  defineTool({
+    name: 'msform_move',
+    description:
+      "Moves a Microsoft form to another folder of the same Teams or OneDrive library, with its results workbook, so its link, its answers and Forms' sync all stay. Held for the owner's press: the folder is where the Team finds the form. A folder in another library is refused, since Forms loses its workbook there. Name the folder by its path as files_list shows it.",
+    input: z.object({ form, folder: z.string().min(1).max(2000).describe('The folder to move it to, by its path as files_list shows it, in the same library as the form.') }),
+    readOnly: false,
+    run: (args, ctx) =>
+      run(async () => {
+        const at = reached(ctx, args.form)
+        const item = holdMove(ctx, at, callerOf(ctx), { at: 'file', host: ctx.host, path: args.folder }, ctx.sessionId)
+        report(ctx, at.row, heldEffect(item))
+        return workText(heldReceipt(item, 'Nothing moved yet: the form and its workbook move when he presses.'))
       })
   }),
   defineTool({
@@ -355,5 +376,5 @@ export const msformsTools: WorkTool[] = [
 ]
 
 export const MSFORMS_PREAMBLE =
-  "A Microsoft form is reached only through the msform tools: msform_list and msform_read to see one, msform_answers and msform_find to read what people said, msform_create to make one (held for the owner's press), msform_edit and msform_settings to change it, msform_publish to hold Collect responses, msform_close to close it. No browser or computer step reaches a Forms page. A form in Agent writes takes every change at once, so never wait for approval there; in Agent suggests changes wait for his Accept all, or his switch to Agent writes. Collect responses, a wider audience and the link go out only on his press."
+  "A Microsoft form is reached only through the msform tools: msform_list and msform_read to see one, msform_answers and msform_find to read what people said, msform_create to make one (held for the owner's press), msform_move to move one to another folder of its library (held too), msform_edit and msform_settings to change it, msform_publish to hold Collect responses, msform_close to close it. No browser or computer step reaches a Forms page. A form in Agent writes takes every change at once, so never wait for approval there; in Agent suggests changes wait for his Accept all, or his switch to Agent writes. Collect responses, a wider audience and the link go out only on his press."
 

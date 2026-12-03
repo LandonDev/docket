@@ -1,3 +1,5 @@
+import { existsSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ClientRequestSchema } from '@shared/contract'
 import type { FilesOpened, FilesTabs } from '@shared/contract-work-files'
@@ -6,13 +8,14 @@ import type { Caller } from '../modules'
 import { closeFilesState } from '../files/handle'
 import { files } from '../files/index'
 import { librariesHere } from '../files/places/libraries'
-import { makeRig, thread, window, WS, type Rig } from '../files/testkit'
+import { at, makeRig, thread, window, WS, type Rig } from '../files/testkit'
 import { forms } from '../forms/index'
 import { ensureFormsTables, FormsStore } from '../forms/store'
 import { msforms } from './index'
 import { NOT_THIS_JOB } from './reach'
 import { ensureMsformsTables, MsformsStore } from './store'
 import { FORM_A } from './testing'
+import { FORMS_WORKBOOK_MOVE } from './workbook'
 
 /**
  * A form in a tab of the Files place: New → TempCode form makes our draft in the
@@ -111,5 +114,33 @@ describe('a Microsoft form beside a chat (work.files.toThread)', () => {
     keep()
     await expect(call(files, 'work.files.toThread', { sessionId: 't2', ref })).rejects.toThrow()
     expect(rig.canvas.list('t1')).toEqual([])
+  })
+})
+
+describe("a form's results workbook in Files", () => {
+  it('is never moved by Files, inside its library or out of it; the form moves it', async () => {
+    void msforms
+    const library = librariesHere(rig.ctx).find((l) => l.path === rig.team)!
+    new MsformsStore(rig.db).create({
+      workspaceId: WS,
+      formId: FORM_A,
+      tenant: 'purdue0',
+      sector: 'purdue',
+      title: 'Spring sign-up',
+      folder: { libraryId: library.id, path: 'General', siteUrl: 'https://purdue0.sharepoint.com/sites/Esports' },
+      workbook: { libraryId: library.id, path: 'General/Spring sign-up.xlsx', siteUrl: 'https://purdue0.sharepoint.com/sites/Esports', uniqueId: 'fce429aa-7efc-4bac-93c5-6219e85183f4', parentId: 'p', name: 'Spring sign-up.xlsx' },
+      madeBy: 'owner'
+    })
+    const book = join(rig.team, 'General', 'Spring sign-up.xlsx')
+    writeFileSync(book, 'answers')
+    const move = (refs: unknown[], to: unknown) => call<{ entries: { name: string }[]; refused: { name: string; text: string }[] }>(files, 'work.files.move', { refs, to, op: `op-${Math.random().toString(36).slice(2, 10)}`, asked: true })
+    const done = await move([at(book), at(join(rig.team, 'General', 'Plan.docx'))], at(join(rig.team, 'General', 'Budgets')))
+    expect(done.refused).toEqual([{ name: 'Spring sign-up.xlsx', text: FORMS_WORKBOOK_MOVE }])
+    expect(done.entries.map((e) => e.name)).toEqual(['Plan.docx'])
+    expect(existsSync(book)).toBe(true)
+    // into another place (a copy, then the original to the bin) it is refused the same way
+    const across = await move([at(book)], at(rig.mine)).catch((e: Error) => ({ entries: [], refused: [{ name: 'x', text: e.message }] }))
+    expect(across.refused.map((r) => r.text)).toEqual([FORMS_WORKBOOK_MOVE])
+    expect(existsSync(book)).toBe(true)
   })
 })

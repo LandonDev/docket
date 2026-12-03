@@ -41,3 +41,8 @@ function judgeCopy(ctx: Pick<WorkCtx, 'db'>, path: string, judge: (f: { host: st
   }
   return null
 }
+
+/** Why Files may not move a file, by its pillar's word (a Microsoft form's results workbook moves only with its form); null when it may. */
+export function moveRefusalOf(ctx: Pick<WorkCtx, 'db' | 'host'>, file: { host: string; path: string }): string | null {
+  return readOnlyOf(ctx, file)?.moveRefused ?? null
+}

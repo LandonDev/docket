@@ -188,6 +188,11 @@ export const MsformsRequestSchemas = [
   request('work.msforms.history', z.object(both)),
   /** The forms each address answered, from what was read (People's Answered). */
   request('work.msforms.byPerson', z.object({ workspaceId, emails: z.array(z.string().max(320)).min(1).max(50) })),
+  /** His Move to…: the form, by its results workbook, to another folder of its own library (forms.ts `moveForm`). */
+  request(
+    'work.msforms.move',
+    z.object({ ...both, folder: z.union([MsFormFolderSchema, z.object({ at: z.literal('file'), host: z.string().max(200), path: z.string().min(1).max(2000) })]) })
+  ),
   /** A meeting's follow-up survey: starts a Work thread about the event. */
   request('work.msforms.survey', z.object({ workspaceId, event: z.string().min(1).max(200) }))
 ] as const
@@ -200,6 +205,10 @@ export type MsformsMakingPush = { push: 'work.msforms.making'; workspaceId: stri
 /** Where a write of changes stands in Forms, for every window showing the form: the page, Accept responses read (an agent's write), change `at` of `of`, the read back; null once it ended. */
 export type MsApplyStage = { stage: 'opening' } | { stage: 'checking' } | { stage: 'changing'; at: number; of: number } | { stage: 'reading' }
 export type MsformsApplyingPush = { push: 'work.msforms.applying'; workspaceId: string; formId: string; stage: MsApplyStage | null }
+/** Where a move stands, for every window showing the form: the site page opening, SharePoint's move, the read back; null once it ended. */
+export const MS_MOVE_STAGES = ['opening', 'moving', 'checking'] as const
+export type MsMoveStage = (typeof MS_MOVE_STAGES)[number]
+export type MsformsMovingPush = { push: 'work.msforms.moving'; workspaceId: string; formId: string; stage: MsMoveStage | null }
 
 /** The owner's methods: a thread's own call is refused, it goes through the tools where the hold applies. */
 export const MSFORMS_OWNER_ONLY: ReadonlySet<string> = new Set([
@@ -213,7 +222,8 @@ export const MSFORMS_OWNER_ONLY: ReadonlySet<string> = new Set([
   'work.msforms.refresh',
   'work.msforms.seen',
   'work.msforms.survey',
-  'work.msforms.workbook'
+  'work.msforms.workbook',
+  'work.msforms.move'
 ])
 
 export const MSFORMS_CAPS = {
@@ -233,7 +243,8 @@ export const MSFORMS_CAPS = {
   'work.msforms.history': 'read',
   'work.msforms.workbook': 'operate',
   'work.msforms.byPerson': 'read',
-  'work.msforms.survey': 'operate'
+  'work.msforms.survey': 'operate',
+  'work.msforms.move': 'operate'
 } satisfies CapsOf<typeof MsformsRequestSchemas>
 export const MSFORMS_RELAY = {} satisfies RelayOf<typeof MsformsRequestSchemas>
 
@@ -284,3 +295,18 @@ export const MsFormMakeSchema = z.object({
   content: z.string().max(60_000)
 })
 export type MsFormMake = z.infer<typeof MsFormMakeSchema>
+
+const MovedFolderSchema = MsFormFolderSchema.extend({ siteUrl: z.string().max(1000), label: z.string().max(500).optional() })
+
+/** `msform.move`: a thread's move of a form to another folder of its own library; his press runs it. */
+export const MsFormMoveSchema = z.object({
+  workspaceId,
+  formId,
+  title: z.string().max(200),
+  /** the folder the form was in when held: the press is stale once it moved since */
+  from: MovedFolderSchema,
+  to: MovedFolderSchema,
+  /** the card: the form, both folders and who can open each */
+  content: z.string().max(4000)
+})
+export type MsFormMove = z.infer<typeof MsFormMoveSchema>

@@ -14,6 +14,7 @@ import { checkName, copyNoReplace, HELD_MOVED, NAME_TAKEN } from './write'
 import { boundGuest, boundInto, boundThing, entryOf, exactIn, fenceOf, said, trashAfterMove, where, type Where } from './verbs'
 import { trashInLibrary } from './trash'
 import { changeDigest, workspaceHere } from './policy'
+import { moveRefusalOf } from './readOnly'
 
 /**
  * A held copy between two of his computers (docs/agents/work-files.md "Between two computers"): a thread's `file.act`
@@ -74,6 +75,7 @@ export async function carryRead(ctx: WorkCtx, by: Caller, p: CarryAsk & Inside &
   admitCarry(by, p)
   const top = where(ctx, by, p.workspaceId, p.refs[p.index]!, 'work.files.carryRead')
   if (!top.library && !(by.kind === 'local' && top.place.kind === 'folder')) throw new Error(ONLY_LIBRARIES)
+  if (p.verb === 'move') refuseMove(ctx, p.rel !== undefined ? inside(top, p.rel) : top.path)
   const length = Math.max(0, Math.min(p.length, CARRY_PIECE))
   // A file inside the act's folder: the folder by its key, the file by the version its card bound it at.
   if (p.rel !== undefined) {
@@ -102,6 +104,12 @@ export async function carryRead(ctx: WorkCtx, by: Caller, p: CarryAsk & Inside &
   return { name: basename(w.path), ...got }
 }
 
+/** A file that moves its own way (a form's results workbook): a move between computers neither copies nor takes it. */
+function refuseMove(ctx: WorkCtx, path: string): void {
+  const no = moveRefusalOf(ctx, { host: ctx.host, path })
+  if (no) throw new Error(no)
+}
+
 const baseOf = (path: string): string => path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1)
 const gb = (n: number): string => (n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : `${Math.round(n / 1024 / 1024)} MB`)
 /** A file over the most one copy between computers carries: said before anything goes. */
@@ -116,6 +124,7 @@ export async function carryTake(ctx: WorkCtx, by: Caller, p: CarryAsk & Inside &
   admitCarry(by, p)
   if (p.verb !== 'move') throw new Error(ONLY_ACTS)
   const top = where(ctx, by, p.workspaceId, p.refs[p.index]!, 'work.files.carryTake')
+  refuseMove(ctx, p.rel !== undefined ? inside(top, p.rel) : top.path)
   const op = `${p.op}:take`
   if (p.rel !== undefined) {
     // A file inside the act's folder, still as its card bound it: to this computer's own bin, or for good from a drive with none.

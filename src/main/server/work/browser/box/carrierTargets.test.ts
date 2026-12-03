@@ -1,6 +1,6 @@
 import { runInNewContext } from 'node:vm'
 import { describe, expect, it } from 'vitest'
-import { carrierFetchExpression, carrierLets, inheritCarrierTargets } from './service'
+import { carrierFetchExpression, carrierLets, carrierPostAllowed, inheritCarrierTargets } from './service'
 
 /**
  * The pages a carrier session owns (review 2) and the request it makes from inside one (review 24), on their own:
@@ -66,5 +66,37 @@ describe("the carrier's in-page request", () => {
   it('answers 0, and none of the body, for a response that was redirected or ended on another origin', async () => {
     for (const answer of [{ redirected: true }, { type: 'opaqueredirect', status: 0 }, { url: 'https://login.microsoftonline.com/x' }])
       expect((await run(carrierFetchExpression(url, SITE), { origin: SITE }, { ...answer, text: 'secret' })).value, JSON.stringify(answer)).toEqual({ status: 0 })
+  })
+
+  const MOVE = `${SITE}/sites/RecWell/_api/SP.MoveCopyUtil.MoveFileByPath()`
+
+  it('posts one thing alone: SharePoint’s file move, on the site the page is on, with no query', () => {
+    expect(carrierPostAllowed(MOVE, `${SITE}/sites/RecWell`)).toBe('/sites/RecWell')
+    expect(carrierPostAllowed(MOVE, `${SITE}/sites/RecWell/Shared%20Documents/Forms/AllItems.aspx`)).toBe('/sites/RecWell')
+    for (const [url, page] of [
+      [MOVE, `${SITE}/sites/Other`],
+      [MOVE, `${SITE}/sites/RecWellOther`],
+      [MOVE, 'https://evil.example/sites/RecWell'],
+      [`${MOVE}?x=1`, `${SITE}/sites/RecWell`],
+      [`${SITE}/sites/RecWell/_api/SP.MoveCopyUtil.CopyFileByPath()`, `${SITE}/sites/RecWell`],
+      [`${SITE}/sites/RecWell/_api/web/GetFileById('x')/recycle()`, `${SITE}/sites/RecWell`],
+      [`${SITE}/sites/RecWell/_api/contextinfo`, `${SITE}/sites/RecWell`]
+    ] as const)
+      expect(carrierPostAllowed(url, page), url + ' from ' + page).toBeNull()
+  })
+
+  it('sends the page’s own digest with its body: the one the page holds, else its site’s', async () => {
+    const o = { method: 'POST' as const, body: '{"a":1}', digest: true, headers: { Accept: 'application/json' } }
+    const held = await (async () => {
+      const asked: { url: string; init: Record<string, unknown> }[] = []
+      const fetch = async (url: string, init: Record<string, unknown>) => (asked.push({ url, init }), { status: 200, redirected: false, type: 'basic', url, text: async () => '{}' })
+      await runInNewContext(carrierFetchExpression(MOVE, SITE, o, `${SITE}/sites/RecWell/_api/contextinfo`), { location: { origin: SITE }, fetch, URL, btoa, Uint8Array, String, JSON, _spPageContextInfo: { formDigestValue: 'page-digest' } })
+      return asked
+    })()
+    expect(held).toHaveLength(1)
+    expect(held[0]!.init).toMatchObject({ method: 'POST', body: '{"a":1}', redirect: 'error', headers: { 'X-RequestDigest': 'page-digest' } })
+    const { asked } = await run(carrierFetchExpression(MOVE, SITE, o, `${SITE}/sites/RecWell/_api/contextinfo`), { origin: SITE }, { text: '{"FormDigestValue":"site-digest"}' })
+    expect(asked.map((a) => a.url)).toEqual([`${SITE}/sites/RecWell/_api/contextinfo`, MOVE])
+    expect(asked[1]!.init).toMatchObject({ headers: { 'X-RequestDigest': 'site-digest' } })
   })
 })

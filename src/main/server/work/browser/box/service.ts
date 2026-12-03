@@ -161,15 +161,65 @@ export const isCarrierSession = (session: string | undefined): boolean => sessio
 /** What the carrier's cleanup answers: a fixed word, so a failure shows without the page's own words. */
 export type CarrierClearStatus = 'closed' | 'kept' | 'gone'
 
+/** What a carrier's in-page request may carry. `body` and `digest` go only with the one POST it may make (`carrierPostAllowed`). */
+export interface CarrierFetchOptions {
+  bytes?: boolean
+  method?: 'GET' | 'POST'
+  headers?: Record<string, string>
+  /** the request's body: only with a POST */
+  body?: string
+  /** sends the page's own request digest (SharePoint's `X-RequestDigest`): only with a POST */
+  digest?: boolean
+}
+
+/** The one SharePoint request the carrier may POST: a file moved by MoveCopyUtil, on a site's own address. */
+const MOVE_ENDPOINT = /^(\/(?:sites|teams|personal)\/[^/]+)\/_api\/SP\.MoveCopyUtil\.MoveFileByPath\(\)$/i
+
+/**
+ * The carrier POSTs one thing alone (msforms "Moving a form"): SharePoint's MoveFileByPath at the site the page is on,
+ * with no query. Every other POST, on any address, is refused before the page is asked. Answers the site's own path
+ * (`/sites/<site>`), from which the page's digest is asked, or null.
+ */
+export function carrierPostAllowed(url: string, pageUrl: string): string | null {
+  let u: URL
+  let page: URL
+  try {
+    u = new URL(url)
+    page = new URL(pageUrl)
+  } catch {
+    return null
+  }
+  if (u.search || u.hash || u.origin !== page.origin) return null
+  const site = MOVE_ENDPOINT.exec(u.pathname)?.[1]
+  if (!site) return null
+  const at = decodeURIComponent(page.pathname).toLowerCase()
+  const own = decodeURIComponent(site).toLowerCase()
+  return at === own || at.startsWith(`${own}/`) ? site : null
+}
+
 /**
  * The in-page request the carrier makes (review 24): it runs only while the page's live origin is still the one the
  * host checked, follows no redirect (`redirect: 'error'`, and a response that says it was redirected answers 0), and
- * answers a fixed shape. Status -1: the page is somewhere else now; 0: the request failed or was redirected.
+ * answers a fixed shape. Status -1: the page is somewhere else now; 0: the request failed or was redirected. With
+ * `digest`, the page's own request digest goes with it: the one the page holds, else the one its site's
+ * `/_api/contextinfo` issues (`digestUrl`), a request that changes nothing.
  */
-export function carrierFetchExpression(url: string, origin: string, o: { bytes?: boolean; method?: 'GET' | 'POST'; headers?: Record<string, string> } = {}): string {
+export function carrierFetchExpression(url: string, origin: string, o: CarrierFetchOptions = {}, digestUrl?: string): string {
+  const digest = o.digest && digestUrl
+    ? `let digest = (globalThis._spPageContextInfo && globalThis._spPageContextInfo.formDigestValue) || null
+    if (!digest) {
+      const c = await fetch(${JSON.stringify(digestUrl)}, { method: 'POST', credentials: 'include', redirect: 'error', headers: { Accept: 'application/json;odata=nometadata' } })
+      if (c.redirected || c.type === 'opaqueredirect' || new URL(c.url).origin !== ${JSON.stringify(origin)} || c.status !== 200) return { status: 0 }
+      digest = JSON.parse(await c.text()).FormDigestValue || null
+      if (!digest) return { status: 0 }
+    }
+    headers['X-RequestDigest'] = digest`
+    : ''
   return `(async () => {
     if (location.origin !== ${JSON.stringify(origin)}) return { status: -1 }
-    const r = await fetch(${JSON.stringify(url)}, { method: ${JSON.stringify(o.method ?? 'GET')}, credentials: 'include', redirect: 'error', headers: ${JSON.stringify(o.headers ?? {})} })
+    const headers = ${JSON.stringify(o.headers ?? {})}
+    ${digest}
+    const r = await fetch(${JSON.stringify(url)}, { method: ${JSON.stringify(o.method ?? 'GET')}, credentials: 'include', redirect: 'error', headers${o.body !== undefined ? `, body: ${JSON.stringify(o.body)}` : ''} })
     if (r.redirected || r.type === 'opaqueredirect' || new URL(r.url).origin !== ${JSON.stringify(origin)}) return { status: 0 }
     if (!${o.bytes ? 'true' : 'false'}) return { status: r.status, text: await r.text() }
     const b = new Uint8Array(await r.arrayBuffer()); let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000))
@@ -611,14 +661,19 @@ export class BoxComputerService {
    * A request from inside one page, as the signed-in page itself would make it: only to the page's own origin and never
    * to a Forms host (the carrier reads SharePoint from the folder's site page). The body comes back as bytes or JSON.
    */
-  async carrierFetch(window: number, url: string, o: { bytes?: boolean; method?: 'GET' | 'POST'; headers?: Record<string, string> } = {}, session?: string): Promise<{ status: number; json?: unknown; bytes?: Uint8Array }> {
+  async carrierFetch(window: number, url: string, o: CarrierFetchOptions = {}, session?: string): Promise<{ status: number; json?: unknown; bytes?: Uint8Array }> {
     // only a page this carrier session may see: its own, or one no carrier owns
     const page = (await this.pages()).find((p) => p.window === window && carrierLets(p.targetId, session))
     if (!page) throw new Error('no such window in the box browser')
     const target = new URL(url)
     if (isFormsHost(target.hostname) || new URL(page.url).origin !== target.origin) throw new Error('the carrier asks only the page\'s own origin')
+    // a GET reads; the one POST is a move of a form's workbook on the page's own site, and only it carries a body or digest
+    const post = (o.method ?? 'GET') === 'POST'
+    const site = post ? carrierPostAllowed(url, page.url) : null
+    if (post && !site) throw new Error('the carrier posts only a move of a form\'s workbook, on the page\'s own site')
+    if (!post && (o.body !== undefined || o.digest)) throw new Error('the carrier sends a body only with its one POST')
     const { cdp, sid } = await this.on(page)
-    const expression = carrierFetchExpression(url, target.origin, o)
+    const expression = carrierFetchExpression(url, target.origin, o, site ? `${target.origin}${site}/_api/contextinfo` : undefined)
     const { result, exceptionDetails } = await cdp.send<{ result: { value?: { status: number; text?: string; base64?: string } }; exceptionDetails?: unknown }>('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, sid)
     // a fetch that failed (a refused redirect, the network) answers status 0, never the error's own words
     const v = !exceptionDetails && typeof result.value?.status === 'number' ? result.value : { status: 0 }

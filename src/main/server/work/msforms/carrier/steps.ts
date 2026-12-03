@@ -44,9 +44,10 @@ export interface FormsComputer {
   /**
    * A request from inside the page of `window`, as the signed-in page itself
    * would make it (SharePoint REST from the folder's site page). `bytes`
-   * answers the body as bytes; otherwise its JSON. Never a Forms address.
+   * answers the body as bytes; otherwise its JSON. Never a Forms address. A POST (with `body` and the page's
+   * `digest`) is the workbook's move alone: the box browser refuses any other (service.ts `carrierPostAllowed`).
    */
-  fetch(window: string, url: string, o?: { bytes?: boolean; method?: 'GET' | 'POST'; headers?: Record<string, string> }): Promise<{ status: number; json?: unknown; bytes?: Uint8Array }>
+  fetch(window: string, url: string, o?: { bytes?: boolean; method?: 'GET' | 'POST'; headers?: Record<string, string>; body?: string; digest?: boolean }): Promise<{ status: number; json?: unknown; bytes?: Uint8Array }>
 }
 
 const all = (screen: Screen): ScreenElement[] => [...screen.elements.values()]

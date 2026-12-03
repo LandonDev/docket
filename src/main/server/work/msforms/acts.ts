@@ -1,18 +1,19 @@
-import { MsFormMakeSchema, MsFormPublishSchema, type MsFormMake, type MsFormPublish } from '@shared/contract-work-msforms'
+import { MsFormMakeSchema, MsFormMoveSchema, MsFormPublishSchema, type MsFormMake, type MsFormMove, type MsFormPublish } from '@shared/contract-work-msforms'
 import type { Principal } from '@shared/work/ids'
 import type { ActCtx, ActKindDef, Caller } from '../modules'
 import { ActStale } from '../outbox/kinds'
 import { CarrierGone, CarrierRefused, CarrierStop, msCarrier, readPayload, settingsPayload, type FormRead } from './carrier/types'
-import { announce, authFor, basisOf, dropRow, formWords, GONE_FROM_FORMS, make, storeRead, type MsCtx } from './forms'
+import { announce, authFor, basisOf, dropRow, formWords, GONE_FROM_FORMS, make, moveForm, storeRead, type MsCtx } from './forms'
 import { formReach, MsformsError } from './reach'
 import { MsformsStore, type MsFormRow } from './store'
 
 /**
- * The pillar's two held kinds (docs/agents/work-msforms.md "The hold"). Both
- * have no matcher, so no grant carries either and Away releases none: only
- * his press. `msform.publish` collects responses, changes who can answer or
+ * The pillar's three held kinds (docs/agents/work-msforms.md "The hold"). None
+ * has a matcher, so no grant carries any and Away releases none: only his
+ * press. `msform.publish` collects responses, changes who can answer or
  * reopens; `msform.make` makes an agent's form (and with `collect`, also
- * collects it, so "make it and send it out" is one press).
+ * collects it, so "make it and send it out" is one press); `msform.move` moves
+ * a form, by its results workbook, to another folder of its library.
  */
 
 /** Who an act runs as: the host itself on his press, for the job the held item names. */
@@ -115,6 +116,39 @@ export const msformMakeKind: ActKindDef<MsFormMake, never> = {
   // No matcher: a form made in a Team shows to its members at once, so every make waits for his press.
   words: (p) => ({ summary: `${p.collect ? 'Make and collect responses to' : 'Make'} the Microsoft form ${p.title}`, verb: p.collect ? 'Make and collect' : 'Make form' }),
   execute: (p, act) => carryMake(act, p),
+  wayBack: () => null
+}
+
+/** What his press on a held move runs: the form, still in the folder held, moved as his own Move to moves it. */
+async function carryMove(act: ActCtx, p: MsFormMove): Promise<{ summary: string; ref: unknown }> {
+  if (!msCarrier()) throw new ActStale('This computer can no longer reach Microsoft Forms. The form did not move.')
+  let reached
+  try {
+    reached = formReach(act, HOST, { workspaceId: p.workspaceId, formId: p.formId })
+  } catch {
+    throw new ActStale('The form is not in this job any more. It did not move.')
+  }
+  const { row } = reached
+  // held for the folder it was in then: a form moved since is not moved again on this press
+  if (row.folder.libraryId !== p.from.libraryId || row.folder.path.toLowerCase() !== p.from.path.toLowerCase()) throw new ActStale(`${row.title} is not in ${p.from.label ?? p.from.path} any more. It did not move.`)
+  try {
+    const view = await moveForm(act, reached, HOST, { libraryId: p.to.libraryId, path: p.to.path }, { by: 'act', madeBy: principalOf(act) })
+    return { summary: `Moved ${view.title} to ${view.folder.label ?? view.folder.path}`, ref: { workspaceId: view.workspaceId, formId: view.formId } }
+  } catch (err) {
+    if (err instanceof CarrierGone) throw goneAct(act, row)
+    if ((err as { ran?: boolean }).ran) throw new Error((err as Error).message)
+    if (err instanceof MsformsError || err instanceof CarrierRefused) throw new ActStale(`${err.message} It did not move.`)
+    throw err
+  }
+}
+
+export const msformMoveKind: ActKindDef<MsFormMove, never> = {
+  kind: 'msform.move',
+  store: 'host',
+  payload: MsFormMoveSchema,
+  // No matcher: the form's folder is where its Team finds it, so every move waits for his press.
+  words: (p) => ({ summary: `Move ${p.title} to ${p.to.label ?? p.to.path}`, verb: 'Move form' }),
+  execute: (p, act) => carryMove(act, p),
   wayBack: () => null
 }
 

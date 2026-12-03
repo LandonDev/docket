@@ -1,6 +1,6 @@
 import type { TeamsLibrary } from '@shared/contract-work-office'
 import { applyChange, MSFORM_NEW_SETTINGS, type MsAnyQuestion, type MsChange, type MsFormSettings } from '@shared/work/msforms'
-import { CarrierRefused, CarrierStop, checkAuth, makePayload, pullPayload, readPayload, settingsPayload, type ApplyStage, type CarrierAuth, type CarrierOp, type FormRead, type MakeAsk, type MsCarrier, type PullAsk } from './carrier/types'
+import { CarrierRefused, CarrierStop, checkAuth, makePayload, movePayload, pullPayload, readPayload, settingsPayload, type ApplyStage, type CarrierAuth, type CarrierOp, type FormRead, type MakeAsk, type MoveAsk, type MoveStage, type MsCarrier, type PullAsk } from './carrier/types'
 
 /**
  * A carrier for tests (no browser): forms kept in memory as Forms would keep
@@ -162,6 +162,8 @@ export class FakeCarrier implements MsCarrier {
   pullThrows: Error | null = null
   /** where the workbook is said to be: a test moves it */
   pullPath = '/sites/RecWell/Shared Documents/Esports/x.xlsx'
+  /** the id of the folder it is in: a move changes it */
+  parentId = 'parent-1'
   /** what each pull was asked */
   asks: PullAsk[] = []
   async pull(auth: CarrierAuth, formId: string, ask: PullAsk) {
@@ -170,6 +172,30 @@ export class FakeCarrier implements MsCarrier {
     this.asks.push(ask)
     if (this.pullThrows) throw this.pullThrows
     if (!this.pullBytes) return { unchanged: true as const }
-    return { workbook: { uniqueId: 'fce429aa-7efc-4bac-93c5-6219e85183f4', parentId: 'parent-1', serverPath: this.pullPath, name: this.pullPath.split('/').pop()! }, bytes: this.pullBytes, modified: '2026-11-24T17:22:33Z' }
+    // a first workbook Forms made in the folder the form moved from goes to the form's folder, as the real pull moves it
+    const dir = this.pullPath.replace(/\/[^/]*$/, '')
+    if (ask.movingFrom && dir.toLowerCase() === ask.movingFrom.toLowerCase()) {
+      this.pullPath = `${ask.folderServerPath}/${this.pullPath.split('/').pop()}`
+      this.parentId = 'parent-2'
+    }
+    return { workbook: { uniqueId: 'fce429aa-7efc-4bac-93c5-6219e85183f4', parentId: this.parentId, serverPath: this.pullPath, name: this.pullPath.split('/').pop()! }, bytes: this.pullBytes, modified: '2026-11-24T17:22:33Z' }
+  }
+  /** what each move was asked */
+  moves: MoveAsk[] = []
+  async move(auth: CarrierAuth, formId: string, ask: MoveAsk, stage?: (s: MoveStage) => void) {
+    this.check(auth, 'move', formId, movePayload(formId, ask))
+    this.calls.push({ op: 'move', formId, by: auth.by })
+    this.moves.push(ask)
+    stage?.('moving')
+    if (this.stopAt.move) {
+      const words = this.stopAt.move
+      delete this.stopAt.move
+      throw new CarrierStop(words, null, formId)
+    }
+    stage?.('checking')
+    const name = this.pullPath.split('/').pop()!
+    this.pullPath = `${ask.to}/${name}`
+    this.parentId = 'parent-2'
+    return { workbook: { uniqueId: ask.uniqueId, parentId: this.parentId, serverPath: this.pullPath, name } }
   }
 }

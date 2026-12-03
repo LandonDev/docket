@@ -23,6 +23,7 @@ const NOUN: Record<ActKind, [string, string, string]> = {
   "form.publish": ["form", "forms", "Publish"],
   "msform.publish": ["form", "forms", "Publish"],
   "msform.make": ["form", "forms", "Make"],
+  "msform.move": ["form", "forms", "Move"],
   "frameio.post": ["post", "posts", "Make"],
   "portal.submit": ["form", "forms", "Submit"],
   "addon.call": ["call", "calls", "Run"],

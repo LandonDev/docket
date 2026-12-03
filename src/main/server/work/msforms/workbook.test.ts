@@ -24,7 +24,7 @@ import { sheetTools } from '../sheets/tools'
 import { localJobs } from '../sheets/workerClient'
 import { ensureMsformsTables, MsformsStore } from './store'
 import { FORM_A } from './testing'
-import { ensureWorkbookIndex, FORMS_WORKBOOK_READ_ONLY, FORMS_WORKBOOK_READ_REFUSED, FORMS_WORKBOOK_REFUSED, isFormsWorkbook, NO_WORKBOOK, workbookFile } from './workbook'
+import { ensureWorkbookIndex, FORMS_WORKBOOK_MOVE, FORMS_WORKBOOK_READ_ONLY, FORMS_WORKBOOK_READ_REFUSED, FORMS_WORKBOOK_REFUSED, isFormsWorkbook, NO_WORKBOOK, workbookFile } from './workbook'
 import { modeOf } from '../office/live/memory'
 import { refKey } from '@shared/work/files'
 
@@ -210,7 +210,7 @@ describe.skipIf(process.platform === 'win32')("a Microsoft form's answers workbo
     const got = await files<FilesOpened>('work.files.open', { ref: { at: 'file', host: HOST, path: VM_BOOK }, name: 'Sign-ups.xlsx' })
     const copy = canvasSourcePath(got.item!.source)!
     expect(copyRecord(rig.ctx, WS, HOST, VM_BOOK)).toBeNull()
-    expect(readOnlyOf(rig.ctx, at(copy))).toEqual({ reason: FORMS_WORKBOOK_READ_ONLY, refused: FORMS_WORKBOOK_REFUSED, readRefused: FORMS_WORKBOOK_READ_REFUSED })
+    expect(readOnlyOf(rig.ctx, at(copy))).toEqual({ reason: FORMS_WORKBOOK_READ_ONLY, refused: FORMS_WORKBOOK_REFUSED, readRefused: FORMS_WORKBOOK_READ_REFUSED, moveRefused: FORMS_WORKBOOK_MOVE })
     // A save of the copy (as an editor's would be) goes nowhere.
     await saveFile({ roots: [dirname(copy)] }, `file::${copy}`, copy, Buffer.from('changed here'), versionWord(await versionOf(copy)))
     await Promise.all(copiesInFlight())

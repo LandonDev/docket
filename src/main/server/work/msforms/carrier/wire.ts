@@ -234,18 +234,22 @@ const parse = <T>(v: unknown): T | null => {
 export function rowFactsOf(ctx: { db: DatabaseSync; host: string }) {
   return (formId: string): RowFacts | null => {
     // one row a form id: two jobs keeping the same form is no form the carrier can be sure of
-    const rows = ctx.db.prepare('SELECT workspace_id, rev, mode, title, folder, workbook FROM work_msforms WHERE form_id = ? LIMIT 2').all(formId) as { workspace_id: string; rev: number; mode: string; title: string; folder: string; workbook: string | null }[]
+    const rows = ctx.db.prepare('SELECT workspace_id, rev, mode, title, folder, workbook, moved_from FROM work_msforms WHERE form_id = ? LIMIT 2').all(formId) as { workspace_id: string; rev: number; mode: string; title: string; folder: string; workbook: string | null; moved_from: string | null }[]
     if (rows.length !== 1) return null
     const r = rows[0]!
     const folder = parse<MsFormFolder>(r.folder)
     const workbook = parse<MsFormWorkbook>(r.workbook)
     const library = folder ? [...librariesHere(ctx), ...vmLibrariesHere(ctx)].find((l) => l.id === folder.libraryId) : undefined
     const server = folder && library ? folderServerPath(folder, library.web) : null
+    // a move recorded before the workbook existed, in the same library alone; and the folder the workbook is in now
+    const moved = parse<{ libraryId: string; path: string }>(r.moved_from)
+    const movingFrom = folder && library && !workbook && moved && moved.libraryId === folder.libraryId ? folderServerPath({ ...folder, path: moved.path }, library.web) : null
+    const book = folder && library && workbook && workbook.libraryId === folder.libraryId ? folderServerPath({ ...folder, path: workbook.path }, library.web) : null
     return {
       workspaceId: r.workspace_id,
       rev: Number(r.rev),
       mode: r.mode === 'writes' ? 'writes' : 'suggests',
-      pull: folder && server ? { siteUrl: folder.siteUrl, folderServerPath: server, uniqueId: workbook?.uniqueId ?? null, name: workbook?.name ?? workbookNameOf(r.title) } : null
+      pull: folder && server ? { siteUrl: folder.siteUrl, folderServerPath: server, uniqueId: workbook?.uniqueId ?? null, name: workbook?.name ?? workbookNameOf(r.title), movingFrom, workbookFolder: book ? book.replace(/\/[^/]*$/, '') : null } : null
     }
   }
 }

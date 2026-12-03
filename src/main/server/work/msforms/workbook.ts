@@ -20,6 +20,11 @@ import { formReach, librariesFor, LIBRARY_GONE, MsformsError } from './reach'
  */
 
 export const FORMS_WORKBOOK_READ_ONLY = 'Microsoft Forms writes this workbook. Open it in Excel for the web to change it.'
+/**
+ * Files' move of it: Forms finds the workbook by its library and id, so a copy-then-trash between places, or a move
+ * Docket's row does not follow, loses the form's answers (the move trial). The form's own Move moves both.
+ */
+export const FORMS_WORKBOOK_MOVE = "This is a form's results workbook: move the form instead."
 export const FORMS_WORKBOOK_REFUSED = 'refused: Microsoft Forms writes this workbook; no agent changes it. Nothing was written.'
 /** A thread's read of it through the generic sheet and Office readers: answers reach a thread only through the form's own reach and withhold. */
 export const FORMS_WORKBOOK_READ_REFUSED = "refused: Microsoft Forms keeps this workbook's answers; read them with msform_answers, in the form's own job. Nothing was read."
@@ -161,4 +166,4 @@ export async function workbookFile(ctx: WorkCtx, by: Caller, ask: { workspaceId:
 }
 
 // Files and the sheets ask through Files' hook (files/hooks.ts): neither imports this pillar.
-registerReadOnlyFile((ctx, file) => (isFormsWorkbook(ctx, file) ? { reason: FORMS_WORKBOOK_READ_ONLY, refused: FORMS_WORKBOOK_REFUSED, readRefused: FORMS_WORKBOOK_READ_REFUSED } : null))
+registerReadOnlyFile((ctx, file) => (isFormsWorkbook(ctx, file) ? { reason: FORMS_WORKBOOK_READ_ONLY, refused: FORMS_WORKBOOK_REFUSED, readRefused: FORMS_WORKBOOK_READ_REFUSED, moveRefused: FORMS_WORKBOOK_MOVE } : null))

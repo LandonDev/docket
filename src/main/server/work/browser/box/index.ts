@@ -19,7 +19,7 @@ import type { VideoRpc } from '../../../video/rpc'
 import { BoxChromium } from './chromium'
 import { BoxEngines } from './engine'
 import { takeImports } from './logins'
-import { BOX_BROWSER_APP, BoxComputerService, carrierOnly, carrierSession, closedToAgents, endCarrierSession, FORMS_OPEN, inProcessSpawn, isCarrierSession } from './service'
+import { BOX_BROWSER_APP, BoxComputerService, type CarrierFetchOptions, carrierOnly, carrierSession, closedToAgents, endCarrierSession, FORMS_OPEN, inProcessSpawn, isCarrierSession } from './service'
 import { BoxStage } from './stage'
 import { BoxVideo } from './video'
 import { videoToolsAt } from './videoSetting'
@@ -395,7 +395,7 @@ export interface CarrierComputer {
   close(window: number): Promise<void>
   /** Its own page loaded again at its address (`carrierReload`): a kept builder shows the form as it is now. */
   reload?(window: number): Promise<void>
-  fetch(window: number, url: string, o?: { bytes?: boolean; method?: 'GET' | 'POST'; headers?: Record<string, string> }): Promise<{ status: number; json?: unknown; bytes?: Uint8Array }>
+  fetch(window: number, url: string, o?: CarrierFetchOptions): Promise<{ status: number; json?: unknown; bytes?: Uint8Array }>
   clear(origins: readonly string[]): Promise<void>
   /**
    * Between two operations, the session kept with a page of its own (msforms carrier/wire.ts): the browser's hold

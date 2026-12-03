@@ -5078,6 +5078,7 @@ public struct OutboxItem: Codable, Hashable, Sendable {
         case fileAct
         case msformMake
         case msformPublish
+        case msformMove
         /// A value this build does not know; `rawValue` keeps it.
         case unknown(String)
 
@@ -5101,6 +5102,7 @@ public struct OutboxItem: Codable, Hashable, Sendable {
             case "file.act": self = .fileAct
             case "msform.make": self = .msformMake
             case "msform.publish": self = .msformPublish
+            case "msform.move": self = .msformMove
             default: self = .unknown(rawValue)
             }
         }
@@ -5125,6 +5127,7 @@ public struct OutboxItem: Codable, Hashable, Sendable {
             case .fileAct: "file.act"
             case .msformMake: "msform.make"
             case .msformPublish: "msform.publish"
+            case .msformMove: "msform.move"
             case .unknown(let value): value
             }
         }
@@ -5638,6 +5641,7 @@ public struct OutboxGrant: Codable, Hashable, Sendable {
         case fileAct
         case msformMake
         case msformPublish
+        case msformMove
         /// A value this build does not know; `rawValue` keeps it.
         case unknown(String)
 
@@ -5661,6 +5665,7 @@ public struct OutboxGrant: Codable, Hashable, Sendable {
             case "file.act": self = .fileAct
             case "msform.make": self = .msformMake
             case "msform.publish": self = .msformPublish
+            case "msform.move": self = .msformMove
             default: self = .unknown(rawValue)
             }
         }
@@ -5685,6 +5690,7 @@ public struct OutboxGrant: Codable, Hashable, Sendable {
             case .fileAct: "file.act"
             case .msformMake: "msform.make"
             case .msformPublish: "msform.publish"
+            case .msformMove: "msform.move"
             case .unknown(let value): value
             }
         }

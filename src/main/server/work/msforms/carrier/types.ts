@@ -10,7 +10,7 @@ import type { MsAnyQuestion, MsChange, MsFormSettings, MsQuestion } from '@share
  * and the form's `rev`. Nothing a model writes reaches a click.
  */
 
-export const CARRIER_OPS = ['make', 'read', 'write', 'settings', 'collect', 'audience', 'close', 'count', 'pull'] as const
+export const CARRIER_OPS = ['make', 'read', 'write', 'settings', 'collect', 'audience', 'close', 'count', 'pull', 'move'] as const
 export type CarrierOp = (typeof CARRIER_OPS)[number]
 
 /** Who granted the run: his press through the owner RPC, a claimed held act's execute, the pillar under "Agent writes" on a draft, or the poller. */
@@ -19,10 +19,11 @@ export type CarrierBy = 'owner' | 'act' | 'pillar' | 'poller'
 /**
  * Which operations each grantor may authorize. The pillar writes only a draft's questions and settings, sets a closing
  * end date, and closes (never reopens); the poller only reads. `read` changes nothing: a read-only grant of its own.
+ * A move of the form's workbook is his press or a claimed `msform.move` alone, never the pillar's or the poller's.
  */
 export const OPS_BY: Record<CarrierBy, readonly CarrierOp[]> = {
-  owner: ['make', 'read', 'write', 'settings', 'collect', 'audience', 'close', 'count', 'pull'],
-  act: ['make', 'read', 'write', 'settings', 'collect', 'audience', 'close'],
+  owner: ['make', 'read', 'write', 'settings', 'collect', 'audience', 'close', 'count', 'pull', 'move'],
+  act: ['make', 'read', 'write', 'settings', 'collect', 'audience', 'close', 'move'],
   pillar: ['read', 'write', 'settings', 'close'],
   poller: ['read', 'count', 'pull']
 }
@@ -61,7 +62,9 @@ export class CarrierRefused extends Error {}
  * workbook's own id and name; collect and audience the settings they set.
  */
 export const readPayload = (formId: string): { formId: string } => ({ formId })
-export const pullPayload = (formId: string, ask: Pick<PullAsk, 'siteUrl' | 'folderServerPath' | 'uniqueId' | 'name'>) => ({ formId, siteUrl: ask.siteUrl, folder: ask.folderServerPath, uniqueId: ask.uniqueId, name: ask.name })
+export const pullPayload = (formId: string, ask: Pick<PullAsk, 'siteUrl' | 'folderServerPath' | 'uniqueId' | 'name' | 'movingFrom'>) => ({ formId, siteUrl: ask.siteUrl, folder: ask.folderServerPath, uniqueId: ask.uniqueId, name: ask.name, movingFrom: ask.movingFrom ?? null })
+/** A move binds the form, the folder the workbook is in, the folder it goes to and the workbook's own id. */
+export const movePayload = (formId: string, ask: Pick<MoveAsk, 'from' | 'to' | 'uniqueId'>) => ({ formId, from: ask.from, to: ask.to, uniqueId: ask.uniqueId })
 export const settingsPayload = (settings: MsFormSettings): { settings: MsFormSettings } => ({ settings })
 export const makePayload = (ask: Pick<MakeAsk, 'title' | 'description' | 'questions' | 'settings' | 'folder' | 'folderUrl'>) => ({
   title: ask.title,
@@ -191,7 +194,24 @@ export interface PullAsk {
   name: string
   /** what the last read saw, so a count unchanged with rows cached stops early */
   lastModified: string | null
+  /**
+   * A move he (or a claimed `msform.move`) made before the workbook existed: the folder the form was in, server-relative.
+   * Forms makes the first workbook there, where the form was made; the pull takes it there and moves it to
+   * `folderServerPath` in the same visit (move.ts).
+   */
+  movingFrom?: string | null
 }
+
+/** A move of the workbook: the form's site, the workbook's id, and both folders, server-relative, in one library. */
+export interface MoveAsk {
+  siteUrl: string
+  uniqueId: string
+  from: string
+  to: string
+}
+
+/** Where a move stands, for his window's line (`work.msforms.moving`): the site page opening, the move, the read back. */
+export type MoveStage = 'opening' | 'moving' | 'checking'
 
 /** The operations, each with its authorization. A carrier for a test fakes these; carrier/ops.ts runs them on the box browser. */
 export interface MsCarrier {
@@ -208,6 +228,8 @@ export interface MsCarrier {
   count(auth: CarrierAuth, formId: string): Promise<{ count: number; read: FormRead }>
   /** presses Open results in Excel (and its first-use Continue), then reads the workbook's bytes from the site page */
   pull(auth: CarrierAuth, formId: string, ask: PullAsk): Promise<{ workbook: PulledWorkbook; bytes: Uint8Array; modified: string } | { unchanged: true }>
+  /** moves the results workbook to another folder of the same library, by SharePoint's own move from the site page */
+  move(auth: CarrierAuth, formId: string, ask: MoveAsk, stage?: (s: MoveStage) => void): Promise<{ workbook: PulledWorkbook }>
 }
 
 let carrier: MsCarrier | null = null

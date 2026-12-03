@@ -45,7 +45,19 @@ export interface MsFormRow {
   stopped: string | null
   /** when it last stopped taking answers */
   closedAt: number | null
+  /**
+   * A move made before Forms had made the workbook (forms.ts `moveForm`): the folder the form was in, by his press or a
+   * claimed `msform.move`. Forms makes the first workbook there; the next pull moves it to `folder` and clears this.
+   */
+  movedFrom: MsFormMovedFrom | null
   updatedAt: number
+}
+
+export interface MsFormMovedFrom {
+  libraryId: string
+  path: string
+  by: 'owner' | 'act'
+  at: number
 }
 
 export function ensureMsformsTables(db: DatabaseSync): void {
@@ -82,6 +94,7 @@ export function ensureMsformsTables(db: DatabaseSync): void {
   // Columns added after the table first shipped (master 71af89810): added where an older table lacks them.
   const has = new Set((db.prepare("SELECT name FROM pragma_table_info('work_msforms')").all() as { name: string }[]).map((c) => c.name))
   if (!has.has('description')) db.exec("ALTER TABLE work_msforms ADD COLUMN description TEXT NOT NULL DEFAULT ''")
+  if (!has.has('moved_from')) db.exec('ALTER TABLE work_msforms ADD COLUMN moved_from TEXT')
   db.exec(`CREATE TABLE IF NOT EXISTS work_msforms_versions (
     workspace_id TEXT NOT NULL,
     form_id TEXT NOT NULL,
@@ -132,6 +145,7 @@ function rowOf(r: Raw): MsFormRow {
     seenCount: Number(r.seen_count),
     stopped: (r.stopped as string | null) ?? null,
     closedAt: num(r.closed_at),
+    movedFrom: json<MsFormMovedFrom | null>(r.moved_from, null),
     updatedAt: Number(r.updated_at)
   }
 }
@@ -162,6 +176,7 @@ const COLUMNS: Record<keyof Omit<MsFormRow, 'workspaceId' | 'formId'>, [string, 
   seenCount: ['seen_count', (v: number) => v],
   stopped: ['stopped', (v: string | null) => v],
   closedAt: ['closed_at', (v: number | null) => v],
+  movedFrom: ['moved_from', (v: MsFormMovedFrom | null) => (v ? JSON.stringify(v) : null)],
   updatedAt: ['updated_at', (v: number) => v]
 }
 
@@ -216,6 +231,7 @@ export class MsformsStore {
       seenCount: 0,
       stopped: null,
       closedAt: null,
+      movedFrom: null,
       ...row,
       updatedAt: at
     }

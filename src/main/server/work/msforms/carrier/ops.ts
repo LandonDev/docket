@@ -5,7 +5,7 @@ import { ACCEPT_RESPONSES, atRestButtons, branchedOf, branchingOf, branchingShow
 import { click, first, isOn, one, Page, tab, typeInto, type FormsComputer } from './steps'
 import { RESPONSES_VIEW_MS } from './pull'
 import { SECTION_AND_QUESTIONS } from './guard'
-import { CarrierBusy, CarrierRefused, CarrierSignIn, CarrierStop, checkAuth, makePayload, pullPayload, readPayload, settingsPayload, type ApplyStage, type CarrierAuth, type CarrierOp, type FormRead, type MakeAsk, type MsCarrier, type PullAsk } from './types'
+import { CarrierBusy, CarrierRefused, CarrierSignIn, CarrierStop, checkAuth, makePayload, movePayload, pullPayload, readPayload, settingsPayload, type ApplyStage, type CarrierAuth, type CarrierOp, type FormRead, type MakeAsk, type MoveAsk, type MoveStage, type MsCarrier, type PullAsk } from './types'
 
 /**
  * The carrier's operations on the box browser (docs/agents/work-msforms.md
@@ -34,8 +34,12 @@ export interface RowFacts {
   rev: number
   /** his switch for agents' changes: the pillar writes only under 'writes', checked in its turn */
   mode: 'suggests' | 'writes'
-  /** the folder the workbook must sit in and the workbook as the row names it; null where its library is not reached */
-  pull: { siteUrl: string; folderServerPath: string; uniqueId: string | null; name: string } | null
+  /**
+   * the folder the workbook must sit in and the workbook as the row names it; null where its library is not reached.
+   * `movingFrom`: the folder of a move the row records from before the workbook existed (forms.ts `moveForm`);
+   * `workbookFolder`: the folder the row's workbook is in, server-relative, once there is one.
+   */
+  pull: { siteUrl: string; folderServerPath: string; uniqueId: string | null; name: string; movingFrom?: string | null; workbookFolder?: string | null } | null
 }
 
 export interface OpsDeps {
@@ -881,7 +885,28 @@ export function opsCarrier(deps: OpsDeps): MsCarrier {
         if (!want) return refuse('the folder that form was made in is not one this computer reaches now')
         if (want.siteUrl !== ask.siteUrl || want.folderServerPath !== ask.folderServerPath) refuse("the workbook was asked of another folder than the form's own")
         if (want.uniqueId !== ask.uniqueId || want.name !== ask.name) refuse("the workbook asked for is not the one the form's row names")
+        // a move of a first workbook rides only on the move the row itself records, never on the call's word
+        if ((want.movingFrom ?? null) !== (ask.movingFrom ?? null)) refuse("the move asked is not the one the form's row records")
         return pullWorkbook({ computer, mount, openResponses: () => openBuilder(formId, 'pull', '&analysis=true') }, formId, ask)
+      })
+    },
+
+    async move(auth, formId, ask: MoveAsk, stage?: (s: MoveStage) => void) {
+      const { moveWorkbook, sameLibrary, samePath, OTHER_LIBRARY } = await import('./move')
+      return checked(auth, 'move', formId, movePayload(formId, ask), async (row) => {
+        // the site, the workbook and the folder it is in are the row's own, read now; the target is in the same library
+        const want = row.pull
+        if (!want) return refuse('the folder that form was made in is not one this computer reaches now')
+        if (want.siteUrl !== ask.siteUrl) refuse("the move was asked on another site than the form's own")
+        if (!want.uniqueId || want.uniqueId !== ask.uniqueId || !want.workbookFolder || !samePath(want.workbookFolder, ask.from)) refuse("the workbook asked for is not the one the form's row names")
+        if (!sameLibrary(want.folderServerPath, ask.to) || !sameLibrary(ask.from, ask.to)) throw new CarrierRefused(OTHER_LIBRARY)
+        stage?.('opening')
+        const site = await computer.open(ask.siteUrl)
+        try {
+          return { workbook: await moveWorkbook(computer, site, formId, ask, stage) }
+        } finally {
+          await computer.close(site).catch(() => {})
+        }
       })
     }
   }

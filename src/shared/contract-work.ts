@@ -41,7 +41,7 @@ import { TEMPLATES_CAPS, TEMPLATES_RELAY, TemplatesRequestSchemas, type Template
 import { DIGEST_CAPS, DIGEST_RELAY, DigestRequestSchemas, type DigestPush } from './contract-work-digest'
 import { LINKS_CAPS, LINKS_RELAY, LinksRequestSchemas, type LinksPush } from './contract-work-links'
 import { WORKING_CAPS, WorkingRequestSchemas, type WorkingPush } from './contract-work-working'
-import { MSFORMS_CAPS, MSFORMS_RELAY, MsformsRequestSchemas, type MsformsApplyingPush, type MsformsMakingPush, type MsformsPush } from './contract-work-msforms'
+import { MSFORMS_CAPS, MSFORMS_RELAY, MsformsRequestSchemas, type MsformsApplyingPush, type MsformsMakingPush, type MsformsMovingPush, type MsformsPush } from './contract-work-msforms'
 
 /**
  * Work over the wire (docs/agents/work.md): the core's own methods, then
@@ -203,6 +203,7 @@ export type WorkPush =
   | MsformsPush
   | MsformsMakingPush
   | MsformsApplyingPush
+  | MsformsMovingPush
   | LinksPush
 
 export const WORK_CAPS = {

@@ -141,7 +141,7 @@ export const toolRef = (item: Pick<OutboxItem, 'ref' | 'n'>): string => (item.n 
 export function headOf(rows: readonly { do: AskAction; kind: string }[]): string {
   const counts = new Map<string, number>()
   for (const r of rows) {
-    const verb = r.do === 'discard' ? 'discard' : r.do === 'later' ? 'send later' : r.kind === 'teams.post' || r.kind === 'chat.reply' || r.kind === 'frameio.post' ? 'post' : r.kind.includes('calendar') ? 'answer' : r.kind.startsWith('share') ? 'share' : 'send'
+    const verb = r.do === 'discard' ? 'discard' : r.do === 'later' ? 'send later' : r.kind === 'teams.post' || r.kind === 'chat.reply' || r.kind === 'frameio.post' ? 'post' : r.kind.includes('calendar') ? 'answer' : r.kind.startsWith('share') ? 'share' : r.kind === 'msform.move' ? 'move' : 'send'
     counts.set(verb, (counts.get(verb) ?? 0) + 1)
   }
   const noun = (verb: string, n: number): string => {

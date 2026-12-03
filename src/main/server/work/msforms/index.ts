@@ -3,8 +3,8 @@ import { MSFORMS_OWNER_ONLY, MsformsRequestSchemas } from '@shared/contract-work
 import { handled, NOT_HANDLED, type Handled } from '@shared/work'
 import type { ActKindDef, Caller, WorkCtx, WorkModule } from '../modules'
 import { mustBePerson } from '../outbox/person'
-import { msformMakeKind, msformPublishKind, settled } from './acts'
-import { dropRow, get, history, holdPublish, list, make, markSeen, page, review, setCheck, setMode, setOpen } from './forms'
+import { msformMakeKind, msformMoveKind, msformPublishKind, settled } from './acts'
+import { dropRow, get, history, holdPublish, list, make, markSeen, moveForm, page, review, setCheck, setMode, setOpen } from './forms'
 import { forgetWorkspaceAnswers } from './answers/cache'
 import { refreshAnswers, responsesOf, signInNeeded, startAnswersPoller } from './answers/read'
 import { formReach, MsformsError } from './reach'
@@ -69,6 +69,10 @@ async function route(req: ClientRequest, ctx: WorkCtx, by: Caller): Promise<Hand
     case 'work.msforms.make': {
       const p = paramsOf('work.msforms.make', req)
       return handled(await make(ctx, by, p, { by: 'owner', madeBy: 'owner' }))
+    }
+    case 'work.msforms.move': {
+      const p = paramsOf('work.msforms.move', req)
+      return handled(await moveForm(ctx, formReach(ctx, by, p), by, p.folder, { by: 'owner', madeBy: 'owner' }))
     }
     case 'work.msforms.publish': {
       const p = paramsOf('work.msforms.publish', req)
@@ -140,7 +144,7 @@ export const msforms: WorkModule = {
     if (!METHODS.has(req.method)) return NOT_HANDLED
     return route(req, ctx, by)
   },
-  acts: [msformPublishKind as ActKindDef, msformMakeKind as ActKindDef],
+  acts: [msformPublishKind as ActKindDef, msformMakeKind as ActKindDef, msformMoveKind as ActKindDef],
   // Connections: one row on the host whose box browser carries Forms, signed in as the last read saw, or Needs you.
   health: {
     check: async (ctx) => formsRows(ctx.db, { carrier: msCarrier() !== null, signIn: signInNeeded() })

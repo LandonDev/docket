@@ -312,7 +312,7 @@ Read the file a task touches before changing that subject.
   threads write nothing. [docs/agents/work-money.md](docs/agents/work-money.md)
 - **Microsoft Forms in Work** — pillar 65 `msforms`: real Forms made, opened, collected and read; only the box
   browser's carrier drives Forms (`CARRIER_ONLY_HOSTS`),
-  `msform.make` and `msform.publish` are held, answers live in memory alone, Purdue's withhold.
+  `msform.make`, `.publish` and `.move` are held, answers live in memory only, Purdue's withhold.
   [docs/agents/work-msforms.md](docs/agents/work-msforms.md)
 - **Speed** — the budgets (D, H, G, L, P, Work's B), `bun run perf` (scripts/perf),
   the soak's scenes, stamps, a cache's rules. [docs/agents/docket-perf.md](docs/agents/docket-perf.md),
