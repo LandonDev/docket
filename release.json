@@ -1,5 +1,5 @@
 {
-  "n": 439,
-  "notes": "An Outbox approve or discard no longer freezes the box: a discard answers in milliseconds and a press on 25 items in about a tenth of a second on the box's side. A thread can ask for your approval of its own held items on one card in the chat; you approve all, some or one there.",
-  "ts": 1796259630958
+  "n": 440,
+  "notes": "The approval card in a thread no longer breaks the thread list while a request is open; a pressed row says what it is doing; failed file changes say what did not happen and what to press. File search on a slow drive answers within 20 seconds.",
+  "ts": 1796261380635
 }
