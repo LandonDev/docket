@@ -664,6 +664,27 @@ describe("the Outbox", () => {
     expect(screen.getByRole("checkbox", { name: "Tick Send to Sam Ortiz" })).toBeTruthy();
   });
 
+  it("a change to files that did not happen says so with the presses its bar offers, and its own Move again leads", async () => {
+    const act = { workspaceId: "ws1", host: "box", verb: "move", op: "act:1", request: { refs: [{ at: "file", host: "box", path: "/w/Budget.xlsx" }], to: { at: "file", host: "box", path: "/t/Events" } }, digest: "d".repeat(64), things: [{ key: "k1", name: "Spring budget.xlsx", version: "1:1:" }], from: { place: "folder", name: "Dummy Esports", trail: [] }, into: { place: "p", name: "Esports Staff, Events", trail: [], key: "k2" }, audience: "Everyone in Esports Staff can open it." };
+    const files = (id: string, extra: Partial<OutboxItem>): OutboxItem => ({ ...mail(id, "Dana Lee", "x"), ref: { at: "host", id }, n: 32, kind: "file.act", why: null, summary: "Move Spring budget.xlsx to Esports Staff, Events", verb: "Move", payload: act, state: "failed", ...extra }) as OutboxItem;
+    world.items.set("box", [files("f1", { error: "Windows did not move Spring budget.xlsx: a program has it open. Nothing changed." }), mail("o2", "Dana Lee", "Scrims")]);
+    render(<OutboxView besideRail onClose={() => undefined} />);
+    fireEvent.click(screen.getByRole("tab", { name: "Waiting" }));
+    await waitFor(() => expect(screen.getByText("Windows did not move Spring budget.xlsx: a program has it open. Nothing changed. To try once more, press Move again; to drop it, Discard.")).toBeTruthy(), { timeout: 5000 });
+    expect(document.querySelector("[data-outbox-detail]")!.textContent).not.toContain("Not sent.");
+    expect(screen.getByRole("button", { name: "Move again" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Open the thread" })).toBeNull();
+  });
+
+  it("a change to files that may have happened says to look at the file first", async () => {
+    const act = { workspaceId: "ws1", host: "box", verb: "move", op: "act:1", request: { refs: [{ at: "file", host: "box", path: "/w/Budget.xlsx" }], to: { at: "file", host: "box", path: "/t/Events" } }, digest: "d".repeat(64), things: [{ key: "k1", name: "Spring budget.xlsx", version: "1:1:" }], from: { place: "folder", name: "Dummy Esports", trail: [] }, into: { place: "p", name: "Esports Staff, Events", trail: [], key: "k2" }, audience: "Everyone in Esports Staff can open it." };
+    world.items.set("box", [{ ...mail("f2", "Dana Lee", "x"), ref: { at: "host", id: "f2" }, n: 33, kind: "file.act", why: null, summary: "Move Spring budget.xlsx to Esports Staff, Events", verb: "Move", payload: act, state: "failed", error: "Windows did not let tc-office rename Budget & Contracts.", outcomeUnknown: true } as OutboxItem, mail("o2", "Dana Lee", "Scrims")]);
+    render(<OutboxView besideRail onClose={() => undefined} />);
+    fireEvent.click(screen.getByRole("tab", { name: "Waiting" }));
+    await waitFor(() => expect(screen.getByText("Look at the file first")).toBeTruthy(), { timeout: 5000 });
+    expect(screen.getByText(/It may have happened: look at the file first, then press Move again or Discard\./)).toBeTruthy();
+  });
+
   it("a send that may have gone offers no plain Send: a line to check Sent, his own Send again, and no group or tick takes it", async () => {
     world.items.set("box", [mail("o1", "Dana Lee", "Budget", { state: "failed", error: "Outlook did not answer in time", outcomeUnknown: true }), mail("o2", "Sam Ortiz", "Scrims"), mail("o3", "Events booking", "Ballroom")]);
     await open();

@@ -7,9 +7,19 @@ import { workErrorWords } from "../../lib/workErrorWords";
  * the act's own line. A press changes something, so a lost answer reads as unknown, never as failed.
  */
 
-/** Why a held act did not go: a send whose outcome is unknown reads as unknown. */
-export function itemFailWords(item: Pick<OutboxItem, "error" | "outcomeUnknown">, host?: string): string {
-  return workErrorWords(item.error ?? "", { host, write: item.outcomeUnknown === true }) || "It couldn't be sent";
+/**
+ * Why a held act did not go: a send whose outcome is unknown reads as unknown. A change to files (`file.act`) says what
+ * did not happen in the host's own words and the presses its bar offers: "<Verb> again" or Discard, and, when it may
+ * have happened, to look at the file first.
+ */
+export function itemFailWords(item: Pick<OutboxItem, "error" | "outcomeUnknown"> & Partial<Pick<OutboxItem, "kind" | "verb">>, host?: string): string {
+  const why = workErrorWords(item.error ?? "", { host, write: item.outcomeUnknown === true });
+  if (item.kind === "file.act") {
+    const again = `${item.verb ?? "Try"} again`;
+    if (item.outcomeUnknown) return `${why ? `${why} ` : ""}It may have happened: look at the file first, then press ${again} or Discard.`;
+    return `${why || "The files did not change."} To try once more, press ${again}; to drop it, Discard.`;
+  }
+  return why || "It couldn't be sent";
 }
 
 /** Why a press (send, discard, a grant, an undo) went wrong, else the act's own line. */

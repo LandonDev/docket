@@ -291,6 +291,8 @@ export class ThreadRecords {
   private held: Map<string, OutboxItem[]> | null = null
   /** `heldMap` is building: a read it sets off gets an empty map */
   private building = false
+  /** `askingMap` is building, the same way */
+  private askingBuilding = false
   /** Each root's Results, read at its first ask after one of them changed. */
   private results = new Map<string, WorkResult[]>()
   /** How many open requests each root holds: built from one read at the first ask after a request moved. */
@@ -335,6 +337,10 @@ export class ThreadRecords {
 
   private askingMap(): Map<string, number> {
     if (this.asking) return this.asking
+    // As `heldMap`: a read the build itself sets off (a request ended while it is read, pushed, its root decorated)
+    // gets nothing, never a build of its own down to the stack's end.
+    if (this.askingBuilding) return new Map()
+    this.askingBuilding = true
     const map = new Map<string, number>()
     try {
       for (const r of this.sources.requests()) {
@@ -343,6 +349,8 @@ export class ThreadRecords {
       }
     } catch (err) {
       this.sources.log(`threads: the open requests were not read for the records: ${errorText(err)}`)
+    } finally {
+      this.askingBuilding = false
     }
     return (this.asking = map)
   }

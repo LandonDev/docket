@@ -1154,7 +1154,12 @@ What the store asks (the perf pass's M2; `outbox/store.dom.test.tsx`):
     as a link that opens it, when it was held), the act as the title, the
     host's `effect` sentence at 14px, then the notes that apply, one line
     each with a 14px glyph (`ItemNotes`): "Not sent. <why>" (the red mark,
-    a refused press the same way), "Out of date. <why>", "The thread
+    a refused press the same way; a change to files says the host's own
+    words and the presses its bar offers, "Windows did not move X: a program
+    has it open. Nothing changed. To try once more, press Move again; to
+    drop it, Discard.", and one that may have happened says "It may have
+    happened: look at the file first, then press Move again or Discard.",
+    beside "Look at the file first"; `itemFailWords`), "Out of date. <why>", "The thread
     rewrote this at 9:20 AM." with Show changes, a link in the note's
     words that starts on their edge when it wraps (`changed.first` from
     `get`; the fields that moved and the body's words out and in,
@@ -1177,7 +1182,9 @@ What the store asks (the perf pass's M2; `outbox/store.dom.test.tsx`):
     Open the thread when the refusal is about its files (`aboutFiles`; the
     editor cannot change those), else Edit, else Open the thread, with Send
     again in the fix's menu (`FixSplit`, as Send later sits on Send's), so the
-    bar fits a 400px window; one that may have gone keeps "Check Sent first" and his own
+    bar fits a 400px window (a change to files keeps its own "<Verb> again"
+    first: what refused it, a file open in a program or OneDrive at work, is
+    put right outside the app); one that may have gone keeps "Check Sent first" and his own
     Send again. An out-of-date item's bar is Discard and Ask the thread again
     (`work.outbox.askAgain`). A scheduled item's is Cancel send and Send now
     (`cancelSend`, `sendNow`; a Mail-scheduled LifeOS mail from before the
@@ -1311,7 +1318,8 @@ What the store asks (the perf pass's M2; `outbox/store.dom.test.tsx`):
   what happened and "by you at 9:41 AM"; with any that did not go it stays,
   those rows with their reasons, and the head names the rows he left out
   ("Sent 9, 1 left out").
-  Results land per row; then "by you at 9:41 AM" and, for rows that did not
+  Results land per row; then "by you at 9:41 AM" (the card that pressed says so though its window pressed through a
+  paired key, `owner:remote`; another window says "from another device") and, for rows that did not
   go: Send again (`decide` with `many` and the revision his press attempted,
   which the card keeps) for a Send; Pick a new time… (a dialog that says
   when it goes, then `decide` `later` with `many`) for a Later; and Open in
@@ -1466,6 +1474,10 @@ its undecorated row (`rowOf`, work/sessionRow.ts over sessions.ts `SessionRegist
 `registry.get`: `get` decorates, a Work root's decoration asks its outcome, and the outcome reads the map. Until Dec 2
 the canvas's `paneOf`, the Outbox's `rootOf` and `scopeOf` went through `get`, so the build re-entered itself once
 per item down to the end of the stack; `heldMap` now also answers a read made during its own build with an empty map.
+The open requests' count by root (`askingMap`) has the same guard, and a request's placement reads its thread's
+undecorated row (`alive` in outbox/ctx.ts): `requests.open()` checked each request's thread through `get`, so with a
+request open on a root, a press beside it overflowed the stack ("Maximum call stack size exceeded" in box's log, J82
+on Dec 3) and a read of the request got no answer.
 
 On a scrubbed copy of the box's database (17,611 threads, 60 held `file.act` items, their host out of reach), before
 and after: one discard 1,064 ms → 5 to 7 ms; a press of 25 held the loop 114 s at one stretch → done in 89 to 132 ms,

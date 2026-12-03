@@ -137,8 +137,9 @@ export function pressLabel(dos: readonly ("send" | "discard" | "later")[], of?: 
 }
 
 /** "by you at 9:41 AM", "from another device at 9:41 AM". */
-export const answeredWords = (r: Pick<HostRequest, "answeredBy" | "answeredAt">): string =>
-  `${r.answeredBy === "owner:remote" ? "from another device" : "by you"}${r.answeredAt ? ` at ${clockTime(r.answeredAt)}` : ""}`;
+/** `mine`: this card made the press; a window paired to the host presses as `owner:remote`, and it was still his, here. */
+export const answeredWords = (r: Pick<HostRequest, "answeredBy" | "answeredAt">, mine = false): string =>
+  `${r.answeredBy === "owner:remote" && !mine ? "from another device" : "by you"}${r.answeredAt ? ` at ${clockTime(r.answeredAt)}` : ""}`;
 
 type Row = HostRequest["rows"][number];
 const rowKey = (env: string, row: Pick<Row, "ref">): string => `${env}:${row.ref.at}:${row.ref.id}`;
@@ -324,7 +325,8 @@ function useRequestPress(request: HostRequest) {
         locked: !open || !r.receipt || !r.open || !!r.ownPage,
         ...(waits ? { pending: true, openLabel: "Review the change" } : {}),
         ...(r.do === "discard" ? { doing: "Discard" } : {}),
-        side: open ? sideOf(r) : r.result ? null : "Left out",
+        // A row his press took says its own end, or spins: never "No longer waiting" while it goes.
+        side: result ? null : open ? sideOf(r) : "Left out",
         ...(result ? { result } : {}),
       },
     ];
@@ -355,7 +357,9 @@ function useRequestPress(request: HostRequest) {
     wantOutboxItem(rowKey(env, r));
     shell.openOutbox();
   };
-  return { open, rows, gone, head, ticked, busy, alone, send, decline, failed, failedLater, toDetail, sendAgain, laterAgain, openDetail, toggle, open1, progress, settledAll, pressable, rowPress, rowDiscard, openInOutbox, label: pressLabel(ticked.map((r) => r.do), asked) };
+  // This card pressed (it holds the revisions its press attempted): the answer was his own, from this window.
+  const mine = attempted.size > 0;
+  return { open, rows, gone, head, ticked, busy, alone, mine, send, decline, failed, failedLater, toDetail, sendAgain, laterAgain, openDetail, toggle, open1, progress, settledAll, pressable, rowPress, rowDiscard, openInOutbox, label: pressLabel(ticked.map((r) => r.do), asked) };
 }
 
 /** Where a request came from, as an item's facts line says it: the job's dot and name, the thread, when it asked. */
@@ -553,7 +557,7 @@ function RequestBody({ request, frame, host, onOpenSession, commands }: { reques
   );
   // How far a press on many is: its rows count as each one's end lands.
   const progress = p.progress ? (
-    <Progress data-outbox-progress aria-label="Sending" value={p.progress.done} max={p.progress.of} className="w-40 flex-nowrap items-center">
+    <Progress data-outbox-progress aria-label="Sending" value={p.progress.done} max={p.progress.of} getAriaValueText={() => `${p.progress!.done} of ${p.progress!.of}`} className="w-40 flex-nowrap items-center">
       <span className="shrink-0 text-xs leading-4 text-muted-foreground tabular-nums">
         {p.progress.done} of {p.progress.of}
       </span>
@@ -562,7 +566,7 @@ function RequestBody({ request, frame, host, onOpenSession, commands }: { reques
   const after: ReactNode = (
     <>
       <span data-outbox-request-by className="text-[13px] leading-5 text-muted-foreground tabular-nums">
-        {answeredWords(request)}
+        {answeredWords(request, p.mine)}
       </span>
       {p.toDetail.length ? (
         <Button variant="ghost" size="sm" disabled={p.busy !== null} onClick={p.openDetail}>
@@ -608,15 +612,14 @@ function RequestBody({ request, frame, host, onOpenSession, commands }: { reques
           <div className="mt-4">{list}</div>
         </DetailColumn>
         <VerbBar>
-          {p.open && p.pressable.length ? decline : null}
+          {!progress && p.open && p.pressable.length ? decline : null}
           <span className="flex-1" />
-          {progress}
-          {!progress && p.open && p.pressable.length ? primary : after}
+          {progress ?? (p.open && p.pressable.length ? primary : after)}
         </VerbBar>
       </>
     );
   // Every row he pressed went: the card folds to one line of what happened.
-  if (p.settledAll) return <RequestLine lead={p.head} detail={answeredWords(request)} />;
+  if (p.settledAll) return <RequestLine lead={p.head} detail={answeredWords(request, p.mine)} />;
   // Return presses the ticked rows while the focus is inside the card, but not on a button, a field or a menu (each keeps
   // its own Return); a tick is a checkbox, so Return there presses too.
   const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
@@ -642,15 +645,15 @@ function RequestBody({ request, frame, host, onOpenSession, commands }: { reques
       ) : null}
       <div className="mt-3">{list}</div>
       <div className="mt-3 flex items-center justify-end gap-2">
-        {progress}
-        {!progress && p.open && p.pressable.length ? (
+        {/* While a press runs the foot is its count alone; then the presses that are left, or what his press did. */}
+        {progress ?? (p.open && p.pressable.length ? (
           <>
             {decline}
             {primary}
           </>
         ) : (
           after
-        )}
+        ))}
       </div>
     </section>
   );

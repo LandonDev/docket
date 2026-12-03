@@ -234,6 +234,17 @@ describe('the keeper', () => {
     expect(made.waiting).toHaveBeenCalledTimes(1)
   })
 
+  it('reads the open requests once when reading them asks a root its outcome on the way', () => {
+    // As J82 saw on two instances (2026-12-03): a request's placement read its thread through registry.get, whose
+    // decoration of a Work root asks its outcome, which read the open requests again, down to the stack's end.
+    let records: ThreadRecords | null = null
+    const requests = vi.fn(() => (records!.outcome(made.meta), [{ id: 'rq1', n: 1, head: 'Post 1 message', createdAt: 1, sessionId: 'root' }]))
+    const made = keeper({ requests })
+    records = made.records
+    expect(records.outcome(made.meta)).not.toBeNull()
+    expect(requests).toHaveBeenCalledTimes(1)
+  })
+
   it('reads again only on a change, and says the touched root again', () => {
     const { records, waiting, results, refreshMeta, meta } = keeper()
     records.outcome(meta)

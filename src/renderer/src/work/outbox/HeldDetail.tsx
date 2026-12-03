@@ -383,7 +383,8 @@ export function ItemNotes({ item, host, refused, unread, unreadError, onRetry, s
   if (refused || item.state === "failed")
     notes.push(
       <Note key="failed" alert glyph={<StatusMark state="failed" word={false} />} noteRef={noteRef}>
-        {refused ?? `Not sent. ${itemFailWords(item, hostInLine)}`}
+        {/* A change to files says what did not happen in its own words: "Not sent" is a send's. */}
+        {refused ?? (item.kind === "file.act" ? itemFailWords(item, hostInLine) : `Not sent. ${itemFailWords(item, hostInLine)}`)}
       </Note>,
     );
   if (item.state === "stale")
@@ -807,7 +808,9 @@ export function HeldDetail({
   // The fix is the press that can change what was refused: Edit when its fields can, the thread when the refusal is
   // about its files (the editor cannot change those), Edit as the last way in.
   const fix = editable && (!aboutFiles(item.error) || !threadable) ? "edit" : threadable ? "thread" : null;
-  const stuck = item.state === "failed" && !item.outcomeUnknown && !clearsByItself(item.error) && fix !== null;
+  // A change to files that Windows or the cloud refused (a file open in a program, OneDrive busy) is fixed outside the
+  // app and tried again: its own "<Verb> again" leads, as its line says.
+  const stuck = item.state === "failed" && !item.outcomeUnknown && item.kind !== "file.act" && !clearsByItself(item.error) && fix !== null;
 
   const run = async (which: Exclude<Busy, null>, work: () => Promise<void>, fail: string) => {
     setBusy(which);

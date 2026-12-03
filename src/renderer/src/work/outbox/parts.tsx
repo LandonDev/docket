@@ -104,7 +104,8 @@ export function batchVerb(items: readonly (Pick<HostItem, "verb"> & { kind?: str
 }
 
 /** Where he looks to see whether a send that may have gone went. */
-export const checkWords = (item: Pick<HostItem, "kind">): string => (item.kind === "mail.send" || item.kind === "office.mail.send" ? "Check Sent first" : "Check whether it went first");
+export const checkWords = (item: Pick<HostItem, "kind">): string =>
+  item.kind === "mail.send" || item.kind === "office.mail.send" ? "Check Sent first" : item.kind === "file.act" ? "Look at the file first" : "Check whether it went first";
 
 /**
  * The detail's foot: the hairline across the pane, its verbs in the detail's own column so they line up with the

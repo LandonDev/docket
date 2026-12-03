@@ -66,16 +66,17 @@ const open = (): OutboxRequest => ({
   rows: Array.from({ length: N }, (_, i) => ({ ref: { at: "host" as const, id: `h${24 + i}` }, do: "send" as const, item: item(24 + i), changed: false, open: true, receipt: `rc${24 + i}` })),
 });
 /** The host settled these rows: the request as it now stands, pushed to every window. */
-const settle = (r: OutboxRequest, ends: Record<number, "sent" | "failed">, running = true): OutboxRequest => {
+const settle = (r: OutboxRequest, ends: Record<number, "sent" | "failed">, running = true, pressed?: ReadonlySet<number>): OutboxRequest => {
   const next: OutboxRequest = {
     ...r,
     ...(running ? { running: true as const } : {}),
-    answeredBy: "owner",
+    answeredBy: "owner:remote",
     answeredAt: Date.now(),
     rows: r.rows.map((row) => {
       const n = Number(row.ref.id.slice(1));
       const end = ends[n];
-      if (!end) return row;
+      // As the host draws a row his press took and has not reached: no longer open, no receipt, no result yet.
+      if (!end) return running && pressed?.has(n) ? { ...row, open: false, receipt: undefined } : row;
       const failed = end === "failed";
       const it = { ...row.item!, state: end, updatedAt: 900, ...(failed ? { error: `Windows did not let tc-office move Report ${n}.docx.`, outcomeUnknown: true } : {}) } as OutboxItem;
       return { ...row, item: it, open: false, receipt: undefined, result: { ok: !failed, state: end, ...(failed ? { error: it.error!, unknown: true as const } : {}) } } as OutboxRequest["rows"][number];
@@ -102,7 +103,8 @@ describe("one card for a thread's own work", () => {
     let finish!: () => void;
     world.decide = async () => {
       let r = world.request;
-      for (let n = 24; n <= 28; n++) r = settle(r, { ...Object.fromEntries(Array.from({ length: n - 23 }, (_, i) => [24 + i, "sent"])) });
+      const all = new Set(Array.from({ length: N }, (_, i) => 24 + i));
+      for (let n = 24; n <= 28; n++) r = settle(r, { ...Object.fromEntries(Array.from({ length: n - 23 }, (_, i) => [24 + i, "sent"])) }, true, all);
       world.request = r;
       await new Promise<void>((resolve) => (finish = resolve));
       const ends: Record<number, "sent" | "failed"> = Object.fromEntries(Array.from({ length: N }, (_, i) => [24 + i, 24 + i === 32 || 24 + i === 33 ? "failed" : "sent"]));
@@ -123,6 +125,9 @@ describe("one card for a thread's own work", () => {
     expect(press.params).toEqual({ request: "r1", receipts: Array.from({ length: N }, (_, i) => `rc${24 + i}`) });
     // five ended, the rest still spin: none reads failed
     expect(card().querySelectorAll("[data-summary-side].text-destructive")).toHaveLength(0);
+    // a row the press took spins with no word of its own, and the foot is the count alone (J82 saw both wrong)
+    expect(card().textContent).not.toContain("No longer waiting");
+    expect(card().querySelector("[data-outbox-request-by]")).toBeNull();
     await act(async () => finish());
     await waitFor(() => expect(within(card()).getByRole("heading").textContent).toBe("Sent 15, 2 not sent"));
     expect(within(card()).queryByRole("progressbar")).toBeNull();
@@ -140,6 +145,8 @@ describe("one card for a thread's own work", () => {
     await waitFor(() => expect(card()).toBeTruthy());
     await act(async () => void fireEvent.click(within(card()).getByRole("button", { name: /Send 17/ })));
     await waitFor(() => expect(document.querySelector("[data-outbox-request-line]")?.textContent).toMatch(/Sent 17/));
+    // His press from a window paired to the host is answered as owner:remote, and still reads as his own here.
+    expect(document.querySelector("[data-outbox-request-line]")!.textContent).toMatch(/by you/);
     expect(card()).toBeNull();
   });
 

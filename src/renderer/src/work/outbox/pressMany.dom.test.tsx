@@ -115,6 +115,7 @@ describe("a press on many whose answer is lost", () => {
     const { rerender } = render(<TickedDetail items={[]} batch={running} {...props} />);
     expect(screen.getByText("9 of 25")).toBeTruthy();
     expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("9");
+    expect(screen.getByRole("progressbar").getAttribute("aria-valuetext")).toBe("9 of 25");
 
     const done: Batch = { ...running, results: new Map(items.map((i, k) => [`box:host:${i.ref.id}`, k >= 23 ? { state: "failed", words: `Windows did not let tc-office move file ${43 + k}.` } : { state: "done", words: "" }])) };
     rerender(<TickedDetail items={[]} batch={done} {...props} />);

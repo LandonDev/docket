@@ -151,7 +151,7 @@ export function TickedDetail({
           <span className="flex-1" />
           {busy ? (
             // How far the host is: each row counts as its own act ends.
-            <Progress data-outbox-progress aria-label={batch.did === "discard" ? "Discarding" : batch.did === "later" ? "Scheduling" : "Sending"} value={settled} max={batch.items.length} className="w-44 flex-nowrap items-center">
+            <Progress data-outbox-progress aria-label={batch.did === "discard" ? "Discarding" : batch.did === "later" ? "Scheduling" : "Sending"} value={settled} max={batch.items.length} getAriaValueText={() => `${settled} of ${batch.items.length}`} className="w-44 flex-nowrap items-center">
               <span className="shrink-0 text-xs leading-4 text-muted-foreground tabular-nums">
                 {settled} of {batch.items.length}
               </span>

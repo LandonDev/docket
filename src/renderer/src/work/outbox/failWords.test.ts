@@ -21,6 +21,26 @@ describe("a failed held item's reason", () => {
   });
 });
 
+describe("a change to files that did not happen", () => {
+  it("says what did not happen in the host's words and the presses its bar offers", () => {
+    expect(itemFailWords({ kind: "file.act", verb: "Delete", error: "Windows did not delete Budget.xlsx: it is still in its folder. Nothing changed." })).toBe(
+      "Windows did not delete Budget.xlsx: it is still in its folder. Nothing changed. To try once more, press Delete again; to drop it, Discard.",
+    );
+  });
+
+  it("one that may have happened says to look at the file first", () => {
+    expect(itemFailWords({ kind: "file.act", verb: "Rename", error: "Windows did not let tc-office rename Budget & Contracts.", outcomeUnknown: true })).toBe(
+      "Windows did not let tc-office rename Budget & Contracts. It may have happened: look at the file first, then press Rename again or Discard.",
+    );
+  });
+
+  it("a summary row keeps the reason alone", () => {
+    expect(notSentWords({ state: "failed", error: "Windows did not delete Budget.xlsx: it is still in its folder. Nothing changed.", kind: "file.act", verb: "Delete" } as never)).toBe(
+      "Windows did not delete Budget.xlsx: it is still in its folder. Nothing changed.",
+    );
+  });
+});
+
 describe("a press that went wrong", () => {
   it("is worded as a change, else says the act's own line", () => {
     expect(pressFailWords(new Error("timed out"), "It was not discarded", "the box")).toMatch(/^The box did not confirm the change/);

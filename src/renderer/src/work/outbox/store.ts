@@ -257,7 +257,8 @@ export const wentOut = (after: Pick<OutboxItem, "state">): boolean => after.stat
 export function notSentWords(after: Pick<OutboxItem, "state" | "error" | "outcomeUnknown">): string {
   if (after.state === "discarded") return "Already discarded";
   if (after.state === "stale") return workErrorWords(after.error ?? "") || "It changed since it was held; look again";
-  return itemFailWords(after);
+  // A row's reason alone: the presses its line in the detail names are not on a summary's row.
+  return itemFailWords({ error: after.error, outcomeUnknown: after.outcomeUnknown });
 }
 
 /** Put the host's answer in place at once, so the next press reads it (an edit's new `updatedAt`). */
