@@ -5,6 +5,7 @@ import type { MenuRow } from "../../chrome/menuRows";
 import type { TeamsEntry, TeamsLibrariesAnswer, TeamsLibrary } from "@shared/contract-work-office";
 import type { FileEntry, FilePlace } from "@shared/work/files";
 import { kindOfEntry } from "@shared/work/files";
+import { draggableRow, formOnly } from "./rowParts";
 import {
   carryRefusal,
   appOpens,
@@ -806,11 +807,32 @@ describe("Open beside a chat… on a row", () => {
     const form: FileEntry = { key: "k:f", ref: { at: "msform", host: "h", workspaceId: "w1", formId: "f".repeat(24), tenant: "dummy" }, folder: null, name: "Signup", kind: "form" };
     const mail = { ...place, id: "mail", kind: "mail" } as unknown as FilePlace;
     expect(actsFor([file], place, { tabs: true, beside: true }).map((r) => r.label).slice(0, 2)).toEqual(["Open", "Open beside a chat…"]);
-    expect(actsFor([form], place, { tabs: true, beside: true }).map((r) => r.act)).toEqual(["open", "beside"]);
+    expect(actsFor([form], place, { tabs: true, beside: true }).map((r) => r.act)).toEqual(["open", "beside", "move"]);
     expect(actsFor([file], mail, { tabs: true, beside: true }).map((r) => r.act)).toEqual(["open", "beside", "keep"]);
     expect(actsFor([file], place, { tabs: true }).map((r) => r.act)).not.toContain("beside");
     expect(actsFor([folder], place, { tabs: true, beside: true }).map((r) => r.act)).not.toContain("beside");
     expect(actsFor([file, { ...file, key: "k:b" }], place, { tabs: true, beside: true }).map((r) => r.act)).not.toContain("beside");
+  });
+});
+
+describe("a Microsoft form's row", () => {
+  const place = { id: "lib", kind: "library", name: "RecWell", can: ["rename", "move", "copy", "trash"], state: { state: "ok" }, shared: true } as unknown as FilePlace;
+  const form: FileEntry = { key: "k:f", ref: { at: "msform", host: "h", workspaceId: "w1", formId: "f".repeat(24), tenant: "dummy" }, folder: null, name: "Signup", kind: "form" };
+  it("opens and moves to another folder, alone: never Copy, Rename or Delete, and nothing with other rows", () => {
+    const rows = actsFor([form], place, { tabs: true });
+    expect(rows.map((r) => [r.act, r.label])).toEqual([["open", "Open"], ["move", "Move to…"]]);
+    expect(rows.find((r) => r.act === "move")).toMatchObject({ rule: true });
+    const file: FileEntry = { key: "k:a", ref: { at: "file", host: "h", path: "/w/a.pdf" }, folder: null, name: "a.pdf", kind: "pdf" };
+    expect(actsFor([form, file], place, { tabs: true })).toEqual([]);
+    // a form row named by an address, not its source, is not moved from here
+    expect(actsFor([{ ...form, ref: { at: "file", host: "h", path: "/w/x" } }], place, { tabs: true }).map((r) => r.act)).toEqual(["open"]);
+  });
+
+  it("is dragged alone, always as a move", () => {
+    expect(draggableRow(form)).toBe(true);
+    expect(draggableRow({ ...form, ref: null })).toBe(false);
+    expect(formOnly([form])).toBe(true);
+    expect(formOnly([form, { ...form, key: "k:g" }])).toBe(false);
   });
 });
 

@@ -694,8 +694,12 @@ export function actsFor(
     return why && o.far ? farWhy(o.far) : why;
   };
   const each = (verb: FileVerb): string | undefined => entries.map((e) => no(verb, e)).find((text) => text !== undefined);
-  // A Microsoft form listed in its folder is no file: it opens, and nothing else is done to it here.
-  if (entries.some((e) => e.kind === "form")) return one ? [{ act: "open", label: "Open" }, ...(o.beside && one.ref ? ([{ act: "beside", label: "Open beside a chat…" }] satisfies ActRow[]) : [])] : [];
+  // A Microsoft form listed in its folder is no file: it opens, and it moves with its results workbook to another folder
+  // of its library (work/msforms/moveRow.ts); nothing else is done to it here, and never with other rows.
+  if (entries.some((e) => e.kind === "form"))
+    return one
+      ? [{ act: "open", label: "Open" }, ...(o.beside && one.ref ? ([{ act: "beside", label: "Open beside a chat…" }] satisfies ActRow[]) : []), ...(one.ref?.at === "msform" ? ([{ act: "move", label: "Move to…", rule: true }] satisfies ActRow[]) : [])]
+      : [];
   const rows: ActRow[] = [];
   // Download takes files alone, each read to this window by the route a tab's own file takes; a folder has none.
   const downloads = !!o.download && entries.every((e) => fileDownloads(e, place));

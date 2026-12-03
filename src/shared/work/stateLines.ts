@@ -9,6 +9,10 @@ const S = "src/shared/work";
 
 // Read by stateLinesGuard.test.ts. A repeated literal has one entry per use, in source order.
 export const STATE_LINES: Readonly<Record<string, readonly Line[]>> = {
+  [`${R}/msforms/moveRow.ts`]: [
+    // said once the host answered the move: SharePoint read the workbook back by its id in the new folder
+    ["`Moved ${view.title} to ${to.name}`", "answer"],
+  ],
   [`${R}/agenda/added.ts`]: [
     ["`Sending invites: ${op.title}`", "queued"],
     ["`Invites sent: ${op.title}`", "answer"],

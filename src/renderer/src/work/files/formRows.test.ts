@@ -9,8 +9,8 @@ const book: FileEntry = { key: "k", ref: { at: "file", host: "h", path: "/lib/Si
 const place = { id: "lib", kind: "channels", name: "Esports", verbs: ["rename", "move", "copy", "trash", "make"] } as unknown as FilePlace;
 
 describe("a Microsoft form in Files", () => {
-  it("opens, and is not renamed, moved or deleted here", () => {
-    expect(actsFor([form], place).map((r) => r.act)).toEqual(["open"]);
+  it("opens and moves to another folder of its library, and is not renamed, copied or deleted here", () => {
+    expect(actsFor([form], place).map((r) => r.act)).toEqual(["open", "move"]);
     expect(actsFor([form, book], place)).toEqual([]);
   });
 

@@ -229,6 +229,12 @@ the file keeps its id but Forms loses it ("Sorry, the Excel file is missing"); m
   VM, across places (copy then the bin) or between computers (`carryRead`, `carryTake`), is refused: "This is a form's
   results workbook: move the form instead." (`ReadOnlyFile.moveRefused`, files/readOnly.ts `moveRefusalOf`). A copy
   between places gives the file a new id, which Forms never finds.
+- **His window** (work/msforms/moveRow.ts, the lazy chunk `work-msforms-move`): a form's row in Files has Move to…
+  (files/model.ts `actsFor`) and is dragged alone, always as a move (rowParts.ts `draggableRow`, `formOnly`); both reach
+  files/acts.ts `carryTo`, which hands a lone form row to the chunk and refuses a form among other rows. The chunk asks
+  `work.msforms.movePlan`, then the confirm (docs/DESIGN.md "The Files place"), then `work.msforms.move` with the
+  audience he was told; the row's word follows `work.msforms.moving`; a refusal is the Move dialog's note. The open tab,
+  the Forms view and Today take the pushed view whole, so they follow; Files lists the form again from the host's push.
 - `msform_read` says the form's folder as files_list names it, so a thread can name a target beside it. `msform_move`
   takes that path, the folder's label ("RecWell › Team": a Sonnet thread passed the label on the live proof), or a
   path inside the form's library (`moveFolderOf`).

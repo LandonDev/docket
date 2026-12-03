@@ -21,6 +21,9 @@ vi.mock("../../lib/connection", () => ({
 vi.mock("./farLink", async () => ({ filesLink: (await import("../../lib/connection")).registry.linkOf }));
 vi.mock("./store", () => ({ tabsNow: () => [], closeTab: vi.fn() }));
 vi.mock("../../chrome/ConfirmDialog", () => ({ confirmAction: async () => true }));
+// A Microsoft form's own move (work/msforms/moveRow.ts), its chunk stood in: what carryTo hands it.
+const formMoves = vi.hoisted(() => [] as unknown[][]);
+vi.mock("../msforms/moveRow", () => ({ moveFormTo: async (...args: unknown[]) => (formMoves.push(args), true) }));
 vi.mock("../../components/ui/toaster", () => ({
   loadToast: async () => ({ message: (title: string, o: { action?: { onClick(): void } } = {}) => void world.toasts.push({ title, undo: o.action?.onClick }), error: (title: string) => void world.toasts.push({ title }) }),
 }));
@@ -61,5 +64,19 @@ describe("Undo of a move", () => {
     world.answers.push({ entries: [entry("/w/Archive/A.txt", { changed: undefined })], refused: [], op: "o" });
     await carryTo(of, "move", folder, [entry("/w/A.txt")], to, back);
     expect(world.toasts.some((t) => t.undo)).toBe(false);
+  });
+});
+
+describe("a Microsoft form's row carried", () => {
+  const form = { key: "k:form", ref: { at: "msform", host: "box", workspaceId: "w1", formId: "F".repeat(24), tenant: "purdue0" }, folder: null, name: "Signup", kind: "form" } as FileEntry;
+  it("goes alone to the form's own move, by Move to… or a drop, and never with other rows", async () => {
+    formMoves.length = 0;
+    const fail = vi.fn();
+    expect(await carryTo(of, "copy", folder, [form], to, back, fail)).toBe(true);
+    expect(formMoves).toHaveLength(1);
+    expect(formMoves[0]!.slice(1, 3)).toEqual([form, to]);
+    expect(await carryTo(of, "move", folder, [form, entry("/w/A.txt")], to, back, fail)).toBe(false);
+    expect(fail).toHaveBeenCalledWith("A Microsoft form moves on its own.");
+    expect(world.calls).toEqual([]);
   });
 });

@@ -2345,6 +2345,15 @@ Around the canvas:
   selected one bar floats 12px over the list's foot (40px, radius 12, the
   popover's depth): "3 selected", Download, Move, Copy, Delete, Clear;
   while it shows the list keeps 56px under its last row.
+  A Microsoft form's row (no file: the form and its results workbook) takes
+  Open, Open beside a chat… and, under a rule, Move to…; it is dragged alone,
+  and its drop is always "Move to …". Either asks first in the confirm, "Move
+  Signup to Team?", whose body adds "People who can open Team differ from
+  Esports: they will be able to read the answers' workbook." when they do;
+  the row then says the stage ("Opening SharePoint…", "Moving the results
+  workbook…", "Checking where it went…") and one toast "Moved Signup to Team"
+  with Show. The host's refusal (another library, folders no one can tell
+  apart) is the dialog's note, else a toast.
   **Move to… and Copy to…** are one small dialog that drills down in one
   column: it opens in the folder the things are in (Move Here greyed there,
   with no note: nothing has been refused yet), a trail over it leads

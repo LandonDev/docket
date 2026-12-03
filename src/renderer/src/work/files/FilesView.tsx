@@ -54,7 +54,7 @@ import { useSideOpen, hasClosed, openAtSide, closeSide, openFileTab, rememberClo
 import { farName } from "./farLink";
 import { nameInLine } from "../../lib/hostWords";
 import { closeCopyTab } from "./copyClose";
-import { DragLabelLayer, dragging, dropVerb, ROWS_MIME, setDragging, setDragLabel } from "./rowParts";
+import { DragLabelLayer, dragging, dropVerb, formOnly, ROWS_MIME, setDragging, setDragLabel } from "./rowParts";
 import { filesPanelId, TabRow } from "./TabRow";
 import { filePageOf, shareTargetOf } from "../guests/api";
 
@@ -685,7 +685,7 @@ function Place({ workspace, reach, again, startThread }: WorkViewProps & { reach
     const types = [...event.dataTransfer.types];
     // Rows the system carries read as files; they are still the rows being dragged.
     if (!drag || !(types.includes(ROWS_MIME) || types.includes("Files"))) return null;
-    const verb = dropVerb(event, drag.from.place.id === to.copy.place.id && drag.from.link === to.copy.link);
+    const verb = formOnly(drag.entries) ? "move" : dropVerb(event, drag.from.place.id === to.copy.place.id && drag.from.link === to.copy.link);
     if (drag.entries.some((e) => (e.folder && samePage(e.folder, to.at)) || carryRefusal(drag.from.place, verb, e, to.copy.place) !== null)) return null;
     return { verb, drag };
   };

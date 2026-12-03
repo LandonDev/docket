@@ -166,8 +166,8 @@ export interface RowDrag {
 export function dragProps(drag: RowDrag | undefined, entry: FileEntry): Record<string, unknown> {
   if (!drag) return {};
   return {
-    // A Microsoft form is no file: it is listed beside its workbook, never carried.
-    draggable: drag.from && entry.kind !== "form",
+    // A Microsoft form is no file: it is carried only as itself, a move to another folder of its library.
+    draggable: drag.from && draggableRow(entry),
     onDragStart: (event: DragEvent) => drag.onStart(entry, event),
     onDragEnd: () => drag.onEnd(),
     ...(entry.folder
@@ -223,6 +223,11 @@ export function whenDragEnds(done: () => void): void {
   window.addEventListener("mousemove", moved, true);
   window.addEventListener("blur", end);
 }
+
+/** Whether a row may be dragged: a Microsoft form only by its own source, alone (work/msforms/moveRow.ts). */
+export const draggableRow = (entry: FileEntry): boolean => entry.kind !== "form" || entry.ref?.at === "msform";
+/** A drag of one Microsoft form: it only ever moves, whatever the keys held. */
+export const formOnly = (entries: readonly FileEntry[]): boolean => entries.length === 1 && entries[0]!.kind === "form";
 
 /**
  * The verb a drop asks: ⌥ copies and ⌘ (Ctrl elsewhere) moves, whatever the target; with neither, a drop inside

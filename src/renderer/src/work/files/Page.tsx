@@ -70,7 +70,7 @@ import {
   type PlaceCopy,
 } from "./model";
 import { busyOf, type Busy, type RowBusy } from "./busy";
-import { dragging, dragProps, dropVerb, heldRow, howOf, NAME_LINE, NameField, onNameOf, ROWS_MIME, RowState, RowWords, setDragging, setDragLabel, stepHow, whenDragEnds, WhereWords, type RowDrag, type ShapeProps } from "./rowParts";
+import { draggableRow, dragging, dragProps, dropVerb, formOnly, heldRow, howOf, NAME_LINE, NameField, onNameOf, ROWS_MIME, RowState, RowWords, setDragging, setDragLabel, stepHow, whenDragEnds, WhereWords, type RowDrag, type ShapeProps } from "./rowParts";
 import type { PictureFrom } from "./previews";
 import { QuickLook } from "./QuickLook";
 import { FileColumns, FileGrid, GridBones } from "./Shapes";
@@ -394,7 +394,7 @@ const FileRow = memo(function FileRow({
       onDoubleClick={() => live.current.onOpen(entry)}
       {...dragProps(drag, entry)}
       // Whether it may be dragged is this render's, not the handlers' (which are the list's after it commits).
-      {...(drag ? { draggable: dragFrom && entry.kind !== "form" } : {})}
+      {...(drag ? { draggable: dragFrom && draggableRow(entry) } : {})}
     >
       <KindGlyph kind={entry.kind} />
       {/* The state is a detail of the name: 4px after it, on its baseline (a glyph keeps the centre line); where it does
@@ -1544,7 +1544,7 @@ function useRowDrag(acts: PageActs | null, entries: readonly FileEntry[], picked
     // Rows the system carries (a drag that can leave the window) read as files: they are still the rows being dragged.
     if (!drag && types.includes("Files")) return canDo(acts.place, "upload") ? { verb: "copy", files: true } : null;
     if (!drag || !(types.includes(ROWS_MIME) || types.includes("Files"))) return null;
-    const verb = dropVerb(event, drag.from.place.id === acts.place.id);
+    const verb = formOnly(drag.entries) ? "move" : dropVerb(event, drag.from.place.id === acts.place.id);
     // Never onto itself, and only where the place the rows come from takes the verb for every row dragged.
     if (drag.entries.some((e) => e.key === into.key) || drag.entries.some((e) => carryRefusal(drag.from.place, verb, e, acts.place) !== null)) return null;
     return { verb, files: false };
@@ -1557,7 +1557,8 @@ function useRowDrag(acts: PageActs | null, entries: readonly FileEntry[], picked
     from: canDo(acts.place, "move") || canDo(acts.place, "copy"),
     over,
     onStart(entry, event) {
-      const rows = picked.keys.has(entry.key) ? entries.filter((e) => picked.keys.has(e.key)) : [entry];
+      // A Microsoft form goes alone, never with the rows picked beside it.
+      const rows = entry.kind === "form" ? [entry] : picked.keys.has(entry.key) ? entries.filter((e) => picked.keys.has(e.key) && e.kind !== "form") : [entry];
       // Rows of one folder (not a lens's, which say where each lives) can be moved back there by Undo.
       setDragging({ entries: rows, from: acts.from, ...(rows.some((e) => e.where) ? {} : { back: { at: page.at, name: page.name } }) });
       // Files that lie on this computer go with the system's own drag, so they can be dropped on the desktop; a drop

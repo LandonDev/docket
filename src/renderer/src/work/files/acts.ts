@@ -14,6 +14,10 @@ import { carryRefusal, doneWords, refusedWords, shownName, type PlaceCopy } from
 import { filesLink } from "./farLink";
 import { openingWords, rowMarks, type MarkBusy, type RowBusy } from "./busy";
 import { closeTab, tabsNow } from "./store";
+import { defineChunk } from "../../lib/lazyChunk";
+
+/** A Microsoft form's own move (work/msforms/moveRow.ts), loaded only when one is moved. */
+const formMove = defineChunk("work-msforms-move", () => import("../msforms/moveRow"));
 
 /**
  * The window's side of every change in the Files place (docs/agents/work-files.md "New, rename, move and copy",
@@ -195,6 +199,9 @@ export async function carryTo(
   bound?: boolean,
 ): Promise<boolean> {
   if (!entries.length) return false;
+  // A Microsoft form's row is no file: dragged or moved anywhere, it moves by its own way, with its results workbook.
+  if (entries.length === 1 && entries[0]!.kind === "form" && entries[0]!.ref?.at === "msform") return (await formMove.load()).moveFormTo(of, entries[0]!, to, fail);
+  if (entries.some((e) => e.kind === "form")) return fail ? (fail("A Microsoft form moves on its own."), false) : (failed(verb === "move" ? "Nothing was moved" : "Nothing was copied", new Error("A Microsoft form moves on its own.")), false);
   const title = verb === "move" ? "Nothing was moved" : "Nothing was copied";
   const didNot = (err: unknown): false => (fail ? fail(workErrorWords(err, { host: from.host, write: true }) || `${title}.`) : failed(title, err), false);
   const no = entries.map((entry) => carryRefusal(from.place, verb, entry, to.copy.place)).find((r) => r !== null);
