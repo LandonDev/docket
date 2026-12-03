@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { existsSync, readdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ClientRequest } from '@shared/contract'
@@ -142,8 +142,6 @@ describe('a copy between two computers, held for his press', () => {
     truncateSync((writeFileSync(join(mac.team, 'General', 'Boilerfrag Day 1.mp4'), ''), join(mac.team, 'General', 'Boilerfrag Day 1.mp4')), 90 * 1024 ** 3)
     const big = await call('files_copy', { place: 'General', host: MAC, paths: ['Boilerfrag Day 1.mp4'], to: { place: 'Events', host: BOX } })
     expect(big).toMatchObject({ isError: true, text: 'Boilerfrag Day 1.mp4 is over 1 GB, too big to copy between computers. Copy it on its own computer into a folder OneDrive syncs there.' })
-    const folder = await call('files_copy', { place: 'General', host: MAC, paths: ['Budgets'], to: { place: 'Events', host: BOX } })
-    expect(folder).toMatchObject({ isError: true, text: "Between two computers a folder's files are copied one by one: copy the files." })
     expect(outbox.store.list({})).toEqual([])
     expect(asked.filter((a) => a.verb.startsWith('carry'))).toEqual([])
   })
@@ -264,8 +262,7 @@ describe('a copy between two computers, held for his press', () => {
     }
   })
 
-  it('refuses a folder or a file over 1 GB for a move between computers in words', async () => {
-    expect(await call('files_move', { place: 'General', host: MAC, paths: ['Budgets'], to: { place: 'Events', host: BOX } })).toMatchObject({ isError: true, text: "Between two computers a folder's files are moved one by one: move the files." })
+  it('refuses a file over 1 GB for a move between computers in words', async () => {
     truncateSync((writeFileSync(join(mac.team, 'General', 'Big.mp4'), ''), join(mac.team, 'General', 'Big.mp4')), 2 * 1024 ** 3)
     expect(await call('files_move', { place: 'General', host: MAC, paths: ['Big.mp4'], to: { place: 'Events', host: BOX } })).toMatchObject({ isError: true, text: 'Big.mp4 is over 1 GB, too big to move between computers. Move it on its own computer into a folder OneDrive syncs there.' })
   })
@@ -296,6 +293,144 @@ describe('a copy between two computers, held for his press', () => {
     } finally {
       setSystemBin(null)
     }
+  })
+
+  describe('a folder', () => {
+    const tree = (root: string): string[] => {
+      const out: string[] = []
+      const walk = (dir: string, rel: string): void => {
+        for (const name of readdirSync(dir).sort()) {
+          const at = rel ? `${rel}/${name}` : name
+          if (statSync(join(dir, name)).isDirectory()) {
+            out.push(`${at}/`)
+            walk(join(dir, name), at)
+          } else out.push(`${at} ${sha(join(dir, name)).slice(0, 8)}`)
+        }
+      }
+      walk(root, '')
+      return out
+    }
+    const rosters = (lib: string, files = 2): string => {
+      const at = join(lib, 'General', 'Rosters')
+      mkdirSync(join(at, 'Spring', 'Empty'), { recursive: true })
+      writeFileSync(join(at, 'Fall.xlsx'), Buffer.alloc(5 * 1024 * 1024, 1))
+      if (files > 1) writeFileSync(join(at, 'Spring', 'Captains.docx'), 'captains')
+      for (let i = 2; i < files; i++) writeFileSync(join(at, `Extra ${i}.txt`), Buffer.alloc(5 * 1024 * 1024, i))
+      return at
+    }
+
+    it("copies a folder of the Mac's into the box's library whole: its files checked, its empty folders made, names kept", async () => {
+      const from = rosters(mac.team)
+      const got = await call('files_copy', { place: 'General', host: MAC, paths: ['Rosters'], to: { place: 'Events', host: BOX } })
+      expect(got.text).toMatch(/^Held as item 1: /)
+      expect(last().summary).toBe('Copy Rosters (2 files, 5 MB in all; the largest, Fall.xlsx, 5 MB) from Esports Staff, General to Esports Staff, Events. Everyone in Esports Staff can open it. Everyone in Esports Staff can open it where it is now.')
+      expect(await press(last())).toMatchObject({ state: 'sent', result: { summary: 'Copied Rosters: 2 files into Esports Staff, Events.' } })
+      expect(tree(join(box.team, 'Events', 'Rosters'))).toEqual(tree(from))
+      expect(tree(from)).toContain('Spring/Empty/')
+    })
+
+    it("moves a folder of the box's into the Mac's library: each original only after its copy, the folder itself once empty", async () => {
+      const from = rosters(box.team)
+      const before = tree(from)
+      const binned: string[] = []
+      setSystemBin({ put: async (path) => (binned.push(path.slice(from.length + 1)), rmSync(path), null) })
+      try {
+        await call('files_move', { place: 'General', host: BOX, paths: ['Rosters'], to: { place: 'Events', host: MAC } })
+        expect(await press(last())).toMatchObject({ state: 'sent', result: { summary: 'Moved Rosters: 2 files into Esports Staff, Events.' } })
+        expect(tree(join(mac.team, 'Events', 'Rosters'))).toEqual(before)
+        expect(binned.sort()).toEqual(['Fall.xlsx', 'Spring/Captains.docx'])
+        expect(existsSync(from)).toBe(false)
+      } finally {
+        setSystemBin(null)
+      }
+    })
+
+    it('stops at a cut with what landed checked and kept, says how many did not go, and a second press carries only those', async () => {
+      const from = rosters(box.team, 4)
+      await call('files_copy', { place: 'General', host: BOX, paths: ['Rosters'], to: { place: 'Events', host: MAC } })
+      const row = last()
+      // The link goes down at the second file's first piece, and stays down.
+      let down = false
+      let puts = 0
+      cut = (verb, params) => (down ||= verb === 'carryPut' && params.offset === 0 && ++puts === 2)
+      const out = await press(row)
+      expect(out.state).toBe('failed')
+      expect(out.outcomeUnknown).toBeFalsy()
+      expect(out.error).toBe('1 of 4 files of Rosters was copied into Esports Staff, Events, each checked there; 3 files did not go: That computer is not reachable now. Press again to carry the rest; what went stays.')
+      // What landed is whole; nothing half-written stands in the folder.
+      const landed = tree(join(mac.team, 'Events', 'Rosters')).filter((l) => !l.endsWith('/'))
+      expect(landed).toHaveLength(1)
+      expect(tree(from)).toEqual(expect.arrayContaining(landed))
+      cut = null
+      asked = []
+      expect(await press(row)).toMatchObject({ state: 'sent', result: { summary: 'Copied Rosters: 4 files into Esports Staff, Events.' } })
+      // Only the three that were missing were read again.
+      expect(asked.filter((a) => a.verb === 'carryPut' && a.offset === 0)).toHaveLength(3)
+      expect(tree(join(mac.team, 'Events', 'Rosters'))).toEqual(tree(from))
+    })
+
+    it('takes a file whose last answer was lost, found there whole on the next press, as landed', async () => {
+      const from = rosters(box.team, 4)
+      await call('files_copy', { place: 'General', host: BOX, paths: ['Rosters'], to: { place: 'Events', host: MAC } })
+      const row = last()
+      // The second file lands on the Mac and its answer is lost with the link, which stays down.
+      let down = false
+      let lands = 0
+      cut = () => down
+      lose = (verb, params) => verb === 'carryPut' && typeof params.sha256 === 'string' && ++lands === 2 && (down = true)
+      const out = await press(row)
+      expect(out.state).toBe('failed')
+      expect(out.error).toMatch(/^1 of 4 files of Rosters was copied into Esports Staff, Events, each checked there; 3 files did not go: That computer is not reachable now\. Press again to carry the rest; what went stays\. .+ may have landed as it stopped; the next press looks\.$/)
+      expect(tree(join(mac.team, 'Events', 'Rosters')).filter((l) => !l.endsWith('/'))).toHaveLength(2)
+      cut = null
+      lose = null
+      asked = []
+      expect(await press(row)).toMatchObject({ state: 'sent', result: { summary: 'Copied Rosters: 4 files into Esports Staff, Events.' } })
+      expect(asked.filter((a) => a.verb === 'carryPut' && a.offset === 0)).toHaveLength(3)
+      expect(tree(join(mac.team, 'Events', 'Rosters'))).toEqual(tree(from))
+    })
+
+    it('leaves a file stopped while it landed only under a name of its own, which the next start removes', () => {
+      const dir = join(mac.team, 'Events')
+      const half = join(dir, '~$tc-carry-0123456789abcdef.tmp')
+      writeFileSync(half, 'half')
+      writeFileSync(join(dir, 'His.tmp'), 'his')
+      mkdirSync(carryDir(mac.dataDir), { recursive: true })
+      writeFileSync(join(carryDir(mac.dataDir), 'a.part.landing'), JSON.stringify({ path: half }))
+      // A note naming any other file is not followed.
+      writeFileSync(join(carryDir(mac.dataDir), 'b.part.landing'), JSON.stringify({ path: join(dir, 'His.tmp') }))
+      expect(pruneCarry(mac.dataDir)).toBe(2)
+      expect(existsSync(half)).toBe(false)
+      expect(readFileSync(join(dir, 'His.tmp'), 'utf8')).toBe('his')
+      expect(staged(mac)).toEqual([])
+    })
+
+    it('is stale whole when a file was added, changed or gone in the folder since it was held, and carries nothing', async () => {
+      rosters(mac.team)
+      await call('files_copy', { place: 'General', host: MAC, paths: ['Rosters'], to: { place: 'Events', host: BOX } })
+      writeFileSync(join(mac.team, 'General', 'Rosters', 'Late.txt'), 'late')
+      writeFileSync(join(mac.team, 'General', 'Rosters', 'Spring', 'Captains.docx'), 'other captains')
+      expect(await press(last())).toMatchObject({ state: 'stale', error: 'Rosters is not as it was when this was held (added since: Late.txt; changed since: Spring/Captains.docx), so nothing was done. Ask the thread again if it is still wanted.' })
+      expect(existsSync(join(box.team, 'Events', 'Rosters'))).toBe(false)
+    })
+
+    it('says its bounds before anything is held: one file too big by name, and too much in all', async () => {
+      const at = rosters(mac.team)
+      truncateSync((writeFileSync(join(at, 'Day 1.mp4'), ''), join(at, 'Day 1.mp4')), 2 * 1024 ** 3)
+      expect(await call('files_move', { place: 'General', host: MAC, paths: ['Rosters'], to: { place: 'Events', host: BOX } })).toMatchObject({ isError: true, text: 'Rosters/Day 1.mp4 is 2.0 GB; between two computers a file of 1.0 GB at most is moved, so nothing of Rosters was held. Move that file on its own computer first.' })
+      rmSync(join(at, 'Day 1.mp4'))
+      for (const n of [1, 2, 3]) truncateSync((writeFileSync(join(at, `Part ${n}.mp4`), ''), join(at, `Part ${n}.mp4`)), 900 * 1024 ** 2)
+      expect(await call('files_copy', { place: 'General', host: MAC, paths: ['Rosters'], to: { place: 'Events', host: BOX } })).toMatchObject({ isError: true, text: 'Rosters holds 2.6 GB; between two computers a folder of 2.0 GB at most is copied at once. Copy its folders one at a time.' })
+      expect(outbox.store.list({})).toEqual([])
+    })
+
+    it("carries his own window's folder copy as a held act's", async () => {
+      const from = rosters(mac.team)
+      const window: Caller = { kind: 'local', caps: ['read', 'operate', 'approve', 'admin'] }
+      const got = await filesHandle({ id: 'w', method: 'work.files.carry', params: { workspaceId: WS, op: 'op-window-1', verb: 'copy', refs: [{ at: 'file', host: MAC, path: from }], to: { at: 'file', host: BOX, path: join(box.team, 'Events') }, asked: true } } as unknown as ClientRequest, boxCtx(), window, undefined)
+      expect((got as { result: { summary: string } }).result.summary).toBe('Copied Rosters: 2 files.')
+      expect(tree(join(box.team, 'Events', 'Rosters'))).toEqual(tree(from))
+    })
   })
 
   it('answers no call that does not carry the act its own digest', async () => {

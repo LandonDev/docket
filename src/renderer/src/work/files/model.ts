@@ -1000,15 +1000,14 @@ export const savedIdOf = (at: FolderRef): string | null => (at.at === "place" &&
 
 /**
  * Move to… and Copy to…'s refusal in this window: the grammar's (`refusal`), then, for a folder on another computer than
- * the things are on, one only he holds, or a folder among the things: between computers the workspace's host carries
- * files one at a time, into a place others can open (docs/agents/work-files.md "Between two computers").
+ * the things are on, one only he holds: between computers the workspace's host carries files and folders, a file at a
+ * time, into a place others can open (docs/agents/work-files.md "Between two computers").
  */
 export function carryRefusal(from: FilePlace, verb: "move" | "copy", entry: FileEntry | null | undefined, to: FilePlace): Refusal | null {
   const no = refusal(from, verb, entry, to);
   if (no || from.env === to.env) return no;
   // Only a place others can open takes a file from another computer; a private folder there is no target yet.
   if (!to.shared) return { text: `${verb === "move" ? "Move" : "Copy"} between computers is not available yet.` };
-  if (entry?.kind === "folder") return { text: `Between two computers a folder's files are ${verb === "move" ? "moved" : "copied"} one by one: ${verb} the files.` };
   return null;
 }
 

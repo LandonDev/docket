@@ -7,12 +7,12 @@ import { z } from 'zod'
 import type { ClientRequest } from '@shared/contract'
 import { FILE_MAKE_KINDS, FileActSchema, type FileAct, type FileActVerb, type FileDone, type FileOrigin, type FileRef, type FileMakeKind, type FilesListing, type FilesPlaces } from '@shared/contract-work-files'
 import { canvasSourcePath, filesPaneOf, workText, type CanvasSource, type WorkScope, type WorkToolResult } from '@shared/work'
-import { audienceOf, driveLabel, MAKE_WORDS, noBinDrive, openingTag, noBinWords, refKey, refusal, threadCanvasOf, type FileEntry, type FilePlace, type FileVerb, type FolderRef } from '@shared/work/files'
+import { audienceOf, driveLabel, MAKE_WORDS, noBinDrive, openingTag, treeRefusal, treeWords, type CarryTree, noBinWords, refKey, refusal, threadCanvasOf, type FileEntry, type FilePlace, type FileVerb, type FolderRef } from '@shared/work/files'
 import type { WorkingEffect } from '@shared/work/working'
 import { errorText } from '@shared/work/ids'
 import { whenIn } from '@shared/work/clock'
 import { hisZone } from '../clock'
-import type { ActKindDef, Caller, ToolCtx, WorkCtx, WorkTool } from '../modules'
+import type { ActCtx, ActKindDef, Caller, ToolCtx, WorkCtx, WorkTool } from '../modules'
 import { ActNotSent, ActStale } from '../outbox/kinds'
 import { admitChange, filesHandle, filesState, openAs, restoresShared } from './handle'
 import { formIn } from './make'
@@ -20,7 +20,7 @@ import { ASK_FIRST, changeDigest, locate, NEEDS_PRESS, pressesFor, workspaceHere
 import { vmReadVersioned } from './vmVerbs'
 import { bytesSink, farBytes, type FarPiece } from '../office/files/handle'
 import { goneWords, restoreRows, trashFiles } from './trash'
-import { carryAcross, carryDrop, carryPut, carryRead, carryTake, CARRY_MS, type CarryCall, type CarryDone } from './carry'
+import { carriedOf, carryAcross, carryDirs, carryDrop, carryFolder, carryPrune, carryPut, carryRead, carryTake, CARRY_MS, markCarried, type Carried, type CarryCall, type CarryDone } from './carry'
 import { hostReadOf } from '../peer'
 import { withRequestMemo } from '../../requestMemo'
 import { copyVerb, isHeldMoved, isNameTaken, makeFolderRef, makeVerb, moveVerb, renameVerb, replayed, type MoveDone } from './verbs'
@@ -213,7 +213,8 @@ const names = (list: readonly string[]): string => (list.length === 1 ? list[0]!
 
 /** The one sentence a held file act shows everywhere, a phone or an older window included: every fact before a press. */
 export function fileActWords(p: Pick<FileAct, 'verb' | 'request' | 'things' | 'from' | 'into' | 'audience' | 'fromAudience' | 'noBin'>): { summary: string; verb: string } {
-  const what = names(p.things.map((t) => t.name))
+  // A folder going between two computers says what it holds: "Rosters (212 files, 1.4 GB in all; the largest, …)".
+  const what = names(p.things.map((t) => (t.tree ? `${t.name} (${treeWords(t.tree)})` : t.name)))
   const from = whereWords(p.from)
   const head =
     p.verb === 'make'
@@ -329,7 +330,8 @@ export const fileActKind: ActKindDef<FileAct, never> = {
       // A folder's rename holds its key, name, kind and who can open it, not its size or time: they move with what is
       // inside it (a delete in it a moment before), which the rename does not touch. A folder's move or delete, and
       // every file, stay bound to their version.
-      const loose = renamesFolder(p, thing, e)
+      // A folder going between two computers is held by its tree (checked below), not its own size or time.
+      const loose = renamesFolder(p, thing, e) || (carried && !!thing.tree && e.kind === 'folder')
       if (loose && e.name !== thing.name) throw new ActStale(STALE.renamed(thing.name))
       if (p.verb !== 'make' && !loose && versionOfEntry(e) !== thing.version) throw new ActStale(STALE.changed(thing.name))
       // The sentence he read said who can open it: a thing whose sharing changed under the same key is not that act.
@@ -346,7 +348,9 @@ export const fileActKind: ActKindDef<FileAct, never> = {
       // A Drive's folder keeps its id when renamed: the card named it by the name it had.
       const last = p.into.trail.at(-1)
       if (p.request.to?.at === 'drive' && last !== undefined && into.name !== last) throw new ActStale(STALE.renamed(last))
-      if (p.verb === 'copy' || p.verb === 'move') {
+      // A folder a press before this one began to carry stands there already: it is this act's, not a name taken.
+      const resumed = carried && !!p.things[0]?.tree && carriedOf(act.db, `${item.ref.id}:${p.digest}`).has('')
+      if ((p.verb === 'copy' || p.verb === 'move') && !resumed) {
         const taken = await takenIn(toolCtx, there, p.workspaceId, p.request.to, p.things.map((t) => t.name))
         if (taken) throw new ActStale(STALE.taken(name, taken))
       }
@@ -382,6 +386,8 @@ export const fileActKind: ActKindDef<FileAct, never> = {
         const sizes = p.things.map((t) => Number(t.version.split(':')[0]) || 0)
         const total = sizes.reduce((a, b) => a + b, 0)
         const progress = (index: number, done: number): void => act.progress?.({ done: sizes.slice(0, index).reduce((a, b) => a + b, 0) + done, total, unit: 'bytes' })
+        const tree = p.things[0]?.tree
+        if (tree) return await carryFolderPressed(act, toolCtx, p, tree, call, away, signal, params.origin)
         const carriedDone = await carryAcross(call, { workspaceId: p.workspaceId, verb: p.verb as 'copy' | 'move', refs: [...p.request.refs], to: p.request.to as FolderRef & { host: string }, origin: params.origin, op: params.op, from: p.host }, away, signal, progress)
         if (p.verb === 'move' && carriedDone.entries.length) return movedAcross(p, carriedDone, hostReadOf(act)?.name?.(p.host) ?? 'its computer')
         done = carriedDone
@@ -483,9 +489,80 @@ export async function carryFromWindow(ctx: WorkCtx, by: Caller, p: { workspaceId
     const key = things[index]?.key
     if (key) ctx.push({ push: 'work.files', workspaceId: p.workspaceId, opening: { of: openingTag(key), done, total } }, { need: 'read' })
   }
+  // A folder: walked on its computer, its bounds said first, then carried file by file as a held act's is; its row
+  // says how far in bytes as its files land.
+  if (things.some((e) => e.kind === 'folder')) {
+    if (things.length > 1) throw new Error(`Between two computers a folder goes by itself: ${p.verb} ${things.find((e) => e.kind === 'folder')!.name} alone.`)
+    const folder = things[0]!
+    const tree = await ask<CarryTree>(toolCtx, from, 'carryTree', { workspaceId: p.workspaceId, ref: p.refs[0] })
+    const no = treeRefusal(folder.name, tree, p.verb)
+    if (no) throw new Error(no)
+    const sizes = new Map(tree.files.map((f) => [f.rel, f.size]))
+    const total = tree.files.reduce((a, f) => a + f.size, 0)
+    let bytes = 0
+    const mark = (rel: string, state: Carried): void => {
+      if (state === 'landed') bytes += sizes.get(rel) ?? 0
+      ctx.push({ push: 'work.files', workspaceId: p.workspaceId, opening: { of: openingTag(folder.key), done: bytes, total } }, { need: 'read' })
+    }
+    const out = await carryFolder(call, { workspaceId: p.workspaceId, verb: p.verb, refs: p.refs, to: p.to as FolderRef & { host: string }, origin: { ...origin, things: [{ key: folder.key, version: versionOfEntry(folder), unversioned: true }] }, op: p.op, from, index: 0, folder: folder.name, tree, done: new Map(), mark }, away, s)
+    const n = `${tree.files.length} file${tree.files.length === 1 ? '' : 's'}`
+    const entry = { ...folder, key: `${into.key}/${folder.name}` }
+    if (out.missing.length) throw new Error(`${out.landed} of ${tree.files.length} files of ${folder.name} went, each checked there; ${out.missing.length === 1 ? out.missing[0]!.rel : `${out.missing.length} files`} did not: ${out.missing[0]!.text.replace(/\s*Nothing changed\.?$/, '')}. What went stays.`)
+    const kept = out.kept.length ? ` The original stayed on ${name(from)}: ${out.kept.map((k) => k.name).join(', ')}.` : ''
+    return { entries: [entry], refused: [], op: p.op, kept: out.kept, summary: `${p.verb === 'move' ? 'Moved' : 'Copied'} ${folder.name}: ${n}.${kept}` }
+  }
   const done = await carryAcross(call, { workspaceId: p.workspaceId, verb: p.verb, refs: p.refs, to: p.to as FolderRef & { host: string }, origin, op: p.op, from }, away, s, progress)
   const words = p.verb === 'move' ? movedWords(done, name(from)) : done.entries.length ? `Copied: ${done.entries.map((e) => e.name).join(', ')}.` : ''
   return { ...done, summary: words }
+}
+
+/**
+ * A held folder between two computers, pressed (docs/agents/work-files.md "A folder between two computers"). The folder is
+ * walked again on its computer and must be as the card showed it: a file added, gone or changed since is stale, whole,
+ * and nothing goes; what a press before this one carried (the journal, `carriedOf`) is that press's and not a change.
+ * Then `carryFolder` carries the rest, the row counting files as they land. Every file landed (and for a move every
+ * original gone): Sent. A computer that stopped part-way: not sent, the words saying what landed and what did not, and
+ * the next press carries only what is missing.
+ */
+async function carryFolderPressed(act: ActCtx, toolCtx: ToolCtx, p: FileAct, tree: CarryTree, call: CarryCall, away: (err: unknown) => string | null, signal: AbortSignal, origin: FileOrigin): Promise<{ summary: string; ref: unknown }> {
+  const name = p.things[0]!.name
+  const journal = `${act.item.ref.id}:${p.digest}`
+  const done = carriedOf(act.db, journal)
+  const now = await ask<CarryTree>(toolCtx, p.host, 'carryTree', { workspaceId: p.workspaceId, ref: p.request.refs[0] })
+  const held = new Map(tree.files.map((f) => [f.rel, f.version]))
+  const there = new Map(now.files.map((f) => [f.rel, f.version]))
+  const added = now.files.filter((f) => !held.has(f.rel)).map((f) => f.rel)
+  // A file this act carried already is its own; one whose landing went unanswered must still be as held.
+  const changed = tree.files.filter((f) => done.get(f.rel) !== 'landed' && done.get(f.rel) !== 'taken' && there.get(f.rel) !== undefined && there.get(f.rel) !== f.version).map((f) => f.rel)
+  const gone = tree.files.filter((f) => done.get(f.rel) !== 'taken' && !there.has(f.rel)).map((f) => f.rel)
+  if (now.more || added.length || changed.length || gone.length) {
+    const some = (list: string[]): string => `${list.slice(0, 3).join(', ')}${list.length > 3 ? ` and ${list.length - 3} more` : ''}`
+    const said = [added.length ? `added since: ${some(added)}` : '', changed.length ? `changed since: ${some(changed)}` : '', gone.length ? `gone since: ${some(gone)}` : ''].filter(Boolean).join('; ')
+    throw new ActStale(`${name} is not as it was when this was held (${now.more ? 'it holds more than it did' : said}), so nothing was done. Ask the thread again if it is still wanted.`)
+  }
+  const out = await carryFolder(
+    call,
+    { workspaceId: p.workspaceId, verb: p.verb as 'copy' | 'move', refs: [...p.request.refs], to: p.request.to as FolderRef & { host: string }, origin, op: pressOp(p.op, act.attempt ?? 1), from: p.host, index: 0, folder: name, tree, done, mark: (rel, state) => markCarried(act.db, journal, rel, state) },
+    away,
+    signal,
+    (count, total) => act.progress?.({ done: count, total, unit: 'files' })
+  )
+  const from = hostReadOf(act)?.name?.(p.host) ?? 'its computer'
+  const into = whereWords(p.into!)
+  const all = carriedOf(act.db, journal)
+  const landed = tree.files.filter((f) => all.get(f.rel) === 'landed' || all.get(f.rel) === 'taken').length
+  const reason = (text: string): string => text.replace(/\s*Nothing changed; press again\.$/, '').replace(/\.$/, '')
+  if (out.missing.length) {
+    const first = out.missing[0]!
+    const many = out.missing.length
+    const why = out.missing.every((m) => m.text === first.text) ? reason(first.text) : `${first.rel}: ${reason(first.text)}`
+    const was = p.verb === 'move' ? 'moved' : 'copied'
+    throw new ActNotSent(`${landed} of ${tree.files.length} files of ${name} ${landed === 1 ? 'was' : 'were'} ${was} into ${into}, each checked there; ${many === 1 ? first.rel : `${many} files`} did not go: ${why}. Press again to carry the rest; what went stays.${out.missing.some((m) => m.maybe) ? ` ${out.missing.find((m) => m.maybe)!.rel} may have landed as it stopped; the next press looks.` : ''}`)
+  }
+  const n = `${tree.files.length} file${tree.files.length === 1 ? '' : 's'}`
+  const kept = out.kept.length ? ` Copied, but the original stayed on ${from}: ${out.kept.map((k) => `${k.name} (${reason(k.text)})`).join('; ')}. Delete it there, or ask the thread again.` : ''
+  const summary = p.verb === 'move' && !out.kept.length ? `Moved ${name}: ${n} into ${into}.` : p.verb === 'move' ? `Moved ${name}: ${n} into ${into}.${kept}` : `Copied ${name}: ${n} into ${into}.`
+  return { summary, ref: { keys: [p.things[0]!.key], asked: fileActWords(p).summary } }
 }
 
 /** The computer a held move or copy lands on: its folder's host, else the files' own. */
@@ -504,9 +581,9 @@ async function statEach(ctx: ToolCtx, host: string, workspaceId: string, refs: r
 }
 
 /** A copy's call to one of its ends that is this host: its own verbs, as his window's press. */
-function carryHere(act: WorkCtx, verb: 'carryRead' | 'carryPut' | 'carryDrop' | 'carryTake', args: Record<string, unknown>, signal: AbortSignal): Promise<unknown> {
+function carryHere(act: WorkCtx, verb: 'carryRead' | 'carryPut' | 'carryDrop' | 'carryTake' | 'carryDirs' | 'carryPrune', args: Record<string, unknown>, signal: AbortSignal): Promise<unknown> {
   // A request of its own, as the same call from another host is (`ask`).
-  const run = { carryRead, carryPut, carryDrop, carryTake }[verb] as (ctx: WorkCtx, by: Caller, p: never, s: AbortSignal) => Promise<unknown>
+  const run = { carryRead, carryPut, carryDrop, carryTake, carryDirs, carryPrune }[verb] as (ctx: WorkCtx, by: Caller, p: never, s: AbortSignal) => Promise<unknown>
   return withRequestMemo(() => run(act, WINDOW, args as never, signal))
 }
 
@@ -590,6 +667,8 @@ interface Asked {
   paths: string[]
   /** the place a move or copy lands in, its folder, and the folder in the thread's words */
   into?: { named: Named; entry: FileEntry; words: string }
+  /** a folder going between two computers: its tree as walked on its computer at the hold, by the folder's key */
+  trees?: Record<string, CarryTree>
 }
 
 const PAST: Record<Asked['verb'], string> = { make: 'Made', rename: 'Renamed', move: 'Moved', copy: 'Copied', trash: 'Put in Trash' }
@@ -630,6 +709,15 @@ async function change(ctx: ToolCtx, workspaceId: string, a: Asked): Promise<Work
     for (const e of things) {
       const no = refusal(place, a.verb as FileVerb, { name: e.name, kind: e.kind, shared: true, ...(e.size !== undefined ? { size: e.size } : {}) }, a.into?.named.place ?? null)
       if (no) throw new Error(no.text)
+    }
+    // A folder between two computers: walked on its own computer now, its bounds said before anything is held, its tree
+    // bound to the card, which says what it holds.
+    if (a.into && a.into.named.host !== host && (a.verb === 'copy' || a.verb === 'move') && things.some((e) => e.kind === 'folder')) {
+      if (things.length > 1) throw new Error(`Between two computers a folder goes by itself: ${a.verb} ${things.find((e) => e.kind === 'folder')!.name} alone.`)
+      const tree = await ask<CarryTree>(ctx, host, 'carryTree', { workspaceId, ref: a.request.refs[0] })
+      const no = treeRefusal(things[0]!.name, tree, a.verb)
+      if (no) throw new Error(no)
+      a = { ...a, trees: { [things[0]!.key]: tree } }
     }
     verdict = 'hold'
   }
@@ -699,7 +787,7 @@ async function hold(ctx: ToolCtx, workspaceId: string, a: Asked, things: FileEnt
     op: `act:${randomUUID()}`,
     request: { ...a.request, refs: [...a.request.refs] },
     digest: changeDigest({ workspaceId, verb, refs: a.request.refs, to: a.request.to, name: a.request.name, kind: a.request.kind }),
-    things: things.map((e) => ({ key: e.key, name: e.name, version: versionOfEntry(e), shared: !!e.shared, folder: e.kind === 'folder' })),
+    things: things.map((e) => ({ key: e.key, name: e.name, version: versionOfEntry(e), shared: !!e.shared, folder: e.kind === 'folder', ...(a.trees?.[e.key] ? { tree: a.trees[e.key] } : {}) })),
     from: whereOf(place, verb === 'make' ? (a.paths[0] ?? '') : dirOfWords(a.paths[0] ?? '')),
     ...(a.into ? { into: { ...whereOf(a.into.named.place, a.into.words), key: a.into.entry.key, shared: !!a.into.entry.shared, ...(parents ? { parents } : {}) } } : {}),
     audience: audienceOf(at, true),

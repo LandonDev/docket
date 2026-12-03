@@ -1203,10 +1203,9 @@ owner's word of 2026-12-02 that the rest be finished. A copy, and a move: the sa
 
 - **Asked.** `files_copy` with `to.host`, or a destination place found on another computer when the files' own has
   none of that name (tools.ts `intoNamed`). The grammar (`refusal`) allows a copy between two computers' shared
-  places for a file of `CARRY_MAX` (1 GB) or less, and says the rest before anything is held: a folder ("Between two
-  computers a folder's files are copied one by one: copy the files.", "moved … move" for a move), a bigger file ("… is
-  over 1 GB, too big to copy between computers. Copy it on Purdue PC into a folder OneDrive syncs there."), a move out
-  of a place that takes no delete. 1 GB because the press carries it at his VPN's measured rate
+  places for a file of `CARRY_MAX` (1 GB) or less and for a folder (below), and says the rest before anything is held:
+  a bigger file ("… is over 1 GB, too big to copy between computers. Copy it on Purdue PC into a folder OneDrive syncs
+  there."), a move out of a place that takes no delete. 1 GB because the press carries it at his VPN's measured rate
   (about 0.45 MB/s from his R:, F-pc-drive-speed), about 40 minutes; the press may run `CARRY_MS` (90 minutes).
 - **Held** as one `file.act` with the files' host in `host` and the folder's in `request.to.host`, so the digest
   binds both ends; each end's sentence says its computer ("from R: Esports on Purdue PC to RecWell, Sport Programs
@@ -1216,8 +1215,12 @@ owner's word of 2026-12-02 that the rest be finished. A copy, and a move: the sa
   at a time (`work.files.carryRead`) and hands each piece on to the folder's host as it comes (`work.files.carryPut`),
   making the sha256 as they pass: the workspace's host writes no byte of the file to its disk. The folder's host
   stages the pieces in `<userData>/work-files/carry/` (never in the library, which would sync a half file), checks
-  the whole against the sha256 sent with the last piece, then lands it under exactly the name the card showed,
-  read back from where it landed (`copyNoReplace {whole}`). In the Windows VM the helper does the same
+  the whole against the sha256 sent with the last piece, then lands it under exactly the name the card showed
+  (carry.ts `land`): copied beside it under a name of its own (`~$tc-carry-<16 hex>.tmp`, Office's temporary
+  shape), read back whole (`copyNoReplace {whole}`), then given its name in one step, never over anything (a hard
+  link, else on a disk without them a rename once the name is seen free). A `.landing` note beside the staging names
+  that temporary file until it is done, so a computer that stops part-way leaves no half file under the real name,
+  and its next start removes the temporary one (`pruneCarry`). In the Windows VM the helper does the same
   (`files.carry`, `files.land`, work-teams-files.md). Both ends refuse a call without the act's own digest, a thread
   and a key without his press; the first piece holds the file to its key and version (`boundThing`, `boundGuest`),
   the folder to its key (`boundInto`).
@@ -1235,8 +1238,7 @@ owner's word of 2026-12-02 that the rest be finished. A copy, and a move: the sa
   but the original stayed on Purdue PC: Roster.xlsx (…). Delete it there, or ask the thread again." (tools.ts
   `movedAcross`), never "nothing changed". Taking a landed copy back across a link would be the riskier act.
 - **His own window** (Move to…, Copy to…, a drag): a folder on another computer is offered where the grammar lets the
-  things go (`carryRefusal`, model.ts: a place others can open; a folder among the things refused, "Between two
-  computers a folder's files are moved one by one"). After his window's question (the no-bin sentence in it for a
+  things go (`carryRefusal`, model.ts: a place others can open). After his window's question (the no-bin sentence in it for a
   move out of R:), the press goes to the workspace's host as `work.files.carry` (acts.ts `carryBetween`), which runs
   the same checks and carry as a held act's press (tools.ts `carryFromWindow`: his press alone, `asked`, each end on its
   computer, the grammar between their places, the name free there), its looks as his window, not a thread. Each file's
@@ -1244,8 +1246,49 @@ owner's word of 2026-12-02 that the rest be finished. A copy, and a move: the sa
   the toast says Moved, or Copied with why where an original stayed.
 - **Each look alone.** A held act's checks stat each ref by itself (`statEach`): `work.files.stat` of several on a
   network drive answers null for each without looking, which read as gone.
-- **Not yet:** a folder; how far a thread's held copy has got, on its Outbox row (the Outbox's push and row view were
-  being changed by others; his window's rows say it).
+- **How far.** A held copy's Outbox row counts its bytes, a folder's its files ("38 of 212"), work-outbox.md "How far
+  a press has got".
+
+### A folder between two computers
+
+The owner's word of 2026-12-02: his job is moving R: folders. One held act carries a folder whole, file by file, each
+file exactly as one file above.
+
+- **Asked.** `files_copy` or `files_move` of one folder (a folder goes by itself: "Between two computers a folder goes
+  by itself: …"). The folder is walked on its own computer (`work.files.carryTree`: disk `readdir`, links skipped; the
+  VM's `files.list`), at most `CARRY_FILES_MAX` (2,000) files and folders. `treeRefusal` (src/shared/work/files.ts)
+  says before anything is held a tree with too many, one file over 1 GB by its name ("Rosters/Day 1.mp4 is 2.0 GB;
+  between two computers a file of 1.0 GB at most is moved, so nothing of Rosters was held. Move that file on its own
+  computer first."), or over `CARRY_TOTAL_MAX` (2 GB) in all. The card says the tree (`treeWords`): "Copy Rosters
+  (212 files, 1.4 GB in all; the largest, Day 1.mp4, 900 MB) from …". The held thing carries the tree, each file's
+  path inside, size and version, so the digest binds it.
+- **Stale: refuses whole.** The press walks the folder again; a file added, gone or changed since the hold is stale
+  and nothing goes: "Rosters is not as it was when this was held (added since: Late.txt; changed since:
+  Spring/Captains.docx), so nothing was done." The safer of the two: a press never carries a tree he did not see.
+  What an earlier press of the same act carried is that press's and not a change.
+- **Pressed** (tools.ts `carryFolderPressed`, carry.ts `carryFolder`): the folder and every folder inside made on the
+  destination's computer first (`work.files.carryDirs`: the top made only where its name is free, the rest in order of
+  depth; empty folders too), then each file as one file above, its pieces under `${op}:f<n>`, read by its path inside
+  the held folder (`rel` and `expect` on `carryRead`, `carryPut`, `carryTake`: each end checks the folder's key and the
+  file's version, and builds the path from checked parts, never `..`). Each landed file is written to
+  `work_files_carried` (act and digest, path inside, landed or taken) on the workspace's host.
+- **A move**: each file's original goes (`carryTake` with `rel`) only once its own copy landed and was checked; when
+  every file has gone, `work.files.carryPrune` removes the folders inside, deepest first, and then the folder itself,
+  each only if empty. An original that will not go stays, and the row says so as for a file.
+- **A cut part-way.** What landed stays landed and checked; nothing half-written stands under a real name (`land`
+  above). The row is not sent and says how many: "38 of 212 files of Rosters were copied into Esports
+  Staff, Events, each checked there; 174 files did not go: Purdue PC is not reachable now. Press again to carry the
+  rest; what went stays." A computer that stops ends the rest at once, with the same words. A file whose last piece
+  went and whose answer was lost with its computer is journaled `landing` and said so ("Day 1.mp4 may have landed
+  as it stopped; the next press looks.").
+- **A second press** carries only what the journal does not hold: a landed file is not written again (a move's
+  landed file only has its original taken), the top folder is not asked to be free again (`resume`), and a `landing`
+  file is carried again with `again`: a file at its name whose bytes are exactly these (sha256, read there) is that
+  copy, any other refuses as a taken name. Each press has
+  its own operation id (`pressOp`).
+- **His own window**: Move to… or Copy to… of one folder runs the same walk, bounds and carry (`carryFromWindow`), the
+  row counting bytes as for a file; "Copied Rosters: 212 files." A cut there says what did not go; his next press
+  starts fresh, and a name taken by the first try's top folder is said so.
 
 ## The Windows VM's verbs
 

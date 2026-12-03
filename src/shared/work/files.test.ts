@@ -35,7 +35,9 @@ import {
   splitName,
   type FileEntry,
   type FilePlace,
-  type FileVerb
+  type FileVerb,
+  treeRefusal,
+  treeWords
 } from './files'
 
 /** The Files place's grammar (files.ts): the kind table, keys, names, order, and the verbs table with each refusal's sentence. */
@@ -257,12 +259,12 @@ describe('the verbs table', () => {
         'move PC_MINE>PC_TEAMS', 'move PC_MINE>R_DRIVE', 'move PC_TEAMS>PC_MINE', 'move PC_TEAMS>R_DRIVE', 'move R_DRIVE>PC_MINE', 'move R_DRIVE>PC_TEAMS'
       ].sort()
     )
-    // Between two computers' shared places: a copy of a file up to 1 GB; a folder, a bigger file and a move are said so.
+    // Between two computers' shared places: a file up to 1 GB and a folder go (a folder's bounds are its tree's, `treeRefusal`); a bigger file is said so.
     expect(refusal(R_DRIVE, 'copy', FILE, TEAMS)).toBeNull()
     expect(refusal(R_DRIVE, 'copy', { ...FILE, size: 90 * 1024 ** 3 }, TEAMS)).toEqual({ text: 'Spring budget.xlsx is over 1 GB, too big to copy between computers. Copy it on Purdue PC into a folder OneDrive syncs there.' })
-    expect(refusal(R_DRIVE, 'copy', { name: 'Rosters', kind: 'folder' }, TEAMS)).toEqual({ text: "Between two computers a folder's files are copied one by one: copy the files." })
+    expect(refusal(R_DRIVE, 'copy', { name: 'Rosters', kind: 'folder' }, TEAMS)).toBeNull()
     expect(refusal(R_DRIVE, 'move', FILE, TEAMS)).toBeNull()
-    expect(refusal(R_DRIVE, 'move', { name: 'Rosters', kind: 'folder' }, TEAMS)).toEqual({ text: "Between two computers a folder's files are moved one by one: move the files." })
+    expect(refusal(R_DRIVE, 'move', { name: 'Rosters', kind: 'folder' }, TEAMS)).toBeNull()
     // A place that takes no delete moves nothing out, to another computer either.
     expect(refusal(TEAMS, 'move', FILE, R_DRIVE)).toEqual({ text: 'Nothing can be moved in Esports Staff from here.' })
     expect(refusal(R_DRIVE, 'move', FILE, VM)).toEqual({ text: 'R: Esports files stay in R: Esports.', press: 'open-here' })
@@ -453,5 +455,20 @@ describe('a drive with no bin', () => {
     expect(placesIn(lib('R:\\Shared'), { state: 'ok' })[0]!.place.bin).toBe(false)
     expect(placesIn(lib('C:\\Users\\l\\OneDrive - Purdue'), { state: 'ok' })[0]!.place.bin).toBeUndefined()
     expect(placesIn(lib('D:\\Teams', true), { state: 'ok' }, ['files.outcome', 'files.recycle'])[0]!.place.bin).toBeUndefined()
+  })
+})
+
+describe('a folder between two computers', () => {
+  const MB = 1024 * 1024
+  const f = (rel: string, size: number) => ({ rel, size, version: `${size}:1` })
+  it("says on its card how many files, how much in all and the largest", () => {
+    expect(treeWords({ files: [f('Spring/Captains.docx', 40_000), f('Fall/Fall roster.xlsx', 3 * MB)], dirs: ['Spring', 'Fall', 'Empty'] })).toBe('2 files, 3 MB in all; the largest, Fall roster.xlsx, 3 MB')
+    expect(treeWords({ files: [], dirs: ['Empty'] })).toBe('1 empty folder')
+  })
+  it('refuses whole, in words, a file over the limit by name, too much in all or too many', () => {
+    expect(treeRefusal('Rosters', { files: [f('Day 1.mp4', 2 * 1024 * MB), f('a.txt', 1)], dirs: [] }, 'move')).toBe('Rosters/Day 1.mp4 is 2.0 GB; between two computers a file of 1.0 GB at most is moved, so nothing of Rosters was held. Move that file on its own computer first.')
+    expect(treeRefusal('Rosters', { files: [f('a.mp4', 900 * MB), f('b.mp4', 900 * MB), f('c.mp4', 900 * MB)], dirs: [] }, 'copy')).toMatch(/^Rosters holds 2\.6 GB; between two computers a folder of 2\.0 GB at most is copied at once\./)
+    expect(treeRefusal('Rosters', { files: [], dirs: [], more: true }, 'copy')).toMatch(/^Rosters holds more than 2,000 files and folders/)
+    expect(treeRefusal('Rosters', { files: [f('a.mp4', 900 * MB)], dirs: ['x'] }, 'copy')).toBeNull()
   })
 })

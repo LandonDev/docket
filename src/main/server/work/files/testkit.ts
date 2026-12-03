@@ -59,9 +59,10 @@ export interface Rig {
 const clouds = new Map<string, string>()
 
 /** A rig: a host with its own folders, libraries and database. `host`: another computer of his, for a test of two (carry.test.ts). */
-export function makeRig(o: { host?: string } = {}): Rig {
+export function makeRig(o: { host?: string; base?: string } = {}): Rig {
   const host = o.host ?? HOST
-  const base = realpathSync(mkdtempSync(join(tmpdir(), 'tc-files-')))
+  // `base`: a folder of the caller's for the rig's files, such as a drive letter on the Windows rig (scripts/rig/).
+  const base = realpathSync(mkdtempSync(join(o.base ?? tmpdir(), 'tc-files-')))
   const folder = join(base, 'Work', 'Dummy Esports')
   const otherFolder = join(base, 'Work', 'Other Job')
   const cloud = join(base, 'CloudStorage')
@@ -86,8 +87,14 @@ export function makeRig(o: { host?: string } = {}): Rig {
   truncateSync(join(team, 'General', 'Cloud only.pdf'), 200_000)
   writeFileSync(join(mine, 'Mine.docx'), 'word')
   writeFileSync(join(outside, 'secret.txt'), 'not his to share')
-  symlinkSync(outside, join(folder, 'way out'))
-  symlinkSync(outside, join(team, 'General', 'way out'))
+  // Windows makes a link only for an admin or in developer mode; a rig there goes without.
+  for (const link of [join(folder, 'way out'), join(team, 'General', 'way out')]) {
+    try {
+      symlinkSync(outside, link)
+    } catch (err) {
+      if (process.platform !== 'win32') throw err
+    }
+  }
 
   const db = new DatabaseSync(':memory:')
   db.exec(`CREATE TABLE workspaces (id TEXT PRIMARY KEY, name TEXT NOT NULL, path TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'code', sector TEXT, created_at INTEGER NOT NULL DEFAULT 0)`)

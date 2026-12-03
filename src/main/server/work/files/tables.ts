@@ -49,6 +49,10 @@ export function ensureFilesTables(db: DatabaseSync): void {
     id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, verb TEXT NOT NULL, refs TEXT NOT NULL,
     state TEXT NOT NULL, result TEXT, at INTEGER NOT NULL)`)
   db.exec(`CREATE INDEX IF NOT EXISTS work_files_ops_by_time ON work_files_ops (at)`)
+  // A folder carried between two computers by a held act, file by file: what landed and what of a move's originals went,
+  // so a press after a cut carries only what is missing (files/carry.ts `carryFolder`).
+  db.exec(`CREATE TABLE IF NOT EXISTS work_files_carried (
+    act TEXT NOT NULL, rel TEXT NOT NULL, state TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (act, rel))`)
   // The thread whose files_* tool ran an op: files_undo undoes only the caller's own. Added to an older table.
   if (!(db.prepare(`SELECT name FROM pragma_table_info('work_files_ops')`).all() as { name: string }[]).some((c) => c.name === 'session_id')) db.exec(`ALTER TABLE work_files_ops ADD COLUMN session_id TEXT`)
   // What a thread's change left, by each thing's key (tools.ts `sealOf`): its Undo finds each the same or leaves it.
@@ -125,4 +129,4 @@ export function ensureFilesTables(db: DatabaseSync): void {
   db.exec(`CREATE INDEX IF NOT EXISTS work_files_links_by_source ON work_files_links (doc, state)`)
 }
 
-export const FILES_TABLES = ['work_files_tabs', 'work_files_revs', 'work_files_marks', 'work_files_trash', 'work_files_ops', 'work_files_names', 'work_files_kept', 'work_files_copies', 'work_files_stays', 'work_files_bodies', 'work_files_word', 'work_files_word_moved', 'work_files_moves', 'work_files_links'] as const
+export const FILES_TABLES = ['work_files_tabs', 'work_files_revs', 'work_files_marks', 'work_files_trash', 'work_files_ops', 'work_files_names', 'work_files_kept', 'work_files_copies', 'work_files_stays', 'work_files_bodies', 'work_files_word', 'work_files_word_moved', 'work_files_moves', 'work_files_links', 'work_files_carried'] as const

@@ -306,7 +306,10 @@ none.
   `files.land {op, dir, name, size, sha256}` checks the staged whole's size and sha256, moves it into the folder under
   exactly that name (never over anything), reads it back, and removes it if it does not match; `files.unstage {op}`
   lets go of a stopped copy's pieces. Pieces older than six hours go at the next one (work-files.md "Between two
-  computers").
+  computers"). A folder between two computers uses no verb of its own here: `files.list` walks it, `files.mkdir`
+  makes its folders under the copy's op, each file goes by `files.carry` and `files.land`, a move's originals and then
+  its emptied folders by `files.recycle`, and a file whose landing went unanswered is read back by `files.read` to
+  see if it is that copy (work-files.md "A folder between two computers").
 - `files.restore {bin, to, op}` puts a thing `files.recycle` sent to the bin
   back: the `$R` item at `bin` moves to `to`, or beside a thing of that name
   as "Name (restored)" (then "(restored) 2"), never over anything and never

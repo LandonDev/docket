@@ -448,6 +448,8 @@ describe("a file another host of his holds, named by a remote key (F-files-refus
     ['work.files.carryRead', (ref) => ({ workspaceId: 'w', verb: 'copy', refs: [ref], to: ref, origin: { from: 'act', id: 'h', digest: 'd'.repeat(64) }, index: 0, offset: 0, length: 1 })],
     ['work.files.carryPut', (ref) => ({ workspaceId: 'w', verb: 'copy', refs: [ref], to: ref, origin: { from: 'act', id: 'h', digest: 'd'.repeat(64) }, index: 0, op: 'carry:1', name: 'x', offset: 0, data: '', size: 0 })],
     ['work.files.carryDrop', (ref) => ({ workspaceId: 'w', verb: 'copy', refs: [ref], to: ref, origin: { from: 'act', id: 'h', digest: 'd'.repeat(64) }, index: 0, op: 'carry:1' })],
+    ['work.files.carryDirs', (ref) => ({ workspaceId: 'w', verb: 'move', refs: [ref], to: ref, origin: { from: 'act', id: 'h', digest: 'd'.repeat(64) }, index: 0, op: 'carry:1', folder: 'Rosters', dirs: [] })],
+    ['work.files.carryPrune', (ref) => ({ workspaceId: 'w', verb: 'move', refs: [ref], to: ref, origin: { from: 'act', id: 'h', digest: 'd'.repeat(64) }, index: 0, op: 'carry:1', dirs: [] })],
     ['work.files.carry', (ref) => ({ workspaceId: 'w', verb: 'move', refs: [ref], to: ref, op: 'carry:1', asked: true })],
     ['work.files.carryTake', (ref) => ({ workspaceId: 'w', verb: 'move', refs: [ref], to: ref, origin: { from: 'act', id: 'h', digest: 'd'.repeat(64) }, index: 0, op: 'carry:1' })]
   ]

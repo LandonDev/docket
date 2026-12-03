@@ -16,13 +16,20 @@
  *     and a move of box's file into mac's, its original to box's bin; each is `work.files.carry`, asked first.
  *  8. The link cut mid-copy (mac stopped while its pieces arrive): the row says mac is not reachable and nothing
  *     changed, mac's library holds no part of it, mac's next start removes what it staged; mac back, a press copies it.
+ *  9. Folders: a copy of mac's folder into box's library whole (its card counting files, the largest named; files
+ *     checked, an empty folder made, names kept); a folder holding a file over 1 GB refused by that file's name before
+ *     anything is held; a file added after the hold: stale, nothing copied; a move of box's folder into mac's library,
+ *     each original to box's bin, the folder itself gone once empty; his window's folder copy; the link cut part-way
+ *     through a folder of eight files (mac stopped): what landed under its name is whole (one stopped as it landed
+ *     stands only under a temporary name, gone at mac's next start), the row says how many did not go, and mac back,
+ *     a second press carries only those (the landed files' inodes unchanged).
  *
  * Run: env -u ELECTRON_RUN_AS_NODE bun scripts/e2e-files-carry.ts   (electron-vite build first)
  * Dummy files only, named "TempCode proof …". Nothing here touches the installed app, a real HOME or the box's service.
  */
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash, createHmac, randomBytes } from 'node:crypto'
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { OutboxItem } from '../src/shared/contract-work-outbox'
@@ -81,6 +88,40 @@ writeFileSync(join(fakeBin, 'gio'), '#!/bin/sh\n[ "$1" = trash ] || exit 2\nshif
 writeFileSync(join(boxLib, 'Sport Programs', 'TempCode proof highlights.mp4'), bytes(24 * 1024 * 1024 + 77, 4))
 writeFileSync(join(boxLib, 'Sport Programs', 'TempCode proof cut.mp4'), bytes(120 * 1024 * 1024, 5))
 truncateSync((writeFileSync(join(macLib, 'General', 'TempCode proof 90 GB.mp4'), ''), join(macLib, 'General', 'TempCode proof 90 GB.mp4')), 90 * 1024 ** 3)
+// Folders: a tree of mac's, one to go stale, one too big; box's tree to move and its eight files to cut part-way.
+const rosters = join(macLib, 'General', 'TempCode proof Rosters')
+for (const dir of ['Spring', 'Empty', 'Fall/Late']) mkdirSync(join(rosters, dir), { recursive: true })
+writeFileSync(join(rosters, 'Spring', 'Captains.docx'), bytes(40_000, 11))
+writeFileSync(join(rosters, 'Fall', 'Late', 'Fall roster.xlsx'), bytes(3 * 1024 * 1024, 12))
+writeFileSync(join(rosters, 'Read me.txt'), 'dummy')
+mkdirSync(join(macLib, 'General', 'TempCode proof Stale'), { recursive: true })
+writeFileSync(join(macLib, 'General', 'TempCode proof Stale', 'One.docx'), bytes(2000, 13))
+mkdirSync(join(macLib, 'General', 'TempCode proof Big'), { recursive: true })
+writeFileSync(join(macLib, 'General', 'TempCode proof Big', 'Small.docx'), bytes(2000, 14))
+truncateSync((writeFileSync(join(macLib, 'General', 'TempCode proof Big', 'TempCode proof 2 GB.mp4'), ''), join(macLib, 'General', 'TempCode proof Big', 'TempCode proof 2 GB.mp4')), 2 * 1024 ** 3)
+const moving = join(boxLib, 'Sport Programs', 'TempCode proof Moving')
+mkdirSync(join(moving, 'Inner', 'Empty'), { recursive: true })
+writeFileSync(join(moving, 'Top.docx'), bytes(6000, 15))
+writeFileSync(join(moving, 'Inner', 'Deep.pptx'), bytes(2 * 1024 * 1024, 16))
+const cutTree = join(boxLib, 'Sport Programs', 'TempCode proof Cut folder')
+mkdirSync(cutTree, { recursive: true })
+for (let i = 1; i <= 8; i++) writeFileSync(join(cutTree, `Clip ${i}.mp4`), bytes(40 * 1024 * 1024, 20 + i))
+/** Every file under a folder, by its path inside it, with its sha. */
+const treeOf = (dir: string): Map<string, string> => {
+  const out = new Map<string, string>()
+  const walk = (at: string, rel: string): void => {
+    for (const e of readdirSync(at, { withFileTypes: true })) {
+      const r = rel ? `${rel}/${e.name}` : e.name
+      if (e.isDirectory()) {
+        out.set(`${r}/`, '')
+        walk(join(at, e.name), r)
+      } else out.set(r, sha(join(at, e.name)))
+    }
+  }
+  if (existsSync(dir)) walk(dir, '')
+  return out
+}
+const sameTree = (a: Map<string, string>, b: Map<string, string>): boolean => a.size === b.size && [...a].every(([k, v]) => b.get(k) === v)
 const sha = (path: string): string => createHash('sha256').update(readFileSync(path)).digest('hex')
 const carried = (inst: Inst): string[] => {
   const dir = join(inst.data, 'work-files', 'carry')
@@ -274,6 +315,64 @@ try {
   })
   const end = (await items()).find((i) => i.ref.id === cutRow.ref.id)!
   check('mac back, a press copies it whole', again && existsSync(join(macLib, 'General', 'TempCode proof cut.mp4')) && sha(join(macLib, 'General', 'TempCode proof cut.mp4')) === sha(join(boxLib, 'Sport Programs', 'TempCode proof cut.mp4')), `${end.state} ${end.error ?? ''}`)
+
+  // 9. folders
+  const rostersBefore = treeOf(rosters)
+  const fHeld = await tool('files_copy', { place: general!.place, host: macId, paths: ['TempCode proof Rosters'], to: { place: sport!.place, path: 'Sport Programs', host: boxId } })
+  const fRow = (await newest())!
+  check("a folder of mac's is held as one act, its card counting files and naming the largest", /^Held as item/.test(text(fHeld)) && /TempCode proof Rosters \(3 files, 3 MB in all; the largest, Fall roster\.xlsx, 3 MB\)/.test(fRow.summary), `${text(fHeld)} | ${fRow.summary}`)
+  const fSent = await press(fRow)
+  const rostersThere = join(boxLib, 'Sport Programs', 'TempCode proof Rosters')
+  check('his press copies it whole: every file checked, its empty folder made, names kept', fSent.state === 'sent' && /^Copied TempCode proof Rosters: 3 files into /.test(fSent.result?.summary ?? '') && sameTree(treeOf(rostersThere), rostersBefore) && sameTree(treeOf(rosters), rostersBefore), `${fSent.state} ${fSent.result?.summary ?? fSent.error} ${[...treeOf(rostersThere).keys()]}`)
+  const bigOut = await tool('files_copy', { place: general!.place, host: macId, paths: ['TempCode proof Big'], to: { place: sport!.place, path: 'Sport Programs', host: boxId } })
+  check('a folder holding a file over 1 GB is refused by that file, before anything is held', !!bigOut.isError && /TempCode proof Big\/TempCode proof 2 GB\.mp4 is 2\.0 GB/.test(text(bigOut)) && !existsSync(join(boxLib, 'Sport Programs', 'TempCode proof Big')), text(bigOut))
+  await tool('files_copy', { place: general!.place, host: macId, paths: ['TempCode proof Stale'], to: { place: sport!.place, path: 'Sport Programs', host: boxId } })
+  const sRow = (await newest())!
+  writeFileSync(join(macLib, 'General', 'TempCode proof Stale', 'Late.docx'), 'added after the hold')
+  const sOut = await press(sRow)
+  check('a file added to the folder since the hold: stale whole, said by name, nothing copied', sOut.state === 'stale' && /added since: Late\.docx/.test(sOut.error ?? '') && !existsSync(join(boxLib, 'Sport Programs', 'TempCode proof Stale')), `${sOut.state} ${sOut.error}`)
+
+  const movingBefore = treeOf(moving)
+  await tool('files_move', { place: sport!.place, paths: ['Sport Programs/TempCode proof Moving'], to: { place: general!.place, host: macId } })
+  const mOut = await press((await newest())!)
+  const boxBin = join(box.home, '.local', 'share', 'Trash', 'files')
+  check("a move of box's folder into mac's: mac holds it whole, each original in box's bin, the folder gone once empty", mOut.state === 'sent' && /^Moved TempCode proof Moving: 2 files into /.test(mOut.result?.summary ?? '') && sameTree(treeOf(join(macLib, 'General', 'TempCode proof Moving')), movingBefore) && !existsSync(moving) && existsSync(join(boxBin, 'Top.docx')) && existsSync(join(boxBin, 'Deep.pptx')), `${mOut.state} ${mOut.result?.summary ?? mOut.error}`)
+
+  const wFolder = await rpc<{ summary: string }>(box, 'work.files.carry', { workspaceId: ws.id, verb: 'copy', refs: [{ at: 'file', host: macId, path: rosters }], to: { at: 'file', host: boxId, path: boxLib }, op: `op-${Date.now()}-4`, asked: true }, 300_000).catch((err: Error) => ({ summary: err.message }))
+  check("his window's folder copy from mac into box, whole", wFolder.summary === 'Copied TempCode proof Rosters: 3 files.' && sameTree(treeOf(join(boxLib, 'TempCode proof Rosters')), rostersBefore), wFolder.summary)
+
+  const cutBefore = treeOf(cutTree)
+  const cutThere = join(macLib, 'General', 'TempCode proof Cut folder')
+  await tool('files_copy', { place: sport!.place, paths: ['Sport Programs/TempCode proof Cut folder'], to: { place: general!.place, host: macId } })
+  const cRow = (await newest())!
+  const cPressing = press(cRow).catch((err: Error) => ({ state: 'error', error: err.message }) as unknown as OutboxItem)
+  const some = await until('a file of the folder lands on mac', 120_000, () => [...treeOf(cutThere).keys()].length > 0)
+  stop(mac)
+  const cOut = await cPressing
+  // A file stopped as it landed stands only under a name of its own (`~$tc-carry-….tmp`), never its real one.
+  const half = (k: string): boolean => /^~\$tc-carry-[0-9a-f]{16}\.tmp$/.test(k)
+  const landedFirst = [...treeOf(cutThere)].filter(([k]) => !half(k))
+  const halves = [...treeOf(cutThere).keys()].filter(half)
+  const whole = landedFirst.every(([k, v]) => cutBefore.get(k) === v)
+  const m = /^(\d) of 8 files of TempCode proof Cut folder (?:was|were) copied into .*each checked there; (\d) files did not go: .*not reachable now\. Press again to carry the rest; what went stays\.( .+ may have landed as it stopped; the next press looks\.)?$/.exec(cOut.error ?? '')
+  check('mac stopped part-way through the folder', some && landedFirst.length > 0 && landedFirst.length < 8, `${landedFirst.length} landed`)
+  check('what landed under its name is whole', whole, JSON.stringify([...treeOf(cutThere).keys()]))
+  // One whose last answer was lost may stand whole there, said as maybe.
+  check('the row says how many landed and how many did not go', cOut.state === 'failed' && !!m && Number(m[1]) + Number(m[2]) === 8 && (m[3] ? landedFirst.length - Number(m[1]) <= 1 : landedFirst.length === Number(m[1])), `${cOut.state} ${cOut.error} ${landedFirst.length} landed, ${halves.length} half`)
+  const inodes = new Map(landedFirst.map(([k]) => [k, statSync(join(cutThere, k)).ino]))
+  launch(mac)
+  check('mac back again', await up(mac))
+  check("mac's start removed any file it had half-landed", [...treeOf(cutThere).keys()].filter(half).length === 0, `${halves.length} before`)
+  await until('mac registers again', 90_000, async () => (await rpc<{ environmentId: string; registered: boolean }[]>(mac, 'macBridge.policy.get')).some((p) => p.environmentId === boxId && p.registered))
+  const cAgain = await until('the second press goes through', 180_000, async () => {
+    const now = (await items()).find((i) => i.ref.id === cRow.ref.id)!
+    if (now.state === 'sent') return true
+    if (now.state === 'failed') await press(now).catch(() => undefined)
+    return (await items()).find((i) => i.ref.id === cRow.ref.id)!.state === 'sent'
+  })
+  const cEnd = (await items()).find((i) => i.ref.id === cRow.ref.id)!
+  check('a second press carries the rest: the folder whole on mac', cAgain && sameTree(treeOf(cutThere), cutBefore), `${cEnd.state} ${cEnd.error ?? cEnd.result?.summary ?? ''}`)
+  check('and only what was missing: what landed first was not written again', [...inodes].every(([k, ino]) => statSync(join(cutThere, k)).ino === ino))
 } catch (err) {
   check('the run reached its end', false, err instanceof Error ? err.message : String(err))
 } finally {

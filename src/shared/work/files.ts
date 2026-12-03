@@ -434,6 +434,45 @@ export const COPY_ACROSS_MAX = 48 * 1024 * 1024
  * 40 minutes. A bigger one is refused in words before anything starts.
  */
 export const CARRY_MAX = 1024 * 1024 * 1024
+/** The most files one folder may hold to go between two computers: each is its own call and check, and his card counts them. */
+export const CARRY_FILES_MAX = 2000
+/** The most one folder may hold in all to go between two computers: about 75 minutes at his VPN's rate. */
+export const CARRY_TOTAL_MAX = 2 * 1024 * 1024 * 1024
+
+/** A size as a card says it: "900 MB", "1.4 GB". */
+export const sizeWords = (n: number): string => (n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : n >= 1024 * 1024 ? `${Math.round(n / 1024 / 1024)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`)
+
+/** A folder's tree as it is carried between two computers: each file by its path inside it, its size and version; its folders, empty ones too. */
+export interface CarryTree {
+  files: { rel: string; size: number; version: string }[]
+  dirs: string[]
+  /** it holds more than `CARRY_FILES_MAX` things: the walk stopped */
+  more?: true
+}
+
+/**
+ * Why a folder may not go between two computers, said before anything starts, or null: too many files, too much in all,
+ * or one file over the most one file may be (that file by name).
+ */
+export function treeRefusal(name: string, tree: CarryTree, verb: 'move' | 'copy'): string | null {
+  const go = verb === 'move' ? 'moved' : 'copied'
+  if (tree.more || tree.files.length + tree.dirs.length > CARRY_FILES_MAX) return `${name} holds more than ${CARRY_FILES_MAX.toLocaleString('en-US')} files and folders, too many to be ${go} between computers at once. ${verb === 'move' ? 'Move' : 'Copy'} its folders one at a time.`
+  const big = tree.files.find((f) => f.size > CARRY_MAX)
+  if (big) return `${name}/${big.rel} is ${sizeWords(big.size)}; between two computers a file of ${sizeWords(CARRY_MAX)} at most is ${go}, so nothing of ${name} was held. ${verb === 'move' ? 'Move' : 'Copy'} that file on its own computer first.`
+  const total = tree.files.reduce((a, f) => a + f.size, 0)
+  if (total > CARRY_TOTAL_MAX) return `${name} holds ${sizeWords(total)}; between two computers a folder of ${sizeWords(CARRY_TOTAL_MAX)} at most is ${go} at once. ${verb === 'move' ? 'Move' : 'Copy'} its folders one at a time.`
+  return null
+}
+
+/** What a card says of a folder it carries: "212 files, 1.4 GB in all; the largest, Day 1.mp4, 900 MB". */
+export function treeWords(tree: CarryTree): string {
+  const total = tree.files.reduce((a, f) => a + f.size, 0)
+  const n = tree.files.length
+  if (!n) return tree.dirs.length ? `${tree.dirs.length} empty folder${tree.dirs.length === 1 ? '' : 's'}` : 'nothing inside'
+  const big = tree.files.reduce((a, f) => (f.size > a.size ? f : a))
+  const largest = n > 1 ? `; the largest, ${big.rel.slice(big.rel.lastIndexOf('/') + 1)}, ${sizeWords(big.size)}` : ''
+  return `${n} file${n === 1 ? '' : 's'}, ${sizeWords(total)} in all${largest}`
+}
 /** The most open file seats a workspace's Files pane holds (the canvas's own cap; a split counts two). */
 export const FILE_SEATS_MAX = 32
 export const SEATS_FULL = `${FILE_SEATS_MAX} files are open. Close one to open another.`
@@ -505,8 +544,6 @@ export function refusal(place: AskedOf, verb: FileVerb, entry?: AskedEntry | nul
       if (place.env !== to!.env) {
         // Between two computers a file goes, one at a time, up to `CARRY_MAX`; a move is that copy, then the source's
         // delete on its own computer, so its place must take one.
-        const go = verb === 'move' ? 'moved' : 'copied'
-        if (entry?.kind === 'folder') return { text: `Between two computers a folder's files are ${go} one by one: ${verb} the files.` }
         if ((entry?.size ?? 0) > CARRY_MAX) return { text: `${entry!.name} is over ${CARRY_MAX / 1024 ** 3} GB, too big to ${verb} between computers. ${verb === 'move' ? 'Move' : 'Copy'} it on ${place.host || 'its own computer'} into a folder OneDrive syncs there.` }
         if (verb === 'move' && !place.can.includes('trash')) return cannot(place, 'move')
         if (!to!.can.includes('copy')) return cannot(to!, 'copy')

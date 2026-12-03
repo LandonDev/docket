@@ -107,8 +107,16 @@ const CarryAsk = {
   origin: FileOriginSchema,
   index: z.number().int().nonnegative().max(99)
 }
+/** A file inside the act's folder: its path in it, and the version the card bound it at. */
+const CarryInside = { rel: z.string().min(1).max(4096).optional(), expect: z.string().max(200).optional() }
 
-const FileActThing = z.object({ key: z.string().max(5000), name: Name, version: z.string().max(200), shared: z.boolean().optional(), folder: z.boolean().optional() })
+/** A folder's tree as a held act binds it between two computers (`CarryTree`): each file by its path in it, its size and version. */
+const CarryTreeSchema = z.object({
+  files: z.array(z.object({ rel: z.string().min(1).max(4096), size: z.number().int().nonnegative(), version: z.string().max(200) })).max(2000),
+  dirs: z.array(z.string().min(1).max(4096)).max(2000),
+  more: z.literal(true).optional()
+})
+const FileActThing = z.object({ key: z.string().max(5000), name: Name, version: z.string().max(200), shared: z.boolean().optional(), folder: z.boolean().optional(), /** a folder going between two computers: its tree as held */ tree: CarryTreeSchema.optional() })
 /** Where a thing is or goes, in words: the place's id and name, and the folders inside it. */
 const FileActWhere = z.object({ place: z.string().max(200), name: z.string().max(500), trail: z.array(z.string().max(500)).max(64) })
 
@@ -357,13 +365,19 @@ export const FilesRequestSchemas = [
    * that stayed) and `summary`, the sentence the press would have.
    */
   request('work.files.carry', z.object({ workspaceId: Workspace, verb: z.enum(['copy', 'move']), refs: z.array(FileRefSchema).min(1).max(100), to: FolderRefSchema, op: Op, asked: z.boolean().optional() })),
-  request('work.files.carryRead', z.object({ ...CarryAsk, offset: z.number().int().nonnegative(), length: z.number().int().positive().max(4 * 1024 * 1024) })),
+  request('work.files.carryRead', z.object({ ...CarryAsk, ...CarryInside, offset: z.number().int().nonnegative(), length: z.number().int().positive().max(4 * 1024 * 1024) })),
+  /** → CarryTree: the act's folder walked on its host (files, sizes, versions, its folders), for a hold or a press. */
+  request('work.files.carryTree', z.object({ workspaceId: Workspace, ref: FileRefSchema })),
+  /** → { made: number }: a folder going between two computers, made on the folder's host with each folder in it (`resume`: the press after a cut, whose top is there already). */
+  request('work.files.carryDirs', z.object({ ...CarryAsk, op: Op, folder: Name, dirs: z.array(z.string().min(1).max(4096)).max(2000), resume: z.boolean().optional() })),
+  /** → { removed: number }: a moved folder's own folders on its host, each removed once empty, deepest first, the folder last. */
+  request('work.files.carryPrune', z.object({ ...CarryAsk, op: Op, dirs: z.array(z.string().min(1).max(4096)).max(2000) })),
   /** → { staged } or, with the last piece and its sha256, { entry }: the file landed in the folder on the folder's host. */
-  request('work.files.carryPut', z.object({ ...CarryAsk, op: Op, name: Name, offset: z.number().int().nonnegative(), data: z.string().max(6 * 1024 * 1024), size: z.number().int().nonnegative(), sha256: z.string().regex(/^[0-9a-f]{64}$/).optional() })),
+  request('work.files.carryPut', z.object({ ...CarryAsk, ...CarryInside, folder: Name.optional(), op: Op, name: Name, offset: z.number().int().nonnegative(), data: z.string().max(6 * 1024 * 1024), size: z.number().int().nonnegative(), sha256: z.string().regex(/^[0-9a-f]{64}$/).optional(), again: z.boolean().optional() })),
   /** → { dropped: true }: a copy that stopped lets go of what it staged on the folder's host. */
   request('work.files.carryDrop', z.object({ ...CarryAsk, op: Op })),
   /** → { taken: true, gone? }: a held move's last step on the file's host, once its copy landed and was checked: the file to that computer's bin, or for good from a drive with none. */
-  request('work.files.carryTake', z.object({ ...CarryAsk, op: Op })),
+  request('work.files.carryTake', z.object({ ...CarryAsk, ...CarryInside, op: Op })),
   /** → FileDone */
   request('work.files.trash', z.object({ workspaceId: Workspace, refs: z.array(FileRefSchema).min(1).max(100), op: Op, origin: FileOriginSchema.optional(), asked: z.boolean().optional(), /** his yes to a delete for good, on a drive with no bin (`FilePlace.bin`) */ forGood: z.boolean().optional(), /** the writes his question showed of each open copy, by the key of its file: a copy written since keeps its changes */ writes: z.record(z.string(), z.number().int().nonnegative()).optional() })),
   /** → FileDone: puts Trash rows back where they were. */
@@ -705,6 +719,9 @@ export const FILES_CAPS = {
   'work.files.copy': 'operate',
   'work.files.carry': 'operate',
   'work.files.carryRead': 'operate',
+  'work.files.carryTree': 'read',
+  'work.files.carryDirs': 'operate',
+  'work.files.carryPrune': 'operate',
   'work.files.carryPut': 'operate',
   'work.files.carryDrop': 'operate',
   'work.files.carryTake': 'operate',
