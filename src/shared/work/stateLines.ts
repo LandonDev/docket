@@ -47,6 +47,9 @@ export const STATE_LINES: Readonly<Record<string, readonly Line[]>> = {
     ["Not saved as Word", "answer"],
     ["Moved", "answer"],
     ["Copied", "answer"],
+    // A move or copy between two computers: the workspace's host's answer once each end answered (`carryBetween`).
+    ["Moved", "answer"],
+    ["Copied", "answer"],
     ["`Saved as Word in ${to.name}`", "answer"],
     ["Deleted", "answer"],
     ["`Saved ${done.entries.length === 1 ? done.entries[0]!.name : `${done.entries.length} files`} to ${to.name}`", "answer"],
@@ -263,6 +266,7 @@ export const STATE_LINES: Readonly<Record<string, readonly Line[]>> = {
     // A move between two computers: each end's own answer (files/carry.ts `carryPut`, `carryTake`).
     ["`Moved: ${moved.map((e) => e.name).join(', ')}.`", "answer"],
     ["`Copied, but the original stayed on ${from}: ${done.kept.map((k) => `${k.name} (${reason(k.text)})`).join('; ')}. Delete it there, or ask the thread again.`", "answer"],
+    ["`Copied: ${done.entries.map((e) => e.name).join(', ')}.`", "answer"],
   ],
   [`${H}/frameio/auth.ts`]: [
     ["Signed in to Frame.io. You can close this tab.", "answer"],

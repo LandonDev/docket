@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FileEntry } from "@shared/work/files";
 import type { RowBusy } from "./busy";
 
-const world = vi.hoisted(() => ({ answers: {} as Record<string, unknown>, fail: null as string | null, seen: [] as { method: string; marks: string }[] }));
+const world = vi.hoisted(() => ({ answers: {} as Record<string, unknown>, fail: null as string | null, seen: [] as { method: string; marks: string }[], pushes: [] as ((push: unknown) => void)[], during: null as (() => void) | null }));
 const marks = new Map<string, RowBusy>();
 const words = (): string => [...marks].map(([key, b]) => `${key.slice(key.lastIndexOf("/") + 1)}=${b.word}${b.name ? `>${b.name}` : ""}`).join(", ");
 
@@ -14,8 +14,10 @@ vi.mock("../../lib/connection", () => ({
   registry: {
     has: () => true,
     linkOf: () => ({
+      onPush: (fn: (push: unknown) => void) => (world.pushes.push(fn), () => void (world.pushes = world.pushes.filter((f) => f !== fn))),
       request: async (method: string, params: Record<string, unknown>) => {
-        // What the rows say while the host works.
+        // What the host says while it works, then what the rows say.
+        world.during?.();
         world.seen.push({ method, marks: words() });
         if (world.fail === method) throw new Error("No.");
         if (method === "work.files.read") {
@@ -59,6 +61,8 @@ beforeEach(() => {
   world.seen = [];
   world.fail = null;
   world.answers = {};
+  world.pushes = [];
+  world.during = null;
 });
 afterEach(() => vi.useRealTimers());
 
@@ -101,6 +105,23 @@ describe("a row his act is changing", () => {
       ["work.files.copy", "a.xlsx=Moving…, b.xlsx=Moving…, c.xlsx=Copying…"],
       ["work.files.trash", "d.xlsx=Deleting…"],
     ]);
+  });
+
+  it("says how far each file has got on its row while a move to another computer goes, then lets it settle", async () => {
+    const { openingTag } = await import("@shared/work/files");
+    const mac = { link: "box", place: { id: "mac-rw", kind: "teams", name: "Sport Programs", host: "MacBook", env: "mac", shared: true, can: ["move", "copy", "trash"], state: { state: "ok" }, root: { at: "file", host: "mac", path: "/m/Sport Programs" } } } as never;
+    const r = { link: "pc", place: { id: "pc-r", kind: "teams", name: "Esports", host: "Purdue PC", env: "pc", shared: true, can: ["move", "copy", "trash"], state: { state: "ok" }, root: { at: "file", host: "pc", path: "R:\\Esports" } } } as never;
+    const roster = file("Roster.xlsx", { size: 9 * 1024 * 1024 });
+    world.during = () => {
+      for (const fn of world.pushes) fn({ push: "work.files", workspaceId: "w1", opening: { of: openingTag(roster.key), done: 4 * 1024 * 1024, total: 9 * 1024 * 1024 } });
+    };
+    world.answers["work.files.carry"] = { entries: [file("Roster.xlsx")], refused: [], kept: [], summary: "Moved: Roster.xlsx." };
+    expect(await carryTo(of, "move", r, [roster], { copy: mac, at: { at: "file", host: "mac", path: "/m/Sport Programs" } as never, name: "Sport Programs" })).toBe(true);
+    expect(world.seen).toEqual([{ method: "work.files.carry", marks: "Roster.xlsx=Moving… 4.0 of 9.0 MB" }]);
+    // No push is heard after it, and the moved row keeps its word while the list is read again.
+    expect(world.pushes).toEqual([]);
+    vi.advanceTimersByTime(SETTLE_MS);
+    expect(words()).toBe("");
   });
 
   it("keeps a newer act's words when an older act on the same row lets go", async () => {

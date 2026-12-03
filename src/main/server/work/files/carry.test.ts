@@ -270,6 +270,34 @@ describe('a copy between two computers, held for his press', () => {
     expect(await call('files_move', { place: 'General', host: MAC, paths: ['Big.mp4'], to: { place: 'Events', host: BOX } })).toMatchObject({ isError: true, text: 'Big.mp4 is over 1 GB, too big to move between computers. Move it on its own computer into a folder OneDrive syncs there.' })
   })
 
+  it("carries his own window's copy and move between computers, once asked, and his press alone", async () => {
+    const window: Caller = { kind: 'local', caps: ['read', 'operate', 'approve', 'admin'] }
+    const carry = (params: Record<string, unknown>, by: Caller = window) =>
+      filesHandle({ id: 'w', method: 'work.files.carry', params: { workspaceId: WS, op: `op-${Math.random()}`, ...params } } as unknown as ClientRequest, boxCtx(), by, undefined).then((a) => (a as { result: { entries: { name: string }[]; summary: string } }).result)
+    const plan = { at: 'file' as const, host: MAC, path: join(mac.team, 'General', 'Plan.docx') }
+    const events = { at: 'file' as const, host: BOX, path: join(box.team, 'Events') }
+    // Not asked: his window asks before a change others will see. A key that may not approve, and a thread, never.
+    await expect(carry({ verb: 'copy', refs: [plan], to: events })).rejects.toThrow('the window asks before this change')
+    await expect(carry({ verb: 'copy', refs: [plan], to: events, asked: true }, { kind: 'remote', caps: ['read', 'operate'] })).rejects.toThrow('only his own window, or a key that may approve')
+    await expect(carry({ verb: 'copy', refs: [plan], to: events, asked: true }, { kind: 'model', caps: [], sessionId: 't1' })).rejects.toThrow()
+    expect(await carry({ verb: 'copy', refs: [plan], to: events, asked: true })).toMatchObject({ entries: [{ name: 'Plan.docx' }], summary: 'Copied: Plan.docx.' })
+    expect(readFileSync(join(box.team, 'Events', 'Plan.docx'), 'utf8')).toBe('word')
+    // A name taken there: refused before anything goes.
+    await expect(carry({ verb: 'copy', refs: [plan], to: events, asked: true })).rejects.toThrow('already holds something named Plan.docx')
+    // A move of the box's file into the Mac's library: the copy there, then the original to the box's own bin.
+    const binned: string[] = []
+    setSystemBin({ put: async (path) => (binned.push(path), rmSync(path), null) })
+    try {
+      const deck = { at: 'file' as const, host: BOX, path: join(box.team, 'Events', 'Deck.pptx') }
+      const moved = await carry({ verb: 'move', refs: [deck], to: { at: 'file', host: MAC, path: join(mac.team, 'General') }, asked: true })
+      expect(moved).toMatchObject({ entries: [{ name: 'Deck.pptx' }], summary: 'Moved: Deck.pptx.' })
+      expect(readFileSync(join(mac.team, 'General', 'Deck.pptx'), 'utf8')).toBe('deck')
+      expect(binned).toEqual([join(box.team, 'Events', 'Deck.pptx')])
+    } finally {
+      setSystemBin(null)
+    }
+  })
+
   it('answers no call that does not carry the act its own digest', async () => {
     const window: Caller = { kind: 'local', caps: ['read', 'operate', 'approve', 'admin'] }
     const ref = { at: 'file' as const, host: MAC, path: join(mac.team, 'General', 'Plan.docx') }

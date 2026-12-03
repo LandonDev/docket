@@ -1435,6 +1435,10 @@ export async function filesHandle(req: ClientRequest, ctx: WorkCtx, by: Caller, 
       held(admitChange(ctx, by, 'rename', { ...p, refs: [p.ref as FileRef] } as never, m))
       return handled(await renameVerb(ctx, by, p as never, m))
     }
+    // His window's move or copy between two computers, carried by this, the workspace's host (tools.ts; loaded here
+    // when asked, as tools.ts loads this handler).
+    case 'work.files.carry':
+      return handled(await (await import('./tools')).carryFromWindow(ctx, by, p as never, signal))
     // A held copy between two computers: each end answers only the act's own digest (files/carry.ts).
     case 'work.files.carryRead':
       return handled(await carryRead(ctx, by, p as never, signal))

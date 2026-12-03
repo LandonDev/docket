@@ -1,7 +1,7 @@
 import { ATTACHMENT_CHUNK_BYTES } from "@shared/contract-attachments";
 import type { FileDone, FileExported, FileRef, FileTab, SavedAsWord } from "@shared/contract-work-files";
 import type { CanvasSource } from "@shared/work";
-import { deleteAsk, questionFor, refKey, refusal, type FileEntry, type FolderRef, type MakeKind } from "@shared/work/files";
+import { deleteAsk, openingTag, questionFor, refKey, refusal, type FileEntry, type FolderRef, type MakeKind } from "@shared/work/files";
 import { confirmAction } from "../../chrome/ConfirmDialog";
 import { loadToast } from "../../components/ui/toaster";
 import { blobSource } from "../../lib/attachmentUpload";
@@ -206,6 +206,7 @@ export async function carryTo(
     const unsaved = await unsavedIn(tabsOn(tabsNow(of.home, of.workspaceId), entries));
     if (unsaved) return didNot(new Error(notHandedOff(unsaved)));
   }
+  if (from.place.env !== to.copy.place.env) return carryBetween(of, verb, entries, to, didNot);
   try {
     const done = await marking(
       of,
@@ -228,6 +229,44 @@ export async function carryTo(
     return true;
   } catch (err) {
     return didNot(err);
+  }
+}
+
+/** What the workspace's host answers a move or copy between two computers: as a change does, with a move's originals that stayed. */
+type Carried = FileDone & { kept?: { name: string; text: string }[]; summary: string };
+
+/**
+ * A move or copy between two computers, after his window asked: the workspace's host carries each file, a piece at a
+ * time, from its computer to the folder's (`work.files.carry`), and a move's original goes from its own computer only
+ * once its copy there is checked. One that copied but whose original stayed says so in the toast, never as moved.
+ */
+async function carryBetween(of: ActsOf, verb: "move" | "copy", entries: readonly FileEntry[], to: { copy: PlaceCopy; at: FolderRef; name: string }, didNot: (err: unknown) => false): Promise<boolean> {
+  const word = verb === "move" ? "Moving…" : "Copying…";
+  // Each row its own words, as its file's pieces go: the host says how far each has got.
+  const rows = new Map(entries.map((e) => [openingTag(e.key), rowMarks(of.busy, [e.key])]));
+  for (const marks of rows.values()) marks.say({ word });
+  const stop = registry.linkOf(of.home).onPush((push) => {
+    if (push.push === "work.files" && push.workspaceId === of.workspaceId && push.opening) rows.get(push.opening.of)?.say({ word: openingWords(push.opening.done, push.opening.total, word) });
+  });
+  let went = false;
+  try {
+    // As long as the copy takes: a file of 1 GB over his VPN is about 40 minutes.
+    const done = await registry.linkOf(of.home).request<Carried>("work.files.carry", { workspaceId: of.workspaceId, verb, refs: entries.map(refOf), to: to.at, op: opId(), asked: true }, { timeoutMs: 90 * 60_000 });
+    if (!done.entries.length) return didNot(new Error(leftovers(done) ?? "Nothing went."));
+    const kept = !!done.kept?.length;
+    went = verb === "move" && !kept;
+    const show = of.show ? () => of.show!({ at: to.at, name: to.name }) : undefined;
+    said(doneWords(verb === "move" && !kept ? "Moved" : "Copied", done.entries.map((e) => e.name), to.name), { description: kept ? done.summary : leftovers(done), ...(show ? { show } : {}) });
+    return true;
+  } catch (err) {
+    return didNot(err);
+  } finally {
+    stop();
+    // A move's rows keep their words while the list is read again, as a move's do (`marking`).
+    for (const marks of rows.values()) {
+      if (went) setTimeout(marks.done, SETTLE_MS);
+      else marks.done();
+    }
   }
 }
 

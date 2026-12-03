@@ -393,12 +393,13 @@ export function guestPath(method: string, path: string, platform: NodeJS.Platfor
  * that host's own bin and opens none here (files/across.ts `trashElsewhere`); its Put back names Trash ids, no path.
  * `work.files.rename` and `work.files.move` of another host's files are sent there, a move only inside that host
  * (`changeElsewhere`); naming this host's path, each is fenced by its roots as before. `work.files.carryRead`,
- * `carryPut`, `carryDrop` and `carryTake` (a held copy or move between two computers, files/carry.ts) name both ends of the act: the end on
+ * `carryPut`, `carryDrop` and `carryTake` (a held copy or move between two computers, files/carry.ts), and `carry` (his
+ * window's, sent to the workspace's host, which carries it), name both ends of the act: the end on
  * another host is used only for the act's digest, never opened, and the end here is located and fenced as any path. `work.msforms.make` matches a folder to a library of
  * this host by its words alone and refuses another host's (msforms/forms.ts `make`). Listed one verb at a time, never a pillar whole; a verb that reads or changes a file here is
  * never among them. docs/agents/work-teams-files.md "Another host's file, from a remote key".
  */
-const ELSEWHERE_METHODS = /^work\.office\.files(Copy|Threads)$|^work\.office\.live\.address$|^work\.msforms\.make$|^work\.files\.(threads|open|export|toThread|tabOpen|tabSet|star|seen|saveAsWord|saveAs|across|copiesMoved|trash|rename|move|carryRead|carryPut|carryDrop|carryTake)$/
+const ELSEWHERE_METHODS = /^work\.office\.files(Copy|Threads)$|^work\.office\.live\.address$|^work\.msforms\.make$|^work\.files\.(threads|open|export|toThread|tabOpen|tabSet|star|seen|saveAsWord|saveAs|across|copiesMoved|trash|rename|move|carry|carryRead|carryPut|carryDrop|carryTake)$/
 
 /**
  * A file another host holds (his Mac's OneDrive, named by the Mac's own path), in a verb `ELSEWHERE_METHODS` lists:

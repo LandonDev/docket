@@ -1003,6 +1003,15 @@ describe("where Move to… and Copy to… may put things", () => {
     expect(carryRefusal(mine, "move", null, mac)?.text).toBe("Move between computers is not available yet.");
   });
 
+  it("offers a place others can open on another computer for a file from a shared place, and a folder there no", () => {
+    const r = place({ id: "pc-r", kind: "teams", name: "Esports", env: "env_pc", host: "Purdue PC", shared: true, can: ["move", "copy", "trash"] });
+    const recwell = place({ id: "mac-rw", kind: "teams", name: "Sport Programs", env: "env_mac", host: "MacBook", shared: true, can: ["move", "copy", "trash"] });
+    const roster = { key: "k", ref: null, folder: null, name: "Roster.xlsx", kind: "sheet", size: 1200 } as FileEntry;
+    expect(carryRefusal(r, "copy", roster, recwell)).toBeNull();
+    expect(carryRefusal(r, "move", roster, recwell)).toBeNull();
+    expect(carryRefusal(r, "move", { ...roster, name: "Rosters", kind: "folder" }, recwell)?.text).toBe("Between two computers a folder's files are moved one by one: move the files.");
+  });
+
   it("says the grammar's own sentence first where it refuses too", () => {
     expect(carryRefusal(teams, "copy", null, mine)?.text).toBe("Teams files stay in Teams.");
   });

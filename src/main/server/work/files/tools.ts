@@ -6,8 +6,8 @@ import { basename, dirname, join } from 'node:path'
 import { z } from 'zod'
 import type { ClientRequest } from '@shared/contract'
 import { FILE_MAKE_KINDS, FileActSchema, type FileAct, type FileActVerb, type FileDone, type FileOrigin, type FileRef, type FileMakeKind, type FilesListing, type FilesPlaces } from '@shared/contract-work-files'
-import { canvasSourcePath, workText, type CanvasSource, type WorkScope, type WorkToolResult } from '@shared/work'
-import { audienceOf, driveLabel, MAKE_WORDS, noBinDrive, noBinWords, refKey, refusal, threadCanvasOf, type FileEntry, type FilePlace, type FileVerb, type FolderRef } from '@shared/work/files'
+import { canvasSourcePath, filesPaneOf, workText, type CanvasSource, type WorkScope, type WorkToolResult } from '@shared/work'
+import { audienceOf, driveLabel, MAKE_WORDS, noBinDrive, openingTag, noBinWords, refKey, refusal, threadCanvasOf, type FileEntry, type FilePlace, type FileVerb, type FolderRef } from '@shared/work/files'
 import type { WorkingEffect } from '@shared/work/working'
 import { errorText } from '@shared/work/ids'
 import { whenIn } from '@shared/work/clock'
@@ -16,7 +16,7 @@ import type { ActKindDef, Caller, ToolCtx, WorkCtx, WorkTool } from '../modules'
 import { ActNotSent, ActStale } from '../outbox/kinds'
 import { admitChange, filesHandle, filesState, openAs, restoresShared } from './handle'
 import { formIn } from './make'
-import { changeDigest, locate, workspaceHere } from './policy'
+import { ASK_FIRST, changeDigest, locate, NEEDS_PRESS, pressesFor, workspaceHere } from './policy'
 import { vmReadVersioned } from './vmVerbs'
 import { bytesSink, farBytes, type FarPiece } from '../office/files/handle'
 import { goneWords, restoreRows, trashFiles } from './trash'
@@ -67,7 +67,9 @@ const hostsOf = (ctx: ToolCtx): string[] => [...new Set([ctx.host, ...(ctx.scope
  */
 async function ask<T>(ctx: ToolCtx, host: string, verb: string, params: Record<string, unknown>): Promise<T> {
   if (host !== ctx.host) return (await ctx.peer(host).call('files', verb, params)) as T
-  const answer = await withRequestMemo(() => filesHandle({ id: 'tool', method: `work.files.${verb}`, params } as unknown as ClientRequest, ctx, threadOf(ctx.sessionId), ctx.signal))
+  // His window's own press (`carryFromWindow`) looks as his window; a thread as itself.
+  const by = (ctx as { caller?: Caller }).caller ?? threadOf(ctx.sessionId)
+  const answer = await withRequestMemo(() => filesHandle({ id: 'tool', method: `work.files.${verb}`, params } as unknown as ClientRequest, ctx, by, ctx.signal))
   if (!answer.handled) throw new Error(`work.files.${verb} is not answered on this host`)
   return answer.result as T
 }
@@ -407,6 +409,11 @@ export const fileActKind: ActKindDef<FileAct, never> = {
  * what did not go.
  */
 function movedAcross(p: FileAct, done: CarryDone, from: string): { summary: string; ref: unknown } {
+  return { summary: movedWords(done, from), ref: { keys: done.entries.map((e) => e.key), asked: fileActWords(p).summary } }
+}
+
+/** `movedAcross`'s words, for a thread's held act and his window's press alike. */
+function movedWords(done: CarryDone, from: string): string {
   const stayed = new Set(done.kept.map((k) => k.name))
   const moved = done.entries.filter((e) => !stayed.has(e.name))
   const reason = (text: string): string => text.replace(/\s*Nothing changed; press again\.$/, '').replace(/\.$/, '')
@@ -415,7 +422,66 @@ function movedAcross(p: FileAct, done: CarryDone, from: string): { summary: stri
     done.kept.length ? `Copied, but the original stayed on ${from}: ${done.kept.map((k) => `${k.name} (${reason(k.text)})`).join('; ')}. Delete it there, or ask the thread again.` : '',
     done.refused.length ? `Not done: ${done.refused.map((r) => `${r.name} (${reason(r.text)})`).join('; ')}.` : ''
   ]
-  return { summary: parts.filter(Boolean).join(' '), ref: { keys: done.entries.map((e) => e.key), asked: fileActWords(p).summary } }
+  return parts.filter(Boolean).join(' ')
+}
+
+/**
+ * `work.files.carry`: his own window's move or copy between two computers (docs/agents/work-files.md "Between two
+ * computers"), sent to the workspace's host, which carries it as it carries a thread's held act once he presses: the
+ * same checks (each end on its computer, the grammar between their places, the name free in the folder), bound to the
+ * same digest, the same pieces through this host. His press alone (`pressesFor`), and only once his window asked its
+ * question (`asked`).
+ */
+export async function carryFromWindow(ctx: WorkCtx, by: Caller, p: { workspaceId: string; verb: 'copy' | 'move'; refs: FileRef[]; to: FolderRef; op: string; asked?: boolean }, signal?: AbortSignal): Promise<CarryDone & { summary: string }> {
+  if (by.kind === 'model' || !pressesFor(by)) throw new Error(NEEDS_PRESS)
+  if (!p.asked) throw new Error(ASK_FIRST)
+  if (!workspaceHere(ctx.db, p.workspaceId)) throw new Error('No such Work workspace on this host.')
+  const from = (p.refs[0] as { host?: string }).host
+  const there = (p.to as { host?: string }).host
+  if (p.to.at !== 'file' || !from || !there || p.refs.some((r) => (r as { host?: string }).host !== from)) throw new Error('Name files of one computer, and a folder of another.')
+  const sessionId = filesPaneOf(p.workspaceId)
+  const scope = { sessionId, workspaceId: p.workspaceId, sector: null, host: ctx.host, away: false, routineRunId: null, shared: () => false } as unknown as ToolCtx['scope']
+  const s = signal ?? AbortSignal.timeout(CARRY_MS)
+  const toolCtx = Object.assign(Object.create(null), ctx, { scope, sessionId, signal: s, caller: by, peer: (host: string) => ctx.peer.call({ scope, signal: s } as never, host) }) as ToolCtx
+  // Each end's place, as its computer lists it: the grammar says what may go between them.
+  const placeAt = async (host: string, path: string): Promise<Named> => {
+    const { named } = await allPlaces(toolCtx, p.workspaceId, host)
+    const low = (x: string): string => x.replace(/[\\/]+$/, '').toLowerCase()
+    const inside = (top: string): boolean => low(path) === low(top) || low(path).startsWith(`${low(top)}/`) || low(path).startsWith(`${low(top)}\\`)
+    const tops = named.filter((n) => n.place.root.at === 'file' && inside((n.place.root as { path: string }).path))
+    tops.sort((a, b) => (b.place.root as { path: string }).path.length - (a.place.root as { path: string }).path.length)
+    if (!tops[0]) throw new Error("That is not in a place this workspace may reach.")
+    return tops[0]
+  }
+  const things = await statAll(toolCtx, from, p.workspaceId, p.refs, p.refs.map((r) => basename((r as { path: string }).path)))
+  const source = await placeAt(from, (p.refs[0] as { path: string }).path)
+  const into = (await statEach(toolCtx, there, p.workspaceId, [p.to])).entries[0]
+  if (!into || into.kind !== 'folder') throw new Error('The folder it was to go in is gone or moved.')
+  const target = await placeAt(there, p.to.path)
+  for (const e of things) {
+    const no = refusal(source.place, p.verb, { name: e.name, kind: e.kind, shared: !!e.shared, ...(e.size !== undefined ? { size: e.size } : {}) }, target.place)
+    if (no) throw new Error(no.text)
+  }
+  const taken = await takenIn(toolCtx, there, p.workspaceId, p.to, things.map((t) => t.name))
+  if (taken) throw new Error(`${into.name} already holds something named ${taken}: rename one first.`)
+  const origin = { from: 'act' as const, id: `window:${p.op}`, digest: changeDigest({ workspaceId: p.workspaceId, verb: p.verb, refs: p.refs, to: p.to }), things: things.map((e) => ({ key: e.key, version: versionOfEntry(e), shared: !!e.shared })), into: into.key }
+  const call: CarryCall = async (host, verb, args) => {
+    try {
+      return await (host === ctx.host ? carryHere(ctx, verb, args, s) : toolCtx.peer(host).call('files', verb, args))
+    } catch (err) {
+      throw Object.assign(err instanceof Error ? err : new Error(String(err)), { carryHost: host })
+    }
+  }
+  const name = (host: string): string => hostReadOf(ctx)?.name?.(host) ?? 'That computer'
+  const away = (err: unknown): string | null => (AWAY_WORDS.test(errorText(err)) ? `${name((err as { carryHost?: string }).carryHost ?? there)} is not reachable now. Nothing changed.` : null)
+  // How far each file has got, said to the windows that list it ("Copying… 3.0 of 20 MB" on its row).
+  const progress = (index: number, done: number, total: number): void => {
+    const key = things[index]?.key
+    if (key) ctx.push({ push: 'work.files', workspaceId: p.workspaceId, opening: { of: openingTag(key), done, total } }, { need: 'read' })
+  }
+  const done = await carryAcross(call, { workspaceId: p.workspaceId, verb: p.verb, refs: p.refs, to: p.to as FolderRef & { host: string }, origin, op: p.op, from }, away, s, progress)
+  const words = p.verb === 'move' ? movedWords(done, name(from)) : done.entries.length ? `Copied: ${done.entries.map((e) => e.name).join(', ')}.` : ''
+  return { ...done, summary: words }
 }
 
 /** The computer a held move or copy lands on: its folder's host, else the files' own. */

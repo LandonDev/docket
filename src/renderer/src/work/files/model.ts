@@ -999,12 +999,17 @@ export const isSearchPage = (at: FolderRef): boolean => at.at === "place" && (at
 export const savedIdOf = (at: FolderRef): string | null => (at.at === "place" && at.id.startsWith(`${SEARCH_ID}:`) ? at.id.slice(SEARCH_ID.length + 1) : null);
 
 /**
- * Move to… and Copy to…'s refusal in this window: the grammar's (`refusal`), then a folder on another computer than
- * the things are on. The things' own host carries them on its own disk, so it cannot put them on another computer's
- * yet (docs/agents/work-files.md "Moves and copies"): that folder is no target, and nothing is sent.
+ * Move to… and Copy to…'s refusal in this window: the grammar's (`refusal`), then, for a folder on another computer than
+ * the things are on, one only he holds, or a folder among the things: between computers the workspace's host carries
+ * files one at a time, into a place others can open (docs/agents/work-files.md "Between two computers").
  */
 export function carryRefusal(from: FilePlace, verb: "move" | "copy", entry: FileEntry | null | undefined, to: FilePlace): Refusal | null {
-  return refusal(from, verb, entry, to) ?? (from.env !== to.env ? { text: `${verb === "move" ? "Move" : "Copy"} between computers is not available yet.` } : null);
+  const no = refusal(from, verb, entry, to);
+  if (no || from.env === to.env) return no;
+  // Only a place others can open takes a file from another computer; a private folder there is no target yet.
+  if (!to.shared) return { text: `${verb === "move" ? "Move" : "Copy"} between computers is not available yet.` };
+  if (entry?.kind === "folder") return { text: `Between two computers a folder's files are ${verb === "move" ? "moved" : "copied"} one by one: ${verb} the files.` };
+  return null;
 }
 
 /** A form's answers workbook, as its row says it: "Answers to Spring sign-up". */

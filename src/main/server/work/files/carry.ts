@@ -270,7 +270,7 @@ export type CarryDone = FileDone & { kept: { name: string; text: string }[] }
  * of what was staged there, and is that file's refused row (`away` words a host that did not answer); the files before
  * it stay copied. A stop during a last piece is thrown: whether that file landed is the caller's to look at.
  */
-export async function carryAcross(call: CarryCall, p: { workspaceId: string; verb: 'copy' | 'move'; refs: FileRef[]; to: FolderRef & { host: string }; origin: FileOrigin; op: string; from: string }, away: (err: unknown) => string | null, signal?: AbortSignal): Promise<CarryDone> {
+export async function carryAcross(call: CarryCall, p: { workspaceId: string; verb: 'copy' | 'move'; refs: FileRef[]; to: FolderRef & { host: string }; origin: FileOrigin; op: string; from: string }, away: (err: unknown) => string | null, signal?: AbortSignal, progress?: (index: number, done: number, total: number) => void): Promise<CarryDone> {
   const entries: FileEntry[] = []
   const refused: FileDone['refused'] = []
   const kept: CarryDone['kept'] = []
@@ -297,6 +297,7 @@ export async function carryAcross(call: CarryCall, p: { workspaceId: string; ver
         landing = last
         const put = (await call(p.to.host, 'carryPut', { ...ask, op: p.op, name, offset, data: piece.data, size, ...(last ? { sha256: hash.digest('hex') } : {}) })) as { staged: number } | { entry: FileEntry }
         offset += bytes.length
+        progress?.(index, offset, size)
         if (last) {
           if (!('entry' in put)) throw new Error(`${name} did not land.`)
           entries.push(put.entry)

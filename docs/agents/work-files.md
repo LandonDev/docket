@@ -1234,10 +1234,18 @@ owner's word of 2026-12-02 that the rest be finished. A copy, and a move: the sa
   refused, its computer gone after the copy) stays, its copy stays too, and the row is Sent with both said: "Copied,
   but the original stayed on Purdue PC: Roster.xlsx (…). Delete it there, or ask the thread again." (tools.ts
   `movedAcross`), never "nothing changed". Taking a landed copy back across a link would be the riskier act.
+- **His own window** (Move to…, Copy to…, a drag): a folder on another computer is offered where the grammar lets the
+  things go (`carryRefusal`, model.ts: a place others can open; a folder among the things refused, "Between two
+  computers a folder's files are moved one by one"). After his window's question (the no-bin sentence in it for a
+  move out of R:), the press goes to the workspace's host as `work.files.carry` (acts.ts `carryBetween`), which runs
+  the same checks and carry as a held act's press (tools.ts `carryFromWindow`: his press alone, `asked`, each end on its
+  computer, the grammar between their places, the name free there), its looks as his window, not a thread. Each file's
+  pieces are pushed as `opening` progress keyed by its row (`openingTag`), and the row reads "Moving… 4.0 of 9.0 MB";
+  the toast says Moved, or Copied with why where an original stayed.
 - **Each look alone.** A held act's checks stat each ref by itself (`statEach`): `work.files.stat` of several on a
   network drive answers null for each without looking, which read as gone.
-- **Not yet:** a folder; his own window (B3); progress on the Outbox row (its push and row view are
-  being changed by others; it comes with B3).
+- **Not yet:** a folder; how far a thread's held copy has got, on its Outbox row (the Outbox's push and row view were
+  being changed by others; his window's rows say it).
 
 ## The Windows VM's verbs
 

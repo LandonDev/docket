@@ -2352,7 +2352,12 @@ Around the canvas:
   folders (the name typed in a row over the folders; he then stands in
   it), a press walks into a folder (folders alone, more as the list nears
   its end), and the place's own sentence stands beside the verb where it
-  refuses. Places is the sidebar's list, its glyphs and teams (a team over
+  refuses. A folder of another computer takes files from a place others can
+  open, one by one (a folder among them says so; a folder only he holds
+  there is no target yet), asked first as any change others see; each row
+  then says how far its file has got ("Moving… 4.0 of 9.0 MB"), and a
+  move whose original stayed on its computer says so in its toast ("Copied …",
+  with why). Places is the sidebar's list, its glyphs and teams (a team over
   its channels, one level in), under Recent: the three folders he last
   moved or copied to, as Save As keeps its own. A move inside one place says what
   went in one toast with Undo, back to the folder it came from; a copy, a

@@ -12,7 +12,9 @@
  *  6. A move of mac's file into box's library: the copy checked on box, then the original to mac's own bin (a stand-in
  *     `gio trash` on mac's PATH, the OS's bin call: this machine has none); one mac's bin refuses is said as copied,
  *     its original kept; a move of a file of box's own workspace folder into mac's library sends that one to Trash.
- *  7. The link cut mid-copy (mac stopped while its pieces arrive): the row says mac is not reachable and nothing
+ *  7. His own window's press (box's local socket, as his window on the box): a copy of mac's file into box's library,
+ *     and a move of box's file into mac's, its original to box's bin; each is `work.files.carry`, asked first.
+ *  8. The link cut mid-copy (mac stopped while its pieces arrive): the row says mac is not reachable and nothing
  *     changed, mac's library holds no part of it, mac's next start removes what it staged; mac back, a press copies it.
  *
  * Run: env -u ELECTRON_RUN_AS_NODE bun scripts/e2e-files-carry.ts   (electron-vite build first)
@@ -70,6 +72,8 @@ writeFileSync(join(macLib, 'General', 'TempCode proof changed.docx'), bytes(1000
 writeFileSync(join(macLib, 'General', 'TempCode proof taken.docx'), bytes(1000, 3))
 writeFileSync(join(macLib, 'General', 'TempCode proof move.docx'), bytes(5000, 6))
 writeFileSync(join(macLib, 'General', 'TempCode proof keep.docx'), bytes(5000, 7))
+writeFileSync(join(macLib, 'General', 'TempCode proof window.docx'), bytes(7000, 8))
+writeFileSync(join(boxLib, 'Sport Programs', 'TempCode proof window move.pptx'), bytes(9 * 1024 * 1024, 10))
 // mac's bin: the OS call Docket makes on Linux (`gio trash -- path`), stood in for; it refuses a file named "keep".
 const fakeBin = join(root, 'mac-bin')
 mkdirSync(fakeBin, { recursive: true })
@@ -101,7 +105,7 @@ function launch(inst: Inst): void {
     AGENT_CLI_CREDENTIAL_STORE: 'file',
     NODE_ENV: 'production',
     SHELL: '/bin/bash',
-    ...(inst.name === 'mac' ? { PATH: `${fakeBin}:${process.env.PATH ?? ''}` } : {})
+    PATH: `${fakeBin}:${process.env.PATH ?? ''}`
   }
   for (const key of Object.keys(env)) if (/^TEMP_CODE_(HUB|APNS|DEBUG)_/.test(key)) delete env[key]
   delete env.ELECTRON_RUN_AS_NODE
@@ -239,7 +243,15 @@ try {
   const trash = await rpc<{ entries: { name: string }[] }>(box, 'work.files.list', { workspaceId: ws.id, at: { at: 'place', id: 'trash' } })
   check("a move of box's own file into mac's library: mac has it, box's original in Trash", own.state === 'sent' && readFileSync(join(macLib, 'General', 'TempCode proof own.txt'), 'utf8') === 'his own notes' && !existsSync(join(ws.path, 'TempCode proof own.txt')) && trash.entries.some((e) => e.name === 'TempCode proof own.txt'), `${own.state} ${own.result?.summary ?? own.error}`)
 
-  // 7. the link cut mid-copy: mac stopped while its pieces arrive
+  // 7. his own window
+  const winCopy = await rpc<{ entries: { name: string }[]; summary: string }>(box, 'work.files.carry', { workspaceId: ws.id, verb: 'copy', refs: [{ at: 'file', host: macId, path: join(macLib, 'General', 'TempCode proof window.docx') }], to: { at: 'file', host: boxId, path: join(boxLib, 'Sport Programs') }, op: `op-${Date.now()}`, asked: true }, 300_000).catch((err: Error) => ({ entries: [], summary: err.message }))
+  check("his window's copy from mac into box", winCopy.summary === 'Copied: TempCode proof window.docx.' && sha(join(boxLib, 'Sport Programs', 'TempCode proof window.docx')) === sha(join(macLib, 'General', 'TempCode proof window.docx')), winCopy.summary)
+  const notAsked = await rpc(box, 'work.files.carry', { workspaceId: ws.id, verb: 'copy', refs: [{ at: 'file', host: macId, path: join(macLib, 'General', 'TempCode proof window.docx') }], to: { at: 'file', host: boxId, path: boxLib }, op: `op-${Date.now()}-2` }).then(() => 'went', (err: Error) => err.message)
+  check('his window must ask first', /the window asks before this change/.test(notAsked), notAsked)
+  const winMove = await rpc<{ entries: { name: string }[]; summary: string }>(box, 'work.files.carry', { workspaceId: ws.id, verb: 'move', refs: [{ at: 'file', host: boxId, path: join(boxLib, 'Sport Programs', 'TempCode proof window move.pptx') }], to: { at: 'file', host: macId, path: join(macLib, 'General') }, op: `op-${Date.now()}-3`, asked: true }, 300_000).catch((err: Error) => ({ entries: [], summary: err.message }))
+  check("his window's move of box's file into mac: mac has it whole, box's original in box's bin", winMove.summary === 'Moved: TempCode proof window move.pptx.' && existsSync(join(macLib, 'General', 'TempCode proof window move.pptx')) && !existsSync(join(boxLib, 'Sport Programs', 'TempCode proof window move.pptx')) && existsSync(join(box.home, '.local', 'share', 'Trash', 'files', 'TempCode proof window move.pptx')), winMove.summary)
+
+  // 8. the link cut mid-copy: mac stopped while its pieces arrive
   await tool('files_copy', { place: sport!.place, paths: ['Sport Programs/TempCode proof cut.mp4'], to: { place: general!.place, host: macId } })
   const cutRow = (await newest())!
   const pressing = press(cutRow).catch((err: Error) => ({ state: 'error', error: err.message }) as unknown as OutboxItem)

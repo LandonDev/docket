@@ -37,7 +37,7 @@ export function rowMarks(mark: MarkBusy | undefined, keys: readonly string[]): {
 }
 
 /** How far a copy from another computer, a download or an export has got, in the words of its row. */
-export function openingWords(done: number, total: number, verb: "Opening…" | "Downloading…" | "Exporting…" = "Opening…"): string {
+export function openingWords(done: number, total: number, verb: "Opening…" | "Downloading…" | "Exporting…" | "Moving…" | "Copying…" = "Opening…"): string {
   const mb = (n: number): string => (n < 10 * 1024 * 1024 ? (n / 1024 / 1024).toFixed(1) : String(Math.round(n / 1024 / 1024)));
   return `${verb} ${mb(done)} of ${mb(total)} MB`;
 }

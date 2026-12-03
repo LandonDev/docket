@@ -351,6 +351,12 @@ export const FilesRequestSchemas = [
    * A held copy between two computers (files/carry.ts), asked by the workspace's host of either end, only with the
    * act's own digest: → CarryPiece, one piece of the act's `index`th file read on the file's host.
    */
+  /**
+   * His own window's move or copy between two computers, asked of the workspace's host, which carries it as it carries
+   * a thread's held act once pressed (files/tools.ts `carryFromWindow`): → FileDone with `kept` (a move's originals
+   * that stayed) and `summary`, the sentence the press would have.
+   */
+  request('work.files.carry', z.object({ workspaceId: Workspace, verb: z.enum(['copy', 'move']), refs: z.array(FileRefSchema).min(1).max(100), to: FolderRefSchema, op: Op, asked: z.boolean().optional() })),
   request('work.files.carryRead', z.object({ ...CarryAsk, offset: z.number().int().nonnegative(), length: z.number().int().positive().max(4 * 1024 * 1024) })),
   /** → { staged } or, with the last piece and its sha256, { entry }: the file landed in the folder on the folder's host. */
   request('work.files.carryPut', z.object({ ...CarryAsk, op: Op, name: Name, offset: z.number().int().nonnegative(), data: z.string().max(6 * 1024 * 1024), size: z.number().int().nonnegative(), sha256: z.string().regex(/^[0-9a-f]{64}$/).optional() })),
@@ -697,6 +703,7 @@ export const FILES_CAPS = {
   'work.files.rename': 'operate',
   'work.files.move': 'operate',
   'work.files.copy': 'operate',
+  'work.files.carry': 'operate',
   'work.files.carryRead': 'operate',
   'work.files.carryPut': 'operate',
   'work.files.carryDrop': 'operate',
@@ -721,6 +728,7 @@ export const FILES_RELAY = {
   'work.files.rename': 'screen',
   'work.files.move': 'screen',
   'work.files.copy': 'screen',
+  'work.files.carry': 'screen',
   'work.files.trash': 'screen',
   'work.files.restore': 'screen',
   'work.files.upload': 'screen',
