@@ -161,7 +161,7 @@ export const outbox: WorkModule = {
         // His Send on a thread's request card names only the receipts the card drew (requests.ts `answer`).
         if (req.params.request !== undefined) {
           if (!req.params.receipts?.length || req.params.items) throw new Error('refused: a press on a request names its receipts, and nothing else')
-          await host.requests.answer(req.params.request, req.params.receipts, person(by))
+          await host.requests.answer(req.params.request, req.params.receipts, person(by), req.params.discard ?? [])
           return handled({ request: host.requests.get(req.params.request, by) })
         }
         if (!req.params.items?.length) throw new Error('refused: name the items of this press')
@@ -268,7 +268,7 @@ export const outbox: WorkModule = {
     // What a held answer means, and when a thread may ask for his press, said once where every Work thread reads it.
     return scope
       ? 'A tool that answers "Held as item N" has put the act in the owner\'s Outbox. An add-on whose tools the owner has not reviewed yet holds every call: name that add-on in your report and do not retry. ' +
-          "Held items wait in the owner's Outbox for his press. When he asks you in this thread, in words, to send, discard or schedule some of them, call outbox_request with exactly the items he named and his words as the quote; it only asks, and his press on the card does the rest. Never ask for more than he named, and never ask unless he asked."
+          "Held items wait for the owner's press. When you have held everything a step needs, call outbox_request once with all of this thread's held items, in the order they must run, so he can approve them in this thread; your own items need no words of his. Another thread's items you ask for only when he told you in words, quoting them. It only asks: nothing goes until his press on the card."
       : null
   },
   sessionsRemoved(ids, ctx) {

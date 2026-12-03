@@ -171,6 +171,7 @@ export const STATE_LINES: Readonly<Record<string, readonly Line[]>> = {
     ["Done", "answer"],
   ],
   // The press's progress bar while its rows run: the host's own answers, row by row.
+  [`${R}/outbox/RequestCard.tsx`]: [["Sending", "answer"]],
   [`${R}/outbox/Ticked.tsx`]: [["Sending", "answer"]],
   [`${R}/outbox/parts.tsx`]: [
     ["Sent", "local"],

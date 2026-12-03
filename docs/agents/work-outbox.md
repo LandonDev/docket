@@ -22,7 +22,7 @@ it: the Outbox, a Work thread's Results and the return from Away
 | Microsoft form made, collected, widened or reopened (`msform_create`, `msform_publish`, `msform_settings`, `msform_close`) | held as `msform.make` or `msform.publish`; no matcher, so no grant, no earned offer, and Away releases none. The press reads the form fresh and is stale when it moved; Collect responses reads the link and sends nothing. A change to a collecting form waits for his Accept in the form's own stepper. The carrier is the only hand on Forms | `work/msforms/`, [work-msforms.md](work-msforms.md) "The hold" |
 | `addon_add` | a card for a person with an admin key; never allowed by Away, never by a model | `shared/away.ts`, `sessions.ts` |
 | `addon_remove` | a card over a row a person wrote (none over a thread's own), never allowed by Away; it reaches only rows the thread can see. Nothing leaves by it | `addons/tools.ts` |
-| `outbox_request` (asks him to press for held items he named) | performs nothing: stores one request and answers "Asked"; only his press on the card releases any item, each as he saw it. Below: "A thread asks for his press" | `work/outbox/requests.ts`, `shared/work/outboxAsk.ts` |
+| `outbox_request` (asks him to press for its own held items, or ones he named) | performs nothing: stores one request, the thread's one card, and answers "Asked"; only his press on the card releases any item, each as he saw it. Below: "A thread asks for his press" | `work/outbox/requests.ts`, `shared/work/outboxAsk.ts` |
 | shell | **not caught.** The owner accepted this; the Work preamble is the rule there | |
 
 A code thread is outside all of it: its add-on calls, cards, Away and
@@ -400,11 +400,30 @@ thread may name, each with a ref (`#N` for a host row, `mail:<id>` or
 `calendar:<id>` for a LifeOS draft): its own tree's by default, the same
 job's other threads' with `scope: 'workspace'` (a Work Chat sees its own
 tree alone), never another job's; another thread's private change reads "a
-change to a file others can open". `outbox_request({items: [{ref, do,
-at?}], quote})` asks; it answers "Asked: request R lists N items (…). It
-waits for the owner's press on the card; nothing has been sent." with
-`structuredContent: {outboxRequest: {id, host}}` alone, and the card loads
-the request from its host.
+change to a file others can open". `outbox_list` also gives each of the thread's own items that did not go
+its `why`, the words his Outbox shows ("Not sent. …", "It may or may not
+have gone; …", "Out of date. …"), so a thread reports facts and never
+guesses; another thread's item keeps its reason to him (`seenBy`'s rule).
+`outbox_request({items: [{ref, do, at?}], quote?})` asks; it answers
+"Asked: request R lists N items (…). It waits for the owner's press on the
+card in this thread; nothing has been sent." with `structuredContent:
+{outboxRequest: {id, host, ask}}` alone (`ask`: the request's row count at
+this call, 0 when it added nothing), and the card loads the request from
+its host.
+
+**Its own work needs no words** (his order of 2026-12-02: "the thread
+should be able to approve outbox actions … I can approve one or several or
+all directly there in the thread"). A Work thread may list any waiting item
+of its own tree (itself and its subagents) at any time with no `quote`.
+Every held answer's tail tells it to: "When you have held everything this
+step needs, call outbox_request once with all of it, in the order it must
+run, so the owner can approve it in this thread" (outbox/words.ts), and the
+Work preamble says the same. Without a quote: another thread's item is
+refused (`ASK_NEEDS_WORDS`), a later send too (`ASK_LATER_WORDS`), and so
+is any item he chose Not now on within the last 30 minutes (`ASK_COOL_MS`,
+`ASK_COOLING`): new words of his are the only way round that. Another
+thread's items keep every rule below, on his quoted words. The card is
+still his alone to press: nothing in the hold changed.
 
 **When it is refused** (`judgeAsk`, shared/work/outboxAsk.ts, table-tested;
 each refusal is words an agent can act on):
@@ -429,7 +448,15 @@ each refusal is words an agent can act on):
   must be that moment.
 - **Names, groups and counts.** An item is named by `#N`, its ref, a held
   chip, or (its own tree's only) a full name, address, channel, file or
-  title that matches exactly one item. "All", "every", "everything", "both",
+  title that matches exactly one item. A number is a name after "item",
+  "items", "#", "no.", "number" or "numbers", and that lead carries across
+  a list and a range ("approve items 24–40", "items 24, 25 and 27–30",
+  "#24–#40", with a hyphen, an en dash or an em dash, "to", "through" or
+  "thru"; "24 through 40" needs no lead) (`numbersNamed`). A range names
+  every waiting item in the thread's reach whose number lies in it, and the
+  request must list exactly those that still wait and that the action fits
+  (`RANGE_LEFT`), as "all" must be the whole set. A bare number with no
+  lead stays a count ("send the 3 replies"). "All", "every", "everything", "both",
   "them", "those", "these", "the rest" cover the asking tree's whole waiting
   set for that action as it stood at his message: the request must list all
   of it, and an item held after his words is out. A count in the sentence
@@ -467,10 +494,15 @@ each refusal is words an agent can act on):
   press names fixed reasons, never a provider's own error. A request whose
   thread was archived or moved to another job, or whose item moved, ends
   and sends nothing.
-- **One request a message.** One message of his gives one request per
-  thread: the same ask again answers the one it made, and once he answered
-  or chose Not now only new words of his give another. A newer request voids
-  the thread's open one.
+- **One open card a thread.** A new ask joins the thread's open request
+  (its rows added at the end, its time to run out the later of the two),
+  never a second card; the transcript draws the card at the newest call
+  that grew it, and an older call's place reads "Joined the card below"
+  (`ask`). One message of his gives one request: once he answered it or
+  chose Not now, only new words of his give another.
+- **A refusal says what works.** Each tells the thread the words to give
+  him, from the items it listed (`namingWords`): "…Ask him to name them as
+  "items 24–40" or one by one as "#24, #25".".
 
 **The request** (`work_outbox_requests`, requests.ts): its thread and tree
 root, job and sector, his quote, the source message's seq and the clause's
@@ -538,22 +570,40 @@ Mirroring, Simulator, Screen Sharing, a remote desktop: `MIRROR_BUNDLES`,
 (`work.forms.review`) or Microsoft's (`work.msforms.review`), and Messages'
 send presses take `mustBePerson`'s rule.
 
-**His Send.** One check of the whole press (open, not run out, the
-generation, every receipt this request's and none twice, each the action
-and time asked), then one `UPDATE` claims it as `answered` and keeps the
-receipts; a second press, device or tab gets the request as it stands and
-runs nothing. Each ticked item then runs through `decide` as an Outbox press
-would: its own claim at the receipt's revision (a change after the card drew
-it fails that row), its kind's checks, LifeOS's undo time, never `again`.
-Nothing unlisted can be named, and he may untick, never widen. A request's
-press is many: it earns no offered grant. `via` reads `request:<id>`.
+**His press.** All of the rows, the ticked ones, or one by itself; a row
+he discards on the card names its receipt in `discard` in place of the
+thread's action. One check of the press (open, not run out, the
+generation, every receipt this request's, none twice, none pressed before,
+each the action and time asked, none of a row that goes only from its own
+page), then one `UPDATE` adds these receipts to the ones pressed before,
+on the condition that those are what it read: a second press of the same
+rows, device or tab gets the request as it stands and runs nothing. The
+rows then run through `decide` in the order the thread listed them, as an
+Outbox press would: each its own claim at the receipt's revision (a change
+after the card drew it fails that row alone), its kind's checks, LifeOS's
+undo time, never `again`. Each row's end is kept and pushed as it lands.
+The rows he left wait and the request stays open for them; once every row
+is pressed or decided elsewhere it is `answered`. Nothing unlisted can be
+named, and he may untick, never widen. A request's press is many: it earns
+no offered grant. `via` reads `request:<id>`. A live screen's act, a
+computer act and a LifeOS reply that quotes its mail may be listed, but its
+row says "Open to send" (`ownPage`), carries no receipt and opens in the
+Outbox.
 
-**What the thread hears.** One note, in place of the per-item notes for its
-own tree's items (a kind that wakes its thread still does): "The owner
-approved request R: sent 2, queued 1 in LifeOS (they go after his undo
-time), 1 not sent (…), 1 left out. Do not send any of them another way."
+**What the thread hears.** One note a press, in place of the per-item notes
+for its own tree's items (a kind that wakes its thread still does): "The
+owner approved request R: sent 2, queued 1 in LifeOS (they go after his
+undo time), 1 not sent (…), 1 still waits on the card for his press. Do not
+send any of them another way." and a line an item by its ref ("#24: sent",
+"#32: It may or may not have gone; he checks before it is sent again.
+Windows did not let …"), its own tree's with his Outbox's reason, another
+thread's in fixed words. While rows still wait the note comes ahead of its
+next turn; the press that settles the last row wakes it once with every
+item's end (`finishIfSettled`, `ctx.threads.resume`), so it carries on by
+itself.
 Not now: "The owner chose Not now on request R. The items still wait in his
-Outbox. Do not ask again unless he asks." Void (its day ran out, every item
+Outbox. Do not ask for them again within 30 minutes unless he asks in
+words." Void (its day ran out, every item
 was decided elsewhere): "Request R ran out; the items still wait in his
 Outbox." A removed thread's requests end with it, unsaid.
 
@@ -1247,8 +1297,20 @@ What the store asks (the perf pass's M2; `outbox/store.dom.test.tsx`):
   press is `decide({request, receipts})` with the ticked rows' receipts alone
   (Send N, Discard N, Approve N when the actions mix; "Send 2 of 3" when
   fewer are ticked than were asked, so the press never disagrees with the
-  request's name in the head); Not now is `decline`. Answered, the head
-  names the rows he left out ("Sent 9, 1 left out").
+  request's name in the head), or one row by itself: a row opened in place
+  carries its own "<Verb> this one" and Discard (`discard`). Return presses
+  the ticked rows while the focus is inside the card and not on a button,
+  a field or a menu (a tick is a checkbox, so Return there presses too).
+  While a press of several runs the bar is a 4px `Progress` and "5 of 17",
+  each row spinning until its own end arrives by the request's push. The
+  rows he left stay ticked and pressable on the same card; a row a later
+  ask joins while the card is up starts unticked (`firstMarks`), so a
+  press meant for the rows he read never takes one he may not have. Not now is
+  `decline`. A request with no quote (a thread's own work) shows no "You
+  asked" line. Once every row he pressed went, the card folds to one line,
+  what happened and "by you at 9:41 AM"; with any that did not go it stays,
+  those rows with their reasons, and the head names the rows he left out
+  ("Sent 9, 1 left out").
   Results land per row; then "by you at 9:41 AM" and, for rows that did not
   go: Send again (`decide` with `many` and the revision his press attempted,
   which the card keeps) for a Send; Pick a new time… (a dialog that says

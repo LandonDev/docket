@@ -1,7 +1,8 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import type { HeldRef } from "@shared/work";
 import type { OutboxRequest, OutboxRequestRow } from "@shared/contract-work-outbox";
-import { registry } from "../../lib/connection";
+import { isConnectionFailure, registry } from "../../lib/connection";
+import { decideWaitMs } from "./press";
 import { workSwitch } from "../../lib/workSwitch";
 import { summaryHead } from "./waiting";
 
@@ -126,9 +127,22 @@ export async function viewRow(environmentId: string, id: string, ref: HeldRef): 
 }
 
 /** His Send on the card: exactly the ticked rows' receipts. The host answers the request as it stands after. */
-export async function answerRequest(environmentId: string, id: string, receipts: readonly string[]): Promise<HostRequest> {
-  const { request } = await registry.linkOf(environmentId).request<{ request: OutboxRequest }>("work.outbox.decide", { request: id, receipts });
-  return put(environmentId, request);
+/**
+ * His press on a request's card, for the rows he chose (`discard`: of those, the ones he put away instead). The host runs
+ * them in turn, so the answer waits as long as the work (`decideWaitMs`); each row's end reaches the card first by the
+ * `work.outbox.request` push. An answer lost or late fails nothing: the request is read again, and the push goes on.
+ */
+export async function answerRequest(environmentId: string, id: string, receipts: readonly string[], discard: readonly string[] = []): Promise<HostRequest | null> {
+  try {
+    const { request } = await registry
+      .linkOf(environmentId)
+      .request<{ request: OutboxRequest }>("work.outbox.decide", { request: id, receipts, ...(discard.length ? { discard } : {}) }, { timeoutMs: decideWaitMs(receipts.length) });
+    return put(environmentId, request);
+  } catch (err) {
+    if (!isConnectionFailure(err)) throw err;
+    void getRequest(environmentId, id).catch(() => undefined);
+    return null;
+  }
 }
 
 /** Not now: nothing goes; the items still wait in his Outbox. */

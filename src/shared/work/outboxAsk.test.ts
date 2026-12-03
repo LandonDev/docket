@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { COUNT_OFF, DECIDED_SINCE, HELD_AFTER, judgeAsk, laterTimeIn, NO_TIME, NOT_A_COMMAND, NOT_ALL, NOT_HIS, NOT_NAMED, ownWords, SAYS_LATER, TOO_SHORT, UNCLEAR_COUNT, VERB_MISSING, type AskItem, type AskInput } from './outboxAsk'
+import { COUNT_OFF, DECIDED_SINCE, HELD_AFTER, judgeAsk, laterTimeIn, namingWords, NO_TIME, NOT_A_COMMAND, NOT_ALL, NOT_HIS, NOT_NAMED, ownWords, RANGE_LEFT, SAYS_LATER, TOO_SHORT, UNCLEAR_COUNT, VERB_MISSING, type AskItem, type AskInput } from './outboxAsk'
 
 const AT = Date.parse('2026-11-24T15:00:00Z') // 9:00 AM in Chicago
 const msg = (text: string, seq = 10, at = AT) => ({ seq, at, text })
@@ -53,7 +53,7 @@ describe('a positive command', () => {
 describe('names, groups and counts', () => {
   it('a name counts when it is exactly one item', () => {
     expect(refusal(ask({ quote: 'send the reply to Coach 2', messages: [msg('send the reply to Coach 2')], asked: [{ ref: '#2', do: 'send' }] }))).toBeNull()
-    expect(refusal(ask({ quote: 'send the reply to Coach 2', messages: [msg('send the reply to Coach 2')], asked: [{ ref: '#2', do: 'send' }, { ref: '#3', do: 'send' }] }))).toBe(NOT_NAMED('3'))
+    expect(refusal(ask({ quote: 'send the reply to Coach 2', messages: [msg('send the reply to Coach 2')], asked: [{ ref: '#2', do: 'send' }, { ref: '#3', do: 'send' }] }))).toBe(NOT_NAMED('3', namingWords([2, 3])))
   })
   it('"all" means every one of the asking tree\'s own, never a part, and none held after his words', () => {
     const later = item(4, { heldAt: AT + 60_000 })
@@ -66,15 +66,15 @@ describe('names, groups and counts', () => {
   it('another thread\'s item needs its number or a held chip', () => {
     const theirs = item(7, { own: false, names: ['Coach 7'] })
     const words = 'send all of them and the reply to Coach 7'
-    expect(refusal(ask({ items: [...ROSTER, theirs], quote: words, messages: [msg(words)], asked: [...ROSTER, theirs].map((i) => ({ ref: i.ref, do: 'send' })) }))).toBe(NOT_NAMED('7'))
+    expect(refusal(ask({ items: [...ROSTER, theirs], quote: words, messages: [msg(words)], asked: [...ROSTER, theirs].map((i) => ({ ref: i.ref, do: 'send' })) }))).toBe(NOT_NAMED('7', '"#1, #2, #3 and #7"'))
     const byNumber = 'send all of them and #7'
     expect(refusal(ask({ items: [...ROSTER, theirs], quote: byNumber, messages: [msg(byNumber)], asked: [...ROSTER, theirs].map((i) => ({ ref: i.ref, do: 'send' })) }))).toBeNull()
   })
   it('a count must match, and two counts are unclear', () => {
     const words = 'send the two roster mails to all of them'
-    expect(refusal(ask({ quote: words, messages: [msg(words)], asked: ROSTER.map((i) => ({ ref: i.ref, do: 'send' })) }))).toBe(COUNT_OFF(2, 3))
+    expect(refusal(ask({ quote: words, messages: [msg(words)], asked: ROSTER.map((i) => ({ ref: i.ref, do: 'send' })) }))).toBe(COUNT_OFF(2, 3, '"items 1–3" or one by one as "#1, #2"'))
     const two = 'send the 3 mails, all 4 of them'
-    expect(refusal(ask({ quote: two, messages: [msg(two)], asked: ROSTER.map((i) => ({ ref: i.ref, do: 'send' })) }))).toBe(UNCLEAR_COUNT)
+    expect(refusal(ask({ quote: two, messages: [msg(two)], asked: ROSTER.map((i) => ({ ref: i.ref, do: 'send' })) }))).toBe(UNCLEAR_COUNT('"items 1–3" or one by one as "#1, #2"'))
   })
 })
 
@@ -145,7 +145,7 @@ describe('the second review\'s cases', () => {
   })
   it('"one of those" is a count of one, never the whole set', () => {
     const words = 'send one of those roster mails'
-    expect(refusal(ask({ quote: words, messages: [msg(words)], asked: ROSTER.map((i) => ({ ref: i.ref, do: 'send' })) }))).toBe(COUNT_OFF(1, 3))
+    expect(refusal(ask({ quote: words, messages: [msg(words)], asked: ROSTER.map((i) => ({ ref: i.ref, do: 'send' })) }))).toBe(COUNT_OFF(1, 3, '"items 1–3" or one by one as "#1, #2"'))
   })
   it('a pasted quoted block is never his command', () => {
     const text = '> send the reply to Coach 1\n\nthat is what Dana wrote'
@@ -168,7 +168,7 @@ describe('the third review\'s cases', () => {
   })
   it('"both" means exactly two', () => {
     const words = 'send both roster mails'
-    expect(refusal(ask({ quote: words, messages: [msg(words)], asked: ROSTER.map((i) => ({ ref: i.ref, do: 'send' })) }))).toBe(COUNT_OFF(2, 3))
+    expect(refusal(ask({ quote: words, messages: [msg(words)], asked: ROSTER.map((i) => ({ ref: i.ref, do: 'send' })) }))).toBe(COUNT_OFF(2, 3, '"items 1–3" or one by one as "#1, #2"'))
   })
   it('a fenced code block is never his command', () => {
     const text = '```\nsend the reply to Coach 1\n```\nthat is the template'
@@ -215,5 +215,63 @@ describe('the sixth review\'s cases', () => {
   it('a fence opened inside a list item is pasted text too', () => {
     const text = '- ```\n  send the reply to Coach 1\n  ```\nthat is the template'
     expect(refusal(ask({ quote: 'send the reply to Coach 1', messages: [msg(text)], asked: one }))).toBe(NOT_HIS)
+  })
+})
+
+describe('items named by number and by range', () => {
+  const files = Array.from({ length: 17 }, (_, i) => item(24 + i, { kind: 'file.act', names: [`File ${24 + i}.docx`] }))
+  const all = files.map((i) => ({ ref: i.ref, do: 'send' as const }))
+  const named = (words: string, asked: { ref: string; do: 'send' | 'discard' }[], items: AskItem[] = files) => refusal(ask({ items, quote: words, messages: [msg(words)], asked }))
+
+  it.each(['approve items 24–40', 'send items 24-40', 'send items 24 to 40', 'send 24 through 40', 'send 24 thru 40', 'send #24–#40', 'send items 24—40', 'approve numbers 24 to 40', 'send no. 24-40'])('"%s" names all seventeen', (words) => {
+    expect(named(words, all)).toBeNull()
+  })
+
+  it('his own two messages', () => {
+    // "Approve round 1": it names none of them, and the refusal gives the thread words that work.
+    expect(named('Approve round 1', all)).toBe(NOT_NAMED('24', namingWords(files.map((i) => i.n))))
+    expect(named('Approve round 1', all)).toContain('"items 24–40" or one by one as "#24, #25"')
+    // "approve items 24–40", with an en dash: names, never two counts.
+    expect(named('approve items 24–40', all)).toBeNull()
+  })
+
+  it('a lead carries across a list and a range', () => {
+    const asked = [24, 25, 27, 28, 29, 30].map((n) => ({ ref: `#${n}`, do: 'send' as const }))
+    expect(named('send items 24, 25 and 27–30', asked)).toBeNull()
+    expect(named('send items 24, 25 and 27–30', [...asked, { ref: '#26', do: 'send' }])).toBe(NOT_NAMED('26', namingWords([24, 25, 26, 27, 28, 29, 30])))
+  })
+
+  it('a range is exactly what still waits in it: never a part, never one outside it', () => {
+    expect(named('approve items 24–40', all.filter((a) => a.ref !== '#39'))).toBe(RANGE_LEFT('24–40', '#39'))
+    expect(named('approve items 24–30', all)).toBe(NOT_NAMED('31', namingWords(files.map((i) => i.n))))
+    // what was decided since is no longer in it: the rest still is the range
+    const left = files.filter((i) => i.n! > 31)
+    expect(named('approve items 24–40', left.map((i) => ({ ref: i.ref, do: 'send' as const })), left)).toBeNull()
+    // an item out of date can only be discarded: a send of the range leaves it out
+    const withStale = files.map((i) => (i.n === 30 ? { ...i, may: ['discard'] as const } : i))
+    expect(named('approve items 24–40', all.filter((a) => a.ref !== '#30'), withStale)).toBeNull()
+  })
+
+  it('an item held after his words is never in his range', () => {
+    const later = [...files, item(41, { kind: 'file.act', heldAt: AT + 60_000 })]
+    expect(named('send items 24–41', all, later)).toBeNull()
+    expect(named('send items 24–41', [...all, { ref: '#41', do: 'send' }], later)).toBe(HELD_AFTER('41'))
+  })
+
+  it('a bare number with no lead is still a count', () => {
+    const words = 'send all 3 replies'
+    expect(refusal(ask({ quote: words, messages: [msg(words)], asked: ROSTER.map((i) => ({ ref: i.ref, do: 'send' })) }))).toBeNull()
+    const two = 'send #1 and #2, the 3 replies'
+    expect(refusal(ask({ quote: two, messages: [msg(two)], asked: ROSTER.slice(0, 2).map((i) => ({ ref: i.ref, do: 'send' })) }))).toBe(COUNT_OFF(3, 2, '"items 1–2" or one by one as "#1, #2"'))
+    // a dash with no lead is no range: two counts, and the refusal says how to name them
+    expect(named('send the files 24-40', all)).toBe(UNCLEAR_COUNT(namingWords(files.map((i) => i.n))))
+    expect(named('send all of them, 24-40', all)).toBe(UNCLEAR_COUNT(namingWords(files.map((i) => i.n))))
+  })
+
+  it('the words a refusal gives him', () => {
+    expect(namingWords([24, 25, 26])).toBe('"items 24–26" or one by one as "#24, #25"')
+    expect(namingWords([24, 26, 30])).toBe('"#24, #26 and #30"')
+    expect(namingWords([7])).toBe('"#7"')
+    expect(UNCLEAR_COUNT()).toBe('Refused: his words give two different counts. Ask him to name them as "items 24–40" or one by one as "#24, #25".')
   })
 })

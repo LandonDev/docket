@@ -6047,9 +6047,10 @@ public struct OutboxRequestRow: Codable, Hashable, Sendable {
     public let changed: Bool
     public let open: Bool
     public let receipt: String?
+    public let ownPage: Bool?
     public let result: Result?
 
-    public init(ref: HeldRef, `do`: Do, at: Int? = nil, item: OutboxItem? = nil, changed: Bool, open: Bool, receipt: String? = nil, result: Result? = nil) {
+    public init(ref: HeldRef, `do`: Do, at: Int? = nil, item: OutboxItem? = nil, changed: Bool, open: Bool, receipt: String? = nil, ownPage: Bool? = nil, result: Result? = nil) {
         self.ref = ref
         self.`do` = `do`
         self.at = at
@@ -6057,6 +6058,7 @@ public struct OutboxRequestRow: Codable, Hashable, Sendable {
         self.changed = changed
         self.open = open
         self.receipt = receipt
+        self.ownPage = ownPage
         self.result = result
     }
 }

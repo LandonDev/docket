@@ -5531,14 +5531,24 @@ it on the head's text column, the summary list (36px rows parted by
 hairlines: tick, kind glyph, act, what it is about, a side word, a chevron
 that opens the item in place), then Not now and the press (Send N, Discard
 N, Approve N when the actions mix; "Send 2 of 3" when fewer are ticked than
-were asked) at its foot, right-aligned. A row that
+were asked) at its foot, right-aligned; "You asked" is left out when the
+thread asked for its own work with no words of his. A row opened in place
+carries its own presses under the item, a ghost Discard on the text edge and
+a secondary "<Verb> this one"; a row that goes only from its own page says
+"Open to send" and opens in the Outbox. Return presses the ticked rows while
+the focus is inside the card, never from a button, field or menu. While a
+press of several runs, the foot is a 4px `Progress` beside "5 of 17" (12px
+muted), each row spinning until its own end lands. A row that
 dies leads with "Discard", its act muted. A row rewritten since the thread
 asked shows an empty tick he cannot take, "Changed since asked", and its
 chevron reads "Review the change"; the tick is his once he opens it. Pressed, each row shows
 its result where its tick was; then the head sums them, with the rows he
 left out ("Queued 1 in LifeOS, 1 not sent, 1 left out") and the foot says "by you at 9:41 AM" with, for what did not go,
 Send again (a Send), Pick a new time… (a Later, its new time said before it
-goes), or Open in the Outbox (an item that moved since or may have gone). A
+goes), or Open in the Outbox (an item that moved since or may have gone).
+When every row he pressed went, the card folds to its one muted line (what
+happened, "by you at 9:41 AM"). A thread's later ask joins its open card,
+and an older call's place is one muted line, "Joined the card below". A
 tick holds only while its row keeps the receipt it was given for. A held
 interrupt toast (a request, a held act) takes the Outbox's muted glyph, never
 the warning. Not now, a request that ran out and a refused ask are one muted

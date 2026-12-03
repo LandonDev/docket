@@ -49,6 +49,7 @@ export function SummaryList({
   onToggle,
   onOpen,
   host,
+  actions,
 }: {
   /** One sentence of what the press does, or what it did; null when the caller draws its own (a request's card). */
   head: string | null;
@@ -62,6 +63,8 @@ export function SummaryList({
   onOpen?: (item: HostItem) => void;
   /** The host's name, for an item's notes ("Takes the box's screen"). */
   host?: (item: HostItem) => string;
+  /** A row's own presses, under it when it is open in place (a request's Send this or Discard). */
+  actions?: (row: SummaryRow) => ReactNode;
 }) {
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const flip = (key: string, item: HostItem) => {
@@ -125,6 +128,7 @@ export function SummaryList({
               {opened ? (
                 <div data-summary-open className="pt-1 pb-4 ps-12 @max-[28rem]/summary:ps-6">
                   <ItemInPlace item={row.item} host={host?.(row.item)} />
+                  {actions?.(row) ? <div className="mt-3 flex flex-wrap items-center gap-2">{actions(row)}</div> : null}
                 </div>
               ) : null}
             </li>

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import type { OutboxItem, OutboxRequest } from '@shared/contract-work-outbox'
 import type { SessionMeta } from '@shared/events'
@@ -7,7 +7,8 @@ import type { ActKindDef, WorkModule } from '../modules'
 import { outbox as outboxModule, NOT_A_PERSON } from './index'
 import { outboxHostOf } from './ctx'
 import { approveKey, cast, makeRig, readKey, type Rig } from './rig'
-import { answerNote, ASK_ANSWERED, ASK_UNKNOWN, BAD_RECEIPT, REQUEST_TTL_MS } from './requests'
+import { answerNote, ASK_ANSWERED, ASK_COOLING, ASK_LATER_WORDS, ASK_NEEDS_WORDS, ASK_UNKNOWN, BAD_RECEIPT, REQUEST_TTL_MS, requestTools } from './requests'
+import { ActNotSent } from './kinds'
 
 /**
  * A thread asks for his press (docs/agents/work-outbox.md "A thread asks for his press"): only on his own words in
@@ -16,17 +17,21 @@ import { answerNote, ASK_ANSWERED, ASK_UNKNOWN, BAD_RECEIPT, REQUEST_TTL_MS } fr
 
 let rig: Rig
 let sent: { chat: string; text: string }[]
+/** what a post to a chat throws, by the chat's name */
+let fails: Record<string, Error>
 let pillar: WorkModule
 const signal = new AbortController().signal
 
 beforeEach(async () => {
   sent = []
+  fails = {}
   const kind: ActKindDef<{ chat: string; text: string }, never> = {
     kind: 'teams.post',
     store: 'host',
     payload: z.object({ chat: z.string(), text: z.string() }),
     words: (p) => ({ summary: `Post in ${p.chat}`, verb: 'Post' }),
     execute: async (p) => {
+      if (fails[p.chat]) throw fails[p.chat]
       sent.push(p)
       return { summary: `Posted in ${p.chat}` }
     }
@@ -104,7 +109,7 @@ describe('a thread asks', () => {
     await rig.rpc('work.outbox.decline', { request: id })
     const after = await call('outbox_request', { items: [1, 2, 3].map((n) => ({ ref: `#${n}`, do: 'send' })), quote: 'send all three posts' })
     expect(text(after)).toBe(ASK_ANSWERED)
-    expect(rig.whispers.at(-1)!.text).toBe('The owner chose Not now on request 1. The items still wait in his Outbox. Do not ask again unless he asks.')
+    expect(rig.whispers.at(-1)!.text).toBe('The owner chose Not now on request 1. The items still wait in his Outbox. Do not ask for them again within 30 minutes unless he asks in words.')
   })
 })
 
@@ -113,16 +118,25 @@ describe('his press on the card', () => {
     const { id, items } = await threeAsked()
     const r = await card(id)
     const ticked = r.rows.slice(0, 2).map((row) => row.receipt!)
+    const woken = vi.spyOn(rig.work.ctx.threads, 'resume').mockResolvedValue(undefined as never)
     const { request } = await press(id, ticked)
-    expect(request.state).toBe('answered')
+    // The row he left still waits, and the card stays open for it.
+    expect(request.state).toBe('open')
+    expect(request.rows.map((row) => [row.open, !!row.receipt])).toEqual([[false, false], [false, false], [true, true]])
     expect(sent.map((s) => s.chat)).toEqual(['Staff', 'Coaches'])
     expect(outboxHostOf(rig.work.ctx)!.store.byRef(items[2]!.ref)!.state).toBe('held')
     expect(outboxHostOf(rig.work.ctx)!.store.byRef(items[0]!.ref)).toMatchObject({ via: `request:${id}`, decidedBy: 'owner' })
-    // one note for the whole press, none per item
-    expect(rig.whispers.map((w) => w.text)).toEqual(['The owner approved request 1: sent 2, 1 left out. Do not send any of them another way.'])
-    // a second press, another device: nothing runs again
+    // one note for the press, none per item, ahead of its next turn: each item by its ref
+    expect(rig.whispers.map((w) => w.text)).toEqual(['The owner approved request 1: sent 2, 1 still waits on the card for his press. Do not send any of them another way.\n#1: sent\n#2: sent'])
+    expect(woken).not.toHaveBeenCalled()
+    // a second press of the same rows, another device: nothing runs again
     await press(id, ticked, approveKey)
     expect(sent).toHaveLength(2)
+    // the last row, by itself: the request is answered, and the thread is woken once with how each ended
+    const last = (await press(id, [r.rows[2]!.receipt!])).request
+    expect(last.state).toBe('answered')
+    expect(sent.map((s) => s.chat)).toEqual(['Staff', 'Coaches', 'Captains'])
+    expect(woken.mock.calls).toEqual([['t-work', 'The owner approved request 1: sent 3. Do not send any of them another way.\n#1: sent\n#2: sent\n#3: sent']])
   })
 
   it('a read while the press runs says running and calls no item not started; the end says neither', async () => {
@@ -141,7 +155,7 @@ describe('his press on the card', () => {
     const pressing = press(id, ticked)
     for (let i = 0; i < 50 && sent.length < 1; i++) await new Promise((r) => setTimeout(r, 5))
     const mid = await card(id)
-    expect(mid).toMatchObject({ state: 'answered', running: true })
+    expect(mid).toMatchObject({ state: 'open', running: true })
     expect(mid.rows[1]!.result).toBeUndefined()
     release()
     const { request } = await pressing
@@ -208,11 +222,12 @@ describe('his press on the card', () => {
     expect(sent).toEqual([])
   })
 
-  it('a newer request voids the open one, and a removed thread ends its requests', async () => {
+  it('a new ask joins the open request, never a second card, and a removed thread ends its requests', async () => {
     const { id } = await threeAsked()
-    rig.say('t-work', 'send the post to Staff')
-    await call('outbox_request', { items: [{ ref: '#1', do: 'send' }], quote: 'send the post to Staff' })
-    expect((await card(id)).state).toBe('void')
+    const fourth = post('Parents')
+    const again = await call('outbox_request', { items: [{ ref: `#${fourth.n}`, do: 'send' }] })
+    expect(asked(again)).toBe(id)
+    expect((await card(id)).rows.map((row) => row.item?.summary)).toEqual(['Post in Staff', 'Post in Coaches', 'Post in Captains', 'Post in Parents'])
     const open = await rig.rpc<{ requests: OutboxRequest[] }>('work.outbox.requests', {})
     expect(open.requests).toHaveLength(1)
     outboxModule.sessionsRemoved!(['t-work'], rig.work.ctx)
@@ -271,6 +286,92 @@ describe('the review\'s cases', () => {
     post('Coaches')
     await rig.rpc('work.outbox.decide', { items: [{ ref: a.ref, do: 'later', at: Date.now() + 3_600_000 }] })
     expect(text(await call('outbox_list', {}))).toBe('#2 · Post in Coaches · held · this thread')
+  })
+})
+
+describe('a thread asks for its own work with no words of his', () => {
+  it('lists its own tree\'s items with no quote: one card, nothing sent, in the order it listed', async () => {
+    rig.thread('t-sub', { scope: 'work', workspaceId: 'ws-purdue', parentId: 't-work' } as Partial<SessionMeta>)
+    const items = [post('Staff'), post('Coaches', 't-sub'), post('Captains')]
+    const r = await call('outbox_request', { items: [items[2]!, items[0]!, items[1]!].map((i) => ({ ref: `#${i.n}`, do: 'send' })) })
+    expect(r.isError, text(r)).toBeUndefined()
+    const drawn = await card(asked(r))
+    expect(drawn).toMatchObject({ state: 'open', quote: '' })
+    expect(sent).toEqual([])
+    // his press runs them in the order the thread listed, whatever order he ticked
+    vi.spyOn(rig.work.ctx.threads, 'resume').mockResolvedValue(undefined as never)
+    await press(drawn.id, [...drawn.rows].reverse().map((row) => row.receipt!))
+    expect(sent.map((s) => s.chat)).toEqual(['Captains', 'Staff', 'Coaches'])
+  })
+
+  it('never lists another thread\'s item without his words, nor a later send', async () => {
+    rig.thread('t-peer', { scope: 'work', workspaceId: 'ws-purdue' } as Partial<SessionMeta>)
+    const theirs = post('Staff', 't-peer')
+    const mine = post('Coaches')
+    expect(text(await call('outbox_request', { items: [{ ref: `#${mine.n}`, do: 'send' }, { ref: `#${theirs.n}`, do: 'send' }] }))).toBe(ASK_NEEDS_WORDS(`#${theirs.n}`))
+    expect(text(await call('outbox_request', { items: [{ ref: `#${mine.n}`, do: 'later', at: Date.now() + 3_600_000 }] }))).toBe(ASK_LATER_WORDS)
+    // with his words naming it, another thread's item may join
+    rig.say('t-work', `send #${theirs.n} and #${mine.n}`)
+    const r = await call('outbox_request', { items: [{ ref: `#${mine.n}`, do: 'send' }, { ref: `#${theirs.n}`, do: 'send' }], quote: `send #${theirs.n} and #${mine.n}` })
+    expect(r.isError, text(r)).toBeUndefined()
+  })
+
+  it('after his Not now, the same items are not asked for again for 30 minutes without his words', async () => {
+    const a = post('Staff')
+    const first = asked(await call('outbox_request', { items: [{ ref: `#${a.n}`, do: 'send' }] }))
+    await rig.rpc('work.outbox.decline', { request: first })
+    expect(text(await call('outbox_request', { items: [{ ref: `#${a.n}`, do: 'send' }] }))).toBe(ASK_COOLING(1))
+    // another item of its own is asked for at once
+    const b = post('Coaches')
+    expect((await call('outbox_request', { items: [{ ref: `#${b.n}`, do: 'send' }] })).isError).toBeUndefined()
+  })
+
+  it('only his press releases it: a thread, an MCP key and a read key cannot press, and Away answers nothing', async () => {
+    rig.away.on = (() => true) as never
+    rig.away.enabled = true
+    const a = post('Staff')
+    const id = asked(await call('outbox_request', { items: [{ ref: `#${a.n}`, do: 'send' }] }))
+    await new Promise((r) => setTimeout(r, 30))
+    const drawn = await card(id)
+    expect(drawn.state).toBe('open')
+    const req = { id: '1', method: 'work.outbox.decide', params: { request: id, receipts: [drawn.rows[0]!.receipt!] } } as never
+    for (const by of [{ kind: 'model', caps: ['approve'], sessionId: 't-work' }, { kind: 'remote', caps: ['read', 'approve'], audience: 'mcp' }])
+      await expect(outboxModule.handle!(req, rig.work.ctx, by as never)).rejects.toThrow(NOT_A_PERSON)
+    await expect(press(id, [drawn.rows[0]!.receipt!], readKey)).rejects.toThrow()
+    // no tool of the thread names a press
+    expect(requestTools().map((t) => t.name)).toEqual(['outbox_list', 'outbox_request'])
+    expect(sent).toEqual([])
+  })
+
+  it('he discards a row on the card in place of its send; each row\'s end is pushed as it lands', async () => {
+    const items = [post('Staff'), post('Coaches')]
+    const id = asked(await call('outbox_request', { items: items.map((i) => ({ ref: `#${i.n}`, do: 'send' })) }))
+    const drawn = await card(id)
+    // a discard names a receipt of the press, never one outside it
+    await expect(rig.rpc('work.outbox.decide', { request: id, receipts: [drawn.rows[0]!.receipt!], discard: [drawn.rows[1]!.receipt!] })).rejects.toThrow(BAD_RECEIPT)
+    vi.spyOn(rig.work.ctx.threads, 'resume').mockResolvedValue(undefined as never)
+    const before = rig.pushes.filter((p) => (p as { push: string }).push === 'work.outbox.request').length
+    const { request } = await rig.rpc<{ request: OutboxRequest }>('work.outbox.decide', { request: id, receipts: drawn.rows.map((row) => row.receipt!), discard: [drawn.rows[1]!.receipt!] })
+    expect(sent.map((s) => s.chat)).toEqual(['Staff'])
+    expect(outboxHostOf(rig.work.ctx)!.store.byRef(items[1]!.ref)!.state).toBe('discarded')
+    expect(request.state).toBe('answered')
+    expect(rig.pushes.filter((p) => (p as { push: string }).push === 'work.outbox.request').length - before).toBeGreaterThanOrEqual(2)
+  })
+})
+
+describe('a thread reads why its own item did not go', () => {
+  it('outbox_list gives its own failed item his Outbox\'s reason, and "may or may not have gone"; another thread\'s keeps its reason to him', async () => {
+    rig.thread('t-peer', { scope: 'work', workspaceId: 'ws-purdue' } as Partial<SessionMeta>)
+    const items = [post('Staff'), post('Coaches'), post('Captains', 't-peer')]
+    fails = { Staff: new ActNotSent('Teams refused the post: the chat is archived.'), Coaches: new Error('Teams did not say whether it posted.'), Captains: new ActNotSent('Teams refused the post to Secret plans.') }
+    await rig.rpc('work.outbox.decide', { items: items.map((i) => ({ ref: i.ref, do: 'send', rev: i.updatedAt })) })
+    expect(text(await call('outbox_list', {}))).toBe(
+      '#1 · Post in Staff · failed · this thread · Not sent. Teams refused the post: the chat is archived.\n' +
+        '#2 · Post in Coaches · may or may not have gone · this thread · It may or may not have gone; he checks before it is sent again. Teams did not say whether it posted.'
+    )
+    const job = text(await call('outbox_list', { scope: 'workspace' }))
+    expect(job).toContain('#3 · Post in Captains · failed · another thread')
+    expect(job).not.toContain('Secret plans')
   })
 })
 

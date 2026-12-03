@@ -7,11 +7,12 @@ import type { HeldRow } from './store'
  */
 
 /**
- * The one tail of every held answer, whichever pillar held it: a finished step, what to tell the owner, and no
- * second way round. The head ("Held as item N: … It waits for the owner's press.") is read by the desktop's
+ * The one tail of every held answer, whichever pillar held it: a finished step, no second way round, and one
+ * `outbox_request` for all of the step's held items, so he approves them in the thread. The head ("Held as item N: … It waits for the owner's press.") is read by the desktop's
  * ApprovalCard and the phone's `OutboxModel.heldOf`: keep it as it is.
  */
-const CARRY_ON = "This is a finished step, not a failure: tell the owner it waits in his Outbox, do not look for another way to do it, and carry on."
+const CARRY_ON =
+  "This is a finished step, not a failure: do not look for another way to do it. When you have held everything this step needs, call outbox_request once with all of it, in the order it must run, so the owner can approve it in this thread; then carry on."
 /** What has not happened yet, said right after the head: an act that sends, posts, shares or books, and a change to a file others can open. */
 export const NOT_SENT = 'Nothing was sent.'
 export const NOT_CHANGED = 'The file has not changed.'

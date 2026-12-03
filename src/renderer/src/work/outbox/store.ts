@@ -8,6 +8,8 @@ import { workErrorWords } from "../../lib/workErrorWords";
 import { itemFailWords } from "./failWords";
 import { subscribeOutboxWant, wantOutbox, wantedOutbox, type OutboxWant } from "../../lib/outboxWant";
 import { loadRequests, resetRequests } from "./requests";
+import { decideWaitMs } from "./press";
+export { decideWaitMs };
 
 /**
  * The Outbox as the screens read it (docs/agents/work-outbox.md): one list
@@ -470,11 +472,6 @@ export async function removeGrant(grant: HostGrant): Promise<void> {
 /** One press's choice for every item it takes. */
 export type DecideDo = { do: "send" } | { do: "discard"; reason?: string } | { do: "later"; at: number; zone: string };
 
-/**
- * How long a press on many waits for its one answer: the host runs the items in turn, a few seconds each (25 took 99 s
- * on the box), so the wait grows with them. A lost or late answer is never read as a failure (`decideMany`).
- */
-export const decideWaitMs = (n: number): number => Math.min(10 * 60_000, 60_000 + n * 15_000);
 /** With the answer lost, how long no row may move before one never reached reads "Not started". */
 export const QUIET_MS = 30_000;
 /** With the answer lost, how often each unsettled row is read again from the host. */

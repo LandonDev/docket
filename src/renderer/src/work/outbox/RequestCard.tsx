@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { BusyLabel, Button } from "../../components/ui/button";
 import { Region } from "../../components/bones";
 import { StatusMark } from "../../components/ui/status";
+import { Progress } from "../../components/ui/progress";
 import { loadToast } from "../../components/ui/toaster";
 import { Tip } from "../../components/tip";
 import { Outbox } from "../../chrome/icons";
@@ -23,7 +24,7 @@ import { rowResultOf } from "./Ticked";
 import { WORK_CHATS_KEY } from "./model";
 import { DetailColumn, VerbBar } from "./parts";
 import { answerRequest, declineRequest, requestName, useRequest, viewRow, type HostRequest } from "./requests";
-import { decideMany, loadHost, useOutbox, wantOutboxItem, type DecideDo, type HostItem } from "./store";
+import { decideMany, loadHost, notSentWords, useOutbox, wantOutboxItem, type DecideDo, type HostItem } from "./store";
 import { shell } from "../../stores/shell";
 import { ownZone } from "work-kit/mail/lib/zones";
 import { SummaryList, type SummaryRow } from "./SummaryList";
@@ -46,7 +47,8 @@ import { SAMPLE_NOW, SAMPLE_SECTIONS } from "./samples";
 const toastError = (line: string) => void loadToast().then((t) => t.error(line));
 
 /** What `outbox_request`'s result names: the request and its host, or the words it was refused with. */
-export type RequestRef = { id: string; host: string } | { refused: string };
+/** `ask`: the request's row count at that call (0: the call added nothing), so only its newest call draws the card. */
+export type RequestRef = { id: string; host: string; ask?: number } | { refused: string };
 
 /** The tool's result, whichever envelope the harness kept it in: the JSON text, its structured content, a text part. */
 export function requestOfBlock(block: Pick<Block, "role" | "tool">): RequestRef | null {
@@ -79,16 +81,16 @@ function partText(value: unknown): string | null {
 }
 
 /** `{outboxRequest: {id, host}}` anywhere in the envelope; else the text it carries (a refusal), else null. */
-function refIn(detail: string): { id: string; host: string } | string | null {
+function refIn(detail: string): { id: string; host: string; ask?: number } | string | null {
   let value: unknown;
   try {
     value = JSON.parse(detail);
   } catch {
     return detail;
   }
-  const own = (v: unknown): { id: string; host: string } | null => {
-    const r = (v as { outboxRequest?: { id?: unknown; host?: unknown } } | null)?.outboxRequest;
-    return r && typeof r.id === "string" && typeof r.host === "string" ? { id: r.id, host: r.host } : null;
+  const own = (v: unknown): { id: string; host: string; ask?: number } | null => {
+    const r = (v as { outboxRequest?: { id?: unknown; host?: unknown; ask?: unknown } } | null)?.outboxRequest;
+    return r && typeof r.id === "string" && typeof r.host === "string" ? { id: r.id, host: r.host, ...(typeof r.ask === "number" ? { ask: r.ask } : {}) } : null;
   };
   const record = value as { structuredContent?: unknown } | null;
   const found = own(value) ?? own(record?.structuredContent);
@@ -116,7 +118,7 @@ export function OutboxRequestRow({ block }: { block: Block }) {
   if (!ref) return null;
   if ("refused" in ref) return <RequestLine lead="Not asked" detail={ref.refused} />;
   // The host the tool named; a thread on another host than this window's reads its own.
-  return <RequestCard environmentId={ref.host || threadHost || ""} id={ref.id} />;
+  return <RequestCard environmentId={ref.host || threadHost || ""} id={ref.id} {...(ref.ask !== undefined ? { ask: ref.ask } : {})} />;
 }
 
 /** One muted line where the card was: Not now, run out, or refused. */
@@ -143,6 +145,7 @@ const rowKey = (env: string, row: Pick<Row, "ref">): string => `${env}:${row.ref
 
 /** A row's word at its end while the request waits: what it does beyond a plain send, or why it cannot be pressed as drawn. */
 function sideOf(row: Row): string | null {
+  if (row.ownPage && row.open) return "Open to send";
   if (!row.open) return "No longer waiting";
   if (row.changed && !row.receipt) return "Changed since asked";
   if (row.do === "later" && row.at) return `Goes ${aheadTime(row.at)}`;
@@ -152,15 +155,24 @@ function sideOf(row: Row): string | null {
 /** What his press did to a row, in its row's words. */
 function resultOf(row: Row): RowResult | undefined {
   if (!row.result) return undefined;
-  if (!row.result.ok) return { state: "failed", words: workErrorWords(row.result.error ?? "") || (row.do === "discard" ? "It was not discarded" : "It did not go") };
+  if (row.result.error === "not started") return { state: "idle", words: "Not started" };
+  if (!row.result.ok) return { state: "failed", words: row.item && (row.item.state === "failed" || row.item.state === "stale") ? notSentWords(row.item) : workErrorWords(row.result.error ?? "") || (row.do === "discard" ? "It was not discarded" : "It did not go") };
   const after = { state: (row.result.state ?? row.item?.state ?? "sent") as HostItem["state"], verb: row.item?.verb ?? "Send", lifeos: row.item?.lifeos, decidedAt: row.item?.decidedAt ?? null, kind: row.item?.kind ?? "mail.send" };
+  // He put it away on the card in place of what the thread asked.
+  if (after.state === "discarded") return { state: "done", words: "Discarded" };
   return { state: "done", words: doneWords(after, row.do) };
 }
 
-/** The ticks and what each row was first seen with: its first receipt, or that it was changed. */
-export type TickMarks = { ticks: ReadonlyMap<string, string>; seen: ReadonlyMap<string, string | typeof CHANGED> };
+/**
+ * The ticks and what each row was first seen with: its first receipt, or that it was changed. `drawn`: the rows of the
+ * first copy drawn; a row a later ask joined while the card is up starts unticked (review: a press meant for the rows he
+ * read must not take one he may not have).
+ */
+export type TickMarks = { ticks: ReadonlyMap<string, string>; seen: ReadonlyMap<string, string | typeof CHANGED>; drawn?: ReadonlySet<string> };
 const CHANGED = Symbol("changed");
 const NO_MARKS: TickMarks = { ticks: new Map(), seen: new Map() };
+/** The marks a card starts with: its first copy's rows are the ones it may tick by itself. */
+export const firstMarks = (env: string, rows: readonly Pick<Row, "ref" | "open" | "changed" | "receipt">[]): TickMarks => absorbRows({ ...NO_MARKS, drawn: new Set(rows.map((r) => rowKey(env, r))) }, env, rows);
 
 /**
  * One copy of the request taken into the ticks: a row seen changed is marked so for good; a row whose first receipt
@@ -179,9 +191,9 @@ export function absorbRows(prev: TickMarks, env: string, rows: readonly Pick<Row
     }
     if (!r.receipt || (seen ?? prev.seen).has(key)) continue;
     (seen ??= new Map(prev.seen)).set(key, r.receipt);
-    (ticks ??= new Map(prev.ticks)).set(key, r.receipt);
+    if (!prev.drawn || prev.drawn.has(key)) (ticks ??= new Map(prev.ticks)).set(key, r.receipt);
   }
-  return ticks || seen ? { ticks: ticks ?? prev.ticks, seen: seen ?? prev.seen } : prev;
+  return ticks || seen ? { ...prev, ticks: ticks ?? prev.ticks, seen: seen ?? prev.seen } : prev;
 }
 
 /** The request's press: the ticks, the sending, the answer, and Send again for what failed. */
@@ -192,12 +204,14 @@ function useRequestPress(request: HostRequest) {
   // given for, so a refresh that marks the row changed, or gives it another receipt or none, leaves it unticked. A
   // row's first receipt, unchanged and open, starts ticked when it arrives, though the first copy drawn had none (a
   // pushed copy); a row seen changed, or seen with another receipt, waits for his own tick.
-  const [marks, setMarks] = useState<TickMarks>(() => absorbRows(NO_MARKS, env, request.rows));
+  const [marks, setMarks] = useState<TickMarks>(() => firstMarks(env, request.rows));
   useEffect(() => setMarks((prev) => absorbRows(prev, env, request.rows)), [env, request.rows]);
   const ticks = marks.ticks;
   const isOn = (r: Row): boolean => r.open && !!r.receipt && ticks.get(rowKey(env, r)) === r.receipt;
   const [sending, setSending] = useState<ReadonlySet<string> | null>(null);
   const [busy, setBusy] = useState<"send" | "decline" | "again" | null>(null);
+  // The row a press by itself is on (its own Send or Discard), so only its button spins.
+  const [alone, setAlone] = useState<string | null>(null);
   const [again, setAgain] = useState<ReadonlyMap<string, RowResult>>(new Map());
   // The revision each row showed when he pressed: what his press attempted (its receipt was issued at it). A retry
   // stays on the card only while the item still stands at that revision (review round 3, finding 4).
@@ -205,21 +219,29 @@ function useRequestPress(request: HostRequest) {
   const open = request.state === "open";
   const ticked = request.rows.filter(isOn);
 
-  const send = async () => {
-    if (!open || !ticked.length || busy) return;
+  /** His press on these rows (the ticked ones, or one by itself); `discard`: put away in place of what the thread asked. */
+  const press = async (rows: readonly Row[], opts: { discard?: boolean; alone?: boolean } = {}) => {
+    if (!open || !rows.length || busy) return;
     setBusy("send");
-    setSending(new Set(ticked.map((r) => rowKey(env, r))));
-    setAttempted(new Map(ticked.flatMap((r) => (r.item ? [[rowKey(env, r), r.item.updatedAt] as const] : []))));
+    if (opts.alone) setAlone(`${rowKey(env, rows[0]!)}|${opts.discard ? "discard" : "send"}`);
+    setSending(new Set(rows.map((r) => rowKey(env, r))));
+    setAttempted((prev) => new Map([...prev, ...rows.flatMap((r) => (r.item ? [[rowKey(env, r), r.item.updatedAt] as const] : []))]));
+    const receipts = rows.map((r) => r.receipt!);
+    // Worked out before the try: the React Compiler leaves a hook whose try holds a conditional unmemoised.
+    const discarded = opts.discard ? receipts : [];
+    const otherwise = opts.discard ? "Nothing was discarded" : "Nothing was sent";
     try {
-      await answerRequest(env, request.id, ticked.map((r) => r.receipt!));
+      await answerRequest(env, request.id, receipts, discarded);
       // The Outbox's list read again at once: a retry on the card is judged against what the host now holds.
       void loadHost(env);
     } catch (err) {
-      toastError(pressFailWords(err, "Nothing was sent"));
+      toastError(pressFailWords(err, otherwise));
     }
     setSending(null);
+    setAlone(null);
     setBusy(null);
   };
+  const send = () => press(ticked);
   const decline = async () => {
     if (!open || busy) return;
     setBusy("decline");
@@ -283,11 +305,15 @@ function useRequestPress(request: HostRequest) {
     });
   };
 
+  // A row pressed and still going: this window's press, or another's while the host runs it (`running`).
+  // A row pressed and not yet reached still waits as it was (held, failed), or is sending; one decided elsewhere has gone.
+  const going = (r: Row): boolean => sending?.has(rowKey(env, r)) === true || (!!request.running && !r.open && !r.result && !!r.item && ["held", "sending", "failed", "stale"].includes(r.item.state));
   // The rows the summary list draws: every row whose item this host still has.
   const rows: SummaryRow[] = request.rows.flatMap((r) => {
     if (!r.item) return [];
     const key = rowKey(env, r);
-    const result = again.get(key) ?? (sending?.has(key) ? ({ state: "working" } as RowResult) : resultOf(r));
+    // Each row's end as it lands (the host pushes the request as each settles); until then it spins.
+    const result = again.get(key) ?? resultOf(r) ?? (going(r) ? ({ state: "working" } as RowResult) : undefined);
     // A row that dies leads with its action, so a mixed card never reads a discard as a send; a row changed since the
     // ask shows an empty tick he can take once he opened it ("Review the change").
     const waits = open && r.open && r.changed && !r.receipt;
@@ -295,7 +321,7 @@ function useRequestPress(request: HostRequest) {
       {
         item: { ...r.item, environmentId: env },
         on: isOn(r),
-        locked: !open || !r.receipt || !r.open,
+        locked: !open || !r.receipt || !r.open || !!r.ownPage,
         ...(waits ? { pending: true, openLabel: "Review the change" } : {}),
         ...(r.do === "discard" ? { doing: "Discard" } : {}),
         side: open ? sideOf(r) : r.result ? null : "Left out",
@@ -315,9 +341,21 @@ function useRequestPress(request: HostRequest) {
   const leftOut = open ? 0 : rows.filter((r) => !r.result).length;
   const sum = did.size === 1 ? resultsHead(results, [...did][0]!) : (["send", "later", "discard"] as const).flatMap((d) => (did.has(d) ? [resultsHead(results.filter((_, i) => acts[i] === d), d)] : [])).filter(Boolean).join("; ");
   const head = open ? requestName(request) : sum ? `${sum}${leftOut ? `, ${leftOut}\u00a0left out` : ""}` : requestName(request);
-  // What the request asked that still waits: the press counts its ticks against it.
-  const asked = request.rows.filter((r) => r.open && r.item).length;
-  return { open, rows, gone, head, ticked, busy, send, decline, failed, failedLater, toDetail, sendAgain, laterAgain, openDetail, toggle, open1, label: pressLabel(ticked.map((r) => r.do), asked) };
+  // What the request asked that still waits and the card can press: the press counts its ticks against it.
+  const pressable = request.rows.filter((r) => r.open && r.item && !r.ownPage);
+  const asked = pressable.length;
+  // How far a press is: each row it took counts as its own end lands.
+  const pressing = sending ? request.rows.filter((r) => sending.has(rowKey(env, r))) : [];
+  const progress = pressing.length > 1 ? { done: pressing.filter((r) => !!r.result).length, of: pressing.length } : null;
+  // Every row pressed went: the card folds to its one line.
+  const settledAll = request.state === "answered" && !request.running && !busy && request.rows.every((r) => !r.result || r.result.ok) && !failedRows.length;
+  const rowPress = (r: Row) => press([r], { alone: true });
+  const rowDiscard = (r: Row) => press([r], { discard: true, alone: true });
+  const openInOutbox = (r: Row) => {
+    wantOutboxItem(rowKey(env, r));
+    shell.openOutbox();
+  };
+  return { open, rows, gone, head, ticked, busy, alone, send, decline, failed, failedLater, toDetail, sendAgain, laterAgain, openDetail, toggle, open1, progress, settledAll, pressable, rowPress, rowDiscard, openInOutbox, label: pressLabel(ticked.map((r) => r.do), asked) };
 }
 
 /** Where a request came from, as an item's facts line says it: the job's dot and name, the thread, when it asked. */
@@ -364,6 +402,7 @@ function Asked({ quote }: { quote: string }) {
 export function RequestCard({
   environmentId,
   id,
+  ask,
   frame = "card",
   host,
   onOpenSession,
@@ -371,6 +410,8 @@ export function RequestCard({
 }: {
   environmentId: string;
   id: string;
+  /** the request's row count at the call this card stands under: an older call than the newest reads one line */
+  ask?: number;
   frame?: "card" | "page";
   host?: (item: HostItem) => string;
   onOpenSession?: (sessionId: string, environmentId: string) => void;
@@ -380,7 +421,7 @@ export function RequestCard({
   return (
     <Region loading={!request && !error} label="Loading the request" fill={frame === "page"} bones={frame === "card" ? CardBones : DetailBones}>
       {request ? (
-        <RequestShown request={request} frame={frame} host={host} onOpenSession={onOpenSession} commands={commands} />
+        <RequestShown request={request} frame={frame} ask={ask} host={host} onOpenSession={onOpenSession} commands={commands} />
       ) : error ? (
         <NoticeLine
           data-outbox-request-line
@@ -399,7 +440,9 @@ export function RequestCard({
 }
 
 /** A request once read: a muted line when it was put away, else the request itself. */
-function RequestShown({ request, frame, host, onOpenSession, commands }: { request: HostRequest; frame: "card" | "page"; host?: (item: HostItem) => string; onOpenSession?: (sessionId: string, environmentId: string) => void; commands?: RefObject<DetailCommands | null> }) {
+function RequestShown({ request, frame, ask, host, onOpenSession, commands }: { request: HostRequest; frame: "card" | "page"; ask?: number; host?: (item: HostItem) => string; onOpenSession?: (sessionId: string, environmentId: string) => void; commands?: RefObject<DetailCommands | null> }) {
+  // One card a request: a thread's later ask joined it, so this older call's place is one line and the card stands at the newest.
+  if (frame === "card" && ask !== undefined && ask !== request.rows.length) return <RequestLine lead={ask === 0 ? "Already on the card" : "Joined the card below"} detail={requestName(request)} />;
   // Put away without his press, or by his Not now: one muted line, in the card's place and in the Outbox alike.
   if (request.state === "declined") return <RequestLine lead="Not now" detail={request.head} />;
   if (request.state === "void") return <RequestLine lead="No longer open" detail={request.why ? workErrorWords(request.why) || request.why : request.head} />;
@@ -463,9 +506,36 @@ function RequestBody({ request, frame, host, onOpenSession, commands }: { reques
   const [picking, setPicking] = useState(false);
   const noop = () => {};
   useKeyVerbs(commands, { primary: () => void p.send(), edit: noop, discard: noop, later: noop, editing: () => false, cancelEdit: noop });
+  const byRef = (item: HostItem) => request.rows.find((r) => r.ref.at === item.ref.at && r.ref.id === item.ref.id);
+  // A row opened in place carries its own presses: this one by itself, or put away; a row that goes only from its own
+  // page opens there.
+  const actions = (row: SummaryRow): ReactNode => {
+    const r = byRef(row.item);
+    if (!r || !p.open || !r.open || !r.item) return null;
+    if (r.ownPage)
+      return (
+        <Button variant="ghost" size="sm" className="-ms-2.5" onClick={() => p.openInOutbox(r)}>
+          Open in the Outbox
+        </Button>
+      );
+    if (!r.receipt) return null;
+    const key = `${request.environmentId}:${r.ref.at}:${r.ref.id}`;
+    return (
+      <>
+        <Button variant="ghost" size="sm" className="-ms-2.5" disabled={p.busy !== null} onClick={() => void p.rowDiscard(r)}>
+          <BusyLabel busy={p.alone === `${key}|discard`} label="Discard" align="start" />
+        </Button>
+        {r.do === "discard" ? null : (
+          <Button variant="secondary" size="sm" disabled={p.busy !== null} onClick={() => void p.rowPress(r)}>
+            <BusyLabel busy={p.alone === `${key}|send`} label={`${r.item.verb} this one`} />
+          </Button>
+        )}
+      </>
+    );
+  };
   const list = (
     <>
-      <SummaryList head={null} rows={p.rows} onToggle={p.open ? p.toggle : undefined} onOpen={p.open1} host={host} />
+      <SummaryList head={null} rows={p.rows} onToggle={p.open ? p.toggle : undefined} onOpen={p.open1} host={host} actions={actions} />
       {p.gone ? <p className="border-t border-border pt-2 text-[13px] leading-5 text-muted-foreground">{p.gone === 1 ? "1 is no longer in the Outbox" : `${p.gone} are no longer in the Outbox`}</p> : null}
     </>
   );
@@ -475,12 +545,20 @@ function RequestBody({ request, frame, host, onOpenSession, commands }: { reques
     </Button>
   );
   const primary = (
-    <Tip label={p.label} shortcut={frame === "page" ? keyHint("mod+enter") : undefined}>
+    <Tip label={p.label} shortcut={frame === "page" ? keyHint("mod+enter") : keyHint("enter")}>
       <Button size="sm" disabled={p.busy !== null || p.ticked.length === 0} onClick={() => void p.send()}>
-        <BusyLabel busy={p.busy === "send"} label={p.ticked.length ? p.label : "Send"} />
+        <BusyLabel busy={p.busy === "send" && !p.alone} label={p.ticked.length ? p.label : "Send"} />
       </Button>
     </Tip>
   );
+  // How far a press on many is: its rows count as each one's end lands.
+  const progress = p.progress ? (
+    <Progress data-outbox-progress aria-label="Sending" value={p.progress.done} max={p.progress.of} className="w-40 flex-nowrap items-center">
+      <span className="shrink-0 text-xs leading-4 text-muted-foreground tabular-nums">
+        {p.progress.done} of {p.progress.of}
+      </span>
+    </Progress>
+  ) : null;
   const after: ReactNode = (
     <>
       <span data-outbox-request-by className="text-[13px] leading-5 text-muted-foreground tabular-nums">
@@ -522,32 +600,50 @@ function RequestBody({ request, frame, host, onOpenSession, commands }: { reques
               {p.head}
             </h1>
           </header>
-          <div className="mt-2">
-            <Asked quote={request.quote} />
-          </div>
+          {request.quote ? (
+            <div className="mt-2">
+              <Asked quote={request.quote} />
+            </div>
+          ) : null}
           <div className="mt-4">{list}</div>
         </DetailColumn>
         <VerbBar>
-          {p.open ? decline : null}
+          {p.open && p.pressable.length ? decline : null}
           <span className="flex-1" />
-          {p.open ? primary : after}
+          {progress}
+          {!progress && p.open && p.pressable.length ? primary : after}
         </VerbBar>
       </>
     );
+  // Every row he pressed went: the card folds to one line of what happened.
+  if (p.settledAll) return <RequestLine lead={p.head} detail={answeredWords(request)} />;
+  // Return presses the ticked rows while the focus is inside the card, but not on a button, a field or a menu (each keeps
+  // its own Return); a tick is a checkbox, so Return there presses too.
+  const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
+    if (e.key !== "Enter" || e.shiftKey || e.altKey || e.nativeEvent.isComposing) return;
+    const at = e.target as HTMLElement;
+    if (at.closest('input, textarea, select, [contenteditable="true"], [role="menu"], [role="menuitem"], [role="dialog"]') || (at.closest("button, a") && at.closest("[role=checkbox]") === null)) return;
+    if (!p.open || p.busy !== null || !p.ticked.length) return;
+    e.preventDefault();
+    void p.send();
+  };
   return (
-    <section data-outbox-request aria-label={p.head} className={cn("w-full border border-border bg-card font-sans text-card-foreground", QUESTION_SHAPE)}>
+    <section data-outbox-request aria-label={p.head} onKeyDown={onKeyDown} className={cn("w-full border border-border bg-card font-sans text-card-foreground", QUESTION_SHAPE)}>
       <div className="flex min-h-5 items-center gap-2">
         <Outbox aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
         <h3 aria-live="polite" className="min-w-0 text-sm leading-5 font-medium text-pretty">
           {p.head}
         </h3>
       </div>
-      <div className="mt-1 ps-[22px]">
-        <Asked quote={request.quote} />
-      </div>
+      {request.quote ? (
+        <div className="mt-1 ps-[22px]">
+          <Asked quote={request.quote} />
+        </div>
+      ) : null}
       <div className="mt-3">{list}</div>
       <div className="mt-3 flex items-center justify-end gap-2">
-        {p.open ? (
+        {progress}
+        {!progress && p.open && p.pressable.length ? (
           <>
             {decline}
             {primary}

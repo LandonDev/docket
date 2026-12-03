@@ -34,6 +34,8 @@ export interface AskItem {
   chipId?: string
   /** a calendar act's own answer (`accept`, `decline`, `tentative`, `create`): "accept" never names a decline */
   op?: string
+  /** what a request may ask for it, where not every action (out of date: discard alone; from its own page: none) */
+  may?: readonly AskAction[]
 }
 
 export interface AskedItem {
@@ -60,19 +62,34 @@ export type AskVerdict = { ok: true; source: OwnerMessage; clause: string } | { 
 
 export const NOT_HIS =
   "Refused: none of the owner's recent messages in this thread tells you to do this. Do not ask again until he writes it; tell him the items wait in his Outbox."
-export const NOT_A_COMMAND = 'Refused: his words there do not tell you to do it (a question, a "don\'t", a quote or an "if"). Ask him in words; the items wait in his Outbox.'
+export const NOT_A_COMMAND =
+  'Refused: his words there do not tell you to do it (a question, a "don\'t", a quote or an "if"). Ask him in words; the items wait in his Outbox. Words that work start with the verb: "send items 24–40".'
 export const TOO_SHORT = 'Refused: quote the whole clause of his that tells you, not a word or two.'
-export const NO_TIME = 'Refused: for a later send his words must name a day and a time, and your time must be that one.'
+export const NO_TIME = 'Refused: for a later send his words must name a day and a time, and your time must be that one. Words that work: "send #24 tomorrow at 9 am".'
 export const VERB_MISSING = (action: AskAction): string =>
-  `Refused: his words do not say to ${action === 'discard' ? 'discard' : action === 'later' ? 'send it later' : 'send'} it. Ask only for what he said.`
-export const NOT_NAMED = (n: string): string => `Refused: his words do not name item ${n}. Ask only for what he named.`
-export const COUNT_OFF = (said: number, listed: number): string => `Refused: his words say ${NUMBER_WORDS[said] ?? said}, and you listed ${listed}.`
+  `Refused: his words do not say to ${action === 'discard' ? 'discard' : action === 'later' ? 'send it later' : 'send'} it. Ask only for what he said; if he meant it, ask him to say so, as "${action === 'discard' ? 'discard' : 'send'} #24".`
+export const NOT_NAMED = (n: string, names = `"#${n}"`): string => `Refused: his words do not name item ${n}. Ask only for what he named; if he meant these, ask him to name them, as ${names}.`
+export const COUNT_OFF = (said: number, listed: number, names = NAME_THEM): string => `Refused: his words say ${NUMBER_WORDS[said] ?? said}, and you listed ${listed}. Ask him to name them as ${names}.`
 export const NOT_ALL = (left: number): string => `Refused: his words say all of them, and you left out ${left}. List every one, or ask him which.`
-export const UNCLEAR_COUNT = 'Refused: his words give two different counts. Ask him which.'
+export const RANGE_LEFT = (range: string, left: string): string => `Refused: his words name items ${range}, and you left out ${left}. List every item in that range that still waits, or ask him which.`
+export const UNCLEAR_COUNT = (names = NAME_THEM): string => `Refused: his words give two different counts. Ask him to name them as ${names}.`
 export const NOTHING_ASKED = 'Refused: list at least one item.'
 export const SAYS_LATER = 'Refused: his words give a time. Ask for a later send at exactly that time, or ask him.'
-export const DECIDED_SINCE = 'Refused: some of the items his words cover were decided since he wrote them. Ask him again in words.'
-export const HELD_AFTER = (n: string): string => `Refused: item ${n} was held after he wrote those words, so they cannot mean it.`
+export const DECIDED_SINCE = 'Refused: some of the items his words cover were decided since he wrote them. Ask him again in words, naming them as "items 24–40" or "#24, #25".'
+export const HELD_AFTER = (n: string): string => `Refused: item ${n} was held after he wrote those words, so they cannot mean it. Ask him about it in new words, as "send #${n}".`
+
+/** How he can name items so a thread may ask: the words a refusal tells the thread to give him. */
+const NAME_THEM = '"items 24–40" or one by one as "#24, #25"'
+
+/** The words that name these numbers: "items 24–40" or one by one as "#24, #25" for a run, else the list of them. */
+export function namingWords(ns: readonly (number | null)[]): string {
+  const s = [...new Set(ns.filter((n): n is number => n !== null))].sort((a, b) => a - b)
+  if (s.length === 0) return NAME_THEM
+  if (s.length === 1) return `"#${s[0]}"`
+  if (s.at(-1)! - s[0]! === s.length - 1) return `"items ${s[0]}–${s.at(-1)}" or one by one as "#${s[0]}, #${s[1]}"`
+  const listed = s.slice(0, 8).map((n) => `#${n}`)
+  return `"${listed.length < s.length ? `${listed.join(', ')}, …` : `${listed.slice(0, -1).join(', ')} and ${listed.at(-1)}`}"`
+}
 
 const NUMBER_WORDS: Record<number, string> = { 1: 'one', 2: 'two', 3: 'three', 4: 'four', 5: 'five', 6: 'six', 7: 'seven', 8: 'eight', 9: 'nine', 10: 'ten', 11: 'eleven', 12: 'twelve' }
 const COUNT_OF: Record<string, number> = Object.fromEntries(Object.entries(NUMBER_WORDS).map(([n, w]) => [w, Number(n)]))
@@ -130,7 +147,8 @@ export function ownWords(text: string): { words: string; held: string[] } {
 /** The sentences of his words: a quote must lie inside one. */
 const sentences = (words: string): string[] =>
   words
-    .split(/(?<=[.!?;])\s+|\n+/)
+    // "No. 24" names an item; its stop ends no sentence.
+    .split(/(?<=[.!?;])(?<!\b[Nn]o\.)\s+|\n+/)
     .map((s) => s.trim())
     .filter(Boolean)
 
@@ -175,6 +193,32 @@ function countsIn(clause: string): number[] {
   for (const m of clause.matchAll(/(?<![#\d:])\b(\d{1,2})\b(?!\s*(?::|am\b|pm\b|a\.m\.|p\.m\.|o'clock))/g)) found.add(Number(m[1]))
   for (const [word, n] of Object.entries(COUNT_OF)) if (has(clause, word) && !new RegExp(`\\b${word}\\s*(am|pm|o'clock)\\b`).test(clause) && !(n === 1 && /\bone (by one|at a time)\b/.test(clause))) found.add(n)
   return [...found]
+}
+
+/**
+ * The numbers his clause gives as items' names, never as counts: each after "item", "items", "#", "no.", "number" or
+ * "numbers", the lead carrying across a list and a range ("items 24–40", "#24–#40", "items 24, 25 and 27 to 30"), and
+ * either side of "through" or "thru" with no lead ("24 through 40"). `rest` is the clause with them taken out.
+ */
+const NUM = String.raw`#?\d{1,6}`
+const SPAN = String.raw`(#?\d{1,6})\s*(?:[-‐‑–—]|\bto\b|\bthrough\b|\bthru\b)\s*(#?\d{1,6})`
+const ELEM = String.raw`(?:${SPAN.replace(/\((?!\?)/g, '(?:')}|${NUM})(?![\d:])`
+const JOIN = String.raw`\s*(?:,\s*(?:and\s+|&\s*)?|\band\b|&)\s*`
+const NAMED_NUMBERS = new RegExp(String.raw`(?:\b(?:items?|numbers?|no\.)\s*|(?<![\w#])(?=#\d))${ELEM}(?:${JOIN}${ELEM})*|(?<![\w#])\d{1,6}\s*(?:through|thru)\s*#?\d{1,6}\b`, 'g')
+
+export function numbersNamed(clause: string): { numbers: Set<number>; ranges: [number, number][]; rest: string } {
+  const numbers = new Set<number>()
+  const ranges: [number, number][] = []
+  const rest = clause.replace(NAMED_NUMBERS, (run) => {
+    for (const elem of run.matchAll(new RegExp(`${SPAN}|${NUM}`, 'g'))) {
+      if (elem[1] !== undefined && elem[2] !== undefined) {
+        const [lo, hi] = [Number(elem[1].replace('#', '')), Number(elem[2].replace('#', ''))].sort((a, b) => a - b) as [number, number]
+        ranges.push([lo, hi])
+      } else numbers.add(Number(elem[0].replace('#', '')))
+    }
+    return ' '
+  })
+  return { numbers, ranges, rest }
 }
 
 /** Words that put a send at a time: a day, a part of a day, a clock. */
@@ -285,7 +329,11 @@ export function judgeAsk(input: AskInput): AskVerdict {
   if (want.includes('"')) return { ok: false, refusal: NOT_A_COMMAND }
   const byRef = new Map(input.items.map((i) => [i.ref, i]))
   const tag = (i: AskItem): string => (i.n !== null ? String(i.n) : i.ref)
-  const namesN = (i: AskItem): boolean => (i.n !== null && has(clause, `#${i.n}`)) || has(clause, plain(i.ref)) || (!!i.chipId && heldChips.includes(i.chipId))
+  // A number he gives as a name ("#24", "items 24–40") names that item; a range names every item in it that waits.
+  const { numbers, ranges, rest } = numbersNamed(clause)
+  const inRange = (n: number | null): boolean => n !== null && (numbers.has(n) || ranges.some(([lo, hi]) => n >= lo && n <= hi))
+  const namesN = (i: AskItem): boolean => inRange(i.n) || has(clause, plain(i.ref)) || (!!i.chipId && heldChips.includes(i.chipId))
+  const naming = namingWords(input.asked.map((a) => byRef.get(a.ref)?.n ?? null))
   // A short clause tells only when it names its item exactly ("send #12").
   if (want.length < 12 && !input.asked.some((a) => byRef.get(a.ref) && namesN(byRef.get(a.ref)!))) return { ok: false, refusal: TOO_SHORT }
   if (clause.endsWith('?') && !POLITE.test(clause)) return { ok: false, refusal: NOT_A_COMMAND }
@@ -299,10 +347,10 @@ export function judgeAsk(input: AskInput): AskVerdict {
   const heldBy = source.at
   const all = ALL_WORDS.some((w) => has(clause, w))
   // A number inside a name ("Coach 2", "Room 5") is no count.
-  const unnamed = input.items.flatMap((i) => i.names.map(plain)).filter((n) => n.length >= 3).sort((a, b) => b.length - a.length).reduce((text, name) => text.split(name).join(' '), clause)
+  const unnamed = input.items.flatMap((i) => i.names.map(plain)).filter((n) => n.length >= 3).sort((a, b) => b.length - a.length).reduce((text, name) => text.split(name).join(' '), rest)
   // A date written with digits ("12/3") is no count either.
   const counts = countsIn(unnamed.replace(/\b\d{1,2}\/\d{1,2}(\/\d{2,4})?\b/g, ' '))
-  if (counts.length > 1) return { ok: false, refusal: UNCLEAR_COUNT }
+  if (counts.length > 1) return { ok: false, refusal: UNCLEAR_COUNT(naming) }
   const byAction = new Map<AskAction, AskedItem[]>()
   for (const a of input.asked) byAction.set(a.do, [...(byAction.get(a.do) ?? []), a])
   for (const a of input.asked) {
@@ -321,17 +369,23 @@ export function judgeAsk(input: AskInput): AskVerdict {
     })
     const named = namesN(item) || (item.own && unique)
     const covered = all && item.own && item.heldAt <= heldBy
-    if (!named && !covered) return { ok: false, refusal: NOT_NAMED(tag(item)) }
+    if (!named && !covered) return { ok: false, refusal: NOT_NAMED(tag(item), naming) }
   }
   // "All" means the whole of the asking tree's waiting set for that action, as it stood at his message: never a part.
   if (all && (input.decidedSince?.(heldBy) ?? 0) > 0) return { ok: false, refusal: DECIDED_SINCE }
   if (all)
     for (const [action, list] of byAction) {
-      const set = input.items.filter((i) => i.own && i.heldAt <= heldBy && tellsAction(clause, action, i.kind, i.op))
+      const set = input.items.filter((i) => i.own && i.heldAt <= heldBy && (i.may ?? [action]).includes(action) && tellsAction(clause, action, i.kind, i.op))
       const left = set.filter((i) => !list.some((a) => a.ref === i.ref)).length
       if (left) return { ok: false, refusal: NOT_ALL(left) }
     }
-  if (counts.length === 1 && counts[0] !== input.asked.length) return { ok: false, refusal: COUNT_OFF(counts[0]!, input.asked.length) }
-  if (has(clause, 'both') && input.asked.length !== 2) return { ok: false, refusal: COUNT_OFF(2, input.asked.length) }
+  // A range is exactly the items in it that still wait, as "all" is the whole set: never a part, never one outside it.
+  for (const [lo, hi] of ranges)
+    for (const [action, list] of byAction) {
+      const left = input.items.filter((i) => i.n !== null && i.n >= lo && i.n <= hi && i.heldAt <= heldBy && (i.may ?? [action]).includes(action) && tellsAction(clause, action, i.kind, i.op) && !list.some((a) => a.ref === i.ref))
+      if (left.length) return { ok: false, refusal: RANGE_LEFT(`${lo}–${hi}`, left.map((i) => `#${i.n}`).join(', ')) }
+    }
+  if (counts.length === 1 && counts[0] !== input.asked.length) return { ok: false, refusal: COUNT_OFF(counts[0]!, input.asked.length, naming) }
+  if (has(clause, 'both') && input.asked.length !== 2) return { ok: false, refusal: COUNT_OFF(2, input.asked.length, naming) }
   return { ok: true, source, clause }
 }

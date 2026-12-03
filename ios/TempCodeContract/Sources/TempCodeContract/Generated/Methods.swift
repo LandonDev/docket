@@ -2890,13 +2890,15 @@ public enum Methods {
             public let many: Bool?
             public let request: String?
             public let receipts: [String]?
+            public let discard: [String]?
 
-            public init(items: [Item]? = nil, via: Via? = nil, many: Bool? = nil, request: String? = nil, receipts: [String]? = nil) {
+            public init(items: [Item]? = nil, via: Via? = nil, many: Bool? = nil, request: String? = nil, receipts: [String]? = nil, discard: [String]? = nil) {
                 self.items = items
                 self.via = via
                 self.many = many
                 self.request = request
                 self.receipts = receipts
+                self.discard = discard
             }
         }
 

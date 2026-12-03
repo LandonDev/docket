@@ -236,7 +236,7 @@ export interface OutboxRequest {
   sessionId: string
   workspaceId: string | null
   sector: string | null
-  /** his own words the thread quoted */
+  /** his own words the thread quoted; empty when the thread asked for its own items, which need none */
   quote: string
   /** "Send 4 items and discard 1" */
   head: string
@@ -263,6 +263,8 @@ export interface OutboxRequestRow {
   open: boolean
   /** what his press names for this row, as drawn now; absent: he cannot press it from the card as it stands */
   receipt?: string
+  /** it goes only from its own page (a live screen's act, a computer act, a LifeOS reply that quotes its mail): no receipt */
+  ownPage?: true
   /** what became of it on his press */
   /** `unknown`: the host tried and could not confirm it went (`outcomeUnknown`): May have gone, never "not sent" */
   result?: { ok: boolean; error?: string; state?: string; unknown?: true }
@@ -276,6 +278,7 @@ export const OutboxRequestRowSchema = z.object({
   changed: z.boolean(),
   open: z.boolean(),
   receipt: z.string().optional(),
+  ownPage: z.literal(true).optional(),
   result: z.object({ ok: z.boolean(), error: z.string().optional(), state: z.string().optional(), unknown: z.literal(true).optional() }).optional()
 })
 export const DecisionResultSchema = z.object({ ref: HeldRefSchema, ok: z.boolean(), item: OutboxItemSchema.optional(), error: z.string().optional() })
@@ -323,8 +326,8 @@ export const OutboxRequestSchemas = [
   /** → OutboxItem: the act will never go. `reason`: his words for the thread. An item that went out of date is put away the same way. */
   request('work.outbox.discard', z.object({ ref: HeldRefSchema, reason: z.string().max(500).optional(), via: PressViaSchema.optional(), /** the item's `updatedAt` as his screen read it: one that moved since is not discarded on this press */ rev: z.number().int().optional() })),
   /** → { results: DecisionResult[] }: one press on one or many items of this host, each run as its own press would be, four at a time, each answering its own result in the order asked. More than one item earns no offered grant. A desktop press across hosts sends one of these to each host. */
-  /** With `request` and `receipts` in place of `items`: his Send on a thread's request card, for exactly the ticked rows' receipts (→ { request: OutboxRequest }). */
-  request('work.outbox.decide', z.object({ items: z.array(DecisionSchema).min(1).max(100).optional(), via: PressViaSchema.optional(), /** one press of his across hosts: each host's part is many even when it holds one item */ many: z.boolean().optional(), request: z.string().optional(), receipts: z.array(z.string()).min(1).max(100).optional() })),
+  /** With `request` and `receipts` in place of `items`: his press on a thread's request card, for exactly the rows he pressed (→ { request: OutboxRequest }). The rows he left wait, and the request stays open for them. */
+  request('work.outbox.decide', z.object({ items: z.array(DecisionSchema).min(1).max(100).optional(), via: PressViaSchema.optional(), /** one press of his across hosts: each host's part is many even when it holds one item */ many: z.boolean().optional(), request: z.string().optional(), receipts: z.array(z.string()).min(1).max(100).optional(), /** of `receipts`, the rows he chose to discard on the card in place of what the thread asked */ discard: z.array(z.string()).max(100).optional() })),
   /** → { requests: OutboxRequest[] }: the open requests, oldest first */
   request('work.outbox.requests', z.object({ sessionId: z.string().optional() }).optional()),
   /** → OutboxRequest: one request as its card draws it, with a receipt for each row he may press as drawn */
