@@ -1,5 +1,5 @@
 {
-  "n": 445,
-  "notes": "An approval card says clearly what it deletes: a warning line at the top with counts, a mark on each deleting row, and the approve button says how many it deletes.",
-  "ts": 1796282000612
+  "n": 446,
+  "notes": "A thread can drag in the Windows VM: one drag step that moves at a real pace and always lets the button go. A drag made of separate steps no longer blocks itself, and a refusal says who holds the mouse.",
+  "ts": 1796285568312
 }
