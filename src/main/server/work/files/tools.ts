@@ -801,20 +801,56 @@ async function searchHere(ctx: ToolCtx, workspaceId: string, query: string, plac
   }).slice(0, SEARCH_HITS)
 }
 
-/** Names that hold every word of the query, walked folder by folder from a place's top: for a place on another computer or in the Windows VM, which this host's search does not reach. */
-async function searchByName(ctx: ToolCtx, workspaceId: string, query: string, within: Named[]): Promise<{ named: Named; entry: FileEntry }[]> {
+/** How long a walk by name may take before it answers what it found: a folder on a network drive over a VPN is seconds a look. A test shortens it. */
+export const searchWalk = { ms: 20_000 }
+
+/** What a walk by name found, and why it stopped short, if it did: its time, its folders, or a stop asked of it. */
+interface Walked {
+  hits: { named: Named; entry: FileEntry }[]
+  folders: number
+  short: 'time' | 'folders' | 'stopped' | null
+  ms: number
+}
+
+/**
+ * Names that hold every word of the query, walked folder by folder from a place's top (or `from`, a folder in it):
+ * for a place on another computer or in the Windows VM, which this host's search does not reach. Held to
+ * `searchWalk.ms`: each folder's look races what time is left, so one slow look never holds it past the bound, and
+ * it answers what it found with how far it got. A stop asked of the call ends it the same way.
+ */
+async function searchByName(ctx: ToolCtx, workspaceId: string, query: string, within: Named[], from?: FolderRef, ms = searchWalk.ms): Promise<Walked> {
   const terms = query.toLowerCase().split(/\s+/).filter(Boolean)
-  const hits: { named: Named; entry: FileEntry }[] = []
+  const hits: Walked['hits'] = []
+  const began = Date.now()
+  const until = began + ms
   let folders = 0
-  for (const named of within) {
-    const queue: FolderRef[] = [named.place.root]
-    while (queue.length && folders < SEARCH_FOLDERS && hits.length < SEARCH_HITS) {
+  let short: Walked['short'] = null
+  const late = Symbol('late')
+  const inTime = <T,>(p: Promise<T>): Promise<T | typeof late> => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const stop = new Promise<typeof late>((done) => {
+      timer = setTimeout(() => done(late), Math.max(0, until - Date.now()))
+      ctx.signal.addEventListener('abort', () => done(late), { once: true })
+    })
+    return Promise.race([p, stop]).finally(() => clearTimeout(timer))
+  }
+  walk: for (const named of within) {
+    const queue: FolderRef[] = [from ?? named.place.root]
+    while (queue.length && hits.length < SEARCH_HITS) {
+      if (folders >= SEARCH_FOLDERS) {
+        short = 'folders'
+        break walk
+      }
       const at = queue.shift()!
       folders++
       let cursor: string | undefined
       do {
-        if (ctx.signal.aborted) throw new Error('cancelled')
-        const page = await ask<FilesListing>(ctx, named.host, 'list', { workspaceId, at, ...(cursor ? { cursor } : {}) })
+        const page = ctx.signal.aborted || Date.now() >= until ? late : await inTime(ask<FilesListing>(ctx, named.host, 'list', { workspaceId, at, ...(cursor ? { cursor } : {}) }))
+        if (page === late) {
+          short = ctx.signal.aborted ? 'stopped' : 'time'
+          folders--
+          break walk
+        }
         for (const e of page.entries) {
           if (e.kind === 'folder' && e.folder) queue.push(e.folder)
           const name = e.name.toLowerCase()
@@ -824,7 +860,16 @@ async function searchByName(ctx: ToolCtx, workspaceId: string, query: string, wi
       } while (cursor && hits.length < SEARCH_HITS)
     }
   }
-  return hits
+  return { hits, folders, short, ms: Date.now() - began }
+}
+
+/** How far a walk got when it stopped short, in one line a thread acts on. */
+export function walkedWords(w: Pick<Walked, 'folders' | 'short' | 'ms'>): string | null {
+  if (!w.short) return null
+  const n = `${w.folders} folder${w.folders === 1 ? '' : 's'}`
+  if (w.short === 'stopped') return `Stopped after ${n}.`
+  if (w.short === 'folders') return `Searched ${n}, the most one search looks in. Narrow it to a folder with \`path\`.`
+  return `Searched ${n} in ${Math.round(w.ms / 1000)} s and stopped. Narrow it to a folder with \`path\`.`
 }
 
 // ── the tools ─────────────────────────────────────────────────────────
@@ -976,17 +1021,21 @@ export const filesTools: WorkTool[] = [
   }),
   tool({
     name: 'files_search',
-    description: "Finds files and folders by name (every word of `query` in the name, any case), and by the words in the small text files of the workspace's folder, in this computer's places (without `place`), or in one place. 50 at most.",
-    input: { query: z.string().min(1).max(200), place: Place.optional(), host: Host },
+    description: "Finds files and folders by name (every word of `query` in the name, any case), and by the words in the small text files of the workspace's folder, in this computer's places (without `place`), or in one place, or one folder of it (`path`). 50 at most. A place on another computer is looked through folder by folder for 20 s at most; the answer says how far it got.",
+    input: { query: z.string().min(1).max(200), place: Place.optional(), path: PathIn.optional().describe('A folder inside `place` to search under; empty or left out for the whole place.'), host: Host },
     readOnly: true,
     run: async (a, ctx, workspaceId) => {
       // This host's places are searched as his window's search is. A place in the Windows VM or on another computer is
       // walked, and only when named: each folder there is a call that may wake a machine.
       const one = a.place ? await placeNamed(ctx, workspaceId, a.place, a.host) : null
-      const far = one && (one.host !== ctx.host || one.place.vm)
-      const hits = far ? await searchByName(ctx, workspaceId, a.query, [one]) : await searchHere(ctx, workspaceId, a.query, (await allPlaces(ctx, workspaceId, ctx.host)).named, one ?? undefined)
+      if (a.path && !one) return fail('A `path` is a folder of a place: name the place too.')
+      // A folder of a place, or a place on another computer or in the VM: walked, held to its time.
+      const walk = one && (a.path || one.host !== ctx.host || one.place.vm) ? await searchByName(ctx, workspaceId, a.query, [one], a.path ? ((await refOf(ctx, workspaceId, one, a.path)) as FolderRef) : undefined) : null
+      const hits = walk ? walk.hits : await searchHere(ctx, workspaceId, a.query, (await allPlaces(ctx, workspaceId, ctx.host)).named, one ?? undefined)
       const found = hits.map((h) => ({ place: h.named.place.id, ...(h.named.host !== ctx.host ? { host: h.named.host } : {}), ...line(h.named.place, h.entry, hisZone(ctx)) }))
-      return { ...workText(found.length ? JSON.stringify({ found }, null, 1) : `Nothing named like "${a.query}".`), structuredContent: { found } }
+      const short = walk ? walkedWords(walk) : null
+      const text = found.length ? JSON.stringify({ found, ...(short ? { stopped: short } : {}) }, null, 1) : `Nothing named like "${a.query}"${short ? ' so far' : ''}.${short ? ` ${short}` : ''}`
+      return { ...workText(text), structuredContent: { found, ...(short ? { stopped: short } : {}) } }
     }
   }),
   tool({

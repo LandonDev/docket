@@ -17,7 +17,7 @@ import { setRoots } from '../office/files/library'
 import { makeRig, peer, WS, type Rig } from './testkit'
 import { goneWords, setSystemBin } from './trash'
 import { writeSeams } from './write'
-import { fileActKind, fileActWords, filesPreamble, filesTools, notSent, NO_PLACE_IN_CHAT, pressOp } from './tools'
+import { fileActKind, fileActWords, filesPreamble, filesTools, notSent, NO_PLACE_IN_CHAT, pressOp, searchWalk } from './tools'
 
 /**
  * The agents' side of Files (docs/agents/work-files.md "Agents"): the `files_*` tools by place and caller, the
@@ -779,6 +779,70 @@ describe("from one shared place into another (the owner's ruling of 2026-12-02)"
     expect(fileActWords({ ...base, verb: 'move' }).summary).toBe('Move Roster.xlsx from R: Esports to RecWell, Sport Programs. Everyone in RecWell can open it. Everyone with access to R: Esports can open it where it is now. R: has no bin: once the copy is checked, Roster.xlsx is deleted from R: for good.')
     // A copy leaves the original: nothing is said of a delete.
     expect(fileActWords({ ...base, verb: 'copy' }).summary).toBe('Copy Roster.xlsx from R: Esports to RecWell, Sport Programs. Everyone in RecWell can open it. Everyone with access to R: Esports can open it where it is now.')
+  })
+})
+
+describe('a search on a slow drive of another computer', () => {
+  it('answers what it found within its bound, says how far it got, and takes a folder to search under', async () => {
+    rig.settings.set(WS, { mayUseDesktop: [rig.ctx.host] })
+    let looks = 0
+    // Each folder's look on the far computer takes 60 ms, as a VPN share's take seconds.
+    const slow = async (verb: string, params: unknown): Promise<unknown> => {
+      if (verb === 'list') {
+        looks++
+        await new Promise((done) => setTimeout(done, 60))
+      }
+      return farBox(verb, params)
+    }
+    for (let i = 0; i < 12; i++) mkdirSync(join(rig.team, 'General', `Season ${i}`, 'Rosters'), { recursive: true })
+    writeFileSync(join(rig.team, 'General', 'Season 0', 'Rosters', 'Roster final.xlsx'), 'x')
+    searchWalk.ms = 150
+    try {
+      const ctx = toolCtx(workCtx({ host: 'env_mac', far: slow }))
+      const t0 = Date.now()
+      const got = await call('files_search', { query: 'roster final', place: TEAM_GENERAL, host: rig.ctx.host }, ctx)
+      expect(Date.now() - t0).toBeLessThan(1000)
+      const said = got.structuredContent as { found: unknown[]; stopped?: string }
+      expect(said.stopped).toMatch(/^Searched \d+ folders? in 0 s and stopped\. Narrow it to a folder with `path`\.$/)
+      expect(looks).toBeLessThan(6)
+      // Narrowed to the folder: found, and nothing said of stopping.
+      searchWalk.ms = 5_000
+      const narrow = await call('files_search', { query: 'roster final', place: TEAM_GENERAL, path: 'Season 0', host: rig.ctx.host }, ctx)
+      expect(narrow.structuredContent).toEqual({ found: [expect.objectContaining({ file: 'Season 0/Rosters/Roster final.xlsx' })] })
+      expect(await call('files_search', { query: 'x', path: 'Season 0' }, ctx)).toMatchObject({ isError: true, text: 'A `path` is a folder of a place: name the place too.' })
+    } finally {
+      searchWalk.ms = 20_000
+    }
+  })
+
+  it('never waits out one look slower than its bound', async () => {
+    rig.settings.set(WS, { mayUseDesktop: [rig.ctx.host] })
+    const slow = async (verb: string, params: unknown): Promise<unknown> => {
+      if (verb === 'list') await new Promise((done) => setTimeout(done, 2_000))
+      return farBox(verb, params)
+    }
+    searchWalk.ms = 150
+    try {
+      const t0 = Date.now()
+      const got = await call('files_search', { query: 'roster', place: TEAM_GENERAL, host: rig.ctx.host }, toolCtx(workCtx({ host: 'env_mac', far: slow })))
+      expect(Date.now() - t0).toBeLessThan(800)
+      expect(got.text).toBe('Nothing named like "roster" so far. Searched 0 folders in 0 s and stopped. Narrow it to a folder with `path`.')
+    } finally {
+      searchWalk.ms = 20_000
+    }
+  })
+
+  it('stops when the call is stopped, with what it found so far', async () => {
+    rig.settings.set(WS, { mayUseDesktop: [rig.ctx.host] })
+    const stop = new AbortController()
+    const slow = async (verb: string, params: unknown): Promise<unknown> => {
+      if (verb === 'list') setTimeout(() => stop.abort(), 10)
+      if (verb === 'list') await new Promise((done) => setTimeout(done, 200))
+      return farBox(verb, params)
+    }
+    const ctx = Object.assign(toolCtx(workCtx({ host: 'env_mac', far: slow })), { signal: stop.signal })
+    const got = await call('files_search', { query: 'nothing like it', place: TEAM_GENERAL, host: rig.ctx.host }, ctx)
+    expect(got.text).toBe('Nothing named like "nothing like it" so far. Stopped after 0 folders.')
   })
 })
 
