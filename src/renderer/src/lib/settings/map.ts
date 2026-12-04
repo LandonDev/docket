@@ -257,6 +257,8 @@ export const SETTINGS_MAP: readonly SettingEntry[] = [
 
   e("files.folders", "files", "Folders on {computer}", "Folders on {computer}", "computer", "host", ["Work › Folders"], "list"),
   e("files.add", "files", "Folders on {computer}", "Add folder…", "computer", "host", ["Work › Folders › Add folder…"], "act"),
+  // In each folder's dialog, opened from its row: whether threads may copy its files into a job's own folder.
+  e("files.copyOut", "files", "Folders on {computer}", "Threads may copy files out", "computer", "host", [], "open"),
   e("files.vm", "files", "Folders in the Windows VM", "Folders in the Windows VM", "computer", "host", ["Work › Folders"], "list"),
   e("files.guests", "files", "Guests", "Shared with guests", "work", "host", ["Work › Guest links"], "open"),
   e("files.word", "files", "On {mac}", "Word files save to Teams", "app", "ls", ["Work › Word files › Save to Teams"]),

@@ -9,7 +9,7 @@ import { isFileForm } from '@shared/work/fileForms'
 import type { FileBytes, FileCrumb, FileDone, FileOrigin, FilePage, FileRef, FileSaved, FilesListing, FilesOpened, FilesPlaces, FilesTabs, FileTab } from '@shared/contract-work-files'
 import { teamsCanvasOf, teamsKindOf } from '@shared/contract-work-office'
 import { canvasSourcePath, filesPaneOf, handled, NOT_HANDLED, type CanvasItem, type CanvasKind, type CanvasSource, type Handled } from '@shared/work'
-import { copySavesBack, DEFAULT_SORT, extOf, freeName, kindOfEntry, openingTag, PLACE, refKey, refusal, seatOf, splitName, threadCanvasOf, type FileEntry, type FilePlace, type FileSort, type FileVerb, type FolderRef } from '@shared/work/files'
+import { copiesOut, copySavesBack, DEFAULT_SORT, extOf, freeName, kindOfEntry, openingTag, PLACE, refKey, refusal, seatOf, splitName, threadCanvasOf, type FileEntry, type FilePlace, type FileSort, type FileVerb, type FolderRef } from '@shared/work/files'
 import { sheetImportFormat } from '@shared/work/sheetFormats'
 import { fencedItem, itemPath } from '../canvas/store'
 import type { Caller, WorkCtx } from '../modules'
@@ -841,7 +841,8 @@ export function admitChange(ctx: WorkCtx, by: Caller, verb: FileVerb, p: { works
     }
     const name = at.in === 'place' ? '' : basename(at.path)
     // Both ends by their real paths: a workspace kept in OneDrive, or a library reached inside it, is others' to open.
-    const othersOpen = locatedShared(ctx, at) || (!!into && locatedShared(ctx, into))
+    // A copy out (`copiesOut`) leaves the shared side as it was: only where it lands decides.
+    const othersOpen = (!copiesOut(from, verb, to) && locatedShared(ctx, at)) || (!!into && locatedShared(ctx, into))
     const got = admitWrite(by, { verb, from, to, entry: { name, kind: kindOfEntry(name).kind }, asked: p.asked, origin: p.origin, digest: changeDigest({ workspaceId: p.workspaceId, verb, refs: p.refs, to: p.to, name: p.name, kind: p.kind, template: p.from }), othersOpen })
     if (got === 'hold') verdict = 'hold'
   }

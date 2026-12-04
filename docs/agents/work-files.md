@@ -112,7 +112,7 @@ sides read them, so a menu never offers what the host will refuse.
 |---|---|---|---|
 | Rename, move within the place | at once | at once (his own hand) | "A mail's file is read only. Keep it first." Keep |
 | Copy in from elsewhere | at once | asked once: "Copy to Esports Staff? Everyone in that team can open it." | — |
-| Copy out, or move out | at once (a move is a copy, a check, then the source to Trash) | into another place others can open on the same computer (a library, a network drive; never the Windows VM's): asked once, a thread's held; a move from a drive with no bin says first that the source is deleted there for good. Anywhere else: "Teams files stay in Teams." ("R: Esports files stay in R: Esports." for a mapped drive) Open it here. Between two computers' shared places: "Files go between two computers' shared places in a later build." | Keep copies it to the workspace's folder |
+| Copy out, or move out | at once (a move is a copy, a check, then the source to Trash) | into another place others can open on the same computer (a library, a network drive; never the Windows VM's): asked once, a thread's held; a move from a drive with no bin says first that the source is deleted there for good. A copy into the workspace's own folder, on any computer: by his switch on the place ("Copying out"), asked once in his window, a thread's at once; off: "Copying out of R: Esports is off. The owner can turn it on in Settings → Work → Files → R: Esports." A move into it never ("Files of R: Esports are copied out, never moved: copy it instead."). Anywhere else: "Teams files stay in Teams." ("R: Esports files stay in R: Esports." for a mapped drive) Open it here. Between two computers' shared places: "Between two computers". | Keep copies it to the workspace's folder |
 | Delete | to Trash | asked once ("Delete Testing.pptx for everyone? Everyone in Sport Programs can open it."), then to the computer's own bin, with Undo; "Delete it in Teams." Open on the web only where the place has no bin to reach | — |
 
 More refusals: a LifeOS document moved out ("A LifeOS document lives in
@@ -1514,6 +1514,57 @@ follows; the title shows the old name until the tab opens again).
   reached through another host take none. The window asks no question
   before an upload (`questionFor` has no row for it).
 
+## Reading a file on another computer
+
+The owner's ruling of 2026-12-04: reading is not copying, and needs no setting. A thread may open and read any file in a
+place it can list, on any of his computers, as his own window can.
+
+- `files_open` of a file on another computer (tools.ts `openFar`) stats it there, refuses one over `BYTES_MAX` (48 MB)
+  before reading a byte ("Day 1.mp4 is 120 MB; a thread reads a file of 48 MB at most from another computer, so
+  nothing was opened. Ask the owner to open it on Purdue PC."), then makes a working copy in the thread's own item
+  folder through `copyIn(…, forRead)`: that computer's own `work.office.filesRead`, a piece at a time, which a host
+  lets another of his ask at its bridge policy **Read** (`peerCaps`, `servePeerWork`; the carry's own `carryRead` stays
+  `operate`). No switch of his decides it, not the workspace's Copy Teams files either. The copy is a snapshot: it
+  never saves back and goes with its item, as a thread's copies always did. It opens in its file's kind
+  (`teamsCanvasOf(…, copy)`), for the kind's read tools (`sheet_read`, the document and PDF tools, the pictures).
+- At Off the far computer refuses every call: `files_places` says why in `failed`, and nothing is read.
+- No new request verb: a thread's tools reach the far host over the host link (`ctx.peer`), never with a key, so the
+  path fence's `ELSEWHERE_METHODS` needed nothing new; his window's own open of another computer's file was already
+  `work.files.open` there.
+- Not done: how far a slow read has got, on the tool's line. No tool call has a progress line yet in any harness; the
+  48 MB bound keeps a read off his VPN to about two minutes.
+
+## Copying out
+
+His switch on each place others can open, **Threads may copy files out**: whether a thread may make a lasting copy of a
+file there in a place only he holds, the workspace's own folder. **On by default for every place** (the owner's word
+of 2026-12-04, "things should just work and default allow things"): the folders he adds, and the Teams and OneDrive
+libraries Docket finds. Not offered for the Windows VM's libraries (a copy out of the guest is not built).
+
+- **Kept** on the computer that holds the place, apart from his list of folders: `copyOff` in `work_office_files`, the
+  folders he turned off by path (library.ts `copyOffOf`, `setCopyOut`), so a switch never adds or lists a folder.
+  `librariesOf` sets `TeamsLibrary.copyOut`, `placesIn` carries it to `FilePlace.copyOut`.
+- **Set** by `work.office.filesCopyOut {folder, on}` alone: `admin` (his own windows' keys: a Mac's admin key sets a
+  PC's), never a thread, another host (`peerCaps` never holds admin) or a read or operate key; only a folder that
+  computer lists. It pushes `work.office.files`, so every window and thread reads the place again.
+- **The grammar** (`refusal`, `copiesOut`): a copy from a shared place (not Drive, not the VM) into the workspace's
+  folder follows the switch; off, "Copying out of R: Division Docs is off. The owner can turn it on in Settings → Work
+  → Files → R: Division Docs."; a move never ("Files of R: Division Docs are copied out, never moved: copy it
+  instead."). From another computer the copy's bound is `COPY_ACROSS_MAX` (48 MB). Into LifeOS or Drive is as before.
+- **A thread's copy out** runs at once, as a change in his own place does, with its Result and Undo (`admitWrite`
+  counts it as no change others see). From another computer it is `copyFromFar` (farCopy.ts): the bytes come through
+  that computer's `filesRead` at Read, and each file is made under a free name in the folder, one `runOp`, so
+  `files_undo` puts the copies in Trash. A folder from another computer is refused: copy its files.
+- **His window's copy out** asks first ("Keep a copy in Purdue Esports? It will not follow changes in Esports
+  Staff."), then goes as `work.files.copy` on this computer or `work.files.carry` from another one
+  (`carryFromWindow`, which runs `copyFromFar`).
+- **Where he sets it:** Settings → Work → Files, each folder's row opens its dialog, where the switch sits beside where
+  its Office files open and its web link; Add a folder shows it, on. A row says "Threads may not copy files out" only
+  when off. Another computer's folders open to the switch alone where this window's key there may set it. Search
+  finds "Threads may copy files out" (map `files.copyOut`) and each folder by name (`folderNames`). In Files, a right
+  click on a shared place offers **Folder settings…**, which lands on its row (`folderRowOfPlace`, the reveal's
+  `data-setting-row`).
+
 ## Agents
 
 `files/tools.ts`, F5's agents' side. The owner's ruling (2026-11-23): an
@@ -1530,13 +1581,13 @@ files place."), and a thread of another workspace reaches only its own.
 
 | Tool | Does |
 |---|---|
-| `files_places` | the places on this host and on each desktop the workspace may use (`mayUseDesktop`, over `ctx.peer`), each with who else can open it (`audienceOf(place, true)`) |
+| `files_places` | the places on this host and on each desktop the workspace may use (`mayUseDesktop`, over `ctx.peer`), each with who else can open it (`audienceOf(place, true)`) and what this thread may do there (`may`: list, read, copy out, each "yes" or "no:" and why, `mayIn`): a thread never guesses at a setting |
 | `files_list {place, path?, cursor?}` | one folder, 500 a page, each row by its path in the place, its `changed` in his zone with the zone said ("Dec 2, 5:09 PM Central", `whenIn` over `hisZone`), never a UTC stamp a thread reads as his wall clock; `files_search` and the `teams_*` tools say times the same way |
 | `files_search {query, place?, path?}` | names holding every word of the query, 50 at most: this host's places through its own search; a place on another computer or in the VM, or one folder of a place (`path`), walked folder by folder (`searchByName`), 300 folders and 20 s at most (`searchWalk.ms`). Each folder's look races the time left, so one slow look on a VPN drive never holds it past the bound, and a stop of the call ends it the same way. It answers what it found with how far it got (`stopped`, `walkedWords`): "Searched 41 folders in 20 s and stopped. Narrow it to a folder with `path`." (his R: walk had run four minutes with no answer) |
-| `files_open {place, path}` or `{name}` | opens the file beside the thread in its canvas, as `canvas_open` does, in the kind `openAs` picks; by name it searches first and lists the matches when there are several. A file on another computer answers "open it with teams_open" |
+| `files_open {place, path}` or `{name}` | opens the file beside the thread in its canvas, as `canvas_open` does, in the kind `openAs` picks; by name it searches first and lists the matches when there are several. A file on another computer opens as a copy ("Reading a file on another computer") |
 | `files_make {place, path?, kind, name?}` | New, in the place's form |
 | `files_move {place, paths, to?, name?}` | a move into a folder, or a rename of one thing (`name`, no `to`) |
-| `files_copy {place, paths, to}` | a copy, the next free name where one is taken; `to.host` names a folder on another of his computers ("Between two computers") |
+| `files_copy {place, paths, to}` | a copy, the next free name where one is taken; `to.host` names a folder on another of his computers ("Between two computers"); out of a place others can open into the workspace's folder by his switch ("Copying out") |
 | `files_trash {place, paths}` | to Trash in the workspace's folder; in a place others can open, held for his press, which sends them to that computer's own bin |
 | `files_undo {op}` | the inverse of a change this thread's own tool ran in his own place (`work_files_ops.session_id`); another thread's op is refused as unknown |
 

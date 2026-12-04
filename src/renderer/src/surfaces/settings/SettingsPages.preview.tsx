@@ -1383,7 +1383,8 @@ export const GUARDED_PAGES: Partial<Record<SettingPage, { previews: (keyof typeo
   archive: { previews: ["archive"] },
   work: { previews: ["work-off", "work", "work-given", "work-grants", "work-tools", "work-confirm"] },
   digest: { previews: ["digest", "digest-given"] },
-  files: { previews: ["files", "files-guests"] },
+  // Each folder's copy-out switch is in its own dialog (TeamsFilesRow.tsx `CopyOutField`), opened from its row.
+  files: { previews: ["files", "files-guests"], elsewhere: ["files.copyOut"] },
   mail: { previews: ["mail", "mail-loading", "mail-down"] },
   connections: { previews: ["connections", "connections-loading", "connections-refused"] },
 };

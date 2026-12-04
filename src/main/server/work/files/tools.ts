@@ -7,23 +7,26 @@ import { z } from 'zod'
 import type { ClientRequest } from '@shared/contract'
 import { FILE_MAKE_KINDS, FileActSchema, type FileAct, type FileActVerb, type FileDone, type FileOrigin, type FileRef, type FileMakeKind, type FilesListing, type FilesPlaces } from '@shared/contract-work-files'
 import { canvasSourcePath, filesPaneOf, workText, type CanvasSource, type WorkScope, type WorkToolResult } from '@shared/work'
-import { audienceOf, driveLabel, MAKE_WORDS, noBinDrive, openingTag, treeRefusal, treeWords, type CarryTree, noBinWords, refKey, refusal, threadCanvasOf, type FileEntry, type FilePlace, type FileVerb, type FolderRef } from '@shared/work/files'
+import { audienceOf, copiesOut, PLACE, COPY_OUT_OFF, driveLabel, seatOf, sizeWords, MAKE_WORDS, noBinDrive, openingTag, treeRefusal, treeWords, type CarryTree, noBinWords, refKey, refusal, threadCanvasOf, type FileEntry, type FilePlace, type FileVerb, type FolderRef } from '@shared/work/files'
 import type { WorkingEffect } from '@shared/work/working'
 import { errorText } from '@shared/work/ids'
 import { whenIn } from '@shared/work/clock'
 import { hisZone } from '../clock'
 import type { ActCtx, ActKindDef, Caller, ToolCtx, WorkCtx, WorkTool } from '../modules'
 import { ActNotSent, ActStale } from '../outbox/kinds'
-import { admitChange, filesHandle, filesState, openAs, restoresShared } from './handle'
+import { admitChange, filesHandle, filesState, openAs, placeRoot, restoresShared } from './handle'
 import { formIn } from './make'
-import { ASK_FIRST, changeDigest, locate, NEEDS_PRESS, pressesFor, workspaceHere } from './policy'
+import { admitWrite, ASK_FIRST, changeDigest, locate, NEEDS_PRESS, pressesFor, workspaceHere } from './policy'
 import { vmReadVersioned } from './vmVerbs'
-import { bytesSink, farBytes, type FarPiece } from '../office/files/handle'
+import { BYTES_MAX } from '../office/files/library'
+import { bytesSink, copyIn, farBytes, type FarPiece } from '../office/files/handle'
+import { teamsCanvasOf, teamsKindOf } from '@shared/contract-work-office'
 import { goneWords, restoreRows, trashFiles } from './trash'
 import { carriedOf, carryAcross, carryDirs, carryDrop, carryFolder, carryPrune, carryPut, carryRead, carryTake, CARRY_MS, markCarried, type Carried, type CarryCall, type CarryDone } from './carry'
 import { hostReadOf } from '../peer'
 import { withRequestMemo } from '../../requestMemo'
 import { copyVerb, isHeldMoved, isNameTaken, makeFolderRef, makeVerb, moveVerb, renameVerb, replayed, type MoveDone } from './verbs'
+import { copyFromFar } from './farCopy'
 import { admitDrive, driveMake, driveMove, driveRename, driveTrash, type DriveDone } from './driveVerbs'
 import { DRIVE_ROOT, googleSeated, googleSeatOf } from '../google/drive'
 import { driveFacts } from './places/drive'
@@ -47,7 +50,47 @@ export const NO_PLACE_IN_CHAT = 'A Work Chat has no files place. Files belong to
 const NO_SUCH_PLACE = (place: string): string => `No place "${place}" here: list them with files_places.`
 const TWO_PLACES = (place: string): string => `Two computers have a place "${place}": name the host as files_places shows it.`
 const NOT_A_PATH = 'Name a file by its path inside the place, with forward slashes (Events/Poster.png): no "." or "..".'
-const OPEN_FAR = (host: string): string => `That file is on ${host}, so nothing was opened. For a file in a Teams or OneDrive library, teams_open copies it here; otherwise ask the owner to open it on ${host}.`
+/**
+ * What a thread may do in a place, as plain facts (docs/agents/work-files.md "What a thread may do in a place"): list
+ * it, read its files, copy one out into the workspace's folder. "yes", or why not in the words a refusal would use.
+ */
+export function mayIn(place: FilePlace, far: boolean): { list: string; read: string; copyOut?: string } {
+  const list = place.state.state === 'unreachable' ? `no: ${place.host || place.name} is out of reach now` : 'yes'
+  const read = list !== 'yes' ? list : far ? `yes: a copy of a file of ${sizeWords(FAR_READ_MOST)} at most opens beside the thread (files_open)` : 'yes'
+  if (!place.shared || place.kind === 'drive') return { list, read }
+  if (place.vm) return { list, read, copyOut: 'no: files in the Windows VM stay there' }
+  return { list, read, copyOut: place.copyOut ? "yes: files_copy into the workspace's folder runs at once, a copy only, never a move" : `no: ${COPY_OUT_OFF(place)}` }
+}
+
+/** The most a thread reads of a file on another computer: the far host's own cap on the bytes it sends (`BYTES_MAX`). */
+const FAR_READ_MOST = BYTES_MAX
+const FAR_TOO_BIG = (name: string, size: number, host: string): string =>
+  `${name} is ${sizeWords(size)}; a thread reads a file of ${sizeWords(FAR_READ_MOST)} at most from another computer, so nothing was opened. Ask the owner to open it on ${host}.`
+
+/**
+ * A file on another computer of his, opened beside the thread (docs/agents/work-files.md "Reading a file on another
+ * computer"): reading is not copying, so no switch of his decides it. A working copy comes into the thread's own item
+ * folder through that computer's own read at Read (`copyIn`, `work.office.filesRead`), a snapshot that never saves
+ * back and goes with its item, and opens in the kind its file reads as, for the thread's read tools.
+ */
+async function openFar(ctx: ToolCtx, workspaceId: string, named: Named, path: string): Promise<WorkToolResult> {
+  const ref = await refOf(ctx, workspaceId, named, path)
+  if (ref.at !== 'file') return fail('A place is listed, not opened.')
+  const [entry] = (await statEach(ctx, named.host, workspaceId, [ref])).entries
+  if (!entry) return fail(`${wordsOf(path)} is not there, or this thread may not reach it.`)
+  if (entry.kind === 'folder') return fail('That is a folder: list it with files_list.')
+  const from = hostReadOf(ctx)?.name?.(named.host) || named.place.host || named.host
+  if ((entry.size ?? 0) > FAR_READ_MOST) return fail(FAR_TOO_BIG(entry.name, entry.size!, from))
+  const got = await copyIn(ctx, ctx.sessionId, { at: 'file', host: named.host, path: ref.path }, ctx.signal, undefined, undefined, true)
+  const name = entry.name
+  const seat = teamsCanvasOf({ name, path: got.entry.path, kind: teamsKindOf(name) }, ctx.host, true) ?? { kind: seatOf(name), source: got.source }
+  const item = ctx.canvas.open(ctx.canvas.paneOf(ctx.sessionId), seat.kind, seat.source, name)
+  report(ctx, [entry], 'read')
+  return {
+    ...workText(`Opened ${item.title} (${item.id}) beside this thread, from a copy of the file on ${from}: read it with the tools for its kind. The copy does not save back.`),
+    structuredContent: { item: { id: item.id, kind: item.kind, title: item.title }, copyOf: { host: named.host, place: named.place.id } }
+  }
+}
 
 // ── where a thread's words point ──────────────────────────────────────
 
@@ -446,6 +489,8 @@ export async function carryFromWindow(ctx: WorkCtx, by: Caller, p: { workspaceId
   if (by.kind === 'model' || !pressesFor(by)) throw new Error(NEEDS_PRESS)
   if (!p.asked) throw new Error(ASK_FIRST)
   if (!workspaceHere(ctx.db, p.workspaceId)) throw new Error('No such Work workspace on this host.')
+  // The workspace's own folder named as a place (its row in the sidebar): its top folder, here.
+  if (p.to.at === 'place' && p.to.id === PLACE.folder) p = { ...p, to: placeRoot(ctx, by, p.workspaceId, p.to.id) }
   const from = (p.refs[0] as { host?: string }).host
   const there = (p.to as { host?: string }).host
   if (p.to.at !== 'file' || !from || !there || p.refs.some((r) => (r as { host?: string }).host !== from)) throw new Error('Name files of one computer, and a folder of another.')
@@ -471,6 +516,14 @@ export async function carryFromWindow(ctx: WorkCtx, by: Caller, p: { workspaceId
   for (const e of things) {
     const no = refusal(source.place, p.verb, { name: e.name, kind: e.kind, shared: !!e.shared, ...(e.size !== undefined ? { size: e.size } : {}) }, target.place)
     if (no) throw new Error(no.text)
+  }
+  // A copy out of a place on another computer into the workspace's folder here (his switch on that place on, or the
+  // grammar refused above): made here under free names, as a thread's is (`copyFromFar`).
+  if (there === ctx.host && copiesOut(source.place, p.verb, target.place)) {
+    if (things.some((e) => e.kind === 'folder')) throw new Error(`From another computer a copy out takes files, not a folder: copy the files of ${things.find((e) => e.kind === 'folder')!.name}.`)
+    const done = await copyFromFar(toolCtx, by, { workspaceId: p.workspaceId, op: p.op, host: from, refs: [...p.refs], to: p.to }, 'work.files.carry')
+    if (!done.entries.length) throw new Error(done.refused.map((r) => `${r.name}: ${r.text}`).join(' ') || 'Nothing was copied.')
+    return { ...done, kept: [], summary: `Copied: ${done.entries.map((e) => e.name).join(', ')}.` }
   }
   const taken = await takenIn(toolCtx, there, p.workspaceId, p.to, things.map((t) => t.name))
   if (taken) throw new Error(`${into.name} already holds something named ${taken}: rename one first.`)
@@ -698,6 +751,7 @@ async function change(ctx: ToolCtx, workspaceId: string, a: Asked): Promise<Work
   const things = await statAll(ctx, host, workspaceId, a.request.refs, a.paths)
   const method = `work.files.${a.verb}`
   let verdict: 'run' | 'hold'
+  let far = false
   if (host === ctx.host && isDrive(place)) {
     // Drive says now whether others can open each thing, and the folder it would land in.
     verdict = (await admitDrive(ctx, me, a.verb as FileVerb, { workspaceId, refs: [...a.request.refs], to: a.request.to, name: a.request.name }, method)).verdict
@@ -719,13 +773,19 @@ async function change(ctx: ToolCtx, workspaceId: string, a: Asked): Promise<Work
       if (no) throw new Error(no)
       a = { ...a, trees: { [things[0]!.key]: tree } }
     }
-    verdict = 'hold'
+    // A copy out of a place on another computer into the workspace's own folder, his switch on that place on: it changes
+    // nothing anyone else sees, so it runs now, as a change in his own place does (`copyFromFar`).
+    if (a.verb === 'copy' && a.into && a.into.named.host === ctx.host && copiesOut(place, 'copy', a.into.named.place)) {
+      if (things.some((e) => e.kind === 'folder')) throw new Error(`From another computer a copy out takes files, not a folder: copy the files of ${things.find((e) => e.kind === 'folder')!.name}.`)
+      verdict = admitWrite(me, { verb: 'copy', from: place, to: a.into.named.place, entry: { name: things[0]!.name, kind: things[0]!.kind } })
+      far = verdict === 'run'
+    } else verdict = 'hold'
   }
   if (verdict === 'hold') {
     return await hold(ctx, workspaceId, a, things)
   }
   const op = `tool:${randomUUID()}`
-  const done = await runHere(ctx, me, workspaceId, a, op, method)
+  const done = far ? await copyFromFar(ctx, me, { workspaceId, op, host, refs: [...a.request.refs], to: a.request.to! }, method) : await runHere(ctx, me, workspaceId, a, op, method)
   ctx.db.prepare(`UPDATE work_files_ops SET session_id = ?, seal = ? WHERE id = ?`).run(ctx.sessionId, JSON.stringify(sealsOf(ctx.host, done.entries)), op)
   if (a.verb === 'make') markMade(ctx, workspaceId, ctx.sessionId, done.entries)
   if (a.verb !== 'trash') report(ctx, done.entries, 'write')
@@ -1239,7 +1299,7 @@ export async function jobFileBytes(ctx: ToolCtx, workspaceId: string, a: { place
 export const filesTools: WorkTool[] = [
   tool({
     name: 'files_places',
-    description: "Start here: lists the places this workspace's files live in, on this computer and on each computer the workspace may use: its own folder, Teams and OneDrive libraries, and a Google Drive per Google account of the workspace (only the files Docket made or the owner picked). Each has an id the other files_* tools take, and says who else can open what is in it.",
+    description: "Start here: lists the places this workspace's files live in, on this computer and on each computer the workspace may use: its own folder, Teams and OneDrive libraries, and a Google Drive per Google account of the workspace (only the files Docket made or the owner picked). Each has an id the other files_* tools take, says who else can open what is in it, and says what this thread may do there (`may`: list, read, copy out), with why not. Only the owner changes those, in Settings; a thread cannot.",
     input: {},
     readOnly: true,
     run: async (_a, ctx, workspaceId) => {
@@ -1249,7 +1309,8 @@ export const filesTools: WorkTool[] = [
         name: place.group && place.group !== place.name ? `${place.group}, ${place.name}` : place.name,
         ...(host !== ctx.host ? { host } : {}),
         who: place.kind === 'drive' ? DRIVE_WHO : place.shared ? audienceOf(place, true) : 'Only the owner and his threads.',
-        ...(place.state.state !== 'ok' ? { state: place.state.state } : {})
+        ...(place.state.state !== 'ok' ? { state: place.state.state } : {}),
+        may: mayIn(place, host !== ctx.host)
       }))
       return { ...workText(JSON.stringify({ places: rows, ...(failed.length ? { failed } : {}) }, null, 1)), structuredContent: { places: rows } }
     }
@@ -1308,7 +1369,7 @@ export const filesTools: WorkTool[] = [
       } else {
         return fail('Name the file by `place` and `path`, or by `name`.')
       }
-      if (named.host !== ctx.host) return fail(OPEN_FAR(named.host))
+      if (named.host !== ctx.host) return openFar(ctx, workspaceId, named, path)
       if (isDrive(named.place)) {
         const google = await refOf(ctx, workspaceId, named, path)
         if (google.at !== 'google') return fail('That is a folder: list it with files_list.')
@@ -1366,7 +1427,7 @@ export const filesTools: WorkTool[] = [
   }),
   tool({
     name: 'files_copy',
-    description: `Copies files or folders into a folder; a name already there gets the next free one ("notes 2.txt"). ${HELD_RULE}`,
+    description: `Copies files or folders into a folder; a name already there gets the next free one ("notes 2.txt"). Out of a place others can open into the workspace's own folder only where files_places says copyOut is "yes" (the owner's switch on that place); there it runs at once. ${HELD_RULE}`,
     input: { place: Place, paths: z.array(PathIn.min(1)).min(1).max(100).describe('What to copy, each a path inside `place`.'), to: z.object({ place: Place, path: PathIn.default(''), host: Host }).describe('The folder to copy into: its place and its path there, empty for the top; its `host` when it is on another computer than the files and two computers have a place of that name.'), host: Host },
     readOnly: false,
     run: async (a, ctx, workspaceId) => {

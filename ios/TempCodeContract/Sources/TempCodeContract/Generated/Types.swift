@@ -12486,8 +12486,9 @@ public struct FilePlace: Codable, Hashable, Sendable {
     public let web: String?
     public let count: Double?
     public let makes: [Make]?
+    public let copyOut: Bool?
 
-    public init(id: String, kind: Kind, name: String, host: String, env: String, shared: Bool, can: [Can], state: State, root: FolderRef, key: String? = nil, group: String? = nil, vm: Bool? = nil, bin: Bool? = nil, web: String? = nil, count: Double? = nil, makes: [Make]? = nil) {
+    public init(id: String, kind: Kind, name: String, host: String, env: String, shared: Bool, can: [Can], state: State, root: FolderRef, key: String? = nil, group: String? = nil, vm: Bool? = nil, bin: Bool? = nil, web: String? = nil, count: Double? = nil, makes: [Make]? = nil, copyOut: Bool? = nil) {
         self.id = id
         self.kind = kind
         self.name = name
@@ -12504,6 +12505,7 @@ public struct FilePlace: Codable, Hashable, Sendable {
         self.web = web
         self.count = count
         self.makes = makes
+        self.copyOut = copyOut
     }
 }
 

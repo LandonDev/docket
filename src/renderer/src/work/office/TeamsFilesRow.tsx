@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { TeamsLibrary, TeamsPlace, TeamsRoot } from "@shared/contract-work-office";
-import { Field } from "../../chrome/DialogField";
+import { Field, FieldRow } from "../../chrome/DialogField";
 import { DialogFooter, ErrorLine } from "../../chrome/ConfirmDialog";
 import { ModalBody, ModalPanel, useClosingDialog } from "../../chrome/Modal";
 import { Region } from "../../components/bones";
@@ -14,6 +14,7 @@ import { StatusMark } from "../../components/ui/status";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip";
 import type { Link } from "../../lib/connection/link";
 import { useHostRead } from "../../lib/connection/hostRead";
+import { useLinksMay } from "../../lib/linkMay";
 import { NO_ANSWER } from "../../lib/connection/openRead";
 import { pickFolder } from "../../lib/fs";
 import { nameInLine } from "../../lib/hostWords";
@@ -28,6 +29,7 @@ import { ReadFailure } from "../../surfaces/settings/parts/ReadFailure";
 import { OpenCue } from "../../surfaces/settings/parts/SettingRow";
 import { MoreHorizontal } from "../../chrome/icons";
 import { RowsMenu, type MenuRow } from "../../chrome/menuRows";
+import { folderRow, libraryTitle } from "./folderNames";
 
 /**
  * Settings → Files, a section a computer (docs/agents/work-teams-files.md "Settings", docs/agents/settings.md "The
@@ -56,8 +58,7 @@ export function noneLine(places: readonly TeamsPlace[] | undefined, vm = false):
   return "None synced";
 }
 
-/** A library's name as the row reads it. */
-export const libraryTitle = (l: Pick<TeamsLibrary, "kind" | "team" | "library">): string => (l.kind === "mine" ? "My files" : l.library ? `${l.team} ${l.library}` : l.team);
+export { libraryTitle };
 
 /** A folder he added himself: a library the computer did not find. Off folders and found libraries are named by their team. */
 const added = (library: TeamsLibrary | null): boolean => !!library && !library.found;
@@ -71,6 +72,12 @@ export function withRoot(roots: readonly TeamsRoot[], folder: string, change: Pa
   if (!next.web) delete next.web;
   return [...rest, next];
 }
+
+/** The switch's words, in its dialog and in search (lib/settings/map.ts `files.copyOut`). */
+export const COPY_OUT_TITLE = "Threads may copy files out";
+/** A row's line when he turned it off: on, the default, says nothing. */
+export const COPY_OUT_OFF_LINE = "Threads may not copy files out";
+
 
 /** A failure on a computer's folders in his words, naming it: `workErrorWords`, else the act's own line. */
 function folderFailure(err: unknown, host: string | undefined, act: string, write = false): string {
@@ -156,6 +163,11 @@ export function TeamsFilesRow({
   onSays?: (says: { any: boolean; common: OpensIn | null } | null) => void;
 }) {
   const read = useHostRead(link, () => link!.request<Libraries>("work.office.filesLibraries", {}));
+  // His copy-out switch is the one thing another computer's window may set here, with a key that may (`admin`).
+  const may = useLinksMay();
+  const mayCopy = !!link && (editable || may(link.environmentId, "work.office.filesCopyOut"));
+  // A switch flipped in another window, or by his phone: the list is read again.
+  useEffect(() => link?.onPush?.((push) => void (push.push === "work.office.files" && read.retry())), [link, read.retry]);
   // A dialog's failed save says so in the dialog alone; a row's, under the row.
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [dialog, setDialog] = useState<{ kind: "add" } | { kind: "library"; library: TeamsLibrary; title: string } | null>(null);
@@ -207,15 +219,34 @@ export function TeamsFilesRow({
       throw new Error(folderFailure(err, host, "did not save the folders", true));
     }
   };
-  const saveDialog = async (roots: TeamsRoot[]): Promise<boolean> => {
+  /** His copy-out switch on one listed folder. */
+  const putCopy = async (folder: string, on: boolean): Promise<Libraries> => {
+    try {
+      const got = await link!.request<Libraries>("work.office.filesCopyOut", { folder, on });
+      read.set(got);
+      return got;
+    } catch (err) {
+      throw new Error(folderFailure(err, host, "did not save the switch", true));
+    }
+  };
+  const saveDialog = async (write: () => Promise<unknown>): Promise<boolean> => {
     setDialogError(null);
     try {
-      await put(roots);
+      await write();
       return true;
     } catch (err) {
       setDialogError((err as Error).message);
       return false;
     }
+  };
+  /** Add a folder: listed, then its switch where he turned it off in the dialog (the folder as this computer names it). */
+  const addFolder = async (text: string, copyOut: boolean): Promise<void> => {
+    const before = new Set(value.libraries.map((l) => l.path));
+    await put(withRoot(value.roots, text, {}));
+    if (copyOut) return;
+    const after = await link!.request<Libraries>("work.office.filesLibraries", {});
+    const added = after.libraries.find((l) => !l.vm && !before.has(l.path));
+    if (added) await putCopy(added.path, false);
   };
   const closed = (saved: boolean): void => {
     setDialog(null);
@@ -239,19 +270,21 @@ export function TeamsFilesRow({
           editable={editable}
           onSwitch={(on) => put(withRoot(value.roots, row.folder, { off: !on }))}
           onStop={() => put(withRoot(value.roots, row.folder, null))}
-          onOpen={row.library && row.on && editable ? () => setDialog({ kind: "library", library: row.library!, title: row.title }) : undefined}
+          onOpen={row.library && row.on && (editable || (mayCopy && !row.library.vm)) ? () => setDialog({ kind: "library", library: row.library!, title: row.title }) : undefined}
         />
       ))}
       {!editable && elsewhere ? <PageEmpty data-managed="">{elsewhere}</PageEmpty> : null}
       </Region>
-      {dialog?.kind === "add" ? <FolderDialog onClose={closed} onSave={(text) => saveDialog(withRoot(value.roots, text, {}))} error={dialogError} /> : null}
+      {dialog?.kind === "add" ? <FolderDialog vm={vm} onClose={closed} onSave={(text, copyOut) => saveDialog(() => addFolder(text, copyOut))} error={dialogError} /> : null}
       {dialog?.kind === "library" ? (
         <LibraryDialog
           link={link!}
           library={dialog.library}
           title={dialog.title}
           onClose={closed}
-          onSaveWeb={(web) => saveDialog(withRoot(value.roots, dialog.library.path, { web: web || undefined }))}
+          copyOnly={!editable}
+          onSaveWeb={(web) => saveDialog(() => put(withRoot(value.roots, dialog.library.path, { web: web || undefined })))}
+          onSaveCopy={(on) => saveDialog(() => putCopy(dialog.library.path, on))}
           error={dialogError}
           setError={setDialogError}
         />
@@ -293,11 +326,12 @@ function FolderRow({
   const saved = useSaved();
   // Each fact a line of its own, never joined to the next: the path of a folder he added, a slow folder's reason, and
   // where its Office files open where that differs from the heading's line (the dialog changes it).
-  const lines = [added(row.library) ? row.folder : null, row.library?.slow ?? null, opens && opens !== common ? OPENS_LINE[opens] : null].filter((line): line is string => !!line);
+  const lines = [added(row.library) ? row.folder : null, row.library?.slow ?? null, opens && opens !== common ? OPENS_LINE[opens] : null, row.library && row.on && !row.library.vm && !row.library.copyOut ? COPY_OUT_OFF_LINE : null].filter((line): line is string => !!line);
   const busy = saved.state === "saving" || saved.state === "slow";
   return (
     <PageRow
       data-folder={row.folder}
+      data-setting-row={row.library ? folderRow(row.library.id) : undefined}
       title={
         added(row.library) ? (
           row.title
@@ -345,7 +379,11 @@ function FolderRow({
           ) : null}
         </>
       ) : (
-        <StatusMark state="idle" glyph={false} word={row.on ? "On" : "Off"} className="text-xs" />
+        <>
+          <StatusMark state="idle" glyph={false} word={row.on ? "On" : "Off"} className="text-xs" />
+          {/* Another computer's folder opens to its copy-out switch alone, where his key there may set it. */}
+          {onOpen ? <OpenCue /> : null}
+        </>
       )}
     </PageRow>
   );
@@ -362,8 +400,8 @@ export const OPENS_LINE: Record<OpensIn, string> = { here: "Office files open he
  * Where a shared Office file of this library opens until he picks for the file itself (docs/agents/work-office-live.md
  * "The control"): Edit here (TempCode's own editor), or Office for the web (Word, Excel or PowerPoint for the web).
  */
-function useOpensIn(link: Link, libraryId: string | null): OpensIn | null {
-  const read = useHostRead(libraryId ? link : null, () => link.request<{ mode: OpensIn }>("work.office.live.libraryDefault", { libraryId }), libraryId ?? "");
+function useOpensIn(link: Link | null, libraryId: string | null): OpensIn | null {
+  const read = useHostRead(libraryId ? link : null, () => link!.request<{ mode: OpensIn }>("work.office.live.libraryDefault", { libraryId }), libraryId ?? "");
   return read.value?.mode ?? null;
 }
 
@@ -372,7 +410,9 @@ function LibraryDialog({
   link,
   library,
   title,
+  copyOnly,
   onSaveWeb,
+  onSaveCopy,
   onClose,
   error,
   setError,
@@ -380,20 +420,26 @@ function LibraryDialog({
   link: Link;
   library: TeamsLibrary;
   title: string;
+  /** another computer's folder: only the copy-out switch, which his key there may set */
+  copyOnly: boolean;
   onSaveWeb: (web: string) => Promise<boolean>;
+  onSaveCopy: (on: boolean) => Promise<boolean>;
   onClose: (saved: boolean) => void;
   error: string | null;
   setError: (error: string | null) => void;
 }) {
-  const opens = useOpensIn(link, library.id);
+  const opens = useOpensIn(copyOnly ? null : link, library.id);
   const [mode, setMode] = useState<OpensIn | null>(null);
   const [web, setWeb] = useState(library.web ?? "");
+  const [copyOut, setCopyOut] = useState(!!library.copyOut);
   const [pending, setPending] = useState(false);
   const cancel = (): void => onClose(false);
   const { root, closeThen } = useClosingDialog(cancel, pending);
   const chosen = mode ?? opens;
   const modeChanged = mode !== null && mode !== opens;
   const webChanged = web.trim() !== (library.web ?? "");
+  const copyChanged = !library.vm && copyOut !== !!library.copyOut;
+  const changed = modeChanged || webChanged || copyChanged;
   const confirm = async (): Promise<void> => {
     setPending(true);
     setError(null);
@@ -407,6 +453,7 @@ function LibraryDialog({
         },
       );
     if (ok && webChanged) ok = await onSaveWeb(web.trim());
+    if (ok && copyChanged) ok = await onSaveCopy(copyOut);
     setPending(false);
     if (ok) closeThen(() => onClose(true));
   };
@@ -416,19 +463,24 @@ function LibraryDialog({
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            if (modeChanged || webChanged) void confirm();
+            if (changed) void confirm();
           }}
         >
           <ModalBody>
-            <Field label="Office files open in">
-              <OpensInChoice value={chosen} disabled={pending} onChange={setMode} />
-            </Field>
-            <Field label="Web link" hint="The library folder's address, from the browser's address bar in SharePoint.">
-              <Input value={web} placeholder="https://…sharepoint.com/…" spellCheck={false} disabled={pending} onChange={(event) => setWeb(event.target.value)} />
-            </Field>
+            {copyOnly ? null : (
+              <>
+                <Field label="Office files open in">
+                  <OpensInChoice value={chosen} disabled={pending} onChange={setMode} />
+                </Field>
+                <Field label="Web link" hint="The library folder's address, from the browser's address bar in SharePoint.">
+                  <Input value={web} placeholder="https://…sharepoint.com/…" spellCheck={false} disabled={pending} onChange={(event) => setWeb(event.target.value)} />
+                </Field>
+              </>
+            )}
+            {library.vm ? null : <CopyOutField on={copyOut} disabled={pending} onChange={setCopyOut} />}
             <ErrorLine error={error} />
           </ModalBody>
-          <DialogFooter onCancel={() => closeThen(cancel)} confirmLabel="Save" pending={pending} disabled={!modeChanged && !webChanged} />
+          <DialogFooter onCancel={() => closeThen(cancel)} confirmLabel="Save" pending={pending} disabled={!changed} />
         </form>
       </ModalPanel>
     </Dialog>
@@ -447,14 +499,27 @@ function OpensInChoice({ value, disabled, onChange, ...field }: { value: OpensIn
 /** The Add folder field's hint, in this machine's own spelling: a mapped drive on Windows, a home folder elsewhere. */
 export const folderHint = (platform: string = nativePlatform()): string => (platform === "win32" ? "J:\\Shared" : "~/Documents/…");
 
-function FolderDialog({ onSave, onClose, error }: { onSave: (text: string) => Promise<boolean>; onClose: (saved: boolean) => void; error: string | null }) {
+/**
+ * Whether threads may make a lasting copy of a file here in a place only he holds, the job's own folder (docs/agents/
+ * work-files.md "Copying out"): on for every place unless he turns it off. Reading a file needs no switch.
+ */
+function CopyOutField({ on, disabled, onChange }: { on: boolean; disabled: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <FieldRow label={COPY_OUT_TITLE} description="Into a job's own folder. A copy only, never a move.">
+      <SettingSwitch label={COPY_OUT_TITLE} on={on} disabled={disabled} onChange={onChange} />
+    </FieldRow>
+  );
+}
+
+function FolderDialog({ vm, onSave, onClose, error }: { vm: boolean; onSave: (text: string, copyOut: boolean) => Promise<boolean>; onClose: (saved: boolean) => void; error: string | null }) {
   const [text, setText] = useState("");
+  const [copyOut, setCopyOut] = useState(true);
   const [pending, setPending] = useState(false);
   const cancel = (): void => onClose(false);
   const { root, closeThen } = useClosingDialog(cancel, pending);
   const confirm = async (): Promise<void> => {
     setPending(true);
-    const ok = await onSave(text.trim());
+    const ok = await onSave(text.trim(), copyOut);
     setPending(false);
     if (ok) closeThen(() => onClose(true));
   };
@@ -479,6 +544,7 @@ function FolderDialog({ onSave, onClose, error }: { onSave: (text: string) => Pr
               </Button>
             ) : null}
           </div>
+          {vm ? null : <CopyOutField on={copyOut} disabled={pending} onChange={setCopyOut} />}
           <ErrorLine error={error} />
         </ModalBody>
         <DialogFooter onCancel={() => closeThen(cancel)} confirmLabel="Add" pending={pending} disabled={!text.trim()} onConfirm={() => void confirm()} />

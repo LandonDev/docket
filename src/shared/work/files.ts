@@ -193,6 +193,8 @@ export interface FilePlace {
   count?: number
   /** what New offers here, as its host says it: only what opens ready to edit in this place */
   makes?: MakeKind[]
+  /** a thread may copy a file out of it into a place only he holds: his switch on the folder (`TeamsRoot.copyOut`) */
+  copyOut?: true
 }
 
 /** What New makes. */
@@ -511,7 +513,26 @@ const serviceOf = (place: Pick<FilePlace, 'kind' | 'name'> & Partial<Pick<FilePl
 /** A place others can open that a file may go to from another such place (the owner's ruling of 2026-12-02): a library or a network drive, never the Windows VM's (its places move nothing across). */
 const sharesFiles = (p: Pick<FilePlace, 'kind' | 'shared' | 'vm'>): boolean => p.shared && (p.kind === 'teams' || p.kind === 'onedrive') && !p.vm
 
-type AskedOf = Pick<FilePlace, 'id' | 'kind' | 'name' | 'host' | 'env' | 'shared' | 'can' | 'state' | 'vm'> & Partial<Pick<FilePlace, 'bin' | 'root'>>
+type AskedOf = Pick<FilePlace, 'id' | 'kind' | 'name' | 'host' | 'env' | 'shared' | 'can' | 'state' | 'vm'> & Partial<Pick<FilePlace, 'bin' | 'root' | 'copyOut' | 'group'>>
+
+/**
+ * A shared place's name as his Settings rows say it, and as a copy-out sentence names it: a mapped drive by its letter
+ * ("R: Division Docs"), a channel with its team ("Esports Staff, Events").
+ */
+export const placeWords = (place: Pick<FilePlace, 'name'> & Partial<Pick<FilePlace, 'bin' | 'root' | 'group'>>): string =>
+  driveLabel(place) ?? (place.group && place.group !== place.name ? `${place.group}, ${place.name}` : place.name)
+
+/** Why a thread may not copy out of a shared place (his switch is off), in words that name the switch and where it is. */
+export const COPY_OUT_OFF = (place: Pick<FilePlace, 'name'> & Partial<Pick<FilePlace, 'bin' | 'root' | 'group'>>): string =>
+  `Copying out of ${placeWords(place)} is off. The owner can turn it on in Settings → Work → Files → ${placeWords(place)}.`
+
+/**
+ * A lasting copy out of a place others can open into one only he holds (the workspace's folder): his switch on that
+ * place decides (`FilePlace.copyOut`). Such a copy changes nothing anyone else sees, so it runs as any change in his
+ * own place does. Never a move, and never out of the Windows VM.
+ */
+export const copiesOut = (place: AskedOf, verb: FileVerb, to?: AskedOf | null): boolean =>
+  verb === 'copy' && !!to && to.id !== place.id && place.shared && !place.vm && place.kind !== 'drive' && to.kind === 'folder' && !to.shared
 type AskedEntry = Pick<FileEntry, 'name' | 'size' | 'state' | 'kind' | 'shared'>
 
 /**
@@ -540,8 +561,11 @@ export function refusal(place: AskedOf, verb: FileVerb, entry?: AskedEntry | nul
     // is allowed, his press or his question first; anywhere else a lasting copy of what a team holds is refused until
     // he rules on it.
     if (place.shared && place.kind !== 'drive') {
-      if (!sharesFiles(place) || !sharesFiles(to!)) return { text: `${serviceOf(place)} files stay in ${serviceOf(place)}.`, press: 'open-here' }
-      if (place.env !== to!.env) {
+      // Into the workspace's folder: a copy by his switch on the place; a move never (a copy only).
+      if (copiesOut(place, verb, to) && !place.copyOut) return { text: COPY_OUT_OFF(place) }
+      if (verb === 'move' && place.copyOut && to!.kind === 'folder' && !to!.shared) return { text: `Files of ${placeWords(place)} are copied out, never moved: copy it instead.` }
+      if (!copiesOut(place, verb, to) && (!sharesFiles(place) || !sharesFiles(to!))) return { text: `${serviceOf(place)} files stay in ${serviceOf(place)}.`, press: 'open-here' }
+      if (place.env !== to!.env && !copiesOut(place, verb, to)) {
         // Between two computers a file goes, one at a time, up to `CARRY_MAX`; a move is that copy, then the source's
         // delete on its own computer, so its place must take one.
         if ((entry?.size ?? 0) > CARRY_MAX) return { text: `${entry!.name} is over ${CARRY_MAX / 1024 ** 3} GB, too big to ${verb} between computers. ${verb === 'move' ? 'Move' : 'Copy'} it on ${place.host || 'its own computer'} into a folder OneDrive syncs there.` }
@@ -599,6 +623,8 @@ export function audienceOf(place: Pick<FilePlace, 'kind' | 'name' | 'group'> & P
  */
 export function questionFor(place: AskedOf & Pick<FilePlace, 'group'>, verb: FileVerb, entry?: AskedEntry | null, to?: (AskedOf & Pick<FilePlace, 'group'>) | null): string | null {
   const across = !!to && to.id !== place.id
+  // A copy out of a place others can open stays his: it will not follow the file's changes there.
+  if (copiesOut(place, verb, to) && place.copyOut) return `Keep a copy in ${to!.name}? It will not follow changes in ${placeWords(place)}.`
   if (across && (verb === 'copy' || verb === 'move') && to!.shared) return `${verb === 'copy' ? 'Copy' : 'Move'} to ${to!.name}? ${audienceOf(to!)}${verb === 'move' ? noBinWords(place, entry?.name ? [entry.name] : []) : ''}`
   if (verb === 'trash' && (place.shared || entry?.shared)) return 'Delete for everyone?'
   return null

@@ -2,7 +2,7 @@ import type { FileCrumb, FilePage, FileSearchFilter, FilesPlaces, FileTab } from
 import { clampDock as clampDockIn, DOCK_SIZE, dockMost as dockMostIn, dockShape as dockShapeIn, sidebarFolds as sidebarFoldsIn } from "../dock/shapes";
 import { canvasSourcePath, type CanvasKind, type CanvasSource } from "@shared/work/canvas";
 import type { TeamsEntry, TeamsLibrariesAnswer, TeamsPlace } from "@shared/contract-work-office";
-import { kindOfEntry, PLACE, refKey, refusal, type FileEntry, type FilePlace, type FileSort, type FileVerb, type FolderRef, type PlaceKind, type Refusal } from "@shared/work/files";
+import { copiesOut, kindOfEntry, PLACE, refKey, refusal, type FileEntry, type FilePlace, type FileSort, type FileVerb, type FolderRef, type PlaceKind, type Refusal } from "@shared/work/files";
 import { placesIn, type LibraryPlace } from "@shared/work/filePlaces";
 import { rowExports, type ExportFormat } from "@shared/work/exportFormats";
 import type { MenuRow } from "../../chrome/menuRows";
@@ -1010,8 +1010,9 @@ export const savedIdOf = (at: FolderRef): string | null => (at.at === "place" &&
 export function carryRefusal(from: FilePlace, verb: "move" | "copy", entry: FileEntry | null | undefined, to: FilePlace): Refusal | null {
   const no = refusal(from, verb, entry, to);
   if (no || from.env === to.env) return no;
-  // Only a place others can open takes a file from another computer; a private folder there is no target yet.
-  if (!to.shared) return { text: `${verb === "move" ? "Move" : "Copy"} between computers is not available yet.` };
+  // Only a place others can open takes a file from another computer, and the workspace's folder a copy out of one where
+  // his switch on that place allows it (the grammar said so above); any other private folder there is no target yet.
+  if (!to.shared && !copiesOut(from, verb, to)) return { text: `${verb === "move" ? "Move" : "Copy"} between computers is not available yet.` };
   return null;
 }
 

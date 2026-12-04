@@ -210,7 +210,9 @@ describe('the door stands before every verb', () => {
     expect(done.entries.map((e) => e.name)).toEqual(['kickoff.txt'])
     // A place that does not carry out a verb says so in its own sentence, before anything is read.
     await expect(call('work.files.trash', { refs: [plan()], op: OP })).rejects.toThrow('Others can open that place: the window asks before this change.')
-    await expect(call('work.files.copy', { refs: [plan()], to: { at: 'place', id: 'folder' }, op: OP })).rejects.toThrow('Teams files stay in Teams.')
+    // Out of a library into his own folder: a copy asks first (his copy-out switch is on, every place's default); a move never.
+    await expect(call('work.files.copy', { refs: [plan()], to: { at: 'place', id: 'folder' }, op: OP })).rejects.toThrow('the window asks before this change')
+    await expect(call('work.files.move', { refs: [plan()], to: { at: 'place', id: 'folder' }, op: OP })).rejects.toThrow('are copied out, never moved: copy it instead.')
   })
 
   it('refuses every change from a thread, whatever it names', async () => {

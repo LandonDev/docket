@@ -89,6 +89,8 @@ export interface TeamsLibrary {
   away?: true
   /** a folder on a mapped drive of a Windows host, read row by row because its folder reader could not be made: the line Settings shows under it */
   slow?: string
+  /** threads may copy its files out into a place only he holds (his switch, `TeamsRoot.copyOut`) */
+  copyOut?: true
 }
 
 /**
@@ -315,6 +317,8 @@ export const OfficeRequestSchemas = [
   request('work.office.live.signOut', z.object({ tenant: z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/) })),
   /** his edits to the list, from this computer's own window only: a folder added, a found one turned off, a folder's web address */
   request('work.office.filesSetRoots', z.object({ roots: z.array(TeamsRootSchema).max(100) })),
+  // His switch on one listed folder: whether threads may copy its files out into a place only he holds.
+  request('work.office.filesCopyOut', z.object({ folder: z.string().min(1).max(4096), on: z.boolean() })),
   /** whether a Work workspace on this host may copy Teams files from another host to here (off by default) */
   request('work.office.filesCopyGet', z.object({ workspaceId: z.string().max(200) })),
   request('work.office.filesCopySet', z.object({ workspaceId: z.string().max(200), on: z.boolean() })),
@@ -393,6 +397,8 @@ export const OFFICE_CAPS = {
   'work.office.live.setLibraryDefault': 'operate',
   'work.office.live.signOut': 'operate',
   'work.office.filesSetRoots': 'local',
+  // His own windows' keys (a Mac's admin key sets a PC's), never a thread, another host or a read or operate key.
+  'work.office.filesCopyOut': 'admin',
   'work.office.filesCopyGet': 'read',
   'work.office.filesCopySet': 'admin',
   'work.office.filesCopy': 'operate',

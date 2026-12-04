@@ -338,7 +338,11 @@ describe('in a place others can open a change is held as a file.act', () => {
     expect(outbox.store.list({}).at(-1)!.summary).toBe('Delete Plan.docx from Esports Staff, General. Everyone in Esports Staff can open it.')
     expect(existsSync(join(rig.team, 'General', 'Plan.docx'))).toBe(true)
     const out = await call('files_move', { place: TEAM_GENERAL, paths: ['Plan.docx'], to: { place: 'folder', path: '' } }, ctx)
-    expect(out).toMatchObject({ isError: true, text: 'Teams files stay in Teams.' })
+    expect(out).toMatchObject({ isError: true, text: 'Files of Esports Staff, General are copied out, never moved: copy it instead.' })
+    // A copy out into his own folder changes nothing others see: it runs at once, with its Undo.
+    const copied = await call('files_copy', { place: TEAM_GENERAL, paths: ['Plan.docx'], to: { place: 'folder', path: '' } }, ctx)
+    expect(copied.text).toMatch(/^Copied Plan\.docx in .+\.\nUndo: files_undo/)
+    expect(readFileSync(join(rig.folder, 'Plan.docx'), 'utf8')).toBe('word')
   })
 
   it('holds every change in a workspace kept in OneDrive, and in a library reached inside its folder, and runs it on his press', async () => {
@@ -772,9 +776,9 @@ describe("from one shared place into another (the owner's ruling of 2026-12-02)"
     expect([readFileSync(join(rig.mine, 'Plan.docx'), 'utf8'), readFileSync(join(rig.team, 'General', 'Plan.docx'), 'utf8')]).toEqual(['word', 'word'])
   })
 
-  it("still refuses a team's file into his own folder, and says a move out of a drive with no bin deletes it there for good", async () => {
+  it("still refuses a team's file moved into his own folder, and says a move out of a drive with no bin deletes it there for good", async () => {
     const out = await call('files_move', { place: TEAM_GENERAL, paths: ['Plan.docx'], to: { place: 'folder', path: '' } }, toolCtx(workCtx()))
-    expect(out).toMatchObject({ isError: true, text: 'Teams files stay in Teams.' })
+    expect(out).toMatchObject({ isError: true, text: 'Files of Esports Staff, General are copied out, never moved: copy it instead.' })
     const base = { things: [{ key: 'k', name: 'Roster.xlsx', version: '1:1:' }], from: { place: 'r', name: 'R: Esports', trail: [] }, into: { place: 't', name: 'RecWell, Sport Programs', trail: [], key: 't' }, request: { refs: [] as never }, audience: 'Everyone in RecWell can open it.', fromAudience: 'Everyone with access to R: Esports can open it.', noBin: 'R:' }
     expect(fileActWords({ ...base, verb: 'move' }).summary).toBe('Move Roster.xlsx from R: Esports to RecWell, Sport Programs. Everyone in RecWell can open it. Everyone with access to R: Esports can open it where it is now. R: has no bin: once the copy is checked, Roster.xlsx is deleted from R: for good.')
     // A copy leaves the original: nothing is said of a delete.

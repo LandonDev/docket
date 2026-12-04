@@ -64,6 +64,24 @@ export function setRoots(db: DatabaseSync, roots: readonly TeamsRoot[]): TeamsRo
   return kept
 }
 
+/**
+ * The folders whose files threads may not copy out (his switch, off): every other place copies out, the owner's word of
+ * 2026-12-04 ("default allow"). Kept apart from his list of folders, by each folder's path as its library names it, so
+ * a switch never adds or lists a folder.
+ */
+export function copyOffOf(db: DatabaseSync): string[] {
+  try {
+    const v = JSON.parse(getValue(db, 'copyOff') ?? '[]') as unknown
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
+  } catch {
+    return []
+  }
+}
+export function setCopyOut(db: DatabaseSync, folder: string, on: boolean): void {
+  const rest = copyOffOf(db).filter((f) => f !== folder)
+  setValue(db, 'copyOff', rest.length || !on ? JSON.stringify(on ? rest : [...rest, folder]) : null)
+}
+
 /** The folders of the list that a computer's setup added (files/setupFolders.ts), so that its Remove takes those away and nothing else. */
 export function setupLedger(db: DatabaseSync): string[] {
   try {
@@ -219,6 +237,9 @@ export function librariesOf(db: DatabaseSync, host: string): TeamsLibrary[] {
     const { team, library } = splitLibraryName(basename(r.folder) || r.folder)
     libs.push({ id: libraryId(host, r.folder), host, path: r.folder, team, library, tenant: null, kind: 'folder', channels: [], web: null, found: false, ...(away ? { away } : {}) })
   }
+  // His switch on each (the owner's word of 2026-12-04, "default allow"): every place copies out unless he turned it off.
+  const copyOff = new Set(copyOffOf(db).map(pathKey))
+  for (const l of libs) if (!l.vm && !copyOff.has(pathKey(l.path))) l.copyOut = true
   const macKey = (path: string) => path.normalize('NFC').toLowerCase()
   const namespaces = new Map(macMounts.map((mount) => [macKey(mount.path), mount.web]))
   for (const l of libs) {

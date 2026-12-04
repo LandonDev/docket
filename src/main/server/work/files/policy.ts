@@ -5,7 +5,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { FileOrigin, FileRef } from '@shared/contract-work-files'
 import type { TeamsLibrary } from '@shared/contract-work-office'
 import { canvasSourcePath, type CanvasSource } from '@shared/work'
-import { PLACE, questionFor, refusal, type FileEntry, type FilePlace, type FileVerb } from '@shared/work/files'
+import { copiesOut, PLACE, questionFor, refusal, type FileEntry, type FilePlace, type FileVerb } from '@shared/work/files'
 import { FenceError, hostReal, hostRealAsync } from '../../remote/fence'
 import type { Caller, WorkCtx } from '../modules'
 import { cloudDirOf, libraryOf } from '../office/files/library'
@@ -314,7 +314,7 @@ export function bytesRefusal(ctx: Pick<WorkCtx, 'db' | 'host' | 'dataDir'>, by: 
 export const OWN_ONLY = 'Others can open that folder: Save to Docket keeps files in a place of his own. Pick another folder.'
 
 /** What the door needs to know of one end of a change. */
-export type DoorPlace = Pick<FilePlace, 'id' | 'kind' | 'name' | 'host' | 'env' | 'shared' | 'can' | 'state' | 'vm' | 'group'>
+export type DoorPlace = Pick<FilePlace, 'id' | 'kind' | 'name' | 'host' | 'env' | 'shared' | 'can' | 'state' | 'vm' | 'group'> & Partial<Pick<FilePlace, 'copyOut' | 'bin' | 'root'>>
 
 /** Threads change files through the files tools, with a results row and Undo or a held act: built in F5. Until then every thread's change is refused. */
 let threadsMayWrite = false
@@ -363,7 +363,9 @@ export function admitWrite(by: Caller, change: Change): 'run' | 'hold' {
   const { verb, from, to, entry } = change
   const no = refusal(from, verb, entry, to)
   if (no) throw new Error(no.text)
-  const shared = from.shared || !!entry?.shared || (!!to && to.shared) || !!change.othersOpen
+  // A copy out of a shared place into one only he holds (his switch on, `copiesOut`) changes nothing others see.
+  const out = copiesOut(from, verb, to)
+  const shared = (!out && (from.shared || !!entry?.shared)) || (!!to && to.shared) || !!change.othersOpen
   if (by.kind === 'model') {
     if (!threadsMayWrite) throw new Error(THREADS_NOT_YET)
     return shared ? 'hold' : 'run'

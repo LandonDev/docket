@@ -14,11 +14,13 @@ const FOUND: TeamsLibrary = { id: "h~1", host: "h", path: "/c/S/Purdue Esports -
 /** A host that keeps his list as filesSetRoots leaves it. */
 function fakeHost() {
   let roots: TeamsRoot[] = [];
+  // His copy-out switch, off by folder (every place's default is on).
+  const copyOff = new Set<string>();
   const calls: { method: string; params: unknown }[] = [];
   // A folder he added himself is a library the host did not find.
   const added = (): TeamsLibrary[] => roots.filter((r) => r.folder !== FOUND.path && !r.off).map((r) => ({ ...FOUND, id: `h~${r.folder}`, path: r.folder, team: r.folder.split("/").pop()!, found: false, ...(host.slow ? { slow: host.slow } : {}) }));
   const state = () => ({
-    libraries: [...(roots.some((r) => r.folder === FOUND.path && r.off) ? [] : [{ ...FOUND, web: roots.find((r) => r.folder === FOUND.path)?.web ?? null }]), ...added()],
+    libraries: [...(roots.some((r) => r.folder === FOUND.path && r.off) ? [] : [{ ...FOUND, web: roots.find((r) => r.folder === FOUND.path)?.web ?? null }]), ...added()].map((l) => (copyOff.has(l.path) ? l : { ...l, copyOut: true as const })),
     roots,
     off: roots.filter((r) => r.off).map((r) => r.folder),
   });
@@ -30,6 +32,11 @@ function fakeHost() {
       calls.push({ method, params });
       if (method === "work.office.live.setLibraryDefault") host.opensIn = (params as { mode: "here" | "live" }).mode;
       if (method.startsWith("work.office.live.")) return Promise.resolve({ mode: host.opensIn });
+      if (method === "work.office.filesCopyOut") {
+        const { folder, on } = params as { folder: string; on: boolean };
+        if (on) copyOff.delete(folder);
+        else copyOff.add(folder);
+      }
       if (method === "work.office.filesSetRoots") {
         if (host.refuse) return Promise.reject(new Error(host.refuse));
         roots = (params as { roots: TeamsRoot[] }).roots;
@@ -57,13 +64,18 @@ describe("Folders in Settings", () => {
     expect(within(dialog).getByRole("combobox", { name: "Office files open in" }).textContent).toContain("Office for the web");
   });
 
-  it("offers no choice where this window cannot edit the computer's list, and says where it is changed", async () => {
+  it("offers no change to the list where this window cannot edit it, only each folder's copy switch, and says where it is changed", async () => {
     const { link } = fakeHost();
     await act(async () => void render(<TeamsFilesRow link={link} title="Folders on PURDUE-LT" editable={false} elsewhere="Changed from PURDUE-LT." />));
     await screen.findByText("Purdue Esports");
-    expect(screen.queryByRole("button", { name: "Purdue Esports: where its files open" })).toBeNull();
     expect(screen.queryByRole("switch")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add folder…" })).toBeNull();
     expect(screen.getByText("Changed from PURDUE-LT.")).toBeTruthy();
+    // His key there may set the switch (`work.office.filesCopyOut`, admin): the row opens to it alone.
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Purdue Esports: where its files open" })));
+    expect(await screen.findByRole("switch", { name: "Threads may copy files out" })).toBeTruthy();
+    expect(screen.queryByText("Office files open in")).toBeNull();
+    expect(screen.queryByText("Web link")).toBeNull();
   });
 
   it("lists the Windows VM's libraries apart from the computer's own", async () => {
@@ -207,6 +219,39 @@ describe("Folders in Settings", () => {
     expect(withRoot([{ folder: "/a", off: true }], "/a", { off: false })).toEqual([{ folder: "/a" }]);
     expect(withRoot([{ folder: "/a", web: "https://x" }], "/a", null)).toEqual([]);
     expect(libraryTitle({ kind: "library", team: "RecWell", library: "Site Policies" })).toBe("RecWell Site Policies");
+  });
+});
+
+describe("Threads may copy files out", () => {
+  it("is on in a folder's dialog, and turned off there it says so on the row, sent to that folder's computer alone", async () => {
+    const { link, calls } = fakeHost();
+    await act(async () => void render(<TeamsFilesRow link={link} title="Folders" editable />));
+    await screen.findByText("Purdue Esports");
+    expect(screen.queryByText("Threads may not copy files out")).toBeNull();
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Purdue Esports: where its files open" })));
+    const toggle = await screen.findByRole("switch", { name: "Threads may copy files out" });
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    await act(async () => fireEvent.click(toggle));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Save" })));
+    expect(calls).toContainEqual({ method: "work.office.filesCopyOut", params: { folder: FOUND.path, on: false } });
+    expect(calls.some((c) => c.method === "work.office.filesSetRoots")).toBe(false);
+    expect(await screen.findByText("Threads may not copy files out")).toBeTruthy();
+    // The row a reveal lands on: Files' place menu asks for it by the library's id.
+    expect(document.querySelector(`[data-setting-row="files.folder:${FOUND.id}"]`)).not.toBeNull();
+  });
+
+  it("shows on in Add a folder, and a folder added with it off is listed with it off", async () => {
+    const { link, calls } = fakeHost();
+    await act(async () => void render(<TeamsFilesRow link={link} title="Folders" editable />));
+    await act(async () => fireEvent.click(await screen.findByRole("button", { name: "Add folder…" })));
+    const toggle = await screen.findByRole("switch", { name: "Threads may copy files out" });
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    await act(async () => fireEvent.change(screen.getByRole("textbox"), { target: { value: "/R/Division Docs" } }));
+    await act(async () => fireEvent.click(toggle));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Add" })));
+    expect(calls).toContainEqual({ method: "work.office.filesCopyOut", params: { folder: "/R/Division Docs", on: false } });
+    const row = (await screen.findByText("Division Docs")).closest<HTMLElement>("[data-slot=page-row]")!;
+    expect(within(row).getByText("Threads may not copy files out")).toBeTruthy();
   });
 });
 

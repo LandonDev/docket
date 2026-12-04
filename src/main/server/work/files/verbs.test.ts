@@ -118,7 +118,8 @@ describe('make', () => {
     expect(names(await call('work.files.make', { at: FOLDER, kind: 'document', name: 'To Dana', from: at(inFolder('Letter.docx')) }))).toEqual(['To Dana.docx'])
     await expect(call('work.files.make', { at: FOLDER, kind: 'document', from: at(inFolder('notes.txt')) })).rejects.toThrow('notes.txt cannot start a document here. Pick a .tcdoc or .docx file.')
     await expect(call('work.files.make', { at: FOLDER, kind: 'document', from: at(inFolder('Events')) })).rejects.toThrow('That is a folder, not a file.')
-    await expect(call('work.files.make', { at: FOLDER, kind: 'sheet', from: at(join(rig.team, 'General', 'Spring budget.xlsx')) })).rejects.toThrow('Teams files stay in Teams.')
+    // A library's file starts one in his folder as a copy out does: his window asks first (his switch is on by default).
+    await expect(call('work.files.make', { at: FOLDER, kind: 'sheet', from: at(join(rig.team, 'General', 'Spring budget.xlsx')) })).rejects.toThrow(ASK_FIRST)
     await expect(call('work.files.make', { at: FOLDER, kind: 'text', from: at(join(rig.outside, 'secret.txt')) })).rejects.toThrow("That is not in this workspace's folder or a library it may use.")
     // Into a library: only the library's form, and asked first, since the team will see it.
     setExcelHere(() => true)
@@ -215,7 +216,7 @@ describe('move', () => {
   })
 
   it('never moves out of a shared place, and into one only after its question', async () => {
-    await expect(call('work.files.move', { refs: [at(join(rig.team, 'General', 'Plan.docx'))], to: FOLDER })).rejects.toThrow('Teams files stay in Teams.')
+    await expect(call('work.files.move', { refs: [at(join(rig.team, 'General', 'Plan.docx'))], to: FOLDER })).rejects.toThrow('Files of Esports Staff, General are copied out, never moved: copy it instead.')
     await expect(call('work.files.move', { refs: [at(inFolder('notes.txt'))], to: general() })).rejects.toThrow(ASK_FIRST)
     // With his yes it is a copy there, checked, and the source in Trash, where Put back finds it.
     const done = await call('work.files.move', { refs: [at(inFolder('notes.txt'))], to: general(), asked: true })
@@ -315,7 +316,9 @@ describe('copy', () => {
       ['Budget.xlsx', true]
     ])
     expect(existsSync(inFolder('notes.txt'))).toBe(true)
-    await expect(call('work.files.copy', { refs: [at(join(rig.team, 'General', 'Plan.docx'))], to: FOLDER })).rejects.toThrow('Teams files stay in Teams.')
+    // Out of a library into his own folder: asked first, then copied (his copy-out switch, on by default).
+    await expect(call('work.files.copy', { refs: [at(join(rig.team, 'General', 'Plan.docx'))], to: FOLDER })).rejects.toThrow(ASK_FIRST)
+    expect(names(await call('work.files.copy', { refs: [at(join(rig.team, 'General', 'Plan.docx'))], to: FOLDER, asked: true }))).toEqual(['Plan.docx'])
     rig.roots.push(rig.team)
     await expect(call('work.files.copy', { refs: [at(inFolder('notes.txt'))], to: general(), asked: true }, phone)).rejects.toThrow(NEEDS_APPROVE)
     await expect(call('work.files.copy', { refs: [at(inFolder('notes.txt'))], to: general() }, approver)).rejects.toThrow(ASK_FIRST)

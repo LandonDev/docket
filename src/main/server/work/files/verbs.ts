@@ -120,7 +120,7 @@ export function said(ctx: WorkCtx, by: Caller, workspaceId: string, dirs: Iterab
 }
 
 /** A name nothing in `dir` has, read case-blind (APFS, NTFS and OneDrive read names so). */
-function freeIn(dir: string, name: string): string {
+export function freeIn(dir: string, name: string): string {
   const names = new Set(readdirSync(dir).map((n) => n.normalize('NFC').toLowerCase()))
   return freeName(name, (n) => names.has(n.normalize('NFC').toLowerCase()))
 }

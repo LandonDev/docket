@@ -16,6 +16,7 @@ import { scopeKey, useWorkspaceCatalog, useWorkspaces } from "../../lib/tcserver
 import { ItemButton } from "../../components/ui/item";
 import { addonNames } from "./addons/useAddons";
 import { skillNames } from "./skills/useSkills";
+import { folderNames } from "../../work/office/folderNames";
 
 /** The results' title: the field beside it already says what was typed. */
 export const RESULTS_TITLE = "Results";
@@ -43,6 +44,8 @@ export function useSearchResults(): SearchResult[] {
   // Add-ons and skills by name: asked once, here, inside Settings.
   const addons = addonNames.useExtras();
   const skills = skillNames.useExtras();
+  // Folders by name, as Files lists them on this computer: each opens Files.
+  const folders = folderNames.useExtras();
   const workHosts = useWorkHosts();
   // As Setup counts them: the linked computers with Work on.
   const workCount = useEnvironments().filter((environment) => workHosts.has(environment.id)).length;
@@ -57,7 +60,7 @@ export function useSearchResults(): SearchResult[] {
   const jobsOn = [...new Set(useWorkspaces().filter((workspace) => workspace.kind === "work" && workHosts.has(workspace.environmentId)).map((workspace) => workspace.environmentId))];
   // Found only where the list offers it (the press is mounted).
   const { addComputer } = useSettingsKnown();
-  return searchSettings(query, settingsList(window), { mac: thisDesktopInLine() }, [...addons, ...skills, ...(window.work ? SIGN_IN_NAMES : []), ...(addComputer ? [ADD_COMPUTER_RESULT] : [])], { web: window.web, mac: window.platform === "darwin", work: window.work, workHere, jobsOn, workCount, placesDiffer });
+  return searchSettings(query, settingsList(window), { mac: thisDesktopInLine() }, [...addons, ...skills, ...(window.work ? [...SIGN_IN_NAMES, ...folders] : []), ...(addComputer ? [ADD_COMPUTER_RESULT] : [])], { web: window.web, mac: window.platform === "darwin", work: window.work, workHere, jobsOn, workCount, placesDiffer });
 }
 
 /**

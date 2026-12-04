@@ -5,6 +5,9 @@ import { canvasSourcePath, filesPaneOf, type CanvasItem, type CanvasSource } fro
 import { canDo, chipsOf, DEFAULT_SORT, kindOfEntry, PLACE, refKey, type FileEntry, type FilePlace, type FolderRef } from "@shared/work/files";
 import { rowExports } from "@shared/work/exportFormats";
 import { ChevronRight, Clock, Folder, Search, Star, Trash2, Users } from "../../chrome/icons";
+import { RowsContextMenu, type MenuRow } from "../../chrome/menuRows";
+import { requestSettings } from "../../lib/monaco/debugTab";
+import { folderRowOfPlace } from "../office/folderNames";
 import { confirmAction, confirmChoice } from "../../chrome/ConfirmDialog";
 import { Button } from "../../components/ui/button";
 import { Region } from "../../components/bones";
@@ -108,12 +111,15 @@ function SideRow({
   fold,
   target,
   drop,
+  menuId,
   onClick,
   onAuxClick,
 }: {
   icon: ReactNode;
   name: string;
   on: boolean;
+  /** the id its right-click menu reads (`PLACE_MENU`): a shared place's own */
+  menuId?: string;
   down?: boolean;
   /** how many wait there, at the row's end (From mail) */
   count?: number;
@@ -133,6 +139,7 @@ function SideRow({
   return (
     <div
       className="relative flex min-w-0"
+      data-menu-id={menuId}
       {...(target && drop
         ? {
             onDragOver: (event: DragEvent) => {
@@ -317,6 +324,8 @@ export function SidebarView({
           keep={ends.get(name) ?? lastWord(name)}
           on={on}
           down={down}
+          // A place others can open has its folder's settings a right-click away: Settings → Work → Files lands on its row.
+          menuId={copy.place.shared && copy.place.root.at === "file" ? copy.place.id : undefined}
           {...(listed ? { fold: { open, toggle: () => tree!.toggle(key, !open) }, target: { key, to: { copy, at: page.at, name } }, drop } : {})}
           onClick={() => onGo(page)}
           onAuxClick={() => onNewTab(page)}
@@ -340,6 +349,7 @@ export function SidebarView({
           {searches.map((search) => row(savedSearchPage(search), <Search className="size-4" />, !!at && savedIdOf(at) === search.id))}
         </div>
       ) : null}
+      <RowsContextMenu label="Place actions" lazyMount rowsFor={(id) => (id ? PLACE_MENU : null)} onPick={(_pick, id) => id && requestSettings("files", folderRowOfPlace(id))}>
       <div className="flex flex-col">
         <h2 className="px-2 pb-1 text-xs font-medium text-muted-foreground">Places</h2>
         {model.folder ? home(model.folder, { at: { at: "place", id: PLACE.folder }, name: workspace.name }, <Folder className="size-4" />, !!here && here.copy === model.folder) : null}
@@ -350,6 +360,7 @@ export function SidebarView({
         {/* No Teams place answered: one greyed row that says why when opened, never an empty group. */}
         {!model.places.length && note ? row(TEAMS_PAGE, <Users className="size-4" />, at?.at === "place" && at.id === "teams", true) : null}
       </div>
+      </RowsContextMenu>
       {model.projects.length ? (
         <div className="flex flex-col">
           <h2 className="px-2 pb-1 text-xs font-medium text-muted-foreground">Projects</h2>
@@ -362,6 +373,9 @@ export function SidebarView({
     </nav>
   );
 }
+
+/** A shared place's one menu row: its folder's settings, where his switch for threads copying out of it lives. */
+const PLACE_MENU: MenuRow[] = [{ kind: "item", id: "settings", label: "Folder settings…" }];
 
 const say = (title: string, err?: unknown): void => void loadToast().then((toast) => (err === undefined ? toast.message(title) : toast.error(title, { description: workErrorWords(err) || undefined })));
 

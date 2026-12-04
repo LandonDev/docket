@@ -2121,7 +2121,8 @@ export const FilePlaceSchema = z.object({
   bin: z.literal(false).optional(),
   web: z.string().nullable().optional(),
   count: z.number().optional(),
-  makes: z.array(z.enum(MAKE_KINDS)).optional()
+  makes: z.array(z.enum(MAKE_KINDS)).optional(),
+  copyOut: z.literal(true).optional()
 })
 export const FileEntryStateSchema = z.discriminatedUnion('is', [
   z.object({ is: z.literal('cloud') }),

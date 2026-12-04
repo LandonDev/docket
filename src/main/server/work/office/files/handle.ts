@@ -17,7 +17,7 @@ import { workspaceHere } from '../../files/policy'
 import { readPiece, readWhole, workDone } from '../../files/save'
 import { withFileLocks } from '../../files/write'
 import type { OfficeCarrier } from '../carrier'
-import { BYTES_MAX, copyAllowed, entryOf, fetchFile, foldersPlace, librariesOf, libraryOf, listFolder, offFolders, readText, rootsOf, searchLibraries, SEARCH_MAX, setCopyAllowed, setRoots } from './library'
+import { BYTES_MAX, setCopyOut, copyAllowed, entryOf, fetchFile, foldersPlace, librariesOf, libraryOf, listFolder, offFolders, readText, rootsOf, searchLibraries, SEARCH_MAX, setCopyAllowed, setRoots } from './library'
 import { driveOf } from './reach'
 import { folderReader } from '../../files/places/winDir'
 import { zipEntries } from './zip'
@@ -395,13 +395,15 @@ class Staging {
  * the first piece and held to the last, and the copy is handed out with its SHA-256 and the bytes in hand, so nothing
  * reads it back.
  */
-export async function copyIn(ctx: WorkCtx, sessionId: string, source: CanvasSource, signal?: AbortSignal, progress?: (done: number, total: number) => void, folder?: string): Promise<{ source: CanvasSource; entry: TeamsEntry; version?: string; sha256: string; bytes: Buffer }> {
+export async function copyIn(ctx: WorkCtx, sessionId: string, source: CanvasSource, signal?: AbortSignal, progress?: (done: number, total: number) => void, folder?: string, forRead = false): Promise<{ source: CanvasSource; entry: TeamsEntry; version?: string; sha256: string; bytes: Buffer }> {
   const pane = filesPaneWorkspace(sessionId)
   const scope = pane === null ? ctx.scopeOf(sessionId) : null
   if (pane === null && !scope) throw new Error(`thread ${sessionId} is not a Work thread here`)
   if (pane !== null && !workspaceHere(ctx.db, pane)) throw new Error('No such Work workspace on this host.')
   const workspaceId = pane ?? scope!.workspaceId
-  if (!workspaceId || !copyAllowed(ctx.db, workspaceId)) throw new Error('This workspace keeps Teams files where they are: turn on Copy Teams files in its settings to open one here.')
+  // `forRead`: a thread's snapshot of a file on another computer to read (files_open), which no switch decides: reading is
+  // not copying (the owner's ruling of 2026-12-04). Any other copy here is the workspace's Copy Teams files to allow.
+  if (!workspaceId || (!forRead && !copyAllowed(ctx.db, workspaceId))) throw new Error('This workspace keeps Teams files where they are: turn on Copy Teams files in its settings to open one here.')
   if (source.at !== 'file') throw new Error('A copy comes from a file on another host.')
   // One folder per source file, so two files of one name in one owner's copies never share a folder; a Files tab's
   // caller names another when that one is a live copy's of another file (Keep Both re-pointed it, files/copies.ts).
@@ -626,6 +628,18 @@ export async function filesHandle(req: ClientRequest, ctx: WorkCtx, by: Caller, 
       setRoots(ctx.db, p.roots as never)
       forgetLibraries(ctx.db)
       return handled(await librariesAnswer(ctx, by))
+    case 'work.office.filesCopyOut': {
+      // His switch alone: only a folder this computer lists, and only its own row of the list changes.
+      if (by.kind === 'model' || by.peer) throw new Error('Only the owner turns copying out of a folder on or off.')
+      const folder = String(p.folder)
+      const listed = librariesOf(ctx.db, ctx.host).find((l) => l.path === folder && !l.vm)
+      if (!listed) throw new Error('That folder is not listed on this computer.')
+      setCopyOut(ctx.db, folder, p.on === true)
+      forgetLibraries(ctx.db)
+      // Every window and thread reads the place again: Files' places, Settings' rows, files_places.
+      ctx.push({ push: 'work.office.files' }, { need: 'read' })
+      return handled(await librariesAnswer(ctx, by))
+    }
     case 'work.office.vmStatus':
       return handled(vmOfficeStatus(ctx.db, vmState()))
     case 'work.office.vmSignIn': {

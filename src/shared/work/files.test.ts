@@ -36,6 +36,7 @@ import {
   type FileEntry,
   type FilePlace,
   type FileVerb,
+  copiesOut,
   treeRefusal,
   treeWords
 } from './files'
@@ -220,13 +221,26 @@ describe('the verbs table', () => {
     expect(audienceOf(DRIVE)).toBe('Whoever that folder is shared with can open it.')
   })
 
-  it('refuses a copy or a move out of a shared place into one only he holds, in one sentence, with Open it here', () => {
-    for (const verb of ['copy', 'move'] as const) {
-      expect(refusal(TEAMS, verb, FILE, FOLDER)).toEqual({ text: 'Teams files stay in Teams.', press: 'open-here' })
-      expect(refusal(ONEDRIVE, verb, FILE, FOLDER)).toEqual({ text: 'OneDrive files stay in OneDrive.', press: 'open-here' })
-      // A mapped drive is called by its own name, never Teams.
-      expect(refusal(R_DRIVE, verb, FILE, FOLDER)).toEqual({ text: 'R: Esports files stay in R: Esports.', press: 'open-here' })
-    }
+  it('copies out of a shared place into the workspace\'s folder by his switch on that place, a copy only, never a move', () => {
+    // Off: the copy names the switch and where it is; a move says what it always said.
+    expect(refusal(TEAMS, 'copy', FILE, FOLDER)).toEqual({ text: 'Copying out of Esports Staff is off. The owner can turn it on in Settings → Work → Files → Esports Staff.' })
+    expect(refusal(R_DRIVE, 'copy', FILE, FOLDER)).toEqual({ text: 'Copying out of R: Esports is off. The owner can turn it on in Settings → Work → Files → R: Esports.' })
+    expect(refusal(ONEDRIVE, 'move', FILE, FOLDER)).toEqual({ text: 'OneDrive files stay in OneDrive.', press: 'open-here' })
+    expect(refusal(R_DRIVE, 'move', FILE, FOLDER)).toEqual({ text: 'R: Esports files stay in R: Esports.', press: 'open-here' })
+    // On (every place's default): a copy goes, on this computer or from another one up to the copy's own bound; a move never.
+    const on = <T extends FilePlace>(p: T): T => ({ ...p, copyOut: true })
+    expect(refusal(on(TEAMS), 'copy', FILE, FOLDER)).toBeNull()
+    expect(refusal(on(R_DRIVE), 'copy', FILE, FOLDER)).toBeNull()
+    expect(refusal(on(R_DRIVE), 'copy', { ...FILE, size: 90 * 1024 * 1024 }, FOLDER)).toEqual({ text: 'This file is over 48 MB, too big to copy from Purdue PC.' })
+    expect(refusal(on(R_DRIVE), 'move', FILE, FOLDER)).toEqual({ text: 'Files of R: Esports are copied out, never moved: copy it instead.' })
+    // Only into the workspace's own folder: LifeOS, Drive and the Windows VM say what they said.
+    expect(refusal(on(TEAMS), 'copy', FILE, LIFEOS)).toEqual({ text: 'Teams files stay in Teams.', press: 'open-here' })
+    expect(refusal(on(TEAMS), 'copy', FILE, DRIVE)).toEqual({ text: 'Teams files stay in Teams.', press: 'open-here' })
+    expect(refusal(on(VM), 'copy', FILE, FOLDER)).toEqual({ text: 'Teams files stay in Teams.', press: 'open-here' })
+    // His window asks first, and says the copy is his.
+    expect(questionFor(on(TEAMS), 'copy', FILE, FOLDER)).toBe('Keep a copy in Purdue Esports? It will not follow changes in Esports Staff.')
+    expect(questionFor(TEAMS, 'copy', FILE, FOLDER)).toBeNull()
+    expect(copiesOut(on(TEAMS), 'move', FOLDER)).toBe(false)
   })
 
   it('lets a file go from one shared place into another of the same computer, and nothing else loosens (every pair of place kinds)', () => {
@@ -269,6 +283,16 @@ describe('the verbs table', () => {
     expect(refusal(TEAMS, 'move', FILE, R_DRIVE)).toEqual({ text: 'Nothing can be moved in Esports Staff from here.' })
     expect(refusal(R_DRIVE, 'move', FILE, VM)).toEqual({ text: 'R: Esports files stay in R: Esports.', press: 'open-here' })
     expect(refusal(VM, 'copy', FILE, R_DRIVE)).toEqual({ text: 'Teams files stay in Teams.', press: 'open-here' })
+    // With his switch on for every place, the one thing more allowed is a copy out into the workspace's folder.
+    const loose: string[] = []
+    for (const verb of ['copy', 'move'] as const) {
+      for (const [a, from] of Object.entries(kinds)) {
+        for (const [b, to] of Object.entries(kinds)) {
+          if (a !== b && !refusal({ ...from, copyOut: true }, verb, FILE, to) && refusal(from, verb, FILE, to)) loose.push(`${verb} ${a}>${b}`)
+        }
+      }
+    }
+    expect(loose.sort()).toEqual(['copy PC_MINE>FOLDER', 'copy PC_TEAMS>FOLDER', 'copy R_DRIVE>FOLDER', 'copy TEAMS>FOLDER'])
   })
 
   it('calls a mapped drive by its own name, says who can open it, and says before a move that its delete there is for good', () => {

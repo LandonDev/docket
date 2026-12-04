@@ -262,7 +262,16 @@ describe('the door: each cell of the callers\' table', () => {
   it("says the grammar's own refusal before any caller's row, for every caller", () => {
     const gone = { ...TEAM, state: { state: 'unreachable' as const } }
     for (const by of [window, phone, approver, peer, thread()]) expect(() => admitWrite(by, { verb: 'rename', from: gone, entry: FILE, origin: { from: 'window' } })).toThrow('The box is out of reach.')
-    expect(() => admitWrite(window, { verb: 'copy', from: TEAM, to: OWN, entry: FILE, asked: true })).toThrow('Teams files stay in Teams.')
+    expect(() => admitWrite(window, { verb: 'move', from: TEAM, to: OWN, entry: FILE, asked: true })).toThrow('Teams files stay in Teams.')
+    expect(() => admitWrite(thread(), { verb: 'copy', from: TEAM, to: OWN, entry: FILE })).toThrow(/^Copying out of .+ is off\./)
+    // His switch on: a thread's copy out is his own change, run at once; his window asks first.
+    setThreadsMayWrite(true)
+    try {
+      expect(admitWrite(thread(), { verb: 'copy', from: { ...TEAM, copyOut: true }, to: OWN, entry: FILE })).toBe('run')
+    } finally {
+      setThreadsMayWrite(false)
+    }
+    expect(() => admitWrite(window, { verb: 'copy', from: { ...TEAM, copyOut: true }, to: OWN, entry: FILE })).toThrow('the window asks before this change')
     expect(() => admitWrite(window, { verb: 'trash', from: { ...TEAM, can: ['rename'] }, entry: FILE, asked: true })).toThrow('Delete it in Teams.')
   })
 })
