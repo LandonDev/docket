@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { errorText, workText, type SectorKey, type WorkScope } from '@shared/work'
 import { heldReceipt } from '../outbox/words'
-import { AGENT_CHAT_SECTORS, CHAT_REPLY_MAX, CHAT_ROUTES, fileMarkers, firstWords, SOURCE_NAME, type ChatHit, type ChatMessage, type ChatRow } from '@shared/work/messages'
+import { AGENT_CHAT_SECTORS, CHAT_REPLY_MAX, CHAT_ROUTES, fileMarkers, firstWords, SOURCE_NAME, type ChatFile, type ChatHit, type ChatMessage, type ChatRow } from '@shared/work/messages'
 import type { ToolCtx, WorkTool } from '../modules'
 import { ChatReplySchema, pinnedReplyTo } from './held'
 import { chatIn, linkedWorkspaces } from './lifeos'
@@ -17,7 +17,7 @@ import { dateIn, hisZone, timeIn } from '../clock'
  * here can send, keeps it as a draft he copies. A thread never sends chat.
  */
 
-export const PREAMBLE = 'Chat: read this job\'s conversations with messages_read. To answer one, use messages_draft_reply: the reply waits for the owner\'s press. You never send chat.'
+export const PREAMBLE = 'Chat: read this job\'s conversations with messages_read; open a message\'s file or picture by its ref with mail_attachment before saying you cannot read it. To answer one, use messages_draft_reply: the reply waits for the owner\'s press. You never send chat.'
 
 /** Whether a thread of this scope reads chat: one with a sector the owner left in `AGENT_CHAT_SECTORS`. */
 export const readsChat = (scope: Pick<WorkScope, 'sector'>): scope is { sector: SectorKey } => !!scope.sector && AGENT_CHAT_SECTORS.includes(scope.sector)
@@ -37,14 +37,19 @@ const chatLine = (when: When) => (c: ChatRow): string =>
   `- ${c.name} (${SOURCE_NAME[c.source]}${c.accountName ? `, ${c.accountName}` : ''}${c.unread ? ', unread' : ''}), ${when(c.lastAt)}: ${c.lastFromMe ? 'You' : c.lastWho}: “${firstWords(c.lastText, 120)}”; conversation ${c._id}`
 
 /**
- * One message as a plain line: when, who, the words, what it answers, its files, and for a stored message its id (what
+ * One message as a plain line: when, who, the words, what it answers, its files (each with the ref mail_attachment opens: a
+ * type and a size, never a storage address), and for a stored message its id (what
  * `reply_to` takes). A reply of his still queued, sending or failed is LifeOS's outbox row, not a stored message: it
  * shows its state and no id, so nothing answers it.
  */
-const messageLine = (when: When) => (m: ChatMessage): string => {
+const fileLine = (chatId: string, messageId: string) => (f: ChatFile): string =>
+  `${f.name}${f.contentType ? `, ${f.contentType}` : ''}${f.size ? `, ${f.size < 1024 * 1024 ? `${Math.max(1, Math.round(f.size / 1024))} KB` : `${(f.size / 1024 / 1024).toFixed(1)} MB`}` : ''}, ref chat:${chatId}:${messageId}:${f._id}`
+
+const messageLine = (when: When, chatId: string) => (m: ChatMessage): string => {
   const words = fileMarkers(m.text, m.files ?? [])
   const answers = m.replyTo ? ` (replying to ${m.replyTo.who}: “${firstWords(m.replyTo.text)}”)` : ''
-  const files = m.files?.length ? ` [files: ${m.files.map((f) => f.name).join(', ')}]` : ''
+  // A reply of his not yet stored has no message id a file could be fetched by: its files are names alone.
+  const files = m.files?.length ? ` [files: ${m.files.map(m.reply ? (f) => f.name : fileLine(chatId, m._id)).join('; ')}]` : ''
   const reply = m.reply ? ` (${m.reply.status === 'failed' ? `not sent${m.reply.error ? `: ${m.reply.error}` : ''}` : m.reply.status})` : ''
   return `[${when(m.sentAt)}] ${m.who.me ? 'You' : m.who.name}${answers}: ${words || '(no words)'}${files}${reply}${m.reply ? '' : `; message ${m._id}`}`
 }
@@ -61,7 +66,7 @@ const ReadInput = z.object({
 export const readTool: WorkTool = {
   name: 'messages_read',
   description:
-    "Read this job's chat (Slack, Discord, iMessage, Teams) as LifeOS holds it. With nothing: its conversations, newest first, each with its id. With `chat`: that conversation's messages, oldest to newest. With `query`: the messages that hold the words. Read only: it marks nothing read.",
+    "Read this job's chat (Slack, Discord, iMessage, Teams) as LifeOS holds it. With nothing: its conversations, newest first, each with its id. With `chat`: that conversation's messages, oldest to newest, each file with a ref to open with mail_attachment. With `query`: the messages that hold the words. Read only: it marks nothing read.",
   input: ReadInput,
   readOnly: true,
   async run(args, ctx) {
@@ -76,7 +81,7 @@ export const readTool: WorkTool = {
         const got = await chatIn(ctx, chat, sector)
         if (!got) return notHere(chat)
         const page = await owner.query<{ page: ChatMessage[]; isDone: boolean; continueCursor: string }>('chats:messages', { chatId: chat, paginationOpts: { numItems: limit ?? 50, cursor: before ?? null } })
-        const lines = [...(page?.page ?? [])].reverse().map(messageLine(when))
+        const lines = [...(page?.page ?? [])].reverse().map(messageLine(when, got.chat._id))
         const head = `${got.chat.name} in ${SOURCE_NAME[got.chat.source]}${got.chat.accountName ? `, ${got.chat.accountName}` : ''} (conversation ${got.chat._id}), oldest to newest; a stored message's id is what reply_to takes:`
         const more = page && !page.isDone ? `\nOlder messages: messages_read with chat ${chat} and before "${page.continueCursor}".` : ''
         return workText(lines.length ? `${head}\n${lines.join('\n')}${more}` : `${got.chat.name} in ${SOURCE_NAME[got.chat.source]} has no messages LifeOS holds.`)

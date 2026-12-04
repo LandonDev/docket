@@ -111,7 +111,8 @@ answered as if it did not exist when its sector differs (`chatIn`).
 - **Tools**, listed to a Work thread whose sector is in
   `AGENT_CHAT_SECTORS`: `messages_read {chat?, query?, before?, limit?}`
   (read only; the list, a conversation oldest to newest as plain lines with
-  times, file names and each stored message's id, the id `reply_to` takes
+  times, each file's name, type, size and a `chat:` ref that `mail_attachment`
+  opens (work-mail.md "A mail's files, for a thread"), and each stored message's id, the id `reply_to` takes
   (a reply of his still queued, sending or failed shows its state and no
   id: it is LifeOS's outbox row, nothing to answer), or a
   search, with times from `hisZone(ctx)` such as "Nov 20, 2:15 PM Central".
@@ -121,7 +122,8 @@ answered as if it did not exist when its sector differs (`chatIn`).
   Discord or Teams one → a draft row, a push and "Saved as a draft in the
   conversation: nothing can send to Discord from here, the owner will copy
   it."). The preamble line: "Chat: read this job's conversations with
-  messages_read. To answer one, use messages_draft_reply: the reply waits
+  messages_read; open a message's file or picture by its ref with
+  mail_attachment before saying you cannot read it. To answer one, use messages_draft_reply: the reply waits
   for the owner's press. You never send chat."
 - **Connections.** One row a chat service, account and sector that a Work
   workspace of this host links, group "Chat", `shared`, its `sector`

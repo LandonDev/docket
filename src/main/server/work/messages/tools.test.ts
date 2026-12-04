@@ -45,7 +45,7 @@ describe('who is offered chat', () => {
     expect(messages.tools!(scope(null))).toEqual([])
     expect(messages.tools!(scope('elsewhere'))).toEqual([])
     expect(messages.preamble!(scope('cosmic'))).toBe(
-      "Chat: read this job's conversations with messages_read. To answer one, use messages_draft_reply: the reply waits for the owner's press. You never send chat."
+      "Chat: read this job's conversations with messages_read; open a message's file or picture by its ref with mail_attachment before saying you cannot read it. To answer one, use messages_draft_reply: the reply waits for the owner's press. You never send chat."
     )
     expect(messages.preamble!(scope(null))).toBeNull()
     expect(PREAMBLE).toContain('You never send chat.')
@@ -67,11 +67,13 @@ describe('messages_read', () => {
   it('reads a conversation oldest to newest, with times, what a message answers and its files', async () => {
     t.chats.messages.set('c-dana', [
       { _id: 'm2', who: { name: 'Landon', me: true }, text: 'On it.', sentAt: Date.UTC(2026, 10, 20, 16), files: [] },
-      { _id: 'm1', who: { name: 'Dana Lee', me: false }, text: 'Can you look at the build? [file: log.txt]', sentAt: Date.UTC(2026, 10, 20, 15), replyTo: { who: 'Omar Reyes', text: 'Build 41 is red' }, files: [{ _id: 'f1', name: 'log.txt', status: 'listed' }] }
+      { _id: 'm1', who: { name: 'Dana Lee', me: false }, text: 'Can you look at the build? [file: log.txt]', sentAt: Date.UTC(2026, 10, 20, 15), replyTo: { who: 'Omar Reyes', text: 'Build 41 is red' }, files: [{ _id: 'f1', name: 'log.txt', contentType: 'text/plain', size: 2048, status: 'stored', url: 'https://lifeos.test/store/secret' }] }
     ])
     const lines = out(await tool('messages_read', { chat: 'c-dana' })).split('\n')
     expect(lines[0]).toBe("Dana Lee in Slack, CosmicGames (conversation c-dana), oldest to newest; a stored message's id is what reply_to takes:")
-    expect(lines[1]).toMatch(/^\[Nov 20, .+\] Dana Lee \(replying to Omar Reyes: “Build 41 is red”\): Can you look at the build\? \[files: log\.txt\]; message m1$/)
+    expect(lines[1]).toMatch(/^\[Nov 20, .+\] Dana Lee \(replying to Omar Reyes: “Build 41 is red”\): Can you look at the build\? \[files: log\.txt, text\/plain, 2 KB, ref chat:c-dana:m1:f1\]; message m1$/)
+    // A ref, never LifeOS's storage address.
+    expect(lines.join('\n')).not.toContain('secret')
     expect(lines[2]).toMatch(/^\[Nov 20, .+\] You: On it\.; message m2$/)
   })
 
@@ -103,7 +105,7 @@ describe('messages_read', () => {
       { _id: 'm8', who: { name: 'Dana Lee', me: false }, text: '[file: spec.pdf]', sentAt: Date.UTC(2026, 10, 20, 16), files: [{ _id: 'f1', name: 'spec.pdf', status: 'stored' }] }
     ])
     const lines = out(await tool('messages_read', { chat: 'c-dana', limit: 2 })).split('\n')
-    expect(lines[1]).toMatch(/Dana Lee: \(no words\) \[files: spec\.pdf\]; message m8$/)
+    expect(lines[1]).toMatch(/Dana Lee: \(no words\) \[files: spec\.pdf, ref chat:c-dana:m8:f1\]; message m8$/)
     await tool('messages_draft_reply', { chat: 'c-dana', text: 'Read it.', reply_to: 'm8' })
     expect((await t.rig.waiting())[0]!.payload).toMatchObject({ chatId: 'c-dana', replyTo: 'm8' })
   })
