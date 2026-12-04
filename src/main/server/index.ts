@@ -158,8 +158,8 @@ import type { SelfUpdateOutcome } from '../updateTrigger'
 import { RemoteAuth } from './remote/auth'
 import { readLocalTempCodeOrigins, readTempCodeOrigins } from './remote/tempcodeOrigins'
 import { startRemoteListener, type RemoteListener } from './remote/listener'
-import { fenceDenied, fenceRequest, requestBases } from './remote/fence'
-import { OWNER_READ_METHODS, ownerReader, ownerSecret } from './remote/ownerReads'
+import { fenceCaller } from './remote/callerFence'
+import { ownerReader, ownerSecret } from './remote/ownerReads'
 import { createMcpHandler } from './remote/mcp'
 import { isThreadNotice, Notifier } from './remote/notifier'
 import { MacPresenceWatcher, type PresenceSource } from '../presence'
@@ -2909,7 +2909,7 @@ export async function startServer(
         // A remote key names paths only inside the app-managed roots; the
         // refusal is one typed error that never carries the path. Ahead of
         // the lane gate: a bulk request never joins one it may not make.
-        await fenceCaller(req)
+        await fenceCallerRequest(req)
         // A cancel names a bulk read of this socket's alone (lane.ts): the gate keys it by socket and id.
         if (req.method === 'request.cancel') {
           const cancelled = laneGate.cancel(`${connection}\0${req.params.id}`)
@@ -2966,15 +2966,20 @@ export async function startServer(
           null)
 
     /** The path fence for a remote caller: throws when the request names a path it may not. */
-    const fenceCaller = async (req: ClientRequest): Promise<void> => {
+    const fenceCallerRequest = async (req: ClientRequest): Promise<void> => {
       if (principal.kind === 'local') return
       // A remote key names paths only inside the app-managed roots; the
       // refusal is one typed error that never carries the path.
       // His own desktop reads past them, but never a key, a sign-in or the app's data (remote/ownerReads.ts).
-      const owner = ownerReader(principal) ? { methods: OWNER_READ_METHODS, secret: isOwnerSecret } : undefined
-      fenceRequest(req, remoteRoots(), [ATTACH_DIR], [computerHistoryRoot], environmentId, owner)
-      // the same deny for a file named through a project id or inside a cwd, and for a copy that would carry it out
-      fenceDenied(req, requestBases(req, (id) => registry.getProject(id)?.cwd), [computerHistoryRoot])
+      // The same deny for a file named through a project id or inside a cwd, and for a copy that would carry it out.
+      fenceCaller(req, principal, {
+        roots: remoteRoots(),
+        attachmentRoots: [ATTACH_DIR],
+        denied: [computerHistoryRoot],
+        self: environmentId,
+        secret: isOwnerSecret,
+        projectCwd: (id) => registry.getProject(id)?.cwd
+      })
       // and a write by path into a library others can open goes through Files, never the generic verbs
       if (req.method.startsWith('fs.')) {
         const { fsPathRefusal } = await import('./work/files/policy')
@@ -2989,7 +2994,7 @@ export async function startServer(
     const runStep = async (req: ClientRequest): Promise<unknown> => {
       const refused = callerRefusal(req) ?? workBridgeRefusal(req.method, (req as { params?: unknown }).params, (id) => registry.get(id))
       if (refused) throw new Error(refused)
-      await fenceCaller(req)
+      await fenceCallerRequest(req)
       const answer = await captureAnswer(req)
       if (!answer) throw new Error(`${req.method} gave no answer`)
       if (!answer.ok) throw new Error(answer.error)

@@ -322,8 +322,10 @@ Work calls `ctx.host`).
        `work.files.threads` (matched against the canvas's items),
        `work.files.tabOpen`, `tabSet`, `star` and `seen` (a tab or a mark
        keeps its address), `work.office.live.address` (matched to that
-       host's list of libraries), and `work.files.copiesMoved` (re-points
-       the workspace's records of that host's file; refuses this host's).
+       host's list of libraries), `work.files.copiesMoved` (re-points
+       the workspace's records of that host's file; refuses this host's),
+       and `work.msforms.make`, `move` and `movePlan` (a folder matched to a
+       library by its words; another host's is refused as not reached).
   3. *Otherwise* by the roots and the denied directories, as any path
      param: a source with this host's id, with no host, with no `self`
      given, or in any verb not listed (`work.canvas.*`, `filesList`,
@@ -335,7 +337,9 @@ Work calls `ctx.host`).
      workspace's folder before the store took them, and nothing else of the
      app's data. The Mac bridge's roots stay `managedRoots`, without them.
 - A verb that reads or changes a file here is never on either list; moving
-  the depth, a list or a root is a rule change, not a fix. Proven by
-  fence.test.ts, the "his window on the box" tests in
+  the depth, a list or a root is a rule change, not a fix. The listener runs
+  the fence through one function, remote/callerFence.ts `fenceCaller`, and a
+  test of a verb from a remote key calls that. Proven by
+  fence.test.ts, callerFence.test.ts, the "his window on the box" tests in
   work/office/files/files.test.ts, and live by
   `scripts/e2e-files-open-remote.ts`.

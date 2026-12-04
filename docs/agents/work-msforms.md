@@ -179,7 +179,10 @@ the file keeps its id but Forms loses it ("Sorry, the Excel file is missing"); m
   anything runs: another library or site ("A form moves only within its own library: Forms loses its results workbook
   in another one."), a folder no library of this host reaches for the job, the folder it is in. The same SharePoint
   library under another of this host's names (the VM's copy and the disk's) is the same library, kept under the row's
-  own library id.
+  own library id. Both verbs reach his window through the remote listener's path fence with a folder in the Windows
+  VM or of another host (remote/fence.ts `GUEST_METHODS`, `ELSEWHERE_METHODS`): `moveTarget` matches the folder to a
+  library by its words (place.ts `libraryAt`) and never opens the path, and another host's folder is refused here
+  as not reached. remote/callerFence.test.ts runs them through the fence as the listener does.
 - **With a workbook**: the carrier's `move` (carrier/move.ts), then the row's `folder`, and its workbook's `path` and
   `parentId`, in one store write. `rev` stays: no question changed. Each window showing the form hears
   `work.msforms.moving` (`opening`, `moving`, `checking`, then null) and the view, and Files is told both folders

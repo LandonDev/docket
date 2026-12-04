@@ -360,10 +360,11 @@ export function admitsPath(path: string, roots: readonly string[], denied: reado
  * `locate`) and a change to the caller's row of the door (`admitWrite`: a key needs `approve` there, since others
  * can open it) before the guest's helper is asked. `work.files.export` takes the file in by `open`'s own copy step
  * (work/files/handle.ts `exportCopy`, the same checks and words) and hands back only the file made of that copy. An
- * editor's `read` and `write` are not here: a file in the VM goes to his own window alone. `work.msforms.make` matches the folder to a library by its words and hands the
- * carrier its web address (msforms/forms.ts `make`, place.ts `libraryAt`), never opening the path.
+ * editor's `read` and `write` are not here: a file in the VM goes to his own window alone. `work.msforms.make`, `move`
+ * and `movePlan` match the folder to a library by its words and hand the carrier its web address (msforms/forms.ts
+ * `make`, `moveTarget`, place.ts `libraryAt`), never opening the path.
  */
-const GUEST_METHODS = /^work\.office\.files(List|Fetch|Read|Open|Copy|Threads)$|^work\.office\.live\.address$|^work\.msforms\.make$|^work\.files\.(list|stat|fetch|open|export|toThread|threads|tabOpen|tabSet|star|seen|make|rename|move|trash|saveAsWord|saveAs)$/
+const GUEST_METHODS = /^work\.office\.files(List|Fetch|Read|Open|Copy|Threads)$|^work\.office\.live\.address$|^work\.msforms\.(make|move|movePlan)$|^work\.files\.(list|stat|fetch|open|export|toThread|threads|tabOpen|tabSet|star|seen|make|rename|move|trash|saveAsWord|saveAs)$/
 
 /**
  * A file in the Windows VM a host keeps (docs/agents/work-teams-files.md "The Windows VM"), named by the guest's own
@@ -395,11 +396,11 @@ export function guestPath(method: string, path: string, platform: NodeJS.Platfor
  * (`changeElsewhere`); naming this host's path, each is fenced by its roots as before. `work.files.carryRead`,
  * `carryPut`, `carryDrop`, `carryTake`, `carryDirs` and `carryPrune` (a held copy or move between two computers, files/carry.ts), and `carry` (his
  * window's, sent to the workspace's host, which carries it), name both ends of the act: the end on
- * another host is used only for the act's digest, never opened, and the end here is located and fenced as any path. `work.msforms.make` matches a folder to a library of
- * this host by its words alone and refuses another host's (msforms/forms.ts `make`). Listed one verb at a time, never a pillar whole; a verb that reads or changes a file here is
+ * another host is used only for the act's digest, never opened, and the end here is located and fenced as any path. `work.msforms.make`, `move` and `movePlan` match a
+ * folder to a library of this host by its words alone and refuse another host's (msforms/forms.ts `make`, `moveTarget`). Listed one verb at a time, never a pillar whole; a verb that reads or changes a file here is
  * never among them. docs/agents/work-teams-files.md "Another host's file, from a remote key".
  */
-const ELSEWHERE_METHODS = /^work\.office\.files(Copy|Threads)$|^work\.office\.live\.address$|^work\.msforms\.make$|^work\.files\.(threads|open|export|toThread|tabOpen|tabSet|star|seen|saveAsWord|saveAs|across|copiesMoved|trash|rename|move|carry|carryRead|carryPut|carryDrop|carryTake|carryDirs|carryPrune)$/
+const ELSEWHERE_METHODS = /^work\.office\.files(Copy|Threads)$|^work\.office\.live\.address$|^work\.msforms\.(make|move|movePlan)$|^work\.files\.(threads|open|export|toThread|tabOpen|tabSet|star|seen|saveAsWord|saveAs|across|copiesMoved|trash|rename|move|carry|carryRead|carryPut|carryDrop|carryTake|carryDirs|carryPrune)$/
 
 /**
  * A file another host holds (his Mac's OneDrive, named by the Mac's own path), in a verb `ELSEWHERE_METHODS` lists:
