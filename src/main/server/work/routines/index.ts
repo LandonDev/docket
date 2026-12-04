@@ -1,3 +1,5 @@
+import { guestShaped } from '../../remote/fence'
+import { IN_THE_VM } from '../sourceHere'
 import { z } from 'zod'
 import {
   LIFEOS_TRIGGER_KINDS,
@@ -123,6 +125,8 @@ async function handle(req: ClientRequest, ctx: WorkCtx, by: Caller): Promise<Ret
       const host = routinesSeams.current?.host ?? routinesHost()!
       if (q.workspaceId !== WORK_HOME && !host.workspace(q.workspaceId)) refuse(`no workspace ${q.workspaceId}`)
       const t = checked(q.trigger, q.workspaceId, host, now)
+      // a file in the Windows VM is no file the engine can look at here (another host's waits for it, engine.ts `look`)
+      if (t.trigger.on === 'file' && t.trigger.source.at === 'file' && by.kind === 'remote' && guestShaped(t.trigger.source.path)) refuse(IN_THE_VM)
       // Left out, an edit keeps the job it has (a form that does not show it saves it untouched); null drops it.
       const job = q.job === undefined ? (q.id ? (mine(q.id).job ?? null) : null) : q.job
       if (job) {

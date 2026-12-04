@@ -2484,7 +2484,7 @@ export async function startServer(
     dataDir: options.dataDir ?? dirname(dbPath),
     revealWindow: options.revealWindow,
     // The listener's own fence, so a module that reaches a file through an id judges a remote key as the listener would.
-    remoteFence: { roots: () => remoteRoots(), denied: () => [computerHistoryRoot] },
+    remoteFence: { roots: () => remoteRoots(), denied: () => [computerHistoryRoot], secret: isOwnerSecret },
     hostLive: (envId) => deviceBindings.mayRoute(envId),
     peers,
     peerCalls,

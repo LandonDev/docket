@@ -434,8 +434,8 @@ export const STEPS: Step[] = [
     cmd: 'bun',
     args: ['run', 'script:e2e-remote-fence'],
     lane: 'e2e',
-    why: 'the remote fence, pairing, webhook and hello rules against a real server (boots an instance)',
-    paths: ['src/main/server/remote/**', 'scripts/e2e-remote-fence.ts', ...CONTRACT_PATHS, ...RUNNERS]
+    why: "the remote fence, pairing, webhook and hello rules, and his paired window's Work verbs, against a real server (boots an instance)",
+    paths: ['src/main/server/remote/**', 'scripts/e2e-remote-fence.ts', 'scripts/lib/workSourceAsks.ts', 'scripts/lib/pairedWindow.ts', 'src/shared/work/asks.ts', ...CONTRACT_PATHS, ...RUNNERS]
   },
   // The store proofs: one at a time in the e2e lane after the fence, two
   // headless instances each at most, each waiting for the build (build.done).

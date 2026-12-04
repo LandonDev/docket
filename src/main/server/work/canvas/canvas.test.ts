@@ -1,4 +1,5 @@
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { IN_THE_VM, ON_ANOTHER_COMPUTER } from '../sourceHere'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -220,6 +221,16 @@ describe('through the mount', () => {
       expect(pushes).toHaveLength(4)
       await expect(call('work.canvas.close', { itemId: 'nope' })).rejects.toThrow('no canvas item nope')
       await expect(call('work.canvas.open', { sessionId: 't1', itemId: 'nope' })).rejects.toThrow('no canvas item nope in thread t1')
+    })
+
+    it("refuses his window's open of another computer's file or the Windows VM's in plain words: an item's file is read here by its path", async () => {
+      const desktop: Principal = { kind: 'remote', keyId: 'k', name: 'Mac', audience: 'client', caps: ['read', 'operate', 'approve', 'admin'] }
+      const far: CanvasSource = { at: 'file', host: 'env_MacMacMacMacMacMacMacM', path: '/tmp/a.pdf' }
+      await expect(call('work.canvas.open', { sessionId: 't1', kind: 'pdf', source: far, title: 'A' }, desktop)).rejects.toThrow(ON_ANOTHER_COMPUTER)
+      if (process.platform !== 'win32') await expect(call('work.canvas.open', { sessionId: 't1', kind: 'pdf', source: file('C:\\Users\\tcuser\\a.pdf'), title: 'A' }, desktop)).rejects.toThrow(IN_THE_VM)
+      expect(store().list('t1')).toEqual([])
+      // this host's own window keeps its rule
+      expect(await call('work.canvas.open', { sessionId: 't1', kind: 'pdf', source: far, title: 'A' })).toEqual(expect.objectContaining({ title: 'A' }))
     })
 
     it('holds each method to its capability', () => {

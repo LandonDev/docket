@@ -38,7 +38,8 @@ import type { Store } from '../db'
 import type { CrossHostThreads } from '../remote/crossHostThreads'
 import type { MacBridge } from '../remote/macBridge'
 import type { Notifier } from '../remote/notifier'
-import { admitsPath } from '../remote/fence'
+import { admitsPath, expandPath, insideRoots, ownerPlainPath, realSpelling } from '../remote/fence'
+import { ownerCaller } from '../remote/ownerReads'
 import type { PeerCalls } from '../remote/peerCalls'
 import type { Peers } from '../remote/peers'
 import type { SessionMover } from '../remote/sessionMover'
@@ -110,7 +111,8 @@ export interface WorkDeps {
   /** <userData>: where a part keeps its files */
   dataDir: string
   /** The listener's path fence for a remote key (index.ts `managedRoots` and the folders it denies): `ctx.reaches` and `PushTo.path` ask it. Absent only in a test, where a remote key then reaches no file. */
-  remoteFence?: { roots(): string[]; denied(): string[] }
+  /** `secret`: what his own desktop may not name even so (remote/ownerReads.ts `ownerSecret`); absent, his desktop keeps the roots */
+  remoteFence?: { roots(): string[]; denied(): string[]; secret?(real: string): boolean }
   /** The local desktop’s navigation port. Absent on the box and in test mounts. */
   revealWindow?: RevealWindow
   /** Whether a route may reach a host (devices/binding.ts `mayRoute`): a removed given computer is off every Work route. Absent: every host. */
@@ -236,10 +238,19 @@ export function buildWorkCtx(deps: WorkPartDeps, settings: WorkSettingsStore, pu
  * `ctx.reaches`: the listener's own answer (remote/fence.ts `admitsPath`,
  * over the roots and denied folders the host hands in), asked of a file a
  * module reaches through an id. Only a remote key is fenced, as at the
- * listener; with no roots handed in (a test) it reaches nothing.
+ * listener, and his own desktop's key (`ownerCaller`) only from a key, a
+ * sign-in, the app's data and the denied folders, as the listener fences its
+ * Work verbs; with no roots handed in (a test) it reaches nothing.
  */
 export function reachesOf(fence: WorkDeps['remoteFence']): WorkCtx['reaches'] {
-  return (by, path) => by.kind !== 'remote' || (!!fence && admitsPath(path, fence.roots(), fence.denied()))
+  return (by, path) => {
+    if (by.kind !== 'remote') return true
+    if (!fence) return false
+    if (admitsPath(path, fence.roots(), fence.denied())) return true
+    // his own desktop, as at the listener: anything but a key, a sign-in, the app's data and the denied folders
+    if (!fence.secret || !ownerCaller(by) || !ownerPlainPath(path)) return false
+    return !insideRoots(path, fence.denied()) && !fence.secret(realSpelling(expandPath(path)))
+  }
 }
 
 /** A member that answers one fault however it is used: called itself (`ctx.convert(job)`), or through any of its methods (`ctx.lifeos.jwt()`). */

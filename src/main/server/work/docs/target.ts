@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs'
+import { refuseFar } from '../sourceHere'
 import { basename, dirname, extname, join, relative, isAbsolute } from 'node:path'
 import { fileDocName } from 'work-kit/collab-server'
 import { canvasSourcePath, type CanvasItem, type CanvasSource } from '@shared/work'
@@ -69,6 +70,7 @@ export async function targetOf(ctx: WorkCtx, by: Caller, method: string, source:
   }
   if (source.at === 'file' && source.path.toLowerCase().endsWith('.tcdoc')) {
     // A source names its host by environment id, or as this host saw it when it was opened.
+    refuseFar(ctx.host, by, source)
     if (source.host !== ctx.host && !existsSync(source.path)) throw new Error('This document is on another computer. Open it there.')
     if (!ctx.reaches(by, source.path)) throw new FenceError(method)
     const path = canonicalPath(source.path)

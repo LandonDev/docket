@@ -139,6 +139,29 @@ describe('the context', () => {
     expect(work.ctx.reaches(key, join(roots, 'w9.pdf'))).toBe(false)
     expect(work.ctx.reaches({ kind: 'local', caps: [] }, join(roots, 'w9.pdf'))).toBe(true)
   })
+  it("answers for his own desktop's key as the listener fences its Work verbs: anything but a key, a sign-in, the app's data and a denied folder", () => {
+    const roots = join(dir, 'job2')
+    mkdirSync(join(roots, 'private'), { recursive: true })
+    const secret = (real: string): boolean => real.startsWith(join(dir, 'data')) || real.endsWith('id_ed25519')
+    const fenced = startWork({ db, store: new Store(db), registry: { get: () => null } as unknown as SessionRegistry, environmentId: 'env_test', dataDir: dir, log: () => {}, remoteFence: { roots: () => [roots], denied: () => [join(roots, 'private')], secret } })
+    const reaches = fenced.ctx.reaches
+    const desktop: Caller = { kind: 'remote', caps: ['read', 'operate', 'approve', 'admin'], audience: 'client', keyId: 'k' }
+    const outside = join(tmpdir(), 'Budget.xlsx')
+    expect(reaches(desktop, outside)).toBe(true)
+    for (const path of [join(dir, 'data', 'app.db'), join(tmpdir(), '.ssh', 'id_ed25519'), join(roots, 'private', 'shot.png'), `${tmpdir()}/link/../x.pdf`, 'relative.pdf', 'C:\\Users\\tcuser\\x.pdf'])
+      expect(reaches(desktop, path), path).toBe(false)
+    // every other caller keeps the roots: a lesser key, an mcp key, a given computer's, a claim still pending, a call over the host link
+    for (const by of [
+      { kind: 'remote', caps: ['read', 'operate', 'approve'], audience: 'client' },
+      { kind: 'remote', caps: ['read', 'operate', 'admin'], audience: 'mcp' },
+      { kind: 'remote', caps: ['read', 'operate', 'admin', 'device'], audience: 'client' },
+      { kind: 'remote', caps: ['admin', 'pending'], audience: 'client' },
+      { kind: 'remote', caps: ['read', 'operate', 'approve', 'admin'], audience: 'client', peer: 'env_MacMacMacMacMacMacMacM' },
+      { kind: 'remote', caps: ['admin'] }
+    ] as Caller[])
+      expect(reaches(by, outside), JSON.stringify(by)).toBe(false)
+    fenced.close()
+  })
 })
 
 describe('the members milestone 6 built', () => {

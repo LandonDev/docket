@@ -1,3 +1,4 @@
+import { refuseFar } from '../sourceHere'
 import { basename } from 'node:path'
 import { handled, NOT_HANDLED } from '@shared/work'
 import { moveFileKeys } from '../canvas/fileKey'
@@ -90,6 +91,7 @@ export const media: WorkModule = {
         const { itemId, source } = req.params
         const kept = itemRow(ctx, mediaItem(ctx, itemId)).itemId
         if (source.at !== 'file') throw new Error('a version is a file on a host')
+        refuseFar(ctx.host, by, source)
         store.addVersion(kept, { source, name: basename(source.path), by: 'owner' })
         return after(itemId)
       }

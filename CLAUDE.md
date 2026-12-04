@@ -173,9 +173,9 @@ Read the file a task touches before changing that subject.
   Session Protocol (src/main/server/drivers/muse.ts), config dirs per account
   and skills scope. [docs/agents/muse-code.md](docs/agents/muse-code.md)
 - **The giver** — `give`, `device` (devices/). [docs/agents/pc-setup.md](docs/agents/pc-setup.md)
-- **Remote access** — the fixed-port listener behind the tunnel
-  (src/main/server/remote/listener.ts), keys and capabilities, the path fence,
-  pairing, `/ui`. [docs/agents/remote-access.md](docs/agents/remote-access.md)
+- **Remote access** — the listener behind the tunnel, keys, capabilities,
+  pairing, `/ui`; the path fence (`fenceCaller`), never on his desktop's
+  Work verbs. [docs/agents/remote-access.md](docs/agents/remote-access.md)
 - **The Linux agent host (the box)** — headless mode, `box-update`, deploy
   drift, harness and memory sync, the Mac bridge, dev servers, process guard,
   threads across hosts, the relay, devices, restart resume, backups; children

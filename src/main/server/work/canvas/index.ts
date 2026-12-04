@@ -1,4 +1,5 @@
-import { filesPaneOf, handled, mailPaneOf, NOT_HANDLED, type CanvasItem } from '@shared/work'
+import { canvasSourcePath, filesPaneOf, handled, mailPaneOf, NOT_HANDLED, type CanvasItem, type CanvasSource } from '@shared/work'
+import { refuseFar } from '../sourceHere'
 import { ensureFetched, isFetched, keepFetched, readFetched } from './fetch'
 import { WORK_MODULES, type WorkModule } from '../modules'
 import { canvasMentions, searchMentions } from './mentions'
@@ -29,6 +30,10 @@ export const canvas: WorkModule = {
         return handled({ items: store.list(req.params.sessionId).map(shown) })
       case 'work.canvas.open': {
         const { sessionId, ...open } = req.params
+        // an item's file is read here by its path later (pdf/file.ts `sourcePath`): never another host's or the VM's
+        const source = (open as { source?: CanvasSource }).source
+        const path = source ? canvasSourcePath(source) : null
+        if (source && path !== null) refuseFar(ctx.host, by, { host: 'host' in source ? source.host : null, path })
         return handled(shown(store.open(sessionId, open)))
       }
       case 'work.canvas.close':

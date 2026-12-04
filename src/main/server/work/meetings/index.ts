@@ -32,7 +32,7 @@ export const meetings: WorkModule = {
       case 'work.meetings.get':
         return handled({ meeting: meetings.get(ctx, req.params.itemId) })
       case 'work.meetings.start':
-        return handled({ meeting: await meetings.start(ctx, req.params.itemId, req.params.source) })
+        return handled({ meeting: await meetings.start(ctx, req.params.itemId, req.params.source, by) })
       case 'work.meetings.cancel':
         return handled({ meeting: await meetings.cancel(ctx, req.params.itemId) })
       case 'work.meetings.speaker':

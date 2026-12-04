@@ -122,8 +122,8 @@
   its name anywhere, `.env*`, and the data folder outside its harness config
   dirs and attachments); such a read is refused as `forbidden: <method>
   names a key or sign-in`. The computer history stays denied. Writes,
-  moves, deletes, `fs.listPath`, git, search and every Work verb keep the
-  roots for every key. The viewer says a refusal in one line
+  moves, deletes, `fs.listPath`, git and search keep the roots for every
+  key; its Work verbs are "His own desktop's Work verbs" below. The viewer says a refusal in one line
   (lib/openFailure.ts `fenceWords`, also Work's words): "The box does not share
   keys or sign-ins." or "The box lets this device open only the files of its
   projects."
@@ -268,6 +268,62 @@
   isolated preview instance plus a real Chrome profile over CDP through
   `/pair`, `/ui`, a thread, a reply, the cookie and the CSP rewrite).
 
+## His own desktop's Work verbs
+
+The fence never refuses his own desktop's window a Work verb for where a
+file lies (the master thread's ruling of 2026-12-04, after the fifth verb
+that reached him refused: `work.office.filesCopy`, a deep `work.sheets.edit`,
+`work.files.open`, `work.msforms.make`, then `work.msforms.move`).
+
+- **Who.** `ownerReader` (remote/ownerReads.ts), the same test as his wider
+  reads: a remote key whose audience is `client`, whose caps allow `admin`,
+  and which holds neither `device` (a given computer's) nor `pending`. A
+  relayed lane carries its caller's own key, so his window through the box
+  is his. An `mcp` key never is. In Work, `ownerCaller` says the same of a
+  module's caller, and never of a call over the host link (`peer`).
+- **What passes.** In every `work.*` verb, every path a source names:
+  the Windows VM's (`C:\…` on a host that is not Windows), another host's,
+  and this host's outside the roots, read at any depth (`SOURCE_DEPTH_MAX`
+  binds every other key alone). `ctx.reaches` answers the same for that key
+  (work/ctx.ts `reachesOf`), so a handler's own reach check agrees with
+  the listener.
+- **What does not.** A key, a sign-in or the app's own data by its real
+  spelling (`ownerSecret`, `forbidden: <method> names a key or sign-in`)
+  and the denied directories, whatever host the source claims; and a path
+  of this host that is not whole and plain (`ownerPlainPath`: a `..`
+  segment, which a link could turn elsewhere after the fence judged it, a
+  relative name, a drive spelled with `/`). The
+  handlers decide the rest as before: `locate`, `admitted`, `admitWrite`,
+  the hold, `mustBePerson`.
+- **Handlers that open a file here.** A verb that reads its source's path
+  on this host refuses a remote key's source of another host or of the VM
+  in plain words, any host word but this host's id counting as another's
+  (work/sourceHere.ts `refuseFar`: "That file is on another
+  computer; this needs it here.", "That file is in the Windows VM; this
+  needs it here."), never opening a same-spelled file here:
+  `work.canvas.open` (an item's file is read later by its path),
+  `work.meetings.start` (which also holds a stored recording to the
+  caller's own reach), `work.media.version`, `work.docs.*` and
+  `work.history.*` (docs/target.ts, history/index.ts), `work.formats.import`
+  and the previews and exports that share docs' target; `work.routines.save`
+  refuses a file trigger in the VM. The others hand a far source to its
+  host, keep it as words, or refuse it in `locate` or `admitted`.
+- **Every other key keeps the lists** of "The Work fence" below, word for
+  word. A Work verb fenced for such a key reads "{Computer} lets this device
+  open only the files of its workspaces. To open others, sign it in again
+  with Manage {computer}." (lib/workErrorWords.ts).
+- **Proof.** remote/ownWindow.test.ts walks the contract
+  (scripts/lib/workSourceAsks.ts: every Work request whose schema allows a
+  file source, at any depth) and runs each through `fenceCaller`, the
+  listener's own function: his desktop's key is never refused "outside
+  app-managed roots" for a VM path, another host's or this host's; a key, a
+  sign-in, the app's data and the history stay refused; read, operate,
+  approve, `mcp`, device and pending keys pass exactly today's lists, which
+  it holds word for word. `bun run script:e2e-remote-fence` does the same
+  through the real listener from windows paired as his Mac's is
+  (scripts/lib/pairedWindow.ts: `/api/pairings`, `/api/pair` as a desktop,
+  a ticket, `/ws`), on schema-valid requests built on `ASK_PARAMS`.
+
 ## Guest pages share nothing with `/ui`
 
 The session cookie (`tc_session`: HttpOnly, `SameSite=Lax`, `Path=/`, set for
@@ -295,7 +351,8 @@ Work calls `ctx.host`).
   and its `attachments` as a `session.send`'s), each path with the
   `host` its source names (null when it names none); `workSourcePaths` is
   the same list, paths alone. It reads `SOURCE_DEPTH_MAX` (64) levels deep;
-  a deeper request is refused whole, never passed unread. A sheet's edit of
+  a deeper request is refused whole, never passed unread (his own
+  desktop's is read whole, at any depth). A sheet's edit of
   a rich-text cell goes past 12, which once refused every such edit from
   his Mac's window. fence.test.ts holds both: the rich
   cell passes, the deeper request fails.

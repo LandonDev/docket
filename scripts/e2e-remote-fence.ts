@@ -17,6 +17,9 @@
  *          the pairing link; an admin's request does.
  *   L2     the anonymous hello carries no hostname or version.
  *   L3     the /pair page allows its script by nonce only.
+ *   Own    a window paired as his Mac's is (scripts/lib/pairedWindow.ts) is refused by the fence in no Work verb that
+ *          names a file, a VM library's or another host's, read off the contract; an operate-only window keeps the
+ *          lists; his window is still refused the app's database.
  * Run: bun run script:e2e-remote-fence
  */
 import { execFileSync } from 'node:child_process'
@@ -28,6 +31,9 @@ import { configure } from 'aliax-core'
 import { WebSocket } from 'ws'
 import { startServer } from '../src/main/server/index'
 import { SESSION_NEEDS_CLIENT } from '../src/main/server/remote/auth'
+import { ELSEWHERE_METHODS, GUEST_METHODS } from '../src/main/server/remote/fence'
+import { pairedWindow } from './lib/pairedWindow'
+import { workSourceWireAsks } from './lib/workSourceAsks'
 import type { ServerFrame } from '../src/shared/contract'
 
 const root = mkdtempSync(join(tmpdir(), 'tc-fence-'))
@@ -293,6 +299,45 @@ const asSession = await api('POST', '/api/pair', { body: { code: botPairing.body
 check('a session on an MCP pairing is 400 with SESSION_NEEDS_CLIENT', asSession.status === 400 && asSession.body.error === SESSION_NEEDS_CLIENT, JSON.stringify(asSession.body))
 const asKey = await api('POST', '/api/pair', { body: { code: botPairing.body.code, kind: 'key' } })
 check('the same code then redeems as a bot key', asKey.status === 200 && /^tc_/.test(asKey.body.key) && asKey.body.audience === 'mcp', String(asKey.status))
+
+// ── His own desktop's Work verbs, from a window paired as his Mac's is, through this listener (remote-access.md
+// "His own desktop's Work verbs"). Every verb of every pillar that can name a file, read off the contract
+// (scripts/lib/workSourceAsks.ts), with a Windows VM library's file and another host's: his window is never refused
+// by the fence; a window that may only run threads keeps the lists. Work is off here, so a handler answers that,
+// and nothing is opened. Dummies only.
+{
+  const self = server.environmentId
+  const far = 'env_FarFarFarFarFarFarFarF'
+  const vmFile = 'C:\\Users\\tcuser\\Contoso\\Dummy - Documents\\Dummy.xlsx'
+  const farFile = '/Users/dummy/Library/CloudStorage/OneDrive-Dummy/Dummy.xlsx'
+  const mac = await pairedWindow(base, admin, { name: 'his Mac', caps: ['operate', 'approve', 'admin'] })
+  const phone = await pairedWindow(base, admin, { name: 'a phone', caps: ['operate'] })
+  const vm = workSourceWireAsks(vmFile, self)
+  const elsewhere = workSourceWireAsks(farFile, far)
+  const asks = [...vm.asks.map((a) => ({ ...a, on: 'vm' as const })), ...elsewhere.asks.map((a) => ({ ...a, on: 'far' as const }))]
+  const fencedMac: string[] = []
+  const unread: string[] = []
+  const wrongPhone: string[] = []
+  for (const { method, req, on } of asks) {
+    const params = (req as { params?: unknown }).params
+    const answer = await mac.request(method, params)
+    if (answer.error === refused(method)) fencedMac.push(`${on} ${method}`)
+    if (/^bad request/.test(answer.error ?? '')) unread.push(`${on} ${method}`)
+    // a window that may only run threads: refused by the fence unless the verb is on today's list (or by its key's door first)
+    const listed = (on === 'vm' ? GUEST_METHODS : ELSEWHERE_METHODS).test(method)
+    const phoneSays = (await phone.request(method, params)).error ?? ''
+    const fenced = phoneSays === refused(method)
+    if (listed ? fenced : !fenced && !/^forbidden: \S+ (needs|is local-only)/.test(phoneSays)) wrongPhone.push(`${on} ${method}: ${phoneSays || 'answered'}`)
+  }
+  const pillars = new Set(asks.map((a) => a.method.split('.')[1]))
+  check(`his paired window is fenced in no Work verb that names a file (${asks.length} asks, ${pillars.size} pillars)`, fencedMac.length === 0 && unread.length === 0, [...fencedMac, ...unread.map((u) => `unread ${u}`)].join(', '))
+  console.log(`      not built as a valid request (unit test only): ${[...new Set([...vm.unbuilt, ...elsewhere.unbuilt])].join(', ')}`)
+  check("a window that may only run threads keeps today's lists, through the same listener", wrongPhone.length === 0, wrongPhone.slice(0, 5).join(' | '))
+  const secret = await mac.request('work.canvas.open', { sessionId: 's', kind: 'sheet', title: 'x', source: { at: 'file', host: self, path: join(root, 'app.db') } })
+  check("his paired window is still refused the app's database in a Work verb", secret.error === 'forbidden: work.canvas.open names a key or sign-in', secret.error)
+  mac.close()
+  phone.close()
+}
 
 for (const s of [reader, operator, local]) s.ws.close()
 await server.close()

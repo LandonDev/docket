@@ -5,7 +5,9 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { Meeting, MeetingVoice } from '@shared/contract-work-meetings'
 import { errorText, type CanvasItem, type CanvasSource } from '@shared/work'
 import { attachmentDir } from '../../attachmentDir'
-import type { WorkCtx } from '../modules'
+import type { Caller, WorkCtx } from '../modules'
+import { refuseFar } from '../sourceHere'
+import { FenceError } from '../../remote/fence'
 import { onPipelineEvents } from './events'
 import { fileTask, taskExists } from './filing'
 import { foldStrays, Merger, segmentsOf, speakerIds, type DocSegment } from './merge'
@@ -125,10 +127,10 @@ export class Meetings {
    * once. A meeting that is ready, or already transcribing, is left as it
    * is unless a new file is named.
    */
-  async start(ctx: WorkCtx, itemId: string, source?: CanvasSource): Promise<Meeting> {
+  async start(ctx: WorkCtx, itemId: string, source?: CanvasSource, by: Caller = { kind: 'local', caps: [] }): Promise<Meeting> {
     // One start at a time per meeting: a second waits for the first, so no job is ever left running out of reach.
     const before = this.starting.get(itemId) ?? Promise.resolve()
-    const run = before.catch(() => undefined).then(() => this.startNow(ctx, itemId, source))
+    const run = before.catch(() => undefined).then(() => this.startNow(ctx, itemId, source, by))
     const settled = run.then(
       () => undefined,
       () => undefined
@@ -140,7 +142,7 @@ export class Meetings {
     return run
   }
 
-  private async startNow(ctx: WorkCtx, itemId: string, source?: CanvasSource): Promise<Meeting> {
+  private async startNow(ctx: WorkCtx, itemId: string, source: CanvasSource | undefined, by: Caller): Promise<Meeting> {
     const item = this.items.get(itemId)
     if (!item || item.kind !== 'meeting') throw new Error(`no meeting item ${itemId}`)
     const row = this.store.ensure(item)
@@ -150,6 +152,9 @@ export class Meetings {
     const from = named ?? row.source
     if (!from) throw new Error('This meeting has no recording yet.')
     if (from.at !== 'file') throw new Error('A meeting is made from a file on this host.')
+    refuseFar(ctx.host, by, from)
+    // a stored recording too: a key that could not name the file itself does not have it read again for it
+    if (by.kind === 'remote' && !ctx.reaches(by, from.path)) throw new FenceError('work.meetings.start')
     if (this.jobs.has(itemId)) await this.cancel(ctx, itemId)
     const path = from.path
     const name = basename(path)

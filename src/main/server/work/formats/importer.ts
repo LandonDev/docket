@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { refuseFar } from '../sourceHere'
 import { basename, dirname, extname, join, sep } from 'node:path'
 import { fileDocName } from 'work-kit/collab-server'
 import type { Block, Imported } from 'work-kit/formats'
@@ -158,6 +159,7 @@ export async function importFile(ctx: WorkCtx, by: Caller, params: ImportParams)
     const path = canvasSourcePath(from.source)
     if (!path) throw new Error('only a file can be imported')
     const host = from.source.at === 'file' || from.source.at === 'microsoft' ? from.source.host : ctx.host
+    refuseFar(ctx.host, by, { host, path })
     if (host !== ctx.host && !existsSync(path)) throw new Error('that file is on another host; import it there')
     if (!ctx.reaches(by, path)) throw new FenceError(METHOD)
     if (!existsSync(path)) throw new Error('that file is not there any more')

@@ -1,5 +1,5 @@
 import { posix, win32 } from 'node:path'
-import { allows, type Principal } from '@shared/capabilities'
+import { allows, type Capability, type Principal } from '@shared/capabilities'
 import { isSecretPath } from '@shared/secretPaths'
 import { realSpelling } from './fence'
 import { CREDENTIAL_PATHS, WINDOWS_CREDENTIAL_PATHS } from './macBridgeRules'
@@ -9,9 +9,9 @@ import { CREDENTIAL_PATHS, WINDOWS_CREDENTIAL_PATHS } from './macBridgeRules'
  * The files a thread names are mostly outside them: screenshots, logs and proof output under /tmp, a background
  * task's output, a memory file or plan in the harness's config dir. A key that holds `admin` can already start a
  * full-access thread whose shell reads any file of this host's user (`accessCeiling`), so for that key the roots
- * stopped nothing and only broke viewing. Such a key's READ methods admit any path but keys, sign-ins and the app's
- * own data; every write, move, delete, listing, git, search and Work verb keeps the roots. A device key (whose admin
- * counts for nothing), a pending key and an `mcp` key keep the roots for reads too.
+ * stopped nothing and only broke viewing. Such a key's READ methods, and its Work verbs, admit any path but keys,
+ * sign-ins and the app's own data; every other write, move, delete, listing, git and search keeps the roots. A device
+ * key (whose admin counts for nothing), a pending key and an `mcp` key keep the roots for reads and Work too.
  */
 export const OWNER_READ_METHODS: ReadonlySet<string> = new Set([
   'fs.readText',
@@ -23,12 +23,24 @@ export const OWNER_READ_METHODS: ReadonlySet<string> = new Set([
   'fs.media'
 ])
 
-/** Whether this caller is his own desktop for `OWNER_READ_METHODS`: the loopback socket, or a client key with `admin`. */
+/**
+ * Whether this caller is his own desktop, for `OWNER_READ_METHODS` and every Work verb (remote/fence.ts
+ * `ownerWorkPath`): the loopback socket, or a client key with `admin` that is no given computer's (`device`) and no
+ * claim still waiting (`pending`). An `mcp` key never is, whatever it holds.
+ */
 export function ownerReader(principal: Principal): boolean {
   if (principal.kind === 'local') return true
-  const caps = principal.caps
-  return principal.audience === 'client' && allows(caps, 'admin') && !caps.includes('device') && !caps.includes('pending')
+  return ownerKey(principal.audience, principal.caps)
 }
+
+/** `ownerReader` for a Work module's caller (work/modules.ts `Caller`): never a call from another host over the host link (`peer`). */
+export function ownerCaller(by: { kind: string; caps: readonly string[]; audience?: string; peer?: string }): boolean {
+  if (by.kind === 'local') return true
+  return by.kind === 'remote' && !by.peer && ownerKey(by.audience, by.caps)
+}
+
+const ownerKey = (audience: string | undefined, caps: readonly string[]): boolean =>
+  audience === 'client' && allows(caps as Capability[], 'admin') && !caps.includes('device') && !caps.includes('pending')
 
 /** A file whose name alone marks a key or a sign-in, wherever it lies. */
 const KEY_NAMES = new Set(['.netrc', '.git-credentials', '.npmrc', '.pypirc', '.pgpass', 'id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519'])

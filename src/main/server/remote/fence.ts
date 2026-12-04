@@ -22,6 +22,9 @@ import { ENVIRONMENT_ID } from './environment'
  * may READ any path but keys, sign-ins and the app's own data
  * (`OWNER_READ_METHODS`), since that key can already start a thread whose
  * shell reads any file. Its writes, listings, git and search keep the roots.
+ * Two: its Work verbs (`work.*`) are refused no path but a key, a sign-in,
+ * the app's own data and the denied directories; a guest's path and another
+ * host's pass, and each handler's own checks decide what it may do.
  */
 
 /** The one error a remote caller sees: typed, constant, and never carrying the path. `secret`: an owner's read of a key or sign-in. */
@@ -301,16 +304,27 @@ export function attachmentPaths(req: ClientRequest): string[] | null {
  */
 export const SOURCE_DEPTH_MAX = 64
 
-/** Collects the file paths of every `CanvasSource` in a value (src/shared/work/canvas.ts `canvasSourcePath`); false when it is deeper than this reads. */
-function sourcePaths(value: unknown, out: WorkSourcePath[], depth = 0): boolean {
-  if (depth > SOURCE_DEPTH_MAX) return false
-  if (Array.isArray(value)) return value.every((v) => sourcePaths(v, out, depth + 1))
-  if (!value || typeof value !== 'object') return true
-  const o = value as { at?: unknown; host?: unknown; path?: unknown; ref?: { kind?: unknown; path?: unknown } }
-  const host = typeof o.host === 'string' ? o.host : null
-  if (o.at === 'file' && typeof o.path === 'string') out.push({ path: o.path, host })
-  if (o.at === 'microsoft' && o.ref && o.ref.kind === 'path' && typeof o.ref.path === 'string') out.push({ path: o.ref.path, host })
-  return Object.values(value).every((v) => sourcePaths(v, out, depth + 1))
+/**
+ * Collects the file paths of every `CanvasSource` in a value (src/shared/work/canvas.ts `canvasSourcePath`), in the
+ * order they are written; false when it is deeper than `max` reads. A walk with a stack of its own, so no depth a
+ * request can carry overflows the call stack.
+ */
+function sourcePaths(value: unknown, out: WorkSourcePath[], max = SOURCE_DEPTH_MAX): boolean {
+  const stack: [unknown, number][] = [[value, 0]]
+  while (stack.length) {
+    const [v, depth] = stack.pop()!
+    if (depth > max) return false
+    if (!v || typeof v !== 'object') continue
+    const children = Array.isArray(v) ? v : Object.values(v)
+    if (!Array.isArray(v)) {
+      const o = v as { at?: unknown; host?: unknown; path?: unknown; ref?: { kind?: unknown; path?: unknown } }
+      const host = typeof o.host === 'string' ? o.host : null
+      if (o.at === 'file' && typeof o.path === 'string') out.push({ path: o.path, host })
+      if (o.at === 'microsoft' && o.ref && o.ref.kind === 'path' && typeof o.ref.path === 'string') out.push({ path: o.ref.path, host })
+    }
+    for (let i = children.length - 1; i >= 0; i--) stack.push([children[i], depth + 1])
+  }
+  return true
 }
 
 /** A path named inside a `CanvasSource`, with the host that source says holds it (null when it names none). */
@@ -332,12 +346,12 @@ export function workSourcePaths(req: ClientRequest): string[] | null {
   return workSources(req)?.map((s) => s.path) ?? null
 }
 
-/** `workSourcePaths` with each path's host, as its source names it. */
-export function workSources(req: ClientRequest): WorkSourcePath[] | null {
+/** `workSourcePaths` with each path's host, as its source names it. `max`: how deep it reads (his own desktop's Work request, every level). */
+export function workSources(req: ClientRequest, max = SOURCE_DEPTH_MAX): WorkSourcePath[] | null {
   if (!isWorkMethod(req.method) && req.method !== 'session.create') return null
   const params = (req as { params?: unknown }).params
   const out: WorkSourcePath[] = []
-  if (!sourcePaths(req.method === 'session.create' ? (params as { about?: unknown } | undefined)?.about : params, out)) throw new FenceError(req.method)
+  if (!sourcePaths(req.method === 'session.create' ? (params as { about?: unknown } | undefined)?.about : params, out, max)) throw new FenceError(req.method)
   return out
 }
 
@@ -364,7 +378,7 @@ export function admitsPath(path: string, roots: readonly string[], denied: reado
  * and `movePlan` match the folder to a library by its words and hand the carrier its web address (msforms/forms.ts
  * `make`, `moveTarget`, place.ts `libraryAt`), never opening the path.
  */
-const GUEST_METHODS = /^work\.office\.files(List|Fetch|Read|Open|Copy|Threads)$|^work\.office\.live\.address$|^work\.msforms\.(make|move|movePlan)$|^work\.files\.(list|stat|fetch|open|export|toThread|threads|tabOpen|tabSet|star|seen|make|rename|move|trash|saveAsWord|saveAs)$/
+export const GUEST_METHODS = /^work\.office\.files(List|Fetch|Read|Open|Copy|Threads)$|^work\.office\.live\.address$|^work\.msforms\.(make|move|movePlan)$|^work\.files\.(list|stat|fetch|open|export|toThread|threads|tabOpen|tabSet|star|seen|make|rename|move|trash|saveAsWord|saveAs)$/
 
 /**
  * A file in the Windows VM a host keeps (docs/agents/work-teams-files.md "The Windows VM"), named by the guest's own
@@ -376,7 +390,12 @@ const GUEST_METHODS = /^work\.office\.files(List|Fetch|Read|Open|Copy|Threads)$|
  * the same and stay fenced.
  */
 export function guestPath(method: string, path: string, platform: NodeJS.Platform = process.platform): boolean {
-  return platform !== 'win32' && GUEST_METHODS.test(method) && /^[A-Za-z]:\\/.test(path) && !path.includes('/') && !path.includes('\0')
+  return GUEST_METHODS.test(method) && guestShaped(path, platform)
+}
+
+/** A path spelled as the Windows VM's own (`C:\…`, no `/`, no NUL) on a host that is not Windows, whose own paths look the same. */
+export function guestShaped(path: string, platform: NodeJS.Platform = process.platform): boolean {
+  return platform !== 'win32' && /^[A-Za-z]:\\/.test(path) && !path.includes('/') && !path.includes('\0')
 }
 
 /**
@@ -400,7 +419,7 @@ export function guestPath(method: string, path: string, platform: NodeJS.Platfor
  * folder to a library of this host by its words alone and refuse another host's (msforms/forms.ts `make`, `moveTarget`). Listed one verb at a time, never a pillar whole; a verb that reads or changes a file here is
  * never among them. docs/agents/work-teams-files.md "Another host's file, from a remote key".
  */
-const ELSEWHERE_METHODS = /^work\.office\.files(Copy|Threads)$|^work\.office\.live\.address$|^work\.msforms\.(make|move|movePlan)$|^work\.files\.(threads|open|export|toThread|tabOpen|tabSet|star|seen|saveAsWord|saveAs|across|copiesMoved|trash|rename|move|carry|carryRead|carryPut|carryDrop|carryTake|carryDirs|carryPrune)$/
+export const ELSEWHERE_METHODS = /^work\.office\.files(Copy|Threads)$|^work\.office\.live\.address$|^work\.msforms\.(make|move|movePlan)$|^work\.files\.(threads|open|export|toThread|tabOpen|tabSet|star|seen|saveAsWord|saveAs|across|copiesMoved|trash|rename|move|carry|carryRead|carryPut|carryDrop|carryTake|carryDirs|carryPrune)$/
 
 /**
  * A file another host holds (his Mac's OneDrive, named by the Mac's own path), in a verb `ELSEWHERE_METHODS` lists:
@@ -412,7 +431,38 @@ const ELSEWHERE_METHODS = /^work\.office\.files(Copy|Threads)$|^work\.office\.li
  * this host's.
  */
 export function elsewherePath(method: string, source: WorkSourcePath, self: string | undefined): boolean {
-  return !!self && source.host !== null && source.host !== self && ENVIRONMENT_ID.test(source.host) && ELSEWHERE_METHODS.test(method)
+  return ELSEWHERE_METHODS.test(method) && farSource(source, self)
+}
+
+/** A source that names another host by its id (`ENVIRONMENT_ID`, not `self`); without `self` none does. */
+export function farSource(source: WorkSourcePath, self: string | undefined): boolean {
+  return !!self && source.host !== null && source.host !== self && ENVIRONMENT_ID.test(source.host)
+}
+
+/**
+ * A path of this host his own desktop may name past the roots: whole (`/…` or `~/…`; on Windows a plain drive path)
+ * and with no `..` segment. The fence judges a path normalized, and the file system follows a link before it walks
+ * `..`, so `<link>/../x` could be judged as one file and open another; a relative name, a VM spelling or a drive
+ * path with `/` on this host names nothing he meant here.
+ */
+export function ownerPlainPath(path: string, platform: NodeJS.Platform = process.platform): boolean {
+  if (path.split(/[\\/]/).includes('..')) return false
+  if (platform === 'win32') return plainWindowsPath(path) && /^[a-zA-Z]:[\\/]/.test(path)
+  return path.startsWith('/') || path.startsWith('~/')
+}
+
+/**
+ * His own desktop's Work request (docs/agents/remote-access.md "His own desktop's Work verbs"): the path fence refuses
+ * it nothing but a key, a sign-in or the app's own data, and the denied directories. Every path is judged by its
+ * spelling on this host, a guest's and another host's too: a handler that opened one here would meet only what the
+ * owner's reads may (remote/ownerReads.ts `ownerSecret`). The handlers' own checks (`locate`, `admitted`,
+ * `admitWrite`, the hold, `mustBePerson`) decide what the verb may do with it.
+ */
+function ownerWorkPath(method: string, source: WorkSourcePath, self: string | undefined, denied: readonly string[], secret: (real: string) => boolean): void {
+  const elsewhere = guestShaped(source.path) || farSource(source, self)
+  if (!elsewhere && !ownerPlainPath(source.path)) throw new FenceError(method)
+  if (insideRoots(source.path, denied)) throw new FenceError(method)
+  if (secret(realSpelling(expandPath(source.path)))) throw new FenceError(method, 'secret')
 }
 
 /**
@@ -423,10 +473,11 @@ export function elsewherePath(method: string, source: WorkSourcePath, self: stri
  * contains the data directory, by a symlink too, does not open them.
  * `self` is this host's own id: a Work source naming another host is that
  * host's to fence, in the verbs `elsewherePath` allows.
- * `secret` is given for his own desktop alone (remote/ownerReads.ts): in a
- * method of `ownerReads`, a path outside the roots passes unless its real
- * spelling is a key, a sign-in or the app's data (`secret` true), which is
- * refused with the `secret` error; the denied directories hold all the same.
+ * `owner` is given for his own desktop alone (remote/ownerReads.ts): in a
+ * method of `owner.methods`, and in every Work verb, a path outside the roots
+ * passes unless its real spelling is a key, a sign-in or the app's data
+ * (`secret` true), which is refused with the `secret` error; the denied
+ * directories hold all the same.
  */
 export function fenceRequest(
   req: ClientRequest,
@@ -446,8 +497,13 @@ export function fenceRequest(
       if (wide.secret(realSpelling(expandPath(p)))) throw new FenceError(req.method, 'secret')
     }
   // Work: the files named inside a CanvasSource, by the same roots and the same denied directories, unless the
-  // source puts it in this host's Windows VM or on another host, in a verb that never opens it here.
-  for (const s of workSources(req) ?? []) if (!guestPath(req.method, s.path) && !elsewherePath(req.method, s, self) && !admits(s.path, roots)) throw new FenceError(req.method)
+  // source puts it in this host's Windows VM or on another host, in a verb that never opens it here. His own
+  // desktop's Work verbs are refused only a key, a sign-in, the app's data and the denied directories, at any depth.
+  const ownWork = owner && isWorkMethod(req.method) ? owner : null
+  for (const s of workSources(req, ownWork ? Infinity : SOURCE_DEPTH_MAX) ?? []) {
+    if (ownWork) ownerWorkPath(req.method, s, self, denied, ownWork.secret)
+    else if (!guestPath(req.method, s.path) && !elsewherePath(req.method, s, self) && !admits(s.path, roots)) throw new FenceError(req.method)
+  }
   const files = attachmentPaths(req)
   if (!files?.length) return
   const all = [...roots, ...attachmentRoots]
