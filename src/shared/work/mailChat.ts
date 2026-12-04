@@ -29,7 +29,7 @@ export const MAIL_CHAT_POWERS = {
    * Work tools by name. Not `work_search` (it finds other threads' words), nor the Files verbs (listing a place asks
    * his Mac, the Windows VM or Google Drive).
    */
-  work: ['mail_offer', 'mail_waiting', 'person_page', 'doc_read', 'doc_find'],
+  work: ['mail_offer', 'mail_waiting', 'mail_attachment', 'person_page', 'doc_read', 'doc_find'],
   /**
    * A harness's own tools a mail chat never has: no shell, no file writes, no web, no subagent or workflow of its own, no design sync. Being
    * narrowed, it also keeps only the app tools work/narrowing.ts lists (no thread, agent, add-on or desktop change).

@@ -14,6 +14,7 @@ import { OUTCOME_UNKNOWN } from '../outcome'
 import { mustBePerson } from '../outbox/person'
 import { outboxHostOf } from '../outbox/ctx'
 import { attachTool, detachTool } from './attach'
+import { MAIL_CONVERTERS, mailAttachmentTool } from './read'
 import { ensureWaitingTables, reportDrops, setWaiting, startNudge, waitingOf, waitingTool, type DropRow } from './waiting'
 
 /**
@@ -281,6 +282,7 @@ export function openDrafts(ctx: WorkCtx, rows: readonly MailRow[]): void {
 
 const PREAMBLE = [
   'Mail: write a mail or a reply with LifeOS\'s draft_mail. The draft opens beside this thread, where he reads it and presses Send himself; you never send mail.',
+  "A mail's files and pictures: the mail reads list each with a ref; open one with mail_attachment before saying you cannot read it, and never go to a screen or another app to read a mail you can read by tool.",
   'To change a draft, edit it with update_mail_draft (find yours with list_mail_drafts mine: true): it changes at once where he sees it, and he sends. Attach a job file or a document with mail_attach; take one off with mail_detach.'
 ].join(' ')
 const WAITING_LINE = 'mail_waiting lists the mail he sent in this sector that no one has answered.'
@@ -319,7 +321,9 @@ export const mail: WorkModule = {
     }
   },
   // mail_offer's cards are harmless anywhere: it only shows one, after checking its ids.
-  tools: (scope) => (scope.sector ? [waitingTool, offerTool, attachTool, detachTool] : []),
+  tools: (scope) => (scope.sector ? [waitingTool, offerTool, attachTool, detachTool, mailAttachmentTool] : []),
+  // ffmpeg's job for a mail's picture a thread opens (read.ts).
+  convert: MAIL_CONVERTERS,
   callRefusal: chatCallRefusal,
   harnessDenied: chatHarnessDenied,
   start(ctx) {

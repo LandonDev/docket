@@ -307,6 +307,9 @@ this change):
 | `compose:uploadUrl` | where the host puts an attachment's bytes (Convex storage), as the composer's own attach does |
 | `compose:agentAttach {id, files, by}`, `compose:agentDetach {id, names, by}` | the host adds or takes off files as the thread (`by` is `agent:<host>:<root>`), as the owner's session, after the thread's fence is checked; 25 MB a mail |
 | `compose:settleProposal` | kept so an older Docket still answers; nothing writes a proposal now |
+| `read_mail_thread`, `get_message` (MCP) | each file and inline picture as `{name, type, size, inline, ref}` (`att:<thread>:<message>:<part>`), pictures marked in the text, `remote_images` with the kept ones (`pic:…`) |
+| `mail:thread {id, html?}` | a message's files with `inline` and `contentId`; `html` adds the body, or its store address |
+| `mail:keptPicture {threadId, messageId, hash}` | a web picture his reader already loaded, `{url, contentType, size}`, else null; never asks for a fetch |
 
 The host calls the `compose:*` ones through its own session
 (`ctx.lifeos.owner()`): a thread's key never uploads, and the host checks
