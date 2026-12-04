@@ -76,7 +76,8 @@ Three things hold it true:
 
 - `lib/settingsMapGuard.dom.test.tsx` draws each page's fixtures (`GUARDED_PAGES` in
   `surfaces/settings/SettingsPages.preview.tsx`) and refuses a row the map lacks, a row drawn on a page the map
-  does not put it on, and a map entry no fixture of its page draws.
+  does not put it on, and a map entry no fixture of its page draws. The gate's guards row runs it (`GUARD_TESTS`),
+  so a new row must come with a fixture that answers its read, or it stays a skeleton and the guard fails.
 - `lib/settings/map.test.ts`: one id a row, a page that exists, no two settings of one name in a section, an old
   home for every setting that moved.
 - `bun scripts/settings-map.ts` prints "where each old setting went" from the map, for the landing note.

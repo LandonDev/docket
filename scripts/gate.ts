@@ -235,6 +235,7 @@ export const GUARD_TESTS = [
   'src/renderer/src/lib/redButtonGuard.test.ts',
   'src/renderer/src/lib/revealGuard.test.ts',
   'src/renderer/src/lib/scrollerGuard.test.ts',
+  'src/renderer/src/lib/settingsMapGuard.dom.test.tsx',
   'src/renderer/src/lib/spaceGuard.test.ts',
   'src/renderer/src/lib/stateLinesGuard.test.ts',
   'src/renderer/src/lib/typeScaleGuard.test.ts',

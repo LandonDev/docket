@@ -435,6 +435,8 @@ const JOB_ANSWERS: Record<string, unknown> = {
     ],
   },
   "work.rules.voice": { on: true, count: 48, since: Date.UTC(2026, 9, 21), from: [] },
+  // "Approve everything automatically" (outbox/AutoRow.tsx): off for this job.
+  "work.outbox.auto": { workspaces: [] },
   "work.mail.waiting": { days: 4, routine: false },
   "work.lifeos.status": { lifeos: { state: "connected", ownerId: "owner", since: 0 }, keys: [] },
   "macBridge.policy.get": [
