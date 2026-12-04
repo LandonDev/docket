@@ -626,8 +626,8 @@ what." Per Work workspace (his job), off by default, kept on the job's host
   thread is told once.
 - **Live everywhere**: one push, `work.outbox.auto {workspaceId, on}`, to
   every key that may read; the window keeps it in the Outbox store
-  (`useAutoJobs`, `useAutoApprove`, read with the page's whole read and by
-  the Settings row, `readAuto`).
+  (`useAutoJobs`, `useAutoApprove`, read with the page's whole read, by
+  the Settings row and by a thread's composer, `readAuto`).
 - **Where he sees and sets it**: its home is the job's Settings, Approvals,
   "Approve everything automatically" (`job.auto`, outbox/AutoRow.tsx),
   shown only to a key that may approve. Turning it on asks once:
@@ -637,8 +637,12 @@ what." Per Work workspace (his job), off by default, kept on the job's host
   verb "Turn on" in red; turning it off is at once. While it is on the
   Outbox says so under its header, one quiet line a job, "Approving
   everything in <job> automatically", with Turn off. Done says "approved
-  automatically" for what it let go. The phone and the thread's own head
-  do not show it yet.
+  automatically" for what it let go. A thread of the job says it in its
+  composer's row, "Approving automatically" at the left, a press that
+  opens the job's Settings at the row (WorkComposerRow.tsx `useJobAuto`,
+  read once per host), and the Access list's last line reads "This job
+  approves everything automatically" in place of the hold. The phone does
+  not show it yet.
 
 ## What deletes
 

@@ -719,6 +719,10 @@ export function resetOutboxStore(): void {
   joining.clear();
   pages = 0;
   resetResults();
+  autoJobs.clear();
+  autoRead.clear();
+  autoSnapshot = null;
+  for (const listener of autoListeners) listener();
   changed();
 }
 

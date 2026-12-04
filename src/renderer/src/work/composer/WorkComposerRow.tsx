@@ -38,14 +38,17 @@ import { THREAD_LABELS, WORK_THREAD_TYPES } from "../../surfaces/threads/threadT
 import { WORK_PROVIDERS } from "@shared/work/providers";
 import { openLifeosProject } from "../shell/actions";
 import { useColumnProjects } from "../shell/columnProjects";
-import { WORK_ACCESS_HINT, WORK_ACCESS_HOLD, WORK_ACCESS_LABEL } from "./access";
+import { openWorkspaceSettings } from "../../lib/settings";
+import { readAuto, useAutoApprove, useAutoRead } from "../outbox/store";
+import { WORK_ACCESS_AUTO, WORK_ACCESS_HINT, WORK_ACCESS_HOLD, WORK_ACCESS_LABEL } from "./access";
 import { filingOf, jobLabel, placeOf, type FilingProject } from "./filing";
 
 /**
  * The row under a Work thread's or Work draft's box (docs/DESIGN.md "A Work draft"), in the code row's place and
  * size: 24px, 4px under the box, its edges the box row's. A draft's filing control at the left (job › project ▾);
  * one settings glyph at the right, whose popover holds Chat or Research (a draft), the model among Work's providers
- * and access in Work's words. No context meter, no type picker, no Master thread, no name field.
+ * and access in Work's words. A thread whose job approves everything automatically says so at the left, a press
+ * from that setting. No context meter, no type picker, no Master thread, no name field.
  */
 export type WorkComposerRowProps = {
   sessionId?: string;
@@ -74,14 +77,30 @@ export type WorkComposerRowProps = {
 
 export function WorkComposerRow(props: WorkComposerRowProps) {
   const { sessionId, draft, onFile } = props;
+  const job = useSyncExternalStore(sessionStore.subscribe, () => (sessionId ? (sessionStore.get(sessionId)?.workspaceId ?? "") : ""));
+  const auto = useJobAuto(props.environmentId, job);
   return (
     <div data-composer-bar data-work-row className="@container/composer-bar mt-1 flex h-6 min-w-0 items-center gap-1 px-1.5">
       {draft && sessionId && onFile ? <FilingControl sessionId={sessionId} onFile={onFile} beforeFile={props.beforeFile} fieldOf={props.fieldOf} onFiling={props.onFiling} /> : null}
+      {!draft && auto ? (
+        <Button variant="ghost" size="xs" data-work-auto onClick={() => openWorkspaceSettings(job, "job.auto")} className={cn("min-w-0 shrink px-2", ROW_CONTROL)}>
+          <span className="truncate">Approving automatically</span>
+        </Button>
+      ) : null}
       <div className="ms-auto flex shrink-0 items-center">
-        <WorkSettings {...props} />
+        <WorkSettings {...props} auto={auto} />
       </div>
     </div>
   );
+}
+
+/** Whether the thread's job approves everything automatically (outbox/AutoRow.tsx), read once per host, kept by its push. */
+function useJobAuto(environmentId: string, workspaceId: string): boolean {
+  const read = useAutoRead(environmentId);
+  useEffect(() => {
+    if (workspaceId && read === null) void readAuto(environmentId);
+  }, [environmentId, workspaceId, read]);
+  return useAutoApprove(environmentId, workspaceId) && !!workspaceId;
 }
 
 const hostName = (environmentId: string): string => registry.environments().find((e) => e.id === environmentId)?.name ?? environmentId;
@@ -247,7 +266,8 @@ function WorkSettings({
   onModelChange,
   onModelSettingsChange,
   onRuntimeModeChange,
-}: WorkComposerRowProps) {
+  auto,
+}: WorkComposerRowProps & { auto: boolean }) {
   const [open, setOpen] = useState(false);
   const openRef = useRef(open);
   openRef.current = open;
@@ -349,7 +369,7 @@ function WorkSettings({
                   </SelectItem>
                 ))}
                 <p data-access-hold className="px-2 pt-2 pb-1.5 text-xs text-muted-foreground">
-                  {WORK_ACCESS_HOLD}
+                  {auto ? WORK_ACCESS_AUTO : WORK_ACCESS_HOLD}
                 </p>
               </SelectContent>
             </Select>

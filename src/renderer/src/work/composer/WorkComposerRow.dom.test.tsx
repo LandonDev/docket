@@ -3,7 +3,8 @@
  * The composer of a Work draft and a Work thread (docs/DESIGN.md "A Work draft"): no type picker, Master thread, name
  * field or context meter; the draft's filing control at the left moves the unsent draft between projects and jobs
  * keeping its words, files and chips; one settings glyph at the right holds Chat or Research, the model among Work's
- * providers and access in Work's words. A code composer keeps its own row.
+ * providers and access in Work's words. A thread whose job approves everything automatically says so at the left,
+ * a press from the setting. A code composer keeps its own row.
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ComponentProps } from "react";
@@ -34,6 +35,16 @@ vi.mock("../shell/actions", () => ({
     return { id: `mirror-${lifeosProjectId}`, workspaceId: workspace.id, environmentId: workspace.environmentId };
   },
 }));
+const auto = vi.hoisted(() => ({ on: [] as string[], settings: [] as [string, string?][] }));
+vi.mock("../../lib/connection", async (original) => {
+  const real = await original<typeof import("../../lib/connection")>();
+  const link = { request: async (method: string) => (method === "work.outbox.auto" ? { workspaces: auto.on.map((workspaceId) => ({ workspaceId, since: 1 })) } : {}), onPush: () => () => undefined };
+  return { ...real, registry: new Proxy(real.registry, { get: (target, key) => (key === "linkOf" ? () => link : Reflect.get(target, key)) }) };
+});
+vi.mock("../../lib/settings", async (original) => ({
+  ...(await original<typeof import("../../lib/settings")>()),
+  openWorkspaceSettings: (workspaceId: string, row?: string) => void auto.settings.push([workspaceId, row]),
+}));
 const toasts = vi.hoisted(() => ({ errors: [] as { title: string; description?: string }[] }));
 vi.mock("../../components/ui/toaster", async (original) => ({
   ...(await original<typeof import("../../components/ui/toaster")>()),
@@ -49,6 +60,7 @@ import { setLifeosProjects } from "../../lib/workSwitch";
 import { workComposerChunk } from "../../surfaces/chunks";
 import { addContextChip, contextChipsOf, resetContextChips } from "../canvas/chips";
 import { setColumnProjects } from "../shell/columnProjects";
+import { resetOutboxStore } from "../outbox/store";
 
 const purdue = { id: "w-purdue", name: "Purdue Esports", path: "/jobs/purdue", kind: "work", sector: "purdue" };
 const cosmic = { id: "w-cosmic", name: "Cosmic", path: "/jobs/cosmic", kind: "work", sector: "cosmic" };
@@ -320,6 +332,21 @@ describe("a Work thread's composer", () => {
     expect(within(pop).getByTestId("model-picker")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Files in/ })).toBeNull();
     expect(screen.queryByTestId("context-meter")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Approving automatically" })).toBeNull();
+  });
+
+  it("says its job approves everything automatically, a press from the setting, and the hold line says so too", async () => {
+    auto.on = ["w-purdue"];
+    auto.settings = [];
+    resetOutboxStore();
+    seedDraft("t2", { blocks: [{ id: "u1", role: "user", text: "Post the bracket" } as Session["blocks"][number]] });
+    mount("t2");
+    await act(async () => fireEvent.click(await screen.findByRole("button", { name: "Approving automatically" })));
+    expect(auto.settings).toEqual([["w-purdue", "job.auto"]]);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Thread settings" })));
+    await act(async () => fireEvent.click(await screen.findByRole("combobox", { name: /^Access/ })));
+    expect(await screen.findByText("This job approves everything automatically: sending, posting and sharing go without your press.")).toBeTruthy();
+    auto.on = [];
   });
 });
 

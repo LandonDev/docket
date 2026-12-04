@@ -3822,13 +3822,16 @@ box's right edge, ghost controls in 12px muted text (`ROW_CONTROL`).
   with a 12px spinner just after it until it lands; the field keeps taking words but Send waits until the move
   lands or fails. A failure says so in a toast in plain words, and the control names the old place again. A Work Chat's draft reads "Work Chats" and its menu lists the
   jobs. There is no type picker, Master thread, name field, host picker or context meter.
-- **The thread** asks "Reply, or steer the work", and its row holds the settings glyph alone.
+- **The thread** asks "Reply, or steer the work", and its row holds the settings glyph alone; while its job approves
+  everything automatically, "Approving automatically" (a ghost control) sits at the left and opens that setting.
 - **One settings glyph** at the right (`SlidersHorizontal`, 24px, "Thread settings"): a 288px popover over it, aligned
   to its end. A draft's first row is Chat | Research, a full-width segmented toggle; then 32px rows, the label 13px
   muted at the left, the control at the right: Model (the model menu, its tabs, favourites and search held to the
   providers Work allows, src/shared/work/providers.ts) and Access. Access names each mode by what the thread does on
   its own: "Asks first", "Edits on its own", "Works on its own", each with one line of what it changes and asks; the
-  list ends on one muted line, "Sending, posting and sharing always wait for your press." ⌘. opens the popover, then
+  list ends on one muted line, "Sending, posting and sharing always wait for your press." (while the job approves
+  everything automatically: "This job approves everything automatically: sending, posting and sharing go without
+  your press.") ⌘. opens the popover, then
   the model menu inside it.
 - **The title bar** of an unsent Work draft is its crumb alone: the job's dot and its project (or the job), no chevron
   after it, no title and no strip of chips, until the first send makes it a thread's crumb.

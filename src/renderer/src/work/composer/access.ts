@@ -21,3 +21,6 @@ export const WORK_ACCESS_HINT: Record<RuntimeMode, string> = {
 
 /** The hold, said once under the modes: no mode sends anything for him. */
 export const WORK_ACCESS_HOLD = "Sending, posting and sharing always wait for your press.";
+
+/** The same line while his job approves everything automatically: the hold is his setting's to lift, and it is lifted. */
+export const WORK_ACCESS_AUTO = "This job approves everything automatically: sending, posting and sharing go without your press.";
