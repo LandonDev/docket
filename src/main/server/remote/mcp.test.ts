@@ -246,7 +246,11 @@ describe('tools', () => {
       'get_diff'
     ])
     const start = tools.find((t) => t.name === 'start_session')!
-    expect(start.inputSchema).toMatchObject({ type: 'object', required: ['repo', 'prompt'] })
+    // repo is optional: left out, the session is a chat outside every repo.
+    expect(start.inputSchema).toMatchObject({ type: 'object', required: ['prompt'] })
+    expect((start.inputSchema.properties as Record<string, { description: string }>).repo.description).toMatch(
+      /Leave out for a chat outside any repo/
+    )
     expect(
       (start.inputSchema.properties as Record<string, { description: string }>).model.description
     ).toMatch(/"claude" or "codex"/)

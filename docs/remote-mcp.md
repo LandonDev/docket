@@ -22,7 +22,9 @@ temp-code threads.
 
 - **Repo**: a git checkout temp-code knows (`list_projects` names them).
   **Project**: a line of work inside a repo, on a branch or worktree.
-  **Session**: one thread of an agent (Claude or Codex) working in a project.
+  **Session**: one thread of an agent (Claude or Codex) working in a project,
+  or a chat outside every repo (no project, no workspace: the home's, as the
+  app's New chat makes it; docs/agents/chats-outside-workspaces.md).
 - **Status** of a session is one of `working` (the agent is busy), `waiting`
   (it stopped for a human: a question, a plan approval or a permission
   request), `failed` (the turn died or an account needs sign-in), `done` (idle,
@@ -57,8 +59,8 @@ Mac over the Mac's own link (docs/box.md "The relay").
 | Tool | What it does |
 |---|---|
 | `list_projects` | Repos and the projects inside each, with branch and path. |
-| `list_sessions` | Sessions, working first: id, title, repo, project, branch, model, status, pending prompt kind, queued messages, last activity. Filter by `repo`, `project`, `status`, `archived`; page with `cursor`. |
-| `start_session` | `repo` + `prompt`, optional `model` (`claude`, `codex`, or a model id), `reasoning`, `branch` (its own worktree, made when new), `project`, `type` (`implementation` default, `chat`, `planning`, `research`), `title`, `permission` (`safe`, `edits` default). Returns the new session row, already working. |
+| `list_sessions` | Sessions, working first: id, title, repo, project, branch, model, status, pending prompt kind, queued messages, last activity. Filter by `repo` (`none` for chats outside every repo), `project`, `status`, `archived`; page with `cursor`. |
+| `start_session` | `prompt`, optional `repo`, `model` (`claude`, `codex`, or a model id), `reasoning`, `branch` (its own worktree, made when new), `project`, `type` (`implementation` default in a repo, `chat` outside one, `planning`, `research`, which runs on claude unless a model is named), `title`, `permission` (`safe`, `edits` default). With no `repo` (or `none`, `""`, `home`, `~`, unless a repo has that name) it starts a chat outside every repo, with `host` on that host; a `branch` or `project` there is refused. A key held below Full access (every `mcp` key) runs that chat in `~/.temp-code/chats`, never the bare home, whose `edits` would let the thread write anywhere under it; a caller with Full access runs it at the home. Returns the new session row, already working. |
 | `send_message` | `session` + `text`; `when`: `after_turn` (default: queued behind the current turn, sent at once if idle), `now` (steer the running turn), `interrupt` (stop the turn, then send). |
 | `get_session` | The row plus pending prompts, the queue, task progress, what it is doing, what it last said, the error when it failed. |
 | `get_transcript` | A page of lines: `#seq user: …`, `#seq assistant: …`, `#seq tool Bash: …`, `#seq result: …`, `#seq PERMISSION id: …`, `#seq QUESTION id: …`, `#seq — turn complete —`. Newest first by default (`limit` blocks, about a turn). |
@@ -66,7 +68,7 @@ Mac over the Mac's own link (docs/box.md "The relay").
 | `respond` | `session` + `requestId`; a question takes `answers` (one array of chosen labels per question) or `answer`; a plan prompt takes `allow`. |
 | `stop_session` | Stops the running turn and every subagent; the session stays. |
 | `archive_session` | Archives (stops first); `archived: false` restores. |
-| `get_diff` | Changed files in the session's working tree with line counts and the branch; with `path`, that file's unified diff. |
+| `get_diff` | Changed files in the session's working tree with line counts and the branch; with `path`, that file's unified diff. A chat outside every repo answers `where: "none"`, no files and a `note`. |
 
 Large tool outputs are summarised in the transcript (first line, line count,
 size). Page older with `before: firstSeq`, newer with `after: lastSeq`; a page

@@ -308,6 +308,90 @@ describe('start_session', () => {
   })
 })
 
+describe('start_session outside every repo', () => {
+  const local: Principal = { kind: 'local' }
+  const chats = (): string => join(root, '.temp-code', 'chats')
+  beforeAll(() => {
+    vi.stubEnv('HOME', root)
+  })
+  afterAll(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it('starts a chat with no project and no workspace, from the home defaults, in Docket\'s own folder for a capped key', async () => {
+    sent = []
+    const defaults = vi.spyOn(server.registry, 'resolveThreadDefaults')
+    const row = await startSession(ctx(), { prompt: 'What is new in HTTP/3?' })
+    expect(defaults).toHaveBeenCalledWith(null)
+    defaults.mockRestore()
+    expect(row).toMatchObject({ repo: null, project: null, branch: null, type: 'chat', cwd: chats() })
+    expect(sent).toEqual([{ id: row.id, text: 'What is new in HTTP/3?' }])
+    const meta = server.registry.get(row.id)!
+    expect(meta).toMatchObject({ projectId: null, workspaceId: null, cwd: chats(), permission: 'edits' })
+  })
+
+  it('runs research on claude, takes every type, and holds the key to its ceiling', async () => {
+    const research = await startSession(ctx(), { prompt: 'x', type: 'research', model: undefined })
+    expect(research).toMatchObject({ type: 'research', provider: 'claude', repo: null })
+    for (const type of ['chat', 'planning', 'implementation'] as const)
+      expect(await startSession(ctx(), { prompt: 'x', type })).toMatchObject({ type, repo: null })
+    const codex = await startSession(ctx(), { prompt: 'x', type: 'research', model: 'codex' })
+    expect(codex.provider).toBe('codex')
+    await expect(startSession(ctx(), { prompt: 'x', permission: 'auto' })).rejects.toThrow(
+      /needs the approve capability/
+    )
+    // A relayed key keeps its caps (relayServe.ts), so its chat lands in the same folder.
+    const relayed = await startSession(ctx({ ...bot, via: 'env_box' } as Principal), { prompt: 'x' })
+    expect(relayed.cwd).toBe(chats())
+  })
+
+  it('reads "none", "", "home" and "~" as no repo, and refuses a branch or project there', async () => {
+    for (const ref of ['none', '', 'home', 'HOME', '~'])
+      expect(await startSession(ctx(), { repo: ref, prompt: 'x' })).toMatchObject({ repo: null, cwd: chats() })
+    await expect(startSession(ctx(), { prompt: 'x', branch: 'main' })).rejects.toThrow(
+      /a chat outside every repo has no branch; name a repo/
+    )
+    await expect(startSession(ctx(), { repo: 'none', prompt: 'x', project: 'main-work' })).rejects.toThrow(
+      /has no project/
+    )
+    await expect(startSession(ctx(), { repo: 'missing', prompt: 'x' })).rejects.toThrow(/no repo "missing"/)
+  })
+
+  it('runs at the home itself for a caller with Full access, as New chat does', async () => {
+    const row = await startSession({ ...ctx(), principal: local }, { prompt: 'x' })
+    expect(row.cwd).toBe(root)
+    expect(server.registry.get(row.id)).toMatchObject({ workspaceId: null, projectId: null })
+  })
+
+  it('every read and action copes with a home chat', async () => {
+    const chat = await startSession(ctx(), { prompt: 'Look it up', title: 'home chat' })
+    const ids = async (repo?: string): Promise<string[]> =>
+      (await listSessions(ctx(), { ...(repo !== undefined ? { repo } : {}), limit: 100 })).sessions.map((s) => s.id)
+    expect(await ids()).toContain(chat.id)
+    expect(await ids('none')).toContain(chat.id)
+    expect(await ids('scratch')).not.toContain(chat.id)
+    const homeRows = (await listSessions(ctx(), { repo: 'none', limit: 100 })).sessions
+    expect(homeRows.every((r) => r.repo === null)).toBe(true)
+    await expect(listSessions(ctx(), { repo: 'none', project: 'main-work' })).rejects.toThrow(/has no project/)
+    expect(await getSession(ctx(), { session: chat.id })).toMatchObject({ id: chat.id, repo: null, project: null })
+    const page = await getTranscript(ctx(), { session: chat.id })
+    expect(page.text).toContain('Look it up')
+    expect(await sendMessage(ctx(), { session: chat.id, text: 'more' })).toMatchObject({ ok: true })
+    expect(Array.isArray((await listPending(ctx(), { session: chat.id })).pending)).toBe(true)
+    expect(await getDiff(ctx(), { session: chat.id })).toEqual({
+      session: chat.id,
+      cwd: chats(),
+      branch: null,
+      where: 'none',
+      files: [],
+      totals: { files: 0, adds: 0, dels: 0 },
+      note: 'This chat runs outside every repo, so it has no diff.'
+    })
+    expect(await stopSession(ctx(), { session: chat.id })).toMatchObject({ ok: true })
+    expect(await archiveSession(ctx(), { session: chat.id })).toMatchObject({ archived: true })
+  })
+})
+
 describe('send_message', () => {
   it('sends at once when idle, queues behind a turn, steers, interrupts', async () => {
     const t = await thread('messages')

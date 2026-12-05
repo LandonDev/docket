@@ -33,7 +33,9 @@
   `{ push: 'hello', environmentId, contract, caps, key? }`.
 - Keys (remote/auth.ts): `tc_<id>.<secret>`, scrypt at rest, each with an
   audience (`client` for phones, browsers and desktops on `/ws` and `/api/*`;
-  `mcp` for bots on `/mcp`, capped at read,operate) and a capability set from
+  `mcp` for bots on `/mcp`, capped at read,operate; its `start_session` with
+  no `repo` starts a chat outside every repo in `~/.temp-code/chats`,
+  docs/remote-mcp.md) and a capability set from
   read | operate | approve | admin | give | device. Every RPC has a row in
   src/shared/capabilities.ts (`local` rows, every `app.*`, lsp, dap, idea,
   providers.update, fim and stall.report, never run for a remote caller);

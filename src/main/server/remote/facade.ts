@@ -1,5 +1,7 @@
 import { hostLabel } from '../../hostLabel'
-import { basename } from 'node:path'
+import { mkdirSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { basename, join } from 'node:path'
 import { z } from 'zod'
 import { accessCeiling, allows, type Capability, type Principal } from '@shared/capabilities'
 import { ADDON_APPROVE_REFUSAL, mayAllow } from '@shared/addons'
@@ -422,6 +424,20 @@ export function findRepo(reg: SessionRegistry, ref: string): WorkspaceMeta {
   return hit
 }
 
+/** What a caller writes for "no repo" out of habit: each means a chat outside every repo, unless a repo has that name. */
+const HOME_REFS = new Set(['', 'none', 'home', '~', 'null'])
+
+/** The repo a `repo` argument names, or null for a chat outside every repo (left out, or one of HOME_REFS). */
+export function repoOrHome(reg: SessionRegistry, ref: string | undefined): WorkspaceMeta | null {
+  const wanted = ref?.trim().toLowerCase() ?? ''
+  if (!HOME_REFS.has(wanted)) return findRepo(reg, ref!)
+  return reg.listWorkspaces().find((w) => same(w.name, wanted)) ?? null
+}
+
+/** Where a chat outside every repo runs for a key held below Full access: a folder of Docket's own, never
+ *  the bare home, whose `edits` would let the key's thread write anywhere under it (docs/remote-mcp.md). */
+export const homeChatsFolder = (): string => join(homedir(), '.temp-code', 'chats')
+
 function sessionOf(reg: SessionRegistry, id: string): SessionMeta {
   const meta = reg.get(id)
   if (!meta) throw new FacadeError('not_found', `no session "${id}". list_sessions shows the ids.`)
@@ -497,9 +513,8 @@ export const ListSessionsInput = z.object({
   host: Host,
   repo: z
     .string()
-    .min(1)
     .optional()
-    .describe('Only sessions of this repo (name, id, path or owner/name).'),
+    .describe('Only sessions of this repo (name, id, path or owner/name); "none" for chats outside every repo alone.'),
   project: z
     .string()
     .min(1)
@@ -520,8 +535,10 @@ export const StartSessionInput = z.object({
   host: Host,
   repo: z
     .string()
-    .min(1)
-    .describe('The repo to work in: its name, id, path or GitHub owner/name (see list_projects).'),
+    .optional()
+    .describe(
+      'The repo to work in: its name, id, path or GitHub owner/name (see list_projects). Leave out for a chat outside any repo: research, questions, anything that needs no code.'
+    ),
   prompt: z
     .string()
     .min(1)
@@ -531,7 +548,7 @@ export const StartSessionInput = z.object({
     .string()
     .optional()
     .describe(
-      '"claude" or "codex" for that provider\'s default model, or a model id such as claude-fable-5-1 or gpt-6.1-sol. Default: the repo\'s own default.'
+      '"claude" or "codex" for that provider\'s default model, or a model id such as claude-fable-5-1 or gpt-6.1-sol. Default: the repo\'s own default (claude for research).'
     ),
   reasoning: z
     .enum(['low', 'medium', 'high', 'xhigh', 'max', 'ultra'])
@@ -554,7 +571,7 @@ export const StartSessionInput = z.object({
     .enum(['chat', 'planning', 'implementation', 'research'])
     .optional()
     .describe(
-      'The thread type. Default implementation; chat for questions, planning for a plan first.'
+      'The thread type. Default implementation in a repo, chat outside one; chat for questions, planning for a plan first, research for a cited report.'
     ),
   title: z
     .string()
@@ -700,11 +717,15 @@ export async function listSessions(
   input: z.infer<typeof ListSessionsInput>
 ): Promise<{ sessions: SessionRow[]; cursor: string | null }> {
   const reg = ctx.registry
-  const repo = input.repo ? findRepo(reg, input.repo) : null
+  const repo = input.repo !== undefined ? repoOrHome(reg, input.repo) : null
+  const home = input.repo !== undefined && !repo
+  if (home && input.project)
+    throw new FacadeError('invalid', 'a chat outside every repo has no project; name a repo with the project, or leave the project out.')
   const project = input.project ? findProject(reg, repo, input.project) : null
   let metas = reg.list({ archived: input.archived ?? false }).filter((m) => !m.parentId)
   if (project) metas = metas.filter((m) => m.projectId === project.id)
   else if (repo) metas = metas.filter((m) => placeOf(reg, m).repo?.id === repo.id)
+  else if (home) metas = metas.filter((m) => !placeOf(reg, m).repo)
   if (input.status) metas = metas.filter((m) => collapseStatus(m.status) === input.status)
   const page = sessionPage(metas, input.cursor, { maxRows: input.limit ?? LIST_ROWS_DEFAULT })
   return { sessions: page.sessions.map((m) => rowOf(ctx, m)), cursor: page.cursor }
@@ -799,24 +820,37 @@ export async function startSession(
   input: z.infer<typeof StartSessionInput>
 ): Promise<SessionRow & { cwd: string }> {
   const reg = ctx.registry
-  const repo = findRepo(reg, input.repo)
-  const project = await placeFor(reg, repo, input)
-  const d = reg.resolveThreadDefaults(repo.id)
-  const { provider, model, reasoning } = pickModel(input, d)
+  const repo = repoOrHome(reg, input.repo)
+  if (!repo && (input.branch || input.project))
+    throw new FacadeError(
+      'invalid',
+      `a chat outside every repo has no ${input.branch ? 'branch' : 'project'}; name a repo (list_projects shows them), or leave the ${input.branch ? 'branch' : 'project'} out.`
+    )
+  const project = repo ? await placeFor(reg, repo, input) : null
+  const d = reg.resolveThreadDefaults(repo?.id ?? null)
+  // A research thread runs on claude whatever the default (it has both a search and a fetch tool), as the registry's own create does.
+  const { provider, model, reasoning } = pickModel(
+    input,
+    input.type === 'research' && !input.model && d.provider !== 'claude' ? { ...d, provider: 'claude', model: '' } : d
+  )
   const ceiling = accessCeiling(capsOf(ctx.principal))
   if (input.permission === 'auto' && ceiling)
     throw new FacadeError(
       'forbidden',
       'permission "auto" lets a thread act without any prompt, which needs the approve capability this key lacks. Use "edits" or "safe".'
     )
+  // Outside every repo: the home's, as New chat makes it; a key held below Full access runs it in Docket's own folder.
+  const cwd = !repo && ceiling ? homeChatsFolder() : undefined
+  if (cwd) mkdirSync(cwd, { recursive: true })
   const meta = await reg.create({
     provider,
     model,
     reasoning,
     ...(input.permission ? { permission: input.permission } : {}),
+    ...(cwd ? { cwd } : {}),
     projectId: project?.id ?? null,
-    workspaceId: project ? null : repo.id,
-    threadType: input.type ?? 'implementation',
+    workspaceId: project ? null : (repo?.id ?? null),
+    threadType: input.type ?? (repo ? 'implementation' : 'chat'),
     title: input.title
   }, { ceiling })
   await reg.send(meta.id, input.prompt, { by: userTextByOf(ctx.principal) })
@@ -1077,15 +1111,26 @@ export async function getDiff(
   session: string
   cwd: string
   branch: string | null
-  where: 'worktree' | 'checkout' | 'repo'
+  where: 'worktree' | 'checkout' | 'repo' | 'none'
   files: FileChange[]
   totals: { files: number; adds: number; dels: number }
   diff?: string
   truncated?: boolean
+  note?: string
 }> {
   const reg = ctx.registry
   const meta = sessionOf(reg, input.session)
-  const { project } = placeOf(reg, meta)
+  const { repo, project } = placeOf(reg, meta)
+  if (!repo && !project)
+    return {
+      session: meta.id,
+      cwd: meta.cwd,
+      branch: null,
+      where: 'none',
+      files: [],
+      totals: { files: 0, adds: 0, dels: 0 },
+      note: 'This chat runs outside every repo, so it has no diff.'
+    }
   const cwd = project?.cwd ?? meta.cwd
   const [branch, files] = await Promise.all([currentBranch(cwd), workingTreeChanges(cwd)])
   const out = {
@@ -1143,7 +1188,7 @@ export const FACADE_TOOLS: readonly FacadeTool[] = [
   def(
     'list_projects',
     'read',
-    'The hosts reachable from here with their state (available | locked | asleep | unreachable), and the repos temp-code knows with the projects (branches or worktrees) inside each, each repo stamped with its host. Use a repo name with start_session.',
+    'The hosts reachable from here with their state (available | locked | asleep | unreachable), and the repos temp-code knows with the projects (branches or worktrees) inside each, each repo stamped with its host. Use a repo name with start_session, or no repo for a plain chat.',
     ListProjectsInput,
     listProjects
   ),
@@ -1157,7 +1202,7 @@ export const FACADE_TOOLS: readonly FacadeTool[] = [
   def(
     'start_session',
     'operate',
-    'Start a session in a repo with a first prompt. Pick "claude" or "codex" (or a model id), optionally a branch (its own worktree) or an existing project. Returns the new session row; it is working right away.',
+    'Start a session with a first prompt: in a repo for code, or with no repo for a plain chat outside every repo (research, questions, anything that needs no code). Pick "claude" or "codex" (or a model id) and, in a repo, optionally a branch (its own worktree) or an existing project. Returns the new session row; it is working right away.',
     StartSessionInput,
     startSession
   ),

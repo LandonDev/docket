@@ -17,3 +17,6 @@
   activation and opening a thread), so New chat never drafts in the
   window's last folder. The draft host picker moves a home draft to another
   host's home. The phone always names a workspace when it creates a thread.
+- The outward MCP's `start_session` with no `repo` makes one the same way
+  (`workspaceId: null`, the home's thread defaults); a key below Full access
+  runs it in `~/.temp-code/chats`, not at "~" (docs/remote-mcp.md).

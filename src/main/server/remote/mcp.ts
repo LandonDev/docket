@@ -42,8 +42,8 @@ const TRACE = process.env.TEMP_CODE_REMOTE_TRACE === '1'
 const log = (line: string): void => console.log(`[remote] ${line}`)
 
 export const INSTRUCTIONS = [
-  'temp-code runs coding agents (Claude, Codex) in threads called sessions, each inside a repo.',
-  'Flow: list_projects → start_session(repo, prompt) → get_session / get_transcript to watch → send_message to steer → list_pending + respond when it asks a question → get_diff to see the result → stop_session / archive_session.',
+  'temp-code runs agents (Claude, Codex) in threads called sessions: inside a repo for code, or as a plain chat outside every repo (leave repo out) for research, questions and anything that needs no code.',
+  'Flow: list_projects → start_session(repo?, prompt) → get_session / get_transcript to watch → send_message to steer → list_pending + respond when it asks a question → get_diff to see the result → stop_session / archive_session.',
   'Status is working | waiting | failed | done. A waiting session has a pending prompt: a question you can answer with respond, or a permission request only the user can approve in the app (this key cannot; relay it instead).',
   'Transcript pages are bounded; page older with before=firstSeq and newer with after=lastSeq.',
   'Hosts: list_projects names every host reachable from here with its state; a session id of the form env_…:id lives on that host and routes there.'
