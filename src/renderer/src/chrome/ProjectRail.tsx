@@ -97,8 +97,6 @@ import { isWorkMenuAction, useOutboxFailed, useOutboxWaiting, useWorkOn, WORK_AD
 import { warmWorkPlace, workPlaceRows } from "../lib/workPlaces";
 import { diffWords, useWorkspaceMarks, WorkspaceMarkTrigger } from "./WorkspaceRowMarks";
 import type { WorkspaceMark } from "../lib/sidebarRows";
-import { RemoveProjectDialog } from "./RemoveProjectDialog";
-import { RenameWorkspaceDialog } from "./RenameWorkspaceDialog";
 import { DevModeSlot, TabVisitNav } from "./TitleBar";
 import { UpdateRow, useUpdateRowState } from "./UpdateRow";
 import { SignInRow, useSignInTarget } from "./SignInRow";
@@ -110,12 +108,15 @@ import { shell, useShell, type AliaxPageId } from "../stores/shell";
 import { useComputersMark } from "../lib/computers";
 import { CUSTOMIZE, groupMenuRows } from "./TabGroupMenu";
 import { RowsContextMenu, tidy, type MenuOpen, type MenuRow } from "./menuRows";
-import { aliaxChunk, computersChunk, inboxChunk, notesChunk, searchChunk, settingsChunk, customizeChunk, workOutboxChunk, workSearchChunk, workShellChunk } from "../surfaces/chunks";
+import { aliaxChunk, computersChunk, dialogsChunk, inboxChunk, notesChunk, searchChunk, settingsChunk, customizeChunk, workOutboxChunk, workSearchChunk, workShellChunk } from "../surfaces/chunks";
 import { openWorkSearch } from "../lib/workSearchPort";
 import { shortcutFor } from "../lib/settings";
 
 /** The Customize dialog loads with the click (its menu warms it). */
 const CustomizeGroupDialog = customizeChunk.surface("CustomizeGroupDialog");
+/** A workspace's Rename… and Remove… open their dialogs from the dialogs chunk. */
+const RenameWorkspaceDialog = dialogsChunk.surface("RenameWorkspaceDialog");
+const RemoveProjectDialog = dialogsChunk.surface("RemoveProjectDialog");
 // The settings list rides the settings chunk with the pages it opens: it draws only while Settings is open. While the
 // chunk lands its rows are drawn in bones, each in a rail row's box: 28px, its 16px glyph, 13px words.
 const SettingsNav = settingsChunk.surface(

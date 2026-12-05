@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deleteBody } from "./DeleteThreadDialog";
+import { deleteBody } from "./deleteThreadWords";
 
 describe("the delete confirm's line", () => {
   it("a thread at work stops first, a queued one never starts, a settled one just goes", () => {

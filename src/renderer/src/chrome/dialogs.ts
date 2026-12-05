@@ -18,6 +18,9 @@ export { ArchiveThreadDialog, ThreadResourcesDialog } from "./ThreadResourcesDia
 export { MacBridgeRulesDialog } from "./MacBridgeRulesDialog";
 export { RenameThreadDialog } from "../surfaces/threads/master/RenameThreadDialog";
 export { DeleteThreadDialog } from "./DeleteThreadDialog";
+// The rail's Rename… and Remove… on a workspace (chrome/ProjectRail.tsx).
+export { RemoveProjectDialog } from "./RemoveProjectDialog";
+export { RenameWorkspaceDialog } from "./RenameWorkspaceDialog";
 // The branch picker's confirm when a switch would carry changes (chrome/BranchPicker.tsx).
 export { SwitchBranchDialog } from "./SwitchBranchDialog";
 // The thread menu's Recent and Archived lists (chrome/ThreadMenu.tsx), mounted only while one is open.
@@ -28,3 +31,5 @@ export { ProjectPlanOptions } from "../surfaces/threads/ProjectPlanCard";
 export { GoalDialog } from "./GoalDialogBody";
 // The return toast's Review (chrome/AwayReturn.tsx), mounted only while open.
 export { AwayReviewDialog } from "./AwayReviewDialog";
+// An addon_key card's Enter key… (surfaces/transcript/ApprovalCard.tsx), mounted only while open.
+export { KeyAskDialog } from "../surfaces/transcript/KeyAskDialog";

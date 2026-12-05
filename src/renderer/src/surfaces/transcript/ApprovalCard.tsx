@@ -14,7 +14,9 @@ import { registry, useHostHeld } from "../../lib/connection";
 import { approveElsewhere, useLinkMay } from "../../lib/linkMayCore";
 import { HeldTip } from "../../components/heldTip";
 import { type Block } from "../../lib/session";
-import { KeyAskDialog } from "./KeyAskDialog";
+import { dialogsChunk } from "../chunks";
+
+const KeyAskDialog = dialogsChunk.surface("KeyAskDialog");
 
 type Approval = NonNullable<Block["approval"]>;
 
@@ -155,7 +157,7 @@ function WaitingChoices({ words, keyAsk, decide }: { words: { allow: string; den
   const link = keyAsk && host ? registry.link(host) : undefined;
   const buttons = (
     <>
-      <Button size="sm" disabled={!!held || (!!keyAsk && !link)} onClick={() => (keyAsk ? setAsking(true) : decide("allow"))}>
+      <Button size="sm" disabled={!!held || (!!keyAsk && !link)} {...(keyAsk ? dialogsChunk.intent : {})} onClick={() => (keyAsk ? setAsking(true) : decide("allow"))}>
         {words.allow}
       </Button>
       <Button size="sm" variant="secondary" disabled={!!held} onClick={() => decide("deny")}>

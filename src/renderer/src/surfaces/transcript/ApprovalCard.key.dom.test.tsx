@@ -2,16 +2,17 @@
 /**
  * A thread's addon_key card: its first press reads Enter key… and opens one password field; Save writes the value
  * into the add-on's grant on the thread's host, and only then does the card allow. The value never rides the
- * decision. Deny and Cancel save nothing.
+ * decision. Deny and Cancel save nothing. The dialog is in the dialogs chunk, so it mounts a tick after the press.
  */
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Block } from "../../lib/session";
 import { registry } from "../../lib/connection";
 import { IDLE_STATUS } from "../../lib/connection/types";
 import { sessionStore } from "../../lib/tcserver/store";
 import { attachApprovalBlock } from "../../lib/harness/toolBlock";
 import { TranscriptSessionContext } from "../transcriptSession";
+import { dialogsChunk } from "../chunks";
 import { ApprovalCard } from "./ApprovalCard";
 
 const SECRET = "xoxp-not-a-real-value";
@@ -19,6 +20,8 @@ const ask = { addonId: "ad_1", addon: "fake", name: "FAKE_TOKEN" };
 const block: Block = { id: "a", role: "tool", text: "Enter FAKE_TOKEN for fake", tool: { name: "addon_key" }, approval: { requestId: 7, key: ask } };
 let request: ReturnType<typeof vi.fn>;
 
+// The first import of the dialogs barrel takes longer than a find waits.
+beforeAll(() => dialogsChunk.load(), 30_000);
 beforeEach(() => {
   request = vi.fn(async () => ({ ok: true }));
   vi.spyOn(sessionStore, "environmentOf").mockReturnValue("env_box");
@@ -45,7 +48,7 @@ describe("an addon_key card", () => {
     draw((...args) => void decisions.push(args));
     fireEvent.click(screen.getByRole("button", { name: "Enter key…" }));
     expect(decisions).toEqual([]);
-    const field = screen.getByLabelText("FAKE_TOKEN") as HTMLInputElement;
+    const field = (await screen.findByLabelText("FAKE_TOKEN")) as HTMLInputElement;
     expect(field.type).toBe("password");
     fireEvent.change(field, { target: { value: SECRET } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -60,17 +63,17 @@ describe("an addon_key card", () => {
     const decisions: unknown[][] = [];
     draw((...args) => void decisions.push(args));
     fireEvent.click(screen.getByRole("button", { name: "Enter key…" }));
-    fireEvent.change(screen.getByLabelText("FAKE_TOKEN"), { target: { value: SECRET } });
+    fireEvent.change(await screen.findByLabelText("FAKE_TOKEN"), { target: { value: SECRET } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await screen.findByText("The box is out of reach");
     expect(decisions).toEqual([]);
   });
 
-  it("denies without a dialog, and Cancel saves nothing", () => {
+  it("denies without a dialog, and Cancel saves nothing", async () => {
     const decisions: unknown[][] = [];
     draw((...args) => void decisions.push(args));
     fireEvent.click(screen.getByRole("button", { name: "Enter key…" }));
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
     expect(request).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Deny" }));
     expect(decisions).toEqual([[7, "deny"]]);
