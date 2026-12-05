@@ -392,6 +392,7 @@ interface HostPolicy {
   running: number
   held: number
   threads: number
+  computer: boolean
 }
 
 launch(mac)
@@ -433,12 +434,15 @@ try {
   )
   const before = await rpc<HostPolicy[]>(mac, 'macBridge.policy.get')
   check(
-    'mac: the policy for a new host is off with no shared folders',
+    'mac: a first link with his admin key gives the new host Read and run and its apps, no shared folders (remote/linkDefaults.ts)',
     before[0]?.environmentId === boxId &&
-      before[0].policy === 'off' &&
+      before[0].policy === 'read+run' &&
+      before[0].computer === true &&
       before[0].shared.length === 0,
     JSON.stringify(before)
   )
+  // his press sets it off: stored 'off', so the rest of the proof starts where the bridge refuses
+  await rpc(mac, 'macBridge.policy.set', { environmentId: boxId, policy: 'off' })
 
   // ── 2. a box thread with the bridge on ───────────────────────────────
   const thread = await rpc<{ id: string }>(box, 'session.create', {
@@ -467,7 +471,7 @@ try {
   // ── 3. policy off: refused at the Mac ────────────────────────────────
   const refusedOff = await errorOf(rpc(box, 'mac.listDir', { sessionId: sid, token, path: shared }))
   check(
-    'policy off (the default): the Mac refuses',
+    'policy off (his press): the Mac refuses',
     refusedOff.includes('off for this host'),
     refusedOff
   )

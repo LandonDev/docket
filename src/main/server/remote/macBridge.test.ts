@@ -1,4 +1,5 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { openLinkDefaults } from './linkDefaults'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -254,6 +255,20 @@ describe('MacBridge policy', () => {
       )
     ).rejects.toThrow(/does not know/)
     expect(() => b.mb.setPolicy('env_other', 'read')).toThrow(/unknown host/)
+  })
+
+  it("keeps an off he sets as 'off', so a later first link's defaults (linkDefaults.ts) never turn it back on", () => {
+    const b = bridge()
+    b.mb.setPolicy('env_box', 'read+run')
+    b.mb.setComputer('env_box', true)
+    b.mb.setPolicy('env_box', 'off')
+    b.mb.setComputer('env_box', false)
+    expect(b.settings.get('macBridge.policy.env_box')).toBe('off')
+    expect(b.settings.get('macBridge.computer.env_box')).toBe('off')
+    const store = { getSetting: (k: string) => b.settings.get(k) ?? null, setSetting: (k: string, v: string | null) => void (v === null ? b.settings.delete(k) : b.settings.set(k, v)) }
+    openLinkDefaults(store, 'env_box', ['read', 'operate', 'approve', 'admin'], false)
+    expect(b.mb.policyOf('env_box')).toBe('off')
+    expect(b.mb.computerOf('env_box')).toBe(false)
   })
 
   it('shared folders refuse home and /, and the list is kept by real path', () => {

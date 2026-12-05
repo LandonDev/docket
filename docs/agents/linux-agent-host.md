@@ -171,7 +171,8 @@
   `peer.chunk`). Small replies reuse the JSON encoded for the chunk size
   check. The Mac decides everything in `remote/macBridge.ts`: a
   per-host policy (Read and run for a host the Mac first links with his own
-  admin key, remote/linkDefaults.ts `openLinkDefaults`; else off), shared folders, and a Mac-local prompt
+  admin key, remote/linkDefaults.ts `openLinkDefaults`; else off; an off he
+  sets is stored as 'off', so a re-link keeps it), shared folders, and a Mac-local prompt
   for any other path and every command (`macBridge.decide` is local-only;
   a key sees what runs through `macBridge.activity`, read, and stops a
   running or held call through `macBridge.stop`, operate; the prompts and

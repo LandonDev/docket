@@ -690,9 +690,11 @@ async function orchestrator(): Promise<void> {
   const macActivity = (): Promise<{ calls: (BridgeRequest & { environmentId: string })[] }> => rpc(mac, 'macBridge.activity')
   const macCalls = (sid: string): number => logOf(mac).split('\n').filter((l) => l.includes(`thread=${sid} mac.computer `)).length
 
-    // 1. off
+    // 1. on by default for a first link with his admin key (remote/linkDefaults.ts), then off by his press
     await awaitScreen()
-    check('off: the box lists no computer tools', (await tools(t1)).tools.length === 0)
+    check("default: a first link with his admin key offers the Mac's apps", await until(5_000, async () => (await tools(t1)).tools.length === 5))
+    await rpc(mac, 'macBridge.computer.set', { environmentId: boxId, on: false })
+    check('off: the box lists no computer tools', await until(5_000, async () => (await tools(t1)).tools.length === 0))
     const off = await computer(t1, 'computer_observe', { app: APP, window: APP })
     check('off: a call answers the switch line', off.isError && off.text.includes('computer use is off for this host'), off.text)
 

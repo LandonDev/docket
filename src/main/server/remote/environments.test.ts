@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { openLinkDefaults } from './linkDefaults'
 import { CONTRACT_VERSION } from '@shared/capabilities'
 import {
   addEnvironment,
@@ -108,6 +109,21 @@ describe('addEnvironment', () => {
     set.setSetting(apps, null)
     await link(['read', 'admin'], { store: set })
     expect([set.rows.get(policy), set.rows.get(apps)]).toEqual(['read', undefined])
+  })
+  it("an off he set survives removing the host and linking it again, and an explicit off is never flipped", async () => {
+    const policy = `macBridge.policy.${HOST_ID}`
+    const apps = `macBridge.computer.${HOST_ID}`
+    const store = fakeStore()
+    const { ctx } = ctxWith(store, () => json(200, hello({ key: { id: 'k1', name: 'Mac', caps: ['read', 'operate', 'approve', 'admin'], audience: 'client' } })))
+    await addEnvironment(ctx, { url: 'https://tempcode.example.com', key: 'tc_k1.secret' })
+    // he turns both off (macBridge.ts stores 'off'), removes the host, and links it again
+    store.setSetting(policy, 'off')
+    store.setSetting(apps, 'off')
+    removeEnvironment(store, HOST_ID)
+    await addEnvironment(ctx, { url: 'https://tempcode.example.com', key: 'tc_k1.secret' })
+    expect([store.rows.get(policy), store.rows.get(apps)]).toEqual(['off', 'off'])
+    openLinkDefaults(store, HOST_ID, ['admin'], false)
+    expect([store.rows.get(policy), store.rows.get(apps)]).toEqual(['off', 'off'])
   })
   it("a setup link's box is saved only under the id its bundle pinned, and never over a row with a key of its own (F22)", async () => {
     const store = fakeStore()

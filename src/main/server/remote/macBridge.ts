@@ -77,8 +77,9 @@ import { MacComputer, type MacComputerHost, type ComputerRequestShape } from './
  * `peer.call` push on the link this Mac's main process holds to that box,
  * and the Mac decides everything:
  *
- *  - Per box, a policy (`macBridge.policy.<envId>`): off (the default) |
- *    read | read+run | full, and shared folders (`macBridge.shared.<envId>`):
+ *  - Per box, a policy (`macBridge.policy.<envId>`): off (nothing stored, or
+ *    'off' once he sets it; a first link by his admin key stores read+run,
+ *    remote/linkDefaults.ts) | read | read+run | full, and shared folders (`macBridge.shared.<envId>`):
  *    absolute dirs, never '/', never the home directory or one above it.
  *  - Reads and listings inside this Mac's app-managed roots or a shared
  *    folder go through without a prompt; any other path asks the person at
@@ -437,7 +438,8 @@ export class MacBridge {
   setPolicy(envId: string, policy: MacBridgePolicy): MacBridgeHostPolicy[] {
     this.knownHost(envId)
     const offered = this.computerOffered(envId)
-    this.deps.store.setSetting(`${POLICY_PREFIX}${envId}`, policy === 'off' ? null : policy)
+    // an off he sets is stored as 'off', never as nothing: a later first link (remote/linkDefaults.ts) opens only what was never set
+    this.deps.store.setSetting(`${POLICY_PREFIX}${envId}`, policy)
     if (policy === 'off' || policy === 'read') this.jobsInstance?.endHost(envId)
     if (policy === 'off') this.computerInstance?.endHost(envId)
     this.log(`${this.nameOf(envId)} (${envId}): policy ${policy}`)
@@ -447,7 +449,7 @@ export class MacBridge {
 
   // ── computer use (macComputer.ts) ───────────────────────────────────
 
-  /** Computer use for a host: its switch, off by default. */
+  /** Computer use for a host: its switch, on only when stored 'on' (nothing and 'off' read off). */
   computerOf(envId: string): boolean {
     return this.deps.store.getSetting(`${COMPUTER_SWITCH_PREFIX}${envId}`) === 'on'
   }
@@ -466,7 +468,7 @@ export class MacBridge {
   setComputer(envId: string, on: boolean): MacBridgeHostPolicy[] {
     this.knownHost(envId)
     const offered = this.computerOffered(envId)
-    this.deps.store.setSetting(`${COMPUTER_SWITCH_PREFIX}${envId}`, on ? 'on' : null)
+    this.deps.store.setSetting(`${COMPUTER_SWITCH_PREFIX}${envId}`, on ? 'on' : 'off')
     if (!on) this.computerInstance?.endHost(envId)
     this.log(`${this.nameOf(envId)} (${envId}): computer use ${on ? 'on' : 'off'}`)
     if (offered !== this.computerOffered(envId)) this.registerAgain(envId)

@@ -12,7 +12,8 @@ export const ownerLinkKey = (caps: readonly string[]): boolean => caps.includes(
 /**
  * A host this computer links for the first time with his own admin key gets Read and run and "use this computer's
  * apps" here, each only where nothing is stored. A given computer's link to its box (sealed, a device key) gets
- * nothing; an existing link is never rewritten, so a level he set by hand stands.
+ * nothing; an existing link is never rewritten, and an off he set is stored as 'off' (macBridge.ts `setPolicy`,
+ * `setComputer`), so removing the host and linking it again keeps it off.
  */
 export function openLinkDefaults(store: { getSetting(key: string): unknown; setSetting(key: string, value: string | null): void }, envId: string, caps: readonly string[], sealed: boolean): void {
   if (sealed || !ownerLinkKey(caps)) return
