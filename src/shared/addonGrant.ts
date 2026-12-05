@@ -26,10 +26,10 @@ export const AddonGrantBlobSchema = z.object({
   fields: z.record(z.string(), z.string()),
   oauth: z
     .object({
-      /** the client registered for this add-on (dynamic registration or typed), kept for every later sign-in */
+      /** the client this add-on signs in with: registered by the app, kept for every later sign-in, or the row's preset client */
       clientId: z.string(),
       clientSecret: z.string().optional(),
-      /** the fixed loopback port of this add-on's redirect URI, http://127.0.0.1:<port>/callback, chosen at its first sign-in and never changed */
+      /** the fixed loopback port of this add-on's redirect URI (addonRedirectUri): chosen at its first sign-in and never changed, or the preset client's */
       redirectPort: z.number().int().min(1024).max(65535),
       authorizationUrl: z.string().url(),
       tokenUrl: z.string().url(),
@@ -45,7 +45,7 @@ export const AddonGrantBlobSchema = z.object({
 })
 export type AddonGrantBlob = z.infer<typeof AddonGrantBlobSchema>
 
-export const addonRedirectUri = (port: number): string => `http://127.0.0.1:${port}/callback`
+export { addonRedirectUri, presetRedirectUri } from './addons'
 
 /** Which names must hold a value, and whether a sign-in must have completed. */
 export function grantNeeds(spec: AddonSpec): { fields: string[]; oauth: boolean } {
@@ -55,12 +55,14 @@ export function grantNeeds(spec: AddonSpec): { fields: string[]; oauth: boolean 
 /**
  * What the grant still lacks for this spec: the field names with no value,
  * then `sign-in` when an OAuth add-on has no access token yet (a client
- * registered but never signed in reads the same). Empty when it is whole;
+ * registered but never signed in reads the same) or was signed in with
+ * another client than the row's preset one. Empty when it is whole;
  * the registry core's `needs-grant` detail.
  */
 export function grantGaps(spec: AddonSpec, blob: AddonGrantBlob | null): string[] {
   const needs = grantNeeds(spec)
   const gaps = needs.fields.filter((name) => !blob?.fields[name])
-  if (needs.oauth && !blob?.oauth?.accessToken) gaps.push('sign-in')
+  const client = spec.transport === 'http' ? spec.client : undefined
+  if (needs.oauth && (!blob?.oauth?.accessToken || (client && blob.oauth.clientId !== client.id))) gaps.push('sign-in')
   return gaps
 }

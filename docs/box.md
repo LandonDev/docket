@@ -5785,7 +5785,9 @@ An OAuth grant is signed in on the Mac, where the browser is, and refreshed on
 the box. The Mac runs the MCP sign-in: the server's 401 names its metadata,
 the sign-in server must offer PKCE S256, the app registers itself on a fixed
 loopback port (`http://127.0.0.1:<port>/callback`) and keeps that client and
-port for every later sign-in, and asks for `offline_access` when the server
+port for every later sign-in (or, where the server lets no app register, uses
+the client the add-on names on its own port: add-ons.md "A server with no
+registration (Slack)"), and asks for `offline_access` when the server
 offers it, since the box needs a refresh token. The grant then moves to the
 box through the same two-phase handoff a Claude sign-in uses: the box holds it
 provisionally, the Mac strips its refresh token on the echoed fingerprint, and

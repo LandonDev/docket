@@ -98,6 +98,18 @@ describe('addon_add', () => {
     expect(row.addedBy).toEqual(row.writtenBy)
   })
 
+  it('takes a preset client for http oauth, shows it on the card, and refuses it anywhere else', async () => {
+    const s = setup()
+    await appAddonAdd(s.deps, s.root, { name: 'slack', transport: 'http', url: 'https://mcp.slack.com/mcp', auth: 'oauth', clientId: '1234567890.0987654321', scopes: ['chat:write'] }, 'claude')
+    expect(s.cards[0]!.input).toMatchObject({ client: expect.stringContaining('1234567890.0987654321') })
+    expect(s.store.list()[0]!.spec).toMatchObject({ client: { id: '1234567890.0987654321', port: 3118, scopes: ['chat:write'] } })
+    const t = setup()
+    expect(await appAddonAdd(t.deps, t.root, { name: 'slack', transport: 'http', url: 'https://mcp.slack.com/mcp', auth: 'oauth', clientPort: 3118 }, 'claude')).toMatch(/^refused: /)
+    expect(await appAddonAdd(t.deps, t.root, { name: 'slack', transport: 'http', url: 'https://mcp.slack.com/mcp', clientId: 'abc' }, 'claude')).toMatch(/^refused: client is only for auth oauth/)
+    expect(await appAddonAdd(t.deps, t.root, { name: 'fake', transport: 'stdio', command: 'npx', clientId: 'abc' }, 'claude')).toMatch(/^refused: clientId, clientPort/)
+    expect(t.cards).toEqual([])
+  })
+
   it('answers a needs-grant add-on with its detail, and the bridge says when addon_find lists it', async () => {
     const s = setup({ onSet: (store, id) => store.setStatus(id, { state: 'needs-grant', tools: 0, detail: 'Needs values for FAKE_TOKEN', at: 1 }) })
     const answer = JSON.parse(await appAddonAdd(s.deps, s.root, { name: 'fake', transport: 'stdio', command: 'npx', env: ['FAKE_TOKEN'], scope: 'global' }, 'bridge'))

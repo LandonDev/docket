@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ADDON_NAME_RE, addonCard, addonProblem } from "@shared/addons";
-import type { AddonAuth, AddonRow } from "@shared/contract-addons";
+import { ADDON_CLIENT_PORT, type AddonAuth, type AddonRow } from "@shared/contract-addons";
 import { DialogFooter, ErrorLine } from "../../../chrome/ConfirmDialog";
 import { Field, FieldRow } from "../../../chrome/DialogField";
 import { Modal, ModalBody, useModalClose } from "../../../chrome/Modal";
@@ -70,6 +70,8 @@ function AddonForm({ link, row, workspaces, home, onClose, onSaved, pending, set
   const command = form.transport === "stdio";
   // A thread may have written a command that signs in: it keeps that, with its token variable.
   const commandSignsIn = command && form.auth === "oauth";
+  // An address that signs in may name the client registered for it, where the server lets no app register (Slack).
+  const addressSignsIn = !command && form.auth === "oauth";
   const auths: ToggleChoice<AddonAuth>[] = [
     { value: "none", label: "None" },
     { value: "fields", label: "Key" },
@@ -160,6 +162,27 @@ function AddonForm({ link, row, workspaces, home, onClose, onSaved, pending, set
         <FieldRow label="Sign-in" className={CHOICE_ROW}>
           <ChoiceToggle label="Sign-in" value={form.auth} options={auths} onChange={(auth) => patch({ auth })} />
         </FieldRow>
+        {addressSignsIn ? (
+          <>
+            <Field label="Client ID">
+              <Input value={form.clientId} onChange={(e) => patch({ clientId: e.target.value })} spellCheck={false} autoComplete="off" className={MONO} />
+            </Field>
+            <Field label="Callback port">
+              <Input
+                value={form.clientPort}
+                onChange={(e) => patch({ clientPort: e.target.value })}
+                placeholder={String(ADDON_CLIENT_PORT)}
+                inputMode="numeric"
+                spellCheck={false}
+                autoComplete="off"
+                className={MONO}
+              />
+            </Field>
+            <Field label="Scopes">
+              <Input value={form.scopes} onChange={(e) => patch({ scopes: e.target.value })} placeholder="chat:write" spellCheck={false} autoComplete="off" className={MONO} />
+            </Field>
+          </>
+        ) : null}
         {/* The approval card's words for the transport are Computers' line, where they wrap whole. */}
         <FieldRow label="Computers" description={runsWhere} className={CHOICE_ROW}>
           <ChoiceToggle label="Computers" value={form.hosts} options={HOSTS} onChange={(hosts) => patch({ hosts })} />

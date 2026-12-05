@@ -8,6 +8,7 @@ import {
   addonRemoveCard,
   approvalNeedsAdmin,
   approverOf,
+  clientWords,
   assertMayAnswer,
   exposedNames,
   looksSecret,
@@ -153,6 +154,15 @@ describe('addonProblem', () => {
     expect(addonProblem(http({ auth: 'fields' }), 'x')).toBe('auth fields needs at least one name in headers')
     expect(addonProblem(stdio({ env: ['TOKEN'] }), 'x')).toBe('env names values the grant holds; set auth to fields')
   })
+
+  it('takes a preset client only on an http add-on that signs in, with a public id and no scope twice', () => {
+    const client = { id: '1234567890.0987654321', port: 3118, scopes: ['chat:write', 'channels:history'] }
+    expect(addonProblem(http({ auth: 'oauth', client }), 'slack')).toBeNull()
+    expect(addonProblem(http({ auth: 'none', client }), 'slack')).toBe('client is only for auth oauth')
+    expect(addonProblem(http({ auth: 'oauth', client: { ...client, id: ['xoxb', '1234567890', 'abcdefghijklmnop'].join('-') } }), 'slack')).toMatch(/^client id looks like a secret/)
+    expect(addonProblem(http({ auth: 'oauth', client: { ...client, scopes: ['chat:write', 'chat:write'] } }), 'slack')).toBe('scopes names chat:write twice')
+    for (const port of [80, 65536, Number.NaN, 3118.5]) expect(addonProblem(http({ auth: 'oauth', client: { ...client, port } }), 'slack')).toBe('client port must be a whole number from 1024 to 65535')
+  })
 })
 
 describe('exposedNames', () => {
@@ -218,6 +228,14 @@ describe('the approval cards', () => {
     expect(addonCard(stdio(), { name: 'x' }, { workspaceName: null, replaces: false }).input.needs).toBe('Nothing')
     expect(addonCard(stdio({ platforms: ['linux'] }), { name: 'x' }, { workspaceName: null, replaces: false }).input.hosts).toBe('Linux hosts only')
     expect(addonCard(stdio({ platforms: ['linux', 'darwin'] }), { name: 'x' }, { workspaceName: null, replaces: false }).input.hosts).toBe('Every host')
+  })
+
+  it("shows a preset client's id, redirect and scopes after what the grant needs", () => {
+    const client = { id: '123.456', port: 3118, scopes: ['chat:write', 'search:read'] }
+    const card = addonCard(http({ auth: 'oauth', client }), { name: 'slack' }, { workspaceName: null, replaces: false })
+    expect(Object.keys(card.input)).toEqual(['runs', 'where', 'hosts', 'needs', 'client', 'note'])
+    expect(card.input.client).toBe('123.456 on http://localhost:3118/callback, scopes chat:write search:read')
+    expect(clientWords({ id: '123.456', port: 4000, host: '127.0.0.1' })).toBe('123.456 on http://127.0.0.1:4000/callback')
   })
 
   it('words a removal, and asks unless a thread wrote it last', () => {

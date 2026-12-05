@@ -14,7 +14,7 @@ export const SIGNIN_NEEDS_BROWSER = 'Sign in on the Mac: this host has no browse
 export const SIGNIN_NO_ADDRESS = (name: string): string => `${name} runs over stdio and names no address to sign in at`
 export const SIGNIN_NOT_NEEDED = (name: string): string => `${name} answered without a sign-in; set its auth to none`
 export const SIGNIN_NO_PKCE = (host: string): string => `${host} does not offer PKCE, so the app will not sign in to it`
-export const SIGNIN_NO_REGISTRATION = (host: string): string => `${host} does not let apps register, so the app cannot sign in to it yet`
+export const SIGNIN_NO_REGISTRATION = (host: string): string => `${host} does not let apps register; add the client you registered with it to the add-on, then sign in`
 export const SIGNIN_ISSUER = (host: string): string => `${host} answered for another sign-in server`
 export const SIGNIN_NO_SERVER = (host: string): string => `${host} names no sign-in server`
 export const SIGNIN_PORT_TAKEN = (port: number): string => `Port ${port} is in use on this Mac; close what holds it, then sign in again`
@@ -25,6 +25,10 @@ export type SignInServerStep = 'discovery' | 'registration' | 'exchange'
 export const SIGNIN_SERVER = (host: string, step: SignInServerStep, status: number): string => `${host} refused the ${step} (HTTP ${status})`
 /** The server could not be reached at all during a step (no HTTP status to name). */
 export const SIGNIN_UNREACHABLE = (host: string, step: SignInServerStep): string => `${host} could not be reached for the ${step}`
+/** The server answered 2xx with nothing the app could read, e.g. no access token. */
+export const SIGNIN_UNREADABLE = (host: string, step: SignInServerStep): string => `${host} gave an answer to the ${step} the app cannot read`
+/** A 200 answer that says it refused (Slack's `ok: false`); `error` an OAuth-shaped code, else none. */
+export const SIGNIN_EXCHANGE_REFUSED = (host: string, error?: string): string => `${host} refused the exchange${error ? `: ${error}` : ''}`
 export const SIGNIN_NO_REFRESH = (host: string): string => `${host} gave no refresh token this time; remove the grant, then sign in again`
 export const SIGNIN_BUSY = (name: string): string => `refused: ${name} is already signing in`
 export const SIGNIN_CANCELLED = 'The sign-in was cancelled'

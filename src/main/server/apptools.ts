@@ -1346,7 +1346,11 @@ const ADDON_ADD_SHAPE = {
   headers: z.array(z.string()).optional().describe(ADDON_ADD_PARAMS.headers),
   auth: z.enum(['none', 'fields', 'oauth']).optional().describe(ADDON_ADD_PARAMS.auth),
   scope: z.enum(['workspace', 'global']).optional().describe(ADDON_ADD_PARAMS.scope),
-  platforms: z.array(z.enum(['darwin', 'linux'])).optional().describe(ADDON_ADD_PARAMS.platforms)
+  platforms: z.array(z.enum(['darwin', 'linux'])).optional().describe(ADDON_ADD_PARAMS.platforms),
+  clientId: z.string().optional().describe(ADDON_ADD_PARAMS.clientId),
+  clientPort: z.number().int().optional().describe(ADDON_ADD_PARAMS.clientPort),
+  clientHost: z.enum(['localhost', '127.0.0.1']).optional().describe(ADDON_ADD_PARAMS.clientHost),
+  scopes: z.array(z.string()).optional().describe(ADDON_ADD_PARAMS.scopes)
 }
 const ADDON_REMOVE_SHAPE = {
   name: z.string().describe(ADDON_REMOVE_PARAMS.name),

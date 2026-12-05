@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ADDON_SERVICE, AddonGrantBlobSchema, addonRedirectUri, grantGaps, grantNeeds, type AddonGrantBlob } from './addonGrant'
+import { ADDON_SERVICE, AddonGrantBlobSchema, addonRedirectUri, grantGaps, presetRedirectUri, grantNeeds, type AddonGrantBlob } from './addonGrant'
 import type { AddonSpec } from './contract-addons'
 
 const oauthSpec: AddonSpec = { transport: 'http', url: 'https://mcp.mobbin.com/mcp', headers: [], auth: 'oauth' }
@@ -16,6 +16,8 @@ describe('the add-on grant', () => {
   it('is its own service, with a fixed loopback callback', () => {
     expect(ADDON_SERVICE).toBe('addon')
     expect(addonRedirectUri(47_123)).toBe('http://127.0.0.1:47123/callback')
+    expect(presetRedirectUri({ id: 'c', port: 3118 })).toBe('http://localhost:3118/callback')
+    expect(presetRedirectUri({ id: 'c', port: 3118, host: '127.0.0.1' })).toBe('http://127.0.0.1:3118/callback')
   })
 
   it('parses a fields grant and a registered OAuth client, and refuses one not minted by the app', () => {
@@ -36,5 +38,9 @@ describe('the add-on grant', () => {
     expect(grantGaps(oauthSpec, blob({ oauth: registered }))).toEqual(['sign-in'])
     expect(grantGaps(oauthSpec, blob({ oauth: { ...registered, accessToken: 'at' } }))).toEqual([])
     expect(grantGaps({ ...oauthSpec, auth: 'none' } as AddonSpec, null)).toEqual([])
+    // A preset client changed since the sign-in asks for a new one; the same id does not.
+    const preset = { ...oauthSpec, client: { id: 'preset', port: 3118 } } as AddonSpec
+    expect(grantGaps(preset, blob({ oauth: { ...registered, accessToken: 'at' } }))).toEqual(['sign-in'])
+    expect(grantGaps(preset, blob({ oauth: { ...registered, clientId: 'preset', accessToken: 'at' } }))).toEqual([])
   })
 })

@@ -156,6 +156,15 @@ describe("the form", () => {
     roundTrip(http);
     roundTrip({ ...http, auth: "fields", headers: ["X-Api-Key"] });
     roundTrip({ ...http, auth: "none", platforms: ["linux"] });
+    roundTrip({ ...http, client: { id: "1234567890.0987654321", port: 3118 } });
+    roundTrip({ ...http, client: { id: "1234567890.0987654321", port: 4000, host: "127.0.0.1", scopes: ["chat:write", "channels:history"] } });
+  });
+
+  it("sends a preset client only for an address that signs in and names one", () => {
+    const form: AddonForm = { ...formOf(null), transport: "http", url: "https://mcp.slack.com/mcp", auth: "oauth", clientPort: "4000" };
+    expect(specOf(form)).not.toHaveProperty("client");
+    expect(specOf({ ...form, clientId: "abc", auth: "none" })).not.toHaveProperty("client");
+    expect(specOf({ ...form, clientId: "abc" })).toMatchObject({ client: { id: "abc", port: 4000 } });
   });
 
   it("leaves the token variable out unless a command signs in", () => {

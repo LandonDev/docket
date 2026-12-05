@@ -15,6 +15,11 @@
  *                   tool `whoami` answering the sha256 prefix of the bearer
  *   /keyed          the same server behind X-Api-Key
  *
+ * `slack: true` answers as Slack's does: no registration_endpoint, only
+ * client_secret_post listed, and every token answer an HTTP 200 carrying
+ * `ok`, a refusal `{"ok":false,"error":"…"}`. `clients` are known at start,
+ * as a client registered by hand at the provider is (a preset client).
+ *
  * Every registration, authorize, token and MCP request is an event (and a
  * line in `logFile`); `issued()` is every secret it handed out or saw (codes,
  * verifiers, tokens, client secrets, the key), for a proof to search logs for.
@@ -50,6 +55,12 @@ export interface FakeOAuthOptions {
   exchangeError?: boolean
   /** a strict server: a new code exchange ends every earlier refresh token of that client (default false) */
   oneGrantPerClient?: boolean
+  /** Slack's answers: no registration, client_secret_post alone, every token answer a 200 with `ok` (default false) */
+  slack?: boolean
+  /** every token answer carries an empty access_token (default false) */
+  emptyAccessToken?: boolean
+  /** clients registered by hand before the server starts: public, no secret */
+  clients?: { id: string; redirectUris: string[] }[]
   logFile?: string
 }
 
@@ -127,7 +138,7 @@ function mcpServer(whoami: string): Server {
 }
 
 export async function startFakeOAuthServer(initial: FakeOAuthOptions = {}): Promise<FakeOAuth> {
-  const opts: Required<Omit<FakeOAuthOptions, 'apiKey' | 'logFile' | 'port'>> & Pick<FakeOAuthOptions, 'apiKey' | 'logFile'> = {
+  const opts: Required<Omit<FakeOAuthOptions, 'apiKey' | 'logFile' | 'port' | 'clients'>> & Pick<FakeOAuthOptions, 'apiKey' | 'logFile'> = {
     lifetimeSec: 3600,
     exchangeError: false,
     oneGrantPerClient: false,
@@ -137,11 +148,13 @@ export async function startFakeOAuthServer(initial: FakeOAuthOptions = {}): Prom
     refreshTokens: true,
     challenge: true,
     clientSecret: false,
+    slack: false,
+    emptyAccessToken: false,
     ...initial
   }
   const events: FakeOAuthEvent[] = []
   const secrets = new Set<string>()
-  const clients = new Map<string, Client>()
+  const clients = new Map<string, Client>((initial.clients ?? []).map((c) => [c.id, { id: c.id, redirectUris: c.redirectUris }]))
   const codes = new Map<string, Code>()
   /** access token → when it lapses (ms), and whether it was revoked */
   const access = new Map<string, { until: number; revoked: boolean }>()
@@ -166,7 +179,7 @@ export async function startFakeOAuthServer(initial: FakeOAuthOptions = {}): Prom
     secrets.add(at)
     access.set(at, { until: Date.now() + opts.lifetimeSec * 1000, revoked: false })
     accessOrder.push(at)
-    const out: Record<string, unknown> = { access_token: at, token_type: 'Bearer', expires_in: opts.lifetimeSec, ...(scope ? { scope } : {}) }
+    const out: Record<string, unknown> = { access_token: opts.emptyAccessToken ? '' : at, token_type: 'Bearer', expires_in: opts.lifetimeSec, ...(scope ? { scope } : {}) }
     if (opts.refreshTokens) {
       const rt = token('rt')
       secrets.add(rt)
@@ -207,15 +220,15 @@ export async function startFakeOAuthServer(initial: FakeOAuthOptions = {}): Prom
           issuer: issuer(),
           authorization_endpoint: `${issuer()}/authorize`,
           token_endpoint: `${issuer()}/token`,
-          ...(opts.registration ? { registration_endpoint: `${issuer()}/register` } : {}),
+          ...(opts.registration && !opts.slack ? { registration_endpoint: `${issuer()}/register` } : {}),
           response_types_supported: ['code'],
           grant_types_supported: opts.offlineAccess ? ['authorization_code', 'refresh_token'] : ['authorization_code'],
           ...(opts.s256 ? { code_challenge_methods_supported: ['S256'] } : {}),
-          token_endpoint_auth_methods_supported: ['none', 'client_secret_post'],
+          token_endpoint_auth_methods_supported: opts.slack ? ['client_secret_post'] : ['none', 'client_secret_post'],
           scopes_supported: ['openid', ...scopes()]
         })
       }
-      if (req.method === 'POST' && path === '/as/register' && opts.registration) {
+      if (req.method === 'POST' && path === '/as/register' && opts.registration && !opts.slack) {
         const body = JSON.parse(await readBody(req)) as { redirect_uris?: string[] }
         const id = token('cl')
         const client: Client = { id, redirectUris: body.redirect_uris ?? [] }
@@ -271,7 +284,8 @@ export async function startFakeOAuthServer(initial: FakeOAuthOptions = {}): Prom
         for (const v of [form.get('code'), form.get('code_verifier'), form.get('refresh_token'), form.get('client_secret')]) if (v) secrets.add(v)
         const refuse = (status: number, error: string, description?: string): void => {
           note({ at: Date.now(), kind: 'token', grantType, clientId, ok: false, status, resource, error })
-          json(res, status, { error, ...(description ? { error_description: description } : {}) })
+          if (opts.slack) json(res, 200, { ok: false, error })
+          else json(res, status, { error, ...(description ? { error_description: description } : {}) })
         }
         const client = clientId ? clients.get(clientId) : undefined
         if (!client) return refuse(401, 'invalid_client')
@@ -288,7 +302,7 @@ export async function startFakeOAuthServer(initial: FakeOAuthOptions = {}): Prom
           if (opts.oneGrantPerClient) for (const [rt, held] of refresh) if (held.clientId === client.id) refresh.delete(rt)
           const answer = issueTokens(client.id, code.scope, code.resource)
           note({ at: Date.now(), kind: 'token', grantType, clientId, ok: true, status: 200, resource })
-          return json(res, 200, answer)
+          return json(res, 200, opts.slack ? { ok: true, ...answer } : answer)
         }
         if (grantType === 'refresh_token') {
           const presented = form.get('refresh_token') ?? ''
@@ -297,7 +311,7 @@ export async function startFakeOAuthServer(initial: FakeOAuthOptions = {}): Prom
           refresh.delete(presented)
           const answer = issueTokens(client.id, held.scope, held.resource)
           note({ at: Date.now(), kind: 'token', grantType, clientId, ok: true, status: 200, resource })
-          return json(res, 200, answer)
+          return json(res, 200, opts.slack ? { ok: true, ...answer } : answer)
         }
         return refuse(400, 'unsupported_grant_type')
       }

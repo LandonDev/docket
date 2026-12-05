@@ -37,6 +37,28 @@ export const AddonStdioSpecSchema = z.object({
   tokenEnv: z.string().regex(ENV_NAME_RE).optional(),
   ...shared
 })
+/** An OAuth scope token (RFC 6749 §3.3): printable ASCII but space, `"` and `\\`. */
+export const SCOPE_TOKEN_RE = /^[\x21\x23-\x5b\x5d-\x7e]{1,200}$/
+export const AddonRedirectHostSchema = z.enum(['localhost', '127.0.0.1'])
+export type AddonRedirectHost = z.infer<typeof AddonRedirectHostSchema>
+/**
+ * A client the person registered with the server by hand, for a server that
+ * lets no app register itself (Slack): public values only, so it rides the
+ * row. A public PKCE client: no secret is sent. The sign-in skips
+ * registration, listens on `port` and redirects to
+ * `http://<host>:<port>/callback`, the URL the person gave the server.
+ */
+export const AddonClientSchema = z.object({
+  id: z.string().min(1).max(200),
+  port: z.number().int().min(1024).max(65535),
+  /** the redirect's host; default localhost, the form Slack names */
+  host: AddonRedirectHostSchema.optional(),
+  /** the scopes asked for, in place of every scope the server lists */
+  scopes: z.array(z.string().regex(SCOPE_TOKEN_RE)).min(1).max(64).optional()
+})
+export type AddonClient = z.infer<typeof AddonClientSchema>
+export const ADDON_CLIENT_PORT = 3118
+
 export const AddonHttpSpecSchema = z.object({
   /** Streamable HTTP; the registry core may fall back to SSE */
   transport: z.literal('http'),
@@ -44,6 +66,8 @@ export const AddonHttpSpecSchema = z.object({
   url: z.string().url().max(2_000),
   /** header NAMES sent; each value is the grant's field of the same name; an oauth grant also sends Authorization: Bearer <access token> */
   headers: z.array(z.string().regex(HEADER_NAME_RE)).max(16),
+  /** auth oauth: a client registered by hand; absent, the sign-in registers one */
+  client: AddonClientSchema.optional(),
   ...shared
 })
 export const AddonSpecSchema = z.discriminatedUnion('transport', [AddonStdioSpecSchema, AddonHttpSpecSchema])
@@ -147,7 +171,11 @@ export const AddonAddArgsSchema = z.object({
   headers: z.array(z.string()).optional(),
   auth: AddonAuthSchema.optional(),
   scope: ToolScopeSchema.optional(),
-  platforms: z.array(AddonPlatformSchema).optional()
+  platforms: z.array(AddonPlatformSchema).optional(),
+  clientId: z.string().optional(),
+  clientPort: z.number().int().optional(),
+  clientHost: AddonRedirectHostSchema.optional(),
+  scopes: z.array(z.string()).optional()
 })
 export const AddonRemoveArgsSchema = z.object({ name: z.string(), scope: ToolScopeSchema.optional() })
 export const AddonFindArgsSchema = z.object({ query: z.string().optional(), addon: z.string().optional() })

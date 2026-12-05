@@ -8,10 +8,11 @@ import {
   startAuthorization
 } from '@modelcontextprotocol/sdk/client/auth.js'
 import { checkResourceAllowed } from '@modelcontextprotocol/sdk/shared/auth-utils.js'
-import { AddonGrantBlobSchema, addonRedirectUri, type AddonGrantBlob } from '@shared/addonGrant'
+import { AddonGrantBlobSchema, addonRedirectUri, presetRedirectUri, type AddonGrantBlob } from '@shared/addonGrant'
 import {
   GRANT_NOT_OAUTH,
   SIGNIN_DENIED,
+  SIGNIN_EXCHANGE_REFUSED,
   SIGNIN_ISSUER,
   SIGNIN_NO_ADDRESS,
   SIGNIN_NO_PKCE,
@@ -22,6 +23,7 @@ import {
   SIGNIN_PORT_TAKEN,
   SIGNIN_SERVER,
   SIGNIN_UNREACHABLE,
+  SIGNIN_UNREADABLE,
   type SignInServerStep
 } from '@shared/addonGrantWords'
 import type { AddonSpec } from '@shared/contract-addons'
@@ -32,7 +34,8 @@ import { oauthCallback, type CallbackServer } from './oauthCallback'
  * An add-on's MCP sign-in (plan-8YMm3ynnFZYs.md §6), in the main process of
  * a host with a browser (the Mac): discovery from the server's 401, the
  * resource's metadata, the authorization server's, dynamic client
- * registration with a fixed loopback redirect, PKCE S256, the browser, the
+ * registration with a fixed loopback redirect (or the row's preset client,
+ * for a server that lets no app register: Slack), PKCE S256, the browser, the
  * code on the callback, the exchange. It hands back the oauth section;
  * AddonGrants saves it under the profile lock onto the values stored at that
  * moment. The SDK's helpers do the wire work; every one gets a fetch that
@@ -122,6 +125,23 @@ export function scopeFor(
   return scopes.length ? scopes.join(' ') : undefined
 }
 
+/**
+ * Slack answers a refused exchange with HTTP 200 and `{"ok": false, "error":
+ * "invalid_code"}`; the SDK would read that as an answer with no token. Such
+ * an answer throws its error word (an OAuth-shaped code, else none); any
+ * other answer passes on untouched.
+ */
+export async function refusedInBody(host: string, res: Response): Promise<Response> {
+  if (!res.ok || !(res.headers.get('content-type') ?? '').includes('json')) return res
+  const body = (await res
+    .clone()
+    .json()
+    .catch(() => null)) as { ok?: unknown; error?: unknown } | null
+  if (body?.ok !== false) return res
+  await res.body?.cancel().catch(() => {})
+  throw new SignInError(SIGNIN_EXCHANGE_REFUSED(host, typeof body.error === 'string' && OAUTH_ERROR_RE.test(body.error) ? body.error : undefined))
+}
+
 export function oauthFlow(deps: OAuthFlowDeps): AddonSignIn {
   const now = deps.now ?? Date.now
   return {
@@ -141,9 +161,11 @@ export function oauthFlow(deps: OAuthFlowDeps): AddonSignIn {
         trace(`${init?.method ?? 'GET'} ${hostOf(String(url))} → ${res.status}`)
         return res
       }
-      /** A failed SDK call worded by its step and status, never its message. */
+      /** A failed SDK call worded by its step and status, never its message: an answer of 2xx it could not read names no fault of the network. */
       const failed = (host: string, step: SignInServerStep): SignInError =>
-        new SignInError(lastStatus !== null && (lastStatus < 200 || lastStatus >= 300) ? SIGNIN_SERVER(host, step, lastStatus) : SIGNIN_UNREACHABLE(host, step))
+        new SignInError(
+          lastStatus === null ? SIGNIN_UNREACHABLE(host, step) : lastStatus < 200 || lastStatus >= 300 ? SIGNIN_SERVER(host, step, lastStatus) : SIGNIN_UNREADABLE(host, step)
+        )
       const guard = async <T>(host: string, step: SignInServerStep, work: () => Promise<T>): Promise<T> => {
         lastStatus = null
         try {
@@ -189,23 +211,28 @@ export function oauthFlow(deps: OAuthFlowDeps): AddonSignIn {
       if (!metadata.code_challenge_methods_supported?.includes('S256')) throw new SignInError(SIGNIN_NO_PKCE(issuerHost))
       const resource = resourceMeta.resource
 
-      // 2. Scope: the challenge's, else the resource's; offline_access when the server offers refresh tokens for it.
-      const scope = scopeFor(challenge.scope, resourceMeta.scopes_supported, metadata)
+      // 2. Scope: the preset client's, else the challenge's, else the resource's; offline_access when the server offers refresh tokens for it.
+      const preset = spec.client
+      const scope = preset?.scopes?.length ? preset.scopes.join(' ') : scopeFor(challenge.scope, resourceMeta.scopes_supported, metadata)
       const state = randomBytes(32).toString('base64url')
 
-      // 3. The client and its port: the prior client of this issuer on its fixed port, else a new port and a registration.
-      const reuse = prior?.oauth && prior.oauth.issuer && sameIssuer(prior.oauth.issuer, issuer) ? prior.oauth : null
+      // 3. The client and its port: the row's preset client on its port, else the prior client of this issuer on its fixed port, else a new port and a registration.
+      const reuse = !preset && prior?.oauth && prior.oauth.issuer && sameIssuer(prior.oauth.issuer, issuer) ? prior.oauth : null
       let listener: CallbackServer
       let client: { client_id: string; client_secret?: string }
       const bind = async (port: number): Promise<CallbackServer> => {
         try {
-          return await oauthCallback(port, state, { name: addon.name, timeoutMs: deps.callbackTimeoutMs })
+          return await oauthCallback(port, state, { name: addon.name, timeoutMs: deps.callbackTimeoutMs, ...(preset ? { host: preset.host ?? 'localhost' } : {}) })
         } catch (err) {
           if ((err as NodeJS.ErrnoException).code === 'EADDRINUSE') throw new SignInError(SIGNIN_PORT_TAKEN(port))
           throw new SignInError((err as Error).message.startsWith('refused:') ? (err as Error).message : SIGNIN_PORT_TAKEN(port))
         }
       }
-      if (reuse) {
+      if (preset) {
+        listener = await bind(preset.port)
+        client = { client_id: preset.id }
+        trace(`its preset client on port ${listener.port}`)
+      } else if (reuse) {
         listener = await bind(reuse.redirectPort)
         client = { client_id: reuse.clientId, ...(reuse.clientSecret ? { client_secret: reuse.clientSecret } : {}) }
         trace(`reusing its client on port ${listener.port}`)
@@ -251,7 +278,7 @@ export function oauthFlow(deps: OAuthFlowDeps): AddonSignIn {
       try {
         checkAbort()
         // 4. Authorize: the browser, then the code on the callback.
-        const redirectUri = addonRedirectUri(listener.port)
+        const redirectUri = preset ? presetRedirectUri(preset) : addonRedirectUri(listener.port)
         const { authorizationUrl, codeVerifier } = await startAuthorization(issuer, {
           metadata,
           clientInformation: client,
@@ -275,9 +302,18 @@ export function oauthFlow(deps: OAuthFlowDeps): AddonSignIn {
         // 5. Exchange.
         hooks.step({ step: 'exchanging' })
         const tokens = await guard(issuerHost, 'exchange', () =>
-          exchangeAuthorization(issuer, { metadata, clientInformation: client, authorizationCode: answer.code, codeVerifier, redirectUri, resource: new URL(resource), fetchFn })
+          exchangeAuthorization(issuer, {
+            metadata,
+            clientInformation: client,
+            authorizationCode: answer.code,
+            codeVerifier,
+            redirectUri,
+            resource: new URL(resource),
+            fetchFn: async (url, init) => refusedInBody(issuerHost, await fetchFn(url, init))
+          })
         )
         checkAbort()
+        if (!tokens.access_token) throw new SignInError(SIGNIN_UNREADABLE(issuerHost, 'exchange'))
         if (!tokens.refresh_token && input.refreshedElsewhere) throw new SignInError(SIGNIN_NO_REFRESH(issuerHost))
         trace(`signed in${tokens.refresh_token ? ' with a refresh token' : ', no refresh token'}`)
         return OAuthSectionSchema.parse({

@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { sha256Hex } from './sha256'
-import type { AddonSpec } from './contract-addons'
+import type { AddonClient, AddonRedirectHost, AddonSpec } from './contract-addons'
 import type { Principal } from './capabilities'
 
 /**
@@ -133,6 +133,14 @@ export function addonProblem(spec: AddonSpec, name: string): string | null {
     if (url.protocol !== 'https:' && !(url.protocol === 'http:' && isLoopback(url.hostname))) return 'url must be https, or plain http to this machine'
     const dup = duplicate(spec.headers, true)
     if (dup) return `headers names ${dup} twice`
+    if (spec.client) {
+      if (spec.auth !== 'oauth') return 'client is only for auth oauth'
+      if (looksSecret(spec.client.id)) return 'client id looks like a secret; a client that signs in here sends none'
+      const port = spec.client.port
+      if (!Number.isInteger(port) || port < 1024 || port > 65535) return 'client port must be a whole number from 1024 to 65535'
+      const scope = duplicate(spec.client.scopes ?? [])
+      if (scope) return `scopes names ${scope} twice`
+    }
   }
   if (spec.auth === 'fields' && fields.length === 0) return `auth fields needs at least one name in ${spec.transport === 'stdio' ? 'env' : 'headers'}`
   if (spec.auth === 'none' && fields.length > 0) return `${spec.transport === 'stdio' ? 'env' : 'headers'} names values the grant holds; set auth to fields`
@@ -229,13 +237,23 @@ export const andList = (items: readonly string[]): string =>
 export interface AddonCard {
   title: string
   /** In this key order: what runs or is reached, the scope, the hosts, what the grant needs, the note. */
-  input: { runs: string; where: string; hosts: string; needs: string; note: string }
+  input: { runs: string; where: string; hosts: string; needs: string; client?: string; note: string }
 }
 
 /** The names whose values the grant holds: env (less tokenEnv) or headers, whenever the add-on has a grant. */
 export function grantFieldNames(spec: AddonSpec): string[] {
   if (spec.auth === 'none') return []
   return spec.transport === 'stdio' ? spec.env.filter((n) => n !== spec.tokenEnv) : [...spec.headers]
+}
+
+/** A registered client's redirect is on 127.0.0.1; a preset client's on the host the person gave the server, localhost unless named. */
+export const addonRedirectUri = (port: number, host: AddonRedirectHost = '127.0.0.1'): string => `http://${host}:${port}/callback`
+export const presetRedirectUri = (client: AddonClient): string => addonRedirectUri(client.port, client.host ?? 'localhost')
+
+/** A preset client on the card: its id, the redirect the person gave the server, and the scopes it asks for. */
+export function clientWords(client: AddonClient): string {
+  const scopes = client.scopes?.length ? `, scopes ${client.scopes.join(' ')}` : ''
+  return `${client.id} on ${presetRedirectUri(client)}${scopes}`
 }
 
 /** `addon_add`'s card. `workspaceName` null is every workspace; `replaces` when a row of that scope and name exists. */
@@ -253,6 +271,7 @@ export function addonCard(spec: AddonSpec, row: { name: string }, ctx: { workspa
       where: scopeWords(ctx.workspaceName),
       hosts,
       needs,
+      ...(spec.transport === 'http' && spec.client ? { client: clientWords(spec.client) } : {}),
       note: spec.transport === 'stdio' ? 'It runs as you on every host that starts it.' : 'Its tools send requests to this address.'
     }
   }
@@ -345,7 +364,11 @@ export const ADDON_ADD_PARAMS = {
   headers: 'http: names of the headers it needs, e.g. ["X-Api-Key"]. Their values live in the add-on\'s grant.',
   auth: 'none (default); fields: the person enters the values env or headers name; oauth: the person signs in on the Mac.',
   scope: 'workspace (default): threads in this thread\'s workspace. global: every thread.',
-  platforms: 'Hosts it runs on when it needs one kind: ["darwin"] for Macs, ["linux"]. Default: every host.'
+  platforms: 'Hosts it runs on when it needs one kind: ["darwin"] for Macs, ["linux"]. Default: every host.',
+  clientId: 'http with auth oauth, for a server that lets no app register (Slack): the client ID of the app the person registered there. Public; never a client secret.',
+  clientPort: 'With clientId: the port of the redirect the app was registered with, http://localhost:<port>/callback. Default 3118.',
+  clientHost: 'With clientId: the redirect\'s host, localhost (default) or 127.0.0.1.',
+  scopes: 'With clientId: the scopes to ask for, e.g. ["chat:write"]. Default: those the server lists.'
 } as const
 
 export const ADDON_REMOVE_TOOL = 'addon_remove'

@@ -11,6 +11,7 @@ import {
 } from '@shared/addons'
 import { LOCAL_PRINCIPAL, type Principal } from '@shared/capabilities'
 import {
+  ADDON_CLIENT_PORT,
   AddonAddArgsSchema,
   AddonSpecSchema,
   type AddonRow,
@@ -100,13 +101,27 @@ export function appAddonList(deps: AddonToolDeps, caller: SessionMeta, lane: Lan
 }
 
 /** The tool's arguments as a spec: auth defaults to fields when env or headers name values, else none. */
+/** The flat client params as the spec's `client`; a port, host or scopes with no id is refused by the spec's own check below. */
+function clientOf(args: AddArgs): { client?: unknown } {
+  if (!args.clientId && args.clientPort === undefined && !args.clientHost && !args.scopes?.length) return {}
+  return {
+    client: {
+      id: args.clientId ?? '',
+      port: args.clientPort ?? ADDON_CLIENT_PORT,
+      ...(args.clientHost ? { host: args.clientHost } : {}),
+      ...(args.scopes?.length ? { scopes: args.scopes } : {})
+    }
+  }
+}
+
 function specOf(args: AddArgs): AddonSpec | string {
+  if (args.transport === 'stdio' && clientOf(args).client) return 'clientId, clientPort, clientHost and scopes are only for http'
   const fields = args.transport === 'stdio' ? (args.env ?? []) : (args.headers ?? [])
   const shared = { auth: args.auth ?? (fields.length ? 'fields' : 'none'), ...(args.platforms?.length ? { platforms: args.platforms } : {}) }
   const raw =
     args.transport === 'stdio'
       ? { transport: 'stdio', command: args.command ?? '', args: args.args ?? [], env: args.env ?? [], ...(args.tokenEnv ? { tokenEnv: args.tokenEnv } : {}), ...shared }
-      : { transport: 'http', url: args.url ?? '', headers: args.headers ?? [], ...shared }
+      : { transport: 'http', url: args.url ?? '', headers: args.headers ?? [], ...clientOf(args), ...shared }
   const parsed = AddonSpecSchema.safeParse(raw)
   if (parsed.success) return parsed.data
   const issue = parsed.error.issues[0]!

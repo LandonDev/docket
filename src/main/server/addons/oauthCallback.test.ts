@@ -1,7 +1,7 @@
 import { createServer } from 'node:net'
 import { afterEach, describe, expect, it } from 'vitest'
 import { SIGNIN_TIMEOUT } from '@shared/addonGrantWords'
-import { callbackCsp, NOT_FINISHED_LINE, oauthCallback, SIGNED_IN_LINE, type CallbackServer } from './oauthCallback'
+import { callbackAddresses, callbackCsp, NOT_FINISHED_LINE, oauthCallback, SIGNED_IN_LINE, type CallbackServer } from './oauthCallback'
 
 const open: CallbackServer[] = []
 afterEach(async () => {
@@ -23,6 +23,22 @@ describe('oauthCallback', () => {
     const { networkInterfaces } = await import('node:os')
     const other = Object.values(networkInterfaces()).flat().find((a) => a && a.family === 'IPv4' && !a.internal)?.address
     if (other) await expect(fetch(`http://${other}:${cb.port}/callback`, { signal: AbortSignal.timeout(2_000) })).rejects.toThrow()
+  })
+
+  it("a preset client's localhost answers on 127.0.0.1 and ::1 at one port; a registered client's 127.0.0.1 alone", async () => {
+    expect(callbackAddresses()).toEqual(['127.0.0.1'])
+    expect(callbackAddresses('localhost')).toEqual(['127.0.0.1', '::1'])
+    const cb = await listen('S2', { host: 'localhost' })
+    const next = cb.next(new AbortController().signal)
+    expect((await fetch(`http://127.0.0.1:${cb.port}/nothing`)).status).toBe(404)
+    const v6 = await fetch(`http://[::1]:${cb.port}/callback?state=S2&code=C6`).catch(() => null)
+    // A machine with no IPv6 loopback answers on 127.0.0.1 alone.
+    if (v6) {
+      expect(v6.status).toBe(200)
+      await expect(next).resolves.toMatchObject({ code: 'C6' })
+    }
+    const plain = await listen()
+    await expect(fetch(`http://[::1]:${plain.port}/nothing`, { signal: AbortSignal.timeout(2_000) })).rejects.toThrow()
   })
 
   it('answers 404 for any other path or method', async () => {

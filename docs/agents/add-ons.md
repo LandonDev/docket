@@ -12,7 +12,8 @@ plan-8YMm3ynnFZYs.md (grants) and plan-vJP8mPAPorvc.md (pages).
   its name (`visibleRows`); ids `ad_` plus 12, names `ADDON_NAME_RE` (20 at
   most, so `<addon>__<tool>` fits Claude's 64). The rules are pure:
   `addonProblem` (no secret in `command`, `args` or `url`, plain http only
-  to this machine, `tokenEnv` only with oauth) and `exposedNames` in
+  to this machine, `tokenEnv` only with oauth, a `client` only with an
+  http oauth row and never a secret) and `exposedNames` in
   src/shared/addons.ts.
 - **Where it lives.** The `addons` table and this host's
   `addon_tool_cache` (src/main/server/addonStore.ts). No column holds a
@@ -102,10 +103,77 @@ plan-8YMm3ynnFZYs.md (grants) and plan-vJP8mPAPorvc.md (pages).
   (addons/grantProbe.ts) and sweeps a grant whose row is gone. The sign-in
   (addons/oauthFlow.ts, addons/oauthCallback.ts) is PKCE S256 with
   dynamic registration on a fixed loopback port saved before the browser
-  opens; every line it says is in src/shared/addonGrantWords.ts. RPCs
+  opens, or with the preset client the row names (below); every line it
+  says is in src/shared/addonGrantWords.ts. RPCs
   (src/shared/contract-addonGrants.ts): `addons.grant.list` (read),
   `setFields`, `clear`, `refresh` (admin), `signIn`, `cancel` (local); the
   `addon-grants` push.
+- **A server with no registration (Slack).** Some servers let no app
+  register itself, so the person registers one by hand and the row names
+  it: `client` on an http oauth spec (`AddonClientSchema`), with the
+  client ID, the callback port (default `ADDON_CLIENT_PORT`, 3118), the
+  redirect host (`localhost` unless `127.0.0.1` is named) and the scopes.
+  These are public; the row never holds a client secret, and the sign-in
+  is the public PKCE client alone (client_id in the body). With a preset
+  the sign-in skips registration, binds that port (on 127.0.0.1 and ::1
+  for `localhost`; a registered client keeps 127.0.0.1), asks for the
+  row's scopes over the server's `scopes_supported`, and a changed client
+  ID wins over the stored client of the issuer: `grantGaps` asks for a
+  sign-in until then. Slack answers every token call with HTTP 200, and a
+  refusal as `{"ok":false,"error":"…"}`: the exchange then fails with a
+  line naming Slack's error word (`refusedInBody`), an answer with no
+  access token is never stored, and aliax-core's `refreshAddon` reads a
+  refused refresh as `refused` ("needs a sign-in again").
+  Slack's server is `https://mcp.slack.com/mcp`; only internal or
+  directory apps may use it. Each Slack workspace is its own app and its
+  own add-on. Create the app at api.slack.com/apps → Create New App →
+  From a manifest, in that workspace:
+  ```yaml
+  display_information:
+    name: Docket
+  oauth_config:
+    redirect_urls:
+      - http://localhost:3118/callback
+    scopes:
+      user:
+        - search:read.public
+        - search:read.private
+        - search:read.im
+        - search:read.mpim
+        - search:read.files
+        - search:read.users
+        - channels:history
+        - groups:history
+        - im:history
+        - mpim:history
+        - channels:read
+        - groups:read
+        - im:read
+        - mpim:read
+        - chat:write
+        - users:read
+        - users:read.email
+        - canvases:read
+        - canvases:write
+    pkce_enabled: true
+  settings:
+    org_deploy_enabled: false
+    socket_mode_enabled: false
+    token_rotation_enabled: true
+  ```
+  `pkce_enabled` makes the app a public client and cannot be undone; it
+  is also what lets Slack take a `localhost` redirect. Leave the app
+  unlisted from the directory (internal). Then in Settings → Add-ons → Add…:
+  Name `slack` (or `slack-<workspace>` for a second one), Connects by
+  Address, Address `https://mcp.slack.com/mcp`, Sign-in Sign in, Client
+  ID the app's Client ID from Basic Information, Callback port `3118`
+  (blank means 3118), Scopes the user scopes above, space-separated,
+  Where Every workspace. Then ⋯ → Sign in…. A second Slack workspace
+  needs its own app and a callback port of its own, say 3119, in both
+  the manifest and the row. With PKCE Slack's refresh tokens end after
+  30 days, so a row unused that long asks for a sign-in again. A thread
+  can add the same row with `addon_add` (`clientId`, `clientPort`,
+  `clientHost`, `scopes`).
 - **The page.** Settings → Add-ons (src/renderer/src/surfaces/settings/addons/,
   docs/LAYOUT.md "Settings → Add-ons and Skills"); Sign in… is desktop only.
 - **Seams.** `TEMP_CODE_ADDON_TRACE=1` (a line per connect, list and exit),
@@ -116,6 +184,9 @@ plan-8YMm3ynnFZYs.md (grants) and plan-vJP8mPAPorvc.md (pages).
   and fake MCP servers, scripts/lib/fakeMcpServer.ts, then one real
   claude-haiku-5-5 thread on this user's HOME) and `bun run
   script:e2e-addon-grants` (the same pair and scripts/lib/fakeOAuthServer.ts).
+  The fake's `slack` mode (no registration, 200 `ok:false` refusals) and
+  `clients` (clients registered by hand) back
+  src/main/server/addons/presetClient.test.ts.
   The fake logs a refresh grant before it answers it, so step 4 of the
   grants proof follows the token the box's vault takes after that line,
   never the one it holds at the line, and fails when both hosts take

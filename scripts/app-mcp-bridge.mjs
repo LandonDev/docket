@@ -852,7 +852,11 @@ const ADDON_ADD_PARAMS = {
   headers: "http: names of the headers it needs, e.g. [\"X-Api-Key\"]. Their values live in the add-on's grant.",
   auth: 'none (default); fields: the person enters the values env or headers name; oauth: the person signs in on the Mac.',
   scope: "workspace (default): threads in this thread's workspace. global: every thread.",
-  platforms: 'Hosts it runs on when it needs one kind: ["darwin"] for Macs, ["linux"]. Default: every host.'
+  platforms: 'Hosts it runs on when it needs one kind: ["darwin"] for Macs, ["linux"]. Default: every host.',
+  clientId: 'http with auth oauth, for a server that lets no app register (Slack): the client ID of the app the person registered there. Public; never a client secret.',
+  clientPort: 'With clientId: the port of the redirect the app was registered with, http://localhost:<port>/callback. Default 3118.',
+  clientHost: "With clientId: the redirect's host, localhost (default) or 127.0.0.1.",
+  scopes: 'With clientId: the scopes to ask for, e.g. ["chat:write"]. Default: those the server lists.'
 }
 const ADDON_REMOVE_DESCRIPTION =
   'Remove an add-on by name. Removing one that a person added or last changed asks them first. Its grant goes with it.'
@@ -895,7 +899,11 @@ export const ADDON_TOOLS = [
         headers: strs(ADDON_ADD_PARAMS.headers),
         auth: { type: 'string', enum: ['none', 'fields', 'oauth'], description: ADDON_ADD_PARAMS.auth },
         scope: scopeParam(ADDON_ADD_PARAMS.scope),
-        platforms: { type: 'array', items: { type: 'string', enum: ['darwin', 'linux'] }, description: ADDON_ADD_PARAMS.platforms }
+        platforms: { type: 'array', items: { type: 'string', enum: ['darwin', 'linux'] }, description: ADDON_ADD_PARAMS.platforms },
+        clientId: str(ADDON_ADD_PARAMS.clientId),
+        clientPort: { type: 'integer', description: ADDON_ADD_PARAMS.clientPort },
+        clientHost: { type: 'string', enum: ['localhost', '127.0.0.1'], description: ADDON_ADD_PARAMS.clientHost },
+        scopes: strs(ADDON_ADD_PARAMS.scopes)
       },
       required: ['name', 'transport']
     }

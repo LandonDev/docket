@@ -270,7 +270,7 @@
     "@types/ws": "^8.18.1",
     "@vitejs/plugin-react": "^5.1.1",
     "@xterm/xterm": "^6.0.0",
-    "aliax-core": "github:LandonDev/aliax-core#2a1ce6fac5bfb737c87ab18a3f66bcc9df415259",
+    "aliax-core": "github:LandonDev/aliax-core#a517e3c369c610f27bcd6353b89113c0afbaf8a6",
     "babel-plugin-react-compiler": "1.0.0",
     "class-variance-authority": "0.7.1",
     "clsx": "^2.1.1",

@@ -96,6 +96,40 @@ describe("AddonDialog", () => {
     });
   });
 
+  it("asks for a preset client only for an address that signs in, and sends it with the default port", async () => {
+    const { host, dialog } = open(null);
+    expect(within(dialog).queryByLabelText("Client ID")).toBeNull();
+    type(dialog, "Name", "slack");
+    press(dialog, "Address");
+    type(dialog, "Address", "https://mcp.slack.com/mcp");
+    expect(within(dialog).queryByLabelText("Client ID")).toBeNull();
+    press(dialog, "Sign in");
+    type(dialog, "Client ID", " 1234567890.0987654321 ");
+    type(dialog, "Scopes", "channels:history, chat:write");
+    await submit(dialog, "Add");
+    const [sent] = host.sent("addons.set") as { addon: AddonRow }[];
+    expect(sent.addon.spec).toEqual({
+      transport: "http",
+      url: "https://mcp.slack.com/mcp",
+      headers: [],
+      auth: "oauth",
+      client: { id: "1234567890.0987654321", port: 3118, scopes: ["channels:history", "chat:write"] },
+    });
+  });
+
+  it("names a callback port that is no port before sending anything", async () => {
+    const { host, dialog } = open(null);
+    type(dialog, "Name", "slack");
+    press(dialog, "Address");
+    type(dialog, "Address", "https://mcp.slack.com/mcp");
+    press(dialog, "Sign in");
+    type(dialog, "Client ID", "1234567890.0987654321");
+    type(dialog, "Callback port", "80");
+    await submit(dialog, "Add");
+    expect(within(dialog).getByText("Client port must be a whole number from 1024 to 65535")).toBeTruthy();
+    expect(host.sent("addons.set")).toEqual([]);
+  });
+
   it("puts the host's refusal of a taken name on the red line and keeps the host's row", async () => {
     const { host, dialog, onSaved } = open(null);
     type(dialog, "Name", "github");

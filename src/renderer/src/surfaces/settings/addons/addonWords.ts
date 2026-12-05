@@ -1,7 +1,7 @@
 import { grantFieldNames } from "@shared/addons";
 import { SIGNIN_STEP_WORDS } from "@shared/addonGrantWords";
 import type { AddonGrantView } from "@shared/contract-addonGrants";
-import type { AddonAuth, AddonInput, AddonPlatform, AddonRow, AddonSpec, AddonStatus } from "@shared/contract-addons";
+import { ADDON_CLIENT_PORT, type AddonAuth, type AddonClient, type AddonInput, type AddonPlatform, type AddonRow, type AddonSpec, type AddonStatus } from "@shared/contract-addons";
 import type { MenuRow } from "../../../chrome/menuRows";
 import { nameInLine } from "../../../lib/hostWords";
 import type { ThreadState } from "../../../components/ui/status";
@@ -160,6 +160,14 @@ export interface AddonForm {
   headers: string;
   auth: AddonAuth;
   hosts: AddonHosts;
+  /** A preset client, for an address that signs in and lets no app register (Slack): its id, empty for none */
+  clientId: string;
+  /** the redirect's port as typed, empty for the default */
+  clientPort: string;
+  /** the redirect's host: no field, kept as the row has it */
+  clientHost: NonNullable<AddonClient["host"]>;
+  /** scopes, split as names are */
+  scopes: string;
 }
 
 /** One argument a line; empty lines dropped. */
@@ -175,9 +183,10 @@ export const nameList = (text: string): string[] => text.split(/[\s,]+/).filter(
 /** A new form, or a row's own to edit. */
 export function formOf(row: AddonRow | null, workspaceId: string | null = null): AddonForm {
   if (!row) {
-    return { name: "", description: "", workspaceId, transport: "stdio", command: "", args: "", env: "", tokenEnv: "", url: "", headers: "", auth: "none", hosts: "all" };
+    return { name: "", description: "", workspaceId, transport: "stdio", command: "", args: "", env: "", tokenEnv: "", url: "", headers: "", auth: "none", hosts: "all", ...NO_CLIENT };
   }
   const { spec } = row;
+  const client = spec.transport === "http" ? spec.client : undefined;
   return {
     name: row.name,
     description: row.description,
@@ -191,7 +200,20 @@ export function formOf(row: AddonRow | null, workspaceId: string | null = null):
     headers: spec.transport === "http" ? spec.headers.join(" ") : "",
     auth: spec.auth,
     hosts: spec.platforms?.length === 1 ? spec.platforms[0]! : "all",
+    ...(client ? { clientId: client.id, clientPort: String(client.port), clientHost: client.host ?? "localhost", scopes: client.scopes?.join(" ") ?? "" } : NO_CLIENT),
   };
+}
+
+const NO_CLIENT = { clientId: "", clientPort: "", clientHost: "localhost", scopes: "" } as const;
+
+/** The preset client an address that signs in carries: none without an id. A port that is no number goes as typed
+ *  (NaN), for `addonProblem` to name. */
+function clientOf(form: AddonForm): { client?: AddonClient } {
+  const id = form.clientId.trim();
+  if (form.auth !== "oauth" || !id) return {};
+  const port = form.clientPort.trim() ? Number(form.clientPort.trim()) : ADDON_CLIENT_PORT;
+  const scopes = nameList(form.scopes);
+  return { client: { id, port, ...(form.clientHost !== "localhost" ? { host: form.clientHost } : {}), ...(scopes.length ? { scopes } : {}) } };
 }
 
 /** The form as the spec `addons.set` takes. A command signs in only with a token variable (a thread's row keeps it). */
@@ -201,7 +223,7 @@ export function specOf(form: AddonForm): AddonSpec {
     const tokenEnv = form.auth === "oauth" && form.tokenEnv.trim() ? { tokenEnv: form.tokenEnv.trim() } : {};
     return { transport: "stdio", command: form.command.trim(), args: argLines(form.args), env: nameList(form.env), auth: form.auth, ...tokenEnv, ...platforms };
   }
-  return { transport: "http", url: form.url.trim(), headers: nameList(form.headers), auth: form.auth, ...platforms };
+  return { transport: "http", url: form.url.trim(), headers: nameList(form.headers), auth: form.auth, ...clientOf(form), ...platforms };
 }
 
 /** What Save sends: the row's id and on/off for an edit, a fresh id for a new add-on. */
