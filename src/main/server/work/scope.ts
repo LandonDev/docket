@@ -504,7 +504,7 @@ export function knownDesktops(deps: Pick<WorkDeps, 'environmentId' | 'peers' | '
 /**
  * The owner's desktops a new Work workspace may use from the start (the owner's ruling, 2026-11-22: things
  * work by default and he turns them off): every desktop `knownDesktops` lists when it is made. A desktop that
- * pairs later is listed by `work.desktops`, and Settings → Work switches it on as "Computer use on <host>".
+ * pairs later joins it then (`joinNewDesktops`); `work.desktops` lists it, and Settings → Work switches it as "Computer use on <host>".
  */
 export function ownerDesktops(
   here: HostFacts & { platform: string },
@@ -516,6 +516,43 @@ export function ownerDesktops(
   return desktopsOf(here, saved, lending)
     .map((desktop) => desktop.id)
     .filter((id) => live(id))
+}
+
+/** The desktops this host has offered to its Work workspaces: a setting, so a desktop is joined to them once. */
+export const DESKTOPS_SEEN_KEY = 'work.desktops.seen'
+
+/**
+ * A desktop that pairs after a Work workspace was made joins that workspace's "Computer use on <computer>", in every
+ * Work workspace here, once (F-default-allow.md row 3). The first run only notes the desktops known then, so a
+ * desktop he turned off somewhere stays off; one this host has seen before, removed and back (F10), joins nothing.
+ */
+export function joinNewDesktops(
+  deps: Pick<WorkDeps, 'environmentId' | 'peers' | 'peerCalls' | 'store' | 'registry'> & Partial<Pick<WorkDeps, 'hostLive'>>,
+  settings: { workspace(id: string): { mayUseDesktop: string[] }; set(id: string, patch: { mayUseDesktop: string[] }): void }
+): string[] {
+  const known = knownDesktops(deps).map((desktop) => desktop.id)
+  const raw = deps.store.getSetting(DESKTOPS_SEEN_KEY)
+  let seen: string[] | null = null
+  try {
+    const parsed = raw == null ? null : (JSON.parse(String(raw)) as unknown)
+    seen = Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : null
+  } catch {
+    seen = null
+  }
+  if (seen === null) {
+    deps.store.setSetting(DESKTOPS_SEEN_KEY, JSON.stringify(known))
+    return []
+  }
+  const fresh = known.filter((id) => !seen.includes(id))
+  if (!fresh.length) return []
+  for (const w of deps.registry.listWorkspaces()) {
+    if (workspaceKindOf(w) !== 'work') continue
+    const now = settings.workspace(w.id).mayUseDesktop
+    const add = fresh.filter((id) => !now.includes(id))
+    if (add.length) settings.set(w.id, { mayUseDesktop: [...now, ...add] })
+  }
+  deps.store.setSetting(DESKTOPS_SEEN_KEY, JSON.stringify([...seen, ...fresh]))
+  return fresh
 }
 
 export const scopePart: ScopePart = (ctx, deps) => {
@@ -535,6 +572,11 @@ export const scopePart: ScopePart = (ctx, deps) => {
     const home = workHomeOfSession(facts, session)
     return typeof home === 'string' ? [] : ctx.settings.workspace(home.id).mayUseDesktop
   }
+  // A desktop he pairs later joins every Work workspace here (F-default-allow.md row 3), each a stored choice he can turn off.
+  const joinDesktops = (): void => void joinNewDesktops(deps, ctx.settings)
+  joinDesktops()
+  deps.peerCalls?.onRegister?.(() => joinDesktops())
+  deps.peers?.onLinkUp?.(() => joinDesktops())
   // What a new thread is about is linked in LifeOS once its row exists (ctx.links, milestone 7).
   deps.registry.onAbout?.((session, about) => {
     void Promise.resolve()

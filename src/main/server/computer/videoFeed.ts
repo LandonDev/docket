@@ -43,8 +43,8 @@ const refusal = (error: unknown): VideoRefusal => (error instanceof ComputerRpcE
 export interface ComputerVideoDeps {
   service: ComputerService
   sessions: ComputerSessions
-  /** `computer.video.remote`: this machine's windows may be watched from his other devices */
-  remote(): boolean
+  /** `computer.video.remote`: this machine's windows may be watched from his other devices (`owner`: a viewer on his own desktop's key) */
+  remote(owner?: boolean): boolean
   log?: (line: string) => void
 }
 
@@ -240,7 +240,7 @@ export class ComputerVideo implements VideoSource {
     // A person's windows go to this machine's own desktop. A viewer elsewhere gets them only through the host that
     // publishes them, and only while he has said they may be watched from his other devices.
     if (!ask.local && !ask.published) return { ok: false, reason: this.deps.remote() ? 'unsupported' : 'off' }
-    if (ask.published && !this.deps.remote()) return { ok: false, reason: 'off' }
+    if (ask.published && !this.deps.remote(ask.owner === true)) return { ok: false, reason: 'off' }
     let conn
     try {
       conn = await service.connection()

@@ -199,6 +199,7 @@ describe('work.files.export of a file Open takes in as a copy (the VM\'s, anothe
 
   it("is refused where Open is, in Open's own words: the workspace keeps Teams files where they are, the VM is not set up", async () => {
     const vm = at('C:\\Users\\tcuser\\Dummy U\\Esports Staff - Documents\\General\\Plan.docx')
+    setCopyAllowed(rig.db, WS, false)
     for (const ref of [macFile, vm]) {
       const words = await openWords(ref)
       expect(words).not.toBe('opened')

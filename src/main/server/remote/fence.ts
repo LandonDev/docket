@@ -283,6 +283,14 @@ export const ATTACHMENT_PARAMS: { [M in ClientRequest['method']]?: Picker<M> } =
   'attachment.read': path
 }
 
+/** The paths of a request whose whole folder it reads or carries: past the roots, his desktop may not name one that holds a key, a sign-in or the app's data. */
+const OWNER_CARRIED: Record<string, (params: Record<string, unknown>) => unknown[]> = {
+  'fs.copyPath': (p) => [p.from],
+  'fs.movePath': (p) => [p.from],
+  'fs.projectFiles': (p) => [p.cwd],
+  'search.project': (p) => [(p.options as { cwd?: unknown } | undefined)?.cwd]
+}
+
 /** The paths a request names, or null when the method takes none. */
 export function fencedPaths(req: ClientRequest): string[] | null {
   const pick = (FENCED_PARAMS as Record<string, ((params: unknown) => string[]) | undefined>)[req.method]
@@ -485,16 +493,27 @@ export function fenceRequest(
   attachmentRoots: readonly string[] = [],
   denied: readonly string[] = [],
   self?: string,
-  owner?: { methods: ReadonlySet<string>; secret: (real: string) => boolean }
+  owner?: {
+    methods: ReadonlySet<string>
+    secret: (real: string) => boolean
+    /** of `methods`, those that change, list, run git or search: a path past the roots must be whole and plain (`ownerPlainPath`) */
+    plain?: ReadonlySet<string>
+    /** whether a folder holds a key or sign-in folder, or the app's data: a search or a copy of it would carry them out */
+    holds?: (real: string) => boolean
+  }
 ): void {
   const admits = (p: unknown, within: readonly string[]): boolean => typeof p === 'string' && admitsPath(p, within, denied)
   const wide = owner?.methods.has(req.method) ? owner : null
   const paths = fencedPaths(req)
+  const carried = new Set(wide ? (OWNER_CARRIED[req.method]?.((req as { params?: unknown }).params as never) ?? []) : [])
   if (paths)
     for (const p of paths) {
       if (admits(p, roots)) continue
       if (!wide || typeof p !== 'string' || (process.platform === 'win32' && !plainWindowsPath(p)) || insideRoots(p, denied)) throw new FenceError(req.method)
-      if (wide.secret(realSpelling(expandPath(p)))) throw new FenceError(req.method, 'secret')
+      if (wide.plain?.has(req.method) && !ownerPlainPath(p)) throw new FenceError(req.method)
+      const real = realSpelling(expandPath(p))
+      if (wide.secret(real)) throw new FenceError(req.method, 'secret')
+      if (carried.has(p) && wide.holds?.(real)) throw new FenceError(req.method, 'secret')
     }
   // Work: the files named inside a CanvasSource, by the same roots and the same denied directories, unless the
   // source puts it in this host's Windows VM or on another host, in a verb that never opens it here. His own

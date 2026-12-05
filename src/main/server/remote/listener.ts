@@ -1,4 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import { ownerLinkKey } from './linkDefaults'
 import type { Duplex } from 'node:stream'
 import { hostLabel } from '../../hostLabel'
 import { WebSocketServer, type WebSocket } from 'ws'
@@ -76,6 +77,8 @@ export interface RemoteListenerOptions {
    * Only origin-free ticket upgrades can carry main-process endpoint announcements.
    */
   attach: (ws: WebSocket, principal: Principal & { kind: 'remote' }, host?: string, peerSocket?: boolean) => void
+  /** A pairing just made a key for one of his own desktops (a client key with admin, not a phone's, no given computer's): F-default-allow.md row 4. */
+  ownerPaired?: () => void
   /** Whether `host` is registered with the relay offer right now; a `?host=` upgrade for one that is not answers 503. */
   relayOnline?: (envId: string) => boolean
   /** Live video's own sockets (video/sockets.ts): `/video/<stream>?ticket=…`, ahead of the `/ws` check. */
@@ -307,6 +310,7 @@ export async function startRemoteListener(options: RemoteListenerOptions): Promi
       }
       if (out.kind === 'key') {
         log(`pair: key ${out.key.id} (${out.key.name}, ${out.key.caps.join(',')}) issued to ${ctx.ip}`)
+        if (out.key.audience === 'client' && body.client !== 'phone' && ownerLinkKey(out.key.caps)) options.ownerPaired?.()
         return json(res, 200, { key: out.token, keyId: out.key.id, name: out.key.name, caps: out.key.caps, audience: out.key.audience, environmentId: options.environmentId })
       }
       log(`pair: session ${out.session.id} on key ${out.key.id} (${out.key.name}) for ${ctx.ip}`)

@@ -1,7 +1,7 @@
 import type { ComputerAppVerdict, ComputerServiceState, ComputerSettings, ComputerSettingsPatch, ComputerSettingsPush } from '@shared/contract-computer'
 import { PermissionsSchema, type Permissions } from '@shared/computer/protocol'
 import { ACTIVE_APP_SETTING, SESSION_IDLE_SETTING, activeApp, sessionIdleMs } from '@shared/computer/scheduleRules'
-import { VIDEO_REMOTE_SETTING, videoRemoteOn } from '@shared/video/settings'
+import { VIDEO_REMOTE_SETTING, videoRemoteShown } from '@shared/video/settings'
 import { execFileBudgeted, oneShotBudget, withBudget } from '../spawnBudget'
 import { computerBinaryPath } from './binary'
 import { KEEP_PICTURES_SETTING } from './history'
@@ -37,6 +37,8 @@ export interface ComputerSettingsRpcOptions {
   bin?: () => string
   /** the threads' journal (history.ts): the pictures switch going off removes the kept ones */
   history?: { dropPictures(): Promise<void> } | null
+  /** this machine is a given computer: "Watch from my other devices" shows off until it is turned on */
+  given?: () => boolean
   /** "Watch from my other devices" changed: off closes the streams other hosts are watching */
   videoRemoteChanged?: (on: boolean) => void
 }
@@ -64,7 +66,7 @@ export class ComputerSettingsRpc {
       // on unless turned off
       keepPictures: this.opts.store.getSetting(KEEP_PICTURES_SETTING) !== '0',
       // off unless turned on
-      videoRemote: videoRemoteOn(this.opts.store.getSetting(VIDEO_REMOTE_SETTING)),
+      videoRemote: videoRemoteShown(this.opts.store.getSetting(VIDEO_REMOTE_SETTING), this.opts.given?.() ?? false),
       apps
     }
   }

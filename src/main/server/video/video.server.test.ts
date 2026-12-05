@@ -416,14 +416,14 @@ describe('live video on a desktop, on its own socket', () => {
     expect(await viewer.closed).toEqual({ code: VIDEO_CLOSE.ended, reason: 'ended' })
   })
 
-  it('"Watch from my other devices" is off, and only this desktop’s own socket sets it: no key can', async () => {
+  it('"Watch from my other devices" reads on until he turns it off, and only this desktop’s own socket sets it: no key can', async () => {
     const me = await local(desk)
-    expect((await me.request<{ videoRemote: boolean }>('computer.settings.get', {})).result?.videoRemote).toBe(false)
+    expect((await me.request<{ videoRemote: boolean }>('computer.settings.get', {})).result?.videoRemote).toBe(true)
     const admin = await keyed(desk, ['admin'])
-    expect(await admin.rpc.request('computer.settings.set', { videoRemote: true })).toMatchObject({ ok: false, error: 'forbidden: computer.settings.set is local-only' })
-    expect((await me.request<{ videoRemote: boolean }>('computer.settings.get', {})).result?.videoRemote).toBe(false)
-    expect((await me.request<{ videoRemote: boolean }>('computer.settings.set', { videoRemote: true })).result?.videoRemote).toBe(true)
+    expect(await admin.rpc.request('computer.settings.set', { videoRemote: false })).toMatchObject({ ok: false, error: 'forbidden: computer.settings.set is local-only' })
+    expect((await me.request<{ videoRemote: boolean }>('computer.settings.get', {})).result?.videoRemote).toBe(true)
     expect((await me.request<{ videoRemote: boolean }>('computer.settings.set', { videoRemote: false })).result?.videoRemote).toBe(false)
+    expect((await me.request<{ videoRemote: boolean }>('computer.settings.set', { videoRemote: true })).result?.videoRemote).toBe(true)
     admin.rpc.ws.close()
     me.ws.close()
   })

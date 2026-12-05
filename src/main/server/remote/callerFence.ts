@@ -1,7 +1,7 @@
 import type { ClientRequest } from '@shared/contract'
 import type { Principal } from '@shared/capabilities'
 import { fenceDenied, fenceRequest, requestBases } from './fence'
-import { OWNER_READ_METHODS, ownerReader } from './ownerReads'
+import { OWNER_READ_METHODS, OWNER_WIDE_METHODS, ownerReader } from './ownerReads'
 
 /** What the listener's path fence knows of this host (server/index.ts `fenceCaller`). */
 export interface CallerFence {
@@ -15,8 +15,12 @@ export interface CallerFence {
   self: string
   /** a real path his own desktop may not read even so (remote/ownerReads.ts `ownerSecret`) */
   secret: (real: string) => boolean
+  /** a folder that holds a key or sign-in folder or the app's data (remote/ownerReads.ts `ownerHolds`) */
+  holds?: (real: string) => boolean
   projectCwd: (projectId: string) => string | undefined
 }
+
+const OWNER_METHODS: ReadonlySet<string> = new Set([...OWNER_READ_METHODS, ...OWNER_WIDE_METHODS])
 
 /**
  * The path fence exactly as the listener runs it for one request (remote/fence.ts, docs/agents/remote-access.md "The
@@ -25,7 +29,7 @@ export interface CallerFence {
  */
 export function fenceCaller(req: ClientRequest, principal: Principal, f: CallerFence): void {
   if (principal.kind === 'local') return
-  const owner = ownerReader(principal) ? { methods: OWNER_READ_METHODS, secret: f.secret } : undefined
+  const owner = ownerReader(principal) ? { methods: OWNER_METHODS, plain: OWNER_WIDE_METHODS, secret: f.secret, ...(f.holds ? { holds: f.holds } : {}) } : undefined
   fenceRequest(req, f.roots, f.attachmentRoots, f.denied, f.self, owner)
   fenceDenied(req, requestBases(req, f.projectCwd), f.denied)
 }

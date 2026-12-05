@@ -7,9 +7,10 @@ import type { HeldStore, StoredRule } from './store'
 
 /**
  * The rule the owner set for each add-on tool (docs/agents/work-outbox.md):
- * Runs, Held or Off. A tool with no rule is Held. A server's own hints
- * (`readOnlyHint` and the rest) are shown on the card and suggest a class
- * there; they never decide.
+ * Runs, Held or Off. A tool with no rule runs when its server lists it as
+ * read-only (`suggestedRule`, catch.ts) and is Held otherwise. A server's own
+ * hints (`readOnlyHint` and the rest) are shown on the card; over a rule of
+ * his they decide nothing.
  *
  * A rule stands only for the server and the tool it was set for: it is
  * kept with the add-on's spec digest and with a digest of the tool as it

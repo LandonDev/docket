@@ -141,6 +141,7 @@ describe('the Windows VM through its helper', () => {
       throw new Error(`unexpected ${verb}`)
     })
     // Off, it is refused in the sentence whose press turns it on, and nothing is read.
+    setCopyAllowed(rig.db, WS, false)
     await expect(call('work.files.open', { ref: file, key: 'lib:esportsstaffgeneral:Deck.pdf' })).rejects.toThrow('turn on Copy Teams files')
     expect(calls).toEqual([])
     setCopyAllowed(rig.db, WS, true)

@@ -348,7 +348,8 @@ The service uses physical pixels for window geometry and input at every Windows 
 - **Box threads** drive the Mac's apps through the Mac bridge: the
   `mac.computer` call, run on the Mac by remote/macComputer.ts and queued
   per thread by computer/bridge.ts on the box, while the host's switch
-  `macBridge.computer.<envId>` is on (off by default), under
+  `macBridge.computer.<envId>` is on (on for a host this computer first links
+  with his own admin key, remote/linkDefaults.ts; off otherwise), under
   `macBridge.maxComputer.<envId>` (2) live sessions. A call the Mac holds
   (`running.held` on its row) is the box thread's tool hold, so its status
   says the Mac's line ("Waiting for the Mac, load 12.3 of 8, 3rd in line").

@@ -29,7 +29,9 @@ export const VideoPublishArgsSchema = z.object({
   /** the id of the socket to dial, and the ticket that opens it once */
   publish: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/),
   ticket: z.string().min(1).max(256),
-  maxEdge: z.number().int().min(VIDEO_MIN_EDGE).max(VIDEO_MAX_EDGE)
+  maxEdge: z.number().int().min(VIDEO_MIN_EDGE).max(VIDEO_MAX_EDGE),
+  /** the viewer's key is his own desktop's: a machine whose switch he never set publishes to it alone */
+  owner: z.boolean().optional()
 })
 export type VideoPublishArgs = z.infer<typeof VideoPublishArgsSchema>
 /** A `video.publish` call's params: the asking host and its args. */

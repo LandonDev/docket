@@ -370,6 +370,27 @@ describe('bearer keys', () => {
 })
 
 describe('pairing', () => {
+  it("turns Work on, once, when his own desktop pairs with an admin key; a phone or a lesser key leaves it as it is (F-default-allow.md row 4)", async () => {
+    const admin = await adminKey()
+    const pair = async (caps: string[], client: 'desktop' | 'phone') => {
+      const made = await call('POST', '/api/pairings', { headers: bearer(admin), body: { name: client, audience: 'client', caps } })
+      return call('POST', '/api/pair', { body: { code: made.body.code, kind: 'key', client } })
+    }
+    const work = () => server.store.getSetting('work')
+    server.store.setSetting('work', null)
+    await pair(['operate', 'approve'], 'desktop')
+    await pair(['operate', 'approve', 'admin'], 'phone')
+    expect(work()).toBeNull()
+    await pair(['operate', 'approve', 'admin'], 'desktop')
+    await vi.waitFor(() => expect(JSON.parse(String(work()))).toEqual({ enabled: true }))
+    // he turned it off by hand: another desktop's pairing leaves it off
+    server.store.setSetting('work', JSON.stringify({ enabled: false }))
+    await pair(['operate', 'approve', 'admin'], 'desktop')
+    await new Promise((r) => setTimeout(r, 50))
+    expect(JSON.parse(String(work()))).toEqual({ enabled: false })
+    server.store.setSetting('work', null)
+  })
+
   it('a code exchanges for a key once, narrowed to what was asked', async () => {
     const admin = await adminKey()
     const made = await call('POST', '/api/pairings', {

@@ -93,9 +93,9 @@ export function setupLedger(db: DatabaseSync): string[] {
 }
 export const setSetupLedger = (db: DatabaseSync, folders: readonly string[]): void => setValue(db, 'setup', folders.length ? JSON.stringify([...new Set(folders)]) : null)
 
-/** Whether a workspace here may copy Teams files from another host: off unless he turned it on. */
-export const copyAllowed = (db: DatabaseSync, workspaceId: string): boolean => getValue(db, `copy:${workspaceId}`) === '1'
-export const setCopyAllowed = (db: DatabaseSync, workspaceId: string, on: boolean): void => setValue(db, `copy:${workspaceId}`, on ? '1' : null)
+/** Whether a workspace here may copy Teams files from another host: on unless he turned it off (nothing stored reads on: F-default-allow.md row 5). */
+export const copyAllowed = (db: DatabaseSync, workspaceId: string): boolean => getValue(db, `copy:${workspaceId}`) !== '0'
+export const setCopyAllowed = (db: DatabaseSync, workspaceId: string, on: boolean): void => setValue(db, `copy:${workspaceId}`, on ? '1' : '0')
 
 const TEAM_LIBRARIES = /^(shared )?documents$/i
 const hidden = (name: string): boolean => name.startsWith('.') || name.startsWith('~$') || name === 'Icon\r' || name.endsWith('.tmp')

@@ -26,6 +26,8 @@ export interface VideoAsk {
   local: boolean
   /** another host of his asks, to pass the stream on to a viewer there (the publish leg): the frames cross a link */
   published?: boolean
+  /** the publish leg's viewer is on his own desktop's key (`VideoPublishArgs.owner`) */
+  owner?: boolean
   /** a push to the asking socket, for what rides beside a stream (the agent's click on a window) */
   push?: (push: ComputerClickPush) => void
 }

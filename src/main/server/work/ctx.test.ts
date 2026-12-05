@@ -74,7 +74,7 @@ describe('the context', () => {
     expect(ctx.host).toBe('env_test')
     expect(ctx.db).toBe(db)
     expect(ctx.enabled()).toBe(false)
-    expect(ctx.settings.workspace('w1')).toEqual({ mayUseDesktop: [], voice: false })
+    expect(ctx.settings.workspace('w1')).toEqual({ mayUseDesktop: [], voice: false, windowsVm: true })
     expect(() => ctx.log('a line')).not.toThrow()
   })
   it('has the canvas built (milestone 9): a thread with no items lists none, and an unknown thread or item is refused by name', () => {

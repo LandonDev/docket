@@ -1203,8 +1203,13 @@ The iPhone plays a stream as the desktop's viewer does, natively
   on a private display so its picture is video. `work.browser.video { on? }`
   (admin) reads and sets it and says whether the tools are installed. It
   holds from the browser's next start.
-- `computer.video.remote`, off unless turned on: this Mac's or PC's windows
-  may be watched from his other devices. It is `videoRemote` in the computer
+- `computer.video.remote`: this Mac's or PC's windows may be watched from
+  his other devices. Never set, it is on for a viewer on his own desktop's
+  key alone (the box says so in the publish ask, `VideoPublishArgs.owner`,
+  from `ownerReader`), never for a phone's or another lesser key, and off on
+  a given computer (`videoRemoteOn`, src/shared/video/settings.ts;
+  F-default-allow.md row 24); `'1'` is on for any viewer `mayWatch` admits,
+  `'0'` off. It is `videoRemote` in the computer
   settings and is set through `computer.settings.set`, which is `local`: no
   key can turn it on. Settings → Computer use shows it as "Watch from my
   other devices". Off closes what is being published.

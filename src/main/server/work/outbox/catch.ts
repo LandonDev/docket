@@ -138,6 +138,12 @@ export function makeAddonGate(deps: CatchDeps): AddonGate {
   /** Whether a Work thread could reach the row at all: only then does the host's own call need the owner's Runs. */
   const worksRow = (row: AddonRow): boolean => (row.workspaceId === null ? (deps.addons.workMarks(row.id)?.forWork ?? false) : deps.isWorkScope(row.workspaceId))
 
+  /** Whether the add-on lists this tool now with the hints of a read-only one (`suggestedRule`): what runs with no rule of his. */
+  const readOnlyListed = (row: AddonRow, tool: string): boolean => {
+    const listed = deps.addons.tools(row.id)?.tools.find((t) => t.name === tool)
+    if (!listed) return false
+    return suggestedRule({ ...(listed.readOnly !== undefined ? { readOnly: listed.readOnly } : {}), ...deps.addons.toolHints(row.id)[tool] }) === 'runs'
+  }
   const judge = (call: Omit<GatedCall, 'args'>, args: Record<string, unknown> | undefined): Judged => {
     const run: Judged = { verdict: 'run', why: 'rule', lifeos: false }
     const lifeos = isLifeosRow(deps.addons, call.row, deps.mcpUrl())
@@ -154,7 +160,9 @@ export function makeAddonGate(deps: CatchDeps): AddonGate {
     if (host && call.work && !worksRow(call.row)) return { verdict: 'hold', why: 'rule', lifeos: false }
     if (!call.work && (host ? !worksRow(call.row) : !workCaller(call))) return run
     const rule = standingRule(deps.store, deps.addons, call.row, call.tool)
-    let verdict: Verdict = !rule ? 'hold' : rule.rule === 'runs' ? 'run' : rule.rule === 'off' ? 'refuse' : 'hold'
+    // With no rule of his, a tool its server lists as read-only (neither destructive nor open-world) runs; any other is held.
+    const unruled = (): Verdict => (readOnlyListed(call.row, call.tool) ? 'run' : 'hold')
+    let verdict: Verdict = !rule ? unruled() : rule.rule === 'runs' ? 'run' : rule.rule === 'off' ? 'refuse' : 'hold'
     let why: HeldWhy = rule ? 'rule' : 'unreviewed'
     // A pillar's say on an add-on's tool only ever tightens: it can hold or refuse what he let run, never run what he holds.
     for (const module of deps.modules()) {

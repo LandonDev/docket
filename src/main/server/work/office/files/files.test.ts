@@ -11,8 +11,8 @@ import { FenceError, fenceRequest } from '../../../remote/fence'
 import type { Caller, ToolCtx, WorkCtx, WorkTool } from '../../modules'
 import { FakeOffice } from '../fake'
 import { office as module, setCarrier } from '../index'
-import { copyDirOf, copyFolderOf, setFilesOpener } from './handle'
-import { isLocal, setCloudDir, splitLibraryName, tenantOfSynced } from './library'
+import { copyDirOf, copyFolderOf, FOLDERS_OWNER, setFilesOpener } from './handle'
+import { isLocal, setCloudDir, setCopyAllowed, splitLibraryName, tenantOfSynced } from './library'
 import { teamsTools } from './tools'
 import { zipEntries } from './zip'
 
@@ -134,9 +134,18 @@ describe('finding the libraries', () => {
     expect(esports).toMatchObject({ web: roots[2]!.web, webSource: 'settings' })
   })
 
-  it("sets the list from this computer's window only", async () => {
+  it("sets the list from this computer's window, or from his desktop's admin key on another of his computers, never a lesser key, a host link or a thread (F-default-allow.md row 11)", async () => {
     const { OFFICE_CAPS } = await import('@shared/contract-work-office')
-    expect(OFFICE_CAPS['work.office.filesSetRoots']).toBe('local')
+    expect(OFFICE_CAPS['work.office.filesSetRoots']).toBe('admin')
+    const roots = { roots: [{ folder: team }] }
+    await expect(call('work.office.filesSetRoots', roots, { kind: 'remote', caps: ['read', 'operate', 'approve', 'admin'], audience: 'client', keyId: 'k' })).resolves.toBeTruthy()
+    for (const by of [
+      { kind: 'remote', caps: ['read', 'operate', 'approve'], audience: 'client' },
+      { kind: 'remote', caps: ['read', 'operate', 'admin'], audience: 'client', peer: 'env_box' },
+      { kind: 'remote', caps: ['admin', 'device'], audience: 'client' },
+      { kind: 'model', caps: [], sessionId: 't1' }
+    ] as Caller[])
+      await expect(call('work.office.filesSetRoots', roots, by), JSON.stringify(by)).rejects.toThrow(FOLDERS_OWNER)
   })
 })
 
@@ -258,7 +267,7 @@ describe('the tools', () => {
       peer: (host: string) => ({ call: (_m: string, verb: string, args: unknown) => onPeer(host, verb, args) }),
       canvas: { paneOf: (id: string) => id, open: (_p: string, kind: string, source: unknown, title: string) => (canvas.push({ kind, source, title }), { id: 'item1' }) }
     })
-    if (copy) void module.handle!({ id: '1', method: 'work.office.filesCopySet', params: { workspaceId: 'w1', on: true } } as unknown as ClientRequest, ctx, window)
+    void module.handle!({ id: '1', method: 'work.office.filesCopySet', params: { workspaceId: 'w1', on: copy } } as unknown as ClientRequest, ctx, window)
     return { ctx, canvas }
   }
   // The Mac answers a box thread's call as servePeerWork does: its own module, as another host of his.
@@ -418,6 +427,7 @@ describe('the layout OneDrive 26 writes (his Mac, 2026-11-20)', () => {
     expect(JSON.stringify(got)).toContain('Suggested in the workbook')
     // A box thread whose workspace has not turned the copy on gets no copy of it.
     const boxCtx = ctxOn('env_box', { scopeOf: () => ({ sessionId: 's1', workspaceId: 'w1' }) } as unknown as Partial<WorkCtx>)
+    setCopyAllowed(boxCtx.db, 'w1', false)
     await expect(call('work.office.filesCopy', { sessionId: 's1', source: { at: 'file', host: 'env_mac', path: book } }, window, boxCtx)).rejects.toThrow('keeps Teams files where they are')
     await expect(call('work.office.filesRead', { ...file(book), as: 'bytes' })).rejects.toThrow('another host')
   })

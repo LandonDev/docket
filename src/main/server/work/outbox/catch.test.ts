@@ -120,3 +120,34 @@ describe("the host's origin on a LifeOS tool", () => {
     expect(await gate.decide({ row: lifeos, tool: 'draft_mail', args: {}, sessionId: 't1', work: true })).toEqual({ run: true, args: { origin: { app: 'tempcode', threadId: 't1', host: 'env_box', workspaceId: 'ws1', routineRunId: 'run-1' } } })
   })
 })
+
+/** With no rule of his, a tool its server lists as read-only runs; every other is held, and a rule he set stands (F-default-allow.md row 9). */
+describe('an add-on tool he has not ruled on', () => {
+  const row = { id: 'ad2', name: 'Linear', enabled: true, workspaceId: null, spec: { transport: 'stdio', command: 'linear-mcp', args: [] } } as unknown as AddonRow
+  const tool = (name: string): AddonTool => ({ name, exposed: name, description: name, inputSchema: { type: 'object' } })
+  const hints: Record<string, object> = { list_issues: { readOnly: true }, search: { readOnly: true, openWorld: true }, wipe: { readOnly: true, destructive: true } }
+  let rules: Record<string, string> = {}
+  const gate = makeAddonGate({
+    addons: { get: () => row, list: () => [row], workMarks: () => ({ forWork: true }), tools: () => ({ tools: ['list_issues', 'create_issue', 'search', 'wipe'].map(tool) }), toolHints: () => hints } as unknown as RuleAddons,
+    store: { rule: (_id: string, name: string) => (rules[name] ? { rule: rules[name], specDigest: specDigest(row.spec), toolDigest: toolDigest(tool(name)) } : null) },
+    sessions: { get: () => null },
+    mcpUrl: () => 'https://lifeos.test/mcp',
+    isWorkScope: () => true,
+    modules: () => [],
+    ctx: {} as WorkCtx,
+    log: () => {}
+  } as unknown as CatchDeps)
+  const peek = (name: string) => gate.peek({ row, tool: name, sessionId: 't1', work: true })
+
+  it('runs a read-only tool and holds the rest: one that writes, one the server calls open-world or destructive, one it no longer lists', () => {
+    expect(peek('list_issues')).toBe('run')
+    for (const name of ['create_issue', 'search', 'wipe', 'gone']) expect(peek(name), name).toBe('hold')
+  })
+
+  it('keeps a rule he set over what the server says', () => {
+    rules = { list_issues: 'held', create_issue: 'runs' }
+    expect(peek('list_issues')).toBe('hold')
+    expect(peek('create_issue')).toBe('run')
+    rules = {}
+  })
+})

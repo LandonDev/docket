@@ -168,7 +168,7 @@ desktop it is, with that platform's rules. The tool names stay `mac_*`.
   their shell exits.
 - **Not ported, and why it is harmless:** the load watch reads `os.loadavg()`, which is always 0 on
   Windows, so only the caps hold calls there; dev-server forwarding and computer use through the
-  bridge are off by default per host, and computer use on Windows is milestones 42 and 43.
+  bridge are off per host unless his own admin key made the link (then Read and run and the apps), and computer use on Windows is milestones 42 and 43.
 - **What the person sees there.** The window calls its own host This PC, and a card reads "box wants
   to run on this PC" (`thisDesktopName` in renderer/lib/native.ts); the cards, prompts and settings
   are the Mac bridge's own.

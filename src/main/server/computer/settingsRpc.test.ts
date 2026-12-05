@@ -36,6 +36,7 @@ function make(
     host?: boolean
     history?: { dropPictures(): Promise<void> } | null
     videoRemoteChanged?: (on: boolean) => void
+    given?: () => boolean
   } = {}
 ) {
   const store = memoryStore()
@@ -56,7 +57,8 @@ function make(
     unavailable: () => over.unavailable ?? null,
     ...(over.bin ? { bin: () => over.bin! } : {}),
     ...(over.history !== undefined ? { history: over.history } : {}),
-    ...(over.videoRemoteChanged ? { videoRemoteChanged: over.videoRemoteChanged } : {})
+    ...(over.videoRemoteChanged ? { videoRemoteChanged: over.videoRemoteChanged } : {}),
+    ...(over.given ? { given: over.given } : {})
   })
   const pushes: ComputerSettingsPush[] = []
   rpc.onPush((p) => pushes.push(p))
@@ -71,7 +73,7 @@ afterEach(() => {
 
 describe('ComputerSettingsRpc', () => {
   it('answers the default threshold and no apps on a fresh host', () => {
-    expect(make().rpc.get()).toEqual({ sessionIdleMs: SCHEDULE.sessionIdleMsDefault, activeApp: 'brief', keepPictures: true, videoRemote: false, apps: [] })
+    expect(make().rpc.get()).toEqual({ sessionIdleMs: SCHEDULE.sessionIdleMsDefault, activeApp: 'brief', keepPictures: true, videoRemote: true, apps: [] })
   })
 
   it('answers the threshold and every learned app with its name', () => {
@@ -100,11 +102,12 @@ describe('ComputerSettingsRpc', () => {
     expect(rpc.set({ activeApp: 'brief' }).activeApp).toBe('brief')
   })
 
-  it('"Watch from my other devices" is off until he turns it on, writes its setting, and tells the host each way', () => {
+  it('"Watch from my other devices" shows on until he turns it off (off on a given computer), writes its setting, and tells the host each way', () => {
+    expect(make({ given: () => true }).rpc.get().videoRemote).toBe(false)
     const told: boolean[] = []
     const m = make({ videoRemoteChanged: (on) => told.push(on) })
     vi.useFakeTimers()
-    expect(m.rpc.get().videoRemote).toBe(false)
+    expect(m.rpc.get().videoRemote).toBe(true)
     expect(m.store.rows.get(VIDEO_REMOTE_SETTING)).toBeUndefined()
     expect(m.rpc.set({ videoRemote: true }).videoRemote).toBe(true)
     expect(m.store.rows.get(VIDEO_REMOTE_SETTING)).toBe('1')
@@ -157,7 +160,7 @@ describe('ComputerSettingsRpc', () => {
     expect(pushes).toHaveLength(0)
     vi.advanceTimersByTime(SETTINGS_PUSH_MS)
     expect(pushes).toHaveLength(1)
-    expect(pushes[0]).toEqual({ push: 'computer-settings', settings: { sessionIdleMs: SCHEDULE.sessionIdleMsDefault, activeApp: 'brief', keepPictures: true, videoRemote: false, apps: [] } })
+    expect(pushes[0]).toEqual({ push: 'computer-settings', settings: { sessionIdleMs: SCHEDULE.sessionIdleMsDefault, activeApp: 'brief', keepPictures: true, videoRemote: true, apps: [] } })
   })
 
   it('coalesces changes to one push a second', () => {

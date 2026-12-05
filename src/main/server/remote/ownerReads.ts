@@ -1,7 +1,7 @@
 import { posix, win32 } from 'node:path'
 import { allows, type Capability, type Principal } from '@shared/capabilities'
 import { isSecretPath } from '@shared/secretPaths'
-import { realSpelling } from './fence'
+import { FENCED_PARAMS, realSpelling } from './fence'
 import { CREDENTIAL_PATHS, WINDOWS_CREDENTIAL_PATHS } from './macBridgeRules'
 
 /**
@@ -22,6 +22,14 @@ export const OWNER_READ_METHODS: ReadonlySet<string> = new Set([
   'fs.digest',
   'fs.media'
 ])
+
+/**
+ * What else his own desktop may do past the roots (F-default-allow.md row 10a): every other `fs.*`, `git.*`,
+ * `github.*` and `search.project` call that names a path, on the reads' argument. A key, a sign-in, the app's data and
+ * the computer history stay refused; a path must be whole and plain; a search, a listing of a project's files, a copy
+ * or a move of a folder that holds a sign-in folder or the app's data is refused whole (`ownerHolds`).
+ */
+export const OWNER_WIDE_METHODS: ReadonlySet<string> = new Set(Object.keys(FENCED_PARAMS).filter((m) => /^(fs|git|github|search)\./.test(m) && !OWNER_READ_METHODS.has(m)))
 
 /**
  * Whether this caller is his own desktop, for `OWNER_READ_METHODS` and every Work verb (remote/fence.ts
@@ -65,6 +73,20 @@ export interface OwnerReadRules {
  * Mac bridge's credential list), a key by its name anywhere, or the app's data folder outside `DATA_READABLE`.
  * Case-blind on macOS and Windows, whose volumes are.
  */
+/** Whether a folder, by its real path, holds a key or sign-in folder of home (the bridge's credential list) or the app's data folder. */
+export function ownerHolds(real: string, rules: OwnerReadRules): boolean {
+  const platform = rules.platform ?? process.platform
+  const p = platform === 'win32' ? win32 : posix
+  const fold = (s: string): string => (platform === 'linux' ? s : s.toLowerCase())
+  const dir = fold(real).replace(/[\\/]+$/, '')
+  const holds = (inner: string): boolean => {
+    const at = fold(inner)
+    return dir === '' || at === dir || at.startsWith(dir + p.sep)
+  }
+  const homeRels = [...CREDENTIAL_PATHS, ...(platform === 'win32' ? WINDOWS_CREDENTIAL_PATHS.flatMap((w) => [`AppData/Roaming/${w}`, `AppData/Local/${w}`]) : [])]
+  return homeRels.some((rel) => holds(p.join(rules.home, rel))) || holds(rules.dataDir)
+}
+
 export function ownerSecret(real: string, rules: OwnerReadRules): boolean {
   const platform = rules.platform ?? process.platform
   const p = platform === 'win32' ? win32 : posix

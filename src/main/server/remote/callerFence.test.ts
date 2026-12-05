@@ -28,3 +28,46 @@ describe("his window's Move to… on a form (F-form-move-fence)", () => {
         expect(() => fenceCaller(move(method, { at: 'file', host: BOX, path: '/etc' }), key(caps), box)).toThrow(FenceError)
   })
 })
+
+describe("his desktop's fs, git and search past the roots (F-default-allow.md row 10a)", () => {
+  const home = '/home/dummy'
+  const data = '/srv/dummy-data'
+  const withHolds: CallerFence = {
+    ...box,
+    secret: (real) => real.startsWith(`${data}/`) || real === data || real.startsWith(`${home}/.ssh`),
+    holds: (real) => [`${home}/.ssh`, data].some((inner) => inner === real || inner.startsWith(`${real}/`))
+  }
+  const req = (method: string, params: unknown) => ({ id: '1', method, params }) as unknown as ClientRequest
+  const refused = (r: ClientRequest, who: Principal = DESKTOP): string | null => {
+    try {
+      fenceCaller(r, who, withHolds)
+      return null
+    } catch (err) {
+      return (err as Error).message
+    }
+  }
+
+  it('writes, lists, runs git and searches outside the roots', () => {
+    for (const r of [
+      req('fs.writeText', { path: '/tmp/notes/a.txt', content: 'x' }),
+      req('fs.listPath', { path: '/tmp/notes' }),
+      req('fs.copyPath', { from: '/tmp/notes/a.txt', destParent: '/tmp/other' }),
+      req('git.log', { cwd: '/tmp/repo' }),
+      req('search.project', { options: { cwd: '/tmp/repo', query: 'q' } })
+    ])
+      expect(refused(r), r.method).toBeNull()
+  })
+
+  it("is still refused a key, a sign-in, the app's data, a path with `..`, and a search, listing, copy or move of a folder that holds one", () => {
+    expect(refused(req('fs.writeText', { path: `${home}/.ssh/authorized_keys`, content: 'x' }))).toMatch(/names a key or sign-in/)
+    expect(refused(req('fs.writeText', { path: '/tmp/link/../x.txt', content: 'x' }))).toMatch(/outside app-managed roots/)
+    for (const r of [req('search.project', { options: { cwd: home, query: 'q' } }), req('fs.copyPath', { from: home, destParent: '/tmp/out' }), req('fs.movePath', { from: '/srv', destParent: '/tmp/out' }), req('fs.projectFiles', { cwd: home })])
+      expect(refused(r), r.method).toMatch(/names a key or sign-in/)
+    expect(refused(req('fs.writeText', { path: '/srv/data/computer/history/x', content: 'x' }))).toMatch(/outside app-managed roots/)
+  })
+
+  it('gives a read or operate key nothing more', () => {
+    for (const caps of [['read'], ['read', 'operate', 'approve']] as Capability[][])
+      expect(refused(req('fs.writeText', { path: '/tmp/notes/a.txt', content: 'x' }), key(caps))).toMatch(/outside app-managed roots/)
+  })
+})

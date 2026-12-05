@@ -1,4 +1,5 @@
 import { hostLabel } from '../../hostLabel'
+import { openLinkDefaults } from './linkDefaults'
 import { shortHostName } from '@shared/hostNames'
 import type { RouteKind, SavedEnvironment, SavedRoute } from '@shared/contract-remote'
 import { CONTRACT_VERSION, type Capability } from '@shared/capabilities'
@@ -292,6 +293,8 @@ export async function addEnvironment(
     ...(input.sealed || existing?.sealed ? { sealed: true as const } : {})
   }
   writeRow(ctx.store, row)
+  // a first link with his own admin key opens Read and run and this computer's apps to that host (F-default-allow.md rows 1, 2)
+  if (!existing) openLinkDefaults(ctx.store, row.id, row.caps, !!row.sealed)
   return withoutKey(row)
 }
 

@@ -296,7 +296,7 @@ export const WORK_ASKS: readonly Ask[] = [
   ["work.office.filesList", "read", ok, ok, ok, ok, [ok, hidden("work/files/store.ts"), ok]],
   ["work.office.filesOpen", "operate", ok, ok, refused, refused, [ok, hidden("work/files/open.ts"), ok]],
   ["work.office.filesSearch", "read", ok, ok, ok, ok],
-  ["work.office.filesSetRoots", "local", hidden("work/shell/settings.tsx"), hidden("work/shell/settings.tsx"), hidden("work/shell/settings.tsx"), hidden("work/shell/settings.tsx"), [ok, ok, ok]],
+  ["work.office.filesSetRoots", "admin", ok, hidden("work/office/TeamsFilesRow.tsx"), hidden("work/office/TeamsFilesRow.tsx"), hidden("work/office/TeamsFilesRow.tsx"), [ok, ok, ok]],
   ["work.office.filesThreads", "read", ok, ok, ok, ok, [ok, ok, ok]],
   ["work.office.live.address", "read", ok, ok, ok, ok, [ok, ok, ok]],
   ["work.office.live.libraryDefault", "operate", ok, ok, hidden("work/shell/settings.tsx"), hidden("work/shell/settings.tsx")],

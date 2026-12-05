@@ -79,10 +79,11 @@ plan-8YMm3ynnFZYs.md (grants) and plan-vJP8mPAPorvc.md (pages).
   which asks the hold's gate first (`setGate`, `AddonGate`): Claude's
   exposed tools and the bridge's `addon_call` both hand it the calling
   thread. A code thread's call runs as before. A Work thread's call runs
-  only when the owner set that tool to Runs; else it is held for his
-  press or refused, and nothing reaches the server. A server's hints are
-  kept beside the tool cache (`AddonStore.toolHints`) for the card where
-  he sets the rules; they decide nothing. A call to the app's LifeOS
+  when the owner set that tool to Runs, or, with no rule of his, when its
+  server lists it as read-only; else it is held for his press or refused,
+  and nothing reaches the server. A server's hints are kept beside the
+  tool cache (`AddonStore.toolHints`) for the card where he sets the rules,
+  and decide only a tool he has not ruled on. A call to the app's LifeOS
   row runs with the host's own `origin` in place of any the model gave,
   in the shape the tool lists (`snakeOrigin`, outbox/catch.ts): the
   Work service tools take `{thread_id, host}`, the drafts

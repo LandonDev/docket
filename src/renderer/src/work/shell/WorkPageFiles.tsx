@@ -67,6 +67,7 @@ export function FilesPage({ guestsOpen = false }: { /** The guest links' sheet o
             host={h.name}
             title={settingTitle("files.folders", { computer: computerInLine(names(h.id)) })}
             setting="files.folders"
+            platform={h.platform}
             editable={own(h.id)}
             elsewhere={`Changed from ${computerInLine(names(h.id))}.`}
           />

@@ -170,7 +170,8 @@
   (`remote/peerCalls.ts`: `peer.register`, `peer.call` push, `peer.reply`,
   `peer.chunk`). Small replies reuse the JSON encoded for the chunk size
   check. The Mac decides everything in `remote/macBridge.ts`: a
-  per-host policy (off by default), shared folders, and a Mac-local prompt
+  per-host policy (Read and run for a host the Mac first links with his own
+  admin key, remote/linkDefaults.ts `openLinkDefaults`; else off), shared folders, and a Mac-local prompt
   for any other path and every command (`macBridge.decide` is local-only;
   a key sees what runs through `macBridge.activity`, read, and stops a
   running or held call through `macBridge.stop`, operate; the prompts and
@@ -208,7 +209,8 @@
   its forwarded dev sites, the folders it reads without asking, its running and held calls with Stop and what is
   allowed until Docket quits; Sharing's Advanced has the load with its limit. docs/box.md "The Mac bridge: what a box thread may touch on the
   Mac"; proof `bun run script:e2e-mac-bridge`. Computer use is one more
-  class of call, off by default per host (`macBridge.computer.<envId>`):
+  class of call, per host (`macBridge.computer.<envId>`, on with that first
+  link, else off):
   "Computer use: the Mac's apps from any thread" below and docs/box.md
   "Computer use from a box thread". A Windows PC is a bridge host the same way
   (milestone 41): its rules, paths and shells are in docs/agents/windows-host.md, "A Windows host

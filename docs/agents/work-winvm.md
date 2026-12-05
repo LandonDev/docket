@@ -482,7 +482,7 @@ so drive up to it and stop; never type a password, say he must take over; no com
 names `windows_*` where the shared words say `computer_*`.
 
 - **Who gets them**: a Work thread of a workspace whose Work settings turn on `windowsVm` (the job's page,
-  Computers its threads may use → Windows VM; on for a Work workspace made since 2026-11-22), on the host whose VM is set up. A Work Chat never.
+  Computers its threads may use → Windows VM; on unless he turned it off: nothing stored reads on, F-default-allow.md row 3a), on the host whose VM is set up. A Work Chat never.
   The setting is read when the tools are listed and again at every call (`vmOffered`), so turning it off
   stops a running thread with "refused: computer use on the Windows VM is off for this workspace".
 - **Waking**: a call on a sleeping machine wakes it first; while it wakes, its row's hold reads "Waking the

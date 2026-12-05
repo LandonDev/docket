@@ -435,8 +435,9 @@ to the Mac and back. Nothing is mirrored anywhere.
 `work_office_files` as `copy:<workspaceId>` on the workspace's own host) is
 **on for a new Work workspace** (the owner's ruling, 2026-11-22: things work
 by default, he turns them off): the office module's `workspaceCreated` hook
-stores it when the workspace is made, so one he turns off stays off, and a
-workspace made before reads as it was (nothing stored is off). Off, a file on another host than the workspace's opens in
+stores it when the workspace is made, and a workspace with nothing stored
+reads on too (F-default-allow.md row 5); off is stored as `'0'`, so one he
+turns off stays off. Off, a file on another host than the workspace's opens in
 its app on that host and never in a thread's canvas here. On, opening such a
 file copies it (48 MB at most, checked before it downloads) into the thread's
 own folder of this host's attachments
@@ -518,7 +519,7 @@ written, a folder he added himself included (`office/tools.ts` `judged`).
 | `filesFetch {source}` | read | downloads a cloud-only file; answers it as it is now |
 | `filesRead {source, as}` | read | `text`, or `bytes` (base64, for a copy he allowed) |
 | `filesOpen {source}` | operate | opens it in its app here: the Office carrier for a workbook, document or deck, else the system's opener |
-| `filesSetRoots {roots}` | local | his edits: only this computer's own window |
+| `filesSetRoots {roots}` | admin | his edits: this computer's own window, or his desktop's admin key from another of his computers (`ownerCaller`; never a host link, a lesser key or a thread: `FOLDERS_OWNER`), whose Add folder… browses its folders over the link (F-default-allow.md row 11) |
 | `filesCopyGet`, `filesCopySet {workspaceId, on}` | read, admin | the copy switch |
 | `filesCopy {sessionId, source}` | operate | the copy, on the workspace's host, pulled from the file's host over the link, or out of this host's VM |
 | `filesThreads {workspaceId, source}` | read | `{threads: {sessionId, itemId}[]}`: the threads of a Work workspace here whose open items show that file, newest first (`threadsHolding`) |

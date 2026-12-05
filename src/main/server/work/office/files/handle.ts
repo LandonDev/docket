@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process'
+import { ownerCaller } from '../../../remote/ownerReads'
 import { createHash, randomUUID, type Hash } from 'node:crypto'
 import { closeSync, constants, existsSync, lstatSync, mkdirSync, openSync, readdirSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
@@ -39,6 +40,8 @@ import type { TeamsLibrariesAnswer, TeamsPlace, VmSignInAnswer, VmSyncLibrary } 
 const NOT_TEAMS = 'That is not in a Teams folder on this host (Settings → Work → Teams files).'
 const NOT_VM = 'This workspace may not use the Windows VM (its Work settings: Computer use on the Windows VM).'
 const ONLY_OWNER = 'Only the owner signs in on the Windows VM or chooses what it syncs.'
+/** `work.office.filesSetRoots` from anyone but his own window or his desktop's admin key */
+export const FOLDERS_OWNER = 'Only a computer that manages this one changes the folders it lists.'
 
 /** What `filesHandle` needs of the pillar besides the files: the carrier of this host, the VM's Office, and his address where Outlook here knows it. */
 export interface FilesDeps {
@@ -625,6 +628,8 @@ export async function filesHandle(req: ClientRequest, ctx: WorkCtx, by: Caller, 
       return handled({ opened: true as const })
     }
     case 'work.office.filesSetRoots':
+      // his own window here, or his desktop's admin key from another of his computers; never a host link's call
+      if (by.kind === 'model' || by.peer || (by.kind === 'remote' && !ownerCaller(by))) throw new Error(FOLDERS_OWNER)
       setRoots(ctx.db, p.roots as never)
       forgetLibraries(ctx.db)
       return handled(await librariesAnswer(ctx, by))

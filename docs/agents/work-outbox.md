@@ -13,7 +13,7 @@ it: the Outbox, a Work thread's Results and the return from Away
 
 | A Work thread's… | What happens | Where |
 |---|---|---|
-| add-on call | runs only if he set that tool to Runs; set to Off it is refused; anything else is held, a tool nobody reviewed included | `work/outbox/catch.ts`, the gate of `AddonHost.call` |
+| add-on call | runs if he set that tool to Runs, or, with no rule of his, if its server lists it as read-only (neither destructive nor open-world); set to Off it is refused; anything else is held | `work/outbox/catch.ts`, the gate of `AddonHost.call` |
 | LifeOS add-on call | never held by the host: the key cannot send and LifeOS holds its own drafts. The host stamps where a draft came from | `catch.ts` `stamped` |
 | mail or calendar draft in LifeOS | listed with the host's own held rows, sent only by his press through the host | `work/outbox/lifeosHeld.ts` |
 | computer act the host reads as outward, or the model flagged | kept as a live hold: nothing of the call runs | `computer/run.ts`, `shared/computer/outward.ts` |
@@ -268,14 +268,16 @@ A server's hints (`readOnlyHint` and the rest) are its own word. They are
 kept beside the tool cache (`addon_tool_cache.hints`, `AddonStore.toolHints`)
 and shown on the card; they decide nothing.
 
-- Each tool has a rule: **Runs**, **Held** or **Off**. No rule is Held. So
-  until he answers the card, every tool of an add-on is held, one its
-  server calls read-only included.
+- Each tool has a rule: **Runs**, **Held** or **Off**. With no rule, a tool
+  its server lists now as read-only, neither destructive nor open-world
+  (`suggestedRule`), runs, and every other is Held (the master thread's
+  ruling of 2026-12-04, F-default-allow.md row 9). A rule he sets stands
+  over that either way.
 - A rule is bound to the add-on's spec digest and to a digest of the tool
   as it was listed (description and input schema). Point the add-on at
   another server, or let the server redefine the tool, and the rule no
   longer stands (`rules.ts` `stands`); the card says `changed`. A tool that
-  appears later starts Held. A tool the server stops listing keeps a Held or
+  appears later starts as its hints say. A tool the server stops listing keeps a Held or
   Off rule, never Runs: its calls are held, and a watch's refused.
 - The card is data: `work.outbox.rules` answers each add-on a Work thread
   can reach with its tools, their hints, the class the hints suggest

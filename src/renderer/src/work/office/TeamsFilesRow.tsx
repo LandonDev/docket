@@ -17,6 +17,7 @@ import { useHostRead } from "../../lib/connection/hostRead";
 import { useLinksMay } from "../../lib/linkMay";
 import { NO_ANSWER } from "../../lib/connection/openRead";
 import { pickFolder } from "../../lib/fs";
+import { RemoteFolderDialog } from "../../chrome/RemoteFolderDialog";
 import { nameInLine } from "../../lib/hostWords";
 import { workErrorWords } from "../../lib/workErrorWords";
 import { nativePlatform } from "../../lib/native";
@@ -37,8 +38,10 @@ import { folderRow, libraryTitle } from "./folderNames";
  * "Folders in the Windows VM" (`vm`: the libraries that lie in the guest). Add folder… stands at the heading's end.
  * Each library OneDrive syncs there is found and on by default; he turns one off, or adds any folder (a network
  * drive's too) and stops listing it. Each library row says where its Office files open, and opens a dialog for that
- * and its web address (a channel's Files → Copy link). Only this computer's own window edits its list: another's
- * rows are words, and `elsewhere` says where they are changed. A list past eight rows gets a find field.
+ * and its web address (a channel's Files → Copy link). This computer's own window edits its list, and so does a window
+ * whose key manages that computer (`work.office.filesSetRoots` needs admin: F-default-allow.md row 11), browsing its
+ * folders over the link; for any other key the rows are words, and `elsewhere` says where they are changed. A list
+ * past eight rows gets a find field.
  */
 
 type Libraries = { libraries: TeamsLibrary[]; roots: TeamsRoot[]; off: string[]; places?: TeamsPlace[] };
@@ -144,6 +147,7 @@ export function TeamsFilesRow({
   explain = false,
   pageSays,
   onSays,
+  platform,
 }: {
   link: Link | null | undefined;
   title: string;
@@ -159,6 +163,8 @@ export function TeamsFilesRow({
   explain?: boolean;
   /** Where Office files open, as the page says it once under its title; the section then leaves it out. */
   pageSays?: OpensIn | null;
+  /** The computer's platform, for the Add folder field's hint in its own spelling. */
+  platform?: string | null;
   /** Tells the page whether this list shows rows, and where most of them open. */
   onSays?: (says: { any: boolean; common: OpensIn | null } | null) => void;
 }) {
@@ -166,6 +172,8 @@ export function TeamsFilesRow({
   // His copy-out switch is the one thing another computer's window may set here, with a key that may (`admin`).
   const may = useLinksMay();
   const mayCopy = !!link && (editable || may(link.environmentId, "work.office.filesCopyOut"));
+  // Another computer's list is his to change from here when his key manages it; its folders are browsed over the link.
+  const mayEdit = editable || (!!link && may(link.environmentId, "work.office.filesSetRoots"));
   // A switch flipped in another window, or by his phone: the list is read again.
   useEffect(() => link?.onPush?.((push) => void (push.push === "work.office.files" && read.retry())), [link, read.retry]);
   // A dialog's failed save says so in the dialog alone; a row's, under the row.
@@ -205,7 +213,7 @@ export function TeamsFilesRow({
     );
   // A computer with no Windows VM set up has no VM section at all.
   if (vm && !keepsVm(value)) return null;
-  const add = editable ? (
+  const add = mayEdit ? (
     // A ghost press over a column of ghost presses (Stop listing) and switches: its box ends on the column's edge as theirs do.
     <Button variant="ghost" size="sm" data-setting={vm ? undefined : "files.add"} onClick={() => setDialog({ kind: "add" })}>
       Add folder…
@@ -267,22 +275,22 @@ export function TeamsFilesRow({
           // A library says where its files open only where it differs from the heading's line.
           opens={row.library && row.on ? (modes.value?.get(row.library.id) ?? null) : null}
           common={common ?? null}
-          editable={editable}
+          editable={mayEdit}
           onSwitch={(on) => put(withRoot(value.roots, row.folder, { off: !on }))}
           onStop={() => put(withRoot(value.roots, row.folder, null))}
-          onOpen={row.library && row.on && (editable || (mayCopy && !row.library.vm)) ? () => setDialog({ kind: "library", library: row.library!, title: row.title }) : undefined}
+          onOpen={row.library && row.on && (mayEdit || (mayCopy && !row.library.vm)) ? () => setDialog({ kind: "library", library: row.library!, title: row.title }) : undefined}
         />
       ))}
-      {!editable && elsewhere ? <PageEmpty data-managed="">{elsewhere}</PageEmpty> : null}
+      {!mayEdit && elsewhere ? <PageEmpty data-managed="">{elsewhere}</PageEmpty> : null}
       </Region>
-      {dialog?.kind === "add" ? <FolderDialog vm={vm} onClose={closed} onSave={(text, copyOut) => saveDialog(() => addFolder(text, copyOut))} error={dialogError} /> : null}
+      {dialog?.kind === "add" ? <FolderDialog vm={vm} browseOn={editable ? null : (link?.environmentId ?? null)} platform={platform} onClose={closed} onSave={(text, copyOut) => saveDialog(() => addFolder(text, copyOut))} error={dialogError} /> : null}
       {dialog?.kind === "library" ? (
         <LibraryDialog
           link={link!}
           library={dialog.library}
           title={dialog.title}
           onClose={closed}
-          copyOnly={!editable}
+          copyOnly={!mayEdit}
           onSaveWeb={(web) => saveDialog(() => put(withRoot(value.roots, dialog.library.path, { web: web || undefined })))}
           onSaveCopy={(on) => saveDialog(() => putCopy(dialog.library.path, on))}
           error={dialogError}
@@ -511,8 +519,24 @@ function CopyOutField({ on, disabled, onChange }: { on: boolean; disabled: boole
   );
 }
 
-function FolderDialog({ vm, onSave, onClose, error }: { vm: boolean; onSave: (text: string, copyOut: boolean) => Promise<boolean>; onClose: (saved: boolean) => void; error: string | null }) {
+function FolderDialog({
+  vm,
+  browseOn,
+  platform,
+  onSave,
+  onClose,
+  error,
+}: {
+  vm: boolean;
+  /** Another computer's folders, browsed over its link; null: this machine's own picker */
+  browseOn: string | null;
+  platform?: string | null;
+  onSave: (text: string, copyOut: boolean) => Promise<boolean>;
+  onClose: (saved: boolean) => void;
+  error: string | null;
+}) {
   const [text, setText] = useState("");
+  const [browsing, setBrowsing] = useState(false);
   const [copyOut, setCopyOut] = useState(true);
   const [pending, setPending] = useState(false);
   const cancel = (): void => onClose(false);
@@ -532,13 +556,18 @@ function FolderDialog({ vm, onSave, onClose, error }: { vm: boolean; onSave: (te
               <Input
                 autoFocus
                 value={text}
-                placeholder={folderHint()}
+                placeholder={folderHint(platform ?? undefined)}
                 spellCheck={false}
                 onChange={(event) => setText(event.target.value)}
                 onKeyDown={(event) => event.key === "Enter" && text.trim() && void confirm()}
               />
             </Field>
-            {!isWebMode() ? (
+            {vm ? null : browseOn ? (
+              // the Windows VM's folders are the guest's: typed, never this machine's or the host's own disk
+              <Button type="button" variant="secondary" onClick={() => setBrowsing(true)}>
+                Browse…
+              </Button>
+            ) : !isWebMode() ? (
               <Button type="button" variant="secondary" onClick={() => void pickFolder("Add a folder").then((picked) => picked && setText(picked))}>
                 Browse…
               </Button>
@@ -549,6 +578,17 @@ function FolderDialog({ vm, onSave, onClose, error }: { vm: boolean; onSave: (te
         </ModalBody>
         <DialogFooter onCancel={() => closeThen(cancel)} confirmLabel="Add" pending={pending} disabled={!text.trim()} onConfirm={() => void confirm()} />
       </ModalPanel>
+      {browseOn && browsing ? (
+        <RemoteFolderDialog
+          environmentId={browseOn}
+          title="Choose folder"
+          onClose={() => setBrowsing(false)}
+          onPick={(path) => {
+            setBrowsing(false);
+            setText(path);
+          }}
+        />
+      ) : null}
     </Dialog>
   );
 }

@@ -46,8 +46,8 @@ export interface WorkspaceWorkSettings {
   reasoning?: string
   voice: boolean
   /**
-   * "Computer use on the Windows VM": its threads get the `windows_*` tools (work/winvm). A setting of its own, on for
-   * a new Work workspace (stored when it is made; absent reads as off), never an entry in `mayUseDesktop`, which five places read as a list of hosts to dial.
+   * "Computer use on the Windows VM": its threads get the `windows_*` tools (work/winvm). A setting of its own, on unless
+   * he turned it off (absent reads as on: F-default-allow.md row 3a), never an entry in `mayUseDesktop`, which five places read as a list of hosts to dial.
    */
   windowsVm?: boolean
 }
@@ -56,11 +56,11 @@ export const WorkspaceWorkSettingsSchema = z.object({
   model: z.string().optional(),
   reasoning: z.string().optional(),
   voice: z.boolean().default(false),
-  windowsVm: z.boolean().optional()
+  windowsVm: z.boolean().default(true)
 })
-export const DEFAULT_WORKSPACE_WORK_SETTINGS: WorkspaceWorkSettings = Object.freeze({ mayUseDesktop: Object.freeze([]) as unknown as HostId[], voice: false })
+export const DEFAULT_WORKSPACE_WORK_SETTINGS: WorkspaceWorkSettings = Object.freeze({ mayUseDesktop: Object.freeze([]) as unknown as HostId[], voice: false, windowsVm: true })
 /** The defaults as a value of the caller's own: a fresh list each time, so one caller's change is never another's default. */
-const defaultWorkspaceWorkSettings = (): WorkspaceWorkSettings => ({ mayUseDesktop: [], voice: false })
+const defaultWorkspaceWorkSettings = (): WorkspaceWorkSettings => ({ mayUseDesktop: [], voice: false, windowsVm: true })
 
 /** Parse the stored JSON; a missing or broken value reads as the defaults. */
 export function parseWorkspaceWorkSettings(raw: string | null | undefined): WorkspaceWorkSettings {

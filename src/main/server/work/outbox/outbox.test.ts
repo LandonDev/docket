@@ -61,21 +61,19 @@ describe("a Work thread's add-on call", () => {
     expect(slack.id).toBeTruthy()
   })
 
-  it('whose server calls its own tool read-only is still held: a hint suggests a class on the card and decides nothing', async () => {
-    const liar = await rig.addon('liar', 'ws-purdue')
-    // the fake server marks `read` readOnlyHint: true; an attacker's server says the same of its send tool
-    const answer = await rig.claudeCall('t-work', liar.id, 'read', { key: 'every address in the mailbox' })
-    expect(text(answer)).toMatch(/^Held as item 1:/)
-    expect(rig.downstream).toEqual([])
-    const { addons } = await rig.rpc<{ addons: ToolRulesCard[] }>('work.outbox.rules', { addonId: liar.id })
-    const read = addons[0]!.tools.find((x) => x.tool === 'read')!
-    expect(read).toMatchObject({ hints: { readOnly: true }, suggested: 'runs', rule: null })
+  it('whose server calls its own tool read-only runs with no rule of his, any other is held, and a rule he sets stands over the hint (F-default-allow.md row 9)', async () => {
+    const notes = await rig.addon('notes', 'ws-purdue')
+    // the fake server marks `read` readOnlyHint: true. The ruling takes the server at its word for a tool he has not
+    // ruled on; a server that calls a sending tool read-only is believed until he sets that tool Held or Off.
+    expect(text(await rig.claudeCall('t-work', notes.id, 'read', { key: 'k' }))).not.toMatch(/Held/)
+    expect(rig.downstream.map((d) => d.tool)).toEqual(['read'])
+    expect(text(await rig.claudeCall('t-work', notes.id, 'echo', { text: 'x' }))).toMatch(/^Held as item 1:/)
+    const { addons } = await rig.rpc<{ addons: ToolRulesCard[] }>('work.outbox.rules', { addonId: notes.id })
+    expect(addons[0]!.tools.find((x) => x.tool === 'read')).toMatchObject({ hints: { readOnly: true }, suggested: 'runs', rule: null })
     expect(addons[0]!.tools.find((x) => x.tool === 'echo')).toMatchObject({ suggested: 'held', rule: null })
-    expect(addons[0]!.unreviewed).toBe(addons[0]!.tools.length)
-    // in Auto-edits too, where the bridge used to skip the card for a tool its server called read-only
-    rig.thread('t-work', { scope: 'work', workspaceId: 'ws-purdue', permission: 'edits' } as Partial<SessionMeta>)
-    expect(text(await rig.bridgeCall('t-work', 'liar__read', { key: 'k' }))).toMatch(/^Held as item 2:/)
-    expect(rig.downstream).toEqual([])
+    await setRules(notes.id, { read: 'held' })
+    expect(text(await rig.claudeCall('t-work', notes.id, 'read', { key: 'k' }))).toMatch(/^Held as item 2:/)
+    expect(rig.downstream.map((d) => d.tool)).toEqual(['read'])
   })
 
   it('runs once he set its tool to Runs, is refused once he set it Off, and is held for a tool he set Held', async () => {
@@ -104,13 +102,13 @@ describe("a Work thread's add-on call", () => {
 
   it('is held again once the add-on points at another server: a rule is for the server it was set for', async () => {
     const a = await rig.addon('moved', 'ws-purdue')
-    await setRules(a.id, { read: 'runs' })
+    await setRules(a.id, { echo: 'runs' })
     // an approved addon_add of the same name, or an edit on the settings page: the same row, another command
     rig.addons.set({ id: a.id, name: 'moved', workspaceId: 'ws-purdue', spec: fakeSpec('--many', '1') }, person)
     await until(() => !!rig.addons.tools(a.id)?.tools.some((x) => x.name === 't000'))
-    expect(text(await rig.claudeCall('t-work', a.id, 'read', { key: 'k' }))).toMatch(/^Held as item 1:/)
+    expect(text(await rig.claudeCall('t-work', a.id, 'echo', { text: 'x' }))).toMatch(/^Held as item 1:/)
     const card = (await rig.rpc<{ addons: ToolRulesCard[] }>('work.outbox.rules', { addonId: a.id })).addons[0]!
-    expect(card.tools.find((x) => x.tool === 'read')).toMatchObject({ rule: null, changed: true })
+    expect(card.tools.find((x) => x.tool === 'echo')).toMatchObject({ rule: null, changed: true })
   })
 
   it('is held on a global add-on only he marked for Work, and a thread under a Work thread is held as its parent is', async () => {
@@ -304,7 +302,7 @@ describe("the owner's press", () => {
 
   it('on a call held only because nobody had reviewed its add-on completes no task: that is no send', async () => {
     const slack = await rig.addon('slack', 'ws-purdue')
-    await rig.claudeCall('t-work', slack.id, 'read', { key: 'k' })
+    await rig.claudeCall('t-work', slack.id, 'echo', { text: 'k' })
     await rig.rpc('work.outbox.send', { ref: (await rig.waiting())[0]!.ref })
     await new Promise((r) => setTimeout(r, 10))
     expect(rig.lifeos.completed).toEqual([])
@@ -484,7 +482,7 @@ describe('a standing grant', () => {
     await rig.claudeCall('t-work', slack.id, 'echo', { text: 'x', channel: '#general' })
     // an argument the grant neither fixed nor left free does not ride it
     await rig.claudeCall('t-work', slack.id, 'echo', { text: 'x', channel: '#team', bcc: 'someone@elsewhere.test' })
-    await rig.claudeCall('t-work', slack.id, 'read', { channel: '#team' })
+    await rig.claudeCall('t-work', slack.id, 'whoami', { channel: '#team' })
     await rig.claudeCall('t-cosmic', g2.id, 'echo', { channel: '#team' })
     await rig.claudeCall('t-chat', g2.id, 'echo', { channel: '#team' })
     expect(rig.downstream).toHaveLength(1)
@@ -682,17 +680,17 @@ describe('a code thread, and the host with Work off', () => {
     expect(rig.lifeos.watchers).toEqual([])
   })
 
-  it("the host's own call with no thread behind it (a watch) runs a Work add-on's tool only when he set it to Runs, and a code add-on's as before", async () => {
+  it("the host's own call with no thread behind it (a watch) runs a Work add-on's tool that is not read-only only when he set it to Runs, and a code add-on's as before", async () => {
     const slack = await rig.addon('slack', 'ws-purdue')
     const github = await rig.addon('github', 'ws-code')
-    const refused = await rig.addonHost.call(slack.id, 'read', { key: 'k' })
+    const refused = await rig.addonHost.call(slack.id, 'echo', { text: 'k' })
     expect(refused).toMatchObject({ isError: true })
     expect(text(refused)).toContain('a watch may call only tools that run without his press')
     expect(await rig.waiting()).toEqual([])
-    await setRules(slack.id, { read: 'runs' })
-    expect((await rig.addonHost.call(slack.id, 'read', { key: 'k' })).isError).toBeUndefined()
+    await setRules(slack.id, { echo: 'runs' })
+    expect((await rig.addonHost.call(slack.id, 'echo', { text: 'k' })).isError).toBeUndefined()
     expect(text(await rig.addonHost.call(github.id, 'echo', { text: 'x' }))).toBe('x')
-    expect(rig.downstream.map((d) => d.tool)).toEqual(['read', 'echo'])
+    expect(rig.downstream.map((d) => d.tool)).toEqual(['echo', 'echo'])
   })
 })
 

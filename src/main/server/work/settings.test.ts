@@ -49,16 +49,15 @@ it('listeners hear a change once, and nothing when the value stays', () => {
 
 it("a workspace's Work settings default, merge a patch, and refuse a workspace this host lacks", () => {
   store.insertWorkspace({ id: 'w1', name: 'Purdue', path: '/work/Purdue', git: false, createdAt: 1 })
-  expect(settings.workspace('w1')).toEqual({ mayUseDesktop: [], voice: false })
+  expect(settings.workspace('w1')).toEqual({ mayUseDesktop: [], voice: false, windowsVm: true })
   settings.setWorkspace('w1', { mayUseDesktop: ['env_mac'] })
   settings.setWorkspace('w1', { voice: true, model: 'claude-fable-5-1' })
-  expect(settings.workspace('w1')).toEqual({ mayUseDesktop: ['env_mac'], voice: true, model: 'claude-fable-5-1' })
+  expect(settings.workspace('w1')).toEqual({ mayUseDesktop: ['env_mac'], voice: true, model: 'claude-fable-5-1', windowsVm: true })
   expect(() => settings.setWorkspace('nope', { voice: true })).toThrow('no such workspace: nope')
-  expect(settings.workspace('nope')).toEqual({ mayUseDesktop: [], voice: false })
-  // the Windows VM is a setting of its own, off until it is turned on, and never a host in mayUseDesktop
-  expect(settings.workspace('w1').windowsVm).toBeUndefined()
-  settings.setWorkspace('w1', { windowsVm: true })
-  expect(settings.workspace('w1')).toMatchObject({ windowsVm: true, mayUseDesktop: ['env_mac'] })
+  expect(settings.workspace('nope')).toEqual({ mayUseDesktop: [], voice: false, windowsVm: true })
+  // the Windows VM is a setting of its own, on until he turns it off, and never a host in mayUseDesktop
+  settings.setWorkspace('w1', { windowsVm: false })
+  expect(settings.workspace('w1')).toMatchObject({ windowsVm: false, mayUseDesktop: ['env_mac'] })
 })
 
 it('a removed computer leaves every workspace for good: a later binding of the same env id regains nothing (F10)', () => {

@@ -23,7 +23,11 @@ with its six views, linking a workspace to a sector, and Settings' Work pages
 ## The switch
 
 - One setting per host: `settings.work = {"enabled": false}`, read by
-  `work.get` (any key) and set by `work.set` (admin). `WorkSettingsStore`
+  `work.get` (any key) and set by `work.set` (admin). Never stored, it is
+  turned on once when a pairing makes a key for one of his own desktops (a
+  client key with admin, not a phone's; remote/listener.ts `ownerPaired`),
+  never on a given computer, and never over what he set
+  (F-default-allow.md row 4). `WorkSettingsStore`
   (src/main/server/work/settings.ts) holds it. No sync engine carries it, and
   no press writes more than one computer: Settings → Work's "Work is on for"
   is one switch per computer this window reaches, each writing `work.set` to
@@ -383,9 +387,13 @@ Settings → Work.
   Teams copy on); the window then adds the desktops only it knows
   (`createWorkWorkspace` → `allowComputers`). Each is a stored choice, so
   one he turns off stays off; a workspace made before reads as it always
-  did. A desktop that pairs later (a PC paired to the box by an ordinary
-  link registers on its peer link) is not added to a workspace made
-  before: the host lists it in `work.desktops` (`knownDesktops`, the same
+  did, and nothing stored for the Windows VM reads on. A desktop that pairs
+  later (a PC paired to the box by an ordinary link registers on its peer
+  link) joins every Work workspace of the host once, as each registration
+  or link comes up (work/scope.ts `joinNewDesktops`, a ledger in
+  the settings row `DESKTOPS_SEEN_KEY`: the first run notes what is known and adds nothing,
+  and a desktop seen before, one he turned off or a removed one back, joins
+  nothing; F-default-allow.md row 3). The host lists it in `work.desktops` (`knownDesktops`, the same
   three sources, named), which a window reads beside its own environments
   (`hostDesktops`, `desktopRows` in work/shell/actions.ts)
   for the "Computer use on <desktop>" rows, so he switches it on from any

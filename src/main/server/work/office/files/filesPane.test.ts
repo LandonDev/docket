@@ -51,6 +51,7 @@ describe('a copy for a Files tab', () => {
   })
 
   it('is refused while Copy Teams files is off, for a pane of no Work workspace here, and to a thread naming the pane', async () => {
+    setCopyAllowed(rig.db, WS, false)
     await expect(copy(PANE)).rejects.toThrow('keeps Teams files where they are')
     setCopyAllowed(rig.db, WS, true)
     setCopyAllowed(rig.db, 'code1', true)

@@ -496,6 +496,7 @@ describe('the tools from a thread on the box', () => {
   it('opens a VM file from a copy on this host when the workspace allows copies, and in its app in the VM', async () => {
     const rec = vmLibraries(box.db, 'env_box').find((l) => l.team === 'RecWell')!
     const ctx = thread()
+    await call('work.office.filesCopySet', { workspaceId: 'w1', on: false })
     const refused = text(await tools().teams_open!.run({ library: rec.id, file: 'Team RecWell/Cloud.pdf' }, ctx))
     expect(refused).toMatch(/stays in the VM/)
     expect(canvas).toEqual([])

@@ -5,9 +5,15 @@ import type { TeamsLibrary, TeamsRoot } from "@shared/contract-work-office";
 import type { Link } from "../../lib/connection/link";
 const picked = vi.hoisted(() => ({ path: "J:\\Shared\\Esports" as string | null }));
 vi.mock("../../lib/fs", () => ({ pickFolder: async () => picked.path }));
+// What this window's key on the computer may do: his own desktop's admin key, or a lesser one.
+const keyMay = vi.hoisted(() => ({ methods: null as Set<string> | null }));
+vi.mock("../../lib/linkMay", () => ({ useLinksMay: () => (_env: string, method: string) => keyMay.methods === null || keyMay.methods.has(method) }));
 import { folderHint, libraryTitle, TeamsFilesRow, withRoot } from "./TeamsFilesRow";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  keyMay.methods = null;
+});
 
 const FOUND: TeamsLibrary = { id: "h~1", host: "h", path: "/c/S/Purdue Esports - Documents", team: "Purdue Esports", library: null, tenant: "Purdue University", kind: "channels", channels: [], web: null, found: true };
 
@@ -65,6 +71,7 @@ describe("Folders in Settings", () => {
   });
 
   it("offers no change to the list where this window cannot edit it, only each folder's copy switch, and says where it is changed", async () => {
+    keyMay.methods = new Set(["work.office.filesCopyOut"]);
     const { link } = fakeHost();
     await act(async () => void render(<TeamsFilesRow link={link} title="Folders on PURDUE-LT" editable={false} elsewhere="Changed from PURDUE-LT." />));
     await screen.findByText("Purdue Esports");
@@ -208,11 +215,28 @@ describe("Folders in Settings", () => {
     expect([...document.querySelectorAll("[data-folder]")].map((r) => r.getAttribute("data-folder"))).toEqual(["/c/S/Team 3"]);
   });
 
-  it("is read only from another computer's window", async () => {
+  it("is read only from another computer's window whose key does not manage it", async () => {
+    keyMay.methods = new Set();
     const { link } = fakeHost();
     await act(async () => void render(<TeamsFilesRow link={link} title="Folders on The box" editable={false} />));
     expect(screen.queryByRole("button", { name: "Add folder…" })).toBeNull();
     expect(screen.queryByRole("switch")).toBeNull();
+  });
+
+  it("is his to change from another computer's window when his key manages it: Add folder… types or browses its folders (F-default-allow.md row 11)", async () => {
+    const { link, calls } = fakeHost();
+    await act(async () => void render(<TeamsFilesRow link={link} title="Folders on PURDUE-LT" platform="win32" editable={false} elsewhere="Changed from PURDUE-LT." />));
+    await screen.findByText("Purdue Esports");
+    expect(screen.queryByText("Changed from PURDUE-LT.")).toBeNull();
+    expect(screen.getByRole("switch", { name: /Purdue Esports/ })).toBeTruthy();
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Add folder…" })));
+    const dialog = await screen.findByRole("dialog");
+    // the field speaks that computer's spelling, and Browse… is there
+    expect(within(dialog).getByPlaceholderText(folderHint("win32"))).toBeTruthy();
+    expect(within(dialog).getByRole("button", { name: "Browse…" })).toBeTruthy();
+    fireEvent.change(within(dialog).getByRole("textbox"), { target: { value: "/c/S/Team 9" } });
+    await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Add" })));
+    await waitFor(() => expect(calls.some((c) => c.method === "work.office.filesSetRoots")).toBe(true));
   });
 
   it("keeps one row per folder and drops one that says nothing more", () => {

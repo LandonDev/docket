@@ -52,7 +52,8 @@ import { AccountSync, accountSyncHooks } from './remote/accountSync'
 import { Peers, type WorkspaceSnapshot } from './remote/peers'
 import { Givers, claimsGiver, giverMoveBytes } from './devices/giver'
 import { signBytes } from '@shared/devices/keys'
-import { givenHostRefusal, relayedRefusal } from './devices/hostRules'
+import { givenHost, givenHostRefusal, relayedRefusal } from './devices/hostRules'
+import { WORK_SETTING_KEY } from '@shared/work/scope'
 import { DeviceIdentities } from './devices/identity'
 import { GiverDevices, boxHolds, type ManifestSource } from './devices/giverDevices'
 import type { DeviceBinding, GiverRecord } from '@shared/contract-devices'
@@ -159,7 +160,7 @@ import { RemoteAuth } from './remote/auth'
 import { readLocalTempCodeOrigins, readTempCodeOrigins } from './remote/tempcodeOrigins'
 import { startRemoteListener, type RemoteListener } from './remote/listener'
 import { fenceCaller } from './remote/callerFence'
-import { ownerReader, ownerSecret } from './remote/ownerReads'
+import { ownerHolds, ownerReader, ownerSecret } from './remote/ownerReads'
 import { createMcpHandler } from './remote/mcp'
 import { isThreadNotice, Notifier } from './remote/notifier'
 import { MacPresenceWatcher, type PresenceSource } from '../presence'
@@ -1996,7 +1997,7 @@ export async function startServer(
   // (the box's browser sets its own once it is wired, below)
   let previews = computer ? new ComputerPreviews(computer) : null
   // A window in this machine's own computer service plays as video for its desktop (computer/videoFeed.ts).
-  const videoRemote = (): boolean => videoRemoteOn(store.getSetting(VIDEO_REMOTE_SETTING))
+  const videoRemote = (owner = false): boolean => videoRemoteOn(store.getSetting(VIDEO_REMOTE_SETTING), { owner, given: givenHost.current() })
   const computerVideo = computer ? new ComputerVideo({ service: computer.service, sessions: computer.sessions, remote: videoRemote }) : null
   if (computerVideo) videoRpc.addSource(computerVideo)
   // The publish leg (video/published.ts, video/publisher.ts). A host asks a machine of his that holds a thread's
@@ -2102,6 +2103,7 @@ export async function startServer(
   const computerSettings = new ComputerSettingsRpc({
     host: computer ? { service: computer.service, verdicts: computer.sessions.verdicts } : null,
     store,
+    given: () => givenHost.current(),
     unavailable: () => computerUnavailable(),
     history: computerHistory,
     // "Watch from my other devices" turned off: nothing of this machine's windows goes on leaving it
@@ -2576,6 +2578,11 @@ export async function startServer(
         environmentId,
         version: build.version,
         build,
+        // His desktop linking this host turns Work on here, once, where nothing was ever stored; never on a given computer.
+        ownerPaired: () => {
+          if (store.getSetting(WORK_SETTING_KEY) != null || givenHost.current()) return
+          void work.handle({ id: 'owner-paired', method: 'work.set', params: { enabled: true } }, LOCAL_PRINCIPAL).catch((err) => console.warn(`[work] could not turn Work on for a linked desktop: ${err}`))
+        },
         // `host` makes the socket a relayed lane to that host (remote/relay.ts).
         attach: (ws, principal, host, peerSocket) => (host ? hostRelay.attachRelayed(ws, principal, host) : attach(ws, principal, undefined, peerSocket)),
         relayOnline: (id) => hostRelay.online(id),
@@ -2978,6 +2985,7 @@ export async function startServer(
         denied: [computerHistoryRoot],
         self: environmentId,
         secret: isOwnerSecret,
+        holds: (real) => ownerHolds(real, ownerReadRules),
         projectCwd: (id) => registry.getProject(id)?.cwd
       })
       // and a write by path into a library others can open goes through Files, never the generic verbs

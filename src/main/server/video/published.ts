@@ -1,4 +1,5 @@
 import type { IncomingMessage } from 'node:http'
+import { ownerReader } from '../remote/ownerReads'
 import { randomBytes } from 'node:crypto'
 import type { Duplex } from 'node:stream'
 import { WebSocketServer, type WebSocket } from 'ws'
@@ -137,18 +138,18 @@ export class VideoPublishing implements VideoSource {
   /** A thread of this host whose computer session lives on a machine of his (a box thread that drives the Mac). */
   async open(ask: VideoAsk): Promise<VideoOpening | null> {
     const at = this.deps.macOf(ask.thread)
-    return at ? this.from(at.mac, at.key, ask.maxEdge) : null
+    return at ? this.from(at.mac, at.key, ask.maxEdge, ownerReader(ask.principal)) : null
   }
 
   /** Asks `mac` to publish the session it knows as `key`. Every such viewer is across a link: the picture is at most 1280 on its long edge. */
-  async from(mac: string, key: string, maxEdge: number): Promise<VideoOpening> {
+  async from(mac: string, key: string, maxEdge: number, owner = false): Promise<VideoOpening> {
     const id = randomBytes(12).toString('base64url')
     const feed = new PublishedFeed(id, () => void this.feeds.delete(id), this.deps.joinMs)
     this.feeds.set(id, feed)
     const { ticket } = this.deps.auth.mintStreamTicket({ stream: id, scope: 'publish', holder: { local: `publish:${mac}` } })
     let answer: VideoPublishAnswer
     try {
-      answer = VideoPublishAnswerSchema.parse(await this.deps.call(mac, { key, publish: id, ticket, maxEdge: Math.min(maxEdge, VIDEO_LINK_EDGE) }, VIDEO_PUBLISH_MS))
+      answer = VideoPublishAnswerSchema.parse(await this.deps.call(mac, { key, publish: id, ticket, maxEdge: Math.min(maxEdge, VIDEO_LINK_EDGE), ...(owner ? { owner: true } : {}) }, VIDEO_PUBLISH_MS))
     } catch (err) {
       feed.close()
       // not connected, an older build that does not know the call, or no answer in time

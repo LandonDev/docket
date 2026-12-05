@@ -29,8 +29,8 @@ export interface UpSocket {
 }
 
 export interface VideoPublisherDeps {
-  /** `computer.video.remote` */
-  remote(): boolean
+  /** `computer.video.remote`, for a viewer on his own desktop's key or another (`videoRemoteOn`) */
+  remote(owner?: boolean): boolean
   /** this machine's windows as a source (computer/videoFeed.ts) */
   source: Pick<VideoSource, 'open'>
   /** where a saved host's listener is, as this machine dials it; null for a host it does not know */
@@ -65,15 +65,15 @@ export class VideoPublisher {
 
   /** `video.publish` from a host this machine has saved. */
   async publish(from: string, args: VideoPublishArgs): Promise<VideoPublishAnswer> {
-    if (!this.deps.remote()) return { ok: false, reason: 'off' }
+    if (!this.deps.remote(args.owner === true)) return { ok: false, reason: 'off' }
     const base = this.deps.urlOf(from)
     if (!base) return { ok: false, reason: 'refused' }
     // the viewer is his, on a device that host answers for: the question here is only whether this machine publishes
-    const opening = await this.deps.source.open({ thread: args.key, maxEdge: args.maxEdge, take: false, drive: false, principal: LOCAL_PRINCIPAL, local: false, published: true })
+    const opening = await this.deps.source.open({ thread: args.key, maxEdge: args.maxEdge, take: false, drive: false, principal: LOCAL_PRINCIPAL, local: false, published: true, ...(args.owner ? { owner: true } : {}) })
     if (!opening) return { ok: false, reason: 'unsupported' }
     if (!opening.ok) return opening
     // he may have turned it off while the window's stream was starting
-    if (!this.deps.remote()) {
+    if (!this.deps.remote(args.owner === true)) {
       opening.feed.close()
       return { ok: false, reason: 'off' }
     }

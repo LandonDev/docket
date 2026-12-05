@@ -8,8 +8,8 @@
  *          workspace; a symlink pointing out is refused; the desktop's own
  *          loopback socket is not fenced; the work root admits a new
  *          workspace, the bare home directory does not.
- *          An admin key (his own desktop) reads past the roots, but never a
- *          key or the app's database, and writes only inside them.
+ *          An admin key (his own desktop) reads, writes, lists and runs git
+ *          past the roots, but never a key or the app's database.
  *   M1     three concurrent redeems of one pairing code mint one key.
  *   M3     a webhook key aimed at 127.0.0.1, 169.254.169.254 or 10/8 is
  *          refused when the key is made.
@@ -254,7 +254,9 @@ const secret = (method: string): string => `forbidden: ${method} names a key or 
 check("his desktop is refused a key file, by name", (await desk.request('fs.readText', { path: out('server.pem') })).error === secret('fs.readText'))
 check("and a link under /tmp that points at it", (await desk.request('fs.readText', { path: out('innocent.txt') })).error === secret('fs.readText'))
 check("and the app's own database", (await desk.request('fs.readBase64', { path: join(root, 'app.db') })).error === secret('fs.readBase64'))
-check("his desktop still writes, lists and runs git only inside the roots", (await desk.request('fs.writeText', { path: out('w.txt'), content: 'x' })).error === refused('fs.writeText') && (await desk.request('fs.listPath', { path: outside })).error === refused('fs.listPath') && (await desk.request('git.log', { cwd: outside })).error === refused('git.log'))
+// Row 10a (F-default-allow.md): his desktop writes, lists and runs git past the roots too, never into the app's data.
+check("his desktop writes, lists and runs git outside the roots", (await desk.request('fs.writeText', { path: out('w.txt'), content: 'x' })).ok && (await desk.request('fs.listPath', { path: outside })).ok && (await desk.request('git.log', { cwd: outside })).error !== refused('git.log'))
+check("his desktop is still refused a write into the app's data and a search of a folder that holds it", (await desk.request('fs.writeText', { path: join(root, 'w.txt'), content: 'x' })).error === secret('fs.writeText') && (await desk.request('search.project', { options: { cwd: root, query: 'x' } })).error === secret('search.project'))
 desk.ws.close()
 
 // ── M1: one code, three concurrent redeems, one key ────────────────────────

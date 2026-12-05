@@ -396,7 +396,8 @@ export const OFFICE_CAPS = {
   'work.office.live.libraryDefault': 'operate',
   'work.office.live.setLibraryDefault': 'operate',
   'work.office.live.signOut': 'operate',
-  'work.office.filesSetRoots': 'local',
+  // his desktop's admin key sets another computer's folders from the window he is at (F-default-allow.md row 11)
+  'work.office.filesSetRoots': 'admin',
   // His own windows' keys (a Mac's admin key sets a PC's), never a thread, another host or a read or operate key.
   'work.office.filesCopyOut': 'admin',
   'work.office.filesCopyGet': 'read',

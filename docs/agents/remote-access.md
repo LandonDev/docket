@@ -121,9 +121,13 @@
   (`ownerSecret`: the Mac bridge's credential folders under home, a key by
   its name anywhere, `.env*`, and the data folder outside its harness config
   dirs and attachments); such a read is refused as `forbidden: <method>
-  names a key or sign-in`. The computer history stays denied. Writes,
-  moves, deletes, `fs.listPath`, git and search keep the roots for every
-  key; its Work verbs are "His own desktop's Work verbs" below. The viewer says a refusal in one line
+  names a key or sign-in`. The computer history stays denied. Its writes,
+  moves, deletes, listings, git and search pass the same way
+  (`OWNER_WIDE_METHODS`, F-default-allow.md row 10a), with a whole, plain
+  path (`ownerPlainPath`), and a search, a project listing, a copy or a move
+  of a folder that holds a sign-in folder or the app's data is refused whole
+  (`ownerHolds`); every other key keeps the roots. Its Work verbs are "His
+  own desktop's Work verbs" below. The viewer says a refusal in one line
   (lib/openFailure.ts `fenceWords`, also Work's words): "The box does not share
   keys or sign-ins." or "The box lets this device open only the files of its
   projects."

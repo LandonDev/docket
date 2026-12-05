@@ -88,6 +88,27 @@ describe('addEnvironment', () => {
     expect(JSON.stringify(listEnvironments(store))).not.toContain('secret')
     expect(store.rows.get(`remote.environments.${HOST_ID}`)).toContain('tc_k1.secret')
   })
+  it('a first link with his own admin key gives that host Read and run and this computer\'s apps; a lesser key, a given computer\'s and an existing link get nothing (F-default-allow.md rows 1, 2)', async () => {
+    const policy = `macBridge.policy.${HOST_ID}`
+    const apps = `macBridge.computer.${HOST_ID}`
+    const link = async (caps: string[], o: { sealed?: boolean; store?: ReturnType<typeof fakeStore> } = {}) => {
+      const store = o.store ?? fakeStore()
+      const { ctx } = ctxWith(store, () => json(200, hello({ key: { id: 'k1', name: 'Mac', caps, audience: 'client' } })))
+      await addEnvironment(ctx, { url: 'https://tempcode.example.com', key: 'tc_k1.secret', ...(o.sealed ? { sealed: true } : {}) })
+      return store
+    }
+    const mine = await link(['read', 'operate', 'approve', 'admin'])
+    expect([mine.rows.get(policy), mine.rows.get(apps)]).toEqual(['read+run', 'on'])
+    for (const store of [await link(['read', 'operate', 'approve']), await link(['read', 'operate', 'admin', 'device']), await link(['read', 'operate', 'approve', 'admin'], { sealed: true })])
+      expect([store.rows.get(policy), store.rows.get(apps)]).toEqual([undefined, undefined])
+    // he set it to Read and turned apps off by hand: a second link of the same host leaves it so
+    const set = fakeStore()
+    await link(['read', 'admin'], { store: set })
+    set.setSetting(policy, 'read')
+    set.setSetting(apps, null)
+    await link(['read', 'admin'], { store: set })
+    expect([set.rows.get(policy), set.rows.get(apps)]).toEqual(['read', undefined])
+  })
   it("a setup link's box is saved only under the id its bundle pinned, and never over a row with a key of its own (F22)", async () => {
     const store = fakeStore()
     const { ctx } = ctxWith(store, () => json(200, hello({ key: { id: 'k1', name: 'pc', caps: ['read'], audience: 'client' } })))
