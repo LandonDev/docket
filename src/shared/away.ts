@@ -131,8 +131,8 @@ export const decidedTotal = (decided: AwayDecided): number =>
 /** Flagged computer acts Away still denies: they spend money. Everything else that would ask the person is allowed while away, in a code thread. */
 export const AWAY_DENIED_KINDS = ['pay', 'subscribe'] as const
 
-/** Tool cards Away never answers for a Work thread: each changes which servers a thread can reach, which only the owner decides. */
-export const AWAY_WORK_DENIED_TOOLS = ['addon_add', 'addon_remove'] as const
+/** Tool cards Away never answers for a Work thread: each changes which servers a thread can reach, or what they may do, which only the owner decides. */
+export const AWAY_WORK_DENIED_TOOLS = ['addon_add', 'addon_remove', 'addon_edit', 'addon_sign_in', 'addon_key'] as const
 
 /** What Away does with something that would ask the person: allow it, deny it, or hold it for the owner's press. */
 export type AwayVerdict = 'allow' | 'deny' | 'hold'

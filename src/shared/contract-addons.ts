@@ -178,6 +178,14 @@ export const AddonAddArgsSchema = z.object({
   scopes: z.array(z.string()).optional()
 })
 export const AddonRemoveArgsSchema = z.object({ name: z.string(), scope: ToolScopeSchema.optional() })
+export const AddonSignInToolArgsSchema = AddonRemoveArgsSchema.extend({ cancel: z.boolean().optional() })
+export const AddonKeyArgsSchema = AddonRemoveArgsSchema.extend({ key: z.string() })
+export const AddonEditArgsSchema = AddonRemoveArgsSchema.extend({
+  enabled: z.boolean().optional(),
+  newName: z.string().optional(),
+  moveTo: ToolScopeSchema.optional()
+})
+export const AddonRecipeArgsSchema = z.object({ name: z.string().optional() })
 export const AddonFindArgsSchema = z.object({ query: z.string().optional(), addon: z.string().optional() })
 export const AddonCallArgsSchema = z.object({ tool: z.string(), arguments: z.record(z.string(), z.unknown()).optional() })
 

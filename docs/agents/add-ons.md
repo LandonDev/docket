@@ -174,6 +174,35 @@ plan-8YMm3ynnFZYs.md (grants) and plan-vJP8mPAPorvc.md (pages).
   30 days, so a row unused that long asks for a sign-in again. A thread
   can add the same row with `addon_add` (`clientId`, `clientPort`,
   `clientHost`, `scopes`).
+- **A thread sets one up.** Five more app tools (addons/tools.ts, the
+  words in src/shared/addons.ts) let any thread on any host and provider
+  take an add-on from nothing to working. `addon_recipe` gives a known
+  server's steps (addons/addonRecipes.ts; `slack` has the app manifest,
+  `https://mcp.slack.com/mcp` and the `addon_add` values), kept out of the
+  descriptions so the first request stays small. `addon_list` gives each
+  row its state, what is missing, the last failure and `next`, the one
+  step to take, never a value. `addon_edit` turns a row off or on,
+  renames it or moves it between scopes, under `addon_add`'s admin card.
+  `addon_sign_in` runs the OAuth sign-in where a browser opens: on the Mac
+  at once, from the box as the peer call `addons.signIn`
+  (addons/signInPeer.ts, offer `ADDON_SIGN_IN_OFFER`) to the thread's
+  bridged Mac or the one Mac that offers; the Mac mints and hands the grant
+  back as Settings' Sign in… does. It waits up to three minutes
+  (`ADDON_SIGN_IN_WAIT_MS`) and answers in words; a second call joins the
+  running sign-in (no second tab, no second card), `cancel: true` ends only
+  a sign-in this thread started, and it never clicks the consent page.
+  `addon_key` raises a card whose Enter key… opens one password field
+  (KeyAskDialog.tsx); the window saves the value with
+  `addons.grant.setFields` and only then allows, so the value never rides
+  the tool's input, its answer, the decision or a log. A toast's Enter
+  key… opens the thread instead. The phone shows a plain Allow; with no
+  value saved the tool answers that the key is not set yet.
+  Sign in, key and edit ask under safe and edits, run under full access,
+  and need a person with an admin key; Away allows a code thread's sign-in
+  and edit, never a key (`awayDenies`), and never any of them from a Work
+  thread, which reaches only rows its job can see. The Codex and Muse
+  bridge lists the same five under the same rules. The owner can say:
+  "Set up the Slack MCP: read addon_recipe slack, add it, and sign me in."
 - **The page.** Settings → Add-ons (src/renderer/src/surfaces/settings/addons/,
   docs/LAYOUT.md "Settings → Add-ons and Skills"); Sign in… is desktop only.
 - **Seams.** `TEMP_CODE_ADDON_TRACE=1` (a line per connect, list and exit),

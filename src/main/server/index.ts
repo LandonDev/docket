@@ -81,7 +81,19 @@ import { AddonHost } from './addons/addonHost'
 import { AddonExposure } from './addons/exposure'
 import { hasAddons, workspaceIdOf } from './addons/scope'
 import { watchScopeFlips } from './addons/scopeFlip'
-import { appAddonAdd, appAddonCall, appAddonFind, appAddonList, appAddonRemove, type AddonToolDeps } from './addons/tools'
+import {
+  appAddonAdd,
+  appAddonCall,
+  appAddonEdit,
+  appAddonFind,
+  appAddonKey,
+  appAddonList,
+  appAddonRecipe,
+  appAddonRemove,
+  appAddonSignIn,
+  type AddonToolDeps
+} from './addons/tools'
+import { AddonSignInMac, addonSignInOffers, addonSignInRoute } from './addons/signInPeer'
 import { addonGrantHook, grantSourceFor, vaultGrantSource } from './addons/grants'
 import { AddonGrants, addonGrantsHook, grantRpc } from './addons/addonGrants'
 import { oauthFlow } from './addons/oauthFlow'
@@ -883,6 +895,7 @@ export async function startServer(
         if (crossHostThreads.onPeerPush(from, push)) return
         if (crossHostAgents.onPeerPush(from, push)) return
         if (macPublish.onPeerPush(from, push)) return
+        if (addonSignInMac.onPeerPush(from, push)) return
         if (videoPublisher.onPeerPush(from, push)) return
         if (memorySync.onPeerPush(from, push)) return
         if (releaseAnnouncer.onPeerPush(from, push)) return
@@ -1267,7 +1280,7 @@ export async function startServer(
       const link = peers.get(id)
       return link?.connected ? (method, params, opts) => link.request(method, params, opts) : null
     },
-    offers: () => [...crossHostOffers(), ...hostDevicesOffers(), ...macPublishOffers(), ...relayOffers(), ...videoOffers(computer !== null), PORTS_OFFER],
+    offers: () => [...crossHostOffers(), ...hostDevicesOffers(), ...macPublishOffers(), ...addonSignInOffers(addonGrants.canSignIn), ...relayOffers(), ...videoOffers(computer !== null), PORTS_OFFER],
     // The thread cap counts the threads a host started here that are live (crossHostThreads below).
     liveThreads: (envId) => crossHostThreads.liveThreadsOf(envId),
     // The relay's host row on the carrier: this host's name, presence and build.
@@ -1322,6 +1335,17 @@ export async function startServer(
       return link?.connected ? (method, params, opts) => link.request(method, params, opts) : null
     },
     publisher: hostJobs.publish
+  })
+  // A linked host's thread signs in to an add-on in this Mac's browser (addons/signInPeer.ts).
+  const addonSignInMac = new AddonSignInMac({
+    environments: () => listEnvironments(store).map((e) => ({ id: e.id })),
+    link: (id) => {
+      const link = peers.get(id)
+      return link?.connected ? (method, params, opts) => link.request(method, params, opts) : null
+    },
+    grants: addonGrants,
+    addons: addonStore,
+    log: (line) => console.log(`[addon-sign-in] ${line}`)
   })
   // Every remote client socket of this host, for the relay's presence push.
   const remoteSinks = new Set<(push: ServerPush) => void>()
@@ -2449,7 +2473,10 @@ export async function startServer(
     host: addonHost,
     rpc: stores,
     environmentId,
-    workspaceName: (id) => registry.listWorkspaces().find((w) => w.id === id)?.name ?? null
+    workspaceName: (id) => registry.listWorkspaces().find((w) => w.id === id)?.name ?? null,
+    // A thread's sign-in opens the browser here on a Mac, else on the linked Mac (addons/signInPeer.ts).
+    signIn: addonSignInRoute({ environmentId, grants: addonGrants, calls: peerCalls, macPeerOf: (id) => macTools.macPeerOf(id).macPeer }),
+    grants: addonGrants
   }
   const addonExposure = new AddonExposure({
     store: addonStore,
@@ -2467,6 +2494,9 @@ export async function startServer(
     list: (caller) => appAddonList(addonToolDeps, caller, 'claude'),
     add: (caller, args) => appAddonAdd(addonToolDeps, caller, args, 'claude'),
     remove: (caller, args) => appAddonRemove(addonToolDeps, caller, args),
+    signIn: (caller, args) => appAddonSignIn(addonToolDeps, caller, args, 'claude'),
+    key: (caller, args) => appAddonKey(addonToolDeps, caller, args, 'claude'),
+    edit: (caller, args) => appAddonEdit(addonToolDeps, caller, args),
     hasAddons: (sessionId) => {
       const s = registry.get(sessionId)
       return !!s && hasAddons(addonStore, workspaceIdOf(registry, s))
@@ -4542,6 +4572,30 @@ export async function startServer(
             sendFrame({ id: req.id, ok: true, result: typeof held === 'string' ? held : await appAddonRemove(addonToolDeps, caller, held) })
             break
           }
+          case 'app.addonSignIn': {
+            const { sessionId, ...args } = req.params
+            const caller = callerOf(registry, sessionId)
+            const held = workAddonArgs(caller, args)
+            sendFrame({ id: req.id, ok: true, result: typeof held === 'string' ? held : await appAddonSignIn(addonToolDeps, caller, held, 'bridge') })
+            break
+          }
+          case 'app.addonKey': {
+            const { sessionId, ...args } = req.params
+            const caller = callerOf(registry, sessionId)
+            const held = workAddonArgs(caller, args)
+            sendFrame({ id: req.id, ok: true, result: typeof held === 'string' ? held : await appAddonKey(addonToolDeps, caller, held, 'bridge') })
+            break
+          }
+          case 'app.addonEdit': {
+            const { sessionId, ...args } = req.params
+            const caller = callerOf(registry, sessionId)
+            const held = workAddonArgs(caller, args)
+            sendFrame({ id: req.id, ok: true, result: typeof held === 'string' ? held : await appAddonEdit(addonToolDeps, caller, held) })
+            break
+          }
+          case 'app.addonRecipe':
+            sendFrame({ id: req.id, ok: true, result: appAddonRecipe(req.params) })
+            break
           case 'app.addonFind': {
             const { sessionId, ...args } = req.params
             sendFrame({ id: req.id, ok: true, result: appAddonFind(addonToolDeps, callerOf(registry, sessionId), args) })

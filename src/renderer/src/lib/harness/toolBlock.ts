@@ -43,7 +43,16 @@ export type ApprovalAttach = {
 
 /** The approval a block carries for an approval event. */
 function approvalOf(event: ApprovalAttach): NonNullable<Block["approval"]> {
-  return event.choices === "run-skip" ? { requestId: event.requestId, choices: "run-skip" } : { requestId: event.requestId };
+  if (event.choices === "run-skip") return { requestId: event.requestId, choices: "run-skip" };
+  const key = keyAskOf(event);
+  return key ? { requestId: event.requestId, key } : { requestId: event.requestId };
+}
+
+/** An addon_key card's ask (src/main/server/addons/tools.ts `appAddonKey`): which add-on, and the value's name. */
+function keyAskOf(event: ApprovalAttach): NonNullable<Block["approval"]>["key"] {
+  if (event.name !== "addon_key" || !event.input || typeof event.input !== "object") return undefined;
+  const { addonId, addon, key } = event.input as Record<string, unknown>;
+  return typeof addonId === "string" && typeof addon === "string" && typeof key === "string" ? { addonId, addon, name: key } : undefined;
 }
 
 export const MAX_TOOL_DETAIL_CHARS = 8_000;

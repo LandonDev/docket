@@ -60,6 +60,9 @@ beforeEach(async () => {
     list: () => '[]',
     add: async (caller, args) => (addonCalls.push({ what: 'add', caller: caller.id, args }), 'added'),
     remove: async (caller, args) => (addonCalls.push({ what: 'remove', caller: caller.id, args }), 'removed'),
+    signIn: async (caller, args) => (addonCalls.push({ what: 'signIn', caller: caller.id, args }), 'signed in'),
+    key: async (caller, args) => (addonCalls.push({ what: 'key', caller: caller.id, args }), 'set'),
+    edit: async (caller, args) => (addonCalls.push({ what: 'edit', caller: caller.id, args }), 'changed'),
     hasAddons: () => false
   })
   setAppSkillTools({
@@ -180,6 +183,9 @@ describe("add-ons through the bridge (index.ts's app.addonAdd and app.addonRemov
     expect(workAddonArgs<Args>(work, { name: 'x' })).toEqual({ name: 'x', scope: 'workspace' })
     expect(workAddonArgs(code, { name: 'x', scope: 'global' as const })).toEqual({ name: 'x', scope: 'global' })
     expect(workAddonArgs<Args>(code, { name: 'x' })).toEqual({ name: 'x' })
+    // addon_edit's move is held to the same rule: a Work thread never moves a row to every workspace.
+    expect(workAddonArgs(work, { name: 'x', moveTo: 'global' as const })).toBe(WORK_ADDON_REFUSAL)
+    expect(workAddonArgs(code, { name: 'x', moveTo: 'global' as const })).toEqual({ name: 'x', moveTo: 'global' })
   })
 })
 

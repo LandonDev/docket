@@ -236,8 +236,8 @@ Read the file a task touches before changing that subject.
 - **Away from computer** — a Code and a Work switch per host, each thread by
   its kind's: questions answered, approvals allowed (away.ts).
   [docs/agents/away-from-computer.md](docs/agents/away-from-computer.md)
-- **Add-ons** — MCP servers every harness reaches through the `app` server,
-  one copy on the box, grants in aliax-core (src/main/server/addons/).
+- **Add-ons** — MCP servers every harness reaches through `app`, one copy
+  on the box, grants in aliax-core; any thread sets one up (src/main/server/addons/).
   [docs/agents/add-ons.md](docs/agents/add-ons.md)
 - **Skills** — one store, materialized per host and provider
   (src/main/server/skills/); Codex and Muse get a pointer to a skill named in a
@@ -289,7 +289,7 @@ Read the file a task touches before changing that subject.
   (`WorkComments`, `WorkReview`, `ReaderFrame`), Page Preview with Print (`PagePreviewSource`), the hosted editor on a `.tcdoc`
   or `.tcsheet` kept as a file (`work.guests.ticket {at: 'item'}`, `opensOf`), a file from Files there, Ask finding or starting its
   thread (`FileAsk`), Save to TempCode (`TempCodeShare`, `ShareInbox`, `ShareUploader`), the clicker's screen. [docs/agents/work-phone-files.md](docs/agents/work-phone-files.md)
-- **Native chat source research** — what the phone can learn from native chat apps. [docs/agents/native-chat-source-research.md](docs/agents/native-chat-source-research.md)
+- **Native chat source research** — lessons for the phone from chat apps. [docs/agents/native-chat-source-research.md](docs/agents/native-chat-source-research.md)
 - **The menu bar** — src/shared/menuTree.ts is the menu as data.
   [docs/agents/menu-bar.md](docs/agents/menu-bar.md)
 - **The fleet switches** — Pause, Resume, Stop and Archive done over a scope

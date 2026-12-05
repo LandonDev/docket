@@ -14,7 +14,8 @@ export const SIGNIN_NEEDS_BROWSER = 'Sign in on the Mac: this host has no browse
 export const SIGNIN_NO_ADDRESS = (name: string): string => `${name} runs over stdio and names no address to sign in at`
 export const SIGNIN_NOT_NEEDED = (name: string): string => `${name} answered without a sign-in; set its auth to none`
 export const SIGNIN_NO_PKCE = (host: string): string => `${host} does not offer PKCE, so the app will not sign in to it`
-export const SIGNIN_NO_REGISTRATION = (host: string): string => `${host} does not let apps register; add the client you registered with it to the add-on, then sign in`
+export const SIGNIN_NO_REGISTRATION = (host: string): string =>
+  `${host} does not let apps register: make an app there, add its client ID to the add-on, then sign in`
 export const SIGNIN_ISSUER = (host: string): string => `${host} answered for another sign-in server`
 export const SIGNIN_NO_SERVER = (host: string): string => `${host} names no sign-in server`
 export const SIGNIN_PORT_TAKEN = (port: number): string => `Port ${port} is in use on this Mac; close what holds it, then sign in again`
@@ -32,6 +33,12 @@ export const SIGNIN_EXCHANGE_REFUSED = (host: string, error?: string): string =>
 export const SIGNIN_NO_REFRESH = (host: string): string => `${host} gave no refresh token this time; remove the grant, then sign in again`
 export const SIGNIN_BUSY = (name: string): string => `refused: ${name} is already signing in`
 export const SIGNIN_CANCELLED = 'The sign-in was cancelled'
+/** The Mac a box thread signs in on has not yet followed the box's new row. */
+export const SIGNIN_NOT_SYNCED = (name: string): string => `refused: the Mac has no copy of ${name} yet; call addon_sign_in again in a moment`
+/** A box with no Mac linked, or none online, to sign in on. */
+export const SIGNIN_NO_MAC = 'refused: no Mac is linked and online to sign in on; sign in on the Mac in Settings → Add-ons'
+/** A thread cancelling a sign-in another thread or the person started. */
+export const SIGNIN_NOT_YOURS = (name: string): string => `refused: another thread or the person started ${name}'s sign-in; cancel it in Settings → Add-ons`
 export const GRANT_OFFLINE = (name: string, host: string): string => `refused: grants of ${name} live on ${host}; it is offline`
 export const GRANT_ON_MAC = (name: string): string => `refused: ${name}'s sign-in is still on the Mac; it moves here at the next sync`
 export const GRANT_PROBE_REFUSED = 'The server refused these values'

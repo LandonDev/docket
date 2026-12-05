@@ -18,6 +18,8 @@ export type ApprovalToastNotice = Pick<PendingApprovalNotice, "sessionId" | "req
   title: string;
   /** Run now and Skip in Allow and Deny's place (Block.approval.choices). */
   choices?: "run-skip";
+  /** An addon_key card: its press opens the thread, whose card takes the value (a toast has no field). */
+  key?: true;
   /** The thread's host away (D5): both presses held, this their tooltip. */
   held?: string | null;
   /** A key that may not approve: no presses are drawn, these words (who can answer) stand in their place. */
@@ -45,9 +47,10 @@ export function approvalToastNotice(session: Session, previous?: ApprovalToastNo
   const { label, tool } = labelsForApproval(block, session.cwd);
   const requestId = block.approval.requestId;
   const choices = block.approval.choices;
+  const key = block.approval.key ? (true as const) : undefined;
   const title = sessionDisplayTitle(session.title, session.harness);
-  if (previous && previous.sessionId === session.id && previous.requestId === requestId && previous.label === label && previous.tool === tool && previous.title === title && previous.choices === choices) return previous;
-  return { sessionId: session.id, requestId, label, tool, title, ...(choices ? { choices } : {}) };
+  if (previous && previous.sessionId === session.id && previous.requestId === requestId && previous.label === label && previous.tool === tool && previous.title === title && previous.choices === choices && previous.key === key) return previous;
+  return { sessionId: session.id, requestId, label, tool, title, ...(choices ? { choices } : {}), ...(key ? { key } : {}) };
 }
 
 /** Latest undecided approval in a session, if any. */

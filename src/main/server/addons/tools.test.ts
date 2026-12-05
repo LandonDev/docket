@@ -8,7 +8,24 @@ import type { ApprovalRequest } from '../drivers/types'
 import { SkillStore } from '../skillStore'
 import { storeRpc, type StoreRequest } from '../storeRpc'
 import type { AddonCallResult } from './addonWire'
-import { appAddonAdd, appAddonCall, appAddonFind, appAddonList, appAddonRemove, type AddonToolDeps } from './tools'
+import type { AddonGrantView } from '@shared/contract-addonGrants'
+import type { AddonSignInWait } from '@shared/contract-addonSignIn'
+import { SIGNIN_NO_MAC, SIGNIN_NO_REGISTRATION, SIGNIN_NOT_YOURS } from '@shared/addonGrantWords'
+import { GRANT_REFUSED_LINE } from './addonWire'
+import type { AddonSignInRoute } from './signInPeer'
+import {
+  appAddonAdd,
+  appAddonCall,
+  appAddonEdit,
+  appAddonFind,
+  appAddonKey,
+  appAddonList,
+  appAddonRecipe,
+  appAddonRemove,
+  appAddonSignIn,
+  nextStep,
+  type AddonToolDeps
+} from './tools'
 
 const stdio: AddonSpec = { transport: 'stdio', command: 'npx', args: ['-y', 'fake'], env: ['FAKE_TOKEN'], auth: 'fields' }
 const person = { kind: 'person' as const }
@@ -155,7 +172,7 @@ describe('addon_remove and addon_list', () => {
     expect(tail).toBe('Find them with tool search.')
     expect(JSON.parse(json!).addons).toEqual([
       { name: 'a', where: 'Every workspace', runs: 'npx -y fake', state: 'needs-grant', tools: 0, detail: 'Needs values for FAKE_TOKEN' },
-      { name: 'b', where: 'temp-code', runs: 'https://b.test/mcp', state: 'off', tools: 0 }
+      { name: 'b', where: 'temp-code', runs: 'https://b.test/mcp', state: 'off', tools: 0, next: 'turn it on with addon_edit' }
     ])
     expect(appAddonList(s.deps, s.root, 'bridge').split('\n')[1]).toBe('addon_find lists them and addon_call runs one.')
   })
@@ -311,5 +328,228 @@ describe('a Work thread and the hold (docs/agents/work-outbox.md)', () => {
       { tool: 'search', sessionId: 'child', work: false },
       { tool: 'post', sessionId: 'child', work: false }
     ])
+  })
+})
+
+const oauthSpec: AddonSpec = { transport: 'http', url: 'https://mcp.slack.com/mcp', headers: [], auth: 'oauth', client: { id: '1234.5678', port: 3118 } }
+const LIFEOS: AddonSpec = { transport: 'http', url: 'https://lifeos-mcp.example/mcp', headers: ['Authorization'], auth: 'fields' }
+const viewOf = (id: string, over: Partial<AddonGrantView> = {}): AddonGrantView => ({ addonId: id, fields: [], oauth: null, signIn: null, gaps: [], ...over })
+
+/** A sign-in route the test answers: each call is kept, and `answers` gives the outcome of each in turn. */
+function route(answers: AddonSignInWait[], cancel: Awaited<ReturnType<AddonSignInRoute['cancel']>> | Error = 'cancelled') {
+  const calls: { caller: string; joinOnly: boolean; waitMs: number }[] = []
+  const cancels: string[] = []
+  const r: AddonSignInRoute = {
+    signIn: async (caller, args) => {
+      calls.push({ caller: caller.id, joinOnly: args.joinOnly, waitMs: args.waitMs })
+      return answers.shift() ?? { outcome: 'none' }
+    },
+    cancel: async (caller, id) => {
+      cancels.push(`${caller.id}:${id}`)
+      if (cancel instanceof Error) throw cancel
+      return cancel
+    }
+  }
+  return { route: r, calls, cancels }
+}
+
+describe('addon_sign_in', () => {
+  function signInSetup(answers: AddonSignInWait[], opts: Parameters<typeof setup>[0] & { view?: Partial<AddonGrantView>; cancel?: Awaited<ReturnType<AddonSignInRoute['cancel']>> | Error } = {}) {
+    const s = setup(opts)
+    const row = s.store.set({ name: 'slack', workspaceId: 'ws1', spec: oauthSpec }, person)
+    const r = route(answers, opts.cancel)
+    s.deps.signIn = r.route
+    s.deps.grants = { view: (id) => (id === row.id ? viewOf(id, { gaps: ['sign-in'], ...opts.view }) : null) }
+    s.deps.signInWaitMs = 1234
+    return { ...s, row, ...r }
+  }
+
+  it('asks on one card, then starts and answers ready with the tool count', async () => {
+    const s = signInSetup([{ outcome: 'none' }, { outcome: 'signed-in' }])
+    s.ready(s.row.id, [tool('slack', 'send', 'Send'), tool('slack', 'read', 'Read')])
+    expect(await appAddonSignIn(s.deps, s.child, { name: 'slack' }, 'claude')).toBe('Signed in to slack. It is ready with 2 tools; find them with tool search.')
+    expect(s.cards).toEqual([{ toolName: 'addon_sign_in', title: 'Sign in to slack?', input: { addon: 'slack', where: 'temp-code', at: 'mcp.slack.com' } }])
+    expect(s.calls).toEqual([
+      { caller: 'child', joinOnly: true, waitMs: 1234 },
+      { caller: 'child', joinOnly: false, waitMs: 1234 }
+    ])
+  })
+
+  it('joins a sign-in already running with no card and no second start', async () => {
+    const s = signInSetup([{ outcome: 'waiting', joined: true }])
+    expect(await appAddonSignIn(s.deps, s.child, { name: 'slack' }, 'bridge')).toMatch(/^Still waiting for the person to finish signing in to slack in their browser\. Call addon_sign_in again to keep waiting; no second page opens\.$/)
+    expect(s.cards).toEqual([])
+    expect(s.calls).toHaveLength(1)
+  })
+
+  it('a deny starts nothing; a grant already signed in opens nothing', async () => {
+    const denied = signInSetup([{ outcome: 'none' }], { allow: false })
+    expect(await appAddonSignIn(denied.deps, denied.child, { name: 'slack' }, 'claude')).toBe('refused: the person did not allow it; no sign-in started')
+    expect(denied.calls).toHaveLength(1)
+    const done = signInSetup([{ outcome: 'none' }], { view: { gaps: [], oauth: { signedIn: true, expiresAt: null, refreshedBy: null, refused: false } } })
+    done.ready(done.row.id, [tool('slack', 'send', 'Send')])
+    expect(await appAddonSignIn(done.deps, done.child, { name: 'slack' }, 'bridge')).toBe('slack is already signed in. It is ready with 1 tool; addon_find lists them.')
+    expect(done.cards).toEqual([])
+  })
+
+  it('under Away a code thread signs in with no card', async () => {
+    const s = signInSetup([{ outcome: 'none' }, { outcome: 'waiting', joined: false }], { away: true })
+    expect(await appAddonSignIn(s.deps, s.child, { name: 'slack' }, 'claude')).toMatch(/^Still waiting/)
+    expect(s.calls.map((c) => c.joinOnly)).toEqual([true, false])
+  })
+
+  it('answers a failure in its exact words, and a server with no registration names the fix', async () => {
+    const plain = signInSetup([{ outcome: 'none' }, { outcome: 'failed', error: 'The sign-in timed out after 5 minutes' }])
+    expect(await appAddonSignIn(plain.deps, plain.child, { name: 'slack' }, 'claude')).toBe('The sign-in timed out after 5 minutes')
+    const noReg = signInSetup([{ outcome: 'none' }, { outcome: 'failed', error: SIGNIN_NO_REGISTRATION('mcp.slack.com') }])
+    expect(await appAddonSignIn(noReg.deps, noReg.child, { name: 'slack' }, 'claude')).toBe(`${SIGNIN_NO_REGISTRATION('mcp.slack.com')}. addon_recipe has the steps for known servers.`)
+    const cancelled = signInSetup([{ outcome: 'cancelled' }])
+    expect(await appAddonSignIn(cancelled.deps, cancelled.child, { name: 'slack' }, 'claude')).toBe('The sign-in to slack was cancelled.')
+  })
+
+  it('cancels only its own run, and says so when another started it', async () => {
+    const own = signInSetup([], { cancel: 'cancelled' })
+    expect(await appAddonSignIn(own.deps, own.child, { name: 'slack', cancel: true }, 'claude')).toBe('Cancelled the sign-in to slack.')
+    expect(own.cancels).toEqual([`child:${own.row.id}`])
+    const theirs = signInSetup([], { cancel: 'not-yours' })
+    expect(await appAddonSignIn(theirs.deps, theirs.child, { name: 'slack', cancel: true }, 'claude')).toBe(SIGNIN_NOT_YOURS('slack'))
+    const none = signInSetup([], { cancel: 'none' })
+    expect(await appAddonSignIn(none.deps, none.child, { name: 'slack', cancel: true }, 'claude')).toBe('No sign-in to slack is running.')
+    const offline = signInSetup([], { cancel: new Error('refused: the Mac went offline; call addon_sign_in again once it is back') })
+    expect(await appAddonSignIn(offline.deps, offline.child, { name: 'slack', cancel: true }, 'claude')).toBe('refused: the Mac went offline; call addon_sign_in again once it is back')
+    expect([own, theirs, none, offline].flatMap((s) => s.cards)).toEqual([])
+  })
+
+  it('refuses a row that does not sign in, no route, an unknown name and the LifeOS row, before any card', async () => {
+    const s = signInSetup([])
+    s.store.set({ name: 'fake', workspaceId: null, spec: stdio }, person)
+    expect(await appAddonSignIn(s.deps, s.child, { name: 'fake' }, 'claude')).toBe('refused: fake does not sign in; ask for its values with addon_key')
+    expect(await appAddonSignIn(s.deps, s.child, { name: 'nope' }, 'claude')).toBe('refused: no add-on nope here; addon_list shows them')
+    const lifeos = s.store.set({ name: 'lifeos', workspaceId: 'ws1', spec: LIFEOS }, person)
+    s.store.setWorkMarks(lifeos.id, { role: 'lifeos' })
+    expect(await appAddonSignIn(s.deps, s.child, { name: 'lifeos' }, 'claude')).toBe("refused: that add-on is the app's own LifeOS connection; a thread cannot change or remove it")
+    delete s.deps.signIn
+    expect(await appAddonSignIn(s.deps, s.child, { name: 'slack' }, 'claude')).toBe(SIGNIN_NO_MAC)
+    expect(s.cards).toEqual([])
+    expect(s.calls).toEqual([])
+  })
+})
+
+describe('addon_key', () => {
+  const SECRET = 'xoxp-SENTINEL-VALUE-123456'
+
+  /** A grant whose value the card's save sets, as the window does through addons.grant.setFields; the tool never holds it. */
+  function keySetup(opts: Parameters<typeof setup>[0] = {}) {
+    const s = setup(opts)
+    const row = s.store.set({ name: 'fake', workspaceId: 'ws1', spec: stdio }, person)
+    const saved: Record<string, string> = {}
+    s.deps.grants = { view: (id) => (id === row.id ? viewOf(id, { fields: [{ name: 'FAKE_TOKEN', set: 'FAKE_TOKEN' in saved }], gaps: 'FAKE_TOKEN' in saved ? [] : ['FAKE_TOKEN'] }) : null) }
+    const ask = s.deps.sessions.requestApproval
+    s.deps.sessions.requestApproval = async (id, req) => {
+      const allowed = await ask(id, req)
+      if (allowed && req.toolName === 'addon_key' && opts.allow !== false) saved[String((req.input as { key: string }).key)] = SECRET
+      return allowed
+    }
+    return { ...s, row, saved }
+  }
+
+  it('asks on a card that holds no value, and answers set with the state once this host sees it', async () => {
+    const s = keySetup()
+    s.ready(s.row.id, [tool('fake', 'echo', 'Echo')])
+    const answer = await appAddonKey(s.deps, s.child, { name: 'fake', key: 'FAKE_TOKEN' }, 'claude')
+    expect(answer).toBe('FAKE_TOKEN is set for fake. It is ready with 1 tool; find them with tool search.')
+    expect(s.cards).toEqual([{ toolName: 'addon_key', title: 'Enter FAKE_TOKEN for fake', input: { addon: 'fake', key: 'FAKE_TOKEN', where: 'temp-code', addonId: s.row.id }, awayDenies: true }])
+    // The value reaches no card, answer or store write the tool made.
+    expect(JSON.stringify({ cards: s.cards, answer, rpc: s.rpcCalls, rows: s.store.list() })).not.toContain('SENTINEL')
+  })
+
+  it('refuses a key the add-on does not take, and a deny saves nothing', async () => {
+    const s = keySetup({ allow: false })
+    expect(await appAddonKey(s.deps, s.child, { name: 'fake', key: 'OTHER' }, 'claude')).toBe('refused: fake takes no value named OTHER; it takes FAKE_TOKEN')
+    expect(await appAddonKey(s.deps, s.child, { name: 'fake', key: 'FAKE_TOKEN' }, 'claude')).toBe('refused: the person did not enter FAKE_TOKEN; nothing was saved')
+    expect(s.saved).toEqual({})
+  })
+
+  it('Away denies the card: no one is there to type it', async () => {
+    const s = keySetup({ away: true })
+    expect(await appAddonKey(s.deps, s.child, { name: 'fake', key: 'FAKE_TOKEN' }, 'claude')).toBe('refused: the person did not enter FAKE_TOKEN; nothing was saved')
+  })
+
+  it('says so when this host has not seen the value yet', async () => {
+    const s = keySetup()
+    s.deps.grants = { view: (id) => viewOf(id, { fields: [{ name: 'FAKE_TOKEN', set: false }] }) }
+    s.deps.waitMs = 10
+    expect(await appAddonKey(s.deps, s.child, { name: 'fake', key: 'FAKE_TOKEN' }, 'claude')).toBe('FAKE_TOKEN is not set yet on this host; addon_list shows when it is.')
+  })
+})
+
+describe('addon_edit', () => {
+  it('turns a row off and on, renames it and moves it, keeping its id, after one card', async () => {
+    const s = setup()
+    const row = s.store.set({ name: 'fake', workspaceId: 'ws1', spec: stdio }, person)
+    expect(JSON.parse(await appAddonEdit(s.deps, s.child, { name: 'fake', enabled: false }))).toEqual({ name: 'fake', where: 'temp-code', enabled: false })
+    expect(s.cards.at(-1)).toEqual({ toolName: 'addon_edit', title: 'Change the add-on fake', input: { addon: 'fake', where: 'temp-code', changes: 'turn it off' } })
+    expect(JSON.parse(await appAddonEdit(s.deps, s.child, { name: 'fake', enabled: true, newName: 'fake2', moveTo: 'global' }))).toEqual({ name: 'fake2', where: 'Every workspace', enabled: true })
+    expect(s.cards.at(-1)!.input).toMatchObject({ changes: 'turn it on, rename it fake2 and move it to Every workspace' })
+    expect(s.store.list()).toEqual([expect.objectContaining({ id: row.id, name: 'fake2', workspaceId: null, enabled: true })])
+    expect(JSON.parse(await appAddonEdit(s.deps, s.child, { name: 'fake2', moveTo: 'workspace' }))).toMatchObject({ where: 'temp-code' })
+    expect(s.store.get(row.id)).toMatchObject({ workspaceId: 'ws1', writtenBy: { kind: 'thread', sessionId: 'root' } })
+  })
+
+  it('refuses nothing to change, a clash, a bad name, a deny and the LifeOS row', async () => {
+    const s = setup()
+    s.store.set({ name: 'fake', workspaceId: 'ws1', spec: stdio }, person)
+    s.store.set({ name: 'taken', workspaceId: 'ws1', spec: stdio }, person)
+    expect(await appAddonEdit(s.deps, s.child, { name: 'fake', enabled: true })).toBe('Nothing to change: fake is already so.')
+    expect(await appAddonEdit(s.deps, s.child, { name: 'fake', newName: 'taken' })).toBe('refused: temp-code already has an add-on named taken')
+    expect(await appAddonEdit(s.deps, s.child, { name: 'fake', newName: 'Bad Name' })).toMatch(/^refused: name takes lowercase/)
+    expect(s.cards).toEqual([])
+    const lifeos = s.store.set({ name: 'lifeos', workspaceId: 'ws1', spec: LIFEOS }, person)
+    s.store.setWorkMarks(lifeos.id, { role: 'lifeos' })
+    expect(await appAddonEdit(s.deps, s.child, { name: 'lifeos', enabled: false })).toBe("refused: that add-on is the app's own LifeOS connection; a thread cannot change or remove it")
+    const denied = setup({ allow: false })
+    denied.store.set({ name: 'fake', workspaceId: 'ws1', spec: stdio }, person)
+    expect(await appAddonEdit(denied.deps, denied.child, { name: 'fake', enabled: false })).toBe('refused: the person did not allow it; nothing changed')
+    expect(denied.store.list()[0]!.enabled).toBe(true)
+  })
+})
+
+describe('addon_recipe and the next step', () => {
+  it('lists the recipes, gives the Slack one whole, and names an unknown one', () => {
+    expect(appAddonRecipe({})).toContain('slack')
+    const slack = appAddonRecipe({ name: 'slack' })
+    expect(slack).toContain('https://mcp.slack.com/mcp')
+    expect(slack).toContain('addon_sign_in')
+    expect(slack).toContain('pkce_enabled')
+    expect(appAddonRecipe({ name: 'nope' })).toMatch(/nope/)
+  })
+
+  it('names one next step from the row, the status and the grant, never a value', () => {
+    const row = (spec: AddonSpec, enabled = true) => ({ id: 'a', name: 'a', workspaceId: null, description: '', spec, enabled, addedBy: person, writtenBy: person }) as never
+    const ready = { state: 'ready' as const, tools: 1, at: 1 }
+    expect(nextStep(row(stdio, false), null, null)).toBe('turn it on with addon_edit')
+    expect(nextStep(row(stdio), ready, viewOf('a'))).toBeNull()
+    expect(nextStep(row(stdio), { state: 'other-platform', tools: 0, at: 1 }, null)).toBeNull()
+    expect(nextStep(row(stdio), { state: 'needs-grant', tools: 0, at: 1 }, viewOf('a', { gaps: ['FAKE_TOKEN'] }))).toBe('ask for the key FAKE_TOKEN with addon_key')
+    expect(nextStep(row(oauthSpec), { state: 'needs-grant', tools: 0, at: 1 }, viewOf('a', { gaps: ['sign-in'] }))).toBe('call addon_sign_in')
+    expect(nextStep(row(oauthSpec), ready, viewOf('a', { signIn: { state: 'waiting', since: 1 } }))).toBe('the person is signing in; call addon_sign_in to wait')
+    expect(nextStep(row(oauthSpec), null, viewOf('a', { signIn: { state: 'failed', since: 1, error: SIGNIN_NO_REGISTRATION('mcp.slack.com') }, gaps: ['sign-in'] }))).toBe(
+      'the person must make an app there and give you its client ID: see addon_recipe'
+    )
+    expect(nextStep(row(stdio), { state: 'needs-grant', tools: 0, detail: GRANT_REFUSED_LINE, at: 1 }, viewOf('a'))).toBe('ask for new values with addon_key: FAKE_TOKEN')
+    expect(nextStep(row(stdio), { state: 'failed', tools: 0, at: 1 }, viewOf('a'))).toBe('fix how it runs with addon_add, or remove it')
+    expect(nextStep(row(stdio), null, viewOf('a'))).toBe('wait a moment, then call addon_list')
+  })
+
+  it('addon_list shows the gaps by name and the last failure', () => {
+    const s = setup()
+    const a = s.store.set({ name: 'slack', workspaceId: null, spec: oauthSpec }, person)
+    s.store.setStatus(a.id, { state: 'needs-grant', tools: 0, at: 1 })
+    s.deps.grants = { view: (id) => viewOf(id, { gaps: ['sign-in'], signIn: { state: 'failed', since: 1, error: 'The sign-in timed out after 5 minutes' } }) }
+    expect(JSON.parse(appAddonList(s.deps, s.root, 'claude').split('\n')[0]!).addons[0]).toMatchObject({
+      gaps: ['sign-in'],
+      failure: 'The sign-in timed out after 5 minutes',
+      next: 'call addon_sign_in'
+    })
   })
 })

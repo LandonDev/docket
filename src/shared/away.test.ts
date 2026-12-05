@@ -23,6 +23,8 @@ describe('awayVerdict', () => {
       for (const tool of ['Bash', 'Edit', 'addon_add', 'mcp__app__addon_add', 'addon_remove', 'mcp__app__slack__post_message', 'computer_session'])
         expect(awayVerdict({ what: 'tool', tool }, 'code'), tool).toBe('allow')
       expect(awayVerdict({ what: 'tool', tool: 'addon_add' }, null)).toBe('allow')
+      // A code thread's sign-in goes on under Away; the person's own browser page still waits for them.
+      expect(awayVerdict({ what: 'tool', tool: 'mcp__app__addon_sign_in' }, null)).toBe('allow')
     })
   })
 
@@ -40,7 +42,8 @@ describe('awayVerdict', () => {
     })
 
     it('never allows adding or removing an add-on, by either name', () => {
-      for (const tool of ['addon_add', 'mcp__app__addon_add', 'addon_remove', 'mcp__app__addon_remove']) expect(awayVerdict({ what: 'tool', tool }, 'work'), tool).toBe('deny')
+      for (const tool of ['addon_add', 'mcp__app__addon_add', 'addon_remove', 'mcp__app__addon_remove', 'addon_sign_in', 'mcp__app__addon_key', 'addon_edit'])
+        expect(awayVerdict({ what: 'tool', tool }, 'work'), tool).toBe('deny')
     })
 
     it('allows the other cards: a shell command, an edit, an add-on tool (which the catch judges itself)', () => {

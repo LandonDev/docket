@@ -13,6 +13,7 @@ import {
 } from '@shared/addonGrantWords'
 import { grantFieldNames } from '@shared/addons'
 import type { AddonGrantMethod, AddonGrantView, SignInState } from '@shared/contract-addonGrants'
+import type { AddonSignInCancel, AddonSignInWait } from '@shared/contract-addonSignIn'
 import type { AddonRow, AddonSpec } from '@shared/contract-addons'
 import type { AddonStore } from '../addonStore'
 import type { AccountSync } from '../remote/accountSync'
@@ -87,11 +88,18 @@ interface Keeper {
   retry: number
 }
 
+type SignInEnd = Extract<AddonSignInWait, { outcome: 'signed-in' | 'failed' | 'cancelled' }>
+
 interface SignInRun {
   ctl: AbortController
   state: Exclude<SignInState, 'failed'>
   since: number
   port?: number
+  /** Who started it: `<environmentId>:<sessionId>` for a thread, absent for the person's press. */
+  by?: string
+  /** Settles once with how the run ended; the first end wins. */
+  done: Promise<SignInEnd>
+  end: (end: SignInEnd) => void
 }
 
 export class AddonGrants implements AddonGrantSource {
@@ -447,13 +455,61 @@ export class AddonGrants implements AddonGrantSource {
 
   // ── the sign-in ────────────────────────────────────────────────────────
 
-  async startSignIn(addonId: string): Promise<{ started: true; port: number }> {
+  /** Whether this host opens a browser to sign in (a window, or the follow seam); the box does not. */
+  get canSignIn(): boolean {
+    return this.deps.signIn !== null
+  }
+
+  async startSignIn(addonId: string, by?: string): Promise<{ started: true; port: number }> {
+    return { started: true, port: await this.beginSignIn(addonId, by).bound }
+  }
+
+  /**
+   * A thread's sign-in (the addon_sign_in tool): join the run already going,
+   * or start one unless `joinOnly`, then wait up to `waitMs` for its end.
+   * A second caller never opens a second browser tab: it waits on the same run.
+   */
+  async signInAndWait(addonId: string, opts: { waitMs: number; joinOnly: boolean; by?: string }): Promise<AddonSignInWait> {
+    let run = this.runs.get(addonId)
+    const joined = !!run
+    if (!run) {
+      if (opts.joinOnly) return { outcome: 'none' }
+      try {
+        run = this.beginSignIn(addonId, opts.by).run
+      } catch (err) {
+        return { outcome: 'failed', error: (err as Error).message }
+      }
+    }
+    let timer: NodeJS.Timeout | undefined
+    const waited = new Promise<AddonSignInWait>((resolve) => {
+      timer = setTimeout(() => resolve({ outcome: 'waiting', joined }), opts.waitMs)
+      timer.unref?.()
+    })
+    try {
+      return await Promise.race([run.done, waited])
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  /** A thread cancels the sign-in it started; one another thread or the person started is theirs. */
+  cancelOwnSignIn(addonId: string, by: string): AddonSignInCancel {
+    const run = this.runs.get(addonId)
+    if (!run) return 'none'
+    if (run.by !== by) return 'not-yours'
+    this.cancelSignIn(addonId)
+    return 'cancelled'
+  }
+
+  private beginSignIn(addonId: string, by?: string): { run: SignInRun; bound: Promise<number> } {
     const signIn = this.deps.signIn
     if (!signIn) throw new Error(SIGNIN_NEEDS_BROWSER)
     const row = this.deps.addons.get(addonId)
     if (!row) throw new Error(GRANT_NO_ADDON(addonId))
     if (this.runs.has(addonId)) throw new Error(SIGNIN_BUSY(row.name))
-    const run: SignInRun = { ctl: new AbortController(), state: 'discovering', since: this.now() }
+    let end!: (e: SignInEnd) => void
+    const done = new Promise<SignInEnd>((resolve) => (end = resolve))
+    const run: SignInRun = { ctl: new AbortController(), state: 'discovering', since: this.now(), ...(by ? { by } : {}), done, end }
     this.runs.set(addonId, run)
     this.failed.delete(addonId)
     this.changed(true)
@@ -486,12 +542,14 @@ export class AddonGrants implements AddonGrantSource {
       .then(async (oauth) => {
         await this.saveSignIn(addonId, run, oauth, true)
         this.log(`${row.name}: signed in${oauth.refreshToken ? '' : ' (no refresh token: it lasts until its token does)'}`)
+        run.end({ outcome: 'signed-in' })
       })
       .catch((err: Error) => {
-        if (run.ctl.signal.aborted || err.name === 'AbortError') return
+        if (run.ctl.signal.aborted || err.name === 'AbortError') return run.end({ outcome: 'cancelled' })
         const error = err instanceof SignInError ? err.message : SIGNIN_STEP_WORDS.failed
         if (!(err instanceof SignInError)) this.log(`${row.name}: the sign-in failed at ${run.state}`)
         this.failed.set(addonId, { since: this.now(), error })
+        run.end({ outcome: 'failed', error })
         if (!ready.done) {
           ready.done = true
           ready.reject(new Error(error))
@@ -503,9 +561,12 @@ export class AddonGrants implements AddonGrantSource {
           ready.done = true
           ready.reject(new Error(SIGNIN_STEP_WORDS.failed))
         }
+        run.end({ outcome: 'failed', error: SIGNIN_STEP_WORDS.failed })
         this.changed(true)
       })
-    return { started: true, port: await bound }
+    // startSignIn's caller awaits `bound`; a thread's wait reads `done` alone.
+    bound.catch(() => {})
+    return { run, bound }
   }
 
   /** A sign-in's save: under the lock, only while the run stands and the row exists, onto the values stored now. */
@@ -523,6 +584,7 @@ export class AddonGrants implements AddonGrantSource {
     const run = this.runs.get(addonId)
     if (!run) return false
     run.ctl.abort()
+    run.end({ outcome: 'cancelled' })
     this.runs.delete(addonId)
     this.changed()
     return true

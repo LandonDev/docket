@@ -30,7 +30,7 @@ describe('the add-on grant words', () => {
     expect(SIGNIN_NO_ADDRESS('github')).toBe('github runs over stdio and names no address to sign in at')
     expect(SIGNIN_NOT_NEEDED('mobbin')).toBe('mobbin answered without a sign-in; set its auth to none')
     expect(SIGNIN_NO_PKCE('auth.example.com')).toBe('auth.example.com does not offer PKCE, so the app will not sign in to it')
-    expect(SIGNIN_NO_REGISTRATION('auth.example.com')).toBe('auth.example.com does not let apps register; add the client you registered with it to the add-on, then sign in')
+    expect(SIGNIN_NO_REGISTRATION('auth.example.com')).toBe('auth.example.com does not let apps register: make an app there, add its client ID to the add-on, then sign in')
     expect(SIGNIN_ISSUER('auth.example.com')).toBe('auth.example.com answered for another sign-in server')
     expect(SIGNIN_NO_SERVER('api.example.com')).toBe('api.example.com names no sign-in server')
     expect(SIGNIN_PORT_TAKEN(53682)).toBe('Port 53682 is in use on this Mac; close what holds it, then sign in again')

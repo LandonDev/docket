@@ -192,7 +192,7 @@ export function exposedNames(addon: string, tools: readonly { name: string }[]):
  * src/shared/away.ts): an away Work agent could otherwise add a server of
  * its own choosing.
  */
-export const ADMIN_APPROVALS = ['addon_add'] as const
+export const ADMIN_APPROVALS = ['addon_add', 'addon_edit', 'addon_sign_in', 'addon_key'] as const
 /** What the card shows in Allow's place on a socket without admin. */
 export const ADDON_ADMIN_LINE = 'Needs an admin key'
 /** The answer to an allow that `mayAllow` refuses. */
@@ -345,13 +345,13 @@ export function toolWords(tool: string): string {
 
 export const ADDON_LIST_TOOL = 'addon_list'
 export const ADDON_LIST_DESCRIPTION =
-  'List the add-ons this thread can use: each one\'s name, where it applies, what it runs or reaches, its state on this host and how many tools it has. An add-on\'s tools are named `<add-on>__<tool>`.'
+  'List the add-ons this thread can use: each one\'s name, where it applies, what it runs or reaches, its state on this host, how many tools it has, what its grant lacks and the next step to make it work. An add-on\'s tools are named `<add-on>__<tool>`.'
 export const ADDON_LIST_CLAUDE_TAIL = 'Find them with tool search.'
 export const ADDON_LIST_BRIDGE_TAIL = 'addon_find lists them and addon_call runs one.'
 
 export const ADDON_ADD_TOOL = 'addon_add'
 export const ADDON_ADD_DESCRIPTION =
-  'Add an MCP server as an add-on that every thread in its scope can use, or replace the one of the same name. A person with an admin key approves it on a card first, since a stdio command runs as them on every host that starts it. Never put a secret in `command`, `args` or `url`: name the variable in `env` (stdio) or the header in `headers` (http), and the person enters its value in the add-on\'s grant on Settings → Add-ons; `auth: "oauth"` asks them to sign in instead. Scope defaults to this thread\'s workspace. Threads that start after it is ready list its tools.'
+  'Add an MCP server as an add-on that every thread in its scope can use, or replace the one of the same name. A person with an admin key approves it on a card first, since a stdio command runs as them on every host that starts it. Never put a secret in `command`, `args` or `url`: name the variable in `env` (stdio) or the header in `headers` (http), then addon_key asks the person for its value; with `auth: "oauth"` call addon_sign_in instead. addon_recipe has the steps for known servers (Slack). Scope defaults to this thread\'s workspace.'
 export const ADDON_ADD_PARAMS = {
   name: 'Lowercase letters, digits and dashes, at most 20 characters; every tool name starts with it (`github__create_issue`).',
   description: 'One line on what it is for; tool search and the Add-ons page show it.',
@@ -362,7 +362,7 @@ export const ADDON_ADD_PARAMS = {
   tokenEnv: 'stdio with auth oauth: the variable that gets the sign-in\'s access token.',
   url: 'http: the server\'s address; https, or plain http only to this machine.',
   headers: 'http: names of the headers it needs, e.g. ["X-Api-Key"]. Their values live in the add-on\'s grant.',
-  auth: 'none (default); fields: the person enters the values env or headers name; oauth: the person signs in on the Mac.',
+  auth: 'none (default); fields: the person enters the values env or headers name (addon_key); oauth: the person signs in on the Mac (addon_sign_in).',
   scope: 'workspace (default): threads in this thread\'s workspace. global: every thread.',
   platforms: 'Hosts it runs on when it needs one kind: ["darwin"] for Macs, ["linux"]. Default: every host.',
   clientId: 'http with auth oauth, for a server that lets no app register (Slack): the client ID of the app the person registered there. Public; never a client secret.',
@@ -377,6 +377,41 @@ export const ADDON_REMOVE_DESCRIPTION =
 export const ADDON_REMOVE_PARAMS = {
   name: 'The add-on\'s name.',
   scope: 'workspace (default): the one in this thread\'s workspace. global: the one every thread sees.'
+} as const
+
+export const ADDON_SIGN_IN_TOOL = 'addon_sign_in'
+export const ADDON_SIGN_IN_DESCRIPTION =
+  'Sign in to an add-on with `auth: "oauth"`: opens the sign-in page in the person\'s browser on the Mac and waits for them to finish there (you never click it). Answers signed in with its tool count, still waiting (call again to keep waiting; no second page opens), or the failure line. A person approves the first call.'
+export const ADDON_SIGN_IN_PARAMS = {
+  name: 'The add-on\'s name.',
+  scope: 'workspace: the one in this thread\'s workspace. global: the one every thread sees. Default: the workspace\'s, else the global one.',
+  cancel: 'true: cancel the sign-in this thread started.'
+} as const
+
+export const ADDON_KEY_TOOL = 'addon_key'
+export const ADDON_KEY_DESCRIPTION =
+  'Ask the person for one of an add-on\'s values (a key or token its `env` or `headers` names) on a card with a secret field. The value goes straight into the add-on\'s grant; you never see it. Answers whether it is set.'
+export const ADDON_KEY_PARAMS = {
+  name: 'The add-on\'s name.',
+  key: 'The value\'s name as the add-on names it, e.g. SLACK_TOKEN.',
+  scope: ADDON_SIGN_IN_PARAMS.scope
+} as const
+
+export const ADDON_EDIT_TOOL = 'addon_edit'
+export const ADDON_EDIT_DESCRIPTION =
+  'Turn an add-on off or on, rename it, or move it between this workspace and every workspace. Its grant stays with it. A person approves it first.'
+export const ADDON_EDIT_PARAMS = {
+  name: 'The add-on\'s name.',
+  scope: ADDON_SIGN_IN_PARAMS.scope,
+  enabled: 'false: turn it off; true: turn it on.',
+  newName: 'Its new name: lowercase letters, digits and dashes, at most 20 characters.',
+  moveTo: 'workspace: move it to this thread\'s workspace. global: to every workspace.'
+} as const
+
+export const ADDON_RECIPE_TOOL = 'addon_recipe'
+export const ADDON_RECIPE_DESCRIPTION = 'Set-up steps for a known MCP server, as addon_add values and what the person does. With no name, the servers it knows.'
+export const ADDON_RECIPE_PARAMS = {
+  name: 'The server, e.g. slack.'
 } as const
 
 export const ADDON_FIND_TOOL = 'addon_find'

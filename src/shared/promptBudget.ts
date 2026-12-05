@@ -16,8 +16,12 @@ export const PROMPT_BUDGET = {
   'claude.master': 12_288,
   'claude.subagent': 9_216,
   'claude.implementation.away': 11_264,
-  /** The app MCP server's tools/list as a claude implementation thread sees it (apptools.ts). */
-  'claude.appTools': 19_456,
+  /**
+   * The app MCP server's tools/list as a claude implementation thread sees it (apptools.ts).
+   * Raised from 19 KiB on 2026-12-05 for addon_sign_in, addon_key, addon_edit and addon_recipe:
+   * all four are deferred, so a first request carries their names alone until tool search loads them.
+   */
+  'claude.appTools': 22_528,
   /** The codex and Muse bridge's tools/list (scripts/app-mcp-bridge.mjs): the base set, and with the Mac's and the add-ons' tools. */
   'bridge.tools': 32_768,
   'bridge.tools.macAndAddons': 40_960,

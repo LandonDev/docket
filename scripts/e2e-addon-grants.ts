@@ -26,7 +26,12 @@
  *   9. the box offline at a sign-in: mac owns and refreshes it, mac's
  *      values write refused; the box back, the grant is handed to it again
  *  10. tombstones: a cleared values grant and a removed add-on leave both vaults
- *  11. no token, code or key the fake saw in any log
+ *  10b. a thread sets one up: a box thread reads the Slack recipe, adds a
+ *      Slack-shaped server (a second fake, `slack: true`, no registration)
+ *      with a preset client, and calls addon_sign_in; the box asks mac over
+ *      the peer link, mac mints with the preset client, the grant is handed
+ *      to the box, and the thread's tool call goes through it
+ *  11. no token, code or key either fake saw in any log
  *  12. cleanup (TC_GRANTS_KEEP=1 keeps the temp dir)
  *
  * Run: bun run script:e2e-addon-grants   (after one `electron-vite build`)
@@ -228,9 +233,9 @@ const statusOf = async (inst: Inst, name: string): Promise<{ state: string; tool
   return row ? (l.status[row.id] ?? null) : null
 }
 const text = (r: { content?: { type: string; text?: string }[] }): string => (r.content ?? []).map((c) => c.text ?? `[${c.type}]`).join('\n')
-const whoami = async (inst: Inst, sessionId: string): Promise<string> => {
+const whoami = async (inst: Inst, sessionId: string, tool = 'fakeoauth__whoami'): Promise<string> => {
   try {
-    const r = await rpc<{ content: { type: string; text?: string }[]; isError?: boolean }>(inst, 'app.addonCall', { sessionId, tool: 'fakeoauth__whoami' }, 60_000)
+    const r = await rpc<{ content: { type: string; text?: string }[]; isError?: boolean }>(inst, 'app.addonCall', { sessionId, tool }, 60_000)
     return r.isError ? `error: ${text(r)}` : text(r)
   } catch (err) {
     return `error: ${(err as Error).message}`
@@ -284,6 +289,10 @@ const bind = (port: number): Promise<Server> =>
   })
 
 const fake = await startFakeOAuthServer({ lifetimeSec: LIFETIME_SEC, oneGrantPerClient: true, logFile: join(root, 'fake.log') })
+// Slack's shape for step 10b: no registration, a client made by hand whose one redirect names a fixed port.
+const SLACK_CLIENT = '1234.5678'
+const slackPort = await freePort()
+const slackFake = await startFakeOAuthServer({ slack: true, clients: [{ id: SLACK_CLIENT, redirectUris: [`http://localhost:${slackPort}/callback`] }], logFile: join(root, 'fake-slack.log') })
 const mac = await mk('mac', 'darwin')
 const box = await mk('box', 'linux')
 const instances = [mac, box]
@@ -292,6 +301,7 @@ const cleanup = async (): Promise<void> => {
   await sleep(1500)
   for (const inst of instances) await down(inst)
   await fake.close()
+  await slackFake.close()
   owned.stop()
 }
 const tokenEvents = (grantType: string) => fake.events.filter((e) => e.kind === 'token' && e.grantType === grantType && e.ok)
@@ -519,9 +529,29 @@ try {
   check('and from mac', await until('grant gone on mac', 30_000, () => vaultGrant(mac, fakeId) === null))
   check('neither add-on host runs it', await until('gone from both', 30_000, async () => !(await list(mac)).addons.some((a) => a.id === fakeId) && !(await list(box)).addons.some((a) => a.id === fakeId)))
 
+  // ── 10b. a thread sets one up ────────────────────────────────────────
+  step('10b a thread sets it up')
+  const recipe = await rpc<string>(box, 'app.addonRecipe', { sessionId: boxThread.id, name: 'slack' })
+  check('the Slack recipe names the server and the sign-in', recipe.includes('https://mcp.slack.com/mcp') && recipe.includes('addon_sign_in'))
+  const addAnswer = await rpc<string>(box, 'app.addonAdd', { sessionId: boxThread.id, name: 'fakeslack', transport: 'http', url: slackFake.mcpUrl, auth: 'oauth', clientId: SLACK_CLIENT, clientPort: slackPort })
+  const slackId = (await list(box)).addons.find((a) => a.name === 'fakeslack')?.id
+  check("a box thread's addon_add with a preset client adds the row; mac follows", !!slackId && !addAnswer.startsWith('refused') && (await until('mac follows fakeslack', 30_000, async () => (await list(mac)).addons.some((a) => a.id === slackId))), addAnswer)
+  const signedInAnswer = await rpc<string>(box, 'app.addonSignIn', { sessionId: boxThread.id, name: 'fakeslack' }, 240_000)
+  check("the box thread's addon_sign_in answers signed in with the tool count", /^Signed in to fakeslack\. .*1 tool/.test(signedInAnswer), signedInAnswer)
+  const slackAuthorizes = slackFake.events.filter((e) => e.kind === 'authorize') as { clientId: string; redirectUri: string }[]
+  check('mac signed in with the preset client on its fixed port, and registered nothing', slackAuthorizes.length === 1 && slackAuthorizes[0]!.clientId === SLACK_CLIENT && slackAuthorizes[0]!.redirectUri === `http://localhost:${slackPort}/callback` && !slackFake.events.some((e) => e.kind === 'register'))
+  check('the grant was handed to the box', await until('the slack handoff', 15_000, () => logOf(box).includes(`addon ${slackId}: handoff from ${macId} landed`)))
+  check('a second addon_sign_in opens no second page', (await rpc<string>(box, 'app.addonSignIn', { sessionId: boxThread.id, name: 'fakeslack' })).startsWith('fakeslack is already signed in') && slackFake.events.filter((e) => e.kind === 'authorize').length === 1)
+  check("the box thread's tool call goes through it", await until('fakeslack answers', 30_000, async () => (await whoami(box, boxThread.id, 'fakeslack__whoami')) === slackFake.prefix(accessOf(box, slackId!) ?? '')))
+  check("addon_list shows it ready with no value in it", await (async () => {
+    const listed = await rpc<string>(box, 'app.addonList', { sessionId: boxThread.id })
+    return /fakeslack/.test(listed) && !slackFake.issued().some((v) => v.length >= 8 && listed.includes(v))
+  })())
+  await rpc(box, 'addons.remove', { id: slackId }).catch(() => {})
+
   // ── 11. no value in any log ──────────────────────────────────────────
   step('11 logs')
-  const secrets = [...fake.issued(), 'grant-e2e-key-one', 'grant-e2e-key-two', 'grant-e2e-key-three', 'grant-e2e-wrong-key']
+  const secrets = [...fake.issued(), ...slackFake.issued(), 'grant-e2e-key-one', 'grant-e2e-key-two', 'grant-e2e-key-three', 'grant-e2e-wrong-key']
   const stalls = (inst: Inst): string => {
     const p = join(inst.data, 'logs', 'stalls.log')
     return existsSync(p) ? readFileSync(p, 'utf8') : ''

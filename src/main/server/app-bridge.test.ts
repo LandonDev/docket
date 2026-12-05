@@ -567,13 +567,19 @@ describe('app-mcp-bridge add-on tools', () => {
     expect(byName(addons.ADDON_LIST_TOOL).description).toBe(addons.ADDON_LIST_DESCRIPTION)
     same(addons.ADDON_ADD_TOOL, addons.ADDON_ADD_DESCRIPTION, addons.ADDON_ADD_PARAMS)
     same(addons.ADDON_REMOVE_TOOL, addons.ADDON_REMOVE_DESCRIPTION, addons.ADDON_REMOVE_PARAMS)
+    same(addons.ADDON_SIGN_IN_TOOL, addons.ADDON_SIGN_IN_DESCRIPTION, addons.ADDON_SIGN_IN_PARAMS)
+    same(addons.ADDON_KEY_TOOL, addons.ADDON_KEY_DESCRIPTION, addons.ADDON_KEY_PARAMS)
+    same(addons.ADDON_EDIT_TOOL, addons.ADDON_EDIT_DESCRIPTION, addons.ADDON_EDIT_PARAMS)
+    same(addons.ADDON_RECIPE_TOOL, addons.ADDON_RECIPE_DESCRIPTION, addons.ADDON_RECIPE_PARAMS)
     same(addons.ADDON_FIND_TOOL, addons.ADDON_FIND_DESCRIPTION, addons.ADDON_FIND_PARAMS)
     same(addons.ADDON_CALL_TOOL, addons.ADDON_CALL_DESCRIPTION, addons.ADDON_CALL_PARAMS)
   })
 
   it('lists addon_find and addon_call only with add-ons in scope, the management tools always', () => {
     const names = (addonsOn: boolean) => addonBridge.listedTools(undefined, addonsOn).map((t) => t.name)
-    expect(names(false)).toEqual(expect.arrayContaining(['addon_list', 'addon_add', 'addon_remove']))
+    expect(names(false)).toEqual(
+      expect.arrayContaining(['addon_list', 'addon_add', 'addon_remove', 'addon_sign_in', 'addon_key', 'addon_edit', 'addon_recipe'])
+    )
     expect(names(false)).not.toContain('addon_find')
     expect(names(false)).not.toContain('addon_call')
     expect(names(true)).toEqual(expect.arrayContaining(['addon_find', 'addon_call']))
@@ -584,10 +590,18 @@ describe('app-mcp-bridge add-on tools', () => {
       addon_list: 'app.addonList',
       addon_add: 'app.addonAdd',
       addon_remove: 'app.addonRemove',
+      addon_sign_in: 'app.addonSignIn',
+      addon_key: 'app.addonKey',
+      addon_edit: 'app.addonEdit',
+      addon_recipe: 'app.addonRecipe',
       addon_find: 'app.addonFind',
       addon_call: 'app.addonCall'
     })
-    expect(['addon_add', 'addon_remove', 'addon_call', 'addon_list', 'addon_find'].map((n) => addonBridge.clientTimeoutMs(n))).toEqual([0, 0, 0, 120_000, 120_000])
+    expect(
+      ['addon_add', 'addon_remove', 'addon_sign_in', 'addon_key', 'addon_edit', 'addon_call', 'addon_list', 'addon_find', 'addon_recipe'].map((n) =>
+        addonBridge.clientTimeoutMs(n)
+      )
+    ).toEqual([0, 0, 0, 0, 0, 0, 120_000, 120_000, 120_000])
     const image = { type: 'image', data: 'AAAA', mimeType: 'image/png' }
     expect(addonBridge.toolResult('addon_call', { content: [image], isError: true, structuredContent: { ok: false } })).toEqual({
       content: [image],
@@ -616,7 +630,7 @@ describe('app-mcp-bridge add-on tools', () => {
 
   it('bridgeMcpConfig sets TEMP_CODE_ADDONS while the thread\'s scope holds an add-on', () => {
     setAppBridge({ port: 1, scriptPath: '/x.mjs', command: 'node', env: {} })
-    const hooks = { exposure: { attach: () => () => {} }, list: () => '', add: async () => '', remove: async () => '' }
+    const hooks = { exposure: { attach: () => () => {} }, list: () => '', add: async () => '', remove: async () => '', signIn: async () => '', key: async () => '', edit: async () => '' }
     try {
       setAppAddons({ ...hooks, hasAddons: (id) => id === 'with' })
       expect((bridgeMcpConfig('with')!.env as Record<string, string>).TEMP_CODE_ADDONS).toBe('1')

@@ -837,9 +837,9 @@ export async function runJobTool(name, args, call) {
 // ── the add-on registry (src/main/server/addons/tools.ts) ────────────
 // Copies of src/shared/addons.ts's tool words; app-bridge.test.ts keeps them equal.
 const ADDON_LIST_DESCRIPTION =
-  "List the add-ons this thread can use: each one's name, where it applies, what it runs or reaches, its state on this host and how many tools it has. An add-on's tools are named `<add-on>__<tool>`."
+  "List the add-ons this thread can use: each one's name, where it applies, what it runs or reaches, its state on this host, how many tools it has, what its grant lacks and the next step to make it work. An add-on's tools are named `<add-on>__<tool>`."
 const ADDON_ADD_DESCRIPTION =
-  'Add an MCP server as an add-on that every thread in its scope can use, or replace the one of the same name. A person with an admin key approves it on a card first, since a stdio command runs as them on every host that starts it. Never put a secret in `command`, `args` or `url`: name the variable in `env` (stdio) or the header in `headers` (http), and the person enters its value in the add-on\'s grant on Settings → Add-ons; `auth: "oauth"` asks them to sign in instead. Scope defaults to this thread\'s workspace. Threads that start after it is ready list its tools.'
+  'Add an MCP server as an add-on that every thread in its scope can use, or replace the one of the same name. A person with an admin key approves it on a card first, since a stdio command runs as them on every host that starts it. Never put a secret in `command`, `args` or `url`: name the variable in `env` (stdio) or the header in `headers` (http), then addon_key asks the person for its value; with `auth: "oauth"` call addon_sign_in instead. addon_recipe has the steps for known servers (Slack). Scope defaults to this thread\'s workspace.'
 const ADDON_ADD_PARAMS = {
   name: 'Lowercase letters, digits and dashes, at most 20 characters; every tool name starts with it (`github__create_issue`).',
   description: 'One line on what it is for; tool search and the Add-ons page show it.',
@@ -850,7 +850,7 @@ const ADDON_ADD_PARAMS = {
   tokenEnv: "stdio with auth oauth: the variable that gets the sign-in's access token.",
   url: "http: the server's address; https, or plain http only to this machine.",
   headers: "http: names of the headers it needs, e.g. [\"X-Api-Key\"]. Their values live in the add-on's grant.",
-  auth: 'none (default); fields: the person enters the values env or headers name; oauth: the person signs in on the Mac.',
+  auth: 'none (default); fields: the person enters the values env or headers name (addon_key); oauth: the person signs in on the Mac (addon_sign_in).',
   scope: "workspace (default): threads in this thread's workspace. global: every thread.",
   platforms: 'Hosts it runs on when it needs one kind: ["darwin"] for Macs, ["linux"]. Default: every host.',
   clientId: 'http with auth oauth, for a server that lets no app register (Slack): the client ID of the app the person registered there. Public; never a client secret.',
@@ -863,6 +863,33 @@ const ADDON_REMOVE_DESCRIPTION =
 const ADDON_REMOVE_PARAMS = {
   name: "The add-on's name.",
   scope: "workspace (default): the one in this thread's workspace. global: the one every thread sees."
+}
+const ADDON_SIGN_IN_DESCRIPTION =
+  'Sign in to an add-on with `auth: "oauth"`: opens the sign-in page in the person\'s browser on the Mac and waits for them to finish there (you never click it). Answers signed in with its tool count, still waiting (call again to keep waiting; no second page opens), or the failure line. A person approves the first call.'
+const ADDON_SIGN_IN_PARAMS = {
+  name: "The add-on's name.",
+  scope: "workspace: the one in this thread's workspace. global: the one every thread sees. Default: the workspace's, else the global one.",
+  cancel: 'true: cancel the sign-in this thread started.'
+}
+const ADDON_KEY_DESCRIPTION =
+  "Ask the person for one of an add-on's values (a key or token its `env` or `headers` names) on a card with a secret field. The value goes straight into the add-on's grant; you never see it. Answers whether it is set."
+const ADDON_KEY_PARAMS = {
+  name: "The add-on's name.",
+  key: "The value's name as the add-on names it, e.g. SLACK_TOKEN.",
+  scope: ADDON_SIGN_IN_PARAMS.scope
+}
+const ADDON_EDIT_DESCRIPTION =
+  'Turn an add-on off or on, rename it, or move it between this workspace and every workspace. Its grant stays with it. A person approves it first.'
+const ADDON_EDIT_PARAMS = {
+  name: "The add-on's name.",
+  scope: ADDON_SIGN_IN_PARAMS.scope,
+  enabled: 'false: turn it off; true: turn it on.',
+  newName: 'Its new name: lowercase letters, digits and dashes, at most 20 characters.',
+  moveTo: "workspace: move it to this thread's workspace. global: to every workspace."
+}
+const ADDON_RECIPE_DESCRIPTION = 'Set-up steps for a known MCP server, as addon_add values and what the person does. With no name, the servers it knows.'
+const ADDON_RECIPE_PARAMS = {
+  name: 'The server, e.g. slack.'
 }
 const ADDON_FIND_DESCRIPTION =
   "Find add-on tools by words in their names and descriptions. Answers up to ten, each with its name and input schema, ready for addon_call. With no query, every add-on's tools by name."
@@ -879,7 +906,7 @@ const ADDON_CALL_PARAMS = {
 const str = (description) => ({ type: 'string', description })
 const strs = (description) => ({ type: 'array', items: { type: 'string' }, description })
 const scopeParam = (description) => ({ type: 'string', enum: ['workspace', 'global'], description })
-/** addon_list, addon_add and addon_remove: listed on every thread. */
+/** addon_list, addon_add, addon_remove, addon_sign_in, addon_key, addon_edit and addon_recipe: listed on every thread. */
 export const ADDON_TOOLS = [
   { name: 'addon_list', description: ADDON_LIST_DESCRIPTION, inputSchema: { type: 'object', properties: {} } },
   {
@@ -912,7 +939,45 @@ export const ADDON_TOOLS = [
     name: 'addon_remove',
     description: ADDON_REMOVE_DESCRIPTION,
     inputSchema: { type: 'object', properties: { name: str(ADDON_REMOVE_PARAMS.name), scope: scopeParam(ADDON_REMOVE_PARAMS.scope) }, required: ['name'] }
-  }
+  },
+  {
+    name: 'addon_sign_in',
+    description: ADDON_SIGN_IN_DESCRIPTION,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: str(ADDON_SIGN_IN_PARAMS.name),
+        scope: scopeParam(ADDON_SIGN_IN_PARAMS.scope),
+        cancel: { type: 'boolean', description: ADDON_SIGN_IN_PARAMS.cancel }
+      },
+      required: ['name']
+    }
+  },
+  {
+    name: 'addon_key',
+    description: ADDON_KEY_DESCRIPTION,
+    inputSchema: {
+      type: 'object',
+      properties: { name: str(ADDON_KEY_PARAMS.name), key: str(ADDON_KEY_PARAMS.key), scope: scopeParam(ADDON_KEY_PARAMS.scope) },
+      required: ['name', 'key']
+    }
+  },
+  {
+    name: 'addon_edit',
+    description: ADDON_EDIT_DESCRIPTION,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: str(ADDON_EDIT_PARAMS.name),
+        scope: scopeParam(ADDON_EDIT_PARAMS.scope),
+        enabled: { type: 'boolean', description: ADDON_EDIT_PARAMS.enabled },
+        newName: str(ADDON_EDIT_PARAMS.newName),
+        moveTo: scopeParam(ADDON_EDIT_PARAMS.moveTo)
+      },
+      required: ['name']
+    }
+  },
+  { name: 'addon_recipe', description: ADDON_RECIPE_DESCRIPTION, inputSchema: { type: 'object', properties: { name: str(ADDON_RECIPE_PARAMS.name) } } }
 ]
 /** addon_find and addon_call: only while the thread's scope holds an enabled add-on (TEMP_CODE_ADDONS). */
 export const ADDON_CALL_TOOLS = [
@@ -1020,6 +1085,10 @@ export const METHOD_FOR = {
   addon_list: 'app.addonList',
   addon_add: 'app.addonAdd',
   addon_remove: 'app.addonRemove',
+  addon_sign_in: 'app.addonSignIn',
+  addon_key: 'app.addonKey',
+  addon_edit: 'app.addonEdit',
+  addon_recipe: 'app.addonRecipe',
   addon_find: 'app.addonFind',
   addon_call: 'app.addonCall'
 }
@@ -1040,7 +1109,7 @@ export function toolResult(name, result) {
 }
 
 /** Tools whose answer may wait on the person's card (requestApproval's own five minutes) or a long downstream call (addon_call, the host's own deadline): no client deadline, or a late Allow would still write after the bridge answered a failure. */
-const WAITS_ON_A_CARD = new Set(['skill_write', 'skill_remove', 'addon_add', 'addon_remove', 'addon_call'])
+const WAITS_ON_A_CARD = new Set(['skill_write', 'skill_remove', 'addon_add', 'addon_remove', 'addon_sign_in', 'addon_key', 'addon_edit', 'addon_call'])
 
 /** The MCP content parts a tool result turns into (computer pictures and the preview's PNG ride as images). */
 export function toolContent(name, result) {

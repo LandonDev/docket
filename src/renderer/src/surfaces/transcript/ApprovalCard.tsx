@@ -14,13 +14,16 @@ import { registry, useHostHeld } from "../../lib/connection";
 import { approveElsewhere, useLinkMay } from "../../lib/linkMayCore";
 import { HeldTip } from "../../components/heldTip";
 import { type Block } from "../../lib/session";
+import { KeyAskDialog } from "./KeyAskDialog";
 
 type Approval = NonNullable<Block["approval"]>;
 
-/** The two buttons' words: Allow and Deny, or Run now and Skip for a
- *  computer step that waited for the Mac to be free. */
+/** The two buttons' words: Allow and Deny, Run now and Skip for a
+ *  computer step that waited for the Mac to be free, or Enter key… for a
+ *  thread's addon_key card. */
 export function choiceWords(approval: Approval): { allow: string; deny: string } {
-  return approval.choices === "run-skip" ? { allow: "Run now", deny: "Skip" } : { allow: "Allow", deny: "Deny" };
+  if (approval.choices === "run-skip") return { allow: "Run now", deny: "Skip" };
+  return approval.key ? { allow: "Enter key…", deny: "Deny" } : { allow: "Allow", deny: "Deny" };
 }
 
 /** The decided approval's one line. An automatic denial is a timeout or a
@@ -132,7 +135,7 @@ export function ApprovalCard({
       <span data-approval-mark className="flex h-7 w-3.5 shrink-0 items-center justify-center self-start">
         <StatusMark state="waiting" word={false} />
       </span>
-      <WaitingChoices words={choiceWords(approval)} decide={decide} />
+      <WaitingChoices words={choiceWords(approval)} keyAsk={approval.key} decide={decide} />
     </div>
   );
 }
@@ -140,16 +143,19 @@ export function ApprovalCard({
 /**
  * The waiting approval's two presses. The host's link and the key are read here, in the waiting branch alone, so
  * a settled row under every action row subscribes to nothing (D5, transcript-09). While the host is away both are
- * held, the host's state their tooltip; a key that may not approve gets who can, in the buttons' place.
+ * held, the host's state their tooltip; a key that may not approve gets who can, in the buttons' place. An addon_key
+ * card's first press opens the key's dialog, which saves the value into the grant and only then allows.
  */
-function WaitingChoices({ words, decide }: { words: { allow: string; deny: string }; decide: (decision: ApprovalDecision) => void }) {
+function WaitingChoices({ words, keyAsk, decide }: { words: { allow: string; deny: string }; keyAsk?: Approval["key"]; decide: (decision: ApprovalDecision) => void }) {
   const host = useTranscriptHost();
   const held = useHostHeld(host);
   const may = useLinkMay(host ?? "", "session.approve");
+  const [asking, setAsking] = useState(false);
   if (!may) return <span data-approve-elsewhere className="min-w-0 py-1 text-[13px] leading-5 text-pretty text-muted-foreground">{approveElsewhere(registry.environment(host ?? "")?.name ?? host ?? "")}</span>;
+  const link = keyAsk && host ? registry.link(host) : undefined;
   const buttons = (
     <>
-      <Button size="sm" disabled={!!held} onClick={() => decide("allow")}>
+      <Button size="sm" disabled={!!held || (!!keyAsk && !link)} onClick={() => (keyAsk ? setAsking(true) : decide("allow"))}>
         {words.allow}
       </Button>
       <Button size="sm" variant="secondary" disabled={!!held} onClick={() => decide("deny")}>
@@ -157,10 +163,16 @@ function WaitingChoices({ words, decide }: { words: { allow: string; deny: strin
       </Button>
     </>
   );
+  const dialog = asking && keyAsk && link ? <KeyAskDialog link={link} ask={keyAsk} onSaved={() => decide("allow")} onClose={() => setAsking(false)} /> : null;
   // Held, the pair shares one tooltip: a disabled button takes no pointer, so the wrapper takes the hover.
   return held ? (
     <HeldTip held={held}>
       <span className="flex items-center gap-2">{buttons}</span>
     </HeldTip>
-  ) : buttons;
+  ) : (
+    <>
+      {buttons}
+      {dialog}
+    </>
+  );
 }

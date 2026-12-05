@@ -60,16 +60,17 @@ export function HiddenApprovalToasts(rest: Omit<Props, "notices">) {
 
 /** One sonner toast per pending approval, held until it is answered: the
  *  thread's title opens it, Allow and Deny (Run now and Skip for a computer
- *  step waiting for the Mac) answer it. */
+ *  step waiting for the Mac) answer it. An addon_key card's Enter key… opens
+ *  the thread too, since the value goes in on its card. */
 export function ApprovalToasts({ notices, onFocusSession, onApproval }: Props) {
   const actions = useRef({ onFocusSession, onApproval });
   actions.current = { onFocusSession, onApproval };
   useToastSync(
     notices,
     (notice) => `approval:${notice.sessionId}:${notice.requestId}`,
-    (toast, { sessionId, title, label, requestId, choices, held, elsewhere }, id) => {
+    (toast, { sessionId, title, label, requestId, choices, key, held, elsewhere }, id) => {
       const runSkip = choices === "run-skip";
-      const allow = runSkip ? "Run now" : "Allow";
+      const allow = runSkip ? "Run now" : key ? "Enter key…" : "Allow";
       const deny = runSkip ? "Skip" : "Deny";
       toast.warning(
         // A toast is one line: the title shrinks inside the text column and ends in an ellipsis before the pair.
@@ -103,13 +104,13 @@ export function ApprovalToasts({ notices, onFocusSession, onApproval }: Props) {
                 ),
               }
             : {
-                action: { label: allow, onClick: () => actions.current.onApproval(sessionId, requestId, "allow") },
+                action: { label: allow, onClick: () => (key ? actions.current.onFocusSession(sessionId) : actions.current.onApproval(sessionId, requestId, "allow")) },
                 cancel: { label: deny, onClick: () => actions.current.onApproval(sessionId, requestId, "deny") },
               }),
         },
       );
     },
-    (notice) => JSON.stringify([notice.title, notice.label, notice.choices ?? null, notice.held ?? null, notice.elsewhere ?? null]),
+    (notice) => JSON.stringify([notice.title, notice.label, notice.choices ?? null, notice.key ?? null, notice.held ?? null, notice.elsewhere ?? null]),
   );
   return null;
 }

@@ -86,13 +86,32 @@ import {
   ADDON_ADD_DESCRIPTION,
   ADDON_ADD_PARAMS,
   ADDON_ADD_TOOL,
+  ADDON_EDIT_DESCRIPTION,
+  ADDON_EDIT_PARAMS,
+  ADDON_EDIT_TOOL,
+  ADDON_KEY_DESCRIPTION,
+  ADDON_KEY_PARAMS,
+  ADDON_KEY_TOOL,
   ADDON_LIST_DESCRIPTION,
   ADDON_LIST_TOOL,
+  ADDON_RECIPE_DESCRIPTION,
+  ADDON_RECIPE_PARAMS,
+  ADDON_RECIPE_TOOL,
   ADDON_REMOVE_DESCRIPTION,
   ADDON_REMOVE_PARAMS,
-  ADDON_REMOVE_TOOL
+  ADDON_REMOVE_TOOL,
+  ADDON_SIGN_IN_DESCRIPTION,
+  ADDON_SIGN_IN_PARAMS,
+  ADDON_SIGN_IN_TOOL
 } from '@shared/addons'
-import type { AddonAddArgsSchema, AddonRemoveArgsSchema } from '@shared/contract-addons'
+import { addonRecipe } from '@shared/addonRecipes'
+import type {
+  AddonAddArgsSchema,
+  AddonEditArgsSchema,
+  AddonKeyArgsSchema,
+  AddonRemoveArgsSchema,
+  AddonSignInToolArgsSchema
+} from '@shared/contract-addons'
 import { deferredTool, type McpServerLike } from './addons/exposure'
 import { mergeReviews } from './mergeReview'
 import { preview as previewHtml, publish as publishHtml, type HtmlPreview } from './htmlRender'
@@ -166,6 +185,9 @@ export interface AppAddons {
   list(caller: SessionMeta): string
   add(caller: SessionMeta, args: z.infer<typeof AddonAddArgsSchema>): Promise<string>
   remove(caller: SessionMeta, args: z.infer<typeof AddonRemoveArgsSchema>): Promise<string>
+  signIn(caller: SessionMeta, args: z.infer<typeof AddonSignInToolArgsSchema>): Promise<string>
+  key(caller: SessionMeta, args: z.infer<typeof AddonKeyArgsSchema>): Promise<string>
+  edit(caller: SessionMeta, args: z.infer<typeof AddonEditArgsSchema>): Promise<string>
   /** Whether the thread's scope holds an enabled add-on: the bridge lists addon_find and addon_call only then. */
   hasAddons(sessionId: string): boolean
 }
@@ -971,10 +993,13 @@ export function setAppSkillTools(deps: SkillToolDeps | null): void {
  * reach code threads; a string is the refusal. A code thread's args pass as
  * they are.
  */
-export function workAddonArgs<A extends { scope?: 'workspace' | 'global' }>(caller: SessionMeta, args: A): A | string {
+export function workAddonArgs<A extends { scope?: 'workspace' | 'global'; moveTo?: 'workspace' | 'global' }>(
+  caller: SessionMeta,
+  args: A
+): A | string {
   if (fencedSession(caller) && sessionScopeOf(caller) !== 'work') return MARKED_ADDON_REFUSAL
   if (sessionScopeOf(caller) !== 'work') return args
-  return args.scope === 'global' ? WORK_ADDON_REFUSAL : { ...args, scope: 'workspace' }
+  return args.scope === 'global' || args.moveTo === 'global' ? WORK_ADDON_REFUSAL : { ...args, scope: 'workspace' }
 }
 
 export const WORK_ADDON_REFUSAL = 'refused: a Work thread adds and removes add-ons for its own workspace only, never for every workspace.'
@@ -1325,7 +1350,32 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
           const held = workAddonArgs(live, args)
           return text(typeof held === 'string' ? held : await addons.remove(live, held))
         })
-      )
+      ),
+      deferredTool(
+        tool(ADDON_SIGN_IN_TOOL, ADDON_SIGN_IN_DESCRIPTION, ADDON_SIGN_IN_SHAPE, async (args) => {
+          const live = registry?.get(session.id) ?? session
+          if (!addons) return text('refused: add-ons are not available here')
+          const held = workAddonArgs(live, args)
+          return text(typeof held === 'string' ? held : await addons.signIn(live, held))
+        })
+      ),
+      deferredTool(
+        tool(ADDON_KEY_TOOL, ADDON_KEY_DESCRIPTION, ADDON_KEY_SHAPE, async (args) => {
+          const live = registry?.get(session.id) ?? session
+          if (!addons) return text('refused: add-ons are not available here')
+          const held = workAddonArgs(live, args)
+          return text(typeof held === 'string' ? held : await addons.key(live, held))
+        })
+      ),
+      deferredTool(
+        tool(ADDON_EDIT_TOOL, ADDON_EDIT_DESCRIPTION, ADDON_EDIT_SHAPE, async (args) => {
+          const live = registry?.get(session.id) ?? session
+          if (!addons) return text('refused: add-ons are not available here')
+          const held = workAddonArgs(live, args)
+          return text(typeof held === 'string' ? held : await addons.edit(live, held))
+        })
+      ),
+      deferredTool(tool(ADDON_RECIPE_TOOL, ADDON_RECIPE_DESCRIPTION, ADDON_RECIPE_SHAPE, async (args) => text(addonRecipe(args.name))))
     ]
   })
   // The thread's add-on tools join the live server and follow the store (addons/exposure.ts).
@@ -1356,6 +1406,24 @@ const ADDON_REMOVE_SHAPE = {
   name: z.string().describe(ADDON_REMOVE_PARAMS.name),
   scope: z.enum(['workspace', 'global']).optional().describe(ADDON_REMOVE_PARAMS.scope)
 }
+const ADDON_SIGN_IN_SHAPE = {
+  name: z.string().describe(ADDON_SIGN_IN_PARAMS.name),
+  scope: z.enum(['workspace', 'global']).optional().describe(ADDON_SIGN_IN_PARAMS.scope),
+  cancel: z.boolean().optional().describe(ADDON_SIGN_IN_PARAMS.cancel)
+}
+const ADDON_KEY_SHAPE = {
+  name: z.string().describe(ADDON_KEY_PARAMS.name),
+  key: z.string().describe(ADDON_KEY_PARAMS.key),
+  scope: z.enum(['workspace', 'global']).optional().describe(ADDON_KEY_PARAMS.scope)
+}
+const ADDON_EDIT_SHAPE = {
+  name: z.string().describe(ADDON_EDIT_PARAMS.name),
+  scope: z.enum(['workspace', 'global']).optional().describe(ADDON_EDIT_PARAMS.scope),
+  enabled: z.boolean().optional().describe(ADDON_EDIT_PARAMS.enabled),
+  newName: z.string().optional().describe(ADDON_EDIT_PARAMS.newName),
+  moveTo: z.enum(['workspace', 'global']).optional().describe(ADDON_EDIT_PARAMS.moveTo)
+}
+const ADDON_RECIPE_SHAPE = { name: z.string().optional().describe(ADDON_RECIPE_PARAMS.name) }
 
 export const LINKED_WORKSPACES_TOOL_NAME = 'app_linked_workspaces'
 export const LINKED_WORKSPACES_DESCRIPTION = 'The workspaces linked to this one (a job and its code workspaces): each copy with its name, host and workspaceId, and on this host its folder and projects. A code workspace kept on several hosts is listed once per copy; prefer the copy on this host, since its folder is local. Pass workspaceId (and projectId, and environmentId for a copy on another host) to app_start_thread to start a thread there.'
@@ -1385,6 +1453,10 @@ export const APP_TOOLS = [
   `mcp__app__${ADDON_LIST_TOOL}`,
   `mcp__app__${ADDON_ADD_TOOL}`,
   `mcp__app__${ADDON_REMOVE_TOOL}`,
+  `mcp__app__${ADDON_SIGN_IN_TOOL}`,
+  `mcp__app__${ADDON_KEY_TOOL}`,
+  `mcp__app__${ADDON_EDIT_TOOL}`,
+  `mcp__app__${ADDON_RECIPE_TOOL}`,
   // Computer use asks its own card in safe and edits (computer/run.ts), so the CLI never asks a second time.
   // On every host, so the warm pool's argv does not split by host.
   ...COMPUTER_APP_TOOLS

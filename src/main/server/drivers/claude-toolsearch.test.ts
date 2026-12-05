@@ -98,6 +98,9 @@ it('the thread\'s add-on tools attach to its app server and are released when th
     list: () => '[]',
     add: async () => 'ok',
     remove: async () => 'ok',
+    signIn: async () => 'ok',
+    key: async () => 'ok',
+    edit: async () => 'ok',
     hasAddons: () => false
   })
   const { handle } = await start({ id: 'ts-attach' })

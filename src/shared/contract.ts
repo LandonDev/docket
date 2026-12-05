@@ -26,7 +26,17 @@ import { DevServerRequestSchemas } from './contract-devservers'
 import { AdmissionRequestSchemas } from './contract-admission'
 import { AwayRequestSchemas } from './contract-away'
 import { DevicesRequestSchemas } from './contract-devices'
-import { AddonAddArgsSchema, AddonCallArgsSchema, AddonFindArgsSchema, AddonRemoveArgsSchema, AddonRequestSchemas } from './contract-addons'
+import {
+  AddonAddArgsSchema,
+  AddonCallArgsSchema,
+  AddonEditArgsSchema,
+  AddonFindArgsSchema,
+  AddonKeyArgsSchema,
+  AddonRecipeArgsSchema,
+  AddonRemoveArgsSchema,
+  AddonRequestSchemas,
+  AddonSignInToolArgsSchema
+} from './contract-addons'
 import { SkillRemoveArgsSchema, SkillRequestSchemas, SkillWriteArgsSchema } from './contract-skills'
 import { AddonGrantRequestSchemas } from './contract-addonGrants'
 import { ComputerRequestSchemas } from './contract-computer'
@@ -785,6 +795,10 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
   z.object({ id: z.string(), method: z.literal('app.addonRemove'), params: AddonRemoveArgsSchema.extend({ sessionId: z.string() }) }),
   z.object({ id: z.string(), method: z.literal('app.addonFind'), params: AddonFindArgsSchema.extend({ sessionId: z.string() }) }),
   z.object({ id: z.string(), method: z.literal('app.addonCall'), params: AddonCallArgsSchema.extend({ sessionId: z.string() }) }),
+  z.object({ id: z.string(), method: z.literal('app.addonSignIn'), params: AddonSignInToolArgsSchema.extend({ sessionId: z.string() }) }),
+  z.object({ id: z.string(), method: z.literal('app.addonKey'), params: AddonKeyArgsSchema.extend({ sessionId: z.string() }) }),
+  z.object({ id: z.string(), method: z.literal('app.addonEdit'), params: AddonEditArgsSchema.extend({ sessionId: z.string() }) }),
+  z.object({ id: z.string(), method: z.literal('app.addonRecipe'), params: AddonRecipeArgsSchema.extend({ sessionId: z.string() }) }),
   z.object({ id: z.string(), method: z.literal('app.skillList'), params: z.object({ sessionId: z.string() }) }),
   z.object({ id: z.string(), method: z.literal('app.skillWrite'), params: SkillWriteArgsSchema.extend({ sessionId: z.string() }) }),
   z.object({ id: z.string(), method: z.literal('app.skillRemove'), params: SkillRemoveArgsSchema.extend({ sessionId: z.string() }) }),

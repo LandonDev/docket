@@ -223,6 +223,20 @@ describe("ApprovalToasts", () => {
     expect(onFocusSession).toHaveBeenCalledWith("s1");
   });
 
+  it("an addon_key card's Enter key… opens the thread, whose card takes the value; Deny answers", async () => {
+    const onFocusSession = vi.fn();
+    const onApproval = vi.fn();
+    render(<ApprovalToasts notices={[{ ...notice, key: true }]} onFocusSession={onFocusSession} onApproval={onApproval} />);
+    await flushToast();
+    const opts = vi.mocked(toast.warning).mock.calls[0]![1] as unknown as Options & { action: { label: string } };
+    expect(opts.action.label).toBe("Enter key…");
+    opts.action.onClick();
+    expect(onFocusSession).toHaveBeenCalledWith("s1");
+    expect(onApproval).not.toHaveBeenCalled();
+    opts.cancel.onClick();
+    expect(onApproval).toHaveBeenLastCalledWith("s1", 7, "deny");
+  });
+
   // council-2 F9.1: in a narrow pane the title shrinks inside the text column and ends in an ellipsis,
   // instead of keeping its width (the Button's shrink-0, nowrap) and running under Deny and Allow.
   it("lets the title shrink and truncate so it ends before the pair", async () => {

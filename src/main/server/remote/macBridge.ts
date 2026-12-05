@@ -56,6 +56,7 @@ import { isHostDevicesPeerMethod } from '@shared/contract-hostdevices'
 import { isPublishPeerMethod } from '@shared/contract-publish'
 import { isRelayPeerMethod } from '@shared/contract-relay'
 import { isVideoPeerMethod } from '@shared/contract-videopublish'
+import { isAddonSignInPeerMethod } from '@shared/contract-addonSignIn'
 import { MacJobs, type JobSpawner } from './macJobs'
 import { MacLoadGuard, type HoldEnd, type HoldKind, type LoadSample } from './macLoadGuard'
 import {
@@ -1047,7 +1048,7 @@ export class MacBridge {
     }
   ): Promise<unknown> {
     // Other offers route before the bridge. Refuse them here if their handler is absent.
-    if (isCrossHostPeerMethod(method) || isHostDevicesPeerMethod(method) || isPublishPeerMethod(method) || isRelayPeerMethod(method) || isVideoPeerMethod(method))
+    if (isCrossHostPeerMethod(method) || isHostDevicesPeerMethod(method) || isPublishPeerMethod(method) || isRelayPeerMethod(method) || isVideoPeerMethod(method) || isAddonSignInPeerMethod(method))
       throw new Error(`${method} is not a Mac bridge call`)
     const params = wire as MacCallParams
     const env = this.deps.environments().find((e) => e.id === ctx.from)

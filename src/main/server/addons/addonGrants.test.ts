@@ -683,6 +683,45 @@ describe('AddonGrants: the sign-in', () => {
     await expect(other.grants.startSignIn('ad_o')).rejects.toThrow('answered without a sign-in')
   })
 
+  it("a thread's wait joins the running sign-in, so a second call opens no second tab", async () => {
+    const driven = drivenSignIn()
+    const { grants } = host({ env: 'env_mac', rows: [rowOf('ad_o', oauthSpec)], signIn: driven.signIn })
+    expect(await grants.signInAndWait('ad_o', { waitMs: 0, joinOnly: true })).toEqual({ outcome: 'none' })
+    expect(await grants.signInAndWait('ad_o', { waitMs: 5, joinOnly: false, by: 'env_box:s1' })).toEqual({ outcome: 'waiting', joined: false })
+    expect(await grants.signInAndWait('ad_o', { waitMs: 5, joinOnly: true })).toEqual({ outcome: 'waiting', joined: true })
+    const second = grants.signInAndWait('ad_o', { waitMs: 10_000, joinOnly: false, by: 'env_box:s2' })
+    driven.finish(oauth({ accessToken: 'SIGNED', redirectPort: 50_002 }))
+    expect(await second).toEqual({ outcome: 'signed-in' })
+    expect(driven.calls).toHaveLength(1)
+  })
+
+  it("a thread's wait answers a failure in its words, and a start that cannot run as failed", async () => {
+    const driven = drivenSignIn()
+    const { grants } = host({ env: 'env_mac', rows: [rowOf('ad_o', oauthSpec)], signIn: driven.signIn })
+    const wait = grants.signInAndWait('ad_o', { waitMs: 10_000, joinOnly: false })
+    await vi.waitFor(() => expect(driven.calls).toHaveLength(1))
+    driven.fail(new SignInError('auth.example.com refused the exchange (HTTP 400)'))
+    expect(await wait).toEqual({ outcome: 'failed', error: 'auth.example.com refused the exchange (HTTP 400)' })
+    const bare = host({ rows: [rowOf('ad_o', oauthSpec)] }).grants
+    expect(await bare.signInAndWait('ad_o', { waitMs: 0, joinOnly: false })).toEqual({ outcome: 'failed', error: SIGNIN_NEEDS_BROWSER })
+    bare.close()
+  })
+
+  it('a thread cancels only the sign-in it started', async () => {
+    const driven = drivenSignIn()
+    const { grants } = host({ env: 'env_mac', rows: [rowOf('ad_o', oauthSpec)], signIn: driven.signIn })
+    expect(grants.cancelOwnSignIn('ad_o', 'env_box:s1')).toBe('none')
+    const wait = grants.signInAndWait('ad_o', { waitMs: 10_000, joinOnly: false, by: 'env_box:s1' })
+    await vi.waitFor(() => expect(stored('ad_o')?.oauth?.clientId).toBe('cl_1'))
+    expect(grants.cancelOwnSignIn('ad_o', 'env_box:s2')).toBe('not-yours')
+    expect(grants.cancelOwnSignIn('ad_o', 'env_box:s1')).toBe('cancelled')
+    expect(await wait).toEqual({ outcome: 'cancelled' })
+    // The person's press is no thread's.
+    await grants.startSignIn('ad_o')
+    expect(grants.cancelOwnSignIn('ad_o', 'env_box:s1')).toBe('not-yours')
+    grants.cancelSignIn('ad_o')
+  })
+
   it('tells the run when another host refreshes the stored grant', async () => {
     const driven = drivenSignIn()
     const { grants } = host({ env: 'env_mac', rows: [rowOf('ad_o', oauthSpec)], signIn: driven.signIn })

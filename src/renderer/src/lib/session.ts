@@ -210,6 +210,8 @@ export type Block = {
     auto?: boolean;
     /** Run now and Skip in Allow and Deny's place: a computer step that waited for the Mac. */
     choices?: "run-skip";
+    /** An addon_key card: the value the press asks for, saved into the add-on's grant before it allows. */
+    key?: { addonId: string; addon: string; name: string };
   };
   /** The model stopped to ask; answered through the question card. */
   question?: QuestionMeta;

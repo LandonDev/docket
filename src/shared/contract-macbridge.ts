@@ -2,6 +2,7 @@ import { BrowserEndpointsSchema } from './browserEndpoints'
 import { z } from 'zod'
 import { MacDecideRememberSchema, type MacRunRememberOffer } from './contract-macbridge-rules'
 import type { PublishCallParams } from './contract-publish'
+import type { AddonSignInCallParams } from './contract-addonSignIn'
 import { MAC_RUN_BACKGROUND, type MacPeerMethod } from './contract-macjobs'
 import type { CrossHostCallParams } from './contract-crosshost'
 import type { HostDevicesCallParams } from './contract-hostdevices'
@@ -555,7 +556,7 @@ export type MacBridgePush =
       callId: string
       method: MacPeerMethod
       /** A mac.* call names its thread and args; a thread.* call (contract-crosshost.ts) its caller and args; a host.* call (contract-hostdevices.ts) its args; a publish.* call its caller and args; a relay.* call (contract-relay.ts) the box and its args. */
-      params: MacCallParams | CrossHostCallParams | HostDevicesCallParams | PublishCallParams | RelayCallParams | VideoPublishCallParams
+      params: MacCallParams | CrossHostCallParams | HostDevicesCallParams | PublishCallParams | RelayCallParams | VideoPublishCallParams | AddonSignInCallParams
       deadlineMs: number
     }
   | { push: 'macBridge.request'; request: MacBridgeRequest }
