@@ -1,5 +1,5 @@
 {
-  "n": 451,
-  "notes": "Your own window is never blocked by the box's path check in Work. Between your own computers the defaults are now on: a computer you link, computer use per job, Work on a linked computer, Teams copy, watching from your other devices, read-only add-on tools. You can add a folder on another of your computers from the window you are at.",
-  "ts": 1796431297669
+  "n": 452,
+  "notes": "An \"off\" you set for what a linked computer may do stays off if you remove that computer and link it again.",
+  "ts": 1796435103309
 }
