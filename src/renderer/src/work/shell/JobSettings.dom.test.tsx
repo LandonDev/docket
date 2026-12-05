@@ -60,6 +60,10 @@ vi.mock("../../lib/linkMay", async (original) => (await import("../../lib/linkMa
 const { GIVEN_KEY, OWNER_KEY, resetTestKey, testKey } = await import("../../lib/linkMay.testkit");
 const { CodeWorkspaceSector, WorkWorkspacePage } = await import("./JobSettings");
 
+/** A host whose LifeOS is signed out; the outbox's reads (the page's "Approve everything automatically") answer empty. */
+const signedOut = async (method: string): Promise<unknown> =>
+  method === "work.outbox.auto" ? { workspaces: [] } : method === "work.outbox.list" ? { items: [], waiting: 0 } : { lifeos: { state: "signed-out" }, keys: [] };
+
 afterEach(() => {
   cleanup();
   resetLifeos();
@@ -72,7 +76,7 @@ describe("a job's page", () => {
   it("a workspace page whose settings did not load offers Retry, which reads them again", async () => {
     reads.fail = true;
     reads.asked = 0;
-    vi.spyOn(registry, "linkOf").mockReturnValue({ environmentId: "env_box", connected: true, request: vi.fn(async () => ({ lifeos: { state: "signed-out" }, keys: [] })), onPush: () => () => {}, onOpen: () => () => {} } as never);
+    vi.spyOn(registry, "linkOf").mockReturnValue({ environmentId: "env_box", connected: true, request: vi.fn(signedOut), onPush: () => () => {}, onOpen: () => () => {} } as never);
     render(<WorkWorkspacePage workspaceId="ws" />);
     await act(async () => void (await new Promise((r) => setTimeout(r, 0))));
     expect(screen.getByText("The box did not answer.")).toBeTruthy();
@@ -90,7 +94,7 @@ describe("a job's page", () => {
     reads.fail = true;
     reads.error = "work.workspace.get failed at /srv/agents/work/x.json";
     vi.spyOn(registry, "environment").mockReturnValue({ id: "env_box", name: "The box", routes: [], credentialRef: "env_box" } as never);
-    vi.spyOn(registry, "linkOf").mockReturnValue({ environmentId: "env_box", connected: true, request: vi.fn(async () => ({ lifeos: { state: "signed-out" }, keys: [] })), onPush: () => () => {}, onOpen: () => () => {} } as never);
+    vi.spyOn(registry, "linkOf").mockReturnValue({ environmentId: "env_box", connected: true, request: vi.fn(signedOut), onPush: () => () => {}, onOpen: () => () => {} } as never);
     render(<WorkWorkspacePage workspaceId="ws" />);
     await act(async () => void (await new Promise((r) => setTimeout(r, 0))));
     expect(screen.getByText("The box did not send this job's settings.")).toBeTruthy();
@@ -113,7 +117,7 @@ describe("a job's page", () => {
 
   it("draws a PC the job's computer knows by its one name, though this window has no link to it", async () => {
     reads.fail = false;
-    vi.spyOn(registry, "linkOf").mockReturnValue({ environmentId: "env_box", connected: true, request: vi.fn(async () => ({ lifeos: { state: "signed-out" }, keys: [] })), onPush: () => () => {}, onOpen: () => () => {} } as never);
+    vi.spyOn(registry, "linkOf").mockReturnValue({ environmentId: "env_box", connected: true, request: vi.fn(signedOut), onPush: () => () => {}, onOpen: () => () => {} } as never);
     render(<WorkWorkspacePage workspaceId="ws" />);
     await act(async () => void (await new Promise((r) => setTimeout(r, 0))));
     expect(screen.getByRole("switch", { name: "PURDUE-LT" })).toBeTruthy();
@@ -124,11 +128,13 @@ describe("a workspace page for a key that may not change it", () => {
   it("a given computer's key reads each computer as words with one line saying who can, and writes nothing", async () => {
     reads.fail = false;
     testKey.current = GIVEN_KEY;
-    const request = vi.fn(async () => ({ lifeos: { state: "signed-out" }, keys: [] }));
+    const request = vi.fn(signedOut);
     vi.spyOn(registry, "linkOf").mockReturnValue({ environmentId: "env_box", connected: true, request, onPush: () => () => {}, onOpen: () => () => {} } as never);
     render(<WorkWorkspacePage workspaceId="ws" />);
     await act(async () => void (await new Promise((r) => setTimeout(r, 0))));
-    expect(screen.queryAllByRole("switch")).toEqual([]);
+    // The job's own switches read as words. "Approve everything automatically" stays: the host takes setAuto from
+    // any client key that holds approve (outbox/index.ts mustBePerson), and a given computer's key does.
+    expect(screen.queryAllByRole("switch").map((s) => s.getAttribute("aria-label"))).toEqual(["Approve everything automatically"]);
     expect(document.querySelector("[data-defaults]")).toBeNull();
     expect(screen.getAllByText("Changed from a computer that manages the box.")).toHaveLength(1);
     expect(screen.getByText("PURDUE-LT").closest("[data-slot=page-row]")?.textContent).toContain("Not allowed");
@@ -138,8 +144,9 @@ describe("a workspace page for a key that may not change it", () => {
 
 describe("a code workspace's LifeOS sector", () => {
   const box = () => {
+    // The link first: turning Work on wakes the outbox's store, which asks the host.
+    vi.spyOn(registry, "linkOf").mockReturnValue({ environmentId: "env_box", connected: true, request: vi.fn(signedOut), onPush: () => () => {}, onOpen: () => () => {} } as never);
     setWorkOn("env_box", true);
-    vi.spyOn(registry, "linkOf").mockReturnValue({ environmentId: "env_box", connected: true, request: vi.fn(async () => ({ lifeos: { state: "signed-out" }, keys: [] })), onPush: () => () => {}, onOpen: () => () => {} } as never);
   };
 
   it("offers the sector's select to a key that may link it", async () => {
@@ -163,8 +170,8 @@ describe("a code workspace's LifeOS sector", () => {
 
 describe("a code workspace with no sector, LifeOS signed out", () => {
   it("says Not signed in to LifeOS with Sign in, which opens the sign-in dialog in place", async () => {
+    vi.spyOn(registry, "linkOf").mockReturnValue({ environmentId: "env_box", connected: true, request: vi.fn(signedOut), onPush: () => () => {}, onOpen: () => () => {} } as never);
     setWorkOn("env_box", true);
-    vi.spyOn(registry, "linkOf").mockReturnValue({ environmentId: "env_box", connected: true, request: vi.fn(async () => ({ lifeos: { state: "signed-out" }, keys: [] })), onPush: () => () => {}, onOpen: () => () => {} } as never);
     setLifeosStatus("env_box", { lifeos: { state: "signed-out" }, keys: [] });
     render(<CodeWorkspaceSector workspaceId="bare" />);
     await act(async () => void (await new Promise((r) => setTimeout(r, 0))));
@@ -178,7 +185,7 @@ describe("a code workspace with no sector, LifeOS signed out", () => {
 describe("a code workspace with no sector, LifeOS not signed out (Sol round 2 P1)", () => {
   const status = (answer: () => Promise<unknown>) => {
     // The link first: turning Work on wakes every store that watches it (the outbox's among them), and each asks the host.
-    vi.spyOn(registry, "linkOf").mockReturnValue({ environmentId: "env_box", connected: true, request: vi.fn(answer), onPush: () => () => {}, onOpen: () => () => {} } as never);
+    vi.spyOn(registry, "linkOf").mockReturnValue({ environmentId: "env_box", connected: true, request: vi.fn((method: string) => (method.startsWith("work.outbox.") ? signedOut(method) : answer())), onPush: () => () => {}, onOpen: () => () => {} } as never);
     setWorkOn("env_box", true);
   };
 

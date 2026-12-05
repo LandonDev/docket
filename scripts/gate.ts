@@ -247,6 +247,8 @@ export const GUARD_TESTS = [
   'src/renderer/src/lib/darkHeld.test.ts',
   'src/renderer/src/lib/scrollbarRule.test.ts',
   'src/main/server/work/pillarReach.test.ts',
+  // The host's fence on what scope.ts and preamble.ts load (only pure helpers that cannot stop the host).
+  'src/main/server/work/scope.test.ts',
   'src/shared/appName.test.ts',
   'scripts/claudeMdBudget.test.ts',
   'scripts/workKitPin.test.ts',
