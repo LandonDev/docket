@@ -27,7 +27,7 @@ import {
   pickAttachments,
   revokeAttachment
 } from '../lib/attachments'
-import { isCompacting, type ContextUsage } from '../lib/contextUsage'
+import { compactedAt, isCompacting, type ContextUsage } from '../lib/contextUsage'
 import { canCompact } from '../lib/threadMenu'
 import { compact as compactSession } from '../lib/tcserver/commands'
 import { ContextMeter } from './ContextMeter'
@@ -961,6 +961,21 @@ export function Composer({
   const compacting = useSyncExternalStore(sessionStore.subscribe, () =>
     sessionId ? isCompacting(sessionStore.get(sessionId)) : false
   )
+  const lastCompacted = useSyncExternalStore(sessionStore.subscribe, () => (sessionId ? compactedAt(sessionStore.get(sessionId)) : null))
+  // One meter for both rows; a Work row says the tokens of the window, its only place to read them.
+  const meter = sessionId ? (
+    <ContextMeter
+      sessionId={sessionId}
+      usage={context}
+      busy={busy}
+      compacting={compacting}
+      compactedAt={lastCompacted}
+      tokens={work}
+      compactable={compactable && asks.mayCompact && !blocked}
+      onCompact={() => void compactSession(sessionId).catch((err) => console.warn('[context-meter]', err))}
+      finalFocus={fieldTarget}
+    />
+  ) : null
 
   /** A press on the row's own padding (not a control, not the field) puts the caret in the field. */
   const focusFromRow = (e: MouseEvent<HTMLDivElement>) => {
@@ -1144,6 +1159,7 @@ export function Composer({
               beforeFile={saveProjectDraft}
               fieldOf={fieldOf}
               onFiling={setFiling}
+              meter={draftRow && rowOpen ? null : meter}
             />
           ) : (
             <>
@@ -1167,19 +1183,7 @@ export function Composer({
                     settings={{ values: modelSettings, onChange: changeModelSettings }}
                   />
                 }
-                context={
-                  sessionId ? (
-                    <ContextMeter
-                      sessionId={sessionId}
-                      usage={context}
-                      busy={busy}
-                      compacting={compacting}
-                      compactable={compactable && asks.mayCompact && !blocked}
-                      onCompact={() => void compactSession(sessionId).catch((err) => console.warn('[context-meter]', err))}
-                      finalFocus={fieldTarget}
-                    />
-                  ) : null
-                }
+                context={meter}
               />
               <DraftRow
                 draft={draftRow && rowOpen}

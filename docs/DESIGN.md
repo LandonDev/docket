@@ -14,7 +14,7 @@ tight: 14px prose on 22px lines in a 768px column, the person's words in a
 soft bubble on the right, the model's as plain text on the left, its actions
 clumped into one muted 28px line per paragraph whose rows open under it in
 one hairline table, 32px a row, with rules between them. Colour means something or is absent: amber when the
-person is needed (and on the context meter from 85% full), red when
+person is needed (and on the context meter as a compaction nears), red when
 something failed, green for lines added, the one
 blue accent for links and focus, and a thread's type on its glyph alone.
 Motion is short, physical and interruptible;
@@ -99,7 +99,7 @@ light one is built is "The light theme".
 | `primary` / `primary-foreground` | the one primary button per surface, a checked box, a switch on | near-white / near-black | oklch(0.21 0.012 264) / white |
 | `accent` / `accent-foreground` | focus rings, a selection's edge, the rare call to action | blue 62% / white | hsl(214 88% 44%) / white |
 | `link` | a link's words, in prose, a document, a form | `accent` | hsl(214 90% 38%) |
-| `warning` | the person is needed; the context meter from 85% full | amber | `#92450a` |
+| `warning` | the person is needed; the context meter as a compaction nears | amber | `#92450a` |
 | `waiting` | work parked on someone else: a task that waits | orange `#fb923c` | `#b93a0c` |
 | `stage-doing`, `stage-waiting`, `stage-done` | a stage of work as a mark on the project screens (a state's glyph, a meter's segment), never a word. Work in hand takes no hue, as a working thread takes none; a waiting mark stays apart from late's red | `muted-foreground`, `waiting`, `success` | `muted-foreground`, `#d9620b` (a mark's 3:1, lighter and yellower than `destructive`), `success` |
 | `destructive` / `destructive-foreground` | failed, delete; the label on a solid red button | red / white | `#b91c1c` / white |
@@ -3822,17 +3822,24 @@ box's right edge, ghost controls in 12px muted text (`ROW_CONTROL`).
   with a 12px spinner just after it until it lands; the field keeps taking words but Send waits until the move
   lands or fails. A failure says so in a toast in plain words, and the control names the old place again. A Work Chat's draft reads "Work Chats" and its menu lists the
   jobs. There is no type picker, Master thread, name field, host picker or context meter.
-- **The thread** asks "Reply, or steer the work", and its row holds the settings glyph alone; while its job approves
-  everything automatically, "Approving automatically" (a ghost control) sits at the left and opens that setting.
+- **The thread** asks "Reply, or steer the work". At its row's right end, without a press: the context meter (the code
+  row's `ContextMeter`: the 14px ring, then the tokens of the window, "312K of 1M", where code says the percent; amber
+  from 90% of the way to the thread's compaction point, src/shared/compaction.ts; the spinner while it compacts; its
+  tooltip "312K of 1M tokens, compacted 12m ago"; a press opens the breakdown with Compact), then the model (the code
+  row's own quiet `ModelPicker`, held to Work's providers, the name and effort; ⌘. opens it), then the settings glyph.
+  This is the one place a Work row keeps code's parts: he runs long Work threads on 1M windows and needs to see what
+  runs them and how near a compaction is. Under 25rem the meter's words go and the ring stays; the right group never
+  shrinks, and the filing control at the left gives way first. While its job approves everything automatically,
+  "Approving automatically" (a ghost control) sits at the left and opens that setting.
 - **One settings glyph** at the right (`SlidersHorizontal`, 24px, "Thread settings"): a 288px popover over it, aligned
-  to its end. A draft's first row is Chat | Research, a full-width segmented toggle; then 32px rows, the label 13px
-  muted at the left, the control at the right: Model (the model menu, its tabs, favourites and search held to the
-  providers Work allows, src/shared/work/providers.ts) and Access. Access names each mode by what the thread does on
+  to its end. A draft's first row is Chat | Research, a full-width segmented toggle; then a 32px row, the label 13px
+  muted at the left, the control at the right: Access. The model is the row's, before the glyph (the model menu, its
+  tabs, favourites and search held to the providers Work allows, src/shared/work/providers.ts), so it shows once; a
+  thread with nothing to set (FX, which has no access modes) has no glyph. Access names each mode by what the thread does on
   its own: "Asks first", "Edits on its own", "Works on its own", each with one line of what it changes and asks; the
   list ends on one muted line, "Sending, posting and sharing always wait for your press." (while the job approves
   everything automatically: "This job approves everything automatically: sending, posting and sharing go without
-  your press.") ⌘. opens the popover, then
-  the model menu inside it.
+  your press.")
 - **The title bar** of an unsent Work draft is its crumb alone: the job's dot and its project (or the job), no chevron
   after it, no title and no strip of chips, until the first send makes it a thread's crumb.
 - **The `+` menu** reads "Mention a task, mail, file or thread". A Work thread's first message has no "Project rules N

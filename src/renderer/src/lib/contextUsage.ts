@@ -1,3 +1,5 @@
+import { compactionPoint } from "@shared/compaction";
+
 /**
  * How much of the model context window the session is currently occupying.
  *
@@ -27,14 +29,20 @@ export function contextPercent(usage: ContextUsage | undefined): number | null {
   return Math.round(ratio * 100);
 }
 
-/** The fill at which the context meter turns amber: the window is nearly
- *  full and the person decides whether to compact. Never red: red is for
+/** How near the compaction point the context meter turns amber: the
+ *  thread will compact soon (shared/compaction.ts). Never red: red is for
  *  failed (docs/DESIGN.md "Colour"). */
-export const CONTEXT_WARN_RATIO = 0.85;
+export const CONTEXT_WARN_RATIO = 0.9;
 
-/** The context meter's ink for a fill: muted, then amber from 85%. */
-export function contextTone(ratio: number): "text-muted-foreground" | "text-warning" {
-  return ratio >= CONTEXT_WARN_RATIO ? "text-warning" : "text-muted-foreground";
+/** The context meter's ink: muted, then amber from 90% of the way to the
+ *  compaction point (a 1M window at 765K, a 200k one at 141K). */
+export function contextTone(used: number, window: number): "text-muted-foreground" | "text-warning" {
+  return used >= compactionPoint(window) * CONTEXT_WARN_RATIO ? "text-warning" : "text-muted-foreground";
+}
+
+/** When the thread last compacted, of the rows folded: the fold's `thread.compactedAt`; null when none. */
+export function compactedAt(session: { thread?: unknown } | null | undefined): number | null {
+  return (session?.thread as { compactedAt?: number | null } | undefined)?.compactedAt ?? null;
 }
 
 /** A compaction in progress: the fold's `thread.compacting` (fold.ts);

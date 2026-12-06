@@ -4,6 +4,7 @@ import { BusyLabel, Button } from "../components/ui/button";
 import { cn } from "../lib/cn";
 import { useContextReading } from "../lib/contextCache";
 import { contextPercent, contextRatio, contextTone, formatTokens, type ContextUsage } from "../lib/contextUsage";
+import { timeAgo } from "../lib/duration";
 import { SwapIcon } from "../motion/IconSwap";
 import { menuChunk } from "../surfaces/chunks";
 import { ROW_CONTROL } from "./composerRow";
@@ -17,9 +18,10 @@ const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 /** Rows a memory or MCP list shows before "+N more". */
 /**
  * The composer's context meter (docs/LAYOUT.md "Composer"): how full the
- * thread's context window is, as a 14px ring and the percent, muted until
- * 85% and amber from there (`contextTone`), a spinner while the harness
- * compacts. Drawn only once the harness has reported both halves: Cursor's
+ * thread's context window is, as a 14px ring and the percent (a Work row:
+ * the tokens of the window, "312K of 1M"), muted until it nears the
+ * compaction point and amber from there (`contextTone`), a spinner while the
+ * harness compacts, and when it last did in the tooltip. Drawn only once the harness has reported both halves: Cursor's
  * stream carries no usage, and a ring guessing at a number is worse than
  * none. A click opens the harness's breakdown (categories, memory files, MCP
  * tools) through the shared `session.context` cache, polled only while the
@@ -33,6 +35,8 @@ export function ContextMeter({
   compactable = false,
   onCompact,
   finalFocus,
+  tokens = false,
+  compactedAt = null,
 }: {
   sessionId: string;
   usage?: ContextUsage;
@@ -43,13 +47,19 @@ export function ContextMeter({
   onCompact?: () => void;
   /** Where the focus goes when the popover closes: the composer's field. */
   finalFocus?: FocusTarget;
+  /** The words are the tokens of the window, not the percent. */
+  tokens?: boolean;
+  /** When the thread last compacted. */
+  compactedAt?: number | null;
 }) {
   const [open, setOpen] = useState(false);
   const reading = useContextReading(sessionId, open && !busy);
   const ratio = contextRatio(usage);
   if (!usage?.window || ratio === null) return null;
   const percent = contextPercent(usage);
-  const tone = contextTone(ratio);
+  const tone = contextTone(usage.used, usage.window);
+  const ofWindow = `${formatTokens(usage.used)} of ${formatTokens(usage.window)}`;
+  const ago = compactedAt ? timeAgo(compactedAt) : null;
   const warn = tone === "text-warning";
   const trigger = (
     <Button
@@ -71,7 +81,7 @@ export function ContextMeter({
           {compacting ? <span role="status" aria-label={COMPACTING_WORDS}><BusyLabel busy label="" /></span> : <ContextRing ratio={ratio} />}
         </SwapIcon>
       </span>
-      <span className="tabular-nums @max-[25rem]/composer-bar:hidden">{percent}%</span>
+      <span className="tabular-nums @max-[25rem]/composer-bar:hidden">{tokens ? ofWindow : `${percent}%`}</span>
     </Button>
   );
   const compact =
@@ -86,7 +96,7 @@ export function ContextMeter({
       trigger={trigger}
       open={open}
       onOpenChange={setOpen}
-      tip={{ label: compacting ? COMPACTING_WORDS : `${formatTokens(usage.used)} of ${formatTokens(usage.window)} tokens` }}
+      tip={{ label: compacting ? COMPACTING_WORDS : `${ofWindow} tokens${ago ? `, compacted ${ago === "now" ? "just now" : `${ago} ago`}` : ""}` }}
       side="top"
       align="end"
       label="Context"

@@ -4,6 +4,7 @@ import {
   contextPercent,
   contextRatio,
   contextTone,
+  compactedAt,
   contextTooltip,
   dropContextWindow,
   formatTokens,
@@ -124,12 +125,23 @@ describe("dropContextWindow", () => {
 });
 
 describe("contextTone", () => {
-  it("is muted below 85% and amber from 85%, never red", () => {
-    expect(CONTEXT_WARN_RATIO).toBe(0.85);
-    expect(contextTone(0)).toBe("text-muted-foreground");
-    expect(contextTone(0.849)).toBe("text-muted-foreground");
-    expect(contextTone(0.85)).toBe("text-warning");
-    expect(contextTone(1)).toBe("text-warning");
+  it("is muted until 90% of the way to the compaction point and amber from there, never red", () => {
+    expect(CONTEXT_WARN_RATIO).toBe(0.9);
+    // A 200k window compacts at 157K, a 1M one at 850K (shared/compaction.ts).
+    expect(contextTone(0, 200_000)).toBe("text-muted-foreground");
+    expect(contextTone(141_299, 200_000)).toBe("text-muted-foreground");
+    expect(contextTone(141_300, 200_000)).toBe("text-warning");
+    expect(contextTone(764_999, 1_000_000)).toBe("text-muted-foreground");
+    expect(contextTone(765_000, 1_000_000)).toBe("text-warning");
+    expect(contextTone(1_000_000, 1_000_000)).toBe("text-warning");
+  });
+});
+
+describe("compactedAt", () => {
+  it("reads the fold's last compaction time, and null for a projection without one", () => {
+    expect(compactedAt({ thread: { compactedAt: 1_234 } })).toBe(1_234);
+    expect(compactedAt({ thread: {} })).toBeNull();
+    expect(compactedAt(null)).toBeNull();
   });
 });
 

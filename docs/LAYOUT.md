@@ -1104,11 +1104,15 @@ row folds.
 The context meter (chrome/ContextMeter.tsx) is the one place the window's
 fill shows: a 24px ghost `Button` in the row under the box holding a 14px
 ring (a 25% track and the filled arc in the current colour) and the percent
-in 12px `tabular-nums`, muted below 85% and amber from 85%, amber on hover
-too (`contextTone` in lib/contextUsage.ts; never red), the ring a 14px `Spinner` while the harness compacts, the two crossing over in one 14px box through `SwapIcon`. It draws
+in 12px `tabular-nums` (a Work thread's row: the tokens of the window, "312K
+of 1M"), muted until 90% of the way to the thread's compaction point
+(src/shared/compaction.ts: a 1M window compacts at 850K, a 200k one at 157K)
+and amber from there, amber on hover too (`contextTone` in
+lib/contextUsage.ts; never red), the ring a 14px `Spinner` while the harness compacts, the two crossing over in one 14px box through `SwapIcon`. It draws
 only for an existing thread once the harness has reported both the level
 and the window (`SessionMeta.context`); Cursor reports none, so it has no
-meter. Its hover says "124K of 200K tokens", or "Compacting context". A click opens
+meter. Its hover says "124K of 200K tokens", with ", compacted 12m ago"
+once the thread has compacted, or "Compacting context". A click opens
 a 320px popover (a `LazyPopover`, out of the first paint) above it: "Context"
 with the live total at the end, "Compacting context" with its spinner while that
 runs, then the harness's categories largest first, the memory files and MCP

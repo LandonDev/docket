@@ -1195,6 +1195,7 @@ function foldRow(d: Draft, s: Scalars, row: EventRow, cwd: string): void {
         if (e.phase === "done" && e.postTokens !== undefined) {
           s.context = mergeContextUsage(s.context, { used: e.postTokens });
         }
+        if (e.phase === "done") th().compactedAt = row.ts;
         if (s.thread.compacting || s.thread.compactionId) {
           const t = th();
           t.compacting = false;

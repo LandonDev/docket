@@ -880,6 +880,8 @@ describe("M6c: compaction, agent and nested-step metadata", () => {
     s = step(s, { type: "compaction", phase: "done", preTokens: 180_000, postTokens: 40_000, durationMs: 9_000 });
     expect(s.blocks).toHaveLength(2);
     expect(s.blocks[1].text).toBe("Context compacted");
+    // The meter's tooltip says when it last compacted: the done row's time.
+    expect(s.thread.compactedAt).toBeGreaterThan(0);
     // The host's recovery from a refused request names itself on the same row.
     expect(step(s, { type: "compaction", phase: "done", overflow: true }).blocks.at(-1)?.text).toBe("Compacted to make room");
     expect(s.blocks[1].compaction).toMatchObject({

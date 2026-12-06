@@ -1,7 +1,7 @@
 // A preview frame for `bun run ui:preview src/renderer/src/work/composer/WorkComposer.preview.tsx#WorkComposerPreview`:
 // the composer of a Work draft started from a task (its chip leads, it asks what it should do, it files in Purdue
 // Esports › Spring LAN) and of a Work thread (it asks for a reply or a steer), each with its row under the box: the
-// filing control and one settings glyph. The code composer's own pages are chrome/Composer.preview.tsx and
+// filing control, a thread's context meter and its model, and one settings glyph. The code composer's own pages are chrome/Composer.preview.tsx and
 // chrome/Composer.tsx's.
 import type { ContextChip } from "@shared/work";
 import { Composer } from "../../chrome/Composer";
@@ -44,7 +44,7 @@ export function WorkComposerPreview({ id, thread = false, draft }: { id: string;
     scope: "work",
     threadType: "chat",
     blocks: thread ? [{ id: `${id}-u`, role: "user", text: "Ask ITaP for two switches" } as Block] : [],
-    context: { used: 84_000, window: 200_000 },
+    context: thread ? { used: 312_000, window: 1_000_000 } : { used: 84_000, window: 200_000 },
   };
   if (!sessionStore.get(id)) {
     sessionStore.mutate((prev) => [...prev, session]);

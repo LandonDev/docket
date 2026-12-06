@@ -75,15 +75,15 @@ describe("ContextMeter", () => {
     expect(meter().className).toContain("text-muted-foreground");
   });
 
-  it("turns amber from 85%, and never red", () => {
-    for (const used of [170_000, 199_000, 400_000]) {
+  it("turns amber as it nears the compaction point, and never red", () => {
+    for (const used of [142_000, 170_000, 199_000, 400_000]) {
       render(<ContextMeter sessionId="s" usage={{ used, window: 200_000 }} />);
       expect(meter().dataset.tone).toBe("warning");
       expect(meter().className).toContain("text-warning");
       expect(meter().className).not.toMatch(/text-(destructive|danger)/);
       cleanup();
     }
-    render(<ContextMeter sessionId="s" usage={{ used: 169_000, window: 200_000 }} />);
+    render(<ContextMeter sessionId="s" usage={{ used: 140_000, window: 200_000 }} />);
     expect(meter().dataset.tone).toBe("muted");
   });
 
@@ -115,6 +115,21 @@ describe("ContextMeter", () => {
     expect(meter().querySelector("[data-context-ring]")).toBeNull();
     expect(within(meter()).getByRole("status", { name: "Compacting context" })).toBeTruthy();
     await hover("Compacting context");
+  });
+
+  it("says the tokens of the window on a Work row, and when the thread last compacted on hover", async () => {
+    await tooltipChunk.load();
+    warmTooltips();
+    render(
+      <TooltipProvider>
+        <ContextMeter sessionId="s" usage={{ used: 312_000, window: 1_000_000 }} tokens compactedAt={Date.now() - 12 * 60_000} />
+      </TooltipProvider>,
+    );
+    expect(meter().textContent).toBe("312K of 1M");
+    fireEvent.pointerEnter(meter(), { pointerType: "mouse" });
+    fireEvent.mouseEnter(meter());
+    fireEvent.mouseMove(meter());
+    await waitFor(() => expect(screen.getByText("312K of 1M tokens, compacted 12m ago")).toBeTruthy(), { timeout: 1500 });
   });
 
   it("compacting swaps the glyph through SwapIcon, in the ring's 14px box", () => {

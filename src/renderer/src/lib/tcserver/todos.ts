@@ -48,6 +48,8 @@ export type ThreadState = {
   compacting: boolean;
   /** The open compaction's row: a repeated start keeps it, the outcome replaces it in place. */
   compactionId: string | null;
+  /** When the last compaction folded landed (its row's time). */
+  compactedAt: number | null;
   /** research-source rows, whole, for the research board. */
   sources: ResearchSource[];
   /** Child session ids this thread spawned. */
@@ -75,6 +77,7 @@ export function emptyThread(): ThreadState {
     stopped: false,
     compacting: false,
     compactionId: null,
+    compactedAt: null,
     sources: [],
     agents: [],
     turnOpen: false,

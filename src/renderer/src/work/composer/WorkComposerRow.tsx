@@ -25,8 +25,6 @@ import { ROW_SELECT_TRIGGER } from "../../chrome/ModelSettings";
 import { SectorDot } from "../../chrome/WorkspaceGlyph";
 import { cn } from "../../lib/cn";
 import { registry } from "../../lib/connection";
-import { OPEN_MODEL_PICKER } from "../../lib/modelPickerSignal";
-import { modOrCtrl } from "../../lib/keys";
 import type { DraftPlace } from "../../lib/projectDrafts";
 import { PICKER_RUNTIME_MODES, shownRuntimeMode, type HarnessId, type RuntimeMode } from "../../lib/session";
 import { sessionStore } from "../../lib/tcserver/store";
@@ -46,9 +44,10 @@ import { filingOf, jobLabel, placeOf, type FilingProject } from "./filing";
 /**
  * The row under a Work thread's or Work draft's box (docs/DESIGN.md "A Work draft"), in the code row's place and
  * size: 24px, 4px under the box, its edges the box row's. A draft's filing control at the left (job › project ▾);
- * one settings glyph at the right, whose popover holds Chat or Research (a draft), the model among Work's providers
- * and access in Work's words. A thread whose job approves everything automatically says so at the left, a press
- * from that setting. No context meter, no type picker, no Master thread, no name field.
+ * at the right a thread's context meter, the model among Work's providers (the code row's own picker, ⌘. its key),
+ * then one settings glyph whose popover holds Chat or Research (a draft) and access in Work's words. A thread whose
+ * job approves everything automatically says so at the left, a press from that setting. No type picker, no Master
+ * thread, no name field.
  */
 export type WorkComposerRowProps = {
   sessionId?: string;
@@ -73,6 +72,8 @@ export type WorkComposerRowProps = {
   fieldOf: () => HTMLElement | null;
   /** Told true while a pick waits on its project's mirror, false once the move lands or fails: Send waits for it. */
   onFiling?: (busy: boolean) => void;
+  /** A thread's context meter (the composer's ContextMeter); none on a draft. */
+  meter?: ReactNode;
 };
 
 export function WorkComposerRow(props: WorkComposerRowProps) {
@@ -87,7 +88,19 @@ export function WorkComposerRow(props: WorkComposerRowProps) {
           <span className="truncate">Approving automatically</span>
         </Button>
       ) : null}
-      <div className="ms-auto flex shrink-0 items-center">
+      <div className="ms-auto flex shrink-0 items-center gap-1">
+        {props.meter}
+        <ModelPicker
+          quiet
+          harness={props.harness}
+          model={props.model}
+          environmentId={props.environmentId}
+          hotkeys={props.hotkeys}
+          providers={WORK_PROVIDERS as readonly HarnessId[]}
+          onChange={props.onModelChange}
+          onClose={() => props.fieldOf()?.focus()}
+          settings={{ values: props.modelSettings, onChange: props.onModelSettingsChange }}
+        />
         <WorkSettings {...props} auto={auto} />
       </div>
     </div>
@@ -256,59 +269,25 @@ const ACCESS_ITEMS = PICKER_RUNTIME_MODES.map((mode) => ({ value: mode, label: W
 function WorkSettings({
   draft,
   harness,
-  model,
-  modelSettings,
   runtimeMode,
-  environmentId,
-  hotkeys,
   threadType,
   onThreadTypeChange,
-  onModelChange,
-  onModelSettingsChange,
   onRuntimeModeChange,
   auto,
 }: WorkComposerRowProps & { auto: boolean }) {
-  const [open, setOpen] = useState(false);
-  const openRef = useRef(open);
-  openRef.current = open;
   const typed = draft && !!threadType && !!onThreadTypeChange && WORK_THREAD_TYPES.includes(threadType);
   const access = shownRuntimeMode(runtimeMode);
-
-  // The model picker lives in this popover, so ⌘. and a failure card's "Continue on another model" open the
-  // popover first, then ask the picker inside it, as they would ask the code row's.
-  useEffect(() => {
-    if (!hotkeys) return;
-    const ask = (event: Event) => {
-      setOpen(true);
-      requestAnimationFrame(() => requestAnimationFrame(() => window.dispatchEvent(event)));
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (openRef.current || e.isComposing || !modOrCtrl(e) || e.altKey || e.shiftKey) return;
-      if (e.key !== "." && e.code !== "Period") return;
-      e.preventDefault();
-      e.stopPropagation();
-      ask(new Event("open_model_picker"));
-    };
-    const onRequest = (event: Event) => {
-      if (openRef.current) return;
-      const detail = (event as CustomEvent).detail;
-      ask(new CustomEvent(OPEN_MODEL_PICKER, { detail }));
-    };
-    window.addEventListener("keydown", onKey, true);
-    window.addEventListener(OPEN_MODEL_PICKER, onRequest);
-    return () => {
-      window.removeEventListener("keydown", onKey, true);
-      window.removeEventListener(OPEN_MODEL_PICKER, onRequest);
-    };
-  }, [hotkeys]);
+  const accessed = harness !== "fx";
+  // The model lives in the row; with neither a type to pick nor access to set, there is nothing to open.
+  if (!typed && !accessed) return null;
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover>
       <Tooltip>
         <TooltipTrigger
           render={
             <PopoverTrigger
-              render={<Button variant="ghost" size="icon-xs" aria-label="Thread settings" data-work-settings-trigger className={cn("size-6", ROW_CONTROL)} />}
+              render={<Button variant="ghost" size="icon-xs" aria-label="Thread settings" data-work-settings-trigger className={cn("size-6 shrink-0", ROW_CONTROL)} />}
             />
           }
         >
@@ -327,7 +306,7 @@ function WorkSettings({
               const type = next[0] as ThreadType | undefined;
               if (type && type !== threadType) onThreadTypeChange?.(type);
             }}
-            className="mb-1 w-full"
+            className={cn("w-full", accessed && "mb-1")}
           >
             {WORK_THREAD_TYPES.map((type) => (
               <ToggleGroupItem key={type} value={type} className="flex-1">
@@ -336,18 +315,7 @@ function WorkSettings({
             ))}
           </ToggleGroup>
         ) : null}
-        <SettingRow label="Model">
-          <ModelPicker
-            harness={harness}
-            model={model}
-            environmentId={environmentId}
-            hotkeys={hotkeys && open}
-            providers={WORK_PROVIDERS as readonly HarnessId[]}
-            onChange={onModelChange}
-            settings={{ values: modelSettings, onChange: onModelSettingsChange }}
-          />
-        </SettingRow>
-        {harness !== "fx" ? (
+        {accessed ? (
           <SettingRow label="Access">
             <Select
               items={ACCESS_ITEMS}

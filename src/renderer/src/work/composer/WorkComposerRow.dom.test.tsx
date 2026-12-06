@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 /**
- * The composer of a Work draft and a Work thread (docs/DESIGN.md "A Work draft"): no type picker, Master thread, name
- * field or context meter; the draft's filing control at the left moves the unsent draft between projects and jobs
- * keeping its words, files and chips; one settings glyph at the right holds Chat or Research, the model among Work's
- * providers and access in Work's words. A thread whose job approves everything automatically says so at the left,
+ * The composer of a Work draft and a Work thread (docs/DESIGN.md "A Work draft"): no type picker, Master thread or name
+ * field, and a draft no context meter; the draft's filing control at the left moves the unsent draft between projects and jobs
+ * keeping its words, files and chips; at the right a thread's context meter and the model among Work's providers,
+ * then one settings glyph holding Chat or Research and access in Work's words. A thread whose job approves everything automatically says so at the left,
  * a press from the setting. A code composer keeps its own row.
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -18,7 +18,9 @@ vi.mock("../../chrome/ModelPicker", () => ({
     return <button type="button" data-testid="model-picker" data-providers={props.providers?.join(",") ?? "all"} />;
   },
 }));
-vi.mock("../../chrome/ContextMeter", () => ({ ContextMeter: () => <span data-testid="context-meter" /> }));
+vi.mock("../../chrome/ContextMeter", () => ({
+  ContextMeter: (props: { tokens?: boolean }) => <span data-testid="context-meter" data-tokens={props.tokens ? "" : undefined} />,
+}));
 vi.mock("../../chrome/ThreadTypeChip", () => ({ ThreadTypeChip: () => <span data-testid="type-chip" /> }));
 vi.mock("../../chrome/MasterCheck", () => ({ MasterCheck: () => <span data-testid="master" /> }));
 vi.mock("../../chrome/DraftTitleField", () => ({ DraftTitleField: () => <span data-testid="name-field" /> }));
@@ -281,7 +283,7 @@ describe("a Work draft's composer", () => {
     expect(onDraftFile).toHaveBeenCalledWith({ environmentId: "local", projectId: null, workspaceId: "w-cosmic", cwd: "/jobs/cosmic" });
   });
 
-  it("holds Chat or Research, the model among Work's providers, and access in Work's words behind one glyph", async () => {
+  it("shows the model among Work's providers in the row, and holds Chat or Research and access in Work's words behind one glyph", async () => {
     seedDraft("d1");
     const onThreadTypeChange = vi.fn();
     const onRuntimeModeChange = vi.fn();
@@ -292,7 +294,9 @@ describe("a Work draft's composer", () => {
     expect(within(types).getAllByRole("button").map((b) => b.textContent)).toEqual(["Chat", "Research"]);
     await act(async () => fireEvent.click(within(types).getByRole("button", { name: "Research" })));
     expect(onThreadTypeChange).toHaveBeenCalledWith("research");
-    expect(within(pop).getByTestId("model-picker").dataset.providers).toBe("claude,codex,muse");
+    // The model is the row's, shown once: never again inside the popover.
+    expect(within(pop).queryByTestId("model-picker")).toBeNull();
+    expect(screen.getByTestId("model-picker").dataset.providers).toBe("claude,codex,muse");
     const access = within(pop).getByRole("combobox", { name: "Access: Asks first" });
     await act(async () => fireEvent.click(access));
     const options = await screen.findAllByRole("option");
@@ -322,16 +326,20 @@ describe("a Work draft's composer", () => {
 });
 
 describe("a Work thread's composer", () => {
-  it("asks for a reply or a steer, files nowhere, and keeps the one glyph with no thread type", async () => {
+  it("asks for a reply or a steer, files nowhere, and shows its context and model without a press", async () => {
     seedDraft("t1", { blocks: [{ id: "u1", role: "user", text: "Ask ITaP for two switches" } as Session["blocks"][number]] });
     const view = mount("t1", { context: { used: 84_000, window: 200_000 } });
     expect(field(view).outerHTML).toContain("Reply, or steer the work");
     await act(async () => fireEvent.click(await screen.findByRole("button", { name: "Thread settings" })));
     const pop = await screen.findByRole("dialog", { name: "Thread settings" });
     expect(within(pop).queryByRole("group", { name: "Thread type" })).toBeNull();
-    expect(within(pop).getByTestId("model-picker")).toBeTruthy();
+    expect(within(pop).queryByTestId("model-picker")).toBeNull();
     expect(screen.queryByRole("button", { name: /^Files in/ })).toBeNull();
-    expect(screen.queryByTestId("context-meter")).toBeNull();
+    // The meter in the row, in tokens of the window, before the model and the glyph.
+    const meter = screen.getByTestId("context-meter");
+    expect(meter.dataset.tokens).toBe("");
+    const order = [meter, screen.getByTestId("model-picker"), screen.getByRole("button", { name: "Thread settings" })];
+    for (let i = 1; i < order.length; i++) expect(order[i - 1]!.compareDocumentPosition(order[i]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Approving automatically" })).toBeNull();
   });
 
