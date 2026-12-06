@@ -769,7 +769,10 @@ temp-code `src/main/server/remote/{peers,accountSync}.ts`):
   to its limit on every request (four compactions inside ten minutes, or
   Claude Code's "Autocompact is thrashing") is `context_thrash`, "The context
   window keeps filling up", its card leading with Continue with 1M context
-  where the model has it (docs/agents/provider-traffic.md). The verdict is folded onto the session row (`session_folds.failure`,
+  where the model has it (docs/agents/provider-traffic.md). A request the
+  window still refuses after the host compacted and resent it once is
+  `context_overflow`, "The conversation outgrew its context window", its
+  card leading with Compact and retry. The verdict is folded onto the session row (`session_folds.failure`,
   `SessionMeta.failure`, cleared by whatever settles the error) so the tab
   edge and the workspace popover's failed row print the summary instead of
   "Failed", and the phone contract carries it (`Failure` in the generated

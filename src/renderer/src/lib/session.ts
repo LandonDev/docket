@@ -263,6 +263,8 @@ export type CompactionMeta = {
   postTokens?: number;
   durationMs?: number;
   error?: string;
+  /** The host compacted after the API refused a request as too long, and sends the turn again. */
+  overflow?: boolean;
   /** Event time compaction began; the card's clock runs from it. */
   startedAt?: number;
   /** A stopped compaction: when its turn ended. */

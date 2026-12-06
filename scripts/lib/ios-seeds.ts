@@ -149,6 +149,7 @@ const FAILURE_LINES: Record<FailureKind, [summary: string, cause: string]> = {
   harness_crashed: ['The harness exited mid-turn', 'claude exited with code 137'],
   turn_ended: [TURN_ENDED_SUMMARY, 'the CLI reached its turn limit'],
   context_thrash: [CONTEXT_THRASH_SUMMARY, 'the turn compacted 4 times in 10 minutes'],
+  context_overflow: ['The conversation outgrew its context window', 'The next request was larger than the model accepts. Compacting the conversation makes room.'],
   unknown: ['The turn failed', 'the harness gave no reason']
 }
 
@@ -157,7 +158,7 @@ export function failureRows(): AgentEvent[] {
   return FailureKindSchema.options.map((kind): AgentEvent => {
     const [summary, cause] = FAILURE_LINES[kind]
     const account =
-      kind === 'unknown' || kind === 'network' || kind === 'harness_crashed' || kind === 'turn_ended' || kind === 'context_thrash' ? null : kind === 'key_invalid' ? 'build-key' : 'work@example.com'
+      kind === 'unknown' || kind === 'network' || kind === 'harness_crashed' || kind === 'turn_ended' || kind === 'context_thrash' || kind === 'context_overflow' ? null : kind === 'key_invalid' ? 'build-key' : 'work@example.com'
     return {
       type: 'error',
       message: `${summary}: ${cause}`,

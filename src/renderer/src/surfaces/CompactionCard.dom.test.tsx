@@ -38,6 +38,12 @@ describe("CompactionCard", () => {
     expect(container.textContent).toContain("Compacting context");
   });
 
+  it("done after a refused request: Compacted to make room, with the same details", () => {
+    const { container } = render(<CompactionCard block={block({ phase: "done", preTokens: 860_000, postTokens: 40_000, durationMs: 6_000, overflow: true })} />);
+    const spans = [...container.querySelectorAll('[data-morph-key="done"] > span > span')];
+    expect(spans.map((s) => s.textContent)).toEqual(["Compacted to make room", "860K → 40K, 6s"]);
+  });
+
   it("done: Context compacted with the before and after and the time", () => {
     const { container } = render(
       <CompactionCard block={block({ phase: "done", preTokens: 48_000, postTokens: 12_000, durationMs: 6_000, trigger: "auto" })} />,

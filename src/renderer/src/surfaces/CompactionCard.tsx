@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { COMPACTING_WORDS } from "@shared/statusWords";
+import { COMPACTING_WORDS, OVERFLOW_COMPACTED } from "@shared/statusWords";
 import { FoldVertical } from "../chrome/icons";
 import { StatusMark } from "../components/ui/status";
 import { WorkingText } from "../components/ui/working-text";
@@ -16,7 +16,8 @@ import { cn } from "../lib/cn";
 /**
  * A compaction on one notice line: "Compacting context" pulsing with the
  * time since its start while the harness squeezes the window, "Context
- * compacted" with the before and after once it lands, "Compaction failed"
+ * compacted" with the before and after once it lands ("Compacted to make
+ * room" when the host compacted a refused turn and sends it again), "Compaction failed"
  * with the error when it does not, and "Compaction stopped" with its span
  * when its turn ended with neither. One line for its whole life: the glyph
  * swaps in place (SwapIcon) and the words with their details morph
@@ -44,7 +45,7 @@ export function CompactionCard({ block }: { block: Block }) {
             {phase === "start" ? (
               <WorkingText className={cn(meta.startedAt && "font-medium")}>{COMPACTING_WORDS}</WorkingText>
             ) : (
-              <span className={cn("shrink-0", details.length > 0 && "font-medium")}>{failed && meta.error ? `${LEAD.failed}:` : LEAD[phase]}</span>
+              <span className={cn("shrink-0", details.length > 0 && "font-medium")}>{failed && meta.error ? `${LEAD.failed}:` : phase === "done" && meta.overflow ? OVERFLOW_COMPACTED : LEAD[phase]}</span>
             )}
             {phase === "start" ? <CompactionClock startedAt={meta.startedAt} /> : null}
             {details.length > 0 ? <Details items={details} /> : null}

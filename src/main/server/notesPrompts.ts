@@ -83,8 +83,9 @@ ${text.trim()}
 </planning-notes>`
 }
 
-/** How far into the window the reminder fires (claude arms its own
- *  compaction near 0.79 of a 200k window; 0.7 leaves one turn to write). */
+/** How far into the window the reminder fires (a thread compacts at 0.785
+ *  of a 200k window and 0.85 of 1M, shared/compaction.ts; 0.7 leaves one
+ *  turn to write). */
 export const NOTES_REMINDER_FRACTION = 0.7
 /** Below this the window counts as fresh again (a manual compaction, a resume). */
 export const NOTES_REMINDER_RESET_FRACTION = 0.5

@@ -111,7 +111,7 @@ private func review(_ outcome: ReviewOutcome, blocking: Int = 0, minor: Int = 0,
 }
 
 @Suite struct FailureActionsTests {
-    static let kinds: [FailureKind] = [.oauthExpired, .accountUnknown, .tokenExpired, .rateLimited, .quota, .keyInvalid, .modelUnavailable, .network, .harnessCrashed, .turnEnded, .contextThrash, .unknown, .unrecognized("x")]
+    static let kinds: [FailureKind] = [.oauthExpired, .accountUnknown, .tokenExpired, .rateLimited, .quota, .keyInvalid, .modelUnavailable, .network, .harnessCrashed, .turnEnded, .contextThrash, .contextOverflow, .unknown, .unrecognized("x")]
     static let routes: [RoutedProvider?] = [.claude, .codex, .meta, nil]
 
     @Test(arguments: Self.kinds, Self.routes)

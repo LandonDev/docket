@@ -1101,7 +1101,9 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
       sessionId: z.string(),
       provider: providerEnum.optional(),
       model: z.string().optional(),
-      reasoning: reasoningEnum.optional()
+      reasoning: reasoningEnum.optional(),
+      /** Compact the conversation first (the failure card's Compact and retry). */
+      compact: z.boolean().optional()
     })
   }),
   z.object({

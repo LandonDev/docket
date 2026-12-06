@@ -596,14 +596,16 @@ public struct CompactionEvent: Codable, Hashable, Sendable {
     public let postTokens: Double?
     public let durationMs: Double?
     public let error: String?
+    public let overflow: Bool?
 
-    public init(phase: Phase, trigger: Trigger? = nil, preTokens: Double? = nil, postTokens: Double? = nil, durationMs: Double? = nil, error: String? = nil) {
+    public init(phase: Phase, trigger: Trigger? = nil, preTokens: Double? = nil, postTokens: Double? = nil, durationMs: Double? = nil, error: String? = nil, overflow: Bool? = nil) {
         self.phase = phase
         self.trigger = trigger
         self.preTokens = preTokens
         self.postTokens = postTokens
         self.durationMs = durationMs
         self.error = error
+        self.overflow = overflow
     }
 }
 

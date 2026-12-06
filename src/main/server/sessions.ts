@@ -88,6 +88,8 @@ class BootStopped extends Error {
 }
 /** How long a gateway refusal explains the error row that follows it. */
 const REFUSAL_FRESH_MS = 2 * 60_000
+/** The continue's reason after the failure card's Compact and retry. */
+export const CONTINUE_AFTER_COMPACT = 'the conversation outgrowing its context window; it has just been compacted to make room'
 
 /** How long a delta-only stream may run before its fold watermark lands. */
 const FOLD_LAND_MS = 2_000
@@ -4644,7 +4646,8 @@ export class SessionRegistry {
    *  it to pick the work back up. Errored subagents continue first, so an
    *  orchestrator wakes to a fleet that is already moving again. `run`
    *  restarts every one of them on another model or effort first. */
-  async continueRun(sessionId: string, reason?: string, run?: RunSettings): Promise<void> {
+  /** `compactFirst`: the requested thread compacts before its continue (the failure card's Compact and retry). */
+  async continueRun(sessionId: string, reason?: string, run?: RunSettings, opts?: { compactFirst?: boolean }): Promise<void> {
     const tree = this.sessionTree(sessionId)
     if (tree.length === 0) return
     const affected = tree.filter((session) => this.canContinueError(session))
@@ -4676,7 +4679,8 @@ export class SessionRegistry {
           target.id,
           affected.some((session) => session.parentId === target.id),
           reason,
-          run
+          run,
+          target.id === sessionId && opts?.compactFirst === true
         )
       } catch (error) {
         failures.push(error)
@@ -4811,7 +4815,8 @@ export class SessionRegistry {
     sessionId: string,
     restartedDescendants: boolean,
     reason = 'a harness error (a session limit or similar) that the user has since fixed',
-    run?: RunSettings
+    run?: RunSettings,
+    compactFirst = false
   ): Promise<void> {
     if (this.closed) return
     const meta = this.store.getSession(sessionId)
@@ -4836,6 +4841,8 @@ export class SessionRegistry {
       this.lastActivity.set(sessionId, Date.now())
       // The cut turn goes on as the turn it was.
       this.nextTurnBy.set(sessionId, this.turnStartedBy(sessionId))
+      // The compaction runs as a turn of its own; the continue queues behind it.
+      if (compactFirst && handle.compact) await handle.compact()
       await handle.send(
         `${handoff ? `${handoff}\n\n` : ''}<continue-run>\nThe previous turn was cut off by ${reason}. ${restartedDescendants ? 'Your failed subagents were restarted first and are picking their work back up. ' : ''}Continue exactly where you left off: check your task list and your last few actions, finish anything half-done, and keep going. If the work was already complete, say so in one short line.\n</continue-run>`
       )

@@ -154,10 +154,10 @@ Read the file a task touches before changing that subject.
   database (src/main/server/launchMirror.ts) and reconciles with
   `session.changes`. [docs/agents/launch-mirror.md](docs/agents/launch-mirror.md)
 - **Provider traffic** — every Claude and Codex child goes through the loopback
-  gateway (gateway.ts, gatewayCore.ts, its own utility process). A sync push
-  that adds a profile rebuilds routing and updates the gateway before the reply.
+  gateway (gateway.ts, gatewayCore.ts, a utility process). A sync push
+  adding a profile rebuilds routing and the gateway before the reply.
   The guide covers routing by
-  headroom, usage-reset recovery across hosts, Meta keys, failure kinds (`failureKind.ts`, `FailureCard`), the
+  headroom, usage resets across hosts, Meta keys, failure kinds (failureKind.ts), when threads compact (compaction.ts), the
   turn's wait words, warm harnesses, GPT-6.2 Sol and Astra in the shared
   Codex catalog (defaults unchanged), the request shape trace and the codex
   model-metadata wait. [docs/agents/provider-traffic.md](docs/agents/provider-traffic.md)

@@ -318,6 +318,27 @@ describe('context_thrash', () => {
   })
 })
 
+describe('context_overflow', () => {
+  it("reads the API's too-long refusal from Claude Code and Codex, bare or as the turn it ended, in plain words", () => {
+    for (const message of [
+      'Prompt is too long: the conversation outgrew its context window',
+      'turn ended: error_during_execution: Prompt is too long',
+      "Codex ran out of room in the model's context window. Start a new thread or clear earlier history before retrying."
+    ]) {
+      expect(failureKindOf(ctx({ message })), message).toBe('context_overflow')
+    }
+    expect(classifyFailure(ctx({ message: 'Prompt is too long' }))).toMatchObject({
+      kind: 'context_overflow',
+      summary: 'The conversation outgrew its context window',
+      cause: 'The next request was larger than the model accepts. Compacting the conversation makes room.'
+    })
+  })
+
+  it('leaves the thrash guard its own kind', () => {
+    expect(failureKindOf(ctx({ message: 'context thrash: 4 compactions in 6 min' }))).toBe('context_thrash')
+  })
+})
+
 // Council round 4 (O F3.1): the card's cause read "…no reason." for one kind and "…in a row" for another.
 describe('every cause', () => {
   it('is a sentence that ends in a period, for every kind and its variants', () => {

@@ -191,6 +191,8 @@ export const FailureKindSchema = z.enum([
   /** the context window refilled to its limit on every request, so the turn compacted again and again
    *  (the host's guard, src/shared/contextThrash.ts, or Claude Code's "Autocompact is thrashing") */
   'context_thrash',
+  /** a request no longer fit the model's window, even after the host compacted ("Prompt is too long") */
+  'context_overflow',
   'unknown'
 ])
 export type FailureKind = z.infer<typeof FailureKindSchema>
@@ -460,7 +462,10 @@ export const AgentEventSchema = z.discriminatedUnion('type', [
     preTokens: z.number().optional(),
     postTokens: z.number().optional(),
     durationMs: z.number().optional(),
-    error: z.string().optional()
+    error: z.string().optional(),
+    /** the host compacted because the API refused a request as too long,
+     *  and sends the refused turn again (drivers/claude.ts overflowRecovery) */
+    overflow: z.boolean().optional()
   }),
 
   // Cumulative token-counter snapshot mid-turn (codex emits these

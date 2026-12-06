@@ -44,7 +44,7 @@ export interface FailureCardState {
 }
 
 /** The actions that ask the thread's host; signing in and the Accounts page are this computer's own. */
-const HOST_ACTIONS: ReadonlySet<FailureActionId> = new Set(["retry", "route", "pick-model", "use-1m", "pick-account"]);
+const HOST_ACTIONS: ReadonlySet<FailureActionId> = new Set(["retry", "compact-retry", "route", "pick-model", "use-1m", "pick-account"]);
 
 export function FailureCardView({
   failure,
@@ -76,6 +76,8 @@ export function FailureCardView({
         return "Routing…";
       case "sign-in":
         return "Signing in…";
+      case "compact-retry":
+        return "Compacting…";
       case "pick-model":
       case "use-1m":
         return "Continuing…";
@@ -167,7 +169,7 @@ export function FailureCard({
   };
   // These continue the work, which only a host that can continue does.
   const actions = failureActions(failure.kind, ctx)
-    .filter((a) => canRetry || (a.id !== "retry" && a.id !== "pick-model" && a.id !== "use-1m"))
+    .filter((a) => canRetry || (a.id !== "retry" && a.id !== "compact-retry" && a.id !== "pick-model" && a.id !== "use-1m"))
     .filter((a) => mayContinue || !HOST_ACTIONS.has(a.id));
   const note = failureNote(failure.kind, ctx);
   const [state, setState] = useState<FailureCardState>({ pending: null, outcome: null });
@@ -191,6 +193,11 @@ export function FailureCard({
       case "retry":
         setState({ pending: "retry", outcome: null });
         void continueSession(sessionId).catch((err: unknown) => settle(errorLine(err)));
+        return;
+      case "compact-retry":
+        // The host compacts the restarted thread, then sends the continue behind it.
+        setState({ pending: "compact-retry", outcome: null });
+        void continueSession(sessionId, { compact: true }).catch((err: unknown) => settle(errorLine(err)));
         return;
       case "route":
         setState({ pending: "route", outcome: null });

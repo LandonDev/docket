@@ -696,12 +696,14 @@ public enum Methods {
             public let provider: ProviderId?
             public let model: String?
             public let reasoning: Reasoning?
+            public let compact: Bool?
 
-            public init(sessionId: String, provider: ProviderId? = nil, model: String? = nil, reasoning: Reasoning? = nil) {
+            public init(sessionId: String, provider: ProviderId? = nil, model: String? = nil, reasoning: Reasoning? = nil, compact: Bool? = nil) {
                 self.sessionId = sessionId
                 self.provider = provider
                 self.model = model
                 self.reasoning = reasoning
+                self.compact = compact
             }
         }
 

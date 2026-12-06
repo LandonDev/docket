@@ -16,6 +16,7 @@ vi.mock('./binaries', async (importOriginal) => ({
 }))
 vi.mock('../endpoint', () => ({ routedEndpointFor: async () => ({ url: null }) }))
 
+const { claudeCompactWindow, claudeWindow } = await import('@shared/compaction')
 const { claudeDriver, cacheNote, claudeExtraArgs, handleMessage, metaClaudeEnv, newStreamState, noteSend, phaseAfterInit, THINKING_DISPLAY } = await import('./claude')
 
 /**
@@ -63,9 +64,18 @@ it('every catalog model is spawned with summarized thinking, beside its settings
     for (const context1m of [false, true]) {
       const args = claudeExtraArgs({ model: model.id, context1m })
       expect(args['thinking-display']).toBe('summarized')
-      expect(JSON.parse(args.settings).autoCompactEnabled).toBe(!context1m)
+      const settings = JSON.parse(args.settings)
+      // Every thread compacts by itself, a 1M thread too: off, it ran to the API's refusal.
+      expect(settings.autoCompactEnabled).toBe(true)
+      expect(settings.autoCompactWindow).toBe(claudeCompactWindow(claudeWindow({ model: model.id, context1m })))
     }
   }
+})
+
+it('a 1M thread compacts at 850k and a Standard one at 157k: the CLI fires 33k under the window it is given', () => {
+  const window = (context1m: boolean): number => JSON.parse(claudeExtraArgs({ model: 'claude-fable-5-1', context1m }).settings).autoCompactWindow
+  expect(window(true)).toBe(883_000)
+  expect(window(false)).toBe(190_000)
 })
 
 it('a Meta row runs the CLI in token mode with every alias pinned to Meta; an Anthropic row adds nothing', () => {

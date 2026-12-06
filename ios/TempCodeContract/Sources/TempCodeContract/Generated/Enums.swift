@@ -864,6 +864,7 @@ public enum FailureKind: RawRepresentable, Codable, Hashable, Sendable {
     case harnessCrashed
     case turnEnded
     case contextThrash
+    case contextOverflow
     case unknown
     /// A value this build does not know; `rawValue` keeps it.
     case unrecognized(String)
@@ -881,6 +882,7 @@ public enum FailureKind: RawRepresentable, Codable, Hashable, Sendable {
         case "harness_crashed": self = .harnessCrashed
         case "turn_ended": self = .turnEnded
         case "context_thrash": self = .contextThrash
+        case "context_overflow": self = .contextOverflow
         case "unknown": self = .unknown
         default: self = .unrecognized(rawValue)
         }
@@ -899,6 +901,7 @@ public enum FailureKind: RawRepresentable, Codable, Hashable, Sendable {
         case .harnessCrashed: "harness_crashed"
         case .turnEnded: "turn_ended"
         case .contextThrash: "context_thrash"
+        case .contextOverflow: "context_overflow"
         case .unknown: "unknown"
         case .unrecognized(let value): value
         }

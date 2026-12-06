@@ -199,7 +199,7 @@ public enum FailureActions {
             // A window the fixed overhead fills: a model with a bigger one. The desktop's
             // Continue with 1M context needs session.tune, which the phone does not speak.
             [.pickModel, .retry]
-        case .network, .harnessCrashed, .turnEnded, .unknown, .unrecognized:
+        case .network, .harnessCrashed, .turnEnded, .contextOverflow, .unknown, .unrecognized:
             [.retry]
         }
         // Retry closes every set, whatever the kind added before it; the cap leaves room for it.

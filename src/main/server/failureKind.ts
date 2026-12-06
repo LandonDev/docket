@@ -79,6 +79,10 @@ const MODEL_UNAVAILABLE =
   /model[^.\n]{0,40}(not found|does not exist|is not supported|not supported|unavailable|not available|is deprecated|has been retired)|not_found_error|unknown model|invalid model|minCodexVersion|no such model/i
 const NETWORK =
   /econnrefused|econnreset|etimedout|enotfound|eai_again|epipe|ehostunreach|enetunreach|fetch failed|network error|connection error|socket hang up|getaddrinfo|stream disconnected|certificate|unable to verify|tls|dns|request timed out|timed out/i
+/** The API's refusal of a request larger than the window: Claude Code's
+ *  synthetic "Prompt is too long", Codex's context-window error. */
+const CONTEXT_OVERFLOW =
+  /prompt is too long|outgrew its context window|context_length_exceeded|maximum context length|ran out of room in the model's context window|exceeds the context window/i
 const HARNESS_CRASHED =
   /harness stream ended mid-turn|exited unexpectedly|never reported the turn done|process exited|exited with code|exit code|\benoent\b|closed before|crashed|killed|sigkill|sigterm|out of memory|heap out of memory|the harness is gone|harness (was )?lost/i
 /** The claude driver's row for a result the CLI ended itself: the subtype,
@@ -122,6 +126,8 @@ export function failureKindOf(ctx: FailureContext): FailureKind {
   // request. Ahead of everything, since the CLI's line ends the turn as an
   // execution error and would read as turn_ended or unknown.
   if (parseContextThrashRow(text) || CLI_THRASH.test(text)) return 'context_thrash'
+  // Ahead of the CLI's turn-ended row it often rides in.
+  if (CONTEXT_OVERFLOW.test(text)) return 'context_overflow'
   // The host knows more than the words: an account gone from the vault
   // explains every 401 and every "no account" the harness reported.
   if (ctx.account && ctx.accountKnown === false) return 'account_unknown'
@@ -313,6 +319,11 @@ export function describeFailure(kind: FailureKind, ctx: FailureContext, room: bo
       const span = `${row.count} compactions in ${row.minutes} ${row.minutes === 1 ? 'minute' : 'minutes'}`
       return { summary: CONTEXT_THRASH_SUMMARY, cause: row.first && row.window ? `${span}; the first request held ${row.first} of a ${row.window} window.` : `${span}.` }
     }
+    case 'context_overflow':
+      return {
+        summary: 'The conversation outgrew its context window',
+        cause: 'The next request was larger than the model accepts. Compacting the conversation makes room.'
+      }
     case 'unknown': {
       // No reason at all reads as the renderer's fallback, word for word; a
       // reason no rule knows is raw harness text and stays off the card.

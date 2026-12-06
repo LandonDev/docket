@@ -7,7 +7,7 @@ import type { AgentEvent } from '@shared/events'
 import { networkRefusalOf } from './failureKind'
 import { chooseAccount } from './accountRouting'
 import { openDb, Store } from './db'
-import { LIMIT_CONTINUE_DELAY_MS, SessionRegistry, type AccountRouter } from './sessions'
+import { CONTINUE_AFTER_COMPACT, LIMIT_CONTINUE_DELAY_MS, SessionRegistry, type AccountRouter } from './sessions'
 
 /** One controlled driver: every start hands back its emit and records its route, every send is recorded. */
 const emits = new Map<string, (event: AgentEvent) => void>()
@@ -26,6 +26,9 @@ vi.mock('./drivers', () => ({
         return {
           send: async (text: string) => {
             sends.push(text)
+          },
+          compact: async () => {
+            sends.push('/compact')
           },
           interrupt: () => {},
           dispose: async () => {}
@@ -561,6 +564,17 @@ it('Continue on another model switches the errored thread first, then sends the 
   expect(routes).toHaveLength(spawns + 1)
   expect(routes.at(-1)).toEqual({ id, route: { account: 'o@x.com', pin: false } })
   expect(sends.at(-1)).toMatch(/^<continue-run>/)
+})
+
+it("Compact and retry compacts the restarted thread before its continue, which names why", async () => {
+  registry.limits = limits(null)
+  const { id, emit } = await running()
+  emit({ type: 'error', message: 'Prompt is too long: the conversation outgrew its context window' })
+  emit({ type: 'status', status: 'error' })
+  expect(registry.get(id)?.canContinue).toBe(true)
+  await registry.continueRun(id, CONTINUE_AFTER_COMPACT, undefined, { compactFirst: true })
+  expect(sends.slice(-2)[0]).toBe('/compact')
+  expect(sends.at(-1)).toMatch(/^<continue-run>\nThe previous turn was cut off by the conversation outgrowing its context window/)
 })
 
 it('liveLoad counts running, watching and starting threads per account; idle and archived ones do not count', async () => {

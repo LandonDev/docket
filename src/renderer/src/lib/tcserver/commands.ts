@@ -652,7 +652,7 @@ export async function mergeAnyway(sessionId: string, runId: string): Promise<voi
 
 export async function continueSession(
   sessionId: string,
-  run: QueueRunSettings = {},
+  run: QueueRunSettings & { compact?: boolean } = {},
 ): Promise<void> {
   const link = linkFor(sessionId);
   if (sessionStore.isDraft(sessionId)) return;

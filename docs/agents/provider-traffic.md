@@ -220,6 +220,37 @@ routed to (aliax-core's `forward`). Two listeners:
   string; add a kind to `FailureKindSchema`, a rule to `failureKindOf`, its
   actions to `failureActions` and the phone's `FailureActions`, and run
   `bun run gen:swift`.
+- When a thread compacts (src/shared/compaction.ts, since 2026-12-06): at
+  `compactionPoint(window)`, 85% of the window or the window less 43k
+  (Claude Code's 32k max_tokens and an 11k margin), whichever is lower: a 1M
+  thread at 850k, a Standard (200k) one at 157k. `claudeWindow` is the
+  thread's window (the catalog's `context` with 1M on, else 200k); the driver
+  turns auto-compaction on for every Claude thread, Work and masters too,
+  with `autoCompactWindow` = the point + 33k, since Claude Code (2.1.280 to
+  2.1.311) compacts at that window less min(max output, 20k) less 13k
+  (clamped to the 100k to 1M it accepts; `TEMP_CODE_AUTO_COMPACT_WINDOW`
+  overrides it for tests, `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` in the harness
+  env goes lower). Until then a 1M thread ran with auto-compaction off, and
+  that switch also turns off the CLI's own compact-and-retry when the API
+  refuses a request, so a long 1M thread ended on "Prompt is too long". The
+  window rule reaches a thread at its next harness spawn (the settings ride
+  the spawn's argv). Codex compacts by itself at its own point from the
+  window its `model/list` names (gpt-6.2-sol 500k, 272k rows; 95% usable),
+  and Muse at its own soft and hard thresholds; neither is set by the host.
+- A request the API still refuses as too long (one huge tool result, a
+  paste, images, a failed compaction): the CLI compacts and retries the
+  request itself; when that fails too, its synthetic "Prompt is too long"
+  reaches the driver, which compacts once the turn settles and sends the
+  refused turn once more (`overflowRecovery` in drivers/claude.ts), the
+  compaction row reading "Compacted to make room" (`compaction` with
+  `overflow: true`, `OVERFLOW_COMPACTED`). A refusal of that resend, or a
+  recovery compaction that never landed, fails the turn as
+  `context_overflow`: "The conversation outgrew its context window", its
+  card offering Compact and retry (`session.continue { compact: true }`: the
+  restarted thread compacts, then continues), Continue with 1M context where
+  the model has it, and Retry. Codex's "ran out of room in the model's
+  context window" is the same kind. One compaction never trips the thrash
+  guard, which counts four.
 - Accounts across hosts (thread V): every profile in Aliax's `profiles.json`
   has an owner environment (absent = this machine) and only the owner ever
   presents a refresh token; other hosts hold access-only copies kept fresh

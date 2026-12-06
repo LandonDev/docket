@@ -113,6 +113,8 @@ export function thenYourMessage(line: string): string {
 /** A compaction in progress, from its start to its outcome: the activity,
  *  the context meter and the transcript's row all say it. */
 export const COMPACTING_WORDS = 'Compacting context'
+/** The compaction row's lead when the host compacted a turn the API refused as too long, and sends it again. */
+export const OVERFLOW_COMPACTED = 'Compacted to make room'
 
 /** The claude driver's status detail while it asks the model about background tasks it left idle; the desktop folds it into the turn's working line. */
 export const BACKGROUND_CHECK_WORDS = 'Checking background tasks'

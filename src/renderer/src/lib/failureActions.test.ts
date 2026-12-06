@@ -14,6 +14,7 @@ const KINDS: FailureKind[] = [
   "harness_crashed",
   "turn_ended",
   "context_thrash",
+  "context_overflow",
   "unknown",
 ];
 
@@ -103,6 +104,9 @@ describe("failureActions for a thrashing window", () => {
 
   it("without 1M on offer: another model, then Retry", () => {
     expect(failureActions("context_thrash", mac).map((a) => a.id)).toEqual(["pick-model", "retry"]);
+    // A refused request: compact first, else the bigger window.
+    expect(labels("context_overflow")).toEqual(["Compact and retry", "Retry"]);
+    expect(failureActions("context_overflow", { ...mac, offers1m: true }).map((a) => a.id)).toEqual(["compact-retry", "use-1m", "retry"]);
     expect(failureActions("context_thrash", { provider: "codex", signInHere: false, offers1m: false }).map((a) => a.id)).toEqual(["pick-model", "retry"]);
   });
 });

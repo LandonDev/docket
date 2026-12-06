@@ -1,5 +1,5 @@
 import { carryPendingApprovalIndex, type Attachment, type Block, type CompactionMeta, type QuestionMeta } from "../session";
-import { BACKGROUND_CHECK_WORDS, COMPACTING_WORDS } from "@shared/statusWords";
+import { BACKGROUND_CHECK_WORDS, COMPACTING_WORDS, OVERFLOW_COMPACTED } from "@shared/statusWords";
 import { mergeContextUsage, type ContextUsage } from "../contextUsage";
 import {
   asRecord,
@@ -1186,7 +1186,7 @@ function foldRow(d: Draft, s: Scalars, row: EventRow, cwd: string): void {
       } else {
         const note =
           e.phase === "done"
-            ? "Context compacted"
+            ? e.overflow ? OVERFLOW_COMPACTED : "Context compacted"
             : `Compaction failed${e.error ? `: ${e.error}` : ""}`;
         if (open >= 0) closeCompaction(d, open, note, meta);
         else append(d, { id: fresh("s"), role: "system", text: note, compaction: meta });

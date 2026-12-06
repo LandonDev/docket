@@ -46,6 +46,7 @@ import { harnessDeniedOf, narrowedToolRefusal } from '../work/narrowing'
 import { expandSlashRefs } from '../slash'
 import { resolveClaude } from './binaries'
 import { isMetaModel, type ProviderId } from '@shared/catalog'
+import { claudeCompactWindow, claudeWindow, clampCompactWindow } from '@shared/compaction'
 import { routedEndpointFor } from '../endpoint'
 import { gateway } from '../gateway'
 import { spawnOrAdoptClaude } from './claudeWarm'
@@ -53,11 +54,12 @@ import { ROUTED_OAUTH, claudeSkillRootFor, claudeSkillsGeneration } from '../ski
 import { claudeFastFor, noteClaudeInit } from './claudeTiers'
 import { guardInstanceEnv, unwrapBashCommand, wrapBashCommand } from '../processGuard'
 
-// Dev override: a small window (e.g. 45_000 → compaction arms at ~12k)
-// makes a real compaction reachable in one short thread for UI work.
 /** The editing tools an orchestrator without self-edit, or a master, loses. */
 const EDIT_TOOLS = ['Edit', 'MultiEdit', 'Write', 'NotebookEdit']
-const AUTO_COMPACT_WINDOW = Number(process.env.TEMP_CODE_AUTO_COMPACT_WINDOW) || 190_000
+// Test override of the CLI's autoCompactWindow, clamped to what it accepts
+// (100k arms compaction at ~67k; CLAUDE_AUTOCOMPACT_PCT_OVERRIDE in the
+// harness env goes lower).
+const AUTO_COMPACT_WINDOW_OVERRIDE = Number(process.env.TEMP_CODE_AUTO_COMPACT_WINDOW) || null
 
 /**
  * Claude driver — the Claude Code harness as a library. The SDK spawns the
@@ -162,7 +164,7 @@ class InputQueue implements AsyncIterable<SDKUserMessage> {
 }
 
 /** Per-session mutable stream state (current message id per subagent lane). */
-interface StreamState {
+export interface StreamState {
   /** key: parent_tool_use_id ?? '' → current API message id in that lane */
   currentMsgId: Map<string, string>
   /** key: `${lane}:${blockIndex}` → tool input JSON accumulating from deltas */
@@ -185,6 +187,13 @@ interface StreamState {
   contextTokens: number
   /** one recovery compact per overflow; a compact that lands re-arms */
   compactRecoveryTried: boolean
+  /** the host's recovery from an overflow: its /compact is running, or has
+   *  landed and the refused turn goes again when that turn's result comes */
+  recovery: 'compacting' | 'compacted' | null
+  /** the last whole turn sent, for the one resend after an overflow */
+  lastTurn: { text: string; attachments?: Attachment[] } | null
+  /** the turn running is that resend: a second overflow fails the turn */
+  resent: boolean
   /** a compaction's start was emitted and its outcome has not come: the
    *  CLI re-sends status 'compacting' every 30 s while it compacts, and
    *  only the first is a start */
@@ -258,6 +267,9 @@ export function newStreamState(): StreamState {
     nudged: false,
     overflowed: false,
     compactRecoveryTried: false,
+    recovery: null,
+    lastTurn: null,
+    resent: false,
     compacting: false,
     contextTokens: 0,
     tasks: new Map(),
@@ -430,20 +442,14 @@ export function cacheNote(usage: { input_tokens?: number | null; cache_creation_
  * own, and one value for every thread never splits the warm key.
  *
  * Claude settings keys (not Options) ride a per-session `--settings`
- * override: fast mode, and the context mode — Standard keeps the thread
- * under 200k via the CLI's own auto-compact (also dodging the 2x
- * long-context pricing above 200k input); 1M turns auto-compact off and
- * rides the full native window.
- *
- * The compact window is 190k, NOT 200k: the CLI arms compaction at window −
- * 33k, and without the 1M beta the API hard-rejects a request at 200k −
- * max_tokens (≈168k) with "Prompt is too long". A 200k setting put the
- * compact trigger (167k) a hair under the rejection wall — one long turn
- * sailed past both and bricked the thread. 190k arms compaction at ~157k,
- * 11k under the wall: a turn that grows past that gets one visible overflow
- * error and the driver's own /compact recovery, not a bricked thread. It was
- * 180k (trigger 147k); the extra 10k is ~7% fewer compactions, each one a
- * ~150k summarization pass plus a full cache rewrite.
+ * override: fast mode, and auto-compaction, on for every thread with the
+ * window shared/compaction.ts names: the CLI compacts at autoCompactWindow −
+ * 33k, so the setting is the thread's compaction point + 33k. Standard (200k,
+ * also under the 2x long-context pricing) compacts at 157k, 11k under the
+ * API's wall at 200k − max_tokens; a 1M thread at 850k. Until 2026-12 a 1M
+ * thread ran with auto-compaction off to use its whole window, and every
+ * long one ended on "Prompt is too long": the switch also turns off the
+ * CLI's own compact-and-retry when the API refuses a request.
  */
 /**
  * The Meta Model API through Claude Code: the CLI runs in token mode
@@ -494,8 +500,8 @@ export function claudeExtraArgs(session: { model: string; context1m?: boolean; f
     'thinking-display': THINKING_DISPLAY,
     settings: JSON.stringify({
       ...(claudeFastFor(session, session.model) ? { fastMode: true } : {}),
-      autoCompactEnabled: !session.context1m,
-      ...(session.context1m ? {} : { autoCompactWindow: AUTO_COMPACT_WINDOW }),
+      autoCompactEnabled: true,
+      autoCompactWindow: AUTO_COMPACT_WINDOW_OVERRIDE ? clampCompactWindow(AUTO_COMPACT_WINDOW_OVERRIDE) : claudeCompactWindow(claudeWindow(session)),
       // A Work thread never mounts the account's claude.ai connectors (fenceWorkOptions).
       ...(session.scope === 'work' || session.linkFrom?.by === 'thread' ? { disableClaudeAiConnectors: true } : {})
     })
@@ -988,7 +994,7 @@ export function handleMessage(ctx: DriverCtx, state: StreamState, msg: SDKMessag
       emit({
         type: 'context',
         tokens,
-        window: ctx.session.context1m ? 1_000_000 : 200_000
+        window: claudeWindow(ctx.session)
       })
     }
   }
@@ -1042,10 +1048,13 @@ export function handleMessage(ctx: DriverCtx, state: StreamState, msg: SDKMessag
       } else if (msg.subtype === 'compact_boundary') {
         state.compactRecoveryTried = false
         state.compacting = false
+        const overflow = state.recovery === 'compacting'
+        if (overflow) state.recovery = 'compacted'
         emit({
           type: 'compaction',
           phase: 'done',
           trigger: msg.compact_metadata.trigger,
+          ...(overflow ? { overflow: true } : {}),
           preTokens: msg.compact_metadata.pre_tokens,
           postTokens: msg.compact_metadata.post_tokens,
           durationMs: msg.compact_metadata.duration_ms
@@ -1058,7 +1067,7 @@ export function handleMessage(ctx: DriverCtx, state: StreamState, msg: SDKMessag
           emit({
             type: 'context',
             tokens: post,
-            window: ctx.session.context1m ? 1_000_000 : 200_000
+            window: claudeWindow(ctx.session)
           })
         }
       } else if (msg.subtype === 'background_tasks_changed') {
@@ -1238,11 +1247,11 @@ export function handleMessage(ctx: DriverCtx, state: StreamState, msg: SDKMessag
           .join(' ')
           .trim()
         if (/prompt is too long/i.test(text)) {
-          state.overflowed = true
-          emit({
-            type: 'error',
-            message: 'the conversation outgrew its context window — compacting to make room'
-          })
+          // The first refusal is the host's to recover from (overflowRecovery);
+          // a refusal of the resend, or after a compaction that did not
+          // land, is the turn's failure.
+          if (state.resent || state.compactRecoveryTried) emit({ type: 'error', message: CONTEXT_OVERFLOW_MESSAGE })
+          else state.overflowed = true
         } else if (text) {
           emit({ type: 'error', message: text, ...limitField('claude', text) })
         }
@@ -1387,6 +1396,41 @@ export interface GoalWatch {
  *  It arrives as the error result's `errors` text and again as the SDK's
  *  thrown "Claude Code returned an error result: …" when the process exits. */
 export const LOST_NATIVE_SESSION = /No conversation found with session ID/i
+
+/** The error row of a turn the window could not hold even after the host
+ *  compacted (failureKind.ts reads it as `context_overflow`). */
+export const CONTEXT_OVERFLOW_MESSAGE = 'Prompt is too long: the conversation outgrew its context window'
+
+/**
+ * The host's recovery when the API refuses a request as too long and the
+ * CLI's own compact-and-retry did not save the turn (a single huge tool
+ * result, a paste, an image-heavy turn, a compaction that failed). Read after
+ * each message: once the refused turn settles, compact in place (without it
+ * the CLI's context estimate stays poisoned by the zero-usage synthetic
+ * message and the thread is bricked); once that compaction lands and its turn
+ * ends, send the refused turn once more. A compaction that ended without
+ * landing fails the turn, as does a refusal of the resend (the synthetic
+ * message's own check), so a turn compacts and goes again once, never more.
+ */
+export function overflowRecovery(
+  state: StreamState,
+  msg: SDKMessage
+): { kind: 'compact' } | { kind: 'resend'; turn: NonNullable<StreamState['lastTurn']> } | { kind: 'fail' } | null {
+  if (state.overflowed && !state.working) {
+    state.overflowed = false
+    if (state.compactRecoveryTried) return null
+    state.compactRecoveryTried = true
+    state.recovery = 'compacting'
+    return { kind: 'compact' }
+  }
+  if (msg.type !== 'result' || state.working || !state.recovery) return null
+  const landed = state.recovery === 'compacted'
+  state.recovery = null
+  if (!landed) return { kind: 'fail' }
+  if (!state.lastTurn) return null
+  state.resent = true
+  return { kind: 'resend', turn: state.lastTurn }
+}
 
 /** How much transcript tail to scan when attaching to a resumed session. */
 const GOAL_TAIL_BYTES = 256 * 1024
@@ -2075,20 +2119,13 @@ export const claudeDriver: HarnessDriver = {
           ) {
             markNativeLost()
           }
-          // Overflow self-heal: the API refused the transcript ("Prompt is
-          // too long" — seen when a Standard-mode thread outruns compaction
-          // in a single turn). Once the turn settles, compact in place so
-          // the next send fits. One try per overflow; without it the CLI's
-          // context estimate stays poisoned by the zero-usage synthetic
-          // message and the thread is bricked for good.
-          if (state.overflowed && !state.working) {
-            state.overflowed = false
-            if (!state.compactRecoveryTried) {
-              state.compactRecoveryTried = true
-              state.working = true
-              emit({ type: 'status', status: 'running' })
-              input.push('/compact')
-            }
+          const step = overflowRecovery(state, msg)
+          if (step?.kind === 'fail') emit({ type: 'error', message: CONTEXT_OVERFLOW_MESSAGE })
+          else if (step) {
+            state.working = true
+            emit({ type: 'status', status: 'running' })
+            if (step.kind === 'compact') input.push('/compact')
+            else input.push(step.turn.text, step.turn.attachments)
           }
         }
         // Stream over without a dispose: the process died, or the SDK
@@ -2186,6 +2223,10 @@ export const claudeDriver: HarnessDriver = {
         // and additional skill references get expanded server-side.
         const expanded = await expandSlashRefs('claude', session.cwd, text)
         if (opts?.steerId) state.steers.set(opts.steerId, { afterResult: !midTurn })
+        if (!midTurn) {
+          state.lastTurn = { text: expanded, ...(attachments?.length ? { attachments } : {}) }
+          state.resent = false
+        }
         input.push(expanded, attachments, opts?.steerId)
         if (announces) state.sentAt = Date.now()
       },
@@ -2233,15 +2274,14 @@ export const claudeDriver: HarnessDriver = {
       async contextUsage(): Promise<unknown> {
         // The /context breakdown, straight from the harness — except the
         // window size, which reflects the SESSION'S MODE, not the SDK's
-        // stale model table: Standard auto-compacts near 200k, 1M rides
-        // the full native window. Trigger, meter, and driver all answer
-        // from the same session field.
+        // stale model table (claudeWindow: trigger, meter, and driver all
+        // answer from the same session field).
         const usage = (await q.getContextUsage()) as {
           totalTokens: number
           maxTokens: number
           percentage: number
         }
-        const target = session.context1m ? 1_000_000 : 200_000
+        const target = claudeWindow(session)
         if (usage.maxTokens !== target) {
           usage.maxTokens = target
           usage.percentage = (usage.totalTokens / target) * 100

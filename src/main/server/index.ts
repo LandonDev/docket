@@ -203,7 +203,7 @@ import { watchFailures } from './watchGuard'
 import { folderReader as folderReaderNow } from './work/files/places/winDir'
 import { Linear, handleLinear } from './linear'
 import { GithubInbox, handleGithubInbox } from './githubInbox'
-import { SessionRegistry } from './sessions'
+import { CONTINUE_AFTER_COMPACT, SessionRegistry } from './sessions'
 import { userTextByOf } from './userTextBy'
 import { pairable } from '@shared/projectLinks'
 import { readPage } from './htmlRender'
@@ -4274,11 +4274,12 @@ export async function startServer(
             sendFrame({ id: req.id, ok: true, result: await registry.reroute(req.params.sessionId) })
             break
           case 'session.continue': {
-            const { sessionId, provider, model, reasoning } = req.params
+            const { sessionId, provider, model, reasoning, compact } = req.params
             await registry.continueRun(
               sessionId,
-              undefined,
-              provider || model || reasoning ? { provider, model, reasoning } : undefined
+              compact ? CONTINUE_AFTER_COMPACT : undefined,
+              provider || model || reasoning ? { provider, model, reasoning } : undefined,
+              compact ? { compactFirst: true } : undefined
             )
             sendFrame({ id: req.id, ok: true, result: null })
             break

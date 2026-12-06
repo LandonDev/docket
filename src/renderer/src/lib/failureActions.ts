@@ -8,7 +8,7 @@ import { isPickedProvider, routedProviderOf } from "@server/shared/accounts";
  * box, or a browser window, gets the note instead and Route automatically
  * takes its place.
  */
-export type FailureActionId = "route" | "pick-account" | "sign-in" | "add-key" | "open-accounts" | "use-1m" | "pick-model" | "retry";
+export type FailureActionId = "route" | "pick-account" | "sign-in" | "add-key" | "open-accounts" | "compact-retry" | "use-1m" | "pick-model" | "retry";
 
 export interface FailureAction {
   id: FailureActionId;
@@ -36,6 +36,7 @@ const LABELS: Record<FailureActionId, string> = {
   "sign-in": "Sign in",
   "add-key": "Add key…",
   "open-accounts": "Open accounts",
+  "compact-retry": "Compact and retry",
   "use-1m": "Continue with 1M context",
   "pick-model": "Continue on another model",
   retry: "Retry",
@@ -70,6 +71,9 @@ function ids(kind: FailureKind, ctx: FailureActionContext): FailureActionId[] {
     case "context_thrash":
       // A window the fixed overhead fills: a bigger one, else a model with one.
       return ctx.offers1m ? ["use-1m", "pick-model", "retry"] : ["pick-model", "retry"];
+    case "context_overflow":
+      // The window refused one request: squeeze it, else a bigger one.
+      return ctx.offers1m ? ["compact-retry", "use-1m", "retry"] : ["compact-retry", "retry"];
     case "network":
     case "harness_crashed":
     case "turn_ended":
