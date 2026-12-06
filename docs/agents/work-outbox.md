@@ -626,6 +626,21 @@ what." Per Work workspace (his job), off by default, kept on the job's host
   it is on answers that nothing waits for a card (`ASK_AUTO`); an open card
   in the job ends as "Approving automatically" (`requests.autoOn`) and its
   thread is told once.
+- **Kinds no switch releases**: an act kind may say `neverAuto`
+  (`ActKindDef`, src/shared/work/acts.ts): only his own press on that item
+  releases it. It has no matcher, so no grant fits it, and this switch
+  passes it by on each of its three paths: a new host row (`hold`), a
+  LifeOS row the watcher sees for the first time (`offer`), and the rows
+  already waiting when the switch comes on (`setAuto`, whose count leaves
+  them out). With the switch on, a thread may still bring such an item to
+  him on a card (`outbox_request` refuses with `ASK_AUTO` only an ask that
+  names none), and an open card keeps its `neverAuto` items when the
+  switch comes on, cut down to them. It is for an act whose press opens a
+  standing door: `meet.publish`, a page that books by itself once
+  published ([work-meet.md](work-meet.md)). `msform.publish` has no matcher
+  either, yet this switch releases it today; that is left as it is.
+  `outbox/neverAuto.test.ts` holds a new row, an offered row, a waiting
+  row and the card.
 - **Live everywhere**: one push, `work.outbox.auto {workspaceId, on}`, to
   every key that may read; the window keeps it in the Outbox store
   (`useAutoJobs`, `useAutoApprove`, read with the page's whole read, by

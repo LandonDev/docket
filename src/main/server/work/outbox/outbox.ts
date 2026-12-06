@@ -285,7 +285,8 @@ export class Outbox {
     }
     // His "Approve everything automatically" for this job (docs/agents/work-outbox.md "Approve everything
     // automatically"): released as it is held, a live screen's act too, through the same claim and run his press makes.
-    if (this.store.autoOn(row.workspaceId)) {
+    // A kind that is only ever his press (`neverAuto`) waits all the same.
+    if (!def.neverAuto && this.store.autoOn(row.workspaceId)) {
       const claimed = this.store.claim(row.id, AUTO, null, { via: 'auto' })
       if (claimed) return { row: claimed, released: this.run(claimed, def, { quiet: act.inline === true }), grant: null }
     }
@@ -305,7 +306,7 @@ export class Outbox {
     const def = this.deps.kinds.get(item.kind)
     const grant = def && item.state === 'held' ? this.grantFor({ kind: item.kind, payload: item.payload, sessionId: item.sessionId, routineRunId: item.routineRunId, createdAt: item.createdAt }, def) : null
     // His "Approve everything automatically" for its job sends it as his press would, through LifeOS.
-    const auto = !!def && item.state === 'held' && this.store.autoOn(item.workspaceId)
+    const auto = !!def && !def.neverAuto && item.state === 'held' && this.store.autoOn(item.workspaceId)
     if (!def || (!grant && !auto)) return void (opts.quiet ? undefined : this.deps.notify?.(item))
     const row = this.adopt(item)
     const claimed = row && (grant ? this.store.claim(row.id, `grant:${grant.id}`, grant.id) : this.store.claim(row.id, AUTO, null, { via: 'auto' }))
@@ -513,15 +514,20 @@ export class Outbox {
   /**
    * His "Approve everything automatically" for one job, on or off; only his press reaches this (index.ts
    * `mustBePerson`). On, what already waits in that job goes now, oldest first, one at a time, through the same
-   * decide a card's press makes (every kind, each its own claim and checks): an item out of date stays out of date and
-   * a failure waits on him as before. Off stops at once: nothing held after it goes without him. Answers how many it
-   * started.
+   * decide a card's press makes (every kind but one that is only ever his press, `neverAuto`; each its own claim and
+   * checks): an item out of date stays out of date and a failure waits on him as before. Off stops at once: nothing
+   * held after it goes without him. Answers how many it started.
    */
+  /** Whether a kind is only ever released by his own press on the item (`ActKindDef.neverAuto`). */
+  neverAuto(kind: ActKind | undefined): boolean {
+    return !!kind && this.deps.kinds.get(kind)?.neverAuto === true
+  }
+
   setAuto(workspaceId: string, on: boolean, by: string): { on: boolean; released: number } {
     const changed = this.store.setAuto(workspaceId, on, by)
     if (!on || !changed) return { on: this.store.autoOn(workspaceId), released: 0 }
     const waiting = this.list({ show: 'waiting', workspaceId })
-      .items.filter((i) => (i.state === 'held' || i.state === 'live') && i.scheduledFor === undefined)
+      .items.filter((i) => (i.state === 'held' || i.state === 'live') && i.scheduledFor === undefined && !this.neverAuto(i.kind))
       .sort((a, b) => a.createdAt - b.createdAt)
     if (waiting.length)
       void this.decide(

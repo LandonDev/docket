@@ -244,8 +244,9 @@ export class OutboxRequests {
     const refuse = (text: string): WorkToolResult => ({ ...workText(text), isError: true })
     const job = this.deps.ctx.scopeOf(sessionId)
     if (!job || !this.deps.alive(sessionId)) return refuse(ASK_NO_THREAD)
-    // His "Approve everything automatically" is on for the job: each item went as it was held, and nothing waits for a card.
-    if (this.deps.store?.autoOn(job.workspaceId ?? null)) return refuse(ASK_AUTO)
+    // His "Approve everything automatically" is on for the job: each item went as it was held, and nothing waits for a
+    // card, but for a kind that is only ever his press (`neverAuto`), which a card may still bring him (below).
+    const auto = !!this.deps.store?.autoOn(job.workspaceId ?? null)
     let reach: { item: OutboxItem; own: boolean }[]
     try {
       reach = this.reach(sessionId, 'workspace')
@@ -253,6 +254,8 @@ export class OutboxRequests {
       return refuse(errorText(err))
     }
     const byTool = new Map(reach.map((r) => [toolRef(r.item), r]))
+    // With the switch on, a card is only for what is always his press: an ask that names none of those draws no card.
+    if (auto && !args.items.some((a) => this.deps.outbox.neverAuto(byTool.get(a.ref)?.item.kind))) return refuse(ASK_AUTO)
     const seen = new Set<string>()
     const asked: Asked[] = []
     for (const a of args.items) {
@@ -261,6 +264,7 @@ export class OutboxRequests {
       const { item } = hit
       if (seen.has(refKey(item.ref))) return refuse(ASK_TWICE)
       seen.add(refKey(item.ref))
+      if (auto && !this.deps.outbox.neverAuto(item.kind)) return refuse(ASK_AUTO)
       if (!needsHim(item)) return refuse(ASK_NOT_WAITING(a.ref))
       if (item.kind === 'share.guestLink') return refuse(ASK_GUEST_LINK(a.ref))
       if (item.state === 'stale' && a.do !== 'discard') return refuse(ASK_STALE(a.ref))
@@ -316,6 +320,19 @@ export class OutboxRequests {
    */
   autoOn(workspaceId: string): void {
     for (const row of this.db.prepare(`SELECT rowid AS n, * FROM ${REQUESTS_TABLE} WHERE workspace_id = ? AND state = 'open'`).all(workspaceId) as unknown as Row[]) {
+      // What is only ever his press stays on its card: the switch releases none of it.
+      const asked = json<Asked[]>(row.items, [])
+      const his = asked.filter((a) => {
+        const item = this.itemOf(a.ref)
+        return !!item && this.deps.outbox.neverAuto(item.kind)
+      })
+      if (his.length === asked.length && asked.length) continue
+      if (his.length) {
+        this.db.prepare(`UPDATE ${REQUESTS_TABLE} SET items = ? WHERE id = ? AND state = 'open'`).run(JSON.stringify(his), row.id)
+        this.told(this.view(this.row(row.id)!))
+        this.tellThread(row, `The owner turned on approving this job automatically: request ${row.n} keeps the ${his.length === 1 ? 'item' : `${his.length} items`} that always ${his.length === 1 ? 'needs' : 'need'} his own press, and its other items go without it. You will hear how each ended.`)
+        continue
+      }
       if (this.void(row, AUTO_WHY, false).state === 'void')
         this.tellThread(row, `The owner turned on approving this job automatically: request ${row.n}'s items go without his press, and you will hear how each ended. Do not ask again.`)
     }

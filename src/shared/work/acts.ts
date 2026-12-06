@@ -159,4 +159,12 @@ export interface ActKindDefOf<P, M, C> {
    * its event's start; no other kind has a clock.
    */
   by?(p: P): number | null
+  /**
+   * Only his own press on this item releases it. No grant fits it (it has no matcher), and a job's "Approve
+   * everything automatically" passes it by, on each of the Outbox's three auto paths: a new host row (`hold`), a
+   * LifeOS row seen for the first time (`offer`) and the rows already waiting when he turns the switch on
+   * (`setAuto`). Away releases none. For an act whose press opens a standing door (a page that books by itself
+   * once published), so the press that opens it is never one he did not make.
+   */
+  neverAuto?: true
 }
