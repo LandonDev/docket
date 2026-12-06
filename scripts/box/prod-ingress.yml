@@ -16,3 +16,19 @@
     service: http://127.0.0.1:6792
   - hostname: lifeos-mcp.landonhale.com
     service: http://127.0.0.1:4311
+  - hostname: landonhale-convex.landonhale.com
+    service: http://127.0.0.1:3230
+  - hostname: landonhale-dash.landonhale.com
+    service: http://127.0.0.1:6793
+  - hostname: landonhale.com
+    service: http://127.0.0.1:80
+    originRequest:
+      httpHostHeader: landonhale.com
+  - hostname: www.landonhale.com
+    service: http://127.0.0.1:80
+    originRequest:
+      httpHostHeader: www.landonhale.com
+  - hostname: new.landonhale.com
+    service: http://127.0.0.1:80
+    originRequest:
+      httpHostHeader: new.landonhale.com
