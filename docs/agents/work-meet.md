@@ -22,7 +22,7 @@ This file says what is built. A part not named here is not built yet.
 | Part | Where |
 |---|---|
 | The host's wire | `src/shared/contract-work-meet.ts` |
-| The host module | `src/main/server/work/meet/` (`index.ts`, `origin.ts`) |
+| The host module | `src/main/server/work/meet/` (`index.ts`, `origin.ts`, `news.ts`) |
 | The public routes | `src/main/server/work/service/routes/meet.ts`, behind `routes/public.ts` |
 
 The module keeps no table: nothing about a poll or a page is stored on a
@@ -156,6 +156,17 @@ that must outlast a restart are LifeOS's own: answers a poll, holds a
 session and a caller, unconfirmed sessions an address, code mails a page
 and an owner a day.
 
+## News
+
+LifeOS answers one number a sector that moves on any change he should see
+in that job (`meet:news {}` as the owner: `{rev, sectors}`). The host
+watches it while Work is on (`meet/news.ts` `watchNews`, the module's
+`start`) and pushes `work.meet {workspaceId}` to the job whose number
+moved: the sector's first Work workspace on this host (`homesOf`). The
+first answer, and the same answer again after a reconnect, push nothing.
+The windows read LifeOS again on the push. Nothing of a poll or a page
+crosses the host this way.
+
 ## Methods
 
 | Method | Cap | Does |
@@ -175,5 +186,5 @@ hosts; the wrapper's refusals; an address's shape; the shell's escaping),
 LifeOS function and its arguments, the walk for any other function name,
 the nonce and the hidden field, each bound, the refusals' statuses, the
 title tags and his picture), `src/main/server/work/meet/origin.test.ts`
-(the setter),
+(the setter), `src/main/server/work/meet/news.test.ts` (the push),
 `scripts/box/ingress.test.ts` (the tunnel's line).

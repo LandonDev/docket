@@ -1,5 +1,6 @@
 import { handled, NOT_HANDLED } from '@shared/work'
 import type { WorkModule } from '../modules'
+import { watchNews } from './news'
 import { meetOrigin, setMeetOrigin } from './origin'
 
 /**
@@ -13,5 +14,6 @@ export const meet: WorkModule = {
     if (req.method === 'work.meet.origin') return handled({ origin: meetOrigin(ctx.db) })
     if (req.method === 'work.meet.setOrigin') return handled(await setMeetOrigin(ctx, req.params.origin))
     return NOT_HANDLED
-  }
+  },
+  start: (ctx) => watchNews(ctx)
 }
