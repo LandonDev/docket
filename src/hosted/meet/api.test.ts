@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { call, pollApi, type Fetch } from './api'
-import { fragmentOf, keepCells, keepToken, placeOf, tokenFor, unsavedCells, withReturn } from './keep'
+import { fragmentOf, keepCells, keepSentTo, keepToken, placeOf, sentTo, tokenFor, unsavedCells, withReturn } from './keep'
 import { Saver, type SaveState } from './save'
 
 const reply = (status: number, body: unknown): Response => ({ ok: status < 400, status, json: async () => (body === undefined ? Promise.reject(new Error('no body')) : body) }) as Response
@@ -58,6 +58,14 @@ describe('what the tab keeps', () => {
     expect(tokenFor('p', 1_000 + 2 * 3600_000, s)).toBeNull()
     keepToken('p', null, 0, s)
     expect(tokenFor('p', 1_000, s)).toBeNull()
+  })
+
+  it('keeps the address the code went to', () => {
+    const s = mem()
+    keepSentTo('p', 'a@example.com', s)
+    expect(sentTo('p', s)).toBe('a@example.com')
+    keepSentTo('p', null, s)
+    expect(sentTo('p', s)).toBeNull()
   })
 
   it('keeps unsaved cells until they are saved', () => {

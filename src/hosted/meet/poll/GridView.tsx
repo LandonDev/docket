@@ -246,7 +246,7 @@ export function GridView({
 
   return (
     <div className="flex flex-1 flex-col">
-      <Column wide className="md:grid md:grid-cols-[17.5rem_minmax(0,1fr)] md:items-start md:gap-x-12 md:pt-10">
+      <Column wide className="md:grid md:grid-cols-[18.5rem_minmax(0,1fr)] md:items-start md:gap-x-12 md:pt-10">
         <aside className="flex min-w-0 flex-col md:sticky md:top-10">
           {head}
           {closed ? (
@@ -257,7 +257,7 @@ export function GridView({
           {grid.mode !== 'days' ? (
             <div className="mt-6 flex flex-col gap-2">
               <ZonePicker zone={zone} his={grid.zone} at={at} locale={locale} onChange={setZone} />
-              <Quiet className="text-[13px] leading-5 text-balance">{hisZoneLine(grid.owner.name, grid.zone, zone, at, locale)}</Quiet>
+              <Quiet className="text-[13px] leading-5">{hisZoneLine(grid.owner.name, grid.zone, zone, at, locale)}</Quiet>
             </div>
           ) : null}
           {people ? (

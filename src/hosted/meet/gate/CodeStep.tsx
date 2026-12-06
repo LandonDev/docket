@@ -119,7 +119,7 @@ export function CodeStep({
     return (
       <div className="flex flex-col">
         <p className="text-sm leading-[22px] text-foreground">
-          We can’t send a code to <span className="font-medium break-all">{email}</span> right now.
+          We can’t send a code to {email ? <span className="font-medium break-all">{email}</span> : 'your address'} right now.
         </p>
         {problem ? <Problem className="mt-3">{problem}</Problem> : null}
         <Quiet className="mt-3 text-[13px] leading-5">
@@ -134,7 +134,7 @@ export function CodeStep({
   return (
     <form noValidate onSubmit={(e) => submit(code, e)} className="flex flex-col">
       <label htmlFor={id} className="text-sm leading-5 font-medium text-foreground">
-        The code we sent to <span className="break-all">{email}</span>
+        The code we sent to {email ? <span className="break-all">{email}</span> : 'your address'}
       </label>
       {testCode ? <Quiet className="mt-1 text-[13px] leading-5">Preview code: {testCode}</Quiet> : null}
       <Input

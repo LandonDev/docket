@@ -6,7 +6,7 @@ import { BIG, Column, Ending, Fact, Head, Nothing, Unreachable } from '../frame'
 import { CodeStep } from '../gate/CodeStep'
 import { addressOf, emptyDraft, Gate, keptLine, type Draft } from '../gate/Gate'
 import { Calendar } from '../icons'
-import { fragmentOf, keepCells, keepToken, tokenFor, withReturn } from '../keep'
+import { fragmentOf, keepCells, keepSentTo, keepToken, sentTo, tokenFor, withReturn } from '../keep'
 import { PageBones } from '../MeetApp'
 import type { Entered, OpenFront, PollFront, PollGrid } from '../wire'
 import { dateWords, detectZone, firstName, knownZone, pageLocale, zoneLong } from '../zone'
@@ -88,7 +88,7 @@ export function PollPage({ id, preview }: { id: string; preview: string | null }
         const auth: Auth = { kind: 's', value: token }
         const lost = await openGrid(front, auth)
         if (!lost) return
-        if (lost.code === 'confirm') return setStep({ at: 'code', front, draft: emptyDraft(), auth, email: '', capped: false })
+        if (lost.code === 'confirm') return setStep({ at: 'code', front, draft: emptyDraft(), auth, email: sentTo(id) ?? '', capped: false })
         keepToken(id, null, 0)
       }
       setStep({ at: 'gate', front, draft: emptyDraft() })
@@ -132,6 +132,7 @@ export function PollPage({ id, preview }: { id: string; preview: string | null }
 
   const afterEnter = (front: OpenFront, draft: Draft, e: Entered) => {
     keepToken(id, e.token, Date.now())
+    keepSentTo(id, e.email ?? (addressOf(front.gate, draft.email) || null))
     const auth: Auth = { kind: 's', value: e.token }
     if (e.confirm === 'sent' || e.confirm === 'capped') return setStep({ at: 'code', front, draft, auth, email: e.email ?? addressOf(front.gate, draft.email), capped: e.confirm === 'capped', testCode: e.testCode })
     void openGrid(front, auth, { unconfirmed: e.confirm === 'unavailable' }).then((lost) => lost && setStep({ at: 'gate', front, draft, notice: lost.message }))
@@ -222,6 +223,7 @@ export function PollPage({ id, preview }: { id: string; preview: string | null }
           onConfirm={() => front && setStep({ at: 'code', front, draft: emptyDraft(), auth: step.auth, email: grid.me.email ?? '', capped: false })}
           onForgotten={() => {
             keepToken(id, null, 0)
+            keepSentTo(id, null)
             keepCells(id, null)
             setKey(null)
             setStep({ at: 'forgotten', title: grid.title })

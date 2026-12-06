@@ -5138,7 +5138,7 @@ system theme, live. Its first load (the HTML, what it names, their static
 imports and scheme.js) holds to 200 KiB gzip (`scripts/hostedBudget.test.ts`).
 
 - **The frame.** One column: a form's 480px measure, or for the grid the
-  1024px one, which from 768px sets the words in a 280px side, sticky, and
+  1024px one, which from 768px sets the words in a 296px side, sticky, and
   the grid beside them 48px off. Who is asking leads: his 40px face (his
   picture, else his initials), his name 14/20 medium, the job's name 13/20
   muted under it; then the title 18/26 semibold at -0.01em, 20px down, his

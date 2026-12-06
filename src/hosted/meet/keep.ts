@@ -42,6 +42,13 @@ export function tokenFor(id: string, now: number, s: Store | null = store()): st
 }
 export const keepToken = (id: string, token: string | null, now: number, s: Store | null = store()) => write(`tc-meet:s:${id}`, token ? { token, at: now } : null, s)
 
+/** The address the gate sent, so a reload in the code step still says where the code went. */
+export const sentTo = (id: string, s: Store | null = store()): string | null => {
+  const v = read<string>(`tc-meet:e:${id}`, s)
+  return typeof v === 'string' ? v : null
+}
+export const keepSentTo = (id: string, email: string | null, s: Store | null = store()) => write(`tc-meet:e:${id}`, email, s)
+
 /** Cells painted and not yet saved, as an answer string. */
 export const unsavedCells = (id: string, s: Store | null = store()): string | null => {
   const v = read<string>(`tc-meet:cells:${id}`, s)
