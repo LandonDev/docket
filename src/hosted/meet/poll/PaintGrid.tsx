@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { cn } from '@renderer/lib/cn'
 import { PAGE, type Shown } from '../board'
-import { heatStep, step, stretchMark, stroke, strokeMark, tap, type Brush, type Key, type Mark, type Pos } from '../paint'
+import { heatShade, heatStep, step, stretchMark, stroke, strokeMark, tap, type Brush, type Key, type Mark, type Pos } from '../paint'
 
 /**
  * The grid, paint the week (the plan's pick, §2.1 and "The paint"; docs/DESIGN.md
@@ -42,6 +42,7 @@ export function PaintGrid({
   onPaint,
   picked,
   onPick,
+  marked,
   label
 }: {
   shown: Shown
@@ -58,6 +59,8 @@ export function PaintGrid({
   onPaint: (cells: string, done: boolean) => void
   picked?: number | null
   onPick?: (i: number) => void
+  /** cells ringed as the time he picked */
+  marked?: ReadonlySet<number>
   label: string
 }) {
   const root = useRef<HTMLDivElement>(null)
@@ -232,7 +235,7 @@ export function PaintGrid({
       data-painting={painting || undefined}
       data-still={still || undefined}
       style={{ ['--cols' as string]: String(cols.length) }}
-      className={cn('w-full', days ? 'max-w-[26rem]' : cols.length < 5 && 'max-w-[32rem]')}
+      className="w-full"
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
@@ -280,7 +283,7 @@ export function PaintGrid({
               const maybe = heat?.maybe[i] ?? 0
               const name = heat
                 ? `${shown.names[i]}, ${isOff ? 'not offered' : `${free} of ${heat.of} free${maybe ? `, ${maybe} if needed` : ''}`}`
-                : `${shown.names[i]}, ${isOff ? 'not offered' : WORD[mark]}`
+                : `${shown.names[i]}, ${isOff ? 'not offered' : WORD[mark]}${marked?.has(i) ? ', the time picked' : ''}`
               const focused = focus.col === col && focus.row === row
               return (
                 <div key={col} role="gridcell">
@@ -291,8 +294,9 @@ export function PaintGrid({
                     data-pos={`${col}:${row}`}
                     data-off={isOff || undefined}
                     data-mark={heat || isOff ? undefined : mark}
-                    data-heat={heat && !isOff ? heatStep(free, heat.of) : undefined}
+                    data-heat={heat && !isOff ? heatShade(heatStep(free, heat.of), heat.of) : undefined}
                     data-dip={dip === i || undefined}
+                    data-picked={marked?.has(i) || undefined}
                     aria-current={heat && picked === i ? true : undefined}
                     aria-pressed={heat || isOff ? undefined : mark !== '0'}
                     aria-disabled={isOff || (readOnly && !heat) || undefined}

@@ -9,7 +9,8 @@ import { Calendar } from '../icons'
 import { fragmentOf, keepCells, keepToken, tokenFor, withReturn } from '../keep'
 import { PageBones } from '../MeetApp'
 import type { Entered, OpenFront, PollFront, PollGrid } from '../wire'
-import { dateWords, detectZone, firstName, knownZone, pageLocale } from '../zone'
+import { dateWords, detectZone, firstName, knownZone, pageLocale, zoneLong } from '../zone'
+import { pagesOf } from '../board'
 import { boardOf, GridView, pickedWords, SAMPLE_GRID } from './GridView'
 import { MeetingFacts } from './facts'
 import { PaintGrid } from './PaintGrid'
@@ -239,7 +240,18 @@ function Ended({ front, grid, id }: { front: Exclude<PollFront, OpenFront>; grid
   const line = front.state === 'picked' ? (picked ? `${who} picked ${picked}.` : `${who} picked a time.`) : 'It no longer takes answers.'
   const shown = useMemo(() => (grid ? boardOf(grid, zone, lang()) : null), [grid, zone])
   const off = useMemo(() => new Set(grid?.cells.filter((c) => c.off).map((c) => c.i) ?? []), [grid])
-  const [page, setPage] = useState(0)
+  const [page, setPage] = useState(() => {
+    // open on the week of the time he picked
+    const p = grid?.picked
+    const i = p && 'start' in p ? grid!.cells.find((c) => c.start === p.start)?.i : p ? grid!.cells.find((c) => c.date === p.date)?.i : undefined
+    const col = i !== undefined ? shown?.pos[i]?.col : undefined
+    return col === undefined ? 0 : Math.floor(col / 7)
+  })
+  const marked = useMemo(() => {
+    const p = grid?.picked
+    if (!grid || !p) return new Set<number>()
+    return new Set(grid.cells.filter((c) => ('date' in p ? c.date === p.date : c.start !== undefined && c.start >= p.start && c.start < p.end)).map((c) => c.i))
+  }, [grid])
   return (
     <Column wide={!!grid}>
       <Head owner={front.owner} job={front.job} face={faceUrl('p', id)} title={front.title} />
@@ -248,8 +260,21 @@ function Ended({ front, grid, id }: { front: Exclude<PollFront, OpenFront>; grid
       </p>
       {grid && shown ? (
         <section aria-label="Your answer" className="mt-8 flex flex-col">
-          <h2 className="mb-3 text-[13px] leading-5 font-medium text-muted-foreground">Your answer</h2>
-          <PaintGrid shown={shown} cells={grid.me.cells} off={(i) => off.has(i)} brush="1" readOnly page={page} onPage={setPage} onPaint={() => {}} label="Your times" />
+          <h2 className="mb-3 text-[13px] leading-5 text-muted-foreground">
+            <span className="font-medium text-foreground">Your answer</span>
+            {grid.mode === 'days' ? null : <>, in {zoneLong(zone, Date.now(), pageLocale(lang()))}</>}
+          </h2>
+          {pagesOf(shown) > 1 ? (
+            <div className="mb-2 flex gap-2">
+              <Button variant="outline" size="sm" disabled={page === 0} onClick={() => setPage((p) => p - 1)}>
+                Earlier days
+              </Button>
+              <Button variant="outline" size="sm" disabled={page >= pagesOf(shown) - 1} onClick={() => setPage((p) => p + 1)}>
+                Later days
+              </Button>
+            </div>
+          ) : null}
+          <PaintGrid shown={shown} cells={grid.me.cells} off={(i) => off.has(i)} brush="1" readOnly page={page} onPage={setPage} onPaint={() => {}} marked={marked} label="Your times" />
         </section>
       ) : null}
     </Column>

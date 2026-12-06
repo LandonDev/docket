@@ -191,7 +191,7 @@ export function Gate({
             error={errors.email}
           >
             {one ? (
-              <InputGroup className={cn(FIELD, 'gap-0 px-0')} trailing={<span aria-hidden className="me-1.5 pe-3 ps-px text-muted-foreground select-none">@{one}</span>}>
+              <InputGroup className={cn(FIELD, 'gap-0 px-0')} trailing={d.email.includes('@') ? <span className="me-1.5 pe-3" /> : <span aria-hidden className="me-1.5 pe-3 ps-px text-muted-foreground select-none">@{one}</span>}>
                 <GroupInput
                   {...field('email')}
                   value={d.email}
@@ -202,7 +202,7 @@ export function Gate({
                   spellCheck={false}
                   autoComplete="username"
                   onChange={(e) => (set({ email: e.target.value }), errors.email && setErrors(({ email: _, ...rest }) => rest))}
-                  className="ps-3 text-end text-sm pointer-coarse:text-base"
+                  className={cn('ps-3 text-sm pointer-coarse:text-base', !d.email.includes('@') && 'text-end')}
                 />
               </InputGroup>
             ) : (

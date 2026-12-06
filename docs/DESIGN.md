@@ -5126,6 +5126,91 @@ of each).
 - **Motion** is the house's: the sheet, the dialogs, the menus and the toast.
   Nothing in the list, the month or the grid moves.
 
+#### The public meeting pages
+
+What a stranger sees at meet.landonhale.com when he sends a poll or a
+booking page: `src/hosted/meet`, one hosted entry on the app's own tokens
+and parts, its three parts lazy (a poll at `/p/<id>`, a booking page at
+`/b/<slug>`, a booking's details at `/d/<id>`). Unlike the app's window the
+page scrolls as a document, so the day row and the foot stick and a phone's
+address bar folds away, and its words select. It follows the visitor's
+system theme, live. Its first load (the HTML, what it names, their static
+imports and scheme.js) holds to 200 KiB gzip (`scripts/hostedBudget.test.ts`).
+
+- **The frame.** One column: a form's 480px measure, or for the grid the
+  1024px one, which from 768px sets the words in a 280px side, sticky, and
+  the grid beside them 48px off. Who is asking leads: his 40px face (his
+  picture, else his initials), his name 14/20 medium, the job's name 13/20
+  muted under it; then the title 18/26 semibold at -0.01em, 20px down, his
+  note 14/22 muted at 60ch, and the facts as one 13/20 line of 14px muted
+  glyphs 6px from their words, 16px apart ("30 min", "Google Meet",
+  "Closes Fri, Dec 11"). His Preview (`#t=` in the address) draws one 32px
+  `card` line over everything, 12px muted: "Preview: nothing you do here is
+  real". A page that opens nothing, that ended or that did not load is the
+  page's one `Empty`: "There is no poll here", "This poll is closed.", "This
+  page cannot be reached right now" with Retry.
+- **Sizes.** Under a mouse a field is 36px with 14px words and a press 36px;
+  on touch (`pointer: coarse`) every control is 44px tall and every field's
+  words 16px, so iOS never zooms (`FIELD` and `BIG` in meet/frame.tsx): the
+  radios of a choice, the zone picker and its rows, the brush, the Mine and
+  Everyone switch, the week arrows, Done.
+- **The gate**, never called signing in: a label 14/20 medium 6px over its
+  field, "Optional" 13px muted beside a label he did not require, never a
+  star on the ones he did. A gate held to one domain writes it in the field
+  ("@purdue.edu" after the typed words, which sit at the field's end), held
+  to several it says so under the field. A field's error is one 13/20 red
+  line under it, wired to it, and the focus lands on the first; a refusal
+  that names no field is the same line over Continue. Continue is the
+  primary press, the column's width; under it, 16px down, one 12/18 muted
+  line on who sees the answers and how long they are kept.
+- **The code step**: one 56px field, its digits 24px tabular at 0.3em, that
+  takes a paste and the phone's offer; "No mail yet? Send it again, or use
+  another address." with a 30-second wait counted in its place; a wrong,
+  an expired and a locked code each one red line.
+- **The grid** (paint the week): a column a day, a tile a slot, 24px under a
+  mouse and 32px on touch, 4px between columns, 2px between tiles and 6px
+  above an hour, labelled in a 36px gutter by 11px muted tabular hours. Seven
+  days fit a 390px phone at 42px a column; a longer poll pages by week with
+  two arrows round its range ("Dec 14 to 20") and never scrolls sideways; a
+  column is at most 6rem. The day row is sticky: the weekday 11px muted over
+  the date 14/20 medium. A tile is `muted` unpainted, `primary` free and
+  `primary` at 40% over the page if needed; a time he does not offer is a
+  hairline box; the time he picked, on a visitor's own answer, is ringed 2px
+  in `accent`. A days poll is its weeks, a row a week, each day a 36px circle
+  (44px on touch) holding its number, the month in the gutter where it
+  begins, the days not offered a muted number with no fill. The brush is a
+  radio group, Free and If needed, each with its 16 by 12px swatch; Mine and
+  Everyone is the segmented `Tabs`, its pill gliding.
+- **Everyone's answers** lie on the same tiles as the neutral series' ramp:
+  the foreground over the page in five even shades, 14% to 70%, the steps
+  spread so everyone free is always the darkest; a date's number takes the
+  foreground's ink on the first three and the page's on the last two, 4.5:1
+  on each in both themes. A legend says "0" to "6 free" over the drawn
+  shades; a press names who is free there (names only, "you" among them) in
+  a 13/20 muted line, and rings the tile in `accent`; with names off there
+  is no ramp, only "3 others have answered." A shade is never told by colour
+  alone: each tile's name holds its count.
+- **The paint's motion.** Nothing transitions on a tile under the finger. A
+  finger held 140ms paints (one that moves 10px first scrolls); its first
+  tile dips once, `scale 0.86 → 1` over `--dur-base` on `--ease-out`, with an
+  8ms buzz where the phone has one. A mouse paints at once. Hover tints a
+  tile only under a fine pointer. Sent is the page's one authored moment, on
+  arrival only: the tick's disc settles from 0.9 over `--dur-slow`, its mark
+  draws over 320ms (`--dur-tick`), the words rise 6px behind it each
+  `--stagger-step` apart. Reduced motion keeps the fades and colour and drops
+  the dip, the settle, the draw and the rise.
+- **The foot**, sticky on the page's bottom edge over a hairline: the
+  answer's state at its start, 13/20 muted ("Saving" with the spinner,
+  "Saved" with a check, "Not saved yet. Trying again." in red), said once in
+  a polite region per save; Done, the primary press, at its end.
+- **Time.** Every time is the visitor's, on their 12 or 24 hour habit, their
+  zone found and changed in one picker under the facts, his named under it
+  in 13/20 muted ("Landon is on Central Time, an hour behind."); a day
+  heading is the visitor's own day; a wall time a fall-back night repeats
+  carries its zone's short name ("1 AM CDT").
+- **Loading** is the page drawn from a sample as bones (`PageBones`, and the
+  grid's own drawing from `SAMPLE_GRID`), never a spinner in the middle.
+
 ## Scrolling
 
 Every scroller is a native element with `overflow-*-auto`, and one rule in

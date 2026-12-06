@@ -116,3 +116,9 @@ export function heatStep(count: number, of: number, steps = 5): number {
   const n = Math.min(steps, of)
   return Math.max(1, Math.ceil((count / of) * n))
 }
+
+/** Where a step sits on the drawn ramp's five shades: spread over all five, so everyone free is always the darkest. */
+export function heatShade(step: number, of: number, shades = 5): number {
+  if (step <= 0 || of <= 0) return 0
+  return Math.max(1, Math.round((step * shades) / Math.min(shades, of)))
+}

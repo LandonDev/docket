@@ -1,0 +1,90 @@
+// @vitest-environment jsdom
+/**
+ * The code step: one field that takes a paste and the phone's offer, a wrong, an expired and a locked code said
+ * plainly, Send it again after its wait, the address with a way back, his Preview's code, and no code to send.
+ */
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { Refused } from '../api'
+import { CodeStep, RESEND_MS } from './CodeStep'
+
+afterEach(cleanup)
+
+const no = (code: string, extra: Partial<Refused> = {}): Refused => ({ ok: false, code, message: 'The service’s words.', status: 400, ...extra })
+const sent = async () => ({ ok: true as const, value: { ok: true as const, confirm: 'sent' as const } })
+
+function draw(o: { check?: (code: string) => Promise<Refused | null>; again?: typeof sent; now?: () => number; testCode?: string; capped?: boolean; onBack?: () => void; onUnavailable?: () => void } = {}) {
+  return render(<CodeStep email="jwells@example.com" check={o.check ?? (async () => null)} again={o.again ?? sent} onBack={o.onBack ?? (() => {})} onUnavailable={o.onUnavailable ?? (() => {})} now={o.now} testCode={o.testCode} capped={o.capped} />)
+}
+const field = () => screen.getByLabelText(/The code we sent to/) as HTMLInputElement
+const type = async (value: string) => act(async () => void fireEvent.change(field(), { target: { value } }))
+
+describe('the code step', () => {
+  it('shows the address and takes the phone’s offer of the code', () => {
+    draw()
+    expect(screen.getByText('jwells@example.com')).toBeTruthy()
+    expect(field().getAttribute('autocomplete')).toBe('one-time-code')
+    expect(field().getAttribute('inputmode')).toBe('numeric')
+  })
+
+  it('takes a pasted code with words around it, and sends it once whole', async () => {
+    const check = vi.fn(async () => null)
+    draw({ check })
+    await type('Your code: 418 203')
+    expect(field().value).toBe('418203')
+    expect(check).toHaveBeenCalledWith('418203')
+  })
+
+  it('says a wrong code and how many tries are left', async () => {
+    draw({ check: async () => no('wrong-code', { left: 3 }) })
+    await type('111111')
+    expect(screen.getByRole('alert').textContent).toBe('That code is not right. 3 tries left.')
+    expect(field().value).toBe('')
+    expect(field().getAttribute('aria-invalid')).toBe('true')
+  })
+
+  it('says an expired code and a locked one, and holds the field until a new code is sent', async () => {
+    draw({ check: async () => no('code-expired', { status: 410 }) })
+    await type('000000')
+    expect(screen.getByRole('alert').textContent).toBe('That code has expired. Send a new one.')
+    expect(field().disabled).toBe(true)
+    cleanup()
+    draw({ check: async () => no('code-locked', { status: 429 }) })
+    await type('999999')
+    expect(screen.getByRole('alert').textContent).toBe('Too many wrong codes. Send a new one.')
+  })
+
+  it('waits before Send it again, then sends and says so', async () => {
+    let t = 1_000_000
+    const again = vi.fn(sent)
+    draw({ now: () => t, again })
+    expect(screen.getByText(/You can send it again in/).textContent).toContain('0:30')
+    expect(screen.queryByRole('button', { name: 'Send it again' })).toBeNull()
+    t += RESEND_MS
+    await act(async () => void (await new Promise((r) => setTimeout(r, 1100))))
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send it again' })))
+    expect(again).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('status').textContent).toBe('A new code is on its way.')
+  })
+
+  it('goes back to change the address', () => {
+    const onBack = vi.fn()
+    draw({ onBack })
+    fireEvent.click(screen.getByRole('button', { name: 'use another address' }))
+    expect(onBack).toHaveBeenCalled()
+  })
+
+  it('shows his Preview its code, since a Preview mails nothing', () => {
+    draw({ testCode: '418203' })
+    expect(screen.getByText('Preview code: 418203')).toBeTruthy()
+  })
+
+  it('says when no code can be sent, and goes on unconfirmed when none ever can', async () => {
+    const onUnavailable = vi.fn()
+    draw({ capped: true, again: async () => ({ ok: true, value: { ok: true, confirm: 'unavailable' as never } }), onUnavailable })
+    expect(screen.getByText(/We can’t send a code to/)).toBeTruthy()
+    expect(screen.queryByLabelText(/The code we sent to/)).toBeNull()
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Try again' })))
+    expect(onUnavailable).toHaveBeenCalled()
+  })
+})

@@ -66,6 +66,13 @@ body,
     --tile: 2.75rem;
   }
 }
+/* A short week does not stretch its tiles across a desktop: a column is at most 6rem. */
+[data-meet-grid] {
+  max-width: calc(var(--gutter) + var(--cols) * (6rem + var(--gap)));
+}
+[data-meet-grid][data-kind="days"] {
+  max-width: calc(var(--gutter) + 7 * (var(--tile) + 1rem));
+}
 .mg-row {
   display: grid;
   grid-template-columns: var(--gutter) repeat(var(--cols), minmax(0, 1fr));
@@ -116,7 +123,14 @@ body,
 }
 [data-kind="days"] .mg-tile,
 [data-kind="days"] .mg-blank {
+  width: var(--tile);
+  margin-inline: auto;
   border-radius: 999px;
+}
+/* The time he picked, on a visitor's own answer: ringed in the accent. */
+.mg-tile[data-picked] {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 .mg-tile[data-mark="1"],
 .mg-swatch[data-mark="1"] {
@@ -141,7 +155,7 @@ body,
   place-items: center;
   height: var(--tile);
   font-size: 15px;
-  color: var(--faint-foreground);
+  color: var(--muted-foreground);
   font-variant-numeric: tabular-nums;
 }
 @media (hover: hover) and (pointer: fine) {
@@ -153,13 +167,15 @@ body,
   }
 }
 
-/* Everyone's answers: the neutral series' ramp (aliax/charts/palette.ts `ramp`), step by step from the page to the
-   foreground at 60%; the step is in each tile's name and the press names who, never the colour alone. */
-:is(.mg-tile, .mg-swatch)[data-heat="1"] { background: color-mix(in oklab, var(--foreground) 12%, var(--background)); }
-:is(.mg-tile, .mg-swatch)[data-heat="2"] { background: color-mix(in oklab, var(--foreground) 24%, var(--background)); }
-:is(.mg-tile, .mg-swatch)[data-heat="3"] { background: color-mix(in oklab, var(--foreground) 36%, var(--background)); color: var(--background); }
-:is(.mg-tile, .mg-swatch)[data-heat="4"] { background: color-mix(in oklab, var(--foreground) 48%, var(--background)); color: var(--background); }
-:is(.mg-tile, .mg-swatch)[data-heat="5"] { background: color-mix(in oklab, var(--foreground) 60%, var(--background)); color: var(--background); }
+/* Everyone's answers: the neutral series (the foreground mixed into the page, aliax/charts/palette.ts) in five even
+   shades, 14% to 70%, so a date's number on a days board reads at 4.5:1 or more on every shade in both themes: the
+   foreground's ink on the first three, the page's on the last two. A shade's count is in each tile's name and a press
+   names who, never the colour alone. */
+:is(.mg-tile, .mg-swatch)[data-heat="1"] { background: color-mix(in oklab, var(--foreground) 14%, var(--background)); }
+:is(.mg-tile, .mg-swatch)[data-heat="2"] { background: color-mix(in oklab, var(--foreground) 28%, var(--background)); }
+:is(.mg-tile, .mg-swatch)[data-heat="3"] { background: color-mix(in oklab, var(--foreground) 42%, var(--background)); }
+:is(.mg-tile, .mg-swatch)[data-heat="4"] { background: color-mix(in oklab, var(--foreground) 56%, var(--background)); color: var(--background); }
+:is(.mg-tile, .mg-swatch)[data-heat="5"] { background: color-mix(in oklab, var(--foreground) 70%, var(--background)); color: var(--background); }
 .mg-tile[data-heat][aria-current="true"] {
   outline: 2px solid var(--accent);
   outline-offset: 1px;

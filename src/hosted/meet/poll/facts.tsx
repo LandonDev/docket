@@ -16,7 +16,7 @@ export function placeWords(place: Place, owner: string): string {
 export function MeetingFacts({ length, place, owner }: { length?: number; place?: Place; owner: string }) {
   return (
     <>
-      {length ? <Fact icon={<Clock aria-hidden />}>{durationOf(length)}</Fact> : null}
+      {length ? <Fact icon={<Clock aria-hidden />}>{length >= 1440 ? 'All day' : durationOf(length)}</Fact> : null}
       {place ? <Fact icon={place.kind === 'video' ? <Video aria-hidden /> : place.kind === 'phone' ? <Phone aria-hidden /> : <MapPin aria-hidden />}>{placeWords(place, owner)}</Fact> : null}
     </>
   )

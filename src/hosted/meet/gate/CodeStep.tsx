@@ -123,7 +123,10 @@ export function CodeStep({
         </p>
         {problem ? <Problem className="mt-3">{problem}</Problem> : null}
         <Quiet className="mt-3 text-[13px] leading-5">
-          Try again in a few minutes: {againPress}, or {backPress}.
+          <InlinePress onClick={sendAgain} disabled={sending}>
+            {sending ? 'Trying' : 'Try again'}
+          </InlinePress>{' '}
+          in a few minutes, or {backPress}.
         </Quiet>
       </div>
     )

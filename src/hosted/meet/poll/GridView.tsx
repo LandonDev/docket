@@ -10,7 +10,7 @@ import { daysBoard, firstDayOf, pagesOf, PAGE, timesBoard, weeklyBoard, type Sho
 import { BIG, Column, Fact, Head, Problem, Quiet } from '../frame'
 import { Calendar, Check, ChevronLeft, ChevronRight } from '../icons'
 import { keepCells, unsavedCells } from '../keep'
-import { answerOf, heatOf, type Brush } from '../paint'
+import { answerOf, heatOf, heatShade, type Brush } from '../paint'
 import { Saver, type SaveState } from '../save'
 import type { PollGrid } from '../wire'
 import { clockOf, dateWords, detectZone, firstName, hisZoneLine, knownZone, pageLocale, spanWords, dayShort } from '../zone'
@@ -257,7 +257,7 @@ export function GridView({
           {grid.mode !== 'days' ? (
             <div className="mt-6 flex flex-col gap-2">
               <ZonePicker zone={zone} his={grid.zone} at={at} locale={locale} onChange={setZone} />
-              <Quiet className="text-[13px] leading-5">{hisZoneLine(grid.owner.name, grid.zone, zone, at, locale)}</Quiet>
+              <Quiet className="text-[13px] leading-5 text-balance">{hisZoneLine(grid.owner.name, grid.zone, zone, at, locale)}</Quiet>
             </div>
           ) : null}
           {people ? (
@@ -283,14 +283,14 @@ export function GridView({
                 <RadioChoice value="1" label={<Swatch mark="1">Free</Swatch>} className="min-h-8 items-center pointer-coarse:min-h-11" />
                 <RadioChoice value="2" label={<Swatch mark="2">If needed</Swatch>} className="min-h-8 items-center pointer-coarse:min-h-11" />
               </RadioGroup>
-              <Quiet className="text-[13px] leading-5">{coarse ? 'Tap a time, or hold and drag across several.' : 'Click a time, or drag across several.'}</Quiet>
+              <Quiet className="text-[13px] leading-5">{`${coarse ? 'Tap' : 'Click'} a ${grid.mode === 'days' ? 'day' : 'time'}, or ${coarse ? 'hold and drag' : 'drag'} across several.`}</Quiet>
             </div>
           ) : null}
           {view === 'all' && heat ? (
             <div className="mt-4 flex flex-col gap-3">
               <Legend of={heat.of} />
               <p aria-live="polite" className="min-h-10 text-[13px] leading-5 text-muted-foreground">
-                {who ?? (heat.of ? `${coarse ? 'Tap' : 'Click'} a time to see who is free then.` : 'No one has answered yet.')}
+                {who ?? (heat.of ? `${coarse ? 'Tap' : 'Click'} a ${grid.mode === 'days' ? 'day' : 'time'} to see who is free then.` : 'No one has answered yet.')}
               </p>
             </div>
           ) : null}
@@ -362,7 +362,7 @@ function Legend({ of }: { of: number }) {
       <span className="me-1">0</span>
       <span className="mg-swatch" />
       {Array.from({ length: steps }, (_, k) => (
-        <span key={k} className="mg-swatch" data-heat={k + 1} />
+        <span key={k} className="mg-swatch" data-heat={heatShade(k + 1, of)} />
       ))}
       <span className="ms-1">{of} free</span>
     </div>

@@ -33,6 +33,9 @@ export function givenWords(grid: PollGrid, shown: Shown, cells: string): string 
   return `${[a, b].filter(Boolean).join(' and ')}${spread}`
 }
 
+/** How long "Copied" stands before Copy my link comes back. */
+const COPIED_MS = 2_000
+
 /** Copies the visitor's own link, saying so in place at the same width. */
 function CopyLink() {
   const [copied, setCopied] = useState(false)
@@ -56,7 +59,7 @@ function CopyLink() {
     }
     setCopied(true)
     if (timer.current) clearTimeout(timer.current)
-    timer.current = setTimeout(() => setCopied(false), 2000)
+    timer.current = setTimeout(() => setCopied(false), COPIED_MS)
   }
   return (
     <Button variant="ghost" className={cn(BIG, 'gap-2')} onClick={copy}>

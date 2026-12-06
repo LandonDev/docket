@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { answerOf, countOf, heatOf, heatStep, paintCells, rectCells, step, stretchMark, stroke, strokeMark, tap, type Board } from './paint'
+import { answerOf, countOf, heatOf, heatShade, heatStep, paintCells, rectCells, step, stretchMark, stroke, strokeMark, tap, type Board } from './paint'
 
 /** A board of `cols` × `rows`, the cell index column-major; `holes` are places with no cell. */
 function boardOf(cols: number, rows: number, holes: string[] = []): Board {
@@ -108,5 +108,14 @@ describe('answers', () => {
     expect(heatStep(3, 6)).toBe(3)
     expect(heatStep(1, 2)).toBe(1)
     expect(heatStep(2, 2)).toBe(2)
+  })
+
+  it('spreads the steps over the ramp’s five shades, everyone free the darkest', () => {
+    expect(heatShade(0, 2)).toBe(0)
+    expect(heatShade(2, 2)).toBe(5)
+    expect(heatShade(1, 2)).toBe(3)
+    expect(heatShade(4, 4)).toBe(5)
+    expect(heatShade(1, 1)).toBe(5)
+    expect([1, 2, 3, 4, 5].map((s) => heatShade(s, 6))).toEqual([1, 2, 3, 4, 5])
   })
 })
