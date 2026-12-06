@@ -65,21 +65,96 @@ with guest links (`share.landonhale.com`) or with forms.
 | `GET /p/<id>` | a poll's page |
 | `GET /b/<slug>`, `GET /b/<slug>/<type>` | a booking page, or one of its lengths |
 | `GET /d/<id>` | a booking's details |
-| `/m/*` | the pages' JSON calls (not built yet: 404) |
+| `/m/*` | the pages' JSON calls, a closed list (`CALLS`) |
 
 The three pages are one file, `out/hosted/meet/index.html`, which reads
 its own address. An id is 16 URL-safe characters; a slug is lower-case
 letters, digits and dashes, 40 at most; an address of any other shape is
 404 (`meetPageOf`). The page's `<title>` and link-preview tags are filled
 per request, escaped (`fillShell`: the tokens `__MEET_TITLE__` and
-`__MEET_DESC__`); nothing else of a poll, a page or a booking is ever in
-the HTML. The page is sent with the hosted CSP and `X-Robots-Tag:
-noindex`. A host with no hosted build answers 503.
+`__MEET_DESC__`), from `meetPublic:titles` (the title with his name, and
+the job; kept a minute; the plain "Find a time" when LifeOS has nothing or
+takes over 2 s). Nothing else of a poll, a page or a booking is ever in
+the HTML, and an address with nothing behind it serves the same page: the
+page's own read says which. The page is sent with the hosted CSP and
+`X-Robots-Tag: noindex`. A host with no hosted build answers 503.
+
+### One road into LifeOS
+
+The service keeps nothing about a poll or a page: no table, no file, only
+rate counters in memory. Every `/m/` call is one LifeOS function,
+`meetPublic:*`, asked as the owner with the JWT main hands the service.
+It is the owner's whole session because a page's sector is not known
+before its row is read; LifeOS checks the one record a public id or secret
+names and answers its public projection. `routes/meet.ts` may call the
+functions its `LIFEOS` list names and no other: the file has one call site
+(`lifeos`), which takes a key of that list, and `routes/meet.test.ts`
+walks the source for any other function name. A visitor never holds a
+LifeOS token, a cookie or anything of `/ui`.
+
+**LifeOS mints nothing random.** A session token, a respondent's return
+key, a hold's id and a booking's id and key are made here
+(`randomBytes`) and handed to LifeOS, which stores a secret as its
+SHA-256. The caller's network address is handed on only as a hash
+(`callerHash`: 32 characters, steady across restarts).
+
+| Call | LifeOS |
+|---|---|
+| `GET /m/poll/<id>` | `poll`; the answer gains a `nonce` |
+| `POST /m/poll/<id>/enter` | `enter` (the gate), with a session token made here |
+| `GET /m/poll/<id>/grid` | `grid` |
+| `POST /m/poll/<id>/answer` `{cells}` | `answer`, with a fresh return key LifeOS keeps on the first save only |
+| `POST /m/poll/<id>/forget` | `forget` |
+| `POST /m/code` `{code}`, `POST /m/code/again`, `GET /m/code/state`, `POST /m/code/skip` | `code`, `codeAgain`, `codeState`, `codeSkip` |
+| `GET /m/page/<slug>` | `page`; the answer gains a `nonce` |
+| `POST /m/page/<slug>/enter` | `enter` |
+| `GET /m/page/<slug>/slots?type=&from=&to=` | `slots`, 31 days a call at most |
+| `POST /m/page/<slug>/hold` `{type, start}`, `…/release` `{hold}` | `hold` (its id made here), `release` |
+| `POST /m/page/<slug>/book` `{hold, idem, answers?}` | `book`, with the booking's id and key made here |
+| `GET /m/booking/<id>`, `POST …/cancel`, `GET …/slots`, `POST …/move` `{start}`, `GET …/ics` | `booking`, `cancel`, `moveSlots`, `move`, `ics` |
+| `GET /m/face/p/<id>`, `/m/face/b/<slug>`, `/m/face/d/<id>` | `face`: his picture, fetched and served as this origin's own file (an image, 2 MiB at most) |
+
+Credentials ride `Authorization`: `Bearer s:<session token>` past the
+gate, `Bearer r:<return key>` for a respondent back on their own link,
+`Bearer k:<booking key>` for a booking's own page. Each is 43 URL-safe
+characters. A call with the wrong kind, or none, is 401 before LifeOS is
+asked. The exact bodies and answers are the wire's
+(`.temp-code/plans/meet/CONTRACT.md` section 2).
+
+### The gate's nonce and hidden field
+
+A page's first read hands it a nonce (`nonceFor`), and the gate's POST
+must carry it: an HMAC under a key this process makes at start, for that
+poll or page, no younger than 1.2 s (a person cannot fill a form faster)
+and no older than two hours. A nonce from before a restart is refused
+with `nonce` (409), and the page reads again and sends once more. The
+form also holds a hidden field, `website`: a POST that fills it is told
+what a person is told and given a token that opens nothing, and LifeOS is
+never asked.
+
+### Refusals
+
+LifeOS answers an expected refusal as a value, `{ok: false, code,
+message, …}`, and null for "nothing here" (a draft, a deleted row and an
+unknown id alike). The route hands the value on with its code's status
+(`REFUSAL_STATUS`; a code this build does not know is 400) and null as
+404 `gone`. Its own: `session` 401, `nonce` 409, `range` 400 (a body or a
+query of the wrong shape, never sent to LifeOS), `rate` 429, and `down`
+503 when LifeOS did not answer (logged by the function's name alone,
+never a visitor's word or an id).
+
+### Bounds
 
 Every `/m/` call goes through the service's one wrapper for public calls
 (`routes/public.ts`, [work-service.md](work-service.md) "Public calls"):
 this very origin on a state-changing call, JSON under 16 KiB, a 10 s
-deadline, the caller's key, no cookies.
+deadline, the caller's key, no cookies. By caller (`MEET_LIMITS`,
+in memory): 120 calls a minute; in ten minutes 10 enters, 5 code sends
+(an enter that sent one counts), 6 bookings or moves, and 20 booking keys
+that opened nothing. These start again with the service, so the bounds
+that must outlast a restart are LifeOS's own: answers a poll, holds a
+session and a caller, unconfirmed sessions an address, code mails a page
+and an owner a day.
 
 ## Methods
 
@@ -96,5 +171,9 @@ Push: `work.meet {workspaceId}`.
 `src/main/server/work/service/meetHost.test.ts` (every 404 the host rule
 promises, HTTP and upgrades, on the meeting, guest, owner and loopback
 hosts; the wrapper's refusals; an address's shape; the shell's escaping),
-`src/main/server/work/meet/origin.test.ts` (the setter),
+`src/main/server/work/service/routes/meet.test.ts` (each call's one
+LifeOS function and its arguments, the walk for any other function name,
+the nonce and the hidden field, each bound, the refusals' statuses, the
+title tags and his picture), `src/main/server/work/meet/origin.test.ts`
+(the setter),
 `scripts/box/ingress.test.ts` (the tunnel's line).

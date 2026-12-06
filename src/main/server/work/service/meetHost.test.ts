@@ -233,6 +233,9 @@ describe('a public call', () => {
       },
       end(body?: string) {
         out.body = body
+      },
+      once() {
+        return res
       }
     }
     return { res: res as unknown as ServerResponse, out }

@@ -88,7 +88,7 @@ export function sameOrigin(req: IncomingMessage): boolean {
 export const PUBLIC_BODY_MAX = 16 * 1024
 export const PUBLIC_DEADLINE_MS = 10_000
 
-export type PublicAnswer = { status: number; body: unknown } | { status: number; raw: Buffer | string; type: string; headers?: Record<string, string> }
+export type PublicAnswer = { status: number; body: unknown; close?: true } | { status: number; raw: Buffer | string; type: string; headers?: Record<string, string> }
 
 export interface PublicAsk {
   req: IncomingMessage
@@ -129,23 +129,26 @@ export function sendPublic(res: ServerResponse, answer: PublicAnswer): void {
     res.writeHead(answer.status, { ...BASE_HEADERS, 'Content-Type': answer.type, ...(answer.headers ?? {}) })
     return void res.end(answer.raw)
   }
-  res.writeHead(answer.status, { ...BASE_HEADERS, 'Content-Type': 'application/json; charset=utf-8' })
+  res.writeHead(answer.status, { ...BASE_HEADERS, 'Content-Type': 'application/json; charset=utf-8', ...(answer.close ? { Connection: 'close' } : {}) })
   res.end(JSON.stringify(answer.body))
 }
 
-/** The body as text, or null past `max` bytes (the request is cut) or on a broken read. */
+/** The body as text, or null past `max` bytes or on a broken read. Past the cap nothing more is kept; the caller answers and then cuts the request. */
 function readText(req: IncomingMessage, max: number): Promise<string | null> {
   return new Promise((resolve) => {
     let size = 0
+    let over = false
     const parts: Buffer[] = []
     req.on('data', (b: Buffer) => {
+      if (over) return
       size += b.length
       if (size > max) {
+        over = true
+        parts.length = 0
         resolve(null)
-        req.destroy()
       } else parts.push(b)
     })
-    req.on('end', () => resolve(Buffer.concat(parts).toString('utf8')))
+    req.on('end', () => resolve(over ? null : Buffer.concat(parts).toString('utf8')))
     req.on('error', () => resolve(null))
   })
 }
@@ -178,7 +181,11 @@ export async function publicCall(req: IncomingMessage, res: ServerResponse, ctx:
     let body: Record<string, unknown> = {}
     if (!reads) {
       const text = await readText(req, rules.bodyMax ?? PUBLIC_BODY_MAX)
-      if (text === null) return sendPublic(res, { status: 413, body: { error: words.large } })
+      if (text === null) {
+        // Told why, then cut: the rest of an oversized body is not read.
+        res.once('finish', () => req.destroy())
+        return sendPublic(res, { status: 413, body: { error: words.large }, close: true })
+      }
       let parsed: unknown
       try {
         parsed = JSON.parse(text)

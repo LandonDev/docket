@@ -59,6 +59,8 @@ export interface FakeConvex {
   /** LifeOS sheets by id, each its op log (milestone 31's live proof opens one on the guest's page) */
   sheets: Map<string, { title: string; sector: string; ops: { rev: number; by: string; at: number; mutations: string }[] }>
   calls: string[]
+  /** a function answered by a test's own handler, before any built in: what it returns is the value, what it throws the error */
+  on(fn: string, handler: (args: Record<string, unknown>, kind: string) => unknown): void
   /** while true, every docs:store fails as a down backend would */
   failStores: boolean
   /** a store by someone else: moves the row's seq on, as a second writer would */
@@ -74,6 +76,7 @@ export async function startFakeConvex(jwt = 'owner-jwt'): Promise<FakeConvex> {
   const versions: FakeVersion[] = []
   const branches: FakeBranch[] = []
   const calls: string[] = []
+  const handlers = new Map<string, (args: Record<string, unknown>, kind: string) => unknown>()
   const sheets: FakeConvex['sheets'] = new Map()
   let n = 0
   const state = { failStores: false }
@@ -109,6 +112,14 @@ export async function startFakeConvex(jwt = 'owner-jwt'): Promise<FakeConvex> {
     if (req.headers.authorization !== `Bearer ${jwt}`) return json(401, fail('Unauthenticated'))
     const { path: fn, args } = JSON.parse(body.toString()) as { path: string; args: Record<string, unknown> }
     calls.push(fn)
+    const own = handlers.get(fn)
+    if (own) {
+      try {
+        return json(200, ok(await own(args, kind)))
+      } catch (err) {
+        return json(200, fail((err as Error).message))
+      }
+    }
     const doc = typeof args.id === 'string' ? docs.get(args.id) : undefined
     switch (fn) {
       case 'projects:get': {
@@ -238,6 +249,7 @@ export async function startFakeConvex(jwt = 'owner-jwt'): Promise<FakeConvex> {
     versions,
     branches,
     calls,
+    on: (fn, handler) => void handlers.set(fn, handler),
     bump(id) {
       const doc = docs.get(id)
       if (doc) doc.seq += 1
