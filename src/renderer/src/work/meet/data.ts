@@ -4,6 +4,7 @@ import type { SectorKey } from "@shared/work";
 import type { MeetList, PollDoc, PollInput, PollReport, Target } from "@shared/work/meet";
 import { MeetRequestSchemas, type MeetOrigin } from "@shared/contract-work-meet";
 import { registry } from "../../lib/connection";
+import { saveDownload } from "../../lib/native";
 import { openWorkView } from "../../lib/workSwitch";
 import { workErrorWords } from "../../lib/workErrorWords";
 import { loadToast } from "../../components/ui/toaster";
@@ -143,6 +144,12 @@ export function useMeetOrigin(environmentId: string): string | null | undefined 
     };
   }, [environmentId]);
   return found?.env === environmentId ? found.origin : undefined;
+}
+
+/** A table written into this computer's Downloads under `name` (a name already there gets a number); answers the name it took. */
+export async function saveCsv(name: string, text: string): Promise<string> {
+  const saved = await saveDownload(name, new TextEncoder().encode(text));
+  return saved.split(/[\\/]/).pop() || name;
 }
 
 // ── mail, held ─────────────────────────────────────────────────────────

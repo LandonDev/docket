@@ -1,8 +1,0 @@
-/*
- * His own busy time on a poll's report (docs/DESIGN.md "Scheduling"): a hatch over whatever the cell holds, so a
- * time he is busy in any job reads as busy without hiding who answered it. The hatch is the foreground at a quarter,
- * a line every 6px at 135 degrees; it is the one pattern the report draws, and the legend names it.
- */
-.meet-busy {
-  background-image: repeating-linear-gradient(135deg, color-mix(in oklab, var(--foreground) 26%, transparent) 0 1.5px, transparent 1.5px 6px);
-}

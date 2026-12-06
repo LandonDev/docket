@@ -1,0 +1,186 @@
+import { useLayoutEffect, useState } from "react";
+import { clockIn, dateIn, dateWords, dayIn, instantIn, spanIn, type PollReport, type Ranked } from "@shared/work/meet";
+import { DialogFooter, ErrorLine } from "../../chrome/ConfirmDialog";
+import { Field, FieldRow } from "../../chrome/DialogField";
+import { Modal, ModalBody, useModalClose } from "../../chrome/Modal";
+import { ChoiceSelect } from "../../components/choice-select";
+import { Checkbox } from "../../components/ui/checkbox";
+import { Switch } from "../../components/ui/switch";
+import { TimeField } from "../../components/ui/time-field";
+import { cn } from "../../lib/cn";
+import type { LifeosSession } from "../shell/lifeos";
+import { followPick, meetErrorWords, meetWrites } from "./data";
+import { minutesOf } from "./model";
+import { datesOfWeekday, PERSON_WORDS, pickTicks, startsIn, type Person } from "./report";
+
+/**
+ * Pick (docs/agents/work-meet.md "Pick"): the time, a start when the run is longer than the meeting, who is invited
+ * (ticked by the plan's rule, `pickTicks`), and the invitation as it will go, then Send invites, his press, which
+ * makes the meeting in the job's calendar and closes the poll (`meet:pick`). A days poll asks when it starts and may
+ * be all day on Google; a weekly poll asks the first date and makes one meeting. A second pick moves the meeting.
+ */
+
+const words = (minute: number): string => clockIn(Date.UTC(2026, 0, 1, 0, minute), "UTC");
+
+export function PickDialog({ env, lifeos, report, people, run, onClose }: { env: string; lifeos: LifeosSession; report: PollReport; people: readonly Person[]; run: Ranked; onClose: () => void }) {
+  const [pending, setPending] = useState(false);
+  // The title is the meeting's time, as the choices inside make it.
+  const [title, setTitle] = useState("Pick a time");
+  return (
+    <Modal onClose={onClose} busy={pending} title={title} description={report.poll.state === "picked" ? "Moves the meeting and tells everyone invited" : "Sends the invitation and closes the poll"} size="sm" data-meet-pick="">
+      <Body env={env} lifeos={lifeos} report={report} people={people} run={run} onClose={onClose} pending={pending} setPending={setPending} onWhen={setTitle} />
+    </Modal>
+  );
+}
+
+function Body({ lifeos, report, people, run, onClose, pending, setPending, onWhen }: { env: string; lifeos: LifeosSession; report: PollReport; people: readonly Person[]; run: Ranked; onClose: () => void; pending: boolean; setPending: (p: boolean) => void; onWhen: (when: string) => void }) {
+  const close = useModalClose();
+  const { poll } = report;
+  const zone = poll.zone;
+  const cells = run.cells.map((i) => report.cells[i]!).filter(Boolean);
+  const google = poll.target?.route === "google";
+  const today = dateIn(Date.now(), zone);
+
+  // Where the meeting can start: a cell's start in a times poll; a weekly poll's minutes; a days poll's dates.
+  const starts = poll.mode === "times" ? startsIn(run, report) : [];
+  const minutes = poll.mode === "weekly" ? cells.map((c) => c.minute ?? 0).filter((m) => m + poll.length <= (cells.at(-1)?.minute ?? 0) + poll.slot) : [];
+  const dates = poll.mode === "days" ? cells.map((c) => c.date!).filter(Boolean) : poll.mode === "weekly" ? datesOfWeekday(cells[0]?.weekday ?? 1, today) : [];
+  const [start, setStart] = useState(String(starts[0] ?? cells[0]?.start ?? 0));
+  const [minute, setMinute] = useState(String(minutes[0] ?? cells[0]?.minute ?? 540));
+  const [date, setDate] = useState(dates[0] ?? "");
+  const [time, setTime] = useState("09:00");
+  const [allDay, setAllDay] = useState(false);
+  const [ticked, setTicked] = useState(() => new Map([...pickTicks(people, run.cells)].map(([key, t]) => [key, t.ticked])));
+  const [error, setError] = useState<string | null>(null);
+  const states = pickTicks(people, run.cells);
+
+  // The meeting's span, as the dialog's choices make it.
+  let from: number;
+  let to: number;
+  if (poll.mode === "times") {
+    from = Number(start);
+    to = from + poll.length * 60_000;
+  } else if (poll.mode === "weekly") {
+    from = instantIn(date, Number(minute), zone);
+    to = from + poll.length * 60_000;
+  } else if (allDay) {
+    from = instantIn(date, 0, zone);
+    to = instantIn(date, 1440, zone);
+  } else {
+    from = instantIn(date, minutesOf(time), zone);
+    to = from + poll.length * 60_000;
+  }
+  const when = poll.mode === "days" && allDay ? `${dateWords(date)}, all day` : `${dayIn(from, zone)}, ${spanIn(from, to, zone)}`;
+  const attendees = people.filter((p) => ticked.get(p.key) && p.email).map((p) => p.email!.toLowerCase());
+  const moving = poll.state === "picked";
+  const noCalendar = !poll.target;
+  useLayoutEffect(() => onWhen(when), [when, onWhen]);
+
+  const send = (): void => {
+    setPending(true);
+    setError(null);
+    meetWrites(lifeos)
+      .pick({ id: poll._id, start: from, end: to, ...(allDay ? { allDay: true } : {}), attendees, ...(poll.place.kind === "video" ? { video: poll.place.video } : {}) })
+      .then(
+        (made) => {
+          setPending(false);
+          followPick(lifeos, made.opId, poll.title);
+          if (close) close(onClose);
+          else onClose();
+        },
+        (err: unknown) => {
+          setPending(false);
+          setError(meetErrorWords(err, moving ? "LifeOS did not move the meeting" : "LifeOS did not make the meeting"));
+        },
+      );
+  };
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!noCalendar) send();
+      }}
+    >
+      <ModalBody>
+        {poll.mode === "times" && starts.length > 1 ? (
+          <Field label="Starts">
+            <ChoiceSelect label="Starts" className="w-40" value={start} options={starts.map((s) => ({ value: String(s), label: clockIn(s, zone) }))} onChange={setStart} />
+          </Field>
+        ) : null}
+        {poll.mode === "weekly" ? (
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="First meeting">
+              <ChoiceSelect label="First meeting" className="w-full" value={date} options={dates.map((d) => ({ value: d, label: dateWords(d) }))} onChange={setDate} />
+            </Field>
+            {minutes.length > 1 ? (
+              <Field label="Starts">
+                <ChoiceSelect label="Starts" className="w-full" value={minute} options={minutes.map((m) => ({ value: String(m), label: words(m) }))} onChange={setMinute} />
+              </Field>
+            ) : null}
+          </div>
+        ) : null}
+        {poll.mode === "days" ? (
+          <>
+            <div className="grid grid-cols-2 gap-3">
+              {dates.length > 1 ? (
+                <Field label="Day">
+                  <ChoiceSelect label="Day" className="w-full" value={date} options={dates.map((d) => ({ value: d, label: dateWords(d) }))} onChange={setDate} />
+                </Field>
+              ) : null}
+              {allDay ? null : (
+                <Field label="Starts">
+                  <TimeField required value={time} onChange={setTime} />
+                </Field>
+              )}
+            </div>
+            {google ? (
+              <FieldRow label="All day">
+                <Switch checked={allDay} onCheckedChange={setAllDay} />
+              </FieldRow>
+            ) : null}
+          </>
+        ) : null}
+        <section aria-labelledby="pick-invite">
+          <h3 id="pick-invite" className="mb-1 text-xs font-medium text-muted-foreground">
+            Invite
+          </h3>
+          <div className="-mx-2 flex flex-col">
+            {people.map((p) => {
+              const state = states.get(p.key)!;
+              const lost = p.must && state.at === "cant";
+              const reason = !p.email ? "Gave no address" : !state.proven ? `Says they are ${p.email}` : null;
+              return (
+                <label key={p.key} data-invite={p.email ?? p.key} className={cn("flex h-8 min-w-0 items-center gap-2.5 rounded-md px-2 text-[13px]", reason ? "text-muted-foreground" : "text-foreground hover:bg-foreground/5")}>
+                  <Checkbox checked={!!ticked.get(p.key)} disabled={!!reason} aria-label={p.name} onCheckedChange={(on) => setTicked((t) => new Map(t).set(p.key, !!on))} />
+                  <span className="min-w-0 truncate">{p.name}</span>
+                  <span className={cn("ms-auto shrink-0 text-xs", lost ? "text-warning" : "text-muted-foreground")}>{reason ?? `${PERSON_WORDS[state.at]}${lost ? ", must attend" : ""}`}</span>
+                </label>
+              );
+            })}
+          </div>
+        </section>
+        <Invitation report={report} />
+        {noCalendar ? <ErrorLine error="This poll has no calendar to write to. Give it one in Edit." /> : <ErrorLine error={error} />}
+      </ModalBody>
+      <DialogFooter onCancel={onClose} confirmLabel={moving ? "Move the meeting" : attendees.length ? "Send invites" : "Add to calendar"} pending={pending} disabled={noCalendar} />
+    </form>
+  );
+}
+
+/** The invitation as it will go: his title and note, where it is, and the calendar it is made on. */
+function Invitation({ report }: { report: PollReport }) {
+  const { poll } = report;
+  const place = poll.place;
+  const where = place.kind === "video" ? "A Google Meet link, made with the meeting" : place.kind === "place" ? place.text : place.kind === "phone" ? (place.calls === "me" ? "A phone call: you call them" : "A phone call: they call you") : "Where to follow";
+  return (
+    <div data-invitation className="rounded-lg bg-card px-3 py-2.5 text-[13px] leading-5">
+      <p className="font-medium text-foreground">{poll.title}</p>
+      {poll.note ? <p className="line-clamp-3 text-muted-foreground">{poll.note}</p> : null}
+      <p className="mt-1.5 text-xs text-muted-foreground">
+        {where}
+        {poll.target ? `, on ${poll.target.account}` : ""}
+      </p>
+    </div>
+  );
+}

@@ -1,18 +1,417 @@
-import { Button } from "../../components/ui/button";
-import { Share } from "../icons";
+import { useMemo, useState, type ReactNode } from "react";
+import { clockIn, closesWords, dayIn, pollAddress, type AnswerRow, type PollDoc, type PollReport as Report, type Ranked } from "@shared/work/meet";
+import { confirmAction } from "../../chrome/ConfirmDialog";
+import { Copy, CopyPlus, MoreHorizontal, Pencil, Star, Trash2 } from "../../chrome/icons";
+import { RowsMenu, type MenuRow } from "../../chrome/menuRows";
+import { Bone, Region } from "../../components/bones";
+import { Tip } from "../../components/tip";
+import { BusyLabel, Button } from "../../components/ui/button";
+import { ItemButton } from "../../components/ui/item";
+import { ROW_CONTROLS, ROW_HOLDS, ROW_OPEN, ROW_SHOWS } from "../../components/ui/press";
+import { reveal } from "../../components/ui/reveal";
+import { loadToast } from "../../components/ui/toaster";
+import { cn } from "../../lib/cn";
+import { EmptyState } from "../../surfaces/SurfaceSkeleton";
+import { sayError } from "../canvas/frame";
+import { Download, Share } from "../icons";
+import { Face } from "../mail/face";
+import { refreshLifeos } from "../shell/lifeos";
 import type { WorkViewProps } from "../views/registry";
-import { openShare } from "./place";
+import { SECTION_HEADING } from "./bones";
+import { draftMail, meetErrorWords, meetWrites, saveCsv, useMeetOrigin, usePoll, useReport } from "./data";
+import { HeatGrid, type GridLight } from "./HeatGrid";
+import { PickDialog } from "./PickDialog";
+import { openMaker, openShare, setPlace } from "./place";
+import { answerAt, cellWords, csvOf, fileNameOf, firstName, fitsWords, gridOf, namesLine, peopleOf, PERSON_WORDS, runWords, tableOf, tsvOf, type Person } from "./report";
 
-/** A poll's report: its header's verbs. The body lands with the report's slice. */
-export function ReportHead({ workspace, id }: WorkViewProps & { id: string }) {
+/**
+ * A poll's report (docs/agents/work-meet.md "The report"; prototype report.html, "Best times first"): the best times
+ * at the left, each with who it fits and, in amber, a must-attend person it loses, the first one's Pick the page's
+ * one primary press; the people asked under them with where each stands at the time picked; the heat grid at the
+ * right as the evidence, his own busy time hatched. A time or a person pressed lights on the grid. More holds Edit,
+ * Copy as a table, Export CSV, Close or Reopen, Duplicate and Delete.
+ */
+
+const BEST_SHOWN = 5;
+
+/** What the header says of where the poll stands, one fact: when it closes, that it closed, or the time picked. */
+export function standWords(poll: Pick<PollDoc, "state" | "closesAt" | "picked" | "zone">, now: number): string | null {
+  if (poll.state === "picked" && poll.picked) return `Set for ${dayIn(poll.picked.start, poll.zone)}, ${clockIn(poll.picked.start, poll.zone)}`;
+  if (poll.state === "closed") return "Closed";
+  if (poll.state === "open" && poll.closesAt) return `Closes ${closesWords(poll.closesAt, now, poll.zone)}`;
+  return null;
+}
+
+/** The report's header verbs: where it stands, Share, and More. */
+export function ReportHead({ env, workspace, lifeos, id }: WorkViewProps & { id: string }) {
+  const read = usePoll(lifeos, id);
+  const report = useReport(lifeos, id);
+  const poll = read.status === "ready" ? read.value : null;
+  if (!poll) return null;
+  const fact = standWords(poll, Date.now());
+  const rows: MenuRow[] = [
+    { kind: "item", id: "edit", label: "Edit…", icon: Pencil },
+    { kind: "item", id: "copy", label: "Copy as a table", icon: Copy, disabled: report.status !== "ready" },
+    { kind: "item", id: "csv", label: "Export CSV", icon: Download, disabled: report.status !== "ready" },
+    { kind: "sep" },
+    poll.state === "open" ? { kind: "item", id: "close", label: "Close the poll" } : { kind: "item", id: "reopen", label: "Reopen" },
+    { kind: "item", id: "duplicate", label: "Duplicate", icon: CopyPlus },
+    { kind: "sep" },
+    { kind: "item", id: "delete", label: "Delete…", icon: Trash2, danger: true },
+  ];
+  const writes = meetWrites(lifeos);
+  const failed = (what: string) => (err: unknown) => sayError(new Error(meetErrorWords(err, what)), meetErrorWords(err, what), env);
+  const pick = (row: string): void => {
+    const data = report.status === "ready" ? report.value : null;
+    if (row === "edit") return openMaker(workspace.id, id);
+    if (row === "copy" && data)
+      return void navigator.clipboard.writeText(tsvOf(tableOf(data))).then(
+        () => void loadToast().then((toast) => toast.success("Copied the table")),
+        failed("Couldn't copy the table"),
+      );
+    if (row === "csv" && data)
+      return void saveCsv(fileNameOf(poll.title), csvOf(tableOf(data))).then(
+        (name) => void loadToast().then((toast) => toast.success(`Saved ${name} to Downloads`)),
+        failed("Couldn't save the table"),
+      );
+    if (row === "close") return void writes.closePoll(id).catch(failed("LifeOS did not close the poll"));
+    // A close day already gone would close it again at once: reopened, it runs a week more.
+    if (row === "reopen") return void writes.reopenPoll(id, !poll.closesAt || poll.closesAt <= Date.now() ? Date.now() + 7 * 86_400_000 : undefined).catch(failed("LifeOS did not reopen the poll"));
+    if (row === "duplicate") return void writes.duplicate(id).then((made) => openMaker(workspace.id, made.id), failed("LifeOS did not copy the poll"));
+    if (row === "delete")
+      void confirmAction({
+        title: `Delete ${poll.title}?`,
+        body: "Its answers go with it, and its link stops opening.",
+        action: "Delete poll",
+        danger: true,
+        run: async () => {
+          await writes.removePoll(id);
+          setPlace(workspace.id, { poll: null });
+        },
+      });
+  };
   return (
-    <Button variant="ghost" size="sm" onClick={() => openShare(workspace.id, id)}>
-      <Share />
-      Share
-    </Button>
+    <span className="flex min-w-0 items-center gap-1">
+      {fact ? <span className="me-2 hidden truncate text-xs whitespace-nowrap text-muted-foreground tabular-nums @min-[32rem]/viewhead:inline">{fact}</span> : null}
+      {poll.publicId ? (
+        <Button variant="ghost" size="sm" onClick={() => openShare(workspace.id, id)}>
+          <Share />
+          Share
+        </Button>
+      ) : null}
+      <RowsMenu
+        label="Poll"
+        align="end"
+        rows={rows}
+        onPick={pick}
+        tip={{ label: "More" }}
+        trigger={
+          <Button variant="ghost" size="icon-sm" aria-label="More">
+            <MoreHorizontal />
+          </Button>
+        }
+      />
+    </span>
   );
 }
 
-export function PollReport(_props: WorkViewProps & { id: string }) {
-  return null;
+export function PollReport(props: WorkViewProps & { id: string }) {
+  const [round, setRound] = useState(0);
+  return <ReportRead key={round} {...props} again={() => setRound((n) => n + 1)} />;
 }
+
+function ReportRead({ env, workspace, lifeos, id, again }: WorkViewProps & { id: string; again: () => void }) {
+  const read = useReport(lifeos, id);
+  const [retrying, setRetrying] = useState(false);
+  const failed = lifeos.client && read.status === "failed" ? read.error : null;
+  const report = read.status === "ready" ? read.value : undefined;
+  return (
+    <Region loading={failed === null && report === undefined} label="Loading the poll's answers" bones={() => <ReportDrawing />}>
+      {failed !== null ? (
+        <EmptyState
+          title="The answers did not load"
+          line={meetErrorWords(failed, "LifeOS did not answer")}
+          action={{
+            label: "Retry",
+            busy: retrying,
+            onClick: () => {
+              setRetrying(true);
+              void refreshLifeos(env)
+                .catch(() => undefined)
+                .finally(() => {
+                  setRetrying(false);
+                  again();
+                });
+            },
+          }}
+        />
+      ) : report === null ? (
+        <EmptyState title="This poll is gone" action={{ label: "Back to Scheduling", onClick: () => setPlace(workspace.id, { poll: null }) }} />
+      ) : report ? (
+        <ReportBody env={env} workspaceId={workspace.id} lifeos={lifeos} report={report} />
+      ) : null}
+    </Region>
+  );
+}
+
+/** The report's two halves, side by side from 760px of the view and stacked under it. */
+const COLUMNS = "mx-auto grid w-full max-w-[880px] grid-cols-1 items-start gap-x-8 gap-y-8 px-6 py-5 @[760px]/report:grid-cols-[300px_minmax(0,1fr)]";
+
+export function ReportBody({ env, workspaceId, lifeos, report }: { env: string; workspaceId: string; lifeos: WorkViewProps["lifeos"]; report: Report }) {
+  const { poll, answers } = report;
+  const best = report.ranked.slice(0, BEST_SHOWN);
+  const [run, setRun] = useState(0);
+  const [person, setPerson] = useState<string | null>(null);
+  const [pressed, setPressed] = useState<number | null>(null);
+  const [picking, setPicking] = useState<Ranked | null>(null);
+  const grid = useMemo(() => gridOf(report.cells, poll), [report.cells, poll]);
+  const people = useMemo(() => peopleOf(report), [report]);
+  const current = best[Math.min(run, best.length - 1)] ?? null;
+  const lit = person ? people.find((p) => p.key === person)?.answer : null;
+  const light: GridLight = lit ? { kind: "person", answer: lit } : current && pressed === null ? { kind: "run", cells: current.cells } : null;
+  const origin = useMeetOrigin(env);
+  const address = origin ? pollAddress(origin, poll.publicId) : null;
+  const waiting = people.filter((p) => p.asked && !p.answer);
+  const answered = report.invitees.length - report.invitees.filter((p) => p.state === "no-answer").length;
+
+  const nudge = (): void =>
+    draftMail(workspaceId, {
+      to: waiting.map((p) => p.email!).filter(Boolean),
+      subject: `Reminder: ${poll.title}`,
+      body: `When are you free for ${poll.title}? Mark the times that work for you:\n\n${address}${poll.closesAt && poll.state === "open" ? `\n\nIt closes ${closesWords(poll.closesAt, Date.now(), poll.zone)}.` : ""}`,
+    });
+
+  return (
+    <div className="@container/report w-full">
+      <div className={COLUMNS}>
+        <div className="flex min-w-0 flex-col gap-6">
+          <section aria-labelledby="best-times">
+            <h2 id="best-times" className={SECTION_HEADING}>
+              Best times
+            </h2>
+            {best.length ? (
+              <div role="list" className="-mx-2 flex flex-col gap-0.5">
+                {best.map((r, k) => (
+                  <BestRow key={r.cells.join(",")} run={r} first={k === 0} report={report} current={!lit && pressed === null && k === run} onSelect={() => (setRun(k), setPerson(null), setPressed(null))} onPick={() => setPicking(r)} />
+                ))}
+              </div>
+            ) : (
+              <p className="text-[13px] leading-5 text-muted-foreground">{answers.length ? "No time fits the meeting yet" : "No answers yet"}</p>
+            )}
+          </section>
+          {people.some((p) => p.asked) ? (
+            <section aria-labelledby="asked">
+              <div className="mb-1 flex h-6 items-center gap-2">
+                <h2 id="asked" className="text-xs font-medium text-muted-foreground">
+                  Asked
+                </h2>
+                <span className="text-xs text-muted-foreground tabular-nums">
+                  {answered} of {report.invitees.length} answered
+                </span>
+                {waiting.length && address ? (
+                  <Tip label="A mail to those who have not answered, as a draft in Mail">
+                    <Button variant="ghost" size="xs" className="ms-auto -me-2" onClick={nudge}>
+                      Nudge {waiting.length}
+                    </Button>
+                  </Tip>
+                ) : null}
+              </div>
+              <PersonRows people={people.filter((p) => p.asked)} current={current} pressed={person} onPress={(key) => (setPerson(person === key ? null : key), setPressed(null))} lifeos={lifeos} env={env} />
+            </section>
+          ) : null}
+          {people.some((p) => !p.asked) ? (
+            <section aria-labelledby="also">
+              <h2 id="also" className={SECTION_HEADING}>
+                {people.some((p) => p.asked) ? "Also answered" : "Answered"}
+              </h2>
+              <PersonRows people={people.filter((p) => !p.asked)} current={current} pressed={person} onPress={(key) => (setPerson(person === key ? null : key), setPressed(null))} lifeos={lifeos} env={env} />
+            </section>
+          ) : null}
+        </div>
+        <section aria-labelledby="by-time" className="min-w-0">
+          <div className="mb-1 flex h-6 items-baseline gap-2">
+            <h2 id="by-time" className="text-xs font-medium text-muted-foreground">
+              Answers by time
+            </h2>
+            <span className="text-xs text-muted-foreground">{zoneWords(poll)}</span>
+          </div>
+          <HeatGrid report={report} grid={grid} light={light} pressed={pressed} onPress={(i) => (setPressed(pressed === i ? null : i), setPerson(null))} />
+          <Said report={report} pressed={pressed} person={lit ?? null} />
+        </section>
+      </div>
+      {picking ? <PickDialog env={env} lifeos={lifeos} report={report} people={people} run={picking} onClose={() => setPicking(null)} /> : null}
+    </div>
+  );
+}
+
+/** "Central Time, 30 min slots": the zone the grid's times are in, and its step. */
+function zoneWords(poll: Pick<PollDoc, "zone" | "slot" | "mode">): string {
+  if (poll.mode === "days") return "Whole days";
+  let zone = poll.zone;
+  try {
+    zone = new Intl.DateTimeFormat("en-US", { timeZone: poll.zone, timeZoneName: "longGeneric" }).formatToParts(0).find((p) => p.type === "timeZoneName")?.value ?? poll.zone;
+  } catch {
+    // an engine with no generic names keeps the zone's own
+  }
+  return `${zone}, ${poll.slot} min slots`;
+}
+
+function BestRow({ run, first, report, current, onSelect, onPick }: { run: Ranked; first: boolean; report: Report; current: boolean; onSelect: () => void; onPick: () => void }) {
+  const { day, span } = runWords(run, report);
+  const { fits, lost, cant } = fitsWords(run, report.answers);
+  return (
+    <div role="listitem" data-best={run.cells[0]} className={cn("group/row rounded-md", ROW_HOLDS, current && "bg-muted hover:bg-muted")}>
+      <ItemButton data-row-open aria-pressed={current} aria-label={`${day}, ${span}. ${fits}${lost ? `. ${lost}` : ""}${cant ? `. ${cant}` : ""}`} onClick={onSelect} className={ROW_OPEN} />
+      <span className={cn("flex min-w-0 flex-col py-1.5 ps-2 pe-20", ROW_SHOWS)}>
+        <span className="truncate text-[13px] leading-5 font-medium text-foreground tabular-nums">
+          {day}
+          <span className="ms-1.5 font-normal text-muted-foreground">{span}</span>
+        </span>
+        <span className="truncate text-xs text-muted-foreground">{fits}</span>
+        {lost || cant ? (
+          // Who it loses wraps whole, never cut: a must-attend name is the line's point.
+          <span className="text-xs text-pretty">
+            {lost ? <span className="text-warning">{lost}</span> : null}
+            {cant ? <span className="text-muted-foreground">{lost ? `. ${cant}` : cant}</span> : null}
+          </span>
+        ) : null}
+      </span>
+      {/* The first time's Pick is the page's one primary press; the others show on the row's hover or focus. */}
+      <span className={cn("absolute end-2 top-2", first ? null : reveal("row", { row: true }))}>
+        <Button size="sm" variant={first ? "default" : "secondary"} aria-label={`Pick ${day}, ${span}`} onClick={onPick}>
+          Pick
+        </Button>
+      </span>
+    </div>
+  );
+}
+
+function PersonRows({ people, current, pressed, onPress, lifeos, env }: { people: Person[]; current: Ranked | null; pressed: string | null; onPress: (key: string) => void; lifeos: WorkViewProps["lifeos"]; env: string }) {
+  return (
+    <div role="list" className="-mx-2 flex flex-col">
+      {people.map((p) => (
+        <PersonRow key={p.key} person={p} current={current} pressed={pressed === p.key} onPress={() => onPress(p.key)} lifeos={lifeos} env={env} />
+      ))}
+    </div>
+  );
+}
+
+function PersonRow({ person: p, current, pressed, onPress, lifeos, env }: { person: Person; current: Ranked | null; pressed: boolean; onPress: () => void; lifeos: WorkViewProps["lifeos"]; env: string }) {
+  const [linking, setLinking] = useState(false);
+  const unproven = !!p.answer && !p.answer.confirmed;
+  const at = p.answer ? (current ? PERSON_WORDS[answerAt(p.answer, current.cells)] : "Answered") : PERSON_WORDS["no-answer"];
+  const face = <Face name={p.name} address={p.email} size="bar" />;
+  const words = (
+    <>
+      <span className={cn("shrink-0 truncate", p.answer ? "text-foreground" : "text-muted-foreground")}>{p.name}</span>
+      {p.must ? (
+        <Tip label="Must attend">
+          <Star aria-label="Must attend" className="size-3 shrink-0 fill-current text-muted-foreground" />
+        </Tip>
+      ) : null}
+      {unproven ? <span className="min-w-0 truncate text-xs text-muted-foreground">says they are {p.answer!.email ?? "no one"}</span> : null}
+    </>
+  );
+  if (!p.answer)
+    return (
+      <div role="listitem" data-person={p.key} className="flex h-8 min-w-0 items-center gap-2 px-2 text-[13px]">
+        <span className="opacity-60">{face}</span>
+        {words}
+        <span className="ms-auto shrink-0 text-xs text-muted-foreground">{at}</span>
+      </div>
+    );
+  const link = (): void => {
+    setLinking(true);
+    meetWrites(lifeos)
+      .linkAnswer(p.answer!._id)
+      .catch((err: unknown) => sayError(new Error(meetErrorWords(err, "LifeOS did not link the answer")), meetErrorWords(err, "LifeOS did not link the answer"), env))
+      .finally(() => setLinking(false));
+  };
+  return (
+    <div role="listitem" data-person={p.key} className={cn("group/row flex h-8 min-w-0 items-center gap-2 rounded-md px-2 text-[13px]", ROW_HOLDS, pressed && "bg-muted hover:bg-muted")}>
+      <ItemButton data-row-open aria-pressed={pressed} aria-label={`${p.name}${unproven ? `, says they are ${p.answer.email ?? ""}` : ""}, ${at}`} onClick={onPress} className={ROW_OPEN} />
+      <span className={cn("flex min-w-0 flex-1 items-center gap-2", ROW_SHOWS)}>
+        {face}
+        {words}
+      </span>
+      {unproven && p.answer.email ? (
+        <Tip label={`Count this answer as ${p.answer.email}`}>
+          <Button variant="ghost" size="xs" className={cn("-me-1", ROW_CONTROLS)} disabled={linking} onClick={link}>
+            <BusyLabel busy={linking} label="Link" />
+          </Button>
+        </Tip>
+      ) : (
+        <span className={cn("shrink-0 text-xs text-muted-foreground", ROW_SHOWS)}>{at}</span>
+      )}
+    </div>
+  );
+}
+
+/** Under the grid, what a press names: a time's people by what they said, or a person and what they typed at the gate (text only). */
+function Said({ report, pressed, person }: { report: Report; pressed: number | null; person: AnswerRow | null }) {
+  let said: ReactNode = null;
+  if (person) {
+    const questions = report.poll.gate.questions.filter((q) => person.answers[q.id]);
+    said = (
+      <>
+        <span className="font-medium text-foreground">{person.name}</span>
+        {person.email ? <span className="ms-1.5">{person.confirmed ? person.email : `says they are ${person.email}`}</span> : null}
+        {questions.map((q) => (
+          <span key={q.id} className="block whitespace-pre-wrap">
+            {q.label} <span className="text-foreground">{person.answers[q.id]}</span>
+          </span>
+        ))}
+      </>
+    );
+  } else if (pressed !== null && report.cells[pressed]) {
+    const free: string[] = [];
+    const maybe: string[] = [];
+    const cant: string[] = [];
+    for (const a of report.answers) (a.cells[pressed] === "1" ? free : a.cells[pressed] === "2" ? maybe : cant).push(firstName(a.name));
+    said = (
+      <>
+        <span className="font-medium text-foreground">{cellWords(report.cells[pressed]!, report.poll)}</span>{" "}
+        {free.length ? `${namesLine(free)} free.` : "No one free."}
+        {maybe.length ? ` ${namesLine(maybe)} if needed.` : ""}
+        {cant.length ? ` ${namesLine(cant)} can't.` : ""}
+        {report.busy[pressed] === "1" ? " You are busy." : ""}
+      </>
+    );
+  }
+  return (
+    <p data-said aria-live="polite" className="mt-3 min-h-5 text-[13px] leading-5 text-muted-foreground">
+      {said}
+    </p>
+  );
+}
+
+/** The report's shape while it is read: three best times, the people, and a grid's frame. */
+function ReportDrawing() {
+  const rows = [
+    ["Tue, Dec 15", "10:00 to 11:00 AM", "All 4 free"],
+    ["Tue, Dec 15", "9:00 to 10:00 AM", "3 of 4 free, Priya if needed"],
+    ["Thu, Dec 17", "2:00 to 4:00 PM", "3 of 4 free"],
+  ];
+  return (
+    <div className="@container/report w-full">
+      <div className={COLUMNS}>
+        <div className="flex flex-col">
+          <h2 className={SECTION_HEADING}>Best times</h2>
+          {rows.map(([day, span, fits]) => (
+            <div key={`${day}${span}`} className="flex flex-col py-1.5">
+              <span className="text-[13px] leading-5 font-medium">
+                {day} <span className="font-normal">{span}</span>
+              </span>
+              <span className="text-xs">{fits}</span>
+            </div>
+          ))}
+        </div>
+        <div className="flex flex-col">
+          <h2 className={SECTION_HEADING}>Answers by time</h2>
+          <Bone className="mt-10 h-72 w-full rounded-md" />
+        </div>
+      </div>
+    </div>
+  );
+}
+

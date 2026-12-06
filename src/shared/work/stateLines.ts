@@ -119,6 +119,10 @@ export const STATE_LINES: Readonly<Record<string, readonly Line[]>> = {
   ],
   // Meeting pickers: a draft is said saved once LifeOS answered the save; Copied is the clipboard's own.
   [`${R}/meet/MakerSheet.tsx`]: [["`Saved ${title} as a draft`", "answer"]],
+  [`${R}/meet/PollReport.tsx`]: [
+    ["Copied the table", "local"],
+    ["`Saved ${name} to Downloads`", "answer"],
+  ],
   [`${R}/meet/ShareDialog.tsx`]: [
     ["Copied", "local"],
     ["Done", "local"],

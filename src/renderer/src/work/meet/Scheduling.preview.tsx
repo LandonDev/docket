@@ -5,18 +5,24 @@
 // `maker-days`, `maker-errors` (Publish pressed on an empty title and no days), `maker-people` (people asked and a
 // question), `maker-draft` (a draft to finish), `maker-open` (an open poll: its shape fixed), `question` (the gate's
 // Add question dialog over the maker), `share` (after Publish), `share-qr`, `share-none` (no public origin on any
-// host). Rendered by nothing in the app.
+// host), `report` (a poll's report: best times, the people asked, the grid), `report-person` (a person pressed),
+// `report-cell` (a time pressed), `report-picked`, `report-days`, `report-weekly`, `report-loading`, `pick`, `pick-days`
+// and `pick-weekly` (the Pick dialog of each kind). Rendered by nothing in the app.
 import { useEffect } from "react";
 import { keepPlace } from "../shell/place";
 import { JOB, OverFrame, standUpView, usePressNamed, ViewAt } from "../kit.preview";
 import { WORK_VIEWS } from "../views/registry";
 import { layersChunk, meetLayer, setPlace } from "./place";
-import { AT, DRAFT, FULL_LIST, PEOPLE, POLL, REPORT, SOURCES } from "./samples";
+import { AT, DAYS_REPORT, DRAFT, FULL_LIST, PEOPLE, POLL, REPORT, SOURCES, WEEKLY_REPORT } from "./samples";
 
 /** The page's clock: Monday Dec 14 2026, 10:00 AM Central, the poll's first morning. */
 export const previewClock = AT(0, 10);
 
-type State = "full" | "empty" | "loading" | "agenda" | "menu" | "maker" | "maker-weekly" | "maker-days" | "maker-errors" | "maker-people" | "maker-draft" | "maker-open" | "question" | "share" | "share-qr" | "share-none";
+type State =
+  | "full" | "empty" | "loading" | "agenda" | "menu"
+  | "maker" | "maker-weekly" | "maker-days" | "maker-errors" | "maker-people" | "maker-draft" | "maker-open" | "question"
+  | "share" | "share-qr" | "share-none"
+  | "report" | "report-person" | "report-cell" | "report-picked" | "report-days" | "report-weekly" | "report-loading" | "pick" | "pick-days" | "pick-weekly";
 
 let ready = false;
 
@@ -24,11 +30,13 @@ const MAKER: Partial<Record<State, string | null>> = { maker: null, "maker-weekl
 
 export function SchedulingPreview({ state = "full" }: { state?: State }) {
   const agenda = state === "agenda" || state === "menu";
+  const reportOf = state === "report-days" || state === "pick-days" ? DAYS_REPORT : state === "report-weekly" || state === "pick-weekly" ? WEEKLY_REPORT : state === "report-picked" ? { ...REPORT, poll: { ...POLL, state: "picked" as const, picked: { start: AT(1, 11), end: AT(1, 11, 30) } } } : REPORT;
+  const onReport = state.startsWith("report") || state.startsWith("pick");
   if (!ready) {
     ready = true;
     void layersChunk.load();
     void WORK_VIEWS.agenda.chunk.load();
-    setPlace(JOB.id, { poll: null });
+    setPlace(JOB.id, { poll: onReport ? reportOf.poll._id : null });
     keepPlace(JOB.id, "agenda", { view: "list", day: Date.now(), on: Date.now() });
     if (state === "maker-weekly") keepPlace(JOB.id, "meet-maker", { mode: "weekly" });
     if (state === "maker-days") keepPlace(JOB.id, "meet-maker", { mode: "days" });
@@ -36,8 +44,8 @@ export function SchedulingPreview({ state = "full" }: { state?: State }) {
       agenda ? "agenda" : "scheduling",
       {
         "meet:list": state === "loading" ? undefined : state === "empty" ? { polls: [], pages: [] } : FULL_LIST,
-        "meet:poll": (args: Record<string, unknown>) => (args.id === DRAFT._id ? DRAFT : POLL),
-        "meet:report": REPORT,
+        "meet:poll": (args: Record<string, unknown>) => (args.id === DRAFT._id ? DRAFT : onReport ? reportOf.poll : POLL),
+        "meet:report": state === "report-loading" ? undefined : reportOf,
         "people:directory": PEOPLE,
         "sources:list": SOURCES,
         "events:range": [],
@@ -53,11 +61,12 @@ export function SchedulingPreview({ state = "full" }: { state?: State }) {
     }, 60);
     return () => clearTimeout(t);
   }, [state]);
-  usePressNamed(state === "maker-errors" ? "Publish" : state === "question" ? "Add question" : null, 1000);
+  usePressNamed(state === "maker-errors" ? "Publish" : state === "question" ? "Add question" : null, 240);
   useQr(state === "share-qr");
   usePeople(state === "maker-people" || state === "question");
   useMenu(state === "menu");
-  const height = state.startsWith("maker") || state === "question" ? 1500 : 560;
+  useClick(state === "report-person" ? '[aria-label^="Sam Ortiz,"]' : state === "report-cell" ? `[data-cell="${16 + 2}"]` : state.startsWith("pick") ? 'button[aria-label^="Pick "]' : null);
+  const height = state.startsWith("maker") || state === "question" ? 1500 : onReport ? 720 : 560;
   if (state === "menu") return <OverFrame height={420} maxWidth={864} place={{ top: 44, right: 16 }}><MenuPage /></OverFrame>;
   return <ViewAt view={agenda ? "agenda" : "scheduling"} height={height} />;
 }
@@ -70,15 +79,24 @@ function MenuPage() {
 function useMenu(on: boolean): void {
   useEffect(() => {
     if (!on) return;
-    const t = setTimeout(() => document.querySelector<HTMLElement>('[data-agenda-new="word"]')?.click(), 300);
+    const t = setTimeout(() => document.querySelector<HTMLElement>('[data-agenda-new="word"]')?.click(), 150);
     return () => clearTimeout(t);
   }, [on]);
+}
+
+/** Presses what `selector` finds once the report has landed, as his click would. */
+function useClick(selector: string | null): void {
+  useEffect(() => {
+    if (!selector) return;
+    const t = setTimeout(() => document.querySelector<HTMLElement>(selector)?.click(), 220);
+    return () => clearTimeout(t);
+  }, [selector]);
 }
 
 function useQr(on: boolean): void {
   useEffect(() => {
     if (!on) return;
-    const t = setTimeout(() => document.querySelector<HTMLElement>('[aria-label="QR code"]')?.click(), 900);
+    const t = setTimeout(() => document.querySelector<HTMLElement>('[aria-label="QR code"]')?.click(), 220);
     return () => clearTimeout(t);
   }, [on]);
 }
@@ -102,7 +120,7 @@ function usePeople(on: boolean): void {
         add?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
       }
       document.querySelector<HTMLElement>('[aria-label="Sam Ortiz must attend"]')?.click();
-    }, 700);
+    }, 200);
     return () => clearTimeout(t);
   }, [on]);
 }

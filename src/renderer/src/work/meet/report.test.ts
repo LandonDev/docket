@@ -1,0 +1,122 @@
+import { describe, expect, it } from "vitest";
+import type { AnswerRow, Cell, PollReport } from "@shared/work/meet";
+import { answerAt, csvOf, datesOfWeekday, fileNameOf, fitsWords, gridOf, namesLine, peopleOf, pickTicks, runWords, startsIn, tableOf, tsvOf } from "./report";
+import { AT, CELLS, POLL, RANKED, REPORT, ROWS } from "./samples";
+
+const answer = (id: string, name: string, cells: string, over: Partial<AnswerRow> = {}): AnswerRow => ({ _id: id, name, email: `${id}@example.com`, confirmed: true, must: false, cells, answers: {}, at: 0, updatedAt: 0, ...over });
+
+describe("the grid", () => {
+  it("lays a times poll a column a day and a row a slot, in the poll's zone", () => {
+    const grid = gridOf(CELLS, POLL);
+    expect(grid.columns.map((c) => `${c.weekday} ${c.date}`)).toEqual(["Mon 2026-12-14", "Tue 2026-12-15", "Wed 2026-12-16", "Thu 2026-12-17", "Fri 2026-12-18"]);
+    expect(grid.rows).toHaveLength(ROWS);
+    expect(grid.rows[0]!.label).toBe("9:00 AM");
+    expect(grid.rows.at(-1)!.label).toBe("4:30 PM");
+    expect(grid.columns[1]!.cells[0]).toBe(ROWS);
+  });
+
+  it("lays a days poll as one row of days, and a weekly poll by weekday", () => {
+    const days: Cell[] = ["2026-12-14", "2026-12-16"].map((date, i) => ({ i, date }));
+    const g = gridOf(days, { mode: "days", zone: POLL.zone });
+    expect(g.rows).toHaveLength(1);
+    expect(g.columns.map((c) => c.weekday)).toEqual(["Mon", "Wed"]);
+    const weekly: Cell[] = [
+      { i: 0, weekday: 3, minute: 540 },
+      { i: 1, weekday: 1, minute: 540 },
+      { i: 2, weekday: 1, minute: 570 },
+    ];
+    const w = gridOf(weekly, { mode: "weekly", zone: POLL.zone });
+    expect(w.columns.map((c) => c.weekday)).toEqual(["Mon", "Wed"]);
+    expect(w.columns[1]!.cells).toEqual([0, null]);
+  });
+});
+
+describe("a best time in words", () => {
+  it("says the day and the run's span, then who it fits", () => {
+    expect(runWords(RANKED[0]!, REPORT)).toEqual({ day: "Tue, Dec 15", span: "11:00 AM to 12:00 PM" });
+    expect(fitsWords(RANKED[0]!, REPORT.answers)).toEqual({ fits: "All 4 free", lost: null, cant: null });
+    expect(fitsWords(RANKED[1]!, REPORT.answers)).toEqual({ fits: "3 of 4 free, Priya if needed", lost: null, cant: null });
+    expect(fitsWords(RANKED[2]!, REPORT.answers)).toEqual({ fits: "3 of 4 free", lost: null, cant: "Jordan can't" });
+  });
+
+  it("names a must-attend person a time loses apart from the rest", () => {
+    expect(fitsWords(RANKED[3]!, REPORT.answers).lost).toBe("Dana must attend and can't");
+    expect(fitsWords(RANKED[4]!, REPORT.answers)).toEqual({ fits: "1 of 4 free", lost: "Sam and Dana must attend and can't", cant: "Priya can't" });
+    expect(fitsWords({ ...RANKED[0]!, mine: true }, REPORT.answers).fits).toBe("All 4 free, but you are busy");
+    expect(namesLine(["Sam", "Dana", "Priya"])).toBe("Sam, Dana and Priya");
+  });
+
+  it("says a days run by its dates and a weekly one by its weekday", () => {
+    const days: PollReport = { ...REPORT, poll: { ...POLL, mode: "days" }, cells: [{ i: 0, date: "2026-12-14" }, { i: 1, date: "2026-12-15" }] };
+    expect(runWords({ cells: [0] }, days)).toEqual({ day: "Mon, Dec 14", span: "All day" });
+    const weekly: PollReport = { ...REPORT, poll: { ...POLL, mode: "weekly" }, cells: [{ i: 0, weekday: 2, minute: 600 }, { i: 1, weekday: 2, minute: 630 }] };
+    expect(runWords({ cells: [0, 1] }, weekly)).toEqual({ day: "Tues", span: "10:00 to 11:00 AM" });
+  });
+});
+
+describe("a person at a time", () => {
+  it("is free only when free in every cell of it, if needed when some are, else can't", () => {
+    expect(answerAt({ cells: "1112" }, [0, 1, 2])).toBe("free");
+    expect(answerAt({ cells: "1112" }, [2, 3])).toBe("if-needed");
+    expect(answerAt({ cells: "1102" }, [1, 2])).toBe("cant");
+  });
+
+  it("lists the people asked in his order, then anyone else who answered", () => {
+    const people = peopleOf(REPORT);
+    expect(people.map((p) => p.name)).toEqual(["Sam Ortiz", "Dana Lee", "Priya Raman", "Jordan Wells", "Tom Beck", "Maya Chen", "Jordan Wells"]);
+    expect(people.filter((p) => !p.asked).map((p) => p.answer?._id)).toEqual(["a_jordan"]);
+    expect(people[3]!.answer).toBeNull();
+  });
+});
+
+describe("who Pick ticks", () => {
+  const people = [
+    { key: "free", name: "Free", email: "free@example.com", must: false, asked: true, answer: answer("free", "Free", "11") },
+    { key: "maybe", name: "Maybe", email: "maybe@example.com", must: false, asked: true, answer: answer("maybe", "Maybe", "21") },
+    { key: "cant", name: "Cant", email: "cant@example.com", must: true, asked: true, answer: answer("cant", "Cant", "01") },
+    { key: "silent", name: "Silent", email: "silent@example.com", must: false, asked: true, answer: null },
+    { key: "says", name: "Says", email: "says@example.com", must: false, asked: false, answer: answer("says", "Says", "11", { confirmed: false }) },
+    { key: "link", name: "Link", email: "link@example.com", must: false, asked: false, answer: answer("link", "Link", "11") },
+  ];
+  const ticks = pickTicks(people, [0, 1]);
+  it("ticks those free and if needed with a proven address, and those asked who have not answered", () => {
+    expect(ticks.get("free")).toEqual({ ticked: true, at: "free", proven: true });
+    expect(ticks.get("maybe")).toEqual({ ticked: true, at: "if-needed", proven: true });
+    expect(ticks.get("silent")).toEqual({ ticked: true, at: "no-answer", proven: true });
+    expect(ticks.get("link")!.ticked).toBe(true);
+  });
+  it("leaves unticked anyone who can't, and an answer whose address is not proven", () => {
+    expect(ticks.get("cant")).toEqual({ ticked: false, at: "cant", proven: true });
+    expect(ticks.get("says")).toEqual({ ticked: false, at: "free", proven: false });
+  });
+});
+
+describe("where a picked meeting starts", () => {
+  it("offers each start the meeting still fits after, in a run longer than it", () => {
+    // Thursday 2:00 to 4:00 PM holds a half hour four ways.
+    expect(startsIn(RANKED[2]!, REPORT)).toEqual([AT(3, 14), AT(3, 14, 30), AT(3, 15), AT(3, 15, 30)]);
+    expect(startsIn(RANKED[0]!, { ...REPORT, poll: { ...POLL, length: 60 } })).toEqual([AT(1, 11)]);
+  });
+  it("offers a weekly poll's first meeting on its weekday from today", () => {
+    expect(datesOfWeekday(2, "2026-12-14", 3)).toEqual(["2026-12-15", "2026-12-22", "2026-12-29"]);
+  });
+});
+
+describe("Copy as a table and Export CSV", () => {
+  it("write a row a slot: its time, each person's answer in words, and how many are free", () => {
+    const rows = tableOf(REPORT);
+    expect(rows[0]).toEqual(["Time", "Sam Ortiz", "Dana Lee", "Priya Raman", "Jordan Wells", "Free"]);
+    expect(rows).toHaveLength(CELLS.length + 1);
+    // Tue 11:00 AM: everyone free.
+    expect(rows[1 + ROWS + 4]).toEqual(["Tue, Dec 15, 11:00 AM", "Free", "Free", "Free", "Free", "4"]);
+    // Tue 10:00 AM: Priya if needed.
+    expect(rows[1 + ROWS + 2]).toEqual(["Tue, Dec 15, 10:00 AM", "Free", "Free", "If needed", "Free", "3"]);
+    expect(tsvOf(rows).split("\n")[0]).toBe("Time\tSam Ortiz\tDana Lee\tPriya Raman\tJordan Wells\tFree");
+  });
+
+  it("quote what needs quoting, and leave no formula for a sheet to run", () => {
+    expect(csvOf([["Time", "Lee, Dana", 'Sam "SO" Ortiz', "=HYPERLINK(1)", "-2"]])).toBe('Time,"Lee, Dana","Sam ""SO"" Ortiz",\'=HYPERLINK(1),\'-2\r\n');
+    expect(tsvOf([["a\tb", "c\nd"]])).toBe("a b\tc d");
+    expect(fileNameOf('Spring: "LAN" call?')).toBe("Spring LAN call.csv");
+  });
+});

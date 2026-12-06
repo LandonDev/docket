@@ -193,8 +193,10 @@ thread's key. Tests and previews put a `FakeConvex` behind the session
 |---|---|
 | Agenda's header | `meet:list` (the wait mark) |
 | Scheduling | `meet:list` |
-| The maker | `meet:poll`, `people:directory`, `sources:list`, `meet:savePoll`, `meet:publish`, `meet:duplicate`; host `work.meet.preview` once it exists |
+| The maker | `meet:poll`, `people:directory`, `sources:list`, `meet:savePoll`, `meet:publish`, `meet:duplicate`; the host's preview method once the contract has one |
 | Share | `meet:poll`; host `work.meet.origin` |
+| The report | `meet:report`, `meet:poll`, `meet:linkAnswer`, `meet:closePoll`, `meet:reopenPoll`, `meet:duplicate`, `meet:removePoll`; host `work.meet.origin` (Nudge) |
+| Pick | `meet:pick`, then `calendarOps:get` (the toast follows the calendar op) |
 
 - **Agenda's header.** New is a menu, New event and Poll for a time…; a quiet
   Scheduling press beside it wears the wait mark while a row `needsHim`
@@ -222,7 +224,7 @@ thread's key. Tests and previews put a `FakeConvex` behind the session
   draft saves. An open poll's days, hours, slot, meeting and gate read as words
   with Duplicate to change; its title, note, people asked, close day and the
   names switch stay his, and a calendar can still be given to one opened
-  without. Preview shows only once the contract names `work.meet.preview`
+  without. Preview shows only once the meet contract names a preview method
   (`PREVIEW_ON`).
 - **The gate builder.** Name always; the address required, optional or not
   asked, held to his domains, confirmed by a code (on by default once the gate
@@ -236,12 +238,50 @@ thread's key. Tests and previews put a `FakeConvex` behind the session
   there. With no origin on any host it says the address is not set up and
   offers no link.
 
+- **The report** (`PollReport.tsx`, `report.ts`). Best times at the left, in
+  LifeOS's rank (`meet:report`'s `ranked`, five shown): the day and span, who it
+  fits ("All 4 free", "3 of 4 free, Priya if needed"), a must-attend person it
+  loses in `warning` ("Dana must attend and can't"), the others who can't;
+  the first one's Pick is the page's one primary button. Asked under them: each
+  person asked where they stand at the time chosen (Free, If needed, Can't, No
+  answer yet), then anyone else who answered; an answer whose address is not
+  confirmed reads "says they are …" with Link (`meet:linkAnswer`). Nudge drafts
+  one mail to those asked who have not answered, with the link, in the job's
+  Mail. The header says one fact (Closes Fri, Closed, Set for …) beside Share
+  and More: Edit…, Copy as a table (tab-separated), Export CSV (into Downloads;
+  a field that starts with = + - @ is made inert), Close the poll or Reopen
+  (a close day already gone runs a week more), Duplicate, Delete… (a confirm).
+- **The heat grid** (`HeatGrid.tsx`): a column a day, a row a slot (a days
+  poll one row, a weekly poll a column a weekday; more than seven days page by
+  week). The fill is the neutral series' ramp by how many are free; his own
+  busy time (`report.busy`) is hatched over it (`BUSY_HATCH`); a person pressed
+  shows their own answer; a time chosen or a cell pressed is ringed. The legend
+  numbers the steps and names the hatch, each cell names its count to a reader,
+  and a press names its people under the grid; a person's gate answers are shown
+  there as text only.
+- **Pick** (`PickDialog.tsx`), titled with the meeting's time: Starts where the
+  run is longer than the meeting; a days poll's start (a `TimeField`, its
+  length the poll's) with All day on a Google calendar; a weekly poll's first
+  date on its weekday (a select of the next eight, one meeting). Who is ticked is
+  `pickTicks`: free and if needed with a confirmed address, and those asked who
+  have not answered; never anyone who can't, nor an unconfirmed answer (shown,
+  off). The invitation as it will go (his title, note, where, the calendar),
+  then Send invites (`meet:pick`, the place's video kind with it); a picked poll
+  says the press moves the meeting. The toast follows the calendar op as New
+  event's does (`followPick`, agenda/added.ts `tellAdded`). A wall-clock time is
+  turned into its instant in the poll's zone by `instantIn`, never by today's
+  offset.
+
 ## Tests
 
 `src/shared/work/meet.test.ts`, `src/renderer/src/work/meet/*.test.ts(x)` (the
 model's defaults and rules, the list's rows and keys, the maker's defaults,
 validation and an open poll's fixed shape, the gate builder's limits, Share with
-and without an origin), `work/agenda/AgendaView.dom.test.tsx` (New's menu, the
+and without an origin; the report's rules, `report.test.ts`: the grid, a best
+time's words, the ticks' rule each case, the starts, Copy's and the CSV's text;
+`PollReport.dom.test.tsx`: the ranked list's order and words, the hatch and the
+legend, a person and a time pressed, Link, Nudge, Pick of each kind, Copy as a
+table, Close and Reopen), `work/agenda/AgendaView.dom.test.tsx` (New's menu, the
 Scheduling press and its mark). Previews: `work/meet/Scheduling.preview.tsx`.
 
 `src/main/server/work/service/meetHost.test.ts` (every 404 the host rule

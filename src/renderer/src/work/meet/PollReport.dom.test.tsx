@@ -1,0 +1,225 @@
+// @vitest-environment jsdom
+/**
+ * A poll's report: the best times in order with who each fits and the must-attend person it loses; the grid with
+ * his busy time hatched and its legend; a person or a time pressed lights on it; Link and Nudge; More's Copy as a
+ * table, Close and Reopen; and Pick, its ticks by the rule, a days poll's start and a weekly poll's first date.
+ */
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { instantIn, type PollReport } from "@shared/work/meet";
+import { workSwitch } from "../../lib/workSwitch";
+import { AT, POLL, RANKED, REPORT, ROWS } from "./samples";
+import { fakeHost, stand, viewProps, writesOf } from "./stand.test-support";
+
+if (!Element.prototype.getAnimations) Element.prototype.getAnimations = () => [];
+const mail = vi.hoisted(() => ({ drafts: [] as unknown[] }));
+vi.mock("../mail/mailto", async (original) => ({ ...(await original<object>()), writeMail: (draft: unknown) => void mail.drafts.push(draft) }));
+
+const { ReportBody, ReportHead, standWords } = await import("./PollReport");
+
+beforeEach(() => {
+  vi.setSystemTime(AT(0, 10));
+  mail.drafts = [];
+  fakeHost((method) => (method === "work.meet.origin" ? { origin: "https://meet.example.com" } : undefined));
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  workSwitch.reset();
+});
+
+function body(report: PollReport = REPORT) {
+  const { convex, lifeos } = stand({ "meet:report": report, "meet:poll": report.poll });
+  render(<ReportBody env="box" workspaceId="ws" lifeos={lifeos} report={report} />);
+  return { convex, lifeos };
+}
+const best = (): HTMLElement[] => within(screen.getByRole("region", { name: "Best times" })).getAllByRole("listitem");
+const cell = (i: number): HTMLElement => document.querySelector<HTMLElement>(`[data-cell="${i}"]`)!;
+
+describe("the best times", () => {
+  it("stand in LifeOS's order, each its day and span, who it fits, and in amber a must-attend person it loses", () => {
+    body();
+    const rows = best();
+    expect(rows).toHaveLength(5);
+    expect(rows[0]!.textContent).toBe("Tue, Dec 1511:00 AM to 12:00 PMAll 4 freePick");
+    expect(rows[1]!.textContent).toContain("3 of 4 free, Priya if needed");
+    expect(rows[2]!.textContent).toContain("Jordan can't");
+    expect(rows[3]!.querySelector(".text-warning")!.textContent).toBe("Dana must attend and can't");
+    expect(rows[2]!.querySelector(".text-warning")).toBeNull();
+    // The first time's Pick is the page's one primary press; the others wait for the row's hover.
+    const picks = screen.getAllByRole("button", { name: /^Pick / });
+    expect(picks[0]!.getAttribute("data-variant")).toBe("default");
+    expect(picks.slice(1).every((b) => b.getAttribute("data-variant") === "secondary")).toBe(true);
+  });
+
+  it("lights the time picked on the grid, the first at the start", () => {
+    body();
+    const ringed = () => [...document.querySelectorAll("[data-cell].outline-accent")].map((c) => Number(c.getAttribute("data-cell")));
+    expect(ringed()).toEqual(RANKED[0]!.cells);
+    fireEvent.click(within(best()[2]!).getByRole("button", { pressed: false }));
+    expect(ringed()).toEqual(RANKED[2]!.cells);
+  });
+
+  it("says when nothing has been answered", () => {
+    body({ ...REPORT, answers: [], ranked: [] });
+    expect(screen.getByText("No answers yet")).toBeTruthy();
+  });
+});
+
+describe("the grid", () => {
+  it("hatches his own busy time over the answers, and names each cell's count to a reader", () => {
+    body();
+    expect(cell(0).getAttribute("data-busy")).toBe("");
+    expect(cell(0).className).toContain("repeating-linear-gradient");
+    expect(cell(0).getAttribute("aria-label")).toBe("Mon, Dec 14, 9:00 AM, 0 of 4 free, you are busy");
+    expect(cell(ROWS + 4).getAttribute("data-busy")).toBeNull();
+    expect(cell(ROWS + 4).getAttribute("aria-label")).toBe("Tue, Dec 15, 11:00 AM, 4 of 4 free");
+    // A cell no one is free in is a ring, never a fill; more free is a darker step of the neutral series.
+    expect(cell(5).className).toContain("ring-1");
+    expect(cell(ROWS + 4).style.backgroundColor).toContain("color-mix");
+  });
+
+  it("has a legend that numbers the steps and names the hatch", () => {
+    body();
+    const legend = document.querySelector<HTMLElement>("[data-heat-legend]")!;
+    expect(legend.textContent).toBe("0" + "4 free" + "You are busy, in any job");
+    expect(legend.querySelectorAll("i")).toHaveLength(1 + 4 + 1);
+  });
+
+  it("names a pressed time's people under the grid", () => {
+    body();
+    fireEvent.click(cell(ROWS + 2));
+    expect(document.querySelector("[data-said]")!.textContent).toBe("Tue, Dec 15, 10:00 AM Sam, Dana and Jordan free. Priya if needed.");
+    fireEvent.click(cell(0));
+    expect(document.querySelector("[data-said]")!.textContent).toContain("No one free.");
+    expect(document.querySelector("[data-said]")!.textContent).toContain("You are busy.");
+  });
+
+  it("shows a pressed person's own answer, their gate's answers as text, and a legend of their own", () => {
+    body();
+    fireEvent.click(screen.getByRole("button", { name: /^Sam Ortiz,/ }));
+    expect(cell(ROWS + 2).className).toContain("bg-primary");
+    expect(cell(0).className).not.toContain("bg-primary");
+    expect(cell(ROWS * 2).className).toContain("bg-primary/35");
+    expect(document.querySelector("[data-heat-legend]")!.textContent).toBe("FreeIf neededNot freeYou are busy, in any job");
+    expect(document.querySelector("[data-said]")!.textContent).toBe("Sam Ortizsam.ortiz@example.comWhich side are you on? Staff");
+  });
+});
+
+describe("the people asked", () => {
+  it("say where each stands at the time picked, and Nudge drafts one held mail to those who have not answered", async () => {
+    body();
+    const asked = within(screen.getByRole("region", { name: "Asked" }));
+    expect(screen.getByText("3 of 6 answered")).toBeTruthy();
+    expect(asked.getAllByRole("listitem").map((r) => r.textContent)).toEqual(["SSam OrtizFree", "DDana LeeFree", "PPriya RamanFree", "JJordan WellsNo answer yet", "TTom BeckNo answer yet", "MMaya ChenNo answer yet"]);
+    fireEvent.click(await screen.findByRole("button", { name: "Nudge 3" }));
+    expect(mail.drafts).toEqual([
+      expect.objectContaining({ to: ["jordan.wells@example.com", "tom.beck@example.com", "maya.chen@example.com"], subject: "Reminder: Spring planning call", body: expect.stringContaining("https://meet.example.com/p/k3Vq8xTz2LmN4cRw") }),
+    ]);
+  });
+
+  it("reads an unproven answer as \"says they are\", with Link, his one press", () => {
+    const { convex } = body();
+    const also = within(screen.getByRole("region", { name: "Also answered" }));
+    expect(also.getByText("says they are jordan.wells@example.com")).toBeTruthy();
+    fireEvent.click(also.getByRole("button", { name: "Link" }));
+    expect(writesOf(convex, "meet:linkAnswer")).toEqual([{ answerId: "a_jordan" }]);
+  });
+});
+
+describe("Pick", () => {
+  const ticks = () => Object.fromEntries([...document.querySelectorAll<HTMLElement>("[data-invite]")].map((row) => [row.textContent, row.querySelector('[role="checkbox"]')!.getAttribute("aria-checked") === "true"]));
+
+  it("shows the invitation as it will go and ticks by the rule: free and if needed with a proven address, and those not yet answered", async () => {
+    const { convex } = body();
+    convex.onWrite("meet:pick", () => ({ opId: "op1", eventId: "ev1" }));
+    fireEvent.click(screen.getAllByRole("button", { name: /^Pick / })[1]!);
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getAllByRole("heading")[0]!.textContent).toBe("Tue, Dec 15, 10:00 to 10:30 AM");
+    expect(ticks()).toEqual({ "Sam OrtizFree": true, "Dana LeeFree": true, "Priya RamanIf needed": true, "Jordan WellsNo answer yet": true, "Tom BeckNo answer yet": true, "Maya ChenNo answer yet": true, "Jordan WellsSays they are jordan.wells@example.com": false });
+    expect(dialog.querySelector("[data-invitation]")!.textContent).toBe("Spring planning callHalf an hour to settle the venue and the bracket before winter break.A Google Meet link, made with the meeting, on esports@example.com");
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: "Tom Beck" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Send invites" }));
+    await waitFor(() => expect(writesOf(convex, "meet:pick")).toHaveLength(1));
+    expect(writesOf(convex, "meet:pick")[0]).toEqual({ id: "poll_spring", start: AT(1, 10), end: AT(1, 10, 30), attendees: ["sam.ortiz@example.com", "dana.lee@example.com", "priya@example.com", "jordan.wells@example.com", "maya.chen@example.com"], video: "meet" });
+  });
+
+  it("leaves out anyone who can't, a must-attend one said in amber, and asks the start in a longer run", async () => {
+    body();
+    fireEvent.click(screen.getAllByRole("button", { name: /^Pick / })[3]!);
+    const dialog = await screen.findByRole("dialog");
+    expect(ticks()["Dana LeeCan't, must attend"]).toBe(false);
+    expect(dialog.querySelector(".text-warning")!.textContent).toBe("Can't, must attend");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(screen.getAllByRole("button", { name: /^Pick / })[2]!);
+    const longer = await screen.findByRole("dialog");
+    expect(within(longer).getByRole("combobox", { name: "Starts" }).textContent).toBe("2:00 PM");
+  });
+
+  it("asks a days poll when it starts, with All day on a Google calendar, and keeps its length", async () => {
+    const days: PollReport = { ...REPORT, poll: { ...POLL, mode: "days", dates: ["2026-12-15"], window: undefined, length: 60 }, cells: [{ i: 0, date: "2026-12-15" }], busy: "0", ranked: [{ ...RANKED[0]!, cells: [0], start: AT(1, 0) }], answers: REPORT.answers.map((a) => ({ ...a, cells: "1" })) };
+    const { convex } = body(days);
+    convex.onWrite("meet:pick", () => ({ opId: "op1" }));
+    fireEvent.click(screen.getAllByRole("button", { name: /^Pick / })[0]!);
+    const dialog = await screen.findByRole("dialog");
+    expect((within(dialog).getByLabelText("Starts") as HTMLInputElement).value).toBe("9:00 AM");
+    expect(within(dialog).getAllByRole("heading")[0]!.textContent).toBe("Tue, Dec 15, 9:00 to 10:00 AM");
+    fireEvent.click(within(dialog).getByRole("switch", { name: "All day" }));
+    expect(within(dialog).queryByLabelText("Starts")).toBeNull();
+    expect(within(dialog).getAllByRole("heading")[0]!.textContent).toBe("Tue, Dec 15, all day");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Send invites" }));
+    await waitFor(() => expect(writesOf(convex, "meet:pick")).toHaveLength(1));
+    expect(writesOf(convex, "meet:pick")[0]).toMatchObject({ start: instantIn("2026-12-15", 0, POLL.zone), end: instantIn("2026-12-16", 0, POLL.zone), allDay: true });
+  });
+
+  it("asks a weekly poll for its first date, on its weekday, and makes one meeting", async () => {
+    const weekly: PollReport = { ...REPORT, poll: { ...POLL, mode: "weekly", dates: undefined, weekdays: [2] }, cells: [{ i: 0, weekday: 2, minute: 600 }], busy: "0", ranked: [{ ...RANKED[0]!, cells: [0], start: AT(1, 10) }], answers: REPORT.answers.map((a) => ({ ...a, cells: "1" })) };
+    const { convex } = body(weekly);
+    convex.onWrite("meet:pick", () => ({ opId: "op1" }));
+    fireEvent.click(screen.getAllByRole("button", { name: /^Pick / })[0]!);
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("combobox", { name: "First meeting" }).textContent).toBe("Tue, Dec 15");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Send invites" }));
+    await waitFor(() => expect(writesOf(convex, "meet:pick")).toHaveLength(1));
+    expect(writesOf(convex, "meet:pick")[0]).toMatchObject({ start: instantIn("2026-12-15", 600, POLL.zone), end: instantIn("2026-12-15", 630, POLL.zone) });
+  });
+
+  it("says a second pick moves the meeting", async () => {
+    body({ ...REPORT, poll: { ...POLL, state: "picked", picked: { start: AT(1, 11), end: AT(1, 11, 30) } } });
+    fireEvent.click(screen.getAllByRole("button", { name: /^Pick / })[0]!);
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Moves the meeting and tells everyone invited")).toBeTruthy();
+    expect(within(dialog).getByRole("button", { name: "Move the meeting" })).toBeTruthy();
+  });
+});
+
+describe("the report's header", () => {
+  it("says where the poll stands in one fact", () => {
+    expect(standWords(POLL, AT(0, 10))).toBe("Closes Fri");
+    expect(standWords({ ...POLL, state: "closed" }, AT(0, 10))).toBe("Closed");
+    expect(standWords({ ...POLL, state: "picked", picked: { start: AT(1, 11), end: AT(1, 12) } }, AT(0, 10))).toBe("Set for Tue, Dec 15, 11:00 AM");
+  });
+
+  it("copies the report as a table, and closes and reopens the poll", async () => {
+    const write = vi.fn(async () => {});
+    Object.assign(navigator, { clipboard: { writeText: write } });
+    const { convex, lifeos } = stand({ "meet:report": REPORT, "meet:poll": POLL });
+    const { rerender } = render(<ReportHead {...viewProps(lifeos)} id="poll_spring" />);
+    const more = () => screen.getByRole("button", { name: "More" });
+    fireEvent.click(more());
+    expect((await screen.findAllByRole("menuitem")).map((r) => r.textContent)).toEqual(["Edit…", "Copy as a table", "Export CSV", "Close the poll", "Duplicate", "Delete…"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Copy as a table" }));
+    await waitFor(() => expect(write).toHaveBeenCalled());
+    expect((write.mock.calls[0] as unknown as [string])[0].split("\n")[0]).toBe("Time\tSam Ortiz\tDana Lee\tPriya Raman\tJordan Wells\tFree");
+    fireEvent.click(more());
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Close the poll" }));
+    expect(writesOf(convex, "meet:closePoll")).toEqual([{ id: "poll_spring" }]);
+    act(() => void convex.answer("meet:poll", { ...POLL, state: "closed" }));
+    rerender(<ReportHead {...viewProps(lifeos)} id="poll_spring" />);
+    fireEvent.click(more());
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Reopen" }));
+    // Its close day had not passed: it reopens to that day.
+    expect(writesOf(convex, "meet:reopenPoll")).toEqual([{ id: "poll_spring" }]);
+  });
+});

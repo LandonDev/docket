@@ -193,4 +193,4 @@ export function csvOf(rows: readonly string[][]): string {
 }
 
 /** A file name from his title: no character a file system refuses. */
-export const fileNameOf = (title: string): string => `${title.replace(/[\\/:*?"<>|]+/g, " ").trim() || "Poll"}.csv`;
+export const fileNameOf = (title: string): string => `${title.replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim() || "Poll"}.csv`;

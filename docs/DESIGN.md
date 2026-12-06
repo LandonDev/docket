@@ -5048,6 +5048,84 @@ other picked shape is the outline alone.
   from another deck has its place outlined with "Adding" while its slide
   travels, as a picture's does.
 
+#### Scheduling
+
+Meeting pickers in a Work workspace (work/meet/; docs/agents/work-meet.md),
+from the approved pages in `.temp-code/prototypes/work-meet/` (the first tab
+of each).
+
+- **Agenda's header** holds New as a menu (a ghost `sm` press, its still
+  chevron muted): New event, then Poll for a time…. A quiet Scheduling press
+  stands before it and wears the wait mark (`StatusMark` waiting, glyph alone)
+  while a poll or a page needs him; nothing else says so. Under 40rem both are
+  28px icon presses with their tips.
+- **Scheduling** is a view inside Agenda with no row in the column; its 40px
+  header is People's way back ("Agenda", then "Scheduling" muted) with New
+  poll, absent while the list is empty. The body is People's 720px column:
+  Polls, then Booking pages, each under the 12px medium muted heading, one row
+  each, 44px: the 14px state mark on the title's line, the title in 13px
+  `foreground` over one 12px line of state (in `warning` when it needs him),
+  the time at the end, tabular. A draft opens the maker; any other poll its
+  report, in place, the header then walking back to the list. Empty is one
+  `Empty` with its verb.
+- **The maker** is the 480px side sheet: one column, groups 28px apart, each
+  under a 13px medium `foreground` name over its fields 16px apart (the
+  fields' own labels are the 12px muted ones). The order is how he thinks:
+  what, Days, The meeting, Asked, Before they answer, Answers. Days is a
+  segmented choice over the month he drags across: 32px round days, the chosen
+  filled `primary`, a past day `faint-foreground`, today semibold; a drag sets
+  or clears every day it crosses, by the first, and nothing moves under the
+  pointer. From, To and Each slot share a row. An open poll's fixed part reads
+  as words, its first line 13px `foreground`, the rest 12px muted, with a ghost
+  Duplicate to change. A field's fault is the red line under it, in his words,
+  and the press that found it takes the keys there. The footer is the dialog
+  footer: Preview at its start once a host offers it, Cancel, Save draft,
+  Publish.
+- **The gate builder** is one hairline-ruled box of rows (Name, Email with its
+  select, then each question with its kind and Edit and Remove), then the
+  domain field and the code switch; Add question is a ghost press, and at the
+  twelfth question a 12px muted line takes its place. A question is written in
+  the small form dialog.
+- **Share** is the small dialog: the address row as a guest link's (its words
+  13px and selectable, its scheme left to Copy, Copy, the QR toggle), the QR at
+  160px on `image-outline` under it with Copy picture, then Mail the people
+  asked with Draft mail, then Done. No origin on any host: one muted line, no
+  link.
+- **The report** is two halves from 760px of the view, 32px apart in an 880px
+  column (stacked under it): Best times at the left (300px), each a two- or
+  three-line row: the day in 13px medium with its span muted beside it, who it
+  fits in 12px muted, and a must-attend person it loses in `warning`; the
+  chosen time sits on `muted`. The first time's Pick is the page's one primary
+  button; the others are secondary and show on the row's hover or focus. Asked
+  under it: the 32px rows of People's shape, each person where they stand at
+  the time chosen; a must-attend person carries a 12px star; an answer not
+  confirmed reads "says they are …" with a ghost Link. Nudge is a ghost `xs`
+  press on the heading's line. The header holds one muted fact (Closes Fri,
+  Closed, Set for …), Share and More.
+- **The heat grid** is the evidence at the right: a column a day (weekday over
+  the date), a row a slot at 20px (40px for whole days), 2px apart and 4px more
+  above each whole hour, the hours labelled at the left. A cell's fill is the
+  neutral series' ramp (`ramp`, aliax/charts/palette.ts): every count its own
+  step up to five people, five even steps past that; a cell no one is free in
+  is a hairline ring, never a fill. His own busy time, in any job, is a hatch
+  over whatever the cell holds (`BUSY_HATCH`, HeatGrid.tsx: the foreground at a quarter, a
+  1.5px line every 6px at 135 degrees). A person pressed shows theirs: `primary`
+  free, `primary` at 35% if needed, a ring where not. A time chosen or a cell
+  pressed is ringed in `accent`. The legend under it numbers the ramp from 0 to
+  all and names the hatch; the steps are never told apart by colour alone: each
+  cell names its count to a reader, and a press names the people in one 13px
+  line under the legend. One tab stop; the arrows move. More than seven days
+  page by week.
+- **Pick** is the small dialog titled with the meeting's time, its one line
+  saying what goes (or that a second pick moves the meeting): Starts where the
+  run is longer than the meeting, a days poll's start (All day on Google), a
+  weekly poll's first date; Invite, a 32px row a person with a checkbox and
+  where they stand at the end (`warning` for a must-attend person who can't,
+  muted and off for an address not confirmed); the invitation as it will go on
+  the `card` fill (his title, his note, where, the calendar); Send invites.
+- **Motion** is the house's: the sheet, the dialogs, the menus and the toast.
+  Nothing in the list, the month or the grid moves.
+
 ## Scrolling
 
 Every scroller is a native element with `overflow-*-auto`, and one rule in

@@ -237,6 +237,24 @@ export function minuteIn(ms: number, zone: string): number {
   return hour * 60 + Number(parts.find((p) => p.type === 'minute')?.value ?? 0)
 }
 
+/**
+ * The instant a wall-clock time has in `zone`: `minute` minutes into `date` there (9:00 AM on Dec 14 in Chicago).
+ * Read from the zone itself, never from today's offset, so a date across a change of clocks lands right. A time a
+ * spring-forward skips takes the instant the clock jumps to.
+ */
+export function instantIn(date: string, minute: number, zone: string): number {
+  const [y, m, d] = date.split('-').map(Number)
+  const wall = Date.UTC(y!, m! - 1, d!, 0, minute)
+  // The zone's offset at a guess, then again at the answer, which settles it on either side of a change.
+  const offsetAt = (at: number): number => {
+    const parts = format(zone, { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric', hourCycle: 'h23' }).formatToParts(at)
+    const part = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0)
+    return Date.UTC(part('year'), part('month') - 1, part('day'), part('hour') % 24, part('minute'), part('second')) - Math.floor(at / 1000) * 1000
+  }
+  const first = wall - offsetAt(wall)
+  return wall - offsetAt(first)
+}
+
 /** "9:00 AM": minutes of a day as his clock says them. */
 export function minuteWords(minute: number): string {
   const m = ((minute % 1440) + 1440) % 1440

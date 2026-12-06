@@ -39,9 +39,12 @@ export function Title(props: WorkViewProps) {
 
 export function Head(props: WorkViewProps) {
   const { poll } = useMeetPlace(props.workspace.id);
+  const list = useMeetList(props.lifeos, props.sector);
   // What the header's verbs act on is LifeOS's: a session that is down has nothing under them.
   if (downOf(props.lifeos)) return null;
   if (poll) return <ReportHead {...props} id={poll} />;
+  // An empty list's own Empty holds the verb: it is not said twice.
+  if (list.status === "ready" && !list.value.polls.length && !list.value.pages.length) return null;
   return (
     <Button variant="ghost" size="sm" {...layersChunk.intent} onClick={() => openMaker(props.workspace.id)}>
       <Plus />

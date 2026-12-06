@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addDate, clockIn, closesWords, dateIn, dateWords, listNeedsHim, minuteIn, minuteWords, newPublicId, pageLine, pageMark, pollAddress, pollLine, pollMark, PUBLIC_ID, publicAddress, spanIn, spanOf, type PageRow, type PollRow } from './meet'
+import { addDate, clockIn, instantIn, closesWords, dateIn, dateWords, listNeedsHim, minuteIn, minuteWords, newPublicId, pageLine, pageMark, pollAddress, pollLine, pollMark, PUBLIC_ID, publicAddress, spanIn, spanOf, type PageRow, type PollRow } from './meet'
 
 const ZONE = 'America/Chicago'
 // Mon Dec 14 2026, 9:00 AM Central.
@@ -35,6 +35,16 @@ describe('times written for him', () => {
     expect(minuteWords(750)).toBe('12:30 PM')
     expect(dateWords('2026-12-14')).toBe('Mon, Dec 14')
     expect(addDate('2026-12-31', 1)).toBe('2027-01-01')
+  })
+
+  it('turn a wall-clock time into its instant in his zone, across a change of clocks', () => {
+    expect(instantIn('2026-12-14', 540, ZONE)).toBe(MON_9)
+    // Summer: Central is five hours behind UTC, not six.
+    expect(instantIn('2026-07-14', 540, ZONE)).toBe(Date.UTC(2026, 6, 14, 14))
+    // The spring-forward day: 9:00 AM is after the jump, five hours behind.
+    expect(instantIn('2027-03-14', 540, ZONE)).toBe(Date.UTC(2027, 2, 14, 14))
+    expect(instantIn('2026-11-01', 540, ZONE)).toBe(Date.UTC(2026, 10, 1, 15))
+    expect(instantIn('2026-12-14', 0, 'UTC')).toBe(Date.UTC(2026, 11, 14))
   })
 
   it('say a span with one AM or PM when both ends share it', () => {
