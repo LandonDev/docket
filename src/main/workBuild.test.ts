@@ -48,7 +48,7 @@ describe('the Work service entry', () => {
 
 describe('the hosted pages', () => {
   it('are a closed list of entries, each a file that exists, built apart from the window', () => {
-    expect([...HOSTED_PAGES]).toEqual(['index', 'item', 'guest', 'form'])
+    expect([...HOSTED_PAGES]).toEqual(['index', 'item', 'guest', 'form', 'meet'])
     const build = hostedBuildConfig(out)
     expect(build.root).toBe(resolve('src/hosted'))
     expect(build.base).toBe(HOSTED_BASE)

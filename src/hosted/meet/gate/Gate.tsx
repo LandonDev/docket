@@ -1,0 +1,244 @@
+import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { BusyLabel, Button } from '@renderer/components/ui/button'
+import { GroupInput, Input, InputGroup } from '@renderer/components/ui/input'
+import { RadioChoice, RadioGroup } from '@renderer/components/ui/radio-group'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@renderer/components/ui/select'
+import { Textarea } from '@renderer/components/ui/textarea'
+import { cn } from '@renderer/lib/cn'
+import type { Refused } from '../api'
+import { BIG, FIELD, Problem, Quiet } from '../frame'
+import type { Gate as GateShape, GateQuestion } from '../wire'
+
+/**
+ * The gate (the plan's §9; docs/DESIGN.md "The public meeting pages"): one
+ * short screen before anything else, never called signing in. Name always;
+ * email as he set it, the domain rule said plainly before a word is typed;
+ * his questions; a field the page hides from people (`website`), which only a
+ * naive script fills; one quiet line on who sees the answers and how long
+ * they are kept. A refusal that names a field lands on it, in its words.
+ */
+
+export type Draft = { name: string; email: string; answers: Record<string, string>; website: string }
+
+export const emptyDraft = (): Draft => ({ name: '', email: '', answers: {}, website: '' })
+
+/** The address the visitor typed, whole: a one-domain gate takes the part before the @ and adds its domain. */
+export function addressOf(gate: GateShape, typed: string): string {
+  const t = typed.trim()
+  if (gate.domains.length === 1 && t && !t.includes('@')) return `${t}@${gate.domains[0]}`
+  return t
+}
+
+const ADDRESS = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+/** What the page can say before asking the service: a field left empty, an address that is not one, or one outside his domains. */
+export function checkDraft(gate: GateShape, d: Draft): Record<string, string> {
+  const out: Record<string, string> = {}
+  if (!d.name.trim()) out.name = 'Enter your name.'
+  if (gate.email !== 'off') {
+    const email = addressOf(gate, d.email)
+    if (!email) {
+      if (gate.email === 'required') out.email = 'Enter your email.'
+    } else if (!ADDRESS.test(email)) out.email = 'Enter a whole address, like name@example.com.'
+    else if (gate.domains.length && !gate.domains.some((dom) => email.toLowerCase().endsWith(`@${dom.toLowerCase()}`))) out.email = `Use an address at ${listOf(gate.domains, 'or')}.`
+  }
+  for (const q of gate.questions) if (q.required && !(d.answers[q.id] ?? '').trim()) out[q.id] = q.type === 'choice' || q.type === 'dropdown' ? 'Pick one.' : 'Answer this question.'
+  return out
+}
+
+export const listOf = (items: string[], word: 'and' | 'or') => new Intl.ListFormat('en', { type: word === 'and' ? 'conjunction' : 'disjunction' }).format(items)
+
+/** The line under the gate: who sees what, how long it is kept, and that their own link removes it. */
+export function keptLine(o: { owner: string; email: boolean; questions: boolean; names?: boolean; keepDays: number; closes: string }): string {
+  const what = listOf(['your name', ...(o.email ? ['email'] : []), ...(o.questions ? ['answers'] : []), 'times'].slice(0, 4), 'and')
+  const others = o.names ? ' Others who answer see your name and times.' : ''
+  return `${o.owner} sees ${what}.${others} They are kept until ${o.keepDays} day${o.keepDays === 1 ? '' : 's'} after ${o.closes}, and your own link can remove them sooner.`
+}
+
+function Labeled({ id, label, optional, hint, error, children }: { id: string; label: string; optional?: boolean; hint?: ReactNode; error?: string; children: ReactNode }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <label htmlFor={id} id={`${id}-label`} className="flex items-baseline gap-2 text-sm leading-5 font-medium text-foreground">
+        {label}
+        {optional ? <span className="text-[13px] font-normal text-muted-foreground">Optional</span> : null}
+      </label>
+      {children}
+      {error ? (
+        <Problem id={`${id}-line`}>{error}</Problem>
+      ) : hint ? (
+        <p id={`${id}-line`} className="text-[13px] leading-5 text-muted-foreground">
+          {hint}
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
+export function Gate({
+  gate,
+  draft: start,
+  kept,
+  notice,
+  onSubmit
+}: {
+  gate: GateShape
+  draft: Draft
+  /** the line on who sees the answers */
+  kept: string
+  /** a line over the form: why the visitor is here again */
+  notice?: string
+  /** sends the gate; a refusal comes back as a value */
+  onSubmit: (d: Draft) => Promise<Refused | null>
+}) {
+  const base = useId()
+  const [d, setD] = useState<Draft>(start)
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const [problem, setProblem] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const form = useRef<HTMLFormElement>(null)
+  const idOf = (key: string) => `${base}-${key}`
+  const focus = (key: string) => {
+    requestAnimationFrame(() => {
+      const el = form.current?.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`)
+      const target = el?.matches('input, textarea, button') ? el : el?.querySelector<HTMLElement>('[role="radio"], button, input')
+      target?.focus()
+    })
+  }
+  const set = (patch: Partial<Draft>) => setD((x) => ({ ...x, ...patch }))
+  const answer = (q: string, v: string) => {
+    setD((x) => ({ ...x, answers: { ...x.answers, [q]: v } }))
+    if (errors[q]) setErrors(({ [q]: _, ...rest }) => rest)
+  }
+  const one = gate.domains.length === 1 ? gate.domains[0]! : null
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    if (busy) return
+    const found = checkDraft(gate, d)
+    setErrors(found)
+    setProblem(null)
+    const first = ['name', 'email', ...gate.questions.map((q) => q.id)].find((k) => found[k])
+    if (first) return focus(first)
+    setBusy(true)
+    const refused = await onSubmit(d)
+    setBusy(false)
+    if (!refused) return
+    const known = refused.field && (refused.field === 'name' || refused.field === 'email' || gate.questions.some((q) => q.id === refused.field))
+    if (known) {
+      setErrors({ [refused.field!]: refused.message })
+      focus(refused.field!)
+    } else setProblem(refused.message)
+  }
+
+  const field = (key: string, extra?: string) => ({
+    id: idOf(key),
+    'data-key': key,
+    'aria-invalid': errors[key] ? true : undefined,
+    'aria-describedby': errors[key] || extra ? `${idOf(key)}-line` : undefined
+  })
+  const question = (q: GateQuestion) => {
+    const v = d.answers[q.id] ?? ''
+    const props = field(q.id)
+    if (q.type === 'long') return <Textarea {...props} value={v} rows={3} maxLength={2000} onChange={(e) => answer(q.id, e.target.value)} className="min-h-24 px-3 py-2 text-sm pointer-coarse:text-base" />
+    if (q.type === 'choice')
+      return (
+        <RadioGroup<string> data-key={q.id} value={v} onValueChange={(next) => answer(q.id, next)} aria-labelledby={`${props.id}-label`} aria-describedby={props['aria-describedby']} aria-invalid={props['aria-invalid']} className="gap-0.5">
+          {(q.options ?? []).map((o) => (
+            <RadioChoice key={o} value={o} label={<span className="text-sm leading-5 pointer-coarse:text-[15px]">{o}</span>} className="min-h-8 items-center py-1.5 pointer-coarse:min-h-11" />
+          ))}
+        </RadioGroup>
+      )
+    if (q.type === 'dropdown')
+      return (
+        <Select<string> value={v || null} onValueChange={(next) => answer(q.id, next ?? '')}>
+          <SelectTrigger {...props} className={cn(FIELD, 'w-full ps-3')} aria-labelledby={`${props.id}-label`}>
+            <SelectValue placeholder="Choose" />
+          </SelectTrigger>
+          <SelectContent>
+            {(q.options ?? []).map((o) => (
+              <SelectItem key={o} value={o} className="pointer-coarse:min-h-11 pointer-coarse:text-[15px]">
+                {o}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      )
+    return (
+      <Input
+        {...props}
+        value={v}
+        maxLength={q.type === 'phone' ? 40 : 300}
+        onChange={(e) => answer(q.id, e.target.value)}
+        className={FIELD}
+        {...(q.type === 'phone' ? { type: 'tel', inputMode: 'tel' as const, autoComplete: 'tel' } : { autoComplete: 'off' })}
+      />
+    )
+  }
+
+  return (
+    <form ref={form} noValidate onSubmit={submit} className="flex flex-col">
+      {notice ? <p className="mb-5 text-sm leading-[22px] text-foreground">{notice}</p> : null}
+      <div className="flex flex-col gap-5">
+        <Labeled id={idOf('name')} label="Name" error={errors.name}>
+          <Input {...field('name')} value={d.name} maxLength={80} autoComplete="name" onChange={(e) => (set({ name: e.target.value }), errors.name && setErrors(({ name: _, ...rest }) => rest))} className={FIELD} />
+        </Labeled>
+        {gate.email !== 'off' ? (
+          <Labeled
+            id={idOf('email')}
+            label="Email"
+            optional={gate.email === 'optional'}
+            hint={!one && gate.domains.length ? `An address at ${listOf(gate.domains, 'or')}.` : undefined}
+            error={errors.email}
+          >
+            {one ? (
+              <InputGroup className={cn(FIELD, 'gap-0 px-0')} trailing={<span aria-hidden className="me-1.5 pe-3 ps-px text-muted-foreground select-none">@{one}</span>}>
+                <GroupInput
+                  {...field('email')}
+                  value={d.email}
+                  maxLength={254}
+                  inputMode="email"
+                  autoCapitalize="off"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  autoComplete="username"
+                  onChange={(e) => (set({ email: e.target.value }), errors.email && setErrors(({ email: _, ...rest }) => rest))}
+                  className="ps-3 text-end text-sm pointer-coarse:text-base"
+                />
+              </InputGroup>
+            ) : (
+              <Input
+                {...field('email', gate.domains.length ? 'hint' : undefined)}
+                type="email"
+                value={d.email}
+                maxLength={254}
+                inputMode="email"
+                autoCapitalize="off"
+                autoComplete="email"
+                spellCheck={false}
+                onChange={(e) => (set({ email: e.target.value }), errors.email && setErrors(({ email: _, ...rest }) => rest))}
+                className={FIELD}
+              />
+            )}
+          </Labeled>
+        ) : null}
+        {gate.questions.map((q) => (
+          <Labeled key={q.id} id={idOf(q.id)} label={q.label} optional={!q.required} error={errors[q.id]}>
+            {question(q)}
+          </Labeled>
+        ))}
+      </div>
+      {/* For scripts alone: a person never sees it, a reader never reaches it. */}
+      <div aria-hidden className="pointer-events-none absolute -left-[9999px] h-px w-px overflow-hidden opacity-0">
+        <label>
+          Website
+          <input name="website" tabIndex={-1} autoComplete="off" value={d.website} onChange={(e) => set({ website: e.target.value })} />
+        </label>
+      </div>
+      {problem ? <Problem className="mt-5">{problem}</Problem> : null}
+      <Button type="submit" className={cn(BIG, 'mt-6 w-full')} disabled={busy}>
+        <BusyLabel busy={busy} label="Continue" busyLabel="Continue" />
+      </Button>
+      <Quiet className="mt-4">{kept}</Quiet>
+    </form>
+  )
+}

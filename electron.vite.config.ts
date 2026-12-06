@@ -147,7 +147,7 @@ export const MAIN_INPUTS = {
 /** The hosted pages (src/hosted): what the Work service serves to a browser
  *  that is not the app, such as a guest's or the phone's web view. A closed
  *  list: each is `src/hosted/<name>/index.html`, `index` the folder's own. */
-export const HOSTED_PAGES = ['index', 'item', 'guest', 'form'] as const
+export const HOSTED_PAGES = ['index', 'item', 'guest', 'form', 'meet'] as const
 
 /** Where the Work service serves out/hosted, and so every hosted page's asset base. */
 export const HOSTED_BASE = '/w/hosted/'

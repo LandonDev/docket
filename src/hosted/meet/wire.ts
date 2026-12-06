@@ -1,0 +1,96 @@
+/**
+ * What the public meeting pages read and send: sections 1 and 2 of the wire
+ * (.temp-code/plans/meet/CONTRACT.md), the shapes a stranger's page sees.
+ * The Work service answers them under /m/ on the meet origin.
+ */
+
+export type GateQuestion = {
+  id: string
+  label: string
+  type: 'short' | 'long' | 'choice' | 'dropdown' | 'phone'
+  required: boolean
+  options?: string[]
+  maps?: 'phone' | 'organisation' | 'role'
+}
+
+export type Gate = { email: 'required' | 'optional' | 'off'; domains: string[]; questions: GateQuestion[] }
+
+export type Place =
+  | { kind: 'video'; video: 'meet' | 'teams' }
+  | { kind: 'place'; text: string }
+  | { kind: 'phone'; calls: 'me' | 'them' }
+  | { kind: 'later' }
+
+export type Owner = { name: string; face: boolean }
+
+/** One cell of a poll; `i` is its place in an answer string ('0' not free, '1' free, '2' if needed). */
+export type Cell = {
+  i: number
+  start?: number
+  end?: number
+  date?: string
+  weekday?: number
+  minute?: number
+  next?: number
+  label?: string
+  off?: true
+}
+
+export type PollFront =
+  | {
+      kind: 'poll'
+      state: 'open'
+      title: string
+      note?: string
+      owner: Owner
+      job: string
+      zone: string
+      gate: Gate
+      confirm: boolean
+      keepDays: number
+      closesAt?: number
+      /** the meeting's length in minutes and where it is, when the service gives them (both optional) */
+      length?: number
+      place?: Place
+      /** whether those who answer see each other's names (his "People see each other's names") */
+      names?: boolean
+      nonce: string
+    }
+  | { kind: 'poll'; state: 'closed' | 'picked'; title: string; owner: Owner; job: string; nonce: string }
+
+export type OpenFront = Extract<PollFront, { state: 'open' }>
+
+export type PollGrid = {
+  state: 'open' | 'closed' | 'picked'
+  title: string
+  note?: string
+  owner: Owner
+  job: string
+  zone: string
+  mode: 'times' | 'days' | 'weekly'
+  slot: number
+  length: number
+  place?: Place
+  cells: Cell[]
+  closesAt?: number
+  picked?: { start: number; end: number } | { date: string }
+  keepDays: number
+  me: { name: string; email?: string; confirmed: boolean; cells: string; sent: boolean }
+  group: { count: number; people?: { name: string; cells: string }[] }
+}
+
+export type EnterBody = {
+  name: string
+  email?: string
+  answers?: Record<string, string>
+  nonce: string
+  website?: string
+  link?: string
+  preview?: string
+}
+
+export type Confirm = 'none' | 'sent' | 'unavailable' | 'capped'
+
+export type Entered = { ok: true; token: string; confirm: Confirm; email?: string; testCode?: string }
+
+export type Saved = { ok: true; savedAt: number; key?: string }

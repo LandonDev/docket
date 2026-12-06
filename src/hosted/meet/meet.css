@@ -1,0 +1,244 @@
+/* The public meeting pages (docs/DESIGN.md "The public meeting pages"): the app's own stylesheet and tokens, so the
+   page wears both themes as Docket does; Tailwind reads this folder and the parts of the kit it draws. */
+@import "../../renderer/src/index.css";
+@source "./";
+@source "../../renderer/src/components/ui/avatar.tsx";
+@source "../../renderer/src/components/ui/button.tsx";
+@source "../../renderer/src/components/ui/combobox.tsx";
+@source "../../renderer/src/components/ui/dialog.tsx";
+@source "../../renderer/src/components/ui/empty.tsx";
+@source "../../renderer/src/components/ui/input.tsx";
+@source "../../renderer/src/components/ui/menu-row.ts";
+@source "../../renderer/src/components/ui/radio-group.tsx";
+@source "../../renderer/src/components/ui/select.tsx";
+@source "../../renderer/src/components/ui/select-trigger.ts";
+@source "../../renderer/src/components/ui/spinner.tsx";
+@source "../../renderer/src/components/ui/tabs.tsx";
+@source "../../renderer/src/components/ui/textarea.tsx";
+@source "../../renderer/src/components/bones.tsx";
+@source "../../renderer/src/components/bonesEngine.tsx";
+
+/* A page in a browser, not the app's window: the document scrolls (so the day row and the foot stick, and a phone's
+   address bar folds away), and words select, in the accent. */
+html,
+body,
+#root {
+  position: static;
+  inset: auto;
+  height: auto;
+  overflow: visible;
+  overscroll-behavior: auto;
+}
+#root {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  user-select: text;
+}
+#root ::selection {
+  background: color-mix(in oklab, var(--accent) 30%, transparent);
+}
+
+/*
+ * The grid (PaintGrid.tsx): a column a day, a tile a slot, 32px tall on touch and 24px under a mouse. Seven days fit
+ * a 390px phone at 42px a column. Touch is `pointer: coarse`; anything else (a mouse, a pen, none) takes the smaller size: the 16px insets, a 36px gutter and 4px between columns. A held finger paints, a
+ * swipe scrolls the page (`pan-y`); nothing selects or calls up the phone's menu under a held finger.
+ */
+[data-meet-grid] {
+  --tile: 1.5rem;
+  --gutter: 2.25rem;
+  --gap: 4px;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+@media (pointer: coarse) {
+  [data-meet-grid] {
+    --tile: 2rem;
+  }
+}
+[data-meet-grid][data-kind="days"] {
+  --tile: 2.25rem;
+}
+@media (pointer: coarse) {
+  [data-meet-grid][data-kind="days"] {
+    --tile: 2.75rem;
+  }
+}
+.mg-row {
+  display: grid;
+  grid-template-columns: var(--gutter) repeat(var(--cols), minmax(0, 1fr));
+  column-gap: var(--gap);
+}
+.mg-row + .mg-row {
+  margin-top: 2px;
+}
+/* An hour begins: 4px more above it, so the eye counts hours, not half hours. A days board's weeks sit evenly. */
+.mg-body > .mg-row[data-lead]:not(:first-child) {
+  margin-top: 6px;
+}
+[data-kind="days"] .mg-body > .mg-row + .mg-row {
+  margin-top: var(--gap);
+}
+.mg-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding-block: 4px 8px;
+  background: var(--background);
+}
+.mg-gutter {
+  display: flex;
+  align-items: center;
+  height: var(--tile);
+  font-size: 11px;
+  line-height: 14px;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* A tile: unpainted on the `muted` step, free in `primary`, if needed in `primary` over the page at 40%. No
+   transition: under the finger a tile changes at once. */
+.mg-tile {
+  display: block;
+  width: 100%;
+  height: var(--tile);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm, 4px);
+  background: var(--muted);
+  color: var(--foreground);
+  font-size: 15px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+[data-kind="days"] .mg-tile,
+[data-kind="days"] .mg-blank {
+  border-radius: 999px;
+}
+.mg-tile[data-mark="1"],
+.mg-swatch[data-mark="1"] {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-weight: 500;
+}
+.mg-tile[data-mark="2"],
+.mg-swatch[data-mark="2"] {
+  background: color-mix(in oklab, var(--primary) 40%, var(--background));
+  color: var(--foreground);
+  font-weight: 500;
+}
+/* He is busy then and offers only his free time: not offered, a hairline where a tile would be. */
+.mg-tile[data-off] {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--faint-foreground);
+}
+.mg-blank {
+  display: grid;
+  place-items: center;
+  height: var(--tile);
+  font-size: 15px;
+  color: var(--faint-foreground);
+  font-variant-numeric: tabular-nums;
+}
+@media (hover: hover) and (pointer: fine) {
+  [data-meet-grid]:not([data-painting]):not([data-still]) .mg-tile:not([data-off]):hover {
+    background: color-mix(in oklab, var(--foreground) 14%, var(--background));
+  }
+  [data-meet-grid]:not([data-painting]):not([data-still]) .mg-tile[data-mark="1"]:hover {
+    background: color-mix(in oklab, var(--primary) 86%, var(--background));
+  }
+}
+
+/* Everyone's answers: the neutral series' ramp (aliax/charts/palette.ts `ramp`), step by step from the page to the
+   foreground at 60%; the step is in each tile's name and the press names who, never the colour alone. */
+:is(.mg-tile, .mg-swatch)[data-heat="1"] { background: color-mix(in oklab, var(--foreground) 12%, var(--background)); }
+:is(.mg-tile, .mg-swatch)[data-heat="2"] { background: color-mix(in oklab, var(--foreground) 24%, var(--background)); }
+:is(.mg-tile, .mg-swatch)[data-heat="3"] { background: color-mix(in oklab, var(--foreground) 36%, var(--background)); color: var(--background); }
+:is(.mg-tile, .mg-swatch)[data-heat="4"] { background: color-mix(in oklab, var(--foreground) 48%, var(--background)); color: var(--background); }
+:is(.mg-tile, .mg-swatch)[data-heat="5"] { background: color-mix(in oklab, var(--foreground) 60%, var(--background)); color: var(--background); }
+.mg-tile[data-heat][aria-current="true"] {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.mg-swatch {
+  flex: none;
+  width: 1rem;
+  height: 0.75rem;
+  border-radius: 3px;
+  background: var(--muted);
+}
+
+/* The paint has begun under a held finger: its first tile dips once, so the finger knows it took. */
+.mg-tile[data-dip] {
+  animation: mg-dip var(--dur-base) var(--ease-out);
+}
+@keyframes mg-dip {
+  from {
+    scale: 0.86;
+  }
+}
+:where([data-motion="reduced"]) .mg-tile[data-dip] {
+  animation-name: mg-still;
+}
+@keyframes mg-still {
+}
+
+/* Sent: the one authored moment, on arrival only. The tick's disc settles in, its mark draws over 320ms, the words rise
+   6px behind it. Reduced motion keeps the fades and drops the movement. */
+.mp-tick-mark {
+  stroke-dasharray: 24;
+  stroke-dashoffset: 0;
+}
+[data-arrived] .mp-tick {
+  animation: mp-pop var(--dur-slow) var(--ease-out) backwards;
+}
+[data-arrived] .mp-tick-mark {
+  animation: mp-draw var(--dur-tick) var(--ease-out) var(--dur-hover) backwards;
+}
+[data-arrived] [data-rise] {
+  animation: mp-rise var(--dur-slow) var(--ease-out) backwards;
+  animation-delay: calc(var(--dur-fast) + var(--rise, 0) * var(--stagger-step));
+}
+:where([data-motion="reduced"]) [data-arrived] .mp-tick,
+:where([data-motion="reduced"]) [data-arrived] [data-rise] {
+  animation-name: mp-fade;
+  animation-duration: var(--dur-fast);
+}
+:where([data-motion="reduced"]) [data-arrived] .mp-tick-mark {
+  animation-name: mg-still;
+}
+:root {
+  /* The tick's line draws over 320ms: the moment's one length of its own. */
+  --dur-tick: 320ms;
+}
+@keyframes mp-pop {
+  from {
+    opacity: 0;
+    scale: 0.9;
+  }
+}
+@keyframes mp-draw {
+  from {
+    stroke-dashoffset: 24;
+  }
+}
+@keyframes mp-rise {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
+@keyframes mp-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* The page's foot stays on the screen's bottom edge, above a phone's home bar. */
+.mp-foot {
+  padding-bottom: max(16px, env(safe-area-inset-bottom));
+}

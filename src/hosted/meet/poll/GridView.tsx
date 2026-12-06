@@ -1,0 +1,410 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useInBones } from '@renderer/components/bones'
+import { BusyLabel, Button } from '@renderer/components/ui/button'
+import { RadioChoice, RadioGroup } from '@renderer/components/ui/radio-group'
+import { Spinner } from '@renderer/components/ui/spinner'
+import { Tabs, TABS_PILL_TRIGGER, TabsIndicator, TabsList, TabsTrigger } from '@renderer/components/ui/tabs'
+import { cn } from '@renderer/lib/cn'
+import { faceUrl, type Auth, type PollApi, type Refused } from '../api'
+import { daysBoard, firstDayOf, pagesOf, PAGE, timesBoard, weeklyBoard, type Shown } from '../board'
+import { BIG, Column, Fact, Head, Problem, Quiet } from '../frame'
+import { Calendar, Check, ChevronLeft, ChevronRight } from '../icons'
+import { keepCells, unsavedCells } from '../keep'
+import { answerOf, heatOf, type Brush } from '../paint'
+import { Saver, type SaveState } from '../save'
+import type { PollGrid } from '../wire'
+import { clockOf, dateWords, detectZone, firstName, hisZoneLine, knownZone, pageLocale, spanWords, dayShort } from '../zone'
+import { listOf } from '../gate/Gate'
+import { MeetingFacts } from './facts'
+import { PaintGrid, type Heat } from './PaintGrid'
+import { Sent } from './Sent'
+import { ZonePicker } from './ZonePicker'
+
+/**
+ * A poll once the visitor is past the gate (the plan's pick, "paint the
+ * week"): the head and the zone at the side, the grid beside them on a
+ * desktop and under them on a phone, and one foot that says what is saved and
+ * holds Done. Every stroke saves; Done shows what happens next.
+ */
+
+const language = () => (typeof navigator === 'undefined' ? 'en-US' : navigator.language || 'en-US')
+
+const SAMPLE_DAY = Date.UTC(2026, 11, 14, 15)
+/** The grid's bones are this poll drawn at rest: five days of four hours. */
+export const SAMPLE_GRID: PollGrid = {
+  state: 'open',
+  title: 'Spring LAN planning call',
+  note: 'Half an hour to settle the venue and the bracket.',
+  owner: { name: 'Landon Hale', face: false },
+  job: 'Purdue Esports',
+  zone: 'America/Chicago',
+  mode: 'times',
+  slot: 30,
+  length: 30,
+  place: { kind: 'video', video: 'meet' },
+  cells: Array.from({ length: 40 }, (_, k) => ({ i: k, start: SAMPLE_DAY + Math.floor(k / 8) * 86_400_000 + (k % 8) * 1_800_000, end: SAMPLE_DAY + Math.floor(k / 8) * 86_400_000 + ((k % 8) + 1) * 1_800_000 })),
+  keepDays: 30,
+  me: { name: 'Sample', confirmed: false, cells: '0'.repeat(40), sent: false },
+  group: { count: 0 }
+}
+
+/** The board for a poll's mode, in the visitor's zone and habits. */
+export function boardOf(grid: PollGrid, zone: string, lang: string): Shown {
+  const locale = pageLocale(lang)
+  if (grid.mode === 'days') return daysBoard(grid.cells, locale, firstDayOf(lang))
+  if (grid.mode === 'weekly') return weeklyBoard(grid.cells, zone, clockOf(lang), locale, firstDayOf(lang))
+  return timesBoard(grid.cells, zone, clockOf(lang), locale)
+}
+
+/** The instant the poll's zone words are measured at: its first time, else now. */
+const firstAt = (grid: PollGrid, now: number) => grid.cells.reduce<number | null>((m, c) => (m !== null ? m : (c.start ?? c.next ?? null)), null) ?? now
+
+/** What was picked, in the visitor's words. */
+export function pickedWords(grid: PollGrid, zone: string, lang: string): string | null {
+  const p = grid.picked
+  if (!p) return null
+  const locale = pageLocale(lang)
+  if ('date' in p) return dayShort(p.date, locale)
+  return `${dateWords(p.start, zone, locale, p.start)}, ${spanWords(p.start, p.end, zone, clockOf(lang), locale)}`
+}
+
+/** The page range a page of columns covers: "Dec 14 to 20", "Dec 28 to Jan 3". */
+function rangeWords(shown: Shown, page: number, locale: string): string {
+  const cols = shown.columns.slice(page * PAGE, page * PAGE + PAGE)
+  if (!cols.length || shown.kind !== 'times') return ''
+  const a = cols[0]!.key
+  const b = cols[cols.length - 1]!.key
+  const month = (d: string) => new Intl.DateTimeFormat(locale, { month: 'short', timeZone: 'UTC' }).format(Date.parse(`${d}T00:00:00Z`))
+  const day = (d: string) => String(Number(d.slice(8)))
+  if (a === b) return `${month(a)} ${day(a)}`
+  return a.slice(0, 7) === b.slice(0, 7) ? `${month(a)} ${day(a)} to ${day(b)}` : `${month(a)} ${day(a)} to ${month(b)} ${day(b)}`
+}
+
+export function GridView({
+  id,
+  api,
+  auth,
+  grid,
+  start = 'grid',
+  returnKey,
+  unconfirmed,
+  onKey,
+  onLost,
+  onConfirm,
+  onForgotten
+}: {
+  id: string
+  api: PollApi
+  auth: Auth
+  grid: PollGrid
+  start?: 'grid' | 'sent'
+  returnKey: string | null
+  /** the address could not be confirmed and the visitor went on */
+  unconfirmed?: boolean
+  onKey: (key: string) => void
+  /** the session or return key no longer opens the poll */
+  onLost: (r: Refused) => void
+  /** the session must confirm its address first */
+  onConfirm: () => void
+  onForgotten: () => void
+}) {
+  const lang = language()
+  const locale = pageLocale(lang)
+  const [zone, setZone] = useState(() => {
+    const z = detectZone()
+    return knownZone(z) ? z : grid.zone
+  })
+  const [now] = useState(() => Date.now())
+  const at = firstAt(grid, now)
+  const shown = useMemo(() => boardOf(grid, zone, lang), [grid, zone, lang])
+  const n = grid.cells.reduce((m, c) => Math.max(m, c.i + 1), 0)
+  const offSet = useMemo(() => new Set(grid.cells.filter((c) => c.off).map((c) => c.i)), [grid])
+  const [cells, setCells] = useState(() => answerOf(unsavedCells(id) ?? grid.me.cells, n))
+  const [brush, setBrush] = useState<Brush>('1')
+  const [view, setView] = useState<'mine' | 'all'>('mine')
+  const [page, setPage] = useState(0)
+  const [save, setSave] = useState<SaveState>(() => (grid.me.sent ? { at: 'saved', savedAt: 0 } : { at: 'idle' }))
+  const [said, setSaid] = useState('')
+  const [screen, setScreen] = useState<'grid' | 'sent'>(start)
+  const [arrived, setArrived] = useState(false)
+  const [done, setDone] = useState(false)
+  const [closed, setClosed] = useState(grid.state !== 'open')
+  const [picked, setPicked] = useState<number | null>(null)
+  const touched = useRef(grid.me.sent)
+
+  const saver = useMemo(
+    () =>
+      new Saver({
+        post: (c) => api.answer(auth, c),
+        keep: (c) => keepCells(id, c),
+        onKey,
+        onState: (s) => {
+          setSave(s)
+          if (s.at === 'saved') {
+            // said once in the polite region: cleared first, so a second "Saved" is heard too
+            setSaid('')
+            requestAnimationFrame(() => setSaid('Saved'))
+          }
+          if (s.at === 'refused') {
+            if (s.refused.code === 'closed') setClosed(true)
+            else if (s.refused.code === 'session') onLost(s.refused)
+            else if (s.refused.code === 'confirm') onConfirm()
+          }
+        }
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [api, auth, id]
+  )
+  useEffect(() => () => saver.stop(), [saver])
+  const inBones = useInBones()
+  // Cells painted and not saved before a reload go now.
+  useEffect(() => {
+    if (inBones) return
+    const kept = unsavedCells(id)
+    if (kept && kept.length === n && kept !== grid.me.cells && grid.state === 'open') {
+      touched.current = true
+      saver.change(kept)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [saver])
+  // A poll that closes while it is open here turns read only.
+  useEffect(() => {
+    if (!grid.closesAt || closed) return
+    const left = grid.closesAt - Date.now()
+    if (left > 2 ** 31 - 1) return
+    const t = setTimeout(() => setClosed(true), Math.max(0, left))
+    return () => clearTimeout(t)
+  }, [grid.closesAt, closed])
+
+  const paint = (next: string, end: boolean) => {
+    if (closed) return
+    setCells(next)
+    if (end) {
+      touched.current = true
+      saver.change(next)
+    }
+  }
+
+  const finish = async () => {
+    setDone(true)
+    // Done with nothing painted still answers: "not free at any of these times".
+    if (!touched.current) {
+      touched.current = true
+      saver.change(cells)
+    }
+    const ok = await saver.flush()
+    setDone(false)
+    if (ok) {
+      setArrived(true)
+      setScreen('sent')
+      window.scrollTo({ top: 0 })
+    }
+  }
+
+  const people = grid.group.people
+  const mineCounts = cells.includes('1') || cells.includes('2') || grid.me.sent
+  const heat: Heat | null = useMemo(() => {
+    if (view !== 'all' || !people) return null
+    const answers = [...people.map((p) => p.cells), ...(mineCounts ? [cells] : [])]
+    return { ...heatOf(answers, n), of: answers.length }
+  }, [view, people, cells, n, mineCounts])
+
+  const facts = (
+    <>
+      <MeetingFacts length={grid.length} place={grid.place} owner={grid.owner.name} />
+      {grid.closesAt && !closed ? <Fact icon={<Calendar aria-hidden />}>Closes {dateWords(grid.closesAt, zone, locale, now)}</Fact> : null}
+    </>
+  )
+  const head = <Head owner={grid.owner} job={grid.job} face={faceUrl('p', id)} title={grid.title} note={grid.note} facts={facts} />
+
+  if (screen === 'sent')
+    return (
+      <Sent
+        grid={grid}
+        shown={shown}
+        cells={cells}
+        id={id}
+        api={api}
+        auth={auth}
+        zone={zone}
+        locale={locale}
+        returnKey={returnKey}
+        arrived={arrived}
+        closed={closed}
+        onChange={() => {
+          setArrived(false)
+          setScreen('grid')
+        }}
+        onForgotten={onForgotten}
+      />
+    )
+
+  const pages = pagesOf(shown)
+  const coarse = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches
+  const who = picked !== null && heat ? whoWords(picked, grid, cells, mineCounts, shown) : null
+  const picks = grid.picked ? pickedWords(grid, zone, lang) : null
+
+  return (
+    <div className="flex flex-1 flex-col">
+      <Column wide className="md:grid md:grid-cols-[17.5rem_minmax(0,1fr)] md:items-start md:gap-x-12 md:pt-10">
+        <aside className="flex min-w-0 flex-col md:sticky md:top-10">
+          {head}
+          {closed ? (
+            <p className="mt-5 text-sm leading-[22px] text-foreground">
+              {grid.state === 'picked' && picks ? `${firstName(grid.owner.name)} picked ${picks}.` : 'This poll is closed.'} <span className="text-muted-foreground">Your answer as it was saved is below.</span>
+            </p>
+          ) : null}
+          {grid.mode !== 'days' ? (
+            <div className="mt-6 flex flex-col gap-2">
+              <ZonePicker zone={zone} his={grid.zone} at={at} locale={locale} onChange={setZone} />
+              <Quiet className="text-[13px] leading-5">{hisZoneLine(grid.owner.name, grid.zone, zone, at, locale)}</Quiet>
+            </div>
+          ) : null}
+          {people ? (
+            <Tabs value={view} onValueChange={(v) => (setView(v as 'mine' | 'all'), setPicked(null))} className="mt-6">
+              <TabsList className="relative w-full pointer-coarse:h-11 md:w-fit">
+                <TabsIndicator />
+                <TabsTrigger value="mine" className={cn(TABS_PILL_TRIGGER, 'px-3')}>
+                  Mine
+                </TabsTrigger>
+                <TabsTrigger value="all" className={cn(TABS_PILL_TRIGGER, 'px-3')}>
+                  Everyone
+                </TabsTrigger>
+              </TabsList>
+            </Tabs>
+          ) : grid.group.count > 0 ? (
+            <Quiet className="mt-6 text-[13px] leading-5">
+              {grid.group.count} {grid.group.count === 1 ? 'other has' : 'others have'} answered.
+            </Quiet>
+          ) : null}
+          {view === 'mine' && !closed ? (
+            <div className="mt-4 flex flex-col gap-1">
+              <RadioGroup<Brush> value={brush} onValueChange={(v) => setBrush(v)} aria-label="Paint as" className="flex-row gap-5">
+                <RadioChoice value="1" label={<Swatch mark="1">Free</Swatch>} className="min-h-8 items-center pointer-coarse:min-h-11" />
+                <RadioChoice value="2" label={<Swatch mark="2">If needed</Swatch>} className="min-h-8 items-center pointer-coarse:min-h-11" />
+              </RadioGroup>
+              <Quiet className="text-[13px] leading-5">{coarse ? 'Tap a time, or hold and drag across several.' : 'Click a time, or drag across several.'}</Quiet>
+            </div>
+          ) : null}
+          {view === 'all' && heat ? (
+            <div className="mt-4 flex flex-col gap-3">
+              <Legend of={heat.of} />
+              <p aria-live="polite" className="min-h-10 text-[13px] leading-5 text-muted-foreground">
+                {who ?? (heat.of ? `${coarse ? 'Tap' : 'Click'} a time to see who is free then.` : 'No one has answered yet.')}
+              </p>
+            </div>
+          ) : null}
+        </aside>
+        <section aria-label="Times" className="mt-6 flex min-w-0 flex-col md:mt-0">
+          {pages > 1 ? (
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <Button variant="ghost" size="icon" className="pointer-coarse:size-11" aria-label="Earlier days" disabled={page === 0} onClick={() => setPage((p) => p - 1)}>
+                <ChevronLeft />
+              </Button>
+              <span className="text-sm leading-5 font-medium tabular-nums" aria-live="polite">
+                {rangeWords(shown, page, locale)}
+              </span>
+              <Button variant="ghost" size="icon" className="pointer-coarse:size-11" aria-label="Later days" disabled={page >= pages - 1} onClick={() => setPage((p) => p + 1)}>
+                <ChevronRight />
+              </Button>
+            </div>
+          ) : null}
+          <PaintGrid
+            shown={shown}
+            cells={cells}
+            off={(i) => offSet.has(i)}
+            brush={brush}
+            heat={heat}
+            readOnly={closed}
+            page={page}
+            onPage={setPage}
+            onPaint={paint}
+            picked={picked}
+            onPick={setPicked}
+            label={heat ? 'Everyone’s times' : 'Your times'}
+          />
+        </section>
+      </Column>
+      {closed ? null : (
+      <footer className="mp-foot sticky bottom-0 z-10 border-t border-border bg-background px-4 pt-3">
+        <div className="mx-auto flex w-full max-w-5xl items-center gap-3 md:px-8">
+          <div className="min-w-0 flex-1">
+            <SaveLine state={save} unconfirmed={unconfirmed} />
+          </div>
+          <span className="sr-only" aria-live="polite">
+            {said}
+          </span>
+          <Button className={cn(BIG, 'min-w-24')} disabled={done} onClick={finish}>
+            <BusyLabel busy={done} label="Done" />
+          </Button>
+        </div>
+      </footer>
+      )}
+    </div>
+  )
+}
+
+/** A brush's name beside its swatch. */
+function Swatch({ mark, children }: { mark: '1' | '2'; children: string }) {
+  return (
+    <span className="inline-flex items-center gap-2 text-sm leading-5 pointer-coarse:text-[15px]">
+      <span aria-hidden className="mg-swatch" data-mark={mark} />
+      {children}
+    </span>
+  )
+}
+
+/** The ramp's legend: none free to all free, each step drawn. */
+function Legend({ of }: { of: number }) {
+  const steps = Math.min(5, Math.max(1, of))
+  return (
+    <div className="flex items-center gap-1 text-xs leading-4 text-muted-foreground tabular-nums" aria-label={`Darker means more people free, up to ${of}`} role="img">
+      <span className="me-1">0</span>
+      <span className="mg-swatch" />
+      {Array.from({ length: steps }, (_, k) => (
+        <span key={k} className="mg-swatch" data-heat={k + 1} />
+      ))}
+      <span className="ms-1">{of} free</span>
+    </div>
+  )
+}
+
+/** Who is free at a cell, by name: the press on Everyone's grid. */
+function whoWords(i: number, grid: PollGrid, mine: string, mineCounts: boolean, shown: Shown): string {
+  const free: string[] = []
+  const maybe: string[] = []
+  for (const p of grid.group.people ?? []) {
+    if (p.cells[i] === '1') free.push(p.name)
+    else if (p.cells[i] === '2') maybe.push(p.name)
+  }
+  if (mineCounts) {
+    if (mine[i] === '1') free.push('you')
+    else if (mine[i] === '2') maybe.push('you')
+  }
+  const name = shown.names[i]
+  const head = free.length ? `${listOf(free, 'and')} ${free.length === 1 && free[0] !== 'you' ? 'is' : 'are'} free.` : 'No one is free then.'
+  const tail = maybe.length ? ` ${listOf(maybe, 'and')} if needed.` : ''
+  return `${name}: ${head}${tail}`
+}
+
+/** The foot's word on the answer: saving, saved, or not saved and trying again. */
+function SaveLine({ state, unconfirmed }: { state: SaveState; unconfirmed?: boolean }) {
+  if (state.at === 'saving')
+    return (
+      <span className="inline-flex items-center gap-2 text-[13px] leading-5 text-muted-foreground">
+        <Spinner aria-hidden className="size-3.5" />
+        Saving
+      </span>
+    )
+  if (state.at === 'failed') return <span className="text-[13px] leading-5 text-destructive">Not saved yet. Trying again.</span>
+  if (state.at === 'refused') return <Problem>{state.refused.message}</Problem>
+  if (state.at === 'saved')
+    return (
+      <span className="inline-flex min-w-0 items-center gap-1.5 text-[13px] leading-5 text-muted-foreground">
+        <Check aria-hidden className="size-3.5 shrink-0" />
+        <span className="truncate">Saved</span>
+      </span>
+    )
+  if (unconfirmed) return <span className="text-[13px] leading-5 text-muted-foreground">Your address was not confirmed.</span>
+  return null
+}

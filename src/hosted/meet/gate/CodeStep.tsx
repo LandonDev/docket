@@ -1,0 +1,182 @@
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { BusyLabel, Button } from '@renderer/components/ui/button'
+import { Input } from '@renderer/components/ui/input'
+import { cn } from '@renderer/lib/cn'
+import type { Refused, Result } from '../api'
+import { BIG, InlinePress, Problem, Quiet } from '../frame'
+
+/**
+ * The code step: six digits mailed to the address, one field that takes a
+ * paste and the phone's offer of the code (`one-time-code`), the address shown
+ * with a way back to change it, Send it again after its wait. A wrong, an
+ * expired and a locked code are each said plainly. His Preview shows its code
+ * here, since a Preview mails nothing.
+ */
+
+/** How long after a send before another may be asked for. */
+export const RESEND_MS = 30_000
+
+/** A refusal of the code in the page's words. */
+export function codeWords(r: Refused): string {
+  if (r.code === 'wrong-code') return r.left === undefined ? 'That code is not right.' : r.left <= 0 ? 'That code is not right, and no tries are left. Send a new one.' : `That code is not right. ${r.left} ${r.left === 1 ? 'try' : 'tries'} left.`
+  if (r.code === 'code-expired') return 'That code has expired. Send a new one.'
+  if (r.code === 'code-locked') return 'Too many wrong codes. Send a new one.'
+  return r.message
+}
+
+const clock = (ms: number) => {
+  const s = Math.max(0, Math.ceil(ms / 1000))
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+}
+
+export function CodeStep({
+  email,
+  testCode,
+  capped: startCapped,
+  check,
+  again,
+  onBack,
+  onUnavailable,
+  now = Date.now
+}: {
+  email: string
+  testCode?: string
+  /** no code could be sent when the gate was entered */
+  capped?: boolean
+  /** checks the code; null once it is right */
+  check: (code: string) => Promise<Refused | null>
+  again: () => Promise<Result<{ ok: true; confirm: 'sent' | 'capped' | 'unavailable' }>>
+  onBack: () => void
+  /** no code can be mailed at all now: the visitor goes on unconfirmed */
+  onUnavailable: () => void
+  now?: () => number
+}) {
+  const id = useId()
+  const field = useRef<HTMLInputElement>(null)
+  const [code, setCode] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
+  const [stuck, setStuck] = useState(false)
+  const [capped, setCapped] = useState(!!startCapped)
+  const [sentAt, setSentAt] = useState<number | null>(() => (startCapped ? null : now()))
+  const [sending, setSending] = useState(false)
+  const [told, setTold] = useState<string | null>(null)
+  const [, tick] = useState(0)
+  const wait = sentAt === null ? 0 : sentAt + RESEND_MS - now()
+
+  useEffect(() => {
+    if (wait <= 0) return
+    const t = setInterval(() => tick((n) => n + 1), 1000)
+    return () => clearInterval(t)
+  }, [wait > 0])
+
+  const submit = async (value: string, e?: FormEvent) => {
+    e?.preventDefault()
+    if (busy || stuck) return
+    if (value.length !== 6) {
+      setProblem('Enter all six digits.')
+      field.current?.focus()
+      return
+    }
+    setBusy(true)
+    setProblem(null)
+    const refused = await check(value)
+    setBusy(false)
+    if (!refused) return
+    setProblem(codeWords(refused))
+    if (refused.code === 'code-expired' || refused.code === 'code-locked' || (refused.code === 'wrong-code' && refused.left !== undefined && refused.left <= 0)) setStuck(true)
+    setCode('')
+    field.current?.focus()
+  }
+
+  const sendAgain = async () => {
+    setSending(true)
+    setTold(null)
+    const r = await again()
+    setSending(false)
+    if (!r.ok) return setProblem(r.message)
+    if (r.value.confirm === 'unavailable') return onUnavailable()
+    if (r.value.confirm === 'capped') {
+      setCapped(true)
+      return
+    }
+    setCapped(false)
+    setStuck(false)
+    setProblem(null)
+    setSentAt(now())
+    setTold('A new code is on its way.')
+    requestAnimationFrame(() => field.current?.focus())
+  }
+
+  const againPress = (
+    <InlinePress onClick={sendAgain} disabled={sending || wait > 0}>
+      {sending ? 'Sending' : 'Send it again'}
+    </InlinePress>
+  )
+  const backPress = <InlinePress onClick={onBack}>use another address</InlinePress>
+
+  if (capped)
+    return (
+      <div className="flex flex-col">
+        <p className="text-sm leading-[22px] text-foreground">
+          We can’t send a code to <span className="font-medium break-all">{email}</span> right now.
+        </p>
+        {problem ? <Problem className="mt-3">{problem}</Problem> : null}
+        <Quiet className="mt-3 text-[13px] leading-5">
+          Try again in a few minutes: {againPress}, or {backPress}.
+        </Quiet>
+      </div>
+    )
+
+  return (
+    <form noValidate onSubmit={(e) => submit(code, e)} className="flex flex-col">
+      <label htmlFor={id} className="text-sm leading-5 font-medium text-foreground">
+        The code we sent to <span className="break-all">{email}</span>
+      </label>
+      {testCode ? <Quiet className="mt-1 text-[13px] leading-5">Preview code: {testCode}</Quiet> : null}
+      <Input
+        ref={field}
+        id={id}
+        value={code}
+        autoFocus
+        inputMode="numeric"
+        autoComplete="one-time-code"
+        pattern="[0-9]*"
+        aria-invalid={problem ? true : undefined}
+        aria-describedby={problem ? `${id}-line` : undefined}
+        disabled={stuck}
+        onChange={(e) => {
+          // A paste of "418 203" or "Your code: 418203" is the six digits.
+          const digits = e.target.value.replace(/\D/g, '').slice(0, 6)
+          setCode(digits)
+          if (problem && !stuck) setProblem(null)
+          if (digits.length === 6) void submit(digits)
+        }}
+        className="mt-2 h-14 rounded-lg text-center text-2xl tracking-[0.3em] tabular-nums"
+      />
+      {problem ? (
+        <Problem id={`${id}-line`} className="mt-2">
+          {problem}
+        </Problem>
+      ) : told ? (
+        <p role="status" className="mt-2 text-[13px] leading-5 text-muted-foreground">
+          {told}
+        </p>
+      ) : null}
+      <Button type="submit" className={cn(BIG, 'mt-6 w-full')} disabled={busy || stuck}>
+        <BusyLabel busy={busy} label="Continue" />
+      </Button>
+      <Quiet className="mt-4 text-[13px] leading-5">
+        {wait > 0 ? (
+          <>
+            No mail yet? You can send it again in <span className="tabular-nums">{clock(wait)}</span>, or {backPress}.
+          </>
+        ) : (
+          <>
+            No mail yet? {againPress}, or {backPress}.
+          </>
+        )}
+      </Quiet>
+    </form>
+  )
+}

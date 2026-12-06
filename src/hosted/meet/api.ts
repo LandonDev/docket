@@ -1,0 +1,103 @@
+/**
+ * The one client of the public routes (the wire's section 2): same origin, no
+ * cookies, a 10 s deadline. Every answer is a value: what the service gave,
+ * or a `Refused` with a sentence a visitor may read, never a thrown string.
+ * The page's credentials ride `Authorization`: `s:` a session past the gate,
+ * `r:` a respondent's return key, `k:` a booking's own key.
+ */
+import type { EnterBody, Entered, PollFront, PollGrid, Saved } from './wire'
+
+export const DEADLINE_MS = 10_000
+
+export type Refused = {
+  ok: false
+  /** the service's code (`gone`, `down` and `nonce` among them), or the page's own: `network` (no answer), `gone` (a 404 with no code), `server` (any other failure with no code: the wrapper's 403, 413, 415, 504) */
+  code: string
+  message: string
+  field?: string
+  status: number
+  left?: number
+  next?: number[]
+  until?: number
+}
+
+export type Result<T> = { ok: true; value: T } | Refused
+
+export type Auth = { kind: 's' | 'r' | 'k'; value: string }
+
+const WORDS = {
+  network: 'The page could not be reached. Check the connection and try again.',
+  gone: 'There is nothing here.',
+  server: 'Something went wrong on our side. Try again in a moment.'
+} as const
+
+/** A refusal's body as the service writes it, else null. */
+function refusalOf(body: unknown, status: number): Refused | null {
+  if (!body || typeof body !== 'object') return null
+  const b = body as Record<string, unknown>
+  if (b.ok !== false || typeof b.code !== 'string' || typeof b.message !== 'string') return null
+  const out: Refused = { ok: false, code: b.code, message: b.message, status }
+  if (typeof b.field === 'string') out.field = b.field
+  if (typeof b.left === 'number') out.left = b.left
+  if (typeof b.until === 'number') out.until = b.until
+  if (Array.isArray(b.next) && b.next.every((n) => typeof n === 'number')) out.next = b.next as number[]
+  return out
+}
+
+export type Fetch = (input: string, init: RequestInit) => Promise<Response>
+
+/**
+ * One call. A GET that gets no answer is asked once more before it says so
+ * (`retry`); a write never is, since its caller decides.
+ */
+export async function call<T>(method: 'GET' | 'POST', path: string, o: { body?: unknown; auth?: Auth | null; fetch?: Fetch; deadline?: number; retry?: boolean } = {}): Promise<Result<T>> {
+  const run = o.fetch ?? ((input: string, init: RequestInit) => fetch(input, init))
+  const headers: Record<string, string> = { Accept: 'application/json' }
+  if (o.body !== undefined) headers['Content-Type'] = 'application/json'
+  if (o.auth) headers.Authorization = `Bearer ${o.auth.kind}:${o.auth.value}`
+  const once = async (): Promise<Result<T>> => {
+    const abort = new AbortController()
+    const timer = setTimeout(() => abort.abort(), o.deadline ?? DEADLINE_MS)
+    let res: Response
+    try {
+      res = await run(path, { method, headers, body: o.body === undefined ? undefined : JSON.stringify(o.body), credentials: 'omit', cache: 'no-store', signal: abort.signal })
+    } catch {
+      return { ok: false, code: 'network', message: WORDS.network, status: 0 }
+    } finally {
+      clearTimeout(timer)
+    }
+    let body: unknown = null
+    try {
+      body = await res.json()
+    } catch {
+      body = null
+    }
+    const refused = refusalOf(body, res.status)
+    if (refused) return refused
+    if (res.status === 404) return { ok: false, code: 'gone', message: WORDS.gone, status: 404 }
+    if (!res.ok || body === null) return { ok: false, code: 'server', message: WORDS.server, status: res.status }
+    return { ok: true, value: body as T }
+  }
+  const first = await once()
+  if (first.ok || first.code !== 'network' || !o.retry || method !== 'GET') return first
+  return once()
+}
+
+/** The poll's routes, for one poll. */
+export function pollApi(id: string, f?: Fetch) {
+  const at = `/m/poll/${encodeURIComponent(id)}`
+  return {
+    front: () => call<PollFront>('GET', at, { fetch: f, retry: true }),
+    enter: (body: EnterBody) => call<Entered>('POST', `${at}/enter`, { body, fetch: f }),
+    grid: (auth: Auth) => call<PollGrid>('GET', `${at}/grid`, { auth, fetch: f, retry: true }),
+    answer: (auth: Auth, cells: string) => call<Saved>('POST', `${at}/answer`, { auth, body: { cells }, fetch: f }),
+    forget: (auth: Auth) => call<{ ok: true }>('POST', `${at}/forget`, { auth, body: {}, fetch: f }),
+    code: (auth: Auth, code: string) => call<{ ok: true }>('POST', '/m/code', { auth, body: { code }, fetch: f }),
+    codeAgain: (auth: Auth) => call<{ ok: true; confirm: 'sent' | 'capped' | 'unavailable' }>('POST', '/m/code/again', { auth, body: {}, fetch: f })
+  }
+}
+
+export type PollApi = ReturnType<typeof pollApi>
+
+/** His face as the service serves it for a poll (`p`), a booking page (`b`, by its slug) or a booking (`d`). */
+export const faceUrl = (kind: 'p' | 'b' | 'd', id: string) => `/m/face/${kind}/${encodeURIComponent(id)}`

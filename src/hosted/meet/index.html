@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="robots" content="noindex">
+    <!-- The public meeting pages (docs/DESIGN.md "The public meeting pages"): a poll at /p/<id>, a booking page at
+         /b/<slug>, a booking's details at /d/<id>, on meet.landonhale.com. The Work service fills the title and the
+         two descriptions per request, escaped; a poll's or a booking's own data never rides the HTML. The page loads
+         only its own files and talks only to its own origin. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'" />
+    <meta name="color-scheme" content="light dark" />
+    <title>__MEET_TITLE__</title>
+    <meta name="description" content="__MEET_DESC__">
+    <meta property="og:title" content="__MEET_TITLE__">
+    <meta property="og:description" content="__MEET_DESC__">
+    <link rel="icon" href="/favicon.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <!-- Before the stylesheet, so a light visitor never starts dark (public/scheme.js). -->
+    <script src="/scheme.js"></script>
+    <script type="module" src="./main.tsx"></script>
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>
