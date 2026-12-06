@@ -10,7 +10,7 @@ import { hisZone } from '../clock'
 import type { WorkCtx } from '../modules'
 import { WORK_OWNER_NAME_SETTING } from '../preamble'
 import { WORK_OFF } from '../scope'
-import { GUEST_ORIGIN_SETTING, lifeosServerOf, serviceOrigins, servicePaths, servicePort } from './config'
+import { GUEST_ORIGIN_SETTING, MEET_ORIGIN_SETTING, lifeosServerOf, serviceOrigins, servicePaths, servicePort } from './config'
 import { hostedDir, spawnServiceChild } from './spawn'
 import { ServiceSupervisor, type ServiceChild } from './supervisor'
 
@@ -115,7 +115,7 @@ export const servicePart: CtxPart<'service'> = (ctx, deps) => {
     jwt: () => ctx.lifeos.jwt(),
     zone: () => hisZone(ctx),
     ownerName: () => deps.store.getSetting(WORK_OWNER_NAME_SETTING)?.trim() ?? '',
-    origins: () => serviceOrigins(deps.store.getSetting(GUEST_ORIGIN_SETTING)?.trim() || null, env),
+    origins: () => serviceOrigins(deps.store.getSetting(GUEST_ORIGIN_SETTING)?.trim() || null, env, process.platform, deps.store.getSetting(MEET_ORIGIN_SETTING)?.trim() || null),
     log: (line) => ctx.log(line),
     ...(seams.backoffMs !== undefined ? { backoffMs: seams.backoffMs } : {})
   })

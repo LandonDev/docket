@@ -215,7 +215,7 @@ describe('the guest origin', () => {
       ws.on('unexpected-response', (_q, got) => res(got.statusCode ?? 0))
       ws.on('error', () => {})
     })
-  const flipped = (r: Rig) => r.service.setOrigins({ allowed: [`https://${OLD}`, `https://${SHARE}`], guest: `https://${SHARE}`, loopback: true })
+  const flipped = (r: Rig) => r.service.setOrigins({ allowed: [`https://${OLD}`, `https://${SHARE}`], guest: `https://${SHARE}`, loopback: true, meet: null })
 
   it('while guest pages share the host, every route answers on it as before', async () => {
     const r = await rig()
@@ -252,7 +252,7 @@ describe('the guest origin', () => {
   it('the box’s new name is an owner origin like the old one: a guest page there is sent on to the guest origin', async () => {
     const r = await rig()
     const g = await make(r, 'edit')
-    r.service.setOrigins({ allowed: ['https://tempcode.landonhale.com', 'https://docket.landonhale.com', `https://${SHARE}`], guest: `https://${SHARE}`, loopback: true })
+    r.service.setOrigins({ allowed: ['https://tempcode.landonhale.com', 'https://docket.landonhale.com', `https://${SHARE}`], guest: `https://${SHARE}`, loopback: true, meet: null })
     for (const host of ['tempcode.landonhale.com', 'docket.landonhale.com']) {
       expect(await on(r, host, 'GET', `/g/${g.id}`)).toMatchObject({ status: 308, location: `https://${SHARE}/g/${g.id}` })
       expect((await on(r, host, 'POST', `/g/${g.id}/open`, { secret: g.secret })).status).toBe(404)

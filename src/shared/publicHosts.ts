@@ -26,3 +26,10 @@ export function originAliases(origin: string): string[] {
   const own = new RegExp(url.hostname.replace(/\./g, '\\.'), 'i')
   return [origin, ...names.filter((name) => name !== url.hostname).map((name) => origin.replace(own, name))]
 }
+
+/**
+ * The public meeting pages' own name (docs/agents/work-meet.md "The origin"): polls, booking pages and a booking's
+ * details. No alias of the box's names and never widened: on it the Work service answers the meeting routes, the
+ * hosted pages' files and its health mark, and nothing else.
+ */
+export const MEET_HOST = 'meet.landonhale.com'

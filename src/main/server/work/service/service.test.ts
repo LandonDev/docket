@@ -186,15 +186,17 @@ describe('which pages may open a socket', () => {
   const req = (origin?: string) => ({ headers: origin === undefined ? {} : { origin } }) as never
   const DOCKET = 'https://docket.landonhale.com'
   const TEMPCODE = 'https://tempcode.landonhale.com'
-  const box: ServiceOrigins = { allowed: [DOCKET, TEMPCODE], guest: null, loopback: false }
-  const flipped: ServiceOrigins = { allowed: [DOCKET, TEMPCODE, 'https://share.landonhale.com'], guest: 'https://share.landonhale.com', loopback: false }
-  const isolated: ServiceOrigins = { allowed: ['http://127.0.0.1:7001'], guest: null, loopback: true }
+  const box: ServiceOrigins = { allowed: [DOCKET, TEMPCODE], guest: null, loopback: false, meet: null }
+  const flipped: ServiceOrigins = { allowed: [DOCKET, TEMPCODE, 'https://share.landonhale.com'], guest: 'https://share.landonhale.com', loopback: false, meet: null }
+  const isolated: ServiceOrigins = { allowed: ['http://127.0.0.1:7001'], guest: null, loopback: true, meet: null }
 
   it('the box names its new hostname and the old one, a proof the origin it was given, an installed Mac none; only an isolated instance takes loopback for a guest', () => {
     expect(serviceOrigins(null, { TEMP_CODE_USER_DATA: BOX_DATA_DIR }, 'linux')).toEqual(box)
     expect(serviceOrigins('https://share.landonhale.com', { TEMP_CODE_USER_DATA: BOX_DATA_DIR }, 'linux')).toEqual(flipped)
     expect(serviceOrigins(null, { TEMP_CODE_USER_DATA: '/tmp/x', TEMP_CODE_WORK_PUBLIC_ORIGIN: 'http://127.0.0.1:7001/' }, 'linux')).toEqual(isolated)
-    expect(serviceOrigins(null, {}, 'darwin')).toEqual({ allowed: [], guest: null, loopback: false })
+    expect(serviceOrigins(null, {}, 'darwin')).toEqual({ allowed: [], guest: null, loopback: false, meet: null })
+    // The meeting pages' origin is named apart and opens no socket: it joins no list a socket is checked against.
+    expect(serviceOrigins(null, { TEMP_CODE_USER_DATA: BOX_DATA_DIR }, 'linux', 'https://meet.landonhale.com')).toEqual({ ...box, meet: 'https://meet.landonhale.com' })
   })
 
   it('a socket that names no origin is a native client or main: it passes, but never as a guest on a public host', () => {
@@ -232,7 +234,7 @@ describe('which pages may open a socket', () => {
   })
 
   it('every route that takes a socket refuses a foreign page at the upgrade (403) and hands its own to the route', async () => {
-    const r = await rig({ origins: { allowed: ['https://pages.test'], guest: null, loopback: false } })
+    const r = await rig({ origins: { allowed: ['https://pages.test'], guest: null, loopback: false, meet: null } })
     const { WebSocket: Ws } = await import('ws')
     const probes: Record<string, string> = { doc: '/w/doc/kd1', sheet: '/w/sheet/ks1', guest: '/g/ws/L1', office: '/w/office', full: `/w/full/${'a'.repeat(64)}/x` }
     const sockets = PUBLIC_ROUTES.filter((x) => x.upgrade)
@@ -331,8 +333,8 @@ describe('the two listeners', () => {
     const r = await rig()
     const probes: Record<string, string> = { 27: '/w/sheet/s1', 29: '/w/office', 36: '/f/f1', 40: '/w/full/t/x' }
     // Built: 18's documents and pages, 27's live sheets (routes/sheet.test.ts), 29's add-in relay (office/addin/addin.test.ts),
-    // 31's guest links and hosted editor (guests/guests.test.ts), 36's forms (forms/forms.test.ts).
-    for (const route of PUBLIC_ROUTES.filter((x) => ![18, 27, 29, 31, 36].includes(x.milestone))) {
+    // 31's guest links and hosted editor (guests/guests.test.ts), 36's forms (forms/forms.test.ts), 67's meeting pages (meetHost.test.ts).
+    for (const route of PUBLIC_ROUTES.filter((x) => ![18, 27, 29, 31, 36, 67].includes(x.milestone))) {
       const paths = [probes[route.milestone] ?? '']
       for (const p of paths) {
         if (!route.match.test(p)) continue
@@ -347,7 +349,7 @@ describe('the two listeners', () => {
         expect(failed, `${p} as a socket`).toBe(true)
       }
     }
-    expect(new Set(PUBLIC_ROUTES.map((x) => x.milestone))).toEqual(new Set([18, 27, 31, 29, 36, 40]))
+    expect(new Set(PUBLIC_ROUTES.map((x) => x.milestone))).toEqual(new Set([18, 27, 31, 29, 36, 40, 67]))
     expect((await http(r.service.port, '/')).status).toBe(404)
     expect((await http(r.service.port, '/w/elsewhere')).status).toBe(404)
   })

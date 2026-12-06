@@ -20,7 +20,7 @@
   forms' links, the guest links' fallback and the hosted pages' health
   probe. `remote.publicOrigin` is the owner's setting, set on the box by
   hand; links, keys and paired phones made under the old name keep it and
-  keep working. `share.landonhale.com` is no alias.
+  keep working. `share.landonhale.com` and `meet.landonhale.com` are no aliases.
 - `TEMP_CODE_REMOTE_PORT=<n>` overrides the port for a dev instance (so it
   never fights the installed app for 7677); `0` turns the listener off. The
   settings `remote.enabled`, `remote.port`, `remote.publicOrigin` live in the
@@ -342,6 +342,16 @@ it, and a socket here from a page of that origin is refused by `/ws`'s own
 check. Once the host's `work.guests.origin` is set, a guest's address asked
 for on this hostname answers 308 to the same path there
 ([work-guests.md](work-guests.md) "The guest origin").
+
+The public meeting pages (polls and booking pages a stranger fills) have a
+third hostname, `meet.landonhale.com`, also the Work service's alone
+([work-meet.md](work-meet.md) "The origin"). It is no alias of this host
+either. The tunnel sends that whole host to the Work service's port, never
+to this listener's, and the Work service answers only the meeting routes,
+the hosted files and its health mark there: `/ui`, `/pair`, `/ws`, `/g/`,
+`/f/` and `/w/open` are 404 on it, no socket opens on it, and the cookie is
+never sent to it ([work-service.md](work-service.md) "Routes are closed by
+host").
 
 ## The Work fence, by the host a source names
 

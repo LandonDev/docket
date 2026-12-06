@@ -56,7 +56,8 @@ export const PILLAR_IDS = [
   'templates',
   'digest',
   'msforms',
-  'links'
+  'links',
+  'meet'
 ] as const
 export type PillarId = (typeof PILLAR_IDS)[number]
 export const PillarIdSchema = z.enum(PILLAR_IDS)
@@ -115,7 +116,9 @@ export const PILLAR_MILESTONE: Record<PillarId, number> = {
   /** Microsoft Forms in Work (plan-0OohUT4FyDgY), past the digest */
   msforms: 65,
   /** a Work workspace joined to code workspaces (plan-qATZtguzDOnA) */
-  links: 66
+  links: 66,
+  /** meeting pickers: polls and booking pages (plan-sPmqDhkcpjha) */
+  meet: 67
 }
 
 /**

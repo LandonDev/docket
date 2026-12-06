@@ -87,8 +87,55 @@ built. A route still to come is a `stubRoute` (route.ts): it answers
 | `wss …/w/office`, `GET …/w/addin/*` | `routes/office.ts` | **29, built** (work-office.md, "The add-in") |
 | `GET`/`POST …/f/<publicId>` (published forms; [work-forms.md](work-forms.md)) | `routes/form.ts` | **36, built** |
 | `…/w/full/<token>/*` | `routes/fullEditor.ts` | **40, built** ([work-sheets.md](work-sheets.md) "The full editor") |
+| `GET …/p/<id>`, `…/b/<slug>[/<type>]`, `…/d/<id>`, `…/m/*` (the public meeting pages; [work-meet.md](work-meet.md)) | `routes/meet.ts` | **67, built**, on the meeting pages' own host alone |
 | internal `/internal/doc/{read,write,create,comment}` | `routes/internal.ts` | 18, built |
 | internal `/internal/sheet/{read,write}`, main's `/internal/sheet/<op>` and `/internal/sheet/presence` (his desktop grid's selection, kept as `desktop:<item>`) | `routes/internalSheet.ts` | **27, built** |
+
+### Routes are closed by host
+
+A route is found by the host a request names as well as by its path:
+`routeFor(host, pathname, origins, how)` in `routes/index.ts`, asked by
+both call sites in `serve.ts` (HTTP and the socket upgrade) before
+anything else. The host is the request's `Host` header, lower-cased
+(`routes/public.ts` `hostOf`), compared exactly with the host of
+`origins.meet`.
+
+| The request names | It reaches |
+|---|---|
+| the meeting pages' host (`work.meet.origin`, `meet.landonhale.com`) | `routes/meet.ts`, `/w/hosted/*` and `/w/healthz`. Every other path is 404 there: `/g/`, `/f/`, `/w/open`, `/w/doc`, and the remote listener's `/ui` and `/pair`, which this listener never serves. No socket opens at all (404 at the upgrade) |
+| any other host | every route but the meeting pages, as before; `/p/`, `/b/`, `/d/` and `/m/` are 404 |
+| loopback, on an isolated instance with no meeting origin set | every route, the meeting pages among them: a proof |
+
+`service/meetHost.test.ts` holds each row on the real listener, HTTP and
+upgrades, on the meeting, guest, owner and loopback hosts. A proof that
+sets a loopback meeting origin (`work.meet.setOrigin` with
+`http://127.0.0.1:<port>`) is held to the first row on that name.
+
+### Public calls
+
+A call a stranger's page makes (a form's answer, the meeting pages' `/m/*`)
+goes through one wrapper, `publicCall` in `routes/public.ts`, so no route
+parses a body or reads a caller its own way:
+
+- A state-changing call must name its `Origin`, and it must be this very
+  host's: `https://` and the host the request names, or `http://` and that
+  host when it is loopback (`sameOrigin`). Exact scheme, host and port. No
+  `Origin` is refused (403): a script has to say where it is from, and a
+  page of another site cannot say ours.
+- The body is JSON (415), an object (400), under the cap (413; 16 KiB
+  unless the route says more: a form takes 64 KiB).
+- The caller is the tunnel's `CF-Connecting-IP`, an IPv6 address by its /64
+  (`callerOf`, `callerKey`), else the peer.
+- The route has a deadline (10 s unless it says more; 504).
+- Every answer carries the base headers, and none sets a cookie.
+- A route that throws is logged with the ids in its path cut out, and told
+  to the page in one sentence (500).
+
+Rate windows are the route's own (`Window`, a fixed-window count over at
+most 20,000 keys), asked in the wrapper's `before` so a flood costs no
+body read. They live in memory and start again with the service; a bound
+that must outlast a restart is kept where the data is (LifeOS, for the
+meeting pages).
 
 A socket upgrade is refused (503) past 512 open sockets, or 48 from one
 caller, counted by the tunnel's `CF-Connecting-IP`, else the peer's address:
@@ -218,6 +265,12 @@ applied by the owner or the master (`scripts/box/apply.sh --from 60 --through
 60`, docs/box.md), never by a build. Proofs use an instance's own port,
 never the public one.
 
+`share.landonhale.com` (guest pages) and `meet.landonhale.com` (the public
+meeting pages) each send their whole host to 7695, before the owner-host
+rules. For the meeting host that is safe only because the service closes
+its routes by host (above): the tunnel's rule has no path. Its root step
+is `.temp-code/plans/meet/root-change.md`.
+
 ## Origins
 
 A browser says which page opens a socket (`Origin`), and the public
@@ -240,6 +293,12 @@ once it has one (308, routes/guests.ts).
 A sandboxed frame's `null` passes nowhere. An isolated instance or a test
 (`loopback`) also takes a loopback page, or no origin, as a guest. Main
 names the list at each fork and when it changes (`{t: 'origins'}`).
+
+`origins.meet` is the public meeting pages' origin (`work.meet.origin`,
+set by `work.meet.setOrigin` once the name answers `/w/healthz` with this
+service's start mark). It is in no list a socket is checked against: no
+socket opens on that host. It decides which routes a request reaches
+("Routes are closed by host").
 
 ## Health and restarts
 

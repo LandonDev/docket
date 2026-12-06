@@ -40,6 +40,13 @@ export interface ServiceOrigins {
   guest: string | null
   /** an isolated instance, a proof or a test: a page on loopback passes, and so does a guest's socket that names no origin */
   loopback: boolean
+  /**
+   * The public meeting pages' own origin (`work.meet.origin`), or null while none is set. Never in `allowed`: no
+   * socket opens there. A request that names this host reaches the meeting routes, the hosted files and the health
+   * mark alone, and on every other host the meeting routes are not served (routes/index.ts `routeFor`); with none
+   * set, an isolated instance serves them on loopback for a proof.
+   */
+  meet: string | null
 }
 
 /** Who serves LifeOS's documents: this host, or the one named (the box); null for none (an isolated instance). */

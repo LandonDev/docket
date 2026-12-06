@@ -1,0 +1,33 @@
+import { z } from 'zod'
+import { request, type CapsOf, type RelayOf } from './work/wire'
+
+/**
+ * The meet pillar's wire (docs/agents/work-meet.md): polls and booking pages a job makes for settling a meeting's
+ * time. LifeOS holds them, and his own screens read and write LifeOS on the workspace's sector session, so the host
+ * answers only what a host alone can: where the public pages are served, and (later slices) a person's bookings,
+ * a preview address, the tools and the held publish.
+ */
+
+export const MeetRequestSchemas = [
+  /** → MeetOrigin: where the public meeting pages are served, or null while no origin is set */
+  request('work.meet.origin', z.object({})),
+  /**
+   * → MeetOrigin: the origin the public pages are served on (`https://meet.landonhale.com`), or null for none. Taken
+   * only once that origin has answered as this very host's Work service, so a wrong name cannot break an address.
+   */
+  request('work.meet.setOrigin', z.object({ origin: z.string().max(200).nullable() }))
+] as const
+
+export interface MeetOrigin {
+  origin: string | null
+}
+
+/** A poll or a page changed in LifeOS: the windows on that job read again. */
+export type MeetPush = { push: 'work.meet'; workspaceId: string | null }
+
+export const MEET_CAPS = {
+  'work.meet.origin': 'read',
+  // Where every public meeting page is served from: the host's own setting, as its other addresses are.
+  'work.meet.setOrigin': 'admin'
+} satisfies CapsOf<typeof MeetRequestSchemas>
+export const MEET_RELAY = {} satisfies RelayOf<typeof MeetRequestSchemas>

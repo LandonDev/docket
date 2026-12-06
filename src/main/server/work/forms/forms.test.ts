@@ -150,10 +150,10 @@ async function publish(itemId: string): Promise<FormView> {
 
 const publicId = (view: FormView): string => view.link!.split('/f/')[1]
 const post = (id: string, answers: Record<string, string>, headers: Record<string, string> = {}) =>
-  fetch(`http://127.0.0.1:${port}/f/${id}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify({ answers }) })
+  fetch(`http://127.0.0.1:${port}/f/${id}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: `http://127.0.0.1:${port}`, ...headers }, body: JSON.stringify({ answers }) })
 
 const postOnce = (id: string, answers: Record<string, string>, submission: string) =>
-  fetch(`http://127.0.0.1:${port}/f/${id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ answers, submission }) })
+  fetch(`http://127.0.0.1:${port}/f/${id}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: `http://127.0.0.1:${port}` }, body: JSON.stringify({ answers, submission }) })
 
 describe('a form', () => {
   it('is made by a thread and opens in its pane, with ids on every question', async () => {
@@ -435,6 +435,17 @@ describe('a form', () => {
     expect(statuses.slice(0, 10).every((s) => s === 400)).toBe(true)
     expect(statuses[10]).toBe(429)
     expect((await post(publicId(live), { [name]: 'Ava', [game]: 'Valorant' }, { 'CF-Connecting-IP': '198.51.100.8' })).status).toBe(201)
+  })
+
+  it("takes an answer from this origin's own page alone: another site's page, a look-alike and a script that names no origin write nothing", async () => {
+    const { itemId } = await made()
+    const live = await publish(itemId)
+    const [name, game] = live.body.questions.map((q) => q.id)
+    const send = (origin: string | null) =>
+      fetch(`http://127.0.0.1:${port}/f/${publicId(live)}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(origin ? { Origin: origin } : {}) }, body: JSON.stringify({ answers: { [name]: 'Ava', [game]: 'Valorant' } }) })
+    for (const origin of ['https://evil.example', `http://127.0.0.1:${port + 1}`, `https://127.0.0.1:${port}.evil.example`, 'null', null]) expect((await send(origin)).status, String(origin)).toBe(403)
+    expect((await send(`http://127.0.0.1:${port}`)).status).toBe(201)
+    expect((await call<FormResponses>('work.forms.responses', { itemId })).count).toBe(1)
   })
 
   it('does not publish a form that changed after it was held', async () => {

@@ -115,7 +115,7 @@ const LOOPBACK_ORIGIN = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d{1,5})?
 /** LifeOS's desktop app loads its window from a file, and a browser names that origin so. */
 const FILE_ORIGIN = 'file://'
 /** What a test's config, which names no origins, is held to: loopback pages, as an isolated instance. */
-export const TEST_ORIGINS: ServiceOrigins = { allowed: [], guest: null, loopback: true }
+export const TEST_ORIGINS: ServiceOrigins = { allowed: [], guest: null, loopback: true, meet: null }
 
 /**
  * Whether the page behind a socket upgrade may open it, by the `Origin` a browser sends (docs/agents/work-service.md

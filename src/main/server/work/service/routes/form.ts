@@ -1,11 +1,12 @@
 import { appendFileSync, existsSync, readFileSync, statSync } from 'node:fs'
-import type { IncomingMessage, ServerResponse } from 'node:http'
+import type { ServerResponse } from 'node:http'
 import { join } from 'node:path'
 import type { PublicForm, PublishedForm } from '@shared/contract-work-forms'
 import { dayOf, hostZone, timeIn } from '../../clock'
 import type { A1Cell } from '../../sheets/host/wire'
 import { HOSTED_CSP } from './hosted'
 import { hostOf } from './internalSheet'
+import { publicCall } from './public'
 import { BASE_HEADERS, sendText, type PublicRoute, type RouteCtx } from './route'
 
 /**
@@ -15,6 +16,7 @@ import { BASE_HEADERS, sendText, type PublicRoute, type RouteCtx } from './route
  *   GET  /f/<publicId>        the page (out/hosted/form), which reads the next
  *   GET  /f/<publicId>/form   the questions, and whether the form takes answers
  *   POST /f/<publicId>        one answer: `{ answers: { <question id>: text } }`
+ *                             (from this origin's own page: routes/public.ts)
  *
  * What a form is comes only from the copy main writes in the service's own
  * folder (`forms/<publicId>.json`, forms/forms.ts `writeCopy`), read on
@@ -34,6 +36,8 @@ const BODY_MAX = 64 * 1024
 const PER_CALLER = 10
 const PER_FORM = 600
 const WINDOW_MS = 10 * 60_000
+/** How long one answer's write may take: a row into the form's sheet through the sheet host. */
+const WRITE_DEADLINE_MS = 25_000
 
 const copyPath = (ctx: RouteCtx, id: string): string => join(ctx.config().dataDir, 'forms', `${id}.json`)
 const logPath = (ctx: RouteCtx, id: string): string => join(ctx.config().dataDir, 'forms', `${id}.answers.jsonl`)
@@ -64,9 +68,6 @@ function send(res: ServerResponse, status: number, body: unknown): void {
 }
 
 const publicOf = (f: PublishedForm): PublicForm => ({ title: f.title, description: f.description, questions: f.questions, open: f.open })
-
-/** Who is sending: the tunnel's `CF-Connecting-IP`, else the peer, as serve.ts counts sockets. */
-const callerOf = (req: IncomingMessage): string => String(req.headers['cf-connecting-ip'] ?? req.socket.remoteAddress ?? '?')
 
 const sent = new Map<string, number[]>()
 /** Callers past this many, those with nothing in the window are let go: a caller that keeps changing address leaves nothing behind. */
@@ -175,22 +176,6 @@ async function record(ctx: RouteCtx, form: PublishedForm, ok: Record<string, str
   return run
 }
 
-function readBody(req: IncomingMessage): Promise<string | null> {
-  return new Promise((resolve) => {
-    let size = 0
-    const parts: Buffer[] = []
-    req.on('data', (b: Buffer) => {
-      size += b.length
-      if (size > BODY_MAX) {
-        resolve(null)
-        req.destroy()
-      } else parts.push(b)
-    })
-    req.on('end', () => resolve(Buffer.concat(parts).toString('utf8')))
-    req.on('error', () => resolve(null))
-  })
-}
-
 export const formRoute: PublicRoute = {
   name: 'published forms',
   milestone: 36,
@@ -212,36 +197,43 @@ export const formRoute: PublicRoute = {
       return void res.end(method === 'HEAD' ? undefined : readFileSync(page))
     }
     if (method !== 'POST') return sendText(res, 405, 'Not allowed.')
-    if (!String(req.headers['content-type'] ?? '').startsWith('application/json')) return send(res, 415, { error: 'Send the answers as JSON.' })
-    // One caller's every post counts against it; the form's own limit counts only answers it takes, so junk cannot use it up.
-    const now = Date.now()
-    if (full(form.publicId, PER_FORM, now)) return send(res, 429, { error: 'This form is taking too many answers. Try again in a few minutes.' })
-    if (!allowed(`${form.publicId}|${callerOf(req)}`, PER_CALLER, now)) return send(res, 429, { error: 'Too many answers from here. Try again in a few minutes.' })
-    const text = await readBody(req)
-    if (text === null) return send(res, 413, { error: 'That is too much to send.' })
-    let raw: unknown
-    try {
-      raw = JSON.parse(text)
-    } catch {
-      return send(res, 400, { error: 'Nothing was sent.' })
-    }
-    // The same submission again (its reply was lost on the way back): the answer it already wrote, first of all. The form
-    // may have closed or changed its questions since, and that answer is saved all the same; not a second row nor a second count.
-    const sent = (raw as { submission?: unknown } | null)?.submission
-    const submission = typeof sent === 'string' && SUBMISSION.test(sent) ? sent : undefined
-    if (submission && takenOf(ctx, id).has(submission)) return send(res, 201, { ok: true })
-    // Read again: the form may have closed while the answer came in.
-    const now2 = readForm(ctx, id)
-    if (!now2?.open) return send(res, 410, { error: 'This form is closed.' })
-    const checked = checkAnswers(now2, raw)
-    if ('error' in checked) return send(res, 400, checked)
-    if (!allowed(form.publicId, PER_FORM, Date.now())) return send(res, 429, { error: 'This form is taking too many answers. Try again in a few minutes.' })
-    try {
-      await record(ctx, now2, checked.ok, submission)
-    } catch (err) {
-      ctx.log(`form ${id}: an answer was not written: ${String(err)}`)
-      return send(res, 503, { error: 'Your answer was not saved. Try again in a minute.' })
-    }
-    return send(res, 201, { ok: true })
+    // A public POST's rules are one wrapper's (routes/public.ts): this very origin's page, JSON under the cap, the caller's key.
+    return publicCall(
+      req,
+      res,
+      ctx,
+      {
+        bodyMax: BODY_MAX,
+        deadlineMs: WRITE_DEADLINE_MS,
+        words: { json: 'Send the answers as JSON.', failed: 'Your answer was not saved. Try again in a minute.' },
+        // One caller's every post counts against it; the form's own limit counts only answers it takes, so junk cannot use it up.
+        before({ caller }) {
+          const now = Date.now()
+          if (full(form.publicId, PER_FORM, now)) return { status: 429, body: { error: 'This form is taking too many answers. Try again in a few minutes.' } }
+          if (!allowed(`${form.publicId}|${caller}`, PER_CALLER, now)) return { status: 429, body: { error: 'Too many answers from here. Try again in a few minutes.' } }
+          return null
+        }
+      },
+      async ({ body: raw }) => {
+        // The same submission again (its reply was lost on the way back): the answer it already wrote, first of all. The form
+        // may have closed or changed its questions since, and that answer is saved all the same; not a second row nor a second count.
+        const sent = raw.submission
+        const submission = typeof sent === 'string' && SUBMISSION.test(sent) ? sent : undefined
+        if (submission && takenOf(ctx, id).has(submission)) return { status: 201, body: { ok: true } }
+        // Read again: the form may have closed while the answer came in.
+        const now2 = readForm(ctx, id)
+        if (!now2?.open) return { status: 410, body: { error: 'This form is closed.' } }
+        const checked = checkAnswers(now2, raw)
+        if ('error' in checked) return { status: 400, body: checked }
+        if (!allowed(form.publicId, PER_FORM, Date.now())) return { status: 429, body: { error: 'This form is taking too many answers. Try again in a few minutes.' } }
+        try {
+          await record(ctx, now2, checked.ok, submission)
+        } catch (err) {
+          ctx.log(`form ${id}: an answer was not written: ${String(err)}`)
+          return { status: 503, body: { error: 'Your answer was not saved. Try again in a minute.' } }
+        }
+        return { status: 201, body: { ok: true } }
+      }
+    )
   }
 }

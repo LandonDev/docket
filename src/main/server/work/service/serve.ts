@@ -28,6 +28,7 @@ import { hostOf as sheetHost } from './routes/internalSheet'
 import { onPresence, peopleOn, sweepPresence } from './routes/sheetRooms'
 import { fileUid } from '../guests/fileIdent'
 import { originAllowed, refuseUpgrade, RouteError, sendJson, sendText, TEST_ORIGINS, type RouteCtx } from './routes/route'
+import { hostOf } from './routes/public'
 // By its path, as every module this process reaches: the service's bundle and its boundary test follow relative imports.
 import { projectionLists } from '../../../../shared/work/guestProjection'
 import type { DocRevision, GuestAsk, ServiceConfig, ServiceLink, ServiceOrigins, ServiceProject, SheetCommit, SheetPresent } from './wire'
@@ -290,7 +291,8 @@ export async function startWorkService(initial: ServiceConfig, io: ServiceIo): P
   }
   const publicServer: Server = createServer((req, res) => {
     const path = pathOf(req)
-    const found = path ? routeFor(path) : null
+    // By the host the request names as well as its path: the meeting pages' host answers its own routes alone (routes/index.ts).
+    const found = path ? routeFor(hostOf(req), path, origins) : null
     if (!found?.route.http) return sendText(res, 404, 'not found')
     Promise.resolve(found.route.http(req, res, ctx, found.m)).catch((err: Error) => {
       io.log(`${path}: ${err.message}`)
@@ -307,7 +309,7 @@ export async function startWorkService(initial: ServiceConfig, io: ServiceIo): P
   publicServer.on('upgrade', (req, socket, head) => {
     socket.on('error', () => socket.destroy())
     const path = pathOf(req)
-    const found = path ? routeFor(path) : null
+    const found = path ? routeFor(hostOf(req), path, origins, 'upgrade') : null
     if (!found?.route.upgrade) return refuseUpgrade(socket, 404, 'not found')
     // A page of another origin opens no socket here, whatever token it holds (routes/route.ts).
     if (!originAllowed(req, origins, path!)) return refuseUpgrade(socket, 403, 'this page may not open that')

@@ -72,7 +72,7 @@ The Work service serves it (`service/routes/form.ts`; the route list is in
 |---|---|
 | `GET /f/<publicId>` | the page, `out/hosted/form/index.html` with the hosted CSP |
 | `GET /f/<publicId>/form` | `{title, description, questions, open}` |
-| `POST /f/<publicId>` | `{answers: {<question id>: text}, submission?: id}` as JSON → 201, or 400 naming the question, 410 closed, 413, 415, 429; a `submission` already taken (16–64 of `A-Za-z0-9_-`) is 201 again with no second row |
+| `POST /f/<publicId>` | `{answers: {<question id>: text}, submission?: id}` as JSON → 201, or 400 naming the question, 403 from a page of another origin or with no `Origin`, 410 closed, 413, 415, 429; a `submission` already taken (16–64 of `A-Za-z0-9_-`) is 201 again with no second row |
 
 - The service opens no database. Main writes what it serves into the
   service's own folder: `<userData>/work-service/forms/<publicId>.json`
@@ -97,8 +97,12 @@ The Work service serves it (`service/routes/form.ts`; the route list is in
   alert beside Send or under its question; the page's status line says only
   what replaces the form (sent, closed).
 - Each caller may send one form ten answers in ten minutes, counted by the
-  tunnel's `CF-Connecting-IP`, and a form takes at most 600 in ten minutes in
-  all. A body is at most 64 KiB.
+  tunnel's `CF-Connecting-IP` (an IPv6 address by its /64), and a form takes
+  at most 600 in ten minutes in all. A body is at most 64 KiB.
+- The POST goes through the service's one wrapper for public calls
+  (`routes/public.ts`, [work-service.md](work-service.md) "Public calls"): it
+  must name this very origin as its `Origin`, so another site's page, and a
+  script that names none, write no row.
 - The page (`src/hosted/form/`) is plain DOM with no framework: it builds
   every word with `textContent`, sends no cookies, and draws the canvas's
   Questions half as a filler sees it in both themes. A form that did not

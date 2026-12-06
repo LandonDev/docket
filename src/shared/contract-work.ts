@@ -40,6 +40,7 @@ import { CLASHES_CAPS, CLASHES_RELAY, ClashesRequestSchemas, type ClashesPush } 
 import { TEMPLATES_CAPS, TEMPLATES_RELAY, TemplatesRequestSchemas, type TemplatesPush } from './contract-work-templates'
 import { DIGEST_CAPS, DIGEST_RELAY, DigestRequestSchemas, type DigestPush } from './contract-work-digest'
 import { LINKS_CAPS, LINKS_RELAY, LinksRequestSchemas, type LinksPush } from './contract-work-links'
+import { MEET_CAPS, MEET_RELAY, MeetRequestSchemas, type MeetPush } from './contract-work-meet'
 import { WORKING_CAPS, WorkingRequestSchemas, type WorkingPush } from './contract-work-working'
 import { MSFORMS_CAPS, MSFORMS_RELAY, MsformsRequestSchemas, type MsformsApplyingPush, type MsformsMakingPush, type MsformsMovingPush, type MsformsPush } from './contract-work-msforms'
 
@@ -156,7 +157,8 @@ export const WorkRequestSchemas = [
   ...TemplatesRequestSchemas,
   ...DigestRequestSchemas,
   ...MsformsRequestSchemas,
-  ...LinksRequestSchemas
+  ...LinksRequestSchemas,
+  ...MeetRequestSchemas
 ] as const
 
 export type WorkPush =
@@ -205,6 +207,7 @@ export type WorkPush =
   | MsformsApplyingPush
   | MsformsMovingPush
   | LinksPush
+  | MeetPush
 
 export const WORK_CAPS = {
   ...WORK_CORE_CAPS,
@@ -245,7 +248,8 @@ export const WORK_CAPS = {
   ...TEMPLATES_CAPS,
   ...DIGEST_CAPS,
   ...MSFORMS_CAPS,
-  ...LINKS_CAPS
+  ...LINKS_CAPS,
+  ...MEET_CAPS
 }
 
 /** Each pillar's own requests, capability rows and relay rows, for the guards (contract-work.test.ts) and the router. */
@@ -286,7 +290,8 @@ export const WORK_PILLAR_CONTRACTS: Record<PillarId, { requests: readonly z.ZodT
   templates: { requests: TemplatesRequestSchemas, caps: TEMPLATES_CAPS, relay: TEMPLATES_RELAY },
   digest: { requests: DigestRequestSchemas, caps: DIGEST_CAPS, relay: DIGEST_RELAY },
   msforms: { requests: MsformsRequestSchemas, caps: MSFORMS_CAPS, relay: MSFORMS_RELAY },
-  links: { requests: LinksRequestSchemas, caps: LINKS_CAPS, relay: LINKS_RELAY }
+  links: { requests: LinksRequestSchemas, caps: LINKS_CAPS, relay: LINKS_RELAY },
+  meet: { requests: MeetRequestSchemas, caps: MEET_CAPS, relay: MEET_RELAY }
 }
 
 /**

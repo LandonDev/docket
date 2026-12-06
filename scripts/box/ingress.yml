@@ -8,6 +8,11 @@ ingress:
   # Guest pages and their sockets on an origin of their own (docs/agents/work-guests.md "The guest origin").
   - hostname: share.landonhale.com
     service: http://127.0.0.1:7695
+  # The public meeting pages (polls, booking pages) on an origin of their own (docs/agents/work-meet.md
+  # "The origin"). The whole host goes to the Work service, which answers the meeting routes, the hosted
+  # files and its health mark there and nothing else: it closes its routes by host (service/routes/index.ts).
+  - hostname: meet.landonhale.com
+    service: http://127.0.0.1:7695
   - hostname: tempcode.landonhale.com
     path: ^/(g|w|f)/
     service: http://127.0.0.1:7695

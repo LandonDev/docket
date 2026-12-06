@@ -335,7 +335,7 @@ describe('ctx.service', () => {
     expect(supervisor.mark()).toBe(spawned[1]!.service()!.mark)
     expect(supervisor.mark()).not.toBe(spawned[0]!.service()?.mark)
     // An isolated instance: loopback pages pass, and it names no hostname.
-    expect(configOf(spawned[1]!).origins).toEqual({ allowed: [], guest: null, loopback: true })
+    expect(configOf(spawned[1]!).origins).toEqual({ allowed: [], guest: null, loopback: true, meet: null })
   })
 
   it('a call made while the service is still starting waits for it rather than failing', async () => {

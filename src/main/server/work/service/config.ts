@@ -41,6 +41,9 @@ export function servesPublic(env: NodeJS.ProcessEnv = process.env): boolean {
 /** Setting: the origin guest pages are served on once they have their own (`work.guests.setOrigin`); unset, the host's public origin. */
 export const GUEST_ORIGIN_SETTING = 'work.guests.origin'
 
+/** Setting: the origin the public meeting pages are served on (`work.meet.setOrigin`); unset, they are served nowhere but an isolated instance's loopback. */
+export const MEET_ORIGIN_SETTING = 'work.meet.origin'
+
 /**
  * The tunnel's hostname for the box's installed host (scripts/box/ingress.yml), which links made
  * from now on carry: the app's new name. The old one, `tempcode.landonhale.com`, answers the
@@ -54,12 +57,13 @@ export const BOX_PUBLIC_ORIGIN = 'https://docket.landonhale.com'
  * one, and loopback pages on an isolated instance. An installed Mac or PC serves no page to a browser: its own
  * windows reach the service through main, which names no origin.
  */
-export function serviceOrigins(guest: string | null, env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): ServiceOrigins {
+export function serviceOrigins(guest: string | null, env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform, meet: string | null = null): ServiceOrigins {
   const isolated = isIsolatedInstance(env)
   const named = env.TEMP_CODE_WORK_PUBLIC_ORIGIN?.replace(/\/$/, '')
   const own = named || (platform === 'linux' && !isolated ? BOX_PUBLIC_ORIGIN : null)
   // Either public name is the host's own (src/shared/publicHosts.ts); the guest origin is never widened.
-  return { allowed: [...new Set([...(own ? originAliases(own) : []), guest].filter((o): o is string => !!o))], guest, loopback: isolated }
+  // The meeting pages' origin is in no list a socket is checked against: it opens none.
+  return { allowed: [...new Set([...(own ? originAliases(own) : []), guest].filter((o): o is string => !!o))], guest, loopback: isolated, meet }
 }
 
 /**

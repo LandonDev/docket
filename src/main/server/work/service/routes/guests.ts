@@ -14,6 +14,7 @@ import { BUDGET, Bucket, Buckets, CLOSE_FULL, CLOSE_TOO_MUCH, tooMuchWords } fro
 import { HOSTED_CSP } from './hosted'
 import { hostOf as sheetHost } from './internalSheet'
 import { BASE_HEADERS, refuseUpgrade, RouteError, sendText, type InternalRoute, type PublicRoute, type RouteCtx } from './route'
+import { callerKey, callerOf, Window } from './public'
 import { noteOpened, noteSockets, noteWrote, seen } from './seen'
 import { sheetRoute } from './sheet'
 
@@ -64,40 +65,8 @@ export const COMMENT_MAX = 4000
 
 // ── limits ─────────────────────────────────────────────────────────────
 
-/**
- * A count per key in a fixed window, holding at most `cap` keys: past that the oldest goes (a Map
- * keeps insertion order), so a flood of new callers costs a bounded map and no scan.
- */
-export class Window {
-  private readonly hits = new Map<string, { n: number; until: number }>()
-  constructor(
-    private readonly max: number,
-    private readonly ms: number,
-    private readonly cap = 20_000
-  ) {}
-  /** Counts one; false once the key is past its limit in this window. */
-  take(key: string, now = Date.now()): boolean {
-    const h = this.hits.get(key)
-    if (!h || h.until <= now) {
-      this.hits.delete(key)
-      while (this.hits.size >= this.cap) this.hits.delete(this.hits.keys().next().value!)
-      this.hits.set(key, { n: 1, until: now + this.ms })
-      return true
-    }
-    h.n++
-    return h.n <= this.max
-  }
-  over(key: string, now = Date.now()): boolean {
-    const h = this.hits.get(key)
-    return !!h && h.until > now && h.n >= this.max
-  }
-  get size(): number {
-    return this.hits.size
-  }
-  clear(): void {
-    this.hits.clear()
-  }
-}
+// The fixed-window count and the caller's key are every public route's (routes/public.ts).
+export { Window, callerOf, callerKey }
 
 /** Requests per caller per minute, failed secrets per caller per ten minutes, comments and downloads per link per minute. */
 export const LIMITS = { requests: new Window(240, 60_000), failures: new Window(10, 10 * 60_000), comments: new Window(20, 60_000), downloads: new Window(GUEST_DOWNLOADS_PER_MINUTE, 60_000) }
@@ -142,21 +111,6 @@ export function addsContent(bytes: Uint8Array): boolean {
   if (step !== 1 && step !== 2) return false
   const size = varUint()
   return size !== null && size > 2
-}
-
-/** Who is asking, for the limits: the tunnel's `CF-Connecting-IP`, else the peer; an IPv6 address by its /64, which one home or host holds whole. */
-export const callerOf = (req: IncomingMessage): string => {
-  const cf = req.headers['cf-connecting-ip']
-  return callerKey(typeof cf === 'string' && cf.length > 0 && cf.length < 64 ? cf : (req.socket.remoteAddress ?? '?'))
-}
-export function callerKey(address: string): string {
-  if (!address.includes(':') || address.startsWith('::ffff:')) return address.replace(/^::ffff:/, '')
-  // Expand "::" so the first four groups are the /64.
-  const [head, tail] = address.split('::') as [string, string | undefined]
-  const left = head ? head.split(':') : []
-  const right = tail !== undefined && tail ? tail.split(':') : []
-  const groups = tail === undefined ? left : [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right]
-  return `${groups.slice(0, 4).map((g) => g.toLowerCase().replace(/^0+(?=.)/, '')).join(':')}::/64`
 }
 
 // ── what the service saw ───────────────────────────────────────────────

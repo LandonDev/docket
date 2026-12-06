@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { PUBLIC_HOSTS } from '../../src/shared/publicHosts'
+import { MEET_HOST, PUBLIC_HOSTS } from '../../src/shared/publicHosts'
 
 /** The tunnel's rules in order, read line by line: each `- ` opens a rule, its keys follow. */
 function rules(): Record<string, string>[] {
@@ -32,5 +32,14 @@ describe('scripts/box/ingress.yml', () => {
     const first = all.findIndex((r) => (PUBLIC_HOSTS as readonly string[]).includes(r.hostname ?? ''))
     expect(all.findIndex((r) => r.hostname === 'share.landonhale.com')).toBeLessThan(first)
     expect(all.at(-1)).toEqual({ service: 'http_status:404' })
+  })
+
+  it("keeps the meeting pages' origin on the Work port alone, with no path rule, before the public names", () => {
+    const all = rules()
+    expect(all.filter((r) => r.hostname === MEET_HOST)).toEqual([{ hostname: MEET_HOST, service: 'http://127.0.0.1:7695' }])
+    const first = all.findIndex((r) => (PUBLIC_HOSTS as readonly string[]).includes(r.hostname ?? ''))
+    expect(all.findIndex((r) => r.hostname === MEET_HOST)).toBeLessThan(first)
+    // Never the remote listener's port: nothing of /ui answers on this name.
+    expect(all.some((r) => r.hostname === MEET_HOST && r.service?.includes(':7677'))).toBe(false)
   })
 })
