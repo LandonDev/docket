@@ -8,8 +8,13 @@ const NOW = new Date(2026, 10, 23, 12);
 const { resetAgendaPlace } = await import("./place");
 const { Head, Title, View, holdsToday, shortMonth, shortWeek } = await import("./AgendaView");
 const { keepPlace } = await import("../shell/place");
-/** A session that reads: the header offers its every press. */
-const READS = { environmentId: "box", sector: "purdue", client: {}, state: "connected" };
+const { FakeConvex } = await import("../today/fakeLifeos");
+const { agendaPlace } = await import("./place");
+const { meetLayer } = await import("../meet/place");
+const { workViewNow, workSwitch } = await import("../../lib/workSwitch");
+/** A session that reads: the header offers its every press. Its LifeOS lists the job's polls (the Scheduling press's mark). */
+const meet = new FakeConvex().answer("meet:list", { polls: [], pages: [] });
+const READS = { environmentId: "box", sector: "purdue", client: meet, state: "connected" };
 
 beforeEach(() => {
   vi.setSystemTime(NOW);
@@ -59,15 +64,52 @@ describe("the Agenda's header", () => {
     expect(container.querySelector('[data-agenda-today="word"]')).toBeNull();
   });
 
-  // Council round 1 (R1-B16): narrow, New event is an icon press with its tip, and Previous and Next have theirs.
-  it("gives New event's words way to an icon press under 40rem of header", () => {
+  // Council round 1 (R1-B16): narrow, New is an icon press with its tip, and Previous and Next have theirs.
+  it("gives New's words way to an icon press under 40rem of header, and Scheduling's too", () => {
     const { container } = render(<Head {...({ workspace: { id: "ws" }, lifeos: READS } as never)} />);
     const word = container.querySelector<HTMLElement>('[data-agenda-new="word"]')!;
-    expect(word.textContent).toBe("New event");
+    expect(word.textContent).toBe("New");
+    expect(word.getAttribute("aria-haspopup")).toBe("menu");
     expect(word.className).toContain("@max-[40rem]/viewhead:hidden");
     const icon = container.querySelector<HTMLElement>('[data-agenda-new="icon"]')!;
-    expect(icon.getAttribute("aria-label")).toBe("New event");
+    expect(icon.getAttribute("aria-label")).toBe("New");
     expect(icon.className).toContain("@min-[40rem]/viewhead:hidden");
+    expect(container.querySelector('[data-agenda-scheduling="word"]')!.className).toContain("@max-[40rem]/viewhead:hidden");
+    expect(container.querySelector('[data-agenda-scheduling="icon"]')!.className).toContain("@min-[40rem]/viewhead:hidden");
+  });
+
+  it("opens New event or the poll maker from New's menu", async () => {
+    const { container } = render(<Head {...({ workspace: { id: "ws" }, lifeos: READS } as never)} />);
+    fireEvent.click(container.querySelector('[data-agenda-new="word"]')!);
+    const rows = await screen.findAllByRole("menuitem");
+    expect(rows.map((r) => r.textContent)).toEqual(["New event", "Poll for a time…"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "New event" }));
+    expect(agendaPlace.get().adding).toBe("now");
+    act(() => agendaPlace.set({ ...agendaPlace.get(), adding: null }));
+    fireEvent.click(container.querySelector('[data-agenda-new="word"]')!);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Poll for a time…" }));
+    expect(meetLayer.get()).toEqual({ workspaceId: "ws", kind: "maker" });
+    act(() => meetLayer.set(null));
+  });
+
+  it("opens Scheduling, which wears the wait mark while a poll or a page needs him", () => {
+    const { container } = render(<Head {...({ workspace: { id: "ws" }, lifeos: READS } as never)} />);
+    const press = container.querySelector<HTMLElement>('[data-agenda-scheduling="word"]')!;
+    expect(press.getAttribute("aria-label")).toBe("Scheduling");
+    expect(press.querySelector('[data-slot="status-mark"]')).toBeNull();
+    act(() => void meet.answer("meet:list", { polls: [{ _id: "p1", title: "Captains check-in", state: "open", mode: "times", asked: 4, answered: 4, answers: 4, updatedAt: 0, needsHim: true }], pages: [] }));
+    expect(press.getAttribute("aria-label")).toBe("Scheduling, needs you");
+    expect(press.querySelector('[data-slot="status-mark"]')!.getAttribute("data-state")).toBe("waiting");
+    fireEvent.click(press);
+    expect(workViewNow()).toEqual({ workspaceId: "ws", view: "scheduling" });
+    act(() => void meet.answer("meet:list", { polls: [], pages: [] }));
+    workSwitch.reset();
+  });
+
+  it("offers no New while LifeOS is down, and still the way to Scheduling", () => {
+    const { container } = render(<Head {...({ workspace: { id: "ws" }, lifeos: { environmentId: "box", sector: "purdue", client: null, state: "signed-out" } } as never)} />);
+    expect(container.querySelector("[data-agenda-new]")).toBeNull();
+    expect(container.querySelector('[data-agenda-scheduling="word"]')).not.toBeNull();
   });
 
   it("offers the way back within the minute its period ends, though nothing else draws the header again", () => {

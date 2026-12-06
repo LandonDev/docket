@@ -5,7 +5,12 @@ import type { ContextChip } from "@shared/work";
 import { AgendaMonth, AgendaWeek, type ViewsKit, ViewsKitProvider } from "work-kit/views";
 import { addDays, endOf, formatPeriod, groupByDay, leaveAt, localeWeekStart, shiftPeriod, startOfDay, viewRange } from "work-kit/views/lib/agenda";
 import { formatDayHeading, formatTime } from "work-kit/views/lib/format";
-import { ChevronLeft, ChevronRight, Plus } from "../../chrome/icons";
+import { CalendarCheck, ChevronDown, ChevronLeft, ChevronRight, Plus, Users } from "../../chrome/icons";
+import { RowsMenu, type MenuRow } from "../../chrome/menuRows";
+import { StatusMark } from "../../components/ui/status";
+import { listNeedsHim } from "@shared/work/meet";
+import { useMeetList } from "../meet/data";
+import { layersChunk, MeetLayers, openMaker, openScheduling } from "../meet/place";
 import { Bones, Region } from "../../components/bones";
 import { ChoiceSelect } from "../../components/choice-select";
 import { ChoiceToggle } from "../../components/choice-toggle";
@@ -48,7 +53,8 @@ import type { WorkViewProps } from "../views/registry";
  * its time with where it is and when to leave), a Week or a Month, the
  * latter two LifeOS's own (work-kit's views). Prepare opens the meeting's
  * page (work/prep), which reads its facts and starts nothing; once the event
- * is over the same verb reads Follow up. New event is a calendar act LifeOS holds until he presses Add. An
+ * is over the same verb reads Follow up. New is a menu: New event, a calendar act LifeOS holds until he presses Add,
+ * or Poll for a time…, the meeting pickers' maker (work/meet); Scheduling beside it lists the job's polls. An
  * event that clashes with another, in any job, says so on its own row
  * (work/clashes), and its Leave is from where he will be.
  */
@@ -94,7 +100,7 @@ export function Title(_props: WorkViewProps) {
   return <span className={cn("truncate font-medium text-foreground", view !== "list" && "@max-[26rem]/viewhead:sr-only")}>Agenda</span>;
 }
 
-export function Head({ workspace, lifeos }: WorkViewProps) {
+export function Head({ workspace, lifeos, sector }: WorkViewProps) {
   // The header mounts before the view's chunk lands: the visit's place is the workspace's from its first frame.
   useLayoutEffect(() => restoreAgendaPlace(workspace.id), [workspace.id]);
   const { view, day } = useShared(state);
@@ -144,21 +150,73 @@ export function Head({ workspace, lifeos }: WorkViewProps) {
       <span data-agenda-views="select" className="flex @min-[40rem]/viewhead:hidden">
         <ChoiceSelect label="Show as" size="sm" value={view} options={VIEWS} onChange={(next) => go({ view: next })} />
       </span>
-      {/* The dialog is the body's, which reads LifeOS: while the session is down there is none to open. Under 40rem of
-          header the words give way to an icon press with its tip, as Today's do. */}
+      {/* Scheduling: the job's polls and booking pages, a view inside Agenda. It wears the wait mark while one needs him;
+          under 40rem of header its word gives way to an icon press with its tip, as New's does. */}
+      <SchedulingPress workspaceId={workspace.id} lifeos={lifeos} sector={sector} />
+      {/* New's menu opens the body's dialog or the meeting pickers' sheet, which read LifeOS: while the session is down
+          there is none to open. Under 40rem of header the word gives way to an icon press with its tip, as Today's does. */}
       {downOf(lifeos) ? null : (
         <>
-          <Button variant="ghost" size="sm" data-agenda-new="word" className="@max-[40rem]/viewhead:hidden" onClick={() => go({ adding: "now" })}>
-            <Plus />
-            New event
-          </Button>
-          <Tip label="New event">
-            <Button variant="ghost" size="icon-sm" aria-label="New event" data-agenda-new="icon" className="@min-[40rem]/viewhead:hidden" onClick={() => go({ adding: "now" })}>
-              <Plus />
-            </Button>
-          </Tip>
+          <RowsMenu
+            label="New"
+            align="end"
+            rows={NEW_ROWS}
+            onPick={(id) => pickNew(id, workspace.id)}
+            onOpenChange={(open) => open && layersChunk.preload()}
+            trigger={
+              <Button variant="ghost" size="sm" data-agenda-new="word" className="@max-[40rem]/viewhead:hidden">
+                <Plus />
+                New
+                <ChevronDown className="-ms-0.5 text-muted-foreground" />
+              </Button>
+            }
+          />
+          <RowsMenu
+            label="New"
+            align="end"
+            rows={NEW_ROWS}
+            onPick={(id) => pickNew(id, workspace.id)}
+            onOpenChange={(open) => open && layersChunk.preload()}
+            tip={{ label: "New" }}
+            trigger={
+              <Button variant="ghost" size="icon-sm" aria-label="New" data-agenda-new="icon" className="@min-[40rem]/viewhead:hidden">
+                <Plus />
+              </Button>
+            }
+          />
         </>
       )}
+    </>
+  );
+}
+
+/** New's rows: an event, or a poll for a time (the meeting pickers' maker, work/meet). */
+const NEW_ROWS: readonly MenuRow[] = [
+  { kind: "item", id: "event", label: "New event", icon: Calendar },
+  { kind: "item", id: "poll", label: "Poll for a time…", icon: Users },
+];
+const pickNew = (id: string, workspaceId: string): void => (id === "poll" ? openMaker(workspaceId) : go({ adding: "now" }));
+
+/**
+ * Scheduling's press: the job's polls and booking pages (work/meet), with the wait mark while one needs him (a poll
+ * everyone has answered, a request to approve). Its read is the list Scheduling itself shows, live.
+ */
+function SchedulingPress({ workspaceId, lifeos, sector }: Pick<WorkViewProps, "lifeos" | "sector"> & { workspaceId: string }) {
+  const list = useMeetList(lifeos, sector);
+  const needs = list.status === "ready" && listNeedsHim(list.value);
+  const name = needs ? "Scheduling, needs you" : "Scheduling";
+  const open = (): void => openScheduling(workspaceId);
+  return (
+    <>
+      <Button variant="ghost" size="sm" data-agenda-scheduling="word" aria-label={name} className="@max-[40rem]/viewhead:hidden" onClick={open}>
+        {needs ? <StatusMark state="waiting" word={false} aria-hidden /> : null}
+        Scheduling
+      </Button>
+      <Tip label={name}>
+        <Button variant="ghost" size="icon-sm" aria-label={name} data-agenda-scheduling="icon" className="@min-[40rem]/viewhead:hidden" onClick={open}>
+          {needs ? <StatusMark state="waiting" word={false} aria-hidden /> : <CalendarCheck />}
+        </Button>
+      </Tip>
     </>
   );
 }
@@ -191,10 +249,18 @@ const leaveAgenda = (workspaceId: string): void => {
  * never what he typed. The dialog says the session's line and holds Add until it is back; a press made while the session
  * was on its way, which then went down, is dropped (`useKeptOpen`).
  */
-export function Kept({ workspace, sector, lifeos }: WorkViewProps) {
+export function Kept(props: WorkViewProps) {
+  const { workspace, sector, lifeos } = props;
   const { adding } = useShared(state);
   useEffect(() => () => leaveAgenda(workspace.id), [workspace.id]);
-  return useKeptOpen(adding !== null, lifeos, closeNewEvent) ? <NewEventDialog sector={sector} startsAt={adding === "now" ? null : adding} session={lifeos} onClose={closeNewEvent} /> : null;
+  const newEvent = useKeptOpen(adding !== null, lifeos, closeNewEvent);
+  return (
+    <>
+      {newEvent ? <NewEventDialog sector={sector} startsAt={adding === "now" ? null : adding} session={lifeos} onClose={closeNewEvent} /> : null}
+      {/* A poll's maker and its share dialog, opened from New's menu (work/meet). */}
+      <MeetLayers {...props} />
+    </>
+  );
 }
 
 export function View({ env, workspace, sector, lifeos }: WorkViewProps) {

@@ -1,0 +1,157 @@
+import { useEffect, useState } from "react";
+import { makeFunctionReference } from "convex/server";
+import type { SectorKey } from "@shared/work";
+import type { MeetList, PollDoc, PollInput, PollReport, Target } from "@shared/work/meet";
+import { MeetRequestSchemas, type MeetOrigin } from "@shared/contract-work-meet";
+import { registry } from "../../lib/connection";
+import { openWorkView } from "../../lib/workSwitch";
+import { workErrorWords } from "../../lib/workErrorWords";
+import { loadToast } from "../../components/ui/toaster";
+import { tellAdded, type OpWatcher } from "../agenda/added";
+import { writeMail } from "../mail/mailto";
+import type { DirectoryPerson } from "../people/model";
+import { sessionWords, useLifeosQuery, type LifeosQuery, type LifeosSession } from "../shell/lifeos";
+
+/**
+ * The one seam between meeting pickers' screens and the rest of the world (docs/agents/work-meet.md "Docket's
+ * screens"): LifeOS's `meet:*` functions on the workspace's own sector session, as People and New event read and
+ * write it, and the few things only a host answers. Nothing else in work/meet talks to LifeOS or a host. Reads are
+ * Convex subscriptions, so a write by anyone (this window, a thread, a visitor's answer) lands without a re-read.
+ * Tests and previews stand a `FakeConvex` behind the session and answer the host from fixtures.
+ */
+
+// ── reads ──────────────────────────────────────────────────────────────
+
+export const useMeetList = (lifeos: LifeosSession, sector: SectorKey): LifeosQuery<MeetList> => useLifeosQuery<MeetList>(lifeos, "meet:list", { sector });
+export const usePoll = (lifeos: LifeosSession, id: string): LifeosQuery<PollDoc | null> => useLifeosQuery<PollDoc | null>(lifeos, "meet:poll", { id });
+export const useReport = (lifeos: LifeosSession, id: string): LifeosQuery<PollReport | null> => useLifeosQuery<PollReport | null>(lifeos, "meet:report", { id });
+export const usePeople = (lifeos: LifeosSession, sector: SectorKey): LifeosQuery<DirectoryPerson[]> => useLifeosQuery<DirectoryPerson[]>(lifeos, "people:directory", { sector });
+
+/** A calendar of the job's that takes new events, as New event lists them: a Google source of the sector. */
+export interface Calendar {
+  id: string;
+  label: string;
+  target: Target;
+}
+type Source = { _id: string; kind: string; account: string; channel?: string; label?: string; sector?: string; enabled: boolean };
+export function calendarsOf(sources: readonly Source[], sector: SectorKey): Calendar[] {
+  return sources
+    .filter((s) => s.kind === "gcal" && s.enabled && s.sector === sector)
+    .map((s) => ({ id: s._id, label: s.label ?? s.channel ?? s.account, target: { account: s.account, ...(s.channel ? { calendarId: s.channel } : {}), route: "google" as const } }));
+}
+export function useCalendars(lifeos: LifeosSession, sector: SectorKey): Calendar[] | null {
+  const read = useLifeosQuery<Source[]>(lifeos, "sources:list", {});
+  return read.status === "ready" ? calendarsOf(read.value, sector) : read.status === "failed" ? [] : null;
+}
+
+// ── writes, each his own press ─────────────────────────────────────────
+
+/**
+ * LifeOS's refusal in his words: a `ConvexError` carries its sentence (or `{code, message}`) as its data; anything
+ * else goes through Work's words, never LifeOS's raw text.
+ */
+export function meetErrorWords(error: unknown, fallback: string): string {
+  const data = (error as { data?: unknown } | null)?.data;
+  if (typeof data === "string" && data.trim()) return data;
+  if (data && typeof data === "object" && typeof (data as { message?: unknown }).message === "string") return (data as { message: string }).message;
+  return workErrorWords(error) || fallback;
+}
+
+/** The code LifeOS refused with (`stale`, `shape`), or null. */
+export const meetErrorCode = (error: unknown): string | null => {
+  const data = (error as { data?: unknown } | null)?.data;
+  return data && typeof data === "object" && typeof (data as { code?: unknown }).code === "string" ? (data as { code: string }).code : null;
+};
+
+async function write<T>(lifeos: LifeosSession, name: string, args: Record<string, unknown>): Promise<T> {
+  if (!lifeos.client) throw new Error(sessionWords(lifeos));
+  const answer = (await lifeos.client.mutation(makeFunctionReference<"mutation">(name), args)) as T | { ok: false; message: string } | null;
+  // A refusal LifeOS answers as a value says its own sentence.
+  if (answer && typeof answer === "object" && (answer as { ok?: unknown }).ok === false) throw Object.assign(new Error((answer as { message: string }).message), { data: answer });
+  return answer as T;
+}
+
+export type PickArgs = { id: string; start: number; end: number; allDay?: boolean; attendees: string[]; video?: "meet" | "teams" };
+
+/** His writes to a job's polls. Every one is a mutation of his own session (LifeOS refuses a thread's key). */
+export function meetWrites(lifeos: LifeosSession) {
+  return {
+    savePoll: (args: { id?: string; sector: SectorKey; poll: PollInput }) => write<{ id: string; rev: number }>(lifeos, "meet:savePoll", args),
+    publish: (args: { kind: "poll"; id: string; rev: number; publicId?: string }) => write<{ path: string }>(lifeos, "meet:publish", args),
+    closePoll: (id: string) => write<{ ok: true }>(lifeos, "meet:closePoll", { id }),
+    reopenPoll: (id: string, closesAt?: number) => write<{ ok: true }>(lifeos, "meet:reopenPoll", { id, ...(closesAt ? { closesAt } : {}) }),
+    removePoll: (id: string) => write<{ ok: true }>(lifeos, "meet:removePoll", { id }),
+    duplicate: (id: string) => write<{ id: string }>(lifeos, "meet:duplicate", { kind: "poll", id }),
+    linkAnswer: (answerId: string) => write<{ ok: true }>(lifeos, "meet:linkAnswer", { answerId }),
+    removeAnswer: (answerId: string) => write<{ ok: true }>(lifeos, "meet:removeAnswer", { answerId }),
+    pick: (args: PickArgs) => write<{ opId?: string; eventId?: string }>(lifeos, "meet:pick", args),
+  };
+}
+export type MeetWrites = ReturnType<typeof meetWrites>;
+
+/**
+ * After a pick: one toast that follows LifeOS's calendar change as New event's does ("Sending invites: …", then
+ * "Invites sent: …" or the provider's reason). A pick with no change to follow (a test poll) says nothing.
+ */
+export function followPick(lifeos: LifeosSession, opId: string | undefined, title: string): void {
+  const client = lifeos.client as unknown as OpWatcher | null;
+  if (!opId || !client) return;
+  void loadToast().then((toast) => tellAdded(client, toast, { id: opId, title, invites: true }));
+}
+
+// ── the host ───────────────────────────────────────────────────────────
+
+/** Whether this build's hosts offer Preview (`work.meet.preview`): until one does, the maker draws no Preview. */
+export const PREVIEW_ON: boolean = MeetRequestSchemas.some((schema) => (schema.shape.method.value as string) === "work.meet.preview");
+
+/** The real page in test mode, for his Preview: a two-hour address the host makes. */
+export async function previewAddress(environmentId: string, workspaceId: string, id: string): Promise<string> {
+  const answer = await registry.linkOf(environmentId).request<{ url: string }>("work.meet.preview", { workspaceId, kind: "poll", id });
+  return answer.url;
+}
+
+const asked = async (environmentId: string): Promise<string | null> => {
+  try {
+    return (await registry.linkOf(environmentId).request<MeetOrigin>("work.meet.origin", {})).origin ?? null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Where the public pages are served: the workspace's host's own setting, else the first other host that has one
+ * (the box serves the pages; a Mac's job shares its address). Null once every host has answered none.
+ */
+export async function findOrigin(environmentId: string): Promise<string | null> {
+  const own = await asked(environmentId);
+  if (own) return own;
+  for (const other of registry.environments().map((e) => e.id).filter((id) => id !== environmentId)) {
+    const theirs = await asked(other);
+    if (theirs) return theirs;
+  }
+  return null;
+}
+
+/** The public origin as a read: undefined while the hosts are asked, then the origin or null. */
+export function useMeetOrigin(environmentId: string): string | null | undefined {
+  const [found, setFound] = useState<{ env: string; origin: string | null } | null>(null);
+  useEffect(() => {
+    let live = true;
+    void findOrigin(environmentId).then((origin) => live && setFound({ env: environmentId, origin }));
+    return () => {
+      live = false;
+    };
+  }, [environmentId]);
+  return found?.env === environmentId ? found.origin : undefined;
+}
+
+// ── mail, held ─────────────────────────────────────────────────────────
+
+/**
+ * A mail to the people asked, as a draft in the job's own Mail: the composer opens filled, from the job's account,
+ * and nothing goes until his Send there, held as every mail is. This press sends nothing.
+ */
+export function draftMail(workspaceId: string, draft: { to: string[]; subject: string; body: string }): void {
+  openWorkView({ workspaceId, view: "mail" });
+  writeMail({ to: draft.to, cc: [], bcc: [], subject: draft.subject, body: draft.body }, workspaceId);
+}

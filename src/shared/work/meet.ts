@@ -1,0 +1,345 @@
+/**
+ * Meeting pickers as Docket reads them (docs/agents/work-meet.md): the shapes of LifeOS's `meet:*` functions from
+ * the wire (.temp-code/plans/meet/CONTRACT.md, sections 1 and 4) as plain types, and the small pure rules the
+ * screens and their tests share: a public id, the words for a time in his zone, a row's line, the report's table.
+ * No zod and no node import: a window, a host and a test read it alike.
+ */
+
+export type MeetSector = 'cosmic' | 'hypixel' | 'purdue' | 'ref' | 'unify' | 'life'
+
+// ── the shared shapes (CONTRACT.md §1) ─────────────────────────────────
+
+export type GateQuestionKind = 'short' | 'long' | 'choice' | 'dropdown' | 'phone'
+export interface GateQuestion {
+  /** 1-40 url-safe characters */
+  id: string
+  label: string
+  type: GateQuestionKind
+  required: boolean
+  /** choice, dropdown: 1-50 options */
+  options?: string[]
+  maps?: 'phone' | 'organisation' | 'role'
+}
+export type GateEmail = 'required' | 'optional' | 'off'
+export interface Gate {
+  email: GateEmail
+  domains: string[]
+  questions: GateQuestion[]
+}
+/** A gate holds at most this many questions of his. */
+export const GATE_QUESTIONS_AT_MOST = 12
+
+export type Place =
+  | { kind: 'video'; video: 'meet' | 'teams' }
+  | { kind: 'place'; text: string; drive?: boolean }
+  | { kind: 'phone'; calls: 'me' | 'them' }
+  | { kind: 'later' }
+
+/** One cell of a poll, made by LifeOS's `cellsOf`; `i` is its index in an answer string. */
+export interface Cell {
+  i: number
+  start?: number
+  end?: number
+  date?: string
+  weekday?: number
+  minute?: number
+  next?: number
+  label?: string
+  off?: true
+}
+
+export interface Refusal {
+  ok: false
+  code: string
+  message: string
+  field?: string
+}
+
+// ── his own functions (CONTRACT.md §4) ─────────────────────────────────
+
+export interface Invitee {
+  personId?: string
+  name: string
+  email: string
+  must: boolean
+}
+export interface Target {
+  account: string
+  calendarId?: string
+  route: 'google' | 'local'
+}
+
+export type PollMode = 'times' | 'days' | 'weekly'
+export type PollSlot = 15 | 30 | 60
+export interface PollInput {
+  title: string
+  note?: string
+  mode: PollMode
+  dates?: string[]
+  weekdays?: number[]
+  /** minutes of his day; absent for 'days' */
+  window?: { from: number; to: number }
+  slot: PollSlot
+  length: number
+  zone: string
+  place: Place
+  gate: Gate
+  confirmEmail: boolean
+  onlyFree: boolean
+  showNames: boolean
+  anyone: boolean
+  invitees: Invitee[]
+  target: Target | null
+  /** the job's account the confirm code goes from; LifeOS picks one when absent */
+  mailAccount?: string
+  closesAt?: number
+  keepDays: number
+}
+export type PollState = 'draft' | 'open' | 'closed' | 'picked'
+export interface PollDoc extends PollInput {
+  _id: string
+  sector: MeetSector
+  state: PollState
+  publicId?: string
+  picked?: { start: number; end: number; allDay?: boolean; opId?: string; eventId?: string; attendees?: string[] }
+  rev: number
+  createdAt: number
+  updatedAt: number
+  test?: true
+}
+export interface PollRow {
+  _id: string
+  title: string
+  state: PollState
+  mode: PollMode
+  closesAt?: number
+  asked: number
+  answered: number
+  answers: number
+  picked?: { start: number; end: number }
+  publicId?: string
+  updatedAt: number
+  needsHim: boolean
+}
+export type PageState = 'draft' | 'live' | 'paused' | 'ended'
+export interface PageRow {
+  _id: string
+  title: string
+  slug: string
+  state: PageState
+  requests: number
+  upcoming: number
+  bookedThisWeek: number
+  pending: number
+  updatedAt: number
+  needsHim: boolean
+}
+export interface MeetList {
+  polls: PollRow[]
+  pages: PageRow[]
+}
+
+export interface AnswerRow {
+  _id: string
+  name: string
+  email?: string
+  confirmed: boolean
+  personId?: string
+  otherJob?: true
+  /** index into the poll's invitees */
+  invitee?: number
+  must: boolean
+  /** one character a cell: '0' not free, '1' free, '2' if needed */
+  cells: string
+  answers: Record<string, string>
+  at: number
+  updatedAt: number
+}
+export type InviteeAnswer = 'free' | 'if-needed' | 'cant' | 'no-answer'
+export interface InviteeState extends Invitee {
+  state: InviteeAnswer
+  answerId?: string
+}
+/** A run of cells the meeting fits in; the ids are AnswerRow ids. */
+export interface Ranked {
+  /** the run's first instant (a days poll: its date's midnight in the poll's zone) */
+  start: number
+  cells: number[]
+  from?: number
+  to?: number
+  date?: string
+  free: string[]
+  ifNeeded: string[]
+  cant: string[]
+  lostMust: string[]
+  mine: boolean
+  span?: number
+}
+export interface PollReport {
+  poll: PollDoc
+  cells: Cell[]
+  /** one character a cell, '1' where he is busy */
+  busy: string
+  answers: AnswerRow[]
+  invitees: InviteeState[]
+  ranked: Ranked[]
+}
+
+// ── public ids and addresses ───────────────────────────────────────────
+
+/** A poll's public id: 16 URL-safe characters (96 bits). */
+export const PUBLIC_ID = /^[A-Za-z0-9_-]{16}$/
+
+/**
+ * A fresh public id: 12 random bytes as base64url, 16 characters. Made by the caller, since LifeOS mints nothing
+ * random (CONTRACT.md §0); `random` is the platform's own source unless a test hands one.
+ */
+export function newPublicId(random: (bytes: Uint8Array) => Uint8Array = (bytes) => globalThis.crypto.getRandomValues(bytes)): string {
+  const bytes = random(new Uint8Array(12))
+  let text = ''
+  for (const byte of bytes) text += String.fromCharCode(byte)
+  return btoa(text).replace(/\+/g, '-').replace(/\//g, '_')
+}
+
+/** The address a path LifeOS answered (`/p/<id>`) has on the public origin. */
+export const publicAddress = (origin: string, path: string): string => `${origin.replace(/\/+$/, '')}${path.startsWith('/') ? path : `/${path}`}`
+
+/** A poll's own address, or null while it has no public id (a draft). */
+export const pollAddress = (origin: string, publicId: string | undefined): string | null => (publicId ? publicAddress(origin, `/p/${publicId}`) : null)
+
+// ── times in his zone, 12-hour ─────────────────────────────────────────
+
+const formats = new Map<string, Intl.DateTimeFormat>()
+function format(zone: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = `${zone}|${JSON.stringify(options)}`
+  let made = formats.get(key)
+  if (!made) formats.set(key, (made = new Intl.DateTimeFormat('en-US', { ...options, timeZone: zone })))
+  return made
+}
+
+/** "2:00 PM": an instant's clock time in `zone`. */
+export const clockIn = (ms: number, zone: string): string => format(zone, { hour: 'numeric', minute: '2-digit', hour12: true }).format(ms)
+
+/** "Mon, Dec 14": an instant's day in `zone`. */
+export const dayIn = (ms: number, zone: string): string => format(zone, { weekday: 'short', month: 'short', day: 'numeric' }).format(ms)
+
+/** "2026-12-14": an instant's date in `zone`, as a date field holds it. */
+export function dateIn(ms: number, zone: string): string {
+  const parts = format(zone, { year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(ms)
+  const part = (type: string) => parts.find((p) => p.type === type)?.value ?? ''
+  return `${part('year')}-${part('month')}-${part('day')}`
+}
+
+/** The minutes of his day an instant falls on in `zone` (9:30 AM is 570). */
+export function minuteIn(ms: number, zone: string): number {
+  const parts = format(zone, { hour: 'numeric', minute: 'numeric', hourCycle: 'h23' }).formatToParts(ms)
+  const hour = Number(parts.find((p) => p.type === 'hour')?.value ?? 0) % 24
+  return hour * 60 + Number(parts.find((p) => p.type === 'minute')?.value ?? 0)
+}
+
+/** "9:00 AM": minutes of a day as his clock says them. */
+export function minuteWords(minute: number): string {
+  const m = ((minute % 1440) + 1440) % 1440
+  const hour = Math.floor(m / 60)
+  return `${hour % 12 || 12}:${String(m % 60).padStart(2, '0')} ${hour >= 12 ? 'PM' : 'AM'}`
+}
+
+/** "9:00 to 9:30 AM", or "11:30 AM to 12:30 PM" across noon: two clock words, the first's AM or PM kept only when they differ. */
+export function spanOf(from: string, to: string): string {
+  const half = (words: string) => words.slice(-2)
+  return `${half(from) === half(to) ? from.slice(0, -3) : from} to ${to}`
+}
+
+/** An instant span in `zone`, as `spanOf` says it. */
+export const spanIn = (from: number, to: number, zone: string): string => spanOf(clockIn(from, zone), clockIn(to, zone))
+
+const DATE_WORDS = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })
+/** "Mon, Dec 14": a zone-less date ('2026-12-14') as words. */
+export const dateWords = (date: string): string => DATE_WORDS.format(Date.parse(`${date}T12:00:00Z`))
+
+export const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const
+export const WEEKDAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const
+
+/** The weekday (0 = Sunday) of a zone-less date. */
+export const weekdayOf = (date: string): number => new Date(`${date}T12:00:00Z`).getUTCDay()
+
+/** A zone-less date `days` on. */
+export function addDate(date: string, days: number): string {
+  const at = new Date(`${date}T12:00:00Z`)
+  at.setUTCDate(at.getUTCDate() + days)
+  return at.toISOString().slice(0, 10)
+}
+
+/** Days between two zone-less dates (b after a is positive). */
+export const daysBetween = (a: string, b: string): number => Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 86_400_000)
+
+/**
+ * When something closes, said as near as it is: "today", "tomorrow", the weekday within the week ("Fri"), else
+ * the date ("Dec 20"). Days are his in `zone`.
+ */
+export function closesWords(at: number, now: number, zone: string): string {
+  const days = daysBetween(dateIn(now, zone), dateIn(at, zone))
+  if (days <= 0) return 'today'
+  if (days === 1) return 'tomorrow'
+  if (days < 7) return format(zone, { weekday: 'short' }).format(at)
+  return format(zone, { month: 'short', day: 'numeric' }).format(at)
+}
+
+// ── a row's line in Scheduling ─────────────────────────────────────────
+
+/** The state a row's mark draws: the status vocabulary's glyph, named in the row's words. */
+export type MeetMark = { state: 'waiting' | 'watching' | 'queued' | 'stopped' | 'done' | 'paused'; word: string }
+
+export function pollMark(row: Pick<PollRow, 'state' | 'needsHim'>): MeetMark {
+  if (row.needsHim) return { state: 'waiting', word: 'Needs you' }
+  switch (row.state) {
+    case 'draft':
+      return { state: 'queued', word: 'Draft' }
+    case 'open':
+      return { state: 'watching', word: 'Open' }
+    case 'closed':
+      return { state: 'stopped', word: 'Closed' }
+    case 'picked':
+      return { state: 'done', word: 'Time picked' }
+  }
+}
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
+
+/** A poll's one line of state: what he would ask of it first. */
+export function pollLine(row: PollRow, now: number, zone: string): string {
+  if (row.state === 'draft') return 'Draft, not shared yet'
+  if (row.state === 'picked' && row.picked) return `${dayIn(row.picked.start, zone)}, ${clockIn(row.picked.start, zone)}`
+  const answers = row.asked > 0 ? `${row.answered} of ${row.asked} answered` : row.answers ? plural(row.answers, 'answer') : 'No answers yet'
+  if (row.state === 'closed') return row.needsHim ? `Closed, ${answers}. Pick a time.` : `Closed, ${answers}`
+  if (row.asked > 0 && row.answered >= row.asked) return 'Everyone has answered. Pick a time.'
+  return row.closesAt ? `${answers}, closes ${closesWords(row.closesAt, now, zone)}` : answers
+}
+
+export function pageMark(row: Pick<PageRow, 'state' | 'needsHim'>): MeetMark {
+  if (row.needsHim) return { state: 'waiting', word: 'Needs you' }
+  switch (row.state) {
+    case 'draft':
+      return { state: 'queued', word: 'Draft' }
+    case 'live':
+      return { state: 'watching', word: 'Live' }
+    case 'paused':
+      return { state: 'paused', word: 'Paused' }
+    case 'ended':
+      return { state: 'stopped', word: 'Ended' }
+  }
+}
+
+/** A booking page's one line of state. */
+export function pageLine(row: PageRow): string {
+  if (row.requests > 0) return `${plural(row.requests, 'request')} ${row.requests === 1 ? 'waits' : 'wait'} for you`
+  if (row.pending > 0) return `${plural(row.pending, 'booking')} not in the calendar yet`
+  if (row.state === 'draft') return 'Draft, not shared yet'
+  if (row.state === 'paused') return 'Paused'
+  if (row.state === 'ended') return 'Ended'
+  if (row.bookedThisWeek > 0) return `${row.bookedThisWeek} booked this week`
+  return row.upcoming > 0 ? `${row.upcoming} coming up` : 'No bookings yet'
+}
+
+/** Whether anything in the list waits on him: Agenda's Scheduling press wears the wait mark while it does. */
+export const listNeedsHim = (list: MeetList | null | undefined): boolean => !!list && (list.polls.some((p) => p.needsHim) || list.pages.some((p) => p.needsHim))

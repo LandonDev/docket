@@ -232,6 +232,7 @@ export const WORK_ASKS: readonly Ask[] = [
   ["work.media.tile", "read", ok, ok, ok, ok],
   ["work.media.undo", "operate", ok, ok, refused, refused],
   ["work.media.view", "read", ok, ok, ok, ok],
+  ["work.meet.origin", "read", ok, ok, ok, ok],
   ["work.meetings.decide", "approve", ok, ok, refused, refused],
   ["work.meetings.forgetVoice", "operate", ok, ok, refused, refused],
   ["work.meetings.get", "read", ok, ok, ok, ok],
@@ -461,6 +462,7 @@ export const WORK_ASKS: readonly Ask[] = [
 // The literal is still in the dormant Today source. Registering its wire schema calls for a real row.
 export const ASKS_WITHOUT_FIXTURE = {
   "work.files.changed": "The Today source awaits a host implementation and has no ClientRequestSchema option.",
+  "work.meet.preview": "The maker's Preview awaits the host's method (meet milestone 5); it stays hidden until the contract names it.",
 } as const;
 
 // Browser support includes a working equivalent in nativeWeb.ts. Inert stubs and refusals count as absent.
@@ -671,6 +673,7 @@ export const ASK_PARAMS: Partial<Record<ClientRequest["method"], unknown>> = {
   "work.media.tile": {"itemId": "item", "versionId": "x", "level": 0, "x": 0, "y": 0},
   "work.media.undo": {"itemId": "item", "writeId": "x"},
   "work.media.view": {"itemId": "item"},
+  "work.meet.origin": {},
   "work.meetings.decide": {"itemId": "item", "actionIds": ["x"], "decision": "accept"},
   "work.meetings.forgetVoice": {"name": "x"},
   "work.meetings.get": {"itemId": "item"},

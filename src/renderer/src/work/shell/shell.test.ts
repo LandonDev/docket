@@ -202,7 +202,7 @@ describe("WORK_VIEWS", () => {
 
   it("has every view say whether it reads LifeOS: Money, Files, Forms, Templates, Plays and Routines read the host alone, so no sign-in or LifeOS line stands over them", () => {
     const reads = Object.fromEntries(Object.values(WORK_VIEWS).map((view) => [view.id, view.readsLifeos]));
-    expect(reads).toEqual({ mail: true, messages: true, tasks: true, projects: true, agenda: true, prep: true, people: true, money: false, files: false, forms: false, templates: false, plays: false, routines: false });
+    expect(reads).toEqual({ mail: true, messages: true, tasks: true, projects: true, agenda: true, prep: true, scheduling: true, people: true, money: false, files: false, forms: false, templates: false, plays: false, routines: false });
   });
 
   it("draws no row for a view that stands inside another, and reads its parent's row as open while it shows", () => {
@@ -211,6 +211,10 @@ describe("WORK_VIEWS", () => {
     expect(workViewList().map((v) => v.id)).toContain("prep");
     expect(workViewRows().map((v) => v.id)).not.toContain("prep");
     expect(rowOfView("prep")).toBe("agenda");
+    // Scheduling, the meeting pickers' list and a poll's report, stands inside Agenda too.
+    expect(WORK_VIEWS.scheduling.inside).toBe("agenda");
+    expect(workViewRows().map((v) => v.id)).not.toContain("scheduling");
+    expect(rowOfView("scheduling")).toBe("agenda");
     // Every other view is its own row, and an id the registry does not know is left as it is.
     for (const view of workViewRows()) expect(rowOfView(view.id)).toBe(view.id);
     expect(rowOfView("nowhere")).toBe("nowhere");

@@ -24,6 +24,8 @@ This file says what is built. A part not named here is not built yet.
 | The host's wire | `src/shared/contract-work-meet.ts` |
 | The host module | `src/main/server/work/meet/` (`index.ts`, `origin.ts`, `news.ts`) |
 | The public routes | `src/main/server/work/service/routes/meet.ts`, behind `routes/public.ts` |
+| The wire's shapes and pure rules | `src/shared/work/meet.ts` (LifeOS's `meet:*` shapes as types, a public id, times in his zone, a row's line) |
+| His screens | `src/renderer/src/work/meet/` (Scheduling, the maker, the gate builder, sharing) |
 
 The module keeps no table: nothing about a poll or a page is stored on a
 host.
@@ -177,7 +179,70 @@ crosses the host this way.
 Neither takes a path, so the remote path fence has nothing new to hold.
 Push: `work.meet {workspaceId}`.
 
+## Docket's screens
+
+Every screen is in `src/renderer/src/work/meet/`, and one file, `data.ts`, is the
+only one there that talks to LifeOS or a host. LifeOS is read and written
+straight from the window on the workspace's own sector session, as People and
+New event do (`useLifeosQuery`, Convex subscriptions, so a write by anyone lands
+live); every write is his press on his own session, which LifeOS refuses to a
+thread's key. Tests and previews put a `FakeConvex` behind the session
+(`stand.test-support.ts`, `samples.ts`: example.com people only).
+
+| Screen | Calls |
+|---|---|
+| Agenda's header | `meet:list` (the wait mark) |
+| Scheduling | `meet:list` |
+| The maker | `meet:poll`, `people:directory`, `sources:list`, `meet:savePoll`, `meet:publish`, `meet:duplicate`; host `work.meet.preview` once it exists |
+| Share | `meet:poll`; host `work.meet.origin` |
+
+- **Agenda's header.** New is a menu, New event and Poll for a time…; a quiet
+  Scheduling press beside it wears the wait mark while a row `needsHim`
+  ([work-agenda.md](work-agenda.md)).
+- **Scheduling** (`view.ts`, the view `scheduling`, the lazy chunk
+  `work-scheduling-view`, `inside: 'agenda'`). Polls, then Booking pages, one
+  row each: the state's mark, the title over one line of state
+  (`pollLine`, `pageLine`), the time last; ↑ ↓ between rows. A draft opens the
+  maker; any other poll opens its report, a place within the same view
+  (`place.ts` `setPlace`, kept in the workspace's record), so the header's way
+  back walks report, list, Agenda. A booking page's row opens nothing until
+  booking pages land. An empty list is one Empty with Poll for a time….
+- **The layer** over Agenda or Scheduling (`place.ts` `meetLayer`, drawn by each
+  view's `Kept`, the chunk `work-meet-layers`): the maker or the share dialog,
+  one at a time.
+- **The maker** (`MakerSheet.tsx`, a 480px sheet). What, Days (Dates, Days of
+  the week, Days with no times; a month he drags across, `DayPicker.tsx`), From,
+  To and Each slot, Only offer times I am free; the meeting (length, where,
+  calendar); Asked (`Asked.tsx`, from People or typed, each with Must attend);
+  the gate (`GateBuilder.tsx`); Answers (names shown, closes, keep). Defaults
+  and his last choices for the job (kept as `meet-maker` in the workspace's
+  record) are `model.ts` `makerDefaults`; the rules are `checkForm`, said beside
+  each field in his words. Publish saves, then calls `meet:publish` with a public
+  id made here (`newPublicId`: 12 random bytes, base64url) and opens Share; Save
+  draft saves. An open poll's days, hours, slot, meeting and gate read as words
+  with Duplicate to change; its title, note, people asked, close day and the
+  names switch stay his, and a calendar can still be given to one opened
+  without. Preview shows only once the contract names `work.meet.preview`
+  (`PREVIEW_ON`).
+- **The gate builder.** Name always; the address required, optional or not
+  asked, held to his domains, confirmed by a code (on by default once the gate
+  holds a domain or the poll names people asked); his questions, at most 12,
+  written in the forms pillar's Add question shape with a phone number among the
+  kinds (`QuestionDialog`).
+- **Share** (`ShareDialog.tsx`). The address (the workspace's host's
+  `work.meet.origin`, else the first other host's) with Copy and the QR code,
+  and Draft mail: a draft to the people asked in the job's own Mail
+  (`draftMail`: Mail's composer, as Running late opens it), sent only by his Send
+  there. With no origin on any host it says the address is not set up and
+  offers no link.
+
 ## Tests
+
+`src/shared/work/meet.test.ts`, `src/renderer/src/work/meet/*.test.ts(x)` (the
+model's defaults and rules, the list's rows and keys, the maker's defaults,
+validation and an open poll's fixed shape, the gate builder's limits, Share with
+and without an origin), `work/agenda/AgendaView.dom.test.tsx` (New's menu, the
+Scheduling press and its mark). Previews: `work/meet/Scheduling.preview.tsx`.
 
 `src/main/server/work/service/meetHost.test.ts` (every 404 the host rule
 promises, HTTP and upgrades, on the meeting, guest, owner and loopback

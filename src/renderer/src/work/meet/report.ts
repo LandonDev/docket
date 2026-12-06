@@ -1,0 +1,196 @@
+import type { AnswerRow, Cell, InviteeState, PollDoc, PollReport, Ranked } from "@shared/work/meet";
+import { addDate, clockIn, dateIn, dateWords, dayIn, minuteIn, minuteWords, spanOf, WEEKDAY_SHORT } from "@shared/work/meet";
+
+/**
+ * A poll's report as the screen reads it (docs/agents/work-meet.md "The report"), pure for its tests: the grid's
+ * columns and rows from the cells, a best time's words, who each person is at a time, who Pick ticks, and the
+ * table Copy and Export CSV write. A visitor's words appear only as data: a name, an answer, never an instruction.
+ */
+
+// ── the grid ───────────────────────────────────────────────────────────
+
+export interface GridColumn {
+  key: string;
+  /** "Mon" over "14", or "Tue" alone for a weekly poll */
+  weekday: string;
+  date: string | null;
+  /** the cell index at each row, or null where the day has none (a spring-forward hour) */
+  cells: (number | null)[];
+}
+export interface Grid {
+  columns: GridColumn[];
+  /** each row's time words ("9:00 AM"); empty for a days poll's one row */
+  rows: { key: string; label: string; minute: number | null }[];
+}
+
+/** Where each cell sits: its day's column and its time's row, in the poll's zone. */
+function placeOf(cell: Cell, poll: Pick<PollDoc, "mode" | "zone">): { column: string; weekday: string; date: string | null; row: string; minute: number | null } {
+  if (poll.mode === "days") return { column: cell.date ?? String(cell.i), weekday: cell.date ? WEEKDAY_SHORT[new Date(`${cell.date}T12:00:00Z`).getUTCDay()]! : "", date: cell.date ?? null, row: "day", minute: null };
+  if (poll.mode === "weekly") return { column: `w${cell.weekday ?? 0}`, weekday: WEEKDAY_SHORT[cell.weekday ?? 0]!, date: null, row: `${cell.minute ?? 0}${cell.label ?? ""}`, minute: cell.minute ?? 0 };
+  const start = cell.start ?? 0;
+  const date = dateIn(start, poll.zone);
+  const minute = minuteIn(start, poll.zone);
+  return { column: date, weekday: WEEKDAY_SHORT[new Date(`${date}T12:00:00Z`).getUTCDay()]!, date, row: `${minute}${cell.label ?? ""}`, minute };
+}
+
+export function gridOf(cells: readonly Cell[], poll: Pick<PollDoc, "mode" | "zone">): Grid {
+  const columns = new Map<string, { weekday: string; date: string | null; at: Map<string, number> }>();
+  const rows = new Map<string, { minute: number | null; label?: string }>();
+  for (const cell of cells) {
+    const place = placeOf(cell, poll);
+    let column = columns.get(place.column);
+    if (!column) columns.set(place.column, (column = { weekday: place.weekday, date: place.date, at: new Map() }));
+    column.at.set(place.row, cell.i);
+    if (!rows.has(place.row)) rows.set(place.row, { minute: place.minute, ...(cell.label ? { label: cell.label } : {}) });
+  }
+  const rowKeys = [...rows.entries()].sort((a, b) => (a[1].minute ?? 0) - (b[1].minute ?? 0) || a[0].localeCompare(b[0]));
+  const columnKeys = [...columns.keys()].sort((a, b) => (poll.mode === "weekly" ? Number(a.slice(1)) - Number(b.slice(1)) : a.localeCompare(b)));
+  return {
+    columns: columnKeys.map((key) => {
+      const column = columns.get(key)!;
+      return { key, weekday: column.weekday, date: column.date, cells: rowKeys.map(([row]) => column.at.get(row) ?? null) };
+    }),
+    rows: rowKeys.map(([key, row]) => ({ key, minute: row.minute, label: row.minute === null ? "" : `${minuteWords(row.minute)}${row.label ? ` ${row.label}` : ""}` })),
+  };
+}
+
+/** A cell's name for a reader and for the line under the grid: "Tue, Dec 15, 10:00 AM". */
+export function cellWords(cell: Cell, poll: Pick<PollDoc, "mode" | "zone">): string {
+  if (poll.mode === "days") return cell.date ? dateWords(cell.date) : "";
+  if (poll.mode === "weekly") return `${WEEKDAY_SHORT[cell.weekday ?? 0]}, ${minuteWords(cell.minute ?? 0)}`;
+  return `${dayIn(cell.start ?? 0, poll.zone)}, ${clockIn(cell.start ?? 0, poll.zone)}${cell.label ? ` ${cell.label}` : ""}`;
+}
+
+// ── a best time in words ───────────────────────────────────────────────
+
+/** "Tue, Dec 15" and "9:00 to 10:00 AM": a run's day and its span, as the ranked row's first line says them. */
+export function runWords(run: Pick<Ranked, "cells">, report: Pick<PollReport, "cells" | "poll">): { day: string; span: string } {
+  const first = report.cells[run.cells[0] ?? 0];
+  const last = report.cells[run.cells.at(-1) ?? 0];
+  const { poll } = report;
+  if (!first || !last) return { day: "", span: "" };
+  if (poll.mode === "days") return { day: first.date ? dateWords(first.date) : "", span: first.date === last.date ? "All day" : `to ${last.date ? dateWords(last.date) : ""}` };
+  if (poll.mode === "weekly") return { day: `${WEEKDAY_SHORT[first.weekday ?? 0]}s`, span: spanOf(minuteWords(first.minute ?? 0), minuteWords((last.minute ?? 0) + poll.slot)) };
+  return { day: dayIn(first.start ?? 0, poll.zone), span: spanOf(clockIn(first.start ?? 0, poll.zone), clockIn(last.end ?? last.start ?? 0, poll.zone)) };
+}
+
+/** A person's first name for a line of names, the whole name when it is one word. */
+export const firstName = (name: string): string => name.trim().split(/\s+/)[0] ?? name;
+
+/** "Sam", "Sam and Dana", "Sam, Dana and Priya". */
+export function namesLine(names: readonly string[]): string {
+  if (names.length <= 1) return names[0] ?? "";
+  return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+}
+
+/** Who a run fits and who it loses: the line under its time, and the line under that in `warning` when a must-attend person can't. */
+export function fitsWords(run: Ranked, answers: readonly AnswerRow[]): { fits: string; lost: string | null; cant: string | null } {
+  const name = new Map(answers.map((a) => [a._id, firstName(a.name)]));
+  const named = (ids: readonly string[]) => namesLine(ids.map((id) => name.get(id) ?? "Someone"));
+  const total = answers.length;
+  let fits = run.free.length === total && total > 1 ? `All ${total} free` : run.free.length === 0 ? "No one free" : `${run.free.length} of ${total} free`;
+  if (run.ifNeeded.length) fits += `, ${named(run.ifNeeded)} if needed`;
+  if (run.mine) fits += ", but you are busy";
+  const lostIds = new Set(run.lostMust);
+  const lost = run.lostMust.length ? `${named(run.lostMust)} must attend and can't` : null;
+  const others = run.cant.filter((id) => !lostIds.has(id));
+  const cant = others.length ? `${named(others)} can't` : null;
+  return { fits, lost, cant };
+}
+
+// ── a person at a time ─────────────────────────────────────────────────
+
+export type PersonAt = "free" | "if-needed" | "cant" | "no-answer";
+export const PERSON_WORDS: Record<PersonAt, string> = { free: "Free", "if-needed": "If needed", cant: "Can't", "no-answer": "No answer yet" };
+
+/** Where one answer stands in a run: free in every cell, if needed in some, else can't. */
+export function answerAt(answer: Pick<AnswerRow, "cells">, cells: readonly number[]): Exclude<PersonAt, "no-answer"> {
+  const marks = cells.map((i) => answer.cells[i] ?? "0");
+  if (marks.every((m) => m === "1")) return "free";
+  if (marks.every((m) => m === "1" || m === "2")) return "if-needed";
+  return "cant";
+}
+
+/** One row of the people a report names: the people asked, in his order, then anyone else who answered. */
+export interface Person {
+  key: string;
+  name: string;
+  email?: string;
+  must: boolean;
+  answer: AnswerRow | null;
+  /** asked by him (an invitee), as against someone who came by the link */
+  asked: boolean;
+}
+export function peopleOf(report: Pick<PollReport, "invitees" | "answers">): Person[] {
+  const byId = new Map(report.answers.map((a) => [a._id, a]));
+  const asked: Person[] = report.invitees.map((p: InviteeState, i) => ({ key: `invitee:${i}`, name: p.name, email: p.email, must: p.must, answer: p.answerId ? (byId.get(p.answerId) ?? null) : null, asked: true }));
+  const taken = new Set(report.invitees.map((p) => p.answerId).filter(Boolean));
+  const others: Person[] = report.answers.filter((a) => !taken.has(a._id)).map((a) => ({ key: a._id, name: a.name, ...(a.email ? { email: a.email } : {}), must: false, answer: a, asked: false }));
+  return [...asked, ...others];
+}
+
+// ── Pick ───────────────────────────────────────────────────────────────
+
+/**
+ * Who Pick ticks for a run (the plan's rule): everyone free or "if needed" there whose address is proven, and the
+ * people asked who have not answered; never anyone who can't, nor an answer whose address is not proven ("says they
+ * are"), which LifeOS would not invite.
+ */
+export function pickTicks(people: readonly Person[], cells: readonly number[]): Map<string, { ticked: boolean; at: PersonAt; proven: boolean }> {
+  const out = new Map<string, { ticked: boolean; at: PersonAt; proven: boolean }>();
+  for (const p of people) {
+    if (!p.answer) {
+      out.set(p.key, { ticked: p.asked && !!p.email, at: "no-answer", proven: p.asked });
+      continue;
+    }
+    const at = answerAt(p.answer, cells);
+    const proven = p.answer.confirmed && !!p.answer.email;
+    out.set(p.key, { ticked: proven && at !== "cant", at, proven });
+  }
+  return out;
+}
+
+/** The starts a run offers a meeting of `length` minutes, each a cell's start the meeting still fits after. */
+export function startsIn(run: Pick<Ranked, "cells">, report: Pick<PollReport, "cells" | "poll">): number[] {
+  const cells = run.cells.map((i) => report.cells[i]).filter((c): c is Cell => !!c && c.start !== undefined);
+  const end = cells.at(-1)?.end ?? 0;
+  return cells.map((c) => c.start!).filter((start) => start + report.poll.length * 60_000 <= end);
+}
+
+/** The next `count` dates of a weekday from `today` on: a weekly poll's first meeting. */
+export function datesOfWeekday(weekday: number, today: string, count = 8): string[] {
+  const out: string[] = [];
+  for (let day = today; out.length < count; day = addDate(day, 1)) if (new Date(`${day}T12:00:00Z`).getUTCDay() === weekday) out.push(day);
+  return out;
+}
+
+// ── Copy as a table, Export CSV ────────────────────────────────────────
+
+/**
+ * The report as rows: a header (the time, each person by name, how many are free), then one row a cell, each
+ * person's answer in words. A visitor's name is a cell of data like any other.
+ */
+export function tableOf(report: PollReport): string[][] {
+  const people = report.answers;
+  const header = ["Time", ...people.map((a) => a.name), "Free"];
+  const rows = report.cells.map((cell) => {
+    const marks = people.map((a) => (a.cells[cell.i] === "1" ? "Free" : a.cells[cell.i] === "2" ? "If needed" : ""));
+    return [cellWords(cell, report.poll), ...marks, String(marks.filter((m) => m === "Free").length)];
+  });
+  return [header, ...rows];
+}
+
+/** Tab-separated, as a sheet or a document takes a pasted table. */
+export const tsvOf = (rows: readonly string[][]): string => rows.map((row) => row.map((cell) => cell.replace(/[\t\r\n]+/g, " ")).join("\t")).join("\n");
+
+/** RFC 4180: a field with a comma, a quote or a line break in quotes, its quotes doubled; a leading = + - @ made inert. */
+export function csvOf(rows: readonly string[][]): string {
+  const field = (text: string): string => {
+    const safe = /^[=+\-@]/.test(text) ? `'${text}` : text;
+    return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+  };
+  return rows.map((row) => row.map(field).join(",")).join("\r\n") + "\r\n";
+}
+
+/** A file name from his title: no character a file system refuses. */
+export const fileNameOf = (title: string): string => `${title.replace(/[\\/:*?"<>|]+/g, " ").trim() || "Poll"}.csv`;

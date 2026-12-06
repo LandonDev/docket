@@ -9,6 +9,7 @@ import { filesView } from "../files/view";
 import { formsView } from "../msforms/view";
 import { mailView } from "../mail/view";
 import { messagesView } from "../messages/view";
+import { schedulingView } from "../meet/view";
 import { peopleView } from "../people/view";
 import { prepView } from "../prep/view";
 import { moneyView } from "../money/view";
@@ -24,7 +25,7 @@ import { templatesView } from "../templates/view";
  * the thread strip. One closed list; each pillar fills its own `view.ts`
  * (milestones 23 and 25, and the rest after them) and edits nothing here.
  */
-export type WorkViewId = "mail" | "messages" | "tasks" | "projects" | "agenda" | "prep" | "people" | "money" | "files" | "forms" | "templates" | "plays" | "routines";
+export type WorkViewId = "mail" | "messages" | "tasks" | "projects" | "agenda" | "prep" | "scheduling" | "people" | "money" | "files" | "forms" | "templates" | "plays" | "routines";
 
 export interface WorkViewProps {
   env: string;
@@ -80,6 +81,7 @@ export const WORK_VIEWS: Record<WorkViewId, WorkViewDef> = {
   projects: projectsView,
   agenda: agendaView,
   prep: prepView,
+  scheduling: schedulingView,
   people: peopleView,
   money: moneyView,
   files: filesView,
