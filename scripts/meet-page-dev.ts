@@ -200,7 +200,7 @@ function base(title: string): Poll {
 }
 
 // ── the fake API ─────────────────────────────────────────────────────────
-type Session = { poll: string; name: string; email?: string; confirmed: boolean; cells: string; sent: boolean; key?: string; wrong: number; test: boolean }
+type Session = { poll: string; name: string; email?: string; confirmed: boolean; cells: string; sent: boolean; key?: string; wrong: number; test: boolean; asked?: number }
 const sessions = new Map<string, Session>()
 const byKey = new Map<string, Session>()
 for (const [id, p] of Object.entries(POLLS)) if (p.key) byKey.set(p.key, { poll: id, name: 'Jordan Wells', email: 'jwells@example.com', confirmed: true, cells: p.keyCells!, sent: true, key: p.key, wrong: 0, test: false })
@@ -307,11 +307,19 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string): Pro
     }
     return json(res, 404, { error: 'not found' })
   }
-  m = /^\/m\/code(\/again)?$/.exec(path)
-  if (m && req.method === 'POST') {
+  m = /^\/m\/code(\/again|\/state|\/skip)?$/.exec(path)
+  if (m) {
     const s = sessionOf(req)
     if (!s) return refuse(res, 401, 'session', 'This visit has ended. Enter again to go on.')
-    if (m[1]) return json(res, 200, { ok: true, confirm: POLLS[s.poll]!.confirm === 'capped' ? 'capped' : 'sent' })
+    const confirm = s.poll.startsWith('page:') ? PAGES[s.poll.slice(5)]!.confirm : POLLS[s.poll]!.confirm
+    const slow = s.poll.startsWith('page:') && !!PAGES[s.poll.slice(5)]!.slowCode
+    if (m[1] === '/state' && req.method === 'GET') {
+      s.asked = (s.asked ?? 0) + 1
+      return json(res, 200, { sent: !slow, canSkip: slow && s.asked >= 2 })
+    }
+    if (m[1] === '/skip' && req.method === 'POST') return slow && (s.asked ?? 0) >= 2 ? json(res, 200, { ok: true }) : refuse(res, 403, 'confirm', 'Enter the code first.')
+    if (req.method !== 'POST') return json(res, 404, { error: 'not found' })
+    if (m[1]) return json(res, 200, { ok: true, confirm: confirm === 'capped' ? 'capped' : 'sent' })
     const code = String((await body(req)).code ?? '')
     if (code === '418203') {
       s.confirmed = true
@@ -322,7 +330,260 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string): Pro
     s.wrong++
     return refuse(res, 400, 'wrong-code', 'That code is not right.', { left: Math.max(0, 5 - s.wrong) })
   }
+  if (/^\/m\/(page|booking)\//.test(path)) return pagesApi(req, res, path)
   if (/^\/m\/face\//.test(path)) return json(res, 404, { error: 'no face' })
+  return json(res, 404, { error: 'not found' })
+}
+
+// ── booking pages and bookings ───────────────────────────────────────────
+type PageTypeFx = { id: string; minutes: number; place: unknown; questions: Q[] }
+type PageFx = {
+  title: string
+  note?: string
+  state: 'live' | 'paused' | 'ended'
+  types: PageTypeFx[]
+  gate: Poll['gate']
+  confirm: Poll['confirm']
+  mode: 'instant' | 'ask'
+  change: { allowed: boolean; untilMinutes: number }
+  /** how his open times fall: most weekdays, a few days apart, or none in the first 31 days */
+  density: 'dense' | 'sparse' | 'empty'
+  /** the code's mail never leaves: the visitor may go on without it after the second ask */
+  slowCode?: boolean
+  /** the calendar write never answers: the booking reads pending */
+  slowCalendar?: boolean
+  broken?: boolean
+}
+const TYPE_30: PageTypeFx = { id: 'call30', minutes: 30, place: MEET, questions: [{ id: 'topic', label: 'What would you like to talk about?', type: 'long', required: false }] }
+const PAGES: Record<string, PageFx> = {
+  intro: {
+    title: 'Intro call',
+    note: 'Meet the esports staff and ask about the spring season.',
+    state: 'live',
+    types: [{ id: 'call15', minutes: 15, place: MEET, questions: [] }, TYPE_30, { id: 'tour60', minutes: 60, place: { kind: 'place', text: 'Mackey Arena, north doors' }, questions: [] }],
+    gate: { email: 'required', domains: [], questions: [] },
+    confirm: 'none',
+    mode: 'instant',
+    change: { allowed: true, untilMinutes: 720 },
+    density: 'dense'
+  },
+  'office-hours': {
+    title: 'Office hours',
+    note: 'Fifteen minutes on anything about the program.',
+    state: 'live',
+    types: [{ id: 'oh30', minutes: 30, place: { kind: 'phone', calls: 'me' }, questions: [{ id: 'phone', label: 'Your phone number', type: 'phone', required: true }] }],
+    gate: { email: 'required', domains: ['example.edu'], questions: [] },
+    confirm: 'sent',
+    mode: 'instant',
+    change: { allowed: true, untilMinutes: 1440 },
+    density: 'dense',
+    slowCode: true
+  },
+  'sparse-times': { title: 'Coaching review', state: 'live', types: [{ id: 'rev45', minutes: 45, place: { kind: 'later' }, questions: [] }], gate: { email: 'optional', domains: [], questions: [] }, confirm: 'none', mode: 'instant', change: { allowed: false, untilMinutes: 0 }, density: 'sparse' },
+  'quiet-month': { title: 'Season planning', state: 'live', types: [{ ...TYPE_30, id: 'plan30', questions: [] }], gate: { email: 'required', domains: [], questions: [] }, confirm: 'none', mode: 'instant', change: { allowed: true, untilMinutes: 720 }, density: 'empty' },
+  'ask-first': { title: 'Sponsor meeting', note: 'Landon confirms each request.', state: 'live', types: [{ ...TYPE_30, id: 'meet30', questions: [] }], gate: { email: 'required', domains: [], questions: [] }, confirm: 'none', mode: 'ask', change: { allowed: true, untilMinutes: 720 }, density: 'dense' },
+  'slow-calendar': { title: 'Intro call', state: 'live', types: [{ ...TYPE_30, questions: [] }], gate: { email: 'required', domains: [], questions: [] }, confirm: 'none', mode: 'instant', change: { allowed: true, untilMinutes: 720 }, density: 'dense', slowCalendar: true },
+  'paused-page': { title: 'Tryout scheduling', state: 'paused', types: [], gate: { email: 'off', domains: [], questions: [] }, confirm: 'none', mode: 'instant', change: { allowed: false, untilMinutes: 0 }, density: 'dense' },
+  'ended-page': { title: 'Fall check-ins', state: 'ended', types: [], gate: { email: 'off', domains: [], questions: [] }, confirm: 'none', mode: 'instant', change: { allowed: false, untilMinutes: 0 }, density: 'dense' },
+  'broken-page': { title: 'Broken', state: 'live', types: [], gate: { email: 'off', domains: [], questions: [] }, confirm: 'none', mode: 'instant', change: { allowed: false, untilMinutes: 0 }, density: 'dense', broken: true }
+}
+
+/** His open starts for a page in [from, to), in Chicago's wall clock (CST): weekdays 9 to 5 on the half hour, a few taken. */
+function openStarts(fx: PageFx, minutes: number, from: number, to: number): number[] {
+  const out: number[] = []
+  const first = Date.parse(new Date(from - CST).toISOString().slice(0, 10) + 'T00:00:00Z')
+  for (let day = first; day < to; day += DAY) {
+    const dow = new Date(day).getUTCDay()
+    const n = Math.round((day - Date.parse('2026-01-01T00:00:00Z')) / DAY)
+    if (dow === 0 || dow === 6) continue
+    if (fx.density === 'sparse' && n % 3 !== 0) continue
+    if (fx.density === 'empty' && day < first + 40 * DAY) continue
+    for (let m = 9 * 60; m + minutes <= 17 * 60; m += 30) {
+      if (fx.density === 'sparse' && m !== 10 * 60 && m !== 14 * 60 + 30) continue
+      // a few times are his already: the day is not a wall of buttons
+      if ((n * 7 + m / 30) % 5 === 0) continue
+      const at = day + m * MIN + CST
+      if (at >= from && at < to && at > Date.now() + 2 * HOUR) out.push(at)
+    }
+  }
+  return out
+}
+/** The first open day's starts, by which the fake gives a hold its states: the 2nd taken, the 3rd too many held, the 4th a short hold, the 5th taken at Book. */
+const firstDay = (fx: PageFx, minutes: number) => {
+  const all = openStarts(fx, minutes, Date.now(), Date.now() + 31 * DAY)
+  const date = new Date(all[0]! - CST).toISOString().slice(0, 10)
+  return all.filter((s) => new Date(s - CST).toISOString().slice(0, 10) === date)
+}
+
+type BookingFx = { key: string; front: Record<string, unknown>; reads: number; page?: string }
+const bookings = new Map<string, BookingFx>()
+const holds = new Map<string, { slug: string; start: number; type: string; until: number }>()
+/** What the checks read back: holds made and let go. */
+export const holdLog: string[] = []
+const pageFront = (slug: string, fx: PageFx) =>
+  fx.state === 'live'
+    ? { kind: 'page', state: 'live', title: fx.title, note: fx.note, owner: OWNER, job: JOB, zone: 'America/Chicago', types: fx.types, gate: fx.gate, confirm: fx.confirm !== 'none', mode: fx.mode, change: fx.change, keepDays: 90, nonce: nonceOf() }
+    : { kind: 'page', state: fx.state, title: fx.title, owner: OWNER, job: JOB, nonce: nonceOf() }
+const KEYS = (s: string) => (s + 'k'.repeat(43)).slice(0, 43)
+const ID = (s: string) => (s + '0'.repeat(16)).slice(0, 16)
+
+/** A booking as its page reads it, from a few facts. */
+function bookingFront(o: { start: number; minutes?: number; state: string; calendar?: string; place?: unknown; join?: string; confirmed?: boolean; until?: number; allowed?: boolean; next?: number[]; cancelledBy?: string; test?: true; slug?: string; typeId?: string; title?: string }) {
+  const minutes = o.minutes ?? 30
+  return {
+    state: o.state,
+    calendar: o.calendar ?? 'written',
+    start: o.start,
+    end: o.start + minutes * MIN,
+    minutes,
+    title: o.title ?? 'Intro call',
+    owner: OWNER,
+    job: JOB,
+    zone: 'America/Chicago',
+    slug: o.slug ?? 'intro',
+    typeId: o.typeId ?? 'call30',
+    place: o.place ?? MEET,
+    ...(o.join ? { join: o.join } : {}),
+    who: { name: 'Jordan Wells', email: 'jwells@example.com', confirmed: o.confirmed ?? true },
+    change: { allowed: o.allowed ?? true, ...(o.until !== undefined ? { until: o.until } : { until: o.start - 12 * HOUR }) },
+    ...(o.next ? { next: o.next } : {}),
+    ...(o.cancelledBy ? { cancelledBy: o.cancelledBy } : {}),
+    ...(o.test ? { test: true } : {})
+  }
+}
+const soon = () => openStarts(PAGES.intro!, 30, Date.now() + 3 * DAY, Date.now() + 31 * DAY)
+/** The made bookings each /d/ scene opens. */
+function seedBookings(): void {
+  const s = soon()
+  const at = s[4]!
+  const seed = (name: string, front: Record<string, unknown>) => bookings.set(ID(name), { key: KEYS(name), front, reads: 0 })
+  seed('dwritten', bookingFront({ start: at, state: 'booked', join: 'https://meet.google.com/qfd-wkzn-hty' }))
+  seed('dpending', bookingFront({ start: at, state: 'booked', calendar: 'pending', place: { kind: 'place', text: 'Mackey Arena, north doors' }, minutes: 60, typeId: 'tour60' }))
+  seed('dunconfirmed', bookingFront({ start: at, state: 'booked', confirmed: false, place: { kind: 'phone', calls: 'me' } }))
+  seed('dasked', bookingFront({ start: at, state: 'asked', calendar: 'none', slug: 'ask-first', typeId: 'meet30', title: 'Sponsor meeting' }))
+  seed('ddeclined', bookingFront({ start: at, state: 'declined', calendar: 'none', slug: 'ask-first', typeId: 'meet30', title: 'Sponsor meeting' }))
+  seed('dlapsed', bookingFront({ start: at, state: 'lapsed', calendar: 'none', slug: 'ask-first', typeId: 'meet30', title: 'Sponsor meeting' }))
+  seed('dtaken', bookingFront({ start: at, state: 'taken', calendar: 'none', next: [s[5]!, s[6]!, s[7]!] }))
+  seed('dcancelvisitor', bookingFront({ start: at, state: 'cancelled', cancelledBy: 'visitor' }))
+  seed('dcancelowner', bookingFront({ start: at, state: 'cancelled', cancelledBy: 'owner' }))
+  seed('doutside', bookingFront({ start: Date.now() + 5 * HOUR, state: 'booked', join: 'https://meet.google.com/qfd-wkzn-hty', until: Date.now() - HOUR }))
+  seed('dtest', bookingFront({ start: at, state: 'booked', calendar: 'none', test: true }))
+  seed('dmove', bookingFront({ start: at, state: 'booked', join: 'https://meet.google.com/qfd-wkzn-hty' }))
+}
+seedBookings()
+export const BOOKING = (name: string) => `/d/${ID(name)}#k=${KEYS(name)}`
+
+async function pagesApi(req: IncomingMessage, res: ServerResponse, path: string): Promise<void> {
+  let m = /^\/m\/page\/([a-z0-9-]{1,40})(\/[a-z]+)?$/.exec(path)
+  if (m) {
+    const slug = m[1]!
+    const fx = PAGES[slug]
+    const verb = m[2] ?? ''
+    if (!fx) return json(res, 404, { ok: false, code: 'gone', message: 'There is nothing here.' })
+    if (fx.broken) return refuse(res, 503, 'down', 'This page cannot be reached right now. Try again in a minute.')
+    if (verb === '' && req.method === 'GET') return json(res, 200, pageFront(slug, fx))
+    if (fx.state !== 'live') return refuse(res, 410, fx.state, 'This page takes no bookings now.')
+    if (verb === '/enter' && req.method === 'POST') {
+      const b = await body(req)
+      const made = Number(/^n\.(\d+)$/.exec(String(b.nonce ?? ''))?.[1] ?? 0)
+      if (!made || Date.now() - made < 1200) return refuse(res, 409, 'nonce', 'This page is out of date. Try once more.')
+      if (typeof b.name !== 'string' || !b.name.trim()) return refuse(res, 400, 'gate', 'Enter your name.', { field: 'name' })
+      const email = typeof b.email === 'string' ? b.email : undefined
+      const token = randomBytes(32).toString('base64url')
+      sessions.set(token, { poll: `page:${slug}`, name: b.name, email, confirmed: fx.confirm === 'none', cells: '', sent: false, wrong: 0, test: typeof b.preview === 'string' })
+      return json(res, 200, { ok: true, token, confirm: fx.confirm, ...(email ? { email } : {}), ...(typeof b.preview === 'string' && fx.confirm === 'sent' ? { testCode: '418203' } : {}) })
+    }
+    const s = sessionOf(req)
+    if (!s || s.poll !== `page:${slug}`) return refuse(res, 401, 'session', 'This visit has ended. Enter again to go on.')
+    const url = new URL('http://x' + (req.url ?? ''))
+    if (verb === '/slots' && req.method === 'GET') {
+      const type = fx.types.find((t) => t.id === url.searchParams.get('type'))
+      const from = Number(url.searchParams.get('from'))
+      const to = Number(url.searchParams.get('to'))
+      if (!type || !(to > from) || to - from > 31 * DAY) return refuse(res, 400, 'range', 'That range cannot be read.')
+      // the fake has no other visitors: a time this tab or an earlier scene holds stays in the list, so the first open
+      // day's places, by which the fake gives a hold its states, are the same for every scene
+      return json(res, 200, { minutes: type.minutes, slots: openStarts(fx, type.minutes, from, to) })
+    }
+    if (verb === '/hold' && req.method === 'POST') {
+      const b = await body(req)
+      const type = fx.types.find((t) => t.id === b.type)
+      const start = Number(b.start)
+      if (!type) return refuse(res, 400, 'range', 'That length is not on this page.')
+      const day = firstDay(fx, type.minutes)
+      const all = openStarts(fx, type.minutes, Date.now(), Date.now() + 62 * DAY)
+      if (start === day[1] || !all.includes(start)) return refuse(res, 409, 'taken', 'That time was just taken.', { next: all.filter((x) => x > start).slice(0, 3) })
+      if (start === day[2]) return refuse(res, 429, 'held', 'You are holding other times already. Let one go, or wait a few minutes.')
+      const hold = randomBytes(12).toString('base64url')
+      const until = start === day[3] ? Date.now() + 4000 : Date.now() + 5 * MIN
+      holds.set(hold, { slug, start, type: type.id, until })
+      holdLog.push(`hold ${start}`)
+      return json(res, 200, { ok: true, hold, until })
+    }
+    if (verb === '/release' && req.method === 'POST') {
+      const b = await body(req)
+      if (holds.delete(String(b.hold))) holdLog.push('release')
+      return json(res, 200, { ok: true })
+    }
+    if (verb === '/book' && req.method === 'POST') {
+      const b = await body(req)
+      const h = holds.get(String(b.hold))
+      if (!h || h.until < Date.now()) return refuse(res, 409, 'taken', 'That time was just taken.', { next: openStarts(fx, 30, Date.now(), Date.now() + 31 * DAY).slice(0, 3) })
+      const type = fx.types.find((t) => t.id === h.type)!
+      const day = firstDay(fx, type.minutes)
+      if (h.start === day[4]) {
+        holds.delete(String(b.hold))
+        return refuse(res, 409, 'taken', 'That time was just taken.', { next: openStarts(fx, type.minutes, h.start + 1, Date.now() + 31 * DAY).slice(0, 3) })
+      }
+      holds.delete(String(b.hold))
+      const id = randomBytes(12).toString('base64url')
+      const key = randomBytes(32).toString('base64url')
+      const state = fx.mode === 'ask' ? 'asked' : 'booking'
+      bookings.set(id, { key, reads: 0, page: slug, front: bookingFront({ start: h.start, minutes: type.minutes, state, calendar: state === 'asked' ? 'none' : 'pending', place: type.place, confirmed: s.confirmed, slug, typeId: type.id, title: fx.title, until: h.start - fx.change.untilMinutes * MIN, allowed: fx.change.allowed }) })
+      return json(res, 200, { ok: true, id, key, state })
+    }
+    return json(res, 404, { error: 'not found' })
+  }
+  m = /^\/m\/booking\/([A-Za-z0-9_-]{16})(\/[a-z]+)?$/.exec(path)
+  if (m) {
+    const bk = bookings.get(m[1]!)
+    const auth = /^Bearer k:(.+)$/.exec(req.headers.authorization ?? '')?.[1]
+    if (!bk || auth !== bk.key) return refuse(res, 404, 'gone', 'There is nothing here.')
+    const verb = m[2] ?? ''
+    const f = bk.front as { state: string; calendar: string; start: number; minutes: number }
+    if (verb === '' && req.method === 'GET') {
+      bk.reads++
+      // a booking made here: its calendar is written on the third read, unless the page's never answers
+      if (bk.page && f.state === 'booking' && bk.reads >= 3) {
+        f.state = 'booked'
+        f.calendar = PAGES[bk.page]!.slowCalendar ? 'pending' : 'written'
+        if (!PAGES[bk.page]!.slowCalendar && (bk.front.place as { kind: string }).kind === 'video') (bk.front as Record<string, unknown>).join = 'https://meet.google.com/qfd-wkzn-hty'
+      }
+      return json(res, 200, bk.front)
+    }
+    if (verb === '/cancel' && req.method === 'POST') {
+      f.state = 'cancelled'
+      ;(bk.front as Record<string, unknown>).cancelledBy = 'visitor'
+      return json(res, 200, { ok: true })
+    }
+    const url = new URL('http://x' + (req.url ?? ''))
+    if (verb === '/slots' && req.method === 'GET') {
+      const from = Number(url.searchParams.get('from'))
+      const to = Number(url.searchParams.get('to'))
+      return json(res, 200, { minutes: f.minutes, slots: openStarts(PAGES.intro!, f.minutes, from, to).filter((x) => x !== f.start) })
+    }
+    if (verb === '/move' && req.method === 'POST') {
+      const b = await body(req)
+      f.start = Number(b.start)
+      ;(bk.front as Record<string, unknown>).end = f.start + f.minutes * MIN
+      return json(res, 200, { ok: true })
+    }
+    if (verb === '/ics' && req.method === 'GET') {
+      res.writeHead(200, { 'Content-Type': 'text/calendar; charset=utf-8', 'Content-Disposition': 'attachment; filename="Intro call.ics"' })
+      res.end('BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n')
+      return
+    }
+  }
   return json(res, 404, { error: 'not found' })
 }
 
@@ -337,9 +598,11 @@ function shell(res: ServerResponse, path: string): void {
     return
   }
   const id = /^\/p\/([A-Za-z0-9_-]{16})/.exec(path)?.[1]
+  const slug = /^\/b\/([a-z0-9-]{1,40})/.exec(path)?.[1]
   const p = id ? POLLS[id] : undefined
-  const title = p && !p.broken ? `${p.title} · ${OWNER.name}` : 'Landon Hale'
-  const desc = p ? `${OWNER.name} asks when you are free. ${JOB}.` : JOB
+  const pg = slug ? PAGES[slug] : undefined
+  const title = p && !p.broken ? `${p.title} · ${OWNER.name}` : pg && !pg.broken ? `${pg.title} · ${OWNER.name}` : 'Landon Hale'
+  const desc = p ? `${OWNER.name} asks when you are free. ${JOB}.` : pg ? `Book a time with ${OWNER.name}. ${JOB}.` : JOB
   const html = readFileSync(file, 'utf8').replaceAll('__MEET_TITLE__', escapeHtml(title)).replaceAll('__MEET_DESC__', escapeHtml(desc))
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex', 'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" })
   res.end(html)
@@ -374,7 +637,7 @@ export function serve(port: number): Promise<{ port: number; close: () => Promis
 }
 
 // ── Chromium over CDP ────────────────────────────────────────────────────
-class Tab {
+export class Tab {
   private n = 0
   private readonly waiting = new Map<number, (m: { result?: unknown; error?: { message: string } }) => void>()
   readonly errors: string[] = []
@@ -478,7 +741,7 @@ class Tab {
   }
 }
 
-async function startChromium(): Promise<{ debug: number; stop: () => Promise<void> }> {
+export async function startChromium(): Promise<{ debug: number; stop: () => Promise<void> }> {
   const bin = findChromium()
   if (!bin) throw new Error("no Chromium: the box's Playwright build (bunx playwright install chromium)")
   const profile = mkdtempSync(join(tmpdir(), 'meet-page-chromium-'))
@@ -784,8 +1047,177 @@ const SCENES: Scene[] = [
   { name: 'closed', path: '/p/closed0000000001', run: (t) => t.until('closed', `/closed/.test(document.body.innerText)`) },
   { name: 'closed-mine', path: `/p/closed0000000001#r=${RETURN('closedkey')}`, run: (t) => t.until('closed answer', `!!document.querySelector('[role="grid"]') && !document.querySelector('[aria-busy="true"]')`) },
   { name: 'picked-mine', path: `/p/picked0000000001#r=${RETURN('pickedkey')}`, run: (t) => t.until('picked answer', `!!document.querySelector('[role="grid"]') && !document.querySelector('[aria-busy="true"]')`) },
-  { name: 'book-stub', path: '/b/intro', run: (t) => t.until('stub', `/not built yet/.test(document.body.innerText)`) }
+  // ── slice 2: booking pages ──
+  { name: 'b-lengths', path: '/b/intro', run: (t) => t.until('lengths', `/Choose a length/.test(document.body.innerText)`) },
+  { name: 'b-gate', path: '/b/intro/call30', run: (t) => t.until('gate', `!!document.querySelector('form [data-key="name"]')`) },
+  { name: 'b-times', path: '/b/intro/call30', run: async (t, phone) => (await bookGate(t, phone), t.eval('window.scrollTo(0, 0)')) },
+  { name: 'b-times-sparse', path: '/b/sparse-times', run: async (t, phone) => (await bookGate(t, phone, ''), t.eval('window.scrollTo(0, 0)')) },
+  {
+    name: 'b-times-empty',
+    path: '/b/quiet-month',
+    run: async (t, phone) => {
+      await fillGate(t, phone, { email: 'jwells@example.com' })
+      await submit(t, phone)
+      await t.until('nothing open', `/Nothing is open in the next 31 days/.test(document.body.innerText)`)
+    }
+  },
+  {
+    name: 'b-strip-empty-day',
+    path: '/b/sparse-times',
+    run: async (t, phone) => {
+      await bookGate(t, phone, '')
+      await t.eval(`[...document.querySelectorAll('[aria-label$="nothing open"]')].find((b) => !b.disabled).setAttribute('data-empty', '')`)
+      await t.press('[data-empty]', phone)
+      await t.until('said', `/Nothing is open on/.test(document.body.innerText)`)
+      await sleep(600)
+    }
+  },
+  { name: 'b-sheet', path: '/b/intro/call30', run: async (t, phone) => (await bookGate(t, phone), await pressSlot(t, phone, 0), await t.until('held', `/Held for you until/.test(document.body.innerText)`)) },
+  { name: 'b-sheet-taken', path: '/b/intro/call30', run: async (t, phone) => (await bookGate(t, phone), await pressSlot(t, phone, 1), await t.until('taken', `/That time was just taken/.test(document.body.innerText)`)) },
+  { name: 'b-sheet-held', path: '/b/intro/call30', run: async (t, phone) => (await bookGate(t, phone), await pressSlot(t, phone, 2), await t.until('held', `/holding other times/.test(document.body.innerText)`)) },
+  { name: 'b-sheet-lapsed', path: '/b/intro/call30', run: async (t, phone) => (await bookGate(t, phone), await pressSlot(t, phone, 3), await t.until('lapsed', `/hold on this time lapsed/.test(document.body.innerText)`, 8000)) },
+  {
+    name: 'b-booking',
+    path: '/b/intro/call30',
+    run: async (t, phone) => {
+      await bookGate(t, phone)
+      await pressSlot(t, phone, 0)
+      await t.until('held', `/Held for you until/.test(document.body.innerText)`)
+      await t.press('[data-meet-sheet] button[data-busy-host], [data-meet-sheet] .flex-1', phone)
+      await t.until('waiting', `/Booking your time/.test(document.body.innerText)`)
+    }
+  },
+  {
+    name: 'b-booked',
+    path: '/b/intro/call30',
+    run: async (t, phone) => {
+      await bookGate(t, phone)
+      await pressSlot(t, phone, 0)
+      await t.until('held', `/Held for you until/.test(document.body.innerText)`)
+      await t.press('[data-meet-sheet] .flex-1', phone)
+      await t.until('booked', `/You’re booked/.test(document.body.innerText) && /went to/.test(document.body.innerText)`, 12_000)
+      await sleep(900)
+    }
+  },
+  {
+    name: 'b-booked-pending',
+    path: '/b/slow-calendar',
+    run: async (t, phone) => {
+      await bookGate(t, phone)
+      await pressSlot(t, phone, 0)
+      await t.until('held', `/Held for you until/.test(document.body.innerText)`)
+      await t.press('[data-meet-sheet] .flex-1', phone)
+      await t.until('pending', `/invitation will follow/.test(document.body.innerText) && !/Booking your time/.test(document.body.innerText)`, 20_000)
+      await sleep(600)
+    }
+  },
+  {
+    name: 'b-asked',
+    path: '/b/ask-first',
+    run: async (t, phone) => {
+      await bookGate(t, phone)
+      await pressSlot(t, phone, 0)
+      await t.until('held', `/Held for you until/.test(document.body.innerText)`)
+      await t.press('[data-meet-sheet] .flex-1', phone)
+      await t.until('asked', `/Requested/.test(document.body.innerText)`, 8000)
+      await sleep(900)
+    }
+  },
+  {
+    name: 'b-code-slow',
+    path: '/b/office-hours',
+    run: async (t, phone) => {
+      await fillGate(t, phone, { email: 'jwells' })
+      await submit(t, phone)
+      await t.until('slow', `/taking a while/.test(document.body.innerText)`, 15_000)
+    }
+  },
+  { name: 'b-at-time', path: '/b/intro/call30?t=AT', run: async (t, phone) => (await bookGate(t, phone, undefined, false), await t.until('sheet', `/Held for you until/.test(document.body.innerText)`)) },
+  { name: 'b-at-gone', path: '/b/intro/call30?t=1700000000000', run: async (t, phone) => (await bookGate(t, phone), await t.until('note', `/no longer open/.test(document.body.innerText)`), await t.eval('window.scrollTo(0, 0)')) },
+  { name: 'b-paused', path: '/b/paused-page', run: (t) => t.until('paused', `/paused/.test(document.body.innerText)`) },
+  { name: 'b-ended', path: '/b/ended-page', run: (t) => t.until('ended', `/has ended/.test(document.body.innerText)`) },
+  { name: 'b-nothing', path: '/b/no-such-page', run: (t) => t.until('404', `/no booking page here/.test(document.body.innerText)`) },
+  { name: 'b-failed', path: '/b/broken-page', run: (t) => t.until('retry', `/Retry/.test(document.body.innerText)`, 15_000) },
+  // ── slice 2: a booking's own page ──
+  { name: 'd-written', path: 'BOOKING:dwritten', run: (t) => t.until('booked', `/You’re booked/.test(document.body.innerText)`) },
+  { name: 'd-pending', path: 'BOOKING:dpending', run: (t) => t.until('pending', `/will follow/.test(document.body.innerText)`) },
+  { name: 'd-unconfirmed', path: 'BOOKING:dunconfirmed', run: (t) => t.until('unconfirmed', `/not confirmed/.test(document.body.innerText)`) },
+  { name: 'd-asked', path: 'BOOKING:dasked', run: (t) => t.until('asked', `/Requested/.test(document.body.innerText)`) },
+  { name: 'd-declined', path: 'BOOKING:ddeclined', run: (t) => t.until('declined', `/declined/.test(document.body.innerText)`) },
+  { name: 'd-lapsed', path: 'BOOKING:dlapsed', run: (t) => t.until('lapsed', `/lapsed/.test(document.body.innerText)`) },
+  { name: 'd-taken', path: 'BOOKING:dtaken', run: (t) => t.until('taken', `/just taken/.test(document.body.innerText)`) },
+  { name: 'd-cancelled-visitor', path: 'BOOKING:dcancelvisitor', run: (t) => t.until('cancelled', `/You cancelled/.test(document.body.innerText)`) },
+  { name: 'd-cancelled-owner', path: 'BOOKING:dcancelowner', run: (t) => t.until('cancelled', `/cancelled this meeting/.test(document.body.innerText)`) },
+  { name: 'd-outside', path: 'BOOKING:doutside', run: (t) => t.until('outside', `/were possible until/.test(document.body.innerText)`) },
+  { name: 'd-test', path: 'BOOKING:dtest', run: (t) => t.until('preview', `/This is a Preview/.test(document.body.innerText)`) },
+  {
+    name: 'd-calendar-menu',
+    path: 'BOOKING:dwritten',
+    run: async (t, phone) => {
+      await t.until('booked', `/You’re booked/.test(document.body.innerText)`)
+      await t.eval(`[...document.querySelectorAll('button')].find((b) => /Add to calendar/.test(b.textContent)).setAttribute('data-add', '')`)
+      await t.press('[data-add]', phone)
+      await t.until('menu', `!!document.querySelector('[role="menu"]')`)
+      await sleep(300)
+    }
+  },
+  {
+    name: 'd-cancel-confirm',
+    path: 'BOOKING:dwritten',
+    run: async (t, phone) => {
+      await t.until('booked', `/You’re booked/.test(document.body.innerText)`)
+      await t.eval(`[...document.querySelectorAll('button')].find((b) => b.textContent === 'Cancel').setAttribute('data-cancel', '')`)
+      await t.press('[data-cancel]', phone)
+      await t.until('dialog', `!!document.querySelector('[role="alertdialog"]')`)
+      await sleep(400)
+    }
+  },
+  {
+    name: 'd-move',
+    path: 'BOOKING:dmove',
+    run: async (t, phone) => {
+      await t.until('booked', `/You’re booked/.test(document.body.innerText)`)
+      await t.eval(`[...document.querySelectorAll('button')].find((b) => b.textContent === 'Reschedule').setAttribute('data-move', '')`)
+      await t.press('[data-move]', phone)
+      await t.until('times', `!!document.querySelector('[data-start]')`)
+      await t.eval('window.scrollTo(0, 0)')
+    }
+  },
+  {
+    name: 'd-move-sheet',
+    path: 'BOOKING:dmove',
+    run: async (t, phone) => {
+      await t.until('booked', `/You’re booked/.test(document.body.innerText)`)
+      await t.eval(`[...document.querySelectorAll('button')].find((b) => b.textContent === 'Reschedule').setAttribute('data-move', '')`)
+      await t.press('[data-move]', phone)
+      await pressSlot(t, phone, 0)
+      await t.until('sheet', `/Move here/.test(document.body.innerText)`)
+      await sleep(400)
+    }
+  },
+  { name: 'd-nothing', path: `/d/${'z'.repeat(16)}#k=${'z'.repeat(43)}`, run: (t) => t.until('404', `/no booking here/.test(document.body.innerText)`) }
 ]
+
+/** Through a booking page's gate (name, and an email unless the page asks none), to its open times. */
+async function bookGate(t: Tab, phone: boolean, email: string | undefined = 'jwells@example.com', times = true): Promise<void> {
+  await fillGate(t, phone, email ? { email } : {})
+  await submit(t, phone)
+  if (times) await t.until('the open times', `!!document.querySelector('[data-start]')`, 15_000)
+}
+/** The first open day's `n`th time pressed (the fake gives the 2nd, 3rd, 4th and 5th their states). */
+async function pressSlot(t: Tab, phone: boolean, n: number): Promise<void> {
+  await t.until('the open times', `!!document.querySelector('[data-start]')`, 15_000)
+  await t.eval(`document.querySelectorAll('section[data-day]')[0].querySelectorAll('[data-start]')[${n}].setAttribute('data-press', '')`)
+  await t.press('[data-press]', phone)
+  await t.until('the sheet', `!!document.querySelector('[data-meet-sheet]')`)
+  await sleep(450)
+}
+
+/** A scene's address: `BOOKING:<name>` a made booking's page, `t=AT` the first open time of the intro page's 30 minutes. */
+function pathOf(path: string): string {
+  if (path.startsWith('BOOKING:')) return BOOKING(path.slice(8))
+  return path.replace('t=AT', `t=${openStarts(PAGES.intro!, 30, Date.now(), Date.now() + 31 * DAY)[0]}`)
+}
 
 async function shots(port: number, dir: string): Promise<void> {
   mkdirSync(dir, { recursive: true })
@@ -800,14 +1232,14 @@ async function shots(port: number, dir: string): Promise<void> {
           const name = `${scene.name}-${width}-${scheme}`
           try {
             await t.size(width, scheme, scene.zone)
-            await t.go(`http://127.0.0.1:${port}${scene.path}`)
+            await t.go(`http://127.0.0.1:${port}${pathOf(scene.path)}`)
             await scene.run?.(t, width < 600)
             await sleep(250)
             await t.shot(join(dir, `${name}.png`))
             console.log(`shot ${name}${t.errors.length ? ` (page threw: ${t.errors[0]})` : ''}`)
           } catch (err) {
             failed++
-            console.log(`FAILED ${name}: ${(err as Error).message}`)
+            console.log(`FAILED ${name}: ${(err as Error).message}${t.errors.length ? ` | page threw: ${t.errors.join(' | ').slice(0, 600)}` : ''}`)
             await t.shot(join(dir, `${name}.failed.png`)).catch(() => {})
           } finally {
             await t.send('Page.close').catch(() => {})

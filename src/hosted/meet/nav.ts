@@ -33,9 +33,7 @@ let arrival: Arrival | null = null
 /** Marks a booking just made, for its page to find once. */
 export const arrive = (a: Arrival): void => void (arrival = a)
 
-/** The arrival for this booking, taken: a second read (a reload, a remount) finds none. */
-export function takeArrival(id: string): Arrival | null {
-  const a = arrival && arrival.id === id ? arrival : null
-  if (a) arrival = null
-  return a
-}
+/** The arrival for this booking, if it was just made here. Reading takes nothing: a render React sets aside reads it
+ *  again. The page lets it go once it has shown (`leaveArrival`), so a remount finds none; a reload never had one. */
+export const arrivalOf = (id: string): Arrival | null => (arrival && arrival.id === id ? arrival : null)
+export const leaveArrival = (id: string): void => void (arrival?.id === id && (arrival = null))

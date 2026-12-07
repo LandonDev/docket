@@ -14,7 +14,7 @@ import { BIG, Column, Host, InlinePress, Nothing, Problem, Quiet, Unreachable, u
 import { Calendar, ChevronDown, ChevronLeft, Hourglass } from '../icons'
 import { fragmentOf } from '../keep'
 import { PageBones } from '../MeetApp'
-import { go, takeArrival } from '../nav'
+import { arrivalOf, go, leaveArrival } from '../nav'
 import { CopyLink } from '../poll/Sent'
 import type { BookingFront, PageType } from '../wire'
 import { clockOf, dateWords, detectZone, firstName, knownZone, pageLocale, timeWords, wallOf, type Clock } from '../zone'
@@ -40,7 +40,8 @@ export const unsettled = (b: BookingFront) => b.state === 'booking' || (b.state 
 export function DetailsPage({ id, every = ARRIVAL_EVERY_MS, within = ARRIVAL_MS }: { id: string; every?: number; within?: number }) {
   const key = fragmentOf(location.hash).k
   const api = useMemo(() => (key ? bookingApi(id, key) : null), [id, key])
-  const [arrival] = useState(() => takeArrival(id))
+  const [arrival] = useState(() => arrivalOf(id))
+  useEffect(() => leaveArrival(id), [id])
   const [step, setStep] = useState<Step>(api ? { at: 'loading' } : { at: 'gone' })
   const [waiting, setWaiting] = useState(!!arrival && arrival.state === 'booking')
   const [view, setView] = useState<'details' | 'move'>('details')

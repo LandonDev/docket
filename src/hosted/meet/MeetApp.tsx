@@ -66,8 +66,10 @@ export function PageBones({ label = 'Loading' }: { label?: string }) {
 export function MeetApp() {
   useScheme()
   // The tab's address, followed: a booking hands over to its own page without a reload, and Back returns.
-  useSyncExternalStore(onMove, here, here)
-  const place = placeOf(location.pathname)
+  // The place comes from the store's own value: a read of `location` alone would be held by the React Compiler as
+  // an answer with no input, and the page would never move.
+  const href = useSyncExternalStore(onMove, here, here)
+  const place = placeOf(href.replace(/[?#].*$/, ''))
   // His Preview's ticket is read once, from the address the tab opened on.
   const [preview] = useState(() => fragmentOf(location.hash).t ?? null)
   return (
