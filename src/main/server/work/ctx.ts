@@ -52,6 +52,7 @@ import { tellPart } from './digest/ctx'
 import { convertPart } from './formats/jobs'
 import { lifeosPart } from './lifeos/ctx'
 import { callRefusalOf, ensureNarrowMarks, NARROWING_BROKEN } from './narrowing'
+import { deviceOf, ensureScreenUse, recordScreenUse, screenUseCounts } from './screenUse'
 import { WORK_LOAD_FAULTS, WORK_MODULES, workModulesAsked, type Caller, type PushTo, type ToolCtx, type WorkCtx, type WorkModule, type WorkSend, type WorkTool } from './modules'
 import type { HealthReport, WorkDesktop } from '@shared/work'
 import { checkHost, connectionsTool, HEALTH_KEEP_MS, lapsesOf, type HostHealth } from './health'
@@ -297,6 +298,7 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
   // Tables first, Work on or off: they only add. A pillar whose tables could not be made is left out of everything below.
   // The frame's mark of a narrowed thread first: read without the pillar that narrows it (narrowing.ts).
   ensureNarrowMarks(deps.db)
+  ensureScreenUse(deps.db)
   const broken = ensureWorkTables(deps.db, modules)
   // So is a pillar whose code could not be loaded at all (work/modules.ts): its methods answer why.
   if (modules === WORK_MODULES) for (const [id, why] of WORK_LOAD_FAULTS) broken.set(id, why)
@@ -714,6 +716,15 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
         case 'work.lapses':
           if (!settings.enabled()) throw new Error('Work is off on this host')
           return handled(lapsesOf(ctx, sound))
+        case 'work.use.opened': {
+          if (!settings.enabled()) throw new Error('Work is off on this host')
+          const { workspaceId, kind, what } = req.params
+          if (workspaceId) knownWorkspace(workspaceId)
+          recordScreenUse(deps.db, { workspaceId: workspaceId ?? null, kind, what, device: deviceOf(principal), at: Date.now() })
+          return handled(null)
+        }
+        case 'work.use.counts':
+          return handled(screenUseCounts(deps.db, req.params?.since))
         case 'work.projects.overview':
           if (!settings.enabled()) throw new Error('Work is off on this host')
           return handled(await projectsOverview(ctx, deps.registry, req.params?.workspaceIds))

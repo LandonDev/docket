@@ -236,12 +236,14 @@ is in the first paint (`scripts/entryGraph.test.ts`, `check:bundle`).
   in today.ts: the also rows, held items and failed sends, waiting mail,
   chat, one review (Today draws the newest alone), and a meeting or a clash
   only when its clock falls today; a ready brief carries no clock, so a day
-  with one opens the list); else it opens the sheet, which holds every day. Opening or closing it marks every unseen day seen on every
-  host that holds it, so each window's toast goes with the push. A mark
+  with one opens the list); else it opens the sheet, which holds every day. Opening it marks every unseen day seen on every
+  host that holds it, so every device's toast goes with the push. A mark
   whose host did not answer (its link was down) is kept in localStorage
   (`work.digest.seen.pending`), read as seen meanwhile and said again when
   the link opens (`sendSeen`, `seenHere` in store.ts): a lost connection
-  never brings back a notice he closed.
+  never brings back a notice he opened. Closing it only hides the toast in
+  this machine's windows (`CLOSED_DAYS_KEY`, `digestToast`); the day stays
+  unseen (work.md "Screen use").
 - A toast is drawn again only when its words change, so its Open and its
   close read what it stands for at the press (`live` in DigestHost.tsx):
   the same words may have come to mean another telling of a thing, or

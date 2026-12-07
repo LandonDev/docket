@@ -310,6 +310,8 @@ export const shell = {
     if (id) perfMark("page-switch", id);
     // A page he opens is his latest choice: a door still waiting on a host (a restore, a slow file) no longer takes the window.
     choose();
+    // Counted (docs/agents/work.md "Screen use") by a recorder loaded off the first paint.
+    if (id && id !== shellStore.getState().workPlace) void import("../lib/workScreenUse").then((m) => m.screenOpened("place", id), () => {});
     update((s) => openWorkPlace(s, id));
   },
   openNotes: () => {

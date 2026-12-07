@@ -37,6 +37,7 @@ vi.mock("../../lib/tcserver/workspaces", async (original) => {
   return { ...real, workspaceStore: { ...real.workspaceStore, getSnapshot: () => CATALOG, subscribe: () => () => {} } };
 });
 const restored = vi.hoisted(() => [] as string[]);
+vi.mock("../../lib/workScreenUse", () => ({ countWorkView: vi.fn(), screenOpened: vi.fn() }));
 vi.mock("../../lib/sessionStore", async (original) => ({ ...(await original<object>()), setSessionArchived: async (id: string, archived: boolean) => void (!archived && restored.push(id)) }));
 vi.mock("../../lib/hoverPrefetch", async (original) => ({ ...(await original<object>()), whenIdle: (fn: () => void) => fn() }));
 
@@ -218,6 +219,9 @@ describe("the Projects section", () => {
     act(() => screen.getByRole("button", { name: "Projects" }).click());
     expect(shellStore.getState().workPlace).toBeNull();
     expect(workViewNow()).toEqual({ workspaceId: "w-job", view: "projects" });
+    // Brought back from under the page: counted as a view he opened (docs/agents/work.md "Screen use").
+    const { countWorkView } = await import("../../lib/workScreenUse");
+    expect(countWorkView).toHaveBeenCalledWith("w-job", "projects");
     act(() => openWorkView(null));
   });
 

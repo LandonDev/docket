@@ -477,6 +477,35 @@ event, the walk of S9). `work/dialogFocus.dom.test.tsx` holds both, with the
 few fields that focus themselves inside a dialog already open listed with
 their reason.
 
+## Screen use
+
+Which Work screens he opens, so a choice about a pillar rests on use and not on
+rows a pillar wrote (Mail, Tasks, Agenda, People and Messages read LifeOS and
+write nothing). One row an open in `work_screen_use` (work/screenUse.ts):
+workspace (a view's), kind (`view`, `place`, `digest`), which one, when, and the
+device kind the host reads from the caller's key (`desktop`, `phone`, `web`,
+`other`). No content, nothing of what the screen showed.
+
+- Written by `work.use.opened` (operate), sent and never awaited from
+  `lib/workScreenUse.ts`, which the first paint does not carry: a column
+  view when the open view changes (it follows `workSwitch`; a return restore
+  counts too), once the moment's moves settle, so a workspace's saved view
+  passed on the way is not counted; a view its row brings back from under a
+  page (`countWorkView`); a place when `shell.openWorkPlace`
+  opens one not already open, the Digest when its sheet opens or its toast's
+  Open lands on Today. A view goes to its workspace's host; a place and the
+  Digest to the Work home (`workHome`) alone, so each open is one row.
+- Read by `work.use.counts` (read; `since` in ms), or on a host's database,
+  read-only: `bun scripts/work-screen-use.ts <docket.db>`.
+  The query is `BY_SCREEN` and `BY_WEEK` in screenUse.ts; a week is the
+  Monday it starts on, UTC.
+- No screen shows the counts. The phone's Work pages are not counted yet.
+- The Digest's day is seen only when he opens it. Closing its toast hides the
+  toast in every window (a localStorage mark, `CLOSED_DAYS_KEY` in DigestHost.tsx;
+  `digestToast` in notice.ts) and leaves the day unseen on the host.
+- Tests: work/screenUse.test.ts, lib/workScreenUse.dom.test.ts,
+  digest/DigestHost.dom.test.tsx.
+
 ## Errors on screen
 
 A host answers a refusal in its own words, and some were never written for

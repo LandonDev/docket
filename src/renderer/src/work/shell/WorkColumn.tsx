@@ -13,6 +13,7 @@ import { openLifeosProject } from "./actions";
 import { setColumnProjects, setColumnProjectsReading, type ColumnProject } from "./columnProjects";
 import { HOLD, KeptRegion, useKeptRegion, useLifeosQuery, useLifeosSession } from "./lifeos";
 import { shell, shellStore, threadsCovered, useShell } from "../../stores/shell";
+import { countWorkView } from "../../lib/workScreenUse";
 
 /** The statuses whose projects the column lists: what is still under way. */
 const LISTED = new Set(["backlog", "active", "paused"]);
@@ -144,6 +145,8 @@ function ViewRow({ view, workspace, sector, selected, on, onPick }: { view: Work
         const covered = threadsCovered(shellStore.getState());
         shell.closeOverlays();
         openWorkView(on && !covered ? null : { workspaceId: workspace.id, view: view.id });
+        // The same view, shown again from under the page: a view he opens, counted though it never closed.
+        if (on && covered) countWorkView(workspace.id, view.id);
         onPick?.();
       }}
       actOnPress

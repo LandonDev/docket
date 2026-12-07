@@ -52,6 +52,18 @@ import { MSFORMS_CAPS, MSFORMS_RELAY, MsformsRequestSchemas, type MsformsApplyin
  * `contract-work-<pillar>.ts` and edits nothing here.
  */
 
+/** What a screen-use row names (docs/agents/work.md "Screen use"): a column view, a place above the workspaces, the Digest sheet. */
+export const SCREEN_KINDS = ['view', 'place', 'digest'] as const
+export type ScreenKind = (typeof SCREEN_KINDS)[number]
+/** Read from the asker's key: a desktop window, his phone, a browser session, or a key that never said. */
+export type ScreenDevice = 'desktop' | 'phone' | 'web' | 'other'
+export interface ScreenUseCounts {
+  since: number
+  byScreen: { kind: ScreenKind; what: string; device: ScreenDevice; count: number; last: number }[]
+  /** `week`: the Monday it starts on, UTC ('2026-12-07') */
+  byWeek: { week: string; kind: ScreenKind; what: string; count: number }[]
+}
+
 /** The bridge's own MCP request id, as `app.computer` carries it. */
 const BridgeCallSchema = z.union([z.string(), z.number()])
 
@@ -83,6 +95,10 @@ export const WorkCoreRequestSchemas = [
   request('work.lapses', z.object({}).optional()),
   /** → ThreadRecord: what a Work thread left him, its waits, the LifeOS records it works on and what it made (work/threads/record.ts); a subagent's id answers its root's */
   request('work.threads.record', z.object({ sessionId: z.string().min(1).max(200), /** the asker saw LifeOS move (a linked task changed): the host reads the thread's LifeOS half again instead of answering the one it keeps */ fresh: z.boolean().optional() })),
+  /** → null: he opened a Work screen (`kind` view, place or digest; `what` its id; a view's `workspaceId`); the host keeps which and when, with the device kind read from the asker's key (work/screenUse.ts) */
+  request('work.use.opened', z.object({ workspaceId: z.string().min(1).max(200).optional(), kind: z.enum(SCREEN_KINDS), what: z.string().regex(/^[a-z][a-z0-9-]{0,39}$/) })),
+  /** → ScreenUseCounts: the screens opened on this host since `since` (ms), by screen and device and by week */
+  request('work.use.counts', z.object({ since: z.number().int().nonnegative().optional() }).optional()),
   /** → TrackerOverview: this host's jobs for the tracker, each open project with its facts and its most pressing thread (work/projects/overview.ts); `workspaceIds` asks for those jobs alone */
   request('work.projects.overview', z.object({ workspaceIds: z.array(z.string().min(1).max(200)).max(50).optional() }).optional()),
   /** → { files: ProjectMadeFile[] }: what a project mirror's root threads on this host made or changed, one row a thing at its newest write (work/threads/record.ts `projectFiles`); a project page's Files asks once a host */
@@ -110,6 +126,8 @@ export const WORK_CORE_CAPS = {
   'work.health': 'read',
   'work.reveal': 'approve',
   'work.lapses': 'read',
+  'work.use.opened': 'operate',
+  'work.use.counts': 'read',
   'work.threads.record': 'approve',
   'work.projects.overview': 'approve',
   'work.projects.files': 'approve',

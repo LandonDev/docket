@@ -10,6 +10,7 @@ import { workPlaceRow } from "../../lib/workPlaces";
 import { openWorkPlaceAt } from "../../lib/workPlaceAt";
 import { choose, openWorkView, stillChosen, workEnterPort, workOpenPort, workViewNow } from "../../lib/workSwitch";
 import { loadToast } from "../../components/ui/toaster";
+import { screenOpened } from "../../lib/workScreenUse";
 import { workErrorWords } from "../../lib/workErrorWords";
 import { project } from "../../stores/project";
 import { shell, useShell } from "../../stores/shell";
@@ -19,10 +20,10 @@ import { Outbox } from "../../chrome/icons";
 
 /** A held interrupt's glyph: the Outbox's, muted, in the 20px line the toast's icons sit on. */
 const HELD_ICON = <Outbox data-held-toast className="size-3.5 text-muted-foreground" />;
-import { carryLegacy, DIGEST_TOAST, digestNotice, forgetGone, heldOnly, keepClock, marked, nowToasts, onlyToday, openInterrupts, systemNotices, tellingOf, type NowToast } from "./notice";
+import { carryLegacy, DIGEST_TOAST, digestNotice, digestToast, forgetGone, heldOnly, keepClock, marked, nowToasts, onlyToday, openInterrupts, systemNotices, tellingOf, type NowToast } from "./notice";
 import { go, routeOf, type Routes } from "./open";
 import { todayShowsAll } from "./today";
-import { markSeen, openDigestSheet, setTellOpener, useDigest, useDigestSheetOpen } from "./store";
+import { markSeen, openDigestSheet, setTellOpener, useDigest, useDigestSheetOpen, type MergedDay } from "./store";
 
 /**
  * The digest on the desktop, mounted once while Work is on (WorkRailHost;
@@ -40,6 +41,8 @@ import { markSeen, openDigestSheet, setTellOpener, useDigest, useDigestSheetOpen
 const DISMISSED_KEY = "work.digest.closed";
 /** Where the releases before this one kept them, in their own forms: carried forward once rows are read (`carryLegacy`). */
 const LEGACY_KEY = "work.digest.dismissed";
+/** The digest days whose toast he closed: hidden here, still unseen on the host until he opens the digest. */
+const CLOSED_DAYS_KEY = "work.digest.closedDays";
 /** A thing told longer than this before the window opened was heard already: its notice is shown without a sound. */
 const HEARD_BEFORE_MS = 60_000;
 
@@ -51,10 +54,10 @@ function readDismissed(key = DISMISSED_KEY): Set<string> {
     return new Set();
   }
 }
-function writeDismissed(names: ReadonlySet<string>): void {
+function writeDismissed(names: ReadonlySet<string>, key = DISMISSED_KEY): void {
   try {
     // The newest 200: an interrupt a day old no longer shows whatever this holds.
-    localStorage.setItem(DISMISSED_KEY, JSON.stringify([...names].slice(-200)));
+    localStorage.setItem(key, JSON.stringify([...names].slice(-200)));
   } catch {
     // A full store only means a closed toast may come back after a reload.
   }
@@ -85,6 +88,7 @@ export function DigestHost() {
   const workspaces = useWorkspaces();
   const [dismissed, setDismissed] = useState(() => readDismissed());
   const [legacy, setLegacy] = useState(() => readDismissed(LEGACY_KEY));
+  const [closedDays, setClosedDays] = useState(() => readDismissed(CLOSED_DAYS_KEY));
   // What he has heard here, as marks: a telling sounds once (`marked`).
   const heard = useRef(new Set<string>());
   // The minute hand: an interrupt a day old leaves on its own.
@@ -94,6 +98,7 @@ export function DigestHost() {
     const onStorage = (e: StorageEvent): void => {
       if (e.key === DISMISSED_KEY) setDismissed(readDismissed());
       if (e.key === LEGACY_KEY) setLegacy(readDismissed(LEGACY_KEY));
+      if (e.key === CLOSED_DAYS_KEY) setClosedDays(readDismissed(CLOSED_DAYS_KEY));
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
@@ -192,13 +197,24 @@ export function DigestHost() {
    * tomorrow's prep or next week's clash), else the list, which holds every day.
    */
   const digest = useMemo(() => digestNotice(view), [view]);
+  const shownDigest = useMemo(() => digestToast(digest, closedDays), [digest, closedDays]);
+  const closeDays = useCallback((days: readonly MergedDay[]) => {
+    setClosedDays((prev) => {
+      const next = new Set([...prev, ...days.map((d) => d.day)]);
+      writeDismissed(next, CLOSED_DAYS_KEY);
+      return next;
+    });
+  }, []);
   const openDigest = useCallback(() => {
     if (digest) markSeen(digest.days);
     const now = Date.now();
     const onToday = !!digest && onlyToday(digest.days, now) && todayShowsAll(digest.rows, digest.days[0]!.day);
     const today = onToday ? digestOpens() : null;
-    if (today) today();
-    else openDigestSheet(true);
+    if (today) {
+      // The digest opened on Today: counted as the Digest, and Today as the place it opened on.
+      screenOpened("digest", "digest");
+      today();
+    } else openDigestSheet(true);
   }, [digest]);
   // Today's own rows of the digest open through the same routes (today.ts).
   useEffect(() => {
@@ -252,7 +268,7 @@ export function DigestHost() {
   // A toast this code takes away is not one he closed.
   const taken = useRef(new Set<string>());
   // The digest's toast is asked first, so a thing that cannot wait, asked after it, stands in front of it in the stack.
-  const digestItems = useMemo(() => (digest ? [digest] : []), [digest]);
+  const digestItems = useMemo(() => (shownDigest ? [shownDigest] : []), [shownDigest]);
   useToastSync(
     digestItems,
     () => DIGEST_TOAST,
@@ -263,9 +279,9 @@ export function DigestHost() {
         duration: Infinity,
         closeButton: true,
         action: { label: "Open", onClick: () => live.current.openDigest() },
-        // Closed is seen: it does not come back on the next window.
+        // Closed is not seen: the toast stays away from every window, and the day waits unseen until he opens the digest.
         onDismiss: () => {
-          if (!taken.current.delete(id)) markSeen((live.current.digest ?? notice).days);
+          if (!taken.current.delete(id)) closeDays((live.current.digest ?? notice).days);
         },
       });
       return () => void taken.current.add(id);
@@ -299,7 +315,7 @@ export function DigestHost() {
   // A telling sounds once, when its notice is first asked; what was told before this window opened is not news to
   // the ear. So a fold that loses a thing, or breaks up into its things, is shown again without a sound.
   const openedAt = useRef(Date.now() - HEARD_BEFORE_MS);
-  const system = useMemo(() => systemNotices(digest, toasts, (row) => marked(heard.current, row) || (row.toldAt ?? 0) < openedAt.current), [digest, toasts]);
+  const system = useMemo(() => systemNotices(shownDigest, toasts, (row) => marked(heard.current, row) || (row.toldAt ?? 0) < openedAt.current), [shownDigest, toasts]);
   const asked = useRef(new Map<string, string>());
   useEffect(() => {
     // Its words: asked again when either line changes, so the notice says what the toast says; and when what it tells
@@ -342,6 +358,7 @@ export function resetDismissed(): void {
   try {
     localStorage.removeItem(DISMISSED_KEY);
     localStorage.removeItem(LEGACY_KEY);
+    localStorage.removeItem(CLOSED_DAYS_KEY);
   } catch {
     // no store, nothing kept
   }

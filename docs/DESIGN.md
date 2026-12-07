@@ -2032,7 +2032,7 @@ Around the canvas:
   in two toasts and one list, and nothing of Work raises a toast for news
   besides. The day's digest is one plain toast, "Digest: 9 things in
   Cosmic, Purdue and Ref", with Open and a close; it stays until he opens
-  or closes it on any device. Open lands where all it spoke for shows:
+  it on any device or closes it on this one. Open lands where all it spoke for shows:
   Today when the one unseen day is today and Today has a row for each
   thing it counts, else the list. A thing that cannot wait is one toast a
   thing in the waiting voice (the amber mark), its title the tell's own

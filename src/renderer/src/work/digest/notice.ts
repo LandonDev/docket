@@ -58,6 +58,14 @@ export function digestNotice(view: { days: readonly MergedDay[]; rows: readonly 
   return { days, rows, line: digestLine(rows.length, jobsOf(rows)) };
 }
 
+/**
+ * The digest's toast and system notice: the notice while some unseen day is not one he closed here. A close hides
+ * the notice and leaves the day unseen: only opening the digest marks a day seen (docs/agents/work.md "Screen use").
+ */
+export function digestToast(notice: DigestNotice | null, closedDays: ReadonlySet<string>): DigestNotice | null {
+  return notice && notice.days.some((d) => !closedDays.has(d.day)) ? notice : null;
+}
+
 /** Whether the unseen days are today alone: only then does Today, which shows today alone, show all the notice spoke for. */
 export function onlyToday(days: readonly Pick<MergedDay, "day">[], now: number): boolean {
   return days.length > 0 && days.every((d) => d.day === localDay(now));

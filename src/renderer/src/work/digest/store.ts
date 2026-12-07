@@ -4,6 +4,7 @@ import { DEFAULT_LEVEL } from "@shared/work/digest";
 import type { TellGroup, TellLevel, TellRow } from "@shared/work/tell";
 import { registry } from "../../lib/connection";
 import { linkMay } from "../../lib/linkMay";
+import { screenOpened } from "../../lib/workScreenUse";
 import { workSwitch } from "../../lib/workSwitch";
 import { onWorkReopen } from "../reopenLane";
 
@@ -349,6 +350,7 @@ const sheetListeners = new Set<() => void>();
 export function openDigestSheet(open = true): void {
   if (sheetOpen === open) return;
   sheetOpen = open;
+  if (open) screenOpened("digest", "digest");
   for (const listener of sheetListeners) listener();
 }
 export function useDigestSheetOpen(): boolean {

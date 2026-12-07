@@ -219,13 +219,26 @@ describe("the digest's toast", () => {
     await waitFor(() => expect(shown()).toEqual([]));
   });
 
-  it("closed is seen: it does not come back", async () => {
-    await mount();
+  it("closed is not seen: it does not come back to a new window, and the day waits unseen until he opens the digest", async () => {
+    const first = await mount();
     await act(async () => shown()[0]!.dismiss());
-    expect(w().calls.filter((c) => c.method === "work.digest.seen")).toHaveLength(2);
+    expect(w().calls.filter((c) => c.method === "work.digest.seen")).toEqual([]);
+    expect(bridge.close).toHaveBeenCalled();
+    first.unmount();
+    toasts.shown.clear();
+    await mount();
+    expect(shown()).toEqual([]);
+    // the next day's digest shows again, with the closed day still in it
+    const next = { day: "2026-11-25", madeAt: at(25, 8), seenAt: null, count: 1 };
+    w().days.set("box", [day, next]);
+    w().rows.set("box", [...w().rows.get("box")!, tell({ day: "2026-11-25", how: "digest" })]);
+    await act(async () => push(w(), "box", { day: next }));
+    await waitFor(() => expect(shown()).toHaveLength(1));
+    await act(async () => shown()[0]!.action());
+    expect(w().calls.filter((c) => c.method === "work.digest.seen").map((c) => c.params.day).sort()).toEqual(["2026-11-24", "2026-11-24", "2026-11-25"]);
   });
 
-  it("a toast whose words changed while it was shown still closes for good: a second host's day arrives, then he closes it", async () => {
+  it("a toast whose words changed while it was shown still closes its day: a second host's day arrives, then he closes it", async () => {
     w().days.set("mac", []);
     w().rows.set("mac", []);
     await mount();
@@ -236,7 +249,8 @@ describe("the digest's toast", () => {
     await act(async () => push(w(), "mac", { day: { ...day, count: 1 } }));
     await waitFor(() => expect(shown()[0]?.text).toBe("Digest: 3 things in Cosmic, Purdue and Ref"));
     await act(async () => shown()[0]!.dismiss());
-    expect(w().calls.filter((c) => c.method === "work.digest.seen").map((c) => c.env)).toContain("box");
+    expect(JSON.parse(localStorage.getItem("work.digest.closedDays") ?? "[]")).toEqual(["2026-11-24"]);
+    expect(w().calls.filter((c) => c.method === "work.digest.seen")).toEqual([]);
   });
 
   it("an empty ledger shows nothing at all", async () => {

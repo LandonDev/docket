@@ -33,6 +33,7 @@ import { registry } from "../../lib/connection/registry";
 import { projectsBack, useProjectsHere } from "../projects/here";
 import type { ProjectGroup } from "../../lib/workspaceSessions";
 import { choose, openWorkView, stillChosen, useWorkView } from "../../lib/workSwitch";
+import { countWorkView } from "../../lib/workScreenUse";
 import type { ThreadRow } from "../../lib/workspaceSessions";
 import { shell, shellStore, threadsCovered, useShell } from "../../stores/shell";
 
@@ -117,7 +118,7 @@ export const WorkProjectsSection = memo(function WorkProjectsSection({
             // already open under that page stays as it is.
             const covered = threadsCovered(shellStore.getState());
             shell.closeOverlays();
-            if (covered && here) return;
+            if (covered && here) return void countWorkView(workspaceId, "projects");
             // From inside a project, back to the job's list; on the list, the view closes.
             const back = here && !on ? projectsBack(workspaceId) : undefined;
             if (back) back();
