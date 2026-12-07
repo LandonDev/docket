@@ -649,7 +649,9 @@ describe("Today", () => {
     const words = (key: string) => document.querySelector(`[data-today-row="${key}"] [data-row-title]`)!.parentElement!;
     expect(words("also:1").className).toContain("col-span-3");
     expect(words("also:2").className).toContain("col-span-2");
-    expect(words("also:3").className).not.toContain("col-span");
+    // A row with a job keeps its tracks wide; under 480px its words run under the dot and the fact (TodayRow's NARROW_WORDS).
+    expect(words("also:3").className.split(" ").filter((c) => c.startsWith("col-span"))).toEqual([]);
+    expect(words("also:3").className).toContain("@max-[30rem]/today:col-span-3");
     // No empty column is drawn for the facts it does not have.
     expect(document.querySelector('[data-today-row="also:1"]')!.children.length).toBeLessThan(document.querySelector('[data-today-row="also:3"]')!.children.length);
   });

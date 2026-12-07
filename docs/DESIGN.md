@@ -3555,7 +3555,11 @@ own selected fill is a card's fill at rest in light.
   inset is 12px, the gaps 8px, the job's column the dot's 16px and the fact's
   72px: the job's name leads the second line in medium, 4px before its detail
   (a row with none has the name alone there), so the title gets the room and
-  no job is cut to four letters (`@container/today`).
+  no job is cut to four letters (`@container/today`). There the second line
+  runs on under the dot and the fact, the row's whole width, and wraps to two
+  lines at most, so the job's name never leaves the reason to act a word; the
+  dot and the fact stand over the title's line, which ends before them, and a
+  fact's own second line ("Leave 5:10 PM") keeps its place beside it.
 - **The lead** is the row's own control or its kind: a round `Checkbox` on a
   task (its ring at rest in `muted-foreground`: on the page's own ground
   the field border is too faint to find), the Outbox's kind glyph on a held item, the file's kind on a file,

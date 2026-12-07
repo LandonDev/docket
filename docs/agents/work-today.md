@@ -373,7 +373,11 @@ Width: `TodayRow.tsx` holds the grid. In a column under 480px (the window
 at its least beside the rail and the Chats column) the inset and the gaps
 narrow, the job's column keeps its dot alone, its name leading the second
 line in medium ("Purdue Esports" 4px before "November hosting"), and the
-fact's column is 72px, so the title gets the room (`@container/today`).
+fact's column is 72px, so the title gets the room (`@container/today`). The
+second line there spans the dot's and the fact's columns and wraps to two
+lines (`NARROW_WORDS`, `NARROW_TITLE`, `NARROW_LINE`), so a long job name
+never hides why the row is there; the dot and the fact are placed over the
+title's line, and the line keeps clear of a fact's own second line.
 
 Toasts: the titles' column at the page's foot is the toast anchor
 (lib/toastAnchor.ts), so a toast covers neither a tick nor a verb, and the

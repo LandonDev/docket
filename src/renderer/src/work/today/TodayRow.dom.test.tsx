@@ -74,6 +74,27 @@ describe("a Today row's whole words", () => {
   });
 });
 
+it("gives the second line the row's width under 480px, the job's name still first: up to two lines under the dot and the fact", () => {
+  const request: TodayRow = { key: "meet:booking.asked:b1", section: "meet", sector: "purdue", title: "Intro call", detail: "A request waits for you", when: "Tue 2:00 PM", open: () => undefined };
+  const { container } = render(<TodayRowView row={request} job="Purdue Esports" />);
+  const title = container.querySelector<HTMLElement>("[data-row-title]")!;
+  const line = container.querySelector<HTMLElement>("[data-row-detail]")!;
+  // The words span the dot's and the fact's tracks; the title keeps clear of them, the line wraps to two lines.
+  expect(title.parentElement!.className).toContain("@max-[30rem]/today:col-span-3");
+  expect(title.className).toContain("@max-[30rem]/today:pe-[104px]");
+  expect(line.className).toContain("@max-[30rem]/today:line-clamp-2");
+  expect(line.firstElementChild!.textContent).toBe("Purdue Esports");
+  // The dot and the fact stand over the title's line.
+  expect(container.querySelector('[data-sector="purdue"]')!.parentElement!.className).toContain("@max-[30rem]/today:col-start-3");
+  expect(container.querySelector<HTMLElement>('[id$="-when"]')!.className).toContain("@max-[30rem]/today:col-start-4");
+});
+
+it("keeps the narrow second line clear of a fact's own second line", () => {
+  const meeting: TodayRow = { key: "event:3", section: "meetings", sector: "ref", title: "JV basketball", detail: "Harrison High School", when: "6:00 PM", whenLine: "Leave 5:10 PM", open: () => undefined };
+  const { container } = render(<TodayRowView row={meeting} job="Refereeing" />);
+  expect(container.querySelector<HTMLElement>("[data-row-detail]")!.className).toContain("@max-[30rem]/today:pe-[104px]");
+});
+
 it("keeps a meeting's place and people after a clash's note, the note in the failed tone, the row named by both", () => {
   const meeting: TodayRow = { key: "event:1", section: "meetings", sector: "hypixel", title: "Thumbnail review", detail: "Overlaps Staff sync", detailLate: true, detailAfter: "Studio B, with Priya Nair", open: () => undefined };
   const { container } = render(<TodayRowView row={meeting} job="Hypixel" />);
