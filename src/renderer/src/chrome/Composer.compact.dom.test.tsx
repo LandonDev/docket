@@ -4,7 +4,7 @@
  * and ⌥⏎ is "Compact, then send", idle or mid-turn, on a thread whose
  * harness compacts.
  */
-import { act, cleanup, fireEvent, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("./CwdPicker", () => ({ CwdPicker: () => null }));
@@ -18,6 +18,7 @@ import type { ComponentProps } from "react";
 import type { SessionMeta } from "../lib/tcserver/types";
 import { registry } from "../lib/connection";
 import { sessionStore } from "../lib/tcserver/store";
+import { workComposerChunk } from "../surfaces/chunks";
 import { Composer } from "./Composer";
 
 const META = {
@@ -114,5 +115,42 @@ describe("Compact, then send", () => {
     const draft = mount("ship it");
     fireEvent.keyDown(draft.field, { key: "Enter", altKey: true });
     expect(draft.onSubmit.mock.calls[0].slice(0, 3)).toEqual(["ship it", [], "send"]);
+  });
+});
+
+describe("Compact beside the meter", () => {
+  const compactNow = (root: HTMLElement) => root.querySelector<HTMLElement>("[data-compact-now]");
+
+  it("queues /compact mid-turn past 30%, leaving his words in the field, first of the row's right-hand controls", () => {
+    vi.spyOn(sessionStore, "metaOf").mockReturnValue({ ...META, status: "running" });
+    const { field, onSubmit } = mount("half a thought", { busy: true, context: { used: 120_000, window: 200_000 } });
+    const bar = document.querySelector<HTMLElement>("[data-composer-bar]")!;
+    const button = compactNow(bar)!;
+    expect(button.dataset.compactNow).toBe("queue");
+    expect(button.parentElement!.firstElementChild).toBe(button);
+    expect(button.compareDocumentPosition(bar.querySelector("[data-context-meter]")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(button);
+    expect(onSubmit.mock.calls[0].slice(0, 3)).toEqual(["/compact", [], "queue"]);
+    expect(field.textContent).toBe("half a thought");
+  });
+
+  it("is absent at 30% and below, and where the harness cannot compact", () => {
+    vi.spyOn(sessionStore, "metaOf").mockReturnValue({ ...META, status: "running" });
+    mount("", { busy: true, context: { used: 60_000, window: 200_000 } });
+    expect(compactNow(document.body)).toBeNull();
+    cleanup();
+    vi.spyOn(sessionStore, "metaOf").mockReturnValue({ ...META, provider: "cursor", status: "running" });
+    mount("", { busy: true, harness: "cursor", context: { used: 120_000, window: 200_000 } });
+    expect(compactNow(document.body)).toBeNull();
+  });
+
+  it("draws on a Work row too, before the meter, and compacts now when idle", async () => {
+    await workComposerChunk.load();
+    vi.spyOn(sessionStore, "metaOf").mockReturnValue(META);
+    mount("", { work: true, draftRow: false, context: { used: 120_000, window: 200_000 } });
+    const bar = (await screen.findByText("Compact")).closest<HTMLElement>("[data-work-row]")!;
+    const button = compactNow(bar)!;
+    expect(button.dataset.compactNow).toBe("now");
+    expect(button.compareDocumentPosition(bar.querySelector("[data-context-meter]")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });

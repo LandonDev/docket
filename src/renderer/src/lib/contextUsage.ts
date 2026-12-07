@@ -34,6 +34,9 @@ export function contextPercent(usage: ContextUsage | undefined): number | null {
  *  failed (docs/DESIGN.md "Colour"). */
 export const CONTEXT_WARN_RATIO = 0.9;
 
+/** Past this percent of the window the composer's row offers Compact beside the meter (chrome/ContextMeter.tsx `CompactNow`). */
+export const COMPACT_OFFER_PERCENT = 30;
+
 /** The context meter's ink: muted, then amber from 90% of the way to the
  *  compaction point (a 1M window at 765K, a 200k one at 141K). */
 export function contextTone(used: number, window: number): "text-muted-foreground" | "text-warning" {

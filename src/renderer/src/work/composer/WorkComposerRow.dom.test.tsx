@@ -20,6 +20,7 @@ vi.mock("../../chrome/ModelPicker", () => ({
 }));
 vi.mock("../../chrome/ContextMeter", () => ({
   ContextMeter: (props: { tokens?: boolean }) => <span data-testid="context-meter" data-tokens={props.tokens ? "" : undefined} />,
+  CompactNow: () => null,
 }));
 vi.mock("../../chrome/ThreadTypeChip", () => ({ ThreadTypeChip: () => <span data-testid="type-chip" /> }));
 vi.mock("../../chrome/DraftTitleField", () => ({ DraftTitleField: () => <span data-testid="name-field" /> }));

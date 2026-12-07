@@ -5,6 +5,7 @@
  * Compacting context with a spinner; the breakdown popover with its categories, its
  * two lists cut at six, a skeleton before the first reading and one line
  * mid-turn; Compact only when the thread can, which runs the handler.
+ * CompactNow: the row's Compact past 30%, now when idle, queued mid-turn.
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -21,7 +22,8 @@ vi.mock("../lib/contextCache", () => ({
 import { TooltipProvider, tooltipChunk, warmTooltips } from "../components/ui/tooltip";
 import { menuChunk } from "../surfaces/chunks";
 import { ContextBreakdown, memoryLabel } from "./ContextBreakdown";
-import { ContextMeter } from "./ContextMeter";
+import { CompactNow, ContextMeter } from "./ContextMeter";
+import { COMPACT_OFFER_PERCENT } from "../lib/contextUsage";
 import { warmMenus } from "./menuRows";
 
 afterEach(() => {
@@ -249,5 +251,109 @@ describe("ContextBreakdown", () => {
     expect(container.querySelector("[data-context-categories]")).toBeNull();
     expect(screen.getByText("9K of 400K")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Compact" })).toBeTruthy();
+  });
+});
+
+describe("CompactNow", () => {
+  const compactNow = () => screen.queryByRole("button", { name: "Compact" });
+  const at = (percent: number) => ({ used: percent * 2_000, window: 200_000 });
+  const hover = async (el: HTMLElement, text: string) => {
+    fireEvent.pointerEnter(el, { pointerType: "mouse" });
+    fireEvent.mouseEnter(el);
+    fireEvent.mouseMove(el);
+    await waitFor(() => expect(screen.getByText(text)).toBeTruthy(), { timeout: 1500 });
+  };
+
+  it("is absent at 30% and below, present above, and absent with no usage", () => {
+    const onCompact = vi.fn(async () => {});
+    expect(COMPACT_OFFER_PERCENT).toBe(30);
+    for (const percent of [10, 30]) {
+      render(<CompactNow usage={at(percent)} onCompact={onCompact} />);
+      expect(compactNow()).toBeNull();
+      cleanup();
+    }
+    render(<CompactNow usage={at(31)} onCompact={onCompact} />);
+    expect(compactNow()).toBeTruthy();
+    cleanup();
+    render(<CompactNow usage={undefined} onCompact={onCompact} />);
+    expect(compactNow()).toBeNull();
+    cleanup();
+    render(<CompactNow usage={{ used: 90_000, window: 0 }} onCompact={onCompact} />);
+    expect(compactNow()).toBeNull();
+  });
+
+  it("compacts now when idle, says so on hover, and gives way until the harness compacts", async () => {
+    await tooltipChunk.load();
+    warmTooltips();
+    const onCompact = vi.fn(async () => {});
+    const view = render(
+      <TooltipProvider>
+        <CompactNow usage={at(42)} onCompact={onCompact} onQueue={vi.fn()} />
+      </TooltipProvider>,
+    );
+    expect(compactNow()!.dataset.compactNow).toBe("now");
+    await hover(compactNow()!, "Compact the context now");
+    await act(async () => fireEvent.click(compactNow()!));
+    expect(onCompact).toHaveBeenCalledOnce();
+    // Pressed: no second press while the harness has not begun.
+    expect(compactNow()).toBeNull();
+    view.rerender(
+      <TooltipProvider>
+        <CompactNow usage={at(42)} busy compacting onCompact={onCompact} />
+      </TooltipProvider>,
+    );
+    expect(compactNow()).toBeNull();
+    // Compacted to a level still past 30%: offered again.
+    view.rerender(
+      <TooltipProvider>
+        <CompactNow usage={at(35)} onCompact={onCompact} />
+      </TooltipProvider>,
+    );
+    expect(compactNow()).toBeTruthy();
+  });
+
+  it("offers it again when the compact call fails", async () => {
+    const onCompact = vi.fn(() => Promise.reject(new Error("harness gone")));
+    render(<CompactNow usage={at(50)} onCompact={onCompact} />);
+    await act(async () => fireEvent.click(compactNow()!));
+    await waitFor(() => expect(compactNow()).toBeTruthy());
+  });
+
+  it("queues /compact while a turn runs and says so, never the idle compact", async () => {
+    await tooltipChunk.load();
+    warmTooltips();
+    const onCompact = vi.fn(async () => {});
+    const onQueue = vi.fn();
+    const view = render(
+      <TooltipProvider>
+        <CompactNow usage={at(60)} busy onCompact={onCompact} onQueue={onQueue} />
+      </TooltipProvider>,
+    );
+    expect(compactNow()!.dataset.compactNow).toBe("queue");
+    await hover(compactNow()!, "Compacts when this turn ends");
+    await act(async () => fireEvent.click(compactNow()!));
+    expect(onQueue).toHaveBeenCalledOnce();
+    expect(onCompact).not.toHaveBeenCalled();
+    // The queued /compact holds it away; a harness that cannot queue one draws none mid-turn.
+    view.rerender(<CompactNow usage={at(60)} busy queued onQueue={onQueue} />);
+    expect(compactNow()).toBeNull();
+    view.rerender(<CompactNow usage={at(60)} busy onCompact={onCompact} />);
+    expect(compactNow()).toBeNull();
+  });
+
+  it("is hidden while the harness compacts, where the meter shows its spinner", () => {
+    render(<CompactNow usage={at(80)} compacting onCompact={vi.fn(async () => {})} onQueue={vi.fn()} />);
+    expect(compactNow()).toBeNull();
+  });
+
+  it("is absent where the thread cannot compact, and wears the meter's amber", () => {
+    render(<CompactNow usage={at(80)} />);
+    expect(compactNow()).toBeNull();
+    cleanup();
+    render(<CompactNow usage={{ used: 190_000, window: 200_000 }} onCompact={vi.fn(async () => {})} />);
+    expect(compactNow()!.className).toContain("text-warning");
+    cleanup();
+    render(<CompactNow usage={at(40)} onCompact={vi.fn(async () => {})} />);
+    expect(compactNow()!.className).not.toContain("text-warning");
   });
 });

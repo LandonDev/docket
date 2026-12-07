@@ -1,5 +1,5 @@
 import { altOnly, modKey } from '../lib/keys'
-import { isCompactCommand } from '@shared/compactCommand'
+import { COMPACT_COMMAND, isCompactCommand } from '@shared/compactCommand'
 import { composerOnScreen } from '../lib/shownSubagent'
 import { registry } from '../lib/connection'
 import { environmentOfCwd, hostOfCwd } from '../lib/tcserver/projects'
@@ -32,7 +32,7 @@ import {
 import { compactedAt, isCompacting, type ContextUsage } from '../lib/contextUsage'
 import { canCompact } from '../lib/threadMenu'
 import { compact as compactSession } from '../lib/tcserver/commands'
-import { ContextMeter } from './ContextMeter'
+import { CompactNow, ContextMeter } from './ContextMeter'
 import { useComposerAsks } from './composerAsks'
 import { HeldTip } from '../components/heldTip'
 import { loadProjectFiles, peekProjectFiles, subscribeProjectFilesDropped } from '../lib/fileIndex'
@@ -1039,6 +1039,17 @@ export function Composer({
       finalFocus={fieldTarget}
     />
   ) : null
+  // Compact in one press past 30%: now when idle, else queued as the command behind the turn (as a typed /compact is).
+  const compactNow = sessionId ? (
+    <CompactNow
+      usage={context}
+      busy={busy || paused}
+      compacting={compacting}
+      queued={compactQueued}
+      onCompact={compactable && asks.mayCompact && !blocked ? () => compactSession(sessionId) : undefined}
+      onQueue={canCompactFirst ? () => void onSubmit(COMPACT_COMMAND, [], 'queue') : undefined}
+    />
+  ) : null
 
   // From what is picked now, so two presses in one breath both land.
   const toggleAlso = useCallback((id: string, on: boolean) => setAlsoTo((was) => (on ? [...was.filter((p) => p !== id), id] : was.filter((p) => p !== id))), [])
@@ -1257,6 +1268,7 @@ export function Composer({
               onFiling={setFiling}
               meter={
                 <>
+                  {draftRow && rowOpen ? null : compactNow}
                   {askSwitch}
                   {draftRow && rowOpen ? null : meter}
                 </>
@@ -1286,6 +1298,7 @@ export function Composer({
                   />
                 }
                 context={meter}
+                compact={compactNow}
               />
               <DraftRow
                 draft={draftRow && rowOpen}

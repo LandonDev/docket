@@ -30,7 +30,8 @@ import { ArrowUp, AtSign, CornerDownRight, ListPlus, PanelLeft, Paperclip, Pause
  * box's. It is the `composer-bar` size container, so a narrow box gives way
  * in order: the free space, then the meter's percent (under 25rem, down to
  * its ring), then the model's effort word (under 23rem), then the mode's
- * label (under 20rem, down to its icon), then the model's name (under 9rem,
+ * label (under 20rem, down to its icon) and Compact (under 20rem; the meter's
+ * popover keeps it), then the model's name (under 9rem,
  * down to its harness icon), then Ask while it is off (under 16rem). Every
  * control fits a 220px box. The `+` menu
  * and Send sit in the box, on the field's bottom line. The Composer's one
@@ -43,6 +44,7 @@ export function ComposerBar({
   onRuntimeModeChange,
   onClose,
   context,
+  compact,
   accessModes,
   accessHeld = null,
   ask,
@@ -55,6 +57,8 @@ export function ComposerBar({
   onClose: () => void;
   /** The context meter, before the permission mode. */
   context?: ReactNode;
+  /** Compact in one press (`CompactNow`), first of the right-hand controls so its arrival moves none of them. */
+  compact?: ReactNode;
   /** The modes this window's key may give; null when it may set none (the select is not drawn). */
   accessModes?: readonly RuntimeMode[] | null;
   /** A thread's host away (D5): a pick would go to it, so the select is held, this its tooltip. */
@@ -66,6 +70,7 @@ export function ComposerBar({
     <div data-composer-bar className="@container/composer-bar mt-1 flex h-6 min-w-0 items-center gap-1 px-1.5">
       {model}
       <div className="ms-auto flex shrink-0 items-center gap-1">
+        {compact}
         {ask}
         {context}
         {harness !== "fx" && accessModes !== null ? (

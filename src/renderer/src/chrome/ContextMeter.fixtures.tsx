@@ -1,5 +1,6 @@
 // Fixtures for `bun run ui:preview src/renderer/src/chrome/ContextMeter.tsx#ContextMeter` (the
-// meter at rest) and `#ContextBreakdown` (its popover's body): one list serves both.
+// meter at rest) and `#ContextBreakdown` (its popover's body): one list serves both. `compactStates` are the row's
+// Compact beside the meter (ContextMeter.preview.tsx#ComposerRowPreview).
 import type { ContextReading } from "../lib/contextCache";
 
 const reading: ContextReading = {
@@ -61,4 +62,14 @@ export default [
     name: "Mid-turn with no reading yet",
     props: { sessionId: "s", usage: { used: 30_000, window: 400_000 }, reading: null, busy: true },
   },
+];
+
+/** The row's Compact (`CompactNow`) by level and state: none at 30%, the word past it, amber with the meter. */
+export const compactStates = [
+  { name: "30%: no Compact", props: { usage: { used: 60_000, window: 200_000 } } },
+  { name: "42%: Compact beside the meter", props: { usage: { used: 84_000, window: 200_000 } } },
+  { name: "Mid-turn at 60%: Compact queues", props: { usage: { used: 120_000, window: 200_000 }, busy: true } },
+  { name: "88%: amber with the meter", props: { usage: { used: 176_000, window: 200_000 } } },
+  { name: "Compacting: the meter's spinner alone", props: { usage: { used: 150_000, window: 200_000 }, busy: true, compacting: true } },
+  { name: "A /compact queued: none", props: { usage: { used: 150_000, window: 200_000 }, busy: true, queued: true } },
 ];

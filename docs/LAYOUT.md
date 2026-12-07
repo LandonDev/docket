@@ -1186,12 +1186,29 @@ answers null and the last reading stays under the live total. The popover
 gives the focus back to the field when it closes. No mascot runs along the
 composer.
 
+Past 30% of the window (`COMPACT_OFFER_PERCENT`, beside `contextTone`'s
+threshold in lib/contextUsage.ts) the row also offers Compact in one press
+(`CompactNow` in chrome/ContextMeter.tsx): the word "Compact" as a 24px ghost
+`Button` in the meter's ink, muted and amber with it, the first of the
+right-hand controls, so it fills the row's free space and moves none of the
+others (on a master, Tell/Ask stands between it and the meter). Idle it
+compacts as the popover's Compact does; mid-turn or paused it queues
+`/compact` as the command, as a typed one is, and its tooltip says "Compacts
+when this turn ends" ("Compact the context now" idle). It is absent where
+the meter is, below 31%, where the thread cannot compact (the popover's rule
+idle; mid-turn only a harness whose compaction is a turn, Claude and Codex),
+while the harness compacts (the meter's spinner says so), while a /compact
+waits in the queue, and after its own press until the harness starts. It
+fades in over `--dur-hover`. The popover keeps its Compact, and a Work
+thread's row draws the same button before its meter.
+
 The row under the box is the `composer-bar` size container, so a narrow box
 gives way in one order, by container variants and never by script: the
 free space first, then the context meter's percent (under 400px; the ring
 stays), then the model button's effort word (under 368px), then the
 permission mode's label (under 320px, so its icon is left; its accessible
-name and tooltip still say "Permission mode: <mode>"), then the model's
+name and tooltip still say "Permission mode: <mode>") and Compact (under
+320px; the meter's popover keeps it), then the model's
 name, truncating and then gone under 144px so the harness icon is left.
 The row never wraps. In the box, `+` and Send never shrink and the field
 takes what is left; at a 220px box the row holds the model's icon and name,

@@ -3,10 +3,11 @@ import { COMPACTING_WORDS } from "@shared/statusWords";
 import { BusyLabel, Button } from "../components/ui/button";
 import { cn } from "../lib/cn";
 import { useContextReading } from "../lib/contextCache";
-import { contextPercent, contextRatio, contextTone, formatTokens, type ContextUsage } from "../lib/contextUsage";
+import { COMPACT_OFFER_PERCENT, contextPercent, contextRatio, contextTone, formatTokens, type ContextUsage } from "../lib/contextUsage";
 import { timeAgo } from "../lib/duration";
 import { SwapIcon } from "../motion/IconSwap";
 import { menuChunk } from "../surfaces/chunks";
+import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
 import { ROW_CONTROL } from "./composerRow";
 import type { ContextBreakdown } from "./ContextBreakdown";
 import { LazyPopover, type FocusTarget } from "./menuRows";
@@ -105,6 +106,66 @@ export function ContextMeter({
     >
       <Breakdown reading={reading} usage={usage} busy={busy} compacting={compacting} onCompact={compact} />
     </LazyPopover>
+  );
+}
+
+/**
+ * Compact in one press, first of the row's right-hand controls (docs/LAYOUT.md "Composer"): drawn once the window is
+ * past `COMPACT_OFFER_PERCENT`, only where the meter is, in the meter's ink. Idle it compacts as the popover's Compact
+ * does (`onCompact`); mid-turn it queues `/compact` as the command (`onQueue`) and its tooltip says so. It gives way to
+ * the meter's spinner while the harness compacts, to a /compact already queued, and to its own press until either.
+ */
+export function CompactNow({
+  usage,
+  busy = false,
+  compacting = false,
+  queued = false,
+  onCompact,
+  onQueue,
+}: {
+  usage?: ContextUsage;
+  busy?: boolean;
+  compacting?: boolean;
+  /** A /compact already waits in the thread's queue. */
+  queued?: boolean;
+  /** Idle: compact now; absent when the thread cannot (`canCompact`, the key, a held host). A rejection offers it again. */
+  onCompact?: () => Promise<unknown>;
+  /** Mid-turn: queue /compact behind the turn; absent where the harness's compaction opens no turn. */
+  onQueue?: () => void;
+}) {
+  // The level a press was made at: it holds the button away until the harness compacts or the level moves.
+  const [pressedAt, setPressedAt] = useState<number | null>(null);
+  if (pressedAt !== null && (compacting || usage?.used !== pressedAt)) setPressedAt(null);
+  const percent = contextPercent(usage);
+  const act = busy ? onQueue : onCompact;
+  if (!usage?.window || percent === null || percent <= COMPACT_OFFER_PERCENT) return null;
+  if (compacting || queued || pressedAt !== null || !act) return null;
+  const warn = contextTone(usage.used, usage.window) === "text-warning";
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="xs"
+            data-compact-now={busy ? "queue" : "now"}
+            onClick={() => {
+              if (busy) return onQueue?.();
+              setPressedAt(usage.used);
+              onCompact?.().catch(() => setPressedAt(null));
+            }}
+            className={cn(
+              ROW_CONTROL,
+              "shrink-0 transition-[background-color,color,opacity] starting:opacity-0 @max-[20rem]/composer-bar:hidden",
+              warn && "text-warning hover:text-warning",
+            )}
+          />
+        }
+      >
+        Compact
+      </TooltipTrigger>
+      <TooltipContent>{busy ? "Compacts when this turn ends" : "Compact the context now"}</TooltipContent>
+    </Tooltip>
   );
 }
 

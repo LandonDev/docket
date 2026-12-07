@@ -1,8 +1,16 @@
 // bun run ui:preview src/renderer/src/chrome/ContextMeter.preview.tsx#ContextMeterPreview
 // ContextMeterPreview draws the real panel in an open popover. Polling and Compact need interaction.
+// bun run ui:preview src/renderer/src/chrome/ContextMeter.preview.tsx#ComposerRowPreview
+// ComposerRowPreview draws the row under the box with the meter and Compact at a fixture's level.
 import type { ComponentProps } from "react";
+import { Button } from "../components/ui/button";
 import { Popover, PopoverContent } from "../components/ui/popover";
+import { RUNTIME_MODES } from "../lib/session";
+import type { ContextUsage } from "../lib/contextUsage";
+import { ComposerBar } from "./ComposerBar";
 import { ContextBreakdown } from "./ContextBreakdown";
+import { CompactNow, ContextMeter } from "./ContextMeter";
+import { ROW_CONTROL } from "./composerRow";
 
 export function ContextMeterPreview(props: ComponentProps<typeof ContextBreakdown>) {
   return (
@@ -11,5 +19,36 @@ export function ContextMeterPreview(props: ComponentProps<typeof ContextBreakdow
         <ContextBreakdown {...props} />
       </PopoverContent>
     </Popover>
+  );
+}
+
+export function ComposerRowPreview({
+  usage,
+  busy = false,
+  compacting = false,
+  queued = false,
+}: {
+  usage?: ContextUsage;
+  busy?: boolean;
+  compacting?: boolean;
+  queued?: boolean;
+}) {
+  return (
+    <div className="@container/composer w-[560px] p-4">
+      <ComposerBar
+        harness="claude"
+        runtimeMode="supervised"
+        onRuntimeModeChange={() => {}}
+        onClose={() => {}}
+        accessModes={RUNTIME_MODES}
+        model={
+          <Button variant="ghost" size="xs" className={ROW_CONTROL}>
+            Opus 5.5 High
+          </Button>
+        }
+        compact={<CompactNow usage={usage} busy={busy} compacting={compacting} queued={queued} onCompact={async () => {}} onQueue={() => {}} />}
+        context={<ContextMeter sessionId="s" usage={usage} busy={busy} compacting={compacting} compactable={!busy} onCompact={() => {}} />}
+      />
+    </div>
   );
 }
