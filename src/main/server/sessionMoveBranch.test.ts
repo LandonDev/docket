@@ -164,7 +164,8 @@ describe('prepareBranch: push, else bundle', () => {
     const head = feature(mac)
     const p = await prepareBranch(mac, join(T, 'staging'))
     expect(p!.descriptor).toMatchObject({ branch: 'ios/home', head, transport: 'origin', pushError: null, patch: null, dirty: [] })
-    expect(git(bare, 'rev-parse', 'refs/heads/ios/home')).toBe(head)
+    // The bare repo named: the box's git (safe.bareRepository=explicit) refuses one found by -C.
+    expect(git(T, '--git-dir', bare, 'rev-parse', 'refs/heads/ios/home')).toBe(head)
     expect(git(mac, 'rev-parse', '--abbrev-ref', 'ios/home@{upstream}')).toBe('origin/ios/home')
   })
 

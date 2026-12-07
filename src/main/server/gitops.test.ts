@@ -17,6 +17,7 @@ async function init(dir: string): Promise<void> {
 }
 async function write(name: string, content: string): Promise<void> { await writeFile(join(cwd, name), content) }
 async function commit(message: string): Promise<void> { await git.gitStageAll(cwd); await git.gitCommitStaged(cwd, message) }
+// A bare repo is read with its git dir named: the box's git (safe.bareRepository=explicit) refuses one found by -C.
 async function remote(): Promise<string> {
   const bare = join(root, 'remote.git')
   await mkdir(bare)
@@ -208,7 +209,7 @@ describe('donor git methods', () => {
     await commit('outgoing')
     expect((await git.gitDiffIndex(cwd)).ahead).toBe(1)
     await git.gitSync(cwd)
-    expect(command(bare, 'rev-parse', 'main')).toBe(command(cwd, 'rev-parse', 'HEAD'))
+    expect(command(root, '--git-dir', bare, 'rev-parse', 'main')).toBe(command(cwd, 'rev-parse', 'HEAD'))
     await git.gitCreateBranch(cwd, 'remote-feature')
     await write('feature.txt', 'feature\n')
     await commit('remote feature')
@@ -241,7 +242,7 @@ describe('donor git methods', () => {
     command(cwd, 'config', 'pull.rebase', 'false')
     await git.gitSync(cwd)
     expect(command(cwd, 'rev-list', '--parents', '-n', '1', 'HEAD').split(' ')).toHaveLength(3)
-    expect(command(bare, 'rev-parse', 'main')).toBe(command(cwd, 'rev-parse', 'HEAD'))
+    expect(command(root, '--git-dir', bare, 'rev-parse', 'main')).toBe(command(cwd, 'rev-parse', 'HEAD'))
   }, 30_000)
 
   it('rangeContext resolves a local default branch and log returns complete DTOs', async () => {
@@ -368,7 +369,7 @@ describe('diffIndex status letters from porcelain status', () => {
     expect(by['file.txt']).toMatchObject({ status: 'modified', staged: false, unstaged: true })
     expect(by['loose.txt']).toMatchObject({ status: 'untracked', staged: false, unstaged: true, additions: 2 })
     expect(index).toMatchObject({ branch: 'main', remote: 'upstream', upstream: 'upstream/main', ahead: 1, behind: 0, aheadOfDefault: 1 })
-    command(bare, 'symbolic-ref', 'HEAD', 'refs/heads/main')
+    command(root, '--git-dir', bare, 'symbolic-ref', 'HEAD', 'refs/heads/main')
     command(cwd, 'checkout', '-q', '--detach', 'HEAD~1')
     const detached = await git.gitDiffIndex(cwd)
     expect(detached.branch).toBe(command(cwd, 'rev-parse', '--short', 'HEAD'))

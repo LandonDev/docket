@@ -481,7 +481,7 @@ describe('the branch travels', { timeout: 20_000 }, () => {
     const head = featureOn(macProject())
     seedMac()
     const out = await mac.mover.move({ sessionId: ROOT, to: BOX })
-    expect(git(bare, 'rev-parse', 'refs/heads/ios/home')).toBe(head) // the push landed
+    expect(git(T, '--git-dir', bare, 'rev-parse', 'refs/heads/ios/home')).toBe(head) // the push landed (the bare repo named: the box's git refuses one found by -C)
     expect(out.branch).toMatchObject({ transport: 'bundle', pushError: expect.stringMatching(/fetch from origin/) })
     expect(out.branch!.landing).toMatchObject({ mode: 'checkout', cwd: boxProject(), patch: 'applied' })
     expect(git(boxProject(), 'rev-parse', 'HEAD')).toBe(head)
