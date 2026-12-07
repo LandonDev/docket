@@ -206,9 +206,9 @@ export const ThreadComposer = memo(function ThreadComposer({
     ) : null;
   const bound = useMemo(() => boundTo(actions, id), [actions, id]);
   const submit = (text: string, attachments: Attachment[], intent: ComposerIntent, extra?: ComposerExtra) => {
-    const taken = actions.onSubmit(id, text, attachments, { ...(newPass ? { newPass: true } : {}), intent, ...(extra?.ask ? { ask: true } : {}), ...(extra?.alsoTo?.length ? { alsoTo: extra.alsoTo } : {}) });
+    const taken = actions.onSubmit(id, text, attachments, { ...(newPass && !extra?.command ? { newPass: true } : {}), intent, ...(extra?.ask ? { ask: true } : {}), ...(extra?.alsoTo?.length ? { alsoTo: extra.alsoTo } : {}) });
     if (taken === false || typeof taken === "string") return taken;
-    onSent?.();
+    if (!extra?.command) onSent?.();
   };
   return (
     <Composer

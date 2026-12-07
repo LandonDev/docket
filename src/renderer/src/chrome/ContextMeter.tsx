@@ -150,13 +150,13 @@ export function CompactNow({
             size="xs"
             data-compact-now={busy ? "queue" : "now"}
             onClick={() => {
-              if (busy) return onQueue?.();
               setPressedAt(usage.used);
-              onCompact?.().catch(() => setPressedAt(null));
+              if (busy) onQueue?.();
+              else onCompact?.().catch(() => setPressedAt(null));
             }}
             className={cn(
               ROW_CONTROL,
-              "shrink-0 transition-[background-color,color,opacity] starting:opacity-0 @max-[20rem]/composer-bar:hidden",
+              "shrink-0 transition-[background-color,color,opacity] starting:opacity-0 @max-[16rem]/composer-bar:hidden",
               warn && "text-warning hover:text-warning",
             )}
           />
@@ -164,7 +164,7 @@ export function CompactNow({
       >
         Compact
       </TooltipTrigger>
-      <TooltipContent>{busy ? "Compacts when this turn ends" : "Compact the context now"}</TooltipContent>
+      <TooltipContent>{busy ? "Queues /compact after this turn" : "Compact the context now"}</TooltipContent>
     </Tooltip>
   );
 }

@@ -30,9 +30,8 @@ import { ArrowUp, AtSign, CornerDownRight, ListPlus, PanelLeft, Paperclip, Pause
  * box's. It is the `composer-bar` size container, so a narrow box gives way
  * in order: the free space, then the meter's percent (under 25rem, down to
  * its ring), then the model's effort word (under 23rem), then the mode's
- * label (under 20rem, down to its icon) and Compact (under 20rem; the meter's
- * popover keeps it), then the model's name (under 9rem,
- * down to its harness icon), then Ask while it is off (under 16rem). Every
+ * label (under 20rem, down to its icon), then the model's name (under 9rem,
+ * down to its harness icon), then Ask while it is off and Compact (under 16rem). Every
  * control fits a 220px box. The `+` menu
  * and Send sit in the box, on the field's bottom line. The Composer's one
  * TooltipProvider spans the box and this row.

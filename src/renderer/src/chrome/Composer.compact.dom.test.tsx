@@ -130,7 +130,7 @@ describe("Compact beside the meter", () => {
     expect(button.parentElement!.firstElementChild).toBe(button);
     expect(button.compareDocumentPosition(bar.querySelector("[data-context-meter]")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.click(button);
-    expect(onSubmit.mock.calls[0].slice(0, 3)).toEqual(["/compact", [], "queue"]);
+    expect(onSubmit.mock.calls[0]).toEqual(["/compact", [], "queue", { command: true }]);
     expect(field.textContent).toBe("half a thought");
   });
 
@@ -141,6 +141,11 @@ describe("Compact beside the meter", () => {
     cleanup();
     vi.spyOn(sessionStore, "metaOf").mockReturnValue({ ...META, provider: "cursor", status: "running" });
     mount("", { busy: true, harness: "cursor", context: { used: 120_000, window: 200_000 } });
+    expect(compactNow(document.body)).toBeNull();
+    cleanup();
+    // Idle OpenCode reports a window but its driver cannot compact.
+    vi.spyOn(sessionStore, "metaOf").mockReturnValue({ ...META, provider: "opencode" });
+    mount("", { harness: "opencode", context: { used: 120_000, window: 200_000 } });
     expect(compactNow(document.body)).toBeNull();
   });
 

@@ -330,12 +330,14 @@ describe("CompactNow", () => {
       </TooltipProvider>,
     );
     expect(compactNow()!.dataset.compactNow).toBe("queue");
-    await hover(compactNow()!, "Compacts when this turn ends");
+    await hover(compactNow()!, "Queues /compact after this turn");
     await act(async () => fireEvent.click(compactNow()!));
     expect(onQueue).toHaveBeenCalledOnce();
     expect(onCompact).not.toHaveBeenCalled();
-    // The queued /compact holds it away; a harness that cannot queue one draws none mid-turn.
-    view.rerender(<CompactNow usage={at(60)} busy queued onQueue={onQueue} />);
+    // Pressed: no second /compact before the queue says it holds one.
+    expect(compactNow()).toBeNull();
+    // The queued /compact holds it away, past a new level too; a harness that cannot queue one draws none mid-turn.
+    view.rerender(<CompactNow usage={at(61)} busy queued onQueue={onQueue} />);
     expect(compactNow()).toBeNull();
     view.rerender(<CompactNow usage={at(60)} busy onCompact={onCompact} />);
     expect(compactNow()).toBeNull();

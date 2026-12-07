@@ -79,7 +79,7 @@ import { Button } from '../components/ui/button'
 import { Collapsible, CollapsibleContent } from '../components/ui/collapsible'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../components/ui/tooltip'
 import { X } from './icons'
-import { COMPACTING_HARNESSES, decideComposerAction, type ComposerIntent } from '../lib/composerAction'
+import { COMPACTABLE_HARNESSES, COMPACTING_HARNESSES, decideComposerAction, type ComposerIntent } from '../lib/composerAction'
 import {
   ComposerInput,
   NO_TOKENS,
@@ -203,7 +203,8 @@ type Props = {
 
 /** What a send carries beside its words: the switch on Ask (the message is a question), and the other masters a
  *  master's message also goes to (their thread ids). */
-export type ComposerExtra = { ask?: boolean; alsoTo?: string[] }
+/** `command`: the row's Compact queued /compact; none of his words went, so a caller's after-send stays put. */
+export type ComposerExtra = { ask?: boolean; alsoTo?: string[]; command?: boolean }
 
 /** What a thread's unsent message carries beside its words, kept while its composer is away (a pane switched,
  *  a tab closed and opened): he comes back to the question he marked and the masters he picked, as to his words. */
@@ -1046,8 +1047,8 @@ export function Composer({
       busy={busy || paused}
       compacting={compacting}
       queued={compactQueued}
-      onCompact={compactable && asks.mayCompact && !blocked ? () => compactSession(sessionId) : undefined}
-      onQueue={canCompactFirst ? () => void onSubmit(COMPACT_COMMAND, [], 'queue') : undefined}
+      onCompact={compactable && asks.mayCompact && !blocked && COMPACTABLE_HARNESSES.has(harness) ? () => compactSession(sessionId) : undefined}
+      onQueue={canCompactFirst ? () => void onSubmit(COMPACT_COMMAND, [], 'queue', { command: true }) : undefined}
     />
   ) : null
 

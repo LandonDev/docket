@@ -9,7 +9,7 @@
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useRef } from "react";
-const h = vi.hoisted(() => ({ composers: 0, gesture: null as null | (() => void) }));
+const h = vi.hoisted(() => ({ composers: 0, gesture: null as null | (() => void), submit: null as null | ((...a: unknown[]) => unknown) }));
 vi.mock("../lib/tcserver/store", () => ({
   sessionStore: { isDraft: () => false, metaOf: () => null },
   useQueue: () => [],
@@ -17,9 +17,10 @@ vi.mock("../lib/tcserver/store", () => ({
 }));
 vi.mock("../chrome/ConnectionLine", () => ({ useEnvironmentBlock: () => ({ degraded: null, name: "local", text: null }), ConnectionLine: () => null }));
 vi.mock("../chrome/Composer", () => ({
-  Composer: ({ onGesture }: { onGesture: () => void }) => {
+  Composer: ({ onGesture, onSubmit }: { onGesture: () => void; onSubmit: (...a: unknown[]) => unknown }) => {
     h.composers++;
     h.gesture = onGesture;
+    h.submit = onSubmit;
     return <div data-testid="composer" />;
   },
 }));
@@ -82,5 +83,19 @@ describe("the composer and the meta it does not draw", () => {
     const allowed = new Set<string>(COMPOSER_FIELDS);
     expect([...read].filter((key) => !allowed.has(key))).toEqual([]);
     expect(read.size).toBeGreaterThan(5);
+  });
+});
+
+describe("the row's Compact in a composer that closes on a send", () => {
+  it("queues /compact as no new pass and keeps the New pass dialog open; his own send still closes it", () => {
+    const onSubmit = vi.fn(() => true);
+    const onSent = vi.fn();
+    render(<ThreadComposer session={master()} actions={{ ...actions, onSubmit } as SessionActions} visible focused={false} hotkeys={false} onFocus={noop} onOpenDiff={noop} newPass onSent={onSent} />);
+    h.submit!("/compact", [], "queue", { command: true });
+    expect(onSubmit).toHaveBeenLastCalledWith("m", "/compact", [], { intent: "queue" });
+    expect(onSent).not.toHaveBeenCalled();
+    h.submit!("go on", [], "send");
+    expect(onSubmit).toHaveBeenLastCalledWith("m", "go on", [], { newPass: true, intent: "send" });
+    expect(onSent).toHaveBeenCalledOnce();
   });
 });
