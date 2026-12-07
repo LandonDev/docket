@@ -550,9 +550,17 @@ export const setBoxRestartClockForTest = (now: (() => number) | null): void => {
   lastRestart = -Infinity
 }
 
-/** Not while he drives, while a held step waits on a page or the carrier uses it, nor within RESTART_GAP_MS of the last. */
+/** What a read tried again in the new browser opens with: what it reads is a fresh browser, none of the old pages. */
+export const RESTARTED_READ = 'The box browser stopped answering, so it was closed and started again, with none of its pages; this read ran in the new one.'
+
+/**
+ * Not while he drives, while a page asks for him (`browser_needs_you`: he may be about to sign in there), while he
+ * watches the browser's video, while a held step waits on a page or the carrier uses it, nor within RESTART_GAP_MS
+ * of the last. Each would lose him a page he is using or about to use; the thread hears its hang instead.
+ */
 function mayRestart(db: WorkCtx['db'], pane: string): boolean {
-  if (clock() - lastRestart < RESTART_GAP_MS || waiting.size > 0 || inUse > 0) return false
+  if (clock() - lastRestart < RESTART_GAP_MS || waiting.size > 0 || inUse > 0 || host?.video?.inUse()) return false
+  if (db.prepare('SELECT 1 FROM work_browser_drive WHERE needs IS NOT NULL AND since > ? LIMIT 1').get(Date.now() - ASKED_MAX_MS)) return false
   return new DriveStore(db).get(pane).driver !== 'owner' && !ownerDrives(db)
 }
 
@@ -575,7 +583,7 @@ export function boxBrowserTools(): WorkTool[] {
       // One browser for every thread: while he drives any page of it, no thread acts in it.
       if (spec.name !== 'computer_observe' && (new DriveStore(ctx.db).get(pane).driver === 'owner' || ownerDrives(ctx.db))) return { ...workText(BOX_OWNER_DRIVES), isError: true }
       const run = () => h.sessions.run({ threadId: ctx.sessionId, signal: ctx.signal }, spec.name, args)
-      let outcome = await run()
+      const outcome = await run()
       // A browser that stopped answering is started again once before the thread is told; a read that names no page is
       // tried again in it.
       const body = outcome.body ?? ''
@@ -588,7 +596,8 @@ export function boxBrowserTools(): WorkTool[] {
           return again ? run() : null
         })
         if (!retried) return { ...workText(RESTARTED), isError: true }
-        outcome = retried
+        const answer = await computerContent(retried, 'parts')
+        return { ...answer, content: [{ type: 'text', text: RESTARTED_READ }, ...answer.content] }
       }
       // A step kept for his press: the page it waits on stays until he decides, and what he judges is its kept picture, so the live one ends.
       if (!outcome.isError && !outcome.steps.length && (spec.name === 'computer_act' || spec.name === 'computer_batch')) {

@@ -249,14 +249,17 @@ awake. The code is `src/main/server/work/browser/box/`; the protocol's
   be hung or no app matches "Chromium", the tool stops the browser, and the
   row reads "Starting the box browser again". A read that names no page
   (`box_browser_open` with no launch or open, `box_browser_observe` with no
-  window and no element) runs again in the new browser and answers. Anything
+  window and no element) runs again in the new browser and answers, opening
+  with `RESTARTED_READ` (the old pages are gone). Anything
   else is never repeated, since a timeout can come after input ran and the
   old window and element numbers are gone: the thread hears `RESTARTED` (the
   browser was closed and starts again with its next call, with none of its
   pages; open the page again and read it before acting). A stale index after
   the service restarted is no browser failure and is told as it is. It does
-  not restart while he drives, while a held step or the carrier waits on a
-  page, or within two minutes of the last restart on this host
+  not restart while he drives, while a page asks for him (a `needs` row of
+  `browser_needs_you` under two hours old: he may be about to sign in there),
+  while he watches the browser's video, while a held step or the carrier
+  waits on a page, or within two minutes of the last restart on this host
   (`RESTART_GAP_MS`); then the thread hears the first error.
 - **The hold** is run.ts's, unchanged: the host reads a Work thread's step
   on the screen (`readOutward`, with `org.chromium.Chromium` in

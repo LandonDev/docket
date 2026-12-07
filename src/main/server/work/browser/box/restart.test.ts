@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ComputerToolOutcome } from '../../../computer/result'
 import { inToolCall } from '../../waiting'
 import { DriveStore, ensureBrowserTables } from '../drive'
-import { RESTARTED, RESTART_GAP_MS, boxBrowserTools, setBoxBrowser, setBoxRestartClockForTest, type BoxBrowserHost } from './index'
+import { RESTARTED, RESTARTED_READ, RESTART_GAP_MS, boxBrowserTools, setBoxBrowser, setBoxRestartClockForTest, type BoxBrowserHost } from './index'
 
 /** A box browser that stops answering is started again once before the thread is told; a read that names no page runs again in it. */
 
@@ -53,6 +53,8 @@ describe('the box browser restarts once', () => {
     expect(ran).toEqual(['computer_observe', 'computer_observe'])
     expect((r as { isError?: boolean }).isError).toBeFalsy()
     expect(text(r)).toContain('the page again')
+    // the retried read says first that the old pages are gone (Opus R1-O14)
+    expect(text(r).startsWith(RESTARTED_READ)).toBe(true)
     expect(lines).toEqual(['Starting the box browser again', null])
     expect(logs).toHaveLength(1)
     expect(logs[0]).toContain('box browser: started again')
@@ -138,5 +140,22 @@ describe('the box browser restarts once', () => {
     answers = [fail(HUNG)]
     expect(text(await tool('box_browser_observe').run({ app: 'Chromium' }, ctx('t2')))).toContain('may be hung')
     expect(stops).toBe(0)
+  })
+  it("does not restart while another thread's page waits for his sign-in, or while he watches the browser (Opus R1-O8, Sol R1-S13)", async () => {
+    new DriveStore(db).needs('pane-a', 'Sign in to Purdue', 't-a')
+    answers = [fail(HUNG)]
+    expect(text(await tool('box_browser_observe').run({ app: 'Chromium' }, ctx('t2')))).toContain('may be hung')
+    expect(stops).toBe(0)
+    // an old ask (past the two hours a page may wait for him) holds nothing
+    new DriveStore(db).needs('pane-a', 'Sign in to Purdue', 't-a', Date.now() - 3 * 3_600_000)
+    let watched = true
+    setBoxBrowser({ sessions: { run: async (_c: unknown, t: string) => (ran.push(t), answers.shift() ?? ok('page')) }, browser: { stop: async () => void stops++, touch: () => {} }, video: { inUse: () => watched } } as unknown as BoxBrowserHost)
+    answers = [fail(HUNG)]
+    expect(text(await tool('box_browser_observe').run({ app: 'Chromium' }, ctx('t2')))).toContain('may be hung')
+    expect(stops).toBe(0)
+    watched = false
+    answers = [fail(HUNG), ok('back')]
+    expect(text(await tool('box_browser_observe').run({ app: 'Chromium' }, ctx('t2')))).toContain('back')
+    expect(stops).toBe(1)
   })
 })
