@@ -11,6 +11,7 @@
 import { isWebMode, webApi } from "./nativeWeb";
 import type { EditorChoice, EditorConfig, EditorId, EditorTarget } from "@shared/editor";
 import type { LaunchMirrorSnapshot, MirrorWrite } from "@server/shared/launchMirror";
+import type { MastersState } from "@shared/mastersRules";
 
 export type UnlistenFn = () => void;
 export type NativeEvent<T> = { payload: T };
@@ -691,6 +692,12 @@ export const tray = {
   get: (): Promise<TrayState> => api().tray.get(),
   set: (on: boolean): Promise<TrayState> => api().tray.set(on),
   onOpen: (cb: (sessionId: string, hostId: string) => void): UnlistenFn => api().tray.onOpen(cb),
+};
+
+/** Every linked host's masters as the main process holds them (src/main/mastersIpc.ts): the Masters page's feed. */
+export const masters = {
+  watch: (cb: (state: MastersState) => void): void => api().masters.watch(cb),
+  ack: (hostId: string, id: string, only?: "step"): void => api().masters.ack(hostId, id, only),
 };
 
 /** His unacknowledged edits, kept by this computer's main process (src/main/drafts.ts); none in a browser, which keeps no draft. */

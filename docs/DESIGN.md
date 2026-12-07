@@ -1194,6 +1194,95 @@ the field's value back, Notes and Inbox keep the text; Search's one field
 is the page, so Escape there closes it).
 
 
+#### Masters
+
+Every live master on every linked host in one short list
+(`surfaces/MastersView.tsx`, `lib/masters.ts`, rules in
+src/shared/mastersPage.ts; docs/agents/master-threads.md "The Masters
+page"). It answers what needs him and whether anything is stuck, and is no
+second board.
+
+- **The rail's row**, "Masters" with the master's star, in the navigation
+  group after Inbox and the Outbox, in the desktop app. Its trailing mark
+  is the amber waiting mark while a master needs him and nothing
+  otherwise: masters work most of the day, so a working mark would never
+  leave. It never carries a count. Go → Masters, ⌘⇧B; the key closes the
+  page when it is on screen, and the menu's row reads "Close Masters"
+  while it is.
+- **The frame** is the Inbox's: the page covers the thread area under a
+  40px header with the star at 14px and "Masters" in 13px medium. No title
+  in the body, no counts, no filters, no headings, no cards. It opens and
+  closes with no motion: it is opened by a key many times a day.
+- **One column**, 720px at most, 24px in, 24px above the first row and
+  under the last. One list, grouped by nothing and sorted by need.
+- **One grid for every line**: a 16px lead, the words, then what stands at
+  the line's end, 12px between them, 12px inside the line's ends, 6px
+  radius. Every title starts at one left edge. Hover is `foreground/5`, a
+  press `foreground/12`, at once (`ROW_HOLDS`); the whole line is its open
+  control and the ring draws round it.
+- **A master's row** is 48px, two lines. Line one: the lead, the title in
+  13px medium foreground, then the workspace in a 160px column the eye can
+  run down (its 14px glyph, its name in 12px muted, its host's glyph at the
+  column's end while the rows span hosts). Line two runs the row's whole
+  width under the title: the status in its own words in 12px muted on one
+  line, then its age at the line's end in 12px muted tabular ("4 min
+  ago"). The lead is one `StatusMark` glyph, no word: the amber waiting
+  mark when it needs him; else the failed mark for a failure that shows; a
+  check for a finished batch; the still working dot while it works, never
+  a spinner, since twenty of them would turn the page into motion; else
+  paused, queued, stopped or idle. A usage limit takes the failed mark and
+  its red though it is not his to clear: the page answers "is anything
+  stuck", and that master is, until the limit lifts. So does a batch
+  nobody works on that cannot finish: its master stays listed with the
+  stopped mark (the failed one when its thread errored) and says what
+  blocks it in the status's place, "Blocked: Icon set was stopped", with
+  no amber and no line under it; it leaves once he has looked at that
+  master, or a day after its last news.
+- **What only he can do** sits under its master, one 28px line each, 2px
+  apart: 13px foreground words at the title's edge, an item's detail 8px
+  after them in muted, a failure's words in `destructive`. No glyph of its
+  own: the row's amber mark already says it. Each line has one press. The
+  line is its own open control, but a failed step's: there Run again, a
+  secondary `xs` button 20px tall at the line's end, at rest, is the
+  line's only control and its stop for the arrows, the one verb on the
+  page; the words beside it are no press and do not light on hover. It
+  spins in place (`BusyLabel`); once his word is sent the line leaves, so
+  the press is seen to have taken, and it is held with the link's words
+  while this window's link to the master's host is away. Where he may not
+  press it (his key may not send, the host is out of reach) the line opens
+  the master like the others. A question is "Needs your answer", the
+  status vocabulary's word.
+- **A sub-master** that needs him is one step in (28px) under its master:
+  its own amber mark, its title in 13px medium, its lines under it. With
+  its own host out of reach its mark, its title and its lines take the
+  muted ink and its title's line ends in "No link to the box", as a
+  master's row does.
+- **Spacing says what belongs together.** Masters are 8px apart; one with
+  lines under it stands 16px from the next, so the lines read as its own.
+- **A host out of reach**: its masters stay as last heard, the title and
+  the lead in the muted ink, never the row's opacity and never the lead's
+  own colour (the page cannot vouch for it), and "No link to the box"
+  where the age stood. A batch thread that asks from such a host says the
+  same where "Needs your answer" stood.
+- **Cut words** are whole in a tooltip only while they are cut: the title,
+  the status and the workspace on a row (the workspace's name written out
+  there, wrapping, never in its 160px column), the title and detail on a
+  line.
+- **Under 480px** (the window at its least) the inset is 12px, the gaps
+  8px and the workspace its glyph alone (its name stays for a screen
+  reader and the tooltip). Every line is still one line: a status or a
+  need that does not fit is cut with an ellipsis, never wrapped, so a
+  master with nothing for him is two lines at every width.
+- **Keys.** The list is one tab stop. The first line takes the focus as
+  the page opens, so Enter opens what needs him most; ↑↓ walk every line,
+  Home and End go to the ends, Escape closes the page. When the focused
+  line leaves with a push the focus goes to the line that took its place.
+- **Loading and empty.** Bones from sample rows until a host has answered;
+  with no master at work one `Empty`: "No masters at work", "Masters show
+  here while they work or need you".
+- **A screen reader** hears a master as one name: its title, its state's
+  word, its status and the age; its workspace describes it.
+
 #### Computers
 
 Every computer being driven now, on every connected host, in one place

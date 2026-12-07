@@ -26,6 +26,7 @@ import {
   Search,
   Users,
   Settings,
+  Star,
   StickyNote,
   Trash2,
   Desktop,
@@ -106,9 +107,10 @@ import { useGitDiffStats } from "../lib/gitIndexStore";
 import type { GitDiffStats } from "../lib/fs";
 import { shell, useShell, type AliaxPageId } from "../stores/shell";
 import { useComputersMark } from "../lib/computers";
+import { useMastersMark } from "../lib/masters";
 import { CUSTOMIZE, groupMenuRows } from "./TabGroupMenu";
 import { RowsContextMenu, tidy, type MenuOpen, type MenuRow } from "./menuRows";
-import { aliaxChunk, computersChunk, dialogsChunk, inboxChunk, notesChunk, searchChunk, settingsChunk, customizeChunk, workOutboxChunk, workSearchChunk, workShellChunk } from "../surfaces/chunks";
+import { aliaxChunk, computersChunk, dialogsChunk, inboxChunk, mastersChunk, notesChunk, searchChunk, settingsChunk, customizeChunk, workOutboxChunk, workSearchChunk, workShellChunk } from "../surfaces/chunks";
 import { openWorkSearch } from "../lib/workSearchPort";
 import { shortcutFor } from "../lib/settings";
 
@@ -274,6 +276,7 @@ export function ProjectRail({
   const inboxActive = useShell((s) => s.inboxViewOpen);
   const outboxActive = useShell((s) => s.outboxViewOpen);
   const computersActive = useShell((s) => s.computersViewOpen);
+  const mastersActive = useShell((s) => s.mastersViewOpen);
   /** The page above the Work workspaces that is open (lib/workPlaces.ts): its row is the selected one. */
   const workPlace = useShell((s) => s.workPlace);
   const notesActive = useShell((s) => s.notesViewOpen);
@@ -281,7 +284,7 @@ export function ProjectRail({
   const settingsOpen = useShell((s) => s.settingsOpen);
   const settingsSection = useShell((s) => s.settingsSection);
   /** A full-window view covers the list: no workspace row is selected. */
-  const overlayOpen = searchActive || inboxActive || outboxActive || computersActive || !!workPlace || notesActive || !!accountsPage;
+  const overlayOpen = searchActive || inboxActive || outboxActive || computersActive || mastersActive || !!workPlace || notesActive || !!accountsPage;
   const resize = useDragResize({
     min: PROJECT_RAIL_WIDTH_MIN,
     max: () =>
@@ -613,6 +616,8 @@ export function ProjectRail({
     workChats: false,
     // Always while Work is on: Sent and the grants are reached from it with nothing waiting.
     outbox: workOn && onOpenOutbox !== undefined,
+    // The desktop app's alone: the page reads the main process's own links (lib/masters.ts).
+    masters: !isWebMode(),
   });
   // A chats row's end: the unread dot, then needs you or working.
   const chatsTrailing = (key: string) => {
@@ -669,6 +674,8 @@ export function ProjectRail({
       case "outbox":
         // Plain muted count: held is not "needs you" (docs/DESIGN.md "Held is not Needs you"); a failed send takes the failed mark in its place.
         return <RailRow key={id} icon={Outbox} label="Outbox" trailing={outboxFailed > 0 ? <StatusMark state="failed" word={false} /> : outboxWaiting || null} selected={outboxActive} onClick={onOpenOutbox} intent={workOutboxChunk.intent} />;
+      case "masters":
+        return <MastersRailRow key={id} selected={mastersActive} />;
       case "computers":
         // No count: the still working dot while anything is driven, the amber mark while one needs him (docs/DESIGN.md "Computers").
         return (
@@ -1245,16 +1252,39 @@ export function workspaceRowAriaLabel(
   return parts.join(", ");
 }
 
-export type RailTopRowId = "search" | "inbox" | "outbox" | "computers" | "read" | "notes" | "chats" | "workChats" | "accounts" | "stats";
+/**
+ * The rail's Masters row (docs/LAYOUT.md "Masters"): the amber mark while a master needs him and nothing while
+ * masters only work, which is most of the day; never a count. A part of its own, so the minute its rows are read
+ * again by draws this row and not the rail.
+ */
+function MastersRailRow({ selected }: { selected: boolean }) {
+  const mark = useMastersMark();
+  return (
+    <RailRow
+      icon={Star}
+      label="Masters"
+      ariaLabel={mark ? "Masters, one needs you" : "Masters"}
+      trailing={mark ? <StatusMark state={mark} word={false} /> : null}
+      selected={selected}
+      onClick={shell.openMasters}
+      intent={mastersChunk.intent}
+      tooltip={<Kbd>{keyHint("mod+shift+B")}</Kbd>}
+    />
+  );
+}
+
+export type RailTopRowId = "search" | "inbox" | "outbox" | "masters" | "computers" | "read" | "notes" | "chats" | "workChats" | "accounts" | "stats";
 
 /** The rail's one navigation group, first in its list and with no heading:
  *  Search, Inbox, Mark all read, Notes (where the view can open), Chats
  *  (where the home is), then Accounts and Stats (where their pages open,
  *  never at /ui). */
-export function railTopRows(facts: { chats: boolean; notes: boolean; aliax: boolean; workChats?: boolean; outbox?: boolean }): RailTopRowId[] {
+export function railTopRows(facts: { chats: boolean; notes: boolean; aliax: boolean; workChats?: boolean; outbox?: boolean; masters?: boolean }): RailTopRowId[] {
   const rows: RailTopRowId[] = ["search", "inbox"];
   // Work's twins sit beside their code ones: the Outbox (whenever Work is on: Sent and the grants are reached from it with nothing waiting) after Inbox, Work Chats after Chats.
   if (facts.outbox) rows.push("outbox");
+  // Masters, where its page can open (the desktop app): what needs him comes before what he may watch.
+  if (facts.masters) rows.push("masters");
   // Computers is app-wide and always there: whatever an agent drives is reached from any workspace.
   rows.push("computers");
   rows.push("read");

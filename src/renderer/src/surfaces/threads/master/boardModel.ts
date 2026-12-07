@@ -385,3 +385,7 @@ export function landedWhen(at: number, now: number, locale?: string): string {
 export function needsLine(titles: readonly string[]): string {
   return titles.filter(Boolean).join(", ");
 }
+
+/** What Run again on a failed step sends the master: his message, as if typed. The master runs the batch, so the
+ *  word goes to it (the board's row and the Masters page's line say the same). */
+export const runAgainWords = (step: string): string => `Run the batch's ${step} step again.`;

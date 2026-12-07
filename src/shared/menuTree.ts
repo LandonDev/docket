@@ -199,6 +199,8 @@ export const MENU_TREE: MenuSection[] = [
       // Today, the page above the Work workspaces (docs/agents/work-today.md): the key opens it, and closes it when it is on screen.
       { ...cmd('open_today', 'Today', 'CmdOrCtrl+Shift+T', { workOnly: true }), toggle: { show: 'Today', hide: 'Close Today' } },
       cmd('open_inbox', 'Inbox'),
+      // Masters, every live master on one page (docs/LAYOUT.md "Masters"): the key opens it, and closes it when it is on screen.
+      { ...cmd('open_masters', 'Masters', 'CmdOrCtrl+Shift+B', { desktopOnly: true }), toggle: { show: 'Masters', hide: 'Close Masters' } },
       cmd('open_computers', 'Computers', 'CmdOrCtrl+Shift+L'),
       cmd('open_notes', 'Notes'),
       cmd('open_digest', 'Digest')

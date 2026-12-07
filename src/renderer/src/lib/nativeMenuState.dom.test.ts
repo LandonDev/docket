@@ -86,6 +86,9 @@ describe("menuStateOf", () => {
   it("names Today open while its page is on screen, so the row reads Close Today", () => {
     expect(menuStateOf(facts({ workOn: true })).open).not.toContain("open_today");
     expect(menuStateOf(facts({ workOn: true, today: true })).open).toContain("open_today");
+    // Masters is the same: its row reads Close Masters while its page is on screen
+    expect(menuStateOf(facts({})).open).not.toContain("open_masters");
+    expect(menuStateOf(facts({ masters: true })).open).toContain("open_masters");
   });
 
   it("greys Open File… with no Work thread, draft or view in front", () => {

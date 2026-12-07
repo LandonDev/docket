@@ -2469,8 +2469,9 @@ public struct BatchState: Codable, Hashable, Sendable {
     public let finishedAt: Int?
     public let children: [Children]?
     public let needs: [Need]?
+    public let landedCount: Int?
 
-    public init(masterId: String, rules: BatchRules, steps: [BatchStep], landed: [String], pending: [String], held: [String], blocked: Blocked?, done: [String]? = nil, finishedAt: Int?, children: [Children]? = nil, needs: [Need]? = nil) {
+    public init(masterId: String, rules: BatchRules, steps: [BatchStep], landed: [String], pending: [String], held: [String], blocked: Blocked?, done: [String]? = nil, finishedAt: Int?, children: [Children]? = nil, needs: [Need]? = nil, landedCount: Int? = nil) {
         self.masterId = masterId
         self.rules = rules
         self.steps = steps
@@ -2482,10 +2483,11 @@ public struct BatchState: Codable, Hashable, Sendable {
         self.finishedAt = finishedAt
         self.children = children
         self.needs = needs
+        self.landedCount = landedCount
     }
 
     private enum CodingKeys: String, CodingKey {
-        case masterId, rules, steps, landed, pending, held, blocked, done, finishedAt, children, needs
+        case masterId, rules, steps, landed, pending, held, blocked, done, finishedAt, children, needs, landedCount
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -2501,6 +2503,7 @@ public struct BatchState: Codable, Hashable, Sendable {
         try container.encode(finishedAt, forKey: .finishedAt)
         try container.encodeIfPresent(children, forKey: .children)
         try container.encodeIfPresent(needs, forKey: .needs)
+        try container.encodeIfPresent(landedCount, forKey: .landedCount)
     }
 }
 

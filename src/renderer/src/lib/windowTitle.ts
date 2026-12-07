@@ -7,7 +7,7 @@ import { sessionDisplayTitle, UNTITLED_THREAD, type HarnessId } from "./session"
  *  the window, so this is the Window menu's, Mission Control's and ⌘`'s
  *  name for it. No "— TempCode" suffix: macOS names the app already. */
 
-export type TitlePage = "settings" | "search" | "inbox" | "outbox" | "computers" | "notes" | "accounts" | "stats";
+export type TitlePage = "settings" | "search" | "inbox" | "outbox" | "computers" | "masters" | "notes" | "accounts" | "stats";
 
 export type TitlePane =
   | { kind: "thread"; title: string }
@@ -28,6 +28,7 @@ const PAGE_TITLES: Record<TitlePage, string> = {
   inbox: "Inbox",
   outbox: "Outbox",
   computers: "Computers",
+  masters: "Masters",
   notes: "Notes",
   accounts: "Accounts",
   stats: "Stats",

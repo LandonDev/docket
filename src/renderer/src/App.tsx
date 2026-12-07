@@ -317,7 +317,7 @@ import {
 import { PaneTree } from "./surfaces/PaneTree";
 import { SessionActionsContext, type SessionActions } from "./surfaces/threadChat";
 import { ProjectTerminalDock } from "./surfaces/ProjectTerminalDock";
-import { aliaxChunk, awayReturnChunk, computersChunk, dialogsChunk, fullWindowChunk, popOutChunk, inboxChunk, notesChunk, pickersChunk, releaseNotesChunk, searchChunk, settingsChunk, setupHostChunk, terminalChunk, threadBannersChunk, workDigestChunk, workOutboxChunk, workSearchChunk, besideChunk, workPlacesChunk, workShellChunk, workClashChunk, talkChunk } from "./surfaces/chunks";
+import { aliaxChunk, awayReturnChunk, computersChunk, mastersChunk, dialogsChunk, fullWindowChunk, popOutChunk, inboxChunk, notesChunk, pickersChunk, releaseNotesChunk, searchChunk, settingsChunk, setupHostChunk, terminalChunk, threadBannersChunk, workDigestChunk, workOutboxChunk, workSearchChunk, besideChunk, workPlacesChunk, workShellChunk, workClashChunk, talkChunk } from "./surfaces/chunks";
 import { beginRevealNavigation, cancelRevealReads, prepareRevealReads } from "./lib/revealRead";
 import { OnceOnSlot } from "./chrome/OnceOnSlot";
 import { planSuccessorDraft, successorDraftKey, successorDraftPort } from "./lib/successorDraft";
@@ -354,6 +354,7 @@ const WorkPlacePage = workPlacesChunk.surface("WorkPlacePage", <SurfaceSkeleton 
 const SetupHost = setupHostChunk.surface("SetupHost");
 const ThreadBanners = threadBannersChunk.surface("ThreadBanners");
 const ComputersView = computersChunk.surface("ComputersView", <SurfaceSkeleton kind="page" label="Loading Computers" />);
+const MastersView = mastersChunk.surface("MastersView", <SurfaceSkeleton kind="page" label="Loading Masters" />);
 const FullWindow = fullWindowChunk.surface("FullWindow");
 const PopOut = popOutChunk.surface("PopOut");
 const WorkViewSurface = workShellChunk.surface("WorkViewSurface", <SurfaceSkeleton kind="page" label="Loading" />);
@@ -501,6 +502,7 @@ export default function App() {
   const inboxViewOpen = useShell((s) => s.inboxViewOpen);
   const outboxViewOpen = useShell((s) => s.outboxViewOpen);
   const computersViewOpen = useShell((s) => s.computersViewOpen);
+  const mastersViewOpen = useShell((s) => s.mastersViewOpen);
   const fullWindowOpen = useFullWindow() !== null;
   const popOutOpen = usePopOut() !== null;
   const workViewShown = useWorkView() !== null;
@@ -617,7 +619,7 @@ export default function App() {
   const titleProjectId = titleSession && !titleDock ? titleSession.projectId : selectedProjectId;
   const titleProject = (titleProjectId && projects.find((project) => project.id === titleProjectId)?.name) || null;
   const titleText = windowTitle({
-    page: settingsOpen ? "settings" : accountsPage ?? (notesViewOpen ? "notes" : inboxViewOpen ? "inbox" : outboxViewOpen ? "outbox" : computersViewOpen ? "computers" : searchViewOpen ? "search" : null),
+    page: settingsOpen ? "settings" : accountsPage ?? (notesViewOpen ? "notes" : inboxViewOpen ? "inbox" : outboxViewOpen ? "outbox" : computersViewOpen ? "computers" : mastersViewOpen ? "masters" : searchViewOpen ? "search" : null),
     place: workPlace && workOn ? workPlaceLabel(workPlace) : null,
     pane:
       titleDock || titleFile?.terminal
@@ -1907,20 +1909,20 @@ export default function App() {
       }),
     [onSelectHistorySession],
   );
-  // A press on a master in the menu bar item (src/main/tray.ts) opens it here, as a click on its row does (lib/trayOpen.ts).
-  useEffect(
-    () =>
-      tray.onOpen((sessionId, hostId) =>
-        void openFromTray(sessionId, hostId, {
-          ready: () => sessionStore.ready(),
-          has: (id) => !!sessionStore.get(id),
-          hostKey: (id) => sessionStore.attachedEnvironmentFor(id),
-          provisional: (id, key) => void sessionStore.provisional(id, key),
-          open: (id) => onSelectHistorySessionRef.current?.(id),
-        }),
-      ),
+  // A thread named by the id its host's main process knows it under, opened as a click on its row opens it (lib/trayOpen.ts):
+  // a press on a master in the menu bar item (src/main/tray.ts), and a press on the Masters page.
+  const onOpenHostThread = useCallback(
+    (sessionId: string, hostId: string) =>
+      void openFromTray(sessionId, hostId, {
+        ready: () => sessionStore.ready(),
+        has: (id) => !!sessionStore.get(id),
+        hostKey: (id) => sessionStore.attachedEnvironmentFor(id),
+        provisional: (id, key) => void sessionStore.provisional(id, key),
+        open: (id) => onSelectHistorySessionRef.current?.(id),
+      }),
     [],
   );
+  useEffect(() => tray.onOpen(onOpenHostThread), [onOpenHostThread]);
 
   const onRenameHistorySession = useCallback(
     async (sessionId: string, displayTitle: string) => {
@@ -3486,6 +3488,8 @@ export default function App() {
         });
         case "open_inbox": return go(a.onOpenInbox);
         case "open_computers": return go(shell.openComputers);
+        // The key opens the page and closes it when it is the page on screen: it is pressed many times a day.
+        case "open_masters": return go(() => void (isWebMode() || shell.toggleMasters()));
         // Today (work/today): Work's page, so the key and the menu row do nothing while Work is off.
         case "open_today": return go(() => void (workSwitch.anyOn() && shell.toggleWorkPlace("today")));
         case "mark_all_read": return go(() => markAllSeen(sessionStore.metas().map((m) => m.id)));
@@ -3646,7 +3650,7 @@ export default function App() {
   }, [visibleDock, devPaneOpen, devPaneSize]);
   // A page over the board parks it, as a tab behind another or under a Work view is parked (lib/parked.ts): focus
   // inside what was just parked lets go, in the commit that parked it.
-  const boardParked = searchViewOpen || settingsOpen || inboxViewOpen || outboxViewOpen || computersViewOpen || !!workPlace || notesViewOpen || !!accountsPage;
+  const boardParked = searchViewOpen || settingsOpen || inboxViewOpen || outboxViewOpen || computersViewOpen || mastersViewOpen || !!workPlace || notesViewOpen || !!accountsPage;
   useLayoutEffect(leaveParked, [boardParked, shownTabId, workViewShown]);
   // A page over the board (or a Work view over the panes) parks the focused footer: the toast stack asks again
   // and takes the window's corner, and finds the footer once the page closes (lib/toastAnchor.ts).
@@ -3906,6 +3910,7 @@ export default function App() {
         {computersViewOpen ? (
           <ComputersView besideRail={projectRailOpen} onClose={shell.closeComputers} onToggleSidebar={onToggleSidebar} onOpenSession={onOpenApprovalSession} />
         ) : null}
+        {mastersViewOpen ? <MastersView besideRail={projectRailOpen} onClose={shell.closeMasters} onToggleSidebar={onToggleSidebar} onOpenThread={onOpenHostThread} /> : null}
         {fullWindowOpen ? <FullWindow onOpenSession={onOpenApprovalSession} /> : null}
         {popOutOpen ? (
           <PopOut

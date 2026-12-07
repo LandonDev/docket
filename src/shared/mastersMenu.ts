@@ -1,8 +1,10 @@
-import { fitLine, type BatchState, type MasterBrief, type MasterBriefs, type NeedsYou } from './contract-batch'
+import { MASTER_LANDED_TITLES, fitLine, type BatchState, type MasterBrief, type MasterBriefs } from './contract-batch'
 import type { SessionMeta } from './events'
-import { LIVE_STATUSES } from './session-lifecycle'
 import { stateLine } from './notes'
 import { durationOf } from './work/duration'
+import { masterLive, needWords, needsOf, openNeeds, stateWords, stepToken, threadOut, turnToken, unread, type HeldMaster, type HeldThread, type MastersByHost } from './mastersRules'
+
+export { masterLive, needWords, needsOf, nextExpiry, stateWords, threadOut, unread, type HeldMaster, type HeldThread, type MasterNeed, type MastersByHost } from './mastersRules'
 
 /**
  * The Mac's menu bar item (docs/agents/menu-bar-masters.md): his live masters
@@ -12,31 +14,15 @@ import { durationOf } from './work/duration'
  * keep that current (`foldMasterPush`), which masters are listed and in what
  * order (`masterRows`), what each row says (`masterSays`), and the menu as
  * data (`trayMenu`). src/main/tray.ts draws it; server/mastersWatch.ts feeds it.
+ * The Masters page (src/shared/mastersPage.ts) lists the same masters by the
+ * same rules, with every thing a master needs (`needsOf`) under its row: the
+ * rules both read are src/shared/mastersRules.ts.
  */
 
 /** A row's lines in the menu, cut at a word: a native menu never wraps, it only grows wider. */
 export const MENU_TITLE_MAX = 60
 /** macOS wraps the line under a title at about 50 characters (measured on macOS 27, a 294 pt menu): two lines at most. */
 export const MENU_LINE_MAX = 96
-
-/** A thread still out of its batch: a turn on, queued for one, or paused (sessions.ts `backgroundOf`'s rule). */
-export const threadOut = (status: string): boolean => LIVE_STATUSES.has(status as SessionMeta['status']) || status === 'queued' || status === 'paused'
-
-/** A batch thread as this side holds it. `direct`: its own host said so, on a host that is not its master's. The
- *  master's host keeps only a record of such a thread, so the thread's own word stands over that record, and is
- *  kept when the thread is no longer out (status `done`) for as long as the record still says it is. */
-export type HeldThread = MasterBrief['threads'][number] & { direct?: boolean }
-export type HeldMaster = Omit<MasterBrief, 'threads'> & {
-  threads: HeldThread[]
-  /** the failed step and the failed turn he has seen (`stepToken`, `turnToken`): one he has seen does not call him
-   *  again when other news makes the master unread */
-  seen?: { step?: string; turn?: string }
-}
-
-/** Is the master at work: its own turn is on or paused, or a thread of its batch is still out. */
-export function masterLive(brief: Pick<HeldMaster, 'status' | 'threads'>): boolean {
-  return LIVE_STATUSES.has(brief.status as SessionMeta['status']) || brief.status === 'paused' || brief.threads.some((t) => threadOut(t.status))
-}
 
 /**
  * The master's failed turn while it shows. A usage cap is told apart, since it clears on its own. A stop with no
@@ -47,13 +33,6 @@ export function masterFailure(meta: Pick<SessionMeta, 'status' | 'failure'>): Ma
   if (f) return { summary: f.summary, cap: f.kind === 'rate_limited' || f.kind === 'quota' }
   return meta.status === 'error' ? { summary: 'Failed', cap: false } : null
 }
-
-/** Has the master news he has not seen: the host's read mark, as the rail's dot reads it. A host with no mark never says he saw it. */
-const unread = (brief: Pick<MasterBrief, 'updatedAt' | 'readAt'>): boolean => brief.readAt === undefined || brief.updatedAt > brief.readAt
-
-/** A failure's name for "he has seen this one": the step and when it failed; the failed turn's summary. */
-const stepToken = (brief: Pick<MasterBrief, 'failedStep'>): string | undefined => (brief.failedStep ? `${brief.failedStep.name} ${brief.failedStep.at}` : undefined)
-const turnToken = (brief: Pick<MasterBrief, 'failure'>): string | undefined => (brief.failure && !brief.failure.cap ? brief.failure.summary : undefined)
 
 /** What he has seen of a master's failures: `all`, both as they stand now; else what he had seen, less a failure that has cleared. */
 function seenOf(brief: Pick<MasterBrief, 'failedStep' | 'failure'>, had: HeldMaster['seen'], all: boolean): HeldMaster['seen'] {
@@ -81,7 +60,9 @@ export function briefOfMeta(meta: SessionMeta, prev?: HeldMaster): HeldMaster {
     status: meta.status,
     failure: masterFailure(meta),
     updatedAt: meta.updatedAt,
-    ...(meta.readAt !== undefined ? { readAt: meta.readAt } : {})
+    ...(meta.readAt !== undefined ? { readAt: meta.readAt } : {}),
+    // a master taken out of a batch is no sub-master any more: never kept from `prev`
+    parent: meta.masterId ?? undefined
   }
   return { ...next, seen: seenOf(next, prev?.seen, readNow(next, prev)) }
 }
@@ -96,11 +77,14 @@ export function adoptBrief(brief: MasterBrief, prev?: HeldMaster): HeldMaster {
 const readNow = (next: Pick<MasterBrief, 'updatedAt' | 'readAt'>, prev?: Pick<MasterBrief, 'readAt'>): boolean =>
   !unread(next) && (!prev || (next.readAt ?? 0) > (prev.readAt ?? 0))
 
-/** He pressed the master's row: the failures it holds now are seen. */
-export function ackMaster(hosts: MastersByHost, hostId: string, id: string): boolean {
+/**
+ * He pressed the master's row: the failures it holds now are seen. `only: 'step'` is his Run again on a failed
+ * step (the Masters page): that step's failure alone is seen, and a failed turn he has not looked at still calls him.
+ */
+export function ackMaster(hosts: MastersByHost, hostId: string, id: string, only?: 'step'): boolean {
   const held = hosts.get(hostId)?.get(id)
   if (!held) return false
-  hosts.get(hostId)!.set(id, { ...held, seen: seenOf(held, held.seen, true) })
+  hosts.get(hostId)!.set(id, { ...held, seen: only === 'step' ? { ...held.seen, step: stepToken(held) } : seenOf(held, held.seen, true) })
   return true
 }
 
@@ -115,30 +99,68 @@ export function mergeThreads(record: readonly HeldThread[], prior: readonly Held
   return [...record.filter((t) => !said.has(t.id)), ...direct]
 }
 
-type BatchPart = Pick<BatchState, 'steps' | 'needs' | 'children'>
+type BatchPart = Pick<BatchState, 'steps' | 'needs' | 'children'> & Partial<Pick<BatchState, 'landed' | 'landedCount' | 'finishedAt' | 'blocked'>>
+
+/** A batch thread by the id a batch's own lists name it with: bare on the master's host, `<host>:<id>` on another. */
+type Named = { sessionId: string; environmentId: string; title: string }
+const namedBy = (id: string, children: readonly Named[] | undefined): Named | undefined => children?.find((c) => id === c.sessionId || id === `${c.environmentId}:${c.sessionId}`)
+
+/**
+ * The thread that blocks a batch's end, for a brief: the engine's own word (`BatchState.blocked`) with the thread's
+ * title, where the host can still name it. Undefined while nothing blocks.
+ */
+export function blockedOf(blocked: BatchState['blocked'] | undefined, children: readonly Named[] | undefined): MasterBrief['blocked'] {
+  if (!blocked) return undefined
+  const child = namedBy(blocked.sessionId, children)
+  const host = blocked.environmentId ?? child?.environmentId
+  return { id: child?.sessionId ?? blocked.sessionId, title: child?.title ?? '', why: blocked.why, ...(host ? { host } : {}) }
+}
 
 /** The part of a brief the batch's state holds, as the master's host says it. */
-export function briefOfBatch(state: BatchPart, now: number): Pick<MasterBrief, 'needs' | 'failedStep' | 'threads'> {
+export function briefOfBatch(state: BatchPart, now: number): Pick<MasterBrief, 'needs' | 'failedStep' | 'threads' | 'landed' | 'blocked'> {
   const failedAt = (s: BatchPart['steps'][number]): number => s.endedAt ?? s.at ?? 0
   const failed = state.steps.filter((s) => s.status === 'failed').sort((a, b) => failedAt(b) - failedAt(a))[0]
   return {
     needs: openNeeds(state.needs ?? [], now),
     failedStep: failed ? { name: failed.name, at: failedAt(failed) } : null,
-    threads: (state.children ?? []).filter((c) => threadOut(c.status)).map((c) => ({ id: c.sessionId, title: c.title, status: c.status, host: c.environmentId }))
+    threads: (state.children ?? []).filter((c) => threadOut(c.status)).map((c) => ({ id: c.sessionId, title: c.title, status: c.status, host: c.environmentId })),
+    landed: landedOf(state.landed, state.children, state.finishedAt, state.landedCount),
+    blocked: blockedOf(state.blocked, state.children)
   }
 }
 
-const openNeeds = (needs: readonly NeedsYou[], now: number): NeedsYou[] => needs.filter((n) => n.expiresAt === undefined || n.expiresAt > now)
-
-/** Every host's masters as this Mac holds them: host → master id → brief. */
-export type MastersByHost = Map<string, Map<string, HeldMaster>>
+/**
+ * What a batch has landed and when it finished, for a brief: `landed` is the batch's own list in landing order (a
+ * thread on another host as `<host>:<id>`), `children` the threads it can still name. Every landing counts; a title
+ * is given only for a thread still named (a batch that archives its threads at its end keeps its count and its
+ * finish, and names none). `recorded` is the batch's own count of every landing (`BatchState.landedCount`): a state's
+ * `landed` leaves out a thread the host no longer names, so the count is taken from there where the host sends it,
+ * and a first answer and a later push then say the same number. Undefined while nothing has landed and the batch
+ * has not finished.
+ */
+export function landedOf(
+  landed: readonly string[] | undefined,
+  children: readonly Named[] | undefined,
+  finishedAt: number | null | undefined,
+  recorded?: number
+): MasterBrief['landed'] {
+  const ids = landed ?? []
+  const at = finishedAt ?? null
+  const count = recorded ?? ids.length
+  if (count === 0 && at === null) return undefined
+  const titles = ids.flatMap((id) => {
+    const child = namedBy(id, children)
+    return child ? [child.title || 'Untitled'] : []
+  })
+  return { titles: titles.slice(-MASTER_LANDED_TITLES).reverse(), count, at }
+}
 
 /** The pushes that move a brief, as a link and this host's own listeners carry them. */
 export type MasterPush =
   | { push: 'session'; session: SessionMeta }
   | { push: 'sessions'; sessions: SessionMeta[] }
   | { push: 'notes'; sessionId: string; doc: { text: string; updatedAt: number | null } }
-  | { push: 'batch'; state: Pick<BatchState, 'masterId' | 'steps' | 'needs' | 'children'> }
+  | { push: 'batch'; state: Pick<BatchState, 'masterId' | 'steps' | 'needs' | 'children'> & Partial<Pick<BatchState, 'landed' | 'landedCount' | 'finishedAt' | 'blocked'>> }
   | { push: 'session-removed'; sessionIds: string[] }
 
 /** `unknown`: a master appeared that this side holds no brief of, so its host is asked for its briefs once. */
@@ -245,8 +267,17 @@ export function foldMasterPush(hosts: MastersByHost, from: string, push: MasterP
     case 'batch': {
       const held = own?.get(push.state.masterId)
       if (!own || !held) return 'none'
-      const { needs, failedStep, threads } = briefOfBatch(push.state, now)
-      const next = { ...held, needs, failedStep, threads: push.state.children ? mergeThreads(threads, held.threads) : held.threads }
+      const { needs, failedStep, threads, landed, blocked } = briefOfBatch(push.state, now)
+      // A state with no `children` (an older host) cannot name what landed: what was held stands. One that says
+      // nothing of what blocks it (`blocked` absent, never null) leaves that as held too.
+      const next = {
+        ...held,
+        needs,
+        failedStep,
+        threads: push.state.children ? mergeThreads(threads, held.threads) : held.threads,
+        landed: push.state.children ? landed : held.landed,
+        blocked: push.state.blocked === undefined ? held.blocked : blocked
+      }
       own.set(held.id, { ...next, seen: seenOf(next, held.seen, false) })
       return 'changed'
     }
@@ -286,25 +317,8 @@ export function ageWords(ms: number): string {
  * hold the glyph. A usage cap is never his.
  */
 export function needsHim(brief: HeldMaster, now: number): string | null {
-  const need = openNeeds(brief.needs, now)[0]
-  if (need) return need.title
-  if (brief.status === 'waiting') return 'Needs you'
-  const asks = brief.threads.find((t) => t.status === 'waiting')
-  if (asks) return `${asks.title} needs you`
-  if (brief.failedStep && brief.seen?.step !== stepToken(brief)) return `${brief.failedStep.name} failed`
-  if (brief.failure && !brief.failure.cap && brief.seen?.turn !== turnToken(brief)) return brief.failure.summary
-  return null
-}
-
-/** A master's state in the status vocabulary's word (docs/DESIGN.md), for a row whose master wrote no status line.
- *  Stopped and Queued are said only of a master listed for its batch's threads still out; a failed one says its failure. */
-const STATUS_WORDS: Record<string, string> = {
-  starting: 'Working',
-  running: 'Working',
-  watching: 'Watching',
-  paused: 'Paused',
-  queued: 'Queued',
-  stopped: 'Stopped'
+  const first = needsOf(brief, now)[0]
+  return first ? needWords(first) : null
 }
 
 /** Holds an age's words together, so a wrapped line never leaves "ago)" alone on the next. */
@@ -329,7 +343,7 @@ function rowOf(hostId: string, brief: HeldMaster, now: number): MasterRow | null
       ? brief.failure.summary
       : brief.line && brief.lineAt !== null
         ? `${fitLine(brief.line, MENU_LINE_MAX - 20)} (${ageWords(now - brief.lineAt).replace(/ /g, NBSP)})`
-        : (STATUS_WORDS[brief.status] ?? 'Waiting on its batch'))
+        : stateWords(brief.status))
   // `says` is within the cap by construction where it carries an age; anything else is cut at a word.
   return { hostId, id: brief.id, title: fitLine(brief.title, MENU_TITLE_MAX) || 'Untitled', says: says.length <= MENU_LINE_MAX ? says : fitLine(says, MENU_LINE_MAX), needsHim: need !== null }
 }
@@ -344,15 +358,6 @@ export function masterRows(hosts: MastersByHost, now: number): MasterRow[] {
     }
   }
   return rows.sort((a, b) => Number(b.needsHim) - Number(a.needsHim) || a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }) || a.id.localeCompare(b.id))
-}
-
-/** The next moment a row changes with no push: a needs-you item's expiry. Null with none. */
-export function nextExpiry(hosts: MastersByHost, now: number): number | null {
-  let next: number | null = null
-  for (const masters of hosts.values())
-    for (const brief of masters.values())
-      for (const need of brief.needs) if (need.expiresAt !== undefined && need.expiresAt > now && (next === null || need.expiresAt < next)) next = need.expiresAt
-  return next
 }
 
 /** The menu as data, top to bottom (src/main/tray.ts maps it onto Electron's). */

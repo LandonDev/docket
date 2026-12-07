@@ -1,6 +1,6 @@
 import type { BatchState, MasterBrief, MasterBriefs, MasterStatus } from '@shared/contract-batch'
 import type { SessionMeta } from '@shared/events'
-import { briefOfBatch, briefOfMeta, threadOut } from '@shared/mastersMenu'
+import { blockedOf, briefOfBatch, briefOfMeta, landedOf, threadOut } from '@shared/mastersMenu'
 
 /**
  * This host's masters as the Mac's menu bar item lists them: what
@@ -24,8 +24,8 @@ export interface MastersBriefDeps {
   listRaw(): readonly SessionMeta[]
   /** a thread's trailing failed turn while it shows (the stored fold's, as a decorated meta carries it) */
   failure(sessionId: string): SessionMeta['failure']
-  /** the batch's steps and needs, read without loading it into the engine (batch.ts `peek`) */
-  batch(masterId: string): Pick<BatchState, 'steps' | 'needs'>
+  /** the batch's steps, needs and landings, read without loading it into the engine (batch.ts `peek`) */
+  batch(masterId: string): Pick<BatchState, 'steps' | 'needs'> & Partial<Pick<BatchState, 'landed' | 'landedCount' | 'finishedAt' | 'blocked'>>
   /** the batch's threads on other hosts, as this host last recorded them */
   farThreads(masterId: string): readonly { sessionId: string; environmentId: string; title: string; status: string }[]
   /** the master's status line and when it wrote it (boardDigest.ts `lineOf`) */
@@ -45,13 +45,18 @@ export async function mastersBrief(deps: MastersBriefDeps): Promise<MasterBriefs
   for (const meta of raw) {
     if (!meta.isMaster || meta.archived || meta.parentId) continue
     const line = await deps.line(meta.id).catch(() => null)
-    const threads = [
+    const all = [
       ...raw.filter((s) => s.masterId === meta.id && !s.parentId && !s.archived).map((s) => ({ id: s.id, title: s.title, status: s.status as string, host: deps.hostId })),
       ...deps.farThreads(meta.id).map((r) => ({ id: r.sessionId, title: r.title, status: r.status, host: r.environmentId }))
-    ].filter((t) => threadOut(t.status))
-    const { needs, failedStep } = briefOfBatch(deps.batch(meta.id), now)
+    ]
+    const threads = all.filter((t) => threadOut(t.status))
+    const batch = deps.batch(meta.id)
+    const { needs, failedStep } = briefOfBatch(batch, now)
+    const named = all.map((t) => ({ sessionId: t.id, environmentId: t.host, title: t.title }))
+    const landed = landedOf(batch.landed, named, batch.finishedAt, batch.landedCount)
+    const blocked = blockedOf(batch.blocked, named)
     const { seen: _seen, ...own } = briefOfMeta({ ...meta, failure: deps.failure(meta.id) })
-    masters.push({ ...own, needs, failedStep, threads, line: line?.line ?? null, lineAt: line?.at ?? null })
+    masters.push({ ...own, needs, failedStep, threads, line: line?.line ?? null, lineAt: line?.at ?? null, ...(landed ? { landed } : {}), ...(blocked ? { blocked } : {}) })
   }
   return { masters, out }
 }

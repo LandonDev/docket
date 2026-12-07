@@ -1,9 +1,12 @@
 import type { MasterBriefs } from '@shared/contract-batch'
 import { ackMaster, adoptBrief, dropDirect, foldMasterPush, masterRows, nextExpiry, reconcileThreads, type MasterPush, type MasterRow, type MastersByHost } from '@shared/mastersMenu'
+import type { MastersState } from '@shared/mastersRules'
 
 /**
  * Every linked host's masters, held in the main process for the menu bar
- * item (src/main/tray.ts, docs/agents/menu-bar-masters.md). It asks a host
+ * item (src/main/tray.ts, docs/agents/menu-bar-masters.md) and for the
+ * windows' Masters page (mastersFeed.ts). It runs while either holds it
+ * (`hold`, `drop`). It asks a host
  * once, when its link comes up (`batch.masters`; this host's own from
  * mastersBrief.ts), and after that only folds the pushes the link already
  * carries: it never polls, never boots a harness, and holds no timer but
@@ -43,6 +46,10 @@ export class MastersWatch {
   private readonly asking = new Map<string, Ask>()
   private offLocal: (() => void) | null = null
   private expiry: ReturnType<typeof setTimeout> | null = null
+  /** who needs the watch running: the menu bar item, the windows */
+  private readonly holders = new Set<string>()
+  /** hosts whose first ask has settled, answered or not: until every host in reach has, a reader is still loading */
+  private readonly settled = new Set<string>()
 
   constructor(private readonly deps: MastersWatchDeps) {}
 
@@ -52,6 +59,16 @@ export class MastersWatch {
 
   get running(): boolean {
     return this.offLocal !== null
+  }
+
+  /** `who` needs the masters: the watch runs from the first holder to the last. */
+  hold(who: string): void {
+    this.holders.add(who)
+    this.start()
+  }
+
+  drop(who: string): void {
+    if (this.holders.delete(who) && this.holders.size === 0) this.stop()
   }
 
   /** Begin: this host's own listeners, and one ask of every host whose link is up. */
@@ -68,6 +85,8 @@ export class MastersWatch {
     this.expiry = null
     this.held.clear()
     this.asking.clear()
+    this.settled.clear()
+    this.holders.clear()
   }
 
   /** A saved host's link came up: its masters are asked for once. */
@@ -101,8 +120,8 @@ export class MastersWatch {
   }
 
   /** He pressed the master's row: a failure it holds is seen, and stops calling him. */
-  ack(hostId: string, id: string): void {
-    if (ackMaster(this.held, hostId, id)) this.emit()
+  ack(hostId: string, id: string, only?: 'step'): void {
+    if (ackMaster(this.held, hostId, id, only)) this.emit()
   }
 
   onChange(listener: () => void): () => void {
@@ -113,6 +132,19 @@ export class MastersWatch {
   /** The rows now, and the names of the hosts out of reach that hold some. A read: it changes nothing. */
   snapshot(now = this.now()): { rows: MasterRow[]; down: string[] } {
     return { rows: masterRows(this.held, now), down: this.deps.hosts().filter((h) => !h.up && (this.held.get(h.id)?.size ?? 0) > 0).map((h) => h.name) }
+  }
+
+  /**
+   * What is held, whole, for a reader that lays its own rule over it (the Masters page, src/shared/mastersPage.ts):
+   * every host with whether its link is up, every brief, and whether each host in reach has answered once. A read.
+   */
+  state(): MastersState {
+    const hosts = this.deps.hosts()
+    return {
+      hosts: hosts.map((h) => ({ id: h.id, name: h.name, up: h.up })),
+      masters: [...this.held].flatMap(([hostId, masters]) => [...masters.values()].map((brief) => ({ hostId, brief }))),
+      ready: this.running && hosts.every((h) => !h.up || this.settled.has(h.id))
+    }
   }
 
   private fold(from: string, push: MasterPush): void {
@@ -154,6 +186,7 @@ export class MastersWatch {
       .finally(() => {
         if (this.asking.get(hostId) !== ask) return
         this.asking.delete(hostId)
+        this.settled.add(hostId)
         if (ask.again) this.fill(hostId)
         this.emit()
       })

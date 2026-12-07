@@ -27,7 +27,7 @@ import { COLUMN_GUTTER_CLASS, chatOf, columnClass, heldRowOf } from "./chatSlots
 import { ArchiveBatchDialog } from "./master/ArchiveBatchDialog";
 import { BatchAddDialog } from "./master/BatchAddDialogs";
 import type { NeedsYou } from "@server/shared/contract-batch";
-import { boardItems, clockOf, keptLimitRows, limitRowsOf, limitStopOf, needsLine, openNeeds, stepRowsOf, stickyHeader, type BoardItem as ListItem, type LimitRow } from "./master/boardModel";
+import { boardItems, clockOf, keptLimitRows, limitRowsOf, limitStopOf, needsLine, openNeeds, runAgainWords, stepRowsOf, stickyHeader, type BoardItem as ListItem, type LimitRow } from "./master/boardModel";
 import { limitLinesOf, limitPressLabel } from "@server/shared/limitStrip";
 import { limitHostOf, runLimitPressAt } from "../../lib/limitPress";
 import { useSessionMetasWhere } from "../../lib/tcserver/metaSelect";
@@ -461,9 +461,8 @@ function useWide(el: HTMLElement | null, min: number): boolean {
   return wide;
 }
 
-/** What Run again on a failed step sends the master: his message, as if typed. The master runs the batch, so the
- *  step starts through its own tools and its chat says what it did. */
-export const runAgainWords = (step: string): string => `Run the batch's ${step} step again.`;
+// What Run again sends the master (the step starts through its own tools and its chat says what it did): boardModel.ts, shared with the Masters page.
+export { runAgainWords };
 
 /** What Ask sends the master for a stale status: his message, as if typed. */
 export const ASK_STATUS = "Update your status now: one sentence, what is happening and the one thing you need from me, if any.";

@@ -46,18 +46,25 @@ linked to.
   tab stands and the host's list fills it when it lands; a host the window
   has not heard of yet is named by its own id, which is the name it joins
   under. The press also tells the watch he has seen that master's failure
-  (`MastersWatch.ack`).
+  (`MastersWatch.ack`; the Masters page's Run again acks the failed step
+  alone, `only: 'step'`).
 
 ## Which masters, and what a row says
 
 The rules are pure, in src/shared/mastersMenu.ts, under test beside it.
+The ones the Masters page reads too (`masterLive`, `needsOf`, `stateWords`,
+`nextExpiry`, the held brief's types) are src/shared/mastersRules.ts, a
+file a window's first paint can load; mastersMenu.ts gives them out under
+the same names. The page's own rule is src/shared/mastersPage.ts
+(docs/agents/master-threads.md "The Masters page").
 
 - A master is **listed** while it needs him, or is at work (`masterLive`):
   its own turn is on or paused (`starting`, `running`, `waiting`,
   `watching`, `paused`), or a thread of its batch is still out
   (`threadOut`: a turn on, `queued` or `paused`, on any host; the rule
   sessions.ts `backgroundOf` counts a local batch by).
-- A master **needs him** (`needsHim`), in this order of what the row says:
+- A master **needs him** (`needsHim`, the first of `needsOf`, which the
+  Masters page lists whole), in this order of what the row says:
   1. a needs-you item it raised (`needs_you`, M1): the item's title, the
      oldest open one; an expired item is dropped at once;
   2. its own question or approval (status `waiting`): "Needs you";
@@ -94,7 +101,17 @@ The rules are pure, in src/shared/mastersMenu.ts, under test beside it.
 (contract-batch.ts) per unarchived master per host: its title, status,
 status line and its time, open needs-you items, newest failed step, failed
 turn, read mark, and the threads of its batch still out, each with its
-state and its host.
+state and its host. For the Masters page it also holds the master a
+sub-master sits under (`parent`, from its meta), the thread that blocks its
+batch's end (`blocked`, the engine's own word with the thread's title;
+`blockedOf`) and what its batch landed
+(`landed`: the count of every landing, the two newest titles of the threads
+the host can still name, when the engine finished; `landedOf`, from
+`Batches.peek` in the answer and the `batch` push after), all additive: an
+older host sends none of them. The menu bar item reads none of the three. The count is the batch's own record
+(`BatchState.landedCount`, additive), since a state's `landed` leaves out a
+thread the host no longer names: the first answer and a later push say the
+same number.
 
 - **One ask per link.** When a saved host's link comes up, and for this
   host at the start, it asks once: this host's answer from `mastersBrief`
@@ -156,8 +173,12 @@ state and its host.
 - **No timer** but one to the soonest needs-you expiry, which changes the
   glyph with no push. The glyph is looked at again 250 ms after a change,
   once per burst. No harness is started by any of it.
-- **Off** (the setting, a platform with no item) the watch holds nothing and
-  drops every push at its first line.
+- **Off** (the setting, a platform with no item) the menu bar item lets go
+  of the watch. It runs while anyone holds it (`hold`, `drop`): the item,
+  and the windows, whose Masters page and rail mark read the same briefs
+  (mastersFeed.ts). With no holder it holds nothing and drops every push
+  at its first line. Turned on while a window already holds the watch, the
+  item reads the glyph from what is held at once: no push need come first.
 
 **What it costs idle** (the fold, measured 2026-12-06, bun on the box, 58
 masters held, 60 threads out each; the whole app on a Mac is under Proof):

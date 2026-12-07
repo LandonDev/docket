@@ -102,6 +102,13 @@ describe("railTopRows", () => {
     expect(railTopRows({ chats: true, notes: true, aliax: true })).toEqual(["search", "inbox", "computers", "read", "notes", "chats", "accounts", "stats"]);
   });
 
+  it("puts Masters after Inbox and the Outbox, before Computers, where its page can open: the desktop app alone", () => {
+    expect(railTopRows({ chats: true, notes: true, aliax: true, masters: true })).toEqual(["search", "inbox", "masters", "computers", "read", "notes", "chats", "accounts", "stats"]);
+    expect(railTopRows({ chats: true, notes: true, aliax: true, outbox: true, masters: true }).slice(0, 5)).toEqual(["search", "inbox", "outbox", "masters", "computers"]);
+    // at /ui the page reads no main process: no row
+    expect(railTopRows({ chats: true, notes: true, aliax: false, masters: false })).not.toContain("masters");
+  });
+
   it("has no Accounts or Stats at /ui, where their pages cannot open", () => {
     expect(railTopRows({ chats: true, notes: true, aliax: false })).toEqual(["search", "inbox", "computers", "read", "notes", "chats"]);
   });

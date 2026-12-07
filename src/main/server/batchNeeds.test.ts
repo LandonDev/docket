@@ -112,6 +112,8 @@ describe('peek', () => {
     const peeked = again.peek('m')
     expect(peeked.needs!.map((n) => n.title)).toEqual(['Press Publish'])
     expect(peeked.steps.length).toBeGreaterThan(0)
+    // what landed and when the batch finished ride along, as stored
+    expect(peeked).toMatchObject({ landed: [], landedCount: 0, finishedAt: null, blocked: null })
     expect(held()).toBe(0)
     expect(reads).toEqual([])
     expect(again.checkStalls()).toEqual([])

@@ -43,6 +43,8 @@ export const searchChunk = defineChunk("search", () => import("./SearchView"));
 export const inboxChunk = defineChunk("inbox", () => import("./InboxView"));
 /** Computers: every computer being driven now, live (ComputersView). */
 export const computersChunk = defineChunk("computers", () => import("./ComputersView"));
+/** Masters: every live master on every linked host (MastersView). */
+export const mastersChunk = defineChunk("masters", () => import("./MastersView"));
 /** The full window of one computer, over the whole app (FullWindow, lib/fullWindow.ts). */
 export const fullWindowChunk = defineChunk("fullWindow", () => import("./threads/computer/FullWindow"));
 /** The pop-out of one computer, a floating child window the main window draws (PopOut, lib/popOut.ts). */
@@ -208,6 +210,7 @@ export const allChunks = {
   workComposerChunk,
   workDigestChunk,
   computersChunk,
+  mastersChunk,
   fullWindowChunk,
   popOutChunk,
   messageQueueChunk,

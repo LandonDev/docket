@@ -1028,3 +1028,161 @@ this is the short one.
   MasterRow.*.dom set, useBoard.dom), batch's `clearNeed`,
   GateCard.dom, TabIndicator.dom, ThreadBanners, ThreadHeader,
   WorkspaceSessions.dom.
+## The Masters page
+
+Lane D4 of the Docket Philosophy batch. On a median day he sends 65
+messages to 15 threads in 4 projects, and up to five masters ran in one
+repo in a week; each master's board is its own tab, so he typed "Status?"
+into three masters in 33 seconds. The page is every live master in one
+short list (docs/LAYOUT.md "Masters"; the look is docs/DESIGN.md
+"Masters"). It answers two things: what needs him, and whether anything is
+stuck. It is no second board.
+
+- **Where.** The rail's navigation group, after Inbox and the Outbox
+  (`railTopRows`, chrome/ProjectRail.tsx; `MastersRailRow`); Go → Masters,
+  ⌘⇧B, which also closes the page when it is on screen
+  (`shell.toggleMasters`, stores/shell.ts), the menu's row reading "Close
+  Masters" then (`MenuFacts.masters`, lib/nativeMenuState.ts). The desktop app alone: at /ui
+  the row and the menu's row are absent, as Accounts and Stats are. The
+  classic tab strip is gone, so the page has no tab.
+- **Which masters** (`pageRows`, src/shared/mastersPage.ts, pure, under
+  test beside it). The masters the menu bar item lists, by the same rules
+  (src/shared/mastersRules.ts: `masterLive`, `needsOf`): one that needs
+  him, or is at work. Three more. A master queued for its own turn, which
+  stands still. A master at rest whose batch is stuck: the engine names a
+  thread that blocks its end (`BatchState.blocked`, carried on the brief as
+  `blocked` with the thread's title: stopped, errored, ended without
+  completing, out of reach), so nobody works on it and it cannot finish;
+  it is listed standing still and says what blocks it ("Blocked: Icon set
+  was stopped", `blockedWords`), since the page answers "is anything
+  stuck". It does not call him: no line under it, no amber, no rail mark,
+  because the master was told and a batch he left that way would hold the
+  mark for good. It leaves as a finished one does: once he has looked at
+  the master (its read mark passes its last news) or a day after that
+  news, since his own Stop blocks a batch too, and a batch he stopped on
+  purpose, or one left from last month, must not sit on the page. A master
+  that is listed anyway and stands still (it watches, or its threads are
+  paused or queued) says its blocker the same way while it has one. And a
+  master no longer at work whose batch the engine
+  finished after he last looked at it (`finishedUnseen`: the host's read
+  mark is older than the batch's `finishedAt`; a host with no mark never
+  says he looked), for 24 hours from that finish at most
+  (`FINISHED_STAYS_MS`). He opens it, or the day passes, and it leaves;
+  later news of a batch he already looked at does not bring it back.
+  Landings alone are no finish: a batch that has landed threads and not
+  finished is listed only while its master works or needs him. The menu bar
+  item lists no finished master.
+- **The order** is by need, with no headings: something only he can do;
+  then at work; then still (paused, queued); then finished. At work is its
+  own turn on, or a thread of its batch with a turn on or watching work of
+  its own. A master that only watches says nothing by itself, since it
+  watches its batch: with paused and queued threads alone it stands still,
+  and with no thread out it watches work of its own (a build, a deploy,
+  the batch's gate) and is at work, unless the engine names a thread that
+  blocks the batch: then it watches a batch that cannot go on, and stands
+  still. Inside each tier, by title, so a row keeps its place
+  between looks.
+- **A row** is the master's title and its workspace, then its status in
+  its own words with that status's age ("4 min ago", `ageWords`). With no
+  status of its own it says its state's word (`stateWords`). A failure
+  that shows and is not his to act on (a usage limit, or one he has seen)
+  stands in the status's place. A finished one says what landed in one
+  line, the two newest by name and the rest counted ("Landed Settings
+  sheet, Pricing tiers and 7 more", `landedLine`), with when it finished;
+  a batch that archived its threads at its end has no thread left to name
+  and says the count ("Landed 6 threads"), and one that landed nothing
+  says the master's own words only if it wrote them after the finish, else
+  "Finished".
+  A master with nothing for him is those two lines and nothing else: no
+  count, no thread list, no bar.
+- **Needs you**, under the row, is `needsOf` whole, in the menu bar item's
+  order, one line each: what the master raised (`needs_you`, title then
+  detail), its own question, each batch thread that waits on his answer
+  ("Needs your answer"), an unseen failed step, its own unseen failed turn.
+  Each line has one press: it opens the master, or the batch thread that
+  asks, on that thread's own host. A failed step's line is Run again and
+  nothing else: it sends the master the board's own words (`runAgainWords`,
+  master/boardModel.ts), leaves the page open, and once the word is sent
+  marks that step's failure seen (`masters:ack` with `step`; a failed turn
+  he has not looked at still calls him), so the line leaves and he never
+  presses twice; it comes back only if the step fails again. Where his key
+  may not send, or the master's host is out of reach, there is no Run
+  again and the line opens the master; while this window's own link to
+  that host is away it is held with the link's words. A batch thread that
+  asks from a host out of reach says "No link to the box" where its detail
+  stood. A stopped or failed batch thread and a model's
+  limit are not items here: the brief does not carry them, the master is
+  told of both, and its board lists them.
+- **A sub-master** (`MasterBrief.parent`, its meta's `masterId`) is no row
+  of its own. Its work counts as its master's (a master at rest whose
+  sub-master's batch runs is listed as working), and it shows under that
+  master, one step in, only while it needs him, with its own lines. One
+  under another shows under the top master. A master that asks is said
+  once, as that master, never also as a thread of the batch it sits in, at
+  any depth; a thread a batch says waits whose own brief asks nothing (the
+  batch's record is older) stays a line of that batch. One whose master
+  this side does not hold (an older host sends no `parent`) is a row of its
+  own. A sub-master whose own host is out of reach, under a master in
+  reach, says so on its own line.
+- **A host out of reach** keeps its masters as last heard: the title
+  muted, never by opacity, and "No link to the box" where the age stood,
+  the menu bar item's words.
+- **The feed is the menu bar item's.** A window asks no host and opens no
+  board for the page. The main process's `MastersWatch`
+  (src/main/server/mastersWatch.ts, docs/agents/menu-bar-masters.md) already
+  holds every linked host's briefs from one ask a link and the pushes that
+  link carries; it now runs while either the menu bar item or a window
+  holds it (`hold`, `drop`), so the page works with the setting off and on
+  Windows. `MastersFeed` (src/main/server/mastersFeed.ts) gives a window
+  the state whole when it joins (`masters:watch`, src/main/mastersIpc.ts)
+  and again when it differs from what that window was last told, once a
+  burst (250 ms): never for a change that moves nothing a window reads (a
+  running step's log line), and a window that joined mid-burst is put right
+  when the burst ends. The window keeps one subscription however many read
+  it (lib/masters.ts: the page, the rail's mark), for as long as it lives:
+  the watch holds a host's masters as last heard only while someone holds
+  it, so a window that let go and came back would lose the rows of a host
+  out of reach. Main lets go when the window closes. The rail's mark reads
+  the shared rules alone (`anyNeeds`), which keeps the page's own rules out
+  of the first paint; the page lays its rows over the state as it arrives,
+  each minute, and at a needs-you item's expiry. It never polls and boots
+  no harness. So the page lists the hosts the main process links to: this
+  one, and each saved host whose key holds admin.
+- **Why not the window's own sockets.** A socket that has asked for a
+  board no longer hears the whole `batch` push for the masters it does not
+  watch (server/index.ts, `asksBoards`), so a window cannot keep every
+  master's needs current from what it already hears.
+- **Loading and empty.** Until every host in reach has answered once
+  (`MastersState.ready`) and no row is known, the list is bones drawn from
+  sample rows; with none at work, one `Empty`, "No masters at work".
+- **His press on a master** also tells the watch he has seen its failure
+  (`masters:ack`, `MastersWatch.ack`), so the menu bar item's dot goes out
+  too. The thread opens as a press in the menu bar item opens one
+  (lib/trayOpen.ts).
+- **The wire the phone can reuse** (lane P1). `batch.masters` (read) on a
+  host answers `MasterBriefs`: every unarchived master with its status
+  line, needs, newest failed step, threads out, read mark, `parent` and
+  `landed`. After that the pushes a socket already hears keep them
+  current, folded by `foldMasterPush` (src/shared/mastersMenu.ts):
+  `session`, `sessions`, `notes`, `batch`, `session-removed`. The rows are
+  `pageRows` over the folded briefs. Two things to do first: `batch.masters`
+  is not in the phone's contract (contract-batch.ts says so), and a socket
+  that asks `batch.board`, as the phone's board does, stops hearing the
+  whole `batch` push for the masters it is not watching, so the phone's
+  page must either ask `batch.masters` again when it opens or have the host
+  send that push to a socket that asked for the masters.
+- **Left open at the review's cap** (council, 2026-12-07: Opus 8, Sol
+  7.5; the code review before it, Sol 9). A stopped master whose batch's
+  gate still runs after its threads finished is not listed: the brief
+  carries no running step, and the menu bar item says the same of it. The
+  cure is the engine's own open-and-active word on the brief.
+- **Proof.** src/shared/mastersPage.test.ts (the order, what a row says,
+  the sub-master, the finished batch), src/shared/mastersMenu.test.ts
+  (`needsOf`, `landedOf`, `parent`), src/main/server/mastersWatch.test.ts
+  (the holders, the state, the brief's landings), mastersFeed.test.ts,
+  lib/masters.dom.test.tsx, surfaces/MastersView.dom.test.tsx. Drawn at
+  two, eight and twenty masters, the window at its least, a host out of
+  reach, cut words, bones and empty: `bun run ui:preview
+  src/renderer/src/surfaces/MastersView.preview.tsx#MastersStates --shot
+  --fresh`. Not run against a live host: the rows a real batch gives are
+  the menu bar item's, which its own proof covers.

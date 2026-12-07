@@ -41,6 +41,8 @@ export type ShellState = {
   outboxViewOpen: boolean;
   /** Computers: every computer being driven now (surfaces/ComputersView), on the Inbox's frame. */
   computersViewOpen: boolean;
+  /** Masters: every live master on every linked host (surfaces/MastersView), on the Inbox's frame. */
+  mastersViewOpen: boolean;
   /** The page above the Work workspaces that covers the board (Today, the weekly review: work/places), by its id. */
   workPlace: string | null;
   notesViewOpen: boolean;
@@ -70,6 +72,7 @@ export function initialShellState(
     inboxViewOpen: false,
     outboxViewOpen: false,
     computersViewOpen: false,
+    mastersViewOpen: false,
     workPlace: null,
     notesViewOpen: false,
     accountsPage: null,
@@ -98,6 +101,7 @@ const VIEWS_CLOSED = {
   inboxViewOpen: false,
   outboxViewOpen: false,
   computersViewOpen: false,
+  mastersViewOpen: false,
   workPlace: null,
   notesViewOpen: false,
   accountsPage: null,
@@ -149,6 +153,7 @@ export function openSearchView(state: ShellState): ShellState {
     inboxViewOpen: false,
     outboxViewOpen: false,
     computersViewOpen: false,
+    mastersViewOpen: false,
     workPlace: null,
     notesViewOpen: false,
     accountsPage: null,
@@ -166,6 +171,7 @@ export function openInbox(state: ShellState): ShellState {
     notesViewOpen: false,
     outboxViewOpen: false,
     computersViewOpen: false,
+    mastersViewOpen: false,
     workPlace: null,
     accountsPage: null,
     inboxViewOpen: true,
@@ -182,6 +188,11 @@ export function openComputers(state: ShellState): ShellState {
   return patch(state, { ...VIEWS_CLOSED, filePickerOpen: false, settingsOpen: false, computersViewOpen: true });
 }
 
+/** Masters covers the board, as the Inbox does, in any workspace. */
+export function openMasters(state: ShellState): ShellState {
+  return patch(state, { ...VIEWS_CLOSED, filePickerOpen: false, settingsOpen: false, mastersViewOpen: true });
+}
+
 /** A page above the Work workspaces covers the board, as the Outbox does; null closes it. */
 export function openWorkPlace(state: ShellState, id: string | null): ShellState {
   return id === null ? patch(state, { workPlace: null }) : patch(state, { ...VIEWS_CLOSED, filePickerOpen: false, settingsOpen: false, workPlace: id });
@@ -195,6 +206,7 @@ export function openNotes(state: ShellState): ShellState {
     inboxViewOpen: false,
     outboxViewOpen: false,
     computersViewOpen: false,
+    mastersViewOpen: false,
     workPlace: null,
     accountsPage: null,
     notesViewOpen: true,
@@ -231,6 +243,7 @@ export function leaveTopOverlay(state: ShellState): ShellState {
   if (state.inboxViewOpen) return { ...state, inboxViewOpen: false };
   if (state.outboxViewOpen) return { ...state, outboxViewOpen: false };
   if (state.computersViewOpen) return { ...state, computersViewOpen: false };
+  if (state.mastersViewOpen) return { ...state, mastersViewOpen: false };
   if (state.workPlace) return { ...state, workPlace: null };
   if (state.notesViewOpen) return { ...state, notesViewOpen: false };
   if (state.accountsPage) return { ...state, accountsPage: null };
@@ -259,7 +272,7 @@ export const threadsCovered = (state: ShellState): boolean => anyViewOpen(state)
 
 export function anyViewOpen(state: ShellState): boolean {
   return (
-    state.searchViewOpen || state.inboxViewOpen || state.outboxViewOpen || state.computersViewOpen || state.workPlace !== null || state.notesViewOpen || state.accountsPage !== null
+    state.searchViewOpen || state.inboxViewOpen || state.outboxViewOpen || state.computersViewOpen || state.mastersViewOpen || state.workPlace !== null || state.notesViewOpen || state.accountsPage !== null
   );
 }
 
@@ -303,6 +316,13 @@ export const shell = {
     update(openComputers);
   },
   closeComputers: () => update((s) => patch(s, { computersViewOpen: false })),
+  openMasters: () => {
+    perfMark("page-switch", "masters");
+    update(openMasters);
+  },
+  closeMasters: () => update((s) => patch(s, { mastersViewOpen: false })),
+  /** The page's key: opens it, or closes it when it is the page on screen. */
+  toggleMasters: () => (shellStore.getState().mastersViewOpen ? shell.closeMasters() : shell.openMasters()),
   /** A place's key: opens it, or closes it when it is the page on screen. */
   toggleWorkPlace: (id: string) => shell.openWorkPlace(shellStore.getState().workPlace === id ? null : id),
   /** Opens the page above the Work workspaces with this id (lib/workPlaces.ts), or closes the one open. */

@@ -11,6 +11,7 @@ import type { ShowAsk, ShowDisplay, ShowFrames } from '../shared/slidesShow'
 import type { LiveTicketAsk } from '../shared/work/officeLive'
 import type { CodeUpdateStatus } from '../shared/codeUpdate'
 import type { Draft, DraftKey } from '../shared/work/drafts'
+import type { MastersState } from '../shared/mastersRules'
 
 type DialogKind = 'info' | 'warning' | 'error'
 
@@ -310,6 +311,17 @@ const api = {
       ipcRenderer.send('tray:ready')
       return off
     }
+  },
+
+  /** Every linked host's masters as the main process holds them (src/main/mastersIpc.ts): the Masters page and the rail's mark. */
+  masters: {
+    /** The state now, then each change, for as long as the window lives: main lets go of it when the window closes. */
+    watch: (cb: (state: MastersState) => void): void => {
+      on<[MastersState]>('masters:state', cb)
+      void ipcRenderer.invoke('masters:watch').then(cb, () => undefined)
+    },
+    /** He pressed a master's row: a failure it holds is seen, here and in the menu bar item. `step`: Run again, the failed step alone. */
+    ack: (hostId: string, id: string, only?: 'step'): void => ipcRenderer.send('masters:ack', hostId, id, only)
   },
 
   /** Dev builds only; the handlers are not registered in a packaged app. */

@@ -241,7 +241,10 @@ export const BatchStateSchema = z.object({
   /** every child of the batch, local and on other hosts, oldest first (additive: an older host leaves it out) */
   children: z.array(BatchChildSchema).optional(),
   /** what the master raised that only he can do, oldest first, none expired (additive) */
-  needs: z.array(NeedsYouSchema).optional()
+  needs: z.array(NeedsYouSchema).optional(),
+  /** every landing the batch recorded, a thread no longer named in `landed` (archived, or gone from its host)
+   *  included: what a master's brief counts (additive: an older host leaves it out) */
+  landedCount: z.number().int().optional()
 })
 export type BatchState = z.infer<typeof BatchStateSchema>
 
@@ -301,15 +304,8 @@ export const NEEDS_DETAIL_MAX = 80
 /** A timeline fact's text and title, at most. */
 export const TIMELINE_LINE_MAX = 140
 
-/** One line of at most `max` characters, cut at a word with an ellipsis when longer, never mid-word. */
-export function fitLine(text: string, max: number): string {
-  const line = text.replace(/\s+/g, ' ').trim()
-  if (line.length <= max) return line
-  // never half of a character outside the basic plane
-  const head = line.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, '')
-  const space = head.lastIndexOf(' ')
-  return `${(space > 0 ? head.slice(0, space) : head).replace(/[\s,;:.-]+$/, '')}…`
-}
+// One line cut at a word (fitLine.ts: a file of its own, so a first paint that needs the cut loads no schema).
+export { fitLine } from './fitLine'
 
 /** How old a master's status may grow, once its batch has moved since, before it reads stale. */
 export const STATUS_STALE_MS = 10 * 60_000
@@ -336,10 +332,11 @@ export function statusStale(at: number, movedAt: number | null, now: number): bo
 }
 
 /**
- * One master as the Mac's menu bar item lists it (docs/agents/menu-bar-masters.md):
- * what `batch.masters` answers for each unarchived master of the host, and
- * what the pushes a link already carries keep current after that
- * (src/shared/mastersMenu.ts `foldMasterPush`).
+ * One master as the Mac's menu bar item and the Masters page list it
+ * (docs/agents/menu-bar-masters.md, docs/agents/master-threads.md "The
+ * Masters page"): what `batch.masters` answers for each unarchived master of
+ * the host, and what the pushes a link already carries keep current after
+ * that (src/shared/mastersMenu.ts `foldMasterPush`).
  */
 export const MasterBriefSchema = z.object({
   id: z.string(),
@@ -360,8 +357,20 @@ export const MasterBriefSchema = z.object({
   failure: z.object({ summary: z.string(), cap: z.boolean() }).nullable(),
   updatedAt: z.number().int(),
   /** `SessionMeta.readAt`; absent from a host older than the mark */
-  readAt: z.number().int().optional()
+  readAt: z.number().int().optional(),
+  /** the master whose batch it sits in, when it is a sub-master (its meta's `masterId`); additive */
+  parent: z.string().optional(),
+  /** the thread that blocks its batch's end, as the engine last decided (`BatchState.blocked`), with its title and
+   *  the host it lives on: a batch nobody works on that cannot finish. Absent while nothing blocks; additive */
+  blocked: z.object({ id: z.string(), title: z.string(), why: z.string(), host: z.string().optional() }).optional(),
+  /** what its batch has landed and when it finished: how many landings in all, the newest titles first
+   *  (MASTER_LANDED_TITLES at most, of the threads the host can still name: a batch archived at its end names
+   *  none), and when the engine finished the batch's last step (null while it has not). Absent while nothing has
+   *  landed and the batch has not finished, and from a host older than the Masters page */
+  landed: z.object({ titles: z.array(z.string()), count: z.number().int(), at: z.number().int().nullable() }).optional()
 })
+/** How many landed titles a brief names: a row's one line says two and counts the rest. */
+export const MASTER_LANDED_TITLES = 2
 export type MasterBrief = z.infer<typeof MasterBriefSchema>
 
 /**

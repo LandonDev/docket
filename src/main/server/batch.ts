@@ -605,6 +605,7 @@ export class Batches {
       rules: { ...row.rules, steps: row.rules.steps.map((s) => ({ ...s })) },
       steps: row.steps.map((s) => ({ ...s, log: [...s.log], ...(s.progress ? { progress: { ...s.progress } } : {}) })),
       landed: row.landed.filter(known),
+      landedCount: row.landed.length,
       pending: ids.filter((id) => !row.landed.includes(id)),
       held: row.held.filter(known),
       blocked: row.blocked,
@@ -631,9 +632,10 @@ export class Batches {
    * and decorating a watching master loads its batch), so the stall watch and the pushes are what they were before
    * the read. For a reader that must change nothing (the menu bar's brief, mastersBrief.ts).
    */
-  peek(masterId: string): Pick<BatchState, 'steps' | 'needs'> {
+  peek(masterId: string): Pick<BatchState, 'steps' | 'needs' | 'landed' | 'landedCount' | 'finishedAt' | 'blocked'> {
     const row = this.rows.get(masterId) ?? parseRow(this.deps.store.getSetting(`${ROW_PREFIX}${masterId}`)) ?? freshRow(masterId)
-    return { steps: row.steps, needs: this.openNeeds(row) }
+    // `landed` as stored, in landing order: the reader names the threads it still knows (mastersMenu.ts `landedOf`).
+    return { steps: row.steps, needs: this.openNeeds(row), landed: row.landed, landedCount: row.landed.length, finishedAt: row.finishedAt, blocked: row.blocked }
   }
 
   /** The batch's children here and on other hosts, oldest first by what this host knows. */

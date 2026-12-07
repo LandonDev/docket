@@ -47,6 +47,7 @@ import { setHtmlPreviewer, setHtmlRenderRoot } from './server/htmlRender'
 import { killAllPtys, listPtys, ptyFlowCounters, registerPty } from './pty'
 import { clickMenuItem, registerMenu } from './menu'
 import { registerTray } from './tray'
+import { registerMastersIpc } from './mastersIpc'
 import { registerCapture } from './capture'
 import { registerPresent } from './present'
 import { queueNextPick, registerDialogs } from './dialogs'
@@ -395,6 +396,8 @@ function registerWindowHandlers(): void {
     registerDock()
     // The menu bar item (tray.ts): his live masters with the window closed; a Mac's alone, and his to turn off.
     registerTray(serverUp.promise)
+    // The windows' Masters page reads the same masters (mastersIpc.ts), whatever the menu bar's setting says.
+    registerMastersIpc(serverUp.promise)
     // Capture from anywhere (capture.ts): his key opens the capture window while Work is on here.
     registerCapture(serverUp.promise.then((running) => ({ work: running.workSwitch, port: () => running.port })))
   }

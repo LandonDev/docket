@@ -18,13 +18,16 @@ import { windowsGate } from './windowGate'
 /** The setting's key in the host's own store: '0' is off, anything else on. */
 export const TRAY_SETTING = 'tray.masters'
 
+const TRAY_HOLD = 'tray'
+
 export const traySupported = (platform: NodeJS.Platform = process.platform): boolean => platform === 'darwin'
 
 /** What the tray reads of the running server. */
 export interface TrayServer {
   masters: {
-    start(): void
-    stop(): void
+    /** the watch runs while anyone holds it (the windows' Masters page holds it too, mastersIpc.ts) */
+    hold(who: string): void
+    drop(who: string): void
     /** he pressed the master's row: a failure it holds is seen */
     ack(hostId: string, id: string): void
     snapshot(now?: number): { rows: MasterRow[]; down: string[] }
@@ -131,7 +134,7 @@ export function registerTray(serverUp: Promise<TrayServer>): void {
       offChange = null
       if (settle) clearTimeout(settle)
       settle = null
-      server.masters.stop()
+      server.masters.drop(TRAY_HOLD)
       tray.destroy()
       tray = null
       return
@@ -149,7 +152,9 @@ export function registerTray(serverUp: Promise<TrayServer>): void {
       }, GLYPH_SETTLE_MS)
       settle.unref?.()
     })
-    server.masters.start()
+    server.masters.hold(TRAY_HOLD)
+    // The watch may already run for a window, with a master that needs him held: nothing would change to say so.
+    paint()
   }
 
   ipcMain.handle('tray:get', async () => {

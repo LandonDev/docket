@@ -47,6 +47,8 @@ export type MenuFacts = {
   workOn?: boolean;
   /** Today is the page on screen: its row reads Close Today, as its key closes it. */
   today?: boolean;
+  /** Masters is the page on screen: its row reads Close Masters, as its key closes it. */
+  masters?: boolean;
   /** A Work editor on screen answers Print… and Export… (lib/appCommands.ts `workCommands`). */
   print?: boolean;
   export?: boolean;
@@ -100,6 +102,7 @@ export function menuStateOf(f: MenuFacts): MenuState {
   if (f.messageList) open.push("toggle_message_list");
   if (f.split) open.push("close_tab");
   if (f.today) open.push("open_today");
+  if (f.masters) open.push("open_masters");
   if (f.fullScreen === "open") open.push("full_screen");
   else if (!f.fullScreen) disabled.push("full_screen");
   if (!f.dockUsable) disabled.push("toggle_terminal");
@@ -152,6 +155,7 @@ function readFacts(dock: { dockOpen: boolean; dockUsable: boolean }, caret?: Eve
     workFile: workFilePort.get()?.can() ?? false,
     workOn: workSwitch.anyOn(),
     today: shellStore.getState().workPlace === "today",
+    masters: shellStore.getState().mastersViewOpen,
     print: workCommands.has("print"),
     export: workCommands.has("export"),
     saveWord: workCommands.has("save_word"),

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { BatchState, MasterBrief, MasterBriefs } from '@shared/contract-batch'
+import { MasterBriefSchema, type BatchState, type MasterBrief, type MasterBriefs } from '@shared/contract-batch'
 import type { SessionMeta } from '@shared/events'
 import type { MasterPush } from '@shared/mastersMenu'
 import { mastersBrief } from './mastersBrief'
@@ -250,6 +250,48 @@ describe('MastersWatch', () => {
     expect(r.watch.running).toBe(false)
   })
 
+  it('runs from its first holder to its last: the menu bar item and the windows each hold it', async () => {
+    const r = rig({ mac: [brief()], box: [] })
+    r.watch.hold('tray')
+    r.watch.hold('windows')
+    await r.settle()
+    expect(r.ask).toHaveBeenCalledTimes(2)
+    r.watch.drop('tray')
+    expect(r.watch.running).toBe(true)
+    expect(r.watch.snapshot().rows.length).toBe(1)
+    // a holder that never held, or lets go twice, stops nothing
+    r.watch.drop('tray')
+    r.watch.drop('nobody')
+    expect(r.watch.running).toBe(true)
+    r.watch.drop('windows')
+    expect(r.watch.running).toBe(false)
+    expect(r.listening()).toBe(false)
+    expect(r.watch.snapshot().rows).toEqual([])
+  })
+
+  it('gives its state whole: every host with its link, every brief, and ready once each host in reach has answered', async () => {
+    const r = rig({ mac: [brief({ id: 'a' })], box: [brief({ id: 'b' })] })
+    r.hosts[1].up = false
+    expect(r.watch.state().ready).toBe(false)
+    r.watch.start()
+    expect(r.watch.state()).toMatchObject({ ready: false, masters: [] })
+    await r.settle()
+    // the box is out of reach: nothing waits on it
+    expect(r.watch.state()).toEqual({
+      hosts: [{ id: 'mac', name: 'This Mac', up: true }, { id: 'box', name: 'The box', up: false }],
+      masters: [{ hostId: 'mac', brief: expect.objectContaining({ id: 'a' }) }],
+      ready: true
+    })
+    // its link comes up: not ready again until it has answered
+    r.hosts[1].up = true
+    r.watch.linkUp('box')
+    expect(r.watch.state().ready).toBe(false)
+    await r.settle()
+    expect(r.watch.state()).toMatchObject({ ready: true, masters: [{ hostId: 'mac' }, { hostId: 'box', brief: { id: 'b' } }] })
+    r.watch.stop()
+    expect(r.watch.state()).toMatchObject({ ready: false, masters: [] })
+  })
+
   it('wakes once when a needs-you item expires', async () => {
     vi.useFakeTimers()
     try {
@@ -329,5 +371,41 @@ describe('mastersBrief', () => {
         ]
       }
     ])
+  })
+
+  it('a batch that archived its threads at its end still says it finished', async () => {
+    const briefs = await mastersBrief({
+      hostId: 'box',
+      listRaw: () => [meta({ id: 'm1', status: 'idle' })],
+      failure: () => null,
+      batch: () => ({ steps: [], needs: [], landed: ['a', 'b'], finishedAt: NOW - 9 }),
+      farThreads: () => [],
+      line: async () => null,
+      now: () => NOW
+    })
+    expect(briefs.masters[0].landed).toEqual({ titles: [], count: 2, at: NOW - 9 })
+  })
+
+  it('says what a batch landed, newest first, and the master a sub-master sits under', async () => {
+    const metas = [
+      meta({ id: 'm1', masterId: 'top' }),
+      meta({ id: 'a', isMaster: false, masterId: 'm1', title: 'Settings sheet', status: 'idle' }),
+      meta({ id: 'b', isMaster: false, masterId: 'm1', title: 'Pricing tiers', status: 'done' }),
+      meta({ id: 'not-mine', isMaster: false, masterId: 'other', title: 'Elsewhere', status: 'idle' })
+    ]
+    const briefs = await mastersBrief({
+      hostId: 'box',
+      listRaw: () => metas,
+      failure: () => null,
+      // the stored list: a landing whose thread was archived since, one of another batch's ids, one on another host
+      batch: () => ({ steps: [], needs: [], landed: ['a', 'archived', 'not-mine', 'pc:far-done', 'b'], landedCount: 5, finishedAt: NOW - 9, blocked: { sessionId: 'a', why: 'stopped' as const } }),
+      farThreads: () => [{ sessionId: 'far-done', environmentId: 'pc', title: 'Rendered', status: 'done' }],
+      line: async () => null,
+      now: () => NOW
+    })
+    // every landing the batch recorded counts; the two newest it can still name are said
+    expect(briefs.masters[0]).toMatchObject({ id: 'm1', parent: 'top', landed: { titles: ['Pricing tiers', 'Rendered'], count: 5, at: NOW - 9 } })
+    expect(briefs.masters[0].blocked).toEqual({ id: 'a', title: 'Settings sheet', why: 'stopped', host: 'box' })
+    expect(MasterBriefSchema.safeParse(briefs.masters[0]).success).toBe(true)
   })
 })

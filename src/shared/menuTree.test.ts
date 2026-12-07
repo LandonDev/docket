@@ -148,6 +148,7 @@ describe('menu tree', () => {
       '—',
       ['Today', 'Shift+Cmd+T'],
       ['Inbox'],
+      ['Masters', 'Shift+Cmd+B'],
       ['Computers', 'Shift+Cmd+L'],
       ['Notes'],
       ['Digest']
@@ -228,11 +229,12 @@ describe('menu tree', () => {
   })
 
   it('gives every toggle both labels, and ⌘W its Tab and Pane', () => {
-    const toggles = MENU_COMMANDS.filter((c) => c.toggle && c.id !== 'close_tab' && c.id !== 'open_today' && c.id !== 'full_screen')
+    const toggles = MENU_COMMANDS.filter((c) => c.toggle && c.id !== 'close_tab' && c.id !== 'open_today' && c.id !== 'open_masters' && c.id !== 'full_screen')
     expect(toggles.map((c) => c.id)).toEqual(['toggle_sidebar', 'toggle_panel', 'toggle_terminal', 'toggle_message_list'])
     expect(MENU_COMMANDS.find((c) => c.id === 'close_tab')!.toggle).toEqual({ show: 'Close Tab', hide: 'Close Pane' })
     // the key closes the page it opened, and the row says so while the page is open
     expect(MENU_COMMANDS.find((c) => c.id === 'open_today')!.toggle).toEqual({ show: 'Today', hide: 'Close Today' })
+    expect(MENU_COMMANDS.find((c) => c.id === 'open_masters')!.toggle).toEqual({ show: 'Masters', hide: 'Close Masters' })
     for (const c of toggles) {
       expect(c.toggle!.show).toMatch(/^Show /)
       expect(c.toggle!.hide).toMatch(/^Hide /)

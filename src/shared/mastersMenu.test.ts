@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { MasterBriefSchema } from './contract-batch'
 import type { SessionMeta } from './events'
-import { MENU_LINE_MAX, ackMaster, adoptBrief, ageWords, briefOfBatch, briefOfMeta, dropDirect, foldMasterPush, masterFailure, masterLive, masterRows, mergeThreads, needsHim, nextExpiry, reconcileThreads, trayMenu, type HeldMaster, type MastersByHost } from './mastersMenu'
+import { anyNeeds } from './mastersRules'
+import { MENU_LINE_MAX, ackMaster, adoptBrief, ageWords, blockedOf, briefOfBatch, briefOfMeta, dropDirect, foldMasterPush, landedOf, masterFailure, masterLive, masterRows, mergeThreads, needWords, needsHim, needsOf, nextExpiry, reconcileThreads, trayMenu, type HeldMaster, type MastersByHost } from './mastersMenu'
 
 const NOW = 1_800_000_000_000
 const MIN = 60_000
@@ -69,6 +70,58 @@ describe('needsHim', () => {
 
   it('nothing for a master at work', () => {
     expect(needsHim(brief(), NOW)).toBeNull()
+  })
+})
+
+describe('needsOf', () => {
+  it('lists every thing only he can do, in the order needsHim says them', () => {
+    const b = brief({
+      status: 'waiting',
+      needs: [{ id: 'n1', title: 'Pick a board look', detail: 'Three looks, in the thread', at: NOW }, { id: 'n2', title: 'Enter the code', at: NOW }, { id: 'old', title: 'Gone', at: NOW, expiresAt: NOW - 1 }],
+      threads: [{ id: 'c0', title: 'Lane A', status: 'running', host: 'box' }, { id: 'c1', title: 'Lane B', status: 'waiting', host: 'mac' }],
+      failedStep: { name: 'Gate', at: NOW - MIN },
+      failure: { summary: 'The harness died mid-turn', cap: false }
+    })
+    const needs = needsOf(b, NOW)
+    expect(needs).toEqual([
+      { kind: 'item', id: 'n1', title: 'Pick a board look', detail: 'Three looks, in the thread', at: NOW },
+      { kind: 'item', id: 'n2', title: 'Enter the code', at: NOW },
+      { kind: 'ask' },
+      { kind: 'thread', id: 'c1', host: 'mac', title: 'Lane B' },
+      { kind: 'step', name: 'Gate', at: NOW - MIN },
+      { kind: 'failure', summary: 'The harness died mid-turn' }
+    ])
+    expect(needs.map(needWords)).toEqual(['Pick a board look', 'Enter the code', 'Needs you', 'Lane B needs you', 'Gate failed', 'The harness died mid-turn'])
+    expect(needsHim(b, NOW)).toBe(needWords(needs[0]))
+  })
+
+  it('leaves out a failure he has seen, and a usage cap', () => {
+    const failedStep = { name: 'Gate', at: NOW - MIN }
+    expect(needsOf(brief({ failedStep, seen: { step: `Gate ${NOW - MIN}` }, failure: { summary: 'Fable limit reached', cap: true } }), NOW)).toEqual([])
+  })
+})
+
+describe('ackMaster', () => {
+  it('his press on the row sees both failures; Run again sees the failed step alone', () => {
+    const failed = brief({ failedStep: { name: 'Gate', at: NOW - MIN }, failure: { summary: 'The harness died mid-turn', cap: false } })
+    const all = hostsOf({ ...failed })
+    expect(ackMaster(all, 'box', 'm1')).toBe(true)
+    expect(needsOf(all.get('box')!.get('m1')!, NOW)).toEqual([])
+    const step = hostsOf({ ...failed })
+    expect(ackMaster(step, 'box', 'm1', 'step')).toBe(true)
+    // the turn's failure, which he has not looked at, still calls him
+    expect(needsOf(step.get('box')!.get('m1')!, NOW)).toEqual([{ kind: 'failure', summary: 'The harness died mid-turn' }])
+    expect(ackMaster(step, 'box', 'nobody', 'step')).toBe(false)
+  })
+})
+
+describe('anyNeeds', () => {
+  it('is true while any master on any host needs him, a sub-master included, and false while masters only work', () => {
+    expect(anyNeeds(hostsOf(brief(), brief({ id: 'm2', status: 'waiting' })), NOW)).toBe(true)
+    expect(anyNeeds(twoHosts(brief({ parent: 'top', needs: [{ id: 'n', title: 'Pick', at: NOW }] })), NOW)).toBe(true)
+    expect(anyNeeds(hostsOf(brief()), NOW)).toBe(false)
+    expect(anyNeeds(hostsOf(brief({ needs: [{ id: 'n', title: 'Gone', at: NOW, expiresAt: NOW - 1 }] })), NOW)).toBe(false)
+    expect(anyNeeds(new Map(), NOW)).toBe(false)
   })
 })
 
@@ -176,7 +229,89 @@ describe('briefOfBatch', () => {
   })
 })
 
+describe('landedOf', () => {
+  const children = [child({ sessionId: 'a', title: 'Settings sheet' }), child({ sessionId: 'b', title: 'Pricing tiers', environmentId: 'mac' }), child({ sessionId: 'c', title: 'Icon set' }), child({ sessionId: 'd', title: '' })]
+
+  it('names the newest landings first, two at most, and counts them all', () => {
+    expect(landedOf(['a', 'mac:b', 'c', 'd'], children, NOW)).toEqual({ titles: ['Untitled', 'Icon set'], count: 4, at: NOW })
+    expect(landedOf(['a', 'mac:b'], children, null)).toEqual({ titles: ['Pricing tiers', 'Settings sheet'], count: 2, at: null })
+  })
+
+  it('counts a landing whose thread is gone, and names only the ones still there', () => {
+    expect(landedOf(['a', 'archived'], children, NOW)).toEqual({ titles: ['Settings sheet'], count: 2, at: NOW })
+    // a batch that archives its threads at its end: its finish and its count are kept
+    expect(landedOf(['archived', 'gone'], [], NOW)).toEqual({ titles: [], count: 2, at: NOW })
+    expect(landedOf(['a'], undefined, NOW)).toEqual({ titles: [], count: 1, at: NOW })
+  })
+
+  it('takes the count from the batch’s own record where the host sends it: a state’s `landed` leaves out a thread it no longer names', () => {
+    // a far thread archived at the end is gone from `landed`; the batch recorded three landings
+    expect(landedOf(['a'], children, NOW, 3)).toEqual({ titles: ['Settings sheet'], count: 3, at: NOW })
+    expect(landedOf([], [], NOW, 2)).toEqual({ titles: [], count: 2, at: NOW })
+    expect(briefOfBatch(batch({ children: [child({ status: 'idle' })], landed: ['c1'], landedCount: 4, finishedAt: NOW }), NOW).landed).toEqual({ titles: ['Build the board'], count: 4, at: NOW })
+    // an older host sends no count: the names it gave are counted
+    expect(landedOf(['a', 'c'], children, NOW)).toMatchObject({ count: 2 })
+    expect(landedOf([], children, null, 0)).toBeUndefined()
+  })
+
+  it('a batch that finished with nothing landed still says when; one that neither landed nor finished says nothing', () => {
+    expect(landedOf([], children, NOW)).toEqual({ titles: [], count: 0, at: NOW })
+    expect(landedOf([], children, null)).toBeUndefined()
+    expect(landedOf(undefined, undefined, undefined)).toBeUndefined()
+  })
+
+  it('is part of what the batch’s state says of a master', () => {
+    expect(briefOfBatch(batch({ children: [child({ status: 'idle' })], landed: ['c1'], finishedAt: NOW - MIN }), NOW).landed).toEqual({ titles: ['Build the board'], count: 1, at: NOW - MIN })
+    expect(briefOfBatch(batch({ children: [child()] }), NOW).landed).toBeUndefined()
+  })
+})
+
+describe('blockedOf', () => {
+  const children = [child({ sessionId: 'a', title: 'Icon set' }), child({ sessionId: 'b', title: 'Render it', environmentId: 'pc' })]
+
+  it('names the thread that blocks a batch’s end, on its own host or another, with why', () => {
+    expect(blockedOf({ sessionId: 'a', why: 'stopped' }, children)).toEqual({ id: 'a', title: 'Icon set', why: 'stopped', host: 'box' })
+    expect(blockedOf({ sessionId: 'pc:b', why: 'unreachable', environmentId: 'pc' }, children)).toEqual({ id: 'b', title: 'Render it', why: 'unreachable', host: 'pc' })
+    // a thread the host can no longer name still blocks: its id and why, no title
+    expect(blockedOf({ sessionId: 'gone', why: 'errored' }, children)).toEqual({ id: 'gone', title: '', why: 'errored' })
+  })
+
+  it('says nothing while nothing blocks', () => {
+    expect(blockedOf(null, children)).toBeUndefined()
+    expect(blockedOf(undefined, children)).toBeUndefined()
+  })
+
+  it('follows the batch’s pushes: set, cleared by a null, and left alone by a state that says nothing of it', () => {
+    const hosts = hostsOf(brief())
+    foldMasterPush(hosts, 'box', { push: 'batch', state: batch({ children: [child({ status: 'stopped' })], blocked: { sessionId: 'c1', why: 'stopped' } }) }, NOW)
+    expect(hosts.get('box')!.get('m1')!.blocked).toEqual({ id: 'c1', title: 'Build the board', why: 'stopped', host: 'box' })
+    foldMasterPush(hosts, 'box', { push: 'batch', state: batch({ children: [child({ status: 'stopped' })] }) }, NOW)
+    expect(hosts.get('box')!.get('m1')!.blocked).toMatchObject({ id: 'c1' })
+    foldMasterPush(hosts, 'box', { push: 'batch', state: batch({ children: [child()], blocked: null }) }, NOW)
+    expect(hosts.get('box')!.get('m1')!.blocked).toBeUndefined()
+  })
+})
+
 describe('foldMasterPush', () => {
+  it('a batch push moves what landed; one with no children (an older host) keeps what was held', () => {
+    const hosts = hostsOf(brief())
+    expect(foldMasterPush(hosts, 'box', { push: 'batch', state: batch({ children: [child({ status: 'idle' })], landed: ['c1'], finishedAt: NOW }) }, NOW)).toBe('changed')
+    expect(hosts.get('box')!.get('m1')!.landed).toEqual({ titles: ['Build the board'], count: 1, at: NOW })
+    foldMasterPush(hosts, 'box', { push: 'batch', state: batch({ children: undefined }) }, NOW)
+    expect(hosts.get('box')!.get('m1')!.landed).toEqual({ titles: ['Build the board'], count: 1, at: NOW })
+    // archived at its end: the landing still counts, with no thread left to name
+    foldMasterPush(hosts, 'box', { push: 'batch', state: batch({ children: [], landed: ['c1'], finishedAt: NOW }) }, NOW)
+    expect(hosts.get('box')!.get('m1')!.landed).toEqual({ titles: [], count: 1, at: NOW })
+  })
+
+  it('a sub-master’s meta names the master above it, and stops when it leaves that batch', () => {
+    const hosts = hostsOf(brief())
+    foldMasterPush(hosts, 'box', { push: 'session', session: meta({ masterId: 'top' }) }, NOW)
+    expect(hosts.get('box')!.get('m1')!.parent).toBe('top')
+    foldMasterPush(hosts, 'box', { push: 'session', session: meta() }, NOW)
+    expect(hosts.get('box')!.get('m1')!.parent).toBeUndefined()
+  })
+
   it('a master’s meta moves its title and status and keeps what the batch and the notes said', () => {
     const hosts = hostsOf(brief({ needs: [{ id: 'n', title: 'Pick', at: NOW }] }))
     expect(foldMasterPush(hosts, 'box', { push: 'session', session: meta({ title: 'Renamed', status: 'running' }) }, NOW)).toBe('changed')
