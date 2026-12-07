@@ -23,6 +23,10 @@ import { guestsCall, type GuestLinkRow } from "../guests/api";
 import { openDocInFiles, openInFiles } from "../files/openFrom";
 import { sayError } from "../canvas/frame";
 import { readAnswered, type AnsweredForm } from "../msforms/answered";
+import { meetingRows, personSourceOf, type MeetingRow } from "@shared/work/meet";
+import { readMeetings } from "../meet/data";
+import { openScheduling } from "../meet/place";
+import { PersonMore } from "./PersonMore";
 import { hostFacesFor } from "../mail/boxFaces";
 import { Face, HostFacesScope } from "../mail/face";
 import { mailTo, writeMail } from "../mail/mailto";
@@ -119,14 +123,17 @@ export function Head(props: WorkViewProps) {
   const who = directory.status === "ready" ? directory.value.find((p) => p._id === person) : undefined;
   if (!who) return null;
   return (
-    <PageVerbs
-      canWrite={who.emails.length > 0}
-      onWrite={() => {
-        writeMail(mailTo(who.emails.slice(0, 1)));
-        openWorkView({ workspaceId: props.workspace.id, view: "mail" });
-      }}
-      onThread={() => props.startThread(personChip(who))}
-    />
+    <div className="flex items-center gap-1">
+      <PageVerbs
+        canWrite={who.emails.length > 0}
+        onWrite={() => {
+          writeMail(mailTo(who.emails.slice(0, 1)));
+          openWorkView({ workspaceId: props.workspace.id, view: "mail" });
+        }}
+        onThread={() => props.startThread(personChip(who))}
+      />
+      <PersonMore lifeos={props.lifeos} person={who} people={directory.status === "ready" ? directory.value : []} onPlace={(id) => setPlace(props.workspace.id, { person: id })} />
+    </div>
   );
 }
 
@@ -417,6 +424,25 @@ function useAnswered(env: string, workspaceId: string, emails: readonly string[]
   return got?.key === key ? got.rows : NO_ANSWERS;
 }
 
+const NO_MEETINGS: MeetingRow[] = [];
+
+/** Their bookings and the polls they answered in this job, by their addresses: the section joins the page when it comes. */
+function useMeetings(env: string, workspaceId: string, emails: readonly string[] | undefined): MeetingRow[] {
+  const key = emails?.join("\n") ?? "";
+  const [got, setGot] = useState<{ key: string; rows: MeetingRow[] } | null>(null);
+  useEffect(() => {
+    if (!key) return;
+    let live = true;
+    void readMeetings(env, workspaceId, key.split("\n")).then((answer) => {
+      if (live) setGot({ key, rows: meetingRows(answer) });
+    });
+    return () => {
+      live = false;
+    };
+  }, [env, workspaceId, key]);
+  return got?.key === key ? got.rows : NO_MEETINGS;
+}
+
 function GoneToList({ workspace }: Pick<WorkViewProps, "workspace">) {
   const workspaceId = workspace.id;
   useEffect(() => setPlace(workspaceId, { person: null }), [workspaceId]);
@@ -443,7 +469,9 @@ function PersonPageRead(
   // LifeOS takes at most 50.
   const shared = useMemo(() => mine.slice(0, 50).map((l) => ({ table: l.source.table, id: l.source.id })), [mine]);
   const page = useLifeosQuery<PersonPage | null>(props.lifeos, "people:page", { id: props.person, sector: props.sector, shared });
-  const answered = useAnswered(props.env, props.workspace.id, page.status === "ready" ? page.value?.person.emails : undefined);
+  const emails = page.status === "ready" ? page.value?.person.emails : undefined;
+  const answered = useAnswered(props.env, props.workspace.id, emails);
+  const meetings = useMeetings(props.env, props.workspace.id, emails);
   if (page.status === "failed")
     return <ReadFailed title="This page did not load" error={page.error} env={props.env} session={props.lifeos} name="people:page" args={{ id: props.person, sector: props.sector, shared }} onBack={props.again} />;
   // Held until the links are read too, so the page lands once rather than growing a section.
@@ -452,7 +480,7 @@ function PersonPageRead(
   if (!page.value && keptPerson.get(props.workspace.id) === props.person) return <GoneToList workspace={props.workspace} />;
   if (!page.value)
     return <EmptyState title="Not in People here" action={{ label: "Back to People", onClick: () => setPlace(props.workspace.id, { person: null }) }} />;
-  return <PersonPageBody {...props} page={page.value} links={mine} answered={answered} />;
+  return <PersonPageBody {...props} page={page.value} links={mine} answered={answered} meetings={meetings} />;
 }
 
 /** A person's page on its way: the page itself drawn from a sample, its head and one section of mail. */
@@ -485,9 +513,10 @@ export function PersonPageBody({
   page,
   links,
   answered = NO_ANSWERS,
+  meetings = NO_MEETINGS,
   startThread,
   now = Date.now(),
-}: Pick<WorkViewProps, "workspace" | "startThread"> & { faces: ReadonlyMap<string, string>; page: PersonPage; links: readonly GuestLinkRow[]; answered?: readonly AnsweredForm[]; now?: number }) {
+}: Pick<WorkViewProps, "workspace" | "startThread"> & { faces: ReadonlyMap<string, string>; page: PersonPage; links: readonly GuestLinkRow[]; answered?: readonly AnsweredForm[]; meetings?: readonly MeetingRow[]; now?: number }) {
   const { person } = page;
   const workspaceId = workspace.id;
   const go = (view: string, target: Record<string, unknown>) => openWorkView({ workspaceId, view, ...target });
@@ -503,6 +532,8 @@ export function PersonPageBody({
   const asked = page.tasks.filter((t) => t.relation === "asked");
   const waiting = page.tasks.filter((t) => t.relation === "waiting");
   const contact = [...person.emails, ...person.phones];
+  // A contact a booking or a poll's answer made: where from, once, under who they are.
+  const source = personSourceOf(person);
   return (
     <div onKeyDown={rowKeys} className="mx-auto w-full max-w-[720px] px-6 py-6">
       <header className="flex items-center gap-3">
@@ -519,11 +550,16 @@ export function PersonPageBody({
               ))}
             </p>
           ) : null}
+          {source ? (
+            <p data-person-source className="truncate text-xs text-muted-foreground">
+              Added from {source.title}, {new Date(source.at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+            </p>
+          ) : null}
         </div>
       </header>
       {person.notes.trim() ? <p className="mt-4 max-w-[65ch] text-sm leading-[22px] whitespace-pre-line text-foreground select-text">{person.notes.trim()}</p> : null}
       {/* The page's title names them just above: the line does not again. */}
-      {pageIsQuiet(page) && !answered.length ? <p className="mt-6 text-[13px] text-muted-foreground">Nothing open with them.</p> : null}
+      {pageIsQuiet(page) && !answered.length && !meetings.length ? <p className="mt-6 text-[13px] text-muted-foreground">Nothing open with them.</p> : null}
 
       <Section label="Mail" show={page.mail.length > 0}>
         {page.mail.map((m) => (
@@ -560,6 +596,18 @@ export function PersonPageBody({
       <Section label="Answered" show={answered.length > 0}>
         {answered.map((f) => (
           <PageRow key={f.formId} title={f.title} trail={f.at !== null ? formatStamp(f.at, now) : undefined} onOpen={() => openForm(f)} />
+        ))}
+      </Section>
+      {/* Last too, for the same reason: their bookings and the polls they answered, each opening in Scheduling. */}
+      <Section label="Meetings set up" show={meetings.length > 0}>
+        {meetings.map((m) => (
+          <PageRow
+            key={m.key}
+            title={m.title}
+            line={m.line || undefined}
+            trail={m.kind === "booking" ? `${formatDue(m.at, now)}, ${formatTime(m.at)}` : formatStamp(m.at, now)}
+            onOpen={() => openScheduling(workspaceId, m.kind === "booking" ? { booking: m.id, ...(m.pageId ? { page: m.pageId } : {}) } : { poll: m.id })}
+          />
         ))}
       </Section>
     </div>

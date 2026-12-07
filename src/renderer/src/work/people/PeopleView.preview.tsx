@@ -6,6 +6,8 @@ import type { WorkspaceMeta } from "../../lib/tcserver/types";
 import { boxSilent, JOB, standUpView, Unsettled, ViewAt } from "../kit.preview";
 import { WORK_VIEWS } from "../views/registry";
 import { PageVerbs, PeopleList, PersonPageBody, setPlace, View } from "./PeopleView";
+import { PersonMore } from "./PersonMore";
+import { meetingRows } from "@shared/work/meet";
 import type { DirectoryPerson, PersonPage } from "./model";
 
 /**
@@ -13,7 +15,8 @@ import type { DirectoryPerson, PersonPage } from "./model";
  * src/renderer/src/work/people/PeopleView.preview.tsx#PeoplePreview --props '{"state":"list"}'`:
  * `list` (the sector's people, newest contact first), `page` (one person with
  * something of every kind), `quiet` (a person with nothing live) and
- * `page-silent` (a person's page kept from a visit before, the box silent on its
+ * `booked` (a contact a booking page made: where they came from, More, and the
+ * meetings set up with them), `page-silent` (a person's page kept from a visit before, the box silent on its
  * LifeOS status: the frame's one line, nothing under it), and `loading` and
  * `page-loading` (the list and a page while LifeOS connects: their bones). Rendered by nothing in
  * the app.
@@ -89,7 +92,35 @@ async function standUpSilent(): Promise<void> {
 }
 await standUpSilent();
 
+/** `booked`: a contact a booking made, at example.com, with the meetings set up through the job. */
+const BOOKED: PersonPage = {
+  person: { _id: "p9", name: "Jordan Wells", notes: "", sectors: ["purdue"], emails: ["jordan.wells@example.com"], phones: [], source: { kind: "meet", what: "page", id: "page_intro", title: "Intro call", sector: "purdue", at: NOW - 2 * DAY } } as PersonPage["person"],
+  mail: [],
+  coming: [],
+  recent: [],
+  tasks: [],
+  shared: [],
+};
+const BOOKED_MEETINGS = meetingRows({
+  bookings: [{ id: "b1", pageId: "page_intro", title: "Intro call", start: NOW + 2 * DAY, state: "booked" }],
+  polls: [{ id: "poll_1", title: "Captains check-in", at: NOW - 5 * DAY, state: "closed" }],
+});
+
 export function PeoplePreview({ state = "list" }: { state?: string }) {
+  if (state === "booked")
+    return (
+      <Frame
+        title={<BackTitle back="People" name={BOOKED.person.name} onBack={none} />}
+        head={
+          <div className="flex items-center gap-1">
+            <PageVerbs canWrite onWrite={none} onThread={none} />
+            <PersonMore lifeos={{ client: null, state: "connected" } as never} person={{ _id: "p9", name: "Jordan Wells", emails: ["jordan.wells@example.com"] }} people={[]} onPlace={none} />
+          </div>
+        }
+      >
+        <PersonPageBody workspace={workspace} startThread={none} faces={NO_FACES} page={BOOKED} links={[]} meetings={BOOKED_MEETINGS} now={NOW} />
+      </Frame>
+    );
   if (state === "page-silent")
     return (
       <>

@@ -4,8 +4,9 @@
  * page (`people:page`, asked about the guest links named for them), and the ways in: a sender in
  * Mail by address, an attendee in Agenda, a sent person chip. LifeOS and the host stand in.
  */
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { getFunctionName } from "convex/server";
 import type { ContextChip } from "@shared/work";
 import { openWorkView, workViewNow } from "../../lib/workSwitch";
 import type { WorkViewProps } from "../views/registry";
@@ -13,7 +14,7 @@ import type { WorkViewProps } from "../views/registry";
 if (!Element.prototype.getAnimations) Element.prototype.getAnimations = () => [];
 
 const NOW = new Date(2026, 10, 23, 12).getTime();
-const lifeos = vi.hoisted(() => ({ asked: [] as { name: string; args: Record<string, unknown> }[], page: null as unknown, directoryFails: false, directoryLoading: false, pageFails: false, pageLoading: false, pageError: "LifeOS refused the page", once: [] as { args: unknown; answer(): void; fail(e: Error): void }[] }));
+const lifeos = vi.hoisted(() => ({ writes: [] as { name: string; args: Record<string, unknown> }[], asked: [] as { name: string; args: Record<string, unknown> }[], page: null as unknown, directoryFails: false, directoryLoading: false, pageFails: false, pageLoading: false, pageError: "LifeOS refused the page", once: [] as { args: unknown; answer(): void; fail(e: Error): void }[] }));
 const directory = [
   { _id: "p_maya", name: "Maya Chen", emails: ["maya@school.edu"], lastAt: NOW - 3_600_000 },
   { _id: "p_tom", name: "Tom Beck", emails: ["tom@school.edu"] },
@@ -42,6 +43,13 @@ const files = vi.hoisted(() => ({ docs: [] as unknown[][], opened: [] as unknown
 vi.mock("../files/openFrom", () => ({ openDocInFiles: async (...args: unknown[]) => void files.docs.push(args), openInFiles: async (...args: unknown[]) => void files.opened.push(args) }));
 const forms = vi.hoisted(() => ({ asked: [] as unknown[][], answered: [] as unknown[] }));
 vi.mock("../msforms/answered", () => ({ readAnswered: async (...args: unknown[]) => (forms.asked.push(args), forms.answered) }));
+const meet = vi.hoisted(() => ({ asked: [] as unknown[][], got: { bookings: [], polls: [] } as { bookings: unknown[]; polls: unknown[] } }));
+vi.mock("../meet/data", async (original) => ({ ...(await original<object>()), readMeetings: async (...args: unknown[]) => (meet.asked.push(args), meet.got) }));
+const confirms = vi.hoisted(() => ({ asked: [] as { title: string; body?: string; action: string; run?: () => Promise<void> }[] }));
+vi.mock("../../chrome/ConfirmDialog", async (original) => ({
+  ...(await original<object>()),
+  confirmAction: async (r: { title: string; body?: string; action: string; run?: () => Promise<void> }) => (confirms.asked.push(r), await r.run?.(), true),
+}));
 
 const { View, Head, Title, placeOf, setPlace, forgetGuestLinks } = await import("./PeopleView");
 const { openerOf } = await import("../canvas/SentChips");
@@ -64,7 +72,23 @@ const mayaPage = {
 
 let started: ContextChip[];
 const props = (): WorkViewProps =>
-  ({ env: "box", workspace: { id: "ws", environmentId: "box" }, sector: "purdue", lifeos: { client: { query: (_ref: unknown, args: unknown) => new Promise<void>((answer, fail) => void lifeos.once.push({ args, answer, fail })) }, state: "connected" }, startThread: (c: ContextChip) => void started.push(c) }) as never;
+  ({
+    env: "box",
+    workspace: { id: "ws", environmentId: "box" },
+    sector: "purdue",
+    lifeos: {
+      client: {
+        query: (_ref: unknown, args: unknown) => new Promise<void>((answer, fail) => void lifeos.once.push({ args, answer, fail })),
+        mutation: async (ref: unknown, args: Record<string, unknown>) => {
+          const name = getFunctionName(ref as never);
+          lifeos.writes.push({ name, args });
+          return name === "people:unmerge" || name === "people:restore" ? "p_back" : { kept: name };
+        },
+      },
+      state: "connected",
+    },
+    startThread: (c: ContextChip) => void started.push(c),
+  }) as never;
 const mount = () =>
   render(
     <>
@@ -92,6 +116,10 @@ beforeEach(() => {
   forms.asked = [];
   forms.answered = [];
   files.opened = [];
+  meet.asked = [];
+  meet.got = { bookings: [], polls: [] };
+  lifeos.writes = [];
+  confirms.asked = [];
   setPlace("ws", { person: null, query: "" });
 });
 afterEach(() => {
@@ -257,9 +285,9 @@ describe("a person's page", () => {
     expect(screen.getByText("Runs the front desk.")).toBeTruthy();
     expect(screen.getAllByRole("region").map((s) => s.getAttribute("aria-label"))).toEqual(["Mail", "Coming up", "Asked for by them", "Waiting on them", "Shared with them"]);
     expect(screen.getByText(/^Can comment until/)).toBeTruthy();
-    // The header: the way back with whose page it is, and the page's two verbs.
+    // The header: the way back with whose page it is, the page's two verbs, and More.
     expect(screen.getByTestId("title").textContent).toBe("PeopleMaya Chen");
-    expect([...screen.getByTestId("head").querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Write", "New thread"]);
+    expect([...screen.getByTestId("head").querySelectorAll("button")].map((b) => b.textContent || b.getAttribute("aria-label"))).toEqual(["Write", "New thread", "More"]);
     fireEvent.click(screen.getByRole("button", { name: "Back to People" }));
     expect(placeOf("ws").person).toBeNull();
   });
@@ -273,6 +301,67 @@ describe("a person's page", () => {
     expect(screen.getAllByRole("region").map((s) => s.getAttribute("aria-label")).at(-1)).toBe("Answered");
     fireEvent.click(screen.getByText("Spring LAN sign-up"));
     expect(files.opened).toEqual([[{ id: "ws", environmentId: "box" }, { ref: { at: "msform", host: "box", workspaceId: "ws", formId: "f1", tenant: "purdue0" }, name: "Spring LAN sign-up" }]]);
+  });
+
+  it("lists the meetings set up with them through this job, last, each opening in Scheduling", async () => {
+    meet.got = {
+      bookings: [{ id: "b1", pageId: "page_intro", title: "Intro call", start: NOW + 2 * 86_400_000, end: NOW + 2 * 86_400_000 + 1_800_000, state: "booked" }],
+      polls: [{ id: "poll_1", title: "Captains check-in", at: NOW - 86_400_000, state: "picked" }],
+    };
+    forms.answered = [{ formId: "f1", title: "Spring LAN sign-up", tenant: "purdue0", at: NOW - 3_600_000 }];
+    setPlace("ws", { person: "p_maya" });
+    mount();
+    await act(async () => {});
+    expect(meet.asked).toEqual([["box", "ws", ["maya@school.edu"]]]);
+    const regions = screen.getAllByRole("region");
+    expect(regions.map((s) => s.getAttribute("aria-label")).slice(-2)).toEqual(["Answered", "Meetings set up"]);
+    const rows = [...regions.at(-1)!.querySelectorAll("[data-page-row]")].map((r) => r.textContent);
+    expect(rows[0]).toContain("Intro call");
+    expect(rows[0]).toContain("Booked");
+    expect(rows[1]).toContain("Answered, a time was picked");
+    const { placeOf: meetPlace } = await import("../meet/place");
+    fireEvent.click(screen.getByText("Intro call"));
+    expect(meetPlace("ws")).toEqual({ poll: null, page: "page_intro", booking: "b1" });
+    expect(workViewNow()).toEqual({ workspaceId: "ws", view: "scheduling" });
+  });
+
+  it("says where a contact a booking made came from, once, under who they are", async () => {
+    lifeos.page = { ...mayaPage, person: { ...mayaPage.person, source: { kind: "meet", what: "page", id: "page_intro", title: "Intro call", sector: "purdue", at: new Date(2026, 10, 20, 15).getTime() } } };
+    setPlace("ws", { person: "p_maya" });
+    mount();
+    await act(async () => {});
+    expect(document.querySelector("[data-person-source]")!.textContent).toBe("Added from Intro call, Nov 20");
+  });
+
+  it("merges them into another contact of the job, his press, with the page moving to that contact", async () => {
+    setPlace("ws", { person: "p_maya" });
+    mount();
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect((await screen.findAllByRole("menuitem")).map((r) => r.textContent)).toEqual(["Merge into…", "Remove…"]);
+    await act(async () => fireEvent.click(screen.getByRole("menuitem", { name: "Merge into…" })));
+    const dialog = await screen.findByRole("dialog", { name: "Merge Maya Chen into…" });
+    expect((within(dialog).getByRole("button", { name: "Merge" }) as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => fireEvent.click(within(dialog).getByRole("combobox", { name: "Into" })));
+    const option = await screen.findByRole("option", { name: "Tom Beck, tom@school.edu" });
+    await act(async () => {
+      fireEvent.pointerDown(option, { pointerType: "mouse" });
+      fireEvent.click(option);
+    });
+    await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Merge" })));
+    expect(lifeos.writes).toEqual([{ name: "people:merge", args: { into: "p_tom", from: "p_maya" } }]);
+    expect(placeOf("ws").person).toBe("p_tom");
+  });
+
+  it("removes them after a confirm that says their mail and tasks stay", async () => {
+    setPlace("ws", { person: "p_maya" });
+    mount();
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    await act(async () => fireEvent.click(await screen.findByRole("menuitem", { name: "Remove…" })));
+    expect(confirms.asked[0]).toMatchObject({ title: "Remove Maya Chen?", body: "Their mail and tasks stay. Their addresses stop matching a contact.", action: "Remove" });
+    expect(lifeos.writes).toEqual([{ name: "people:remove", args: { id: "p_maya" } }]);
+    expect(placeOf("ws").person).toBeNull();
   });
 
   // Council round 1 (R1-B26): LifeOS's raw error (a query name, a request id, a stack) never reaches the page.

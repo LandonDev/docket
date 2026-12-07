@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { makeFunctionReference } from "convex/server";
 import type { SectorKey } from "@shared/work";
 import { listOf, type BookingRow, type DayHours, type MeetList, type PageDoc, type PageInput, type PollDoc, type PollInput, type PollReport, type Rules, type Target } from "@shared/work/meet";
-import { MeetRequestSchemas, type MeetOrigin } from "@shared/contract-work-meet";
+import { MeetRequestSchemas, type MeetByPerson, type MeetOrigin } from "@shared/contract-work-meet";
 import { registry } from "../../lib/connection";
 import { saveDownload } from "../../lib/native";
 import { openWorkView } from "../../lib/workSwitch";
@@ -213,4 +213,21 @@ export async function saveCsv(name: string, text: string): Promise<string> {
 export function draftMail(workspaceId: string, draft: { to: string[]; subject: string; body: string }): void {
   openWorkView({ workspaceId, view: "mail" });
   writeMail({ to: draft.to, cc: [], bcc: [], subject: draft.subject, body: draft.body }, workspaceId);
+}
+
+const NO_MEETINGS: MeetByPerson = { bookings: [], polls: [] };
+
+/**
+ * A person's meetings set up through this job (`work.meet.byPerson`, the People page's last section): their bookings
+ * and the polls they answered, by their confirmed addresses, titles and times alone. A host that cannot answer lists
+ * none, as Answered does.
+ */
+export async function readMeetings(environmentId: string, workspaceId: string, emails: readonly string[]): Promise<MeetByPerson> {
+  if (!emails.length) return NO_MEETINGS;
+  try {
+    const got = await registry.linkOf(environmentId).request<MeetByPerson>("work.meet.byPerson", { workspaceId, emails: emails.slice(0, 50) });
+    return { bookings: Array.isArray(got?.bookings) ? got.bookings : [], polls: Array.isArray(got?.polls) ? got.polls : [] };
+  } catch {
+    return NO_MEETINGS;
+  }
 }

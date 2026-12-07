@@ -637,6 +637,11 @@ the phone's contract mirrors, would not change: such a row is
   (`prepMeetOf`) is a section "From <title>" after last time's: each gate
   answer a 12px label over its text, plain and selectable; its heading goes
   back to the booking or the poll. A page without it draws nothing.
+- **People** (work-people.md): "Meetings set up", the person's bookings and
+  the polls they answered in the job (`work.meet.byPerson` through
+  `readMeetings`, rows by `meetingRows`), each opening Scheduling; "Added
+  from <title>, <date>" on a contact meet made (`personSourceOf`); and More
+  with Merge into… and Remove….
 
 ## Tests
 
@@ -653,7 +658,8 @@ Publish; `PageScreen.dom.test.tsx`: the sections, Approve and Decline, the
 switch and Delete, each booking state, Share's lengths and the one-person
 link), `around.dom.test.tsx` (the held card, Today's rows and presses, Agenda's
 Open booking and Open poll, a tell's `at`), `work/prep/PrepView.dom.test.tsx`
-("From <title>"), `work/agenda/AgendaView.dom.test.tsx` (New's menu, the
+("From <title>"), `work/people/PeopleView.dom.test.tsx` (Meetings set up, Added
+from, Merge into…, Remove…), `work/agenda/AgendaView.dom.test.tsx` (New's menu, the
 Scheduling press and its mark). Previews: `work/meet/Scheduling.preview.tsx`.
 
 `src/main/server/work/service/meetHost.test.ts` (every 404 the host rule

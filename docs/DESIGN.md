@@ -5173,6 +5173,11 @@ of each).
 - **A meeting's prep page** shows "From <title>" in the page's section
   grammar after last time's: each answer a 12px muted label over its 13px
   text, the heading the way back to the booking or poll.
+- **A person's page** in People ends with "Meetings set up" in its row
+  grammar (the title over where it stands, the time at the end), and a
+  contact meet made says "Added from <title>, <date>" as one 12px muted line
+  under their addresses. Its header gains More: Merge into… (the small form
+  dialog, one combobox of the job's people) and Remove… (the house confirm).
 - **Motion** is the house's: the sheets, the dialogs, the menus and the toast.
   Nothing in the lists, the month or the grid moves.
 

@@ -136,6 +136,8 @@ export const STATE_LINES: Readonly<Record<string, readonly Line[]>> = {
   [`${R}/meet/PageMaker.tsx`]: [["`Saved ${title} as a draft`", "answer"]],
   [`${R}/meet/MailsDialog.tsx`]: [["Done", "local"]],
   [`${R}/meet/BookingSheet.tsx`]: [["Done", "local"]],
+  // People: where a contact came from is LifeOS's own record on the person (`source`), read with the page.
+  [`${R}/people/PeopleView.tsx`]: [["Added from", "read"]],
   [`${R}/guests/ShareSheet.tsx`]: [
     ["Done", "local"],
     ["Done", "local"],

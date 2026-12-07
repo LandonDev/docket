@@ -184,7 +184,8 @@ export interface PageDoc extends PageInput {
   updatedAt: number
   test?: true
 }
-export type BookingState = 'asked' | 'booking' | 'booked' | 'taken' | 'declined' | 'lapsed' | 'cancelled'
+export const BOOKING_STATES = ['asked', 'booking', 'booked', 'taken', 'declined', 'lapsed', 'cancelled'] as const
+export type BookingState = (typeof BOOKING_STATES)[number]
 export type CalendarState = 'none' | 'queued' | 'written' | 'pending' | 'failed' | 'clash'
 export interface BookingRow {
   _id: string
@@ -611,4 +612,35 @@ export function prepMeetOf(page: unknown): PrepMeet | null {
   if (!meet || (meet.kind !== 'poll' && meet.kind !== 'booking') || typeof meet.id !== 'string' || typeof meet.title !== 'string') return null
   const answers = Array.isArray(meet.answers) ? meet.answers.filter((a) => typeof a?.label === 'string' && typeof a?.text === 'string' && a.text.trim() !== '') : []
   return { kind: meet.kind, id: meet.id, title: meet.title, answers }
+}
+
+/** One row of a person's meetings set up (the People page): a booking of theirs or a poll they answered. */
+export interface MeetingRow {
+  key: string
+  kind: 'booking' | 'poll'
+  id: string
+  /** a booking's page */
+  pageId?: string
+  title: string
+  /** where it stands, in words */
+  line: string
+  /** a booking's start, or when they answered a poll */
+  at: number
+}
+
+const POLL_ANSWERED: Record<string, string> = { open: 'Answered', closed: 'Answered, the poll closed', picked: 'Answered, a time was picked' }
+
+/** `work.meet.byPerson`'s answer as rows, newest first. A booking cancelled by someone it does not name is "Cancelled". */
+export function meetingRows(got: { bookings: { id: string; pageId: string; title: string; start: number; state: string }[]; polls: { id: string; title: string; at: number; state: string }[] }): MeetingRow[] {
+  const bookings = got.bookings.map((b): MeetingRow => ({
+    key: `booking:${b.id}`,
+    kind: 'booking',
+    id: b.id,
+    pageId: b.pageId,
+    title: b.title,
+    line: b.state === 'cancelled' ? 'Cancelled' : (BOOKING_STATES as readonly string[]).includes(b.state) ? bookingWords({ state: b.state as BookingState }) : '',
+    at: b.start
+  }))
+  const polls = got.polls.map((p): MeetingRow => ({ key: `poll:${p.id}`, kind: 'poll', id: p.id, title: p.title, line: POLL_ANSWERED[p.state] ?? 'Answered', at: p.at }))
+  return [...bookings, ...polls].sort((a, b) => b.at - a.at)
 }
