@@ -1,4 +1,5 @@
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence } from "motion/react";
+import { motion } from "@renderer/motion/lite";
 import { useReducedMotion } from "../lib/motion";
 import { Button } from "../components/ui/button";
 import { Tip } from "../components/tip";

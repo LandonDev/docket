@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { AnimatePresence, motion } from 'motion/react'
+import { AnimatePresence } from 'motion/react'
+import { motion } from '@renderer/motion/lite'
 import { useReducedMotion } from '../lib/motion'
 import { useSortable } from '../hooks/useSortable'
 import { DUR, EASE_OUT, FADE_OUT } from '../lib/ease'

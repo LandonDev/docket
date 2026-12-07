@@ -61,6 +61,10 @@ export const NEVER_IN_ENTRY = [
   'node_modules/@base-ui/react/select/root/SelectRoot.mjs',
   'src/renderer/src/components/ui/select.tsx',
   'src/renderer/src/chrome/composerSelects.tsx',
+  // motion's layout projection and drag: a first-paint element is motion/lite.tsx's (`m` with domAnimation), and
+  // `motion/react` is aliased to framer-motion so a lazy chunk's `motion.*` stays in that chunk (electron.vite.config.ts).
+  'node_modules/motion-dom/dist/es/projection/node/create-projection-node.mjs',
+  'node_modules/framer-motion/dist/es/gestures/drag/VisualElementDragControls.mjs',
   // Schemas the first paint's readers no longer reach: their plain values are rulesValues.ts and
   // computer/protocolValues.ts (the Work performance pass, docs/agents/work-perf.md).
   'src/shared/rules.ts',

@@ -1,4 +1,5 @@
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence } from "motion/react";
+import { motion } from "./lite";
 import { useReducedMotion } from "../lib/motion";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { cn } from "../lib/cn";

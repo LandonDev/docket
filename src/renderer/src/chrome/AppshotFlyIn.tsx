@@ -1,7 +1,7 @@
 import { sessionStore } from '../lib/tcserver/store'
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { motion } from 'motion/react'
+import { motion } from '@renderer/motion/lite'
 import { useReducedMotion } from '../lib/motion'
 import { DUR, EASE_DRAWER, EASE_OUT } from '../lib/ease'
 import { clearAppshotFlash, useAppshotFlash, type AppshotFlash } from '../lib/appshots'

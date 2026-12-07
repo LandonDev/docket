@@ -265,7 +265,11 @@ export default buildHeapHold(() => buildHosted()) ?? defineConfig({
         'decode-named-character-reference': resolve('src/renderer/src/lib/decodeNamed.ts'),
         // remark-gfm reads and writes GFM; the window only reads it. The writing half pulled mdast-util-to-markdown
         // into the first paint (lib/remarkGfmRead.ts, its test holds the trees equal).
-        'remark-gfm': resolve('src/renderer/src/lib/remarkGfmRead.ts')
+        'remark-gfm': resolve('src/renderer/src/lib/remarkGfmRead.ts'),
+        // motion/react is framer-motion re-exported, but it binds `motion` to a local const, so a lazy
+        // chunk's `motion.*` (work-kit's combobox) kept the whole component, layout projection and drag,
+        // in the module the first paint loads. framer-motion exports it straight from its own module.
+        'motion/react': 'framer-motion'
       }
     },
     define: { 'import.meta.env.TEMP_CODE_PROFILE': JSON.stringify(profiling ? '1' : '') },

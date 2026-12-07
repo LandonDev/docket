@@ -123,7 +123,13 @@
   draft's type switch and its options (chrome/DraftType.tsx) are
   `draftTypeChunk`, warmed at idle with the first thread (2026-12-06: with
   them in, the entry measured 5,139.0 kB; out, 5,132.6 kB). A draft opened
-  before the warm-up draws its row a beat before the switch; and
+  before the warm-up draws its row a beat before the switch; a first-paint
+  element animates through `motion` from motion/lite.tsx (`m` with
+  `domAnimation` under its own `LazyMotion`), never motion/react's, whose
+  layout projection and drag no element of ours uses, and `motion/react` is
+  aliased to `framer-motion` (electron.vite.config.ts), because its local
+  rebinding of `motion` kept work-kit's lazy combobox's copy in the entry
+  (2026-12-07: 5,149.5 kB with them, 5,062.2 kB without); and
   `scripts/check-bundle-size.ts` (`bun run check:bundle`, in `bun run
   build` and the release gate) fails when the index chunk's static closure
   passes 5 MiB + 16 KiB or holds one of the lazy modules (the Base UI primitives

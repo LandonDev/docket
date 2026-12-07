@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { statSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { entryLeak } from './check-bundle-size'
 import { chainTo, entryGraph, keptImports, RENDERER_ENTRY } from './entry-graph'
@@ -56,6 +56,14 @@ describe('the renderer entry, read from source', () => {
     ])
     const bytes = glue.reduce((sum, id) => sum + statSync(resolve(root, id)).size, 0)
     expect(bytes, 'the Work rows the first paint carries grew past their room: move what is not a row into a lazy chunk').toBeLessThanOrEqual(WORK_GLUE_BYTES)
+  })
+
+  // motion/react's `motion.*` carries layout projection and drag, some 150 kB the first paint never uses (2026-12-07):
+  // a first-paint element animates through motion/lite.tsx (`m` with domAnimation) instead.
+  it("draws no motion element with motion/react's full feature set", () => {
+    const FULL_MOTION = /import\s*\{[^}]*\bmotion\b[^}]*\}\s*from\s*['"](motion\/react|framer-motion)['"]/
+    const full = [...graph.keys()].filter((id) => id.startsWith('src/') && FULL_MOTION.test(readFileSync(resolve(root, id), 'utf8')))
+    expect(full, "import { motion } from '@renderer/motion/lite'").toEqual([])
   })
 
   // A Work subagent's view in the chat's place (docs/agents/work-subagent-file.md) costs the first paint one port, counted

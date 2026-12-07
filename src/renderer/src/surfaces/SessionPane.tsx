@@ -13,7 +13,7 @@ import {
 import { useEnvironmentBlock } from "../chrome/ConnectionLine";
 import { noteActiveSession } from "../lib/appshots";
 import { useFirstPaintReport } from "../lib/firstPaint";
-import { motion } from "motion/react";
+import { motion } from "@renderer/motion/lite";
 import { useReducedMotion } from "../lib/motion";
 import { DUR, EASE_OUT } from "../lib/ease";
 import { sessionStore, useSessionMetaValue } from "../lib/tcserver/store";

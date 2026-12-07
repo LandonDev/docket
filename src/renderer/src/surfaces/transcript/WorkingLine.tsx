@@ -1,5 +1,6 @@
 // UI-16: the live turn's one working line, and the closing line it becomes.
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence } from "motion/react";
+import { motion } from "@renderer/motion/lite";
 import { useReducedMotion } from "../../lib/motion";
 import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight } from "../../chrome/icons";
