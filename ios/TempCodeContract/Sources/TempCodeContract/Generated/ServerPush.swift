@@ -311,6 +311,48 @@ public struct BoardStatusPush: Codable, Hashable, Sendable {
     }
 }
 
+public struct BoardEtaPush: Codable, Hashable, Sendable {
+    public let masterId: String
+    public let eta: BatchEta
+    public let rev: Int?
+
+    public init(masterId: String, eta: BatchEta, rev: Int? = nil) {
+        self.masterId = masterId
+        self.eta = eta
+        self.rev = rev
+    }
+}
+
+public struct MasterEtaPush: Codable, Hashable, Sendable {
+    public let masterId: String
+    public let eta: Eta?
+
+    public init(masterId: String, eta: Eta?) {
+        self.masterId = masterId
+        self.eta = eta
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case masterId, eta
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(masterId, forKey: .masterId)
+        try container.encode(eta, forKey: .eta)
+    }
+}
+
+public struct BoardSeenPush: Codable, Hashable, Sendable {
+    public let masterId: String
+    public let seen: FeedSeen
+
+    public init(masterId: String, seen: FeedSeen) {
+        self.masterId = masterId
+        self.seen = seen
+    }
+}
+
 public struct BootResumePush: Codable, Hashable, Sendable {
     public let count: Int
     public let at: Int
@@ -703,6 +745,9 @@ public enum ServerPush: Codable, Hashable, Sendable {
     case batchDelta(BatchDeltaPush)
     case board(BoardPush)
     case boardStatus(BoardStatusPush)
+    case boardEta(BoardEtaPush)
+    case masterEta(MasterEtaPush)
+    case boardSeen(BoardSeenPush)
     case bootResume(BootResumePush)
     case resources(ResourcesPush)
     case accounts(AccountsPush)
@@ -762,6 +807,9 @@ public enum ServerPush: Codable, Hashable, Sendable {
         case "batch-delta": self = .batchDelta(try BatchDeltaPush(from: decoder))
         case "board": self = .board(try BoardPush(from: decoder))
         case "board-status": self = .boardStatus(try BoardStatusPush(from: decoder))
+        case "board-eta": self = .boardEta(try BoardEtaPush(from: decoder))
+        case "master-eta": self = .masterEta(try MasterEtaPush(from: decoder))
+        case "board-seen": self = .boardSeen(try BoardSeenPush(from: decoder))
         case "boot-resume": self = .bootResume(try BootResumePush(from: decoder))
         case "resources": self = .resources(try ResourcesPush(from: decoder))
         case "accounts": self = .accounts(try AccountsPush(from: decoder))
@@ -817,6 +865,9 @@ public enum ServerPush: Codable, Hashable, Sendable {
         case .batchDelta(let value): try Self.encode(tag: "batch-delta", value, to: encoder)
         case .board(let value): try Self.encode(tag: "board", value, to: encoder)
         case .boardStatus(let value): try Self.encode(tag: "board-status", value, to: encoder)
+        case .boardEta(let value): try Self.encode(tag: "board-eta", value, to: encoder)
+        case .masterEta(let value): try Self.encode(tag: "master-eta", value, to: encoder)
+        case .boardSeen(let value): try Self.encode(tag: "board-seen", value, to: encoder)
         case .bootResume(let value): try Self.encode(tag: "boot-resume", value, to: encoder)
         case .resources(let value): try Self.encode(tag: "resources", value, to: encoder)
         case .accounts(let value): try Self.encode(tag: "accounts", value, to: encoder)

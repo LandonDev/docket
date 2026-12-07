@@ -218,7 +218,8 @@ public enum Fleet {
     /// The one line under the goal: what the orchestrator itself is up to,
     /// else what it waits on. The group headers carry the counts, so this
     /// line never repeats them.
-    public static func orchestratorLine(status: SessionStatus?, counts: Counts) -> String {
+    /// Busy with its turn settled, it says the host's line (`busyWith`), else an older host's in the same words.
+    public static func orchestratorLine(status: SessionStatus?, counts: Counts, busyWith: SessionMeta.BusyWith? = nil) -> String {
         switch status {
         case .running?, .starting?: return "Orchestrating"
         case .waiting?: return StatusWord.needsYou
@@ -226,7 +227,7 @@ public enum Fleet {
         case .paused?: return "Paused"
         case .stopped?: return "Stopped"
         case .queued?: return "Queued"
-        case .watching?: return "Waiting on background work"
+        case .watching?: return StatusDetail.text(busyWith?.line) ?? RunWords.olderWatchLine(nil)
         default: break
         }
         if counts.working > 0 { return "Waiting on its subagents" }
@@ -317,15 +318,30 @@ public enum Fleet {
         public var text: String
         public var tone: Tone
         public var detail: String?
+        /// `text` is the lead of one sentence the detail ends ("Running" then "the commit-tier gate"), not a state's
+        /// word: it reads as the sentence, with no colon.
+        public var lead: Bool
 
-        public init(_ text: String, tone: Tone, detail: String? = nil) {
+        public init(_ text: String, tone: Tone, detail: String? = nil, lead: Bool = false) {
             self.text = text
             self.tone = tone
             self.detail = StatusDetail.text(detail)
+            self.lead = lead
         }
 
-        /// The line as one string, for an accessibility label: "Word: Detail".
-        public var plain: String { detail == nil ? text : StatusDetail.plain(word: text, detail: detail) }
+        /// A busy thread's line, the host's words (`busyWith.line`): its lead as the text and the rest as the detail
+        /// ("Running", "the commit-tier gate"); a line with no lead of ours ("Blocked, A errored") is the text whole.
+        public static func busy(_ line: String) -> Line {
+            let split = RunWords.lead(of: line)
+            guard let lead = split.lead else { return Line(split.about, tone: .muted) }
+            return Line(lead, tone: .muted, detail: split.about, lead: true)
+        }
+
+        /// The line as one string, for an accessibility label: "Word: Detail", a lead's sentence as written.
+        public var plain: String {
+            guard let detail else { return text }
+            return lead ? "\(text) \(detail)" : StatusDetail.plain(word: text, detail: detail)
+        }
 
         /// As a fleet row draws it beside the needs-you mark, under the Needs you group: the detail alone when one
         /// is known ("rm -rf build", the question), else the word.
@@ -338,10 +354,11 @@ public enum Fleet {
     /// The row's one-line status and its colour; compaction shows while live.
     /// `statusDetail` (else an older host's `activity`, `StatusDetail`) is
     /// what the host says the row's state is about: a queued agent's reason
-    /// alone ("Waiting for <sibling>": its mark says queued), a watching
-    /// agent's subject after "Watching", and a working agent's line while
-    /// its transcript is not loaded.
-    public static func line(status: SessionStatus?, items: [ThreadEntry], compacting: Bool = false, activity: String? = nil, statusDetail: String? = nil) -> Line {
+    /// alone ("Waiting for <sibling>": its mark says queued), and a working
+    /// agent's line while its transcript is not loaded. A watching agent says
+    /// the host's busy line (`busyWith`), else an older host's subject after
+    /// "Waiting on" (`RunWords.olderWatchLine`), never "Watching".
+    public static func line(status: SessionStatus?, items: [ThreadEntry], compacting: Bool = false, activity: String? = nil, statusDetail: String? = nil, busyWith: SessionMeta.BusyWith? = nil) -> Line {
         if isLive(status), compacting { return Line(StatusWord.compacting, tone: .muted) }
         let said = StatusDetail.of(status: status, statusDetail: statusDetail, activity: activity)
         switch status {
@@ -372,7 +389,7 @@ public enum Fleet {
             let last = lastErrorLine(items)
             return Line(last.isEmpty ? "Failed" : last, tone: .danger)
         }
-        if status == .watching { return Line("Watching", tone: .muted, detail: said) }
+        if status == .watching { return .busy(StatusDetail.text(busyWith?.line) ?? RunWords.olderWatchLine(said)) }
         if isLive(status) {
             let own = activityLine(items)
             return Line(own.isEmpty ? (said ?? "") : own, tone: .muted)

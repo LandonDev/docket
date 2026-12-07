@@ -44,6 +44,17 @@ import Testing
 }
 
 @Suite struct PageInViewTests {
+    @Test func `a page is at rest only when it is the one shown and no swipe has it part way`() {
+        #expect(ThreadPose.pageAtRest(0, shown: 0, progress: nil))
+        #expect(ThreadPose.pageAtRest(0, shown: 0, progress: 0.004))
+        // Part way through a swipe to the chat the board is in view and not at rest.
+        #expect(!ThreadPose.pageAtRest(0, shown: 0, progress: 0.3))
+        #expect(ThreadPose.pageInView(0, shown: 0, progress: 0.3))
+        #expect(!ThreadPose.pageAtRest(0, shown: 1, progress: 1))
+        #expect(!ThreadPose.pageAtRest(0, shown: nil, progress: 0))
+    }
+
+
     @Test func `the page shown is in view, the one beside it only while a swipe has part of it on screen`() {
         // At rest on the chat (page 1 of board, chat): the board is not in view.
         #expect(ThreadPose.pageInView(1, shown: 1, progress: 1))

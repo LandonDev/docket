@@ -52,6 +52,41 @@ describe('the iOS test server seeds', () => {
   })
 })
 
+describe('the board proof', () => {
+  it('seeds the live Search offline command under the id its output uses', () => {
+    const seed = source.split("await nightThread(NIGHT_SEARCH, 'Search offline'")[1]?.split('// Waiting:')[0]
+    expect(seed).toContain("type: 'background-tasks'")
+    expect(seed).toContain('id: `call:${nightSuite.callId}`')
+    expect(seed).toContain('foreground: true')
+  })
+
+  it('shows each master once by starting the board fixture without relayed hosts', () => {
+    const local = readFileSync(resolve(import.meta.dirname, 'ios-sim-proof-local.ts'), 'utf8')
+    expect(local).toContain("process.env.TC_PROOF_SET === 'board' ? { TC_TEST_NO_RELAY: '1' }")
+  })
+
+  it('keeps the three comparison shots at accessibility-large when the largest size is requested', () => {
+    const proof = readFileSync(resolve(import.meta.dirname, 'ios-sim-proof.sh'), 'utf8')
+    const comparison = proof.split('if [ "$A11Y_SIZE" = accessibility-extra-extra-extra-large ]; then')[1]?.split('  fi')[0]
+    expect(comparison).toContain('content_size accessibility-large')
+    for (const shot of ['night-board-a11y-large', 'night-work-a11y-large', 'held-board-a11y-large']) {
+      expect(comparison).toContain(shot)
+    }
+  })
+
+  it('uses the board’s Tests name in both the Publish request and its proof notice', () => {
+    const proof = readFileSync(resolve(import.meta.dirname, 'ios-sim-proof.sh'), 'utf8')
+    const title = 'Press Publish once the tests pass'
+    expect(source).toContain(`title: '${title}'`)
+    expect(proof).toContain(`TC_NOTIFY="Ship the stats pipeline|0|${title}"`)
+  })
+
+  it('uses the acting pairing when it can show Mark seen', () => {
+    const proof = readFileSync(resolve(import.meta.dirname, 'ios-sim-proof.sh'), 'utf8')
+    expect(proof).toContain('if [ "$SET" = board ] && [ -n "${TC_TEST_PAIR_LINK_OPERATE:-}" ]; then TC_TEST_PAIR_LINK=$TC_TEST_PAIR_LINK_OPERATE; fi')
+  })
+})
+
 describe('the work set', () => {
   // A relayed host is this server under another id: it would list the same Outbox once per host.
   it('plays the recorded box stream for a thread the video set names, and lists it as driven', () => {

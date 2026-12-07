@@ -1,0 +1,301 @@
+import SwiftUI
+import TempCodeClient
+import TempCodeContract
+
+/// One row of the board's Updates, the master's account (docs/IOS-DESIGN.md
+/// "Master: the batch is the hero", "Updates"; the desktop's
+/// master/AccountRows.tsx). An update is `time | sentence` on the time
+/// column: medium in `foreground` while he has not seen it, regular and muted
+/// once he has; no dot, no bar, no count. Under the unseen ones stands the
+/// rule ("You last looked at 10:41 PM", a hairline, Mark seen), then what he
+/// has seen behind one fold. A thread's line (shown on his press) is one
+/// quieter line: the thread's name, then its words; what happened to a
+/// thread is a sentence with its glyph. His own message reads "You …" and
+/// lands on it in the chat.
+struct BoardAccountRow: View {
+    let item: BoardAccount.Item
+    let feed: BoardFeed
+    let now: Int
+    /// Where a thread line's thread opens; nil when the board no longer lists it.
+    let link: (String) -> Route?
+    let block: ActionBlock?
+    /// His message's row in the master's chat.
+    let onJump: (Int?) -> Void
+    let onMarkSeen: (Int) -> Void
+    let onOlder: (_ retry: Bool) -> Void
+    let onRetry: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .caption) private var timeColumn = MasterLayout.timeColumn
+
+    var body: some View {
+        switch item {
+        case .head:
+            EmptyView()
+        case .update(_, let at, let text, let unseen):
+            timed(at) {
+                Text(text)
+                    .textStep(.title, weight: unseen ? .medium : .regular, tint: unseen ? Ink.foreground : Ink.muted)
+                    // The master's own words are what he came for: three lines hold a status of the cap's hundred characters.
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : MasterLayout.updateLines)
+                    .multilineTextAlignment(.leading)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(unseen ? "\(BoardAccount.unseenLabel). \(MasterBoard.clockTime(at)). \(text)" : "\(MasterBoard.clockTime(at)). \(text)")
+            .modifier(SeenWatch(at: unseen ? at : nil, feed: feed))
+            .accessibilityIdentifier(unseen ? "board-update-unseen" : "board-update")
+        case .said(_, let at, let who, let text, let mark, let sessionId):
+            let line = timed(at, quiet: true) {
+                HStack(alignment: .firstTextBaseline, spacing: Layout.tagGap) {
+                    saidMark(mark)
+                    Group {
+                        if who.isEmpty {
+                            Text(text).font(TextStep.meta.font).foregroundStyle(Ink.muted)
+                        } else {
+                            Text("\(Text(who).font(TextStep.meta.font.weight(.medium)).foregroundStyle(Ink.foreground)) \(Text(text).font(TextStep.meta.font).foregroundStyle(Ink.muted))")
+                        }
+                    }
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                    .multilineTextAlignment(.leading)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            if let route = sessionId.flatMap(link) {
+                line.background(NavigationLink(value: route) { EmptyView() }.opacity(0))
+            } else {
+                line
+            }
+        case .you(_, let at, let text, let seq):
+            Button { onJump(seq) } label: {
+                timed(at, quiet: true) {
+                    Text("\(Text(BoardAccount.youWord).font(TextStep.meta.font.weight(.medium)).foregroundStyle(Ink.foreground)) \(Text(text).font(TextStep.meta.font).foregroundStyle(Ink.muted))")
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                        .multilineTextAlignment(.leading)
+                }
+            }
+            .buttonStyle(.pressableStatic)
+            .accessibilityLabel(BoardAccount.jumpLabel(time: MasterBoard.clockTime(at), text: text))
+        case .day(_, let label):
+            Text(label)
+                .textStep(.heading)
+                .lineLimit(1)
+                .padding(.horizontal, Layout.textEdge)
+                .padding(.top, Layout.rowVertical)
+                .frame(maxWidth: .infinity, minHeight: ButtonMetrics.small, alignment: .bottomLeading)
+                .accessibilityAddTraits(.isHeader)
+        case .more(let count, let open):
+            fold(BoardAccount.moreWords(count), open: open) { feed.more.toggle() }
+                .accessibilityIdentifier("board-updates-more")
+        case .rule(let lookedAt, let never, let newest, let day):
+            rule(BoardAccount.ruleWords(lookedAt: lookedAt, never: never, day: day) { MasterBoard.clockTime($0) }, newest: newest)
+                // A row the list has mounted can still be under its foot or its pinned heading: the rule shows only
+                // where it can be read, and until then the head keeps the way to it.
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { feed.ruleFrame($0) }
+                .onDisappear { feed.ruleFrame(nil) }
+        case .earlier(let open, let seen):
+            fold(BoardAccount.earlierWords(seen: seen), open: open) { feed.earlier.toggle() }
+                .accessibilityIdentifier("board-updates-earlier")
+        case .older(let busy, let unseen):
+            older(busy: busy, unseen: unseen)
+        case .loading:
+            Bones(label: BoardAccount.loadingLabel) {
+                ForEach(0..<3, id: \.self) { _ in
+                    timed(0) {
+                        Text(accountSample)
+                            .textStep(.title)
+                            .lineLimit(1)
+                    }
+                }
+            }
+        case .failed:
+            HStack(spacing: Layout.rowGap) {
+                Text(BoardAccount.failedWords)
+                    .textStep(.meta, tint: Tint.destructiveText)
+                Spacer(minLength: Layout.rowGap)
+                PillButton(BoardAccount.retryWords, icon: .arrowClockwise, action: onRetry)
+            }
+            .padding(.horizontal, Layout.textEdge)
+            .frame(minHeight: Layout.rowHeight)
+        }
+    }
+
+    /// A line led by its time on the time column; at an accessibility size the time stands over the words, which
+    /// then keep the whole width. `quiet`: a thread's line, tighter than an update.
+    private func timed(_ at: Int, quiet: Bool = false, @ViewBuilder words: () -> some View) -> some View {
+        let large = typeSize.isAccessibilitySize
+        let layout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: MasterLayout.lineGap)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Layout.rowGap))
+        return layout {
+            Text(at > 0 ? MasterBoard.clockTime(at) : "12:08 PM")
+                .textStep(.stamp)
+                .lineLimit(1)
+                .frame(width: large ? nil : timeColumn, alignment: .leading)
+            words()
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, Layout.textEdge)
+        // A thread's line is tighter than an update, with enough air that two two-line ones do not read as one paragraph.
+        .padding(.vertical, quiet ? Layout.rowVertical / 2 : Layout.rowVertical)
+        .frame(minHeight: quiet ? ButtonMetrics.small : nil)
+        .contentShape(Rectangle())
+    }
+
+    @ViewBuilder
+    private func saidMark(_ mark: BoardAccount.SaidMark?) -> some View {
+        switch mark {
+        case .done?: MetaGlyph(.checkmark, label: "Done")
+        case .limit?: MetaGlyph(.clock, label: "Usage limit")
+        case .failed?: MetaGlyph(.exclamationmarkCircle, tint: Tint.destructive, label: "Failed")
+        case nil: EmptyView()
+        }
+    }
+
+    /// A fold's line: its chevron at the end of the time column, its words where the lines it opens start.
+    private func fold(_ words: String, open: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            withAnimation(open ? Motion.collapse : Motion.expand, action)
+        } label: {
+            HStack(spacing: Layout.rowGap) {
+                Glyph(.chevronRight, size: .small)
+                    .foregroundStyle(Ink.muted)
+                    .rotationEffect(.degrees(open ? 90 : 0))
+                    .frame(width: typeSize.isAccessibilitySize ? nil : timeColumn, alignment: .trailing)
+                Text(words)
+                    .textStep(.meta)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, Layout.textEdge)
+            .frame(minHeight: Layout.rowHeight)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.pressableStatic)
+        .accessibilityValue(open ? "Open" : "Closed")
+    }
+
+    /// Where what he has seen begins: when he last looked, a hairline, Mark seen. In a width too narrow for both,
+    /// the words give way to the press; at an accessibility size the words take a line of their own above them.
+    private func rule(_ words: String, newest: Int) -> some View {
+        // A key that may only read takes the split as any other and has no Mark seen; a host out of reach keeps
+        // the press, off, until it is back.
+        let readOnly = block.map { !$0.isTransient } ?? false
+        let press = Button(BoardAccount.markSeenWords) { onMarkSeen(newest) }
+            .tcButton(.ghost, size: .small)
+            // Its two words stay on one line at every text size: the hairline is what gives way.
+            .fixedSize()
+            .disabled(feed.marking || block != nil)
+            .padding(.trailing, -ButtonMetrics.smallPadding)
+            .accessibilityHint(block.map { $0.text(now: Double(now)) } ?? "Marks every update seen")
+            .accessibilityIdentifier("board-mark-seen")
+        let said = Text(words)
+            .textStep(.heading)
+            .lineLimit(1)
+            .fixedSize()
+        return Group {
+            if typeSize.isAccessibilitySize, !words.isEmpty {
+                // Large text stacks, it drops no words: when he last looked is this row's whole point.
+                VStack(alignment: .leading, spacing: MasterLayout.lineGap) {
+                    Text(words)
+                        .textStep(.heading)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: Layout.rowGap) {
+                        Hairline()
+                        if !readOnly { press }
+                    }
+                }
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Layout.rowGap) {
+                        if !words.isEmpty { said }
+                        Hairline()
+                        if !readOnly { press }
+                    }
+                    HStack(spacing: Layout.rowGap) {
+                        Hairline()
+                        if !readOnly { press }
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, Layout.textEdge)
+        .frame(minHeight: Layout.rowHeight)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("board-seen-rule")
+    }
+
+    /// The press that reads on: older pages of the history, or what is new to him still on the host.
+    private func older(busy: Bool, unseen: Bool) -> some View {
+        Button { onOlder(feed.reader.olderFailed) } label: {
+            HStack(spacing: Layout.rowGap) {
+                ZStack {
+                    if busy {
+                        ProgressView().controlSize(.mini)
+                    }
+                }
+                .frame(width: typeSize.isAccessibilitySize ? nil : timeColumn, alignment: .trailing)
+                Text(feed.reader.olderFailed ? "Couldn't load older updates. Try again" : BoardAccount.olderWords(unseen: unseen))
+                    .textStep(.meta, tint: feed.reader.olderFailed ? Tint.destructiveText : nil)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, Layout.textEdge)
+            .frame(minHeight: Layout.rowHeight)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.pressableStatic)
+        .disabled(busy)
+        .accessibilityIdentifier(unseen ? "board-updates-older-unseen" : "board-updates-older")
+    }
+}
+
+/// The bones' sample: an update of the usual length.
+private let accountSample = "The new board is built; I am fixing its rows."
+
+/// The Updates heading's one press: Show thread lines, and Hide thread lines while they show (a phone has no
+/// pressed look to trust, so the word turns; no fill either way: a filled pill beside a heading would read as a
+/// badge). Its touch reaches past its words without making the heading taller than the others.
+struct ThreadLinesToggle: View {
+    let on: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(on ? BoardAccount.hideLinesWords : BoardAccount.linesWords)
+                .textStep(.heading, tint: on ? Ink.foreground : Ink.muted)
+                .lineLimit(1)
+                .padding(MasterLayout.pressReach)
+                .contentShape(Rectangle())
+                .padding(-MasterLayout.pressReach)
+        }
+        .buttonStyle(.pressableStatic)
+        .accessibilityIdentifier("board-thread-lines")
+    }
+}
+
+// MARK: - what has been on screen
+
+/// Tells the feed where an unseen update's row is on screen, as it moves; the feed judges whether it can be read
+/// (`SeenRules.readable`: four fifths of it inside the list's window, clear of the heading that stays at the
+/// list's top). `at` nil (an update he has seen) watches nothing.
+struct SeenWatch: ViewModifier {
+    let at: Int?
+    let feed: BoardFeed
+
+    func body(content: Content) -> some View {
+        if let at {
+            content
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { feed.rowFrame(at, $0) }
+                .onDisappear { feed.rowFrame(at, nil) }
+        } else {
+            content
+        }
+    }
+
+    /// The list's frame below the top bar. The thread screen measures the dock itself: the pager can already
+    /// include its inset in the bottom safe area, so subtracting that here clips readable rows.
+    nonisolated static func window(_ proxy: GeometryProxy) -> CGRect {
+        let frame = proxy.frame(in: .global)
+        let insets = proxy.safeAreaInsets
+        return CGRect(x: frame.minX + insets.leading, y: frame.minY + insets.top, width: frame.width - insets.leading - insets.trailing, height: frame.height - insets.top)
+    }
+}

@@ -187,11 +187,13 @@ private struct AgentIdentity: View {
     var body: some View {
         let live = Fleet.isLive(agent.status)
         let emphasized = live || agent.status == .waiting || agent.status == .error || agent.status == .stopped
-        let line = Fleet.line(status: agent.status, items: thread.fold.items, compacting: thread.fold.board.compacting, activity: agent.activity, statusDetail: agent.statusDetail)
+        let line = Fleet.line(status: agent.status, items: thread.fold.items, compacting: thread.fold.board.compacting, activity: agent.activity, statusDetail: agent.statusDetail, busyWith: agent.busyWith)
         let stats = Fleet.stats(items: thread.fold.items, tasks: agent.tasks, board: thread.fold.board, context: agent.context)
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: Layout.rowGap) {
                 AgentStatusMark(status: agent.status, weight: emphasized ? .medium : .regular)
+                    // Read with its line: a watching agent's line is the whole of what it does, never after "Watching".
+                    .accessibilityHidden(agent.status == .watching)
                     .padding(.top, 1)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {

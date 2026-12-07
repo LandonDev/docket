@@ -3,8 +3,9 @@ import TempCodeContract
 
 // The master board's rules (the desktop's surfaces/threads/master/
 // boardModel.ts and rowBody.ts, docs/LAYOUT.md "Master"): its four groups,
-// the rows that are not threads, the two folds, a row's line and clock, and
-// the head's age. A thread sits by what it needs from him: Needs you only
+// the master's account between Needs you and the work (Updates,
+// Rendering/BoardAccount.swift), the rows that are not threads, what has not
+// started, the two folds, a row's line and clock, and the head's age. A thread sits by what it needs from him: Needs you only
 // for what only he can do, a row that only waits under Waiting with its
 // cause, and a limit as one Needs you row with the threads it holds under
 // Waiting. The batch's own steps are rows too: a running one under Working,
@@ -411,73 +412,139 @@ extension MasterBoard {
     // MARK: the list
 
     public enum Item: Hashable, Sendable, Identifiable {
-        /// A thread. Live rows take two lines; a Waiting or Landed row is one dense line. `fresh`: landed since his last look.
-        case thread(Placed, dense: Bool, fresh: Bool)
+        /// A thread. Live rows take two lines; a Waiting or Landed row is one dense line. `fresh`: landed since his
+        /// last look. `times`: its clock is its finish (or nothing, with no time), as its group's heading says.
+        case thread(Placed, dense: Bool, fresh: Bool, times: Bool)
         case need(NeedsYou)
-        case limit(LimitRow)
-        case step(BatchSteps.LiveStep)
+        /// `times`: it stands under a heading that says "Done by": its clock is no finish, so it says none.
+        case limit(LimitRow, times: Bool)
+        case step(BatchSteps.LiveStep, times: Bool)
+        /// What has not started, under Waiting.
+        case coming(ComingRow)
         case fold(Fold, count: Int, open: Bool)
+        /// One row of the Updates section, the master's account (Rendering/BoardAccount.swift).
+        case account(BoardAccount.Item)
 
-        /// Stable across renders: `r:<row key>`, `n:<need id>`, `limit:<what is out>`, `s:<step id>`, `f:queue`, `f:landed`.
+        /// Stable across renders: `r:<row key>`, `n:<need id>`, `limit:<what is out>`, `s:<step id>`, `c:<coming id>`,
+        /// `f:queue`, `f:landed`, an account row's own key (`a:…`).
         public var id: String {
             switch self {
-            case .thread(let placed, _, _): "r:\(placed.id)"
+            case .thread(let placed, _, _, _): "r:\(placed.id)"
             case .need(let need): "n:\(need.id)"
-            case .limit(let limit): limit.id
-            case .step(let step): "s:\(step.id)"
+            case .limit(let limit, _): limit.id
+            case .step(let step, _): "s:\(step.id)"
+            case .coming(let coming): "c:\(coming.id)"
             case .fold(let fold, _, _): "f:\(fold.rawValue)"
+            case .account(let item): item.id
             }
         }
     }
 
     public struct Section: Hashable, Sendable, Identifiable {
-        public let id: Group
-        public let items: [Item]
-
-        public init(id: Group, items: [Item]) {
-            self.id = id
-            self.items = items
+        public enum Kind: Hashable, Sendable {
+            case group(Group)
+            /// The master's account. `lines`: he asked for the thread lines; `switchable`: the timeline holds
+            /// something the press can show.
+            case updates(lines: Bool)
         }
+
+        public let kind: Kind
+        public let items: [Item]
+        /// What the clock column under the heading holds ("Done by"), when its rows show finish times.
+        public let times: Bool
+
+        public init(kind: Kind, items: [Item], times: Bool = false) {
+            self.kind = kind
+            self.items = items
+            self.times = times
+        }
+
+        public init(id: Group, items: [Item], times: Bool = false) {
+            self.init(kind: .group(id), items: items, times: times)
+        }
+
+        public var id: String {
+            switch kind {
+            case .group(let group): group.rawValue
+            case .updates: "updates"
+            }
+        }
+
+        /// The group, for a group's section; nil for Updates.
+        public var group: Group? {
+            if case .group(let group) = kind { return group }
+            return nil
+        }
+
+        public var label: String { group?.label ?? BoardAccount.heading }
     }
 
-    /// The board's list, top to bottom, a group with nothing in it left out.
-    /// Needs you: what the master raised, the threads that wait on him, each
-    /// limit that asks him, each failed step. Working: the running steps
-    /// first (they keep their place while threads come and go), then the
-    /// threads. Waiting: first each limit its host clears by itself
-    /// (`quiet`), the cause its threads wait on, then the threads. Waiting
-    /// and Landed fold (`waitingFold`, `landedFold`); an opened fold lists
-    /// its rows after its line.
-    public static func sections(threads: [Placed], needs: [NeedsYou], limits: [LimitRow], steps: (working: [BatchSteps.LiveStep], needs: [BatchSteps.LiveStep]), open: Opened, lookedAt: Int) -> [Section] {
+    /// The board's list, top to bottom, a group with nothing in it left out
+    /// (the desktop's `boardItems`). Needs you: what the master raised, the
+    /// threads that wait on him, each limit that asks him, each failed step.
+    /// Updates: the master's account (`account`, Rendering/BoardAccount.swift),
+    /// under Needs you and over the work, since it is what is for him.
+    /// Working: the running steps first (they keep their place while threads
+    /// come and go), then the threads. Waiting: first each limit its host
+    /// clears by itself (`quiet`), the cause its threads wait on, then the
+    /// threads, then what has not started (`eta`'s `coming`): the threads the
+    /// master will start and the batch's steps, in the order they will run.
+    /// Waiting and Landed fold (`waitingFold`, `landedFold`); an opened fold
+    /// lists its rows after its line. Where a row of Working or Waiting has a
+    /// finish time, the group's heading says "Done by" over the clock column
+    /// and every row under it shows its finish or nothing: an elapsed time
+    /// under that word would lie. `untimed`: the master's host is out of
+    /// reach, so every time it gave is from when it was last heard and none
+    /// is drawn; `away` says the same of one row's own host.
+    public static func sections(
+        threads: [Placed], needs: [NeedsYou], limits: [LimitRow], steps: (working: [BatchSteps.LiveStep], needs: [BatchSteps.LiveStep]), open: Opened, lookedAt: Int,
+        account: [BoardAccount.Item] = [], eta: BatchEta? = nil, settled: [String] = [], untimed: Bool = false, away: (Row) -> Bool = { _ in false }, now: Int = 0
+    ) -> [Section] {
         func of(_ group: Group) -> [Placed] { threads.filter { $0.group == group } }
+        func timed(_ placed: Placed) -> Bool { !untimed && !away(placed.row) && MasterBoard.timed(placed, now: now) }
         var out: [Section] = []
+        // A running step's own finish, by its id.
+        let stepTimed = Set(untimed ? [] : (eta?.coming ?? []).filter { $0.kind == .step && EtaWords.etaLive(at: $0.eta?.at, now: now) }.map(\.id))
+        let listed = comingRows(eta?.coming, skip: Set(steps.working.map(\.id) + steps.needs.map(\.id) + settled))
+        let coming = untimed ? listed.map { ComingRow(id: $0.id, kind: $0.kind, title: $0.title, cause: $0.cause, eta: nil) } : listed
 
         let asking = limits.filter { !$0.quiet }
         let quiet = limits.filter(\.quiet)
-        let top = needs.map(Item.need) + of(.needs).map { .thread($0, dense: false, fresh: false) } + asking.map(Item.limit) + steps.needs.map(Item.step)
+        let top = needs.map(Item.need) + of(.needs).map { .thread($0, dense: false, fresh: false, times: false) } + asking.map { .limit($0, times: false) } + steps.needs.map { .step($0, times: false) }
         if !top.isEmpty { out.append(Section(id: .needs, items: top)) }
 
-        let working = steps.working.map(Item.step) + of(.working).map { .thread($0, dense: false, fresh: false) }
-        if !working.isEmpty { out.append(Section(id: .working, items: working)) }
+        // The heading is the section's own; its rows are the rest.
+        if let head = account.first, case .head(let lines) = head {
+            out.append(Section(kind: .updates(lines: lines), items: account.dropFirst().map(Item.account)))
+        }
+
+        let working = of(.working)
+        if !working.isEmpty || !steps.working.isEmpty {
+            let times = working.contains(where: timed) || steps.working.contains { stepTimed.contains($0.id) }
+            out.append(Section(id: .working, items: steps.working.map { .step($0, times: times) } + working.map { .thread($0, dense: false, fresh: false, times: times) }, times: times))
+        }
 
         let waiting = of(.waiting)
-        if !waiting.isEmpty || !quiet.isEmpty {
+        if !waiting.isEmpty || !quiet.isEmpty || !coming.isEmpty {
             let fold = waitingFold(waiting)
-            var items = quiet.map(Item.limit) + fold.shown.map { Item.thread($0, dense: true, fresh: false) }
+            // The word needs a finish in view under it: a row behind the queue's closed fold is not one.
+            let times = fold.shown.contains(where: timed) || (open.queue && fold.rest.contains(where: timed)) || coming.contains { EtaWords.etaLive(at: $0.eta?.at, now: now) }
+            var items = quiet.map { Item.limit($0, times: times) } + fold.shown.map { Item.thread($0, dense: true, fresh: false, times: times) }
             if !fold.rest.isEmpty {
                 items.append(.fold(.queue, count: fold.rest.count, open: open.queue))
-                if open.queue { items += fold.rest.map { .thread($0, dense: true, fresh: false) } }
+                if open.queue { items += fold.rest.map { .thread($0, dense: true, fresh: false, times: times) } }
             }
-            out.append(Section(id: .waiting, items: items))
+            items += coming.map(Item.coming)
+            out.append(Section(id: .waiting, items: items, times: times))
         }
 
         let landed = of(.landed)
         if !landed.isEmpty {
             let fold = landedFold(landed, lookedAt: lookedAt)
-            var items = fold.shown.map { Item.thread($0, dense: true, fresh: fold.fresh.contains($0.id)) }
+            var items = fold.shown.map { Item.thread($0, dense: true, fresh: fold.fresh.contains($0.id), times: false) }
             if !fold.earlier.isEmpty {
                 items.append(.fold(.landed, count: fold.earlier.count, open: open.landed))
-                if open.landed { items += fold.earlier.map { .thread($0, dense: true, fresh: false) } }
+                if open.landed { items += fold.earlier.map { .thread($0, dense: true, fresh: false, times: false) } }
             }
             out.append(Section(id: .landed, items: items))
         }
@@ -543,7 +610,8 @@ extension MasterBoard {
 
     /// The task in hand: the one in progress; nil when none is.
     static func taskInHand(_ digest: BoardDigest?) -> String? {
-        StatusDetail.text(digest?.todos?.first { $0.status == .inProgress }?.content)
+        // Without the minutes its name ends with: its time says them.
+        StatusDetail.text((digest?.todos?.first { $0.status == .inProgress }?.content).map(stripEstimate))
     }
 
     /// The notes' State line, else the last words.
@@ -556,9 +624,14 @@ extension MasterBoard {
 
     /// A row's state and what that state is about (rowBody.ts `rowStatus`):
     /// while working the thread's own status (the first line under its
-    /// notes' State, which a review's round and score ride too), else the
-    /// task in hand or the activity; the question or the approval while
-    /// waiting; the failure; what it watches or waits for in the queue; what
+    /// notes' State, which a review's round and score ride too), else what
+    /// it runs (the host's `busyWith.line`), the task in hand or the
+    /// activity; the question or the approval while waiting; the failure;
+    /// for a thread busy without talking (the `watching` state) its own
+    /// status again, else the whole line of what it runs or waits on
+    /// ("Running the whole suite", "Waiting on 3 of 7 threads": the host's
+    /// line, or from an older host the subject behind "Waiting on"), never
+    /// the state's name; what a queued thread waits for; what
     /// a paused thread was doing; for the child that blocks the batch's end
     /// the reason; when it landed; else a research thread's summary once
     /// done. A detail ends without a full stop.
@@ -572,14 +645,18 @@ extension MasterBoard {
         let detail: String?
         switch state {
         case .working:
-            detail = StatusDetail.text(digest?.state) ?? (implementation ? taskInHand(digest) : nil) ?? StatusDetail.text(meta?.statusDetail) ?? activity
+            // With no status of its own, what it runs now comes before the task it is on: the line and its fact say
+            // the thread is alive.
+            detail = StatusDetail.text(digest?.state) ?? StatusDetail.text(meta?.busyWith?.line) ?? (implementation ? taskInHand(digest) : nil) ?? StatusDetail.text(meta?.statusDetail) ?? activity
         case .waiting:
             detail = StatusDetail.text(digest?.question) ?? (activity.isEmpty ? nil : "Approve \(activity)")
         case .failed:
             detail = StatusDetail.text(digest?.failure) ?? StatusDetail.text(meta?.failure?.summary) ?? why
         case .watching:
+            // Where the work stands is the thread's to say; with no status of its own, what it runs says it is alive.
             let phrase = WatchWords.watchPhrase(meta?.background)
-            detail = StatusDetail.text(meta?.statusDetail) ?? (phrase.isEmpty ? nil : phrase) ?? StatusDetail.of(status: .watching, statusDetail: nil, activity: activity)
+            detail = StatusDetail.text(digest?.state) ?? StatusDetail.text(meta?.busyWith?.line)
+                ?? RunWords.olderWatchLine(StatusDetail.text(meta?.statusDetail) ?? (phrase.isEmpty ? nil : phrase) ?? StatusDetail.of(status: .watching, statusDetail: nil, activity: activity))
         case .queued:
             detail = StatusDetail.of(status: .queued, statusDetail: meta?.statusDetail, activity: activity)
         case .paused:
@@ -610,12 +687,16 @@ extension MasterBoard {
         public let word: String?
         public let detail: String
         public let toned: Bool
+        /// A Working row's line is the thread's own status (its notes' State), not what it runs: it reads new while
+        /// it was written after his last look, and the quieter facts of what it runs are left off it.
+        public let own: Bool
 
-        public init(state: RowState, word: String?, detail: String, toned: Bool) {
+        public init(state: RowState, word: String?, detail: String, toned: Bool, own: Bool = false) {
             self.state = state
             self.word = word
             self.detail = detail
             self.toned = toned
+            self.own = own
         }
 
         /// The line as one string, for an accessibility label.
@@ -629,15 +710,17 @@ extension MasterBoard {
     /// you: the question or the approval in amber, a failure in red under
     /// its word, a stopped thread under its word, and the thread that blocks
     /// the batch's end as a thing he must act on, in amber. Working: the
-    /// thread's own status line, under Watching or Paused where it is not
-    /// plain work. Waiting: the cause alone (`causeWords`). Landed: nothing,
+    /// thread's own status line, else what it runs, with no word before it;
+    /// under Paused where it is paused. Waiting: the cause alone (`causeWords`). Landed: nothing,
     /// the clock says when; a research thread says its summary, a thread
     /// whose branch the batch never landed "Not landed", a prototype the look
     /// he picked ("Picked Two modes"). A prototype showing looks says how many
     /// ("Showing you 4 looks", the pictures under the line), toned as a
     /// question is: the row draws its words in foreground beside the amber
     /// mark. A master's line is its own status
-    /// wherever it is not asking him something.
+    /// wherever it is not asking him something. A thread busy without
+    /// talking is at its plain work: its line is whole ("Running …",
+    /// "Waiting on …", or its own status) and needs no word before it.
     public static func line(_ placed: Placed, hostName: String? = nil, time: (Int) -> String) -> BoardLine {
         let status = rowStatus(placed, time: time)
         let own = placed.row.meta?.isMaster == true ? (summaryLine(placed.digest) ?? "") : ""
@@ -666,9 +749,11 @@ extension MasterBoard {
                 return BoardLine(state: .waiting, word: nil, detail: status.detail, toned: true)
             }
         case .working:
-            // A master watching its batch is at its plain work: its own line needs no word before it.
-            let plain = status.state == .working || (!own.isEmpty && status.state == .watching)
-            return BoardLine(state: status.state, word: plain ? nil : status.state.word, detail: own.isEmpty ? status.detail : own, toned: false)
+            let plain = status.state == .working || status.state == .watching
+            // The line is the status the thread posted, by where its words came from and never by their text
+            // (rowBody.ts `ownStatusLine`): a master's wherever it has posted one, any other thread's at its plain work.
+            let said = StatusDetail.text(placed.digest?.state) != nil && (plain || placed.row.meta?.isMaster == true)
+            return BoardLine(state: status.state, word: plain ? nil : status.state.word, detail: own.isEmpty ? status.detail : own, toned: false, own: said)
         }
     }
 
@@ -717,8 +802,34 @@ extension MasterBoard {
         return date.formatted(style)
     }
 
+    /// Whether a Working row's own status line is new to him: written after his last look (`BoardDigest.stateAt`
+    /// against the later of the drawn mark's `at` and `lookedAt`). The one sign of something new on a thread, which
+    /// never raises a mark of its own. False on a host that keeps no mark.
+    public static func newLine(_ placed: Placed, line: BoardLine, lookedAt: Int?) -> Bool {
+        guard line.own, placed.group == .working, let lookedAt, let at = placed.digest?.stateAt else { return false }
+        return at > lookedAt
+    }
+
+    /// How long ago a thread posted the status its row shows, in the head's words for an age ("just now", "4 min
+    /// ago", "2 hr 5 min ago"; MasterRow.tsx, rowBody.ts `ownStatusLine`), from `BoardDigest.stateAt`: muted on the
+    /// row, so he can tell a sentence written a minute ago from one that has stood two hours. Only on a Working
+    /// row whose line is the thread's own status (`BoardLine.own`): a line of what it runs has its own fact, and
+    /// no row outside Working has one. nil on a host that sends no time for it; a time ahead of this clock reads
+    /// "just now".
+    public static func statusAge(_ placed: Placed, line: BoardLine, now: Int) -> String? {
+        guard line.own, placed.group == .working, let at = placed.digest?.stateAt, at > 0 else { return nil }
+        return agoWords(ms: now - at)
+    }
+
+    /// When he last looked at the board, by the mark it draws from: the later of what he has seen and when one of
+    /// his screens last said he looked. nil on a host that keeps no mark: nothing reads new there.
+    public static func lookedAt(_ seen: FeedSeen?) -> Int? {
+        seen.map { max($0.at, $0.lookedAt) }
+    }
+
     /// A row's clock (rowBody.ts `rowClock`): its time in its state ("41m");
-    /// for a Landed row when it settled. "" before the host says.
+    /// for a Landed row when it settled. "" before the host says. Under a
+    /// heading that says "Done by" the row draws `due` in its place.
     public static func clock(_ placed: Placed, now: Int, calendar: Calendar = .current) -> String {
         if placed.group == .landed { return placed.at > 0 ? landedWhen(placed.at, now: now, calendar: calendar) : "" }
         guard let since = placed.digest?.since ?? (placed.group == .working ? placed.row.meta?.busySince : nil), since > 0 else { return "" }
@@ -738,9 +849,8 @@ extension MasterBoard {
         return moved > status.at && now - status.at > statusStaleMs
     }
 
-    /// "just now", "12m ago", "1h 10m ago": the status's age, short for the head's one line. `coarse` (a stale
-    /// status, which shares its line with Ask) says whole hours past the first, whole days past the second day:
-    /// "1h ago", "11h ago", "3d ago". The minutes say nothing once it is stale.
+    /// "just now", "12m ago", "1h 10m ago": a status's age, short, for a row away from the board. `coarse` (a
+    /// stale status) says whole hours past the first, whole days past the second day: "1h ago", "11h ago", "3d ago".
     public static func ageWords(ms: Int, coarse: Bool = false) -> String {
         let minutes = max(0, ms) / 60_000
         if minutes < 1 { return "just now" }
@@ -748,28 +858,23 @@ extension MasterBoard {
         let hours = minutes / 60
         return hours < 48 ? "\(hours)h ago" : "\(hours / 24)d ago"
     }
-}
 
-/// When he last looked at a master's board on this device, kept across
-/// launches (the desktop's `readLooked` / `writeLooked`): a landing after it
-/// is new to him. A board never looked at starts with nothing new, so a
-/// first open of a long batch is not a wall of bright rows.
-public struct BoardLooks {
-    let defaults: UserDefaults
-
-    public init(defaults: UserDefaults = .standard) {
-        self.defaults = defaults
+    /// The head's age, in the board's own words (boardModel.ts `ageWords`): "Updated just now", "Updated 20 min
+    /// ago", "Updated 1 hr 10 min ago"; past a day the hours alone, past two the days ("Updated 3 days ago"), since
+    /// the minutes of a day-old update say nothing.
+    public static func updatedWords(ms: Int) -> String {
+        "Updated \(agoWords(ms: ms))"
     }
 
-    static func key(_ environmentId: String, _ masterId: String) -> String { "docket.board.looked.\(environmentId).\(masterId)" }
-
-    /// nil before the first look.
-    public func read(environmentId: String, masterId: String) -> Int? {
-        let at = defaults.integer(forKey: Self.key(environmentId, masterId))
-        return at > 0 ? at : nil
-    }
-
-    public func write(environmentId: String, masterId: String, at: Int) {
-        defaults.set(at, forKey: Self.key(environmentId, masterId))
+    /// An age in the board's own words: "just now", "20 min ago", "1 hr 10 min ago", "3 days ago". The head's age
+    /// and a row's status age say it alike.
+    public static func agoWords(ms: Int) -> String {
+        let minutes = max(0, ms) / 60_000
+        if minutes < 1 { return "just now" }
+        if minutes < 60 { return "\(minutes) min ago" }
+        let hours = minutes / 60
+        if hours >= 48 { return "\(hours / 24) days ago" }
+        if hours >= 24 || minutes % 60 == 0 { return "\(hours) hr ago" }
+        return "\(hours) hr \(minutes % 60) min ago"
     }
 }

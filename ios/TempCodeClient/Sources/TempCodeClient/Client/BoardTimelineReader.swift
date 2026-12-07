@@ -2,31 +2,66 @@ import Foundation
 import Observation
 import TempCodeContract
 
-/// A master's timeline as the board's second page holds it: `batch.timeline`
-/// read a page at a time into `BoardTimeline.Pages`. The first read goes on
-/// to older pages while too few lines show (a page may hold only what the
-/// timeline leaves out); after that an older page is read when the list's
-/// end comes on screen, and the head again as the batch moves. One read at
-/// a time: a head read asked for while another is out (a head's or an older
-/// page's) runs once it ends.
+/// A master's timeline as the board's Updates hold it (the desktop's
+/// master/useTimeline.ts `TimelineStore`): `batch.timeline` read a page at a
+/// time into `BoardTimeline.Pages`. Every read of the newest page goes on to
+/// older pages until it holds everything newer than what he has seen and
+/// than the mark the board draws from, so the unseen side is whole after a
+/// long absence, a dozen pages a read; the first also reads enough of the
+/// account to open Earlier updates on. An older page is read when he asks,
+/// and the head again as the batch moves. One read at a time: a head read
+/// asked for while another is out (a head's or an older page's) runs once it
+/// ends. Each page's word on what he has seen goes to `onSeen` (the client's
+/// board keeps it).
 @MainActor @Observable
 public final class BoardTimelineReader {
     public private(set) var pages = BoardTimeline.Pages()
-    /// A read is out. The list's foot asks for its older page once this ends.
+    /// A read is out. A press for older pages waits for it to end.
     public private(set) var busy = false
     /// No read has answered, and the last one failed.
     public private(set) var failed = false
     /// The last older page failed: the foot offers Retry, and nothing asks again by itself.
     public private(set) var olderFailed = false
+    /// The newest update the timeline has confirmed: the head's time as it stood when the last read of the newest
+    /// page that answered was asked. The head shows an update the moment it is posted, ahead of any read.
+    public private(set) var confirmedThrough = 0
     /// A head read was asked for while a read was out.
     @ObservationIgnored private var again = false
+    /// The mark the board draws its split from (a visit's, Rendering/FeedSeen.swift): the reads reach back to it too.
+    @ObservationIgnored private var drawn: Int?
+    /// The timeline is off screen: no read asks the host until the next call for one.
+    @ObservationIgnored private var resting = false
 
     public init() {}
 
-    /// The newest page laid over what is held. `shownAt` is the status the
-    /// head shows (left out of the lines), `now` the clock the "You left"
-    /// mark reads: both only count the lines the first fill has so far.
-    public func refresh(_ client: EnvironmentClient, masterId: String, shownAt: Int?, now: Int) async {
+    /// The board draws its split from `mark` now: the pages reach back to it, starting with the next read.
+    public func drawFrom(_ mark: Int?) { drawn = mark }
+
+    /// Whether the pages held go back to `mark`: no update newer than it is still on the host.
+    public func reaches(_ mark: Int) -> Bool { BoardTimeline.reaches(pages, mark: mark) }
+
+    /// How far back the pages must go: to what the host says he has seen, and to the mark the board draws from.
+    private func mark(_ host: Int?) -> Int? {
+        guard let host, let drawn else { return host ?? drawn }
+        return min(host, drawn)
+    }
+
+    /// One page from the host; its word on what he has seen is the client's to keep.
+    private func page(_ client: EnvironmentClient, _ masterId: String, before: Int? = nil) async throws -> BatchTimeline {
+        let page = try await client.timeline(masterId, before: before)
+        client.takeSeen(masterId, page.seen)
+        return page
+    }
+
+    /// The time of the update the board's head shows now, as this client holds it; nil with none.
+    private func headAt(_ client: EnvironmentClient, _ masterId: String) -> Int? {
+        client.board(masterId)?.status.flatMap { $0.line.isEmpty ? nil : $0.at }
+    }
+
+    /// The newest page laid over what is held, then older pages until the unseen side is whole. A call while a
+    /// read is out is owed a read of its own, which follows at once.
+    public func refresh(_ client: EnvironmentClient, masterId: String) async {
+        resting = false
         guard !busy else {
             again = true
             return
@@ -35,38 +70,70 @@ public final class BoardTimelineReader {
         defer { busy = false }
         repeat {
             again = false
-            do {
-                let first = !pages.read
-                pages = BoardTimeline.withHead(pages, try await client.timeline(masterId))
-                failed = false
-                guard first else { continue }
-                var asked = 1
-                while BoardTimeline.wantsMore(pages, lines: BoardTimeline.lines(pages.entries, shownAt: shownAt, now: now).count, asked: asked), let before = pages.before {
-                    pages = BoardTimeline.withOlder(pages, try await client.timeline(masterId, before: before))
-                    asked += 1
-                }
-            } catch {
-                if !pages.read { failed = true }
-            }
-        } while again
+            await readHead(client, masterId)
+        } while again && !resting && !Task.isCancelled
     }
 
-    /// The next older page; nothing at the start of the timeline, while a
-    /// read is out, or after a failure until `retry` is set (his press).
+    /// The timeline left the screen: a read that is out ends, and no page is asked for after it. What has arrived
+    /// is kept.
+    public func rest() {
+        again = false
+        resting = true
+    }
+
+    /// One read of the newest page. The head's update is confirmed by a read asked after the head showed it: the
+    /// head is sampled as each read is sent, never once for a run of them.
+    private func readHead(_ client: EnvironmentClient, _ masterId: String) async {
+        let first = !pages.read
+        let head = headAt(client, masterId) ?? 0
+        do {
+            pages = BoardTimeline.withHead(pages, try await page(client, masterId))
+            failed = false
+            if head > confirmedThrough { confirmedThrough = head }
+        } catch {
+            // A read that fails after one answered keeps what is held: the next one settles it.
+            if first { failed = true }
+            return
+        }
+        // Each page is kept as it arrives: one that fails loses nothing.
+        var asked = 1
+        while !resting, !Task.isCancelled,
+              BoardTimeline.wantsReach(pages, mark: mark(client.board(masterId)?.seen?.at), asked: asked)
+                || (first && BoardTimeline.wantsMore(pages, lines: BoardTimeline.accountLines(pages.entries), asked: asked)),
+              let before = pages.before {
+            guard let older = try? await page(client, masterId, before: before) else { break }
+            pages = BoardTimeline.withOlder(pages, older)
+            asked += 1
+        }
+    }
+
+    /// Older: older pages until some ten more lines show and the pages reach what he has seen, or the timeline's
+    /// start. Nothing while a read is out, or after a failure until `retry` is set (his press).
     public func older(_ client: EnvironmentClient, masterId: String, retry: Bool = false) async {
-        guard !busy, pages.hasOlder, let before = pages.before, retry || !olderFailed else { return }
+        guard !busy, pages.hasOlder, retry || !olderFailed else { return }
+        resting = false
         busy = true
         defer { busy = false }
-        do {
-            pages = BoardTimeline.withOlder(pages, try await client.timeline(masterId, before: before))
-            olderFailed = false
-        } catch {
-            olderFailed = true
+        let from = BoardTimeline.accountLines(pages.entries)
+        var asked = 0
+        olderFailed = false
+        while !resting, let before = pages.before,
+              BoardTimeline.wantsReach(pages, mark: mark(client.board(masterId)?.seen?.at), asked: asked)
+                || BoardTimeline.wantsMore(pages, lines: BoardTimeline.accountLines(pages.entries) - from, asked: asked, fill: BoardTimeline.earlierLines) {
+            do {
+                pages = BoardTimeline.withOlder(pages, try await page(client, masterId, before: before))
+            } catch {
+                // What arrived stays; with none of it the press failed.
+                if asked == 0 { olderFailed = true }
+                break
+            }
+            asked += 1
         }
-        // A head read asked for while this page was out runs now: a landing never waits for the next renewal.
-        while again {
+        // A head read asked for while these pages were out runs now, whole: a landing never waits for the next
+        // renewal, and the head's update is confirmed as any read confirms it.
+        while again, !resting {
             again = false
-            if let page = try? await client.timeline(masterId) { pages = BoardTimeline.withHead(pages, page) }
+            await readHead(client, masterId)
         }
     }
 }

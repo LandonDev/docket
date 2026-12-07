@@ -3,8 +3,8 @@ import Testing
 import TempCodeContract
 @testable import TempCodeClient
 
-private func entry(_ kind: TimelineEntry.Kind, _ at: Int, text: String? = nil, sessionId: String? = nil, title: String? = nil, stepId: String? = nil, stepStatus: BatchStepStatus? = nil, on: Bool? = nil) -> TimelineEntry {
-    TimelineEntry(kind: kind, at: at, text: text, sessionId: sessionId, title: title, stepId: stepId, stepStatus: stepStatus, on: on)
+private func entry(_ kind: TimelineEntry.Kind, _ at: Int, text: String? = nil, sessionId: String? = nil, title: String? = nil, stepId: String? = nil, stepStatus: BatchStepStatus? = nil, on: Bool? = nil, seq: Int? = nil) -> TimelineEntry {
+    TimelineEntry(kind: kind, at: at, text: text, sessionId: sessionId, title: title, stepId: stepId, stepStatus: stepStatus, on: on, seq: seq)
 }
 
 private func page(_ entries: [TimelineEntry], before: Int?) -> BatchTimeline {
@@ -77,90 +77,84 @@ private let hour = 3_600_000
     }
 }
 
-@Suite struct BoardTimelineLinesTests {
-    @Test("a status is the master's sentence, a message is his; a thread starting and a step beginning are left out") func lines() {
-        let lines = BoardTimeline.lines([
+
+@Suite struct BoardTimelineReachTests {
+    @Test("his message is its row in the master's chat: two sent in one millisecond are two, and a page read again repeats neither") func messageKey() {
+        let a = entry(.message, 50, text: "Status?", seq: 7)
+        let b = entry(.message, 50, text: "And the ETA?", seq: 8)
+        #expect(BoardTimeline.key(a) == "message:7")
+        #expect(BoardTimeline.key(b) == "message:8")
+        // From a host that sends no row: the kind, the time and the rest, as any entry.
+        #expect(BoardTimeline.key(entry(.message, 50, text: "Status?")) == "message:50:::")
+        // Only a message keys by its row.
+        #expect(BoardTimeline.key(entry(.status, 50, text: "Two left.", seq: 7)) == "status:50:::")
+        let held = BoardTimeline.withHead(.init(), page([a, b], before: nil))
+        #expect(held.entries.map(\.seq) == [7, 8])
+        #expect(BoardTimeline.withHead(held, page([b, a], before: nil)) == held)
+    }
+
+    @Test("the lines a page is judged by are the master's updates and his messages, each with words") func accountLines() {
+        let entries = [
             entry(.status, 60, text: " Two lanes left. "),
             entry(.message, 50, text: "Status and ETA?"),
+            entry(.status, 45, text: "  "),
+            entry(.message, 44),
             entry(.started, 40, sessionId: "a", title: "Inbox"),
-            entry(.step, 30, title: "Gate", stepId: "gate", stepStatus: .running),
-            entry(.status, 20, text: ""),
-            entry(.landed, 10, sessionId: "a", title: "Inbox")
-        ], now: 100)
-        #expect(lines.map(\.at) == [60, 50, 10])
-        #expect(lines[0] == .status(key: "status:60:::", at: 60, text: "Two lanes left."))
-        #expect(lines[1] == .you(key: "message:50:::", at: 50, text: "Status and ETA?"))
-        #expect(lines[2] == .fact(key: "landed:10:a::", at: 10, tone: .done, word: "Landed", detail: "Inbox", note: nil, sessionId: "a"))
-    }
-
-    @Test("the status the head shows is not said again") func shownAt() {
-        let entries = [entry(.status, 60, text: "Now."), entry(.status, 20, text: "Before.")]
-        #expect(BoardTimeline.lines(entries, shownAt: 60, now: 100).map(\.at) == [20])
-        #expect(BoardTimeline.lines(entries, shownAt: nil, now: 100).map(\.at) == [60, 20])
-    }
-
-    @Test("facts in words: a thread's title on the line and its reason under it, a step's part on the line") func facts() {
-        let lines = BoardTimeline.lines([
-            entry(.errored, 50, text: "The network dropped.", sessionId: "a", title: "Inbox"),
-            entry(.limited, 40, text: "Usage cap", sessionId: "b", title: "Rail"),
-            entry(.step, 30, text: "passed in 4m 12s", title: "Gate", stepId: "gate", stepStatus: .passed),
-            entry(.step, 20, text: "typecheck: src/rail.ts(4,2): error", title: "Gate", stepId: "gate", stepStatus: .failed),
-            entry(.step, 10, text: "Error: Cannot find module './smoke.ts'", title: "Smoke", stepId: "smoke", stepStatus: .failed),
-            entry(.step, 5, text: "exit 2", stepId: "x", stepStatus: .failed),
-            entry(.errored, 4, text: "The network dropped.", sessionId: "c")
-        ], now: 100)
-        func fact(_ line: BoardTimeline.Line) -> [String] {
-            guard case .fact(_, _, let tone, let word, let detail, let note, _) = line else { return [] }
-            return ["\(tone)", word, detail, note ?? "-"]
-        }
-        #expect(fact(lines[0]) == ["failed", "Failed", "Inbox", "The network dropped"])
-        // A limit is amber: a wait he can end.
-        #expect(fact(lines[1]) == ["waiting", "Limit", "Rail", "Usage cap"])
-        #expect(fact(lines[2]) == ["done", "Gate passed", "in 4m 12s", "-"])
-        // A gate's part reads on with the word; any other failure is a sentence under it.
-        #expect(fact(lines[3]) == ["failed", "Gate failed", "in typecheck", "-"])
-        #expect(fact(lines[4]) == ["failed", "Smoke failed", "", "The script is missing"])
-        #expect(fact(lines[5]) == ["failed", "Step failed", "", "Exit 2"])
-        // A thread with no title: its reason stands where the title would.
-        #expect(fact(lines[6]) == ["failed", "Failed", "The network dropped", "-"])
-    }
-
-    @Test("You left marks his newest Away-on, with what happened since above it") func left() {
-        let entries = [
-            entry(.landed, 500, sessionId: "b", title: "Rail"),
-            entry(.status, 400, text: "One lane left."),
-            entry(.away, 300, on: true),
-            entry(.landed, 200, sessionId: "a", title: "Inbox"),
-            entry(.away, 100, on: true),
-            entry(.away, 150, on: false)
+            entry(.landed, 30, sessionId: "a", title: "Inbox"),
+            entry(.step, 20, title: "Gate", stepId: "gate", stepStatus: .running),
+            entry(.threadStatus, 10, text: "Porting the folds", sessionId: "a")
         ]
-        let lines = BoardTimeline.lines(entries, now: 600)
-        #expect(lines.map(\.id) == ["landed:500:b::", "status:400:::", "left:300", "landed:200:a::"])
-        #expect(BoardTimeline.leftAt(entries, now: 600) == 300)
+        #expect(BoardTimeline.accountLines(entries) == 2)
+        #expect(BoardTimeline.accountLines([]) == 0)
     }
 
-    @Test("the mark is drawn only with something above it, and leaves twelve hours after he is back") func leftRules() {
-        // Nothing happened since he left: no mark.
-        let quiet = [entry(.away, 300, on: true), entry(.landed, 200, sessionId: "a", title: "Inbox")]
-        #expect(BoardTimeline.lines(quiet, now: 600).map(\.id) == ["landed:200:a::"])
-        let back = [entry(.landed, 500, sessionId: "b", title: "Rail"), entry(.away, 400, on: false), entry(.away, 300, on: true)]
-        #expect(BoardTimeline.leftAt(back, now: 400 + BoardTimeline.leftKeptMs) == 300)
-        #expect(BoardTimeline.leftAt(back, now: 400 + BoardTimeline.leftKeptMs + 1) == nil)
-        #expect(BoardTimeline.leftAt([entry(.away, 300, on: false)], now: 600) == nil)
+    @Test("a read goes on to reach his mark while older pages remain, the oldest held is newer and pages are left") func wantsReach() {
+        let open = BoardTimeline.Pages(entries: [entry(.status, 900, text: "a"), entry(.status, 800, text: "b")], before: 800, read: true)
+        #expect(BoardTimeline.wantsReach(open, mark: 500, asked: 1))
+        // The oldest held is at or past the mark: everything newer is here.
+        #expect(!BoardTimeline.wantsReach(open, mark: 800, asked: 1))
+        #expect(!BoardTimeline.wantsReach(open, mark: 850, asked: 1))
+        // No mark, no older pages, or no pages left to spend.
+        #expect(!BoardTimeline.wantsReach(open, mark: nil, asked: 1))
+        #expect(!BoardTimeline.wantsReach(.init(entries: open.entries, before: nil, read: true), mark: 500, asked: 1))
+        #expect(!BoardTimeline.wantsReach(open, mark: 500, asked: BoardTimeline.reachPages))
+        #expect(BoardTimeline.wantsReach(open, mark: 500, asked: 2, max: 3))
+        #expect(!BoardTimeline.wantsReach(open, mark: 500, asked: 3, max: 3))
+        // A page of nothing with more behind it says nothing of where the mark is: read on.
+        #expect(BoardTimeline.wantsReach(.init(entries: [], before: 900, read: true), mark: 500, asked: 1))
+        #expect(!BoardTimeline.wantsReach(.init(), mark: 500, asked: 0))
     }
 
-    @Test("lines sit under Today, Yesterday, then the day's name, in his zone") func days() {
-        let lines = BoardTimeline.lines([
-            entry(.status, evening, text: "Tonight."),
-            entry(.landed, evening - 2 * hour, sessionId: "a", title: "Inbox"),
-            entry(.status, evening - 22 * hour, text: "Last night."),
-            entry(.status, evening - 50 * hour, text: "Friday.")
-        ], now: evening)
-        let days = BoardTimeline.days(lines, now: evening + hour, calendar: central)
-        #expect(days.map(\.label) == ["Today", "Yesterday", "Fri, Dec 4"])
-        #expect(days.map(\.lines.count) == [2, 1, 1])
-        // Three hours on it is Monday in Chicago: tonight's lines are yesterday's.
-        #expect(BoardTimeline.days(lines, now: evening + 3 * hour, calendar: central).map(\.label) == ["Yesterday", "Sat, Dec 5", "Fri, Dec 4"])
-        #expect(MasterBoard.clockTime(evening, calendar: central).replacingOccurrences(of: "\u{202F}", with: " ") == "9:31 PM")
+    @Test("the pages reach his mark once the oldest held is at or before it, or the timeline's start is held") func reaches() {
+        let entries = [entry(.status, 900, text: "a"), entry(.status, 800, text: "b")]
+        #expect(!BoardTimeline.reaches(.init(), mark: 500))
+        #expect(!BoardTimeline.reaches(.init(entries: entries, before: 800, read: true), mark: 500))
+        #expect(BoardTimeline.reaches(.init(entries: entries, before: 800, read: true), mark: 800))
+        #expect(BoardTimeline.reaches(.init(entries: entries, before: 800, read: true), mark: 850))
+        // The whole timeline is held: nothing newer than any mark is still on the host.
+        #expect(BoardTimeline.reaches(.init(entries: entries, before: nil, read: true), mark: 0))
+        #expect(BoardTimeline.reaches(.init(entries: [], before: nil, read: true), mark: 500))
+        // Read, with older pages and nothing held: unknown, so not reached.
+        #expect(!BoardTimeline.reaches(.init(entries: [], before: 900, read: true), mark: 500))
+    }
+}
+
+@Suite struct BoardTimelineWordsTests {
+    @Test("a day is Today, Yesterday, then its name, in his zone") func dayLabel() {
+        #expect(BoardTimeline.dayLabel(evening, now: evening + hour, calendar: central) == "Today")
+        #expect(BoardTimeline.dayLabel(evening - 22 * hour, now: evening + hour, calendar: central) == "Yesterday")
+        #expect(BoardTimeline.dayLabel(evening - 50 * hour, now: evening + hour, calendar: central) == "Fri, Dec 4")
+        // Three hours on it is Monday in Chicago: tonight is yesterday.
+        #expect(BoardTimeline.dayLabel(evening, now: evening + 3 * hour, calendar: central) == "Yesterday")
+        #expect(BoardTimeline.dayLabel(evening - 22 * hour, now: evening + 3 * hour, calendar: central) == "Sat, Dec 5")
+    }
+
+    @Test("a missing script reads as that; a gate's part is a place when its detail names one") func failures() {
+        #expect(BoardTimeline.failureWords("Error: Cannot find module './smoke.ts'") == "The script is missing")
+        #expect(BoardTimeline.failureWords("error: exit 2") == "exit 2")
+        #expect(BoardTimeline.gatePlace("typecheck: src/rail.ts(4,2): error") == "in typecheck")
+        #expect(BoardTimeline.gatePlace("vitest: src/total.test.ts > rounds") == "in the tests")
+        #expect(BoardTimeline.gatePlace("lint: no-console") == nil)
+        #expect(BoardTimeline.gatePlace("exit 2") == nil)
     }
 }

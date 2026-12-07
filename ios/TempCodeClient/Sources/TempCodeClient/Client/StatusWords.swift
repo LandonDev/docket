@@ -67,8 +67,9 @@ public enum StatusWords {
 /// (`SessionMeta.statusDetail`: "Waiting for memory", "3 subagents",
 /// "Blocked, A errored", "Editing Rail.tsx"); an older host only wrote the
 /// legacy `activity` line ("Queued  waiting for memory", "Waiting on 3
-/// subagents", "Blocked: A errored"), read past the lead its word already
-/// says and sentence-cased. Drawn, the word and the detail are two texts;
+/// subagents", "Blocked: A errored"), read past its lead and sentence-cased
+/// (a watching row's goes back after "Waiting on", `RunWords.olderWatchLine`,
+/// never after "Watching"). Drawn, the word and the detail are two texts;
 /// one string is `plain`: "Queued: Waiting for memory", or the word alone.
 public enum StatusDetail {
     /// The detail for the meta's own status.

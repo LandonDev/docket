@@ -1,0 +1,475 @@
+// The desktop's master/accountModel.test.ts, case for case.
+
+import Foundation
+import Testing
+import TempCodeContract
+@testable import TempCodeClient
+
+/// The TS test runs on the machine's own clock; here the clock is fixed: US Central, en_US.
+private let calendar: Calendar = {
+    var c = Calendar(identifier: .gregorian)
+    c.timeZone = TimeZone(identifier: "America/Chicago")!
+    c.locale = Locale(identifier: "en_US")
+    return c
+}()
+
+private func time(_ year: Int, _ month: Int, _ day: Int, _ hour: Int, _ minute: Int) -> Int {
+    let date = calendar.date(from: DateComponents(year: year, month: month, day: day, hour: hour, minute: minute))!
+    return Int(date.timeIntervalSince1970 * 1000)
+}
+
+private let NOW = time(2026, 12, 7, 7, 12)
+private func at(_ hour: Int, _ minute: Int, _ yesterday: Bool = false) -> Int { time(2026, 12, yesterday ? 6 : 7, hour, minute) }
+private func update(_ time: Int, _ text: String) -> TimelineEntry { TimelineEntry(kind: .status, at: time, text: text) }
+private func said(_ time: Int, _ title: String, _ text: String) -> TimelineEntry {
+    TimelineEntry(kind: .threadStatus, at: time, text: text, sessionId: "s-\(title)", title: title)
+}
+private let SEEN = FeedSeen(at: at(22, 41, true), lookedAt: at(22, 41, true))
+
+/// A night: he last looked at 10:41 PM; the head shows the 6:52 AM update.
+private let HEAD = at(6, 52)
+private let NIGHT: [TimelineEntry] = [
+    update(HEAD, "Offline reading and the outbox work on the phone."),
+    said(at(6, 58), "Two-device edits", "Found why the second edit wins."),
+    update(at(5, 15), "Sync broke; a new thread is fixing it."),
+    TimelineEntry(kind: .landed, at: at(3, 44), sessionId: "s-Outbox", title: "Outbox"),
+    update(at(3, 40), "The outbox is done."),
+    update(at(0, 20), "Offline reading is done."),
+    update(at(23, 5, true), "Started the six threads."),
+    TimelineEntry(kind: .message, at: at(22, 38, true), text: "Go. Use Opus for the reviews.", seq: 14),
+    update(at(22, 30, true), "The plan is written."),
+    TimelineEntry(kind: .started, at: at(22, 20, true), sessionId: "s-Outbox", title: "Outbox"),
+    TimelineEntry(kind: .away, at: at(22, 40, true), on: true),
+]
+
+/// The moved-time words are etaWords.ts's (EtaWords.swift); here a marker that says the time it was handed.
+private func moveWords(_ e: TimelineEntry, _ asOf: Int) -> String { "Now MARK@\(asOf)" }
+
+private func input(
+    entries: [TimelineEntry] = NIGHT, headAt: Int? = HEAD, headLine: String? = nil, seen: FeedSeen? = SEEN, lines: Bool = false, earlier: Bool = false,
+    more: Bool = false, hasOlder: Bool = false, reached: Bool? = nil, busy: Bool = false, loading: Bool = false, failed: Bool = false
+) -> BoardAccount.Input {
+    BoardAccount.Input(
+        entries: entries, headAt: headAt, headLine: headLine, seen: seen, now: NOW, lines: lines, earlier: earlier, more: more, hasOlder: hasOlder,
+        reached: reached, busy: busy, loading: loading, failed: failed, calendar: calendar
+    )
+}
+
+private func items(
+    entries: [TimelineEntry] = NIGHT, headAt: Int? = HEAD, headLine: String? = nil, seen: FeedSeen? = SEEN, lines: Bool = false, earlier: Bool = false,
+    more: Bool = false, hasOlder: Bool = false, reached: Bool? = nil, busy: Bool = false, loading: Bool = false, failed: Bool = false
+) -> [BoardAccount.Item] {
+    BoardAccount.items(
+        input(entries: entries, headAt: headAt, headLine: headLine, seen: seen, lines: lines, earlier: earlier, more: more, hasOlder: hasOlder, reached: reached, busy: busy, loading: loading, failed: failed),
+        moveWords: moveWords
+    )
+}
+
+private func linesWant(_ input: BoardAccount.Input) -> BoardAccount.Want? { BoardAccount.linesWant(input, moveWords: moveWords) }
+
+/// Everything seen: the mark at the head's update.
+private let CAUGHT = FeedSeen(at: HEAD, lookedAt: NOW)
+
+/// A row as one word a kind, its text where it has one.
+private func read(_ list: [BoardAccount.Item]) -> [String] {
+    list.map { item in
+        switch item {
+        case .head: "head"
+        case .update(_, _, let text, let unseen): "\(unseen ? "NEW" : "seen") \(text)"
+        case .said(_, _, let who, let text, _, _): "said \(who.isEmpty ? "" : "\(who): ")\(text)"
+        case .you(_, _, let text, _): "you \(text)"
+        case .day(_, let label): "day \(label)"
+        case .more(let count, _): "more \(count)"
+        case .rule: "rule"
+        case .earlier: "earlier"
+        case .older(_, let unseen): unseen ? "older unseen" : "older"
+        case .loading: "loading"
+        case .failed: "failed"
+        }
+    }
+}
+
+/// The rule's fields, for a list that has one.
+private struct Rule: Equatable {
+    let lookedAt: Int, never: Bool, newest: Int, day: String
+}
+
+private func rule(_ list: [BoardAccount.Item]) -> Rule? {
+    for item in list { if case .rule(let lookedAt, let never, let newest, let day) = item { return Rule(lookedAt: lookedAt, never: never, newest: newest, day: day) } }
+    return nil
+}
+
+private func earlierOf(_ list: [BoardAccount.Item]) -> BoardAccount.Item? { list.first { if case .earlier = $0 { true } else { false } } }
+private func olderOf(_ list: [BoardAccount.Item]) -> BoardAccount.Item? { list.first { if case .older = $0 { true } else { false } } }
+private func moreOf(_ list: [BoardAccount.Item]) -> BoardAccount.Item? { list.first { if case .more = $0 { true } else { false } } }
+
+private func many(_ count: Int) -> [TimelineEntry] {
+    [update(HEAD, "head")] + (0..<count).map { update(at(6, 40 - $0), "Update \($0)") }
+}
+
+@Suite struct BoardAccountTests {
+    @Test("lists the updates he has not seen above the rule, the head's own left out, and folds what he has seen") func lists() {
+        #expect(read(items()) == ["head", "NEW Sync broke; a new thread is fixing it.", "NEW The outbox is done.", "NEW Offline reading is done.", "day Yesterday", "NEW Started the six threads.", "rule", "earlier"])
+        // The rule says when he last looked and names the newest update, the head's: what a look marks seen.
+        let r = rule(items())
+        #expect(r?.lookedAt == SEEN.lookedAt)
+        #expect(r?.newest == HEAD)
+    }
+
+    @Test("opens the history in place under its days, his messages in it with their rows") func opensHistory() {
+        let open = items(earlier: true)
+        #expect(Array(read(open).suffix(4)) == ["rule", "earlier", "you Go. Use Opus for the reviews.", "seen The plan is written."])
+        let you = open.first { if case .you = $0 { true } else { false } }
+        guard case .you(let key, _, _, let seq)? = you else { Issue.record("no message"); return }
+        #expect(seq == 14)
+        #expect(key == "message:14")
+        // Older pages on the host: the press that reads on closes the open history.
+        #expect(read(items(earlier: true, hasOlder: true)).last == "older")
+        #expect(read(items(earlier: false, hasOlder: true)).last == "earlier")
+    }
+
+    @Test("lays the threads' lines in their place in time only when he asks for them") func threadLines() {
+        #expect(read(items(lines: true)) == [
+            "head",
+            "said Two-device edits: Found why the second edit wins.",
+            "NEW Sync broke; a new thread is fixing it.",
+            "said Outbox is done and merged",
+            "NEW The outbox is done.",
+            "NEW Offline reading is done.",
+            "day Yesterday",
+            "NEW Started the six threads.",
+            "rule",
+            "earlier",
+        ])
+        // A thread starting and Away are never lines.
+        let open = read(items(lines: true, earlier: true))
+        #expect(!open.contains { ($0.range(of: "started|away", options: [.regularExpression, .caseInsensitive]) != nil) && !$0.hasPrefix("NEW") })
+    }
+
+    @Test("folds the unseen updates past the newest five into one line that opens in place") func foldsUnseen() {
+        let folded = read(items(entries: many(8)))
+        #expect(folded == ["head"] + (0..<BoardAccount.unseenShown).map { "NEW Update \($0)" } + ["more 3", "rule"])
+        #expect(BoardAccount.moreWords(3) == "3 more")
+        let more = moreOf(items(entries: many(8)))
+        #expect(more == .more(count: 3, open: false))
+        #expect(more?.id == "a:more")
+        #expect(Array(read(items(entries: many(8), more: true)).dropFirst(BoardAccount.unseenShown + 1)) == ["more 3", "NEW Update 5", "NEW Update 6", "NEW Update 7", "rule"])
+    }
+
+    @Test("draws the rule for the head's update alone, and none once everything is seen") func ruleForHead() {
+        let only = [update(HEAD, "head"), update(at(22, 30, true), "The plan is written.")]
+        // Something unseen: what he has seen is all behind the fold.
+        #expect(read(items(entries: only)) == ["head", "rule", "earlier"])
+        // Nothing unseen: the newest three he has seen stay in view, the rest behind Earlier updates.
+        #expect(BoardAccount.seenShown == 3)
+        #expect(read(items(seen: CAUGHT)) == ["head", "seen Sync broke; a new thread is fixing it.", "seen The outbox is done.", "seen Offline reading is done.", "earlier"])
+        // Thread lines newer than every update he has seen show at the top, with no rule, once asked for; the seen
+        // updates keep what lies between them.
+        #expect(read(items(seen: CAUGHT, lines: true)) == [
+            "head",
+            "said Two-device edits: Found why the second edit wins.",
+            "seen Sync broke; a new thread is fixing it.",
+            "said Outbox is done and merged",
+            "seen The outbox is done.",
+            "seen Offline reading is done.",
+            "earlier",
+        ])
+    }
+
+    @Test("at rest keeps no more than SEEN_ROWS rows of what he has seen in view, however many lines lie between the updates") func seenRows() {
+        let busy = [update(HEAD, "head"), update(at(6, 0), "One.")] + (0..<10).map { said(at(5, 50 - $0), "T\($0)", "Working.") } + [update(at(4, 0), "Two."), update(at(3, 0), "Three.")]
+        let list = read(items(entries: busy, seen: CAUGHT, lines: true))
+        #expect(BoardAccount.seenRows == 8)
+        #expect(list == ["head", "seen One."] + (0..<7).map { "said T\($0): Working." } + ["earlier"])
+        // Opened, the rest is under the fold in its place.
+        #expect(Array(read(items(entries: busy, seen: CAUGHT, lines: true, earlier: true)).suffix(6)) == ["earlier", "said T7: Working.", "said T8: Working.", "said T9: Working.", "seen Two.", "seen Three."])
+    }
+
+    @Test("reads the newest five and leaves four older unseen: the four above the rule, the rule with no time, the five under it") func newestFiveRead() {
+        // He read the newest five updates one by one last night; the four before them were never on screen.
+        let five = [at(5, 15), at(3, 40), at(0, 20), at(23, 5, true), at(22, 30, true)]
+        let older = [20, 15, 10, 5].map { update(at(21, $0, true), "Older \($0).") }
+        let entries = [update(HEAD, "head")] + five.enumerated().map { update($0.element, "Read \($0.offset).") } + older
+        let seen = FeedSeen(at: at(21, 0, true), lookedAt: at(6, 0), also: [HEAD] + five)
+        let list = read(items(entries: entries, seen: seen, earlier: true))
+        let r = list.firstIndex(of: "rule")!
+        #expect(Array(list[..<r]) == ["head", "day Yesterday", "NEW Older 20.", "NEW Older 15.", "NEW Older 10.", "NEW Older 5."])
+        let ruled = rule(items(entries: entries, seen: seen))
+        #expect(ruled?.lookedAt == 0)
+        #expect(ruled?.never == false)
+        // Under it, what he read, in Earlier updates: a "Today" heading follows the rule after the Yesterday rows above it.
+        #expect(Array(list[r...]) == ["rule", "earlier", "day Today", "seen Read 0.", "seen Read 1.", "seen Read 2.", "day Yesterday", "seen Read 3.", "seen Read 4."])
+        #expect(BoardAccount.unseenCount(entries, headAt: HEAD, seen: seen) == 4)
+    }
+
+    @Test("an update he read stands under the rule though an older one he has not reached stands above it") func readStandsUnder() {
+        let seen = FeedSeen(at: SEEN.at, lookedAt: SEEN.lookedAt, also: [at(3, 40)])
+        let list = read(items(seen: seen, earlier: true))
+        let r = list.firstIndex(of: "rule")!
+        #expect(list.firstIndex(of: "NEW Sync broke; a new thread is fixing it.")! < r)
+        #expect(list.firstIndex(of: "NEW Offline reading is done.")! < r)
+        #expect(list.firstIndex(of: "seen The outbox is done.")! > r)
+        #expect(!list.contains("NEW The outbox is done."))
+    }
+
+    @Test("his messages and the threads' lines stand above the rule when they came after his last look, by the later of the mark's times") func messagesByLook() {
+        let lineAt = at(6, 58)
+        let line = "said Two-device edits: Found why the second edit wins."
+        // His mark's `at` is old, but he looked after the line: it is under the rule with what he has seen.
+        let lookedSince = read(items(seen: FeedSeen(at: SEEN.at, lookedAt: at(7, 0)), lines: true, earlier: true))
+        #expect(lookedSince.firstIndex(of: line)! > lookedSince.firstIndex(of: "rule")!)
+        // He looked before it: above the rule.
+        let lookedBefore = read(items(seen: FeedSeen(at: SEEN.at, lookedAt: lineAt - 60_000), lines: true))
+        #expect(lookedBefore.firstIndex(of: line)! < lookedBefore.firstIndex(of: "rule")!)
+    }
+
+    @Test("the rule says New to you only when he has never looked, and names no time after a look that missed what is above it") func ruleNewToYou() {
+        let ruleWith = { (seen: FeedSeen) in rule(items(seen: seen))! }
+        #expect(ruleWith(FeedSeen(at: SEEN.at, lookedAt: 0)).lookedAt == 0)
+        #expect(ruleWith(FeedSeen(at: SEEN.at, lookedAt: 0)).never == true)
+        #expect(ruleWith(FeedSeen(at: SEEN.at, lookedAt: at(4, 0))).lookedAt == 0)
+        #expect(ruleWith(FeedSeen(at: SEEN.at, lookedAt: at(4, 0))).never == false)
+        #expect(ruleWith(FeedSeen(at: SEEN.at, lookedAt: SEEN.lookedAt)).lookedAt == SEEN.lookedAt)
+        #expect(ruleWith(FeedSeen(at: SEEN.at, lookedAt: SEEN.lookedAt)).never == false)
+    }
+
+    @Test("on a host that keeps no mark reads nothing as unseen, draws no rule, and lists the newest three as seen above the fold") func noMark() {
+        #expect(read(items(seen: nil)) == ["head", "seen Sync broke; a new thread is fixing it.", "seen The outbox is done.", "seen Offline reading is done.", "earlier"])
+        #expect(Array(read(items(seen: nil, earlier: true)).dropFirst(5)) == ["day Yesterday", "seen Started the six threads.", "you Go. Use Opus for the reviews.", "seen The plan is written."])
+    }
+
+    @Test("is no section with nothing to show, and keeps its heading while the entries hold a thread line though none is listed") func noSection() {
+        #expect(items(entries: [], headAt: nil).isEmpty)
+        #expect(items(entries: [update(HEAD, "head")], seen: CAUGHT).isEmpty)
+        // Lines off, no update but the head's: the heading's press is the one way to the line, so it stays.
+        let lineOnly = [update(HEAD, "head"), said(at(7, 1), "Outbox", "Sending the held mail.")]
+        #expect(read(items(entries: lineOnly, seen: CAUGHT)) == ["head"])
+        #expect(read(items(entries: lineOnly, seen: CAUGHT, lines: true)) == ["head", "said Outbox: Sending the held mail."])
+        // A thread starting is no line: it holds no heading.
+        #expect(items(entries: [update(HEAD, "head"), TimelineEntry(kind: .started, at: at(7, 1), sessionId: "s-Outbox", title: "Outbox")], seen: CAUGHT).isEmpty)
+    }
+
+    @Test("the rule says the day of his last look in words and carries no time of its own") func ruleDay() {
+        let ruleOf = { (lookedAt: Int, seenAt: Int) in rule(items(seen: FeedSeen(at: seenAt, lookedAt: lookedAt)))! }
+        // Today, before the oldest unseen update (0:20 AM): the time alone.
+        #expect(ruleOf(at(0, 10), at(0, 10)).lookedAt == at(0, 10))
+        #expect(ruleOf(at(0, 10), at(0, 10)).day == "")
+        #expect(ruleOf(at(22, 41, true), SEEN.at).day == "yesterday")
+        #expect(ruleOf(time(2026, 12, 4, 22, 41), SEEN.at).day == "Fri, Dec 4")
+        // The rule's fields are these four and no time of its own (the TS test lists the object's keys; the case's shape holds them here).
+        #expect(ruleOf(at(6, 0), SEEN.at) == Rule(lookedAt: 0, never: false, newest: HEAD, day: ""))
+        // Never looked: no day.
+        #expect(ruleOf(0, SEEN.at) == Rule(lookedAt: 0, never: true, newest: HEAD, day: ""))
+        // A look since the oldest unseen update (it was never on screen): no time to name, so New to you.
+        #expect(ruleOf(at(1, 0), SEEN.at) == Rule(lookedAt: 0, never: false, newest: HEAD, day: ""))
+        #expect(ruleOf(at(23, 6, true), SEEN.at).lookedAt == 0)
+        // A look just before it still names its time.
+        #expect(ruleOf(at(23, 4, true), SEEN.at).lookedAt == at(23, 4, true))
+        #expect(ruleOf(at(23, 4, true), SEEN.at).day == "yesterday")
+    }
+
+    @Test("with older pages short of what he has seen, offers the press that loads them above the rule, and none inside Earlier") func olderShort() {
+        // The pages held stop before his mark: nothing he has seen is here yet.
+        let short = NIGHT.filter { $0.at > SEEN.at }
+        #expect(read(items(entries: short, hasOlder: true, reached: false)) == ["head", "NEW Sync broke; a new thread is fixing it.", "NEW The outbox is done.", "NEW Offline reading is done.", "day Yesterday", "NEW Started the six threads.", "older unseen", "rule"])
+        let older = olderOf(items(entries: short, hasOlder: true, reached: false))
+        #expect(older == .older(busy: false, unseen: true))
+        #expect(older?.id == "a:older:unseen")
+        // With what he has seen behind Earlier, opened: the one press is still the unseen one above the rule.
+        #expect(read(items(earlier: true, hasOlder: true, reached: false)).filter { $0.hasPrefix("older") } == ["older unseen"])
+        // Reached: the press is the history's again, inside Earlier.
+        #expect(read(items(earlier: true, hasOlder: true, reached: true)).filter { $0.hasPrefix("older") } == ["older"])
+        // A host that keeps no mark: no gap is known, and the press is the history's, inside Earlier.
+        #expect(read(items(seen: nil, earlier: true, hasOlder: true, reached: false)).filter { $0.hasPrefix("older") } == ["older"])
+    }
+
+    @Test("with everything held seen but the pages short of the mark, still offers the loader above a rule that claims no time") func heldSeenShort() {
+        // Every update held is newer than his mark and was read one by one; what lies between them and the mark is on the host.
+        let held = NIGHT.filter { $0.at > SEEN.at }
+        let seen = FeedSeen(at: SEEN.at, lookedAt: at(6, 0), also: BoardAccount.updateTimes(held, headAt: HEAD))
+        let list = items(entries: held, seen: seen, hasOlder: true, reached: false)
+        #expect(read(list) == ["head", "older unseen", "rule", "earlier"])
+        #expect(rule(list)?.lookedAt == 0)
+        #expect(rule(list)?.never == false)
+        // Nothing seen is listed at rest outside the fold, and the fold says it holds what was seen.
+        #expect(earlierOf(list) == .earlier(open: false, seen: true))
+        #expect(earlierOf(list)?.id == "a:earlier")
+        // A mark that says he never looked: the rule says so.
+        let never = rule(items(entries: held, seen: FeedSeen(at: seen.at, lookedAt: 0, also: seen.also), hasOlder: true, reached: false))
+        #expect(never?.lookedAt == 0)
+        #expect(never?.never == true)
+        // Reached: no gap, nothing unseen, so no rule, the newest three in view and the fold is Earlier updates again.
+        let rest = items(entries: held, seen: seen, hasOlder: true, reached: true)
+        #expect(!rest.contains { if case .rule = $0 { true } else if case .older = $0 { true } else { false } })
+        #expect(earlierOf(rest) == .earlier(open: false, seen: false))
+    }
+
+    @Test("the fold under the rule holds seen updates; at rest it holds earlier ones") func foldHolds() {
+        // The reviewer's case: the newest five read one by one, the four oldest of nine still unseen.
+        let nine = [update(HEAD, "head")] + (0..<9).map { update(at(6, 40 - $0 * 5), "Update \($0)") }
+        let fiveNewest = (0..<5).map { at(6, 40 - $0 * 5) }
+        let split = items(entries: nine, seen: FeedSeen(at: SEEN.at, lookedAt: at(6, 45), also: [HEAD] + fiveNewest))
+        #expect(read(split).filter { $0.hasPrefix("NEW") } == ["NEW Update 5", "NEW Update 6", "NEW Update 7", "NEW Update 8"])
+        #expect(earlierOf(split) == .earlier(open: false, seen: true))
+        // At rest: everything seen, the newest three in view, the rest Earlier updates.
+        #expect(earlierOf(items(entries: nine, seen: CAUGHT)) == .earlier(open: false, seen: false))
+    }
+
+    @Test("leaves the head's own update out by its time, and by its words too when they are given") func headLeftOut() {
+        // An old pair: two posts of one time, the head showing the second.
+        let pair = [update(HEAD, "The first of the pair."), update(HEAD, "The second of the pair."), update(at(5, 15), "Sync broke.")]
+        let listed = { (headLine: String?) in read(items(entries: pair, headLine: headLine, seen: CAUGHT)).filter { $0.hasPrefix("seen") } }
+        #expect(listed("The second of the pair.") == ["seen The first of the pair.", "seen Sync broke."])
+        // Without the head's words, both go by the time.
+        #expect(listed(nil) == ["seen Sync broke."])
+        // The head's words with a single post of that time: left out as before.
+        #expect(!read(items(headLine: "Offline reading and the outbox work on the phone.", seen: CAUGHT)).contains("seen Offline reading and the outbox work on the phone."))
+    }
+
+    @Test("puts the unseen Older after the N more fold, and only once that fold is open") func olderAfterMore() {
+        #expect(read(items(entries: many(8), hasOlder: true, reached: false)) == ["head"] + (0..<BoardAccount.unseenShown).map { "NEW Update \($0)" } + ["more 3", "rule"])
+        #expect(Array(read(items(entries: many(8), more: true, hasOlder: true, reached: false)).suffix(3)) == ["NEW Update 7", "older unseen", "rule"])
+    }
+
+    @Test("reads entries that come out of order as if they were newest first") func outOfOrder() {
+        let shuffled = Array(NIGHT.reversed())
+        #expect(read(items(entries: shuffled, lines: true, earlier: true)) == read(items(lines: true, earlier: true)))
+    }
+
+    @Test("a press for thread lines opens the fold that holds the newest line when no line would show outside one") func linesWantEarlier() {
+        let old = [update(HEAD, "head"), update(at(5, 15), "Sync broke."), said(at(22, 35, true), "iPad layout", "Portrait is next.")]
+        // Something unseen: what he has seen, the line among it, is all behind Earlier updates.
+        #expect(linesWant(input(entries: old)) == .earlier)
+        #expect(linesWant(input(entries: old, earlier: true)) == nil)
+        // A line above the fold: the press shows it there.
+        #expect(linesWant(input(entries: old + [said(at(6, 0), "Outbox", "Sending.")])) == nil)
+        // No line at all: nothing to open for.
+        #expect(linesWant(input(entries: Array(old.prefix(2)))) == nil)
+    }
+
+    @Test("a press for thread lines opens N more when the newest line is behind it, before Earlier updates") func linesWantMore() {
+        // Eight unseen updates: the oldest three fold behind "3 more", and the one line lies among them.
+        let entries = many(8) + [said(at(6, 32) + 30_000, "Outbox", "Sending.")]
+        #expect(read(items(entries: entries)).filter { $0.hasPrefix("more") } == ["more 3"])
+        #expect(linesWant(input(entries: entries)) == .more)
+        #expect(linesWant(input(entries: entries, more: true)) == nil)
+    }
+
+    @Test("says a first read and a failed one") func loadingAndFailed() {
+        #expect(read(items(loading: true)) == ["head", "loading"])
+        #expect(items(headAt: nil, loading: true).isEmpty)
+        #expect(read(items(failed: true)) == ["head", "failed"])
+        #expect(items(failed: true).map(\.id) == ["a:head", "a:failed"])
+        #expect(items(loading: true).map(\.id) == ["a:head", "a:loading"])
+    }
+
+    @Test("counts what he has not seen, and names the newest update") func counts() {
+        #expect(BoardAccount.unseenCount(NIGHT, headAt: HEAD, seen: SEEN) == 5)
+        #expect(BoardAccount.unseenCount(NIGHT, headAt: HEAD, seen: FeedSeen(at: HEAD, lookedAt: 0)) == 0)
+        #expect(BoardAccount.unseenCount(NIGHT, headAt: HEAD, seen: nil) == 0)
+        #expect(BoardAccount.newestUpdate(NIGHT, headAt: nil) == HEAD)
+        #expect(BoardAccount.newestUpdate([], headAt: nil) == 0)
+    }
+
+    @Test("names every update's time once, the head's among them, and none with no words") func times() {
+        #expect(BoardAccount.updateTimes(NIGHT, headAt: HEAD).sorted() == [at(22, 30, true), at(23, 5, true), at(0, 20), at(3, 40), at(5, 15), HEAD])
+        #expect(BoardAccount.updateTimes([update(at(1, 0), " ")], headAt: nil) == [])
+        #expect(BoardAccount.updateTimes([], headAt: HEAD) == [HEAD])
+    }
+}
+
+/// One entry as a line: who, text and mark, as the TS test reads them.
+private struct Line: Equatable {
+    let who: String, text: String, mark: BoardAccount.SaidMark?
+    init(_ who: String, _ text: String, _ mark: BoardAccount.SaidMark?) {
+        self.who = who
+        self.text = text
+        self.mark = mark
+    }
+}
+
+private func line(_ kind: TimelineEntry.Kind, title: String? = nil, text: String? = nil, stepStatus: BatchStepStatus? = nil) -> Line? {
+    BoardAccount.said(TimelineEntry(kind: kind, at: 1, text: text, title: title, stepStatus: stepStatus), now: NOW, moveWords: moveWords).map { Line($0.who, $0.text, $0.mark) }
+}
+
+@Suite struct BoardAccountLineTests {
+    @Test("is a thread's own words under its name, or what happened as a plain sentence that names the thread") func words() {
+        #expect(line(.threadStatus, title: "Outbox", text: "A held message sends itself.") == Line("Outbox", "A held message sends itself.", nil))
+        #expect(line(.decision, title: "Outbox", text: "Used tabs.") == Line("Outbox", "Decided: Used tabs.", nil))
+        #expect(line(.landed, title: "Outbox") == Line("", "Outbox is done and merged", .done))
+        #expect(line(.errored, title: "Inbox", text: "Ended its turn without finishing.") == Line("", "Inbox failed: Ended its turn without finishing", .failed))
+        #expect(line(.limited, title: "Inbox", text: "Personal hit its 5-hour limit") == Line("", "Inbox stopped on a usage limit", .limit))
+    }
+
+    @Test("says a step's end in words, and nothing of its start; the stored Gate is Tests") func steps() {
+        #expect(BoardAccount.stepWord("Gate") == "Tests")
+        #expect(line(.step, title: "Gate", text: "passed in 4m 12s", stepStatus: .passed) == Line("", "Tests passed in 4m 12s", .done))
+        #expect(line(.step, title: "Gate", text: "typecheck: src/rail.ts(4,2) error TS2322", stepStatus: .failed) == Line("", "Tests failed in typecheck", .failed))
+        // The tests failing in the tests is said once.
+        #expect(line(.step, title: "Gate", text: "vitest: src/total.test.ts > rounds the total", stepStatus: .failed) == Line("", "Tests failed", .failed))
+        // A step he named keeps its name, and its part said in full.
+        #expect(line(.step, title: "Checks", text: "vitest: src/total.test.ts > rounds the total", stepStatus: .failed) == Line("", "Checks failed in the tests", .failed))
+        #expect(line(.step, title: "Screenshot pass", text: "error: 2 screens differ.", stepStatus: .failed) == Line("", "Screenshot pass failed: 2 screens differ", .failed))
+        #expect(line(.step, title: "Gate", text: "queued", stepStatus: .running) == nil)
+    }
+
+    @Test("says a moved time on this device's clock with why it moved: a thread's under its name, the batch's as a sentence") func movedTime() {
+        let HOUR = 3_600_000
+        let moved = time(2026, 12, 7, 15, 0)
+        // The words are EtaWords' (its own tests hold them); here the marker shows the time they are said as of.
+        let of = { (sessionId: String?, title: String?, eta: Int?, was: Int?, why: TimelineEntry.Why?, text: String?) -> BoardAccount.Said? in
+            BoardAccount.said(TimelineEntry(kind: .eta, at: moved, text: text, sessionId: sessionId, title: title, eta: eta, was: was, why: why), now: moved + 30 * HOUR, moveWords: moveWords)
+        }
+        let thread = of("o", "Outbox", moved + HOUR, moved + HOUR / 2, .gateFailed, "the tests failed once and are running again")!
+        #expect(thread.who == "Outbox")
+        #expect(thread.text == "Now MARK@\(moved)")
+        #expect(thread.mark == nil)
+        #expect(thread.sessionId == "o")
+        // The batch's own names no thread.
+        let batch = of(nil, nil, moved + HOUR, moved + HOUR / 2, nil, nil)!
+        #expect(batch.text == "The batch is now due MARK@\(moved)")
+        #expect(batch.who == "")
+        // Said as it stood when it moved: the words are asked for as of the move, not as of now.
+        #expect(of("o", "Outbox", moved + 18 * HOUR, nil, .moreWork, nil)?.text == "Now MARK@\(moved)")
+        // An entry with no time says nothing.
+        #expect(of("o", "Outbox", nil, nil, nil, "it moved") == nil)
+    }
+
+    @Test("reads a kind it does not know by its title and text, and leaves out what is no line") func unknownKind() {
+        #expect(line(.unknown("later"), title: "Outbox", text: "Something new") == Line("Outbox", "Something new", nil))
+        for kind: TimelineEntry.Kind in [.status, .message, .started, .away] { #expect(line(kind, title: "x", text: "y") == nil) }
+        #expect(line(.threadStatus, title: "Outbox", text: " ") == nil)
+    }
+}
+
+// Not in the TS test: the desktop draws these words in master/AccountRows.tsx, which has no test of its own.
+@Suite struct BoardAccountWordsTests {
+    @Test("the rule says when he last looked, New to you before he ever did, and nothing after a look that missed") func ruleWords() {
+        let clock = { (_: Int) in "10:41 PM" }
+        #expect(BoardAccount.ruleWords(lookedAt: 5, never: false, day: "", time: clock) == "You last looked at 10:41 PM")
+        #expect(BoardAccount.ruleWords(lookedAt: 5, never: false, day: "yesterday", time: clock) == "You last looked yesterday at 10:41 PM")
+        #expect(BoardAccount.ruleWords(lookedAt: 5, never: false, day: "Fri, Dec 4", time: clock) == "You last looked Fri, Dec 4 at 10:41 PM")
+        #expect(BoardAccount.ruleWords(lookedAt: 0, never: true, day: "", time: clock) == "New to you")
+        #expect(BoardAccount.ruleWords(lookedAt: 0, never: false, day: "", time: clock) == "")
+    }
+
+    @Test("the folds and presses say the desktop's words") func foldWords() {
+        #expect(BoardAccount.earlierWords(seen: true) == "Seen updates")
+        #expect(BoardAccount.earlierWords(seen: false) == "Earlier updates")
+        #expect(BoardAccount.olderWords(unseen: true) == "Load older updates")
+        #expect(BoardAccount.olderWords(unseen: false) == "Older")
+        #expect(BoardAccount.linesWords == "Show thread lines")
+        #expect(BoardAccount.hideLinesWords == "Hide thread lines")
+        // The head's press says since when the updates under it are new, in the rule's words.
+        #expect(BoardAccount.unseenWords(lookedAt: 5, never: false, day: "") { _ in "10:41 PM" } == "New since 10:41 PM")
+        #expect(BoardAccount.unseenWords(lookedAt: 5, never: false, day: "yesterday") { _ in "10:41 PM" } == "New since yesterday at 10:41 PM")
+        #expect(BoardAccount.unseenWords(lookedAt: 0, never: true, day: "") { _ in "" } == "New to you")
+        #expect(BoardAccount.unseenWords(lookedAt: 0, never: false, day: "") { _ in "" } == "Show unseen")
+        #expect(BoardAccount.jumpLabel(time: "10:38 PM", text: "Go.") == "Go to your message of 10:38 PM: Go.")
+    }
+
+    @Test("a day heading's key names its label and the row under it") func dayKey() {
+        let day = items().first { if case .day = $0 { true } else { false } }
+        #expect(day?.id == "a:day:Yesterday:\(BoardTimeline.key(update(at(23, 5, true), "Started the six threads.")))")
+    }
+}

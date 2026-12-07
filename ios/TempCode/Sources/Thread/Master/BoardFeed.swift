@@ -1,0 +1,335 @@
+import SwiftUI
+import TempCodeClient
+import TempCodeContract
+
+/// One master's account on this phone, for the app's run (docs/IOS-DESIGN.md
+/// "Master: the batch is the hero", "What he has seen"; the desktop's
+/// master/useTimeline.ts and master/feedSeen.ts): the timeline's pages, the
+/// visit that holds the seen and unseen split still, which folds he opened,
+/// and the dwell that says an update was before him. Kept outside the view,
+/// so the chat and back, or another thread and back inside a minute, is one
+/// visit with one split.
+///
+/// The host keeps the mark (`batch.seen`); this decides when the phone moves
+/// it. An update is seen once its own row (the head, for the newest) has
+/// been readable on screen for a second and a half during a visit, with his
+/// touch on the app inside the last twenty seconds (`TouchClock`). Nothing
+/// else marks one: an app brought forward, a notice, a board behind a sheet
+/// or part way through a swipe, and an update folded behind "N more" mark
+/// nothing, and a row that sat on screen with nobody at the glass starts its
+/// dwell over at his next touch.
+@MainActor @Observable
+final class BoardFeed {
+    let reader: BoardTimelineReader
+    let visit: SeenVisit
+    /// "N more" is open.
+    var more = false
+    /// "Earlier updates" (or "Seen updates") is open.
+    var earlier = false
+    /// He asked for the thread lines. Kept across visits, as he left it.
+    var lines = false
+    /// Mark seen is out: the press is busy until the host answers.
+    private(set) var marking = false
+    /// The rule under the unseen updates can be read on screen.
+    private(set) var ruleShown = false
+
+    @ObservationIgnored private let client: EnvironmentClient
+    @ObservationIgnored private let masterId: String
+    /// What of his unseen updates can be read now, in the head and the list, and each one's dwell.
+    @ObservationIgnored private var sight = SeenSight()
+    /// Where each unseen update's row is on screen, by its time; none for a row the list has not drawn.
+    @ObservationIgnored private var frames: [Int: CGRect] = [:]
+    /// The list's window on screen.
+    @ObservationIgnored private var window = CGRect.zero
+    /// Where the dock or the column's safe foot starts, in the same screen coordinates as the list.
+    @ObservationIgnored private var bottom: CGFloat = 0
+    /// The rows that can be read in that window, as last judged.
+    @ObservationIgnored private var reads = Set<Int>()
+    /// Where the rule is on screen.
+    @ObservationIgnored private var ruleRect: CGRect?
+    /// The unseen update the head shows, once its sentence is drawn.
+    @ObservationIgnored private var headAt: Int?
+    /// The head is the list's first row (a large text size), and where it is on screen; pinned over the list, it
+    /// is before him whenever the board is.
+    @ObservationIgnored private var headInList = false
+    @ObservationIgnored private var headRect: CGRect?
+    /// The update the head was last judged to show where it can be read.
+    @ObservationIgnored private var headRead: Int?
+    /// How much of the list's top the Updates heading covers while it stays there: its own height as drawn (it
+    /// grows with the text size), the desktop's 32 pt until it is measured.
+    @ObservationIgnored private var cover = MasterLayout.stickyHeading
+    /// When his last touch was heard here: a touch after still hands starts every dwell over.
+    @ObservationIgnored private var stirredAt = 0
+    @ObservationIgnored private var visiting = false
+    @ObservationIgnored private var may = true
+    @ObservationIgnored private var touches: UUID?
+    @ObservationIgnored private var dueTask: Task<Void, Never>?
+    @ObservationIgnored private var stillTask: Task<Void, Never>?
+
+    private static var nowMs: Int { Int(Date.now.timeIntervalSince1970 * 1000) }
+    /// Rows that end their dwell together are told in one request.
+    private static let settleMs = 50
+
+    init(client: EnvironmentClient, masterId: String) {
+        let reader = BoardTimelineReader()
+        self.client = client
+        self.masterId = masterId
+        self.reader = reader
+        visit = SeenVisit(deps: .init(
+            host: { [weak client] in client?.board(masterId)?.seen },
+            mark: { [weak client] at, also in
+                guard let client else { throw CancellationError() }
+                let answer = try await client.markSeen(masterId, at: at, also: also)
+                // The newest mark the client holds: a push that passed this answer on the wire is never undone by it.
+                return client.board(masterId)?.seen ?? answer
+            },
+            updates: { [weak client] in
+                // The head shows an update the moment it is posted, ahead of any read: it counts once a read asked
+                // after it has answered.
+                let head = client?.board(masterId)?.status.flatMap { $0.line.isEmpty ? nil : $0.at }
+                return BoardAccount.updateTimes(reader.pages.entries, headAt: head.flatMap { $0 <= reader.confirmedThrough ? $0 : nil })
+            },
+            whole: { reader.reaches($0) },
+            now: { Self.nowMs }
+        ))
+    }
+
+    /// He touched the app inside the active window.
+    private var active: Bool { Self.nowMs - TouchClock.shared.lastMs <= SeenRules.activeMs }
+
+    /// The mark the board draws from: the visit's, held still while he reads.
+    var seen: FeedSeen? { visit.drawn }
+
+    // MARK: the visit
+
+    /// The board's rows are before him (`on`: drawn, the app in front, the page at rest, nothing over them), or
+    /// stopped being so. True when a new visit began: its folds are closed again, so a long absence is never a wall.
+    @discardableResult
+    func attend(_ on: Bool) -> Bool {
+        guard on != visiting else { return false }
+        visiting = on
+        guard on else {
+            dueTask?.cancel()
+            stillTask?.cancel()
+            if let touches { TouchClock.shared.stop(touches) }
+            touches = nil
+            // However the rows left him (a page pushed, the keyboard up, the app in the back): a look of a dwell
+            // or more that ends with his hands on the screen is told, as on the desktop. `at` and `also` do not move.
+            visit.attend(false, active: active)
+            sight.visit(false, now: Self.nowMs)
+            return false
+        }
+        let fresh = visit.attend(true)
+        if fresh {
+            more = false
+            earlier = false
+        }
+        touches = TouchClock.shared.observe { [weak self] in self?.stirred() }
+        stirredAt = TouchClock.shared.lastMs
+        sight.visit(true, now: Self.nowMs)
+        armDue()
+        reader.drawFrom(visit.drawn?.at)
+        armStill()
+        return fresh
+    }
+
+    /// Whether his key may move the mark (it may not while the host is out of reach, or for a key that only reads).
+    /// A visit that began without it starts telling once it can.
+    func allow(_ may: Bool) {
+        guard may != self.may else { return }
+        self.may = may
+        visit.allow(may)
+        if may, visiting { restart() }
+    }
+
+    /// The host's mark moved or first arrived.
+    func hostMoved() {
+        visit.hostMoved()
+        if visiting { reader.drawFrom(visit.drawn?.at) }
+    }
+
+    /// His touch on the app during a visit.
+    private func stirred() {
+        guard visiting else { return }
+        let now = Self.nowMs
+        let was = now - stirredAt <= SeenRules.activeMs
+        stirredAt = now
+        // After still hands every row's dwell starts over: what was on screen with nobody at it was not read.
+        if was { armDue() } else { restart() }
+        armStill()
+    }
+
+    /// Every update that can be read starts its dwell now.
+    private func restart() {
+        sight.restart(now: Self.nowMs)
+        armDue()
+    }
+
+    /// Where an unseen update's row is on screen now; nil once the list no longer draws it. Judged against the
+    /// list's window here, with every other row, whenever a row or the window moves: a row drawn before the window
+    /// was known, or one that never moved while others scrolled, is judged all the same.
+    func rowFrame(_ at: Int, _ frame: CGRect?) {
+        guard frames[at] != frame else { return }
+        frames[at] = frame
+        judge()
+    }
+
+    /// The list's window on screen.
+    func listWindow(_ rect: CGRect) {
+        guard rect != window else { return }
+        window = rect
+        judge()
+    }
+
+    func listBottom(_ end: CGFloat) {
+        guard end != bottom else { return }
+        bottom = end
+        judge()
+    }
+
+    /// Where the rule under the unseen updates is on screen; nil while the list does not draw it.
+    func ruleFrame(_ frame: CGRect?) {
+        guard ruleRect != frame else { return }
+        ruleRect = frame
+        judge()
+    }
+
+    /// The head shows the unseen update of time `at` with its sentence drawn; nil when it shows none he has not seen.
+    func headReadable(_ at: Int?) {
+        guard at != headAt else { return }
+        headAt = at
+        judge()
+    }
+
+    /// The head is the list's first row (a large text size) or pinned over the list. The text size alone says which.
+    func headInList(_ inList: Bool) {
+        guard inList != headInList else { return }
+        headInList = inList
+        judge()
+    }
+
+    /// Where the head is on screen as the list's first row; nil while the list does not draw it. The row alone
+    /// says this, and it changes nothing of which place the head is in.
+    func headFrame(_ frame: CGRect?) {
+        guard frame != headRect else { return }
+        headRect = frame
+        judge()
+    }
+
+    /// The Updates heading's height as drawn: what it covers of the list's top while it stays there.
+    func heading(_ height: CGFloat) {
+        guard height > 0, height != cover else { return }
+        cover = height
+        judge()
+    }
+
+    /// `covered`: the points of the window's top a heading stands over. An update's row and the rule sit under
+    /// the Updates heading; the head, as the list's first row, has no heading over it.
+    private func canRead(_ frame: CGRect, covered: CGFloat) -> Bool {
+        SeenRules.readable(top: frame.minY, bottom: frame.maxY, windowTop: window.minY, windowBottom: min(window.maxY, bottom), covered: covered)
+    }
+
+    /// What can be read now, told to the sight: rows that came into the window start their dwell, rows that left
+    /// stop, and the head's update the same.
+    private func judge() {
+        let now = Self.nowMs
+        let seen = Set(frames.filter { canRead($0.value, covered: cover) }.keys)
+        for at in reads.subtracting(seen) { sight.row(at, false, now: now) }
+        let came = seen.subtracting(reads)
+        for at in came { sight.row(at, true, now: now) }
+        reads = seen
+        let head = headAt.flatMap { !headInList || (headRect.map { canRead($0, covered: 0) } ?? false) ? $0 : nil }
+        let headMoved = head != headRead
+        if headMoved {
+            headRead = head
+            sight.head(head, now: now)
+        }
+        let rule = ruleRect.map { canRead($0, covered: cover) } ?? false
+        if rule != ruleShown { ruleShown = rule }
+        // A new dwell began: one wake at its end. A scroll that changes nothing readable arms nothing.
+        if !came.isEmpty || headMoved { armDue() }
+    }
+
+    /// A page arrived, or the head's update was confirmed: the mark may reach further now.
+    func pagesMoved() {
+        if visiting { visit.advance() }
+    }
+
+    /// One wake at the next row's dwell end; the rows read are told to the host together.
+    private func armDue() {
+        dueTask?.cancel()
+        guard visiting, may, let wait = sight.next(now: Self.nowMs) else { return }
+        dueTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(wait + Self.settleMs))
+            guard let self, !Task.isCancelled, self.visiting else { return }
+            // Nobody at the glass: the rows wait, and his next touch starts each over (`stirred`).
+            guard self.active else { return }
+            let read = self.sight.due(now: Self.nowMs, active: true)
+            for at in read { self.visit.shown(at) }
+            if !read.isEmpty { self.visit.advance() }
+            self.armDue()
+        }
+    }
+
+    /// His hands still for the active window: the look is told as of then, not as of whenever the board leaves.
+    /// Only after a real touch: a board nobody touched tells the host nothing (`SeenRules.stillIn`).
+    private func armStill() {
+        stillTask?.cancel()
+        guard visiting, let wait = SeenRules.stillIn(lastTouch: TouchClock.shared.lastMs, now: Self.nowMs) else { return }
+        stillTask = Task { [weak self] in
+            var left = wait
+            // By his latest touch: a touch since the wait began moves it on, and a late waker still tells.
+            while left > 0 {
+                try? await Task.sleep(for: .milliseconds(left))
+                guard let self, !Task.isCancelled, self.visiting else { return }
+                left = SeenRules.stillLeft(lastTouch: TouchClock.shared.lastMs, now: Self.nowMs)
+            }
+            guard let self, !Task.isCancelled, self.visiting else { return }
+            self.visit.looked()
+        }
+    }
+
+    // MARK: his presses
+
+    /// Mark seen: everything up to the newest update known at the press. The split goes with the host's answer; a
+    /// refusal is thrown and leaves it.
+    func markSeen(_ newest: Int) async throws {
+        guard !marking else { return }
+        marking = true
+        defer { marking = false }
+        try await visit.markSeen(newest)
+        reader.drawFrom(visit.drawn?.at)
+    }
+
+    /// Show thread lines, or hide them. Turned on while every line is behind a fold, it opens the fold that holds
+    /// the newest one too, so a press always shows something.
+    func toggleLines(_ input: BoardAccount.Input) {
+        lines.toggle()
+        guard lines else { return }
+        switch BoardAccount.linesWant(input, moveWords: BoardFeed.moveWords) {
+        case .more?: more = true
+        case .earlier?: earlier = true
+        case nil: break
+        }
+    }
+
+    /// A moved time as a thread line says it, on this phone's clock.
+    static func moveWords(_ e: TimelineEntry, _ now: Int) -> String {
+        let text = e.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return EtaWords.etaMoveWords(eta: e.eta ?? e.at, was: e.was, why: e.why, text: text.isEmpty ? nil : text, now: now)
+    }
+}
+
+/// Every master's feed, by its host and id, for the app's run.
+@MainActor
+enum BoardFeeds {
+    private static var feeds: [String: BoardFeed] = [:]
+
+    static func of(_ client: EnvironmentClient, _ masterId: String) -> BoardFeed {
+        let key = "\(client.environment.id):\(masterId)"
+        if let kept = feeds[key] { return kept }
+        let feed = BoardFeed(client: client, masterId: masterId)
+        feeds[key] = feed
+        return feed
+    }
+}

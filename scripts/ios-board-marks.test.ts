@@ -82,7 +82,7 @@ describe("the boards and sheets", () => {
     "Thread/Master/MasterView.swift",
     "Thread/Master/BoardRows.swift",
     "Thread/Master/BoardHead.swift",
-    "Thread/Master/BoardTimelineView.swift",
+    "Thread/Master/AccountRows.swift",
   ];
 
   it("put no needs-you wash behind a row: the mark is the one loud thing", () => {
@@ -201,19 +201,24 @@ describe("council round 1", () => {
   });
 });
 
-describe("the master's timeline", () => {
-  const words = block(read("Thread/Master/BoardTimelineView.swift"), "private var words");
+describe("the master's account", () => {
+  const rows = read("Thread/Master/AccountRows.swift");
 
   const row = (kind: string) => {
-    const start = words.indexOf(`case .${kind}(`);
-    return words.slice(start, words.indexOf("case .", start + 1));
+    const start = rows.indexOf(`case .${kind}(`);
+    return rows.slice(start, rows.indexOf("        case .", start + 1));
   };
 
-  it("lets facts and messages wrap without cutting their accessibility text", () => {
+  it("lets updates, thread lines and messages wrap without cutting their accessibility text", () => {
+    // The master's own words are whole in three lines; a thread's line and his message are two at most.
+    expect(row("update")).toContain(".lineLimit(typeSize.isAccessibilitySize ? nil : MasterLayout.updateLines)");
+    expect(row("said")).toContain(".lineLimit(typeSize.isAccessibilitySize ? nil : 2)");
     expect(row("you")).toContain(".lineLimit(typeSize.isAccessibilitySize ? nil : 2)");
-    // A fact is two lines at most: its word and title on two, or on one with its reason under them.
-    expect(row("fact")).toContain(".lineLimit(typeSize.isAccessibilitySize ? nil : note == nil ? 2 : 1)");
-    expect(row("fact")).toContain(".lineLimit(typeSize.isAccessibilitySize ? nil : 1)");
+  });
+
+  it("marks an unseen update by weight and ink alone: no dot, no bar, no count", () => {
+    expect(row("update")).toContain("weight: unseen ? .medium : .regular, tint: unseen ? Ink.foreground : Ink.muted");
+    expect(row("update")).not.toMatch(/StatusDot|Circle\(\)|Capsule\(\)|CountText/);
   });
 });
 

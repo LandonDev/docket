@@ -9,11 +9,13 @@ struct ThreadKey: Hashable {
 }
 
 /// A master's needs-you item a notice was tapped for: the master's board opens at its row once the batch that
-/// holds it is read (`MasterView`), by the item's id, else by the notice's words.
+/// holds it is read (`MasterView`), by the item's id, else by the notice's words. `board`: the notice was the
+/// master's own post, so its board comes forward with no row named.
 struct PendingNeed: Hashable {
     let thread: ThreadKey
     let id: String?
     let words: String?
+    var board = false
 }
 
 /// Where a notification or Live Activity tap goes, and what is on screen
@@ -39,7 +41,9 @@ final class NavigationRouter {
     /// Digest (`PushTarget.route`).
     func open(_ target: PushTarget) {
         pending = target.route
-        pendingNeed = target.need.map { PendingNeed(thread: ThreadKey(environmentId: target.environmentId, sessionId: target.sessionId), id: $0.id, words: $0.words) }
+        let thread = ThreadKey(environmentId: target.environmentId, sessionId: target.sessionId)
+        pendingNeed = target.need.map { PendingNeed(thread: thread, id: $0.id, words: $0.words) }
+            ?? (target.board ? PendingNeed(thread: thread, id: nil, words: nil, board: true) : nil)
         // A thread's request: its sheet over the Outbox, where he answers it (Outbox 2).
         if let request = target.request { OutboxRequestCenter.shared.open(environmentId: target.environmentId, id: request) }
     }

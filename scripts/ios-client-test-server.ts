@@ -45,6 +45,8 @@
  *                                 machinery behind it here: macBridge.held, boot-resume, accounts)
  *   POST /batch-log { masterId, lines }  → appends lines to the master's running shell step (a streaming console)
  *   POST /notes { sessionId, text }      → writes a thread's notes.md (the `notes` push follows)
+ *   POST /night-seen            → puts his seen mark on "Ship the offline mode" back at eight hours ago (the board
+ *                                 set, before each launch: the phone's own look moves it)
  *   POST /work-held { rows }   → writes held acts into the hold as it writes them (milestone 46's work set; a row's
  *                                 `outcomeUnknown: true` marks a failed send that may have gone);
  *                                 `forms` and `dashboards` write the rows behind a form's and a dashboard's item, and
@@ -112,6 +114,15 @@ import { startServer } from '../src/main/server/index'
 import { attachmentDir } from '../src/main/server/attachmentDir'
 import { looksRowKey, type Look, type LookNote, type ThreadLooks } from '../src/shared/looks'
 import { FABLE_FALLBACK_SETTING, LIMIT_RESUME_SETTING } from '../src/main/server/sessions'
+import { appPostStatus } from '../src/main/server/apptools'
+import { freshRow } from '../src/main/server/batch'
+import { FEED_SEEN_PREFIX } from '../src/main/server/batchTimeline'
+import { etas as hostEtas } from '../src/main/server/eta/host'
+import { gateQueue } from '../src/main/server/gateQueue'
+import { moveCause } from '../src/shared/etaWords'
+import { runPhrase } from '../src/shared/runWords'
+import type { BatchEta, ThreadEta } from '../src/shared/contract-eta'
+import type { SessionMeta } from '../src/shared/events'
 import type { ExecBrokerLink } from '../src/main/server/execBroker'
 import { brokerPort, type BrokerPortLike } from '../src/main/server/execBrokerWire'
 import { failAnswers } from '../src/main/server/answerSeams'
@@ -1407,10 +1418,10 @@ say('ios-master-research', 'Which rollups does the dashboard read?', 'Seven of t
 const MASTER_CHILDREN = { landed: ['ios-master-impl-a', 'ios-master-research'], pending: ['ios-master-impl-b', 'ios-master-plan', THREAD_QUEUED] }
 // One thing the master raised, seeded on the row itself: the tool would send a notice to whatever phone this
 // process's environment names.
-server.batches.seedRow({ ...batchRowMidRun(THREAD_MASTER, MASTER_CHILDREN, Date.now()), needs: [{ id: 'n-publish', title: 'Press Publish once the gate passes', detail: 'Settings, This Mac, Publish', at: Date.now() - 4 * 60_000 }] })
+server.batches.seedRow({ ...batchRowMidRun(THREAD_MASTER, MASTER_CHILDREN, Date.now()), needs: [{ id: 'n-publish', title: 'Press Publish once the tests pass', detail: 'Settings, This Mac, Publish', at: Date.now() - 4 * 60_000 }] })
 // The board's head and its timeline: the master's status in its own words, and a night of facts written with
 // their own times, as the engine and the Away switch would have written them.
-server.registry.notes.write(THREAD_MASTER, ['## State', '', 'Two branches landed and the gate is on its tests.', ''].join('\n'))
+server.registry.notes.write(THREAD_MASTER, ['## State', '', 'Two changes are merged and the tests are running.', ''].join('\n'))
 const boardNow = Date.now()
 const boardFact = (masterId: string, ago: number, entry: Record<string, unknown> & { kind: string; sessionId?: string }): void =>
   server.store.addBatchFact(masterId, boardNow - ago, entry.kind, entry.sessionId ?? null, JSON.stringify({ ...entry, at: boardNow - ago }))
@@ -1479,6 +1490,302 @@ server.registry.append('ios-orders-done', { type: 'status', status: 'done' })
 const ordersRow = batchRowMidRun(THREAD_ORDERS, { landed: ['ios-orders-done'], pending: ['ios-orders-review-a', 'ios-orders-review-b', 'ios-orders-work', 'ios-orders-fable-a', 'ios-orders-fable-b', 'ios-orders-sol'] }, stripNow)
 // No step of this batch runs: its board is its threads and its limits.
 server.batches.seedRow({ ...ordersRow, steps: ordersRow.steps.map((step) => (step.status === 'running' ? { ...step, status: 'pending', detail: '', at: null, log: [] } : step)) })
+
+// Lane P2 of the Docket Philosophy batch: a master he left eight hours ago (the proof's `board` set). Its updates,
+// his message and every thread's rows are real rows, appended through the host and then given their own past times
+// in the store (`nightRows`); the timeline's facts are written with their times as the engine would have written
+// them; his seen mark is the host's own setting. The host cannot be made to give fixed, late or missing times, a
+// merge-queue place or a quiet command on demand, so those four are stubs laid between an object and its prototype
+// (as P1 laid one over `registry.limits`), for these two masters' threads alone: the estimator's answers
+// (`nightTimes`), the gate queue's `aheadOf` for "Conflict screen", and "Search offline"'s quiet on its busy line.
+export const THREAD_NIGHT = 'ios-night'
+export const THREAD_NIGHT_HELD = 'ios-night-held'
+const NIGHT_WRITES = 'ios-night-writes'
+const NIGHT_IPAD = 'ios-night-ipad'
+const NIGHT_SEARCH = 'ios-night-search'
+const NIGHT_CONFLICT = 'ios-night-conflict'
+const NIGHT_SYNC_LOG = 'ios-night-sync-log'
+const MIN = 60_000
+const nightAt = Date.now()
+const nightDb = (server.store as unknown as { db: DatabaseSync }).db
+/** Rows appended now, then moved to `ago` before now in the store: no reader has read them yet. */
+const nightRows = (id: string, ago: number, write: () => void): void => {
+  const from = server.store.lastSeq(id)
+  write()
+  server.store.flushEvents()
+  nightDb.prepare('UPDATE events SET ts = ? WHERE session_id = ? AND seq > ?').run(nightAt - ago, id, from)
+}
+const nightThread = async (id: string, title: string, masterId: string, ago: number, extra: Partial<CreateInput> = {}): Promise<void> => {
+  await make(id, { projectId: project.id, threadType: 'implementation', title, masterId, startedBy: masterId, ...extra })
+  nightDb.prepare('UPDATE sessions SET created_at = ? WHERE id = ?').run(nightAt - ago, id)
+}
+const nightState = (id: string, ago: number, line: string): void =>
+  nightRows(id, ago, () => void server.registry.notes.write(id, ['## State', '', line, ''].join('\n'), nightAt - ago, 'tool'))
+// The master: created eleven hours ago, so its timeline reads back to its first fact.
+await make(THREAD_NIGHT, { projectId: project.id, threadType: 'chat', title: 'Ship the offline mode' })
+nightDb.prepare('UPDATE sessions SET created_at = ? WHERE id = ?').run(nightAt - 11 * HOUR, THREAD_NIGHT)
+nightRows(THREAD_NIGHT, 10.5 * HOUR, () => say(THREAD_NIGHT, 'Ship the offline mode overnight.', 'Eight threads, landing as they finish.'))
+// His updates through post_status's own path, oldest first, the three before his look and the seven after it. The
+// master is marked one after them, so no reader holds a post's time from before it moved.
+const NIGHT_POSTS: [number, string][] = [
+  [9 * HOUR, 'Started six threads for offline mode; two are reading the sync code first.'],
+  [8.6 * HOUR, 'The cache layer is in; offline reads come next.'],
+  [8.2 * HOUR, 'Offline reads are underway; the first screen opens with no network.'],
+  [7.5 * HOUR, 'Offline reads work on the phone; writes are next.'],
+  [6.3 * HOUR, 'Two threads are done; the iPad layout is slower than planned.'],
+  [5.1 * HOUR, 'The iPad layout failed once on the simulator and is running again.'],
+  [4 * HOUR, 'Sync conflicts now ask which copy to keep.'],
+  [2.75 * HOUR, 'Search offline is running its tests; the conflict screen waits its turn to merge.'],
+  [90 * MIN, 'Three threads are done; offline writes should finish within the hour.'],
+  [25 * MIN, 'Offline writes are nearly done; the tests and the release come after.']
+]
+const NIGHT_LOOKED = 8 * HOUR
+for (const [ago, line] of NIGHT_POSTS) {
+  nightRows(THREAD_NIGHT, ago, () => {
+    const answer = appPostStatus(server.registry, server.registry.get(THREAD_NIGHT)!, { status: line })
+    if (!answer.startsWith('posted')) throw new Error(`ios-night post refused: ${answer}`)
+  })
+  // His one message, between the posts, as his own window writes it.
+  if (ago === 8.2 * HOUR)
+    nightRows(THREAD_NIGHT, 8.05 * HOUR, () => server.registry.append(THREAD_NIGHT, { type: 'user-text', text: 'Keep going overnight. Ask me only for the Apple code.', by: { kind: 'owner' } }))
+}
+server.registry.setMaster(THREAD_NIGHT, true)
+server.registry.append(THREAD_NIGHT, { type: 'status', status: 'watching' })
+// Its threads. Landed: three, one after his look.
+for (const [id, title, ago] of [['ios-night-cache', 'Cache layer', 10 * HOUR], ['ios-night-reads', 'Offline reads', 8.8 * HOUR], ['ios-night-banner', 'Offline banner', 70 * MIN]] as const) {
+  await nightThread(id, title, THREAD_NIGHT, 10.4 * HOUR)
+  nightRows(id, ago + 40 * MIN, () => server.registry.append(id, { type: 'user-text', text: `Build the ${title.toLowerCase()}.`, newPass: true }))
+  nightRows(id, ago, () => {
+    server.registry.append(id, { type: 'assistant-text', text: 'Landed on master.', delta: false, msgId: `${id}-m1`, blockIndex: 0 })
+    server.registry.append(id, { type: 'turn-complete' })
+    server.registry.append(id, { type: 'status', status: 'done' })
+  })
+}
+// Working: one with its own status after his look, one that slipped, one quiet in a long command.
+await nightThread(NIGHT_WRITES, 'Offline writes', THREAD_NIGHT, 3 * HOUR)
+nightRows(NIGHT_WRITES, 3 * HOUR, () => {
+  say(NIGHT_WRITES, 'Queue writes on the phone and replay them when the network returns.', 'The queue is in; replay is next.')
+  server.registry.append(NIGHT_WRITES, { type: 'user-text', text: 'Go on with the replay.', newPass: true })
+  server.registry.append(NIGHT_WRITES, { type: 'status', status: 'running' })
+})
+nightState(NIGHT_WRITES, 30 * MIN, 'Writes queue on the phone and replay when the network returns.')
+await nightThread(NIGHT_IPAD, 'iPad layout', THREAD_NIGHT, 7 * HOUR)
+nightRows(NIGHT_IPAD, 5 * HOUR, () => at(NIGHT_IPAD, [{ type: 'user-text', text: 'Lay the offline screens out for the iPad.', newPass: true }, { type: 'status', status: 'running' }]))
+nightState(NIGHT_IPAD, 3.3 * HOUR, 'The split view works; the sidebar still jumps on rotation.')
+await nightThread(NIGHT_SEARCH, 'Search offline', THREAD_NIGHT, 4 * HOUR)
+const nightSuite = { callId: 'night-suite', command: 'bun run test', label: 'Run the whole suite' }
+nightRows(NIGHT_SEARCH, 34 * MIN, () =>
+  at(NIGHT_SEARCH, [
+    { type: 'user-text', text: 'Make search work with no network.', newPass: true },
+    { type: 'status', status: 'running' },
+    { type: 'tool-call', callId: nightSuite.callId, name: 'Bash', input: { command: nightSuite.command, description: nightSuite.label } },
+    // No harness keeps a live item for this call. Seed its item so the phone can ask the host for its output.
+    {
+      type: 'background-tasks',
+      tasks: [nightSuite.label],
+      items: [{ ...nightSuite, id: `call:${nightSuite.callId}`, kind: 'shell', startedAt: nightAt - 34 * MIN, foreground: true }]
+    }
+  ])
+)
+// Waiting: one in the merge queue, one queued behind "Offline writes".
+await nightThread(NIGHT_CONFLICT, 'Conflict screen', THREAD_NIGHT, 6 * HOUR)
+nightRows(NIGHT_CONFLICT, 50 * MIN, () => at(NIGHT_CONFLICT, [{ type: 'user-text', text: 'Ask which copy to keep when two edits clash.', newPass: true }, { type: 'status', status: 'running' }]))
+await nightThread(NIGHT_SYNC_LOG, 'Sync log', THREAD_NIGHT, 9 * HOUR, { after: NIGHT_WRITES })
+// Queued since it was made: a row of now would read as the batch moving after his newest update (a stale head).
+nightRows(NIGHT_SYNC_LOG, 9 * HOUR, () => at(NIGHT_SYNC_LOG, [{ type: 'user-text', text: 'Show a log of what synced once the writes land' }, { type: 'status', status: 'queued' }]))
+// The batch: land as they finish, then the stored Gate and Release; one thing he must do.
+const nightRow = freshRow(THREAD_NIGHT, {
+  land: 'as-they-finish',
+  steps: [
+    { id: 'land', name: 'Land', kind: 'land' },
+    { id: 'gate', name: 'Gate', kind: 'gate' },
+    { id: 'release', name: 'Release', kind: 'release' }
+  ],
+  then: 'notify',
+  summary: 'Land as they finish, gate once, then release'
+})
+const nightLanded = ['ios-night-cache', 'ios-night-reads', 'ios-night-banner']
+nightRow.steps = nightRow.steps.map((step) =>
+  step.id === 'land' ? { ...step, status: 'running', detail: '3 of 8 branches landed', at: nightAt - 70 * MIN, startedAt: nightAt - 10 * HOUR, progress: { done: 3, total: 8 } } : step
+)
+server.batches.seedRow({
+  ...nightRow,
+  landed: nightLanded,
+  branches: Object.fromEntries(nightLanded.map((id) => [id, `ios/${id}`])),
+  subjects: Object.fromEntries(nightLanded.map((id) => [id, [`${id}: landed`]])),
+  armed: false,
+  needs: [{ id: 'n-apple-code', title: 'Enter the code Apple sent to your phone', detail: 'The release waits for this sign-in to App Store Connect', at: nightAt - 12 * MIN }]
+})
+// The held master: two threads at work, one with no estimate, so its batch has no finish.
+await make(THREAD_NIGHT_HELD, { projectId: project.id, threadType: 'chat', title: 'Polish the widgets' })
+nightDb.prepare('UPDATE sessions SET created_at = ? WHERE id = ?').run(nightAt - 2 * HOUR, THREAD_NIGHT_HELD)
+nightRows(THREAD_NIGHT_HELD, 100 * MIN, () => say(THREAD_NIGHT_HELD, 'Polish the home screen widgets.', 'Two threads are out.'))
+nightRows(THREAD_NIGHT_HELD, 15 * MIN, () => {
+  const answer = appPostStatus(server.registry, server.registry.get(THREAD_NIGHT_HELD)!, { status: 'Both widget threads are building; no estimate for the iPad one yet.' })
+  if (!answer.startsWith('posted')) throw new Error(`ios-night-held post refused: ${answer}`)
+})
+server.registry.setMaster(THREAD_NIGHT_HELD, true)
+server.registry.append(THREAD_NIGHT_HELD, { type: 'status', status: 'watching' })
+for (const [id, title] of [['ios-night-held-sizes', 'Widget sizes'], ['ios-night-held-ipad', 'iPad layout']] as const) {
+  await nightThread(id, title, THREAD_NIGHT_HELD, 90 * MIN)
+  nightRows(id, 90 * MIN, () => at(id, [{ type: 'user-text', text: `${title} for the widgets.`, newPass: true }, { type: 'status', status: 'running' }]))
+}
+const heldRow = freshRow(THREAD_NIGHT_HELD, { ...nightRow.rules, summary: 'Land as they finish, gate once, then release' })
+server.batches.seedRow({ ...heldRow, armed: false })
+// The facts between the updates. What the host recorded on its own as the rows went in (each thread's start and
+// status) goes first: these are the night's facts, at their own times.
+nightDb.prepare('DELETE FROM batch_timeline WHERE master_id IN (?, ?)').run(THREAD_NIGHT, THREAD_NIGHT_HELD)
+const nightFact = (masterId: string, ago: number, entry: Record<string, unknown> & { kind: string; sessionId?: string }): void =>
+  server.store.addBatchFact(masterId, nightAt - ago, entry.kind, entry.sessionId ?? null, JSON.stringify({ ...entry, at: nightAt - ago }))
+nightFact(THREAD_NIGHT, 10 * HOUR, { kind: 'landed', sessionId: 'ios-night-cache', title: 'Cache layer' })
+nightFact(THREAD_NIGHT, 8.8 * HOUR, { kind: 'landed', sessionId: 'ios-night-reads', title: 'Offline reads' })
+nightFact(THREAD_NIGHT, 5.7 * HOUR, { kind: 'decision', sessionId: NIGHT_CONFLICT, title: 'Conflict screen', text: 'Kept both copies when the times match, so nothing is lost.' })
+nightFact(THREAD_NIGHT, 5.25 * HOUR, { kind: 'errored', sessionId: NIGHT_IPAD, title: 'iPad layout', text: 'The simulator would not boot' })
+nightFact(THREAD_NIGHT, 3.3 * HOUR, { kind: 'thread-status', sessionId: NIGHT_IPAD, title: 'iPad layout', text: 'The split view works; the sidebar still jumps on rotation.' })
+nightFact(THREAD_NIGHT, 2 * HOUR, { kind: 'eta', sessionId: NIGHT_IPAD, title: 'iPad layout', eta: nightAt + 55 * MIN, was: nightAt + 35 * MIN, why: 'step-late', text: moveCause('step-late', 'Rotation') })
+nightFact(THREAD_NIGHT, 70 * MIN, { kind: 'landed', sessionId: 'ios-night-banner', title: 'Offline banner' })
+nightFact(THREAD_NIGHT, 62 * MIN, { kind: 'step', stepId: 'gate', title: 'Gate', stepStatus: 'passed', text: 'passed in 6m 40s' })
+nightFact(THREAD_NIGHT, 50 * MIN, { kind: 'eta', eta: nightAt + 130 * MIN, was: nightAt + 85 * MIN, why: 'late', text: moveCause('late') })
+nightFact(THREAD_NIGHT, 30 * MIN, { kind: 'thread-status', sessionId: NIGHT_WRITES, title: 'Offline writes', text: 'Writes queue on the phone and replay when the network returns.' })
+// His seen mark: he last looked eight hours ago. `POST /night-seen` puts it back, so a launch's own look (the
+// phone's dwell calls batch.seen) never changes what the next launch shows.
+const seedNightSeen = (): Record<string, unknown> => {
+  const seen = { at: nightAt - NIGHT_LOOKED, lookedAt: nightAt - NIGHT_LOOKED }
+  server.store.setSetting(FEED_SEEN_PREFIX + THREAD_NIGHT, JSON.stringify(seen))
+  server.store.setSetting(FEED_SEEN_PREFIX + THREAD_NIGHT_HELD, JSON.stringify({ at: nightAt - 2 * HOUR, lookedAt: nightAt - 2 * HOUR }))
+  return seen
+}
+seedNightSeen()
+// The times, counted from the moment they are asked (to the minute), so a shot taken after a long build reads as
+// one taken at boot: "in 40 min" stays 40.
+const nightClock = (): number => Math.floor(Date.now() / MIN) * MIN
+const nightEta = (now: number, inMin: number, extra: Partial<ThreadEta> = {}): ThreadEta => {
+  const at = now + inMin * MIN
+  return { at, low: Math.max(now, at - 10 * MIN), high: at + 15 * MIN, asOf: now, basis: { from: 'history', samples: 8 }, ...extra }
+}
+const nightTimes = (now: number): Map<string, ThreadEta | null> =>
+  new Map<string, ThreadEta | null>([
+    [NIGHT_WRITES, nightEta(now, 40, { basis: { from: 'estimates', samples: 6, ratio: 1.2 }, step: { name: 'Replay queued writes', at: now + 25 * MIN } })],
+    [NIGHT_IPAD, nightEta(now, 55, { slip: 20 * MIN, step: { name: 'Rotation', at: now + 30 * MIN } })],
+    [NIGHT_SEARCH, nightEta(now, 35)],
+    [NIGHT_CONFLICT, nightEta(now, 50, { basis: { from: 'history', samples: 8, waits: [{ kind: 'gate-queue', ms: 20 * MIN, ahead: 2 }] } })],
+    [NIGHT_SYNC_LOG, nightEta(now, 85, { startAt: now + 40 * MIN })],
+    ['ios-night-held-sizes', nightEta(now, 30)],
+    ['ios-night-held-ipad', null]
+  ])
+const nightBatches = (now: number): Map<string, BatchEta> =>
+  new Map<string, BatchEta>([
+    [
+      THREAD_NIGHT,
+      {
+        finish: { ...nightEta(now, 130), slip: 45 * MIN },
+        coming: [
+          { kind: 'planned', id: 'night-plan-settings', title: 'Settings toggle', threadType: 'implementation', after: ['Conflict screen'], startAt: now + 50 * MIN, eta: nightEta(now, 80) },
+          { kind: 'planned', id: 'night-plan-help', title: 'Help page', threadType: 'implementation', startAt: now + 85 * MIN, eta: nightEta(now, 110) },
+          { kind: 'step', id: 'gate', title: 'Gate', stepKind: 'gate', startAt: now + 110 * MIN, eta: nightEta(now, 120) },
+          { kind: 'step', id: 'release', title: 'Release', stepKind: 'release', startAt: now + 120 * MIN, eta: nightEta(now, 130) }
+        ]
+      }
+    ],
+    [
+      THREAD_NIGHT_HELD,
+      {
+        heldBy: { title: 'iPad layout', more: 0, why: 'no-time' },
+        coming: [
+          { kind: 'step', id: 'gate', title: 'Gate', stepKind: 'gate' },
+          { kind: 'step', id: 'release', title: 'Release', stepKind: 'release' }
+        ]
+      }
+    ]
+  ])
+const NIGHT_THREAD_IDS = new Set(nightTimes(0).keys())
+const NIGHT_MASTER_IDS = new Set(nightBatches(0).keys())
+// The estimator: its board, a row's time, a thread's own, the batch's and the finish a brief reads, for these
+// masters and their threads; its tick and its looks pass them by, so no real look pushes over the stub or tells the
+// master a time moved. Every other master reads the real estimator.
+const estimator = hostEtas()
+if (estimator) {
+  const real = Object.getPrototypeOf(estimator) as Record<string, (...args: unknown[]) => unknown>
+  const pass = (self: unknown, name: string, ...args: unknown[]): unknown => real[name]!.apply(self, args)
+  const threadTime = (self: unknown, name: string, meta: SessionMeta): unknown => (NIGHT_THREAD_IDS.has(meta.id) ? nightTimes(nightClock()).get(meta.id) : pass(self, name, meta))
+  Object.setPrototypeOf(
+    estimator,
+    Object.assign(Object.create(real) as object, {
+      eta(this: unknown, meta: SessionMeta) {
+        return threadTime(this, 'eta', meta)
+      },
+      thread(this: unknown, meta: SessionMeta) {
+        return threadTime(this, 'thread', meta)
+      },
+      metaEta(this: unknown, sessionId: string) {
+        if (!NIGHT_THREAD_IDS.has(sessionId)) return pass(this, 'metaEta', sessionId)
+        const eta = nightTimes(nightClock()).get(sessionId)
+        return eta ? { at: eta.at, ...(eta.slip ? { slip: eta.slip } : {}), ...(eta.step ? { step: eta.step.name } : {}) } : null
+      },
+      finishAt(this: unknown, sessionId: string) {
+        if (NIGHT_MASTER_IDS.has(sessionId)) return nightBatches(nightClock()).get(sessionId)?.finish?.at ?? null
+        return NIGHT_THREAD_IDS.has(sessionId) ? (nightTimes(nightClock()).get(sessionId)?.at ?? null) : pass(this, 'finishAt', sessionId)
+      },
+      batch(this: unknown, masterId: string) {
+        return NIGHT_MASTER_IDS.has(masterId) ? nightBatches(nightClock()).get(masterId) : pass(this, 'batch', masterId)
+      },
+      batchEta(this: unknown, masterId: string) {
+        return NIGHT_MASTER_IDS.has(masterId) ? nightBatches(nightClock()).get(masterId) : pass(this, 'batchEta', masterId)
+      },
+      board(this: unknown, masterId: string) {
+        if (!NIGHT_MASTER_IDS.has(masterId)) return pass(this, 'board', masterId)
+        const now = nightClock()
+        const times = nightTimes(now)
+        return { threads: new Map(server.registry.batchChildren(masterId).map((c) => [c.id, times.get(c.id) ?? null])), batch: nightBatches(now).get(masterId) }
+      },
+      finishShown(this: unknown, masterId: string) {
+        return NIGHT_MASTER_IDS.has(masterId) ? (nightBatches(nightClock()).get(masterId)?.finish ?? null) : pass(this, 'finishShown', masterId)
+      },
+      tickMaster(this: unknown, masterId: string, now: number) {
+        if (!NIGHT_MASTER_IDS.has(masterId)) pass(this, 'tickMaster', masterId, now)
+      },
+      lookNow(this: unknown, masterId: string) {
+        if (!NIGHT_MASTER_IDS.has(masterId)) pass(this, 'lookNow', masterId)
+      }
+    })
+  )
+}
+// "Conflict screen" waits in the merge queue behind two runs.
+{
+  const queue = gateQueue()
+  const real = Object.getPrototypeOf(queue) as { aheadOf(owner: string): number | null }
+  Object.setPrototypeOf(
+    queue,
+    Object.assign(Object.create(real) as object, {
+      aheadOf(this: unknown, owner: string) {
+        return owner === NIGHT_CONFLICT ? 2 : real.aheadOf.call(this, owner)
+      }
+    })
+  )
+}
+// "Search offline" runs the whole suite: its open Bash call is a real row, and the host words it as it words any
+// command; what it cannot know with no harness writing the command's output is that the output stopped, so its busy
+// line is given the quiet (11 minutes) and the start it would have read from the output file.
+{
+  const registry = server.registry as unknown as object
+  const real = Object.getPrototypeOf(registry) as Record<string, (...args: unknown[]) => unknown>
+  const { lead, about } = runPhrase('Run the whole suite')
+  Object.setPrototypeOf(
+    registry,
+    Object.assign(Object.create(real) as object, {
+      statusWordsOf(this: unknown, session: SessionMeta, ...rest: unknown[]) {
+        const words = real.statusWordsOf!.call(this, session, ...rest) as Pick<SessionMeta, 'activity' | 'statusDetail' | 'busyWith'>
+        if (session.id !== NIGHT_SEARCH || session.status !== 'running') return words
+        const now = Date.now()
+        // Keep the quiet time inside its minute while the phone's clock waits for the next tick.
+        const quietAt = now - 11 * MIN - MIN / 2
+        const line = words.busyWith?.line ?? `${lead} ${about}`
+        return { activity: line, statusDetail: line, busyWith: { ...words.busyWith, line, since: now - 34 * MIN, lastOutputAt: quietAt, quietSince: quietAt } }
+      }
+    })
+  )
+  server.registry.refreshMeta([NIGHT_SEARCH])
+}
 
 // A set of two questions that each mark an option (Take all recommended), under a card his message answered.
 await make('ios-questions', { projectId: project2.id, threadType: 'implementation', title: 'Pick the export options' })
@@ -2678,6 +2985,9 @@ const control = createServer((req, res) => {
           db.close()
         }
       }
+      // The board set: his seen mark on "Ship the offline mode" back at eight hours ago, before each launch.
+      case '/night-seen':
+        return answer(200, seedNightSeen())
       case '/notes': {
         const doc = server.registry.notes.write(String(body.sessionId ?? THREAD_NOTES_FIVE), String(body.text ?? ''))
         return answer(200, { updatedAt: doc.updatedAt })

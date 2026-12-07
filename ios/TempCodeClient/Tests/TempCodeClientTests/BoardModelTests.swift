@@ -3,8 +3,8 @@ import Testing
 import TempCodeContract
 @testable import TempCodeClient
 
-private func thread(_ id: String, status: SessionStatus = .idle, title: String? = nil, type: ThreadType? = .implementation, model: String = "claude-fable-5-2", createdAt: Int = 1, updatedAt: Int = 1, busySince: Int? = nil, activity: String? = nil, statusDetail: String? = nil, background: SessionMeta.Background? = nil, tasks: SessionMeta.Tasks? = nil, failure: Failure? = nil, isMaster: Bool? = nil, after: String? = nil) -> SessionMeta {
-    SessionMeta(id: id, parentId: nil, projectId: "p", workspaceId: nil, threadType: type, planPath: nil, provider: .claude, model: model, reasoning: .high, agentType: .implementer, title: title ?? id, cwd: "/repo", status: status, pinned: false, archived: false, permission: .edits, fast: false, ultrafast: false, context1m: false, busySince: busySince, pausedAt: nil, frozenActiveElapsed: nil, nativeId: nil, activity: activity, statusDetail: statusDetail, background: background, tasks: tasks, failure: failure, isMaster: isMaster, masterId: "m", after: after, createdAt: createdAt, updatedAt: updatedAt)
+private func thread(_ id: String, status: SessionStatus = .idle, title: String? = nil, type: ThreadType? = .implementation, model: String = "claude-fable-5-2", createdAt: Int = 1, updatedAt: Int = 1, busySince: Int? = nil, activity: String? = nil, statusDetail: String? = nil, background: SessionMeta.Background? = nil, busyWith: SessionMeta.BusyWith? = nil, tasks: SessionMeta.Tasks? = nil, failure: Failure? = nil, isMaster: Bool? = nil, after: String? = nil) -> SessionMeta {
+    SessionMeta(id: id, parentId: nil, projectId: "p", workspaceId: nil, threadType: type, planPath: nil, provider: .claude, model: model, reasoning: .high, agentType: .implementer, title: title ?? id, cwd: "/repo", status: status, pinned: false, archived: false, permission: .edits, fast: false, ultrafast: false, context1m: false, busySince: busySince, pausedAt: nil, frozenActiveElapsed: nil, nativeId: nil, activity: activity, statusDetail: statusDetail, background: background, busyWith: busyWith, tasks: tasks, failure: failure, isMaster: isMaster, masterId: "m", after: after, createdAt: createdAt, updatedAt: updatedAt)
 }
 
 private func limited(_ kind: FailureKind = .rateLimited, resetsAt: Double? = nil) -> Failure {
@@ -187,7 +187,7 @@ private let evening = 1_796_614_260_000
         #expect(quiet.map(\.quiet) == [true])
         #expect(quiet[0].detail == "2 threads resume then" && quiet[0].presses.isEmpty)
         let waiting = MasterBoard.sections(threads: quietRows, needs: [], limits: quiet, steps: ([], []), open: .init(), lookedAt: 0)
-        #expect(waiting.map(\.id) == [.waiting])
+        #expect(waiting.map(\.id) == ["waiting"])
         #expect(waiting[0].items.map(\.id) == ["limit:claude:Fable", "r:a", "r:b"])
         // Resume as Opus is a way on he may take while the host waits for Fable: the row stays where he looks for one.
         let askingRows = placed([thread("a", status: .error, failure: stamped(resetsAt: evening, now: now, fallback: true, resume: owed))])
@@ -195,7 +195,7 @@ private let evening = 1_796_614_260_000
         #expect(asking.map(\.quiet) == [false])
         #expect(asking[0].presses.map(\.label) == ["Resume as Opus"])
         let sections = MasterBoard.sections(threads: askingRows, needs: [], limits: asking, steps: ([], []), open: .init(), lookedAt: 0)
-        #expect(sections.map(\.id) == [.needs, .waiting])
+        #expect(sections.map(\.id) == ["needs", "waiting"])
         #expect(sections[0].items.map(\.id) == ["limit:claude:Fable"])
     }
 
@@ -337,14 +337,14 @@ private let evening = 1_796_614_260_000
         let need = NeedsYou(id: "n1", title: "Press Publish", at: 1)
         let steps = MasterBoard.stepRows([step("gate", .gate, .running), step("release", .release, .failed)])
         let closed = MasterBoard.sections(threads: rows, needs: [need], limits: [], steps: steps, open: .init(), lookedAt: 45)
-        #expect(closed.map(\.id) == [.needs, .working, .waiting, .landed])
+        #expect(closed.map(\.id) == ["needs", "working", "waiting", "landed"])
         #expect(closed[0].items.map(\.id) == ["n:n1", "r:ask", "s:release"])
         #expect(closed[1].items.map(\.id) == ["s:gate", "r:work"])
         #expect(closed[2].items.map(\.id) == ["r:q0", "r:q1", "r:q2", "f:queue"])
         #expect(closed[3].items.map(\.id) == ["r:l5", "f:landed"])
         // Live rows take two lines; waiting and landed rows are dense. What landed since his look is fresh.
-        #expect(closed[1].items.last == .thread(rows.first { $0.id == "work" }!, dense: false, fresh: false))
-        if case .thread(_, let dense, let fresh) = closed[3].items[0] {
+        #expect(closed[1].items.last == .thread(rows.first { $0.id == "work" }!, dense: false, fresh: false, times: false))
+        if case .thread(_, let dense, let fresh, _) = closed[3].items[0] {
             #expect(dense)
             #expect(fresh)
         } else {
@@ -353,12 +353,12 @@ private let evening = 1_796_614_260_000
         #expect(closed[2].items.last == .fold(.queue, count: 3, open: false))
 
         let open = MasterBoard.sections(threads: rows, needs: [], limits: [], steps: ([], []), open: .init(queue: true, landed: true), lookedAt: 45)
-        #expect(open.map(\.id) == [.needs, .working, .waiting, .landed])
+        #expect(open.map(\.id) == ["needs", "working", "waiting", "landed"])
         #expect(open[2].items.map(\.id) == ["r:q0", "r:q1", "r:q2", "f:queue", "r:q3", "r:q4", "r:q5"])
         #expect(open[3].items.map(\.id) == ["r:l5", "f:landed", "r:l4", "r:l3", "r:l2", "r:l1"])
 
         let quiet = MasterBoard.sections(threads: placed([thread("work", status: .running)]), needs: [], limits: [], steps: ([], []), open: .init(), lookedAt: 0)
-        #expect(quiet.map(\.id) == [.working])
+        #expect(quiet.map(\.id) == ["working"])
     }
 }
 
@@ -367,20 +367,59 @@ private let evening = 1_796_614_260_000
         let todos = [BoardDigest.Todo(content: "Port the folds", status: .inProgress), BoardDigest.Todo(content: "Docs", status: .pending)]
         let meta = thread("w", status: .running, activity: "Editing Rail.swift")
         let review = MasterBoard.line(one(meta, digest: BoardDigest(todos: todos, state: "Review round 2 of 2: Opus 9, Sol 7.5.")), time: clock)
-        #expect(review == MasterBoard.BoardLine(state: .working, word: nil, detail: "Review round 2 of 2: Opus 9, Sol 7.5", toned: false))
+        // The thread's own status: the line is its own.
+        #expect(review == MasterBoard.BoardLine(state: .working, word: nil, detail: "Review round 2 of 2: Opus 9, Sol 7.5", toned: false, own: true))
         #expect(MasterBoard.line(one(meta, digest: BoardDigest(todos: todos)), time: clock).detail == "Port the folds")
         #expect(MasterBoard.line(one(meta), time: clock).detail == "Editing Rail.swift")
         // A research thread has no task in hand: its activity.
         #expect(MasterBoard.line(one(thread("r", status: .running, type: .research, activity: "Reading"), digest: BoardDigest(todos: todos)), time: clock).detail == "Reading")
     }
 
-    @Test("under Working a paused or watching thread says its word; a master says its own status") func workingWords() {
+    @Test("under Working a paused thread says its word; a watching thread says its whole line with none; a master says its own status") func workingWords() {
         let paused = MasterBoard.line(one(thread("p", status: .paused, activity: "Paused")), time: clock)
         #expect(paused == MasterBoard.BoardLine(state: .paused, word: "Paused", detail: "", toned: false))
         let watching = MasterBoard.line(one(thread("w", status: .watching, statusDetail: "3 subagents")), time: clock)
-        #expect(watching == MasterBoard.BoardLine(state: .watching, word: "Watching", detail: "3 subagents", toned: false))
+        #expect(watching == MasterBoard.BoardLine(state: .watching, word: nil, detail: "Waiting on 3 subagents", toned: false))
         let sub = MasterBoard.line(one(thread("s", status: .watching, isMaster: true), digest: BoardDigest(state: "Two lanes left; nothing needed.")), time: clock)
-        #expect(sub == MasterBoard.BoardLine(state: .watching, word: nil, detail: "Two lanes left; nothing needed", toned: false))
+        #expect(sub == MasterBoard.BoardLine(state: .watching, word: nil, detail: "Two lanes left; nothing needed", toned: false, own: true))
+    }
+
+    @Test("a busy row with no status of its own says the host's line of what it runs, ahead of the task in hand") func busyLine() {
+        let busy = SessionMeta.BusyWith(line: "Running the sign-in tests on a phone", since: 1, item: "t1")
+        let todos = [BoardDigest.Todo(content: "Port the folds", status: .inProgress)]
+        let meta = thread("w", status: .running, activity: "Bash", statusDetail: "Editing a.ts", busyWith: busy)
+        let line = MasterBoard.line(one(meta, digest: BoardDigest(todos: todos)), time: clock)
+        #expect(line == MasterBoard.BoardLine(state: .working, word: nil, detail: "Running the sign-in tests on a phone", toned: false))
+        // A chat has no task in hand: still the line, not the activity.
+        #expect(MasterBoard.line(one(thread("c", status: .running, type: .chat, activity: "Bash", statusDetail: "Editing a.ts", busyWith: busy)), time: clock).detail == "Running the sign-in tests on a phone")
+        // Its own status still comes first, and makes the line its own.
+        let own = MasterBoard.line(one(meta, digest: BoardDigest(todos: todos, state: "Writing the rule.")), time: clock)
+        #expect(own == MasterBoard.BoardLine(state: .working, word: nil, detail: "Writing the rule", toned: false, own: true))
+    }
+
+    @Test("a thread busy without talking says what it runs or waits on, whole, and no row says Watching") func watchingLine() {
+        let busy = SessionMeta.BusyWith(line: "Running the whole suite", since: 1, item: "t1")
+        func watching(_ meta: SessionMeta, _ digest: BoardDigest? = nil) -> MasterBoard.BoardLine { MasterBoard.line(one(meta, digest: digest), time: clock) }
+        // The host's line, over what an older host would have said.
+        let host = watching(thread("h", status: .watching, statusDetail: "3 subagents", busyWith: busy))
+        #expect(host == MasterBoard.BoardLine(state: .watching, word: nil, detail: "Running the whole suite", toned: false))
+        // Its own status first.
+        let own = watching(thread("o", status: .watching, statusDetail: "3 subagents", busyWith: busy), BoardDigest(state: "Waiting on the gate to finish"))
+        #expect(own == MasterBoard.BoardLine(state: .watching, word: nil, detail: "Waiting on the gate to finish", toned: false, own: true))
+        // From an older host, which sends only what it waits on: "Waiting on" in front.
+        let task = SessionMeta.Background.Task(id: "t", label: "sleep 45 seconds", kind: .monitor, startedAt: 1)
+        let older = [
+            watching(thread("a", status: .watching, statusDetail: "3 subagents")),
+            watching(thread("b", status: .watching)),
+            watching(thread("c", status: .watching, background: SessionMeta.Background(tasks: [task], agents: [], batch: nil, watchingSince: nil))),
+            watching(thread("d", status: .watching, activity: "Waiting on 3 subagents")),
+            watching(thread("e", status: .watching, statusDetail: "Blocked, A errored"))
+        ]
+        #expect(older.map(\.detail) == ["Waiting on 3 subagents", "Waiting on background work", "Waiting on sleep 45 seconds", "Waiting on 3 subagents", "Blocked, A errored"])
+        for line in older + [host, own] {
+            #expect(line.word == nil)
+            #expect(!line.plain.contains("Watching"))
+        }
     }
 
     @Test("under Needs you: the question in amber, the failure in red under its word, Stopped, and the thread that blocks the end") func needs() {
@@ -459,16 +498,45 @@ private let evening = 1_796_614_260_000
         #expect(!MasterBoard.isStale(MasterStatus(line: "x", at: at, movedAt: nil, stale: false), now: old))
     }
 
-    @Test("his last look is kept per computer and master; a board never looked at has none") func looks() throws {
-        let name = "board-looks-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: name))
-        defer { defaults.removePersistentDomain(forName: name) }
-        let looks = BoardLooks(defaults: defaults)
-        #expect(looks.read(environmentId: "box", masterId: "m") == nil)
-        looks.write(environmentId: "box", masterId: "m", at: 42)
-        #expect(looks.read(environmentId: "box", masterId: "m") == 42)
-        #expect(looks.read(environmentId: "mac", masterId: "m") == nil)
-        #expect(looks.read(environmentId: "box", masterId: "other") == nil)
+    @Test("a Working row's own status says how long ago it was posted, in the head's words; no other line or row does") func statusAge() {
+        let now = 10_000_000
+        func age(_ row: MasterBoard.Placed) -> String? { MasterBoard.statusAge(row, line: MasterBoard.line(row, time: clock), now: now) }
+        #expect(age(one(thread("w", status: .running), digest: BoardDigest(state: "Two left.", stateAt: now - 4 * 60_000))) == "4 min ago")
+        #expect(age(one(thread("f", status: .running), digest: BoardDigest(state: "Two left.", stateAt: now - 20_000))) == "just now")
+        #expect(age(one(thread("l", status: .running), digest: BoardDigest(state: "Two left.", stateAt: now - 125 * 60_000))) == "2 hr 5 min ago")
+        // The host's clock ahead of the phone's.
+        #expect(age(one(thread("a", status: .running), digest: BoardDigest(state: "Two left.", stateAt: now + 30_000))) == "just now")
+        // What it runs is not a status it posted: its line has its own fact.
+        #expect(age(one(thread("b", status: .running, busyWith: .init(line: "Running tests")), digest: BoardDigest(stateAt: now - 12 * 60_000))) == nil)
+        // A host that sends no time for the status.
+        #expect(age(one(thread("u", status: .running), digest: BoardDigest(state: "Two left."))) == nil)
+        // A master in the batch says its own status wherever it works, under a word or not.
+        let sub = one(thread("sub", status: .running, isMaster: true), digest: BoardDigest(state: "Both threads are building.", stateAt: now - 12 * 60_000))
+        #expect(sub.group == .working)
+        #expect(age(sub) == "12 min ago")
+        // No row outside Working has one: a landed master's line is its status, with no age; a question is no status.
+        let landed = one(thread("done", status: .idle, isMaster: true), state: state(landed: ["done"]), digest: BoardDigest(state: "Both threads merged.", stateAt: now - 12 * 60_000))
+        #expect(landed.group == .landed)
+        #expect(age(landed) == nil)
+        #expect(age(one(thread("q", status: .waiting), digest: BoardDigest(state: "Two left.", question: "Which copy?", stateAt: now - 12 * 60_000))) == nil)
+    }
+
+    @Test("a Working row's own status is new once written after his last look; a host with no mark has nothing new") func newLine() {
+        let row = one(thread("w", status: .running), digest: BoardDigest(state: "Two left.", stateAt: 200))
+        let line = MasterBoard.line(row, time: clock)
+        #expect(line.own)
+        #expect(MasterBoard.newLine(row, line: line, lookedAt: 100))
+        #expect(!MasterBoard.newLine(row, line: line, lookedAt: 200))
+        #expect(!MasterBoard.newLine(row, line: line, lookedAt: nil))
+        // What it runs is not its own line: never new.
+        let busy = one(thread("b", status: .running, busyWith: .init(line: "Running tests")), digest: BoardDigest(stateAt: 200))
+        let busyLine = MasterBoard.line(busy, time: clock)
+        #expect(!busyLine.own)
+        #expect(!MasterBoard.newLine(busy, line: busyLine, lookedAt: 100))
+        // His last look is the later of what he has seen and when a screen of his last said he looked.
+        #expect(MasterBoard.lookedAt(FeedSeen(at: 100, lookedAt: 250)) == 250)
+        #expect(MasterBoard.lookedAt(FeedSeen(at: 300, lookedAt: 250)) == 300)
+        #expect(MasterBoard.lookedAt(nil) == nil)
     }
 }
 
@@ -548,5 +616,237 @@ private let evening = 1_796_614_260_000
         #expect(working.group == .working)
         // Any other thread watching works.
         #expect(one(thread("i", status: .watching)).group == .working)
+    }
+}
+
+@Suite struct BoardTimesSectionTests {
+    private let now = evening
+    private let basis = EtaBasis(from: .history, samples: 20)
+
+    private func threadEta(_ minutes: Int) -> ThreadEta {
+        ThreadEta(at: now + minutes * 60_000, low: now, high: now + 2 * abs(minutes) * 60_000, asOf: now, basis: basis)
+    }
+
+    private func eta(_ minutes: Int) -> Eta {
+        Eta(at: now + minutes * 60_000, low: now, high: now + 2 * minutes * 60_000, asOf: now, basis: basis)
+    }
+
+    /// The batch's gate, a thread the master will start, and the steps after them; the last says no time.
+    private var coming: [Coming] {
+        [
+            Coming(kind: .step, id: "gate", title: "Gate", stepKind: "gate", eta: eta(12)),
+            Coming(kind: .planned, id: "p1", title: "Release notes", after: ["Search", "Inbox"], eta: eta(40)),
+            Coming(kind: .step, id: "release", title: "Release", stepKind: "release", eta: eta(50)),
+            Coming(kind: .step, id: "ship", title: "Send to TestFlight", stepKind: "shell", eta: eta(60)),
+            Coming(kind: .step, id: "tell", title: "Notify", stepKind: "shell")
+        ]
+    }
+
+    private var untimedComing: [Coming] {
+        coming.map { Coming(kind: $0.kind, id: $0.id, title: $0.title, stepKind: $0.stepKind, after: $0.after) }
+    }
+
+    /// A question, one working thread, one at the merge queue and six queued, one landed; `timed` gives a row its
+    /// finish that many minutes from now.
+    private func rows(timed: [String: Int] = [:]) -> [MasterBoard.Placed] {
+        let metas = [thread("ask", status: .waiting), thread("work", status: .running), thread("gq", status: .running)]
+            + (0..<6).map { thread("q\($0)", status: .queued, createdAt: $0 + 10) } + [thread("l1", status: .idle, updatedAt: 50)]
+        var digests: [String: BoardDigest] = [:]
+        for meta in metas {
+            let wait = meta.id == "gq" ? BoardWait(kind: .gateQueue) : nil
+            let eta = timed[meta.id].map(threadEta)
+            if wait != nil || eta != nil { digests[meta.id] = BoardDigest(wait: wait, eta: eta) }
+        }
+        return placed(metas, digests: digests)
+    }
+
+    private var steps: (working: [BatchSteps.LiveStep], needs: [BatchSteps.LiveStep]) {
+        MasterBoard.stepRows([step("gate", .gate, .running), step("shots", .shell, .failed)])
+    }
+
+    /// A row's `times`; nil for a row that has none.
+    private func times(_ item: MasterBoard.Item) -> Bool? {
+        switch item {
+        case .thread(_, _, _, let times), .limit(_, let times), .step(_, let times): times
+        default: nil
+        }
+    }
+
+    private func comingIn(_ section: MasterBoard.Section) -> [MasterBoard.ComingRow] {
+        section.items.compactMap { if case .coming(let row) = $0 { row } else { nil } }
+    }
+
+    @Test("what has not started is listed under Waiting after the queue's fold, and Done by stands over Working and Waiting when their rows have finishes") func doneBy() {
+        let sections = MasterBoard.sections(threads: rows(timed: ["work": 20, "gq": 30]), needs: [], limits: [], steps: steps, open: .init(), lookedAt: 0, eta: BatchEta(coming: coming), now: now)
+        #expect(sections.map(\.id) == ["needs", "working", "waiting", "landed"])
+        #expect(sections.map(\.times) == [false, true, true, false])
+        // The running gate is Working's row and the failed shots step Needs you's: neither is listed again.
+        #expect(sections[2].items.map(\.id) == ["r:gq", "r:q0", "r:q1", "r:q2", "f:queue", "c:p1", "c:release", "c:ship", "c:tell"])
+        #expect(comingIn(sections[2]).map(\.cause) == ["After Search and Inbox", "After the tests", "After the release", "After Send to TestFlight"])
+        // Every row under the word shows its finish or nothing, a thread with no time among them.
+        #expect(sections[1].items.map(\.id) == ["s:gate", "r:work"])
+        #expect(sections[1].items.map(times) == [true, true])
+        #expect(sections[2].items.compactMap(times) == [true, true, true, true])
+        #expect(sections[0].items.compactMap(times) == [false, false])
+        #expect(sections[3].items.compactMap(times).allSatisfy { !$0 })
+        let ids = sections.flatMap { $0.items.map(\.id) }
+        #expect(Set(ids).count == ids.count)
+    }
+
+    @Test("a check a landing still owes comes after that thread merges, and the end step after the check") func owedChecks() {
+        // The desktop's boardModel.test.ts, the same case.
+        let owed = MasterBoard.comingRows([
+            Coming(kind: .step, id: "landing:tests", title: "Tests", stepKind: "shell", landing: .init(after: "Sync engine")),
+            Coming(kind: .step, id: "landing:shots", title: "Screenshots", stepKind: "shell", landing: .init(after: "Sync engine")),
+            Coming(kind: .step, id: "release", title: "Release", stepKind: "release")
+        ])
+        #expect(owed.map(\.title) == ["Tests", "Screenshots", "Release"])
+        #expect(owed.map(\.cause) == ["After Sync engine merges", "After Sync engine merges", "After the screenshots"])
+        // Left of a run in hand: after the check that runs now (a row already), or after the merge that began the run.
+        let left = [Coming(kind: .step, id: "typecheck", title: "Typecheck"), Coming(kind: .step, id: "landing:tests", title: "Tests", landing: .init())]
+        #expect(MasterBoard.comingRows(left, skip: ["typecheck"]).map(\.cause) == ["After the typecheck"])
+        #expect(MasterBoard.comingRows(Array(left.dropFirst())).map(\.cause) == ["After the last merge"])
+    }
+
+    @Test("a time that passed two minutes ago is none, for the heading as for its row") func passedTimes() {
+        // 9:11 against a finish of 9:10: inside the two minutes the time still stands, and the word with it.
+        let grace = MasterBoard.sections(threads: rows(timed: ["work": -1]), needs: [], limits: [], steps: (working: [], needs: []), open: .init(), lookedAt: 0, now: now)
+        #expect(grace.first { $0.id == "working" }?.times == true)
+        // Past them nothing under Working has a time: no word, and its rows show their own clocks.
+        let gone = MasterBoard.sections(threads: rows(timed: ["work": -3]), needs: [], limits: [], steps: (working: [], needs: []), open: .init(), lookedAt: 0, now: now)
+        #expect(gone.first { $0.id == "working" }?.times == false)
+        #expect(gone.first { $0.id == "working" }?.items.compactMap(times) == [false])
+    }
+
+    @Test("a finish is said in the head's parts, whole on one line, and nothing once its moment has passed") func finishWords() {
+        let chicago = TimeZone(identifier: "America/Chicago")!
+        // A time never leaves its "PM" on the next line: the spaces inside it hold.
+        #expect(MasterBoard.whole("Tue 12:20 AM") == "Tue\u{00a0}12:20\u{00a0}AM")
+        let due = MasterBoard.due(now + 40 * 60_000, now: now, zone: chicago)
+        #expect(due == MasterBoard.whole(EtaWords.dueClock(now + 40 * 60_000, now: now, zone: chicago)))
+        #expect(!due.contains(" "))
+        #expect(MasterBoard.due(now - 3 * 60_000, now: now, zone: chicago) == "")
+        #expect(MasterBoard.due(nil, now: now, zone: chicago) == "")
+        // The head: the time, then the slip; with no finish on a host that says why, what holds it; else nothing.
+        let late = Eta(at: now + 40 * 60_000, low: now, high: now + 80 * 60_000, asOf: now, slip: 45 * 60_000, basis: basis)
+        #expect(MasterBoard.headFinish(BatchEta(finish: late, coming: []), now: now, zone: chicago) == .due(time: due, later: "45 min later than planned"))
+        #expect(MasterBoard.headFinish(BatchEta(finish: late, coming: []), now: now, zone: chicago)?.plain == "Done about \(due), 45 min later than planned")
+        #expect(MasterBoard.headFinish(BatchEta(finish: eta(40), coming: []), now: now, zone: chicago) == .due(time: due, later: ""))
+        #expect(MasterBoard.headFinish(BatchEta(finish: eta(-3), coming: []), now: now, zone: chicago) == nil)
+        let held = MasterBoard.headFinish(BatchEta(heldBy: .init(title: "iPad layout", more: 0, why: .noTime), coming: []), now: now)
+        #expect(held == .held(lead: "No finish yet: ", title: "iPad layout", tail: " has no estimate"))
+        #expect(held?.plain == "No finish yet: iPad layout has no estimate")
+        #expect(MasterBoard.headFinish(BatchEta(coming: []), now: now) == nil)
+        #expect(MasterBoard.headFinish(nil, now: now) == nil)
+        #expect(MasterBoard.finishLine(at: now + 40 * 60_000, slip: nil, now: now, zone: chicago) == "Done about \(due)")
+        #expect(MasterBoard.finishLine(at: nil, slip: nil, now: now, zone: chicago) == "")
+    }
+
+    @Test("a row's one fact: gone quiet first, then how late, then the command's sign of life where the line is what it runs") func rowFact() {
+        let quiet = SessionMeta.BusyWith(line: "Running the whole suite", since: now - 34 * 60_000, quietSince: now - 11 * 60_000, lastOutputAt: now - 11 * 60_000)
+        let alive = SessionMeta.BusyWith(line: "Running the whole suite", since: now - 34 * 60_000, lastOutputAt: now - 4 * 60_000)
+        func row(_ busy: SessionMeta.BusyWith?, late: Int? = nil) -> MasterBoard.Placed {
+            let eta = ThreadEta(at: now + 20 * 60_000, low: now, high: now + 40 * 60_000, asOf: now, slip: late, basis: basis)
+            return placed([thread("work", status: .running, busyWith: busy)], digests: ["work": BoardDigest(eta: eta)])[0]
+        }
+        #expect(MasterBoard.fact(row(quiet, late: 20 * 60_000), now: now, busy: false, timed: true) == RunWords.LineFact(text: "no output for 11m", warn: true))
+        #expect(MasterBoard.fact(row(alive, late: 20 * 60_000), now: now, busy: true, timed: true) == RunWords.LineFact(text: "20 min late", warn: false))
+        // Late is said only where the row's clock is its finish.
+        #expect(MasterBoard.fact(row(alive, late: 20 * 60_000), now: now, busy: true, timed: false) == RunWords.LineFact(text: "last output 4m ago", warn: false))
+        // A thread that posted a status of its own has said where it stands: the quieter fact is left off.
+        #expect(MasterBoard.fact(row(alive), now: now, busy: false, timed: true) == nil)
+        #expect(MasterBoard.fact(row(nil), now: now, busy: true, timed: true) == nil)
+    }
+
+    @Test("a task's name loses the minutes it ends with") func estimates() {
+        #expect(MasterBoard.stripEstimate("Fix the parser (40m)") == "Fix the parser")
+        #expect(MasterBoard.stripEstimate("Port the words (1h 30m).") == "Port the words")
+        #expect(MasterBoard.stripEstimate("Land (~20 min)") == "Land")
+        #expect(MasterBoard.stripEstimate("Read the notes (see the plan)") == "Read the notes (see the plan)")
+        #expect(MasterBoard.stripEstimate("No estimate ()") == "No estimate ()")
+    }
+
+    @Test("with no finish under it a column says nothing, and what has not started stays with no time") func noFinish() {
+        let blind = MasterBoard.sections(threads: rows(), needs: [], limits: [], steps: steps, open: .init(), lookedAt: 0, eta: BatchEta(coming: untimedComing), now: now)
+        #expect(blind.allSatisfy { !$0.times })
+        #expect(blind.flatMap { $0.items.compactMap(times) }.allSatisfy { !$0 })
+        #expect(comingIn(blind[2]).map(\.eta) == [nil, nil, nil, nil])
+        // A running step with a time is enough for Working; Waiting's word needs one of its own.
+        let step = MasterBoard.sections(threads: rows(), needs: [], limits: [], steps: steps, open: .init(), lookedAt: 0, eta: BatchEta(coming: [coming[0]]), now: now)
+        #expect(step.map(\.times) == [false, true, false, false])
+        // A finish whose moment passed more than two minutes ago is no finish.
+        let passed = MasterBoard.sections(threads: rows(timed: ["work": -3]), needs: [], limits: [], steps: ([], []), open: .init(), lookedAt: 0, now: now)
+        #expect(passed[1].id == "working" && !passed[1].times)
+        let near = MasterBoard.sections(threads: rows(timed: ["work": -1]), needs: [], limits: [], steps: ([], []), open: .init(), lookedAt: 0, now: now)
+        #expect(near[1].times)
+    }
+
+    @Test("no finish and no word while the master's host or a row's own host is out of reach") func outOfReach() {
+        let untimed = MasterBoard.sections(threads: rows(timed: ["work": 20, "gq": 30]), needs: [], limits: [], steps: steps, open: .init(), lookedAt: 0, eta: BatchEta(coming: coming), untimed: true, now: now)
+        #expect(untimed.allSatisfy { !$0.times })
+        #expect(comingIn(untimed[2]).map(\.title) == ["Release notes", "Release", "Send to TestFlight", "Notify"])
+        #expect(comingIn(untimed[2]).map(\.eta) == [nil, nil, nil, nil])
+        let away = MasterBoard.sections(threads: rows(timed: ["work": 20]), needs: [], limits: [], steps: ([], []), open: .init(), lookedAt: 0, away: { $0.sessionId == "work" }, now: now)
+        #expect(away[1].id == "working" && !away[1].times)
+    }
+
+    @Test("Waiting's word needs a finish in view: a row behind the queue's closed fold is not one") func foldedFinish() {
+        let closed = MasterBoard.sections(threads: rows(timed: ["q5": 20]), needs: [], limits: [], steps: ([], []), open: .init(), lookedAt: 0, now: now)
+        #expect(closed[2].id == "waiting" && !closed[2].times)
+        let open = MasterBoard.sections(threads: rows(timed: ["q5": 20]), needs: [], limits: [], steps: ([], []), open: .init(queue: true), lookedAt: 0, now: now)
+        #expect(open[2].times)
+        #expect(open[2].items.compactMap(times).allSatisfy { $0 })
+    }
+
+    @Test("a step that is over is left out, whatever an older look still lists; Waiting stands for what has not started alone") func settledAndAlone() {
+        let settled = MasterBoard.settledSteps([step("gate", .gate, .passed), step("release", .release, .passed), step("ship", .shell, .pending)])
+        #expect(settled == ["gate", "release"])
+        let sections = MasterBoard.sections(threads: rows(), needs: [], limits: [], steps: ([], []), open: .init(), lookedAt: 0, eta: BatchEta(coming: coming), settled: settled, now: now)
+        #expect(comingIn(sections[2]).map(\.id) == ["p1", "ship", "tell"])
+        let alone = MasterBoard.sections(threads: [], needs: [], limits: [], steps: ([], []), open: .init(), lookedAt: 0, eta: BatchEta(coming: [coming[1]]), now: now)
+        #expect(alone.map(\.id) == ["waiting"])
+        #expect(alone[0].items.map(\.id) == ["c:p1"])
+        // A host with no times draws the board it always did.
+        #expect(MasterBoard.sections(threads: rows(), needs: [], limits: [], steps: steps, open: .init(), lookedAt: 0, eta: nil, now: now)
+            == MasterBoard.sections(threads: rows(), needs: [], limits: [], steps: steps, open: .init(), lookedAt: 0))
+    }
+}
+
+@Suite struct BoardUpdatesSectionTests {
+    private let account: [BoardAccount.Item] = [
+        .head(lines: false),
+        .update(key: "a:u2", at: 1, text: "The inbox landed.", unseen: true),
+        .rule(lookedAt: 20, never: false, newest: 1, day: ""),
+        .earlier(open: false, seen: true)
+    ]
+
+    private var rows: [MasterBoard.Placed] {
+        placed([thread("ask", status: .waiting), thread("work", status: .running), thread("q0", status: .queued), thread("new", status: .idle, updatedAt: 50)])
+    }
+
+    @Test("the master's account stands after Needs you and before Working, its heading the section's own") func between() {
+        let need = NeedsYou(id: "n1", title: "Press Publish", at: 1)
+        let sections = MasterBoard.sections(threads: rows, needs: [need], limits: [], steps: ([], []), open: .init(), lookedAt: 30, account: account)
+        #expect(sections.map(\.id) == ["needs", "updates", "working", "waiting", "landed"])
+        #expect(sections.map(\.label) == ["Needs you", "Updates", "Working", "Waiting", "Landed"])
+        #expect(sections[1].kind == .updates(lines: false))
+        #expect(sections[1].group == nil)
+        #expect(sections[1].items.map(\.id) == ["a:u2", "a:rule", "a:earlier"])
+        #expect(sections[0].items.map(\.id) == ["n:n1", "r:ask"])
+        // His press for the thread lines rides on the section.
+        let lines = MasterBoard.sections(threads: rows, needs: [], limits: [], steps: ([], []), open: .init(), lookedAt: 30, account: [BoardAccount.Item.head(lines: true)] + account.dropFirst())
+        #expect(lines[1].kind == .updates(lines: true))
+    }
+
+    @Test("it leads the list when nothing needs him, keeps its own keys, and is absent with no account") func leadsOrAbsent() {
+        let calm = MasterBoard.sections(threads: rows.filter { $0.group != .needs }, needs: [], limits: [], steps: ([], []), open: .init(), lookedAt: 30, account: account)
+        #expect(calm.map(\.id) == ["updates", "working", "waiting", "landed"])
+        let ids = calm.flatMap { $0.items.map(\.id) }
+        #expect(Set(ids).count == ids.count)
+        let none = MasterBoard.sections(threads: rows, needs: [], limits: [], steps: ([], []), open: .init(), lookedAt: 30)
+        #expect(none.map(\.id) == ["needs", "working", "waiting", "landed"])
+        // An account without its heading draws no section.
+        let headless = MasterBoard.sections(threads: rows, needs: [], limits: [], steps: ([], []), open: .init(), lookedAt: 30, account: Array(account.dropFirst()))
+        #expect(!headless.map(\.id).contains("updates"))
     }
 }

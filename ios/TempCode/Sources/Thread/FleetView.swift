@@ -28,7 +28,7 @@ struct FleetView: View {
         let counts = Fleet.counts(fleet.agents.map(\.meta.status))
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                FleetGoal(goal: BoardSummary.line(goal, title: session?.title), status: effectiveStatus(counts: counts), line: Fleet.orchestratorLine(status: session?.status, counts: counts))
+                FleetGoal(goal: BoardSummary.line(goal, title: session?.title), status: effectiveStatus(counts: counts), line: Fleet.orchestratorLine(status: session?.status, counts: counts, busyWith: session?.busyWith))
                 if fleet.agents.isEmpty, thread.isLoading {
                     FleetLoading()
                 } else if fleet.agents.isEmpty {
@@ -123,6 +123,8 @@ private struct FleetGoal: View {
             if !line.isEmpty, let status {
                 HStack(spacing: 8) {
                     AgentStatusMark(status: status, weight: .medium)
+                        // Read with its line: a watching agent's line is the whole of what it does, never after "Watching".
+                        .accessibilityHidden(status == .watching)
                     // A line that only says the mark's own word ("Needs you", "Failed") repeats the state: the mark alone.
                     if line != AgentStatusMark.word(status) {
                         Text(line)

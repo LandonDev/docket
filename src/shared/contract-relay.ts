@@ -166,6 +166,8 @@ export const RELAY_METHODS: Partial<Record<ClientRequest['method'], 'link' | 'sc
   'session.changes': 'link',
   'session.events': 'link',
   'session.rowBody': 'link',
+  // a running item's output from an offset (taskLog.ts): the phone's follow-the-tail page reads a relayed host's too
+  'session.taskLog': 'link',
   'session.subscribe': 'link',
   'session.unsubscribe': 'link',
   // the thread the phone shows, so its rows leave the Mac's push coalescer at once

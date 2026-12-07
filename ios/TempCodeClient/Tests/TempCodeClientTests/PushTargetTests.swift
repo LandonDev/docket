@@ -22,6 +22,31 @@ struct PushTargetTests {
         #expect(PushTarget(userInfo: ["aps": ["alert": ["body": "Held"]], "tc": ["event": "needs_you", "kind": "waiting", "environmentId": "env_box", "threadId": "s1", "held": ["at": "host", "id": "h2"]]])?.need == nil)
     }
 
+    @Test func `a master's own post opens the master on its board, never on a row of its chat`() throws {
+        // The host tells a master's status sentence as `finished` of kind `batch`, with the chat's last row as its seq.
+        let post: [AnyHashable: Any] = ["aps": ["alert": ["title": "Release 40", "body": "The phone board is built; I am proving it."]], "tc": ["event": "finished", "kind": "batch", "environmentId": "env_box", "threadId": "m", "seq": 42]]
+        let target = try #require(PushTarget(userInfo: post))
+        #expect(target.board)
+        #expect(target.need == nil)
+        #expect(target.route == .thread(environmentId: "env_box", sessionId: "m", seq: nil))
+        // A batch that stopped is the master's word too.
+        #expect(PushTarget(userInfo: ["tc": ["event": "failed", "kind": "batch", "environmentId": "env_box", "threadId": "m", "seq": 9]])?.route == .thread(environmentId: "env_box", sessionId: "m", seq: nil))
+        // A thread's own finish keeps its row, and a held act its item.
+        let finish = try #require(PushTarget(userInfo: ["tc": ["event": "finished", "kind": "finished", "environmentId": "env_box", "threadId": "s1", "seq": 7]]))
+        #expect(!finish.board)
+        #expect(finish.route == .thread(environmentId: "env_box", sessionId: "s1", seq: 7))
+        #expect(PushTarget(userInfo: ["tc": ["event": "finished", "kind": "batch", "environmentId": "env_box", "threadId": "m", "held": ["at": "host", "id": "h2"]]])?.board == false)
+    }
+
+    @Test func `a batch thread's finish and silence are its master's to tell; what needs him and a failure are not`() {
+        #expect(PushTarget.mastersToTell(event: "finished", batchThread: true))
+        #expect(PushTarget.mastersToTell(event: "stuck", batchThread: true))
+        #expect(!PushTarget.mastersToTell(event: "needs_you", batchThread: true))
+        #expect(!PushTarget.mastersToTell(event: "failed", batchThread: true))
+        #expect(!PushTarget.mastersToTell(event: "finished", batchThread: false))
+        #expect(!PushTarget.mastersToTell(event: nil, batchThread: true))
+    }
+
     @Test func readsTheHubPayloadAndTheActivityURL() {
         let payload: [AnyHashable: Any] = ["aps": ["alert": ["title": "t"]], "tc": ["event": "needs_you", "hostId": "box", "environmentId": "env_box", "threadId": "s1", "seq": 42, "ts": 1]]
         #expect(PushTarget(userInfo: payload) == PushTarget(environmentId: "env_box", sessionId: "s1", seq: 42))

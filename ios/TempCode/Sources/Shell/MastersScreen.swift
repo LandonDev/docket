@@ -157,6 +157,15 @@ private struct MasterLines: View {
                     }
                 }
             }
+            // When its batch is expected done, in its board's own words: the time, then how far it has slipped.
+            if case .due(let time, let later)? = finish {
+                let due = Text("Done about \(Text(time).fontWeight(.medium))").foregroundStyle(Ink.foreground)
+                (later.isEmpty ? due : Text("\(due)\(Text(", \(later)").foregroundStyle(Ink.muted))"))
+                    .font(TextStep.stamp.font)
+                    .monospacedDigit()
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                    .accessibilityIdentifier("master-finish-\(row.masterId)")
+            }
         }
         .padding(.vertical, Layout.rowVertical)
         .frame(maxWidth: .infinity, minHeight: Layout.rowHeight, alignment: .leading)
@@ -175,6 +184,14 @@ private struct MasterLines: View {
     private var when: String? {
         if host.down { return host.noLink }
         return row.at.map { MasterBoard.ageWords(ms: now - $0) }
+    }
+
+    /// When the master's batch is expected done, in its board's own words ("Done about 9:40 AM, 45 min later than
+    /// planned"), while it is at work (`MastersPage.finish`); nil at rest, for a host out of reach, and for a time
+    /// whose moment has passed.
+    private var finish: MasterBoard.HeadFinish? {
+        guard !host.down, let brief = host.client?.masters.briefs.first(where: { $0.id == row.masterId }), let eta = MastersPage.finish(HeldMaster(brief)) else { return nil }
+        return MasterBoard.finish(at: eta.at, slip: eta.slip, now: now)
     }
 
     /// The master's workspace, as its host lists it; nothing while the host has not listed it.

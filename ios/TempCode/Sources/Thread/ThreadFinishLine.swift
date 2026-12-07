@@ -1,0 +1,75 @@
+import SwiftUI
+import TempCodeClient
+import TempCodeContract
+
+/// When a thread expects to be done, under its last turn's line (the
+/// desktop's `ThreadFinish` in its strip; docs/agents/etas.md "What he
+/// sees"): "Done about 3:40 PM", the time in medium weight, then how far it
+/// has slipped in muted words. The host's instant (`eta.get`), asked while
+/// the thread works, each minute and when its task tally moves, and said on
+/// this phone's clock (`EtaWords`). Nothing for a master (its board's head
+/// says the batch's finish) or a subagent, for a host that keeps no times,
+/// or for a time whose moment has passed with no new one.
+struct ThreadFinishLine: View {
+    let meta: SessionMeta
+    let client: EnvironmentClient
+    @State private var eta: ThreadEta?
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// Whether the thread is at work toward a result of its own.
+    private var works: Bool {
+        guard meta.isMaster != true, meta.parentId == nil else { return false }
+        return meta.status == .running || meta.status == .starting || meta.status == .watching
+    }
+
+    var body: some View {
+        Tick(every: MasterLayout.tick, ticking: works && eta != nil) { tick in
+            let words = works ? MasterBoard.finish(at: eta?.at, slip: eta?.slip, now: Int(tick.timeIntervalSince1970 * 1000)) : nil
+            Group {
+                if case .due(let time, let later)? = words {
+                    let due = Text("Done about \(Text(time).fontWeight(.medium))")
+                    HStack(spacing: 0) {
+                        (later.isEmpty ? due : Text("\(due), \(later)"))
+                            .foregroundStyle(Ink.muted)
+                            // Large text: the finish wraps, its time whole, never cut before its "PM".
+                            .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                            .monospacedDigit()
+                            .padding(.leading, TranscriptMetrics.glyphSlot + TranscriptMetrics.glyphGap)
+                        Spacer(minLength: 0)
+                    }
+                    .transcriptType(TranscriptType.line)
+                    .frame(minHeight: TranscriptMetrics.line)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("thread-finish")
+                    .transition(.opacity)
+                }
+            }
+            .animation(reduced ? nil : Motion.crossFade, value: words)
+        }
+        // Asked when the thread starts working, again each minute, and when its tally moves.
+        .task(id: Ask(works: works, done: meta.tasks?.done, total: meta.tasks?.total, open: client.status.transport == .open)) {
+            guard works, client.status.transport == .open else {
+                // A thread at rest has no finish, and a host out of reach gives none: a time is shown again only
+                // from a fresh answer.
+                eta = nil
+                return
+            }
+            while !Task.isCancelled {
+                // A host that does not serve the read, or a refusal, says no time.
+                eta = try? await client.threadEta(meta.id)
+                try? await Task.sleep(for: .seconds(ThreadFinishLine.renewSeconds))
+            }
+        }
+    }
+
+    /// How often a working thread's finish is asked again.
+    private static let renewSeconds = 60
+
+    private struct Ask: Hashable {
+        let works: Bool
+        let done: Int?
+        let total: Int?
+        let open: Bool
+    }
+}

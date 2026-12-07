@@ -5,8 +5,13 @@ import TempCodeContract
 /// One thread of the batch on the board (docs/IOS-DESIGN.md "Master: the
 /// batch is the hero"). Under Needs you and Working a row is two lines: the
 /// type glyph and the title with its clock, then the status mark and its
-/// line (the question, the failure, its own status) with a task thread's
-/// tally. Under Waiting and Landed it is one line, the title, its cause and its clock,
+/// line (the question, the failure, its own status, else what it runs in the
+/// host's words) with a task thread's tally. Under a heading that says "Done
+/// by" (`times`) the clock is the row's finish, or nothing. A Working row's
+/// line ends in one fact when it has one: the amber "no output for 11m" of a
+/// command gone quiet, else how far its finish has slipped ("20 min late"),
+/// else the command's count or last sign of life. Its own status reads in
+/// `foreground` while it was written after his last look. Under Waiting and Landed it is one line, the title, its cause and its clock,
 /// the cause going under the title only when both do not fit. A plan and the
 /// build it started are one row under the plan's title; a child on another
 /// host carries that host's glyph. The row drills into the child's own
@@ -32,18 +37,27 @@ struct BoardThreadRow: View {
     var onTick: () -> Void = {}
     /// His message to the master, as if typed (End review and land); nil for a key that cannot send it.
     var onTell: ((String) -> Void)?
+    /// The row stands under a heading that says "Done by": its clock is its finish, or nothing.
+    var times = false
+    /// When he last looked at the board (the drawn mark's); nil on a host that keeps no mark.
+    var lookedAt: Int?
     @State private var failure: String?
 
     var body: some View {
         let row = placed.row
         let line = MasterBoard.line(placed, hostName: hostName) { MasterBoard.clockTime($0) }
-        let clock = MasterBoard.clock(placed, now: now)
+        let due = times ? MasterBoard.due(placed.digest?.eta?.at, now: now) : nil
+        let clock = due ?? MasterBoard.clock(placed, now: now)
+        // The quieter facts belong to the line of what it runs; a thread that posted a status has said where it stands.
+        let busy = placed.group == .working && !line.own && line.detail == StatusDetail.text(row.meta?.busyWith?.line)
+        let fact = placed.group == .landed ? nil : MasterBoard.fact(placed, now: now, busy: busy, timed: due?.isEmpty == false)
+        let age = MasterBoard.statusAge(placed, line: line, now: now)
         // A stopped thread under Needs you shows its one verb at rest; every other verb is in the row's menu.
         let verb = tick == nil && placed.group == .needs && row.environmentId == nil ? MasterBoard.verb(row.status) : nil
         let press: (title: String, action: () -> Void)? = verb.map { verb in (title: verb.rawValue, action: { act(verb) }) }
         let label = Group {
             if dense {
-                DenseRowLabel(row: row, group: placed.group, cause: line.detail, clock: clock, fresh: fresh)
+                DenseRowLabel(row: row, group: placed.group, cause: [line.detail, fact?.text ?? ""].filter { !$0.isEmpty }.joined(separator: ", "), clock: clock, due: due != nil, fresh: fresh)
             } else {
                 LiveRowLabel(
                     row: row,
@@ -51,6 +65,12 @@ struct BoardThreadRow: View {
                     thumbs: placed.digest?.looks?.showing == true ? placed.digest?.looks?.thumbs ?? [] : [],
                     client: client,
                     clock: clock,
+                    // A finish reads in `foreground`; one whose command has gone quiet stays muted, so two signals on a row do not disagree.
+                    due: due != nil && fact?.warn != true,
+                    timed: due != nil,
+                    fact: fact,
+                    age: age,
+                    newLine: MasterBoard.newLine(placed, line: line, lookedAt: lookedAt),
                     tally: MasterBoard.tally(placed),
                     agents: agents,
                     agentsLinked: row.environmentId == nil || client != nil,
@@ -210,12 +230,24 @@ private struct LiveRowLabel: View {
     let thumbs: [BoardDigest.Looks.Thumb]
     let client: EnvironmentClient?
     let clock: String
+    /// The clock is the row's finish: said in `foreground`.
+    var due = false
+    /// The row stands under "Done by": its clock keeps its column even with no time, so the model never stands
+    /// under that word.
+    var timed = false
+    /// The line's one fact: gone quiet (amber), late, or the command's sign of life.
+    var fact: RunWords.LineFact?
+    /// How long ago the thread posted the status the line shows ("12 min ago"); nil for any other line.
+    var age: String?
+    /// The thread's own status was written after his last look.
+    var newLine = false
     let tally: MasterBoard.Tally?
     let agents: [MasterBoard.AgentLine]
     let agentsLinked: Bool
     let verb: (title: String, action: () -> Void)?
     let block: ActionBlock?
     @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .caption) private var clockColumn = MasterLayout.clockColumn
 
     /// A line's glyph sits on its one line of text; where the text may wrap (an accessibility size), at its top.
     private var lineAlignment: VerticalAlignment { typeSize.isAccessibilitySize ? .top : .center }
@@ -229,8 +261,10 @@ private struct LiveRowLabel: View {
                     RowKindGlyph(row: row, weight: .medium)
                     titleLine
                 }
-                HStack(alignment: lineAlignment, spacing: Layout.rowGap) {
+                // The status may take two lines and a fact under them: the mark stays on the first.
+                HStack(alignment: .top, spacing: Layout.rowGap) {
                     Lead { AgentStatusMark(status: markStatus(line.state), weight: .medium) }
+                        .padding(.top, MasterLayout.lineGap)
                     statusLine
                 }
                 if !thumbs.isEmpty, let client {
@@ -266,8 +300,13 @@ private struct LiveRowLabel: View {
     private var clockText: some View {
         if !clock.isEmpty {
             Text(clock)
-                .textStep(.stamp)
+                .textStep(.stamp, tint: due ? Ink.foreground : nil)
                 .lineLimit(1)
+                .frame(minWidth: timed && !typeSize.isAccessibilitySize ? clockColumn : nil, alignment: .trailing)
+                .accessibilityLabel(due ? "\(MasterBoard.doneBy) \(clock)" : clock)
+        } else if timed, !typeSize.isAccessibilitySize {
+            // No finish: the column stays, empty.
+            Color.clear.frame(width: clockColumn, height: .zero)
         }
     }
 
@@ -314,26 +353,67 @@ private struct LiveRowLabel: View {
     /// The state's word where the heading does not say it, medium, then the
     /// detail; with neither, the state's own word, so the mark never stands
     /// alone. What he must answer reads in `foreground`, a failure in
-    /// `destructive`, everything else muted: the mark is the one amber thing.
+    /// `destructive`, a status new to him in `foreground`, everything else
+    /// muted: the mark is the one amber thing, but for the fact of a command
+    /// gone quiet. After the line come its facts, muted but for that one: the
+    /// fact, then how long ago the thread posted the status ("20 min late,
+    /// 12 min ago"; the age is never cut). They follow the line after a comma
+    /// while all of it fits one line (a wide desk), and stand on a line of
+    /// their own under it where it does not (a phone).
     private var statusLine: some View {
-        let ink: Color = !line.toned ? Ink.muted : line.state == .failed ? Tint.destructiveText : Ink.foreground
+        let ink: Color = line.toned ? (line.state == .failed ? Tint.destructiveText : Ink.foreground) : newLine ? Ink.foreground : Ink.muted
         let detail = Text(line.detail).font(TextStep.meta.font).foregroundStyle(ink)
         let lead = Text(line.word ?? line.state.word).font(TextStep.meta.font.weight(.medium)).foregroundStyle(line.state == .failed ? Tint.destructiveText : Ink.muted)
-        return HStack(alignment: .firstTextBaseline, spacing: Layout.tagGap) {
-            Group {
-                if line.word != nil {
-                    line.detail.isEmpty ? lead : Text("\(lead) \(detail)")
-                } else {
-                    line.detail.isEmpty ? lead : detail
+        let words: Text = line.word != nil ? (line.detail.isEmpty ? lead : Text("\(lead) \(detail)")) : (line.detail.isEmpty ? lead : detail)
+        let said = line.detail.isEmpty ? (line.word ?? line.state.word) : line.plain
+        let large = typeSize.isAccessibilitySize
+        let comma = Text(", ").font(TextStep.meta.font).foregroundStyle(Ink.muted)
+        let factText = fact.map { Text($0.text).font(TextStep.meta.font).foregroundStyle($0.warn ? Tint.warningText : Ink.muted) }
+        // Muted whatever the sentence's ink: it is when, not what.
+        let ageText = age.map { Text($0).font(TextStep.meta.font).foregroundStyle(Ink.muted) }
+        let facts: Text? = if let factText, let ageText { Text("\(factText)\(comma)\(ageText)") } else { factText ?? ageText }
+        return Group {
+            if let facts {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: Layout.tagGap) {
+                        Text("\(words)\(comma)\(facts)")
+                            .lineLimit(1)
+                            .fixedSize()
+                        Spacer(minLength: Layout.rowGap)
+                        tallyText
+                    }
+                    VStack(alignment: .leading, spacing: MasterLayout.lineGap) {
+                        HStack(alignment: .firstTextBaseline, spacing: Layout.tagGap) {
+                            words.lineLimit(large ? nil : MasterLayout.statusLines)
+                                .multilineTextAlignment(.leading)
+                            Spacer(minLength: Layout.rowGap)
+                            tallyText
+                        }
+                        facts.lineLimit(large ? nil : 1)
+                            .multilineTextAlignment(.leading)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(([said, fact?.text ?? "", age ?? ""].filter { !$0.isEmpty }).joined(separator: ", "))
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: Layout.tagGap) {
+                    // A thread's own words are whole on a phone, which has no hover: two lines hold a status of the cap.
+                    words
+                        .lineLimit(large ? nil : MasterLayout.statusLines)
+                        .multilineTextAlignment(.leading)
+                        .accessibilityLabel(said)
+                    Spacer(minLength: Layout.rowGap)
+                    tallyText
                 }
             }
-            .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
-            .accessibilityLabel(line.detail.isEmpty ? (line.word ?? line.state.word) : line.plain)
-            Spacer(minLength: Layout.rowGap)
-            if let tally {
-                CountText(tally.text)
-                    .accessibilityLabel("\(tally.done) of \(tally.total) tasks done")
-            }
+        }
+    }
+
+    @ViewBuilder
+    private var tallyText: some View {
+        if let tally {
+            CountText(tally.text)
+                .accessibilityLabel("\(tally.done) of \(tally.total) tasks done")
         }
     }
 }
@@ -348,6 +428,8 @@ private struct DenseRowLabel: View {
     let group: MasterBoard.Group
     let cause: String
     let clock: String
+    /// The clock is the row's finish, under "Done by": said in `foreground`.
+    var due = false
     let fresh: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -426,14 +508,99 @@ private struct DenseRowLabel: View {
         if !cause.isEmpty {
             Text(cause)
                 .textStep(.meta)
-                .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
         }
     }
 
     private var clockText: some View {
         Text(clock)
-            .textStep(.stamp)
+            .textStep(.stamp, tint: due ? Ink.foreground : nil)
             .lineLimit(1)
+            .accessibilityLabel(due && !clock.isEmpty ? "\(MasterBoard.doneBy) \(clock)" : clock)
+    }
+}
+
+/// A thing that has not started, on a waiting row's columns (the desktop's
+/// `ComingRowView`): a thread the master said it will start (a dashed
+/// circle) or one of the batch's own steps (the step's glyph), why it waits,
+/// and at the row's end when it is expected done. It opens nothing, so it
+/// takes no press.
+struct BoardComingRow: View {
+    let coming: MasterBoard.ComingRow
+    let now: Int
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let due = MasterBoard.due(coming.eta?.at, now: now)
+        Group {
+            if typeSize.isAccessibilitySize {
+                stacked(due, titleLines: 2, alignment: .top)
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .center, spacing: Layout.rowGap) {
+                        glyph
+                        HStack(alignment: .firstTextBaseline, spacing: Layout.rowGap) {
+                            title.lineLimit(1)
+                                .frame(minWidth: MasterLayout.causeEdge, alignment: .leading)
+                            causeText
+                            Spacer(minLength: Layout.rowGap)
+                            clock(due)
+                        }
+                    }
+                    stacked(due, titleLines: 1, alignment: .center)
+                }
+            }
+        }
+        .padding(.horizontal, Layout.textEdge)
+        .padding(.vertical, Layout.rowVertical)
+        .frame(minHeight: Layout.rowHeight, alignment: .top)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("board-coming-\(coming.id)")
+    }
+
+    private func stacked(_ due: String, titleLines: Int, alignment: VerticalAlignment) -> some View {
+        VStack(alignment: .leading, spacing: MasterLayout.lineGap) {
+            HStack(alignment: alignment, spacing: Layout.rowGap) {
+                glyph
+                HStack(alignment: .firstTextBaseline, spacing: Layout.tagGap) {
+                    title.lineLimit(titleLines)
+                    Spacer(minLength: Layout.rowGap)
+                    clock(due)
+                }
+            }
+            HStack(spacing: Layout.rowGap) {
+                Lead()
+                causeText
+            }
+        }
+    }
+
+    private var glyph: some View {
+        Lead {
+            Glyph(coming.kind == .step ? .terminal : .circleDashed, label: coming.kind == .step ? "Step" : "Not started")
+                .foregroundStyle(Ink.muted)
+        }
+    }
+
+    private var title: some View {
+        Text(coming.title.isEmpty ? "Untitled" : coming.title)
+            .textStep(.title)
+    }
+
+    private var causeText: some View {
+        Text(coming.cause)
+            .textStep(.meta)
+            .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+    }
+
+    @ViewBuilder
+    private func clock(_ due: String) -> some View {
+        if !due.isEmpty {
+            Text(due)
+                .textStep(.stamp, tint: Ink.foreground)
+                .lineLimit(1)
+                .accessibilityLabel("\(MasterBoard.doneBy) \(due)")
+        }
     }
 }
 
@@ -533,17 +700,16 @@ struct BoardNeedRow: View {
                 }
             }
         } else {
-            // Two lines at most: the title with its detail under it, or a long title alone on two.
-            ViewThatFits(in: .horizontal) {
-                VStack(alignment: .leading, spacing: MasterLayout.lineGap) {
-                    title.lineLimit(1)
-                    if let detail {
-                        Text(detail)
-                            .textStep(.meta)
-                            .lineLimit(1)
-                    }
-                }
+            // The title, then what it asks under it. Each takes a second line where it must, and the detail is
+            // never dropped for want of room: it says what his answer is for.
+            VStack(alignment: .leading, spacing: MasterLayout.lineGap) {
                 title.lineLimit(2)
+                if let detail {
+                    Text(detail)
+                        .textStep(.meta)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                }
             }
         }
     }
@@ -600,6 +766,8 @@ struct BoardStepRow: View {
     let onToggle: () -> Void
     let onStop: () -> Void
     let onRunAgain: () -> Void
+    /// Under a heading that says "Done by": the step's finish ("" with none), in place of how long it has run.
+    var due: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .subheadline) private var markHeight = Layout.markWidth
@@ -619,7 +787,8 @@ struct BoardStepRow: View {
                                     .foregroundStyle(Ink.muted)
                             }
                             HStack(alignment: .firstTextBaseline, spacing: Layout.tagGap) {
-                                Text(step.name)
+                                // The step stored as "Gate" is said as "Tests" wherever the board names it.
+                                Text(BoardAccount.stepWord(step.name))
                                     .textStep(.title, weight: .medium)
                                     .lineLimit(large ? 2 : 1)
                                 Glyph(.chevronRight, size: .small)
@@ -627,7 +796,14 @@ struct BoardStepRow: View {
                                     .rotationEffect(.degrees(open ? 90 : 0))
                                     .accessibilityHidden(true)
                                 Spacer(minLength: Layout.rowGap)
-                                if !failed, let since = step.startedAt {
+                                if let due {
+                                    if !due.isEmpty {
+                                        Text(due)
+                                            .textStep(.stamp, tint: Ink.foreground)
+                                            .lineLimit(1)
+                                            .accessibilityLabel("\(MasterBoard.doneBy) \(due)")
+                                    }
+                                } else if !failed, let since = step.startedAt {
                                     ElapsedText(since: since)
                                 }
                             }
@@ -694,6 +870,8 @@ struct BoardStepRow: View {
     }
 
     private var running: String {
+        // The tests step counts its checks (type check, guards, tests, build), not tests: "3 of 7 checks".
+        if let progress = BatchSteps.progress(step), step.kind == .gate, progress.fraction != nil { return "\(progress.count) checks" }
         if let progress = BatchSteps.progress(step) { return [progress.count, progress.label].compactMap { $0 }.joined(separator: ", ") }
         return StatusDetail.sentenceStart(StatusDetail.text(step.detail)) ?? "Running"
     }

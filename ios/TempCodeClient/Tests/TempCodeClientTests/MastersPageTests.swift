@@ -143,7 +143,7 @@ private func need(_ key: String, _ kind: Page.PageNeed.Kind, _ title: String, de
             need("item:n1", .item, "Enter the code Apple sent to your phone", detail: "Push notifications, on the Mac"),
             need("ask", .ask, "Needs your answer"),
             need("thread:mac:c2", .thread, "Pricing survey", detail: "Needs your answer", open: ("mac", "c2")),
-            need("step:Gate", .step, "Gate failed", step: "Gate"),
+            need("step:Gate", .step, "Tests failed", step: "Gate"),
             need("failure", .failure, "The harness died mid-turn"),
         ])
         // the failure is an item under the row, so the line keeps the master's own words
@@ -402,9 +402,37 @@ private func need(_ key: String, _ kind: Page.PageNeed.Kind, _ title: String, de
 
     @Test("a state's word, else that it waits on its batch") func stateWords() {
         #expect(Page.stateWords("running") == "Working")
-        #expect(Page.stateWords("watching") == "Watching")
+        #expect(Page.stateWords("watching") == "Waiting on background work", "the brief carries no busy line: an older host's words, never Watching")
         #expect(Page.stateWords("stopped") == "Stopped")
         #expect(Page.stateWords("idle") == "Waiting on its batch")
+    }
+
+    @Test("a failed step is said as a person reads it: the stored Gate is the tests, Run again names it as stored") func stepWord() throws {
+        let gate = try #require(rows(box(brief(failedStep: .init(name: "Gate", at: NOW - MIN)))).first?.needs.first)
+        #expect(gate.title == "Tests failed" && gate.step == "Gate" && gate.key == "step:Gate")
+        let deploy = try #require(rows(box(brief(failedStep: .init(name: "Deploy", at: NOW - MIN)))).first?.needs.first)
+        #expect(deploy.title == "Deploy failed" && deploy.step == "Deploy")
+    }
+
+    @Test("a watching master with no status line says what it waits on, never Watching") func watchingNoLine() {
+        let row = rows(box(brief(line: nil, lineAt: nil))).first
+        #expect(row?.line == "Waiting on background work")
+        #expect(row?.line.hasPrefix("Watching") == false)
+    }
+
+    @Test("the finish: the host's while the master is at work and its turn has not failed, none otherwise") func finish() {
+        let eta = Eta(at: NOW + 100 * MIN, low: NOW + 80 * MIN, high: NOW + 130 * MIN, asOf: NOW, basis: EtaBasis(from: .measured, samples: 12))
+        func with(_ held: HeldMaster, eta: Eta?) -> HeldMaster {
+            var next = held
+            let b = held.brief
+            next.brief = MasterBrief(id: b.id, title: b.title, status: b.status, line: b.line, lineAt: b.lineAt, needs: b.needs, failedStep: b.failedStep, threads: b.threads, failure: b.failure, updatedAt: b.updatedAt, readAt: b.readAt, parent: b.parent, eta: eta, blocked: b.blocked, landed: b.landed)
+            return next
+        }
+        #expect(Page.finish(with(brief(), eta: eta))?.at == NOW + 100 * MIN)
+        #expect(Page.finish(with(brief(status: "idle"), eta: eta)) == nil, "at rest: no finish")
+        #expect(Page.finish(with(brief(status: "idle", threads: running), eta: eta)) == eta, "a thread of its batch still out")
+        #expect(Page.finish(brief()) == nil, "the host gave none")
+        #expect(Page.finish(with(brief(status: "error", threads: running, failure: .init(summary: "Fable limit reached", cap: true)), eta: eta)) == nil, "its own turn failed")
     }
 
     @Test("blocked words: a thread with no name, and one out of reach") func blockedWords() {

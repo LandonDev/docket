@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { HubActivityState } from '../hub'
 import type { SessionMeta } from '@shared/events'
 import type { HubAck } from '../hub'
-import { ActivityFeed, activityPhase, activityState, PushRegistry, type PushHub } from './push'
+import { ActivityFeed, activityPhase, activityState, masterCardLine, PushRegistry, type PushHub } from './push'
 
 function db(): DatabaseSync {
   const d = new DatabaseSync(':memory:')
@@ -169,6 +169,14 @@ describe('ActivityFeed', () => {
     expect(pushes[1].state).not.toHaveProperty('unit')
     expect(push.hasActivities('t1')).toBe(false)
     feed.stop()
+  })
+  it("a master's card says the master's own status first, else the step it runs in the board's name for it", () => {
+    expect(masterCardLine('The phone board is built; I am proving it on the simulator.', 'Gate')).toBe('The phone board is built; I am proving it on the simulator.')
+    expect(masterCardLine('  ', 'Gate')).toBe('Tests')
+    expect(masterCardLine(null, ' Gate ')).toBe('Tests')
+    expect(masterCardLine(undefined, 'Send to TestFlight')).toBe('Send to TestFlight')
+    expect(masterCardLine(undefined, null)).toBeNull()
+    expect(masterCardLine('', '')).toBeNull()
   })
   it("a watching master's card counts its batch's threads and names the running step; a poke re-reads the tally", async () => {
     const listeners = new Set<(m: SessionMeta) => void>()

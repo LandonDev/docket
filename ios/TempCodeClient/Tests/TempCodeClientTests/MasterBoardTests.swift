@@ -137,10 +137,19 @@ private func plain(_ text: String?) -> String? { text?.replacingOccurrences(of: 
         #expect(MasterBoard.whatLine(status: .queued, activity: "Queued  waiting for memory", statusDetail: "Waiting for memory", updatedAt: 0, line: blank, landed: false) == MasterBoard.WhatLine(text: "Waiting for memory", tone: .muted))
         #expect(MasterBoard.whatLine(status: .queued, activity: "Queued  waiting for memory", updatedAt: 0, line: blank, landed: false)?.text == "Waiting for memory")
         #expect(MasterBoard.whatLine(status: .queued, activity: "Queued: 3rd in line", updatedAt: 0, line: blank, landed: false)?.text == "3rd in line")
-        #expect(MasterBoard.whatLine(status: .watching, activity: "Blocked: A errored", statusDetail: "Blocked, A errored", updatedAt: 0, line: blank, landed: false) == MasterBoard.WhatLine(text: "Watching", tone: .muted, detail: "Blocked, A errored"))
-        #expect(MasterBoard.whatLine(status: .watching, activity: "Waiting on 3 subagents", updatedAt: 0, line: blank, landed: false) == MasterBoard.WhatLine(text: "Watching", tone: .muted, detail: "3 subagents"))
+        #expect(MasterBoard.whatLine(status: .watching, activity: "Blocked: A errored", statusDetail: "Blocked, A errored", updatedAt: 0, line: blank, landed: false) == MasterBoard.WhatLine(text: "Blocked, A errored", tone: .muted))
+        #expect(MasterBoard.whatLine(status: .watching, activity: "Waiting on 3 subagents", updatedAt: 0, line: blank, landed: false) == MasterBoard.WhatLine(text: "Waiting on", tone: .muted, detail: "3 subagents", lead: true))
         #expect(MasterBoard.whatLine(status: .running, activity: "Thinking", statusDetail: "Editing Rail.tsx", updatedAt: 0, line: blank, landed: false)?.text == "Editing Rail.tsx")
-        #expect(MasterBoard.WhatLine(text: "Watching", tone: .muted, detail: "3 subagents").line == Fleet.Line("Watching", tone: .muted, detail: "3 subagents"))
+        #expect(MasterBoard.WhatLine(text: "Waiting on", tone: .muted, detail: "3 subagents", lead: true).line == Fleet.Line("Waiting on", tone: .muted, detail: "3 subagents", lead: true))
+    }
+
+    @Test("a watching agent's what line is the host's busy line, its lead as the text, never Watching") func whatLineBusy() {
+        let blank = Fleet.Line("", tone: .muted)
+        let busy = SessionMeta.BusyWith(line: "Running the whole suite", since: 1)
+        #expect(MasterBoard.whatLine(status: .watching, activity: "Waiting on 3 subagents", statusDetail: "3 subagents", busyWith: busy, updatedAt: 0, line: blank, landed: false) == MasterBoard.WhatLine(text: "Running", tone: .muted, detail: "the whole suite", lead: true))
+        #expect(MasterBoard.whatLine(status: .watching, activity: nil, busyWith: .init(line: "Blocked, A errored"), updatedAt: 0, line: blank, landed: false) == MasterBoard.WhatLine(text: "Blocked, A errored", tone: .muted))
+        #expect(MasterBoard.whatLine(status: .watching, activity: nil, updatedAt: 0, line: blank, landed: false) == MasterBoard.WhatLine(text: "Waiting on", tone: .muted, detail: "background work", lead: true))
+        #expect(MasterBoard.whatLine(status: .running, activity: nil, busyWith: busy, updatedAt: 0, line: Fleet.Line("Read: Strip.swift", tone: .muted), landed: false)?.text == "Read: Strip.swift", "only a watching agent says it")
     }
 
     @Test("the rules read as one sentence") func rulesSentence() {

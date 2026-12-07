@@ -14,7 +14,7 @@ import TempCodeContract
 /// finished revealing (`RevealDrain`), the mark leaves as an icon swap and
 /// the words morph into "Worked for 2m 4s" ("Worked" until the time lands)
 /// and slide to the prose edge. No clock time. The thread's last turn
-/// carries the Watching line under it while the thread watches.
+/// carries the busy line under it while the thread watches.
 struct TurnLineRow: View {
     let end: TurnEnd
     let client: EnvironmentClient
@@ -22,10 +22,13 @@ struct TurnLineRow: View {
     @Environment(\.revealDrain) private var drain
     @Environment(\.transcriptCwd) private var cwd
     @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.dynamicTypeSize) private var typeSize
     /// The row's line model, outside observation: the body reads and moves it.
     @State private var box = TurnLineBox()
     /// Bumped when a hold ends or the drain is due another look.
     @State private var wake = 0
+    /// The command the open turn waits on, whose output he opened.
+    @State private var output: TaskOutputTarget?
 
     var body: some View {
         let _ = wake
@@ -36,7 +39,11 @@ struct TurnLineRow: View {
         let slide = box.everLive && !reduced ? Motion.settleSlide : nil
         VStack(alignment: .leading, spacing: 0) {
             if look.visible {
-                line(look)
+                line(look, busy: end.open ? meta?.busyWith : nil)
+                    // While the turn waits on a command the host names (its line says so), a tap opens what it prints.
+                    .onTapGesture {
+                        if look.saying, let meta, let target = TaskOutputTarget.of(meta) { output = target }
+                    }
                     // Held (a card, a pause) the line is folded out of sight: its mark and shimmer stand still.
                     .environment(\.workingStill, !look.open)
                     // Open, the line's minimum (it grows with a large text size); closed, folded to nothing.
@@ -49,10 +56,15 @@ struct TurnLineRow: View {
             }
             if end.last, let meta {
                 WatchingLine(meta: meta, client: client)
+                // When the thread expects to be done, in the board's own words (ThreadFinishLine.swift).
+                ThreadFinishLine(meta: meta, client: client)
             }
         }
         .animation(reduced ? Motion.fast : Motion.layout, value: look.open)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .sheet(item: $output) { target in
+            TaskOutputSheet(client: client, sessionId: target.sessionId, taskId: target.taskId, title: target.title)
+        }
         .task(id: due) {
             guard let due else { return }
             try? await Task.sleep(for: .seconds(max(0, due - Date().timeIntervalSinceReferenceDate)))
@@ -70,17 +82,37 @@ struct TurnLineRow: View {
         }
     }
 
-    private func line(_ look: TurnLineModel.Look) -> some View {
-        ZStack(alignment: .leading) {
-            if look.saying {
-                WorkingMark()
-                    .frame(width: TranscriptMetrics.glyphSlot)
-                    .iconSwapTransition()
+    private func line(_ look: TurnLineModel.Look, busy: SessionMeta.BusyWith? = nil) -> some View {
+        // At an accessibility size the fact stands under the line, on its words' edge: each has the row's width.
+        let stacked = typeSize.isAccessibilitySize
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+        return layout {
+            ZStack(alignment: .leading) {
+                if look.saying {
+                    WorkingMark()
+                        .frame(width: TranscriptMetrics.glyphSlot)
+                        .iconSwapTransition()
+                }
+                MorphText(key: look.key, value: LineWords(look: look)) { words in
+                    words.view
+                }
+                .padding(.leading, look.saying ? TranscriptMetrics.glyphSlot + TranscriptMetrics.glyphGap : 0)
             }
-            MorphText(key: look.key, value: LineWords(look: look)) { words in
-                words.view
+            // While the turn waits on a command the host names: the one fact of whether it is alive, as its busy
+            // line says it (`RunWords.lineFact`), amber only once it has gone quiet.
+            if look.saying, let busy, busy.item != nil {
+                Tick(every: MasterLayout.tick) { tick in
+                    if let fact = RunWords.lineFact(busy, now: Int(tick.timeIntervalSince1970 * 1000)) {
+                        Text(stacked ? fact.text : ", \(fact.text)")
+                            .transcriptType(TranscriptType.line)
+                            .foregroundStyle(fact.warn ? Tint.warningText : Ink.muted)
+                            .lineLimit(stacked ? nil : 1)
+                            .padding(.leading, stacked ? TranscriptMetrics.glyphSlot + TranscriptMetrics.glyphGap : 0)
+                            .accessibilityIdentifier("working-line-fact")
+                    }
+                }
             }
-            .padding(.leading, look.saying ? TranscriptMetrics.glyphSlot + TranscriptMetrics.glyphGap : 0)
+            if !stacked { Spacer(minLength: 0) }
         }
         .frame(maxWidth: .infinity, minHeight: TranscriptMetrics.line, alignment: .leading)
         .contentShape(Rectangle())
@@ -328,12 +360,16 @@ private final class ShimmerBandView: UIView {
     }
 }
 
-/// The thread still watching, under its last closing line (the desktop's
-/// `WatchingLine` in a kept fold): the watching ring, Watching in medium,
-/// what it watches (`WatchWords.watchSubject`: one subagent by its title,
-/// else counted) and the watch's age ticking each second, amber past 30
-/// minutes on its own tasks. A tap opens the agents list when it watches
-/// subagents. Once shown it stays mounted, folding closed when the watch
+/// The thread still busy, under its last closing line (the desktop's
+/// `WatchingLine` in a kept fold): the ring, then what it runs or waits on as
+/// one line (`WatchWords.busyLine`: the host's `busyWith.line`), its lead in
+/// medium ("Running" then "the commit-tier gate"; a line with no lead of ours
+/// said whole), a comma and how long (seconds for the first minute, whole
+/// minutes after, `RunWords.lineAge`), then one fact of whether it is alive
+/// (`RunWords.lineFact`): amber only when it has gone quiet, or the lead itself
+/// when its command never started. A tap opens the agents list when it waits
+/// on subagents, and what a command of its own prints when the line names one
+/// (`TaskOutputSheet`). Once shown it stays mounted, folding closed when the wait
 /// ends; folded, its clock stops (`Tick`).
 private struct WatchingLine: View {
     let meta: SessionMeta
@@ -341,6 +377,8 @@ private struct WatchingLine: View {
     @Environment(\.openAgents) private var openAgents
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var opened = false
+    /// The command whose output he opened.
+    @State private var output: TaskOutputTarget?
 
     var body: some View {
         let watching = WatchWords.isWatching(meta)
@@ -355,11 +393,20 @@ private struct WatchingLine: View {
         }
         .animation(reduced ? Motion.fast : Motion.layout, value: watching)
         .onChange(of: watching, initial: true) { _, now in if now { opened = true } }
+        .sheet(item: $output) { target in
+            TaskOutputSheet(client: client, sessionId: target.sessionId, taskId: target.taskId, title: target.title)
+        }
     }
 
     @ViewBuilder private func content(ticking: Bool) -> some View {
         let agents = meta.background?.agents ?? []
-        if let openAgents, !agents.isEmpty {
+        // A line that names a command of the thread's own opens what it prints; a line about agents, the agents.
+        if let target = TaskOutputTarget.of(meta) {
+            Button { output = target } label: { words(ticking: ticking) }
+                .buttonStyle(.pressable)
+                .accessibilityHint("Opens its output")
+                .accessibilityIdentifier("busy-line-output")
+        } else if let openAgents, !agents.isEmpty {
             Button(action: openAgents) { words(ticking: ticking) }
                 .buttonStyle(.pressable)
                 .accessibilityHint("Opens the agents")
@@ -369,11 +416,15 @@ private struct WatchingLine: View {
     }
 
     private func words(ticking: Bool) -> some View {
-        let subject = WatchWords.watchSubject(meta.background) { client.session($0)?.title }
-        let since = meta.background?.watchingSince
+        let busy = WatchWords.busyLine(meta) { client.session($0)?.title }
+        let split = RunWords.lead(of: busy.line)
+        let neverStarted = ticking && busy.busy?.notStarted == true
         return Tick(every: 1, ticking: ticking) { tick in
             let nowMs = Int(tick.timeIntervalSince1970 * 1_000)
-            let age = since.map { TimeFormat.duration(ms: max(0, nowMs - $0)) }
+            let aged = ticking && busy.since != nil
+            let age = busy.since.map { RunWords.lineAge(ms: max(0, nowMs - $0)) }
+            let fact = aged ? RunWords.lineFact(busy.busy, now: nowMs) : nil
+            let comma = aged ? "," : ""
             HStack(spacing: 0) {
                 Circle()
                     .strokeBorder(.secondary, lineWidth: 1.5)
@@ -381,12 +432,20 @@ private struct WatchingLine: View {
                     .frame(width: TranscriptMetrics.glyphSlot)
                     .padding(.trailing, TranscriptMetrics.glyphGap)
                     .accessibilityHidden(true)
-                Text("\(Text("Watching").fontWeight(.medium)) \(Text(age == nil ? subject : "\(subject),"))")
-                    .foregroundStyle(Ink.muted)
-                    .lineLimit(1)
-                if let age {
-                    Text(age)
-                        .foregroundStyle(WatchWords.isStale(meta, nowMs: nowMs) ? AnyShapeStyle(Tint.warningText) : AnyShapeStyle(Ink.muted))
+                Group {
+                    if let lead = split.lead {
+                        let rest = split.about.isEmpty ? "" : " \(split.about)"
+                        Text("\(Text(lead).fontWeight(.medium).foregroundStyle(neverStarted ? AnyShapeStyle(Tint.warningText) : AnyShapeStyle(Ink.muted)))\(Text(rest + comma))")
+                    } else {
+                        Text(split.about + comma)
+                    }
+                }
+                .foregroundStyle(Ink.muted)
+                .lineLimit(1)
+                if aged, let age {
+                    // The line and the age are two facts of one style, a comma between; the fact is amber only when quiet.
+                    Text("\(Text(age))\(Text(fact.map { ", \($0.text)" } ?? "").foregroundStyle(fact?.warn == true ? AnyShapeStyle(Tint.warningText) : AnyShapeStyle(Ink.muted)))")
+                        .foregroundStyle(Ink.muted)
                         .numeric(age)
                         .padding(.leading, TranscriptMetrics.wordGap)
                         .layoutPriority(1)
@@ -396,13 +455,15 @@ private struct WatchingLine: View {
             .transcriptType(TranscriptType.line)
             .frame(minHeight: TranscriptMetrics.line)
             .contentShape(Rectangle())
-            .accessibilityElement(children: .combine)
+            // The line alone, then its fact, as the desktop's status reads: never the state's word before it.
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(fact.map { "\(busy.line), \($0.text)" } ?? busy.line)
         }
     }
 }
 
 extension EnvironmentValues {
-    /// Opens the thread's agents list (the thread screen's), for the Watching line.
+    /// Opens the thread's agents list (the thread screen's), for the busy line.
     @Entry var openAgents: (() -> Void)? = nil
     /// The working line is folded (held): its mark and its shimmer stand still.
     @Entry var workingStill: Bool = false

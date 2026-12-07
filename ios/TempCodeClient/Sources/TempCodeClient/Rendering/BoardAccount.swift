@@ -1,0 +1,446 @@
+import Foundation
+import TempCodeContract
+
+/// The master's account as the board lists it (the desktop's
+/// surfaces/threads/master/accountModel.ts; docs/LAYOUT.md "Master",
+/// "Updates"): `batch.timeline`'s entries turned into the rows of the
+/// Updates section. The master's own updates are the account; what he has
+/// not seen of them stands above one rule, the newest few, the rest behind a
+/// fold; of what he has seen the newest few stay in view at rest and the
+/// rest is behind "Earlier updates". Seen is said of each update by itself
+/// (`updateUnseen`): one he read is under the rule whatever older one he
+/// has not reached still stands above it. What the threads said and what
+/// happened to them lies in its place in time between the updates, drawn
+/// only when he asks for the thread lines. The head's own update is said
+/// there, never again here. The words are the desktop's
+/// (master/AccountRows.tsx). Pure, so the list and its tests read the same
+/// rules.
+public enum BoardAccount {
+    /// How many unseen updates the account lists before it folds the older ones into one line.
+    public static let unseenShown = 5
+    /// How many updates he has seen stay in view when nothing is unseen, and how many rows they and what lies between them may take.
+    public static let seenShown = 3
+    public static let seenRows = 8
+
+    /// What a thread line is about, for its glyph: a thread that is done, one that failed, a limit; nil for words alone.
+    public enum SaidMark: Hashable, Sendable { case done, failed, limit }
+
+    public enum Item: Hashable, Sendable, Identifiable {
+        /// The section's heading, with the press that shows the thread lines.
+        case head(lines: Bool)
+        /// One update of the master's; `unseen` reads in medium weight.
+        case update(key: String, at: Int, text: String, unseen: Bool)
+        /// A thread's own words (`who` then `text`), or one thing that happened, as a sentence in `text` with an empty `who`.
+        case said(key: String, at: Int, who: String, text: String, mark: SaidMark?, sessionId: String?)
+        /// His message to the master; `seq` is its row, which the chat scrolls to.
+        case you(key: String, at: Int, text: String, seq: Int?)
+        case day(key: String, label: String)
+        /// The unseen updates past the newest few.
+        case more(count: Int, open: Bool)
+        /// Where what he has seen begins. `newest` is the newest update the board holds: what Mark seen marks seen.
+        /// `lookedAt`: when he last looked, said only when that was before everything above the rule (0 otherwise: a
+        /// line with no words); `never`: he has not looked at this board yet. `day` names the day he last looked when it
+        /// was not today ("yesterday", "Fri, Dec 4"), as the headings under it do.
+        case rule(lookedAt: Int, never: Bool, newest: Int, day: String)
+        /// What he has seen, behind one line: past the newest few at rest ("Earlier updates"), and all of it under the rule
+        /// (`seen`, "Seen updates": an update he read can be newer than one above the rule that he has not reached).
+        case earlier(open: Bool, seen: Bool)
+        /// Older pages remain: the press that reads on. `unseen`: the pages held stop short of what he has seen, so some of what is new to him is still on the host.
+        case older(busy: Bool, unseen: Bool)
+        /// The first read is out.
+        case loading
+        /// No read answered.
+        case failed
+
+        public var id: String {
+            switch self {
+            case .head: "a:head"
+            case .update(let key, _, _, _), .said(let key, _, _, _, _, _), .you(let key, _, _, _): key
+            case .day(let key, _): key
+            case .more: "a:more"
+            case .rule: "a:rule"
+            case .earlier: "a:earlier"
+            case .older(_, let unseen): unseen ? "a:older:unseen" : "a:older"
+            case .loading: "a:loading"
+            case .failed: "a:failed"
+            }
+        }
+
+        /// A timed row's time: an update, a thread line, his message; nil for the rest.
+        public var at: Int? {
+            switch self {
+            case .update(_, let at, _, _), .said(_, let at, _, _, _, _), .you(_, let at, _, _): at
+            default: nil
+            }
+        }
+
+        var isUpdate: Bool { if case .update = self { true } else { false } }
+        var isUnseenUpdate: Bool { if case .update(_, _, _, true) = self { true } else { false } }
+        var isSaid: Bool { if case .said = self { true } else { false } }
+    }
+
+    /// A thread line's words, before it has a key and a time.
+    public struct Said: Hashable, Sendable {
+        public let who: String
+        public let text: String
+        public let mark: SaidMark?
+        public let sessionId: String?
+
+        public init(who: String, text: String, mark: SaidMark?, sessionId: String? = nil) {
+            self.who = who
+            self.text = text
+            self.mark = mark
+            self.sessionId = sessionId
+        }
+    }
+
+    public struct Input: Sendable {
+        public var entries: [TimelineEntry]
+        /// The time of the update the head shows; nil with none.
+        public var headAt: Int?
+        /// The head's words, when the caller has them.
+        public var headLine: String?
+        public var seen: FeedSeen?
+        public var now: Int
+        /// He asked for the thread lines.
+        public var lines: Bool
+        /// "Earlier updates" is open.
+        public var earlier: Bool
+        /// "N more" is open.
+        public var more: Bool
+        /// Older pages remain on the host.
+        public var hasOlder: Bool
+        /// The pages held go back to what he has seen: everything new to him is here. False with older pages still to read.
+        public var reached: Bool?
+        /// An older page is being read.
+        public var busy: Bool
+        /// The first read is still out; `failed`: none answered.
+        public var loading: Bool
+        public var failed: Bool
+        /// The zone and locale the day headings are said in.
+        public var calendar: Calendar
+
+        public init(
+            entries: [TimelineEntry], headAt: Int?, headLine: String? = nil, seen: FeedSeen?, now: Int, lines: Bool = false, earlier: Bool = false,
+            more: Bool = false, hasOlder: Bool = false, reached: Bool? = nil, busy: Bool = false, loading: Bool = false, failed: Bool = false,
+            calendar: Calendar = .current
+        ) {
+            self.entries = entries
+            self.headAt = headAt
+            self.headLine = headLine
+            self.seen = seen
+            self.now = now
+            self.lines = lines
+            self.earlier = earlier
+            self.more = more
+            self.hasOlder = hasOlder
+            self.reached = reached
+            self.busy = busy
+            self.loading = loading
+            self.failed = failed
+            self.calendar = calendar
+        }
+    }
+
+    /// What a press that turns the thread lines on should open with them.
+    public enum Want: Hashable, Sendable { case more, earlier }
+
+    // MARK: the words (master/AccountRows.tsx)
+
+    public static let heading = "Updates"
+    /// The heading's press, on or off.
+    public static let linesWords = "Show thread lines"
+    /// The same press while they show. A phone has no pressed look a reader can trust, so the word turns.
+    public static let hideLinesWords = "Hide thread lines"
+
+    /// The head's way to what he has not seen, in the rule's own words, so the first screen says since when the
+    /// updates under it are new: "New since 10:41 PM", "New since yesterday at 10:41 PM"; "New to you" before he
+    /// ever looked; "Show unseen" where no look is claimed (the desktop's word for the press).
+    public static func unseenWords(lookedAt: Int, never: Bool, day: String, time: (Int) -> String) -> String {
+        if lookedAt > 0 { return "New since \(day.isEmpty ? "" : "\(day) at ")\(time(lookedAt))" }
+        return never ? "New to you" : "Show unseen"
+    }
+    /// The rule's press.
+    public static let markSeenWords = "Mark seen"
+    /// Said to a reader of an unseen update, which a sighted reader knows by its weight.
+    public static let unseenLabel = "Not seen yet"
+    /// The bones' label while the first read is out.
+    public static let loadingLabel = "Loading the updates"
+    public static let failedWords = "Couldn't load the updates"
+    public static let retryWords = "Retry"
+    /// His message's lead.
+    public static let youWord = "You"
+
+    /// "3 more": the unseen updates the account folds.
+    public static func moreWords(_ count: Int) -> String { "\(count) more" }
+
+    /// The fold under the rule says what it holds: everything there is seen, and may be newer than what stands above it.
+    public static func earlierWords(seen: Bool) -> String { seen ? "Seen updates" : "Earlier updates" }
+
+    /// The press for older pages: above the rule, what is new to him still on the host; inside Earlier, the history's.
+    public static func olderWords(unseen: Bool) -> String { unseen ? "Load older updates" : "Older" }
+
+    /// A press on his message lands on it in the chat.
+    public static func jumpLabel(time: String, text: String) -> String { "Go to your message of \(time): \(text)" }
+
+    /// "You last looked at 10:41 PM", "… yesterday at 10:41 PM", "… Fri, Dec 4 at 10:41 PM"; "New to you" before he ever
+    /// looked; no words after a look that did not reach what stands above the rule.
+    public static func ruleWords(lookedAt: Int, never: Bool, day: String, time: (Int) -> String) -> String {
+        if lookedAt > 0 { return "You last looked \(day.isEmpty ? "" : "\(day) ")at \(time(lookedAt))" }
+        return never ? "New to you" : ""
+    }
+
+    // MARK: the lines
+
+    /// A step's stored name as a person reads it: the gate is the tests.
+    public static func stepWord(_ name: String) -> String {
+        name.trimmingCharacters(in: .whitespacesAndNewlines) == "Gate" ? "Tests" : name
+    }
+
+    /// Whether an update of `at` is new to him: newer than his mark and not one he read by itself (contract-batch.ts `updateUnseen`).
+    static func updateUnseen(_ seen: FeedSeen, _ at: Int) -> Bool {
+        at > seen.at && !(seen.also?.contains(at) ?? false)
+    }
+
+    /// One entry's identity (timelineModel.ts `entryKey`): his message is its row in the master's chat, so two sent in
+    /// one millisecond are two; anything else is `BoardTimeline.key`.
+    static func key(_ e: TimelineEntry) -> String {
+        if e.kind == .message, let seq = e.seq { return "message:\(seq)" }
+        return BoardTimeline.key(e)
+    }
+
+    /// One comma run of a title and what is said of it ("Inbox swipe, Usage cap").
+    private static func after(_ title: String, _ text: String?, join: String = ": ") -> String {
+        guard let detail = StatusDetail.text(text) else { return title }
+        return "\(title)\(join)\(detail)"
+    }
+
+    /// One entry as a line under the updates: a thread's own status in its
+    /// words, a decision it took, or what happened to it, said as a plain
+    /// sentence that names the thread ("Outbox is done and merged", "Tests
+    /// failed in typecheck"). Nil for what the account leaves out: a thread
+    /// starting, a step beginning, Away. A moved time (`eta`) is said by
+    /// `moveWords` as it stood when it moved, with why it moved ("Now about
+    /// 4:10 PM: the tests failed once and are running again"); the batch's
+    /// own, which names no thread, as a sentence. A kind this file does not
+    /// know reads by its title and its text.
+    public static func said(_ e: TimelineEntry, now: Int, moveWords: (TimelineEntry, Int) -> String) -> Said? {
+        let title = BoardTimeline.trimmed(e.title).isEmpty ? "A thread" : BoardTimeline.trimmed(e.title)
+        let text = BoardTimeline.trimmed(e.text)
+        switch e.kind {
+        case .status, .message, .started, .away:
+            return nil
+        case .threadStatus:
+            return text.isEmpty ? nil : Said(who: title, text: text, mark: nil, sessionId: e.sessionId)
+        case .decision:
+            return text.isEmpty ? nil : Said(who: title, text: "Decided: \(text)", mark: nil, sessionId: e.sessionId)
+        case .landed:
+            return Said(who: "", text: "\(title) is done and merged", mark: .done, sessionId: e.sessionId)
+        case .errored:
+            return Said(who: "", text: after("\(title) failed", e.text), mark: .failed, sessionId: e.sessionId)
+        case .limited:
+            return Said(who: "", text: "\(title) stopped on a usage limit", mark: .limit, sessionId: e.sessionId)
+        case .step:
+            let name = stepWord(BoardTimeline.trimmed(e.title).isEmpty ? "A step" : BoardTimeline.trimmed(e.title))
+            // A gate's failing part in words; the path and the test's name are the log's.
+            if e.stepStatus == .failed {
+                // The phone's `gatePlace` says the place lower-case ("in the tests"), as it follows the word here.
+                guard let place = BoardTimeline.gatePlace(e.text ?? "") else {
+                    return Said(who: "", text: after("\(name) failed", StatusDetail.sentenceStart(StatusDetail.text(BoardTimeline.failureWords(e.text ?? "")))), mark: .failed)
+                }
+                // "Tests failed in typecheck"; the tests failing in the tests is said once.
+                let said = name == "Tests" && place == "in the tests"
+                return Said(who: "", text: said ? "\(name) failed" : "\(name) failed \(place)", mark: .failed)
+            }
+            // The host writes "passed in 4m 12s"; the sentence already says passed.
+            if e.stepStatus == .passed {
+                var rest = e.text ?? ""
+                if let lead = rest.range(of: #"^passed\b\s*"#, options: [.regularExpression, .caseInsensitive]) { rest.removeSubrange(lead) }
+                return Said(who: "", text: after("\(name) passed", rest, join: " "), mark: .done)
+            }
+            return nil
+        case .eta:
+            guard e.eta != nil else { return nil }
+            // Said as it stood when it moved: a line a day old never reads "tomorrow" for a time that has passed.
+            let words = moveWords(e, min(now, e.at))
+            if let sessionId = e.sessionId { return Said(who: title, text: words, mark: nil, sessionId: sessionId) }
+            let batch = words.hasPrefix("Now ") ? "The batch is now due " + words.dropFirst(4) : words
+            return Said(who: "", text: batch, mark: nil)
+        case .unknown:
+            return text.isEmpty ? nil : Said(who: BoardTimeline.trimmed(e.title), text: text, mark: nil, sessionId: e.sessionId)
+        }
+    }
+
+    /// The entries as timed lines, newest first; `lines` adds what the threads said and what happened to them.
+    private static func timed(_ input: Input, moveWords: (TimelineEntry, Int) -> String) -> [Item] {
+        var out: [Item] = []
+        // The store holds its pages newest first; a list out of order is read as if it were.
+        for e in BoardTimeline.newestFirst(input.entries) {
+            let key = key(e)
+            switch e.kind {
+            case .status:
+                let text = BoardTimeline.trimmed(e.text)
+                // The head's own update is said there. A post is named by its time; where the head's words are known,
+                // another post of that same time (an old pair from before the host kept them apart) is still listed.
+                let inHead = input.headAt.map { e.at == $0 && (input.headLine == nil || input.headLine == text) } ?? false
+                if !text.isEmpty, !inHead { out.append(.update(key: key, at: e.at, text: text, unseen: input.seen.map { updateUnseen($0, e.at) } ?? false)) }
+            case .message:
+                let text = BoardTimeline.trimmed(e.text)
+                if !text.isEmpty { out.append(.you(key: key, at: e.at, text: text, seq: e.seq)) }
+            default:
+                if input.lines, let said = said(e, now: input.now, moveWords: moveWords) {
+                    out.append(.said(key: key, at: e.at, who: said.who, text: said.text, mark: said.mark, sessionId: said.sessionId))
+                }
+            }
+        }
+        return out
+    }
+
+    /// Whether the text of a master's update says anything.
+    private static func isUpdate(_ e: TimelineEntry) -> Bool { e.kind == .status && !BoardTimeline.trimmed(e.text).isEmpty }
+
+    /// The newest update's time among the entries and the head's own; 0 with none.
+    public static func newestUpdate(_ entries: [TimelineEntry], headAt: Int?) -> Int {
+        entries.filter(isUpdate).reduce(headAt ?? 0) { max($0, $1.at) }
+    }
+
+    /// How many of the master's updates he has not seen, the head's among them: what marks the folded board's strip.
+    public static func unseenCount(_ entries: [TimelineEntry], headAt: Int?, seen: FeedSeen?) -> Int {
+        guard let seen else { return 0 }
+        let head = headAt.map { updateUnseen(seen, $0) } == true ? 1 : 0
+        return head + entries.count { isUpdate($0) && $0.at != headAt && updateUnseen(seen, $0.at) }
+    }
+
+    /// The times of the master's updates the board holds, the head's among them: what a look can have seen.
+    public static func updateTimes(_ entries: [TimelineEntry], headAt: Int?) -> [Int] {
+        var times: [Int] = headAt.map { [$0] } ?? []
+        for e in entries where isUpdate(e) && !times.contains(e.at) { times.append(e.at) }
+        return times
+    }
+
+    /// Whether the entries hold anything the thread lines would show.
+    private static func hasLines(_ input: Input, moveWords: (TimelineEntry, Int) -> String) -> Bool {
+        input.entries.contains { said($0, now: input.now, moveWords: moveWords) != nil }
+    }
+
+    /// Whole days from the one `from` falls in to the one `to` falls in, on the calendar's clock.
+    private static func daysBetween(_ from: Int, _ to: Int, calendar: Calendar) -> Int {
+        let start = { (ms: Int) in calendar.startOfDay(for: Date(timeIntervalSince1970: Double(ms) / 1000)) }
+        return calendar.dateComponents([.day], from: start(from), to: start(to)).day ?? 0
+    }
+
+    /// The Updates section, top to bottom. `seen` is the mark the split is drawn
+    /// from (held still for his visit); nil on a host that keeps none, when
+    /// nothing reads unseen. Above the rule: the updates he has not seen, the
+    /// newest `unseenShown` with what was said since his last look between
+    /// them, the older behind "N more", and a press for older pages while the
+    /// ones held stop short of the mark. The rule is drawn while anything is
+    /// unseen, the head's update included. Under it, with nothing unseen, the
+    /// newest `seenShown` updates he has seen stay in view; the rest is one
+    /// line, "Earlier updates", and when he opened it the history under its
+    /// day headings, with the press for older pages. Thread lines newer than
+    /// every update he has seen show at the top with no rule, once he asks for
+    /// them. The heading stands while there is anything its press can show;
+    /// with nothing at all there is no section.
+    public static func items(_ input: Input, moveWords: (TimelineEntry, Int) -> String) -> [Item] {
+        // His messages and the thread lines are above the rule when they came after his last look.
+        let looked = input.seen.map { max($0.at, $0.lookedAt) } ?? Int.max
+        let head = Item.head(lines: input.lines)
+        if input.failed { return [head, .failed] }
+        if input.loading { return input.headAt == nil ? [] : [head, .loading] }
+
+        let timed = timed(input, moveWords: moveWords)
+        let headUnseen = input.headAt.flatMap { at in input.seen.map { updateUnseen($0, at) } } ?? false
+        let unseen = timed.count(where: \.isUnseenUpdate)
+        let anyUnseen = headUnseen || unseen > 0
+        let above = { (t: Item) -> Bool in t.isUpdate ? t.isUnseenUpdate : (t.at ?? 0) > looked }
+        let fresh = timed.filter(above)
+        let old = timed.filter { !above($0) }
+        if timed.isEmpty, !anyUnseen, !input.hasOlder, !hasLines(input, moveWords: moveWords) { return [] }
+
+        var items: [Item] = [head]
+        var day = "Today"
+        func push(_ t: Item) {
+            let label = BoardTimeline.dayLabel(t.at ?? 0, now: input.now, calendar: input.calendar)
+            if label != day {
+                day = label
+                items.append(.day(key: "a:day:\(label):\(t.id)", label: label))
+            }
+            items.append(t)
+        }
+
+        // Above the rule: the newest few unseen updates and what lies between them; the rest behind one line.
+        var updates = 0
+        let cut = fresh.firstIndex { t in
+            guard t.isUpdate else { return false }
+            updates += 1
+            return updates > unseenShown
+        }
+        for t in fresh[..<(cut ?? fresh.endIndex)] { push(t) }
+        let rest = cut.map { Array(fresh[$0...]) } ?? []
+        if !rest.isEmpty {
+            items.append(.more(count: rest.count(where: \.isUpdate), open: input.more))
+            if input.more { for t in rest { push(t) } }
+        }
+        // The pages held stop short of what he has seen: there may be more that is new to him on the host, whether or not
+        // any of what is held is, and it is one press away.
+        let gap = input.seen != nil && input.hasOlder && input.reached == false
+        if gap, rest.isEmpty || input.more { items.append(.older(busy: input.busy, unseen: true)) }
+        if anyUnseen || gap {
+            // "You last looked" is said of a look before everything above the rule. After a look that did not reach an
+            // update (it was folded, or under the screen's foot), the rule is a line with no words.
+            let unseenTimes = timed.filter(\.isUnseenUpdate).compactMap(\.at)
+            let oldest = min(headUnseen ? (input.headAt ?? Int.max) : Int.max, unseenTimes.min() ?? Int.max)
+            let said = input.seen?.lookedAt ?? 0
+            // With more still on the host the oldest unseen one is not known: no time is claimed.
+            let lookedAt = !gap && said < oldest ? said : 0
+            let ago = lookedAt > 0 ? daysBetween(lookedAt, input.now, calendar: input.calendar) : 0
+            items.append(.rule(
+                lookedAt: lookedAt,
+                never: said == 0,
+                newest: newestUpdate(input.entries, headAt: input.headAt),
+                // "at 10:41 PM" today, "yesterday at 10:41 PM", "Fri, Dec 4 at 10:41 PM": the day as the headings under it say it.
+                day: ago == 0 ? "" : ago == 1 ? "yesterday" : BoardTimeline.dayLabel(lookedAt, now: input.now, calendar: input.calendar)
+            ))
+        }
+
+        // What he has seen: with nothing new above it the newest few stay in view; the rest is behind one line.
+        var seenUpdates = 0
+        let split = anyUnseen || gap
+        let keep: Int? = split ? 0 : old.indices.first { i in
+            if i >= seenRows { return true }
+            guard old[i].isUpdate else { return false }
+            seenUpdates += 1
+            return seenUpdates > seenShown
+        }
+        let shown = old[..<(keep ?? old.endIndex)]
+        let behind = keep.map { Array(old[$0...]) } ?? []
+        for t in shown { push(t) }
+        if !behind.isEmpty || (input.hasOlder && !gap) {
+            items.append(.earlier(open: input.earlier, seen: split))
+            if input.earlier {
+                for t in behind { push(t) }
+                if input.hasOlder, !gap { items.append(.older(busy: input.busy, unseen: false)) }
+            }
+        }
+        return items
+    }
+
+    /// What a press that turns the thread lines on should open with them: when
+    /// no line would show outside a fold, the fold that holds the newest one
+    /// ("N more" above the rule, else "Earlier updates"), so the press always
+    /// shows something. Nil when a line shows as things stand, or there is none.
+    public static func linesWant(_ input: Input, moveWords: (TimelineEntry, Int) -> String) -> Want? {
+        guard hasLines(input, moveWords: moveWords) else { return nil }
+        func said(_ change: (inout Input) -> Void) -> Bool {
+            var next = input
+            next.lines = true
+            change(&next)
+            return items(next, moveWords: moveWords).contains(where: \.isSaid)
+        }
+        if said({ _ in }) { return nil }
+        if !input.more, said({ $0.more = true }) { return .more }
+        if !input.earlier, said({ $0.earlier = true }) { return .earlier }
+        return nil
+    }
+}

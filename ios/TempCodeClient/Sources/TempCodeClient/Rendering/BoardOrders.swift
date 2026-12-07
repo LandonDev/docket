@@ -125,7 +125,7 @@ extension MasterBoard {
     /// thread whose fold he closes leaves the selection (`Selection.prune`).
     public static func tickable(_ sections: [Section]) -> [String] {
         sections.flatMap(\.items).compactMap { item in
-            guard case .thread(let placed, _, _) = item, ticks(placed.row) else { return nil }
+            guard case .thread(let placed, _, _, _) = item, ticks(placed.row) else { return nil }
             return placed.row.sessionId
         }
     }

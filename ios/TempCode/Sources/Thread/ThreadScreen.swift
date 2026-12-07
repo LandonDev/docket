@@ -93,6 +93,8 @@ struct ThreadScreen: View {
     /// window's edge, in global points; the chat page pads the difference back.
     @State private var bodyBottom: CGFloat = 0
     @State private var pagerBottom: CGFloat = 0
+    /// The dock's top on screen. The board in the pager reads only down to this edge.
+    @State private var dockTop: CGFloat = 0
     /// The window's bottom safe area (the home indicator), from the bar probe.
     @State private var windowSafeBottom: CGFloat = 0
     /// The screen's width, for the room the title has in the bar (`ThreadTitleRoom`).
@@ -728,6 +730,7 @@ struct ThreadScreen: View {
                 .opacity(hidesDock ? 0 : 1)
                 .allowsHitTesting(!hidesDock)
                 .accessibilityHidden(hidesDock)
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { dockTop = $0 }
         }
         // The board's own select foot supplies the bottom fade while it has the page.
         .scrollEdgeEffectHidden(hidesDock, for: .bottom)
@@ -967,7 +970,11 @@ struct ThreadScreen: View {
                     let onScreen = twoPane || ThreadPose.pageInView(index, shown: segments.firstIndex(of: shown), progress: pageProgress.map(Double.init))
                     // A pane beside the chat covers the hero: its reads rest until the pane closes.
                     let covered = hero && pane != nil && !lone
-                    let page = body(for: segment, kind: kind, session: session, phase: phase, onScreen: onScreen && !covered, lone: lone)
+                    // At rest on this page (always, in two panes): what a board counts as read is judged only then.
+                    let atRest = twoPane || ThreadPose.pageAtRest(index, shown: segments.firstIndex(of: shown), progress: pageProgress.map(Double.init))
+                    // In two panes the dock sits under Chat alone, so the board reads to the window's safe foot.
+                    let boardBottom = twoPane ? pagerBottom - windowSafeBottom : dockTop
+                    let page = body(for: segment, kind: kind, session: session, phase: phase, onScreen: onScreen && !covered, atRest: atRest, boardBottom: boardBottom, lone: lone)
                     if DeskDevice.pad {
                         page
                             .environment(\.boardCardLine, cardLine)
@@ -1064,7 +1071,7 @@ struct ThreadScreen: View {
     }
 
     @ViewBuilder
-    private func body(for segment: ThreadSegment, kind: ThreadKind, session: SessionMeta?, phase: ThreadPhase, onScreen: Bool, lone: Bool = false) -> some View {
+    private func body(for segment: ThreadSegment, kind: ThreadKind, session: SessionMeta?, phase: ThreadPhase, onScreen: Bool, atRest: Bool = true, boardBottom: CGFloat, lone: Bool = false) -> some View {
         let held = client.thread(sessionId)
         switch segment {
         case .item:
@@ -1082,7 +1089,11 @@ struct ThreadScreen: View {
             }
         case .board:
             if kind == .master {
-                MasterView(client: client, sessionId: sessionId, session: session, onScreen: onScreen, onReply: { select(.chat) }, onShow: { select(.board) }, onSelecting: { boardSelecting = $0 })
+                MasterView(client: client, sessionId: sessionId, session: session, onScreen: onScreen, atRest: atRest, boardBottom: boardBottom, onReply: { select(.chat) }, onShow: { select(.board) }, onSelecting: { boardSelecting = $0 }, onJump: { seq in
+                    // His own message in the board's account: the chat comes forward at that row.
+                    landingSeq = seq
+                    select(.chat)
+                })
             } else {
                 ImplementationBoardView(client: client, sessionId: sessionId, session: session, held: held, onScreen: onScreen, document: model.document)
             }

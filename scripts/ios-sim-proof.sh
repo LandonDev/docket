@@ -150,9 +150,17 @@
 #           Looks page, a look on the stage, its notes, the Build confirm, the project's Prototypes page and the
 #           master board's prototype row with its strip; compare under TC_PAD alone (a phone does not offer it).
 #           The same screens at the accessibility size. Pairs with TC_TEST_PAIR_LINK_OPERATE where given.
-#   master  A master's board alone (features shoots its Threads page): the Threads page, the Timeline page
-#           (TC_TEST_OPEN=timeline) and a needs-you notice tapped (TC_TEST_NOTIFICATION with the
-#           item's words), light and dark, then both pages at the accessibility size.
+#   master  A master's board alone (features shoots its Threads page): the board, the board with its thread lines
+#           shown (TC_TEST_OPEN=thread-lines) and a needs-you notice tapped (TC_TEST_NOTIFICATION with the
+#           item's words), light and dark, then both boards at the accessibility size.
+#   board   Lane P2's board on the test server's night seeds: "Ship the offline mode", left eight hours ago, at its
+#           top (the head with its late finish, Needs you, the unseen updates above "You last looked at …"), scrolled
+#           to Working, Waiting with what has not started and Landed (TC_TEST_OPEN=board-work), with its thread lines
+#           (thread-lines) and its Seen updates open (seen-updates); "Polish the widgets", whose head has no finish;
+#           the Masters page with the finish on the night's row; "Search offline" on its chat with its quiet busy
+#           line, and "Offline writes" with its "Done about …". Each night launch first puts his seen mark back
+#           (POST /night-seen), so no launch's own look moves what the next one shows. Light and dark, then the
+#           iPhone at the accessibility size; under TC_PAD light and dark alone.
 #   orders  What lane P1 of the Docket Philosophy batch added to a master's board and the pickers, on the test
 #           server's second master ("Run the billing batch"): its board with the limit rows in the limits
 #           strip's words and their presses, the board while he selects (TC_TEST_OPEN=select), the add
@@ -640,6 +648,8 @@ if [ "$SET" = looks ] && [ -n "${TC_TEST_PAIR_LINK_OPERATE:-}" ]; then TC_TEST_P
 if [ "$SET" = video ] && [ -n "${TC_TEST_PAIR_LINK_OPERATE:-}" ]; then TC_TEST_PAIR_LINK=$TC_TEST_PAIR_LINK_OPERATE; fi
 # The orders set shows the presses a key that may act gets: Answer and Take all recommended, the add sheet's Add.
 if [ "$SET" = orders ] && [ -n "${TC_TEST_PAIR_LINK_OPERATE:-}" ]; then TC_TEST_PAIR_LINK=$TC_TEST_PAIR_LINK_OPERATE; fi
+# The board set shows Mark seen, which a key that only reads does not get.
+if [ "$SET" = board ] && [ -n "${TC_TEST_PAIR_LINK_OPERATE:-}" ]; then TC_TEST_PAIR_LINK=$TC_TEST_PAIR_LINK_OPERATE; fi
 if [ -n "${TC_TEST_PAIR_LINK:-}" ]; then
   pair || { echo "ios-sim-proof: the app did not pair" >&2; exit 3; }
   rm -f "$OUT/shots/00-pairing$FORCED.png" "$OUT/shots/$POSE/00-pairing$FORCED.png" "$OUT/layout/$POSE/00-pairing.json"
@@ -1127,15 +1137,16 @@ page_set() {
 # menu, the resources sheet, a queued and a stopped root, a paused master,
 # the gate row opened, and Home's fleet switch confirm; light and dark, then
 # the busiest at the accessibility size.
-# A master's board on the test server's seeded batch: its Threads page (the status head, Needs you, Working,
-# Waiting, Landed), its Timeline page, and a needs-you notice tapped while the Timeline page shows, which brings the board's Threads page forward at its row.
+# A master's board on the test server's seeded batch: one list (the status head, Needs you, Updates, Working,
+# Waiting, Landed), the same with its thread lines shown, and a needs-you notice tapped over the thread lines, which
+# brings the board forward at its row.
 master_shots() {
   local mode=$1
   shot "master-board-$mode" thread "Ship the stats pipeline" board
-  shot "master-timeline-$mode" thread "Ship the stats pipeline" board timeline
-  TC_NOTIFY="Ship the stats pipeline|0|Press Publish once the gate passes" shot "master-need-push-$mode" notification "" "" timeline 14
+  shot "master-lines-$mode" thread "Ship the stats pipeline" board thread-lines
+  TC_NOTIFY="Ship the stats pipeline|0|Press Publish once the tests pass" shot "master-need-push-$mode" notification "" "" thread-lines 14
 }
-# The board alone, light and dark, then both pages at the accessibility size.
+# The board alone, light and dark, then both boards at the accessibility size.
 master_set() {
   for mode in light dark; do
     appearance "$mode"
@@ -1144,7 +1155,51 @@ master_set() {
   appearance light
   xcrun simctl ui "$TC_SIM_UDID" content_size "$A11Y_SIZE" >/dev/null
   shot master-board-a11y thread "Ship the stats pipeline" board
-  shot master-timeline-a11y thread "Ship the stats pipeline" board timeline
+  shot master-lines-a11y thread "Ship the stats pipeline" board thread-lines
+  xcrun simctl ui "$TC_SIM_UDID" content_size large >/dev/null
+}
+# Lane P2's board: a master he left eight hours ago, one whose finish is held, the Masters page and two of its
+# threads. A night launch puts his seen mark back first: the last launch's own look moved it.
+night_shot() {
+  [ -z "${TC_TEST_CONTROL_URL:-}" ] || control /night-seen >/dev/null
+  shot "$@"
+}
+board_shots() {
+  local mode=$1
+  night_shot "night-board-$mode" thread "Ship the offline mode" board
+  night_shot "night-work-$mode" thread "Ship the offline mode" board board-work
+  night_shot "night-lines-$mode" thread "Ship the offline mode" board thread-lines
+  night_shot "night-seen-$mode" thread "Ship the offline mode" board seen-updates
+  shot "held-board-$mode" thread "Polish the widgets" board
+  shot "night-thread-search-$mode" thread "Search offline" chat
+  shot "night-thread-writes-$mode" thread "Offline writes" chat
+  # Last: `masters-live` is no hook, and a launch with no action may keep the one the last launch named.
+  TC_ACTION=masters-live night_shot "night-masters-$mode" masters
+}
+# Light and dark, then the iPhone at the accessibility size (the iPad is shot light and dark alone).
+board_set() {
+  [ -n "${TC_TEST_CONTROL_URL:-}" ] || echo "ios-sim-proof: the board set has no TC_TEST_CONTROL_URL; his seen mark is not put back between launches" >&2
+  for mode in light dark; do
+    appearance "$mode"
+    board_shots "$mode"
+  done
+  [ -z "$PAD" ] || return 0
+  appearance light
+  xcrun simctl ui "$TC_SIM_UDID" content_size "$A11Y_SIZE" >/dev/null
+  night_shot night-board-a11y thread "Ship the offline mode" board
+  night_shot night-work-a11y thread "Ship the offline mode" board board-work
+  night_shot night-lines-a11y thread "Ship the offline mode" board thread-lines
+  night_shot night-seen-a11y thread "Ship the offline mode" board seen-updates
+  shot held-board-a11y thread "Polish the widgets" board
+  shot night-thread-search-a11y thread "Search offline" chat
+  shot night-thread-writes-a11y thread "Offline writes" chat
+  TC_ACTION=masters-live night_shot night-masters-a11y masters
+  if [ "$A11Y_SIZE" = accessibility-extra-extra-extra-large ]; then
+    xcrun simctl ui "$TC_SIM_UDID" content_size accessibility-large >/dev/null
+    night_shot night-board-a11y-large thread "Ship the offline mode" board
+    night_shot night-work-a11y-large thread "Ship the offline mode" board board-work
+    shot held-board-a11y-large thread "Polish the widgets" board
+  fi
   xcrun simctl ui "$TC_SIM_UDID" content_size large >/dev/null
 }
 # Lane P1's board orders, limit rows, pickers and question set.
@@ -2971,6 +3026,7 @@ case "$SET" in
   features) features_set ;;
   master) master_set ;;
   orders) orders_set ;;
+  board) board_set ;;
   masters) masters_set ;;
   send) send_set ;;
   looks) looks_set ;;

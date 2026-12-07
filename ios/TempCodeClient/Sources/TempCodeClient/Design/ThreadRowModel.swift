@@ -16,10 +16,10 @@ public struct ThreadRowModel: Hashable, Sendable {
     public var model: String
     /// `done/total current`, else what the status is about
     /// (`StatusDetail`: "Waiting for X" for a queued row, whose dot says
-    /// queued; "3 subagents" for a watching one, after `word`).
+    /// queued; for a watching one, its busy line after its lead, `word`).
     public var detail: String?
-    /// The state's word where the row's mark alone does not say it:
-    /// "Watching", drawn medium before the detail. Nil otherwise.
+    /// A watching row's busy line's lead ("Running", "Waiting on"), drawn
+    /// medium before the rest of the line. Nil otherwise: never "Watching".
     public var word: String?
     /// The host's verdict on a failed turn; shown in place of the detail, in destructive.
     public var failure: String?
@@ -74,7 +74,7 @@ public struct ThreadRowModel: Hashable, Sendable {
         self.unseen = unseen
         model = ModelName.short(session.model)
         detail = Self.detail(of: session)
-        word = Self.word(of: session, detail: detail)
+        word = Self.word(of: session)
         failure = session.failureSummary
         tag = session.isMaster == true ? "Master" : PlanFlowState.rowTag(session)
         updatedAt = session.updatedAt
@@ -91,16 +91,24 @@ public struct ThreadRowModel: Hashable, Sendable {
             if let current = tasks.current, !current.isEmpty { return "\(count) \(current)" }
             return count
         }
+        // A watching row says its busy line, the rest after its lead.
+        if let busy = busyLine(of: session) { return busy.about.isEmpty ? nil : busy.about }
         // The row's queued dot already says queued: the host's reason alone.
         return StatusDetail.of(session)
     }
 
-    /// "Watching" before a watching row's detail ("3 subagents"); a row
-    /// with tasks says where the work is instead, and no other state needs
-    /// its word spelled out beside its mark.
-    static func word(of session: SessionMeta, detail: String?) -> String? {
-        guard session.status == .watching, detail != nil, (session.tasks?.total ?? 0) == 0 else { return nil }
-        return "Watching"
+    /// A watching row's busy line's lead ("Running" before "the commit-tier
+    /// gate"); nil for a line with no lead of ours, a row with tasks (it says
+    /// where the work is instead) and every other state.
+    static func word(of session: SessionMeta) -> String? {
+        busyLine(of: session)?.lead
+    }
+
+    /// A watching row with no tasks: the host's busy line (`busyWith.line`), else an older host's subject after
+    /// "Waiting on" (`RunWords.olderWatchLine`), split at its lead.
+    static func busyLine(of session: SessionMeta) -> (lead: String?, about: String)? {
+        guard session.status == .watching, (session.tasks?.total ?? 0) == 0 else { return nil }
+        return RunWords.lead(of: StatusDetail.text(session.busyWith?.line) ?? RunWords.olderWatchLine(StatusDetail.of(session)))
     }
 
     /// What the second line shows after the model.
@@ -109,7 +117,7 @@ public struct ThreadRowModel: Hashable, Sendable {
         case failure(String)
         /// The tasks or activity; `nil` leaves the line's second half empty.
         case detail(String?)
-        /// A state's word, medium, then its detail, regular and quieter.
+        /// A busy line's lead, medium, then the rest of the line, regular and quieter: one sentence.
         case status(word: String, detail: String?)
     }
 

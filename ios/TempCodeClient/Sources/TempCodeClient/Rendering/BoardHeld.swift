@@ -3,8 +3,9 @@ import TempCodeContract
 
 /// A master's board beyond its batch (docs/agents/master-threads.md "The
 /// status, the timeline and Needs you"): the master's own status and one
-/// digest a child, as `batch.board` answers and the `board` and
-/// `board-status` pushes keep them.
+/// digest a child, when the batch is done and what he has seen of the
+/// master's account, as `batch.board` answers and the `board`,
+/// `board-status`, `board-eta` and `board-seen` pushes keep them.
 public struct BoardHeld: Hashable, Sendable {
     /// The master's status sentence with its two times; nil before it wrote one.
     public var status: MasterStatus?
@@ -17,13 +18,32 @@ public struct BoardHeld: Hashable, Sendable {
     public var loaded = false
     /// The last read failed, and none answered before it.
     public var failed = false
+    /// When the batch is done and what has not started, as the host says it (`BatchBoard.eta`, the `board-eta`
+    /// push); nil from a host that keeps no times.
+    public var eta: BatchEta?
+    /// What he has seen of the master's account, as the host keeps it (`batch.board`, `batch.timeline`,
+    /// `batch.seen`'s answer and the `board-seen` push, the newest of them); nil from a host that keeps no mark.
+    public var seen: FeedSeen?
+    /// The master has run a batch: its account keeps the board once the last thread is gone.
+    public var past = false
 
-    public init(status: MasterStatus? = nil, digests: [String: BoardDigest] = [:], children: [SessionMeta] = [], loaded: Bool = false, failed: Bool = false) {
+    public init(status: MasterStatus? = nil, digests: [String: BoardDigest] = [:], children: [SessionMeta] = [], loaded: Bool = false, failed: Bool = false, eta: BatchEta? = nil, seen: FeedSeen? = nil, past: Bool = false) {
         self.status = status
         self.digests = digests
         self.children = children
         self.loaded = loaded
         self.failed = failed
+        self.eta = eta
+        self.seen = seen
+        self.past = past
+    }
+
+    /// The host's word on what he has seen, kept only when it is the newer of the two: an answer that left before
+    /// a `batch.seen` of ours never lays an older mark over it.
+    public mutating func take(seen next: FeedSeen?) {
+        guard let next else { return }
+        if let seen, !next.newer(than: seen) { return }
+        seen = next
     }
 }
 

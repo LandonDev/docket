@@ -164,7 +164,7 @@ public final class TranscriptModel {
             turns.append(Turn(key: turnKey, start: entryStart + start, rowStart: from, groupKeys: groupKeys, opened: opened, undecided: !undecided.isEmpty))
         }
         if whole { memory.turns = kept }
-        // The thread's last end row carries the Watching line: one row, whichever turn it closes.
+        // The thread's last end row carries the busy line: one row, whichever turn it closes.
         let end = rows.lastIndex { if case .turnEnd = $0 { true } else { false } }
         if let old = lastEnd, old != end, old < rows.count, case .turnEnd(var row) = rows[old] {
             row.last = false

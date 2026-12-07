@@ -768,7 +768,14 @@ what needs him, and whether anything is stuck. It is no second board.
   workspace after it in muted ink (a project thread's through its
   project), then its status in its own words in the meta step, two lines
   at most, with that status's age at the first line's end in the stamp step
-  (the board's "12m ago"). With no status it says its state's word; a
+  ("12m ago"); while the master is at work and its host gives one, a
+  third line says its batch's finish in its board's own words, in the
+  stamp step ("Done about 9:40 AM" in `foreground`, then ", 45 min later
+  than planned" muted; `MastersPage.finish`, the desktop's `finishOf`).
+  With no status it says its state's
+  word (a master busy without talking says "Waiting on background work",
+  never "Watching"); a failed step is named as the board names it ("Tests
+  failed" for the stored "Gate"); a
   failure that only shows, what landed ("Landed Welcome email, Trial
   reminder and 1 more") or what blocks it ("Blocked: Icon set was stopped")
   stands in the status's place, as the desktop's rules say; a failure
@@ -1596,13 +1603,35 @@ the package's `ToolPhrase`, `GroupPhrase` and `ActionRow` (tested). Row kinds an
   Docket opens on step 2 with the kept master; with none it lists the
   masters alone ("No master yet") and keeps the pick. The sheet closes at
   once on Send and the toast says where it went.
-- **The Watching line**: under the thread's last closing line while the
+- **The busy line**: under the thread's last closing line while the
   thread watches (`WatchWords.isWatching`: watching, or idle or done with
-  subagents still working): the watching ring, Watching in medium, the
-  subject (`watchSubject`: one task by its label, one subagent by its
-  title, else counted) and the watch's age ticking each second, amber past
-  30 minutes on its own tasks (`WatchWords.isStale`). It opens the agents
-  list when it watches subagents. Once shown it stays mounted, folding
+  subagents still working): the ring, then the host's words for what it
+  runs or waits on (`WatchWords.busyLine`: `busyWith.line`; an older host's
+  subject after "Waiting on", `RunWords.olderWatchLine`; a settled parent's
+  subagents by title), its lead in medium ("Running" then "the
+  commit-tier gate"), never "Watching". Then a comma and its age (seconds
+  for the first minute, whole minutes after, `RunWords.lineAge`), then one
+  fact of whether it is alive (`RunWords.lineFact`: "428 of 1471", "last
+  output 4m ago"), amber only when quiet ("no output for 11m"); a lead of
+  "Not started" is amber. VoiceOver reads the line and the fact. The
+  working line of an open turn ends in the same one fact after a comma
+  while the host names the command it waits on (", no output for 11m" in
+  amber); at an accessibility size the fact stands under the line, on its
+  words' edge, so neither is squeezed. It opens
+  the agents list when it waits on subagents, and when the line names a
+  command or a wait of the thread's own (the working line of an open turn
+  too, while the host names one), **what that prints**: a sheet in
+  the step console's look (`TaskOutputSheet`, `TaskTail`: the host's
+  `session.taskLog` from the offset its last answer gave, every two
+  seconds while the sheet is up, colour codes out, the newest 60,000
+  characters kept, following the tail until he scrolls up; once the host
+  answers from the command's own output in a log's place the sheet
+  follows that; read only).
+  Under the busy line, while a root thread that is no master works and its
+  host gives a time, **"Done about 3:40 PM"** in muted with the time in
+  medium (`ThreadFinishLine`, `eta.get` each minute and when the task
+  tally moves; a slip after a comma; none while its host is out of
+  reach; at an accessibility size it wraps, its time whole). Once shown the busy line stays mounted, folding
   closed when the watch ends; folded, its clock stops (`WatchTicks` in
   Thread/WorkingLine.swift: one redraw and no more).
 - **Groups**: everything the agent did between two paragraphs, the
@@ -2270,43 +2299,90 @@ while open; Done dismisses.
 A pinned master (`isMaster`, any type) opens on **Board**, Chat second,
 from the first open: the board is the way in even before the first child
 exists. `Sources/Thread/Master/` draws it (MasterView, BoardHead, BoardRows,
-BoardTimelineView) from the client package's `Rendering/BoardModel.swift`,
-`BoardTimeline.swift` and `Batch.swift` (`MasterBoard`, `BoardTimeline`,
-`BatchSteps`, `RulesEdit`, `BoardActions`) and what the client keeps
-(`Client/Batches.swift`, `Client/Boards.swift`). It is the desktop's board
+AccountRows, BoardFeed) from the client package's `Rendering/BoardModel.swift`,
+`BoardAccount.swift`, `BoardTimes.swift`, `FeedSeen.swift`,
+`BoardTimeline.swift` and `Batch.swift` (`MasterBoard`, `BoardAccount`,
+`SeenVisit`, `BoardTimeline`, `BatchSteps`, `RulesEdit`, `BoardActions`) and
+what the client keeps (`Client/Batches.swift`, `Client/Boards.swift`,
+`Client/BoardTimelineReader.swift`). It is the desktop's board
 (docs/LAYOUT.md "Master") cut to a phone's width, under his rule: keep it
-short. A row is one or two lines, the head three, and nothing the desktop
-left off comes back here.
+short. The test is the desktop's: someone away eight hours opens it and can
+say within a few seconds where the batch is, what is next, when it is done,
+and what he has not seen. It is one list with no second page: the head,
+Needs you, Updates, then the work. Every time on it is the host's instant
+said on this phone's own clock in the desktop's words (`EtaWords`, the
+twin of src/shared/etaWords.ts, held to it by that file's own test cases
+in Swift), and a busy thread's words are the host's (`RunWords`,
+`SessionMeta.busyWith`): the phone composes neither.
 
-- **The head**, under the segment control with no rule under it, three
-  lines at the default text size. The master's **status** in its own words
-  in the title step, two lines at most (the host holds it to 140
-  characters; a tap shows a longer one whole; at an accessibility size it
-  is never cut). Then one line: its **age** in the stamp step ("just now",
-  "12m ago", "1h 10m ago"; a stale one in whole hours or days, "11h ago",
-  "3d ago"), the **Threads | Timeline** switch (the kit's
-  segmented control, as wide as its words) and the batch's **⋯** as a bare
-  glyph in a 44 pt touch, the glyph on the text edge where every clock
-  ends. Once the batch has moved past a status older than
-  ten minutes the age reads amber and **Ask** stands beside it (a small
-  secondary button): it sends the master his message for a fresh status.
-  The rule is ticked on the phone from the host's two times, so it turns
-  with the clock. Before the first answer the sentence is bones; with no
-  status, "No status yet" in muted; when no read answered, "Couldn't load
-  the batch" in red with Retry. At a large text size the age takes its own
-  line over the switch. The ⋯ holds New thread…, Add existing thread…,
-  Select threads, Pause all, Resume all, Archive done…, Archive all… and
-  When done… (the rules sheet); a row with nothing to act on is disabled, never hidden, and
-  a key that cannot operate reads the reason as the menu's last line. There
-  is no bar of its own and no foot.
-- **Threads**, one plain list (`tcList`) in four groups under the kit's
-  section headers, with no counts, an empty group not drawn: **Needs you**
+- **The head**, under the segment control with no rule under it. The
+  master's **newest update** in its own words in the title step, whole at
+  every width and text size (the host holds a status to 100 characters; a
+  cut sentence can say the opposite of the whole one, and a phone has no
+  hover), in medium weight while he has not seen it. Then one quiet line
+  in the stamp step: first the batch's **finish**, "Done about 9:40 AM" in
+  `foreground` with the time in medium weight, never cut, then how far it
+  has slipped in muted words (", 45 min later than planned"; no colour for
+  late, since amber is for what needs him); with no finish on a host that
+  says why, one muted phrase stands in its place ("No finish yet: iPad
+  layout has no estimate", the name giving way before what happened to
+  it); with neither, nothing. A finish whose moment passed two minutes ago
+  with no new one is not drawn, and none is while the master's host is
+  out of reach. After it the update's **age** ("Updated 20 min ago",
+  muted; past a day "Updated 26 hr ago", past two "Updated 3 days ago"),
+  which gives way beside a finish that says more than a time (a slip, a
+  reason): two muted facts side by side read as one. At the line's end
+  the batch's **⋯** as a bare glyph in a 44 pt touch that reaches past
+  the line (the line is as tall as its words), the glyph on the text edge
+  where every clock ends. At a large text size, or with a long reason,
+  the finish takes its own lines, whole, its time never broken before its
+  "PM" (`MasterBoard.whole`).
+  While something besides the head's update is unseen and either some of
+  it is folded ("N more" closed, or older ones still on the host) or the
+  rule under the unseen updates cannot be read on screen (measured as a
+  row is, not merely mounted), one press (a ghost word) stands before the
+  ⋯, or on a short line of its own under the finish where both do not
+  fit. Its words are the rule's, so the first screen says since when what
+  stands under it is new: **"New since 3:50 AM"** ("New since yesterday at
+  10:41 PM"; "New to you" before he ever looked; "Show unseen", the
+  desktop's word, where no look is claimed; `BoardAccount.unseenWords`).
+  It opens what "N more" folds and brings
+  the oldest unseen update into view, or the press that reads older ones.
+  An old update is no call on him: its age stays muted, never amber, and
+  there is no Ask button on the head (a status is posted when something
+  happens); Ask for a status is one row of the ⋯, there only while the
+  status is out of date, and sends the master his message. Before the
+  first answer the sentence is bones; with no status, "No status yet" in
+  muted; when no read answered, "Couldn't load the batch" in red with
+  Retry. At an accessibility text size the head is the list's first row
+  and scrolls with it: pinned, a sentence four lines tall would leave the
+  list no room. The ⋯ holds New thread…, Add existing thread…, Select threads,
+  Pause all, Resume all, Archive done…, Archive all… and When done… (the
+  rules sheet); a row with nothing to act on is disabled, never hidden,
+  and a key that cannot operate reads the reason as the menu's last line.
+  There is no bar of its own and no foot.
+- **The list**, one plain list (`tcList`) under the kit's section headers,
+  with no counts, an empty section not drawn: Needs you, then **Updates**
+  (the master's account, below), then the work in three groups. Working
+  and Waiting end their heading in one quiet word over the clocks, **Done
+  by**, once a row under them has a finish from its host; under that word
+  every row's clock is its finish in `foreground` ("8:20 AM", another day
+  "Tue 12:20 AM", twelve hours off "Wed 11 AM": the head's own words for
+  the same instant) or nothing, since how long it has run would lie under
+  that word. With no finish in a group, or on a host that keeps no times,
+  the heading says nothing and each clock is the time in its state, as
+  before. **Needs you**
   (what the master raised, a question or an approval, a failed or stopped
   thread, the thread that blocks the batch's end, a limit that asks him, a
   failed step), **Working** (a running step, then the threads at work,
-  watching or paused), **Waiting** (a limit its host clears by itself, then
-  a thread in the gate queue, behind a sibling, for a slot, on a limit or
-  on a host out of reach) and **Landed** (the rest).
+  busy without talking or paused), **Waiting** (a limit its host clears by
+  itself, then a thread waiting to merge, behind a sibling, for a slot, on
+  a limit or on a host out of reach, the queue's fold, and last **what has
+  not started** in the order it will run: each thread the master said it
+  will start, a dashed circle and "After Conflict screen", "After A and 3
+  more" or "Not started", and each of the batch's own steps that is no row
+  yet, the step's glyph and "When every thread is done", then "After the
+  tests"; a row of these opens nothing) and **Landed** (the rest).
   The rule is the desktop's (`MasterBoard.group`, `wait`).
 - **One leading column**, the type glyph's 20 pt, on every row of the
   board, so every title stands on one edge: a thread's type glyph on its
@@ -2317,10 +2393,39 @@ left off comes back here.
   its clock in the stamp step at the row's end (its time in its state,
   "14m"); then the fleet's status mark and its line in the meta step (the
   state's own word when it has nothing else to say): the question or the approval in `foreground`, "Failed" and the
-  failure in `destructive`, "Stopped", "Paused" or "Watching" as a medium
-  word before a muted detail, and while it works its own status line (the
+  failure in `destructive`, "Stopped" or "Paused" as a medium word before
+  a muted detail, and while it works its own status line (the
   first line under its notes' State, which a review's round and score
-  ride), else the task in hand, else its activity. A task thread's tally
+  ride), else what it runs in the host's words (`busyWith.line`: "Running
+  the whole suite", "Waiting on 3 of 7 threads", "Landing, behind 2 in the
+  queue"), else the task in hand (without the minutes its name ends
+  with), else its activity. The line takes two lines where it must (as many
+  as it needs at an accessibility size, where no word is cut): a phone has no hover, and the end of a
+  thread's sentence is often the part that matters; its mark stays on the
+  first. No line is led by "Watching". Its own status
+  reads in `foreground`, not muted, while it was written after his last
+  look (`BoardDigest.stateAt` against the drawn mark): the one sign of
+  something new on a thread, which never raises a mark of its own. A
+  Working row whose line is the thread's own status says **how long ago
+  it was posted**, in the head's words for an age ("just now", "4 min
+  ago", "2 hr 5 min ago"; `MasterBoard.statusAge`, from
+  `BoardDigest.stateAt`), muted even while the status reads new and never
+  cut: a sentence a minute old and one that has stood two hours must not
+  read alike. It comes last, after the row's fact ("20 min late, 12 min
+  ago"). A line of what it runs says no such age (its own fact says
+  whether it is alive), and no row outside Working has one. The
+  line ends in **one fact** when it has one. The fact and the age follow
+  the line after a comma while all of it fits one line (a wide desk) and
+  stand on a line of their own under it where it does not (a phone; at an
+  accessibility size that line wraps too). The fact: a command gone quiet past what is normal,
+  "no output for 11m", in `warning` (the row's one amber thing besides a
+  mark: the thread may be stuck) whichever line shows; else a finish that
+  has slipped, "20 min late", muted; else, where the line is what it runs,
+  the command's count or sign of life ("428 of 1471", "last output 4m
+  ago"). A row whose command has gone quiet keeps its finish muted, so two
+  signals on one row do not disagree. Under "Done by" the clock keeps a
+  column of its own (62 pt in the stamp step), empty for a row with no
+  finish, so the model mark never stands under that word. A task thread's tally
   ("3/7") ends the line. The mark is the one amber thing on a waiting row;
   its words are never amber. The model mark (provider glyph and short
   name) stands beside the title only while the whole title fits: the
@@ -2343,18 +2448,19 @@ left off comes back here.
   own); on a phone the cause goes under the title. The words sit at the top of the row's 44 pt, so a heading is
   as far from a one-line row as from a two-line one. A landing since his
   last look reads in `foreground` medium; one he has seen, muted, its glyph
-  too. His last
-  look is kept on the phone per computer and master (`BoardLooks`), read
-  when the rows come on screen and written when they leave or the app goes
-  to the background.
+  too. His last look is the host's (the later of the drawn mark's `at` and
+  `lookedAt`), so the phone and the desktop agree; on a host that keeps no
+  mark nothing reads new. A waiting row whose finish has slipped says so
+  after its cause.
 - **The folds**: Waiting shows the rows with a cause, then the queue's next
   three over "57 more in the queue"; Landed shows what is new to him over
   "64 earlier" once more than three are seen. A fold is a row with a
   chevron that turns; opened, its rows follow it. Kept per master for the
-  app's run, with the page.
+  app's run.
 - **The rows that are not threads.** What the master raised: the amber
-  mark, the title (what he must do) and its detail under it while the title
-  fits one line, a long title alone on two, and a small muted reply glyph
+  mark, the title (what he must do) and its detail under it, each on a
+  second line where it must (the detail is never dropped for want of
+  room: it says what his answer is for), and a small muted reply glyph
   at its end. A tap brings the master's chat forward to answer; a swipe or
   a long press dismisses it (`batch.clearNeed`). At an accessibility size
   the title and the detail both wrap: where to press is never cut. A
@@ -2379,9 +2485,11 @@ left off comes back here.
   host) keeps the old row by its model, "Fable 5.2 limit" over "3 threads
   wait until 10:00 PM", with one Resume all.
   A step of the batch is drawn as a thread's row is: the terminal glyph,
-  its name, a small chevron that says its log opens, and its elapsed time;
+  its name (the step stored as "Gate" is said as "Tests" wherever the
+  board names it, `BoardAccount.stepWord`), a small chevron that says its
+  log opens, and its elapsed time, or under "Done by" its finish;
   then its mark and its line. Under Working while it runs (how far it is,
-  else "Running"; Stop, a ghost word at the line's end, on a shell step or
+  the tests step as its checks, "3 of 7 checks", else "Running"; Stop, a ghost word at the line's end, on a shell step or
   a publish), under Needs you once it failed (what failed in red, under
   "Failed" unless the words already say so: "Tests failed", never "Failed
   Tests failed"; Run again, which sends the master his message; no host
@@ -2389,29 +2497,92 @@ left off comes back here.
   and adds no height. A tap on its name opens the step's console under its
   row: the progress count and label, a 2 pt bar, then the
   newest lines in mono in a field that grows to 220 pt and then scrolls
-  inside, following the tail until he scrolls up. A pending or passed step
-  is not on the board; the timeline says it passed.
-- **Timeline**, the board's second page: what happened, newest first, under
-  day headings ("Today", "Yesterday", "Fri, Dec 4"). Each line leads with
-  its time in the stamp step, the app's one clock (12-hour in his locale,
-  in the phone's zone), in a 60 pt column. A status is the master's
-  sentence in the title step, two lines at most; a fact is a medium word
-  and a muted detail in the meta step, in rows 32 pt tall at least:
-  "Landed", "Gate passed", "Failed" in `destructive`, "Limit" in `warning`,
-  and "You" for his own message. A thread's fact names the thread after its
-  word, and the host's reason, a sentence of its own, stands under them
-  ("Failed Rollup writer" over "The turn ran out of usage"); a gate's
-  failing part follows on the line ("Gate failed in typecheck"). A fact is
-  two lines at most; its thread says the rest. At an accessibility size
-  the time stands over its words and nothing is cut. "You left" is a heading-step label with a hairline to the row's
-  end where he turned Away on; what happened since is above it, and it
-  leaves twelve hours after he is back. A thread starting and a step
-  beginning are left out, and the status the head shows is not said again.
-  A fact of a thread the board still lists opens that thread. Older pages
-  come as the list's end comes on screen (a small spinner row); the first
-  read goes on until twenty lines show or four pages are spent. Bones
-  before the first page; "Nothing has happened yet"; "Couldn't load the
-  timeline" with Retry.
+  inside, following the tail until he scrolls up. A pending step stands
+  under Waiting among what has not started; a passed one is a thread line
+  of the account.
+- **Updates**, the master's account, the section under Needs you
+  (`BoardAccount`, the twin of the desktop's master/accountModel.ts, from
+  `batch.timeline`'s pages; Landon: "the benefit of master is it should
+  know everything and be able to be the gatekeeper to me"). Each of the
+  master's own updates is `time | sentence`: its time in the stamp step in
+  a 60 pt column (the app's one clock, in the phone's zone), the sentence
+  in the title step, three lines at most (a status of the cap's hundred
+  characters is whole); the update the head shows is not said again. **An
+  update he has not seen is medium weight in `foreground`; one he has seen
+  is regular and muted.** No dot, no bar and no count: weight and ink are
+  the one unread language of a row of its own. The unseen ones stand at
+  the top, newest first, the newest five; older unseen ones fold behind
+  one line ("3 more"). Under them **the rule**: "You last looked at 10:41
+  PM" ("yesterday at 10:41 PM", "Fri, Dec 4 at 10:41 PM") when that look
+  was before everything above it, "New to you" before he ever looked, no
+  words after a look that did not reach what stands above it; then a
+  hairline and **Mark seen**, a ghost word at the row's end, never broken
+  over two lines (in a width too narrow for both the words give way to
+  the press; at an accessibility size the words take a line of their own
+  above the hairline and the press, since large text stacks and drops no
+  words). Under the rule one
+  fold, closed: "Seen updates" (everything he has seen, under day
+  headings; it can hold an update newer than one above the rule that he
+  has not reached). With nothing unseen there is no rule: the newest three
+  seen updates stay listed and the fold is "Earlier updates"; it opens in
+  place with his own messages to the master as "You …" lines (a tap brings
+  the chat forward at that message) and Older, which pages back about ten
+  lines a press. While the pages held stop short of the mark, the unseen
+  side ends in "Load older updates". On a host that keeps no mark nothing
+  reads unseen and the section is that history alone. The heading's one
+  press, **Show thread lines** ("Hide thread lines" in `foreground` while
+  they show: a phone has no pressed look to trust, so the word turns; no
+  fill; its touch reaches past its words without making the heading
+  taller; at an accessibility size it stands under the heading, whole),
+  lays what the threads said and what happened to them in its place
+  in time between the updates, one quieter line each in the meta step
+  (two lines at most, 6 pt between lines of different threads): a
+  thread's own status as its name (medium) then its words (muted), a
+  decision ("Decided: …"), and what happened as a plain sentence with a
+  muted check, a clock for a limit or the red failed glyph ("Outbox is
+  done and merged", "Inbox failed: …", "Tests passed 4m 12s", "Tests
+  failed in typecheck"), and a moved time on this phone's clock ("Now
+  about 4:10 PM: the tests failed once and are running again"). A line
+  about a thread the board still lists opens it. Turned on while every
+  line is behind a fold, the press opens the fold that holds the newest
+  one too. The first read is bones; a read that never answered is
+  "Couldn't load the updates" in red with Retry.
+- **What he has seen** is the host's to keep (`batch.seen`, `FeedSeen`),
+  so the phone and the desktop draw one split; `BoardFeed` (one a master
+  for the app's run) decides when the phone moves it, by the desktop's
+  rule (`SeenVisit`, the twin of master/feedSeen.ts). The split holds
+  still for a **visit**: a visit starts when the board's rows are before
+  him (the app in front, the board the page at rest and not part way
+  through a swipe, and nothing over it: no selection's foot, sheet, dialog,
+  alert or keyboard), and the
+  board draws from the mark as it stood then until he has been away from
+  the board a minute or presses Mark seen; an update that arrives during
+  the visit reads new too. A new visit opens at the list's top with its
+  two folds closed (the thread lines stay as he left them). An update is
+  seen when it was before him, and only then: its own row (the head, for
+  the newest) readable on screen for 1.5 s during a visit, four fifths of
+  it inside the list's window and clear of the heading that stays at the
+  list's top (each row tells `BoardFeed` its frame on screen as it moves,
+  and the feed judges every row against the list's window whenever a row
+  or the window changes, `SeenRules.readable`; the head once its sentence
+  is drawn), with his
+  touch on the app inside the last 20 s (`TouchClock`, a recognizer on the
+  window that notes every touch, pointer and key event and takes none; an
+  app brought forward, a notice tapped and a scroll the code made are no
+  touch). A row that sat on screen with nobody at the glass starts its
+  dwell over at his next touch. The host
+  is told that update's time, so one behind "N more", scrolled past or
+  still on the host stays unseen and comes up among the unseen next time.
+  The mark's `at` moves up only through an unbroken run of seen updates
+  from the oldest unseen one, once the pages held reach it and a read has
+  confirmed the head's update; the phone never sends its own clock as
+  `at`. Mark seen marks everything up to the newest update known at the
+  press, is busy until the host answers, and a refusal says so and leaves
+  the split. A look of at least 1.5 s tells the host when he looked, the
+  mark staying where it is: once he has been still 20 s, and when he
+  leaves while active. A notice marks nothing, nor does a board behind
+  another app or the chat. A key that may only read takes the split as any
+  other and moves nothing.
 - **A tap** on a thread's row pushes the child's own thread screen with its
   type's segments; Back returns to the board where it was. A long press is
   the kit's menu with the batch's rows in its slot: Start now and Remove
@@ -2424,7 +2595,7 @@ left off comes back here.
   review now: run no more rounds, say what is left in its final message,
   then land."), and the master acts. A far child has no menu here: its
   host acts on it.
-- **Select threads** (the batch's ⋯) turns the Threads list into ticks,
+- **Select threads** (the batch's ⋯) turns the list's thread rows into ticks,
   the Outbox's idiom: each thread on this host wears a tick in its type
   glyph's place (`OutboxTick`: a ring in muted, a `primary` disc with its
   check once ticked), a tap ticks it or takes it out, and the tick alone
@@ -2447,15 +2618,24 @@ left off comes back here.
   with nothing to act on is off, never hidden. A tick reaches only a
   thread the list draws: Select all leaves the threads folded under "57
   more in the queue" and "64 earlier" alone, and a thread that leaves the
-  list, or whose fold he closes, leaves the selection; Timeline or Done
-  ends it. Run again and Ask stay his
-  message to the master.
+  list, or whose fold he closes, leaves the selection; Done
+  ends it. While he selects, the board's visit rests: the foot covers
+  rows, so no update is marked seen under it. Run again and Ask for a
+  status stay his message to the master.
 - **A notice for a needs-you item** opens the master with its board
-  forward, on Threads, at that item's row, which holds a neutral fill
+  forward at that item's row, which holds a neutral fill
   (`Surface.muted`) for three seconds. The item is named by the push
   (`tc.need`); a notice that came without the id is matched by its words,
   which are the item's title. An item already cleared opens the board
-  alone.
+  alone. **A notice for the master's own post** (the host sends its status
+  sentence as `finished` of kind `batch`, one a post) opens the master
+  with its board forward too, at once and before any read answers, no
+  chat row the landing (`PushTarget.board`): the update it tells of is the
+  head. A notice is not a look. For a batch
+  only the master's own post and a thing only he can do reach him; the
+  host sends no notice for a batch thread's finish or silence, and one
+  from a host not yet updated is kept to the list, with no banner and no
+  sound, when the app is in front (`PushTarget.mastersToTell`).
 - **The sheets**, all system sheets at `Radius.sheet`: Rules (large, titled
   "Rules": how branches land, the steps renamed in place, each over what it
   does unless that is its name again, reordered behind Edit, swiped away, a
@@ -2484,14 +2664,19 @@ left off comes back here.
   stands under the message.
 - **Data**: `batch.board` when the board shows, on every socket open and
   every 45 s while it shows (the desktop's rhythm): the batch's state, the
-  master's status and a digest a child. Between them the pushes a watching
-  socket hears: `batch-delta` (the state, each step's log as its new
-  lines; a gap asks `batch.get`), `board` (one child's digest) and
-  `board-status`, each landed at most twice a second, the newest of a
-  burst always. A child on another paired host is read from that host's
+  master's status, a digest a child (with its `eta`), the batch's `eta`
+  (its finish, what holds it, what has not started) and the seen mark.
+  Between them the pushes a watching socket hears: `batch-delta` (the
+  state, each step's log as its new lines; a gap asks `batch.get`),
+  `board` (one child's digest), `board-status`, `board-eta` and
+  `board-seen`, each landed at most twice a second, the newest of a
+  burst always (the seen mark at once, and only when it is the newer of
+  the two). A child on another paired host is read from that host's
   own `batch.board`. A row no longer opens its child's transcript to say
-  what it waits on: the digest says it. `batch.timeline` is read when the
-  Timeline page shows and again when the batch moves. Nothing animates on
+  what it waits on: the digest says it. `batch.timeline` is read while the
+  board shows, again 400 ms after the batch moves and every 45 s, each read
+  going on to older pages until it holds everything newer than what he has
+  seen, a dozen pages a read (`BoardTimelineReader`). Nothing animates on
   the first paint.
 
 ### Prototype: the looks are the hero
@@ -4567,10 +4752,11 @@ client package's word builders return parts for this (`StripWords`,
 `GateText.tail`, `BatchToast.headline` and `failureLine`, `DeviceState`'s
 `status` and `platform`), and a view never splits a string on a dot. Where a
 status mark already says the state (a queued ring, a stopped square), the
-text says only the reason; where it does not (a watching row's ring), the
-word leads in medium weight and the detail follows in regular weight and a
-quieter ink ("Watching" "3 subagents", "Waiting for
-approval" "Bash"). The detail is the host's `SessionMeta.statusDetail`,
+text says only the reason; where it does not, the word leads in medium
+weight and the detail follows in regular weight and a quieter ink
+("Waiting for approval" "Bash"). A watching row's ring is followed by the
+host's busy line (`busyWith.line`), its lead in the word's place
+("Running" "the commit-tier gate"), never "Watching" before it. The detail is the host's `SessionMeta.statusDetail`,
 taken as written (trimmed, a trailing full stop dropped, its case kept);
 only for an older host that sends none is the legacy `activity` line read
 past its lead ("Queued  waiting for memory", "Waiting on 3 subagents",
@@ -5052,7 +5238,7 @@ left in a view.
 | Rows landing on the bones | top-down across 320 ms, each a `fast` cross-fade in place, nothing moves; all at once under reduced motion | `MotionValues.boneLanding(index:count:reduced:)`, `.bonesSpread`, `Motion.boneLand` |
 | Word morph | the old words lift 3 pt and fade over `swapOut`, then the new rise 3 pt over `base` on the swap curve while the box glides its width over `base` from the old words' width to the new (the new words are measured behind the box and never size it, `MorphModel.boxWidth`), the arriving words clipped, never cut with an ellipsis; new words under one key drawn at once; nothing on mount | `MorphText` (`Motion.swapOut`, `Motion.swapIn`, `Motion.morphLift`); reduced motion fades out, then in, `fast` each, no lift and no glide |
 | The working line settling | once every row of the turn has finished revealing: the mark leaves as a glyph trading state, the words morph into the closing words and slide 22 pt to the prose edge on `base` and the swap curve | `TurnLineRow` (`Motion.settleSlide`); the morph's fades and no slide under reduced motion |
-| The working line held, the Watching line | folds closed and opens again on the layout spring, the words kept; never unmounted while on screen | `Motion.layout`; opacity on `fast` under reduced motion |
+| The working line held, the busy line | folds closed and opens again on the layout spring, the words kept; never unmounted while on screen | `Motion.layout`; opacity on `fast` under reduced motion |
 | Status dot to spinner | cross-fade over `fast` | `StatusDot` (`Motion.crossFade`) |
 | A glyph trading state (Send ↔ Stop, play ↔ pause, pin ↔ unpin) | scale 0.25 → 1, opacity 0 → 1, blur 4 → 0, spring `duration 0.3, bounce 0`; reduced motion: opacity on the swap curve over `fast` | `.glyphSwap(value:)` on a `Glyph`, or `.iconSwapTransition()` with `.id(icon)` in a `ZStack` (`Motion.iconSwap(reduced:)`, `Motion.iconSwap`, `Motion.iconSwapScale`, `Motion.iconSwapBlur`, `Motion.iconFade`) |
 | Composer button | its tint and glyph color cross-fade 120 ms as it turns on or off; send ↔ steer ↔ queue ↔ pause is the glyph-trading row above, the circle never moves | `Motion.crossFade` on the tint; `.id(intent)` with `Motion.iconSwap(reduced:)` on the glyph |

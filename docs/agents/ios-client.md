@@ -422,7 +422,7 @@
   `Design/MorphText.swift`; a lone running computer call says the host's
   words, "Waiting for the Mac to be free" while held), folded while a card waits or the thread is
   paused, Stopped after a Stop, and "Worked for …" once `RevealDrain`
-  says the turn's rows are done revealing, then the Watching line under
+  says the turn's rows are done revealing, then the busy line (the host's `busyWith.line`) under
   the last turn while the thread watches; a turn's end ends every text
   still streaming (`ThreadFold.closeUserTurns`); the header's subtitle
   says no phase. The test server's
@@ -646,7 +646,7 @@
   `batch.setRules`, `batch.stopStep`, `batch.adopt`, `batch.archive`,
   `session.setMaster` and `session.batch` (docs/IOS-DESIGN.md "Master: the
   batch is the hero"). DEBUG hooks `TC_TEST_OPEN=rules|add-thread|adopt|
-  archive-done|timeline` and `TC_TEST_ACTION=stop-step|set-master`; the test server
+  archive-done|thread-lines|seen-updates` and `TC_TEST_ACTION=stop-step|set-master`; the test server
   seeds the batch under `ios-master` with a streaming shell step, a status,
   one needs-you item and a night of timeline facts.
   **The master's board** (lane M7 of the Docket Philosophy batch,
@@ -660,16 +660,15 @@
   its digest, its cause and when it settled; `limitRows`, `stepRows`,
   `openNeeds`; `waitingFold` and `landedFold`; `sections`, the list with
   its folds; `line`, a row's words by its group; `tally`, `verb`, `clock`,
-  `landedWhen`; the head's `isStale` and `ageWords` (`coarse` for a stale
-  one: whole hours or days); `needRow`; `stepFailure` and
+  `landedWhen`; the head's `isStale`, `updatedWords` and `ageWords`;
+  `needRow`; `stepFailure` and
   `stepFailureLine` (no "Failed" before words that say it);
-  `waitingAgents`; `BoardLooks`, his last look in
-  UserDefaults under `docket.board.looked.<computer>.<master>`),
+  `waitingAgents`),
   `Rendering/BoardTimeline.swift` (`Pages`, `withHead`, `withOlder`,
-  `wantsMore`; `lines` with the "You left" mark and the head's status left
-  out, a fact's reason as its `note`; `dayLabel`, `days`) and `Rendering/BoardHeld.swift` (`BoardHeld`:
-  the status and a digest a child; `BatchDelta.fold`, the desktop's
-  `foldBatchPush`). `Client/Boards.swift` reads `batch.board`
+  `wantsMore`, `wantsReach`, `reaches`, `accountLines`; `dayLabel`,
+  `failureWords`, `gatePlace`) and `Rendering/BoardHeld.swift` (`BoardHeld`:
+  the status, a digest a child, the batch's `eta` and the seen mark;
+  `BatchDelta.fold`, the desktop's `foldBatchPush`). `Client/Boards.swift` reads `batch.board`
   (`loadBoard`, and `far:` for a paired host that holds rows but not the
   master) and lands the `batch-delta`, `board` and `board-status` pushes,
   coalesced as the `batch` push is; a delta past the log held asks
@@ -683,21 +682,88 @@
   `Push/PushTarget.swift` reads `tc.need` and the notice's words;
   `NavigationRouter.pendingNeed` keeps it until the master's board has read
   its batch for that tap (never from what it held before), then `MasterView`
-  asks the thread screen for the Board segment (`onShow`), turns to Threads
-  and marks the row. A named item that is gone still opens Threads; a
+  asks the thread screen for the Board segment (`onShow`) and marks the
+  row. A named item that is gone still opens the board; a
   notice with no id is a board's only when its words are an open item's
   title, so a master's own question stays the chat's. What the phone leaves
   out, by his rule ("keep the master view short"): the model beside a
   title that does not fit, a row's working subagents (one that waits on
   him is listed), a task list under a row, the foot. Words the phone
-  sends the master as his own message: `MasterBoard.askStatus` (Ask, on a
-  stale status) and `runAgainWords` (a failed step), through `queue.add`.
+  sends the master as his own message: `MasterBoard.askStatus` (Ask for a
+  status in the batch's ⋯, there while the status is out of date) and
+  `runAgainWords` (a failed step), through `queue.add`.
   Tests: BoardModelTests, BoardTimelineTests, BoardClientTests (in
   BatchClientTests.swift) and PushTargetTests; the pure three run on the
   box in a scratch package (memory note "Box pure Swift tests"). Proof:
-  `TC_PROOF_SET=master` (scripts/ios-sim-proof.sh: the board, its
-  Timeline, a tapped needs-you notice, light and dark, both pages at the
-  accessibility size); under `TC_PAD` the same set draws the desk's.
+  `TC_PROOF_SET=master` (scripts/ios-sim-proof.sh: the board, a tapped
+  needs-you notice, light and dark, and the accessibility size); under
+  `TC_PAD` the same set draws the desk's.
+  **The board's updates, times and busy words** (lane P2 of the same
+  batch, 2026-12-07; .temp-code/plans/docket-philosophy/p2-notes.md; the
+  design is docs/IOS-DESIGN.md "Master: the batch is the hero"). The board
+  is one list (the Timeline page is gone): the head, Needs you, Updates,
+  then Working, Waiting and Landed. Every rule is a twin of a desktop file,
+  named in its header, with that file's test cases ported so the two
+  cannot drift:
+  `Rendering/BoardAccount.swift` (master/accountModel.ts: `items`, the
+  Updates section's rows from `batch.timeline`; `said`, a thread line;
+  `linesWant`, `updateTimes`, `newestUpdate`, `unseenCount`, the rule's and
+  the folds' words, `stepWord`: the stored "Gate" is "Tests"),
+  `Rendering/FeedSeen.swift` (master/feedSeen.ts: `FeedSeen.unseen` and
+  `newer(than:)`, `SeenVisit`, the visit that holds the split still and
+  tells the host what was before him, and `SeenDwell`, which rows are
+  readable and since when), `Rendering/EtaWords.swift`
+  (src/shared/etaWords.ts: `dueClock`, `about`, `etaLive`, `laterWords`,
+  `lateFact`, `noFinishParts`, `rangeWords`, `basisWords`, `etaMoveWords`;
+  times are formatted by hand from calendar components in the phone's
+  zone, so no locale or ICU version changes a word),
+  `Rendering/RunWords.swift` (src/shared/runWords.ts: `lead(of:)`,
+  `lineFact`, `quietWords`, `lifeWords`, `endedWords`, `olderWatchLine`,
+  `lineAge`), `Rendering/BoardTimes.swift` (boardModel.ts `comingRows`,
+  rowBody.ts `rowDue` and `rowFact`: `comingRows`, `due`, `fact`,
+  `headFinish`, `finish`, `stripEstimate`) and `Rendering/TaskTail.swift`
+  (a command's output tail). `MasterBoard.sections` takes the account,
+  the batch's `eta`, the settled steps and whether a host is out of reach,
+  and gives `Section.times` ("Done by") and the `.coming` and `.account`
+  items; `MasterBoard.line` says `digest.state`, else `busyWith.line`, with
+  `own` (rowBody.ts `ownStatusLine`: the line is the status the thread posted, by where its words came from) for
+  the new-line ink (`newLine`, `lookedAt`) and for the status's age (`statusAge`, `agoWords`: "12 min ago", on a
+  Working row alone, after the row's fact).
+  `Client/Boards.swift` keeps `BoardHeld.eta`, `seen` (`take(seen:)`, the
+  newer of two answers) and `past`, lands `board-eta` and `board-seen`,
+  and adds `markSeen` (`batch.seen`), `taskLog` (`session.taskLog`) and
+  `threadEta` (`eta.get`); `Client/BoardTimelineReader.swift` is the
+  desktop's `TimelineStore` (`refresh(_:masterId:headAt:)` reaches back to
+  the mark, `older`, `drawFrom`, `reaches`, `confirmedThrough`).
+  `Thread/Master/BoardFeed.swift` holds one master's reader, visit, folds
+  and dwell for the app's run (`BoardFeeds.of`) and is the only thing
+  that moves the mark: `attend` at a visit's start and end, `readable`
+  from `SeenWatch` (AccountRows.swift), `headReadable` from the head,
+  `allow` as his key may or may not operate, his touches from
+  `Shell/TouchClock.swift` (a recognizer on the window that notes every
+  event and takes none), `markSeen`. `ThreadPose.pageAtRest` says the
+  board is the page at rest. The wire: `batch.seen` and
+  `session.taskLog` joined the phone's methods (scripts/gen-swift-contract.ts)
+  and the relay's table (src/shared/contract-relay.ts), `board-eta`,
+  `board-seen` and `master-eta` its pushes, and `BatchBoardSchema` its
+  `eta`, `seen` and `past` (src/shared/wireSchemas.ts). Elsewhere:
+  `Thread/ThreadFinishLine.swift` ("Done about …" under a working
+  thread's last turn), `Thread/TaskOutputSheet.swift` (a busy line's
+  output), the Masters page's finish (`MastersPage.finish`),
+  `PushTarget.board` and `mastersToTell`, and the Live Activity's line
+  for a master, which is the master's own status (the host's
+  `masterCardLine`, src/main/server/remote/push.ts). Tests:
+  BoardAccountTests, FeedSeenTests, EtaWordsTests, RunWordsTests,
+  TaskTailTests and the changed BoardModelTests, MasterBoardTests,
+  BoardTimelineTests, BatchClientTests, FleetTests, LinePhaseTests,
+  ThreadRowModelTests, StatusWordsTests, MastersPageTests and
+  PushTargetTests; the pure ones run on the box in a scratch package.
+  Proof: `TC_PROOF_SET=board` (the test server's `ios-night` "Ship the
+  offline mode", a batch left eight hours ago, and `ios-night-held`, one
+  with no finish), on the phone and under `TC_PAD`, light, dark and the
+  accessibility size. When src/shared/etaWords.ts or its test changes,
+  port the change to EtaWords.swift and EtaWordsTests.swift in the same
+  commit.
   **The rest of the phone** (lane P1 of the same batch, 2026-12-07;
   .temp-code/plans/docket-philosophy/p1-notes.md), each a pure rule in the
   client package with its test and a view over it:

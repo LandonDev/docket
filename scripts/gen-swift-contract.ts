@@ -59,6 +59,7 @@ import {
   BatchChildSchema,
   BoardDigestSchema,
   BoardWaitSchema,
+  FeedSeenSchema,
   MasterBriefSchema,
   MasterBriefsSchema,
   MasterStatusSchema,
@@ -262,6 +263,8 @@ export const SUBSET: SubsetEntry[] = [
   type('BatchState', BatchStateSchema),
   type('BatchAdoptResult', BatchAdoptResultSchema),
   type('TimelineEntry', TimelineEntrySchema),
+  // named so batch.timeline, batch.board, batch.seen and the board-seen push share one mark
+  type('FeedSeen', FeedSeenSchema),
   type('AwayStretch', AwayStretchSchema),
   type('BatchTimeline', BatchTimelineSchema),
   // expected times (contract-eta.ts)
@@ -404,6 +407,8 @@ export const SUBSET: SubsetEntry[] = [
   method('batch.clearNeed', BatchStateSchema),
   method('batch.children', W.BatchChildrenSchema),
   method('batch.timeline', BatchTimelineSchema),
+  // the seen mark of a master's account: the host keeps it, the phone moves it as the desktop does
+  method('batch.seen', FeedSeenSchema),
   method('batch.masters', MasterBriefsSchema),
   method('eta.get', EtaGetResultSchema),
   method('eta.board', EtaBoardResultSchema),
@@ -433,6 +438,8 @@ export const SUBSET: SubsetEntry[] = [
   method('queue.reorder', z.null()),
   method('queue.steer', z.null()),
   method('session.forward', W.ForwardResultSchema),
+  // a running item's output, read from an offset: the phone's follow-the-tail page
+  method('session.taskLog', W.TaskLogSchema),
   method('session.notes.get', W.ThreadNotesDocSchema),
   method('session.notes.set', W.ThreadNotesDocSchema),
   // a photo or file from the phone lands in the thread's attachment dir

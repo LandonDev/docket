@@ -1,15 +1,12 @@
 import Foundation
 import TempCodeContract
 
-/// The master's timeline as the board reads it (the desktop's
+/// The master's timeline as the board holds it (the desktop's
 /// surfaces/threads/master/timelineModel.ts): `batch.timeline`'s pages held
-/// as one list, newest first, and the lines drawn from it under day
-/// headings. A status is the master's own sentence; a fact is one line:
-/// Landed, a step that passed or failed, Failed, Limit, You. A thread
-/// starting and a step beginning are left out, since the rows say what runs
-/// now and a batch of three hundred would bury the rest. The newest time he
-/// turned Away on is one mark, "You left", with what happened since above
-/// it. Pure, so the page and its tests read the same rules.
+/// as one list, newest first. What the board draws from it, the master's
+/// account with its seen and unseen sides, is Rendering/BoardAccount.swift;
+/// the words the two share (a failure, a gate's failing part, a day's name)
+/// are here. Pure, so the reader and its tests read the same rules.
 public enum BoardTimeline {
     // MARK: the pages
 
@@ -33,6 +30,8 @@ public enum BoardTimeline {
 
     /// One entry's identity across pages: a head page read again repeats what is held.
     public static func key(_ e: TimelineEntry) -> String {
+        // His message is its row in the master's chat: two sent in one millisecond are two.
+        if e.kind == .message, let seq = e.seq { return "message:\(seq)" }
         let on = e.on.map { $0 ? "on" : "off" } ?? ""
         return [e.kind.rawValue, String(e.at), e.sessionId ?? e.stepId ?? "", e.stepStatus?.rawValue ?? "", on].joined(separator: ":")
     }
@@ -76,37 +75,35 @@ public enum BoardTimeline {
         pages.hasOlder && lines < fill && asked < max
     }
 
-    // MARK: the lines
+    /// How many pages a read may ask for to reach the mark of what he has seen: a long absence's unseen updates are all read.
+    public static let reachPages = 12
+    /// How many lines one press of "Earlier updates" or "Load older updates" tries to add.
+    public static let earlierLines = 10
 
-    /// A fact's tone: what landed or passed, what failed, and a limit, which
-    /// is a wait he can end and so takes Needs you's amber.
-    public enum Tone: Sendable, Hashable { case done, failed, waiting }
-
-    public enum Line: Hashable, Sendable, Identifiable {
-        case status(key: String, at: Int, text: String)
-        /// `detail` follows the word on its line (a thread's title, "in 4m 12s", "in typecheck"); `note` is a
-        /// reason that is a sentence of its own, drawn under them.
-        case fact(key: String, at: Int, tone: Tone, word: String, detail: String, note: String?, sessionId: String?)
-        case you(key: String, at: Int, text: String)
-        /// The newest time he turned Away on: what is above it happened since.
-        case left(at: Int)
-
-        public var id: String {
-            switch self {
-            case .status(let key, _, _), .fact(let key, _, _, _, _, _, _), .you(let key, _, _): key
-            case .left(let at): "left:\(at)"
-            }
-        }
-
-        public var at: Int {
-            switch self {
-            case .status(_, let at, _), .fact(_, let at, _, _, _, _, _), .you(_, let at, _), .left(let at): at
-            }
-        }
+    /// The lines a page count is judged by: the master's updates and his messages, which the account always draws.
+    public static func accountLines(_ entries: [TimelineEntry]) -> Int {
+        entries.count { ($0.kind == .status || $0.kind == .message) && !trimmed($0.text).isEmpty }
     }
 
-    /// How long after he is back the "You left" mark stays: the night he caught up on.
-    public static let leftKeptMs = 12 * 60 * 60_000
+    /// Whether a read should go on to reach `mark`, the time of the newest update he has seen: every entry newer
+    /// than it is wanted, so the unseen side is whole. True while older pages remain, the oldest entry held is
+    /// still newer than the mark, and pages are left to spend.
+    public static func wantsReach(_ pages: Pages, mark: Int?, asked: Int, max: Int = reachPages) -> Bool {
+        guard let mark, pages.hasOlder, asked < max else { return false }
+        guard let oldest = pages.entries.last?.at else { return true }
+        return oldest > mark
+    }
+
+    /// Whether the pages held go back to `mark`: every entry newer than it is here, none still on the host. False
+    /// before the first answer.
+    public static func reaches(_ pages: Pages, mark: Int) -> Bool {
+        guard pages.read else { return false }
+        guard pages.before != nil else { return true }
+        guard let oldest = pages.entries.last?.at else { return false }
+        return oldest <= mark
+    }
+
+    // MARK: the words
 
     static func trimmed(_ text: String?) -> String {
         text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -131,87 +128,7 @@ public enum BoardTimeline {
         return gatePartPlace[part]
     }
 
-    /// A thread's fact: its title after the word, the host's reason as a note. With no title the reason takes its place.
-    static func threadFact(_ tone: Tone, _ word: String, _ e: TimelineEntry) -> (tone: Tone, word: String, detail: String, note: String?) {
-        let title = trimmed(e.title)
-        let reason = StatusDetail.text(e.text)
-        return title.isEmpty ? (tone, word, reason ?? "", nil) : (tone, word, title, reason)
-    }
-
-    static func fact(_ e: TimelineEntry) -> (tone: Tone, word: String, detail: String, note: String?)? {
-        switch e.kind {
-        case .landed: return (.done, "Landed", trimmed(e.title), nil)
-        case .errored: return threadFact(.failed, "Failed", e)
-        // A limit is a wait he can end, so it takes Needs you's amber; only a failure is red.
-        case .limited: return threadFact(.waiting, "Limit", e)
-        case .step:
-            let name = trimmed(e.title).isEmpty ? "Step" : trimmed(e.title)
-            switch e.stepStatus {
-            case .failed?:
-                // A gate's failing part in words, on the line; any other failure is a sentence of its own. The path
-                // and the test's name are the log's.
-                if let place = gatePlace(e.text ?? "") { return (.failed, "\(name) failed", place, nil) }
-                return (.failed, "\(name) failed", "", StatusDetail.sentenceStart(StatusDetail.text(failureWords(e.text ?? ""))))
-            case .passed?:
-                // The host writes "passed in 4m 12s"; the word already says passed.
-                var text = e.text ?? ""
-                if let lead = text.range(of: #"^passed\b\s*"#, options: [.regularExpression, .caseInsensitive]) { text.removeSubrange(lead) }
-                return (.done, "\(name) passed", StatusDetail.text(text) ?? "", nil)
-            default:
-                return nil
-            }
-        default:
-            return nil
-        }
-    }
-
-    /// Where the "You left" mark goes: the newest Away-on, unless he came back more than `leftKeptMs` ago.
-    public static func leftAt(_ entries: [TimelineEntry], now: Int) -> Int? {
-        let flips = newestFirst(entries.filter { $0.kind == .away })
-        guard let on = flips.first(where: { $0.on == true }) else { return nil }
-        if let back = flips.first(where: { $0.on == false && $0.at > on.at }), now - back.at > leftKeptMs { return nil }
-        return on.at
-    }
-
-    /// The lines, newest first. `shownAt` is the status the board's head
-    /// shows now: it is said there, never again as the timeline's first
-    /// line. The mark is drawn only with something above it.
-    public static func lines(_ entries: [TimelineEntry], shownAt: Int? = nil, now: Int) -> [Line] {
-        let left = leftAt(entries, now: now)
-        var lines: [Line] = []
-        var marked = false
-        for e in newestFirst(entries) {
-            if let left, !marked, e.at <= left {
-                marked = true
-                if !lines.isEmpty { lines.append(.left(at: left)) }
-            }
-            let key = key(e)
-            switch e.kind {
-            case .status:
-                let text = trimmed(e.text)
-                if !text.isEmpty, e.at != shownAt { lines.append(.status(key: key, at: e.at, text: text)) }
-            case .message:
-                let text = trimmed(e.text)
-                if !text.isEmpty { lines.append(.you(key: key, at: e.at, text: text)) }
-            default:
-                if let fact = fact(e) { lines.append(.fact(key: key, at: e.at, tone: fact.tone, word: fact.word, detail: fact.detail, note: fact.note, sessionId: e.sessionId)) }
-            }
-        }
-        return lines
-    }
-
     // MARK: the days
-
-    public struct Day: Hashable, Sendable, Identifiable {
-        public var id: String { label }
-        public let label: String
-        public var lines: [Line]
-
-        public init(label: String, lines: [Line]) {
-            self.label = label
-            self.lines = lines
-        }
-    }
 
     /// "Today", "Yesterday", then "Fri, Dec 4". `calendar` carries the zone and locale a test fixes.
     public static func dayLabel(_ at: Int, now: Int, calendar: Calendar = .current) -> String {
@@ -225,19 +142,5 @@ public enum BoardTimeline {
         style.timeZone = calendar.timeZone
         style.calendar = calendar
         return date.formatted(style)
-    }
-
-    /// The lines under their day headings, newest day first.
-    public static func days(_ lines: [Line], now: Int, calendar: Calendar = .current) -> [Day] {
-        var days: [Day] = []
-        for line in lines {
-            let label = dayLabel(line.at, now: now, calendar: calendar)
-            if days.last?.label == label {
-                days[days.count - 1].lines.append(line)
-            } else {
-                days.append(Day(label: label, lines: [line]))
-            }
-        }
-        return days
     }
 }

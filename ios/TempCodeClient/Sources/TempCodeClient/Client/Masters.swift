@@ -75,12 +75,12 @@ extension EnvironmentClient {
         }
     }
 
-    /// A push that can move a master (a meta, a batch, notes, a thread gone): while the page shows, one ask a second
+    /// A push that can move a master (a meta, a batch, notes, a thread gone, its batch's finish): while the page shows, one ask a second
     /// after the first of a burst.
     func mastersHeard(_ push: ServerPush) {
         guard mastersShown, mastersLater == nil else { return }
         switch push {
-        case .sessions, .batch, .batchDelta, .notes, .sessionRemoved: break
+        case .sessions, .batch, .batchDelta, .notes, .sessionRemoved, .masterEta: break
         default: return
         }
         let clock = clock

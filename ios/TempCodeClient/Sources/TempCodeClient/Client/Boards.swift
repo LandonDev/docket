@@ -2,8 +2,8 @@ import Foundation
 import TempCodeContract
 
 // A master's board on this host: `batch.board` when the board shows, then
-// the `batch-delta`, `board` and `board-status` pushes a watching socket
-// hears (boardWatch.ts). What is held and how a delta folds are
+// the `batch-delta`, `board`, `board-status`, `board-eta` and `board-seen`
+// pushes a watching socket hears (boardWatch.ts). What is held and how a delta folds are
 // Rendering/BoardHeld.swift.
 
 extension EnvironmentClient {
@@ -36,6 +36,10 @@ extension EnvironmentClient {
             if !far {
                 next.status = answer.status
                 next.children = answer.children
+                // The times and the seen mark are the master's host's alone. A host with no times says none.
+                next.eta = answer.eta
+                next.take(seen: answer.seen)
+                next.past = answer.past ?? false
             }
             next.loaded = true
             next.failed = false
@@ -110,6 +114,45 @@ extension EnvironmentClient {
         }
         for (masterId, held) in boards { if let next = without(held) { boards[masterId] = next } }
         for (masterId, held) in boardPending { if let next = without(held) { boardPending[masterId] = next } }
+    }
+
+    /// The host's word on what he has seen of a master's account (a `batch.timeline` page, the `board-seen`
+    /// push): kept when it is the newer mark, at once, since the split is drawn from it.
+    func takeSeen(_ masterId: String, _ seen: FeedSeen?) {
+        guard let seen else { return }
+        var next = boardPending[masterId] ?? boards[masterId] ?? BoardHeld()
+        let was = next.seen
+        next.take(seen: seen)
+        guard next.seen != was else { return }
+        if boardPending[masterId] != nil { boardPending[masterId] = next }
+        var held = boards[masterId] ?? BoardHeld()
+        held.take(seen: seen)
+        if boards[masterId] != held { boards[masterId] = held }
+    }
+
+    /// `batch.seen`: his screens have shown every update of the master's up to `at`, and each of the ones in
+    /// `also` (the desktop's feedSeen.ts `mark`). The answer is the mark the host keeps, and it is held here
+    /// before the call returns. A key that may only read is refused by the host.
+    @discardableResult
+    public func markSeen(_ masterId: String, at: Int, also: [Int] = []) async throws -> FeedSeen {
+        let seen = try await request(Methods.BatchSeen.self, .init(masterId: masterId, at: at, also: also.isEmpty ? nil : also))
+        takeSeen(masterId, seen)
+        return seen
+    }
+
+    /// A running item's output from `from` on (`session.taskLog`), and the offset to ask from next: the source the
+    /// host opens first (a log its command names, else its own output); with `own`, the item's own output, which is
+    /// what a reader follows once the host has answered from it in a log's place (an offset means one source).
+    public func taskLog(_ sessionId: String, taskId: String, from: Int? = nil, own: Bool = false) async throws -> Methods.SessionTaskLog.Output {
+        let params: Methods.SessionTaskLog.Params = own
+            ? .init(sessionId: sessionId, taskId: taskId, from: from)
+            : .init(sessionId: sessionId, taskId: taskId, from: from, source: 0, first: true)
+        return try await request(Methods.SessionTaskLog.self, params)
+    }
+
+    /// A thread's own expected finish (`eta.get`); nil from a host with no basis for one.
+    public func threadEta(_ sessionId: String) async throws -> ThreadEta? {
+        try await request(Methods.EtaGet.self, .init(sessionId: sessionId)).eta
     }
 
     /// One page of the master's timeline (`batch.timeline`), newest first; `before` asks for the next older one.

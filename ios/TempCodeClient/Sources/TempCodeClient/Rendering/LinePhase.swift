@@ -405,11 +405,18 @@ public enum WatchWords {
         return parts.joined(separator: ", ")
     }
 
-    /// Never empty: the phrase, else a master's batch steps, else background work.
-    public static func watchSubject(_ bg: SessionMeta.Background?, titleOf: (String) -> String? = { _ in nil }) -> String {
-        let phrase = watchPhrase(bg, titleOf: titleOf)
-        if !phrase.isEmpty { return phrase }
-        return bg?.batch != nil ? "the batch's steps" : "background work"
+    /// The busy line under a thread's last turn, and since when (the desktop's TurnEnd.tsx `WatchingTail`): the host's
+    /// `busyWith` while the thread watches; against an older host that sends none, its words after "Waiting on"
+    /// (`RunWords.olderWatchLine`); for a settled parent whose subagents still work, which the host gives no line, what
+    /// it waits on by the titles the phone knows ("Waiting on Review the payment flow"). Never "Watching".
+    public static func busyLine(_ meta: SessionMeta, titleOf: (String) -> String? = { _ in nil }) -> (line: String, since: Int?, busy: SessionMeta.BusyWith?) {
+        let since = meta.background?.watchingSince
+        if meta.status == .watching {
+            if let busy = meta.busyWith { return (busy.line, busy.since ?? since, busy) }
+            return (RunWords.olderWatchLine(StatusDetail.of(meta)), since, nil)
+        }
+        let phrase = watchPhrase(meta.background, titleOf: titleOf)
+        return (RunWords.olderWatchLine(phrase), since, nil)
     }
 
     /// The thread watches: its status says so, or it settled while its
@@ -420,13 +427,6 @@ public enum WatchWords {
         case .idle, .done: !(meta.background?.agents.isEmpty ?? true)
         default: false
         }
-    }
-
-    /// Watching past the stale mark on nothing but its own tasks (`nowMs`).
-    public static func isStale(_ meta: SessionMeta, nowMs: Int) -> Bool {
-        guard meta.status == .watching, let bg = meta.background, let since = bg.watchingSince,
-              Double(nowMs - since) > MotionValues.staleWatch * 1_000 else { return false }
-        return bg.agents.isEmpty && bg.batch == nil
     }
 }
 

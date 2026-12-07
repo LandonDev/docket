@@ -254,7 +254,21 @@ private func entry(_ item: TranscriptItem) -> ThreadEntry { ThreadEntry(item: it
         #expect(WatchWords.watchPhrase(bg(tasks: [task("dev server", .shell)])) == "dev server")
         #expect(WatchWords.watchPhrase(bg(agents: ["c1"]), titleOf: { $0 == "c1" ? "Review the payment flow" : nil }) == "Review the payment flow")
         #expect(WatchWords.watchPhrase(bg(tasks: [task("a", .monitor)], agents: ["c1", "c2", "c3"])) == "3 subagents, a monitor")
-        #expect(WatchWords.watchSubject(nil) == "background work")
+    }
+
+    @Test func `the busy line is the host's while watching, an older host's subject else, and titles for a settled parent`() {
+        func meta(_ status: SessionStatus, agents: [String] = [], statusDetail: String? = nil, busy: SessionMeta.BusyWith? = nil) -> SessionMeta {
+            SessionMeta(id: "t", parentId: nil, projectId: "p1", workspaceId: nil, threadType: .chat, planPath: nil, provider: .claude, model: "claude-sonnet-5-5", reasoning: .low, agentType: .implementer, title: "A thread", cwd: "/tmp/repo", status: status, pinned: false, archived: false, permission: .edits, fast: false, ultrafast: false, context1m: false, busySince: nil, pausedAt: nil, frozenActiveElapsed: nil, nativeId: nil, statusDetail: statusDetail, background: SessionMeta.Background(tasks: [], agents: agents, batch: nil, watchingSince: 50), busyWith: busy, createdAt: 1, updatedAt: 1)
+        }
+        let busy = SessionMeta.BusyWith(line: "Running the whole suite", since: 40, lastOutputAt: 45)
+        let hosts = WatchWords.busyLine(meta(.watching, statusDetail: "3 subagents", busy: busy))
+        #expect(hosts.line == "Running the whole suite" && hosts.since == 40 && hosts.busy == busy)
+        #expect(WatchWords.busyLine(meta(.watching, busy: .init(line: "Waiting on 2 of 5 threads"))).since == 50, "no since of its own: the watch's")
+        let older = WatchWords.busyLine(meta(.watching, statusDetail: "3 subagents"))
+        #expect(older.line == "Waiting on 3 subagents" && older.since == 50 && older.busy == nil)
+        #expect(WatchWords.busyLine(meta(.watching)).line == "Waiting on background work")
+        #expect(WatchWords.busyLine(meta(.idle, agents: ["c1"]), titleOf: { $0 == "c1" ? "Review the payment flow" : nil }).line == "Waiting on Review the payment flow")
+        #expect(WatchWords.busyLine(meta(.done, agents: ["c1", "c2"])).line == "Waiting on 2 subagents")
     }
 
     @Test func `a wait names one agent by title and counts several`() {

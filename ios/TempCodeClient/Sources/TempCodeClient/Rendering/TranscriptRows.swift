@@ -386,7 +386,7 @@ public struct TurnEnd: Hashable, Sendable {
     /// The open turn's entries, its message first: what the working line
     /// reads. Empty once the turn is over, so a settled row compares cheaply.
     public var turn: [ThreadEntry]
-    /// The thread's last turn: the Watching line hangs under it.
+    /// The thread's last turn: the busy line hangs under it.
     public var last: Bool
     /// The host put the turn down with its harness gone and a Resume reopened
     /// it (`UserTurn.downMs`): its closing line turns back into the working

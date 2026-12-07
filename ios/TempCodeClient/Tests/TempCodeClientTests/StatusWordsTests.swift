@@ -61,7 +61,7 @@ private func meta(_ id: String, parentId: String? = nil, status: SessionStatus =
 
     @Test func `one plain string is Word: Detail, or the word alone`() {
         #expect(StatusDetail.plain(word: "Queued", detail: "Waiting for memory") == "Queued: Waiting for memory")
-        #expect(StatusDetail.plain(word: "Watching", detail: "3 subagents.") == "Watching: 3 subagents")
+        #expect(StatusDetail.plain(word: "Queued", detail: "Waiting for memory.") == "Queued: Waiting for memory")
         #expect(StatusDetail.plain(word: "Queued", detail: nil) == "Queued")
         #expect(StatusDetail.plain(word: "Queued", detail: "   ") == "Queued")
     }

@@ -65,7 +65,7 @@ import TempCodeContract
     }
 
     @Test func `the line follows the status`() {
-        #expect(Fleet.line(status: .watching, items: []) == Fleet.Line("Watching", tone: .muted))
+        #expect(Fleet.line(status: .watching, items: []) == Fleet.Line("Waiting on", tone: .muted, detail: "background work", lead: true))
         let question = item(.question(QuestionItem(seq: 1, ts: 0, request: QuestionRequestEvent(requestId: "r", questions: [.init(question: "Which db?\nmore", options: [])]), answers: nil, resolved: false)))
         #expect(Fleet.line(status: .waiting, items: [question]) == Fleet.Line("Needs you", tone: .warning, detail: "Which db?"))
         let approval = item(.approval(ApprovalItem(seq: 1, ts: 0, request: ApprovalRequestEvent(requestId: "1", toolName: "Bash", title: "rm -rf build"), allowed: nil, auto: false)))
@@ -163,6 +163,22 @@ import TempCodeContract
         #expect(Fleet.orchestratorLine(status: .queued, counts: Fleet.Counts()) == "Queued")
     }
 
+    @Test func `a watching agent says the host's busy line, else an older host's, never Watching`() {
+        let busy = SessionMeta.BusyWith(line: "Running the commit-tier gate and 2 more", since: 1)
+        #expect(Fleet.line(status: .watching, items: [], statusDetail: "3 subagents", busyWith: busy) == Fleet.Line("Running", tone: .muted, detail: "the commit-tier gate and 2 more", lead: true))
+        #expect(Fleet.line(status: .watching, items: [], busyWith: .init(line: "Landing, behind 2 in the queue")) == Fleet.Line("Landing", tone: .muted, detail: "behind 2 in the queue", lead: true))
+        #expect(Fleet.line(status: .watching, items: [], busyWith: .init(line: "Blocked, A errored")) == Fleet.Line("Blocked, A errored", tone: .muted), "no lead of ours: said whole")
+        #expect(Fleet.line(status: .watching, items: [], busyWith: .init(line: "  ")) == Fleet.Line("Waiting on", tone: .muted, detail: "background work", lead: true), "an empty line is no line")
+        #expect(Fleet.line(status: .running, items: [], statusDetail: "Editing Rail.tsx", busyWith: busy) == Fleet.Line("Editing Rail.tsx", tone: .muted), "only a watching agent says it")
+        #expect(Fleet.Line.busy("Waiting for test.log") == Fleet.Line("Waiting", tone: .muted, detail: "for test.log", lead: true))
+        #expect(Fleet.orchestratorLine(status: .watching, counts: Fleet.Counts(), busyWith: busy) == "Running the commit-tier gate and 2 more")
+        #expect(Fleet.orchestratorLine(status: .watching, counts: Fleet.Counts(working: 2)) == "Waiting on background work")
+        for status: SessionStatus in [.starting, .idle, .running, .waiting, .watching, .error, .paused, .queued, .stopped, .done] {
+            let line = Fleet.line(status: status, items: [], activity: "Waiting on 3 subagents")
+            #expect(line.text != "Watching" && !line.plain.hasPrefix("Watching"))
+        }
+    }
+
     @Test func `the line reads the host activity while queued and names a stopped or paused harness`() {
         let tool = item(toolItem(2, name: "Grep", input: ["pattern": .string("foo")]))
         #expect(Fleet.line(status: .queued, items: [tool], activity: "Queued · waiting for Port module 3") == Fleet.Line("Waiting for Port module 3", tone: .muted), "the queued dot says queued: the reason alone")
@@ -179,11 +195,12 @@ import TempCodeContract
         #expect(Fleet.line(status: .queued, items: [], activity: "Queued  waiting for memory", statusDetail: "Waiting for memory") == Fleet.Line("Waiting for memory", tone: .muted))
         #expect(Fleet.line(status: .queued, items: [], activity: "Queued  waiting for memory") == Fleet.Line("Waiting for memory", tone: .muted), "two spaces, the first letter raised")
         #expect(Fleet.line(status: .queued, items: [], activity: "Queued: waiting for memory") == Fleet.Line("Waiting for memory", tone: .muted))
-        #expect(Fleet.line(status: .watching, items: [], activity: "Waiting on 3 subagents", statusDetail: "3 subagents") == Fleet.Line("Watching", tone: .muted, detail: "3 subagents"))
-        #expect(Fleet.line(status: .watching, items: [], activity: "Waiting on 3 subagents") == Fleet.Line("Watching", tone: .muted, detail: "3 subagents"))
-        #expect(Fleet.line(status: .watching, items: [], activity: "Blocked: A errored") == Fleet.Line("Watching", tone: .muted, detail: "Blocked, A errored"))
+        #expect(Fleet.line(status: .watching, items: [], activity: "Waiting on 3 subagents", statusDetail: "3 subagents") == Fleet.Line("Waiting on", tone: .muted, detail: "3 subagents", lead: true))
+        #expect(Fleet.line(status: .watching, items: [], activity: "Waiting on 3 subagents") == Fleet.Line("Waiting on", tone: .muted, detail: "3 subagents", lead: true))
+        #expect(Fleet.line(status: .watching, items: [], activity: "Blocked: A errored") == Fleet.Line("Blocked, A errored", tone: .muted))
         #expect(Fleet.line(status: .running, items: [], activity: "Editing Rail.tsx", statusDetail: "Editing Rail.tsx") == Fleet.Line("Editing Rail.tsx", tone: .muted), "an unloaded transcript reads the host's line")
-        #expect(Fleet.Line("Watching", tone: .muted, detail: "3 subagents").plain == "Watching: 3 subagents")
+        #expect(Fleet.Line("Needs you", tone: .warning, detail: "Which db?").plain == "Needs you: Which db?")
+        #expect(Fleet.Line("Waiting on", tone: .muted, detail: "3 subagents", lead: true).plain == "Waiting on 3 subagents", "a lead reads as its sentence")
         #expect(Fleet.Line("Paused", tone: .muted).plain == "Paused")
     }
 

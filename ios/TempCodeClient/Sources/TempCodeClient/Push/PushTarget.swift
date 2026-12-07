@@ -8,7 +8,9 @@ import TempCodeContract
 /// no thread of its own: the day's digest opens the Digest, a tell that
 /// cannot wait opens its target where the phone has a route for it
 /// (`DigestModel.route`, the one rule a Digest row's press shares). A
-/// master's needs-you item (`tc.need`) opens the master's board at its row.
+/// master's needs-you item (`tc.need`) opens the master's board at its row,
+/// and a master's own post (`tc.kind` `batch`: its status sentence, or its
+/// batch's end) opens the master on its board, never on a row of its chat.
 public struct PushTarget: Sendable, Hashable {
     /// Empty for a notice of Work's that names no host.
     public var environmentId: String
@@ -28,6 +30,9 @@ public struct PushTarget: Sendable, Hashable {
     public var hostEvent = false
     /// A master's needs-you item: the tap opens the master's board at its row (`MasterBoard.needRow`).
     public var need: Need?
+    /// A master's own post (`tc.kind` `batch`): the tap opens the master with its board forward, where the
+    /// update it tells of is the head. A notice is not a look: the board marks nothing seen for it.
+    public var board = false
 
     /// The item a needs-you notice is of: its id (`tc.need`), and the notice's own words, which are the item's
     /// title, for a notice that came through a hub from before the id.
@@ -66,6 +71,7 @@ public struct PushTarget: Sendable, Hashable {
             return
         }
         self.init(environmentId: environmentId, sessionId: sessionId, seq: PushTarget.int(tc["seq"]), held: PushTarget.held(tc["held"]))
+        board = held == nil && tc["kind"] as? String == "batch"
         // What a master raised goes out as `needs_you` of kind `waiting` (notifier.ts `needsYou`), its title the body.
         guard held == nil, tc["event"] as? String == "needs_you", tc["kind"] as? String == "waiting" else { return }
         let id = (tc["need"] as? String).flatMap { $0.isEmpty ? nil : $0 }
@@ -107,9 +113,24 @@ public struct PushTarget: Sendable, Hashable {
         if !environmentId.isEmpty {
             if let held { return .outboxItem(environmentId: environmentId, ref: held) }
             // A named needs-you item opens the master on its board, so no row of the chat is the landing.
-            if !sessionId.isEmpty { return .thread(environmentId: environmentId, sessionId: sessionId, seq: need?.id == nil ? seq : nil) }
+            // So does a master's own post: its board's head says the update, and no row of the chat is the landing.
+            if !sessionId.isEmpty { return .thread(environmentId: environmentId, sessionId: sessionId, seq: need?.id == nil && !board ? seq : nil) }
         }
         return .place(.digest)
+    }
+
+    /// Whether a notice that arrives with the app in front is the master's to tell, not this thread's: the finish
+    /// of a thread in a master's batch, and one gone quiet (docs/agents/master-threads.md "The master is the
+    /// gatekeeper": only the master's own post and a thing only he can do reach him for a batch). The host no
+    /// longer sends them; one from a host not yet updated is kept to the list, with no banner and no sound.
+    public static func mastersToTell(event: String?, batchThread: Bool) -> Bool {
+        batchThread && (event == "finished" || event == "stuck")
+    }
+
+    /// Whether a thread is one of a master's batch: a root that names a master other than itself.
+    public static func inBatch(_ meta: SessionMeta?) -> Bool {
+        guard let meta, meta.parentId == nil, let master = meta.masterId else { return false }
+        return master != meta.id
     }
 
     /// `tc.held` as a held item's key; nil when absent or not a ref this build knows.

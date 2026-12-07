@@ -143,8 +143,6 @@ public enum MotionValues {
     public static let foldHold: Double = 0.6
     /// `COPIED_MS`: a Copy's check.
     public static let copied: Double = 1.2
-    /// `STALE_WATCH_MS`: a watch past this reads amber.
-    public static let staleWatch: Double = 1800
 
     // MARK: Loops (SHIMMER, MARK, SPINNER_TURN)
 

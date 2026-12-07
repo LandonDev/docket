@@ -376,11 +376,24 @@ export interface ActivityFeedOptions {
   log?: (line: string) => void
 }
 
-/** What a watching master's card counts: its batch's children, and the step the engine is on. */
+/** What a watching master's card counts: its batch's children, and the one line it says (`masterCardLine`). */
 export interface BatchTally {
   done: number
   total: number
   step: string | null
+}
+
+/**
+ * The one line a master's card says of its batch: the master's own newest status, as its board's head says it
+ * ("the master is the gatekeeper"); with none, the step the batch runs, named as the board names it (the step
+ * stored as "Gate" is "Tests"). Null with neither: the card then says how many threads it waits on.
+ */
+export function masterCardLine(status: string | null | undefined, step: string | null | undefined): string | null {
+  const said = status?.trim()
+  if (said) return said
+  const name = step?.trim()
+  if (!name) return null
+  return name === 'Gate' ? 'Tests' : name
 }
 
 /** A chatty thread's task line changes every few seconds; one push per window keeps inside the Live Activity budget. */
@@ -434,8 +447,8 @@ export function activityPhase(status: SessionMeta['status'], archived = false): 
  * task is the list's in-progress item, else the activity line ("Editing
  * PromptBar.tsx"); the tally only when the thread has a list; the reason
  * only while it waits. A master with a batch counts its children done of
- * total (`unit: 'threads'`) and names the engine's running step, else how
- * many threads it waits on. Null for a queued thread.
+ * total (`unit: 'threads'`) and says its own status (else the engine's
+ * running step, `masterCardLine`), else how many threads it waits on. Null for a queued thread.
  */
 export function activityState(meta: SessionMeta, now: number, reason: string | null = null, batch: BatchTally | null = null): HubActivityState | null {
   const phase = activityPhase(meta.status, meta.archived)

@@ -357,7 +357,7 @@ private final class BatchRig {
         let rig = try BatchRig()
         let fake = await rig.open()
         let reader = BoardTimelineReader()
-        let first = Task { await reader.refresh(rig.client, masterId: "m", shownAt: nil, now: 10_000) }
+        let first = Task { await reader.refresh(rig.client, masterId: "m") }
         let head = try #require(await rig.request(fake, "batch.timeline"))
         #expect(head.params == .object(["masterId": .string("m")]))
         // A page of nothing the timeline draws (threads starting), with more behind it.
@@ -379,12 +379,12 @@ private final class BatchRig {
         let rig = try BatchRig()
         let fake = await rig.open()
         let reader = BoardTimelineReader()
-        let first = Task { await reader.refresh(rig.client, masterId: "m", shownAt: nil, now: 10_000) }
+        let first = Task { await reader.refresh(rig.client, masterId: "m") }
         let head = try #require(await rig.request(fake, "batch.timeline"))
         // Enough lines to end the first fill, with more behind them.
         let entries = (0..<BoardTimeline.fill).map { #"{"kind":"status","at":\#(900 - $0),"text":"s\#($0)"}"# }.joined(separator: ",")
         // A second head read asked for while the first is out runs once it ends.
-        await reader.refresh(rig.client, masterId: "m", shownAt: nil, now: 10_000)
+        await reader.refresh(rig.client, masterId: "m")
         fake.answer(id: head.id, result: #"{"entries":[\#(entries)],"before":800}"#)
         #expect(await rig.wait { fake.sentRequests.filter { $0.method == "batch.timeline" }.count == 2 })
         fake.answer(id: fake.sentRequests.filter { $0.method == "batch.timeline" }[1].id, result: #"{"entries":[],"before":800}"#)
@@ -412,7 +412,7 @@ private final class BatchRig {
         let fake = await rig.open()
         let reader = BoardTimelineReader()
         func asked() -> [(id: String, method: String, params: JSONValue)] { fake.sentRequests.filter { $0.method == "batch.timeline" } }
-        let first = Task { await reader.refresh(rig.client, masterId: "m", shownAt: nil, now: 10_000) }
+        let first = Task { await reader.refresh(rig.client, masterId: "m") }
         let head = try #require(await rig.request(fake, "batch.timeline"))
         let entries = (0..<BoardTimeline.fill).map { #"{"kind":"status","at":\#(900 - $0),"text":"s\#($0)"}"# }.joined(separator: ",")
         fake.answer(id: head.id, result: #"{"entries":[\#(entries)],"before":800}"#)
@@ -420,7 +420,7 @@ private final class BatchRig {
         let older = Task { await reader.older(rig.client, masterId: "m") }
         #expect(await rig.wait { asked().count == 2 })
         // The batch moved while the older page is out.
-        await reader.refresh(rig.client, masterId: "m", shownAt: nil, now: 10_000)
+        await reader.refresh(rig.client, masterId: "m")
         #expect(asked().count == 2)
         fake.answer(id: asked()[1].id, result: #"{"entries":[{"kind":"status","at":700,"text":"older"}],"before":null}"#)
         #expect(await rig.wait { asked().count == 3 })
@@ -438,11 +438,58 @@ private final class BatchRig {
         let rig = try BatchRig()
         let fake = await rig.open()
         let reader = BoardTimelineReader()
-        let first = Task { await reader.refresh(rig.client, masterId: "m", shownAt: nil, now: 1) }
+        let first = Task { await reader.refresh(rig.client, masterId: "m") }
         let sent = try #require(await rig.request(fake, "batch.timeline"))
         fake.refuse(id: sent.id, error: "unknown master")
         await first.value
         #expect(reader.failed)
         #expect(!reader.pages.read)
+        #expect(reader.confirmedThrough == 0)
+    }
+
+    @Test("a read reaches back to what the host says he has seen, past a full first page") func timelineReaderReachesSeen() async throws {
+        let rig = try BatchRig()
+        let fake = await rig.open()
+        let reader = BoardTimelineReader()
+        func asked() -> [(id: String, method: String, params: JSONValue)] { fake.sentRequests.filter { $0.method == "batch.timeline" } }
+        // The head shows the master's update of 900 as the read is asked.
+        rig.client.changeBoard("m") { $0.status = MasterStatus(line: "Reads work; writes are next.", at: 900, movedAt: nil, stale: false) }
+        let first = Task { await reader.refresh(rig.client, masterId: "m") }
+        let head = try #require(await rig.request(fake, "batch.timeline"))
+        // A page that fills the first read, all of it newer than his mark at 500.
+        let entries = (0..<BoardTimeline.fill).map { #"{"kind":"status","at":\#(900 - $0),"text":"s\#($0)"}"# }.joined(separator: ",")
+        fake.answer(id: head.id, result: #"{"entries":[\#(entries)],"before":881,"seen":{"at":500,"lookedAt":500}}"#)
+        #expect(await rig.wait { asked().count == 2 })
+        #expect(asked()[1].params == .object(["masterId": .string("m"), "before": .number(881)]))
+        fake.answer(id: asked()[1].id, result: #"{"entries":[{"kind":"status","at":600,"text":"still new"}],"before":600}"#)
+        #expect(await rig.wait { asked().count == 3 })
+        fake.answer(id: asked()[2].id, result: #"{"entries":[{"kind":"status","at":450,"text":"seen"}],"before":450}"#)
+        await first.value
+        // The mark is reached: no page further back is asked, though older ones remain.
+        #expect(asked().count == 3)
+        #expect(reader.pages.hasOlder)
+        #expect(reader.reaches(500))
+        #expect(!reader.reaches(400))
+        #expect(rig.client.board("m")?.seen?.at == 500)
+        // The head's update as the read was asked is confirmed once its answer is in.
+        #expect(reader.confirmedThrough == 900)
+    }
+
+    @Test("a read reaches back to the mark the board draws from, when it is older than the host's") func timelineReaderReachesDrawn() async throws {
+        let rig = try BatchRig()
+        let fake = await rig.open()
+        let reader = BoardTimelineReader()
+        func asked() -> [(id: String, method: String, params: JSONValue)] { fake.sentRequests.filter { $0.method == "batch.timeline" } }
+        reader.drawFrom(700)
+        let first = Task { await reader.refresh(rig.client, masterId: "m") }
+        let head = try #require(await rig.request(fake, "batch.timeline"))
+        let entries = (0..<BoardTimeline.fill).map { #"{"kind":"status","at":\#(900 - $0),"text":"s\#($0)"}"# }.joined(separator: ",")
+        fake.answer(id: head.id, result: #"{"entries":[\#(entries)],"before":881,"seen":{"at":850,"lookedAt":850}}"#)
+        #expect(await rig.wait { asked().count == 2 })
+        fake.answer(id: asked()[1].id, result: #"{"entries":[{"kind":"status","at":690,"text":"drawn"}],"before":690}"#)
+        await first.value
+        #expect(asked().count == 2)
+        #expect(reader.reaches(700))
+        #expect(reader.confirmedThrough == 0)
     }
 }

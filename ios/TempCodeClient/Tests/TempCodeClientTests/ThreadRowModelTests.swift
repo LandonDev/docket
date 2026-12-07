@@ -13,6 +13,7 @@ private func session(
     status: SessionStatus = .idle,
     activity: String? = nil,
     statusDetail: String? = nil,
+    busyWith: SessionMeta.BusyWith? = nil,
     tasks: SessionMeta.Tasks? = nil,
     failure: Failure? = nil,
     treeHasLiveWork: Bool? = nil,
@@ -21,7 +22,7 @@ private func session(
     busySince: Int? = nil,
     updatedAt: Int = 100
 ) -> SessionMeta {
-    SessionMeta(id: id, parentId: parentId, projectId: nil, workspaceId: nil, threadType: .implementation, planPath: nil, provider: .claude, model: model, reasoning: .low, agentType: .explorer, title: title, cwd: "/repo", status: status, pinned: pinned, archived: false, permission: .edits, fast: false, ultrafast: false, context1m: false, busySince: busySince, pausedAt: nil, frozenActiveElapsed: nil, nativeId: nil, activity: activity, statusDetail: statusDetail, tasks: tasks, failure: failure, treeHasLiveWork: treeHasLiveWork, isMaster: isMaster, createdAt: 1, updatedAt: updatedAt)
+    SessionMeta(id: id, parentId: parentId, projectId: nil, workspaceId: nil, threadType: .implementation, planPath: nil, provider: .claude, model: model, reasoning: .low, agentType: .explorer, title: title, cwd: "/repo", status: status, pinned: pinned, archived: false, permission: .edits, fast: false, ultrafast: false, context1m: false, busySince: busySince, pausedAt: nil, frozenActiveElapsed: nil, nativeId: nil, activity: activity, statusDetail: statusDetail, busyWith: busyWith, tasks: tasks, failure: failure, treeHasLiveWork: treeHasLiveWork, isMaster: isMaster, createdAt: 1, updatedAt: updatedAt)
 }
 
 private let rateLimited = Failure(kind: .rateLimited, account: nil, summary: "Rate limited by Anthropic", cause: "429")
@@ -73,11 +74,17 @@ private let rateLimited = Failure(kind: .rateLimited, account: nil, summary: "Ra
         #expect(ThreadRowModel(session: session()).secondLine == .detail(nil))
     }
 
-    @Test func `a watching row draws its word and its detail apart`() {
+    @Test func `a watching row draws its busy line, its lead apart, never Watching`() {
+        let busy = SessionMeta.BusyWith(line: "Running the commit-tier gate", since: 1)
+        #expect(ThreadRowModel(session: session(status: .watching, statusDetail: "3 subagents", busyWith: busy)).secondLine == .status(word: "Running", detail: "the commit-tier gate"))
+        #expect(ThreadRowModel(session: session(status: .watching, busyWith: .init(line: "Blocked, A errored"))).secondLine == .detail("Blocked, A errored"), "no lead of ours: said whole")
+        #expect(ThreadRowModel(session: session(status: .watching, busyWith: .init(line: "Landing"))).secondLine == .status(word: "Landing", detail: nil))
+        // An older host, no busy line: its subject after "Waiting on".
         let row = ThreadRowModel(session: session(status: .watching, activity: "Waiting on 3 subagents", statusDetail: "3 subagents"))
-        #expect(row.secondLine == .status(word: "Watching", detail: "3 subagents"))
-        #expect(ThreadRowModel(session: session(status: .watching, activity: "Waiting on 3 subagents")).secondLine == .status(word: "Watching", detail: "3 subagents"))
-        #expect(ThreadRowModel(session: session(status: .watching)).secondLine == .detail(nil), "nothing to say leaves the dot alone")
+        #expect(row.secondLine == .status(word: "Waiting on", detail: "3 subagents"))
+        #expect(ThreadRowModel(session: session(status: .watching, activity: "Waiting on 3 subagents")).secondLine == .status(word: "Waiting on", detail: "3 subagents"))
+        #expect(ThreadRowModel(session: session(status: .watching)).secondLine == .status(word: "Waiting on", detail: "background work"))
+        #expect(ThreadRowModel(session: session(status: .watching, busyWith: busy, tasks: .init(done: 3, total: 7))).secondLine == .detail("3/7"), "tasks say where the work is")
         #expect(ThreadRowModel(session: session(status: .queued, statusDetail: "Waiting for memory")).secondLine == .detail("Waiting for memory"), "the queued dot says queued")
         for line in ["Queued  waiting for memory", "Queued · waiting for memory", "Waiting on 3 subagents"] {
             let detail = ThreadRowModel.detail(of: session(status: line.hasPrefix("Queued") ? .queued : .watching, activity: line)) ?? ""

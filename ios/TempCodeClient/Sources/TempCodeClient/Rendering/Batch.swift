@@ -210,7 +210,7 @@ public enum MasterBoard {
         case .waiting:
             return Fleet.Line(StatusWord.needsYou, tone: .warning, detail: StatusDetail.of(m))
         default:
-            return Fleet.line(status: m.status, items: [], activity: m.activity, statusDetail: m.statusDetail)
+            return Fleet.line(status: m.status, items: [], activity: m.activity, statusDetail: m.statusDetail, busyWith: m.busyWith)
         }
     }
 
@@ -227,7 +227,7 @@ public enum MasterBoard {
         let rest: ArraySlice<SessionMeta> = live.dropFirst(cap)
         let moreWaiting = rest.filter { (m: SessionMeta) -> Bool in m.status == .waiting }.count
         let lines: [AgentLine] = live.prefix(cap).map { (m: SessionMeta) -> AgentLine in
-            let what = whatLine(status: m.status, activity: m.activity, statusDetail: m.statusDetail, updatedAt: m.updatedAt, line: metaLine(m), landed: false)
+            let what = whatLine(status: m.status, activity: m.activity, statusDetail: m.statusDetail, busyWith: m.busyWith, updatedAt: m.updatedAt, line: metaLine(m), landed: false)
             return AgentLine(id: m.id, environmentId: environmentId, title: m.title, status: m.status, agentType: m.agentType, what: what)
         }
         return RowAgents(lines: lines, more: rest.count, moreWaiting: moreWaiting, done: agents.count - live.count)
@@ -294,29 +294,38 @@ public enum MasterBoard {
         public let text: String
         public let tone: Fleet.Tone
         public let detail: String?
+        /// `text` leads one sentence the detail ends (`Fleet.Line.lead`).
+        public let lead: Bool
 
-        public init(text: String, tone: Fleet.Tone, detail: String? = nil) {
+        public init(text: String, tone: Fleet.Tone, detail: String? = nil, lead: Bool = false) {
             self.text = text
             self.tone = tone
             self.detail = StatusDetail.text(detail)
+            self.lead = lead
         }
 
-        public var line: Fleet.Line { Fleet.Line(text, tone: tone, detail: detail) }
+        init(_ line: Fleet.Line) {
+            self.init(text: line.text, tone: line.tone, detail: line.detail, lead: line.lead)
+        }
+
+        public var line: Fleet.Line { Fleet.Line(text, tone: tone, detail: detail, lead: lead) }
     }
 
     /// rowBody.ts whatLine: waiting/error → `line` when it has text; paused →
     /// "Paused"; queued/starting/running → what the host says the state is
     /// about (`statusDetail`, else an older host's activity past its lead)
-    /// else line.text, muted; watching → "Watching" and that detail; stopped
-    /// → "Stopped"; else "Landed hh:mm" when landed, else nil.
-    public static func whatLine(status: SessionStatus, activity: String?, statusDetail: String? = nil, updatedAt: Int, line: Fleet.Line, landed: Bool, calendar: Calendar = .current) -> WhatLine? {
+    /// else line.text, muted; watching → the host's busy line (`busyWith`),
+    /// else an older host's subject after "Waiting on", its lead as the text
+    /// (`Fleet.Line.busy`), never "Watching"; stopped → "Stopped"; else
+    /// "Landed hh:mm" when landed, else nil.
+    public static func whatLine(status: SessionStatus, activity: String?, statusDetail: String? = nil, busyWith: SessionMeta.BusyWith? = nil, updatedAt: Int, line: Fleet.Line, landed: Bool, calendar: Calendar = .current) -> WhatLine? {
         switch status {
         case .waiting, .error:
             return line.text.isEmpty ? nil : WhatLine(text: line.text, tone: line.tone, detail: line.detail)
         case .paused:
             return WhatLine(text: "Paused", tone: .muted)
         case .watching:
-            return WhatLine(text: "Watching", tone: .muted, detail: StatusDetail.of(status: status, statusDetail: statusDetail, activity: activity) ?? line.detail)
+            return WhatLine(.busy(StatusDetail.text(busyWith?.line) ?? RunWords.olderWatchLine(StatusDetail.of(status: status, statusDetail: statusDetail, activity: activity))))
         case .queued, .starting, .running:
             let own = StatusDetail.of(status: status, statusDetail: statusDetail, activity: activity)
             return WhatLine(text: own ?? line.text, tone: .muted, detail: own == nil ? line.detail : nil)

@@ -10,7 +10,8 @@ are `SessionMeta.busyWith` (`BusySchema`, src/shared/events.ts): `line`,
 `notStarted`, and what the host last saw of the item the line names:
 `lastOutputAt`, `count`, `watches`. Every client draws that line; none
 composes its own. After the line comes its age, then one fact that says
-whether the thing is alive (`lineFact` in runWords.ts): the count its
+whether the thing is alive (`lineFact` in runWords.ts; the phone's twin
+is ios/TempCodeClient/Sources/TempCodeClient/Rendering/RunWords.swift): the count its
 tool printed while output is fresh ("428 of 1471"), else "last output
 just now" or "last output 4m ago" (a wait's file: "written 4m ago"), and
 in amber only once it is quiet ("no output for 11m"); nothing where the

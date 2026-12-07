@@ -27,6 +27,24 @@ enum MasterLayout {
     static let tick: Double = 30
     /// How long the row a notice opened keeps its wash.
     static let markHold: Duration = .seconds(3)
+    /// How far the head's menu and its press reach past their line, above and below: their touch stays 44 pt and
+    /// 32 pt while the line is as tall as its words.
+    static let menuTuck: CGFloat = 12
+    /// A clock's column under "Done by", wide enough for "12:40 PM" in the stamp step: a row with no finish keeps
+    /// it empty, so nothing else stands under that word.
+    static let clockColumn: CGFloat = 62
+    /// How far a heading's press reaches past its words, each way, without making the heading taller.
+    static let pressReach: CGFloat = 10
+    /// The unseen foot of a console's text, which a follow-the-tail scroll lands on.
+    static let tailAnchor: CGFloat = 1
+    /// How long the batch must hold still before the account's newest page is read again.
+    static let feedSettle: Duration = .milliseconds(400)
+    /// How many lines a live row's status may take: a thread's status of the cap's hundred characters is whole on a phone.
+    static let statusLines = 2
+    /// How many lines one of the master's updates may take in the account: a status of the cap's hundred characters is whole.
+    static let updateLines = 3
+    /// What the heading that stays at the list's top covers of it: a row under it cannot be read.
+    static let stickyHeading: CGFloat = 32
 }
 
 /// A step's state in the mark column, the desktop's status table: a check

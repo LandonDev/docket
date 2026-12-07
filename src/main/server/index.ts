@@ -186,7 +186,7 @@ import { RelayServer, relayOffers } from './remote/relayServe'
 import type { PowerState, ScreenState } from '@shared/contract-relay'
 import type { MacPresence, RelayBrowserEndpointsArgs } from '@shared/contract-relay'
 import { apnsFromEnv } from './remote/apns'
-import { ActivityFeed, PushRegistry } from './remote/push'
+import { ActivityFeed, PushRegistry, masterCardLine } from './remote/push'
 import { deliverWebhooks, webhookPayload } from './remote/webhooks'
 import { createUiHandler } from './remote/ui'
 import { pairingOrigin, readRemoteSettings } from './remote/handlers'
@@ -5338,6 +5338,8 @@ export async function startServer(
   // master's card counts its batch's children and names the engine's step,
   // re-read whenever the batch moves; registrations the hub never took are
   // offered again.
+  /** The masters whose stored status line is being read for their card. */
+  const cardLineReads = new Set<string>()
   const activityFeed = new ActivityFeed({
     registry,
     push: pushRegistry,
@@ -5349,11 +5351,23 @@ export async function startServer(
       if (!kids.length) return null
       const running = batchRuns.get(id).steps.find((s) => s.status === 'running')
       const done = kids.filter((k) => k.status === 'done' || (k.status === 'idle' && registry.hasCompletedTurn(k.id))).length
-      return { done, total: kids.length, step: running?.name ?? null }
+      const status = boardDigests.statusNow(id)
+      // Not read on this host yet (no board has asked): read its stored line, then the card says it.
+      if (status === undefined && !cardLineReads.has(id)) {
+        cardLineReads.add(id)
+        void boardDigests.lineOf(id).then(() => activityFeed.poke(id), () => undefined).finally(() => cardLineReads.delete(id))
+      }
+      return { done, total: kids.length, step: masterCardLine(status?.line, running?.name) }
     }
   })
   activityFeed.start()
   batchRuns.onChange((state) => activityFeed.poke(state.masterId))
+  // A master's status is its card's line: the card re-reads it at each status row of a thread with a card,
+  // whether or not a board is open (a status push goes only to the sockets watching the master), a sub-master's
+  // too. The board's own listener, attached before this one, has taken the row by now.
+  registry.onEvent((row) => {
+    if (row.event.type === 'status-update') activityFeed.poke(row.sessionId)
+  })
   // The waiting kind gives no reason: the card would read "Needs you  Needs you".
   notifier.onNotice((n) => {
     if (isThreadNotice(n) && n.event === 'needs_you' && n.kind !== 'waiting') activityFeed.needsYou(n.threadId, n.body)

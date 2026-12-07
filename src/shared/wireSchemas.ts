@@ -56,7 +56,8 @@ import { PLAY_TAKES, ROUTINE_KINDS, ROUTINE_RUN_STATES, RoutineEndsSchema, Routi
 import type { DraftEdit, EditOp, HouseRule, RuleProposal, RulesPage, VoiceFacts } from './contract-work-rules'
 import { GUEST_ROLES, type GuestLinkRow } from './contract-work-guests'
 import type { AccountPins, AccountProvider, AccountsSnapshot } from './accounts'
-import { BatchPushStateSchema, BatchStateSchema, BoardDigestSchema, MasterStatusSchema, type BatchBoard } from './contract-batch'
+import { BatchPushStateSchema, BatchStateSchema, BoardDigestSchema, FeedSeenSchema, MasterStatusSchema, type BatchBoard } from './contract-batch'
+import { BatchEtaSchema, EtaSchema } from './contract-eta'
 import { ComputerHistoryCallSchema, ComputerServiceStateSchema, ComputerSessionRowSchema, PREVIEW_END_REASONS, type ComputerSessionsAnswer } from './contract-computer'
 import { VIDEO_REFUSALS, type VideoOpenAnswer } from './contract-video'
 import type { DeployStatus, HostJobPhase, HostJobStatus } from './contract-host'
@@ -93,6 +94,7 @@ import type {
   ForwardResult,
   ServerPush,
   SessionBatchResult,
+  TaskLog,
   ThreadNotesDoc
 } from './contract'
 import type {
@@ -673,7 +675,19 @@ export const BatchBoardSchema = z.object({
   children: z.array(SessionMetaSchema),
   digests: z.record(z.string(), BoardDigestSchema),
   state: BatchStateSchema,
-  status: MasterStatusSchema.nullable().optional()
+  status: MasterStatusSchema.nullable().optional(),
+  eta: BatchEtaSchema.optional(),
+  seen: FeedSeenSchema.optional(),
+  past: z.boolean().optional()
+})
+/** What `session.taskLog` answers (contract.ts `TaskLog`): the phone follows a running item's output by it. */
+export const TaskLogSchema = z.object({
+  source: z.enum(['file', 'live', 'transcript', 'none']),
+  data: z.string(),
+  next: z.number().int(),
+  lastAt: z.number().int().optional(),
+  own: z.boolean().optional(),
+  file: z.string().optional()
 })
 
 
@@ -1185,6 +1199,12 @@ export const BatchPushSchema = push('batch', { state: BatchStateSchema })
 export const BatchDeltaPushSchema = push('batch-delta', { state: BatchPushStateSchema })
 export const BoardPushSchema = push('board', { masterId: z.string(), sessionId: z.string(), digest: BoardDigestSchema, rev: z.number().int().optional() })
 export const BoardStatusPushSchema = push('board-status', { masterId: z.string(), status: MasterStatusSchema.nullable() })
+/** The batch's outlook moved (when it is done, what has not started): the phone's board draws its times from it. */
+export const BoardEtaPushSchema = push('board-eta', { masterId: z.string(), eta: BatchEtaSchema, rev: z.number().int().optional() })
+/** A batch's finish as shown moved, came or went: the phone's Masters page keeps `MasterBrief.eta` current by it. */
+export const MasterEtaPushSchema = push('master-eta', { masterId: z.string(), eta: EtaSchema.nullable() })
+/** What he has seen of a master's account moved: the desktop and the phone draw one split. */
+export const BoardSeenPushSchema = push('board-seen', { masterId: z.string(), seen: FeedSeenSchema })
 export const ResourcesPushSchema = push('resources', {
   sessionId: z.string(),
   resources: z.array(ThreadResourceSchema)
@@ -2327,6 +2347,9 @@ export const RemotePushSchema = z.discriminatedUnion('push', [
   BatchDeltaPushSchema,
   BoardPushSchema,
   BoardStatusPushSchema,
+  BoardEtaPushSchema,
+  MasterEtaPushSchema,
+  BoardSeenPushSchema,
   BootResumePushSchema,
   ResourcesPushSchema,
   AccountsPushSchema,
@@ -2468,6 +2491,10 @@ export type WireSchemaPins = [
   Expect<Mirror<typeof BatchDeltaPushSchema, PushOf<'batch-delta'>>>,
   Expect<Mirror<typeof BoardPushSchema, PushOf<'board'>>>,
   Expect<Mirror<typeof BoardStatusPushSchema, PushOf<'board-status'>>>,
+  Expect<Mirror<typeof BoardEtaPushSchema, PushOf<'board-eta'>>>,
+  Expect<Mirror<typeof MasterEtaPushSchema, PushOf<'master-eta'>>>,
+  Expect<Mirror<typeof BoardSeenPushSchema, PushOf<'board-seen'>>>,
+  Expect<Mirror<typeof TaskLogSchema, TaskLog>>,
   Expect<Reads<typeof BatchBoardSchema, BatchBoard>>,
   Expect<Mirror<typeof BootResumePushSchema, PushOf<'boot-resume'>>>,
   Expect<Mirror<typeof HostDevicesPushSchema, PushOf<'host.devices'>>>,

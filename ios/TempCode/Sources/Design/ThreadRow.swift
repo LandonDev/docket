@@ -96,8 +96,8 @@ extension ThreadRow where Accessory == EmptyView {
     }
 }
 
-/// The model, then the tasks or activity (a watching row's word medium
-/// before its detail), or the host's verdict on a failed turn in
+/// The model, then the tasks or activity (a watching row's busy line, its
+/// lead medium before the rest), or the host's verdict on a failed turn in
 /// destructive: two texts in muted (each is a fact) told apart by an 8 pt
 /// gap, never joined with a dot. The variable
 /// half cross-fades when it changes (2 pt of blur) and the line never
@@ -137,14 +137,14 @@ struct ThreadRowSecondLine: View {
         case .detail(let detail):
             SwapText(detail, step: .meta)
         case .status(let word, let detail):
-            // The word medium, its detail regular beside it: two texts, never one joined string.
+            // The lead medium, the rest regular beside it: two texts, read as the one sentence they make.
             HStack(spacing: 6) {
                 SwapText(word, step: .meta, weight: .medium)
                     .layoutPriority(1)
                 SwapText(detail, step: .meta)
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(StatusDetail.plain(word: word, detail: detail))
+            .accessibilityLabel(detail.map { "\(word) \($0)" } ?? word)
         }
     }
 }

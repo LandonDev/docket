@@ -2806,6 +2806,18 @@ public struct TimelineEntry: Codable, Hashable, Sendable {
     }
 }
 
+public struct FeedSeen: Codable, Hashable, Sendable {
+    public let at: Int
+    public let lookedAt: Int
+    public let also: [Int]?
+
+    public init(at: Int, lookedAt: Int, also: [Int]? = nil) {
+        self.at = at
+        self.lookedAt = lookedAt
+        self.also = also
+    }
+}
+
 public struct AwayStretch: Codable, Hashable, Sendable {
     public let since: Int
     public let until: Int?
@@ -2827,24 +2839,12 @@ public struct AwayStretch: Codable, Hashable, Sendable {
 }
 
 public struct BatchTimeline: Codable, Hashable, Sendable {
-    public struct Seen: Codable, Hashable, Sendable {
-        public let at: Int
-        public let lookedAt: Int
-        public let also: [Int]?
-
-        public init(at: Int, lookedAt: Int, also: [Int]? = nil) {
-            self.at = at
-            self.lookedAt = lookedAt
-            self.also = also
-        }
-    }
-
     public let entries: [TimelineEntry]
     public let before: Int?
     public let away: AwayStretch?
-    public let seen: Seen?
+    public let seen: FeedSeen?
 
-    public init(entries: [TimelineEntry], before: Int?, away: AwayStretch? = nil, seen: Seen? = nil) {
+    public init(entries: [TimelineEntry], before: Int?, away: AwayStretch? = nil, seen: FeedSeen? = nil) {
         self.entries = entries
         self.before = before
         self.away = away

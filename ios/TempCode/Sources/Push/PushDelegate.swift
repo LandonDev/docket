@@ -21,6 +21,11 @@ protocol PushHandler: AnyObject {
 }
 
 extension PushHandler {
+    /// The notice's thread is one of a master's batch, as this phone holds it.
+    func pushIsBatchThread(_ target: PushTarget) -> Bool {
+        PushTarget.inBatch(registry.client(target.environmentId)?.session(target.sessionId))
+    }
+
     /// The thread's Live Activity is on the lock screen: a foreground notice for it needs no banner.
     func pushHasLiveActivity(_ target: PushTarget) -> Bool {
         activities.isLive(ThreadKey(environmentId: target.environmentId, sessionId: target.sessionId))
@@ -132,8 +137,9 @@ final class PushDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCen
 
     /// Delivery in the foreground: nothing for the thread on screen; the list only
     /// for a thread whose Live Activity already shows the change, unless it needs
-    /// the person, and for a notice of Work's while the Digest is on screen; the
-    /// banner otherwise.
+    /// the person, for a batch thread's finish or silence (its master's to tell),
+    /// and for a notice of Work's while the Digest is on screen; the banner
+    /// otherwise.
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
         let userInfo = notification.request.content.userInfo
         let target = PushTarget(userInfo: userInfo)
@@ -150,6 +156,8 @@ final class PushDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCen
             } else if handler.pushIsOnScreen(target) {
                 finish([])
             } else if event != "needs_you", handler.pushHasLiveActivity(target) {
+                finish([.list])
+            } else if PushTarget.mastersToTell(event: event, batchThread: handler.pushIsBatchThread(target)) {
                 finish([.list])
             } else {
                 finish([.banner, .sound, .list])

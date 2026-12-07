@@ -11,11 +11,15 @@ struct TempCodeApp: App {
         Caret.accent()
         // The device's words ("this iPad"), once, before the first scene draws a string (Support/ThisDevice.swift).
         ThisDevice.set(DeskDevice.pad ? .pad : .phone)
+        // Whether the keyboard is up, from before any board is drawn (Shell/TouchClock.swift).
+        _ = KeyboardWatch.shared
     }
 
     var body: some Scene {
         WindowGroup {
             RootView()
+                // When he last touched the app: what a board on screen counts as read (Shell/TouchClock.swift).
+                .background(TouchClockAnchor())
                 .environment(model)
                 .environment(model.router)
                 .task { await model.start() }

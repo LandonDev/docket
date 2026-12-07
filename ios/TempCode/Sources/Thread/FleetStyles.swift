@@ -297,7 +297,8 @@ struct ActivityLine: View {
                 .id(key)
                 .transition(Motion.swap(reduced: reduceMotion))
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(detail.map { StatusDetail.plain(word: shown, detail: $0) } ?? shown)
+                // A busy line's lead reads as its sentence ("Running the gate"); a state's word as "Word: detail".
+                .accessibilityLabel(detail.map { line.lead ? "\(shown) \($0)" : StatusDetail.plain(word: shown, detail: $0) } ?? shown)
             }
         }
         // The reason wraps at an accessibility size rather than lose its words.
@@ -393,13 +394,15 @@ struct AgentRow: View {
         let items = child?.fold.items ?? []
         let live = Fleet.isLive(meta.status)
         let emphasized = live || meta.status == .waiting || meta.status == .error || meta.status == .stopped
-        let line = Fleet.line(status: meta.status, items: items, compacting: child?.fold.board.compacting ?? false, activity: meta.activity, statusDetail: meta.statusDetail)
+        let line = Fleet.line(status: meta.status, items: items, compacting: child?.fold.board.compacting ?? false, activity: meta.activity, statusDetail: meta.statusDetail, busyWith: meta.busyWith)
         let stats = Fleet.stats(items: items, tasks: meta.tasks, board: child?.fold.board, context: meta.context)
         let away = hostLine != nil
         let cost = child?.fold.board.cost
         let route = AgentDetailRoute(environmentId: agent.environmentId, agentId: meta.id, parentCwd: parentCwd)
         let content = HStack(alignment: .top, spacing: Layout.rowGap) {
             AgentStatusMark(status: meta.status, weight: emphasized ? .medium : .regular)
+                // Read with its line: a watching agent's line is the whole of what it does, never after "Watching".
+                .accessibilityHidden(meta.status == .watching)
                 .padding(.top, 2)
             VStack(alignment: .leading, spacing: 3) {
                 let title = Text(meta.title.isEmpty ? "Subagent" : meta.title)

@@ -61,6 +61,14 @@ public enum ThreadPose {
         return abs(progress - Double(page)) < 1 - pageHair
     }
 
+    /// A pager's page is the one shown and the pager is at rest on it: all of it is before him, none of it
+    /// part way through a swipe. What a board counts as read is judged only then (`MasterView`).
+    public static func pageAtRest(_ page: Int, shown: Int?, progress: Double?) -> Bool {
+        guard shown == page else { return false }
+        guard let progress else { return true }
+        return abs(progress - Double(page)) < pageHair
+    }
+
     /// The mode. `regularWidth` is the shell's split pose (the width size
     /// class at the root); `width` is the thread body's own measured width.
     /// Size class first (Apple's rule: a 678 pt folded-landscape column is

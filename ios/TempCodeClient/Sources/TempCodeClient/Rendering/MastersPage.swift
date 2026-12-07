@@ -61,6 +61,15 @@ public enum MastersPage {
         liveStatuses.contains(brief.status) || brief.status == "paused" || brief.threads.contains { threadOut($0.status) }
     }
 
+    /// When a master's batch is expected done, for a row that follows it with no board open (the Masters page): the
+    /// host's finish while the master is at work and its own turn has not failed. None otherwise: a batch at rest has no
+    /// finish, and a failed master's would promise what it is not working toward.
+    public static func finish(_ held: HeldMaster) -> Eta? {
+        let brief = held.brief
+        guard let eta = brief.eta, brief.failure == nil, masterLive(brief) else { return nil }
+        return eta
+    }
+
     /// Has the master news he has not seen: the host's read mark. A host with no mark never says he saw it.
     public static func unread(_ brief: MasterBrief) -> Bool {
         guard let readAt = brief.readAt else { return true }
@@ -136,11 +145,13 @@ public enum MastersPage {
         }
     }
 
-    /// A master's state in the status vocabulary's word, for a row whose master wrote no status line.
+    /// A master's state in the status vocabulary's word, for a row whose master wrote no status line. A watching one
+    /// says what it waits on, never "Watching": the brief carries no busy line, so it reads as an older host's
+    /// (`RunWords.olderWatchLine`), "Waiting on background work".
     static let statusWords: [String: String] = [
         "starting": "Working",
         "running": "Working",
-        "watching": "Watching",
+        "watching": RunWords.olderWatchLine(nil),
         "paused": "Paused",
         "queued": "Queued",
         "stopped": "Stopped",
@@ -311,7 +322,8 @@ public enum MastersPage {
         case .thread(let id, let host, let title):
             return PageNeed(key: "thread:\(host):\(id)", kind: .thread, title: title.isEmpty ? "Untitled" : title, detail: needsAnswer, open: Target(hostId: host, id: id))
         case .step(let name, _):
-            return PageNeed(key: "step:\(name)", kind: .step, title: "\(name) failed", open: master, step: name)
+            // Said as a person reads the step ("Tests failed" for the stored "Gate"); Run again names it as stored.
+            return PageNeed(key: "step:\(name)", kind: .step, title: "\(BoardAccount.stepWord(name)) failed", open: master, step: name)
         case .failure(let summary):
             return PageNeed(key: "failure", kind: .failure, title: summary, open: master)
         }

@@ -1412,12 +1412,18 @@ public enum Methods {
             public let digests: [String: BoardDigest]
             public let state: BatchState
             public let status: MasterStatus?
+            public let eta: BatchEta?
+            public let seen: FeedSeen?
+            public let past: Bool?
 
-            public init(children: [SessionMeta], digests: [String: BoardDigest], state: BatchState, status: MasterStatus? = nil) {
+            public init(children: [SessionMeta], digests: [String: BoardDigest], state: BatchState, status: MasterStatus? = nil, eta: BatchEta? = nil, seen: FeedSeen? = nil, past: Bool? = nil) {
                 self.children = children
                 self.digests = digests
                 self.state = state
                 self.status = status
+                self.eta = eta
+                self.seen = seen
+                self.past = past
             }
         }
     }
@@ -1474,6 +1480,24 @@ public enum Methods {
         }
 
         public typealias Output = TempCodeContract.BatchTimeline
+    }
+
+    public enum BatchSeen: ContractMethod {
+        public static let name = "batch.seen"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let masterId: String
+            public let at: Int
+            public let also: [Int]?
+
+            public init(masterId: String, at: Int, also: [Int]? = nil) {
+                self.masterId = masterId
+                self.at = at
+                self.also = also
+            }
+        }
+
+        public typealias Output = FeedSeen
     }
 
     public enum BatchMasters: ContractMethod {
@@ -2142,6 +2166,73 @@ public enum Methods {
 
             public init(kind: Kind) {
                 self.kind = kind
+            }
+        }
+    }
+
+    public enum SessionTaskLog: ContractMethod {
+        public static let name = "session.taskLog"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public let sessionId: String
+            public let taskId: String
+            public let from: Int?
+            public let source: Int?
+            public let first: Bool?
+
+            public init(sessionId: String, taskId: String, from: Int? = nil, source: Int? = nil, first: Bool? = nil) {
+                self.sessionId = sessionId
+                self.taskId = taskId
+                self.from = from
+                self.source = source
+                self.first = first
+            }
+        }
+
+        public struct Output: Codable, Hashable, Sendable {
+            public enum Source: RawRepresentable, Codable, Hashable, Sendable {
+                case file
+                case live
+                case transcript
+                case none
+                /// A value this build does not know; `rawValue` keeps it.
+                case unknown(String)
+
+                public init(rawValue: String) {
+                    switch rawValue {
+                    case "file": self = .file
+                    case "live": self = .live
+                    case "transcript": self = .transcript
+                    case "none": self = .none
+                    default: self = .unknown(rawValue)
+                    }
+                }
+
+                public var rawValue: String {
+                    switch self {
+                    case .file: "file"
+                    case .live: "live"
+                    case .transcript: "transcript"
+                    case .none: "none"
+                    case .unknown(let value): value
+                    }
+                }
+            }
+
+            public let source: Source
+            public let data: String
+            public let next: Int
+            public let lastAt: Int?
+            public let own: Bool?
+            public let file: String?
+
+            public init(source: Source, data: String, next: Int, lastAt: Int? = nil, own: Bool? = nil, file: String? = nil) {
+                self.source = source
+                self.data = data
+                self.next = next
+                self.lastAt = lastAt
+                self.own = own
+                self.file = file
             }
         }
     }
