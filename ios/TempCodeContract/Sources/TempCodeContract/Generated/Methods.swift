@@ -1522,19 +1522,120 @@ public enum Methods {
         }
 
         public struct Output: Codable, Hashable, Sendable {
-            public let eta: ThreadEta?
+            public struct Past: Codable, Hashable, Sendable {
+                public struct First: Codable, Hashable, Sendable {
+                    public let at: Int
+                    public let eta: Int
+                    public let on: String?
 
-            public init(eta: ThreadEta?) {
+                    public init(at: Int, eta: Int, on: String? = nil) {
+                        self.at = at
+                        self.eta = eta
+                        self.on = on
+                    }
+                }
+                public struct Move: Codable, Hashable, Sendable {
+                    public enum Why: RawRepresentable, Codable, Hashable, Sendable {
+                        case stepLate
+                        case stepEarly
+                        case moreWork
+                        case lessWork
+                        case gateFailed
+                        case reviewRound
+                        case limit
+                        case queue
+                        case late
+                        case estimate
+                        case threadStarted
+                        case other
+                        /// A value this build does not know; `rawValue` keeps it.
+                        case unknown(String)
+
+                        public init(rawValue: String) {
+                            switch rawValue {
+                            case "step-late": self = .stepLate
+                            case "step-early": self = .stepEarly
+                            case "more-work": self = .moreWork
+                            case "less-work": self = .lessWork
+                            case "gate-failed": self = .gateFailed
+                            case "review-round": self = .reviewRound
+                            case "limit": self = .limit
+                            case "queue": self = .queue
+                            case "late": self = .late
+                            case "estimate": self = .estimate
+                            case "thread-started": self = .threadStarted
+                            case "other": self = .other
+                            default: self = .unknown(rawValue)
+                            }
+                        }
+
+                        public var rawValue: String {
+                            switch self {
+                            case .stepLate: "step-late"
+                            case .stepEarly: "step-early"
+                            case .moreWork: "more-work"
+                            case .lessWork: "less-work"
+                            case .gateFailed: "gate-failed"
+                            case .reviewRound: "review-round"
+                            case .limit: "limit"
+                            case .queue: "queue"
+                            case .late: "late"
+                            case .estimate: "estimate"
+                            case .threadStarted: "thread-started"
+                            case .other: "other"
+                            case .unknown(let value): value
+                            }
+                        }
+                    }
+
+                    public let at: Int
+                    public let eta: Int
+                    public let on: String?
+                    public let was: Int
+                    public let why: Why
+                    public let step: String?
+
+                    public init(at: Int, eta: Int, on: String? = nil, was: Int, why: Why, step: String? = nil) {
+                        self.at = at
+                        self.eta = eta
+                        self.on = on
+                        self.was = was
+                        self.why = why
+                        self.step = step
+                    }
+                }
+
+                public let kept: Bool
+                public let first: First?
+                public let moves: [Move]
+                public let more: Int?
+                public let finish: Int?
+
+                public init(kept: Bool, first: First? = nil, moves: [Move], more: Int? = nil, finish: Int? = nil) {
+                    self.kept = kept
+                    self.first = first
+                    self.moves = moves
+                    self.more = more
+                    self.finish = finish
+                }
+            }
+
+            public let eta: ThreadEta?
+            public let past: Past?
+
+            public init(eta: ThreadEta?, past: Past? = nil) {
                 self.eta = eta
+                self.past = past
             }
 
             private enum CodingKeys: String, CodingKey {
-                case eta
+                case eta, past
             }
 
             public func encode(to encoder: any Encoder) throws {
                 var container = encoder.container(keyedBy: CodingKeys.self)
                 try container.encode(eta, forKey: .eta)
+                try container.encodeIfPresent(past, forKey: .past)
             }
         }
     }

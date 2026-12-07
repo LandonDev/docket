@@ -513,6 +513,112 @@ a clock time he can read off the board. Read this before changing
   (`<eta-moved>`, by `registry.whisper`: never a turn of its own). **The host raises no notice to him for it**: the master
   decides whether a slip is worth a status or a needs-you item.
 
+- **The history of a thread's times** (`eta/history.ts`, table
+  `eta_history`; 2026-12-07, his order: "see on landed threads what their
+  etas were and when they actually finished and how the etas changed over
+  time"). For every batch thread, on the host that runs it: the time first
+  said (`first`: when, the time, the step it was on), each told move
+  (`move`: when, from what to what, why, the step that caused it and the
+  step it was on) and the end of its run (`finish`). One row each, written
+  as it happens, so it is there after a restart. The first is the first
+  time given out of the thread (`said` → `firstSaid`: a board's answer, its
+  row's digest, a master's report, the tick): a board may read before the
+  half-minute tick, and what it read is what the history opens with; a
+  time worked out for the look and given of another row alone is not said.
+  **The moves are the ones
+  the timeline tells** (`moved`: a quarter of what was left, ten minutes
+  at least), and they are the same ones by construction: `tell` reads a
+  thread's plan (the time as last told) from its history, so the timeline
+  fact and the history row are one decision, and a move across a restart
+  is still told. Smaller moves are not kept: a time creeps a minute at
+  most looks, and hundreds of rows a thread would say nothing he was not
+  shown. **The finish is when the run ended**: the turn over and the
+  thread at rest (the track's `run` fact, `turned`), which is the moment a
+  Landed row's clock says and the moment the fit's samples are measured
+  to. A landing comes a minute or so before it (the report is written
+  after the merge); a stop mid-turn ends no run, nor does a turn that
+  failed (a harness reports that one complete too: the thread's
+  `failure` says so), nor the rest of a master of its own whose work goes
+  on (its batch open, or threads named and none started: `ended`,
+  `unended`): the run stays open, nothing is said of how it went,
+  and its history goes on when it is taken up. A run that ended while the
+  host was down (its last rows saved, its history not) is found when the
+  thread's rows are next read: an open run takes the end of the last
+  completed turn its rows hold (`ensure`, `Track.ended`; `past` and
+  `pastOf` ask for that read), only where that end is no earlier than
+  the last time said of the run (an earlier one is another run's, or the
+  rows were not read whole), and never for a master of its own, whose end
+  is its batch's. A row the table would not take (a busy file) is owed
+  and goes down in order at the next write or tick (`retry`), so the plan
+  a restart reads back is the one the master was told from; while a row
+  is owed the thread reads as kept with nothing said yet, and a table
+  that takes none for five hundred rows costs those threads their whole
+  history (`torn`), never a part that would read as another run's. A thread whose master is another host's is kept the
+  same way on its own host, by the half-minute tick (`tick`: "elsewhere"),
+  and nothing is told there. A run is the rows from a `first` to the next
+  `finish`; a thread taken up again starts another, and a later turn that
+  ends with no time said leaves the last timed run standing (it is that
+  work's account). A thread at work when its host first kept times has
+  a history that begins then: its first row is the first time kept, not
+  the first it ever showed. A thread no time was ever said for has one `finish`
+  row: kept, none said. A thread with no row ended before its host kept
+  any. A thread keeps its open run and the one before it: older runs go
+  as a new one starts. Rows go with a removed thread, and after ninety
+  days.
+  **One field carries it**, `EtaPast { kept, first?, moves, more?,
+  finish? }` (contract-eta.ts; instants only): on a row's digest once it
+  is at rest (`BoardDigest.past`, where `eta` stood; absent from a host
+  that kept nothing for it) and in `eta.get`'s answer (`past`, which for a
+  thread nothing was kept for says when it came to rest, from its rows).
+  `moves` are the newest four, `more` counts the rest. No new call.
+  **The words** are etaWords.ts `pastLines` (a list: "1:10 AM, First said
+  about 2:10 AM"; "2:05 AM, Moved to about 3:00 AM: the tests failed once
+  and ran again"; "3:34 AM, Finished 1 hr 25 min later than first said,
+  35 min later than last said"), `pastFinish` (one line) and
+  `pastSentence` (one sentence for a reader with no pointer). A time is
+  rounded as it was said then; a line before the finish says its day only
+  where that is another day than the finish's; "last said" is the plan as
+  last told, not the time shown in the final minute, which is right by
+  then. Within two minutes is on time, counted from the time as it was
+  said (one said to the hour, "about 3 AM", is 26 minutes early at 3:26,
+  whatever minute the host had in mind).
+  **Where he sees it**: a Landed row's menu on the board ends with
+  "Expected times", a submenu that holds the list (master/pastTimes.tsx
+  `pastMenuRows`, hooked in MasterView's `orderApi` `rowsFor`, once the
+  row's host has sent its digest: `BoardDigests.has`); the row draws
+  nothing new at rest, and its clock carries the sentence as its
+  `aria-description`. Not a hover on the clock, which S1 ruled first: the
+  clock fades under the pointer and the row's actions lie over it. The
+  thread's own strip, at rest, says "Finished 3:34 AM, 1 hr 25 min later
+  than first said" where its finish stood while it worked, and a press
+  opens the list (ThreadFinish.tsx `ThreadPast`, `StripPast`; asked once
+  through `eta.get`). A thread nothing was kept for says "No expected
+  times were kept"; one no time was ever said for shows nothing. No
+  picture of the estimate over time: seven lines of times say it.
+  **How it relates to the samples the fit learns from**: both are measured
+  to the same end, a run's, and neither reads the other. The samples
+  (`eta_samples`) are by kind and nameless: how long a step, a run, a
+  check took, and what the answers given at a quarter, half and three
+  quarters of a run missed by (`calibrate`), weighted and fading; they
+  correct the next thread's time. The history is by thread and is what he
+  was told: it corrects nothing. It is where the fit's known faults show
+  on one thread (a long run's first time said is short by about half,
+  below), and what a later replay could be checked against, since it
+  holds what was shown and not what would be worked out again.
+  Two reads by GPT-6.2 Sol (5, then the fixes alone: 5): the first named
+  five faults and a renderer one, the second nearer cases of four of
+  them; all are fixed with tests (host.test.ts "the read of the history",
+  "the narrow read of those fixes"; etaWords.test.ts), the second read's
+  fixes unread.
+  Left: a turn he stopped that its harness reports complete with no error
+  (Codex does) reads as finished at the stop; a thread stopped on a usage
+  limit on another host has the time its own host gave as its first,
+  though the master's host withheld it from the batch's finish; a finish
+  and the row's clock are read from two places and may fall a minute
+  apart when the thread comes to rest within a few milliseconds of a
+  minute's turn; rows owed when the host goes down are lost (the history
+  then misses those lines, and a move may be told again).
+
 - **What a master is told.** Every batch thread's settle report ends with
   the times of the threads still out, what has not started and the finish
   (`Etas.linesFor`, eight threads at most); `list_agents` rows carry

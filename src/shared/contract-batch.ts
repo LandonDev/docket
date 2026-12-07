@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { EtaMoveWhySchema, EtaSchema, ThreadEtaSchema } from './contract-eta'
+import { EtaMoveWhySchema, EtaPastSchema, EtaSchema, ThreadEtaSchema } from './contract-eta'
 import { DigestLooksSchema } from './looks'
 
 /**
@@ -298,7 +298,9 @@ export const BoardDigestSchema = z.object({
   /** a prototype's looks (looks.ts): the newest round as small pictures, and whether it is showing them ("Showing you N looks", under Needs you) */
   looks: DigestLooksSchema.optional(),
   /** when its result and each step left is expected (contract-eta.ts); absent with no basis */
-  eta: ThreadEtaSchema.optional()
+  eta: ThreadEtaSchema.optional(),
+  /** for a row at rest whose host keeps its times: how they went (contract-eta.ts `EtaPast`); absent from a host that kept none for it */
+  past: EtaPastSchema.optional()
 })
 export type BoardDigest = z.infer<typeof BoardDigestSchema>
 

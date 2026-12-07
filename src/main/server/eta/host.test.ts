@@ -41,11 +41,11 @@ function rig(over: Partial<EtasDeps> = {}, db = new DatabaseSync(':memory:')): R
     readRows: async (id) => stored.get(id) ?? [],
     onEvent: (l) => {
       listeners.push(l)
-      return () => undefined
+      return () => void listeners.splice(listeners.indexOf(l), 1)
     },
     onMeta: (l) => {
       metaListeners.push(l)
-      return () => undefined
+      return () => void metaListeners.splice(metaListeners.indexOf(l), 1)
     },
     gateAhead: (id) => gate.get(id) ?? null,
     afterMet: (meta) => !meta.after || metas.get(meta.after)?.status === 'done',
@@ -3000,5 +3000,400 @@ describe('a thing of a known kind', () => {
     expect(commandHead('export PATH=/x:$PATH; nice -n 15 bun scripts/eta-history.ts --limit 3')).toBe('bun')
     expect(commandHead('git fetch origin -q')).toBe('git fetch origin')
     expect(commandHead('   ')).toBeNull()
+  })
+})
+
+describe("the history of a thread's times (what was said beside what came true)", () => {
+  const batch = (r: Rig): void => {
+    r.meta('m', { isMaster: true, threadType: 'chat', status: 'watching' } as Partial<SessionMeta>)
+    started(r, 'a', { masterId: 'm', title: 'The status feed' } as Partial<SessionMeta>)
+  }
+  /** Its turn ends with its tasks done: the thread comes to rest. */
+  const rests = (r: Rig, id: string, minute: number, turned = true): void => {
+    if (turned) r.row(id, minute, { type: 'turn-complete' })
+    r.row(id, minute, { type: 'status', status: 'idle' })
+    r.set(id, { status: 'idle' })
+  }
+  /** A second host object on the same database: the host after a restart. */
+  const restarted = (r: Rig): Etas => {
+    r.etas.dispose()
+    const again = new Etas({ ...(r.etas as unknown as { deps: EtasDeps }).deps })
+    again.attach()
+    return again
+  }
+
+  it('keeps the time first said, each told move with its cause and the step it was on, and the end of the run', () => {
+    const r = rig()
+    batch(r)
+    estimate(r, 'a', [20, 10, 10])
+    expect(r.etas.past(r.metas.get('a')!)).toBeNull()
+    r.etas.tick()
+    const said = r.clock.now
+    // The thread now says there are four hours in the step it is on: a told move, as the timeline has it.
+    r.clock.now += MIN
+    estimate(r, 'a', [240, 10, 10])
+    r.etas.tick()
+    const fact = r.facts.find((f) => f.entry.sessionId === 'a')!
+    // A creep of a few minutes is no move: not told, not kept.
+    r.clock.now += MIN
+    estimate(r, 'a', [243, 10, 10])
+    r.etas.tick()
+    expect(r.facts.filter((f) => f.entry.sessionId === 'a')).toHaveLength(1)
+    rests(r, 'a', 30)
+    const past = r.etas.past(r.metas.get('a')!)!
+    expect(past.kept).toBe(true)
+    expect(past.first).toMatchObject({ at: said, on: 'Build the estimator' })
+    expect(past.first!.eta).toBe(fact.entry.was)
+    expect(past.moves).toEqual([{ at: said + MIN, was: fact.entry.was, eta: fact.entry.eta, why: 'estimate', on: 'Build the estimator' }])
+    // The moment counted is when it came to rest after its turn, the one its row's clock says.
+    expect(past.finish).toBe(T0 + 30 * MIN)
+  })
+
+  it('is there after a restart: the plan is read back, so a move across it is a move and never a second first time', async () => {
+    const r = rig()
+    batch(r)
+    estimate(r, 'a', [20, 10, 10])
+    r.etas.tick()
+    const first = r.clock.now
+    const again = restarted(r)
+    await again.ensure('a')
+    r.clock.now += MIN
+    estimate(r, 'a', [240, 10, 10])
+    again.tick()
+    // The move is told on the timeline too, though the host that said the first time is gone.
+    expect(r.facts.filter((f) => f.entry.sessionId === 'a')).toHaveLength(1)
+    rests(r, 'a', 40)
+    const after = restarted({ ...r, etas: again })
+    const past = after.past(r.metas.get('a')!)!
+    expect(past.first!.at).toBe(first)
+    expect(past.moves).toHaveLength(1)
+    expect(past.moves[0].was).toBe(past.first!.eta)
+    expect(past.finish).toBe(T0 + 40 * MIN)
+    after.dispose()
+  })
+
+  it("keeps a thread's times on the host that runs it when its master is another host's, and tells no one here", () => {
+    // No master of this host has the thread: its batch is run from elsewhere, which asks for its time over the link.
+    const r = rig({ openMasters: () => [] })
+    started(r, 'x', { masterId: 'far-master', title: 'Remote proof' } as Partial<SessionMeta>)
+    estimate(r, 'x', [20, 10, 10])
+    r.etas.board('far-master')
+    r.etas.tick()
+    r.clock.now += MIN
+    estimate(r, 'x', [240, 10, 10])
+    r.etas.tick()
+    expect(r.facts).toEqual([])
+    expect(r.whispers).toEqual([])
+    rests(r, 'x', 50)
+    const past = r.etas.past(r.metas.get('x')!)!
+    expect(past.first).toBeDefined()
+    expect(past.moves.map((m) => m.why)).toEqual(['estimate'])
+    expect(past.finish).toBe(T0 + 50 * MIN)
+  })
+
+  it('says what is true of a thread that ended before any time was kept: when it came to rest, and that nothing was kept', async () => {
+    const r = rig()
+    r.meta('m', { isMaster: true, threadType: 'chat', status: 'watching' } as Partial<SessionMeta>)
+    const old = started(r, 'old', { masterId: 'm', title: 'From before' } as Partial<SessionMeta>)
+    rests(r, 'old', 12)
+    // Its rows are on disk; the table has nothing for it (a host from before the history was kept).
+    r.db.exec(`DELETE FROM eta_history`)
+    const cold = restarted(r)
+    expect(cold.past(old)).toBeNull()
+    r.set('old', { status: 'idle' })
+    expect(cold.past(r.metas.get('old')!)).toEqual({ kept: false, moves: [] })
+    expect(await cold.pastOf(r.metas.get('old')!)).toEqual({ kept: false, moves: [], finish: T0 + 12 * MIN })
+    cold.dispose()
+  })
+
+  it('marks a thread that never had a time as kept with none said, once', () => {
+    const r = rig()
+    r.meta('m', { isMaster: true, threadType: 'chat', status: 'watching' } as Partial<SessionMeta>)
+    r.meta('q', { masterId: 'm', title: 'A quick answer' } as Partial<SessionMeta>)
+    r.row('q', 0, { type: 'user-text', text: 'hi' })
+    r.row('q', 0, { type: 'status', status: 'running' })
+    rests(r, 'q', 0.2)
+    expect(r.etas.past(r.metas.get('q')!)).toEqual({ kept: true, moves: [] })
+    // Another short turn adds nothing.
+    r.row('q', 1, { type: 'user-text', text: 'and this' })
+    r.row('q', 1, { type: 'status', status: 'running' })
+    rests(r, 'q', 1.2)
+    expect((r.db.prepare(`SELECT COUNT(*) AS n FROM eta_history WHERE session_id = 'q'`).get() as { n: number }).n).toBe(1)
+  })
+
+  it('ends no run on a stop mid-turn, and keeps a finished run standing through a later turn that said no time', () => {
+    const r = rig()
+    batch(r)
+    estimate(r, 'a', [20, 10, 10])
+    r.etas.tick()
+    // He stops it: at rest, the turn not ended. Its run is open; nothing is said of how it went.
+    rests(r, 'a', 5, false)
+    expect(r.etas.past(r.metas.get('a')!)).toEqual({ kept: true, moves: [] })
+    // Taken up again, it ends its turn at 9:30.
+    r.row('a', 6, { type: 'user-text', text: 'continue' })
+    r.row('a', 6, { type: 'status', status: 'running' })
+    r.set('a', { status: 'running' })
+    rests(r, 'a', 30)
+    expect(r.etas.past(r.metas.get('a')!)!.finish).toBe(T0 + 30 * MIN)
+    // A short follow-up with no time said: the account of the work that had one still stands.
+    r.row('a', 40, { type: 'user-text', text: 'thanks' })
+    r.row('a', 40, { type: 'status', status: 'running' })
+    r.set('a', { status: 'running' })
+    expect(r.etas.past(r.metas.get('a')!)).toBeNull()
+    rests(r, 'a', 40.5)
+    const past = r.etas.past(r.metas.get('a')!)!
+    expect(past.first).toBeDefined()
+    expect(past.finish).toBe(T0 + 30 * MIN)
+  })
+
+  it('carries the newest four moves and counts the rest', () => {
+    const r = rig()
+    batch(r)
+    estimate(r, 'a', [20, 10, 10])
+    r.etas.tick()
+    for (const mins of [240, 20, 300, 30, 400, 40]) {
+      r.clock.now += MIN
+      estimate(r, 'a', [mins, 10, 10])
+      r.etas.tick()
+    }
+    rests(r, 'a', 60)
+    const past = r.etas.past(r.metas.get('a')!)!
+    expect(past.moves).toHaveLength(4)
+    expect(past.more).toBe(2)
+    expect(past.moves.every((m, i) => i === 0 || m.was === past.moves[i - 1].eta)).toBe(true)
+  })
+
+  describe('the read of the history (Sol, five faults)', () => {
+    it('opens with the time a board first read, though that was before any tick: a change before the tick is a move from it', () => {
+      const r = rig()
+      batch(r)
+      estimate(r, 'a', [20, 10, 10])
+      // The board reads its row before the half-minute tick has looked at the batch.
+      const read = r.etas.board('m').threads.get('a')!.at
+      const said = r.clock.now
+      r.clock.now += MIN
+      estimate(r, 'a', [240, 10, 10])
+      r.etas.tick()
+      rests(r, 'a', 30)
+      const past = r.etas.past(r.metas.get('a')!)!
+      expect(past.first).toMatchObject({ at: said, eta: read })
+      expect(past.moves.map((m) => [m.was, m.why])).toEqual([[read, 'estimate']])
+    })
+
+    it('ends no run on a turn that failed, though it completed: the run goes on, and its first time said stands', () => {
+      const r = rig()
+      batch(r)
+      estimate(r, 'a', [20, 10, 10])
+      r.etas.tick()
+      const first = r.etas.board('m').threads.get('a')!.at
+      // The harness reports the failed turn complete, then idle.
+      r.set('a', { status: 'idle', failure: { kind: 'error', summary: 'The model refused' } } as unknown as Partial<SessionMeta>)
+      r.row('a', 5, { type: 'turn-complete' })
+      r.row('a', 5, { type: 'status', status: 'idle' })
+      expect(r.etas.past(r.metas.get('a')!)).toEqual({ kept: true, moves: [] })
+      // Taken up again, it finishes at 9:30: one run, from the time first said.
+      r.set('a', { status: 'running', failure: null } as unknown as Partial<SessionMeta>)
+      r.row('a', 6, { type: 'user-text', text: 'continue' })
+      r.row('a', 6, { type: 'status', status: 'running' })
+      rests(r, 'a', 30)
+      const past = r.etas.past(r.metas.get('a')!)!
+      expect(past.first!.eta).toBe(first)
+      expect(past.finish).toBe(T0 + 30 * MIN)
+    })
+
+    it('ends no run for a master of its own that is stopped while its batch is open', () => {
+      const r = rig({ subOpen: (m) => m.id === 's' })
+      r.meta('m', { isMaster: true, threadType: 'chat', status: 'watching' } as Partial<SessionMeta>)
+      started(r, 's', { masterId: 'm', isMaster: true, title: 'The phone half' } as Partial<SessionMeta>)
+      started(r, 'c', { masterId: 's', title: 'Offline banner' } as Partial<SessionMeta>)
+      estimate(r, 'c', [15, 3, 2])
+      estimate(r, 's', [5, 1, 1])
+      r.etas.tick()
+      r.row('s', 2, { type: 'turn-complete' })
+      r.row('s', 2, { type: 'status', status: 'watching' })
+      r.set('s', { status: 'watching' })
+      // He stops it: its harness is idle, its child still runs.
+      r.row('s', 3, { type: 'status', status: 'idle' })
+      r.set('s', { status: 'idle' })
+      expect(r.etas.past(r.metas.get('s')!)).toEqual({ kept: true, moves: [] })
+    })
+
+    it('finds the end of a run the host was down for: its rows say when it came to rest', async () => {
+      const r = rig()
+      batch(r)
+      estimate(r, 'a', [20, 10, 10])
+      r.etas.tick()
+      // The host goes down after the thread's last rows are saved and before its history is.
+      r.etas.dispose()
+      r.row('a', 25, { type: 'turn-complete' })
+      r.row('a', 25, { type: 'status', status: 'idle' })
+      r.metas.set('a', { ...r.metas.get('a')!, status: 'idle' } as SessionMeta)
+      const again = new Etas({ ...(r.etas as unknown as { deps: EtasDeps }).deps })
+      again.attach()
+      // The row's digest asks: nothing yet, and the rows are read.
+      expect(again.past(r.metas.get('a')!)).toEqual({ kept: true, moves: [] })
+      await again.ensure('a')
+      const past = again.past(r.metas.get('a')!)!
+      expect(past.first).toBeDefined()
+      expect(past.finish).toBe(T0 + 25 * MIN)
+      again.dispose()
+    })
+
+    it('puts down a row the table would not take at the next chance, so a restart tells the master no move twice', async () => {
+      const r = rig()
+      batch(r)
+      estimate(r, 'a', [20, 10, 10])
+      r.etas.tick()
+      r.db.exec(`CREATE TRIGGER no_moves BEFORE INSERT ON eta_history WHEN NEW.kind = 'move' BEGIN SELECT RAISE(ABORT, 'busy'); END`)
+      r.clock.now += MIN
+      estimate(r, 'a', [240, 10, 10])
+      r.etas.tick()
+      expect(r.facts.filter((f) => f.entry.sessionId === 'a')).toHaveLength(1)
+      expect((r.db.prepare(`SELECT COUNT(*) AS n FROM eta_history WHERE kind = 'move'`).get() as { n: number }).n).toBe(0)
+      // The table takes rows again: the move goes down at the next tick, and nothing more is told.
+      r.db.exec(`DROP TRIGGER no_moves`)
+      r.clock.now += 30_000
+      r.etas.tick()
+      expect((r.db.prepare(`SELECT COUNT(*) AS n FROM eta_history WHERE kind = 'move'`).get() as { n: number }).n).toBe(1)
+      const again = restarted(r)
+      await again.ensure('a')
+      r.clock.now += 30_000
+      again.tick()
+      expect(r.facts.filter((f) => f.entry.sessionId === 'a')).toHaveLength(1)
+      again.dispose()
+    })
+
+    it('keeps a thread its open run and the one before it: older runs go as a new one starts', () => {
+      const r = rig()
+      batch(r)
+      for (const [i, minute] of [10, 30, 50].entries()) {
+        if (i) {
+          r.row('a', minute - 9, { type: 'user-text', text: 'x'.repeat(1_200) })
+          r.row('a', minute - 9, { type: 'status', status: 'running' })
+          r.set('a', { status: 'running' })
+        }
+        estimate(r, 'a', [20, 10, 10], minute - 8)
+        r.etas.tick()
+        if (i < 2) rests(r, 'a', minute)
+      }
+      const kinds = (r.db.prepare(`SELECT kind FROM eta_history WHERE session_id = 'a' ORDER BY id`).all() as { kind: string }[]).map((row) => row.kind)
+      expect(kinds).toEqual(['first', 'finish', 'first'])
+    })
+  })
+
+  describe('the narrow read of those fixes (Sol)', () => {
+    it("opens a thread's history with a time given of it, never one worked out for another row", () => {
+      const r = rig()
+      batch(r)
+      started(r, 'b', { masterId: 'm', title: 'The estimates' } as Partial<SessionMeta>)
+      estimate(r, 'a', [20, 10, 10])
+      estimate(r, 'b', [20, 10, 10])
+      // The other row's digest is asked for alone: the look works out both, and says one.
+      r.etas.eta(r.metas.get('b')!)
+      const rows = (): string[] => (r.db.prepare(`SELECT session_id FROM eta_history ORDER BY id`).all() as { session_id: string }[]).map((row) => row.session_id)
+      expect(rows()).toEqual(['b'])
+      r.clock.now += MIN
+      estimate(r, 'a', [240, 10, 10])
+      const given = r.etas.eta(r.metas.get('a')!)!.at
+      r.etas.tick()
+      rests(r, 'a', 30)
+      const past = r.etas.past(r.metas.get('a')!)!
+      expect(past.first!.eta).toBe(given)
+      expect(past.moves).toEqual([])
+      expect(r.facts.filter((f) => f.entry.sessionId === 'a')).toEqual([])
+    })
+
+    it('ends no run for a master of its own at rest with a thread named and none started: its plan is its time still', () => {
+      const r = rig()
+      r.meta('m', { isMaster: true, threadType: 'chat', status: 'watching' } as Partial<SessionMeta>)
+      started(r, 's', { masterId: 'm', isMaster: true, title: 'The phone half' } as Partial<SessionMeta>)
+      estimate(r, 's', [5, 1, 1])
+      r.etas.planThreads(r.metas.get('s')!, { threads: [{ title: 'Offline banner', minutes: 180 }] })
+      r.etas.tick()
+      rests(r, 's', 10)
+      r.clock.now += 500
+      r.etas.board('m')
+      const kinds = (r.db.prepare(`SELECT kind FROM eta_history WHERE session_id = 's' ORDER BY id`).all() as { kind: string }[]).map((row) => row.kind)
+      expect(kinds.filter((k) => k === 'first')).toHaveLength(1)
+      expect(kinds).not.toContain('finish')
+    })
+
+    it("gives an open run no end from before its last time said: that end is another run's, or its rows were not read whole", async () => {
+      const r = rig()
+      batch(r)
+      estimate(r, 'a', [5, 2, 2])
+      r.etas.tick()
+      rests(r, 'a', 10)
+      // Sent back: a time is said at 9:20, and he stops it mid-turn at 9:24.
+      r.row('a', 19, { type: 'user-text', text: 'x'.repeat(1_200) })
+      r.row('a', 19, { type: 'status', status: 'running' })
+      r.set('a', { status: 'running' })
+      estimate(r, 'a', [30, 10, 10], 20)
+      r.etas.tick()
+      r.row('a', 24, { type: 'status', status: 'idle' })
+      r.set('a', { status: 'idle' })
+      // The host starts again and reads only the thread's oldest rows, which end at the first run's rest.
+      const kept = r.stored.get('a')!.filter((row) => row.ts <= T0 + 10 * MIN)
+      r.etas.dispose()
+      const again = new Etas({ ...(r.etas as unknown as { deps: EtasDeps }).deps, readRows: async () => kept })
+      again.attach()
+      await again.ensure('a')
+      expect(again.past(r.metas.get('a')!)).toEqual({ kept: true, moves: [] })
+      expect((r.db.prepare(`SELECT COUNT(*) AS n FROM eta_history WHERE kind = 'finish'`).get() as { n: number }).n).toBe(1)
+      again.dispose()
+    })
+
+    it('answers a thread own view with the end its rows hold, at the first ask after a restart', async () => {
+      const r = rig()
+      batch(r)
+      estimate(r, 'a', [20, 10, 10])
+      r.etas.tick()
+      r.etas.dispose()
+      r.row('a', 25, { type: 'turn-complete' })
+      r.row('a', 25, { type: 'status', status: 'idle' })
+      r.metas.set('a', { ...r.metas.get('a')!, status: 'idle' } as SessionMeta)
+      const again = new Etas({ ...(r.etas as unknown as { deps: EtasDeps }).deps })
+      again.attach()
+      expect((await again.pastOf(r.metas.get('a')!))!.finish).toBe(T0 + 25 * MIN)
+      again.dispose()
+    })
+
+    it('never says nothing was kept of a thread whose rows are only owed, and reads no table for it meanwhile', () => {
+      const r = rig()
+      batch(r)
+      r.db.exec(`CREATE TRIGGER no_rows BEFORE INSERT ON eta_history BEGIN SELECT RAISE(ABORT, 'busy'); END`)
+      estimate(r, 'a', [20, 10, 10])
+      r.etas.tick()
+      rests(r, 'a', 30)
+      expect(r.etas.past(r.metas.get('a')!)).toEqual({ kept: true, moves: [] })
+      r.db.exec(`DROP TRIGGER no_rows`)
+      r.etas.tick()
+      const past = r.etas.past(r.metas.get('a')!)!
+      expect(past.first).toBeDefined()
+      expect(past.finish).toBe(T0 + 30 * MIN)
+    })
+
+    it('says no end for a master of its own that was stopped with its batch open and never timed', async () => {
+      const r = rig({ subOpen: (m) => m.id === 's' })
+      r.meta('m', { isMaster: true, threadType: 'chat', status: 'watching' } as Partial<SessionMeta>)
+      r.meta('s', { masterId: 'm', isMaster: true, title: 'The phone half' } as Partial<SessionMeta>)
+      r.row('s', 0, { type: 'user-text', text: 'go' })
+      r.row('s', 0, { type: 'status', status: 'running' })
+      r.row('s', 2, { type: 'turn-complete' })
+      r.row('s', 2, { type: 'status', status: 'watching' })
+      r.row('s', 6, { type: 'status', status: 'idle' })
+      r.set('s', { status: 'idle' })
+      expect(await r.etas.pastOf(r.metas.get('s')!)).toEqual({ kept: false, moves: [] })
+    })
+  })
+
+  it('forgets a removed thread', () => {
+    const r = rig()
+    batch(r)
+    estimate(r, 'a', [20, 10, 10])
+    r.etas.tick()
+    rests(r, 'a', 30)
+    r.etas.forget(['a'])
+    expect((r.db.prepare(`SELECT COUNT(*) AS n FROM eta_history`).get() as { n: number }).n).toBe(0)
   })
 })

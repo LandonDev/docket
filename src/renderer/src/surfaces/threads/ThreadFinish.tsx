@@ -1,8 +1,11 @@
-import type { ThreadEta } from "@server/shared/contract-eta";
-import { dueClock, etaHover, etaLive } from "@shared/etaWords";
+import type { EtaPast, ThreadEta } from "@server/shared/contract-eta";
+import { dueClock, etaHover, etaLive, pastFinish, pastSentence } from "@shared/etaWords";
 import { FinishWords } from "../../components/finishWords";
+import { Button } from "../../components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "../../components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip";
-import { useThreadEta } from "../../lib/threadEta";
+import { useThreadEta, useThreadPast } from "../../lib/threadEta";
+import { PastList, pastShown } from "./master/pastTimes";
 
 /** How many steps the hover lists before it counts the rest. */
 const STEPS_SHOWN = 6;
@@ -62,4 +65,44 @@ export function ThreadFinish({ eta, now }: { eta: ThreadEta; now: number }) {
       </TooltipContent>
     </Tooltip>
   );
+}
+
+/**
+ * A batch thread at rest, where its finish stood while it worked: when it finished and how far that was from the
+ * time first said ("Finished 8:12 AM, 32 min later than first said"), quiet, in the strip's own type and on the
+ * strip's word column. A press opens the whole account (master/pastTimes.tsx `PastList`): each time said, each
+ * move with its cause, the end. A thread its host kept no times for says when it finished, and its press says
+ * none were kept. Nothing for a thread no time was ever said for.
+ */
+export function ThreadPast({ past, now, defaultOpen }: { past: EtaPast; now: number; defaultOpen?: boolean }) {
+  const kept = past.kept ? past : undefined;
+  const line = pastShown(kept) ? pastFinish(past, now) : "";
+  if (!line) return null;
+  return (
+    <Popover defaultOpen={defaultOpen}>
+      <PopoverTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="xs"
+            // Its words start where the turn's time did (the strip's word column), whatever the button's own padding.
+            className="ms-7 min-w-0 shrink font-normal text-muted-foreground tabular-nums transition-opacity duration-(--dur-fast) ease-(--ease-out) starting:opacity-0 motion-reduce:transition-none"
+            aria-description={pastSentence(past, now) || undefined}
+            data-thread-past
+          />
+        }
+      >
+        <span className="truncate">{line}</span>
+      </PopoverTrigger>
+      <PopoverContent side="top" align="start" className="w-80 max-w-[calc(100vw-2rem)] text-xs text-muted-foreground" aria-label="Expected times">
+        <PastList past={kept} now={now} />
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/** The strip's part: asks the thread's host once while `on`, and draws nothing until it answers. */
+export function StripPast({ sessionId, environmentId, on }: { sessionId: string; environmentId: string | undefined; on: boolean }) {
+  const past = useThreadPast(sessionId, environmentId, on);
+  return past ? <ThreadPast past={past} now={Date.now()} /> : null;
 }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { ThreadEta } from "@server/shared/contract-eta";
+import type { EtaPast, ThreadEta } from "@server/shared/contract-eta";
 import { registry } from "./connection";
 
 /** How often a thread's own strip asks again: the host holds a shown time steady within two minutes. */
@@ -68,4 +68,39 @@ export function useThreadEta(sessionId: string, environmentId: string | undefine
   }, [tally]);
   // Read by the thread and host it was asked for: a strip handed another thread never draws the last one's time.
   return on && held.of === of ? held.eta : null;
+}
+
+/**
+ * How a batch thread's times went, for its strip once it is at rest (docs/agents/etas.md "The history of a
+ * thread's times"): asked of its host once while `on` (the same `eta.get`, whose answer carries `past` for a
+ * thread at rest), and again when the link opens a new session. Null before the answer, from a host that does
+ * not say, and for a thread of no batch. Read by the thread and host it was asked for.
+ */
+export function useThreadPast(sessionId: string, environmentId: string | undefined, on: boolean): EtaPast | null {
+  const [held, setHeld] = useState<{ of: string; past: EtaPast | null }>({ of: "", past: null });
+  const of = `${environmentId ?? ""}\u0000${sessionId}`;
+  useEffect(() => {
+    if (!on) return;
+    const link = registry.link(environmentId ?? "");
+    if (!link) return;
+    // Each ask replaces the one before: only the newest one's answer is taken.
+    const asks = { alive: true, newest: 0 };
+    const ask = () => {
+      const mine = (asks.newest += 1);
+      const take = (past: EtaPast | null) => {
+        if (asks.alive && mine === asks.newest) setHeld({ of, past });
+      };
+      void link.request<{ past?: EtaPast }>("eta.get", { sessionId }).then(
+        (answer) => take(answer?.past ?? null),
+        () => take(null),
+      );
+    };
+    ask();
+    const offOpen = link.onOpen(ask);
+    return () => {
+      asks.alive = false;
+      offOpen();
+    };
+  }, [sessionId, environmentId, on, of]);
+  return on && held.of === of ? held.past : null;
 }

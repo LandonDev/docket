@@ -77,12 +77,16 @@ export interface Track {
   /** when its newest turns began (the time of the message that began each), oldest first: which turn a moment
    *  on this host's clock fell in (`turnAt`). A landing is the turn it was asked for in, whenever it answers */
   starts: { turn: number; at: number }[]
+  /** when it last came to rest (idle or done) and whether the turn before it completed; absent while it works */
+  rest?: { at: number; turned: boolean }
+  /** when a turn of its last completed and it came to rest: the newest end of a run its rows hold (kept while it works again) */
+  ended?: number
 }
 
 /** What a fold may report: a step that ended, a run that ended. */
 export type TrackFact =
   | { fact: 'step'; kind: StepKind; took: number; at: number; position: number; total: number; est?: number; estTook?: number }
-  | { fact: 'run'; startedAt: number; took: number; wall: number; at: number; tasks: number; brief: number; steers: number; rounds: number; heldLandings: number; clean: boolean }
+  | { fact: 'run'; startedAt: number; took: number; wall: number; at: number; /** the turn that ended it completed (a stop mid-turn did not) */ turned: boolean; tasks: number; brief: number; steers: number; rounds: number; heldLandings: number; clean: boolean }
   | { fact: 'landing'; took: number; at: number; ok: boolean }
   | { fact: 'round'; took: number; at: number }
 
@@ -176,6 +180,7 @@ function endRun(t: Track, ts: number, facts: TrackFact[]): void {
     took: t.worked,
     wall: ts - run.startedAt,
     at: ts,
+    turned: t.turns > t.turn,
     tasks: run.peak,
     brief: run.brief,
     steers: run.steers,
@@ -229,6 +234,11 @@ export function foldTrack(t: Track, e: AgentEvent | { type: string; [k: string]:
     case 'status': {
       const was = t.status
       t.status = event.status
+      if (event.status === 'idle' || event.status === 'done') {
+        if (was !== 'idle' && was !== 'done') t.rest = { at: ts, turned: t.turns > t.turn }
+        if (isWorking(was) && t.turns > t.turn) t.ended = ts
+      }
+      else if (isWorking(event.status)) delete t.rest
       foldTodo(t.todo, event, ts)
       // A run ends when the thread comes to rest after a turn. An error or a stop leaves it open: a resume goes on.
       if ((event.status === 'idle' || event.status === 'done') && isWorking(was) && t.run) {

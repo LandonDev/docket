@@ -5,6 +5,7 @@ import {
   type BatchEta,
   type Eta,
   type EtaMoveWhy,
+  type EtaPast,
   type MetaEta,
   type PlannedThread,
   type ThreadEta,
@@ -18,6 +19,7 @@ import { ESTIMATE_MAX_MINUTES, familyOf, kindOf } from './kinds'
 import { leftOf, Model, phiInv, type Stats } from './model'
 import { matchTitle, outlook, sameTitle, sameWords, type Length, type Outlook, type OutlookChild, type OutlookInput } from './outlook'
 import { factsOf, learn, REPLAY_MIN_MS } from './replay'
+import { EtaHistory } from './history'
 import { foldReviewer, foldTrack, isWorking, newTrack, REVIEW_ASK_SQL, turnAt, workedAt, type Track, type TrackFact } from './track'
 import { calibKey, calibrate, RANGE_UP_Z, runKey, workLeft, type Blend, type WorkFacts } from './work'
 import seed from './seed.json'
@@ -194,6 +196,8 @@ export class Etas {
   private readonly finishes = new Map<string, Shown<Eta>>()
   /** what each master was last told of a thread's time (`''` is the batch's own), and what the thread looked like then */
   private readonly told = new Map<string, { told: Told; glance: Glance }>()
+  /** what was said of each batch thread's finish, kept: the time first said, each told move, its end (history.ts) */
+  private readonly history: EtaHistory
   /** the answers remembered along each thread's run, with the run they belong to (its start) */
   private readonly shots = new Map<string, { run: number; shots: Shot[] }>()
   /** the minutes a master gave a thread while it was planned */
@@ -280,6 +284,7 @@ export class Etas {
       CREATE TABLE IF NOT EXISTS eta_planned (master_id TEXT PRIMARY KEY, json TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS eta_landed (session_id TEXT PRIMARY KEY, turn INTEGER NOT NULL);
     `)
+    this.history = new EtaHistory(deps.db, (err) => this.failed(err))
     for (const r of deps.db.prepare(`SELECT session_id, turn FROM eta_landed`).all() as unknown as { session_id: string; turn: number }[]) this.landedTurn.set(r.session_id, r.turn)
     const now = this.now()
     const rows = deps.db.prepare(`SELECT at, key, value FROM eta_samples ORDER BY at DESC LIMIT ${SAMPLES_KEPT}`).all() as unknown as { at: number; key: string; value: number }[]
@@ -500,6 +505,7 @@ export class Etas {
   }
 
   forget(sessionIds: readonly string[]): void {
+    this.history.forget(sessionIds)
     for (const id of sessionIds) {
       this.tracks.delete(id)
       this.loading.delete(id)
@@ -584,6 +590,9 @@ export class Etas {
     for (const fact of facts) {
       this.teach(fact, ctx)
       if (fact.fact !== 'run') continue
+      // A batch thread's run ended with its turn: the finish its expected times are set beside (history.ts). A
+      // stop mid-turn ends nothing: the run goes on when it is taken up.
+      if (fact.turned) this.ended(meta, fact.at)
       const kept = this.shots.get(sessionId)
       // What the answers given along this run missed by: those nearest a quarter, half and three quarters of its
       // length, each alike, and only of a run of five minutes or more, as the replay judges a finished run
@@ -600,6 +609,24 @@ export class Etas {
         this.plannedMinutes.delete(sessionId)
       }
     }
+  }
+
+  /**
+   * A batch thread came to rest after a completed turn: its run's end in its history, unless it has no result
+   * (a turn that failed completes too) or its work goes on without it (a master of its own, stopped with its
+   * batch open). Then nothing is written: the run stays open, and nothing is said of how it went.
+   */
+  private ended(meta: SessionMeta, at: number): void {
+    if (!meta.masterId || meta.parentId || this.unended(meta)) return
+    this.history.finish(meta.id, at)
+    this.told.delete(`${meta.masterId}:${meta.id}`)
+    // Its row says how its times went from now on: looked at again, whenever this was folded.
+    this.touch([meta.id])
+  }
+
+  /** A thread at rest that has no result: its turn failed, or it is a master of its own whose work goes on (its batch open, or threads named and none started). */
+  private unended(meta: SessionMeta): boolean {
+    return !!meta.failure || !!this.deps.subOpen?.(meta) || (!!meta.isMaster && (this.planned.get(meta.id)?.length ?? 0) > 0)
   }
 
   private teach(fact: TrackFact, ctx: { type: string; family: string }): void {
@@ -631,6 +658,7 @@ export class Etas {
 
   /** Old samples go: at boot, and every 2,000 samples after. */
   prune(): void {
+    this.history.prune(this.now())
     this.deps.db.exec(`DELETE FROM eta_samples WHERE rowid NOT IN (SELECT rowid FROM eta_samples ORDER BY at DESC LIMIT ${SAMPLES_KEPT})`)
   }
 
@@ -666,6 +694,12 @@ export class Etas {
         }
         this.tracks.set(sessionId, track)
         this.loading.delete(sessionId)
+        // A run that ended while nothing here was listening (the host went down between the thread's last row and
+        // its history's): its rows say when its last turn ended, and the open run takes that end where it came
+        // after the last time said of it (an end before that is another run's, or the rows were not read whole).
+        // Never for a master of its own, whose end is its batch's, which its rows do not say.
+        const plan = meta?.masterId && !meta.isMaster ? this.history.plan(sessionId) : null
+        if (meta && plan && track.ended !== undefined && track.ended >= plan.asOf) this.ended(meta, track.ended)
       },
       (err) => {
         if (this.loading.get(sessionId)?.live === live) this.loading.delete(sessionId)
@@ -1299,13 +1333,31 @@ export class Etas {
   /** The board's part in one go: each child's time and the batch's. */
   board(masterId: string): { threads: Map<string, ThreadEta | null>; batch: BatchEta } {
     const { look, batch } = this.look(masterId)
+    this.said(masterId, look)
     return { threads: look.times, batch }
+  }
+
+  /**
+   * Times of a look are given out (a board's answer, a row's digest, a master's report): for a thread with no
+   * run open, the first time said, which its history opens with. Only what is given counts: a look worked out
+   * for one row says nothing of another's. `ids`: the threads given, all of the look's without.
+   */
+  private said(masterId: string, look: Look, ids?: readonly string[]): void {
+    for (const c of look.children) {
+      if (ids && !ids.includes(c.id)) continue
+      const eta = look.times.get(c.id)
+      if (eta && c.masterId === masterId && !this.history.plan(c.id)) this.firstSaid(masterId, c.id, eta, this.glance(c, eta), this.now())
+    }
   }
 
   /** A row's time (boardDigest.ts): a batch thread's from its batch's look, so one waiting to start has its start; any other thread's own. */
   eta(meta: SessionMeta): ThreadEta | null {
     if (meta.parentId) return null
-    if (meta.masterId) return this.look(meta.masterId).look.times.get(meta.id) ?? null
+    if (meta.masterId) {
+      const { look } = this.look(meta.masterId)
+      this.said(meta.masterId, look, [meta.id])
+      return look.times.get(meta.id) ?? null
+    }
     return this.thread(meta)
   }
 
@@ -1412,6 +1464,25 @@ export class Etas {
       try {
         this.tickMaster(masterId, now)
         this.tellFinish(masterId)
+      } catch (err) {
+        this.failed(err)
+      }
+    }
+    this.history.retry()
+    // A thread here whose batch is run from another host (or has closed here) has its times kept all the same:
+    // the history of a thread is its own host's to keep, and nothing here is told of its moves.
+    const elsewhere = new Set<string>()
+    for (const id of this.tracks.keys()) {
+      const meta = this.deps.meta(id)
+      if (meta?.masterId && !meta.parentId && !meta.archived && !open.has(meta.masterId) && (isWorking(meta.status) || meta.status === 'queued')) elsewhere.add(meta.masterId)
+    }
+    for (const masterId of elsewhere) {
+      try {
+        const { look } = this.look(masterId)
+        for (const child of look.children) {
+          const eta = look.times.get(child.id)
+          if (eta) this.tell(masterId, child.id, child.title, eta, this.glance(child, eta), now, undefined, true)
+        }
       } catch (err) {
         this.failed(err)
       }
@@ -1563,22 +1634,64 @@ export class Etas {
     }
   }
 
-  /** A time against the one the master was last told: a move worth a line is a timeline fact and a line for the master. */
-  private tell(masterId: string, sessionId: string, title: string, eta: Pick<Eta, 'at' | 'slip' | 'asOf'>, glance: Glance, now: number, zone?: string): string | null {
+  /**
+   * A time against the one last told: a move worth a line is a timeline fact and a line for the master. A
+   * thread's plan (the time as last told) is its history's, which is kept: the time first said and each told
+   * move are its rows (history.ts), so the timeline's moves and the history's are the same ones, and a move
+   * across a restart is still told. The batch's own plan is held here. `quiet`: kept, and told to no one (a
+   * thread whose master is not this host's).
+   */
+  private tell(masterId: string, sessionId: string, title: string, eta: Pick<Eta, 'at' | 'slip' | 'asOf'>, glance: Glance, now: number, zone?: string, quiet = false): string | null {
     const key = `${masterId}:${sessionId}`
-    const before = this.told.get(key)
-    if (!before) {
-      this.told.set(key, { told: { at: eta.at, asOf: now, late: !!eta.slip }, glance })
+    const held = this.told.get(key)
+    const plan = sessionId ? this.history.plan(sessionId) : (held?.told ?? null)
+    const late = !!eta.slip
+    if (!plan) {
+      if (sessionId) this.firstSaid(masterId, sessionId, eta, glance, now)
+      else this.told.set(key, { told: { at: eta.at, asOf: now, late }, glance })
       return null
     }
-    if (!moved(before.told, eta)) return null
-    const { why, text: step } = sessionId ? whyMoved(before.glance, glance, eta.at > before.told.at) : { why: (eta.slip && !before.told.late ? 'late' : 'other') as EtaMoveWhy, text: undefined }
-    this.told.set(key, { told: { at: eta.at, asOf: now, late: !!eta.slip }, glance })
+    if (!moved(plan, eta)) return null
+    const { why, text: step } = sessionId ? whyMoved(held?.glance, glance, eta.at > plan.at) : { why: (eta.slip && !plan.late ? 'late' : 'other') as EtaMoveWhy, text: undefined }
+    this.told.set(key, { told: { at: eta.at, asOf: now, late }, glance })
+    if (sessionId) this.history.move(sessionId, now, plan.at, eta.at, why, late, step, glance.step)
+    if (quiet) return null
     // The entry's text is the cause alone: a clock time written here would be in this host's zone, not his screen's.
     const text = moveCause(why, step)
-    this.deps.fact?.(masterId, { at: now, ...(sessionId ? { sessionId, title } : {}), eta: eta.at, was: before.told.at, why, text })
-    const words = etaMoveWords({ eta: eta.at, was: before.told.at, why, text }, now, zone)
-    return `${sessionId ? title : 'The batch'}: ${words.charAt(0).toLowerCase()}${words.slice(1)}${why === 'other' ? '' : ` (was ${clockWords(before.told.at, now, zone)})`}`
+    this.deps.fact?.(masterId, { at: now, ...(sessionId ? { sessionId, title } : {}), eta: eta.at, was: plan.at, why, text })
+    const words = etaMoveWords({ eta: eta.at, was: plan.at, why, text }, now, zone)
+    return `${sessionId ? title : 'The batch'}: ${words.charAt(0).toLowerCase()}${words.slice(1)}${why === 'other' ? '' : ` (was ${clockWords(plan.at, now, zone)})`}`
+  }
+
+  /** A thread with no run open is given a time: its run's first, and what it looked like then (for the cause of its first move). */
+  private firstSaid(masterId: string, sessionId: string, eta: Pick<Eta, 'at' | 'slip'>, glance: Glance, now: number): void {
+    this.told.set(`${masterId}:${sessionId}`, { told: { at: eta.at, asOf: now, late: !!eta.slip }, glance })
+    this.history.first(sessionId, now, eta.at, !!eta.slip, glance.step)
+  }
+
+  /**
+   * How a batch thread's times went, for one at rest (a Landed row's digest, `eta.get`): what its history kept.
+   * Null for a thread not at rest (one that works or waits has a time; one stopped or failed has no end), for a
+   * subagent and for a thread of no batch. `kept: false` where this host kept nothing for it (it ended before the host kept any).
+   */
+  past(meta: SessionMeta): EtaPast | null {
+    if (meta.parentId || !meta.masterId || meta.archived || (meta.status !== 'idle' && meta.status !== 'done')) return null
+    // At rest with its run still open: its rows may hold an end no one here heard (`ensure`).
+    if (this.history.plan(meta.id) && !this.tracks.has(meta.id) && !this.loading.has(meta.id)) void this.ensure(meta.id)
+    return this.history.past(meta.id) ?? { kept: false, moves: [] }
+  }
+
+  /** The same for a thread's own view, which has no row to say when it ended: a thread nothing was kept for says when it came to rest, from its rows. */
+  async pastOf(meta: SessionMeta): Promise<EtaPast | null> {
+    if (!this.past(meta)) return null
+    // Its rows are read first: an open run may have an end no one here heard, and one nothing was kept for says
+    // when it came to rest.
+    await this.ensure(meta.id)
+    const past = this.past(meta)
+    if (!past || past.kept) return past
+    // Only an end: a thread stopped mid-turn, one that failed, or a master whose work goes on, came to rest and did not finish.
+    const rest = this.tracks.get(meta.id)?.rest
+    return rest?.turned && !this.unended(meta) ? { ...past, finish: rest.at } : past
   }
 
   /** A batch step that ended teaches how long its kind takes. */
@@ -1807,6 +1920,7 @@ export class Etas {
       return eta ? [{ c, eta }] : []
     })
     out.sort((a, b) => a.eta.at - b.eta.at)
+    this.said(masterId, look, out.slice(0, most).map(({ c }) => c.id))
     const lines = out.slice(0, most).map(({ c, eta }) => {
       const step = eta.step ? `on "${eta.step.name}", ` : eta.startAt ? `starts ${etaWords(eta.startAt, now, zone)}, ` : ''
       return `- ${c.title}: ${step}done ${etaLine(eta, now, zone)}`

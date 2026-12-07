@@ -169,10 +169,40 @@ export const PLAN_THREADS_PARAMS = {
   threads: 'Each thread you will start: its title as you will give it, its type, your estimate of its length in minutes, and the titles it waits for.'
 } as const
 
+// ── how a finished thread's times went ───────────────────────────────
+
+/** The most told moves a history carries: the newest ones, with a count of those left out (`more`). */
+export const PAST_MOVES_MAX = 4
+
+/** A time that was said: when, and the time. `on`: the step the thread was on then. */
+export const EtaSaidSchema = z.object({ at: z.number().int(), eta: z.number().int(), on: z.string().optional() })
+
+/** A told move of a thread's time: when, from what to what, and why (`step` names the step where one is the cause). */
+export const EtaPastMoveSchema = EtaSaidSchema.extend({ was: z.number().int(), why: EtaMoveWhySchema, step: z.string().optional() })
+export type EtaPastMove = z.infer<typeof EtaPastMoveSchema>
+
+/**
+ * The expected times of a thread's last run beside the truth (eta/history.ts), for a thread at rest: the time
+ * first said, each told move (the moves the timeline tells: `moved`), and when the run ended, which is when the
+ * thread came to rest after its turn, the moment a Landed row's clock says. Instants only: the reader says them
+ * in its own zone (etaWords.ts `pastLines`). `kept: false`: this host kept no times for the thread (it ended
+ * before the host kept any); then only `finish` may stand. `kept` with no `first`: no time was ever said for it.
+ */
+export const EtaPastSchema = z.object({
+  kept: z.boolean(),
+  first: EtaSaidSchema.optional(),
+  /** oldest first, the newest `PAST_MOVES_MAX` */
+  moves: z.array(EtaPastMoveSchema),
+  /** told moves left out, between `first` and `moves` */
+  more: z.number().int().optional(),
+  finish: z.number().int().optional()
+})
+export type EtaPast = z.infer<typeof EtaPastSchema>
+
 // ── the reads ─────────────────────────────────────────────────────────
 
-/** What `eta.get` answers: a thread's time, null with no basis. */
-export const EtaGetResultSchema = z.object({ eta: ThreadEtaSchema.nullable() })
+/** What `eta.get` answers: a thread's time, null with no basis; and for a batch's thread at rest, how its times went. */
+export const EtaGetResultSchema = z.object({ eta: ThreadEtaSchema.nullable(), past: EtaPastSchema.optional() })
 export type EtaGetResult = z.infer<typeof EtaGetResultSchema>
 
 /** What `eta.board` answers: every thread of a master's batch on this host that has a time, and the batch's outlook. */

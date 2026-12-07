@@ -4573,7 +4573,9 @@ export async function startServer(
           }
           case 'eta.get': {
             const meta = registry.get(req.params.sessionId)
-            sendFrame({ id: req.id, ok: true, result: { eta: meta ? etas.eta(meta) : null } })
+            // A batch's thread at rest has no time: how its times went stands in its place.
+            const past = meta ? await etas.pastOf(meta) : null
+            sendFrame({ id: req.id, ok: true, result: { eta: meta ? etas.eta(meta) : null, ...(past ? { past } : {}) } })
             break
           }
           case 'eta.board': {

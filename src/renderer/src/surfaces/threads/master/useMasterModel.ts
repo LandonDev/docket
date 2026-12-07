@@ -372,6 +372,8 @@ export class BoardDigests {
   };
 
   get = (id: string): BoardDigest => this.map.get(id) ?? NO_DIGEST;
+  /** Whether the row's host has said anything of it yet (a row may be drawn before its digest is in). */
+  has = (id: string): boolean => this.map.has(id);
 
   /** A whole answer: every digest it names (a child it leaves out keeps what it had). */
   replace(record: Record<string, BoardDigest>): void {

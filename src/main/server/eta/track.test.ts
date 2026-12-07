@@ -102,7 +102,7 @@ describe('the track', () => {
     }
     p.at(31, { type: 'turn-complete' })
     const got = p.at(31, status('idle'))
-    expect(got).toEqual([{ fact: 'run', startedAt: T0, took: 31 * MIN, wall: 31 * MIN, at: T0 + 31 * MIN, tasks: 3, brief: 900, steers: 0, rounds: 0, heldLandings: 0, clean: true }])
+    expect(got).toEqual([{ fact: 'run', turned: true, startedAt: T0, took: 31 * MIN, wall: 31 * MIN, at: T0 + 31 * MIN, tasks: 3, brief: 900, steers: 0, rounds: 0, heldLandings: 0, clean: true }])
     expect(p.t.run).toBeNull()
   })
 

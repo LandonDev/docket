@@ -57,6 +57,7 @@ import { modelMarkName, modelMarkTip } from "./ModelMark";
 import { addMenuItems, adoptCandidates, batchThreadId, boardMenuItems, doneRows, pairedProjectIds, pausableRows, pausedRows, selectionMenuItems, selectionPick, type ArchiveWhich } from "./master/boardActions";
 import { ChildPane } from "./master/ChildPane";
 import { MasterRow, type RowMenu, type SelectedAs } from "./master/MasterRow";
+import { pastMenuRows } from "./master/pastTimes";
 import { RowBoundary } from "./master/RowBoundary";
 import { barShape, boardLine } from "./master/rowBody";
 import { liveSteps, stepWord } from "./master/steps";
@@ -1463,7 +1464,10 @@ function MasterBoardView(props: ThreadViewProps) {
         const target = limitTarget(press, id);
         return target && linkMay(target.environmentId, "session.batch") ? [limitMenuRow(press, hostsHeld([target.environmentId]))] : [];
       });
-      return withOrders(threadRows, [...limited, ...orders]);
+      // A Landed row's menu ends with how its expected times went (master/pastTimes.tsx): its clock can hold no hover.
+      // Only once its host has said how the row stands: a row drawn before its digest is in has nothing to say yet.
+      const past = ref.group === "landed" && digests.has(id) ? pastMenuRows(digests.get(id).past, Date.now()) : [];
+      return [...withOrders(threadRows, [...limited, ...orders]), ...past];
     },
     onPick: (id, picked) => {
       const action = selectionPick(picked);

@@ -1,4 +1,4 @@
-import type { BatchEta, Eta, EtaBasis, EtaMoveWhy, Usual } from './contract-eta'
+import type { BatchEta, Eta, EtaBasis, EtaMoveWhy, EtaPast, Usual } from './contract-eta'
 
 /**
  * How an expected time is said (docs/agents/etas.md "The words"): a
@@ -290,6 +290,103 @@ export function etaMoveWords(move: { eta: number; was?: number; why?: EtaMoveWhy
   const was = rounded(move.was, Math.min(now, move.was), zone)
   return `${head} (was ${joined(parts(was.at, now, zone, was.hour))})`
 }
+
+// ── how a finished thread's times went ───────────────────────────────
+
+/** Why a time moved, said afterwards: the causes of `WHY_WORDS` in the past. "" with no known cause. */
+const WHY_PAST: Record<EtaMoveWhy, (step?: string) => string> = {
+  'step-late': (t) => (t ? `"${t}" took longer than expected` : 'a step took longer than expected'),
+  'step-early': (t) => (t ? `"${t}" finished sooner than expected` : 'a step finished sooner than expected'),
+  'more-work': () => 'work was added',
+  'less-work': () => 'there was less left than there had been',
+  'gate-failed': () => 'the tests failed once and ran again',
+  'review-round': () => 'the review asked for another round',
+  limit: () => 'it stopped on a usage limit',
+  queue: () => 'the test queue grew',
+  late: () => 'it ran past its time',
+  estimate: () => 'it gave a new estimate',
+  'thread-started': (t) => (t ? `"${t}" started` : 'a thread started'),
+  other: () => ''
+}
+
+/** A finish within this of a time that was said was on time: the host holds a shown time steady within as much. */
+const ON_TIME_MS = 2 * MIN
+
+/** How far a finish fell from a time that was said: "1 hr 24 min later", "12 min sooner"; "" on time. */
+export function offWords(finish: number, said: number): string {
+  const off = finish - said
+  if (Math.abs(off) < ON_TIME_MS) return ''
+  return `${durationWords(Math.abs(off))} ${off > 0 ? 'later' : 'sooner'}`
+}
+
+/** A time that was said, as it was said then: rounded by how far off it was at `saidAt` (one a day off was said to the hour). */
+const saidAs = (at: number, saidAt: number, zone?: string): { at: number; hour: boolean } => rounded(at, Math.min(saidAt, at), zone)
+
+/** The same in words, its day set against `ref`. */
+function saidClock(at: number, saidAt: number, ref: number, zone?: string): string {
+  const r = saidAs(at, saidAt, zone)
+  return joined(parts(r.at, ref, zone, r.hour))
+}
+
+/** How far the finish fell from a time said, counted from the time as it was said (the one the list shows), so the two never disagree. */
+const offSaid = (finish: number, said: { at: number; eta: number }, zone?: string): string => offWords(finish, saidAs(said.eta, said.at, zone).at)
+
+/** One line of a finished thread's times: when, and what was said or happened then. `end`: its finish. */
+export interface PastLine {
+  when: string
+  text: string
+  end?: boolean
+}
+
+/**
+ * A finished thread's expected times beside the truth, as a short list in time order (a Landed row's hover, the
+ * thread's own strip): "7:10 AM · First said about 7:40 AM", each told move with its cause ("7:35 AM · Moved to
+ * about 8:05 AM: the tests failed once and ran again"), then its end with how far off the first time said and the
+ * last were ("8:12 AM · Finished 32 min later than first said, 7 min later than last said"). Moves left out are
+ * counted in a line after the first. A time before the finish says its day only where that is another day than
+ * the finish's; the finish says its own against today. Empty with no time said or no end.
+ */
+export function pastLines(past: EtaPast, now: number, zone?: string): PastLine[] {
+  const { first, finish } = past
+  if (!first || finish === undefined) return []
+  const lines: PastLine[] = [{ when: clockWords(first.at, finish, zone), text: `First said ${`about ${saidClock(first.eta, first.at, finish, zone)}`}` }]
+  if (past.more) lines.push({ when: '', text: `${past.more} more ${past.more === 1 ? 'move' : 'moves'}` })
+  for (const move of past.moves) {
+    const cause = WHY_PAST[move.why]?.(move.step) ?? ''
+    lines.push({ when: clockWords(move.at, finish, zone), text: `Moved to about ${saidClock(move.eta, move.at, finish, zone)}${cause ? `: ${cause}` : ''}` })
+  }
+  lines.push({ when: clockWords(finish, now, zone), text: finishedWords(past, zone), end: true })
+  return lines
+}
+
+/** "Finished 32 min later than first said, 7 min later than last said"; "Finished on time". */
+function finishedWords(past: EtaPast, zone?: string): string {
+  const { first, finish } = past
+  if (!first || finish === undefined) return 'Finished'
+  const last = past.moves[past.moves.length - 1]
+  const offs = [{ off: offSaid(finish, first, zone), ref: 'first' }, ...(last ? [{ off: offSaid(finish, last, zone), ref: 'last' }] : [])]
+  if (offs.every((o) => !o.off)) return 'Finished on time'
+  return `Finished ${offs.map((o) => (o.off ? `${o.off} than ${o.ref} said` : `when ${o.ref} said`)).join(', ')}`
+}
+
+/** A finished thread's end as one line, where its expected finish stood: "Finished 8:12 AM, 32 min later than first said"; with no time kept or said, "Finished 8:12 AM". "" with no end. */
+export function pastFinish(past: EtaPast, now: number, zone?: string): string {
+  if (past.finish === undefined) return ''
+  const head = `Finished ${clockWords(past.finish, now, zone)}`
+  if (!past.first) return head
+  const off = offSaid(past.finish, past.first, zone)
+  return `${head}, ${off ? `${off} than first said` : 'on time'}`
+}
+
+/** The same in one sentence, for a reader that has no hover: "Expected 7:40 AM at first; finished 8:12 AM, 32 min later". "" with no time said or no end. */
+export function pastSentence(past: EtaPast, now: number, zone?: string): string {
+  const { first, finish } = past
+  if (!first || finish === undefined) return ''
+  return `Expected ${saidClock(first.eta, first.at, now, zone)} at first; finished ${clockWords(finish, now, zone)}, ${offSaid(finish, first, zone) || 'on time'}`
+}
+
+/** What stands in a history's place for a thread whose host kept no times for it. */
+export const PAST_NOT_KEPT = 'No expected times were kept'
 
 /** "usually 8 min". */
 export const usualWords = (usual: Pick<Usual, 'median'>): string => `usually ${durationWords(usual.median)}`

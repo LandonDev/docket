@@ -35,6 +35,7 @@ import { DONE_BY, waitOf, type BoardGroupId } from "./boardModel";
 import type { PickHow } from "./boardSelection";
 import { SeenMarkContext, typeWord, useBoardDigest, useRowMeta, type BoardRowRef, type RowHost } from "./useMasterModel";
 import { CutTip } from "../../../components/cutTip";
+import { pastDescription } from "./pastTimes";
 
 /**
  * One thread of the batch (docs/LAYOUT.md "Master"), its glyph column 12px
@@ -464,7 +465,7 @@ export function MasterRowView({
       <span className={MODEL_COLUMN_CLASS} data-model-column>
         <ModelMark meta={meta} effort />
       </span>
-      <span className={cn(CLOCK_COLUMN_CLASS, YIELDS, ask && "leading-5", due && (fact?.warn ? DUE_UNSURE_CLASS : DUE_CLOCK_CLASS))} data-clock data-due={due || undefined} data-unsure={(due && fact?.warn) || undefined}>
+      <span className={cn(CLOCK_COLUMN_CLASS, YIELDS, ask && "leading-5", due && (fact?.warn ? DUE_UNSURE_CLASS : DUE_CLOCK_CLASS))} data-clock data-due={due || undefined} data-unsure={(due && fact?.warn) || undefined} aria-description={group === "landed" ? pastDescription(digest.past, now) : undefined}>
         {due && clock ? <span className="sr-only">{DONE_BY} </span> : null}
         {clock}
       </span>

@@ -20,6 +20,8 @@ import { threadFinishChunk } from "../chunks";
 /** The thread's finish after the turn's time, loaded with the first thread that works (surfaces/chunks.ts). It is
  *  an extra: while it loads, and if its chunk cannot load, the strip is its time and Stop alone. */
 const StripFinish = threadFinishChunk.surface("StripFinish", null, () => null);
+/** The same place once a batch thread is at rest: when it finished against what was first said (ThreadFinish.tsx `StripPast`). */
+const StripPast = threadFinishChunk.surface("StripPast", null, () => null);
 
 /** The longest a Stop spins when nothing settles it: past this, the control takes a click again. */
 export const STOP_DEADLINE_MS = 10_000;
@@ -168,6 +170,9 @@ export const WorkingStrip = memo(function WorkingStrip({
     return () => clearTimeout(timer);
   }, [leaving]);
   const view = live ?? leaving;
+  // A batch thread at rest: its finish and how its expected times went stand where its finish stood while it
+  // worked. Asked of its host only then, and only for a thread of a batch (a subagent's time is its thread's).
+  const rested = !view && shown && !session.parentId && !!session.masterId && !session.busy && (status === "idle" || status === "done");
 
   // The running time starts on a held row's word column (`HELD_WORD`), so a pause or a continue never moves it.
   const time = (ms: number) => (
@@ -265,11 +270,17 @@ export const WorkingStrip = memo(function WorkingStrip({
   })();
 
   return (
-    <div className={cn("mx-auto h-7 w-full shrink-0", COLUMN_MAX_CLASS)}>
+    <div className={cn("relative mx-auto h-7 w-full shrink-0", COLUMN_MAX_CLASS)}>
       {/* A screen reader hears the state change, never the second hand. */}
       <span className="sr-only" aria-live="polite">
         {visible ? STATUS_WORD[state] : ""}
       </span>
+      {/* Over the emptied row (unseen and inert then), so a turn's row still fades in and out under it. */}
+      {rested ? (
+        <div className="absolute inset-0 flex items-center border-x border-transparent px-1.5 text-xs" data-strip-past>
+          <StripPast sessionId={session.id} environmentId={session.environmentId} on={!held} />
+        </div>
+      ) : null}
       <div
         inert={!visible}
         data-leaving={!visible && leaving ? "" : undefined}

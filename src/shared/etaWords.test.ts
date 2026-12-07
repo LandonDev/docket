@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
+import type { EtaPast } from './contract-eta'
+import { PAST_NOT_KEPT, offWords, pastFinish, pastLines, pastSentence } from './etaWords'
 import { basisWords, clockWords, dueAt, dueClock, durationWords, etaHover, etaLine, etaLive, etaMoveWords, etaTitle, etaWords, lateFact, laterWords, moveCause, noFinishParts, noFinishWords, rangeWords, statusTimeClash, usualLeft, usualWords } from './etaWords'
 
 const MIN = 60_000
@@ -417,5 +419,97 @@ describe('statusTimeClash', () => {
     // The host says 12:20 AM tomorrow; "11:50 PM" is tonight, half an hour before it.
     const late = { at: NOW + 9 * HOUR + 20 * MIN, low: NOW + 9 * HOUR, high: NOW + 10 * HOUR }
     expect(statusTimeClash('Done by 11:50 PM.', late, CT)).toBeNull()
+  })
+})
+
+describe("a finished thread's times, said afterwards", () => {
+  /** Monday 1:10 AM Central. */
+  const SAID = Date.UTC(2026, 11, 7, 7, 10)
+  const at = (h: number, m: number): number => Date.UTC(2026, 11, 7, 6 + h, m)
+  const moved: EtaPast = {
+    kept: true,
+    first: { at: SAID, eta: at(2, 10) },
+    moves: [
+      { at: at(2, 5), was: at(2, 10), eta: at(3, 0), why: 'gate-failed' },
+      { at: at(2, 50), was: at(3, 0), eta: at(3, 30), why: 'step-late', step: 'Large files' },
+      { at: at(3, 20), was: at(3, 30), eta: at(3, 40), why: 'other' }
+    ],
+    finish: at(3, 34)
+  }
+
+  it('lists what was said and when, each move with its cause in the past, then the end with how far off the first and the last were', () => {
+    expect(pastLines(moved, at(9, 0), CT)).toEqual([
+      { when: '1:10 AM', text: 'First said about 2:10 AM' },
+      { when: '2:05 AM', text: 'Moved to about 3:00 AM: the tests failed once and ran again' },
+      { when: '2:50 AM', text: 'Moved to about 3:30 AM: "Large files" took longer than expected' },
+      { when: '3:20 AM', text: 'Moved to about 3:40 AM' },
+      { when: '3:34 AM', text: 'Finished 1 hr 25 min later than first said, 6 min sooner than last said', end: true }
+    ])
+  })
+
+  it('says the times in the reader zone, never the host own', () => {
+    expect(pastLines(moved, at(9, 0), 'Europe/London').map((l) => l.when)).toEqual(['7:10 AM', '8:05 AM', '8:50 AM', '9:20 AM', '9:34 AM'])
+  })
+
+  it('says the day once it is another: the end against today, what came before it against the day it ended', () => {
+    const next = at(9, 0) + 2 * 24 * HOUR
+    const lines = pastLines(moved, next, CT)
+    expect(lines.map((l) => l.when)).toEqual(['1:10 AM', '2:05 AM', '2:50 AM', '3:20 AM', 'Dec 7, 3:34 AM'])
+    // A run that began the evening before its end says so on those lines alone.
+    const overnight: EtaPast = { kept: true, first: { at: at(-1, 30), eta: at(1, 0) }, moves: [], finish: at(1, 20) }
+    expect(pastLines(overnight, at(9, 0), CT)).toEqual([
+      { when: 'Dec 6, 11:30 PM', text: 'First said about 1:00 AM' },
+      { when: '1:20 AM', text: 'Finished 20 min later than first said', end: true }
+    ])
+  })
+
+  it('rounds a time as it was said then: one more than twelve hours off was said to the hour', () => {
+    const far: EtaPast = { kept: true, first: { at: SAID, eta: SAID + 14 * HOUR }, moves: [], finish: SAID + 15 * HOUR }
+    expect(pastLines(far, SAID + 16 * HOUR, CT)[0]).toEqual({ when: '1:10 AM', text: 'First said about 3 PM' })
+  })
+
+  it('says early and on time as plainly as late', () => {
+    const early: EtaPast = { kept: true, first: { at: SAID, eta: at(2, 10) }, moves: [], finish: at(1, 58) }
+    expect(pastLines(early, at(9, 0), CT).at(-1)!.text).toBe('Finished 12 min sooner than first said')
+    expect(pastFinish(early, at(9, 0), CT)).toBe('Finished 1:58 AM, 12 min sooner than first said')
+    const onTime: EtaPast = { kept: true, first: { at: SAID, eta: at(2, 10) }, moves: [], finish: at(2, 11) }
+    expect(pastLines(onTime, at(9, 0), CT).at(-1)!.text).toBe('Finished on time')
+    expect(pastFinish(onTime, at(9, 0), CT)).toBe('Finished 2:11 AM, on time')
+    expect(pastSentence(onTime, at(9, 0), CT)).toBe('Expected 2:10 AM at first; finished 2:11 AM, on time')
+    // On time by the last time said, late by the first.
+    const caught: EtaPast = { kept: true, first: { at: SAID, eta: at(2, 10) }, moves: [{ at: at(2, 5), was: at(2, 10), eta: at(3, 0), why: 'more-work' }], finish: at(3, 1) }
+    expect(pastLines(caught, at(9, 0), CT).at(-1)!.text).toBe('Finished 51 min later than first said, when last said')
+    expect(offWords(at(3, 1), at(3, 0))).toBe('')
+  })
+
+  it('counts how far off from the time as it was said: a time said to the hour is not "on time" 26 minutes after it', () => {
+    // At 2 PM the finish was 3:27 the next morning, said as "about 3 AM". It finished at 3:26 AM.
+    const saidAt = Date.UTC(2026, 11, 7, 20, 0)
+    const far: EtaPast = { kept: true, first: { at: saidAt, eta: Date.UTC(2026, 11, 8, 9, 27) }, moves: [], finish: Date.UTC(2026, 11, 8, 9, 26) }
+    const now = Date.UTC(2026, 11, 8, 15, 0)
+    expect(pastLines(far, now, CT)).toEqual([
+      { when: 'Dec 7, 2:00 PM', text: 'First said about 3 AM' },
+      { when: '3:26 AM', text: 'Finished 26 min later than first said', end: true }
+    ])
+    expect(pastFinish(far, now, CT)).toBe('Finished 3:26 AM, 26 min later than first said')
+    expect(pastSentence(far, now, CT)).toBe('Expected 3 AM at first; finished 3:26 AM, 26 min later')
+  })
+
+  it('counts the moves a history left out, after the first time said', () => {
+    expect(pastLines({ ...moved, more: 3 }, at(9, 0), CT).slice(0, 3).map((l) => l.text)).toEqual(['First said about 2:10 AM', '3 more moves', 'Moved to about 3:00 AM: the tests failed once and ran again'])
+    expect(pastLines({ ...moved, more: 1 }, at(9, 0), CT)[1]).toEqual({ when: '', text: '1 more move' })
+  })
+
+  it('is one sentence for a reader with no hover, and one line where the finish stood', () => {
+    expect(pastSentence(moved, at(9, 0), CT)).toBe('Expected 2:10 AM at first; finished 3:34 AM, 1 hr 25 min later')
+    expect(pastFinish(moved, at(9, 0), CT)).toBe('Finished 3:34 AM, 1 hr 25 min later than first said')
+  })
+
+  it('says nothing it does not know: no list with no time said or none kept, the end alone where that is known', () => {
+    expect(pastLines({ kept: true, moves: [] }, at(9, 0), CT)).toEqual([])
+    expect(pastSentence({ kept: true, moves: [] }, at(9, 0), CT)).toBe('')
+    expect(pastFinish({ kept: true, moves: [] }, at(9, 0), CT)).toBe('')
+    expect(pastFinish({ kept: false, moves: [], finish: at(3, 34) }, at(9, 0), CT)).toBe('Finished 3:34 AM')
+    expect(PAST_NOT_KEPT).toBe('No expected times were kept')
   })
 })
