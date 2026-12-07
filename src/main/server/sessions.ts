@@ -22,6 +22,7 @@ import {
   NOTES_REMINDER_RESET_FRACTION,
   asksQuestion,
   wrapAsk,
+  STATUS_BACK_LINE,
   wrapSteer
 } from './notesPrompts'
 import { randomUUID } from 'node:crypto'
@@ -5890,19 +5891,18 @@ export class SessionRegistry {
    *  next real message. It never starts a turn of its own: a line sent as a
    *  message raced the turn's end, ran as a turn, and kept a thread looping
    *  on update_notes (docs/box.md "Thread notes"). */
-  whisper(sessionId: string, text: string): void {
+  whisper(sessionId: string, text: string, stillTrue: () => boolean = () => true): void {
     const status = this.store.getSession(sessionId)?.status
     const handle = this.handles.get(sessionId)
     if (handle?.whisper && (status === 'running' || status === 'starting')) {
       this.lastActivity.set(sessionId, Date.now())
-      handle.whisper(text).then(
-        (taken) => {
-          if (!taken && !this.closed) this.holdNotice(sessionId, text)
-        },
-        () => {
-          if (!this.closed) this.holdNotice(sessionId, text)
-        }
-      )
+      // A line refused mid-turn waits for the next one, unless it stopped being true meanwhile.
+      const hold = (): void => {
+        if (!this.closed && stillTrue()) this.holdNotice(sessionId, text)
+      }
+      handle.whisper(text).then((taken) => {
+        if (!taken) hold()
+      }, hold)
       return
     }
     this.holdNotice(sessionId, text)
@@ -6524,7 +6524,7 @@ export class SessionRegistry {
     const now = this.awayFor(sessionId)
     if ((this.awayToldAs.get(sessionId) ?? false) === now) return ''
     this.awayToldAs.set(sessionId, now)
-    return awayBlock(now)
+    return awayBlock(now, this.isMaster(sessionId))
   }
 
   /** Away flipped for these kinds (away.ts): every running turn of a kind
@@ -6546,7 +6546,27 @@ export class SessionRegistry {
       this.awayToldAs.set(sessionId, enabled)
       this.lastActivity.set(sessionId, Date.now())
       // Not taken: the next turn catches up.
-      handle.send(awayBlock(enabled)).catch(() => this.awayToldAs.delete(sessionId))
+      handle.send(awayBlock(enabled, this.isMaster(sessionId))).catch(() => this.awayToldAs.delete(sessionId))
+    }
+    this.awayMasters(changed)
+  }
+
+  /** A master with an open batch, of a kind that flipped: on, one watching
+   *  now wakes with the night order (takeNotices' catch-up) instead of
+   *  reading it at its next report, so it plans the night while he is still
+   *  there to see it; off, each holds STATUS_BACK_LINE for its next wake (a
+   *  running one hears it now), so the first status he reads is current. */
+  private awayMasters(changed: readonly AwayKind[]): void {
+    for (const masterId of batches()?.openMasters() ?? []) {
+      if (!changed.includes(this.awayKind(masterId))) continue
+      if (!this.awayFor(masterId)) {
+        this.whisper(masterId, STATUS_BACK_LINE, () => !this.awayFor(masterId))
+        continue
+      }
+      // Gone again before its next wake: the return line is no longer true.
+      this.dropNotices(masterId, (t) => t === STATUS_BACK_LINE)
+      if (this.store.getSession(masterId)?.status !== 'watching' || (this.awayToldAs.get(masterId) ?? false)) continue
+      this.drainReports(masterId, { wake: true })
     }
   }
 
@@ -6929,12 +6949,12 @@ export class SessionRegistry {
    *  held notices ahead of them — several children settling behind a busy
    *  parent used to cost a wake turn apiece. Returns whether reports took
    *  this settle. */
-  private drainReports(sessionId: string): boolean {
+  private drainReports(sessionId: string, opts: { wake?: boolean } = {}): boolean {
     if (this.closed) return false
     if (this.isTreePaused(sessionId)) return false
     if (this.capHolds.has(sessionId)) return false
     if (this.draining.has(sessionId)) return false
-    if (!this.pendingReports.get(sessionId)?.length) return false
+    if (!this.pendingReports.get(sessionId)?.length && !opts.wake) return false
     this.draining.add(sessionId)
     this.stopWatching.delete(sessionId)
     let taken: AgentReport[] = []
@@ -6948,7 +6968,8 @@ export class SessionRegistry {
       this.lastActivity.set(sessionId, Date.now())
       void this.armBaseline(sessionId)
       const notices = this.takeNotices(sessionId)
-      const body = `${notices ? `${notices}\n\n` : ''}${text}`
+      // A wake for Away with nothing held (a harness just spawned with the block in its prompt) still says it.
+      const body = `${notices ? `${notices}\n\n` : ''}${text}` || (opts.wake ? awayBlock(true, this.isMaster(sessionId)) : '')
       try {
         await handle.send(body)
       } catch (err) {
@@ -6961,7 +6982,11 @@ export class SessionRegistry {
         await handle.send(body)
       }
     })()
-      .catch(() => this.parkReports(sessionId, taken))
+      .catch(() => {
+        this.parkReports(sessionId, taken)
+        // Not woken: its next turn catches up.
+        if (opts.wake) this.awayToldAs.delete(sessionId)
+      })
       .finally(() => this.draining.delete(sessionId))
     return true
   }

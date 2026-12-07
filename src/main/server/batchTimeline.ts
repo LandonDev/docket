@@ -5,6 +5,7 @@ import {
   TIMELINE_MESSAGE_CHARS,
   TIMELINE_PAGE,
   TIMELINE_PAGE_MAX,
+  type AwayStretch,
   type BatchStep,
   type BatchTimeline as TimelinePage,
   type TimelineEntry
@@ -34,6 +35,7 @@ import type { Store } from './db'
 /** The most rows one millisecond is read to (a page that would split it reads it whole). */
 const TIMELINE_MS_MAX = 1_000
 
+
 /** A failure that stops a thread on a usage limit (failureKind.ts). */
 const LIMITS = new Set<FailureKind>(['rate_limited', 'quota'])
 
@@ -41,7 +43,7 @@ const LIMITS = new Set<FailureKind>(['rate_limited', 'quota'])
 export const TIMELINE_ROWS_SQL = `(json_extract(payload, '$.type') = 'status-update' AND json_extract(payload, '$.line') != '') OR (json_extract(payload, '$.type') = 'user-text' AND (json_extract(payload, '$.by.kind') = 'owner' OR (json_extract(payload, '$.by.kind') = 'key' AND json_extract(payload, '$.by.owner') = 1)))`
 
 export interface BatchTimelineDeps {
-  store: Pick<Store, 'addBatchFact' | 'hasBatchFact' | 'batchFacts'>
+  store: Pick<Store, 'addBatchFact' | 'hasBatchFact' | 'batchFacts' | 'awayFlips'>
   meta(sessionId: string): SessionMeta | null
   /** The master's TIMELINE_ROWS_SQL rows older than `before` and not before `since`, newest first, `limit` at most (off the loop). */
   readMasterRows(masterId: string, before: number, limit: number, since?: number): Promise<EventRow[]>
@@ -175,10 +177,27 @@ export class BatchTimeline {
     }
     const first = await read(until, master?.createdAt ?? 0, n)
     const page = mergePage(first.entries, n, first.full)
-    if (page.overflow === undefined) return { entries: page.entries, before: page.before }
+    const away = this.awayStretch(kind)
+    if (page.overflow === undefined) return { entries: page.entries, before: page.before, away }
     // More than a page in one millisecond: that millisecond whole, then on below it.
     const ms = await read(page.overflow + 1, page.overflow, TIMELINE_MS_MAX)
-    return { entries: ms.entries.sort((a, b) => b.at - a.at), before: page.overflow }
+    return { entries: ms.entries.sort((a, b) => b.at - a.at), before: page.overflow, away }
+  }
+
+  /** His newest stretch away for a kind: the newest flip on, and the flip off after it, if any (the host writes a kind's flips alternating). */
+  awayStretch(kind: AwayKind): AwayStretch | null {
+    let until: number | null = null
+    for (const flip of this.deps.store.awayFlips(kind, 2)) {
+      let on: boolean
+      try {
+        on = !!(JSON.parse(flip.payload) as TimelineEntry).on
+      } catch {
+        continue
+      }
+      if (on) return { since: flip.at, until }
+      until = flip.at
+    }
+    return null
   }
 
   /** A fact is one line: its text and title held to TIMELINE_LINE_MAX at a word. */
@@ -195,7 +214,7 @@ export class BatchTimeline {
 /** The timeline over this host's registry and store, as server/index.ts wires it. Call `attach()` to follow. */
 export function hostBatchTimeline(
   registry: { get(id: string): SessionMeta | null; onMeta(listener: (meta: SessionMeta) => void): () => void },
-  store: Pick<Store, 'addBatchFact' | 'hasBatchFact' | 'batchFacts' | 'readRows'>
+  store: Pick<Store, 'addBatchFact' | 'hasBatchFact' | 'batchFacts' | 'awayFlips' | 'readRows'>
 ): BatchTimeline {
   return new BatchTimeline({
     store,

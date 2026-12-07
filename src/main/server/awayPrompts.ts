@@ -19,6 +19,9 @@ For anything that needs a Mac app's screen, use the computer tools when this thr
 End your final report with a section "Decisions made while you were away" listing every decision.
 </away>`
 
+/** What a master's away block adds (sessions.ts awayChanged, mechanicsFor): his goodnight order, so he never types it. */
+export const AWAY_NIGHT = `You run a batch: get every thread of it done and landed while they are away. Do not fail, stall, or stop on a question; when a thread errors, stalls or hits a limit, find a way (resume it, restart it, move it to another model) and keep the batch moving.`
+
 export const AWAY_OFF = `<away state="off">The person is back. Ask when you need to, as usual. If you made decisions while they were away and have not reported them, list them under "Decisions made while you were away" in your next report.</away>`
 
 /** The host's typed answer to each question a thread asks while the person is away. */
@@ -41,9 +44,10 @@ export const isMacAwayRefusal = (message: string): boolean =>
 export const AWAY_MECHANICS = `## When the person is away
 The person may switch "Away from computer" on or off. The app tells you in an <away> block, here or inside your turn. While it is on, it wins over any earlier instruction to ask the person or wait for them: decide, call ${NOTE_DECISION_TOOL_NAME} for each choice, and finish. When it turns off, ask as usual.`
 
-/** The block for a state: what a flip whispers and a catch-up sends. */
-export const awayBlock = (enabled: boolean): string => (enabled ? AWAY_ON : AWAY_OFF)
+/** The block for a state: what a flip whispers and a catch-up sends. A master's on block carries the night order. */
+export const awayBlock = (enabled: boolean, master = false): string =>
+  !enabled ? AWAY_OFF : master ? AWAY_ON.replace('\n</away>', `\n${AWAY_NIGHT}\n</away>`) : AWAY_ON
 
 /** What a harness reads at spawn: the mechanics, and the block while away is on. */
-export const awayMechanics = (enabled: boolean): string =>
-  enabled ? `${AWAY_MECHANICS}\n\n${AWAY_ON}` : AWAY_MECHANICS
+export const awayMechanics = (enabled: boolean, master = false): string =>
+  enabled ? `${AWAY_MECHANICS}\n\n${awayBlock(true, master)}` : AWAY_MECHANICS

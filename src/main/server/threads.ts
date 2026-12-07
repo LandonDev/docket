@@ -6,7 +6,7 @@ import type { SessionMeta } from '@shared/events'
 import type { ProjectMeta } from '@shared/domain'
 import { mirrorRelPath } from './mirror'
 import { hasAppBridge } from './apptools'
-import { awayNow, orchestratorPrompt, policyRole, reviewsBeforeMerge, rulesFor, spawnableModels } from './orchestration'
+import { awayNow, isMasterSession, orchestratorPrompt, policyRole, reviewsBeforeMerge, rulesFor, spawnableModels } from './orchestration'
 import { awayMechanics } from './awayPrompts'
 
 /**
@@ -109,7 +109,7 @@ function appToolsNote(session: SessionMeta): string {
   // claude's system prompt already carries the notes mechanics
   // (orchestration.ts, so a compaction never drops them); every other
   // harness learns them here, in its first message.
-  const notes = session.provider === 'claude' ? '' : `\n${notesMechanicsFor(session)}\n\n${STEER_MECHANICS}\n\n${awayMechanics(awayNow(session))}`
+  const notes = session.provider === 'claude' ? '' : `\n${notesMechanicsFor(session)}\n\n${STEER_MECHANICS}\n\n${awayMechanics(awayNow(session), isMasterSession(session))}`
   const planning =
     session.threadType === 'planning'
       ? ' plan_complete marks this thread\'s plan as finished (planning threads only).'

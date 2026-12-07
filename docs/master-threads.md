@@ -813,8 +813,11 @@ every thread of the batch decides without asking and notes each choice
 with `note_decision`, and the host answers any question or approval for
 them (CLAUDE.md "Away from computer"). The master's mechanics add one
 rule: its final report gathers every child's decisions under "Decisions
-made while you were away". A master watching through the flip hears the
-away block at its next wake, ahead of the reports (`takeNotices`).
+made while you were away". Its away block adds his goodnight order
+(`AWAY_NIGHT`): land the batch, never stall or stop on a question, find a
+way. A master watching through the flip on wakes at once with it; at the
+flip off it rewrites its status at its next wake (`STATUS_BACK_LINE`;
+docs/agents/away-from-computer.md "The night, for a master").
 
 ## The status, the timeline and what waits on him
 
@@ -875,7 +878,11 @@ the review scores (M6) build on this wire.
   `title` then; `text` the failure's summary), `step` (`stepId`, `title`
   its name, `stepStatus` running, passed or failed, `text` its detail; the
   land step's are its landings) and `away` (`on`, for the master's kind of
-  thread). A fact's `text` and `title` are one line of at most
+  thread). The answer's `away` (`AwayStretch { since, until }`, `until`
+  null while he is still away; null when he never left) is his newest
+  stretch away for the master's kind, from the host's flips, even one from
+  before the master: the board marks the entries since he left under it
+  (`BatchTimeline.awayStretch`). A fact's `text` and `title` are one line of at most
   `TIMELINE_LINE_MAX` (140), cut at a word. Two bounded sources (src/main/server/batchTimeline.ts): the
   master's own rows, read by its session id, and the `batch_timeline` table
   (`master_id, at, kind, session_id, payload`; master '' for the host's

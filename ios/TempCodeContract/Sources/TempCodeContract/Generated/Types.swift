@@ -2480,22 +2480,45 @@ public struct TimelineEntry: Codable, Hashable, Sendable {
 }
 
 public struct BatchTimeline: Codable, Hashable, Sendable {
+    public struct Away: Codable, Hashable, Sendable {
+        public let since: Int
+        public let until: Int?
+
+        public init(since: Int, until: Int?) {
+            self.since = since
+            self.until = until
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case since, until
+        }
+
+        public func encode(to encoder: any Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(since, forKey: .since)
+            try container.encode(until, forKey: .until)
+        }
+    }
+
     public let entries: [TimelineEntry]
     public let before: Int?
+    public let away: Away?
 
-    public init(entries: [TimelineEntry], before: Int?) {
+    public init(entries: [TimelineEntry], before: Int?, away: Away? = nil) {
         self.entries = entries
         self.before = before
+        self.away = away
     }
 
     private enum CodingKeys: String, CodingKey {
-        case entries, before
+        case entries, before, away
     }
 
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(entries, forKey: .entries)
         try container.encode(before, forKey: .before)
+        try container.encodeIfPresent(away, forKey: .away)
     }
 }
 

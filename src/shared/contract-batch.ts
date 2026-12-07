@@ -410,10 +410,23 @@ export const TimelineEntrySchema = z.object({
 })
 export type TimelineEntry = z.infer<typeof TimelineEntrySchema>
 
-/** What `batch.timeline` answers: a page newest first, and the `before` that asks for the next older page (null at the start). */
+/** His newest stretch away for the master's kind of thread: `since` he left (Away on), `until` he came back (Away off), null while he is still away. */
+export const AwayStretchSchema = z.object({
+  since: z.number().int(),
+  until: z.number().int().nullable()
+})
+export type AwayStretch = z.infer<typeof AwayStretchSchema>
+
+/**
+ * What `batch.timeline` answers: a page newest first, and the `before` that
+ * asks for the next older page (null at the start). `away` is his newest
+ * stretch away (null when he never left; absent from an older host): the
+ * board marks the entries since he left under it.
+ */
 export const BatchTimelineSchema = z.object({
   entries: z.array(TimelineEntrySchema),
-  before: z.number().int().nullable()
+  before: z.number().int().nullable(),
+  away: AwayStretchSchema.nullable().optional()
 })
 export type BatchTimeline = z.infer<typeof BatchTimelineSchema>
 

@@ -89,6 +89,11 @@ export const STATUS_STALE_LINE = `<notes-reminder reason="status">
 Your batch has moved since you last wrote your status, and it is over ten minutes old. Before this turn ends, rewrite it with ${UPDATE_NOTES_TOOL_NAME}: the first line of State, one sentence of 140 characters at most.
 </notes-reminder>`
 
+/** Held for every master with an open batch when Away turns off (sessions.ts awayChanged): read at its next wake, so the first status he reads is current. */
+export const STATUS_BACK_LINE = `<notes-reminder reason="back">
+The person is back. Before this turn ends, rewrite your status with ${UPDATE_NOTES_TOOL_NAME} as things stand now: the first line of State, one sentence of 140 characters at most. It is the first thing they read.
+</notes-reminder>`
+
 /** The notes the next window reads first: the summary the harness wrote
  *  is lossy, the notes are what the thread itself chose to keep. */
 export function notesAfterCompaction(text: string): string {

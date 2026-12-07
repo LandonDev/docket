@@ -637,7 +637,10 @@ this is the short one.
   (`BoardWait`: gate queue behind N, sibling, slot, limit, host link;
   `waitWords`). `batch.timeline { masterId, before?, limit? }` pages the
   master's status rows and his messages with the `batch_timeline` facts
-  (src/main/server/batchTimeline.ts). `needs_you` raises at most five items
+  (src/main/server/batchTimeline.ts), and answers `away`, his newest
+  stretch away (`AwayStretch`). Away on wakes a watching master with the
+  night order (`AWAY_NIGHT`); Away off asks it for a fresh status
+  (`STATUS_BACK_LINE`). `needs_you` raises at most five items
   onto `BatchState.needs` with a phone notice unless he has the master open; the bridge lists it to a
   master alone (`MASTER_TOOLS`, `TEMP_CODE_MASTER`). tc-local names its
   thread (`?thread=`), so a thread's relay is stamped the thread's.

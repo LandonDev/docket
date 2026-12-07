@@ -1070,6 +1070,13 @@ export class Store {
     ).all(masterId, awayKind, before, since, limit) as unknown as { at: number; payload: string }[]
   }
 
+  /** The host's newest Away flips of one kind (master ''), newest first. */
+  awayFlips(awayKind: string, limit: number): { at: number; payload: string }[] {
+    return this.stmt(
+      `SELECT at, payload FROM batch_timeline WHERE master_id = '' AND json_extract(payload, '$.text') = ? ORDER BY at DESC, rowid DESC LIMIT ?`
+    ).all(awayKind, limit) as unknown as { at: number; payload: string }[]
+  }
+
   deleteSessionNotes(sessionId: string): void {
     this.stmt(`DELETE FROM session_notes WHERE session_id = ?`).run(sessionId)
   }

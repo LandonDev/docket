@@ -1694,7 +1694,7 @@ export function mechanicsFor(session: SessionMeta): string {
   const role = policyRole(session)
   // His Routing table reaches every spawner, but only once he saved one: the built-in rows name older models.
   const routing = saved ? `\n\n${routingText(rules, role)}` : ''
-  const base = `${orchestratorMechanics(rules, role, notesMechanicsFor(session))}\n\n${awayMechanics(awayNow(session))}${computer ? `\n\n${computer}` : ''}${routing}`
+  const base = `${orchestratorMechanics(rules, role, notesMechanicsFor(session))}\n\n${awayMechanics(awayNow(session), isMasterSession(session))}${computer ? `\n\n${computer}` : ''}${routing}`
   return isMasterSession(session) ? `${base}\n\n${masterMechanicsFor(session)}` : base
 }
 

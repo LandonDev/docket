@@ -52,6 +52,23 @@
   thread catches up ahead of its next turn (`takeNotices`: a send, the turn
   pass, a reports wake), so on and off again while idle tells it nothing.
   A master's report gathers its batch's decisions.
+- **The night, for a master** (lane F3; he typed "I'm going to sleep, get
+  these threads done overnight and don't fail, stall, or error" into each
+  master by hand, because a watching master heard Away only at its next
+  child report and the block said nothing of its batch). A master's on
+  block, at spawn and at a flip, carries `AWAY_NIGHT`: land the whole batch,
+  never stall or stop on a question, find a way past an error, stall or
+  limit (`awayBlock(enabled, master)`). On the flip on, a master with an open
+  batch that is watching wakes at once with it (sessions.ts `awayMasters`,
+  a `drainReports` wake with no reports), so it plans the night then. On
+  the flip off, each such master holds `STATUS_BACK_LINE` (notesPrompts.ts;
+  a running one hears it now) and rewrites its status at its next wake, so
+  the first line he reads is current. Each flip is an `away` entry in every
+  master's timeline of that kind, and `batch.timeline` answers `away`
+  (`AwayStretch { since, until }`, his newest stretch away) for the board to
+  mark everything since he left (docs/master-threads.md "The status, the
+  timeline and what waits on him"). No summary page: the timeline is it.
+  Proof: sessions-master-away.test.ts.
 - The host backs the prompt up (sessions.ts `interceptAway`,
   `requestApproval`, in the emit path): while away, a question is answered
   with `AWAY_QUESTION_REPLY` as each question's typed answer and every

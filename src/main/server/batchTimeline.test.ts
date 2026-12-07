@@ -116,6 +116,26 @@ describe("a master's timeline", () => {
     expect((await t.page('m')).entries).toEqual([{ kind: 'away', at: 160, on: false }])
   })
 
+  it("answers his newest stretch away for the master's kind: since he left, until he came back", async () => {
+    const { t } = timeline([meta('m', { isMaster: true, createdAt: 100 })])
+    expect((await t.page('m')).away).toBeNull()
+    // He left before the master existed: the stretch still starts when he left.
+    now = 50
+    t.away('code', true)
+    now = 150
+    t.away('work', true)
+    expect((await t.page('m')).away).toEqual({ since: 50, until: null })
+    now = 160
+    t.away('code', false)
+    expect((await t.page('m')).away).toEqual({ since: 50, until: 160 })
+    now = 200
+    t.away('code', true)
+    expect((await t.page('m', 180)).away).toEqual({ since: 200, until: null })
+    // A Work master reads the Work switch's stretch.
+    const work = timeline([meta('w', { isMaster: true, scope: 'work' })])
+    expect((await work.t.page('w')).away).toEqual({ since: 150, until: null })
+  })
+
   it('pages back through both sources without a gap or a repeat', async () => {
     const { t, row } = timeline()
     for (let i = 1; i <= 7; i++) {
