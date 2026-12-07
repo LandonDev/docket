@@ -16,7 +16,7 @@
 // nothing in the app.
 import { useEffect } from "react";
 import { keepPlace } from "../shell/place";
-import { JOB, standUpView, usePressNamed, ViewAt } from "../kit.preview";
+import { JOB, standUpView, ViewAt } from "../kit.preview";
 import { WORK_VIEWS } from "../views/registry";
 import { layersChunk, meetLayer, setPlace } from "./place";
 import { AT, BOOKINGS, DAYS_REPORT, DRAFT, FULL_LIST, JOB_HOURS, OUTLOOK_TARGETS, PAGE, PEOPLE, POLL, REPORT, TARGETS, WEEKLY_REPORT } from "./samples";
@@ -87,10 +87,8 @@ export function SchedulingPreview({ state = "full" }: { state?: State }) {
     }, 60);
     return () => clearTimeout(t);
   }, [state]);
-  usePressNamed(state === "maker-errors" ? "Publish" : state === "question" ? "Add question" : null, 240);
+  useSteps(state === "maker-errors" ? ERRORS : state === "maker-people" ? PEOPLE_ASKED : state === "question" ? [...PEOPLE_ASKED, press("Add question")] : state === "share-qr" ? QR_SHOWN : null, state);
   usePressDrawn(state === "hours" ? ["Edit"] : state === "length" ? ["Add a length"] : state === "mails" ? ["Read"] : state === "personal-link" ? ["Make…"] : state === "booking-cancel" ? ["Cancel booking"] : state === "move" || state === "move-none" ? ["Move…"] : state === "move-taken" || state === "move-wait" ? ["Move…", "Move"] : null);
-  useQr(state === "share-qr");
-  usePeople(state === "maker-people" || state === "question");
   useMenu(state === "menu");
   useClick(state === "report-person" ? '[aria-label^="Sam Ortiz,"]' : state === "report-cell" ? `[data-cell="${16 + 2}"]` : state.startsWith("pick") ? 'button[aria-label^="Pick "]' : null);
   const height = state.startsWith("maker") || state === "question" || state.startsWith("page-maker") || state === "hours" || state === "length" || state === "mails" ? 1700 : onReport ? 720 : onPage ? 760 : 560;
@@ -126,36 +124,74 @@ function useClick(selector: string | null): void {
   }, [selector]);
 }
 
-function useQr(on: boolean): void {
-  useEffect(() => {
-    if (!on) return;
-    const t = setTimeout(() => document.querySelector<HTMLElement>('[aria-label="QR code"]')?.click(), 220);
-    return () => clearTimeout(t);
-  }, [on]);
+/**
+ * One step of a state's presses: what it waits for, drawn and live (never the frame's still copy of a popup), and what
+ * it does then (a click, by default).
+ */
+type Step = { find: () => HTMLElement | null | undefined; act?: (el: HTMLElement) => void };
+
+/** The first live element `selector` finds. */
+const drawn = (selector: string): HTMLElement | undefined => [...document.querySelectorAll<HTMLElement>(selector)].find((el) => !el.closest("[data-portal-copy]") && !(el as HTMLButtonElement).disabled);
+const button = (name: string): HTMLElement | undefined => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === name && !b.disabled && !b.closest("[data-portal-copy]"));
+const press = (name: string): Step => ({ find: () => button(name) });
+
+/** Types `text` as his keys would, through the document's own window. */
+function typeInto(field: HTMLElement, text: string): void {
+  const view = field.ownerDocument.defaultView!;
+  Object.getOwnPropertyDescriptor(view.HTMLInputElement.prototype, "value")?.set?.call(field, text);
+  field.dispatchEvent(new view.Event("input", { bubbles: true }));
 }
 
-/** Two people asked, one of them must attend, and a question of his, typed in as he would. */
-function usePeople(on: boolean): void {
-  useEffect(() => {
-    if (!on) return;
-    const t = setTimeout(() => {
-      const title = document.querySelector<HTMLInputElement>("[data-meet-maker] input");
-      const typeInto = (field: HTMLInputElement | null, text: string) => {
-        if (!field) return;
-        const view = field.ownerDocument.defaultView!;
-        Object.getOwnPropertyDescriptor(view.HTMLInputElement.prototype, "value")?.set?.call(field, text);
-        field.dispatchEvent(new view.Event("input", { bubbles: true }));
-      };
-      typeInto(title, "Spring planning call");
-      const add = document.querySelector<HTMLInputElement>('[aria-label="Add people"]');
+/** Publish pressed with no title and no days: the maker's faults, each under its field. */
+const ERRORS: Step[] = [
+  {
+    find: () => button("Publish"),
+    // Each chosen day pressed off as a key would (a press with no pointer); Publish on the next step.
+    act: () => {
+      for (const day of document.querySelectorAll<HTMLElement>('[data-meet-maker] button[aria-pressed="true"][data-paint]')) if (!day.closest("[data-portal-copy]")) day.click();
+    },
+  },
+  press("Publish"),
+];
+
+/** Three people asked, one of them must attend, under a title, typed in as he would. */
+const PEOPLE_ASKED: Step[] = [
+  { find: () => drawn("[data-meet-maker] input"), act: (el) => typeInto(el, "Spring planning call") },
+  {
+    find: () => drawn('[aria-label="Add people"]'),
+    act: (add) => {
       for (const who of ["sam.ortiz@example.com", "dana.lee@example.com", "priya@example.com"]) {
         typeInto(add, who);
-        add?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+        add.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
       }
-      document.querySelector<HTMLElement>('[aria-label="Sam Ortiz must attend"]')?.click();
-    }, 200);
-    return () => clearTimeout(t);
-  }, [on]);
+    },
+  },
+  { find: () => drawn('[aria-label="Sam Ortiz must attend"]') },
+];
+
+/**
+ * The QR toggle pressed, then its picture shown: the preview's runtime never loads an image, so the fade that waits for
+ * the load would leave it at `opacity: 0` in the still.
+ */
+const QR_SHOWN: Step[] = [
+  { find: () => drawn('[aria-label="QR code"]') },
+  { find: () => drawn('img[alt^="QR code"]'), act: (img) => img.style.removeProperty("opacity") },
+];
+
+/** Runs a state's steps in order, each the moment what it waits for is drawn. */
+function useSteps(steps: readonly Step[] | null, key: string): void {
+  useEffect(() => {
+    if (!steps) return;
+    let at = 0;
+    const tick = setInterval(() => {
+      const step = steps[at];
+      const el = step?.find();
+      if (!step || !el) return;
+      (step.act ?? ((e: HTMLElement) => e.click()))(el);
+      if (++at >= steps.length) clearInterval(tick);
+    }, 10);
+    return () => clearInterval(tick);
+  }, [steps, key]);
 }
 
 /**

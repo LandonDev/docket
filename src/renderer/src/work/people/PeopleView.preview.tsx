@@ -1,5 +1,5 @@
 import { BackTitle } from "../shell/BackTitle";
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import type { GuestLinkRow } from "@shared/contract-work-guests";
 import { Users } from "../../chrome/icons";
 import type { WorkspaceMeta } from "../../lib/tcserver/types";
@@ -15,8 +15,8 @@ import type { DirectoryPerson, PersonPage } from "./model";
  * src/renderer/src/work/people/PeopleView.preview.tsx#PeoplePreview --props '{"state":"list"}'`:
  * `list` (the sector's people, newest contact first), `page` (one person with
  * something of every kind), `quiet` (a person with nothing live) and
- * `booked` (a contact a booking page made: where they came from, More, and the
- * meetings set up with them), `page-silent` (a person's page kept from a visit before, the box silent on its
+ * `booked` (a contact a booking page made: where they came from, More open on Merge into… and Remove…, and the
+ * meetings set up with them; the preview draws the open menu at the stage's corner), `page-silent` (a person's page kept from a visit before, the box silent on its
  * LifeOS status: the frame's one line, nothing under it), and `loading` and
  * `page-loading` (the list and a page while LifeOS connects: their bones). Rendered by nothing in
  * the app.
@@ -106,7 +106,22 @@ const BOOKED_MEETINGS = meetingRows({
   polls: [{ id: "poll_1", title: "Captains check-in", at: NOW - 5 * DAY, state: "closed" }],
 });
 
+/** Opens More the moment it is drawn, as his press would. */
+function useMoreOpen(on: boolean): void {
+  useEffect(() => {
+    if (!on) return;
+    const tick = setInterval(() => {
+      const more = [...document.querySelectorAll<HTMLElement>('button[aria-label="More"]')].find((b) => !b.closest("[data-portal-copy]"));
+      if (!more) return;
+      more.click();
+      clearInterval(tick);
+    }, 10);
+    return () => clearInterval(tick);
+  }, [on]);
+}
+
 export function PeoplePreview({ state = "list" }: { state?: string }) {
+  useMoreOpen(state === "booked");
   if (state === "booked")
     return (
       <Frame
