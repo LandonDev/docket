@@ -80,7 +80,8 @@ describe("Remove workspace", () => {
       <ProjectRail cwd="~" recents={[]} busyPaths={new Set()} onSelectProject={() => {}} onOpenProject={() => {}} onRemoveProject={onRemoveProject} />,
     );
     act(() => requestProjectRailAction({ kind: "remove", path: "/x/alpha" }));
-    const dialog = await screen.findByRole("alertdialog");
+    // The confirm rides the dialogs chunk: its cold first import passed findByRole's 1 s on the loaded box.
+    const dialog = await screen.findByRole("alertdialog", undefined, { timeout: 15_000 });
     fireEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
     expect(onRemoveProject).toHaveBeenCalledWith("/x/alpha", { purgeData: true });
     // The verb waits on the host's work.

@@ -1408,7 +1408,8 @@ describe("Search", () => {
   it("opens with / in the page, and Escape gives the whole folder back", async () => {
     await mount();
     fireEvent.keyDown(list(), { key: "/" });
-    const field = await screen.findByRole("searchbox", { name: "Search" });
+    // Drawn past findByRole's 1 s under the full suite's load (5 s on 2026-12-07); it passes alone.
+    const field = await screen.findByRole("searchbox", { name: "Search" }, { timeout: 15_000 });
     fireEvent.change(field, { target: { value: "budget" } });
     expect(rows()).toEqual(["Budget.xlsx"]);
     fireEvent.keyDown(field, { key: "Escape" });

@@ -214,7 +214,8 @@ describe("the rail", () => {
     const root = await mountRail([LOCAL, BOX]);
     const list = root.querySelector('nav[aria-label="Main"] .overflow-y-auto')!;
     const labels = [...list.querySelectorAll("[data-rail-row] > button")].map((b) => b.textContent);
-    expect(labels.slice(0, 8)).toEqual(["Search", "Inbox", "Computers", "Mark all read", "Notes", "Chats", "Accounts", "Stats"]);
+    // Masters sits under Inbox since D4 (3aa90c383, the Masters page).
+    expect(labels.slice(0, 9)).toEqual(["Search", "Inbox", "Masters", "Computers", "Mark all read", "Notes", "Chats", "Accounts", "Stats"]);
     // The landmark holds Search, Inbox and Notes too, so it is "Main" (read "Main navigation"), not "Workspaces".
     expect(root.querySelector("nav")!.getAttribute("aria-label")).toBe("Main");
     // No heading names the navigation or an Accounts group; two threads wait

@@ -110,6 +110,9 @@ if (!css.highlights) css.highlights = new Map()
 if (!("api" in window)) {
   Object.defineProperty(window, "api", { value: {}, configurable: true, writable: true });
 }
+// Every rail mounts the Masters mark (lib/masters.ts): here, as at /ui (lib/nativeWeb.ts), its feed answers nothing.
+// A test of the Masters page sets its own.
+;(window as unknown as { api: Record<string, unknown> }).api.masters ??= { watch: () => undefined, ack: () => undefined }
 
 // Where he was in each Work workspace is kept in storage (lib/workReturn.ts): one test's moves are never the next one's start.
 afterEach(() => {

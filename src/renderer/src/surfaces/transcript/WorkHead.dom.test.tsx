@@ -33,6 +33,8 @@ vi.mock("../../lib/connection", async (original) => {
           return { items: [], waiting: 0 };
         case "work.outbox.requests":
           return { requests: [] };
+        case "work.outbox.auto":
+          return { workspaces: [] };
         case "work.outbox.get":
           return heldItem();
       }

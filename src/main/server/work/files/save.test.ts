@@ -55,6 +55,8 @@ describe('reading a file', () => {
     const rest = await readFile(fence(), notes, 4, 100, first.version)
     expect([text(rest), rest.end]).toEqual(['efghij', true])
     writeFileSync(notes, 'abcdefghiJ')
+    // An edit lands later than the read: the same size written in the same clock tick would keep the stamp the hash is cached by (write.ts `versionOf`).
+    utimesSync(notes, new Date(), new Date(Date.now() + 2_000))
     await expect(readFile(fence(), notes, 4, 100, first.version)).rejects.toThrow('changed while it was read')
   })
 

@@ -65,7 +65,10 @@ const fakeLink = (id: string) =>
   ({
     environmentId: id,
     connected: true,
-    request: vi.fn(async (method: string) => (method === "macBridge.activity" ? { hosts: [{ environmentId: "env_box", name: "The box", policy: pc.policy }], load: {}, calls: [], at: 1 } : {})),
+    // The outbox store reads the jobs set to approve on their own (`work.outbox.auto`): a host answers with its list.
+    request: vi.fn(async (method: string) =>
+      method === "macBridge.activity" ? { hosts: [{ environmentId: "env_box", name: "The box", policy: pc.policy }], load: {}, calls: [], at: 1 } : method === "work.outbox.auto" ? { workspaces: [] } : {},
+    ),
     onPush: () => () => {},
     onOpen: () => () => {},
   }) as never;
