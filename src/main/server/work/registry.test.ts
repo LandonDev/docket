@@ -228,7 +228,7 @@ describe('with the Work switch on', () => {
     expect(registry.list()).toHaveLength(before)
     expect(registry.get(codePlan.id)?.implementationId ?? null).toBeNull()
     // his own create from a window is held to the same rule
-    await expect(registry.create({ scope: 'work', threadType: 'implementation', workspaceId: purdue.id, planPath: codePlan.planPath })).rejects.toThrow(/works only from a plan of its own workspace/)
+    await expect(registry.create({ scope: 'work', threadType: 'implementation', workspaceId: purdue.id, planPath: codePlan.planPath! })).rejects.toThrow(/works only from a plan of its own workspace/)
     const planless = (await appStartThread(registry, registry.get(parent.id)!, { threadType: 'implementation', provider: 'claude', firstMessage: 'do it' } as never)) as { threadId: string }
     expect(registry.get(planless.threadId)).toMatchObject({ scope: 'work', planPath: null })
   })
