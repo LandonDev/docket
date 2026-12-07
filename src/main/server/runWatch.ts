@@ -1,7 +1,9 @@
 import { realpathSync } from 'node:fs'
+import { realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { isAbsolute, resolve, sep } from 'node:path'
 import type { BackgroundTask, RunLife } from '@shared/events'
+import { claudeTaskDirs } from './runFiles'
 import { NOT_STARTED_MS, commandShape, countOf, fileName, isServer, quietSince, type RunSeen } from '@shared/runWords'
 
 /**
@@ -107,6 +109,29 @@ export function resolveLogPath(written: string, cwd: string | null): string | nu
 export function readableLog(path: string, cwd: string | null, tempRoots: readonly string[]): boolean {
   const under = (root: string): boolean => path === root || path.startsWith(root.endsWith(sep) ? root : root + sep)
   return (!!cwd && under(resolve(cwd))) || tempRoots.some((root) => under(resolve(root)))
+}
+
+/**
+ * Whether a file, at its REAL path, may be read for a thread's reader: under the thread's folder (by that folder's
+ * own real path too, for a checkout reached through a link), under a temp folder, or in the folder Claude's CLI
+ * keeps this session's task files in, wherever CLAUDE_CODE_TMPDIR puts it.
+ */
+export async function readableFor(
+  realPath: string,
+  row: { cwd: string; nativeId: string | null } | null,
+  tempRoots: readonly string[],
+  real: (path: string) => Promise<string | null> = (path) => realpath(path).catch(() => null)
+): Promise<boolean> {
+  const cwd = row?.cwd ?? null
+  if (readableLog(realPath, cwd, tempRoots)) return true
+  if (!row) return false
+  const realCwd = await real(row.cwd)
+  if (realCwd && readableLog(realPath, realCwd, [])) return true
+  for (const dir of claudeTaskDirs(row.cwd, row.nativeId)) {
+    const at = await real(dir)
+    if (at && readableLog(realPath, at, [])) return true
+  }
+  return false
 }
 
 /** The temp folders of this machine: the system's, and the two the harnesses use on Linux and macOS, each also by

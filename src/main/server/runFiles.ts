@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs'
+import { existsSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -25,9 +25,18 @@ import { join } from 'node:path'
 /** The folders Claude's CLI may keep a session's task files in, likeliest first. */
 export function claudeTaskDirs(cwd: string, sessionId: string | null, uid: number | null = process.getuid?.() ?? null): string[] {
   if (!sessionId || uid === null) return []
-  const slug = cwd.replace(/[^a-zA-Z0-9]/g, '-')
+  // The CLI names the folder by the directory it runs in, which is the real one when the thread's is a link.
+  const slugs = [...new Set([cwd, realOf(cwd)])].map((dir) => dir.replace(/[^a-zA-Z0-9]/g, '-'))
   const roots = [process.env.CLAUDE_CODE_TMPDIR, '/tmp', tmpdir(), '/private/tmp'].filter((r): r is string => !!r)
-  return [...new Set(roots)].map((root) => join(root, `claude-${uid}`, slug, sessionId, 'tasks'))
+  return [...new Set(roots)].flatMap((root) => slugs.map((slug) => join(root, `claude-${uid}`, slug, sessionId, 'tasks')))
+}
+
+function realOf(path: string): string {
+  try {
+    return realpathSync(path)
+  } catch {
+    return path
+  }
 }
 
 /** A task id as the CLI makes one: letters and digits. Anything else (a path, a `cron:` id) names no file. */

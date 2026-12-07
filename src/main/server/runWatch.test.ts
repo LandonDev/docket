@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { RunLifeSchema } from '@shared/events'
-import { COUNT_REFRESH_MS, LAST_OUTPUT_REFRESH_MS, RunWatch, readableLog, resolveLogPath, type RunWatchDeps, type WatchedItem } from './runWatch'
+import { COUNT_REFRESH_MS, LAST_OUTPUT_REFRESH_MS, RunWatch, readableFor, readableLog, resolveLogPath, type RunWatchDeps, type WatchedItem } from './runWatch'
 
 const MIN = 60_000
 
@@ -272,5 +272,30 @@ describe('a log a command names', () => {
     expect(readableLog('/etc/passwd', '/repo', ['/tmp'])).toBe(false)
     expect(readableLog('/repo-other/x.log', '/repo', ['/tmp'])).toBe(false)
     expect(readableLog('/home/me/.ssh/id_ed25519', '/repo', ['/tmp'])).toBe(false)
+  })
+
+  it("is read under the folder's real path when the thread's folder is a link, and never beside it", async () => {
+    const real = async (path: string): Promise<string | null> => (path === '/home/me/repo' ? '/mnt/disk/repo' : null)
+    const row = { cwd: '/home/me/repo', nativeId: 's' }
+    expect(await readableFor('/mnt/disk/repo/out/test.log', row, ['/tmp'], real)).toBe(true)
+    expect(await readableFor('/mnt/disk/other/test.log', row, ['/tmp'], real)).toBe(false)
+    expect(await readableFor('/mnt/disk/repo/out/test.log', null, ['/tmp'], real)).toBe(false)
+  })
+
+  it("is read in the folder the harness keeps this session's task files in, wherever its temp folder is", async () => {
+    const was = process.env.CLAUDE_CODE_TMPDIR
+    process.env.CLAUDE_CODE_TMPDIR = '/var/claude-tmp'
+    try {
+      const real = async (path: string): Promise<string | null> => path
+      const uid = process.getuid?.()
+      if (uid === undefined) return
+      const own = `/var/claude-tmp/claude-${uid}/-srv-x/s/tasks/b1.output`
+      expect(await readableFor(own, { cwd: '/srv/x', nativeId: 's' }, ['/tmp'], real)).toBe(true)
+      // Another session's folder beside it is not this thread's.
+      expect(await readableFor(`/var/claude-tmp/claude-${uid}/-srv-x/other/tasks/b1.output`, { cwd: '/srv/x', nativeId: 's' }, ['/tmp'], real)).toBe(false)
+    } finally {
+      if (was === undefined) delete process.env.CLAUDE_CODE_TMPDIR
+      else process.env.CLAUDE_CODE_TMPDIR = was
+    }
   })
 })

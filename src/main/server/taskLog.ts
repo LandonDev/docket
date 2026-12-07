@@ -27,9 +27,10 @@ export interface TaskLogDeps {
   ownFile: (sessionId: string, task: BackgroundTask | EndedTask) => string | null
   /** The host's keep of what a running call of THIS thread streams, null when it has none. */
   keep: (sessionId: string, callId: string, from: number | undefined) => { data: string; next: number; lastAt: number } | null
-  /** Whether a file, at its real path, may be read for this thread: under its folder or a temp folder. Asked of
-   *  every file read here, a named log and the item's own output alike. */
-  readable: (sessionId: string, realPath: string) => boolean
+  /** Whether a file, at its real path, may be read for this thread: under its folder, a temp folder or the
+   *  harness's own folder for the thread's tasks (runWatch.ts `readableFor`). Asked of every file read here, a
+   *  named log and the item's own output alike. */
+  readable: (sessionId: string, realPath: string) => boolean | Promise<boolean>
   /** The output file a call of THIS thread named in its transcript. */
   fileOfCall: (sessionId: string, callId: string) => string | null
   /** The output file of a task the thread no longer lists (one that ended a while ago), when it is still on disk. */
@@ -42,7 +43,7 @@ export interface TaskLogDeps {
  *  link under an allowed folder that points outside it is not read. Null for a file that is gone or not allowed. */
 async function readFile(deps: TaskLogDeps, sessionId: string, path: string, from: number | undefined): Promise<TaskLog | null> {
   const real = await realpath(path).catch(() => null)
-  if (!real || !deps.readable(sessionId, real)) return null
+  if (!real || !(await deps.readable(sessionId, real))) return null
   const st = await stat(real).catch(() => null)
   if (!st?.isFile()) return null
   return { source: 'file', ...(await readTail(real, from)), lastAt: Math.round(st.mtimeMs) }
