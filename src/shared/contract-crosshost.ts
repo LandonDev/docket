@@ -514,7 +514,7 @@ export const CrossHostLandingSchema = z.object({
   branch: z.string().min(1).max(300),
   target: z.string().min(1).max(300),
   subjects: z.array(z.string().max(500)).max(200),
-  /** `landed`: the target's commit after the merge. */
+  /** `landed`: the target's commit after the merge. `ask` from a marked code thread's host: the one commit it checked and pushed, which a hold merges. */
   sha: z.string().max(64).optional()
 })
 export type CrossHostLanding = z.infer<typeof CrossHostLandingSchema>

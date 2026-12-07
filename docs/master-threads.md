@@ -103,9 +103,11 @@ host for a master, since `thread.start` carries no pin: `MASTER_HERE_ONLY`),
 the types the start allows (he pins any root thread by hand), the batch by
 the starter (`batchMembershipOf`: a master's master is its batch thread, a
 plain thread's in no batch unless that thread is in one), the tools by the
-row (`fencedSession` hides `batch_rules`, `batch_gate` and `merge_branch`
-from a Work master and from a marked one), the scope of the batch
-(`batchMayHold`). A master may start masters because he can nest them by
+row (`codeToolsHidden` keeps `batch_gate` and `merge_branch` from a Work
+master, which has `batch_rules` for a list of the land step alone; a
+marked code master has `batch_rules` and `merge_branch`, no `batch_gate`,
+and only the person writes its steps: agents/workspace-links.md "A batch
+that came from a job"), the scope of the batch (`batchMayHold`). A master may start masters because he can nest them by
 hand; the running cap and the queue bound how many run. No tool pins or
 unpins a thread that exists: that stays `session.setMaster`, his alone.
 The tool's own words tell a model what a master is for, so it asks for
@@ -997,6 +999,16 @@ None of the proofs that boot harnesses are in the release gate.
 
 ## Not yet
 
+- A Work master's batch (agents/workspace-links.md "A batch that came from
+  a job") is the land step alone: it has no code checkout, so a deploy to
+  staging after the landings is a step the person adds on a marked code
+  master's board, or a code thread's task. A list of its own with shell
+  steps (each in a linked code workspace's folder) waits for his word and
+  for a steps editor that takes a folder.
+- A master starts only on its own host (`MASTER_HERE_ONLY`), so a Work
+  master on the box cannot start a marked code master on the Mac; it
+  starts plain batch threads there, and a code master in the box's copy of
+  the workspace.
 - A far batch child is counted, paused, stopped, archived, adopted and
   landed from the master's host; a thread that child starts on ITS host (a
   far plan's build) joins the batch there and is not seen by the master's

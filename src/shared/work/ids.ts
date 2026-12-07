@@ -156,6 +156,14 @@ export const sessionScopeOf = (session: { scope?: SessionScope | null }): Sessio
 export const fencedSession = (session: { scope?: SessionScope | null; linkFrom?: { by: string } | null }): boolean => session.scope === 'work' || session.linkFrom?.by === 'thread'
 
 /**
+ * Whether the code tools are kept from a thread (docs/agents/workspace-links.md "What a marked thread keeps"):
+ * `merge_branch`, `report_findings`, `plan_complete` and the batch's gate. A Work thread alone. A marked code thread
+ * keeps them: it plans, lands its own branch through the gate and sits in a batch, inside every other part of the
+ * fence. Landing sends nothing of the job's; the sending tools are what `fencedSession` holds.
+ */
+export const codeToolsHidden = (session: { scope?: SessionScope | null }): boolean => sessionScopeOf(session) === 'work'
+
+/**
  * Stamped by the host on what an agent makes in LifeOS (`outbox.origin`,
  * `calendarOps.origin`, `sheetSuggestionCells.origin`). The thread id is the
  * key; `host` is a hint the canvas move hook rewrites when a thread moves.

@@ -51,8 +51,11 @@ this is the short one.
   them by hand; a plain thread's master is in no batch, unless that thread
   is itself in one. Depth and count are bound by the running cap and the
   queue alone. It gets no more tools than a master he pins: a Work master
-  or a marked one has no `batch_rules`, `batch_gate` or `merge_branch`
-  (`fencedSession`), and a marked master's batch holds only marked threads
+  has `batch_rules` and no `batch_gate` or `merge_branch`
+  (`codeToolsHidden`), its list the land step alone; a marked code master
+  has `batch_rules` and `merge_branch` but no `batch_gate`, and only the
+  person writes its steps (`jobBatchProblem`, workspace-links.md "A batch
+  that came from a job"); a marked master's batch holds only marked threads
   (`batchMayHold`). No tool lets a thread pin or unpin an existing thread;
   `session.setMaster` stays his. Proof: `bun run script:e2e-master-start`
   (a Work thread asked in words starts a master, which starts one thread and

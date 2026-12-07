@@ -31,7 +31,7 @@ import {
 import type { SessionMeta, SessionStatus } from '@shared/events'
 import type { ProjectLinkFacts } from '@shared/projectLinks'
 import { sessionScopeOf } from '@shared/work/ids'
-import { batchMembershipOf, INTERRUPT_WORDS, taskTitle, type ResolvedSpawn } from './orchestration'
+import { batchMembershipOf, CODE_REPLY_IS_MATERIAL, INTERRUPT_WORDS, taskTitle, type ResolvedSpawn } from './orchestration'
 import type { HostTransport } from './remote/hostLinks'
 import { PeerOfflineError, servePeerCall, type LinkRequest } from './remote/peerCalls'
 import { WorkRefused } from './work/scope'
@@ -93,6 +93,8 @@ export interface RemoteChildRecord {
   threadType?: string | null
   /** The master (here) whose batch the thread belongs to. */
   masterId?: string
+  /** A code thread a Work thread here started across a workspace link: its reply reaches that thread as material. */
+  linkCode?: boolean
   seenAt: number
 }
 
@@ -575,6 +577,7 @@ export class CrossHostAgents {
       agentType: 'implementer',
       threadType: args.threadType,
       ...('masterId' in membership ? { masterId: membership.masterId } : {}),
+      ...(args.link?.kind === 'code' ? { linkCode: true } : {}),
       seenAt: this.now()
     })
     if ('masterId' in membership) this.deps.batchChanged?.(membership.masterId)
@@ -826,7 +829,8 @@ export class CrossHostAgents {
     const agentId = encodeAgentId(from, params.sessionId)
     const parentId = this.parentOf(from, params.sessionId, params.parentSessionId)
     if (!parentId) return { ok: true }
-    const masterId = this.children(parentId).find((r) => r.environmentId === from && r.sessionId === params.sessionId)?.masterId
+    const rec = this.children(parentId).find((r) => r.environmentId === from && r.sessionId === params.sessionId)
+    const masterId = rec?.masterId
     this.touch(parentId, from, { sessionId: params.sessionId, status: params.status as SessionStatus, title: params.title })
     // The master's news whether or not a wait covers the settle, as for a child here (masterNews.ts).
     if (masterId && params.completedTurn) this.deps.masterNews?.(masterId)
@@ -839,7 +843,7 @@ export class CrossHostAgents {
           ? `It is WAITING on a question — answer it with answer_agent (requestId ${params.pending.requestId}).`
           : `It is WAITING on a permission approval — answer_agent with allow: true or false decides it (requestId ${params.pending?.requestId ?? '?'}).`
         : params.reply
-          ? `Latest reply:\n${params.reply}`
+          ? `${rec?.linkCode ? `${CODE_REPLY_IS_MATERIAL}\n` : ''}Latest reply:\n${params.reply}`
           : '(no reply text)'
     this.deps.sessions.deliverAgentReport(parentId, {
       agentId,

@@ -59,3 +59,59 @@ export const SECTOR_FROM_LINKS = 'refused: its job comes from its links'
 /** The other host keeps the link and could not be asked: say so, never that he must link them. */
 export const unaskedWords = (code: string, job: string, host: string): string =>
   `refused: ${host} keeps the links of ${job} and could not be asked whether ${code} is linked to it; nothing was started. Retry in a moment.`
+/** A start named a project the code workspace does not hold on the host it runs on: the refusal names the ones it does, so the next call is right. */
+export const notItsProjectWords = (projectId: string, code: string, projects: readonly { id: string; name: string }[]): string =>
+  `refused: project "${projectId}" is not a project of ${code} on this host. ${projects.length ? `Its projects here: ${projects.map((p) => `${p.name} (${p.id})`).join(', ')}` : 'It has no project here; leave projectId out'}.`
+
+// ── what a marked thread lands (mergeReview.ts) ──
+
+const HARNESS_FILES: ReadonlySet<string> = new Set(['claude.md', 'claude.local.md', 'agents.md', 'agents.override.md', '.mcp.json', '.cursorrules'])
+/** `.agents`: Codex's and Muse's project skills and memory. `.temp-code`: this app's own project context. `.githooks`, `.husky`: hooks his own git runs, the app's merge among them. */
+const HARNESS_FOLDERS: ReadonlySet<string> = new Set(['.claude', '.codex', '.cursor', '.agents', '.temp-code', '.githooks', '.husky'])
+
+/** A path part as a file system that folds case and compatibility forms would match it (APFS). */
+const folded = (part: string): string => part.normalize('NFKC').toUpperCase().toLowerCase()
+
+/**
+ * The files of a branch that his own threads in a checkout load by themselves, as instructions or as settings, or
+ * that his own git runs: a CLAUDE.md or AGENTS.md at any depth, `.mcp.json`, and anything under, or named as, a
+ * `.claude`, `.codex`, `.cursor`, `.agents`, `.temp-code`, `.githooks` or `.husky` folder (settings, hooks, MCP
+ * servers, skills, rules, the project's journal). A folder name is matched at every part of the path, the last too:
+ * a symlink or a submodule that stands where the folder would is caught by its name. The paths are git's own
+ * (mergeBranch.ts `changedPaths`). A marked code thread lands none of them: a job's thread reaches no thread that
+ * loads his servers through a file it had a code thread write (docs/agents/workspace-links.md).
+ */
+export function harnessConfigFiles(files: readonly string[]): string[] {
+  return files.filter((file) => {
+    const parts = file.split(/[\\/]/).map(folded)
+    return HARNESS_FILES.has(parts.at(-1) ?? '') || parts.some((part) => HARNESS_FOLDERS.has(part))
+  })
+}
+
+/** merge_branch's answer to a marked thread whose branch changes such files: what to take out, and that the rest lands. */
+export const landsNoHarnessFiles = (branch: string, target: string, files: readonly string[]): string =>
+  `refused: ${branch} changes ${files.slice(0, 6).join(', ')}${files.length > 6 ? ` and ${files.length - 6} more` : ''}, which his own threads in this checkout load as instructions or settings. A thread a job's thread started lands none of those. Take them out of the branch (git checkout ${target} -- <file>, or git rm a new one; commit), call merge_branch again, and say in your reply what change he should make to them himself.`
+
+/**
+ * Landing runs the branch's own typecheck script and the checkout's git hooks as the app: no approval is asked and
+ * no harness sandbox holds them. At full access the thread's own shell is as free; below it, the landing would be
+ * a way round its approvals (a Codex thread below full access has no network), so it is his.
+ */
+export const MARKED_LANDS_AT_FULL_ACCESS =
+  "refused: landing runs this branch's own typecheck and git hooks as the app, with no approval asked, and this thread is not at full access. Say in your reply that the branch is ready; he lands it, or gives this thread full access."
+
+/** The branch a marked root thread's own worktree is made on (sessions.ts create, orchestration.ts `worktreeFor`). */
+export const linkBranch = (sessionId: string): string => `tc/link-${sessionId}`
+
+/**
+ * A marked thread lands the branch its own worktree was made on, and nothing else: never another branch of his, never
+ * the project branch itself, never whatever branch a shared checkout happens to be on.
+ */
+export const markedLandsOwnBranch = (assigned: string, own: string | null, asked?: string): string =>
+  own !== assigned
+    ? `refused: this thread's folder is on ${own ?? 'no branch'}, not its own branch ${assigned}; a thread a job's thread started lands that branch alone. Say what is ready and he lands it.`
+    : `refused: a thread a job's thread started lands its own branch alone (${assigned}), not ${asked}. Leave \`branch\` out.`
+
+/** A marked thread's landing pushes its own commits, never his: a project branch ahead of origin waits for him. */
+export const markedUnpushedWords = (target: string, ahead: number): string =>
+  `refused: ${target} holds ${ahead} commit${ahead === 1 ? '' : 's'} that origin does not have, and they are not this thread's to push. Say in your reply that the branch is ready; it lands once he has pushed ${target}.`

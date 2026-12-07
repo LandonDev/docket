@@ -116,8 +116,8 @@ Read the file a task touches before changing that subject.
   `newThreadPermission` (src/shared/defaults.ts), `newThreadAccess` and `withNewThreadModel`
   (lib/session.ts); the guard lib/accessGuard.test.ts. Full access allows what Away allows
   (`decideAsk`, shared/away.ts). [docs/agents/new-thread-access.md](docs/agents/new-thread-access.md)
-- **Workspace links** — a job joined to code workspaces by his press (work/links/, pillar 66); `linkFrom` stamps
-  what came across, `fencedSession` fences a marked code thread, `withinFence` and `acrossLink` hold reach.
+- **Workspace links** — a job joined to code workspaces by his press (work/links/, pillar 66); `linkFrom` marks a
+  code thread a job started: fenced (`fencedSession`), yet it lands and sits in a Work master's batch.
   [docs/agents/workspace-links.md](docs/agents/workspace-links.md)
 - **Project preambles** — the house rules as markdown on the project row
   (`projects.preamble`), added to a thread's first message on every start

@@ -17,7 +17,7 @@ import {
 } from '@shared/catalog'
 import type { SessionMeta } from '@shared/events'
 import { WORK_TOOL_SERVER, workToolId } from '@shared/work/tools'
-import { fencedSession, sessionScopeOf, workspaceKindOf } from '@shared/work/ids'
+import { codeToolsHidden, fencedSession, sessionScopeOf, workspaceKindOf } from '@shared/work/ids'
 import type { WorkspaceMeta } from '@shared/domain'
 import type { WorkToolMount } from './work/ctx'
 import { claudeInputOf } from './work/toolInput'
@@ -142,17 +142,21 @@ import {
   toolLine,
   // Work's scope rule (work/scope.ts), by way of orchestration.ts: this file loads nothing under work/ but the loader and the input helper (work/load.test.ts).
   mayUseFarDesktop,
+  notItsProjectWords,
+  notLinkedWords,
   OUTSIDE_FENCE,
   OUTSIDE_LINKS,
   hostOf,
   linksOf,
   marked,
   scopeFactsOf,
+  sideOf,
   withinFence,
   WORK_THREAD_TYPES,
   workHomeOf,
   workHomeOfSession,
   workspaceOfSession,
+  workspacesLinked,
   WorkRefused,
   harnessDeniedOf,
   narrowedMethodRefusal
@@ -350,16 +354,34 @@ export function computerMechanicsFor(session: SessionMeta, host: ComputerHost | 
   return renderComputerMechanics({ ...wordsFor(session), search: claude && !eagerComputer(session, host), provenance: provenanceOf(session), held: !claude, platform })
 }
 
-/** The code tools' methods: merge, a merge review's findings, the plan's completion, a batch's gate and landing rules. A Work thread is listed none of them, by any harness. */
+/** The code tools' methods: merge, a merge review's findings, the plan's completion, a batch's gate and landing rules. A Work thread is listed none of them, by any harness, but a Work master its `batch_rules`. */
 export const WORK_HIDDEN_METHODS: ReadonlySet<string> = new Set(['app.mergeBranch', 'app.reportFindings', 'app.planComplete', 'app.batchGate', 'app.deployWatch', 'app.batchRules'])
 
-/** Why a Work thread's app.* call is refused, or null: the code tools are not a Work thread's, whichever harness asks (the bridge lists them none). */
-export function workBridgeRefusal(method: string, params: unknown, get: (sessionId: string) => Pick<SessionMeta, 'scope' | 'linkFrom'> | null | undefined): string | null {
+/**
+ * Why a Work thread's app.* call is refused, or null: the code tools are not a Work thread's, whichever harness asks
+ * (the bridge lists them none). A Work master keeps `batch_rules`, for the batch of code threads it started across a
+ * link (batch.ts holds its list to the land step). A marked code thread lands its own branch and plans
+ * (`codeToolsHidden`, docs/agents/workspace-links.md); the gate early is refused it.
+ */
+export function workBridgeRefusal(method: string, params: unknown, get: (sessionId: string) => Pick<SessionMeta, 'scope' | 'isMaster' | 'parentId' | 'linkFrom'> | null | undefined): string | null {
   if (!WORK_HIDDEN_METHODS.has(method)) return null
   const { sessionId } = (params ?? {}) as { sessionId?: unknown }
   const caller = typeof sessionId === 'string' ? get(sessionId) : undefined
-  if (!caller || !fencedSession(caller)) return null
-  return sessionScopeOf(caller) === 'work' ? `refused: ${method} is not a Work thread's tool` : `refused: ${method} is not offered to a thread a job's thread started; he lands its branch himself`
+  // The gate early, and the box's deploy, are no fenced master's, a marked code master's neither (batch.ts `refusal` says why).
+  if (caller && (method === 'app.batchGate' || method === 'app.deployWatch') && fencedSession(caller) && !codeToolsHidden(caller)) return `refused: ${method} is not offered to a thread a job's thread started; its batch's steps run when its threads are done`
+  if (!caller || !codeToolsHidden(caller)) return null
+  if (method === 'app.batchRules' && caller.isMaster && !caller.parentId) return null
+  return `refused: ${method} is not a Work thread's tool`
+}
+
+/**
+ * What the bridge is told of a fenced thread (scripts/app-mcp-bridge.mjs `listedTools`): a Work thread its scope (with
+ * `TEMP_CODE_MASTER`, a Work master is listed its batch's rules); a marked code thread that it is one, which keeps
+ * the gate early off its list.
+ */
+export function workScopeEnv(session: Pick<SessionMeta, 'scope' | 'linkFrom'> | null | undefined): Record<string, string> {
+  if (!session || !fencedSession(session)) return {}
+  return { TEMP_CODE_SCOPE: codeToolsHidden(session) ? 'work' : 'marked' }
 }
 
 /** MCP server entry for a codex thread's config override (config.toml
@@ -393,10 +415,10 @@ export function bridgeMcpConfig(sessionId: string, opts: { computerImages?: 'par
       ...(addons?.hasAddons(sessionId) ? { TEMP_CODE_ADDONS: '1' } : {}),
       // Work's tools, fixed at spawn like the rest: only a thread whose scope has them carries the token (work/ctx.ts).
       ...workBridgeEnv(sessionId),
-      // A Work thread says so to its bridge, which may list less for it (the code tools: merge, plan, batch gate).
-      // A marked code thread is fenced as a Work thread is: the bridge lists it the same tools (docs/agents/workspace-links.md).
-      ...(fencedSession(registry?.get(sessionId) ?? {}) ? { TEMP_CODE_SCOPE: 'work' } : {}),
-      // A master is listed needs_you (the bridge's MASTER_TOOLS), fixed at spawn like the rest.
+      // A Work thread says so to its bridge, which lists less for it (the code tools: merge, plan, batch gate); a marked
+      // code thread keeps the code tools but the gate early (docs/agents/workspace-links.md).
+      ...workScopeEnv(registry?.get(sessionId)),
+      // A master is listed needs_you (the bridge's MASTER_TOOLS), and a Work master its batch_rules, fixed at spawn like the rest.
       ...(registry?.get(sessionId) && isMaster(registry.get(sessionId)!) ? { TEMP_CODE_MASTER: '1' } : {}),
       // A thread whose workspace has a link is listed app_linked_workspaces (docs/agents/workspace-links.md).
       ...(registry && registry.get(sessionId) && hasLinks(registry, registry.get(sessionId)!) ? { TEMP_CODE_LINKED: '1' } : {}),
@@ -767,16 +789,21 @@ async function startAcrossLink(
           : { ...common, work: { kind: 'start', message: args.firstMessage, sector: null, workspaceLinkId: null, workspaceName: null }, link: { kind: 'work', from, jobId: args.workspaceId! } }
       )
     } catch (err) {
-      const why = (err instanceof Error ? err.message : String(err)).replace(/\s+/g, ' ').trim().slice(0, 300)
-      return /offline|out of reach|not connected|no host is linked/i.test(why) ? `refused: ${far} is offline; nothing was started. Retry when it is back.` : `refused: ${why.replace(/^refused: /, '')}`
+      const said = (err instanceof Error ? err.message : String(err)).replace(/\s+/g, ' ').trim()
+      // The far host's own refusal comes whole (a wrong project is answered with its projects' names and ids); only a fault is read for the link being down.
+      if (said.startsWith('refused: ')) return said.slice(0, 4_000)
+      const why = said.slice(0, 300)
+      return /offline|out of reach|not connected|no host is linked/i.test(why) ? `refused: ${far} is offline; nothing was started. Retry when it is back.` : `refused: ${why}`
     }
   }
   const target = reg.listWorkspaces().find((w) => w.id === args.workspaceId)
   if (!target) return `refused: unknown workspaceId "${args.workspaceId}". app_linked_workspaces names the workspaces linked to this one.`
   const toWork = workspaceKindOf(target) === 'work'
   if (fromWork === toWork) return `refused: ${target.name} is ${toWork ? 'a job' : 'a code workspace'}, as this thread's own is; workspaceId names a workspace across a link.`
+  // The link first: a workspace that is not linked (or no longer) names none of its projects to the caller.
+  if (!workspacesLinked(facts, from, sideOf(facts, target))) return fromWork ? notLinkedWords(target.name, own.name) : notLinkedWords(own.name, target.name)
   const project = args.projectId ? reg.getProject(args.projectId) : null
-  if (args.projectId && (!project || project.workspaceId !== target.id)) return `refused: project "${args.projectId}" is not a project of ${target.name}.`
+  if (args.projectId && (!project || project.workspaceId !== target.id)) return notItsProjectWords(args.projectId, target.name, reg.listProjects().filter((p) => p.workspaceId === target.id))
   const seeds = (args.seedThreadIds ?? []).map((id) => reg.get(id))
   if (seeds.some((s) => !s)) return 'refused: seedThreadIds contains an unknown thread id. app_list_threads shows valid ids.'
   const unreached = seeds.find((s) => !withinFence(facts, callerNow, s!))
@@ -1151,9 +1178,9 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
   // cite_source exists only inside a research tree (the handle reboots on
   // a retype, so the check at boot is current); elsewhere it would only refuse.
   const research = registry?.researchRootOf(session.id) !== null
-  // A Work thread gets none of the code tools: no merge, no batch gate or landing rules. Its scope was stamped at create, so the row says it.
-  // Nor does a marked code thread, fenced as a Work thread is: he lands its branch himself (docs/agents/workspace-links.md).
-  const work = fencedSession(session)
+  // A Work thread gets none of the code tools: no merge, no plan, no batch gate. Its scope was stamped at create, so the row says it.
+  // A marked code thread keeps them, inside the rest of the fence: it lands its own branch (docs/agents/workspace-links.md).
+  const work = codeToolsHidden(session)
   const server = createSdkMcpServer({
     name: 'app',
     version: '0.1.0',
@@ -1168,7 +1195,7 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
             )
           ]
         : []),
-      // Never a fenced thread's: a marked code thread's plan goes on by his press (docs/agents/workspace-links.md).
+      // Never a Work thread's: Work has no plan type.
       ...(writesPlan(session) && !work
         ? [
             tool(PLAN_COMPLETE_TOOL_NAME, PLAN_COMPLETE_TOOL_DESCRIPTION, PLAN_COMPLETE_SHAPE, async (args) => {
@@ -1317,14 +1344,22 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
       // only on a master thread (batch.ts): what the app does when the batch is done,
       // the gate and release run early, a deploy's end reported, an existing thread brought into the
       // batch, and threads taken out of it. A Work master keeps the two that
-      // manage its threads; the gate and the landing rules are a code batch's.
-      ...(isMaster(session) && !work
+      // manage its threads and its batch's rules, for the code threads it
+      // started across a link (the land step alone, batch.ts); the gate is
+      // a code batch's.
+      ...(isMaster(session)
         ? [
             tool(BATCH_RULES_TOOL_NAME, BATCH_RULES_TOOL_DESCRIPTION, BATCH_RULES_SHAPE, async (args) => {
               const b = batches()
               const live = registry?.get(session.id) ?? session
               return text(b ? b.rulesTool(live, args) : 'refused: batches are not available here')
-            }),
+            })
+          ]
+        : []),
+      // batch_gate never for a master whose batch came from a job (a Work master, a marked code master): its
+      // steps run at the batch's end as he listed them, never early on a thread's word with notes it wrote.
+      ...(isMaster(session) && !fencedSession(session)
+        ? [
             tool(BATCH_GATE_TOOL_NAME, BATCH_GATE_TOOL_DESCRIPTION, BATCH_GATE_SHAPE, async (args) => {
               const b = batches()
               const live = registry?.get(session.id) ?? session

@@ -129,6 +129,26 @@ export async function revParse(cwd: string, ref: string): Promise<string> {
   return (await git(cwd, ['rev-parse', ref])).trim()
 }
 
+/**
+ * The paths a commit changes against its merge-base with `target`, each as git holds it: NUL-delimited, so no
+ * quoting hides a name (git quotes a path with a non-ASCII byte), and with renames off, so both ends of one show.
+ * What a marked thread's landing is checked by (mergeReview.ts, work/links/rule.ts `harnessConfigFiles`).
+ */
+export async function changedPaths(cwd: string, target: string, ref: string): Promise<string[]> {
+  const base = (await git(cwd, ['merge-base', target, ref])).trim()
+  return (await git(cwd, ['diff', '--name-only', '-z', '--no-renames', `${base}..${ref}`])).split('\0').filter(Boolean)
+}
+
+/**
+ * How many commits `target` holds that origin's copy of it, as this checkout last saw it, does not. 0 with no origin;
+ * with an origin that has no such branch, every commit of it.
+ */
+export async function unpushedOn(cwd: string, target: string): Promise<number> {
+  if (!(await hasOrigin(cwd))) return 0
+  const known = await gitOk(cwd, ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${target}`])
+  return Number((await git(cwd, ['rev-list', '--count', known ? `origin/${target}..${target}` : target])).trim()) || 0
+}
+
 /** Does the checkout have an `origin` remote (so a merge pushes)? */
 export async function hasOrigin(cwd: string): Promise<boolean> {
   return gitOk(cwd, ['remote', 'get-url', 'origin'])
@@ -235,10 +255,13 @@ export async function rebaseOnto(worktree: string, branch: string, target: strin
 
 // ── across hosts (docs/box.md "Threads across hosts") ─────────────────
 
-/** Push a branch to origin so another host can merge it from there (a held branch of a batch that lands all at once). */
-export async function pushBranch(cwd: string, branch: string): Promise<void> {
+/**
+ * Push a branch to origin so another host can merge it from there (a held branch of a batch that lands all at once).
+ * With `head`, that commit is what origin's branch takes, whatever the local branch has become since it was checked.
+ */
+export async function pushBranch(cwd: string, branch: string, head?: string): Promise<void> {
   try {
-    await git(cwd, ['push', '-u', 'origin', branch])
+    await git(cwd, head ? ['push', 'origin', `${head}:refs/heads/${branch}`] : ['push', '-u', 'origin', branch])
   } catch (err) {
     const text = err instanceof Error && 'stderr' in err ? String((err as { stderr: unknown }).stderr) : String(err)
     throw new MergeRefusal(`git push origin ${branch} failed: ${text.trim()}`)
@@ -282,12 +305,18 @@ export async function fetchFastForward(cwd: string, target: string): Promise<Mer
  * The end of a batch that lands all at once merges its held remote
  * branches this way.
  */
-export async function fastForwardFromOrigin(cwd: string, branch: string, target: string, push: boolean): Promise<MergeResult> {
+export async function fastForwardFromOrigin(cwd: string, branch: string, target: string, push: boolean, expect?: string): Promise<MergeResult> {
   try {
     await git(cwd, ['fetch', 'origin', branch])
   } catch (err) {
     const text = err instanceof Error && 'stderr' in err ? String((err as { stderr: unknown }).stderr) : String(err)
     throw new MergeRefusal(`git fetch origin ${branch} failed: ${text.trim()}`)
+  }
+  // A held landing that was checked as one commit merges that commit, or nothing: origin's branch may have moved since.
+  if (expect) {
+    const now = await revParse(cwd, `origin/${branch}`)
+    if (now !== expect) throw new MergeRefusal(`origin/${branch} is at ${now.slice(0, 10)}, not the ${expect.slice(0, 10)} that was checked; its thread lands it again`)
+    return fastForwardMerge(cwd, `origin/${branch}`, target, push, expect)
   }
   return fastForwardMerge(cwd, `origin/${branch}`, target, push)
 }

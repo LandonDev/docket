@@ -188,7 +188,7 @@ import type { ForeignThreadRead } from './crossHostAgents'
 import { removePages } from './htmlRender'
 import { composePreambled, decidePreamble, normalizePreamble } from './projectPreamble'
 import { fencedSession, sessionScopeOf, workspaceKindOf, type ContextChip } from '@shared/work'
-import { batchMayHold, linkedWorkspaceName, marked, stampScope, WORK_CHATS_FOLDER, WORK_OFF, WORK_THREAD_TYPES, workEnabled, workFoldersRoot, workHomeOfSession, workProviderRefusal, WorkRefused, type ScopeFacts } from './work/scope'
+import { batchMayHold, hostOf, linkedWorkspaceName, marked, stampScope, WORK_CHATS_FOLDER, WORK_OFF, WORK_THREAD_TYPES, workEnabled, workFoldersRoot, workHomeOfSession, workProviderRefusal, WorkRefused, type ScopeFacts } from './work/scope'
 import { composeWorkPreambled, linkPreambleHead, WORK_OWNER_NAME_SETTING, workPreamble } from './work/preamble'
 import {
   newProjectLinkId,
@@ -2631,7 +2631,7 @@ export class SessionRegistry {
     // (V1 M4).
     const booted = this.handles.has(sessionId)
     const up = booted || this.starting.has(sessionId)
-    this.dropNotice(sessionId, masterPinNotice(!master))
+    this.dropNotice(sessionId, masterPinNotice(!master, fencedSession(thread)))
     // Unpinned, a master watching its batch has nothing to watch: idle.
     const unwatched = !master && thread.status === 'watching'
     if (unwatched) this.append(sessionId, { type: 'status', status: 'idle' })
@@ -2640,7 +2640,7 @@ export class SessionRegistry {
     // Codex and Muse resume their own session and never read a prompt again: once past their first message (which carries the
     // master block itself), they hear the change in the conversation, held for the next message when no turn runs.
     const resumes = thread.provider !== 'claude' && this.store.hasUserText(sessionId)
-    if ((up && !dropped) || resumes) this.whisper(sessionId, masterPinNotice(master))
+    if ((up && !dropped) || resumes) this.whisper(sessionId, masterPinNotice(master, fencedSession(thread)))
   }
 
   /** An existing root thread joins a master's batch (batch.ts adopt): its
@@ -2658,11 +2658,16 @@ export class SessionRegistry {
    * batch threads, so a Work master with a code thread in its batch would
    * reach the person's own MCP servers through it, and a code master would
    * be instructing a Work thread. A master this host does not hold (another
-   * host's) takes no Work thread.
+   * host's) takes no Work thread, and of marked code threads only one that
+   * came across a link from another host: its starter's host, which holds
+   * the master, put it in that batch by its own rule (`batchMembershipOf`).
    */
-  private assertBatchScope(thread: SessionMeta, masterId: string): void {
+  private assertBatchScope(thread: SessionMeta, masterId: string, cameAcross = false): void {
     const master = this.store.getSession(masterId)
-    if (!master ? sessionScopeOf(thread) !== 'work' && !marked(thread) : batchMayHold(this.scopeFacts(), master, thread)) return
+    const facts = this.scopeFacts()
+    // `cameAcross`: the create was another host's start across a link (crossHostThreads.ts startLinkedCode), which stamped the mark itself.
+    const farMarked = marked(thread) && (cameAcross || thread.linkFrom!.host !== hostOf(facts))
+    if (!master ? sessionScopeOf(thread) !== 'work' && (!marked(thread) || farMarked) : batchMayHold(facts, master, thread)) return
     throw new WorkRefused('refused: a batch holds threads of one scope: a Work master takes only the Work threads of its own workspace and the code threads it started across a link, and a Work thread joins no batch but its own job\'s or a linked code workspace\'s.')
   }
 
@@ -3107,8 +3112,10 @@ export class SessionRegistry {
       project?.cwd ??
       (stamp ? (stamp.from && params.cwd ? params.cwd : (workspace?.path ?? this.workChatsFolder())) : (workspace?.path ?? params.cwd ?? homedir()))
     // A marked root thread in a project runs in its own git worktree, never the shared checkout: a CLAUDE.md, .mcp.json
-    // or .claude/settings it writes reaches no thread of his until he lands its branch (docs/agents/workspace-links.md).
+    // or .claude/settings it writes reaches no thread of his: its own merge_branch lands none of them (links/rule.ts
+    // harnessConfigFiles), so those wait for him (docs/agents/workspace-links.md).
     if (!stamp && linkFrom?.by === 'thread' && project && !params.parentId) {
+      // The branch it lands is this one alone (work/links/rule.ts `linkBranch`: `tc/link-<id>`).
       const own = await worktreeFor(project.cwd, `link-${id}`)
       if (!own) throw new WorkRefused(`refused: a thread a job's thread starts runs in its own git worktree, and ${project.name} is not a git checkout; nothing was started.`)
       cwd = own
@@ -3197,7 +3204,7 @@ export class SessionRegistry {
       createdAt: now,
       updatedAt: now
     }
-    if (meta.masterId && !meta.parentId && !(internal.farWork && stamp)) this.assertBatchScope(meta, meta.masterId)
+    if (meta.masterId && !meta.parentId && !(internal.farWork && stamp)) this.assertBatchScope(meta, meta.masterId, !!internal.linkFrom && !stamped?.linkFrom)
     if (internal.farWork && stamp) this.farWorkStarted.add(id)
     this.store.insertSession(meta)
     if (params.queue) this.queueOptIn.add(id)

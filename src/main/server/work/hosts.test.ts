@@ -9,7 +9,7 @@ import { ThreadSpawnArgsSchema, ThreadStartArgsSchema, workAskArgs, type CrossHo
 import type { MacBridgePolicy } from '@shared/contract-macbridge'
 import type { SessionMeta } from '@shared/events'
 import { filesPaneOf, handled, mailPaneOf, NOT_HANDLED, WORK_SETTING_KEY, type WorkScope } from '@shared/work'
-import { appStartThread, setAppCrossHost } from '../apptools'
+import { appStartThread, appToolsMcp, setAppCrossHost, setAppToolsRegistry } from '../apptools'
 import { CrossHostAgents } from '../crossHostAgents'
 import { openDb, Store } from '../db'
 import type { DriverCtx, DriverHandle } from '../drivers/types'
@@ -22,7 +22,7 @@ import { startWork, type Work } from './ctx'
 import { loadWorkModules, WORK_MODULES, type ToolCtx, type WorkModule } from './modules'
 import { moveRefusal, peerCaps, servePeerWork, hostReadOf } from './peer'
 import { WORK_PREAMBLE_HEADING } from './preamble'
-import { checkLinked, setLinkSource, WORK_OFF } from './scope'
+import { checkLinked, LINK_WAIT, setLinkSource, WORK_OFF } from './scope'
 import { addLink, allLinks, ensureLinksRows } from './links/store'
 import { codeHostsOf, links, pullLinks, setLink, tellCodeHost } from './links'
 import { unaskedWords } from './links/rule'
@@ -378,6 +378,48 @@ describe('threads across a workspace link, on two hosts', () => {
     expect(sent.get(far.id)?.[0]).toContain('fix the form')
   })
 
+  it("a Work master on the box holds the code thread it starts on the Mac: the batch id rides, the Mac takes it under a master it does not hold, and the box indexes it", async () => {
+    const { box, mac, job, code, project } = await linkedPair()
+    const master = await box.registry.startWith({ threadType: 'chat', workspaceId: job, master: true }, 'run the batch')
+    const started = (await appStartThread(box.registry, box.registry.get(master.id)!, { threadType: 'implementation', provider: 'claude', firstMessage: 'fix the form', environmentId: MAC, workspaceId: code.id, projectId: project.id })) as { host: string; threadId: string }
+    expect(started.host).toBe(MAC)
+    const far = mac.registry.list().find((s) => s.startedBy === master.id)!
+    expect(far).toMatchObject({ masterId: master.id, projectId: project.id, linkFrom: { host: BOX, workspaceId: job, by: 'thread' } })
+    // It keeps the code tools there: it lands on the Mac through its own merge_branch.
+    setAppToolsRegistry(mac.registry)
+    expect(Object.keys((appToolsMcp(far) as unknown as { instance: { _registeredTools: Record<string, unknown> } }).instance._registeredTools)).toContain('merge_branch')
+    expect(agentsOf(box).batchChildren(master.id)).toEqual([expect.objectContaining({ environmentId: MAC, sessionId: far.id, masterId: master.id, linkCode: true })])
+    // Its landing there is counted on the box (batch.test.ts "a code thread on another host lands there and is counted here").
+    expect(agentsOf(box).landing(MAC, { from: MAC, sessionId: far.id, masterId: master.id, phase: 'ask', branch: 'tc/link-x', target: 'master', subjects: [] })).toEqual({ hold: false })
+  })
+
+  it("a batch id that names a thread of the Mac's own is dropped: no other host files a marked thread under a master of his here", async () => {
+    const { mac, job, code, project } = await linkedPair()
+    const his = await mac.registry.startWith({ threadType: 'chat', projectId: project.id, master: true }, 'his own master')
+    const started = (await mac.threads.handle(
+      'thread.start',
+      {
+        caller: { environmentId: BOX, sessionId: 'box-thread', title: 'A job thread', permission: 'auto' },
+        args: { threadType: 'implementation', provider: 'claude', firstMessage: '', cwd: '/x', projectId: null, masterId: his.id, link: { kind: 'code', message: 'fix the form', from: { host: BOX, workspaceId: job, linkId: null }, workspaceId: code.id, projectId: project.id } }
+      } as never,
+      { from: BOX, deadlineAt: Date.now() + 60_000 }
+    )) as { sessionId: string }
+    const far = mac.registry.get(started.sessionId)!
+    expect(far.linkFrom).toMatchObject({ host: BOX, by: 'thread' })
+    expect(far.masterId ?? null).toBeNull()
+    expect(mac.registry.batchChildren(his.id)).toEqual([])
+  })
+
+  it("a project id of the box's copy is answered with the Mac's own projects, so the next start is right", async () => {
+    const { box, mac, job, code, project } = await linkedPair()
+    // A project's name may hold a word that reads like a fault: the far host's own refusal comes back whole, as it said it.
+    const second = await mac.registry.createProject(code.id, 'Offline mode', 'local')
+    const caller = await box.registry.startWith({ threadType: 'chat', workspaceId: job }, 'go')
+    const answer = await appStartThread(box.registry, box.registry.get(caller.id)!, { threadType: 'implementation', provider: 'claude', firstMessage: 'x', environmentId: MAC, workspaceId: code.id, projectId: 'box-project' })
+    expect(answer).toBe(`refused: project "box-project" is not a project of Site on this host. Its projects here: main (${project.id}), Offline mode (${second.id}).`)
+    expect(mac.registry.list()).toEqual([])
+  })
+
   it('the Mac refuses a start into a code workspace the job is not linked to, and nothing starts there', async () => {
     const { box, mac, job } = await linkedPair()
     const otherDir = join(mac.dir, 'other')
@@ -485,13 +527,50 @@ describe('the one check before a not-linked refusal', () => {
     expect(await checkLinked(facts, sides[0], sides[1], 'box', async () => (rows.push(row), []))).toBe('linked')
     rows.length = 0
     expect(await checkLinked(facts, sides[0], sides[1], 'box', async () => [])).toBe('not-linked')
-    expect(await checkLinked(facts, sides[0], sides[1], 'box', async () => [{ host: 'box' }])).toBe('unasked')
-    expect(await checkLinked(facts, sides[0], sides[1], 'box', async () => { throw new Error('host offline') })).toBe('unasked')
-    expect(await checkLinked(facts, sides[0], sides[1], 'box', () => new Promise(() => {}), 30)).toBe('unasked')
+    const quick = { pullMs: 30, pauseMs: 5 }
+    expect(await checkLinked(facts, sides[0], sides[1], 'box', async () => [{ host: 'box' }], quick)).toBe('unasked')
+    expect(await checkLinked(facts, sides[0], sides[1], 'box', async () => { throw new Error('host offline') }, quick)).toBe('unasked')
+    expect(await checkLinked(facts, sides[0], sides[1], 'box', () => new Promise(() => {}), quick)).toBe('unasked')
     // This host's own rows: no pull, its word stands.
     expect(await checkLinked({ ...facts, host: 'box' }, sides[0], sides[1], 'box', async () => { throw new Error('never asked') })).toBe('not-linked')
     expect(unaskedWords('baseheroui', 'Unify', 'The box')).toBe('refused: The box keeps the links of Unify and could not be asked whether baseheroui is linked to it; nothing was started. Retry in a moment.')
     expect(unaskedWords('baseheroui', 'Unify', 'The box')).not.toMatch(/he links them/)
+  })
+
+  it('waits for a link that has not arrived: a job host that cannot be asked is asked again, three times in all, and its own "not linked" ends the wait at once', async () => {
+    const rows: typeof row[] = []
+    const facts = factsWith(rows)
+    const quick = { pullMs: 30, pauseMs: 5 }
+    // Out of reach twice, then it answers with the row: the start goes on, and he never typed "Try again".
+    let asks = 0
+    const third = async () => {
+      if (++asks < 3) throw new Error('host offline')
+      rows.push(row)
+      return []
+    }
+    expect(await checkLinked(facts, sides[0], sides[1], 'box', third, quick)).toBe('linked')
+    expect(asks).toBe(3)
+    // The tell lands during the pause: the rows are read again before the next ask, so there is none.
+    rows.length = 0
+    asks = 0
+    const told = async () => {
+      asks++
+      setTimeout(() => rows.push(row), 1)
+      return [{ host: 'box' }]
+    }
+    expect(await checkLinked(facts, sides[0], sides[1], 'box', told, { pullMs: 30, pauseMs: 25 })).toBe('linked')
+    expect(asks).toBe(1)
+    // Never reachable: three asks, then the refusal that names the host.
+    rows.length = 0
+    asks = 0
+    expect(await checkLinked(facts, sides[0], sides[1], 'box', async () => { asks++; throw new Error('host offline') }, quick)).toBe('unasked')
+    expect(asks).toBe(LINK_WAIT.tries)
+    // The job host answered and holds no such row: its word, with no second ask.
+    asks = 0
+    expect(await checkLinked(facts, sides[0], sides[1], 'box', async () => (asks++, []), quick)).toBe('not-linked')
+    expect(asks).toBe(1)
+    // The whole wait stays inside one tool call.
+    expect(LINK_WAIT.tries * LINK_WAIT.pullMs + (LINK_WAIT.tries - 1) * LINK_WAIT.pauseMs).toBeLessThanOrEqual(10_000)
   })
 
   it("a host this one dialed coming back is heard, as one that dialed it is", async () => {

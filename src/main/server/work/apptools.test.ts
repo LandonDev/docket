@@ -90,7 +90,7 @@ afterEach(async () => {
 })
 
 describe('the tools a Work thread is listed', () => {
-  it('no merge, and for a master no gate or landing rules; a code thread lists what it did', () => {
+  it('no merge, and for a master no gate: its batch rules and the two that manage its threads; a code thread lists what it did', () => {
     expect(Object.keys(toolsOf(code))).toContain('merge_branch')
     expect(Object.keys(toolsOf(work))).not.toContain('merge_branch')
     expect(Object.keys(toolsOf(chat))).not.toContain('merge_branch')
@@ -101,7 +101,8 @@ describe('the tools a Work thread is listed', () => {
     registry.setMaster(code.id, true)
     const batch = ['batch_gate', 'batch_rules', 'adopt_thread', 'archive_threads']
     expect(batch.filter((n) => names(registry.get(code.id)!).includes(n))).toEqual(batch)
-    expect(batch.filter((n) => names(registry.get(work.id)!).includes(n))).toEqual(['adopt_thread', 'archive_threads'])
+    // A Work master runs the batch of code threads it started across a link: the rules are its, the gate a code batch's.
+    expect(batch.filter((n) => names(registry.get(work.id)!).includes(n))).toEqual(['batch_rules', 'adopt_thread', 'archive_threads'])
   })
 
   it("the app refuses a Work thread's code-tool calls whichever harness asks, and a code thread's pass on", () => {

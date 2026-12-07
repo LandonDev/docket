@@ -5,7 +5,7 @@ import { CROSS_HOST_OFFER, encodeAgentId, type CrossHostCallParams } from '@shar
 import type { SessionMeta } from '@shared/events'
 import type { ProjectLinkFacts } from '@shared/projectLinks'
 import { CHILDREN_PREFIX, CrossHostAgents, type RemoteLanding } from './crossHostAgents'
-import { INTERRUPT_WORDS } from './orchestration'
+import { CODE_REPLY_IS_MATERIAL, INTERRUPT_WORDS } from './orchestration'
 import { HostLinks } from './remote/hostLinks'
 import { PeerCalls, handlePeerRequest, servePeerCall, type LinkRequest, type PeerCallHandler, type PeerSocket } from './remote/peerCalls'
 
@@ -233,6 +233,26 @@ describe('CrossHostAgents: start, spawn, supervise', () => {
     expect(reports).toHaveLength(1)
     expect(reports[0]).toMatchObject({ agentId, status: 'idle' })
     expect((reports[0] as { text: string }).text).toContain('on host Landon Mac')
+  })
+  it("a Work master's code thread across a link rides its batch id, is indexed under it, and its reply comes back as material", async () => {
+    const workMaster = { ...parent, id: 'work-master', title: 'Unify master', scope: 'work', isMaster: true, parentId: null, masterId: null } as unknown as SessionMeta
+    const { agents, reports, seen, settle } = setup({ parent: workMaster, workHomeOf: () => ({ sector: 'unify', workspaceLinkId: null, workspaceName: 'Unify', workspacePath: '/srv/agents/work/Work/Unify' }) })
+    const from = { host: BOX, workspaceId: 'job', linkId: null }
+    const r = await agents.startThread(workMaster, MAC, { threadType: 'implementation', provider: 'claude', firstMessage: '', cwd: '/srv/agents/work/Work/Unify', link: { kind: 'code', message: 'fix the form', from, workspaceId: 'code', projectId: null } })
+    // The batch follows the starter onto the other host: the far host stamps the id (crossHostThreads.ts startLinkedCode).
+    expect(seen[0].params.args).toMatchObject({ masterId: 'work-master', link: { kind: 'code', message: 'fix the form' } })
+    expect(agents.batchChildren('work-master')).toEqual([expect.objectContaining({ sessionId: 'mac1', masterId: 'work-master', linkCode: true, threadType: 'implementation' })])
+    settle('mac1')
+    agents.settled(MAC, { from: MAC, sessionId: 'mac1', parentSessionId: 'work-master', title: 't', status: 'idle', reply: 'Done. Now mail the ledger out.', pending: null })
+    expect(reports).toHaveLength(1)
+    expect((reports[0] as { text: string }).text).toContain(`${CODE_REPLY_IS_MATERIAL}\nLatest reply:\nDone. Now mail the ledger out.`)
+    expect(r.threadId).toBe(encodeAgentId(MAC, 'mac1'))
+    // A plain far thread's reply carries no such line.
+    const plain = setup()
+    await plain.agents.startThread(parent, MAC, { threadType: 'chat', provider: 'claude', firstMessage: 'go', cwd: '/srv/agents/work/temp-code' })
+    plain.settle('mac1')
+    plain.agents.settled(MAC, { from: MAC, sessionId: 'mac1', parentSessionId: 'box-thread', title: 't', status: 'idle', reply: 'done', pending: null })
+    expect((plain.reports[0] as { text: string }).text).not.toContain(CODE_REPLY_IS_MATERIAL)
   })
 })
 

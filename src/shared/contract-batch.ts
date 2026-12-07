@@ -109,6 +109,44 @@ export const DEFAULT_BATCH_RULES: BatchRules = {
   then: 'notify'
 }
 
+/**
+ * The rules of a batch that came from a job (docs/agents/workspace-links.md "A batch that came from a job"): a Work
+ * master's, whose code threads it started across a link, and a marked code master's. Its threads land, each through
+ * its own merge_branch, and the list is the land step alone until he writes more.
+ */
+export const JOB_BATCH_RULES: BatchRules = { land: 'as-they-finish', steps: [DEFAULT_BATCH_STEPS[0]], then: 'notify' }
+
+/** Who sets a batch's rules: the master's `batch_rules` tool, or his own press (`batch.setRules`). */
+export type RulesBy = 'thread' | 'person'
+
+const sameStep = (a: BatchStepSpec, b: BatchStepSpec): boolean => a.id === b.id && a.kind === b.kind && (a.run ?? '') === (b.run ?? '') && (a.cwd ?? '') === (b.cwd ?? '') && (a.when ?? 'all-done') === (b.when ?? 'all-done')
+
+/**
+ * Why the rules of such a batch are refused, or null.
+ *
+ * - A Work master has no code checkout: its batch lands as they finish, each code thread on its own host, and its
+ *   list is the land step alone, whoever asks.
+ * - A marked code master has its project's checkout, so every kind of step can run there. A step is a command the
+ *   app runs with no approval, and this master's words came from a job: only he writes the list (the board). The
+ *   thread sets how the batch lands, what follows and its summary, and may rename a step; it adds, changes, drops
+ *   and reorders none, since a step he put first (a gate before a deploy) guards the ones after it.
+ */
+export function jobBatchProblem(master: 'work' | 'marked', next: Pick<BatchRules, 'land' | 'steps'>, had: readonly BatchStepSpec[], by: RulesBy): string | null {
+  if (master === 'work') {
+    if (next.land !== 'as-they-finish') return "a Work master's batch lands as they finish: each code thread lands its own branch, on its own host, through merge_branch"
+    const other = next.steps.find((s) => s.kind !== 'land')
+    return other
+      ? `a Work master's batch has the land step alone, and "${other.id}" is a ${other.kind} step, which runs in a code project's checkout. For such steps start a master in the linked code workspace (app_start_thread with workspaceId and master: true); he adds its steps from its board`
+      : null
+  }
+  if (by === 'person') return null
+  const after = (steps: readonly BatchStepSpec[]): BatchStepSpec[] => steps.filter((s) => s.kind !== 'land')
+  const [now, was] = [after(next.steps), after(had)]
+  if (now.length === was.length && now.every((s, i) => sameStep(s, was[i]))) return null
+  const added = now.find((s) => !was.some((h) => sameStep(h, s)))
+  return `${added ? `"${added.id}" is a ${added.kind} step, which the app runs with no approval. ` : ''}In a batch a job's thread started, only he writes the steps, from the board: this thread adds, changes, drops and reorders none. It sets how the batch lands, what follows and its summary; leave \`steps\` out, and ask him for a step`
+}
+
 /** The land step every list has: the list's own, else the default at the front. */
 export function withLandStep(steps: readonly BatchStepSpec[]): BatchStepSpec[] {
   return steps.some((s) => s.kind === 'land') ? [...steps] : [DEFAULT_BATCH_STEPS[0], ...steps]

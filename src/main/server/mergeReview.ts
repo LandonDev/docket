@@ -18,12 +18,14 @@ import {
   MergeRefusal,
   branchOf,
   buildMergeBundle,
+  changedPaths,
   defaultBranchOf,
   fastForwardMerge,
   hasOrigin,
   rebaseOnto,
   revParse,
   targetMoved,
+  unpushedOn,
   worktreeOf,
   type MergeBundle,
   type MergeResult
@@ -31,6 +33,8 @@ import {
 import { LeftQueue, gateQueue, type GateQueue, type GateWait } from './gateQueue'
 import { runGateStep } from './gateRun'
 import { suppressSettleReports, waitForSettled } from './orchestration'
+import { harnessConfigFiles, landsNoHarnessFiles, linkBranch, MARKED_LANDS_AT_FULL_ACCESS, markedLandsOwnBranch, markedUnpushedWords } from './work/links/rule'
+import { marked } from './work/scope'
 import type { SessionRegistry } from './sessions'
 
 /**
@@ -85,6 +89,10 @@ export interface MergeReviewGit {
   rebaseOnto: typeof rebaseOnto
   /** The branch's head now: a landing merges only the head it reviewed and gated. */
   headOf(cwd: string, branch: string): Promise<string>
+  /** The paths a commit changes against the target, as git holds them: what a marked thread's landing is read by. */
+  changedPaths: typeof changedPaths
+  /** The project branch's commits origin does not have: a marked thread's landing pushes none of his. */
+  unpushedOn: typeof unpushedOn
 }
 
 export interface MergeReviewDeps {
@@ -116,7 +124,9 @@ export interface MergeReviewDeps {
   onLanded?: (landed: Landed) => void
   /** before a batch child's fast-forward: the batch may hold it (all-at-once) and answer the text instead (batch.ts;
    *  for a thread of another host's batch, remote/crossHostThreads.ts asks that host, so it may take a moment or refuse) */
-  hold?: (session: SessionMeta, landing: { cwd: string; branch: string; target: string; push: boolean; subjects: string[] }) => string | null | Promise<string | null>
+  hold?: (session: SessionMeta, landing: { cwd: string; branch: string; target: string; push: boolean; subjects: string[]; head?: string }) => string | null | Promise<string | null>
+  /** Whether `hold` pushes this thread's branch before it asks, whatever `push` says: a thread of another host's batch (remote/crossHostThreads.ts `landingHold`). */
+  pushesFirst?: (session: SessionMeta) => boolean
   /** a thread's landing is over, however it ended: `landing(id)` now answers null (the batch looks at the child again) */
   onFlightEnd?: (session: SessionMeta) => void
   /** how long after boot the landings a restart cut off are reported (LOST_REPORT_DELAY_MS) */
@@ -247,7 +257,9 @@ const defaultGit: MergeReviewGit = {
   hasOrigin,
   targetMoved,
   rebaseOnto,
-  headOf: revParse
+  headOf: revParse,
+  changedPaths,
+  unpushedOn
 }
 
 const label = (provider: string, model: string): string => {
@@ -651,6 +663,16 @@ export class MergeReviews {
     const repoCwd = project?.cwd ?? session.cwd
     const target = project?.branch ?? (await this.git.defaultBranchOf(repoCwd))
     if (!target) return notLanded(`refused: ${repoCwd} has no project branch and no master or main to merge into`)
+    // A marked code thread (docs/agents/workspace-links.md "What a marked thread keeps") lands the branch its own
+    // worktree was made on and no other, and only at full access: the landing runs that branch's scripts as the app.
+    if (marked(session)) {
+      // Its own branch is the one its root's worktree was made on; a subagent of it works there too.
+      let root = session
+      for (let up = 0; root.parentId && up < 32; up++) root = this.deps.registry.get(root.parentId) ?? { ...root, parentId: null }
+      const [assigned, own, asked] = [linkBranch(root.id), await this.git.branchOf(session.cwd), args.branch?.trim()]
+      if (own !== assigned || (asked && asked !== assigned)) return notLanded(markedLandsOwnBranch(assigned, own, asked))
+      if (session.permission !== 'auto') return notLanded(MARKED_LANDS_AT_FULL_ACCESS)
+    }
     const branch = args.branch?.trim() || (await this.git.branchOf(session.cwd))
     if (!branch) return notLanded(`refused: ${session.cwd} is not on a branch; pass \`branch\``)
     flight.branch = branch
@@ -671,6 +693,11 @@ export class MergeReviews {
             ? `nothing to do: ${target} has nothing unpushed. If your work is on another branch (a worktree of your own), pass \`branch\`.`
             : `nothing to merge: ${branch} is already in ${target}`
       }
+    }
+    // A marked code thread lands code, never a file his own threads load as instructions or settings (work/links/rule.ts).
+    if (marked(session)) {
+      const kept = await this.harnessFiles(repoCwd, target, bundle.head)
+      if (kept.length) return notLanded(landsNoHarnessFiles(branch, target, kept))
     }
     const { settings } = this.deps.registry.effectiveReview(session.projectId)
     if (!settings.beforeMerge) {
@@ -912,7 +939,13 @@ ${bundle.diff}
     const result = await this.queue.run(`land ${run.branch}`, async () => {
       const cwd = await this.gateCwd(session, run)
       if (cwd) await this.rebaseIfMoved(run, cwd)
-      return this.git.fastForwardMerge(run.cwd, run.branch, run.target, run.push)
+      if (!marked(session)) return this.git.fastForwardMerge(run.cwd, run.branch, run.target, run.push)
+      // His press passes the review, never the rule on what a marked thread lands: the branch as it stands now is
+      // read, a commit made since the review with it, and that one commit is what merges.
+      const head = await this.git.headOf(run.cwd, run.branch)
+      const kept = await this.harnessFiles(run.cwd, run.target, head)
+      if (kept.length) throw new MergeRefusal(landsNoHarnessFiles(run.branch, run.target, kept).replace(/^refused: /, ''))
+      return this.git.fastForwardMerge(run.cwd, run.branch, run.target, run.push, head)
     })
     run.state = 'done'
     this.forget(run)
@@ -1012,6 +1045,11 @@ ${bundle.diff}
     const stop = flight.cancel.signal
     if (stop.aborted) return { kind: 'cancelled' }
     flight.stage = { at: 'gate', step, since: this.now() }
+    const isMarked = marked(session)
+    // A marked thread's access is read now, under the lock and before any git of the landing runs (a rebase runs the
+    // checkout's hooks): he may have lowered it while the call waited.
+    if (isMarked && (this.deps.registry.get(session.id) ?? session).permission !== 'auto')
+      return { kind: 'refused', why: MARKED_LANDS_AT_FULL_ACCESS.replace(/^refused: /, ''), gate: null, rebased: false }
     let moved = await this.movedSince(run)
     if (moved) return { kind: 'refused', why: moved, gate: null, rebased: false }
     if (stop.aborted) return { kind: 'cancelled' }
@@ -1022,6 +1060,16 @@ ${bundle.diff}
       return { kind: 'refused', why: err instanceof Error ? err.message : String(err), gate: null, rebased: false }
     }
     if (stop.aborted) return { kind: 'cancelled' }
+    // A marked thread's landing pushes none of his: a project branch ahead of origin is his to push, so a landing
+    // that would push (the merge's own, or a far batch thread's branch) waits for him.
+    if (isMarked && (run.push || this.deps.pushesFirst?.(session))) {
+      try {
+        const ahead = await this.git.unpushedOn(run.cwd, run.target)
+        if (ahead) return { kind: 'refused', why: markedUnpushedWords(run.target, ahead).replace(/^refused: /, ''), gate: null, rebased }
+      } catch (err) {
+        return { kind: 'refused', why: err instanceof Error ? err.message : String(err), gate: null, rebased }
+      }
+    }
     const gate = await this.gate(session, run, step, cwd, stop)
     if (!gate) return { kind: 'cancelled' }
     if (!gate.ok) return { kind: 'gate', gate, rebased }
@@ -1031,11 +1079,21 @@ ${bundle.diff}
     }
     moved = await this.movedSince(run)
     if (moved) return { kind: 'refused', why: moved, gate, rebased }
+    // A marked thread's landing is the one commit the landing holds (`run.head`): its paths are read once more
+    // here, under the lock, and a hold records the commit, so the batch's end merges it and never the branch's name.
+    if (isMarked) {
+      try {
+        const kept = await this.harnessFiles(run.cwd, run.target, run.head)
+        if (kept.length) return { kind: 'refused', why: landsNoHarnessFiles(run.branch, run.target, kept).replace(/^refused: /, ''), gate, rebased }
+      } catch (err) {
+        return { kind: 'refused', why: err instanceof Error ? err.message : String(err), gate, rebased }
+      }
+    }
     if (stop.aborted) return { kind: 'cancelled' }
     flight.stage = { at: 'batch' }
     let held: string | null
     try {
-      held = (await this.deps.hold?.(session, { cwd: run.cwd, branch: run.branch, target: run.target, push: run.push, subjects: run.subjects ?? [] })) ?? null
+      held = (await this.deps.hold?.(session, { cwd: run.cwd, branch: run.branch, target: run.target, push: run.push, subjects: run.subjects ?? [], ...(isMarked ? { head: run.head } : {}) })) ?? null
     } catch (err) {
       // The batch could not be asked (the master's host out of reach, the push refused): the review stands, the merge does not.
       return { kind: 'refused', why: err instanceof Error ? err.message : String(err), gate, rebased }
@@ -1052,6 +1110,14 @@ ${bundle.diff}
     } catch (err) {
       return { kind: 'refused', why: err instanceof Error ? err.message : String(err), gate, rebased, merging: true }
     }
+  }
+
+  /**
+   * What a commit changes that a marked code thread lands none of (docs/agents/workspace-links.md "What a marked
+   * thread keeps"), by git's own unquoted paths (`changedPaths`).
+   */
+  private async harnessFiles(cwd: string, target: string, head: string): Promise<string[]> {
+    return harnessConfigFiles(await this.git.changedPaths(cwd, target, head))
   }
 
   /** A landing merges the head it reviewed and gated, and no other. The

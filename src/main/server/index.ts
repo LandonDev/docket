@@ -2304,7 +2304,9 @@ export async function startServer(
       // The batch counted the child as still landing (`landing` above): it looks again now.
       onFlightEnd: (s) => {
         if (s.masterId && !s.parentId) batchRuns.schedule(s.masterId)
-      }
+      },
+      // landingHold pushes a batch thread's branch to origin before it asks the master's host.
+      pushesFirst: (s) => !!s.masterId && !!crossHostThreads.ownerOf(s.id)
     })
   )
   // A thread that ends here (archived, deleted, moved away) takes its interactive jobs on the Mac with it.

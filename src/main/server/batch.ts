@@ -12,6 +12,9 @@ import {
   emptyStep,
   rulesLine,
   stepsProblem,
+  JOB_BATCH_RULES,
+  jobBatchProblem,
+  type RulesBy,
   withLandStep,
   type BatchAdoptResult,
   type BatchBoard,
@@ -25,6 +28,7 @@ import {
 } from '@shared/contract-batch'
 import type { DeployStatus, HostJobStatus, HostLogPush } from '@shared/contract-host'
 import type { SessionMeta } from '@shared/events'
+import { fencedSession, sessionScopeOf } from '@shared/work/ids'
 import { STALE_WATCH_MS } from '@shared/watch'
 import { gateLine, type GateNotice, gateFailureDetail } from '@shared/gate'
 import { ADOPT_THREAD_TOOL_NAME, ARCHIVE_THREADS_TOOL_NAME, BATCH_GATE_TOOL_NAME, BATCH_RULES_TOOL_NAME, DEPLOY_WATCH_TOOL_NAME, GATE_TEXT_TAIL, NEEDS_YOU_TOOL_NAME, logTail } from '@shared/gate'
@@ -139,6 +143,8 @@ export interface HeldLanding {
   subjects: string[]
   /** A thread on another host: its host pushed the branch to origin, the end merges it from there. */
   host?: string
+  /** A marked code thread's landing, checked as this one commit (mergeReview.ts `markedLanding`): the end merges it, never the branch's name. */
+  head?: string
 }
 
 /** One thread of the batch, on this host or another: what the engine reads of it. */
@@ -193,6 +199,8 @@ export interface StoredBatch {
   stallToldAt: number | null
   /** what the master raised that only he can do (needs_you), oldest first; an expired one is dropped at the next write */
   needs: NeedsYou[]
+  /** a batch that came from a job, its rules made under that rule (`jobMaster`): a row without it is from before and is put right once */
+  jobRules?: true
 }
 
 /** The row nobody has run: every step pending, nothing landed (a proof's seed starts from this). */
@@ -567,11 +575,12 @@ export class Batches {
 
   /** Set some or all of the rules (the `batch_rules` tool, `batch.setRules`).
    *  A steps list keeps the telemetry of every step whose id and kind stay. */
-  setRules(masterId: string, patch: Partial<BatchRules>): BatchState {
+  setRules(masterId: string, patch: Partial<BatchRules>, by: RulesBy = 'person'): BatchState {
     const row = this.row(masterId)
     const next = BatchRulesSchema.parse({ ...row.rules, ...patch })
     if (next.summary !== undefined && !next.summary.trim()) delete next.summary
-    const problem = stepsProblem(next.steps)
+    const job = this.jobMaster(masterId)
+    const problem = stepsProblem(next.steps) ?? (job ? jobBatchProblem(job, next, row.rules.steps, by) : null)
     if (problem) throw new Error(problem)
     row.rules = next
     row.steps = reconcileSteps(row.steps, withLandStep(next.steps))
@@ -787,11 +796,42 @@ export class Batches {
 
   private row(masterId: string): StoredBatch {
     let row = this.rows.get(masterId)
+    let stored = !!row
     if (!row) {
-      row = parseRow(this.deps.store.getSetting(`${ROW_PREFIX}${masterId}`)) ?? freshRow(masterId)
+      row = parseRow(this.deps.store.getSetting(`${ROW_PREFIX}${masterId}`)) ?? undefined
+      stored = !!row
+      row ??= freshRow(masterId, this.jobMaster(masterId) ? JOB_BATCH_RULES : DEFAULT_BATCH_RULES)
       this.rows.set(masterId, row)
     }
+    if (!row.jobRules) this.jobRow(row, stored)
     return row
+  }
+
+  /**
+   * A job batch's row takes the job rule once (`jobRules`). One kept from before such a batch had rules of its own is
+   * put right: a Work master's whatever it held (it has no checkout to run a step in), a marked master's when it
+   * holds the code default, which nobody chose then.
+   */
+  private jobRow(row: StoredBatch, stored: boolean): void {
+    const job = this.jobMaster(row.masterId)
+    if (!job) return
+    const codeDefault = JSON.stringify(row.rules.steps) === JSON.stringify(DEFAULT_BATCH_RULES.steps)
+    if (stored && (job === 'work' ? !!jobBatchProblem('work', row.rules, [], 'person') : codeDefault)) {
+      row.rules = { ...JOB_BATCH_RULES, ...(job === 'marked' ? { land: row.rules.land } : {}), then: row.rules.then, ...(row.rules.summary ? { summary: row.rules.summary } : {}) }
+      row.steps = reconcileSteps(row.steps, withLandStep(row.rules.steps))
+    }
+    row.jobRules = true
+  }
+
+  /**
+   * A master whose batch came from a job (docs/agents/workspace-links.md "A batch that came from a job"): a Work
+   * master, whose batch is the code threads it started across a link, or a marked code master. Null for his own.
+   * A Work master has no code checkout: its end merges and fetches nothing here.
+   */
+  private jobMaster(masterId: string): 'work' | 'marked' | null {
+    const master = this.deps.registry.get(masterId)
+    if (!master || !fencedSession(master)) return null
+    return sessionScopeOf(master) === 'work' ? 'work' : 'marked'
   }
 
   /** Persist the row and push it (coalesced). */
@@ -1010,7 +1050,8 @@ export class Batches {
     if (l.phase === 'ask') {
       if (row.rules.land !== 'all-at-once') return { hold: false }
       if (!row.held.includes(id)) row.held.push(id)
-      row.holds[id] = { sessionId: id, cwd: '', branch: l.branch, target: l.target, push: true, subjects: l.subjects, host: l.environmentId }
+      // A marked thread's host names the commit it checked (`sha` on an ask): the end merges that one from origin.
+      row.holds[id] = { sessionId: id, cwd: '', branch: l.branch, target: l.target, push: true, subjects: l.subjects, host: l.environmentId, ...(l.sha ? { head: l.sha } : {}) }
       row.armed = true
       if (this.step(row, land).status !== 'running') this.begin(row, land, '')
       this.logLine(row, land, `${l.branch} held for the end (pushed to origin from ${this.hostName(id)})`)
@@ -1198,7 +1239,10 @@ export class Batches {
   /** The land step (what was held, in landing order), then the steps the
    *  rules name in order; a red one stops the rest. */
   private async finish(master: SessionMeta, row: StoredBatch, members: BatchMember[]): Promise<void> {
-    const project = master.projectId ? this.deps.registry.getProject(master.projectId) : null
+    // A Work master has no code checkout: nothing is held for it (its batch lands as they finish), nothing is fetched,
+    // and its list is the land step alone, so the end closes that step and tells it.
+    const work = sessionScopeOf(master) === 'work'
+    const project = work ? { cwd: '', branch: null } : master.projectId ? this.deps.registry.getProject(master.projectId) : null
     if (!project) return
     row.armed = false
     row.ranChildren = members.map((m) => m.id)
@@ -1206,7 +1250,7 @@ export class Batches {
     this.gating.add(master.id)
     let handedOff = false
     try {
-      const target = project.branch ?? (await this.branchOf(project.cwd))
+      const target = work ? null : (project.branch ?? (await this.branchOf(project.cwd)))
       const land = this.landId(row)
       // land: merge what was held, in landing order; a branch held on
       // another host comes from origin, into the project checkout here.
@@ -1218,7 +1262,7 @@ export class Batches {
         this.progress(row, land, { done: i, total: toMerge.length, label: h.branch })
         let result: MergeResult
         try {
-          result = h.host ? await this.mergeFromOrigin(project.cwd, h.branch, h.target, h.push) : await this.merge(h.cwd, h.branch, h.target, h.push)
+          result = h.host ? await this.mergeFromOrigin(project.cwd, h.branch, h.target, h.push, h.head) : await this.merge(h.cwd, h.branch, h.target, h.push, h.head)
         } catch (err) {
           const why = err instanceof Error ? err.message : String(err)
           this.logLine(row, land, `✗ ${h.branch}: ${why}`)
@@ -1557,6 +1601,10 @@ export class Batches {
   /** Who may call: a master thread of a project. Null when the caller is. */
   private refusal(master: SessionMeta, tool: string): string | null {
     if (!master.isMaster || master.parentId) return `refused: ${tool} is for a master thread; this thread is not pinned as one`
+    // A batch that came from a job never runs the gate or the release on a thread's word, with notes the thread wrote: the steps run at the end, as he listed them.
+    if (fencedSession(master) && tool === BATCH_GATE_TOOL_NAME) return `refused: ${tool} is not offered to a master whose batch came from a job; the batch's steps run when its threads are done`
+    // A Work master's batch runs in no checkout of its own (jobMaster): it needs no project.
+    if (sessionScopeOf(master) === 'work') return null
     const project = master.projectId ? this.deps.registry.getProject(master.projectId) : null
     if (!project) return 'refused: this thread has no project'
     return null
@@ -1614,7 +1662,7 @@ export class Batches {
     if (!parsed.success) return `refused: ${parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`
     let state: BatchState
     try {
-      state = this.setRules(master.id, parsed.data)
+      state = this.setRules(master.id, parsed.data, 'thread')
     } catch (err) {
       return `refused: ${err instanceof Error ? err.message : String(err)}`
     }
@@ -1866,6 +1914,8 @@ export class Batches {
    *  follows it on. A second call answers the same state. Never throws. */
   async deployWatchTool(master: SessionMeta): Promise<string> {
     if (!master.isMaster || master.parentId) return `refused: ${DEPLOY_WATCH_TOOL_NAME} is for a master thread; this thread is not pinned as one`
+    // The box's deploy is no business of a batch that came from a job.
+    if (fencedSession(master)) return `refused: ${DEPLOY_WATCH_TOOL_NAME} is not offered to a master whose batch came from a job`
     const deploy = this.deps.deploy
     if (!deploy) return 'refused: this host has no deploy trigger (docs/box.md "Deploy from the app")'
     let now: DeployStatus
@@ -2085,7 +2135,8 @@ function parseRow(raw: string | null | undefined): StoredBatch | null {
       deployWatch: v.deployWatch ?? null,
       leftOut: v.leftOut ?? 0,
       stallToldAt: typeof v.stallToldAt === 'number' ? v.stallToldAt : null,
-      needs: Array.isArray(v.needs) ? v.needs : []
+      needs: Array.isArray(v.needs) ? v.needs : [],
+      ...(v.jobRules === true ? { jobRules: true as const } : {})
     }
   } catch {
     return null

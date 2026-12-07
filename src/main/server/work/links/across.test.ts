@@ -212,15 +212,17 @@ describe('the fence a marked code thread runs inside', () => {
     expect(claudeExtraArgs({ model: 'm' }).settings).not.toContain('disableClaudeAiConnectors')
   })
 
-  it('merge_branch, the plan and batch tools, add-on and skill changes and the Mac treat it as fenced; Away as a code thread', async () => {
+  it('add-on and skill changes and the Mac treat it as fenced; the code tools are its own, and Away takes it as a code thread', async () => {
     const { workBridgeRefusal, workAddonArgs, workSkillRefusal, MARKED_ADDON_REFUSAL, MARKED_SKILL_REFUSAL } = await import('../../apptools')
     const { mayUseFarDesktop } = await import('../scope')
     const { awayKindOfSession } = await import('@shared/away')
     const { workspace, workThread } = await setup().then(async (s) => ({ ...s, workspace: s.code }))
     const into = (await start(workThread.id, { workspaceId: workspace.id })) as { threadId: string }
     const m = registry.get(into.threadId)!
-    for (const method of ['app.mergeBranch', 'app.reportFindings', 'app.planComplete', 'app.batchGate', 'app.batchRules'])
-      expect(workBridgeRefusal(method, { sessionId: m.id }, (id) => registry.get(id))).toMatch(/^refused: .* he lands its branch himself$/)
+    // It lands its own branch and plans (landing.test.ts): the bridge refuses it no code tool but the gate early.
+    for (const method of ['app.mergeBranch', 'app.reportFindings', 'app.planComplete', 'app.batchRules'])
+      expect(workBridgeRefusal(method, { sessionId: m.id }, (id) => registry.get(id))).toBeNull()
+    expect(workBridgeRefusal('app.batchGate', { sessionId: m.id }, (id) => registry.get(id))).toMatch(/^refused: app\.batchGate is not offered to a thread a job's thread started/)
     expect(workAddonArgs(m, { scope: 'workspace' as const })).toBe(MARKED_ADDON_REFUSAL)
     expect(workSkillRefusal(m, workspace.id)).toBe(MARKED_SKILL_REFUSAL)
     expect(mayUseFarDesktop(m, 'mac')).toBe(false)

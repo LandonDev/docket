@@ -69,7 +69,7 @@ import type { SessionRegistry } from '../sessions'
 import type { HostTransport } from './hostLinks'
 import { servePeerCall, type LinkRequest } from './peerCalls'
 import { checkLinked, scopeFactsOf, sideOf, WORK_OFF, workEnabled } from '../work/scope'
-import { notLinkedWords, unaskedWords } from '../work/links/rule'
+import { notItsProjectWords, notLinkedWords, unaskedWords } from '../work/links/rule'
 import { completedTurn } from '../masterNews'
 
 /**
@@ -168,7 +168,7 @@ export interface CrossHostThreadsDeps {
   /** The directories a thread's attachments may sit in (attachmentDir.ts); tests pass their own. */
   attachmentDirs?: (meta: SessionMeta) => string[]
   /** Push a branch to origin before it is held for the owner's end (mergeBranch.ts). */
-  pushBranch?: (cwd: string, branch: string) => Promise<void>
+  pushBranch?: (cwd: string, branch: string, head?: string) => Promise<void>
   /**
    * Find or create this host's copy of the caller's project (projectLinks.ts
    * `ensureLinked`): a start that carries the caller's project facts lands in
@@ -828,7 +828,9 @@ export class CrossHostThreads {
     if (found === 'unasked') throw new Error(unaskedWords(code.name, 'the calling job', this.hostName(link.from.host)))
     if (found === 'not-linked') throw new Error(notLinkedWords(code.name, 'the calling job'))
     const project = link.projectId ? this.deps.registry.listProjects().find((p) => p.id === link.projectId) : null
-    if (link.projectId && (!project || project.workspaceId !== code.id)) throw new Error(`project ${link.projectId} is not a project of ${code.name}`)
+    // A project id of another host's copy (app_linked_workspaces lists each host's own): the answer names this host's, so one more call is right.
+    if (link.projectId && (!project || project.workspaceId !== code.id))
+      throw new Error(notItsProjectWords(link.projectId, code.name, this.deps.registry.listProjects().filter((p) => p.workspaceId === code.id)))
     this.admitted(caller)
     const thread = await this.deps.registry.startWith(
       {
@@ -840,7 +842,11 @@ export class CrossHostThreads {
         title: args.title,
         parentId: null,
         startedBy: caller.sessionId,
-        ...(project ? { projectId: project.id } : { workspaceId: code.id })
+        ...(project ? { projectId: project.id } : { workspaceId: code.id }),
+        // The batch follows the starter (docs/master-threads.md): a Work master's code thread sits in its batch, on whichever
+        // host it runs. The id is the job host's own: one that names a thread of this host is dropped, so no other host
+        // files a marked thread under a master of his here.
+        ...(args.masterId && !this.deps.registry.get(args.masterId) ? { masterId: args.masterId } : {})
       },
       link.message,
       { by: farBy(caller), linkFrom: { host: link.from.host, workspaceId: link.from.workspaceId, by: 'thread' } }
@@ -1062,10 +1068,11 @@ export class CrossHostThreads {
    * (merge now). A local thread answers null (the local engine decides).
    * An owner out of reach refuses the merge rather than landing blind.
    */
-  async landingHold(session: SessionMeta, landing: { cwd: string; branch: string; target: string; subjects: string[] }): Promise<string | null> {
+  async landingHold(session: SessionMeta, landing: { cwd: string; branch: string; target: string; subjects: string[]; head?: string }): Promise<string | null> {
     const owner = this.remoteBatchOwner(session)
     if (!owner) return null
-    await (this.deps.pushBranch ?? pushBranchToOrigin)(landing.cwd, landing.branch)
+    // A marked thread's landing is one checked commit (`head`): origin's branch takes that commit, and the owner is told which.
+    await (this.deps.pushBranch ?? pushBranchToOrigin)(landing.cwd, landing.branch, landing.head)
     const params: CrossHostLanding = {
       from: this.deps.environmentId,
       sessionId: session.id,
@@ -1073,7 +1080,8 @@ export class CrossHostThreads {
       phase: 'ask',
       branch: landing.branch,
       target: landing.target,
-      subjects: landing.subjects
+      subjects: landing.subjects,
+      ...(landing.head ? { sha: landing.head } : {})
     }
     let verdict: CrossHostLandingResult
     try {

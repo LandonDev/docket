@@ -13,6 +13,8 @@ import { rowOf } from './sessionRow'
 import { keySectorsOf, linked, notLinkedWords, type LinkSide } from './links/rule'
 import { allLinks } from './links/rows'
 
+export { notItsProjectWords, notLinkedWords } from './links/rule'
+
 /**
  * What a Work thread is (docs/agents/work.md "Scope"). Three things decide
  * it, once, when the row is made (`stampScope`, called by
@@ -59,17 +61,24 @@ export const marked = (session: Pick<SessionMeta, 'scope' | 'linkFrom'> | null |
 /** A workspace as a link names it, on this host. */
 export const sideOf = (facts: ScopeFacts, workspace: WorkspaceMeta): LinkSide => ({ host: hostOf(facts), workspaceId: workspace.id, linkId: workspace.linkId ?? null })
 
-/** How long a check waits for the job host's rows before it answers. */
+/** How long one pull of the job host's rows may take before the check goes on without it. */
 export const LINK_PULL_WAIT_MS = 2_000
+/**
+ * A link that has not arrived is waited for (docs/agents/workspace-links.md "Starts across the link"): the job host
+ * is asked up to `tries` times, `pauseMs` apart, while it cannot be asked. Nine seconds at most with these, inside
+ * the start's own call; his 12 refusals over 13 minutes on 2026-11-29 were each a start that answered at once.
+ */
+export const LINK_WAIT: { pullMs: number; tries: number; pauseMs: number } = { pullMs: LINK_PULL_WAIT_MS, tries: 3, pauseMs: 1_500 }
 
 /** A link as a check finds it: joined, not joined by the job host's own word, or the job host could not be asked. */
 export type LinkCheck = 'linked' | 'not-linked' | 'unasked'
 
 /**
  * Whether two workspaces are linked, the one check before any "not linked" refusal (docs/agents/workspace-links.md):
- * this host's rows first; then, when they are a copy (`owner`, the job's host, is another), one pull from that host,
- * bounded to `waitMs`, and the rows again. A copy can lag his press (a lost tell, a host that just came back); the
- * refusal is the job host's word, or says it could not be asked.
+ * this host's rows first; then, when they are a copy (`owner`, the job's host, is another), a pull from that host,
+ * bounded to `pullMs`, and the rows again. A copy can lag his press (a lost tell, a host that just came back), so a
+ * host that could not be asked is asked again after a pause, `tries` times in all; the job host's own "not linked"
+ * is final at once. The refusal is the job host's word, or says it could not be asked.
  */
 export async function checkLinked(
   facts: ScopeFacts,
@@ -77,24 +86,34 @@ export async function checkLinked(
   b: LinkSide,
   owner: string,
   pull: ((host: string) => Promise<readonly { host: string }[] | null>) | null,
-  waitMs = LINK_PULL_WAIT_MS
+  wait: Partial<typeof LINK_WAIT> = {}
 ): Promise<LinkCheck> {
   if (workspacesLinked(facts, a, b)) return 'linked'
   if (!pull || owner === hostOf(facts)) return 'not-linked'
-  let asked = false
-  try {
+  const { pullMs, tries, pauseMs } = { ...LINK_WAIT, ...wait }
+  for (let n = 0; n < tries; n++) {
+    if (n) {
+      await new Promise((resolve) => setTimeout(resolve, pauseMs))
+      if (workspacesLinked(facts, a, b)) return 'linked'
+    }
+    let asked = false
     let timer: NodeJS.Timeout | undefined
-    const waited = new Promise<'late'>((resolve) => {
-      timer = setTimeout(() => resolve('late'), waitMs)
-    })
-    const answer = await Promise.race([pull(owner), waited])
-    clearTimeout(timer)
-    asked = answer !== 'late' && !(answer ?? []).some((u) => u.host === owner)
-  } catch {
-    asked = false
+    try {
+      const waited = new Promise<'late'>((resolve) => {
+        timer = setTimeout(() => resolve('late'), pullMs)
+      })
+      const answer = await Promise.race([pull(owner), waited])
+      asked = answer !== 'late' && !(answer ?? []).some((u) => u.host === owner)
+    } catch {
+      asked = false
+    } finally {
+      clearTimeout(timer)
+    }
+    // The tell may have landed while this waited: the rows are read again after every try.
+    if (workspacesLinked(facts, a, b)) return 'linked'
+    if (asked) return 'not-linked'
   }
-  if (workspacesLinked(facts, a, b)) return 'linked'
-  return asked ? 'not-linked' : 'unasked'
+  return 'unasked'
 }
 
 /** The name of a link's other side, from this host's workspaces or its link rows; a plain word when neither knows it. */
@@ -240,7 +259,8 @@ export function withinFence(facts: ScopeFacts, caller: SessionMeta, other: Sessi
 /**
  * Whether a master's batch may hold a thread (SessionRegistry.assertBatchScope): one scope, or across a link a Work
  * master's marked code threads of its own link and a code master's Work threads of a linked job. A marked master
- * holds no unmarked code thread; his own code master may hold a marked one.
+ * holds no unmarked code thread; his own code master may hold a marked one. A Work master never holds a code
+ * thread that is not marked from its own job, on this host: one of his own would lend it his servers.
  */
 export function batchMayHold(facts: ScopeFacts, master: SessionMeta, thread: SessionMeta): boolean {
   const workMaster = sessionScopeOf(master) === 'work'
@@ -248,7 +268,7 @@ export function batchMayHold(facts: ScopeFacts, master: SessionMeta, thread: Ses
   if (workMaster && workThread) return sameScope(facts, master, thread)
   if (workMaster) {
     const home = workHomeOfSession(facts, master)
-    return typeof home !== 'string' && marked(thread) && thread.linkFrom!.workspaceId === home.id
+    return typeof home !== 'string' && marked(thread) && thread.linkFrom!.workspaceId === home.id && thread.linkFrom!.host === hostOf(facts)
   }
   if (workThread) return acrossLink(facts, master, thread, 'write')
   return !marked(master) || marked(thread)

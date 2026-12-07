@@ -16,7 +16,8 @@ import { addLink, allLinks, ensureLinksRows } from './store'
 
 /**
  * `app_start_thread {master: true}` (docs/agents/master-threads.md): a thread starts a master, in its own workspace
- * and across a workspace link, pinned before its first spawn, with no more tools than a master he pins.
+ * and across a workspace link, pinned before its first spawn, with no more tools than a master he pins: a Work master
+ * its batch rules and no gate, a marked code master the code tools without the gate (docs/agents/workspace-links.md).
  */
 
 /** Each thread's session as its first spawn saw it. */
@@ -109,23 +110,25 @@ describe('a Work thread starts a master', () => {
     expect(master).toMatchObject({ isMaster: true, scope: 'work', workspaceId: job.id, startedBy: workThread.id, masterId: null })
     expect(spawned.get(master.id)?.isMaster).toBe(true)
     const tools = toolNames(master)
-    expect(tools).toEqual(expect.arrayContaining(['adopt_thread', 'archive_threads', 'app_start_thread']))
-    for (const name of ['batch_rules', 'batch_gate', 'merge_branch']) expect(tools).not.toContain(name)
+    expect(tools).toEqual(expect.arrayContaining(['batch_rules', 'adopt_thread', 'archive_threads', 'app_start_thread']))
+    for (const name of ['batch_gate', 'merge_branch']) expect(tools).not.toContain(name)
     // what it starts is a Work thread of its own batch
     const child = await made(master.id, { master: false })
     expect(child).toMatchObject({ scope: 'work', workspaceId: job.id, masterId: master.id })
     expect(child.isMaster).toBeFalsy()
   })
 
-  it('across a link: a marked code master, without the batch steps, whose batch refuses an unmarked thread', async () => {
+  it('across a link: a marked code master with the code tools but the gate, whose batch refuses an unmarked thread', async () => {
     const { job, code, project, workThread } = await setup()
     const master = await made(workThread.id, { workspaceId: code.id, projectId: project.id })
     expect(master).toMatchObject({ isMaster: true, projectId: project.id, linkFrom: { host: HERE, workspaceId: job.id, by: 'thread' } })
     expect(marked(master)).toBe(true)
     expect(spawned.get(master.id)?.isMaster).toBe(true)
     const tools = toolNames(master)
-    expect(tools).toContain('adopt_thread')
-    for (const name of ['batch_rules', 'batch_gate', 'merge_branch']) expect(tools).not.toContain(name)
+    // It keeps the code tools inside the rest of the fence (landing.test.ts); what its list may hold is batch.ts's rule,
+    // and the gate early is no fenced master's.
+    expect(tools).toEqual(expect.arrayContaining(['adopt_thread', 'batch_rules', 'merge_branch']))
+    expect(tools).not.toContain('batch_gate')
     const unmarked = await registry.startWith({ threadType: 'chat', projectId: project.id }, 'his own')
     expect(() => registry.setBatchMembership(unmarked.id, master.id)).toThrow(/a batch holds threads of one scope/)
     // a thread it starts is marked and in its batch
@@ -162,7 +165,8 @@ describe('a code thread starts a master', () => {
     const { job, code, codeThread } = await setup()
     const master = await made(codeThread.id, { workspaceId: job.id })
     expect(master).toMatchObject({ isMaster: true, scope: 'work', workspaceId: job.id, linkFrom: { host: HERE, workspaceId: code.id, by: 'thread' } })
-    expect(toolNames(master)).not.toContain('batch_rules')
+    expect(toolNames(master)).toContain('batch_rules')
+    for (const name of ['batch_gate', 'merge_branch']) expect(toolNames(master)).not.toContain(name)
   })
 
   it('a master on another host is refused, in its own words or across a link, and nothing is made', async () => {
