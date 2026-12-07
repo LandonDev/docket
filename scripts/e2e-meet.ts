@@ -697,7 +697,7 @@ async function outlookLeg(lifeos: Standin, service: RunningService, debug: numbe
   b1 = await row('office-1@example.com')
   const attention = await lifeos.call<{ kind: string }[]>('query', 'meet:attention', {})
   p.step('with no computer present for a minute the booking stays booked and its calendar reads pending, with the reason', b1?.state === 'booked' && b1.calendar === 'pending' && !!b1.calendarError && attention.some((a) => a.kind === 'calendar.pending'))
-  await reads(v1, 'booked, the invitation to follow', /invitation will follow/)
+  await reads(v1, 'booked, the invitation to follow', /invitation hasn.t been sent yet/)
   await v1.shot(join(OUT, '01-pending-1280.png'))
   p.step('the visitor is told the truth: booked, the invitation will follow', /You.re booked/.test(await text(v1)) && meetings() === 0)
 
