@@ -160,10 +160,13 @@ host's report when it is under `HEALTH_KEEP_MS` old, else runs the checks of
 the three pillars that hold one (browser, office, msforms) alone, and
 `signInAsk` (health.ts) picks the `needs-you` rows of a carrier's sign-in
 (Outlook on the web and Forms in the box's browser, OneDrive and Office in
-the VM, Office for the web), fenced to the thread's sector as
-`work_connections` is, and names each by its service alone, never an account
-or a tenant. Desktop Outlook, a permission prompt and OneDrive on his own
-computer are no carrier sign-in and are left out. The line
+the VM), fenced to the thread's sector as `work_connections` is, and names
+each by its service alone, never an account or a tenant. Desktop Outlook, a
+permission prompt, OneDrive on his own computer and Office for the web's
+tenant sessions (his Files tab's, which no thread uses, and which wait for him
+to open a file live) are no carrier sign-in and are left out. Each pillar is
+checked on its own, and what has answered by `SIGN_IN_WAIT_MS` (2.5 s) goes
+(`rowsReadyBy`): a slow Office check never drops the browser's answer. The line
 tells the thread to ask him in its first reply, in one line, and to give an
 Approve number at once as the first line of a message. Nothing signs in by
 itself: the fix stays his press on this page. The first message waits for the

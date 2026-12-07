@@ -56,7 +56,7 @@ import { callRefusalOf, ensureNarrowMarks, NARROWING_BROKEN } from './narrowing'
 import { deviceOf, ensureScreenUse, recordScreenUse, screenUseCounts } from './screenUse'
 import { WORK_LOAD_FAULTS, WORK_MODULES, workModulesAsked, type Caller, type PushTo, type ToolCtx, type WorkCtx, type WorkModule, type WorkSend, type WorkTool } from './modules'
 import type { HealthReport, WorkDesktop } from '@shared/work'
-import { checkHost, connectionsTool, HEALTH_KEEP_MS, lapsesOf, signInAsk, type HostHealth } from './health'
+import { checkHost, connectionsTool, HEALTH_KEEP_MS, lapsesOf, rowsReadyBy, signInAsk, type HostHealth } from './health'
 import { heldPart, outboxHostOf } from './outbox/ctx'
 import { reveal, type RevealWindow } from './reveal'
 import { resultsPart } from './outbox/results'
@@ -541,8 +541,9 @@ export function startWork(deps: WorkDeps, modules: WorkModule[] = WORK_MODULES):
       const mounted = tools.of(session)
       if (!mounted || session.scope !== 'work') return null
       // Only the pillars that hold a carrier's sign-in are asked, so the line comes in well under the first message's wait.
-      const report = healthKept && Date.now() - healthKept.at < HEALTH_KEEP_MS ? healthKept.report : await checkHost(ctx, sound.filter((m) => SIGN_IN_PILLARS.has(m.id)), new Map(), period.signal)
-      return signInAsk(report.rows, mounted.scope.workspaceId ? mounted.scope.sector : 'all')
+      // What is ready by SIGN_IN_WAIT_MS goes: a slow pillar's check never drops a fast one's answer.
+      const rows = healthKept && Date.now() - healthKept.at < HEALTH_KEEP_MS ? healthKept.report.rows : await rowsReadyBy(ctx, sound.filter((m) => SIGN_IN_PILLARS.has(m.id)), period.signal)
+      return signInAsk(rows, mounted.scope.workspaceId ? mounted.scope.sector : 'all')
     },
     noticeFor(session, ranBefore) {
       const mounted = tools.of(session)

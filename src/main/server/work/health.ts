@@ -108,6 +108,26 @@ export async function checkHost(ctx: WorkCtx, modules: readonly WorkModule[], fa
   return { host: ctx.host, at: now(), rows }
 }
 
+/**
+ * A thread's first message waits for its sign-in check this long (under sessions.ts's FIRST_NOTICE_MS, 3 s, so the
+ * answer is in before that wait gives up on all of it).
+ */
+export const SIGN_IN_WAIT_MS = 2_500
+
+/**
+ * The rows the pillars have answered by `waitMs`: each pillar checked on its own (`checkHost`), and what is ready at
+ * the deadline goes, so one slow check (the Windows VM's Office) never drops a fast one (Outlook in the browser). A
+ * check still running goes on to its own deadline, unread.
+ */
+export async function rowsReadyBy(ctx: WorkCtx, modules: readonly WorkModule[], signal: AbortSignal, waitMs = SIGN_IN_WAIT_MS): Promise<HealthRow[]> {
+  const ready: HealthRow[] = []
+  const all = Promise.all(modules.filter((m) => m.health).map((m) => checkHost(ctx, [m], new Map(), signal).then((report) => void ready.push(...report.rows))))
+  let timer: ReturnType<typeof setTimeout> | undefined
+  await Promise.race([all, new Promise<void>((resolve) => (timer = setTimeout(resolve, waitMs)))])
+  clearTimeout(timer)
+  return [...ready]
+}
+
 /** What lapses on this host, soonest first: each pillar's own answer, from what it holds. One that throws is left out and logged. */
 export function lapsesOf(ctx: WorkCtx, modules: readonly WorkModule[]): Lapse[] {
   const out: Lapse[] = []
@@ -172,13 +192,14 @@ export function connectionsTool(read: (signal: AbortSignal) => Promise<HostHealt
 
 /**
  * The Microsoft sign-ins a carrier needs, by row id, each named by its service alone: no account, no tenant, so the
- * name is the same for every sector (a personal row reads to a sectored thread as its group alone).
+ * name is the same for every sector (a personal row reads to a sectored thread as its group alone). Office for the
+ * web's tenant sessions (`office.live:*`) are none: his own Files tab uses them, no thread does, and a lapsed one
+ * waits for him to open a file live, so a thread would ask him for something it never uses.
  */
 const SIGN_INS: readonly [RegExp, string][] = [
   [/^browser\.site:outlook$/, "Outlook on the web in the box's browser"],
   [/^office\.vm\.onedrive$/, 'OneDrive in the Windows VM'],
   [/^office\.vm\.office$/, 'Office in the Windows VM'],
-  [/^office\.live:/, 'Office for the web'],
   [/^msforms\.signIn$/, "Microsoft Forms in the box's browser"]
 ]
 

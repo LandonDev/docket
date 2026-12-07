@@ -363,4 +363,23 @@ describe("a Work thread's first message (H6)", () => {
     expect(checked).toEqual(['browser'])
     expect(await work.tools.firstNotice!({ id: 'c1', scope: 'code' } as SessionMeta)).toBeNull()
   })
+
+  it("sends what is ready at its deadline: a slow Office check never drops the browser's fast answer (Sol R1-S14)", async () => {
+    work.close()
+    const slow = { id: 'office', ensure: () => {}, health: { check: () => (checked.push('office'), new Promise<never>(() => {})) } } as unknown as WorkModule
+    work = startWork({ db, store: new Store(db), registry, environmentId: 'env_box', dataDir: dir, log: () => {} }, [
+      pillar('browser', [row({ id: 'browser.site:outlook', title: 'Outlook on the web', state: 'needs-you' })]),
+      slow
+    ])
+    await work.handle({ id: '1', method: 'work.set', params: { enabled: true } } as ClientRequest, LOCAL_PRINCIPAL)
+    const meta = { id: 't1', provider: 'claude', scope: 'work' } as SessionMeta
+    sessions.set('t1', meta)
+    scopes.set('t1', { sessionId: 't1', workspaceId: null, sector: null, host: 'env_box', away: false, routineRunId: null, shared: () => false })
+    const began = Date.now()
+    const line = await work.tools.firstNotice!(meta)
+    // inside the 3 s a first message waits for it (sessions.ts FIRST_NOTICE_MS)
+    expect(Date.now() - began).toBeLessThan(3_000)
+    expect(checked.sort()).toEqual(['browser', 'office'])
+    expect(line).toContain("These need his sign-in now: Outlook on the web in the box's browser.")
+  })
 })
