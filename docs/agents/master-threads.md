@@ -200,7 +200,9 @@ this is the short one.
   done when its host says `done` or `idle`), its settle report's
   `completedTurn` marks the master unread as a near child's turn does
   (docs/agents/read-and-unread.md "A master's batch"), a host out of reach blocks the
-  end as `unreachable` naming the host, Pause and Resume cascade to it
+  end as `unreachable` naming the host, whatever its thread last said (one
+  seen done may have started again; `checkHosts` reads the host again each
+  minute and the row says "Waiting on the link"), Pause and Resume cascade to it
   (`thread.pause/resume`), `batch.archive` archives it there
   (`thread.archive`, listed in `succeeded`), `batch.adopt` takes a
   `<envId>:<sessionId>` root (`thread.adopt`), and it lands through its own
@@ -432,9 +434,10 @@ this is the short one.
   log's last line), across the restart through `resumeAfterBoot`. The deploy restarts
   the box's own process: the row is persisted before the trigger fires and
   `Batches.resumeAfterBoot` (after the BootResumer) closes the step from
-  the trigger's exit file, runs the steps after it and `then`; any step still
-  running at a restart but a deploy it can follow (gate, release, land
-  and shell alike) is failed as such, the master told. `batch.stopStep
+  the trigger's exit file, runs the steps after it and `then`; a gate, a
+  release or a shell step still running at a restart is failed as such and
+  the master told what runs it again (`afterLost`); the land step, open
+  from the first landing to the end, lost nothing and stays open. `batch.stopStep
   { masterId, stepId }` (operate) kills a running shell step's process
   group or stops the Mac's publish job. Seam: `TEMP_CODE_GATE_STUB=<json>`
   (rules `{ step, branch?, ok, log? }`) decides a gate or release step

@@ -2783,8 +2783,10 @@ settle pushes as they arrive and from one `thread.list` per host when the
 engine reviews a batch whose local children are done; a far child is done
 when its host says `done` or `idle` (its host reports a settle only after a
 turn). A host out of reach keeps the batch open with `blocked { why:
-'unreachable', environmentId }` and the master told once; back, it
-unblocks. Pause and Resume on the master reach the far children through
+'unreachable', environmentId }` and the master told once, whether its
+thread was still out or last seen done; the engine reads the host again
+each minute and, back, it unblocks (docs/master-threads.md "A host that
+does not answer holds the end"). Pause and Resume on the master reach the far children through
 `thread.pause` / `thread.resume` (`Batches.cascade`, after the local
 cascade); `batch.archive` archives them through `thread.archive`, lists
 them in `succeeded`, and drops them from the index; `batch.adopt` takes a

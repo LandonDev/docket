@@ -564,7 +564,10 @@ kind:
 deploy to a dev server): the runs are serialized per master, hold the
 engine's gating so the end waits for them, keep the step's last outcome
 at the end instead of running it again, and a red one tells the master
-without blocking the end. `stepsProblem` refuses a repeated or bad id,
+without blocking the end. A run takes its hold when it joins the line
+(`runLandingSteps`), not when its turn comes: two landings back to back
+once let a review already queued start the end ahead of the second
+landing's steps, and the gate ran between them. `stepsProblem` refuses a repeated or bad id,
 two steps of one built-in kind, a shell step without `run`, `run` on any
 other kind. Why a list and not more booleans: the five fixed steps were
 this app's release train; a Minecraft plugin's batch wants build, deploy
@@ -603,7 +606,40 @@ blocks as `interrupted` ("was stopped") when a person's Stop ended that
 turn (`Store.lastTurnStopped`: the `last_turn_stopped` mark on
 `session_folds`, set by an error row stamped `stopped`, cleared by a user
 row or a completed turn) and as `no-turn` otherwise. `blocked` names the child, the master is told once as a
-`<batch-report>`, and nothing runs until it is fixed or archived. Then, on the host's
+`<batch-report>`, and nothing runs until it is fixed or archived.
+
+**A host that does not answer holds the end.** With a child on another
+host, every end is behind one read of that host (`review`:
+`RemoteBatchLike.refresh`, a `thread.list` a host), made after the review
+has armed for a child that joined since the last end, and made again when
+a far thread joins while it is out. A host out of reach
+blocks as `unreachable` whatever its thread last said: one last seen done
+may have started again unseen (his message there, a resume after a
+limit), and a release cut past it cannot be taken back. The thread still
+out is named first, else the one last seen done. The master is told once,
+quietly (no unread mark), in words that fit: "is out of reach" for a
+thread still out, "was last seen done, but its host is out of reach … and
+it may have started again unseen" for a done one. A block of the
+thread's own (errored, stopped, failed, by its last word) still comes
+first, as it did. The board says why the end waits
+through `BatchChild.linkDown`: the thread's row sits under Waiting as
+"Waiting on the link to <host>", and a change of what is out of reach is
+pushed (`setUnreachable`). A done thread sends nothing to say its host is
+back, so the stall watch's timer reads again each minute every batch that
+found a host out of reach (`checkHosts`, also while a local thread still
+works). The reads of one master's hosts go one at a time, with at most
+one more waiting that every ask made meanwhile shares (`readHosts`): an
+answer never reaches the records out of the order it was asked in, and
+the read asked last decides (`lastRead`, read in the review itself), so
+an older answer that says all is well starts no end past a newer one.
+The watch asks for no new read while one is still out, so a host slower
+than the timer is not outrun. The host back with every thread done runs the end; back
+with its thread working, the end waits for the thread as for any other.
+A thread that leaves the batch no longer holds it. After a restart a row
+stored blocked as `unreachable` is read again at once (the watch is the
+process's own).
+
+Then, on the host's
 `GateQueue`: the held merges (all-at-once) under the land step, and the
 steps after it in the order written (`runSteps`), the each-landing ones
 passed over. A red step stops the rest, the step says why, and the master
@@ -651,11 +687,15 @@ stops the Mac's publish job; a gate or release step runs to its end.
 The board's Run again on a failed step starts nothing on the host: it
 sends the master his message ("Run the batch's Gate step again.",
 MasterView.tsx `runAgainWords`), and the master runs the step with its own
-tools (`batch_gate`, `batch_rules`). A host call that ran the step itself
-was built and held back at review (far hosts out of reach, the end
-against a queued landing's steps); it is on the local branch
-`dp-m4-host-rerun`, with the reviews beside the plan
-(.temp-code/plans/docket-philosophy/m4-host-rerun/).
+tools: `batch_gate` for a gate or a release now, `batch_rules` with its
+steps to run the batch's end again once every thread is done, the shell
+for a step that runs after each landing. This is the rule, not a stopgap.
+A host call that ran the step itself (`batch.rerun`) was built and
+dropped: five reviews each found a new way for a press to start an end
+the engine's own cycle would not have started (past a host out of reach,
+ahead of a queued landing's steps, twice for one press). One door starts
+the end, the review at all-done, and the master is the one that asks for
+it again.
 
 Each step carries its telemetry on the wire (`BatchStep`): its spec's
 `id`, `name` and `kind`, `status`
@@ -754,9 +794,30 @@ kills the master's harness and this engine mid-step, so the row
 trigger fires, and after the BootResumer `Batches.resumeAfterBoot` reads
 the trigger's status: a `done` with its exit closes the step, runs the
 steps after it (a smoke test the master wrote) and `then`, a `running` is
-followed on, no files (the deploy did not run) fail it. A shell step
-running at the restart is failed as "the host restarted during the step"
-and the master told. The master itself comes back through the boot ledger
+followed on, no files (the deploy did not run) fail it.
+
+**What a restart finds running** (`resumeAfterBoot`). A deploy is
+followed, as above. A publish is closed by the version this host now
+runs, or failed with a pointer to the Mac's log. A gate, a release or a
+shell step is lost with the process: failed as "the host restarted
+during the step", and the master told (also when a deploy is followed
+on) what runs it again in words that are true of the row (`afterLost`): a step that runs after each landing
+"runs again after the next landing"; with the end armed (a landing came
+while it ran, or the step was `batch_gate`'s with threads still out) "the
+batch's end runs again once every thread is done"; otherwise "set the
+rules again with batch_rules (the same steps will do)", since a call with
+no field only reads the rules. The land step is no process: it is open
+from the first landing until the end closes it, so one found open lost
+nothing. It stays open, the master hears nothing (on 2026-12-06 a deploy
+mid-batch told a master its step "Land" was lost and to run the end
+again, with threads still out), and if the end itself was merging what it
+held, the row is armed again: a merge is safe to make twice. A batch the
+restart left ready to end (its land step open or a step lost, the end
+armed, every thread on this host done) has no settle coming to review
+it, so it is looked at once; a thread on another host is asked through
+that review's read, never taken by what was last seen of it, since its
+settle may have been sent while this host was down. A row whose publish
+was running is left to the publish's own report. The master itself comes back through the boot ledger
 (below).
 
 **A deploy the master started itself.** A master that deploys outside its
@@ -1204,6 +1265,15 @@ the thread).
   second call answers "Already running …" and starts no gate; the gate let
   go, the release runs and the `<batch-report>` wakes the master into a
   turn that settles. ALL PASS on the box on 2026-12-06.
+- `bun run script:e2e-batch-landing-order`
+  (scripts/e2e-batch-landing-order.ts): no model and no window; the real
+  registry, engine, `merge_branch` landing and gate queue on a scratch
+  repo with a bare origin. Two threads call `merge_branch` back to back in
+  a batch with two each-landing shell steps, a gate and a smoke step: both
+  land (the second rebased), the four each-landing runs come before the
+  gate and the smoke step, the end runs once. ALL PASS on the box on
+  2026-12-07; on the engine before the hold moved, the gate ran between
+  the second landing's two steps.
 - `bun run script:e2e-master-board` (scripts/e2e-master-board.ts, after
   `electron-vite build`): the board live, in a built window on its own
   data linked to an isolated box, over a small batch on a scratch project

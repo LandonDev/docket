@@ -313,7 +313,7 @@ Read the file a task touches before changing that subject.
   Also send to; orchestration retired; Master shown as a type in a draft (chrome/DraftType.tsx),
   still the pin; a code chat pins itself at its first `app_start_thread` (`selfPin`); a master edits until
   a batch thread is live (`masterEditRefusal`); a sub-master lands only; "New master from this…" carries rules,
-  steps, notes and folder (masterSuccessor.ts). [docs/agents/master-threads.md](docs/agents/master-threads.md)
+  steps, notes and folder (masterSuccessor.ts); the end waits for a far host out of reach. [docs/agents/master-threads.md](docs/agents/master-threads.md)
 - **Work editors** — what the document, sheet and deck kinds share: who hears a key (`data-editor-keys`,
   `MenuState.editing`), File → Print… and Export… as one `work:command` event a kind's Body answers
   (`useWorkCommands`), the Preview contract (`work/formats/preview.ts`, `previewProblems`), Print (`printOut.ts`), a file's

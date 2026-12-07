@@ -87,7 +87,8 @@ import { isMasterSession, isSubMaster } from './orchestration'
  * The engine runs when the last child is done: every unarchived root
  * carrying the masterId is `done`, or `idle` with a turn completed. A
  * child that errored or stopped blocks the end, `blocked` names it and the
- * master is told once. Steps run in order on the host's gate queue, each
+ * master is told once; so does a child on a host that does not answer,
+ * whatever it last said, until the host is read again (checkHosts). Steps run in order on the host's gate queue, each
  * with its own log, progress and times on the wire (the board draws a
  * console under each running step's row); a red step stops the rest and the master is
  * told; the engine arms again when a child changes or a new one appears.
@@ -499,10 +500,16 @@ export class Batches {
 
   /** After the BootResumer: a deploy that was running when this process
    *  restarted (the deploy restarts the box's service) is closed from the
-   *  trigger's files, or followed on, and the rest runs; a publish or a
-   *  shell step in flight is lost with the process and its step says so. */
+   *  trigger's files, or followed on, and the rest runs; a publish, a gate,
+   *  a release or a shell step in flight is lost with the process and its
+   *  step says so. The land step is no process: it is open from the first
+   *  landing until the end closes it, so one found open lost nothing, and
+   *  the end stays (or is again) armed for it. A batch the restart left
+   *  with nothing to move it is looked at once. */
   async resumeAfterBoot(): Promise<void> {
     if ([...this.rows.values()].some((r) => r.deployWatch)) this.followWatch()
+    /** the batches to look at once: their threads may all be done, and no settle is coming to review them */
+    const look = new Set<string>()
     for (const row of this.rows.values()) {
       const master = this.deps.registry.get(row.masterId)
       const publish = this.byKind(row, 'publish')
@@ -519,25 +526,55 @@ export class Batches {
         if (master) this.tell(master, 'failed', `The batch's publish was running on the Mac when this host restarted; check the Mac's publish log, then call batch_rules to run the end of the batch again.`)
         continue
       }
+      // It waited on a host out of reach, and the watch that read the host again was the old process's.
+      if (row.blocked?.why === 'unreachable') this.hostChecks.add(row.masterId)
+      if (row.steps.some((s) => s.kind === 'land' && s.status === 'running')) {
+        // Open with the end not armed: the end itself was merging what it held. A merge is safe to make twice, so the end runs again.
+        if (!row.armed) {
+          row.armed = true
+          this.save(row)
+        }
+        look.add(row.masterId)
+      }
       // Any other step running at the restart (a shell command, the gate,
-      // the release, the land) is lost with the process: failed, the master
-      // told, so the batch never stays open on a step nobody runs. A deploy
-      // is the one step the host can follow after a restart (below).
-      const lostAll = row.steps.filter((s) => s.status === 'running' && s.kind !== 'deploy' && s.kind !== 'publish')
+      // the release) is lost with the process: failed, the master told, so
+      // the batch never stays open on a step nobody runs. A deploy is the
+      // one step the host can follow after a restart (below).
+      const lostAll = row.steps.filter((s) => s.status === 'running' && s.kind !== 'deploy' && s.kind !== 'publish' && s.kind !== 'land')
       const lost = lostAll.at(-1)
       for (const s of lostAll) this.end(row, s.id, 'failed', 'the host restarted during the step')
-      if (lost) this.save(row)
-      const deploy = this.byKind(row, 'deploy')
-      const follow = deploy && this.step(row, deploy.id).status === 'running' && row.deployRef
-      if (lost && !follow) {
-        if (master) this.tell(master, 'failed', `The batch's step "${lost.name}" was running when this host restarted; call batch_rules to run the end of the batch again.`)
-        continue
+      if (lost) {
+        this.save(row)
+        look.add(row.masterId)
+        if (master) this.tell(master, 'failed', `The batch's step "${lost.name}" was running when this host restarted, and that run is lost. ${this.afterLost(row, lost)}`)
       }
-      if (!deploy || !follow) continue
+      const deploy = this.byKind(row, 'deploy')
+      if (!deploy || this.step(row, deploy.id).status !== 'running' || !row.deployRef) continue
       this.gating.add(row.masterId)
       this.logLine(row, deploy.id, `== host restarted; following the deploy of ${row.deployRef}`)
       void this.followDeploy(row, deploy)
     }
+    for (const row of this.rows.values()) {
+      const id = row.masterId
+      if (this.gating.has(id)) continue
+      if (this.hostChecks.has(id)) this.schedule(id)
+      else if (look.has(id) && row.armed) {
+        const members = this.members(id)
+        // Only a batch whose threads here are all done: one still out reviews it when it settles, and a blocked one
+        // was told why. A thread on another host is not asked by what was last seen of it: its settle may have been
+        // sent while this host was down, and the review reads its host.
+        if (members.length && members.every((m) => !m.local || this.memberDone(m))) this.schedule(id)
+      }
+    }
+  }
+
+  /** What follows a step lost to a restart, in the words the master is
+   *  told: a step that runs after each landing runs after the next one; an
+   *  armed end runs by itself; otherwise only a rules call runs it again. */
+  private afterLost(row: StoredBatch, lost: BatchStep): string {
+    if (this.specs(row).find((s) => s.id === lost.id)?.when === 'each-landing') return 'It runs again after the next landing.'
+    if (row.armed) return "The batch's end runs again once every thread is done."
+    return `Set the rules again with ${BATCH_RULES_TOOL_NAME} (the same steps will do) to run the batch's end again.`
   }
 
   // ── reads ────────────────────────────────────────────────────────────
@@ -1153,18 +1190,20 @@ export class Batches {
 
   /** The `each-landing` steps, in order, after a landing: serialized per
    *  master, holding the gating so the end waits for them; a red one tells
-   *  the master and never blocks the end. */
+   *  the master and never blocks the end. The hold is taken when the run
+   *  joins the line, not when its turn comes: a review already queued, or
+   *  one between two landings' runs, once started the end ahead of them. */
   private runLandingSteps(row: StoredBatch): void {
     const specs = this.specs(row).filter((s) => s.when === 'each-landing')
     if (specs.length === 0) return
     const masterId = row.masterId
+    this.gating.add(masterId)
     const prev = this.landingRuns.get(masterId) ?? Promise.resolve()
     const run = prev.then(async () => {
-      const master = this.deps.registry.get(masterId)
-      const project = master?.projectId ? this.deps.registry.getProject(master.projectId) : null
-      if (!master || !project) return
-      this.gating.add(masterId)
       try {
+        const master = this.deps.registry.get(masterId)
+        const project = master?.projectId ? this.deps.registry.getProject(master.projectId) : null
+        if (!master || !project) return
         for (const spec of specs) {
           const ok = await this.runShell(master, row, spec, project.cwd)
           if (!ok) {
@@ -1247,8 +1286,71 @@ export class Batches {
     return members.every((m) => this.memberDone(m))
   }
 
-  /** hosts whose children could not be reached at the last review, per master */
+  /** hosts whose children could not be reached at the last read of them, per master */
   private readonly unreachable = new Map<string, Set<string>>()
+  /** masters whose next review reads the far hosts again, whatever else holds: one was out of reach (checkHosts) */
+  private readonly hostChecks = new Set<string>()
+  /** the reads of far hosts per master: the line they run in, how many were asked, whether one is out, and the one that waits to start (readHosts) */
+  private readonly hostReading = new Map<string, { tail: Promise<unknown>; asked: number; out: boolean; waiting: { n: number; read: ReturnType<RemoteBatchLike['refresh']> } | null }>()
+
+  /** One read of a master's far hosts at a time, and at most one more
+   *  waiting behind it, which every ask made meanwhile shares: an answer
+   *  never lands (crossHostAgents.ts writes it into the records) out of the
+   *  order it was asked in, and whoever asks gets a read begun after the
+   *  ask. `n` is the read's number: the caller goes on only while it is
+   *  still the last one asked (`lastRead`). */
+  private async readHosts(masterId: string): Promise<{ unreachable: string[]; n: number }> {
+    const line = this.hostReading.get(masterId) ?? { tail: Promise.resolve(), asked: 0, out: false, waiting: null }
+    this.hostReading.set(masterId, line)
+    if (!line.waiting) {
+      const mine = { n: ++line.asked, read: null as unknown as ReturnType<RemoteBatchLike['refresh']> }
+      mine.read = line.tail.then(async () => {
+        if (line.waiting === mine) line.waiting = null
+        line.out = true
+        try {
+          return await this.deps.remote!.refresh(masterId)
+        } finally {
+          line.out = false
+        }
+      })
+      line.waiting = mine
+      line.tail = mine.read.catch(() => undefined)
+    }
+    const { n, read } = line.waiting
+    const { unreachable } = await read
+    return { unreachable, n }
+  }
+
+  /** Is read `n` still the last one asked for this master? A later ask decides on a newer read. */
+  private lastRead(masterId: string, n: number): boolean {
+    return this.hostReading.get(masterId)?.asked === n
+  }
+
+  /** What the last read of the far hosts found out of reach; a change is pushed, so the board's rows say it (`linkDown`). */
+  private setUnreachable(row: StoredBatch, hosts: readonly string[]): void {
+    const before = this.unreachable.get(row.masterId)
+    const same = (before?.size ?? 0) === hosts.length && hosts.every((h) => before!.has(h))
+    if (hosts.length) this.unreachable.set(row.masterId, new Set(hosts))
+    else this.unreachable.delete(row.masterId)
+    if (!same) this.touch(row)
+  }
+
+  /** One pass of the host watch (the stall watch's timer): a batch that
+   *  found a host out of reach reads it again, since a thread there that
+   *  was done sends nothing to say the host is back; not while a read of
+   *  its hosts is still out. Answers the masters it looked at. */
+  checkHosts(): string[] {
+    // A read still out or waiting is this look already: a new ask each minute would outrun a slow host and no answer would ever be the last asked.
+    const ids = [...this.unreachable.keys()].filter((id) => {
+      const line = this.hostReading.get(id)
+      return !line?.out && !line?.waiting
+    })
+    for (const id of ids) {
+      this.hostChecks.add(id)
+      this.schedule(id)
+    }
+    return ids
+  }
 
   /** Something changed for a master's batch: review it soon, once per burst. */
   schedule(masterId: string): void {
@@ -1267,20 +1369,13 @@ export class Batches {
     if (!master || master.archived || !master.isMaster) return
     const row = this.row(masterId)
     let members = this.members(masterId)
-    // The children on other hosts, as their hosts see them now, once the
-    // local ones are done (their settles reach here on their own; this is
-    // the check that nothing moved unseen). A host out of reach blocks.
-    const remote = members.filter((m) => m.remote)
-    if (remote.length && this.deps.remote && row.armed && !this.gating.has(masterId) && members.filter((m) => m.local).every((m) => this.memberDone(m))) {
-      const r = await this.deps.remote.refresh(masterId)
-      this.unreachable.set(masterId, new Set(r.unreachable))
-      members = this.members(masterId)
-    }
     // The end runs once per cycle. What opens a new one: a landing (record,
     // hold, a far landing), a rules call (setRules), an adopted child, or a
     // child that was not in the batch when the end last ran. A child that
     // merely moves and goes idle again does not: it once re-ran the gate and
     // the release every ten minutes on a thread retrying a capped turn.
+    // Decided before the far hosts are read: a child that arms the end is
+    // one more reason to read them.
     if (row.ranChildren === null) {
       row.ranChildren = members.map((m) => m.id)
       this.save(row)
@@ -1288,8 +1383,30 @@ export class Batches {
       row.armed = true
       this.save(row)
     }
+    // The children on other hosts, as their hosts see them now, once the
+    // local ones are done (their settles reach here on their own; this is
+    // the check that nothing moved unseen), or when the host watch asks
+    // (checkHosts). A host out of reach blocks. Every end is behind this
+    // read: with a far child, what lets the end run below lets this run.
+    const remote = members.filter((m) => m.remote)
+    const again = this.hostChecks.delete(masterId)
+    if (!remote.length) this.setUnreachable(row, [])
+    else if (this.deps.remote && !this.gating.has(masterId) && (again || (row.armed && members.filter((m) => m.local).every((m) => this.memberDone(m))))) {
+      const read = await this.readHosts(masterId)
+      // Another ask came while this read was out: that review decides, on a read begun after this one.
+      if (!this.lastRead(masterId, read.n)) return
+      this.setUnreachable(row, read.unreachable)
+      members = this.members(masterId)
+      // A far thread that joined while the hosts were read was not in the read: look again.
+      if (members.some((m) => m.remote && !remote.some((r) => r.id === m.id))) return this.schedule(masterId)
+    }
+    // A host that does not answer holds the end whatever its thread last
+    // said: one last seen done may have started again unseen (his message
+    // there, a resume after a limit), and a release cut past it cannot be
+    // taken back. The one still out is named first.
     const down = this.unreachable.get(masterId)
-    const away = down?.size ? members.find((m) => m.remote && down.has(m.remote.environmentId) && !this.memberDone(m)) : undefined
+    const onDown = down ? members.filter((m) => m.remote && down.has(m.remote.environmentId)) : []
+    const away = onDown.find((m) => !this.memberDone(m)) ?? onDown[0]
     // An idle child with a user turn but no completed one ended without
     // completing (interrupted, max turns): nobody would ever move it.
     const noTurn = (m: MemberLike): boolean =>
@@ -1315,7 +1432,9 @@ export class Batches {
           master,
           'blocked',
           blocked.why === 'unreachable'
-            ? `The batch cannot finish yet: batch thread "${who.title}" (${who.id})${where} is out of reach (the link to its host is down). It stays in the batch; the batch's steps run once the host is back and every thread is done.`
+            ? this.memberDone(who)
+              ? `The batch's end waits: batch thread "${who.title}" (${who.id})${where} was last seen done, but its host is out of reach (the link is down) and it may have started again unseen. The batch's steps run once the host answers and every thread is done.`
+              : `The batch cannot finish yet: batch thread "${who.title}" (${who.id})${where} is out of reach (the link to its host is down). It stays in the batch; the batch's steps run once the host is back and every thread is done.`
             : `The batch cannot finish: batch thread "${who.title}" (${who.id})${where} ${
                 blocked.why === 'failed'
                   ? `failed: ${who.local?.failure?.summary ?? 'its last turn ended in an error'}`
@@ -2166,10 +2285,14 @@ export class Batches {
   private stallTimer: NodeJS.Timeout | null = null
 
   /** Every minute: a master whose batch has not moved for STALE_WATCH_MS is
-   *  told once (checkStalls); stopped with the engine. */
+   *  told once (checkStalls), and a batch that found a host out of reach
+   *  reads it again (checkHosts); stopped with the engine. */
   startStallWatch(everyMs = STALL_CHECK_MS): void {
     if (this.stallTimer) clearInterval(this.stallTimer)
-    this.stallTimer = setInterval(() => this.checkStalls(), everyMs)
+    this.stallTimer = setInterval(() => {
+      this.checkStalls()
+      this.checkHosts()
+    }, everyMs)
     this.stallTimer.unref?.()
   }
 

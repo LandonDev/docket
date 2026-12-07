@@ -552,12 +552,15 @@ describe("the board's layout with the digests' facts and the batch's blocker", (
       { sessionId: "fl", environmentId: "box", title: "Far", status: "running", linkDown: true },
       { sessionId: "fe", environmentId: "box", title: "Far and failed", status: "error", linkDown: true },
       { sessionId: "fu", environmentId: "box", title: "Far and fine", status: "running" },
+      // Last seen done: the batch's end waits for its host all the same (batch.ts `review`), and the row says why.
+      { sessionId: "fd", environmentId: "box", title: "Far and done", status: "idle", linkDown: true },
     ];
-    const layout = lay([], {}, listed);
+    const layout = lay([], { blocked: { sessionId: "box:fd", why: "unreachable", environmentId: "box" } }, listed);
     expect(layout.rows.map((r) => [r.id, r.group, r.wait])).toEqual([
       ["fl", "waiting", "host-link"],
       ["fe", "needs", "host-link"],
       ["fu", "working", null],
+      ["fd", "waiting", "host-link"],
     ]);
   });
 
