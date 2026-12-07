@@ -74,9 +74,7 @@ body,
 [data-meet-grid] {
   max-width: calc(var(--gutter) + var(--cols) * (6rem + var(--gap)));
 }
-[data-meet-grid][data-kind="days"] {
-  max-width: calc(var(--gutter) + 7 * (var(--tile) + 1rem));
-}
+/* A days board's month takes the pane's width: its seven columns share it, each day's circle centred in its own. */
 .mg-row {
   display: grid;
   grid-template-columns: var(--gutter) repeat(var(--cols), minmax(0, 1fr));
@@ -92,9 +90,17 @@ body,
 [data-kind="days"] .mg-body > .mg-row + .mg-row {
   margin-top: var(--gap);
 }
-.mg-head {
+/* What rides over the day row (the days a page covers, a phone's who-is-free line) sticks with it; the day row
+   sticks under it, at its measured height (`--top-h`, GridFrame). */
+.mg-top {
   position: sticky;
   top: 0;
+  z-index: 3;
+  background: var(--background);
+}
+.mg-head {
+  position: sticky;
+  top: var(--top-h, 0px);
   z-index: 2;
   padding-block: 4px 8px;
   background: var(--background);
@@ -137,10 +143,16 @@ body,
 }
 /* A later month's first day names its month over its number. */
 .mg-month {
+  /* over its day's number, out of the number's line: the first of a month sits level with its neighbours */
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  translate: -50% 0;
   display: block;
   font-size: 11px;
   line-height: 12px;
   font-weight: 400;
+  white-space: nowrap;
   opacity: 0.8;
 }
 .mg-tile[data-mark="1"],

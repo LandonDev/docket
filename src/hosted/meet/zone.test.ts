@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { daysBoard, firstDayOf, timesBoard, weeklyBoard } from './board'
-import { clockOf, dateWords, dayShort, foldOf, hisZoneLine, hourWords, lengthWords, offsetAt, pageLocale, spanWords, timeWords, wallOf, zoneChoices, zoneLong } from './zone'
+import { clockOf, dateWords, dayShort, foldOf, gapShifts, hisZoneLine, hourWords, lengthWords, offsetAt, pageLocale, spanWords, timeWords, wallOf, zoneChoices, zoneLong } from './zone'
 import type { Cell } from './wire'
 
 const HIS = 'America/Chicago'
@@ -144,7 +144,7 @@ describe('words', () => {
     expect(zoneLong('America/New_York', nine, 'en-US')).toBe('Eastern Time')
     expect(zoneLong('Europe/Berlin', nine, 'en-US')).toBe('Central European Time')
     // the data's country name for a zone with no everyday one: the city's time
-    expect(zoneLong('Europe/London', nine, 'en-US')).toBe('London time')
+    expect(zoneLong('Europe/London', nine, 'en-US')).toBe('London Time')
   })
 
   it('offers every zone, his and the visitor’s among them', () => {
@@ -200,5 +200,14 @@ describe('the other boards', () => {
     expect(firstDayOf('en-GB')).toBe(1)
     const board = daysBoard([{ i: 0, date: '2026-12-14' }], 'en-GB', 1)
     expect(board.pos[0]).toEqual({ col: 0, row: 0 })
+  })
+
+  it('knows when the hours between two zones move across the year', () => {
+    const at = Date.parse('2026-12-14T15:00:00Z')
+    // Chicago and London change clocks on different weeks; New York and Chicago on the same day; Phoenix never
+    expect(gapShifts('America/Chicago', 'Europe/London', at)).toBe(true)
+    expect(gapShifts('America/Chicago', 'America/New_York', at)).toBe(false)
+    expect(gapShifts('America/Chicago', 'America/Phoenix', at)).toBe(true)
+    expect(gapShifts('Asia/Tokyo', 'Asia/Kolkata', at)).toBe(false)
   })
 })

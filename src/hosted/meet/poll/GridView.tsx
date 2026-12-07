@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useInBones } from '@renderer/components/bones'
 import { BusyLabel, Button } from '@renderer/components/ui/button'
 import { RadioChoice, RadioGroup } from '@renderer/components/ui/radio-group'
@@ -7,13 +7,13 @@ import { Tabs, TABS_PILL_TRIGGER, TabsIndicator, TabsList, TabsTrigger } from '@
 import { cn } from '@renderer/lib/cn'
 import { faceUrl, type Auth, type PollApi, type Refused } from '../api'
 import { daysBoard, firstDayOf, pagesOf, PAGE, timesBoard, weeklyBoard, type Shown } from '../board'
-import { BIG, Column, Fact, Head, Problem, Quiet } from '../frame'
+import { BIG, Column, Fact, Head, Problem, Quiet, useWide } from '../frame'
 import { Calendar, Check, ChevronLeft, ChevronRight } from '../icons'
 import { keepCells, unsavedCells } from '../keep'
 import { answerOf, heatOf, heatShade, type Brush } from '../paint'
 import { Saver, type SaveState } from '../save'
 import type { PollGrid } from '../wire'
-import { clockOf, dateWords, detectZone, firstName, hisZoneLine, knownZone, pageLocale, spanWords, dayShort } from '../zone'
+import { clockOf, dateWords, dayWords, detectZone, firstName, gapShifts, hisZoneLine, knownZone, pageLocale, spanWords, wallOf, zoneLong } from '../zone'
 import { listOf } from '../gate/Gate'
 import { MeetingFacts } from './facts'
 import { PaintGrid, type Heat } from './PaintGrid'
@@ -59,14 +59,14 @@ export function boardOf(grid: PollGrid, zone: string, lang: string): Shown {
 /** The instant the poll's zone words are measured at: its first time, else now. */
 const firstAt = (grid: PollGrid, now: number) => grid.cells.reduce<number | null>((m, c) => (m !== null ? m : (c.start ?? c.next ?? null)), null) ?? now
 
-/** What was picked, in the visitor's words. */
+/** What was picked, in the visitor's words: a sentence's long day, the span, and the zone it is read in. */
 export function pickedWords(grid: PollGrid, zone: string, lang: string): string | null {
   const p = grid.picked
   if (!p) return null
   const locale = pageLocale(lang)
-  if ('date' in p) return dayShort(p.date, locale)
+  if ('date' in p) return dayWords(p.date, locale).long
   // the span reads as one: it never breaks across two lines
-  return `${dateWords(p.start, zone, locale, p.start)}, ${spanWords(p.start, p.end, zone, clockOf(lang), locale).replace(/ /g, '\u00a0')}`
+  return `${dayWords(wallOf(zone, p.start).date, locale).long}, ${spanWords(p.start, p.end, zone, clockOf(lang), locale).replace(/ /g, '\u00a0')} ${zoneLong(zone, p.start, locale)}`
 }
 
 /** The page range a page of columns covers: "Dec 14 to 20", "Dec 28 to Jan 3". */
@@ -114,6 +114,7 @@ export function GridView({
 }) {
   const lang = language()
   const locale = pageLocale(lang)
+  const wide = useWide()
   const [zone, setZone] = useState(() => {
     const z = detectZone()
     return knownZone(z) ? z : grid.zone
@@ -249,6 +250,24 @@ export function GridView({
   const who = picked !== null && heat ? whoOf(picked, grid, cells, mineCounts) : null
   const picks = grid.picked ? pickedWords(grid, zone, lang) : null
   const unit = grid.mode === 'days' ? 'day' : 'time'
+  const range = rangeWords(shown, page, locale)
+  // who is free at the pressed tile: its name, a dot, the names (a reader hears a colon in the dot's place)
+  const readout = (
+    <p aria-live="polite" className="min-h-10 text-[13px] leading-5 text-pretty text-muted-foreground">
+      {who ? (
+        <>
+          <span className="font-medium text-foreground">{shown.names[picked!]}</span>
+          <span aria-hidden className="mx-1.5">·</span>
+          <span className="sr-only">: </span>
+          {who}
+        </>
+      ) : heat?.of ? (
+        `${coarse ? 'Tap' : 'Click'} a ${unit} to see who is free then.`
+      ) : (
+        'No one has answered yet.'
+      )}
+    </p>
+  )
 
   return (
     <div className="flex flex-1 flex-col">
@@ -257,7 +276,14 @@ export function GridView({
           {head}
           {closed ? (
             <p className="mt-5 text-sm leading-[22px] text-foreground">
-              {grid.state === 'picked' && picks ? `${firstName(grid.owner.name)} picked ${picks}.` : 'This poll is closed.'} <span className="text-muted-foreground">Your answer as it was saved is below.</span>
+              {grid.state === 'picked' && picks ? (
+                <>
+                  {firstName(grid.owner.name)} picked <span className="font-medium">{picks}</span>.
+                </>
+              ) : (
+                'This poll is closed.'
+              )}{' '}
+              <span className="text-muted-foreground">Your answer as it was saved is below.</span>
             </p>
           ) : unconfirmed ? (
             <Quiet className="mt-4 text-[13px] leading-5">We could not confirm your address, so no invitation will be mailed to it.</Quiet>
@@ -288,8 +314,16 @@ export function GridView({
                 {grid.group.count} {grid.group.count === 1 ? 'other has' : 'others have'} answered
               </Quiet>
             ) : null}
-            {grid.mode !== 'days' ? <Quiet className="col-span-full text-[13px] leading-5 md:col-span-1">{hisZoneLine(grid.owner.name, grid.zone, zone, at, locale)}</Quiet> : null}
+            {grid.mode !== 'days' ? (
+              <Quiet className="col-span-full text-[13px] leading-5 md:col-span-1">
+                {hisZoneLine(grid.owner.name, grid.zone, zone, at, locale)}
+                {/* a weekly poll's times are its next week's: where the two places change clocks on different days, a
+                    time read here moves by an hour across the year */}
+                {grid.mode === 'weekly' && gapShifts(grid.zone, zone, at) ? ' These are the coming week’s times; when only one of you changes clocks, they move by an hour.' : null}
+              </Quiet>
+            ) : null}
           </div>
+          {view === 'mine' && closed ? <AnswerKey cells={cells} className="mt-5" /> : null}
           {view === 'mine' && !closed ? (
             <div className="mt-5 flex flex-col gap-2">
               <Brush value={brush} onChange={setBrush} />
@@ -299,22 +333,24 @@ export function GridView({
           {view === 'all' && heat ? (
             <div className="mt-5 flex flex-col gap-3">
               <Legend of={heat.of} />
-              <p aria-live="polite" className="min-h-10 text-[13px] leading-5 text-pretty text-muted-foreground">
-                {who ? (
-                  <>
-                    <span className="font-medium text-foreground">{shown.names[picked!]}</span> {who}
-                  </>
-                ) : heat.of ? (
-                  `${coarse ? 'Tap' : 'Click'} a ${unit} to see who is free then.`
-                ) : (
-                  'No one has answered yet.'
-                )}
-              </p>
+              {wide ? readout : null}
             </div>
           ) : null}
         </aside>
-        <section aria-label="Times" className="mg-frame mt-6 flex min-w-0 flex-col md:mt-0" style={{ ['--cols' as string]: String(pages > 1 ? PAGE : Math.min(PAGE, shown.cols)) }}>
-          {pages > 1 ? <Pager page={page} pages={pages} words={rangeWords(shown, page, locale)} onPage={setPage} /> : null}
+        <GridFrame
+          label="Times"
+          className="mt-6 md:mt-0"
+          cols={pages > 1 ? PAGE : Math.min(PAGE, shown.cols)}
+          top={
+            range || (!wide && heat) ? (
+              <>
+                {range ? <RangeBar words={range} page={page} pages={pages} onPage={setPage} /> : null}
+                {/* on a phone the side scrolls away: who is free at the pressed tile rides with the day row */}
+                {!wide && heat ? <div className="ps-10 pb-2">{readout}</div> : null}
+              </>
+            ) : null
+          }
+        >
           <PaintGrid
             shown={shown}
             cells={cells}
@@ -330,7 +366,7 @@ export function GridView({
             span={pages > 1 ? PAGE : undefined}
             label={heat ? 'Everyone’s times' : 'Your times'}
           />
-        </section>
+        </GridFrame>
       </Column>
       {closed || bones ? null : (
         <footer className="mp-foot sticky bottom-0 z-10 border-t border-border bg-background px-4 pt-3">
@@ -352,20 +388,73 @@ export function GridView({
   )
 }
 
-/** Two arrows round a page's range of days: a longer poll pages by week and never scrolls sideways. */
-export function Pager({ page, pages, words, onPage }: { page: number; pages: number; words: string; onPage: (page: number) => void }) {
+/**
+ * The days a page of the grid covers ("Dec 14 to 20"), set where the grid's columns start, and on a poll longer than a
+ * week the two arrows that page it, together at the end: a longer poll pages by week and never scrolls sideways.
+ */
+export function RangeBar({ words, page, pages, onPage }: { words: string; page: number; pages: number; onPage: (page: number) => void }) {
   return (
-    <div className="mb-2 flex items-center justify-between gap-2">
-      <Button variant="ghost" size="icon" className="pointer-coarse:size-11" aria-label="Earlier days" disabled={page === 0} onClick={() => onPage(page - 1)}>
-        <ChevronLeft />
-      </Button>
-      <span className="text-sm leading-5 font-medium tabular-nums" aria-live="polite">
+    <div className={cn('flex items-center gap-1 ps-10', pages > 1 ? 'h-9 pointer-coarse:h-11' : 'pt-1 pb-2')}>
+      <span className="min-w-0 flex-1 text-[13px] leading-5 font-medium text-foreground tabular-nums" aria-live={pages > 1 ? 'polite' : undefined}>
         {words}
       </span>
-      <Button variant="ghost" size="icon" className="pointer-coarse:size-11" aria-label="Later days" disabled={page >= pages - 1} onClick={() => onPage(page + 1)}>
-        <ChevronRight />
-      </Button>
+      {pages > 1 ? (
+        <>
+          <Button variant="ghost" size="icon" className="size-8 pointer-coarse:size-11" aria-label="Earlier days" disabled={page === 0} onClick={() => onPage(page - 1)}>
+            <ChevronLeft />
+          </Button>
+          <Button variant="ghost" size="icon" className="size-8 pointer-coarse:size-11" aria-label="Later days" disabled={page >= pages - 1} onClick={() => onPage(page + 1)}>
+            <ChevronRight />
+          </Button>
+        </>
+      ) : null}
     </div>
+  )
+}
+
+/**
+ * The grid's frame: what rides over the day row (the range, a phone's readout) sticks with it, the day row held under
+ * it by its measured height.
+ */
+export function GridFrame({ label, cols, top, className, children }: { label: string; cols: number; top?: ReactNode; className?: string; children: ReactNode }) {
+  const above = useRef<HTMLDivElement>(null)
+  const [height, setHeight] = useState(0)
+  const has = !!top
+  useEffect(() => {
+    const el = above.current
+    if (!el) return setHeight(0)
+    const read = () => setHeight(el.offsetHeight)
+    read()
+    if (typeof ResizeObserver === 'undefined') return
+    const watch = new ResizeObserver(read)
+    watch.observe(el)
+    return () => watch.disconnect()
+  }, [has])
+  return (
+    <section aria-label={label} className={cn('mg-frame flex min-w-0 flex-col', className)} style={{ ['--cols' as string]: String(cols), ['--top-h' as string]: `${height}px` }}>
+      {top ? (
+        <div ref={above} className="mg-top">
+          {top}
+        </div>
+      ) : null}
+      {children}
+    </section>
+  )
+}
+
+/** A read-only answer's key: the brush's swatches for the kinds it holds, so its fills say what they mean. */
+export function AnswerKey({ cells, className }: { cells: string; className?: string }) {
+  const kinds = (['1', '2'] as const).filter((m) => cells.includes(m))
+  if (!kinds.length) return null
+  return (
+    <span className={cn('flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] leading-5 text-muted-foreground', className)}>
+      {kinds.map((m) => (
+        <span key={m} className="inline-flex items-center gap-1.5">
+          <span aria-hidden className="mg-swatch" data-mark={m} />
+          {m === '1' ? 'Free' : 'If needed'}
+        </span>
+      ))}
+    </span>
   )
 }
 

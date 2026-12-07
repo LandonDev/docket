@@ -279,7 +279,7 @@ export function PaintGrid({
                 return (
                   <div key={col} role="gridcell" className={face ? 'mg-blank' : undefined} aria-hidden={face ? true : undefined}>
                     {face ? (
-                      <span className="flex flex-col items-center leading-none">
+                      <span className="relative flex flex-col items-center leading-none">
                         {month ? <span className="mg-month">{month}</span> : null}
                         {face}
                       </span>
@@ -324,7 +324,7 @@ export function PaintGrid({
                     }}
                   >
                     {days ? (
-                      <span aria-hidden className="flex flex-col items-center leading-none">
+                      <span aria-hidden className="relative flex flex-col items-center leading-none">
                         {shown.month?.(col, row) ? <span className="mg-month">{shown.month(col, row)}</span> : null}
                         {shown.face?.(col, row)}
                       </span>

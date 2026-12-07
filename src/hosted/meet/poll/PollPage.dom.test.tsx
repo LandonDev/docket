@@ -90,7 +90,12 @@ describe('a poll’s page', () => {
     draw()
     const g = await screen.findByRole('grid', { name: 'Your times' })
     expect(g.getAttribute('aria-readonly')).toBe('true')
-    expect(screen.getByText(/^Landon picked /).textContent).toMatch(/\d{1,2}:\d{2}\u00a0to\u00a0\d{1,2}:\d{2}\u00a0[AP]M\.$/)
+    // a sentence's long day, the span kept whole, the zone it is read in, the time set in medium
+    const line = screen.getByText(/^Landon picked /)
+    expect(line.textContent).toMatch(/^Landon picked Monday, December 14, \d{1,2}:\d{2}\u00a0to\u00a0\d{1,2}:\d{2}\u00a0[AP]M [A-Za-z ]+ Time\.$/)
+    expect(line.querySelector('.font-medium')?.textContent).toMatch(/^Monday, December 14, /)
+    // the answer's fills are named beside its heading
+    expect(screen.getByText('Free')).toBeTruthy()
     expect(screen.getAllByRole('button', { name: /the time picked$/ })).toHaveLength(1)
   })
 

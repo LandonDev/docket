@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Bones, Loaded } from '@renderer/components/bones'
 import { Button } from '@renderer/components/ui/button'
+import { cn } from '@renderer/lib/cn'
 import { faceUrl, pollApi, type Auth, type Refused } from '../api'
-import { BIG, Column, Ending, Fact, Head, Nothing, Unreachable } from '../frame'
+import { BIG, Column, Fact, Head, Nothing, Unreachable } from '../frame'
 import { CodeStep } from '../gate/CodeStep'
 import { addressOf, emptyDraft, Gate, keptLine, type Draft } from '../gate/Gate'
 import { Calendar } from '../icons'
@@ -11,7 +12,7 @@ import { PageBones } from '../MeetApp'
 import type { Entered, OpenFront, PollFront, PollGrid } from '../wire'
 import { dateWords, detectZone, firstName, knownZone, pageLocale, zoneLong } from '../zone'
 import { pagesOf } from '../board'
-import { boardOf, GridView, Pager, pickedWords, rangeWords, SAMPLE_GRID } from './GridView'
+import { AnswerKey, boardOf, GridFrame, GridView, pickedWords, RangeBar, rangeWords, SAMPLE_GRID } from './GridView'
 import { MeetingFacts } from './facts'
 import { PaintGrid } from './PaintGrid'
 
@@ -31,7 +32,7 @@ type Step =
   | { at: 'gate'; front: OpenFront; draft: Draft; notice?: string }
   | { at: 'code'; front: OpenFront; draft: Draft; auth: Auth; email: string; capped: boolean; testCode?: string }
   | { at: 'grid'; front: OpenFront | null; auth: Auth; grid: PollGrid | null; unconfirmed?: boolean; start?: 'grid' | 'sent' }
-  | { at: 'forgotten'; title: string }
+  | { at: 'forgotten'; title: string; owner: PollGrid['owner']; job: string }
 
 const lang = () => navigator.language || 'en-US'
 const noop = () => {}
@@ -151,18 +152,16 @@ export function PollPage({ id, preview }: { id: string; preview: string | null }
       <PageBones label="Loading the poll" />
     )
   if (step.at === 'unreachable') return <Unreachable retrying={step.retrying} onRetry={() => void load(true)} />
-  if (step.at === 'gone') return <Nothing title="There is no poll here" line="Check the address you were sent, or ask for it again." />
+  if (step.at === 'gone') return <Nothing title="There is no poll here" line="Check the link you were sent, or ask for it again." />
+  // removed: the poll it was, as a closed poll stands, with the one way back to it
   if (step.at === 'forgotten')
     return (
-      <Column className="justify-center">
-        <Ending
-          title="Your answer is removed"
-          action={
-            <Button variant="secondary" className={BIG} onClick={() => (setKey(null), void load())}>
-              Answer again
-            </Button>
-          }
-        />
+      <Column>
+        <Head owner={step.owner} job={step.job} face={faceUrl('p', id)} title={step.title} />
+        <p className="mt-5 text-sm leading-[22px] text-foreground">Your answer is removed.</p>
+        <Button variant="secondary" className={cn(BIG, 'mt-5 w-fit')} onClick={() => (setKey(null), void load())}>
+          Answer again
+        </Button>
       </Column>
     )
   if (step.at === 'ended') return <Ended front={step.front} grid={step.grid} id={id} />
@@ -240,7 +239,7 @@ export function PollPage({ id, preview }: { id: string; preview: string | null }
             keepSentTo(id, null)
             keepCells(id, null)
             setKey(null)
-            setStep({ at: 'forgotten', title: grid.title })
+            setStep({ at: 'forgotten', title: grid.title, owner: grid.owner, job: grid.job })
           }}
         />
       )}
@@ -253,7 +252,13 @@ function Ended({ front, grid, id }: { front: Exclude<PollFront, OpenFront>; grid
   const who = firstName(front.owner.name)
   const zone = knownZone(detectZone()) ? detectZone() : (grid?.zone ?? 'UTC')
   const picked = grid ? pickedWords(grid, zone, lang()) : null
-  const line = picked ? `${who} picked ${picked}.` : `${who} picked a time.`
+  const line = picked ? (
+    <>
+      {who} picked <span className="font-medium">{picked}</span>.
+    </>
+  ) : (
+    `${who} picked a time.`
+  )
   const shown = useMemo(() => (grid ? boardOf(grid, zone, lang()) : null), [grid, zone])
   const off = useMemo(() => new Set(grid?.cells.filter((c) => c.off).map((c) => c.i) ?? []), [grid])
   const [page, setPage] = useState(() => {
@@ -282,19 +287,23 @@ function Ended({ front, grid, id }: { front: Exclude<PollFront, OpenFront>; grid
     </>
   )
   if (!grid || !shown) return <Column>{said}</Column>
+  const range = rangeWords(shown, page, pageLocale(lang()))
   // The visitor's own answer, read only, in the open grid's frame: the words at the side, the grid beside them.
   return (
     <Column wide className="md:grid md:grid-cols-[18.5rem_minmax(0,1fr)] md:items-start md:gap-x-12 md:pt-10">
       <aside className="flex min-w-0 flex-col md:sticky md:top-10">{said}</aside>
       <section aria-label="Your answer" className="mt-8 flex min-w-0 flex-col md:mt-0">
-        <h2 className="mb-3 text-[13px] leading-5 text-muted-foreground">
-          <span className="font-medium text-foreground">Your answer</span>
-          {grid.mode === 'days' ? null : <>, in {zoneLong(zone, Date.now(), pageLocale(lang()))}</>}
-        </h2>
-        <div className="mg-frame flex flex-col" style={{ ['--cols' as string]: String(Math.min(7, shown.cols)) }}>
-          {pagesOf(shown) > 1 ? <Pager page={page} pages={pagesOf(shown)} words={rangeWords(shown, page, pageLocale(lang()))} onPage={setPage} /> : null}
-          <PaintGrid shown={shown} cells={grid.me.cells} off={(i) => off.has(i)} brush="1" readOnly page={page} onPage={setPage} onPaint={() => {}} marked={marked} span={pagesOf(shown) > 1 ? 7 : undefined} label="Your times" />
+        {/* what the answer's fills mean beside its heading: the brush that named them is gone */}
+        <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+          <h2 className="text-[13px] leading-5 text-muted-foreground">
+            <span className="font-medium text-foreground">Your answer</span>
+            {grid.mode === 'days' ? null : <>, in {zoneLong(zone, Date.now(), pageLocale(lang()))}</>}
+          </h2>
+          <AnswerKey cells={grid.me.cells} />
         </div>
+        <GridFrame label="Your times" cols={Math.min(7, shown.cols)} top={range ? <RangeBar words={range} page={page} pages={pagesOf(shown)} onPage={setPage} /> : null}>
+          <PaintGrid shown={shown} cells={grid.me.cells} off={(i) => off.has(i)} brush="1" readOnly page={page} onPage={setPage} onPaint={() => {}} marked={marked} span={pagesOf(shown) > 1 ? 7 : undefined} label="Your times" />
+        </GridFrame>
       </section>
     </Column>
   )

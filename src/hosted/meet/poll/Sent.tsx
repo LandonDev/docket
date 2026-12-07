@@ -33,11 +33,11 @@ export function givenWords(grid: PollGrid, shown: Shown, cells: string): string 
   return `${[a, b].filter(Boolean).join(' and ')}${spread}`
 }
 
-/** How long "Copied" stands before Copy my link comes back. */
+/** How long "Copied" stands before Copy the link comes back. */
 const COPIED_MS = 2_000
 
 /** Copies the visitor's own link, saying so in place at the same width. */
-export function CopyLink({ label = 'Copy my link', inline }: { label?: string; inline?: boolean }) {
+export function CopyLink({ label = 'Copy the link', inline, variant = 'ghost' }: { label?: string; inline?: boolean; variant?: 'ghost' | 'secondary' }) {
   const [copied, setCopied] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEffect(() => () => void (timer.current && clearTimeout(timer.current)), [])
@@ -71,7 +71,7 @@ export function CopyLink({ label = 'Copy my link', inline }: { label?: string; i
       </>
     )
   return (
-    <Button variant="ghost" className={cn(BIG, 'gap-2')} onClick={copy}>
+    <Button variant={variant} className={cn(BIG, 'gap-2')} onClick={copy}>
       <span className="grid">
         <span className={cn('col-start-1 row-start-1 inline-flex items-center gap-2 transition-opacity duration-(--dur-fast) ease-(--ease-out)', copied && 'opacity-0')}>
           <Copy aria-hidden className="size-4" />
@@ -117,7 +117,10 @@ export function Sent({
   const who = firstName(grid.owner.name)
   const given = givenWords(grid, shown, cells)
   const email = grid.me.email
-  const next = email && grid.me.confirmed ? `When ${who} picks a time, the invitation goes to ${email}.` : returnKey ? `When ${who} picks a time, your link shows it.` : `${who} picks a time and lets everyone know.`
+  const mailed = !!email && grid.me.confirmed
+  const next = mailed ? `When ${who} picks a time, the invitation goes to ${email}.` : returnKey ? `When ${who} picks a time, this page shows it. To come back to it, keep its link.` : `${who} picks a time and lets everyone know.`
+  // where this page's link is how the visitor learns the time, keeping it is the first thing to do
+  const linkFirst = !!returnKey && !mailed
 
   const forget = async () => {
     setRemoving(true)
@@ -146,12 +149,13 @@ export function Sent({
           {given ? `${given} for ${grid.title}.` : `You are not free at any of these times.`} {next}
         </p>
         <div data-rise="" className="mt-6 flex flex-wrap gap-2" style={{ ['--rise' as string]: 2 }}>
+          {linkFirst ? <CopyLink variant="secondary" /> : null}
           {closed ? null : (
-            <Button variant="secondary" className={BIG} onClick={onChange}>
+            <Button variant={linkFirst ? 'ghost' : 'secondary'} className={BIG} onClick={onChange}>
               Change my times
             </Button>
           )}
-          {returnKey ? <CopyLink /> : null}
+          {returnKey && !linkFirst ? <CopyLink /> : null}
         </div>
         {closed ? null : (
           <Quiet className="mt-4 text-[13px] leading-5" >
@@ -165,7 +169,7 @@ export function Sent({
         <AlertDialogContent className="p-5">
           <AlertDialogHeader className="pe-0">
             <AlertDialogTitle>Remove your answer?</AlertDialogTitle>
-            <AlertDialogDescription>{who} will no longer see your times or anything you entered. This cannot be undone.</AlertDialogDescription>
+            <AlertDialogDescription className="text-wrap">{who} will no longer see your times or anything you entered. This cannot be undone.</AlertDialogDescription>
           </AlertDialogHeader>
           {problem ? <Problem className="mt-3">{problem}</Problem> : null}
           <AlertDialogFooter className="mt-5">

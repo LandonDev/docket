@@ -103,14 +103,25 @@ const nameOf = (zone: string, at: number, locale: string, style: 'longGeneric' |
 
 /**
  * The zone's everyday name ("Central Time"). Where a zone has none the data names its country ("United Kingdom
- * Time", which no one says): then its city's ("London time").
+ * Time", which no one says): then its city's, named as the others are ("London Time").
  */
 export function zoneLong(zone: string, at: number, locale: string): string {
   const generic = nameOf(zone, at, locale, 'longGeneric')
   const long = nameOf(zone, at, locale, 'long')
   const stem = generic?.replace(/ Time$/, '')
-  if (generic && long && stem && stem !== generic && !long.startsWith(stem)) return `${zone.split('/').pop()!.replace(/_/g, ' ')} time`
+  if (generic && long && stem && stem !== generic && !long.startsWith(stem)) return `${zone.split('/').pop()!.replace(/_/g, ' ')} Time`
   return generic ?? long ?? zone
+}
+
+/**
+ * Whether the hours between two zones change within the year from `at`: they change clocks on different days, or one
+ * does and the other does not. A weekly poll's times are its next week's, so then they move by an hour across the year.
+ */
+export function gapShifts(a: string, b: string, at: number): boolean {
+  const gap = (t: number) => offsetAt(a, t) - offsetAt(b, t)
+  const first = gap(at)
+  for (let week = 1; week <= 53; week++) if (gap(at + week * 7 * 86_400_000) !== first) return true
+  return false
 }
 
 /** A time of day as the visitor reads it: "10:00 AM" or "10:00"; a repeated hour adds its zone's short name. */
