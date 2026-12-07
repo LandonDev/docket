@@ -3,7 +3,7 @@ import type { TodoItem } from "../../../lib/tcserver/todos";
 import type { BoardDigest } from "@server/shared/contract-batch";
 import type { SessionMeta } from "../../../lib/tcserver/types";
 import { clockTime } from "../../../lib/duration";
-import { oneLineRow, passLine, rowStatus, summaryLine, taskBar, taskInHand, taskProgress, taskTally } from "./rowBody";
+import { boardLine, passLine, rowClock, rowStatus, summaryLine, taskInHand, taskProgress, taskTally } from "./rowBody";
 
 const todos: TodoItem[] = [
   { content: "Read the brief", status: "completed" },
@@ -30,53 +30,40 @@ describe("the task list", () => {
   });
 });
 
-describe("the task bar", () => {
+describe("the task bar's share", () => {
   const seven = (done: number): TodoItem[] =>
     Array.from({ length: 7 }, (_, i) => ({ content: `Task ${String(i + 1)}`, status: i < done ? "completed" : i === done ? "in_progress" : "pending" }) as TodoItem);
 
-  const live = (over: Partial<SessionMeta>) => m({ status: "running", ...over });
-
-  it("is done of total on an implementation or orchestration row with tasks", () => {
-    expect(taskBar(live({ threadType: "implementation" }), { todos: seven(3) })).toEqual({ done: 3, total: 7 });
-    expect(taskBar(live({ threadType: "orchestration" }), { todos: seven(3) })).toEqual({ done: 3, total: 7 });
-    expect(taskBar(live({ threadType: "implementation" }), { todos: seven(7) })).toEqual({ done: 7, total: 7 });
-  });
-
-  it("stays while the row works, waits, fails, is paused or queued", () => {
-    for (const status of ["running", "starting", "watching", "waiting", "error", "paused", "queued"] as const) {
-      expect(taskBar(m({ status }), { todos: seven(3) })).toEqual({ done: 3, total: 7 });
-    }
-  });
-
-  it("is null once the row sits under Done: finished, landed or stopped", () => {
-    for (const status of ["idle", "done", "stopped"] as const) {
-      expect(taskBar(m({ status }), { todos: seven(7) })).toBeNull();
-      expect(taskBar(m({ status }), { todos: seven(5) })).toBeNull();
-    }
-  });
-
-  it("keeps its share under Done for the list folding away (taskProgress), by the same type and task rules", () => {
-    for (const status of ["idle", "done", "stopped", "running"] as const) {
+  it("is done of total on an implementation or orchestration row with tasks, whatever its state", () => {
+    for (const status of ["idle", "done", "stopped", "running", "waiting", "paused"] as const) {
       expect(taskProgress(m({ status, threadType: "implementation" }), { todos: seven(5) })).toEqual({ done: 5, total: 7 });
     }
-    expect(taskProgress(m({ threadType: "implementation" }), {})).toBeNull();
-    expect(taskProgress(m({ threadType: "planning" }), { todos: seven(3) })).toBeNull();
+    expect(taskProgress(m({ status: "running", threadType: "orchestration" }), { todos: seven(3) })).toEqual({ done: 3, total: 7 });
+    expect(taskProgress(m({ status: "running", threadType: "implementation" }), { todos: seven(7) })).toEqual({ done: 7, total: 7 });
   });
 
   it("is null with no tasks yet", () => {
-    expect(taskBar(live({ threadType: "implementation" }), {})).toBeNull();
-    expect(taskBar(live({ threadType: "implementation" }), { todos: [] })).toBeNull();
+    expect(taskProgress(m({ threadType: "implementation" }), {})).toBeNull();
+    expect(taskProgress(m({ status: "running", threadType: "implementation" }), { todos: [] })).toBeNull();
   });
 
   it("is null for a planning, chat, research or project-plan row, todos or not", () => {
     for (const threadType of ["planning", "chat", "research", "project-plan"] as const) {
-      expect(taskBar(live({ threadType }), { todos: seven(3) })).toBeNull();
+      expect(taskProgress(m({ status: "running", threadType }), { todos: seven(3) })).toBeNull();
     }
   });
 });
 
 describe("rowStatus", () => {
-  it("working: an implementation's task in hand, else the activity", () => {
+  it("working: the thread's own status line first (its notes' State, which a review's round and score ride)", () => {
+    const line = "Review round 2 of 2: Opus 9, Sol 7.5; fixing Sol's two notes";
+    expect(rowStatus(m({ status: "running", activity: "Running ios:test" }), { todos, state: line }, false)).toEqual({ state: "working", detail: line });
+    expect(rowStatus(m({ status: "running", threadType: "chat", activity: "Reading" }), { state: "Drafting the plan." }, false)).toEqual({ state: "working", detail: "Drafting the plan" });
+    // Its own line is a working row's alone: a question still leads a row that needs him.
+    expect(rowStatus(m({ status: "waiting" }), { state: line, question: "Which icon?" }, false).detail).toBe("Which icon?");
+  });
+
+  it("working: with no line of its own, an implementation's task in hand, else the activity", () => {
     expect(rowStatus(m({ status: "running", activity: "Running ios:test" }), { todos }, false)).toEqual({ state: "working", detail: "Write the view" });
     expect(rowStatus(m({ status: "running", activity: "Running ios:test" }), {}, false)).toEqual({ state: "working", detail: "Running ios:test" });
     expect(rowStatus(m({ status: "starting", threadType: "chat", activity: "Reading" }), { todos }, false)).toEqual({ state: "working", detail: "Reading" });
@@ -143,14 +130,74 @@ describe("rowStatus", () => {
   });
 });
 
-describe("oneLineRow", () => {
-  it("is line one alone only for a settled row with no detail and no tally", () => {
-    expect(oneLineRow(m({ status: "idle", threadType: "chat" }), {}, false)).toBe(true);
-    expect(oneLineRow(m({ status: "idle", threadType: "chat" }), {}, true)).toBe(false);
-    expect(oneLineRow(m({ status: "idle", threadType: "research" }), { state: "Found three causes" }, false)).toBe(false);
-    expect(oneLineRow(m({ status: "idle" }), { todos }, false)).toBe(false);
-    expect(oneLineRow(m({ status: "running", threadType: "chat" }), {}, false)).toBe(false);
-    expect(oneLineRow(m({ status: "stopped", threadType: "chat" }), {}, false)).toBe(false);
+describe("boardLine", () => {
+  const at = (group: Parameters<typeof boardLine>[2]["group"], over: Partial<Parameters<typeof boardLine>[2]> = {}) => ({ group, landed: false, blocked: null, wait: null, model: "Opus 5.5", ...over });
+
+  it("Needs you: a question in amber with no word, a failure in red after its word, a stopped thread under its word", () => {
+    expect(boardLine(m({ status: "waiting", activity: "Bash" }), {}, at("needs"))).toEqual({ state: "waiting", word: false, detail: "Approve Bash", toned: true });
+    expect(boardLine(m({ status: "error" }), { failure: "Usage cap" }, at("needs"))).toEqual({ state: "failed", word: "Failed", detail: "Usage cap", toned: true });
+    expect(boardLine(m({ status: "stopped" }), {}, at("needs"))).toEqual({ state: "stopped", word: "Stopped", detail: "", toned: false });
+  });
+
+  it("Needs you: the settled thread that blocks the batch's end reads as a thing he must act on", () => {
+    expect(boardLine(m({ status: "idle" }), {}, at("needs", { blocked: "ended its turn without completing" }))).toEqual({
+      state: "waiting",
+      word: false,
+      detail: "Ended its turn without completing",
+      toned: true,
+    });
+  });
+
+  it("Working: the line alone under plain work, after Watching or Paused where it is not", () => {
+    expect(boardLine(m({ status: "running" }), { todos }, at("working"))).toEqual({ state: "working", word: false, detail: "Write the view", toned: false });
+    expect(boardLine(m({ status: "paused", activity: "Running bun test" }), {}, at("working"))).toEqual({ state: "paused", word: "Paused", detail: "Running bun test", toned: false });
+    expect(boardLine(m({ status: "watching", statusDetail: "3 subagents" }), {}, at("working"))).toMatchObject({ state: "watching", word: "Watching", detail: "3 subagents" });
+  });
+
+  it("Waiting: the cause alone, never the word, and a limit by its model", () => {
+    expect(boardLine(m({ status: "running" }), {}, at("waiting", { wait: { kind: "gate-queue", ahead: 2 } }))).toEqual({ state: "queued", word: false, detail: "In the gate queue behind 2", toned: false });
+    expect(boardLine(m({ status: "queued", statusDetail: "Waiting for Home" }), {}, at("waiting", { wait: { kind: "sibling", sessionId: "h" } })).detail).toBe("Waiting for Home");
+    expect(boardLine(m({ status: "queued" }), {}, at("waiting", { wait: { kind: "slot" } })).detail).toBe("Waiting for a free slot");
+    expect(boardLine(m({ status: "error", failure: { kind: "rate_limited", summary: "Personal hit its 5-hour limit" } as SessionMeta["failure"] }), {}, at("waiting", { wait: { kind: "limit" }, model: "Fable 5.2" })).detail).toBe(
+      "Fable 5.2 limit",
+    );
+    expect(boardLine(m({ status: "idle" }), {}, at("waiting", { wait: { kind: "host-link" }, hostName: "the Mac" })).detail).toBe("Waiting on the link to the Mac");
+  });
+
+  it("Landed: nothing, since the clock says when; a thread that never lands says its summary", () => {
+    expect(boardLine(m({ status: "idle" }), { todos }, at("landed", { landed: true }))).toEqual({ state: "done", word: false, detail: "", toned: false });
+    expect(boardLine(m({ status: "idle", threadType: "research" }), { state: "Found three causes" }, at("landed")).detail).toBe("Found three causes");
+    expect(boardLine(m({ status: "idle", threadType: "chat" }), { last: "x" }, at("landed")).detail).toBe("");
+  });
+
+  it("Landed: a thread that works toward a branch and settled without landing says so, since its time would read as a landing", () => {
+    expect(boardLine(m({ status: "idle", threadType: "implementation" }), { todos }, at("landed")).detail).toBe("Not landed");
+    expect(boardLine(m({ status: "idle", threadType: "implementation" }), { todos }, at("landed", { landed: true })).detail).toBe("");
+    expect(boardLine(m({ status: "idle", threadType: "planning" }), {}, at("landed")).detail).toBe("");
+  });
+
+  it("a master of its own batch says its own status, one line, wherever it is not asking him something", () => {
+    const own = { state: "Four of nine landed. Complications is in review round 2." };
+    const line = "Four of nine landed. Complications is in review round 2";
+    // Watching its batch is a master's plain work: the line stands alone, no word before it.
+    expect(boardLine(m({ status: "watching", isMaster: true, statusDetail: "its batch" }), own, at("working"))).toEqual({ state: "watching", word: false, detail: line, toned: false });
+    expect(boardLine(m({ status: "idle", isMaster: true }), own, at("landed", { landed: true })).detail).toBe(line);
+    expect(boardLine(m({ status: "waiting", isMaster: true }), { ...own, question: "Ship it?" }, at("needs")).detail).toBe("Ship it?");
+  });
+});
+
+describe("rowClock", () => {
+  const now = new Date(2026, 9, 27, 12, 49).getTime();
+  it("is the row's time in its state, a working row's from its turn's start before the host says", () => {
+    expect(rowClock(m({ status: "waiting" }), { since: now - 6 * 60_000 }, "needs", now)).toBe("6m");
+    expect(rowClock(m({ status: "running", busySince: now - 41 * 60_000 }), {}, "working", now)).toBe("41m");
+    expect(rowClock(m({ status: "queued" }), {}, "waiting", now)).toBe("");
+  });
+
+  it("is when a Landed row landed: the clock time today, the day alone before", () => {
+    expect(rowClock(m({ updatedAt: at }), {}, "landed", now)).toBe(clockTime(at));
+    expect(rowClock(m({ updatedAt: at }), { since: at - 60 * 60_000 }, "landed", now)).toBe(clockTime(at - 60 * 60_000));
+    expect(rowClock(m({ updatedAt: new Date(2026, 9, 24, 21, 31).getTime() }), {}, "landed", now)).toBe(new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(new Date(2026, 9, 24)));
   });
 });
 

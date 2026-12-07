@@ -198,7 +198,7 @@ function useLiveEntry(has: boolean): boolean {
 }
 
 /** The shell's width while a fitted board is drawn, for the keys to read the board's share. */
-function useShellWidth(ref: React.RefObject<HTMLDivElement | null>, on: boolean): number {
+export function useShellWidth(ref: React.RefObject<HTMLDivElement | null>, on: boolean): number {
   const [width, setWidth] = useState(0);
   useLayoutEffect(() => {
     const el = ref.current;
@@ -208,7 +208,11 @@ function useShellWidth(ref: React.RefObject<HTMLDivElement | null>, on: boolean)
     if (typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(read);
     ro.observe(el);
-    return () => ro.disconnect();
+    // The shell may be another element, or another width, when it is next asked: no reader acts on the old one.
+    return () => {
+      ro.disconnect();
+      setWidth(0);
+    };
   }, [ref, on]);
   return width;
 }

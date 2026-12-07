@@ -358,6 +358,7 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'batch.masters': 'read',
   'batch.setRules': 'operate',
   'batch.stopStep': 'operate',
+  'batch.clearNeed': 'operate',
   'batch.adopt': 'operate',
   'batch.archive': 'operate',
   'linear.setToken': 'admin',

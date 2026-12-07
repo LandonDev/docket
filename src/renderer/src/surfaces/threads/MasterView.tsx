@@ -1,13 +1,17 @@
-import { measureElement, useVirtualizer, type Virtualizer, type VirtualizerOptions } from "@tanstack/react-virtual";
+import { defaultRangeExtractor, measureElement, useVirtualizer, type Range, type Virtualizer, type VirtualizerOptions } from "@tanstack/react-virtual";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactElement, type RefObject } from "react";
-import { useLinkMay } from "../../lib/linkMayCore";
+import { linkMay, useLinkMay } from "../../lib/linkMayCore";
 import { useGraceEnd, useHostHeld } from "../../lib/connection/degraded";
 import { ConfirmDialog } from "../../chrome/ConfirmDialog";
 import { RowsContextMenu, RowsMenu, type MenuRow } from "../../chrome/menuRows";
 import { HeldTip } from "../../components/heldTip";
 import { useThreadMenu } from "../../chrome/useThreadMenu";
-import { MoreHorizontal, Plus } from "../../chrome/icons";
+import { MoreHorizontal, PanelLeft, Plus } from "../../chrome/icons";
 import { Button } from "../../components/ui/button";
+import { Toggle } from "../../components/ui/toggle";
+import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip";
+import { usePaneVisible } from "../../hooks/paneVisibility";
+import { useSlowClock } from "../../lib/turnClock";
 import { registry } from "../../lib/connection";
 import { boardPaintLine } from "../../lib/firstPaint";
 import { useEnvironments, useEnvironmentStatuses } from "../../lib/connection/status";
@@ -22,33 +26,41 @@ import { sessionStore, useSessionMetasWhen } from "../../lib/tcserver/store";
 import { COLUMN_GUTTER_CLASS, chatOf, columnClass, heldRowOf } from "./chatSlots";
 import { ArchiveBatchDialog } from "./master/ArchiveBatchDialog";
 import { BatchAddDialog } from "./master/BatchAddDialogs";
-import { BatchFoot } from "./master/BatchFoot";
+import type { NeedsYou } from "@server/shared/contract-batch";
+import { boardItems, clockOf, limitRows, needsLine, openNeeds, stepRowsOf, stickyHeader, type BoardItem as ListItem, type LimitRow } from "./master/boardModel";
+import { FoldLine, GroupHeading, StatusHead, StatusStrip, type BoardMode } from "./master/boardParts";
+import { LimitRowView, NeedRow, StepRow } from "./master/BoardRows";
+import { useBoardView, useLookedAt } from "./master/boardView";
+import { MasterRulesDialog } from "./master/MasterRulesDialog";
+import { taskFoldKey, taskFoldOpen } from "./master/taskFold";
+import { Timeline } from "./master/Timeline";
+import { useTimeline } from "./master/useTimeline";
+import { modelMarkName } from "./ModelMark";
 import { addMenuItems, adoptCandidates, boardMenuItems, doneRows, pairedProjectIds, pausableRows, pausedRows, type ArchiveWhich } from "./master/boardActions";
 import { ChildPane } from "./master/ChildPane";
 import { MasterRow, type RowMenu } from "./master/MasterRow";
 import { RowBoundary } from "./master/RowBoundary";
-import { oneLineRow, taskProgress } from "./master/rowBody";
-import { taskFoldChoice, taskFoldKey, taskFoldOpen } from "./master/taskFold";
+import { taskProgress } from "./master/rowBody";
+import { liveSteps } from "./master/steps";
 import { NewPassDialog } from "./master/NewPassDialog";
 import { AgentSummaryContext } from "./master/agentSummary";
 import {
   archiveBatch,
   BoardDigestContext,
-  doneTally,
-  groupOf,
+  boardShown,
   hostDown,
   rowHost,
   rowModels,
   setBatchRules,
   stopBatchStep,
-  useBatchState,
+  useBatchStep,
   useMasterModel,
+  useMasterStatus,
   type BatchHolder,
-  type BoardGroup,
   type BoardRowRef,
   type RowHost,
 } from "./master/useMasterModel";
-import { SplitShell, useSplit } from "./SplitShell";
+import { NARROW_FOLD, SplitShell, useShellWidth, useSplit } from "./SplitShell";
 import type { ThreadViewProps } from "./ThreadView";
 import { useChatFold } from "../../lib/chatFold";
 import { ChunkBoundary } from "../../lib/lazyChunk";
@@ -59,28 +71,41 @@ import { nameInLine } from "../../lib/hostWords";
 /**
  * A master thread (CLAUDE.md "Master threads", docs/LAYOUT.md "Master"):
  * the batch board on the left, the master's own chat on the right on the
- * SplitShell recipe, the chat folding from the header toggle as elsewhere. The
- * rows are the batch's children on every host the renderer knows, each
- * with its host's dot and name when it is not the master's, under the
- * offline tint while that host is out of reach; every action reaches the
- * row's own host. A row opens its thread's full view in the whole pane
- * with one Back control (Escape and ⌘↩ too); the board comes back at the
- * scroll it was left at. A right-click on a row, or on a subagent line
- * under it, opens that thread's menu (lib/threadMenu.ts): New pass… first,
- * a dialog with the thread's own composer (NewPassDialog), then Open and
- * the thread's rows as every surface has them (chrome/useThreadMenu.tsx).
- * The board comes with the batch (`boardShown`): while the batch has a row
- * or a step runs. Until then, and again once the batch empties, the master
- * is its transcript alone, as any thread; its thread menu holds New batch
- * thread… and Add existing thread… meanwhile. A board that arrives live
- * opens the chat and fades in (SplitShell); one that leaves goes at once.
+ * SplitShell recipe, the chat folding from the header toggle as elsewhere
+ * and the board from the one beside it.
+ *
+ * The board's head is the master's status in its own words with its age,
+ * and one switch: Threads, Timeline. Threads is the batch in four groups
+ * (boardModel.ts): Needs you, Working, Waiting, Landed, each heading kept at
+ * the list's top while its rows pass under it. The rows are the batch's
+ * children on every host the renderer knows, a step of the batch while it
+ * runs or once it failed, what the master raised for him, and a model's
+ * limit. Timeline is what happened, newest first (Timeline.tsx). A board
+ * 1040px wide or more shows both side by side and no switch. Folded, the
+ * board gives the pane to the chat and its status sits above the composer
+ * with the way back.
+ *
+ * A row opens its thread's full view in the whole pane with one Back
+ * control (Escape and ⌘↩ too); the board comes back at the scroll it was
+ * left at. A right-click on a row, or on a subagent line under it, opens
+ * that thread's menu (lib/threadMenu.ts): New pass… first, a dialog with
+ * the thread's own composer (NewPassDialog), then Open and the thread's
+ * rows as every surface has them (chrome/useThreadMenu.tsx). The board
+ * comes with the batch (`boardShown`): while the batch has a row, a step
+ * runs or the master has raised something for him. Until then, and again
+ * once the batch empties, the master is its transcript alone, as any
+ * thread; its thread menu holds New batch thread… and Add existing thread…
+ * meanwhile. A board that arrives live opens the chat and fades in
+ * (SplitShell); one that leaves goes at once.
  *
  * The board paints from one `batch.board` answer (useMasterModel) and
- * mounts only the rows on screen: the list is virtualized with the
- * sections as their own header rows, each row memoized on its own data.
- * Its first complete paint is reported once per open as
- * `board-paint master=<id> n=<rows> ms=<since mount> answer=<ms> render=<ms>` (stall.report): the
- * wait for `batch.board`'s first answer, then the answer to the paint.
+ * mounts only the rows on screen: the list is virtualized with the group
+ * headings as their own rows, each row memoized on its own data. The head
+ * reads the status alone, a step's row that step alone, so a push renders
+ * the one thing it changed. Its first complete paint is reported once per
+ * open as `board-paint master=<id> n=<rows> ms=<since mount> answer=<ms>
+ * render=<ms>` (stall.report): the wait for `batch.board`'s first answer,
+ * then the answer to the paint.
  *
  * The master's own subagents (spawn_agent, not its batch) sit where every
  * thread's do: the right panel's Agents section and the pulse line above
@@ -94,7 +119,7 @@ export function pausable(children: readonly SessionMeta[]): SessionMeta[] {
 }
 
 
-type BoardItem = { kind: "header"; key: string; group: BoardGroup } | { kind: "row"; key: string; row: BoardRowRef };
+type BoardItem = ListItem<BoardRowRef>;
 
 /** One board row in its boundary, memoized on its own data: a board render
  *  (a row joining, a menu opening) leaves an unchanged row, its boundary
@@ -110,24 +135,59 @@ const BoardRow = memo(function BoardRow({
   );
 });
 
-/** The foot on the batch's whole state: the one part of the view a step's log line renders. */
-const LiveBatchFoot = memo(function LiveBatchFoot({ holder, ...foot }: { holder: BatchHolder } & Omit<ComponentProps<typeof BatchFoot>, "batch" | "failed" | "onRetry">) {
-  const { failed } = useSyncExternalStore(holder.subscribe, holder.answered);
-  return <BatchFoot batch={useBatchState(holder)} failed={failed} onRetry={holder.retry} {...foot} />;
+/** What the rows that are not threads ask of the batch: each goes to the master's host; one a key may not use is absent. */
+type BatchPresses = {
+  stopStep?: (stepId: string) => Promise<unknown>;
+  rerun?: (stepId: string) => Promise<unknown>;
+  dismiss?: (id: string) => void;
+  reply: () => void;
+  resume: (limit: LimitRow) => Promise<unknown>;
+  /** The master's host away: the presses are held, this their tooltip. */
+  held: string | null;
+};
+
+/** A step's row on the step alone: a log line renders nothing else on the board. */
+const LiveStepRow = memo(function LiveStepRow({ holder, stepId, presses }: { holder: BatchHolder; stepId: string; presses: BatchPresses }) {
+  const step = useBatchStep(holder, stepId);
+  const land = useSyncExternalStore(holder.subscribe, () => holder.get().rules.land);
+  const rules = useMemo(() => ({ land }), [land]);
+  if (!step) return null;
+  return <StepRow step={step} rules={rules} onStop={presses.stopStep} onRerun={presses.rerun} held={presses.held} />;
 });
 
-/** A section heading is 32px, its words on the last 16px with 4px under
- *  them; the first one 24px. A row is 48px (MasterRow), 32px when line two
- *  has nothing to say (`oneLineRow`), 64px with its task
- *  bar's line, and 20px a task more with its list open (the compact
- *  TaskRows, 2px above and under); rows sit flush. */
+/** The half-minute clock while the pane shows: a row's age is whole minutes. */
+const useBoardNow = (): number => useSlowClock(usePaneVisible()) || Date.now();
+
+const LiveNeedRow = memo(function LiveNeedRow({ need, presses }: { need: NeedsYou; presses: BatchPresses }) {
+  const now = useBoardNow();
+  return <NeedRow need={need} clock={clockOf(need.at, now)} onReply={presses.reply} onDismiss={presses.dismiss} held={presses.held} />;
+});
+
+const LiveLimitRow = memo(function LiveLimitRow({ limit, presses, hostOf }: { limit: LimitRow; presses: BatchPresses; hostOf: (environmentId: string) => RowHost | null }) {
+  // Resume asks each thread's own host: a key that may not resume on one of them gets no press, and the press is held
+  // while one is away (read with the row's render, as a thread row reads its own).
+  const resume = limit.hosts.every((host) => linkMay(host, "session.resume")) ? presses.resume : undefined;
+  const away = limit.hosts.map(hostOf).find((host) => host?.offline);
+  // A thread on the master's own host (`hostOf` names only the others) is held as every press there is.
+  const own = limit.hosts.some((host) => !hostOf(host)) ? presses.held : null;
+  const fix = useMemo(() => (resume ? { label: limit.ids.length > 1 ? "Resume all" : "Resume", run: () => resume(limit) } : undefined), [resume, limit]);
+  const now = useBoardNow();
+  return <LimitRowView limit={limit} clock={clockOf(limit.since, now)} fix={fix} held={away ? `${away.name} is offline` : own} />;
+});
+
+/** A group heading is 32px, its words on the last 16px with 4px under them;
+ *  the first one 28px. A live row is 48px (MasterRow), a Waiting or Landed
+ *  row 32px, and 20px a task more with its list open (the compact
+ *  TaskRows, 2px above and under); a running step's row holds its console
+ *  under it; rows sit flush. */
 const HEADER_PX = 32;
-const FIRST_HEADER_PX = 24;
+const FIRST_HEADER_PX = 28;
 const ROW_PX = 48;
-const ONE_LINE_ROW_PX = 32;
-const BAR_LINE_PX = 16;
+const DENSE_ROW_PX = 32;
+const FOLD_PX = 28;
 const TASK_ROW_PX = 20;
 const TASK_FOLD_PAD_PX = 4;
+const CONSOLE_PX = 136;
 
 /** Row sizes come from the ResizeObserver (WorkspaceSessions' rule): a row
  *  mounting while the list scrolls keeps its cached or estimated size
@@ -143,8 +203,12 @@ const measureRow: VirtualizerOptions<HTMLDivElement, HTMLDivElement>["measureEle
  * virtualizer re-renders the component that holds it, through flushSync,
  * whenever its range or its `isScrolling` moves (as a scroll starts and
  * rests, and at every row a long board's window gains or drops): held here,
- * that re-renders this list and its section headers, the rows staying as
- * they are (BoardRow), never the board, its header, foot and chat.
+ * that re-renders this list and its group headings, the rows staying as
+ * they are (BoardRow), never the board, its head and chat.
+ *
+ * The heading of the group at the list's top stays there: the range always
+ * holds it (`stickyHeader`), drawn `sticky` in the flow where every other
+ * item is placed by its offset.
  */
 const BoardList = memo(function BoardList({
   items,
@@ -153,11 +217,15 @@ const BoardList = memo(function BoardList({
   estimateSize,
   api,
   masterId,
+  holder,
+  needs,
   landed,
   blockedOf,
   hostOf,
   onOpen,
+  onFold,
   menu,
+  presses,
 }: {
   items: BoardItem[];
   /** The board's scroller, drawn here, so the virtualizer finds it attached in its first layout effect. */
@@ -167,18 +235,33 @@ const BoardList = memo(function BoardList({
   /** The virtualizer, for the board's return from a child (MasterBoardView). */
   api: RefObject<Virtualizer<HTMLDivElement, HTMLDivElement> | null>;
   masterId: string;
-  landed: ReadonlySet<string>;
+  holder: BatchHolder;
+  needs: ReadonlyMap<string, NeedsYou>;
+  /** Whether the batch has landed the row's branch. */
+  landed: (row: BoardRowRef) => boolean;
   blockedOf: (row: BoardRowRef) => string | null;
   hostOf: (environmentId: string) => RowHost | null;
   onOpen: (id: string, focus?: boolean) => void;
+  onFold: (fold: "queue" | "landed") => void;
   menu: RowMenu;
+  presses: BatchPresses;
 }) {
   const getItemKey = useCallback((i: number) => items[i]?.key ?? i, [items]);
+  // The heading that stays on top, set as the virtualizer reads its range.
+  const sticky = useRef(0);
+  const rangeExtractor = useCallback(
+    (range: Range) => {
+      sticky.current = stickyHeader(items, range.startIndex);
+      return [...new Set([sticky.current, ...defaultRangeExtractor(range)])].sort((a, b) => a - b);
+    },
+    [items],
+  );
   const virtualizer = useVirtualizer({
     count: items.length,
     getScrollElement: () => scroller.current,
     estimateSize,
     getItemKey,
+    rangeExtractor,
     overscan: 6,
     gap: 0,
     initialOffset: () => savedScroll.current,
@@ -190,8 +273,17 @@ const BoardList = memo(function BoardList({
       api.current = null;
     };
   }, [api, virtualizer]);
+  const shown = virtualizer.getVirtualItems();
   return (
-    <div ref={scroller} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-1 pt-1 pb-2" data-board-scroller>
+    <div
+      ref={scroller}
+      onScroll={(e) => {
+        // Where the list stood, for its return from a child or from the timeline.
+        savedScroll.current = e.currentTarget.scrollTop;
+      }}
+      className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-1 pb-2"
+      data-board-scroller
+    >
       <RowsContextMenu
         label="Thread actions"
         lazyMount
@@ -199,38 +291,158 @@ const BoardList = memo(function BoardList({
         onPick={(pick, id) => id && menu.onPick(id, pick)}
         onOpenChange={(open, id) => id && menu.onOpenChange(id, open)}
       >
-    {/* The board pane: every task bar is 35% of it (TASK_BAR_CLASS). */}
-    <div className="@container relative w-full" style={{ height: virtualizer.getTotalSize() }} data-board-pane>
-      {virtualizer.getVirtualItems().map((v) => {
-        const item = items[v.index];
-        if (!item) return null;
-        return (
-          <div
-            key={v.key}
-            data-index={v.index}
-            data-group={item.kind === "row" ? item.row.group : undefined}
-            ref={virtualizer.measureElement}
-            className="absolute top-0 left-0 w-full"
-            style={{ transform: `translateY(${v.start}px)` }}
-          >
-            {item.kind === "header" ? (
-              <h3
-                className={`flex ${v.index === 0 ? "h-6" : "h-8"} items-end px-2 pb-1 text-xs leading-4 font-medium text-muted-foreground`}
-                data-group-header={item.group.id}
+        {/* The board pane: a size container, so a bar's 35% and a title's 32% read the same pane on every row. */}
+        <div className="@container relative w-full" style={{ height: virtualizer.getTotalSize() }} data-board-pane>
+          {shown.map((v) => {
+            const item = items[v.index];
+            if (!item) return null;
+            const stuck = item.kind === "header" && v.index === sticky.current;
+            return (
+              <div
+                key={v.key}
+                data-index={v.index}
+                data-group={item.kind === "thread" ? item.row.group : item.kind === "header" || item.kind === "step" ? item.group : undefined}
+                ref={virtualizer.measureElement}
+                className={stuck ? "sticky top-0 z-10 w-full" : "absolute top-0 left-0 w-full"}
+                style={stuck ? undefined : { transform: `translateY(${v.start}px)` }}
               >
-                {item.group.label}
-              </h3>
-            ) : (
-              <BoardRow masterId={masterId} rowRef={item.row} landed={landed.has(item.row.id)} blocked={blockedOf(item.row)} host={hostOf(item.row.environmentId)} onOpen={onOpen} menu={menu} />
-            )}
-          </div>
-        );
-      })}
-    </div>
+                {item.kind === "header" ? (
+                  <GroupHeading label={item.label} id={item.group} first={v.index === 0} />
+                ) : item.kind === "thread" ? (
+                  <BoardRow
+                    masterId={masterId}
+                    rowRef={item.row}
+                    landed={landed(item.row)}
+                    blocked={blockedOf(item.row)}
+                    host={hostOf(item.row.environmentId)}
+                    dense={item.dense}
+                    fresh={item.fresh}
+                    onOpen={onOpen}
+                    menu={menu}
+                  />
+                ) : item.kind === "step" ? (
+                  <LiveStepRow holder={holder} stepId={item.stepId} presses={presses} />
+                ) : item.kind === "need" ? (
+                  needs.has(item.id) ? (
+                    <LiveNeedRow need={needs.get(item.id)!} presses={presses} />
+                  ) : null
+                ) : item.kind === "limit" ? (
+                  <LiveLimitRow limit={item.limit} presses={presses} hostOf={hostOf} />
+                ) : (
+                  <FoldLine label={item.label} open={item.open} name={item.fold} onToggle={() => onFold(item.fold)} />
+                )}
+              </div>
+            );
+          })}
+        </div>
       </RowsContextMenu>
     </div>
   );
 });
+
+/** The head on the status alone: a new line, its age and the stale look render nothing else. */
+const LiveHead = memo(function LiveHead({
+  holder,
+  mode,
+  both,
+  onMode,
+  onAsk,
+  held,
+}: {
+  holder: BatchHolder;
+  mode: BoardMode;
+  both: boolean;
+  onMode: (mode: BoardMode) => void;
+  onAsk?: () => Promise<unknown>;
+  held: string | null;
+}) {
+  const status = useMasterStatus(holder);
+  const { loaded, failed } = useSyncExternalStore(holder.subscribe, holder.answered);
+  const now = useBoardNow();
+  return <StatusHead status={status} now={now} mode={mode} both={both} onMode={onMode} onAsk={onAsk} held={held} loaded={loaded} failed={failed} onRetry={holder.retry} />;
+});
+
+/** The timeline in its scroller, read only while it shows and nothing covers it. */
+const TimelinePane = memo(function TimelinePane({
+  holder,
+  masterId,
+  environmentId,
+  onOpen,
+  openable,
+  active,
+  className,
+}: {
+  holder: BatchHolder;
+  masterId: string;
+  environmentId: string;
+  onOpen: (sessionId: string) => void;
+  /** The threads a fact may open, by either form of their id. */
+  openable: ReadonlyMap<string, string>;
+  /** False while the chat lies over the board: nothing is read behind it. */
+  active: boolean;
+  className: string;
+}) {
+  const status = useMasterStatus(holder);
+  const { store, state } = useTimeline(holder, masterId, environmentId, active);
+  const earlier = useCallback(() => void store.older(), [store]);
+  const retry = useCallback(() => void store.head(), [store]);
+  const now = useBoardNow();
+  return (
+    <div className={className} data-timeline-pane>
+      <Timeline state={state} shownAt={status?.at} now={now} onEarlier={earlier} onRetry={retry} onOpen={onOpen} openable={openable} />
+    </div>
+  );
+});
+
+
+
+/** The folded board's stand-in above the composer, on the status and what needs him alone. */
+const LiveStrip = memo(function LiveStrip({ holder, needsOf, onShow }: { holder: BatchHolder; needsOf: () => string; onShow: () => void }) {
+  const status = useMasterStatus(holder);
+  // The names are the threads' titles in the store and the steps' in the batch: read with both, so a rename shows
+  // while the board is folded.
+  const subscribe = useCallback(
+    (listener: () => void) => {
+      const offMeta = sessionStore.onMetaChange(listener);
+      const offBatch = holder.subscribe(listener);
+      return () => {
+        offMeta();
+        offBatch();
+      };
+    },
+    [holder],
+  );
+  const needs = useSyncExternalStore(subscribe, needsOf);
+  const now = useBoardNow();
+  return <StatusStrip status={status} needs={needs} now={now} onShow={onShow} />;
+});
+
+/** From this width the board shows its rows and its timeline side by side. */
+export const WIDE_BOARD_PX = 1040;
+
+/** Whether the element is at least `min` wide, moving only as it crosses; false while there is none. */
+function useWide(el: HTMLElement | null, min: number): boolean {
+  const [wide, setWide] = useState(false);
+  useLayoutEffect(() => {
+    if (!el || typeof ResizeObserver === "undefined") {
+      setWide(false);
+      return;
+    }
+    const read = () => setWide(el.clientWidth >= min);
+    read();
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [el, min]);
+  return wide;
+}
+
+/** What Run again on a failed step sends the master: his message, as if typed. The master runs the batch, so the
+ *  step starts through its own tools and its chat says what it did. */
+export const runAgainWords = (step: string): string => `Run the batch's ${step} step again.`;
+
+/** What Ask sends the master for a stale status: his message, as if typed. */
+export const ASK_STATUS = "Update your status now: one sentence, what is happening and the one thing you need from me, if any.";
 
 /** The board's first complete paint, once per open, to this machine's stall log. */
 function reportBoardPaint(line: string): void {
@@ -246,7 +458,7 @@ function reportBoardPaint(line: string): void {
 
 /**
  * The board in its own boundary: a board that throws (its model, a row
- * outside its RowBoundary, the foot) leaves the master as its transcript
+ * outside its RowBoundary, the head) leaves the master as its transcript
  * alone under one line with Retry, so the chat, its composer and the rail
  * stay usable; the error's stalls.log line ends `thread=<id> view=master`.
  * Retry mounts the board afresh.
@@ -315,26 +527,52 @@ function MasterBoardView(props: ThreadViewProps) {
   const { session } = props;
   const meta = useMetaById(session.id);
   const model = useMasterModel(session);
-  const { layout, batch, view, showBoard, digests, summaries, loaded, landed, openId, setOpenId } = model;
+  const { layout, batch, view, digests, summaries, loaded, landed, openId, setOpenId } = model;
+  // What the master raised, less what has expired: a client hides one the moment it is past. One timer, for the next
+  // expiry still to come.
+  const [expired, setExpired] = useState(0);
+  useEffect(() => {
+    const now = Date.now();
+    const next = Math.min(...view.needs.map((n) => (n.expiresAt !== undefined && n.expiresAt > now ? n.expiresAt : Infinity)));
+    if (!Number.isFinite(next)) return;
+    const timer = window.setTimeout(() => setExpired((n) => n + 1), next - now + 50);
+    return () => window.clearTimeout(timer);
+  }, [view.needs, expired]);
+  const needs = useMemo(() => {
+    void expired;
+    return openNeeds(view.needs, Date.now());
+  }, [view.needs, expired]);
+  const needsById = useMemo(() => new Map(needs.map((n) => [n.id, n])), [needs]);
+  // The board comes with the batch: a row, a running step, or something still open that the master raised.
+  const hasBoard = boardShown(layout, view.running, needs.length);
+  // How he left this board: its reading, its fold, the two folds he opened, and when he last looked at its rows.
+  const [boardView, setBoardView] = useBoardView(session.id);
+  const showBoard = hasBoard && boardView.board;
+  // A board wide enough shows its timeline beside its rows. The column comes and goes with the board's fold, so it is held as state.
+  const [boardEl, setBoardEl] = useState<HTMLDivElement | null>(null);
+  const wide = useWide(boardEl, WIDE_BOARD_PX);
+  const threads = wide || boardView.mode === "threads";
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
   const openMeta = useMetaById(openId);
   const environments = useEnvironments();
   const statuses = useEnvironmentStatuses();
   const hostNames = useMemo(() => new Map(environments.map((e) => [e.id, e.name])), [environments]);
-  // A host named mid-line reads "on this Mac", "on the box" (nameInLine): the blocked row's detail and the foot's line.
+  // A host named mid-line reads "on this Mac", "on the box" (nameInLine): the blocked row's detail.
   const hostInLine = useCallback((id: string) => { const name = hostNames.get(id); return name && nameInLine(name); }, [hostNames]);
   // One host object per host, so a row's props stay the same while its host does.
   const masterHost = session.environmentId;
-  // D5 (boards-03): the foot's Edit… and Stop go to the master's host; a key that may not has neither.
+  // D5 (boards-03): the steps' Stop and Run again, the rules and a needs-you item's Dismiss go to the master's host; a key that may not has none.
   const maySetRules = useLinkMay(masterHost, "batch.setRules");
   const mayStopStep = useLinkMay(masterHost, "batch.stopStep");
+  const mayClearNeed = useLinkMay(masterHost, "batch.clearNeed");
+  const maySend = useLinkMay(masterHost, "session.send");
   // The header's ⋯ (Pause all, Resume all, the archives: operate, as session.batch) and + rows go there too.
   const mayBatch = useLinkMay(masterHost, "session.batch");
   const mayCreate = useLinkMay(masterHost, "session.create");
   const mayAdopt = useLinkMay(masterHost, "batch.adopt");
   // Round 2: all of them go to the master's host; held while it is away.
-  const footHeld = useHostHeld(masterHost);
+  const hostHeld = useHostHeld(masterHost);
   // A row's host goes offline as every held control does, past the 1.5 s grace: the memo reads again when a grace ends.
   const graceEnded = useGraceEnd(useMemo(() => environments.map((e) => e.id), [environments]));
   const hostOf = useMemo(() => {
@@ -350,16 +588,20 @@ function MasterBoardView(props: ThreadViewProps) {
   // the batch emptied) comes with the chat open: a fold remembered from an
   // earlier batch never pulls the person off the transcript they read. A
   // board already there at the first render keeps its remembered fold.
-  const [sawBoard, setSawBoard] = useState(showBoard);
-  if (showBoard !== sawBoard) {
-    setSawBoard(showBoard);
-    if (showBoard && !chatOpen) setChatOpen(true);
+  const [sawBoard, setSawBoard] = useState(hasBoard);
+  if (hasBoard !== sawBoard) {
+    setSawBoard(hasBoard);
+    if (hasBoard && !chatOpen) setChatOpen(true);
   }
   // The open title-bar menu: the rows' metas are read only while one is.
   const [menu, setMenu] = useState<"board" | "add" | null>(null);
   const [adding, setAdding] = useState<"new" | "adopt" | null>(null);
   const [archiving, setArchiving] = useState<ArchiveWhich | null>(null);
   const [pausing, setPausing] = useState(false);
+  const [editingRules, setEditingRules] = useState(false);
+  // The steps are edited only once the batch's own rules are read: before that the dialog would open on the defaults, and Save would write them over the host's.
+  const rulesRead = useSyncExternalStore(batch.subscribe, () => batch.answered().loaded && !batch.answered().failed);
+  const mayEditRules = maySetRules && rulesRead;
   const [focusComposer, setFocusComposer] = useState(false);
   const [passFor, setPassFor] = useState<string | null>(null);
   const threadMenu = useThreadMenu({
@@ -397,17 +639,36 @@ function MasterBoardView(props: ThreadViewProps) {
   // A trip into a child's full view comes back where it left: the split the
   // person set, the board's scroll, and the focus on the row that opened it.
   const split = useSplit(50);
+  // His last look at the rows: counted only while they are what he sees. In a narrow pane the open chat lies over
+  // them, and a shell not yet measured (0) counts as narrow, so no look starts before its width is known. The shell
+  // leaves for an opened thread: measured again when it is back.
+  const shellWidth = useShellWidth(split.rootRef, hasBoard && !openId);
+  const covered = chatOpen && shellWidth < NARROW_FOLD;
+  const lookedAt = useLookedAt(session.id, showBoard && threads && !openId && !covered);
   const scroller = useRef<HTMLDivElement>(null);
   const savedScroll = useRef(0);
   const returnTo = useRef<string | null>(null);
 
-  const items = useMemo<BoardItem[]>(
+  // A model's limit is one row: the threads it holds, by the model they run on.
+  const limits = useMemo(
     () =>
-      layout.groups.flatMap((group): BoardItem[] => [
-        { kind: "header", key: `h:${group.id}`, group },
-        ...group.rows.map((row): BoardItem => ({ kind: "row", key: `r:${row.key}`, row })),
-      ]),
+      limitRows(
+        layout.rows
+          .filter((r) => r.wait === "limit")
+          .map((r) => {
+            const held = sessionStore.metaOf(r.id) ?? r.fallback;
+            const plan = r.planId ? sessionStore.metaOf(r.planId) : null;
+            return { id: r.id, title: plan?.title || held?.title || "", model: held ? modelMarkName(held.provider, held.model) : "", environmentId: r.environmentId, ...(r.at ? { since: r.at } : {}), ...(r.until ? { until: r.until } : {}) };
+          }),
+      ),
     [layout],
+  );
+  const steps = useMemo(() => stepRowsOf(view.steps), [view.steps]);
+  // The batch lists a landing by the thread's id on its own host, and as `<env>:<session>` for one on another.
+  const isLanded = useCallback((row: Pick<BoardRowRef, "id" | "environmentId">) => landed.has(row.id) || landed.has(`${row.environmentId}:${row.id}`), [landed]);
+  const items = useMemo<BoardItem[]>(
+    () => boardItems({ threads: layout.rows, needs, limits, steps, open: { queue: boardView.queue, landed: boardView.landed }, lookedAt }),
+    [layout, needs, limits, steps, boardView.queue, boardView.landed, lookedAt],
   );
   // The child that blocks the batch's end says why on its own row (a far
   // child is named `<env>:<session>`); every other row gets null.
@@ -420,23 +681,24 @@ function MasterBoardView(props: ThreadViewProps) {
     [blocked, hostInLine],
   );
 
-  // A row with its task bar is a line taller, and its open list a row a
-  // task (open while the thread is live, MasterRow); the measure follows the
-  // fold. A row with nothing to say on line two is line one alone.
+  // A live row is two lines and a list he opened a row a task; a Waiting or
+  // Landed row is one line; a running step holds its console. The measure
+  // follows whatever a row really takes.
   const estimateSize = useCallback(
     (i: number) => {
       const item = items[i];
-      if (item?.kind !== "row") return i === 0 ? FIRST_HEADER_PX : HEADER_PX;
+      if (!item) return ROW_PX;
+      if (item.kind === "header") return i === 0 ? FIRST_HEADER_PX : HEADER_PX;
+      if (item.kind === "fold") return FOLD_PX;
+      if (item.kind === "step") return item.group === "working" ? ROW_PX + CONSOLE_PX : ROW_PX;
+      if (item.kind === "need") return needsById.get(item.id)?.detail ? ROW_PX : DENSE_ROW_PX;
+      if (item.kind === "limit") return ROW_PX;
+      if (item.dense) return DENSE_ROW_PX;
       const meta = sessionStore.metaOf(item.row.id) ?? item.row.fallback;
-      if (!meta) return ROW_PX;
-      const digest = digests.get(item.row.id);
-      const progress = taskProgress(meta, digest);
-      const key = taskFoldKey(session.id, item.row.key);
-      const live = groupOf(meta) !== "done";
-      if (!progress || (!live && taskFoldChoice(key) !== true)) return oneLineRow(meta, digest, landed.has(item.row.id), blockedOf(item.row)) ? ONE_LINE_ROW_PX : ROW_PX;
-      return ROW_PX + BAR_LINE_PX + (taskFoldOpen(key, live) ? progress.total * TASK_ROW_PX + TASK_FOLD_PAD_PX : 0);
+      const progress = meta && item.row.group === "working" ? taskProgress(meta, digests.get(item.row.id)) : null;
+      return ROW_PX + (progress && taskFoldOpen(taskFoldKey(session.id, item.row.key)) ? progress.total * TASK_ROW_PX + TASK_FOLD_PAD_PX : 0);
     },
-    [items, digests, session.id, landed, blockedOf],
+    [items, digests, session.id, needsById],
   );
   const list = useRef<Virtualizer<HTMLDivElement, HTMLDivElement> | null>(null);
 
@@ -454,7 +716,7 @@ function MasterBoardView(props: ThreadViewProps) {
     if (!el) return;
     el.scrollTop = savedScroll.current;
     if (!id) return;
-    const index = items.findIndex((item) => item.kind === "row" && item.row.id === id);
+    const index = items.findIndex((item) => item.kind === "thread" && item.row.id === id);
     if (index < 0) return;
     const rowOf = () => el.querySelector<HTMLElement>(`[data-menu-id="${id}"]`);
     const land = (row: HTMLElement) => {
@@ -507,7 +769,7 @@ function MasterBoardView(props: ThreadViewProps) {
 
   const openRef = useRef<(id: string, focus?: boolean) => void>(() => {});
   openRef.current = (id: string, focus = false) => {
-    savedScroll.current = scroller.current?.scrollTop ?? 0;
+    if (scroller.current) savedScroll.current = scroller.current.scrollTop;
     returnTo.current = id;
     setFocusComposer(focus);
     setOpenId(id);
@@ -547,7 +809,17 @@ function MasterBoardView(props: ThreadViewProps) {
     else if (id === "archive-done") setArchiving("done");
     else if (id === "archive-all") setArchiving("all");
     else if (id === "new" || id === "adopt") setAdding(id);
+    else if (id === "rules") setEditingRules(true);
   };
+
+  // Folding the board gives the pane to the chat, which opens if it was folded: something always shows.
+  const foldBoard = useCallback(() => {
+    setBoardView({ board: false });
+    setChatOpen(true);
+  }, [setBoardView, setChatOpen]);
+  const showTheBoard = useCallback(() => setBoardView({ board: true }), [setBoardView]);
+  const setMode = useCallback((mode: BoardMode) => setBoardView({ mode }), [setBoardView]);
+  const toggleFold = useCallback((fold: "queue" | "landed") => setBoardView({ [fold]: !boardView[fold] }), [setBoardView, boardView]);
 
   // The title bar's two menus, built once per change in what they offer: the
   // view renders on every batch and meta push, and fresh menus each time
@@ -570,8 +842,8 @@ function MasterBoardView(props: ThreadViewProps) {
           <BoardMenu
             label="Batch actions"
             icon={<MoreHorizontal />}
-            held={footHeld}
-            rows={() => boardMenuItems({ pausable: pausableCount, paused: pausedCount, done: doneCount, all: rowCount })}
+            held={hostHeld}
+            rows={() => boardMenuItems({ pausable: pausableCount, paused: pausedCount, done: doneCount, all: rowCount }, { rules: mayEditRules })}
             onPick={pick}
             onOpenChange={(open) => setMenu(open ? "board" : null)}
           />
@@ -580,27 +852,95 @@ function MasterBoardView(props: ThreadViewProps) {
           <BoardMenu
             label="Add thread"
             icon={<Plus />}
-            held={footHeld}
+            held={hostHeld}
             rows={() => addMenuItems(candidateCount, { create: mayCreate, adopt: mayAdopt })}
             onPick={pick}
             onOpenChange={(open) => setMenu(open ? "add" : null)}
           />
         ) : null}
+        {/* The board's own fold, beside the conversation's: folded, the chat has the pane and the status sits above its composer. */}
+        <Tooltip>
+          <TooltipTrigger render={<Toggle size="sm" aria-label="Board" pressed onPressedChange={() => foldBoard()} />}>
+            <PanelLeft />
+          </TooltipTrigger>
+          <TooltipContent>Board</TooltipContent>
+        </Tooltip>
       </>
     ),
-    [candidateCount, doneCount, pausableCount, pausedCount, pick, rowCount, mayBatch, mayCreate, mayAdopt, footHeld],
+    [candidateCount, doneCount, pausableCount, pausedCount, pick, rowCount, mayBatch, mayCreate, mayAdopt, mayEditRules, hostHeld, foldBoard],
   );
 
-  // The foot's callbacks, stable across board renders: it re-renders for the batch alone.
-  const titleOf = useCallback((id: string) => rowModels(layoutRef.current).find((r) => r.meta.id === id)?.title, []);
+  // The presses of the rows that are not threads, stable across board renders: all go to the master's host.
   const masterEnv = session.environmentId;
   const masterId = session.id;
+  const batchTitle = meta?.title || session.title || "The batch";
   const saveRules = useCallback((next: Parameters<typeof setBatchRules>[2]) => setBatchRules(masterEnv, masterId, next), [masterEnv, masterId]);
-  const stopStep = useCallback((stepId: string) => stopBatchStep(masterEnv, masterId, stepId), [masterEnv, masterId]);
-  // The chat's slots only when the pane hands new render functions: a board push renders no chat column, footer, transcript or composer.
+  const shell = useRef<HTMLDivElement>(null);
+  const presses = useMemo<BatchPresses>(() => {
+    const ask = <T,>(method: string, params: Record<string, unknown>): Promise<T> => {
+      const link = registry.link(masterEnv);
+      if (!link) return Promise.reject(new Error("The master's host is not connected"));
+      return link.request<T>(method, { masterId, ...params });
+    };
+    return {
+      held: hostHeld,
+      stopStep: mayStopStep ? (stepId) => stopBatchStep(masterEnv, masterId, stepId).catch((err: unknown) => actionFailed("stop the step", batchTitle, err)) : undefined,
+      // Run again is his word to the master, which runs the batch: its own tools start the step, and its chat says what it did.
+      rerun: maySend
+        ? (stepId) => {
+            const name = liveSteps(batch.get()).find((step) => step.id === stepId)?.name ?? "failed";
+            return commands.queueAdd(masterId, runAgainWords(name), [], {}, true).catch((err: unknown) => actionFailed("ask for it again", batchTitle, err));
+          }
+        : undefined,
+      dismiss: mayClearNeed ? (id) => void ask("batch.clearNeed", { id }).catch((err: unknown) => actionFailed("dismiss it", batchTitle, err)) : undefined,
+      // The answer to what the master asked goes in its chat: open it and land in the composer.
+      reply: () => {
+        setChatOpen(true);
+        requestAnimationFrame(() => shell.current?.querySelector<HTMLElement>("[data-composer-input]")?.focus());
+      },
+      // Each thread on its own host (the limit's row asks each host's key); the first refusal is said once, the rest still resume.
+      resume: async (limit) => {
+        const results = await Promise.allSettled(limit.ids.map((id) => commands.resume(id)));
+        const failed = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
+        if (failed) actionFailed(limit.ids.length > 1 ? `resume ${String(limit.ids.length)} threads` : "resume it", limit.title, failed.reason);
+      },
+    };
+  }, [masterEnv, masterId, batchTitle, hostHeld, mayStopStep, maySend, mayClearNeed, batch, setChatOpen]);
+  const askStatus = useCallback(() => commands.queueAdd(masterId, ASK_STATUS, [], {}, true).catch((err: unknown) => actionFailed("ask for an update", batchTitle, err)), [masterId, batchTitle]);
+  // A fact of the timeline opens its thread where a row would, when the board still lists it: by the thread's id on
+  // the master's host, or as `<env>:<session>` for one on another. A fact with no row is plain text.
+  const openable = useMemo(() => {
+    const ids = new Map<string, string>();
+    for (const r of layout.rows) {
+      ids.set(r.id, r.id);
+      ids.set(`${r.environmentId}:${r.id}`, r.id);
+    }
+    return ids;
+  }, [layout]);
+  const openableRef = useRef(openable);
+  openableRef.current = openable;
+  const openFromTimeline = useCallback((id: string) => {
+    const row = openableRef.current.get(id);
+    if (row) openRef.current(row);
+  }, []);
+  // Folded, the board's stand-in above the composer names what needs him: the titles in the board's order.
+  const needsNames = useCallback(() => {
+    const titles: string[] = [];
+    for (const item of items) {
+      if (item.kind === "need") titles.push(needsById.get(item.id)?.title ?? "");
+      else if (item.kind === "limit") titles.push(item.limit.title);
+      else if (item.kind === "step" && item.group === "needs") titles.push(liveSteps(batch.get()).find((s) => s.id === item.stepId)?.name ?? "");
+      else if (item.kind === "thread" && item.row.group === "needs") {
+        const plan = item.row.planId ? sessionStore.metaOf(item.row.planId) : null;
+        titles.push(plan?.title || (sessionStore.metaOf(item.row.id) ?? item.row.fallback)?.title || "");
+      }
+    }
+    return needsLine(titles);
+  }, [items, needsById, batch]);
+  // The chat's slots only when the pane hands new render functions, or the board folds: a board push renders no chat column, footer, transcript or composer.
   const { renderSlots, renderChat } = props;
-  const chat = useMemo(() => chatOf({ renderSlots, renderChat }), [renderSlots, renderChat]);
-
+  const strip = useMemo(() => (hasBoard && !showBoard ? <LiveStrip holder={batch} needsOf={needsNames} onShow={showTheBoard} /> : undefined), [hasBoard, showBoard, batch, needsNames, showTheBoard]);
+  const chat = useMemo(() => chatOf({ renderSlots, renderChat }, strip ? { topSlot: strip } : undefined), [renderSlots, renderChat, strip]);
   // A row, or a subagent opened from a row's agent lines (it lives on its own host).
   const openHost = shownHost;
   if (openId && openHost) {
@@ -623,30 +963,43 @@ function MasterBoardView(props: ThreadViewProps) {
 
   const title = meta?.title || session.title || "Master";
   const board = (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <BoardDigestContext.Provider value={digests}>
-        <AgentSummaryContext.Provider value={summaries}>
-            <BoardList
-              items={items}
-              scroller={scroller}
-              savedScroll={savedScroll}
-              estimateSize={estimateSize}
-              api={list}
-              masterId={session.id}
-              landed={landed}
-              blockedOf={blockedOf}
-              hostOf={hostOf}
-              onOpen={open}
-              menu={rowMenu}
-            />
-        </AgentSummaryContext.Provider>
-      </BoardDigestContext.Provider>
-      <LiveBatchFoot holder={batch} loaded={loaded} titleOf={titleOf} hostName={hostInLine} onSave={maySetRules ? saveRules : undefined} onStop={mayStopStep ? stopStep : undefined} held={footHeld} toastAnchor={!chatOpen} />
+    <div ref={setBoardEl} className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <LiveHead holder={batch} mode={boardView.mode} both={wide} onMode={setMode} onAsk={maySend ? askStatus : undefined} held={hostHeld} />
+      <div className="flex min-h-0 min-w-0 flex-1">
+        {threads ? (
+          <BoardDigestContext.Provider value={digests}>
+            <AgentSummaryContext.Provider value={summaries}>
+              <BoardList
+                items={items}
+                scroller={scroller}
+                savedScroll={savedScroll}
+                estimateSize={estimateSize}
+                api={list}
+                masterId={session.id}
+                holder={batch}
+                needs={needsById}
+                landed={isLanded}
+                blockedOf={blockedOf}
+                hostOf={hostOf}
+                onOpen={open}
+                onFold={toggleFold}
+                menu={rowMenu}
+                presses={presses}
+              />
+            </AgentSummaryContext.Provider>
+          </BoardDigestContext.Provider>
+        ) : null}
+        {wide ? (
+          <TimelinePane holder={batch} masterId={masterId} environmentId={masterEnv} onOpen={openFromTimeline} openable={openable} active={!covered} className="w-2/5 max-w-[640px] min-w-[480px] shrink-0 overflow-x-hidden overflow-y-auto border-l border-border px-1 pb-2" />
+        ) : threads ? null : (
+          <TimelinePane holder={batch} masterId={masterId} environmentId={masterEnv} onOpen={openFromTimeline} openable={openable} active={!covered} className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-1 pb-2" />
+        )}
+      </div>
     </div>
   );
 
   return (
-    <div className="relative flex min-h-0 min-w-0 flex-1">
+    <div ref={shell} className="relative flex min-h-0 min-w-0 flex-1">
       <SplitShell
         board={board}
         chat={chat}
@@ -655,7 +1008,6 @@ function MasterBoardView(props: ThreadViewProps) {
         collapsed={!chatOpen}
         onToggleChat={setChatOpen}
         title={title}
-        detail={doneTally(layout) ?? undefined}
         actions={actions}
         held={heldRowOf(props, session)}
         narrowFold
@@ -670,6 +1022,8 @@ function MasterBoardView(props: ThreadViewProps) {
           onConfirm={(removeResources) => archiveBatch(session, rows, archiving, removeResources, batch.get())}
         />
       ) : null}
+      {/* The batch's steps: the board shows one only while it runs or once it failed, so the list is edited here. */}
+      {editingRules && mayEditRules ? <MasterRulesDialog masterId={masterId} rules={batch.get().rules} onSaveRules={saveRules} tab="done" onClose={() => setEditingRules(false)} /> : null}
       {threadMenu.dialogs}
       {passFor ? (
         <BoardDigestContext.Provider value={digests}>

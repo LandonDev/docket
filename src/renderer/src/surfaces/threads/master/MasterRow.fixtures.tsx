@@ -44,13 +44,15 @@ const line = (id: string, title: string, state: RowAgents["lines"][number]["stat
 
 const props = (m: SessionMeta, a: RowAgents) => ({
   meta: m,
-  digest: {},
+  digest: { since: now - 4 * 60_000 },
   agents: a,
   landed: false,
   host: null,
   hostGlyph: () => null,
   onOpen: noop,
   menu,
+  group: m.status === "waiting" ? ("needs" as const) : ("working" as const),
+  clock: "4m",
 });
 
 export default [
@@ -80,8 +82,8 @@ export default [
     props: props(meta({ id: "c4", title: "Lint fixes", provider: "cursor", model: "composer-2.5", reasoning: undefined, statusDetail: "Editing eslint.config.js" }), agents([])),
   },
   {
-    // Under Needs you the section says the word, so the detail stands alone
-    // under the title and starts on its edge.
+    // Under Needs you the heading says the word, so the detail stands alone
+    // under the title, in amber, and starts on its edge.
     name: "waiting on an approval",
     props: props(meta({ id: "c5", title: "Delete the old cache", status: "waiting", activity: "rm -rf build", busySince: null }), agents([])),
   },

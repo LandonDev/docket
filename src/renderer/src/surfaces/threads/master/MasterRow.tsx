@@ -1,18 +1,19 @@
 import { memo, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
-import { Button } from "../../../components/ui/button";
+import { BusyLabel, Button } from "../../../components/ui/button";
 import { linkMay } from "../../../lib/linkMayCore";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger, DISCLOSURE_CHEVRON } from "../../../components/ui/collapsible";
 import { Item } from "../../../components/ui/item";
 import { ROW_PRESS } from "../../../components/ui/press";
 import { Progress } from "../../../components/ui/progress";
-import { reveal } from "../../../components/ui/reveal";
+import { reveal, yields } from "../../../components/ui/reveal";
 import { STATUS_WORD, StatusMark, statusToneClass } from "../../../components/ui/status";
 import { TaskRows } from "../../../components/ui/task-list";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../../components/ui/tooltip";
-import { ChevronRight, MessageSquare, MoreHorizontal, Pause, Play } from "../../../chrome/icons";
+import { usePaneVisible } from "../../../hooks/paneVisibility";
+import { useSlowClock } from "../../../lib/turnClock";
+import { ChevronRight, MessageSquare, MoreHorizontal, Pause, Play, Star } from "../../../chrome/icons";
 import { RowsMenu, type MenuRow } from "../../../chrome/menuRows";
 import { cn } from "../../../lib/cn";
-import { useFoldHold } from "../../../lib/foldHold";
 import { useKept } from "../../../lib/keptValue";
 import * as commands from "../../../lib/tcserver/commands";
 import { useSessionMeta } from "../../../lib/tcserver/store";
@@ -26,53 +27,51 @@ import { ModelMark, modelMarkName, modelMarkTip, storeHostGlyph, type HostGlyphO
 import { tasksOf } from "../implementationBoard";
 import { TypeGlyph } from "../TypeGlyph";
 import { agentTail, useRowAgents, type AgentLine, type RowAgents } from "./agentSummary";
-import { lineTwoEmpty, rowStatus, taskInHand, taskList, taskProgress, taskTally } from "./rowBody";
+import { boardLine, rowClock, taskInHand, taskList, taskProgress, taskTally } from "./rowBody";
 import { useTaskFold } from "./taskFold";
-import { GROUP_LABEL, groupOf, typeWord, useBoardDigest, useRowMeta, type BoardRowRef, type RowHost } from "./useMasterModel";
+import { waitOf, type BoardGroupId } from "./boardModel";
+import { typeWord, useBoardDigest, useRowMeta, type BoardRowRef, type RowHost } from "./useMasterModel";
+import { CutTip } from "../../../components/cutTip";
 
 /**
- * One 48px row of the batch (docs/LAYOUT.md "Master"), its glyph column
- * 12px from the pane. Line one (20px): the type's glyph (its word on
- * hover), the title in 13px medium, the host's glyph, and at the end the
- * provider's mark and the model (its effort and context in the mark's
- * tooltip). Line two (16px): the status glyph hanging in the glyph column
- * under the type's (drawn for every state but done and idle; working's
- * spinner is the row's one moving mark), then in the title's column the
- * word when the section heading does not say it (watching or paused under
- * Working, failed under Needs you, stopped under Done) and what the state
- * is about, 12px, and the task tally at the end. What the row says below
- * is not said here too: the detail drops while the open task list names
- * the same task in hand, and on a watching row whose agent lines show. The child that blocks the
- * batch's end says why (`blocked`). An implementation or orchestration row
- * with a task list that is not yet under Done has a third line instead of
- * the end tally (16px, the row 64px; a finished one is 48px again, its
- * tally back at the end, or none once every task is ticked): the task bar from the start of the title's column, foreground while the
- * thread works and muted otherwise, then the tally and a chevron; the
- * whole line folds the task list open under it (compact TaskRows). The
- * list opens on its own while the thread is live and folds on its own
- * once it finishes: FOLD_HOLD_MS after the move to Done, so the last tick
- * shows, the list and the bar line fold away together on the layout
- * spring (`.collapsible-auto`), once, at that transition. The person's
- * hand wins both ways and is remembered per row for the window's life
- * (taskFold.ts): a list closed while working stays closed, one opened
- * while it folds away stays open with its bar line.
- * Every bar on the board is one width, 35% of the board pane (160px at
- * least), and the tally and chevron follow it, so the line reads bar, tally, chevron from the column's start.
- * Under them the thread's live
- * subagents, one still line each, working as a dot (AgentLines). A row of a host out of reach is
- * under the offline tint. A click opens the thread's full view in the
- * board's place; on hover the model mark gives way to Message, the one
- * verb the state calls for (Pause, Continue, Resume, Start now) and ⋯, the thread's
- * menu (lib/threadMenu.ts, the thread's one list), which a right-click on
- * the row or an agent line opens too (MasterView's one context menu reads
- * `data-menu-id`). Every action goes to the row's own host (the commands route by the
- * thread's id).
+ * One thread of the batch (docs/LAYOUT.md "Master"), its glyph column 12px
+ * from the pane, in one of two shapes by the group it sits in.
+ *
+ * A live row (Needs you, Working) is two lines, 48px. Line one (20px): the
+ * type's glyph (its word on hover; a star for a master of its own batch),
+ * the title in 13px medium, the host's glyph, then two columns that read
+ * down the board: the provider's mark with the model and its effort, and
+ * the row's clock, its time in its state ("41m"). Line two (16px): the
+ * status glyph hanging under the type's, then the thread's own line, one
+ * line cut with an ellipsis and whole on hover (rowBody.ts `boardLine`): a
+ * question or an approval in amber, a failure in red after its word, a
+ * working thread's own status. A row with a one-press fix shows it at rest,
+ * at the line's end (Resume on a stopped thread). An implementation row
+ * with a task list that works plainly seats its bar on line two: the bar,
+ * "4/7", a chevron, then its line; the list is folded until he opens it
+ * (taskFold.ts). Any other live row with tasks ends line two in the tally.
+ * Under the lines its live subagents, one still line each (AgentLines).
+ *
+ * A row that only waits or has landed is one 32px line, read down as
+ * columns: the title, its cause (or, landed, its summary if it has one),
+ * the model, the clock (a landed row's is when it landed). A landed row he
+ * has seen is muted by its title; one new to him is not (`fresh`).
+ *
+ * Nothing here wraps: a row is never taller than its lines at rest. A row
+ * of a host out of reach is muted by its title and keeps Message alone. A
+ * click opens the thread's full view in the board's place; on hover the
+ * model and the clock give way to Message, the one verb the state calls for
+ * (Pause, Continue, Resume, Start now) and ⋯, the thread's menu
+ * (lib/threadMenu.ts), which a right-click on the row or an agent line
+ * opens too (MasterView's one context menu reads `data-menu-id`). Every
+ * action goes to the row's own host.
  *
  * `MasterRow` reads its own meta, its plan's, its digest (the host's
  * `batch.board`) and its agents' lines, and takes nothing else that
- * changes: one child's activity re-renders this row alone, and nothing
- * here loads a transcript, polls a context or reads notes. `MasterRowView`
- * draws from props alone, so a static preview renders it without a store.
+ * changes but the half-minute clock: one child's activity re-renders this
+ * row alone, and nothing here loads a transcript, polls a context or reads
+ * notes. `MasterRowView` draws from props alone, so a static preview
+ * renders it without a store.
  */
 
 /** The board's thread menu (chrome/useThreadMenu.tsx): the rows a thread's ⋯ shows and its picks. */
@@ -114,6 +113,8 @@ export const MasterRow = memo(function MasterRow({
   landed,
   blocked = null,
   host,
+  dense = false,
+  fresh = false,
   onOpen,
   menu,
 }: {
@@ -126,6 +127,10 @@ export const MasterRow = memo(function MasterRow({
   blocked?: string | null;
   /** The thread's host when it is not the master's; null otherwise. */
   host: RowHost | null;
+  /** One line (Waiting, Landed) in place of two. */
+  dense?: boolean;
+  /** A Landed row he has not seen yet. */
+  fresh?: boolean;
   /** Open the thread's full view; `focus` lands in its composer. */
   onOpen: (id: string, focus?: boolean) => void;
   /** The thread's menu: the ⋯ button's rows (a right-click reads `data-menu-id`). */
@@ -135,7 +140,9 @@ export const MasterRow = memo(function MasterRow({
   const plan = useSessionMeta(rowRef.planId);
   const digest = useBoardDigest(rowRef.id);
   const agents = useRowAgents(rowRef.id);
-  const [tasksChoice, setTasksChoice] = useTaskFold(masterId, rowRef.key);
+  const [tasksOpen, setTasksOpen] = useTaskFold(masterId, rowRef.key);
+  // The half-minute clock: a row's time in its state is whole minutes.
+  const now = useSlowClock(usePaneVisible());
   if (!meta) return null;
   return (
     <ShownRow
@@ -143,15 +150,20 @@ export const MasterRow = memo(function MasterRow({
       planTitle={plan?.title}
       planId={plan?.id}
       digest={digest}
-      agents={agents}
+      agents={dense ? null : agents}
       landed={landed}
       blocked={blocked}
       host={host}
       hostGlyph={hostGlyph}
       onOpen={onOpen}
       menu={menu}
-      tasksChoice={tasksChoice}
-      onTasksChoice={setTasksChoice}
+      group={rowRef.group}
+      linkDown={rowRef.wait === "host-link"}
+      dense={dense}
+      fresh={fresh}
+      clock={rowClock(meta, digest, rowRef.group, now || Date.now())}
+      tasksOpen={tasksOpen === true}
+      onTasksOpen={setTasksOpen}
     />
   );
 });
@@ -160,14 +172,49 @@ const stop = (e: { stopPropagation(): void }) => e.stopPropagation();
 
 /** The row's actions over line one's end: the shared hover reveal, at once
  *  on the row's keyboard focus, taking no pointer at rest; the model mark
- *  under them yields on the same timing (`ModelMark`). */
+ *  and the clock under them yield on the same timing. */
 const REVEALS = reveal("", { row: true, overlay: true });
+const YIELDS = yields("");
+
+/** The model's column and the clock's: one width each on every row, so the marks and the times stand under each other. */
+export const MODEL_COLUMN_CLASS = "flex w-32 shrink-0 items-center @max-[26rem]:hidden";
+export const CLOCK_COLUMN_CLASS = "w-16 shrink-0 text-right text-xs whitespace-nowrap text-muted-foreground tabular-nums";
+/** A dense row's title column: 32% of the pane, so the causes after it read down as one column. */
+export const TITLE_COLUMN_CLASS = "w-[max(132px,32cqw)] shrink-0";
+/** Amber and red say their detail in the state's tone; every other detail is muted. */
+const TONED = "**:data-[slot=status-detail]:text-current";
 
 /** The view, drawn again only when what it is handed changes: the row's own
  *  subscriptions wake it on every push of its thread, most of which it keeps. */
 const ShownRow = memo(function ShownRow(props: Parameters<typeof MasterRowView>[0]) {
   return <MasterRowView {...props} />;
 });
+
+/** A press that waits for its request: the button spins in place and takes no second press. */
+export function useBusy(run?: () => Promise<unknown>): { busy: boolean; press: (e: MouseEvent) => void } {
+  const [busy, setBusy] = useState(false);
+  return {
+    busy,
+    press: (e) => {
+      e.stopPropagation();
+      if (busy || !run) return;
+      setBusy(true);
+      void run()
+        .catch(() => undefined)
+        .finally(() => setBusy(false));
+    },
+  };
+}
+
+/** The one verb a thread's state calls for, in the thread menu's words; null when it calls for none. */
+export function rowVerb(meta: SessionMeta): { label: string; icon: typeof Play; failed: string; run: () => Promise<unknown> } | null {
+  if (meta.status === "queued") return { label: "Start now", icon: Play, failed: "start it now", run: () => commands.startNow(meta.id) };
+  if (hasRunningTurn(meta)) return { label: "Pause", icon: Pause, failed: "pause it", run: () => commands.pause(meta.id) };
+  if (meta.status === "paused") return { label: "Continue", icon: Play, failed: "continue it", run: () => commands.resume(meta.id) };
+  // The harness is gone: the same resume boots a fresh one (the thread menu's words).
+  if (meta.status === "stopped") return { label: "Resume", icon: Play, failed: "resume it", run: () => commands.resume(meta.id) };
+  return null;
+}
 
 export function MasterRowView({
   meta,
@@ -181,8 +228,13 @@ export function MasterRowView({
   hostGlyph,
   onOpen,
   menu,
-  tasksChoice,
-  onTasksChoice,
+  group,
+  linkDown = false,
+  dense = false,
+  fresh = false,
+  clock = "",
+  tasksOpen = false,
+  onTasksOpen,
 }: {
   meta: SessionMeta;
   /** The plan's title when the row is a plan and the build it started. */
@@ -196,58 +248,35 @@ export function MasterRowView({
   hostGlyph: HostGlyphOf;
   onOpen: (id: string, focus?: boolean) => void;
   menu: RowMenu;
-  /** The person's choice for the task list under the bar line (bar rows
-   *  only); undefined follows the default, open while the thread is live. */
-  tasksChoice?: boolean;
-  /** Records the person's choice; undefined when it is back at the default. */
-  onTasksChoice?: (choice: boolean | undefined) => void;
+  /** The group the board put the row in (boardModel.ts `boardGroupOf`). */
+  group: BoardGroupId;
+  /** The batch cannot reach the row's host: it waits on the link. */
+  linkDown?: boolean;
+  dense?: boolean;
+  fresh?: boolean;
+  /** The row's clock, as text (rowBody.ts `rowClock`). */
+  clock?: string;
+  /** He opened the task list under the bar. */
+  tasksOpen?: boolean;
+  /** Records his choice; undefined folds it back. */
+  onTasksOpen?: (choice: boolean | undefined) => void;
 }) {
   const title = planTitle || meta.title;
-  const status = rowStatus(meta, digest, landed, blocked);
-  const { state } = status;
-  const group = groupOf(meta);
-  // The task list opens on its own while the thread is live and holds a
-  // beat once it reaches Done, then folds with its bar line, unless the
-  // person's hand decided otherwise. The fold rides the auto motion until
-  // the person moves it, and again from the thread's next change of state.
-  const live = group !== "done";
-  const held = useFoldHold(live);
-  const progress = taskProgress(meta, digest);
-  const barShown = progress !== null && (held || tasksChoice === true);
-  const tasksOpen = tasksChoice ?? held;
-  const [hand, setHand] = useState(false);
-  const [handLive, setHandLive] = useState(live);
-  if (handLive !== live) {
-    setHandLive(live);
-    setHand(false);
-  }
-  // A click back to the default clears the choice: the thread's default,
-  // and the one on screen during the beat (closing then is kept, opening
-  // then is the person's open on a finished row).
-  const onTasksOpenChange = (next: boolean) => {
-    setHand(true);
-    onTasksChoice?.(next === live && next === held ? undefined : next);
-  };
-  // A bar row says its tally on the bar's line alone; a finished row with
-  // every task ticked says none (Done already says it).
+  const wait = waitOf(meta, digest.wait, linkDown);
+  const line = boardLine(meta, digest, { group, landed, blocked, wait, model: modelMarkName(meta.provider, meta.model), hostName: host?.name });
+  const { state, toned } = line;
   const tasks = taskList(digest);
+  // The bar is a working row's: seated on line two, with the row's line after it.
+  const progress = !dense && group === "working" && line.word === false ? taskProgress(meta, digest) : null;
   // Said once: the open list names the task in hand on its own row, and a
   // watching row's agent lines name what it watches.
-  const said = (barShown && tasksOpen && status.detail === taskInHand(tasks)) || (state === "watching" && (agents?.lines.length ?? 0) > 0);
-  const detail = said ? "" : status.detail;
+  const said = (progress !== null && tasksOpen && line.detail === taskInHand(tasks)) || (state === "watching" && (agents?.lines.length ?? 0) > 0);
+  const detail = said ? "" : line.detail;
   // The word the glyph stands for and the detail, as one name for readers.
-  const statusLabel = plainStatus(STATUS_WORD[state], detail);
-  const tally = barShown || (group === "done" && tasks.every((t) => t.status === "completed")) ? null : taskTally(tasks);
-  // The section heading says the word; a state it does not name says its own.
-  const ownWord = STATUS_WORD[state] !== GROUP_LABEL[group];
-  const quiet = group === "done" || group === "queued";
-  // Amber and red say their detail in the state's tone; every other detail is muted.
-  const toned = state === "waiting" || state === "failed";
-  // Line two says nothing but the task in hand (the section says the word, the bar the tally): the bar takes that
-  // line under the glyph, and a folded list's task in hand rides after it, so the bar never moves under a press.
-  const seated = barShown && !ownWord && !tally && (!status.detail || status.detail === taskInHand(tasks));
-  // Nothing to say on line two: the row is line one alone, the state word kept for readers.
-  const bare = !seated && lineTwoEmpty(state, ownWord, detail, tally);
+  const statusLabel = plainStatus(line.word || STATUS_WORD[state], detail);
+  const tally = dense || progress || group === "landed" ? null : taskTally(tasks);
+  // A row of a host that is away, and a landing he has seen, read muted by the title.
+  const quiet = !!host?.offline || (group === "landed" && !fresh);
   const type = typeWord(meta);
 
   // React bubbles a portal's events through the tree: a pick in the ⋯
@@ -263,122 +292,63 @@ export function MasterRowView({
   };
   // Read with the row's own render (a map lookup, no subscription): the board's offline fact, then the key.
   const refused = !!host?.offline || !linkMay(meta.environmentId, "session.pause");
-  const verb =
-    meta.status === "queued"
-      ? { label: "Start now", icon: Play, failed: "start it now", run: () => commands.startNow(meta.id) }
-      : hasRunningTurn(meta)
-        ? { label: "Pause", icon: Pause, failed: "pause it", run: () => commands.pause(meta.id) }
-        : meta.status === "paused"
-          ? { label: "Continue", icon: Play, failed: "continue it", run: () => commands.resume(meta.id) }
-          : // The harness is gone: the same resume boots a fresh one (the thread menu's words).
-            meta.status === "stopped"
-            ? { label: "Resume", icon: Play, failed: "resume it", run: () => commands.resume(meta.id) }
-            : null;
+  const verb = refused ? null : rowVerb(meta);
+  const run = verb ? () => void verb.run().catch((err: unknown) => actionFailed(verb.failed, meta.title || "Untitled", err)) : undefined;
+  // Under Needs you a held thread's way on (Resume, Continue) is the row's one-press fix: it shows at rest, as a word.
+  // A question has none: only his answer clears it.
+  const fix = verb && group === "needs" && !dense && (meta.status === "stopped" || meta.status === "paused") ? verb : null;
+  // One press, one request: the word spins in place until the host answers.
+  const fixing = useBusy(fix ? () => fix.run().catch((err: unknown) => actionFailed(fix.failed, meta.title || "Untitled", err)) : undefined);
 
-  return (
-    <Item
-      size="xs"
-      role="button"
-      tabIndex={0}
-      onClick={(e) => {
-        if (own(e)) onOpen(meta.id);
-      }}
-      onKeyDown={onKey}
-      data-menu-id={meta.id}
-      className={cn(
-        "group relative grid cursor-default grid-cols-[16px_1fr] items-start gap-x-2 gap-y-0 rounded-md px-2 py-1.5",
-        ROW_PRESS,
-        // A press on a control inside the row (its actions, the task bar) is
-        // that control's: the row keeps its hover fill.
-        "[&:has(button:active)]:bg-foreground/5",
-      )}
-      data-status={meta.status}
-      data-type={meta.threadType ?? undefined}
-      data-plan={planId}
-      data-host={host?.id}
-      data-host-offline={host?.offline || undefined}
-    >
-      {/* Line one: the type's glyph, the title, the host; the model at the end. */}
-      <span className="flex h-5 items-center justify-center">
-        {meta.threadType ? (
-          <Tooltip>
-            <TooltipTrigger render={<span className="flex" role="img" aria-label={type || undefined} />}>
-              <TypeGlyph type={meta.threadType} className="size-4" />
-            </TooltipTrigger>
-            {type ? <TooltipContent>{type}</TooltipContent> : null}
-          </Tooltip>
-        ) : null}
+  const lead = (
+    <span className={cn("flex items-center justify-center", dense ? "h-6" : "h-5")}>
+      {meta.isMaster ? (
+        <Tooltip>
+          <TooltipTrigger render={<span className="flex text-muted-foreground" role="img" aria-label="Master" />}>
+            <Star className="size-4" />
+          </TooltipTrigger>
+          <TooltipContent>Master</TooltipContent>
+        </Tooltip>
+      ) : meta.threadType ? (
+        <Tooltip>
+          <TooltipTrigger render={<span className="flex" role="img" aria-label={type || undefined} />}>
+            <TypeGlyph type={meta.threadType} className="size-4" />
+          </TooltipTrigger>
+          {type ? <TooltipContent>{type}</TooltipContent> : null}
+        </Tooltip>
+      ) : null}
+    </span>
+  );
+  const titleText = (
+    <CutTip text={title || "Untitled"}>
+      <span className={cn("min-w-0 truncate text-[13px] font-medium", quiet ? "text-muted-foreground" : "text-foreground")} data-row-title>
+        {title || "Untitled"}
       </span>
-      <span className="flex h-5 min-w-0 items-center gap-2">
-        {/* A row whose host is away reads muted by its title's role, never the whole row as an opacity (boards-04). */}
-        <span className={cn("min-w-16 shrink-[1000] truncate text-[13px] font-medium", quiet || host?.offline ? "text-muted-foreground" : "text-foreground")} data-row-title>
-          {title || "Untitled"}
-        </span>
-        {hostGlyph(meta.environmentId, host?.offline ? `${host.name} is offline` : undefined)}
-        <span className="flex-1" />
+    </CutTip>
+  );
+  const ends = (
+    <>
+      <span className={MODEL_COLUMN_CLASS} data-model-column>
         <ModelMark meta={meta} effort />
       </span>
-
-      {/* Line two: the status glyph hangs under the type's, so the detail
-          starts under the title; a settled row draws none ("Landed 12:08 PM"). */}
-      {bare ? (
-        <span className="sr-only" data-row-status>
-          {statusLabel}
-        </span>
-      ) : (
-        <span className="flex h-4 items-center justify-center" data-row-glyph>
-          {marksAtRest(state) ? <StatusMark state={state} word={false} {...(seated ? { "aria-label": statusLabel } : { "aria-hidden": true })} /> : null}
-        </span>
-      )}
-      {seated || bare ? null : <span className="flex h-4 min-w-0 items-center gap-2" data-row-status>
-        <StatusMark
-          state={state}
-          glyph={false}
-          word={ownWord}
-          detail={detail || undefined}
-          aria-label={statusLabel}
-          className={cn("min-w-0", toned && "**:data-[slot=status-detail]:text-current")}
-        />
-        {tally ? (
-          <span className="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums" data-tally>
-            {tally}
-          </span>
-        ) : null}
-      </span>}
-
-      {progress ? (
-        <>
-          {seated ? null : <span />}
-          <Collapsible open={barShown} className="min-w-0">
-            <CollapsibleContent className="collapsible-auto">
-              <TaskBar bar={progress} working={state === "working"} todos={tasks} open={tasksOpen} auto={!hand} onOpenChange={onTasksOpenChange} aside={seated ? detail : undefined} />
-            </CollapsibleContent>
-          </Collapsible>
-        </>
-      ) : null}
-
-      {agents ? (
-        <>
-          <span />
-          <AgentLines agents={agents} hostGlyph={hostGlyph} onOpen={onOpen} />
-        </>
-      ) : null}
-
-      <span
-        data-actions
-        onKeyDown={stop}
-        className={`absolute top-1 right-2 flex gap-0.5 ${REVEALS}`}
-      >
-        <RowAction label="Message" onClick={() => onOpen(meta.id, true)}>
-          <MessageSquare />
+      <span className={cn(CLOCK_COLUMN_CLASS, YIELDS)} data-clock>
+        {clock}
+      </span>
+    </>
+  );
+  const actions = (
+    <span data-actions onKeyDown={stop} className={`absolute top-1 right-2 flex gap-0.5 ${REVEALS}`}>
+      <RowAction label="Message" onClick={() => onOpen(meta.id, true)}>
+        <MessageSquare />
+      </RowAction>
+      {/* A host away, or a key that may not, would refuse the verb and the menu's: Message alone stays, it opens the mirror (D5). */}
+      {verb && run && !fix ? (
+        <RowAction label={verb.label} onClick={run}>
+          <verb.icon />
         </RowAction>
-        {/* A host away, or a key that may not, would refuse the verb and the menu's: Message alone stays, it opens the mirror (D5). */}
-        {verb && !refused ? (
-          <RowAction label={verb.label} onClick={() => void verb.run().catch((err: unknown) => actionFailed(verb.failed, meta.title || "Untitled", err))}>
-            <verb.icon />
-          </RowAction>
-        ) : null}
-        {refused ? null : <RowsMenu
+      ) : null}
+      {refused ? null : (
+        <RowsMenu
           label="Thread actions"
           tip={{ label: "More" }}
           trigger={
@@ -390,8 +360,105 @@ export function MasterRowView({
           onPick={(pick) => menu.onPick(meta.id, pick)}
           onOpenChange={(open) => menu.onOpenChange(meta.id, open)}
           align="start"
-        />}
+        />
+      )}
+    </span>
+  );
+  const rowProps = {
+    size: "xs",
+    role: "button",
+    tabIndex: 0,
+    onClick: (e: MouseEvent) => {
+      if (own(e)) onOpen(meta.id);
+    },
+    onKeyDown: onKey,
+    "data-menu-id": meta.id,
+    "data-status": meta.status,
+    "data-type": meta.threadType ?? undefined,
+    "data-kind": meta.isMaster ? "master" : "thread",
+    "data-group": group,
+    "data-plan": planId,
+    "data-host": host?.id,
+    "data-host-offline": host?.offline || undefined,
+    "data-fresh": fresh || undefined,
+  } as const;
+  // A press on a control inside the row (its actions, the task bar) is that control's: the row keeps its hover fill.
+  const ROW = cn("group relative grid cursor-default grid-cols-[16px_1fr] gap-x-2 gap-y-0 rounded-md px-2", ROW_PRESS, "[&:has(button:active)]:bg-foreground/5");
+
+  if (dense) {
+    return (
+      <Item {...rowProps} data-dense className={cn(ROW, "items-center py-1")}>
+        {lead}
+        <span className="flex h-6 min-w-0 items-center gap-2">
+          {/* Titles keep one column while a line follows them, so the lines read down as one. */}
+          <span className={cn("flex min-w-0 items-center gap-2", detail ? TITLE_COLUMN_CLASS : "flex-1")}>
+            {titleText}
+            {hostGlyph(meta.environmentId, host?.offline ? `${host.name} is offline` : undefined)}
+          </span>
+          {detail ? (
+            <CutTip text={detail}>
+              <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground" data-row-status aria-label={statusLabel}>
+                {detail}
+              </span>
+            </CutTip>
+          ) : (
+            <span className="sr-only" data-row-status>
+              {statusLabel}
+            </span>
+          )}
+          {ends}
+        </span>
+        {actions}
+      </Item>
+    );
+  }
+
+  const glyph = marksAtRest(state) ? <StatusMark state={state} word={false} {...(progress ? { "aria-label": statusLabel } : { "aria-hidden": true })} /> : null;
+  return (
+    <Item {...rowProps} className={cn(ROW, "items-start py-1.5")}>
+      {/* Line one: the type's glyph, the title, the host; then the model's column and the clock's. */}
+      {lead}
+      <span className="flex h-5 min-w-0 items-center gap-2">
+        <span className="flex min-w-16 flex-1 items-center gap-2">
+          {titleText}
+          {hostGlyph(meta.environmentId, host?.offline ? `${host.name} is offline` : undefined)}
+        </span>
+        {ends}
       </span>
+
+      {/* Line two: the status glyph hangs under the type's, so the line starts under the title. */}
+      <span className="flex h-4 items-center justify-center" data-row-glyph>
+        {glyph}
+      </span>
+      {progress ? (
+        <TaskBar bar={progress} working={state === "working"} todos={tasks} open={tasksOpen} onOpenChange={(next) => onTasksOpen?.(next ? true : undefined)} aside={detail} />
+      ) : (
+        <span className="flex h-4 min-w-0 items-center gap-2" data-row-status>
+          <CutTip text={detail}>
+            <StatusMark state={state} glyph={false} word={line.word} detail={detail || undefined} aria-label={statusLabel} className={cn("min-w-0 flex-1", toned && TONED)} />
+          </CutTip>
+          {tally ? (
+            <span className="shrink-0 text-xs text-muted-foreground tabular-nums" data-tally>
+              {tally}
+            </span>
+          ) : null}
+          {fix ? (
+            // 20px in a 16px line: the button's own 2px above and under, so the row keeps its 48px.
+            <Button variant="secondary" size="xs" className="-my-0.5 h-5 shrink-0" onClick={fixing.press} onKeyDown={stop} disabled={fixing.busy} aria-busy={fixing.busy || undefined} data-fix>
+              <BusyLabel busy={fixing.busy} label={fix.label} />
+            </Button>
+          ) : null}
+        </span>
+      )}
+
+      {agents ? (
+        <>
+          <span />
+          <AgentLines agents={agents} hostGlyph={hostGlyph} onOpen={onOpen} />
+        </>
+      ) : null}
+
+      {actions}
     </Item>
   );
 }
@@ -407,35 +474,30 @@ export const TASK_BAR_CLASS = "min-w-0 shrink w-[max(160px,35cqw)]";
 export const TASK_FOLD_CLASS = "py-0.5";
 
 /** The bar line and the task list it folds open: the 4px bar (foreground
- *  while the thread works, muted in every other state, so it never
- *  competes with an amber or red detail), the tally and a chevron, the
- *  whole line one button. The list opening or folding on its own rides
- *  the fold that opens on its own (`.collapsible-auto`), a hand's move the
- *  standard Fold row (DESIGN.md); the bar's fill is Progress's own and
- *  moves only when a task ticks. Its click and keys stay off the row,
- *  which would open the thread. */
+ *  while the thread works, muted in every other state), the tally and a
+ *  chevron, one button, then the row's own line after it. The list is
+ *  folded until he opens it, on the standard Fold row (DESIGN.md); the
+ *  bar's fill is Progress's own and moves only when a task ticks. Its click
+ *  and keys stay off the row, which would open the thread. */
 function TaskBar({
   bar,
   working,
   todos,
   open,
-  auto,
   onOpenChange,
   aside,
 }: {
   bar: { done: number; total: number };
-  /** On a row whose bar takes line two: the task in hand while the list is folded, after the chevron. */
+  /** The row's line, after the chevron. */
   aside?: string;
   working: boolean;
   todos: ReturnType<typeof taskList>;
   open: boolean;
-  /** The fold follows the thread rather than the person's last click. */
-  auto: boolean;
   onOpenChange?: (open: boolean) => void;
 }) {
   return (
     <Collapsible open={open} onOpenChange={(next) => onOpenChange?.(next)} className="min-w-0" data-task-bar>
-      <div className="flex h-4 min-w-0 items-center">
+      <div className="flex h-4 min-w-0 items-center" data-row-status>
         <CollapsibleTrigger
           aria-label={`Tasks: ${String(bar.done)} of ${String(bar.total)} done`}
           onClick={stop}
@@ -449,12 +511,14 @@ function TaskBar({
           <ChevronRight aria-hidden className={cn("size-3 shrink-0 text-muted-foreground", DISCLOSURE_CHEVRON, open && "rotate-90")} />
         </CollapsibleTrigger>
         {aside ? (
-          <span className="ms-1 min-w-0 shrink-[1000] truncate text-xs text-muted-foreground" data-bar-aside>
-            {aside}
-          </span>
+          <CutTip text={aside}>
+            <span className="ms-1 min-w-0 shrink-[1000] truncate text-xs text-muted-foreground" data-bar-aside>
+              {aside}
+            </span>
+          </CutTip>
         ) : null}
       </div>
-      <CollapsibleContent data-task-fold data-auto={auto || undefined} className={auto ? "collapsible-auto" : undefined}>
+      <CollapsibleContent data-task-fold>
         <TaskRows size="compact" tasks={tasksOf(todos, 0, working)} className={TASK_FOLD_CLASS} />
       </CollapsibleContent>
     </Collapsible>
@@ -498,7 +562,7 @@ function RowAction({
  *  the title's column: per agent a still status glyph, working as a dot
  *  (the row's own spinner is its one moving mark), its title, the state's word in its
  *  tone 4px after the title (none for working, which the dot says) and what it is about, muted, then the host's glyph; one quiet line
- *  for the ones past the cap and the settled ones ("2 more, 3 done"). A
+ *  for the ones past the cap ("2 more"). A
  *  line opens its agent in the board's place, where its approval or
  *  question is answered; its click never reaches the row. */
 function AgentLines({ agents, hostGlyph, onOpen }: { agents: RowAgents; hostGlyph: HostGlyphOf; onOpen: (id: string) => void }) {

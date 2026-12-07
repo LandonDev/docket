@@ -1,18 +1,18 @@
 // @vitest-environment jsdom
-/** An implementation or orchestration row on the master board carries its
- *  task bar on a third line and folds open to its task list, open on its
- *  own while the thread is live and folded on its own once it finishes
- *  (docs/LAYOUT.md "Master"); every other row keeps its two lines. */
+/** A working implementation row on the master board seats its task bar on
+ *  line two and folds open to its task list only when he opens it
+ *  (docs/LAYOUT.md "Master"); every other row with tasks ends its line in
+ *  the tally, and a row is never taller than its lines at rest. */
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FOLD_HOLD_MS } from "../../../lib/ease";
 import type { BoardDigest } from "@server/shared/contract-batch";
 import type { TodoItem } from "../../../lib/tcserver/todos";
 import type { SessionMeta, ThreadType } from "../../../lib/tcserver/types";
 import { sessionStore } from "../../../lib/tcserver/store";
 import { FakeMetaLink, wireMeta } from "../../../test/fakeMetaLink";
+import { boardGroupOf, waitOf } from "./boardModel";
 import { MasterRow, MasterRowView } from "./MasterRow";
-import { resetTaskFolds, taskFoldChoice, taskFoldKey, useTaskFold } from "./taskFold";
+import { resetTaskFolds } from "./taskFold";
 import { BoardDigestContext, BoardDigests, type BoardRowRef } from "./useMasterModel";
 
 const seven = (done: number, inProgress = true): TodoItem[] =>
@@ -22,8 +22,25 @@ const meta = (over: Partial<SessionMeta> = {}) => ({ ...wireMeta("c1"), environm
 const menu = { rowsFor: () => [], onPick: () => {}, onOpenChange: () => {} };
 const noGlyph = () => null;
 
-function view(m: SessionMeta, digest: BoardDigest, extra: { tasksChoice?: boolean; onTasksChoice?: (choice: boolean | undefined) => void; onOpen?: (id: string) => void } = {}) {
-  return render(<MasterRowView meta={m} digest={digest} agents={null} landed={false} host={null} hostGlyph={noGlyph} onOpen={extra.onOpen ?? (() => {})} menu={menu} tasksChoice={extra.tasksChoice} onTasksChoice={extra.onTasksChoice} />);
+/** The row as the board would draw it: in the group its state puts it in, one line where that group is Waiting or Landed. */
+function view(m: SessionMeta, digest: BoardDigest, extra: { tasksOpen?: boolean; onTasksOpen?: (choice: boolean | undefined) => void; onOpen?: (id: string) => void; landed?: boolean } = {}) {
+  const group = boardGroupOf(m, { wait: waitOf(m, digest.wait)?.kind ?? null, blocked: false });
+  return render(
+    <MasterRowView
+      meta={m}
+      digest={digest}
+      agents={null}
+      landed={extra.landed ?? false}
+      host={null}
+      hostGlyph={noGlyph}
+      onOpen={extra.onOpen ?? (() => {})}
+      menu={menu}
+      group={group}
+      dense={group === "waiting" || group === "landed"}
+      tasksOpen={extra.tasksOpen}
+      onTasksOpen={extra.onTasksOpen}
+    />,
+  );
 }
 
 const row = (container: HTMLElement) => container.querySelector("[data-menu-id]")!;
@@ -33,52 +50,59 @@ const indicator = (container: HTMLElement) => container.querySelector<HTMLElemen
 afterEach(() => {
   cleanup();
   resetTaskFolds();
-  vi.useRealTimers();
 });
 
 describe("the task bar", () => {
-  it("fills done of total and says the tally once, on its own line", () => {
+  it("fills done of total and says the tally once, seated on line two under the spinner", () => {
     const { container } = view(meta(), { todos: seven(3) });
     expect(indicator(container)?.style.transform).toBe("translateX(-57.14%)");
     expect(container.querySelector("[data-bar-tally]")?.textContent).toBe("3/7");
     expect(container.querySelector("[data-tally]")).toBeNull();
     expect(row(container).textContent?.match(/3\/7/g)).toHaveLength(1);
-    // The open list names the task in hand and the section the word: line two would say nothing, so the bar takes
-    // it, under the spinner (council 5 F6.2), and the glyph carries the status for readers.
-    expect(container.querySelector("[data-row-status]")).toBeNull();
+    // The bar is line two: right after the status glyph, which carries the status for readers.
     const glyph = container.querySelector("[data-row-glyph]")!;
-    expect(glyph.nextElementSibling?.querySelector("[data-task-bar]")).toBeTruthy();
-    expect(glyph.querySelector("[data-slot=status-mark]")?.getAttribute("aria-label")).toBe("Working");
+    expect(glyph.nextElementSibling?.matches("[data-task-bar]")).toBe(true);
+    expect(glyph.querySelector("[data-slot=status-mark]")?.getAttribute("aria-label")).toBe("Working: Task 4");
+    // Folded, the task in hand rides after the chevron, said once.
+    expect(container.querySelector("[data-bar-aside]")?.textContent).toBe("Task 4");
     expect(row(container).textContent?.match(/Task 4/g)).toHaveLength(1);
   });
 
-  it("says the task in hand on line two while the list is folded, and a detail that is not the task in hand while open", () => {
-    // Folded by hand, the bar keeps its line (it never moves under the press) and the task in hand rides after it.
-    const folded = view(meta(), { todos: seven(3) }, { tasksChoice: false });
-    expect(folded.container.querySelector("[data-row-status]")).toBeNull();
-    expect(folded.container.querySelector("[data-bar-aside]")?.textContent).toBe("Task 4");
-    expect(folded.container.querySelector("[data-row-glyph] [data-slot=status-mark]")?.getAttribute("aria-label")).toBe("Working: Task 4");
-    folded.unmount();
-    // An orchestration row's own detail is not the task in hand: it stays.
-    const other = view(meta({ threadType: "orchestration", statusDetail: "Spawning agents" } as Partial<SessionMeta>), { todos: seven(3) });
-    expect(other.container.querySelector("[data-row-status]")?.textContent).toBe("Spawning agents");
+  it("says the thread's own status line after the bar when it has one: a review's round and score", () => {
+    const line = "Review round 2 of 2: Opus 9, Sol 7.5; fixing Sol's two notes";
+    const { container } = view(meta(), { todos: seven(3), state: line });
+    const aside = container.querySelector("[data-bar-aside]")!;
+    expect(aside.textContent).toBe(line);
+    // One line, cut with an ellipsis; the whole of it is the tooltip's.
+    expect(aside.className.split(/\s+/)).toContain("truncate");
+    expect(container.querySelector("[data-row-glyph] [data-slot=status-mark]")?.getAttribute("aria-label")).toBe(`Working: ${line}`);
   });
 
-  it("names its button by the tasks and says whether it is open", () => {
+  it("with its list open, drops a line that only repeats the task in hand and keeps the thread's own", () => {
+    const repeat = view(meta(), { todos: seven(3) }, { tasksOpen: true });
+    expect(repeat.container.querySelector("[data-bar-aside]")).toBeNull();
+    expect(row(repeat.container).textContent?.match(/Task 4/g)).toHaveLength(1);
+    repeat.unmount();
+    const own = view(meta(), { todos: seven(3), state: "Rebasing onto master" }, { tasksOpen: true });
+    expect(own.container.querySelector("[data-bar-aside]")?.textContent).toBe("Rebasing onto master");
+  });
+
+  it("names its button by the tasks and says it is folded until he opens it", () => {
     const { container } = view(meta(), { todos: seven(3) });
     expect(trigger(container)?.getAttribute("aria-label")).toBe("Tasks: 3 of 7 done");
-    expect(trigger(container)?.getAttribute("aria-expanded")).toBe("true");
+    expect(trigger(container)?.getAttribute("aria-expanded")).toBe("false");
   });
 
-  it("fills in the foreground while working and muted in every other state", () => {
-    const fill = (m: SessionMeta) => {
-      const { container, unmount } = view(m, { todos: seven(3) });
-      const tone = container.querySelector("[data-task-bar] [data-slot='progress']")?.getAttribute("data-fill");
+  it("is a working row's alone: a row under its own word, or one that needs him, ends its line in the tally", () => {
+    const working = view(meta({ status: "running" }), { todos: seven(3) });
+    expect(working.container.querySelector("[data-task-bar] [data-slot='progress']")?.getAttribute("data-fill")).toBe("foreground");
+    working.unmount();
+    for (const status of ["paused", "watching", "waiting", "error", "stopped"] as const) {
+      const { container, unmount } = view(meta({ status, activity: null }), { todos: seven(3) });
+      expect(container.querySelector("[data-task-bar]"), status).toBeNull();
+      expect(container.querySelector("[data-row-status] [data-tally]")?.textContent, status).toBe("3/7");
       unmount();
-      return tone;
-    };
-    expect(fill(meta({ status: "running" }))).toBe("foreground");
-    for (const status of ["paused", "watching", "waiting", "error", "queued"] as const) expect(fill(meta({ status, activity: null }))).toBe("muted");
+    }
   });
 
   it("shows on an orchestration row too", () => {
@@ -99,56 +123,48 @@ describe("the task bar", () => {
     }
   });
 
-  it("is absent from a row that is finished when it mounts: no tally when every task is ticked, else it ends line two", () => {
-    for (const over of [{ status: "idle" }, { status: "done" }, { status: "stopped" }] as const) {
-      const all = view(meta({ ...over, activity: null }), { todos: seven(7, false) });
-      expect(all.container.querySelector("[data-task-bar]")).toBeNull();
-      expect(all.container.querySelector("[data-task-fold]")).toBeNull();
-      expect(all.container.querySelector("[data-tally]")).toBeNull();
-      expect(row(all.container).textContent).not.toMatch(/\d\/7/);
-      all.unmount();
-      const left = view(meta({ ...over, activity: null }), { todos: seven(5, false) });
-      expect(left.container.querySelector("[data-task-bar]")).toBeNull();
-      expect(left.container.querySelector("[data-row-status] [data-tally]")?.textContent).toBe("5/7");
-      left.unmount();
-    }
-  });
-
-  it("stays on a working row, and on a settled one whose subagents still work", () => {
-    const working = view(meta({ status: "running" }), { todos: seven(6) });
-    expect(working.container.querySelector("[data-task-bar]")).not.toBeNull();
-    working.unmount();
-    const watching = view(meta({ status: "idle", activity: null, background: { tasks: [], agents: ["s1"] } as unknown as SessionMeta["background"] }), { todos: seven(7, false) });
-    expect(watching.container.querySelector("[data-task-bar]")).not.toBeNull();
-  });
-});
-
-describe("the fold", () => {
-  it("is open by default on every live row, and rides the fold that opens on its own", () => {
-    for (const status of ["running", "watching", "waiting", "error", "paused", "queued"] as const) {
-      const { container, unmount } = view(meta({ status, activity: null }), { todos: seven(3) });
-      expect(trigger(container)?.getAttribute("aria-expanded")).toBe("true");
-      expect(container.querySelectorAll("[data-task-fold] li")).toHaveLength(7);
-      expect(container.querySelector("[data-task-fold]")?.className).toContain("collapsible-auto");
+  it("is absent from a row that waits or has landed: one line, no bar and no tally", () => {
+    for (const over of [{ status: "idle" }, { status: "done" }, { status: "queued" }] as const) {
+      const { container, unmount } = view(meta({ ...over, activity: null }), { todos: seven(5, false) });
+      expect(row(container).hasAttribute("data-dense")).toBe(true);
+      expect(container.querySelector("[data-task-bar]")).toBeNull();
+      expect(container.querySelector("[data-task-fold]")).toBeNull();
+      expect(container.querySelector("[data-tally]")).toBeNull();
+      expect(row(container).textContent).not.toMatch(/\d\/7/);
       unmount();
     }
   });
 
-  it("closes on the bar's click without opening the thread, the person's choice", () => {
+  it("a settled row whose subagents still work says Watching and its tally", () => {
+    const watching = view(meta({ status: "idle", activity: null, background: { tasks: [], agents: ["s1"] } as unknown as SessionMeta["background"] }), { todos: seven(7, false) });
+    expect(row(watching.container).getAttribute("data-group")).toBe("working");
+    expect(watching.container.querySelector("[data-row-status] [data-slot=status-word]")?.textContent).toBe("Watching");
+    expect(watching.container.querySelector("[data-row-status] [data-tally]")?.textContent).toBe("7/7");
+  });
+});
+
+describe("the fold", () => {
+  it("is folded at rest: the bar and its tally are enough, and no task is listed", () => {
+    const { container } = view(meta(), { todos: seven(3) });
+    expect(trigger(container)?.getAttribute("aria-expanded")).toBe("false");
+    expect(container.querySelectorAll("[data-task-fold] li")).toHaveLength(0);
+  });
+
+  it("opens on the bar's click without opening the thread, his choice", () => {
     const onOpen = vi.fn();
-    const onTasksChoice = vi.fn();
-    const { container } = view(meta(), { todos: seven(3) }, { onOpen, onTasksChoice });
+    const onTasksOpen = vi.fn();
+    const { container } = view(meta(), { todos: seven(3) }, { onOpen, onTasksOpen });
     fireEvent.click(trigger(container)!);
-    expect(onTasksChoice).toHaveBeenCalledWith(false);
+    expect(onTasksOpen).toHaveBeenCalledWith(true);
     expect(onOpen).not.toHaveBeenCalled();
   });
 
-  it("goes back to the default on a click that matches it", () => {
-    const onTasksChoice = vi.fn();
-    const { container } = view(meta(), { todos: seven(3) }, { tasksChoice: false, onTasksChoice });
-    expect(trigger(container)?.getAttribute("aria-expanded")).toBe("false");
+  it("folds back on a second click, which clears the choice", () => {
+    const onTasksOpen = vi.fn();
+    const { container } = view(meta(), { todos: seven(3) }, { tasksOpen: true, onTasksOpen });
+    expect(trigger(container)?.getAttribute("aria-expanded")).toBe("true");
     fireEvent.click(trigger(container)!);
-    expect(onTasksChoice).toHaveBeenCalledWith(undefined);
+    expect(onTasksOpen).toHaveBeenCalledWith(undefined);
   });
 
   it("keeps Enter and Space on the bar off the row", () => {
@@ -158,24 +174,23 @@ describe("the fold", () => {
     expect(onOpen).not.toHaveBeenCalled();
   });
 
-  it("lists every task at the compact size, the running one with the cursor", () => {
-    const { container } = view(meta(), { todos: seven(3) });
+  it("opened, lists every task at the compact size, the running one with the cursor", () => {
+    const { container } = view(meta(), { todos: seven(3) }, { tasksOpen: true });
     const list = container.querySelector("[data-task-fold] ul")!;
     expect(list.getAttribute("data-size")).toBe("compact");
     expect([...list.querySelectorAll(".task-mark")].map((m) => m.getAttribute("data-state"))).toEqual(["done", "done", "done", "active", "pending", "pending", "pending"]);
     expect(list.querySelector(".task-cursor")).not.toBeNull();
-    expect(trigger(container)?.getAttribute("aria-expanded")).toBe("true");
   });
 
   it("leaves a working row exactly one moving mark with its fold open", () => {
-    const { container } = view(meta(), { todos: seven(3) });
+    const { container } = view(meta(), { todos: seven(3) }, { tasksOpen: true });
     expect(container.querySelectorAll("[data-slot=spinner][data-turning]")).toHaveLength(1);
   });
 });
 
 describe("the fold's memory", () => {
   let link: FakeMetaLink;
-  const ref = (id: string): BoardRowRef => ({ key: id, id, planId: null, group: "working", done: false, environmentId: "local", fallback: null, override: null });
+  const ref = (id: string): BoardRowRef => ({ key: id, id, planId: null, group: "working", wait: null, at: 0, until: 0, environmentId: "local", fallback: null, override: null });
   const digests = new BoardDigests();
 
   beforeEach(async () => {
@@ -198,40 +213,43 @@ describe("the fold's memory", () => {
   );
   const barOf = (id: string) => document.querySelector<HTMLButtonElement>(`[data-menu-id='${id}'] [data-task-bar] [data-slot='collapsible-trigger']`);
 
-  it("keeps a row the person closed closed across its unmount and remount, and each row apart", async () => {
+  it("keeps a list he opened open across its row's unmount and remount, and each row apart", async () => {
     const { rerender } = render(board(["a", "b"]));
     await act(async () => {
       fireEvent.click(barOf("a")!);
     });
-    expect(barOf("a")?.getAttribute("aria-expanded")).toBe("false");
-    expect(barOf("b")?.getAttribute("aria-expanded")).toBe("true");
+    expect(barOf("a")?.getAttribute("aria-expanded")).toBe("true");
+    expect(barOf("b")?.getAttribute("aria-expanded")).toBe("false");
     // The virtualizer drops the row, then brings it back.
     rerender(board(["b"]));
     expect(barOf("a")).toBeNull();
     rerender(board(["a", "b"]));
-    expect(barOf("a")?.getAttribute("aria-expanded")).toBe("false");
-    expect(barOf("b")?.getAttribute("aria-expanded")).toBe("true");
+    expect(barOf("a")?.getAttribute("aria-expanded")).toBe("true");
+    expect(barOf("b")?.getAttribute("aria-expanded")).toBe("false");
   });
 });
 
 describe("the task bar's preview fixture", () => {
-  it("draws no bar with no tasks, 3/7 folded by hand and open by default, 5/7 paused and open, and none on the finished rows", async () => {
+  it("draws no bar with no tasks, 3/7 folded and 3/7 opened, a paused and a stopped row with their tally, and one line for the landed row", async () => {
     const { TaskBarPreview } = await import("./board.preview");
     render(<TaskBarPreview />);
     const bars = [...document.querySelectorAll("[data-task-bar]")];
     expect(document.querySelector("[data-menu-id='fresh'] [data-task-bar]")).toBeNull();
     expect(document.querySelector("[data-menu-id='tokens'] [data-task-bar]")).toBeNull();
     expect(document.querySelector("[data-menu-id='tokens'] [data-tally]")).toBeNull();
-    expect(document.querySelector("[data-menu-id='icons'] [data-task-bar]")).toBeNull();
-    expect(document.querySelector("[data-menu-id='icons'] [data-tally]")?.textContent).toBe("5/7");
-    expect(bars.map((b) => b.querySelector("[data-bar-tally]")?.textContent)).toEqual(["3/7", "3/7", "5/7"]);
-    expect(bars.map((b) => b.querySelector("[data-slot='collapsible-trigger']")?.getAttribute("aria-expanded"))).toEqual(["false", "true", "true"]);
+    expect(document.querySelector("[data-menu-id='tokens']")?.hasAttribute("data-dense")).toBe(true);
+    for (const id of ["type", "icons"]) {
+      expect(document.querySelector(`[data-menu-id='${id}'] [data-task-bar]`)).toBeNull();
+      expect(document.querySelector(`[data-menu-id='${id}'] [data-tally]`)?.textContent).toBe("5/7");
+    }
+    expect(bars.map((b) => b.querySelector("[data-bar-tally]")?.textContent)).toEqual(["3/7", "3/7"]);
+    expect(bars.map((b) => b.querySelector("[data-slot='collapsible-trigger']")?.getAttribute("aria-expanded"))).toEqual(["false", "true"]);
   });
 });
 
 describe("the bar's one width", () => {
   it("is 35% of the board pane, never under 160px, with no cap, and the open list keeps the column's width", () => {
-    const { container } = view(meta(), { todos: seven(3) });
+    const { container } = view(meta(), { todos: seven(3) }, { tasksOpen: true });
     const bar = container.querySelector("[data-task-bar] [data-bar]")!;
     expect(bar.className).toContain("w-[max(160px,35cqw)]");
     expect(bar.className).not.toContain("min(");
@@ -265,101 +283,6 @@ describe("the bar's one width", () => {
     expect(new Set(bars.map((b) => b.className)).size).toBe(1);
     expect(bars.every((b) => pane.contains(b) && b.closest(".\\@container") === pane)).toBe(true);
     expect([...document.querySelectorAll("[data-bar-tally]")].map((t) => t.textContent)).toEqual(["1/3", "4/12", "2/5"]);
-  });
-});
-
-describe("the fold following the thread", () => {
-  const KEY = taskFoldKey("m1", "c1");
-  /** The row with the fold memory the board gives it. */
-  function Row({ m, todos }: { m: SessionMeta; todos: TodoItem[] }) {
-    const [choice, setChoice] = useTaskFold("m1", "c1");
-    return <MasterRowView meta={m} digest={{ todos }} agents={null} landed={false} host={null} hostGlyph={noGlyph} onOpen={() => {}} menu={menu} tasksChoice={choice} onTasksChoice={setChoice} />;
-  }
-  function mount(m: SessionMeta, todos = seven(3)) {
-    const out = render(<Row m={m} todos={todos} />);
-    return { ...out, update: (next: SessionMeta, nextTodos = todos) => out.rerender(<Row m={next} todos={nextTodos} />) };
-  }
-  const expanded = (c: HTMLElement) => trigger(c)?.getAttribute("aria-expanded") ?? null;
-  const finished = meta({ status: "idle", activity: null });
-
-  it("holds open a beat when the thread finishes, then folds the list and the bar line away on the auto fold, once", () => {
-    vi.useFakeTimers();
-    const { container, update } = mount(meta(), seven(6));
-    expect(expanded(container)).toBe("true");
-    update(finished, seven(7, false));
-    // The frame the thread finishes never starts the fold: the last tick shows.
-    expect(expanded(container)).toBe("true");
-    expect(container.querySelector("[data-bar-tally]")?.textContent).toBe("7/7");
-    act(() => vi.advanceTimersByTime(FOLD_HOLD_MS - 1));
-    expect(expanded(container)).toBe("true");
-    const outer = container.querySelector("[data-task-bar]")!.closest("[data-slot='collapsible-content']")!;
-    expect(outer.className).toContain("collapsible-auto");
-    expect(container.querySelector("[data-task-fold]")?.className).toContain("collapsible-auto");
-    act(() => vi.advanceTimersByTime(1));
-    expect(expanded(container) ?? "false").toBe("false");
-    act(() => vi.advanceTimersByTime(1_000));
-    expect(container.querySelector("[data-task-bar]")).toBeNull();
-    expect(taskFoldChoice(KEY)).toBeUndefined();
-  });
-
-  it("folds nothing again on a re-render that changes nothing it follows", () => {
-    vi.useFakeTimers();
-    const { container, update } = mount(meta(), seven(6));
-    update(finished, seven(7, false));
-    act(() => vi.advanceTimersByTime(FOLD_HOLD_MS * 3));
-    expect(container.querySelector("[data-task-bar]")).toBeNull();
-    update({ ...finished, title: "Renamed" }, seven(7, false));
-    act(() => vi.advanceTimersByTime(FOLD_HOLD_MS * 3));
-    expect(container.querySelector("[data-task-bar]")).toBeNull();
-    // A live row's unrelated push keeps its list open.
-    cleanup();
-    const live = mount(meta(), seven(3));
-    live.update(meta({ activity: "Reading" }), seven(4));
-    act(() => vi.advanceTimersByTime(FOLD_HOLD_MS * 3));
-    expect(expanded(live.container)).toBe("true");
-  });
-
-  it("keeps a list the person closed while working closed, through the finish and the next pass", () => {
-    vi.useFakeTimers();
-    const { container, update } = mount(meta());
-    act(() => {
-      fireEvent.click(trigger(container)!);
-    });
-    expect(expanded(container)).toBe("false");
-    expect(taskFoldChoice(KEY)).toBe(false);
-    // A hand's move rides the hand fold, not the auto one.
-    expect(container.querySelector("[data-task-fold]")?.className ?? "").not.toContain("collapsible-auto");
-    update(finished);
-    act(() => vi.advanceTimersByTime(FOLD_HOLD_MS * 3));
-    expect(container.querySelector("[data-task-bar]")).toBeNull();
-    update(meta({ status: "running" }));
-    expect(expanded(container)).toBe("false");
-  });
-
-  it("keeps a list the person opened as it folded away open, with its bar line", () => {
-    vi.useFakeTimers();
-    const { container, update } = mount(meta());
-    update(finished);
-    // Closed by hand during the beat, then opened again: the person's open on a finished row.
-    act(() => {
-      fireEvent.click(trigger(container)!);
-    });
-    act(() => {
-      fireEvent.click(trigger(container)!);
-    });
-    act(() => vi.advanceTimersByTime(FOLD_HOLD_MS * 3));
-    expect(taskFoldChoice(KEY)).toBe(true);
-    expect(expanded(container)).toBe("true");
-    expect(container.querySelectorAll("[data-task-fold] li")).toHaveLength(7);
-  });
-
-  it("opens again on its own when a finished thread starts a new pass", () => {
-    vi.useFakeTimers();
-    const { container, update } = mount(finished);
-    expect(container.querySelector("[data-task-bar]")).toBeNull();
-    update(meta({ status: "running" }));
-    expect(expanded(container)).toBe("true");
-    expect(container.querySelector("[data-task-fold]")?.className).toContain("collapsible-auto");
   });
 });
 

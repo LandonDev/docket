@@ -42,7 +42,7 @@ import type { Rules } from "./useMasterModel";
  * none of them), a picker to add a step (a built-in kind lands at once with
  * its name; a shell command asks for a name, the command and where it
  * runs), what happens then, and the summary line. Save is `batch.setRules`;
- * the foot takes the change from the `batch` push.
+ * the board takes the change from the `batch` push.
  *
  * With both parts the two sit under a segmented control and share one
  * box, so the dialog keeps its height from one to the other, and each part

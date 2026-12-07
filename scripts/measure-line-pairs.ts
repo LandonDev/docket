@@ -43,7 +43,7 @@ export const TARGETS = [
   'src/renderer/src/surfaces/transcript/ActionGroup.tsx#ActionGroup',
   'src/renderer/src/surfaces/transcript/ThinkingRow.tsx#ActivityThinkingRow',
   'src/renderer/src/components/ui/status.tsx#StatusMark',
-  'src/renderer/src/surfaces/threads/master/BatchFoot.tsx#BatchFoot',
+  'src/renderer/src/surfaces/threads/master/BoardRows.tsx#StepRow',
   'src/renderer/src/surfaces/threads/master/MasterRow.tsx#MasterRowView',
   'src/renderer/src/surfaces/threads/ActivitySection.tsx#ActivityRows',
   'src/renderer/src/components/ui/task-list.tsx#TaskList',

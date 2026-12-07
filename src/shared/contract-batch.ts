@@ -53,7 +53,7 @@ export const BatchStepSchema = z.object({
   name: z.string(),
   kind: BatchStepKindSchema,
   status: BatchStepStatusSchema,
-  /** one line for the board's foot: "3 of 5 branches landed", the failed step's last log line, why it was skipped */
+  /** one line for the step's row: "3 of 5 branches landed", the failed step's last log line, why it was skipped */
   detail: z.string(),
   /** when the step last changed, or null while pending */
   at: z.number().int().nullable(),
@@ -504,6 +504,8 @@ export const BatchRequestSchemas = [
   request('batch.setRules', z.object({ masterId: z.string(), rules: BatchRulesSchema.partial() })),
   // → { stopped: boolean }: stop a running step that can be stopped (a shell step's process group, the Mac's publish job).
   request('batch.stopStep', z.object({ masterId: z.string(), stepId: z.string() })),
+  // → BatchState: he clears a needs-you item himself (the board's Dismiss); an id not open changes nothing.
+  request('batch.clearNeed', z.object({ masterId: z.string(), id: z.string() })),
   // → BatchAdoptResult: existing unarchived root threads join the batch: this host's by id, another
   //   host's as `<envId>:<sessionId>` (adopted there over the link); a master, a subagent, a thread
   //   of another batch or a host out of reach is refused, each id with its reason.

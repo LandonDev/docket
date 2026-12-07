@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BatchState, BatchStep, BatchStepSpec } from "@server/shared/contract-batch";
-import { consoleLines, consoleStep, failureWords, hasConsole, liveStep, liveSteps, nearBottom, progressText, specOf, stepDetail, stepState, stepTime, tailLines, type LiveStep } from "./steps";
+import { consoleLines, failureWords, gatePartPlace, hasConsole, liveStep, liveSteps, nearBottom, progressText, specOf, stepDetail, stepState, stepTime, tailLines, type LiveStep } from "./steps";
 
 const batch = { landed: ["a"], pending: ["b", "c"] };
 const live = (over: Partial<LiveStep>): LiveStep => ({ id: "gate", name: "Gate", kind: "gate", status: "pending", detail: "", log: [], ...over });
@@ -123,15 +123,6 @@ describe("a failed step's console", () => {
 });
 
 describe("the console", () => {
-  it("shows the running step, else a failed one until it is folded, else nothing", () => {
-    const gate = live({ id: "gate", status: "failed", detail: "vitest: x.test.ts", log: ["✗ vitest 40s failed", "FAIL x.test.ts"] });
-    const steps = [live({ id: "land", status: "passed" }), gate, live({ id: "release", status: "pending" })];
-    expect(consoleStep(steps, new Set())?.id).toBe("gate");
-    expect(consoleStep(steps, new Set(["gate"]))).toBeNull();
-    expect(consoleStep([live({ id: "land", status: "running" }), ...steps], new Set())?.id).toBe("land");
-    expect(consoleStep([live({ id: "land", status: "passed" })], new Set())).toBeNull();
-  });
-
   it("says a failure without a runtime's error lead or a path", () => {
     const rules = { land: "as-they-finish" } as const;
     const missing = 'error: Module not found "scripts/gate.ts"';
@@ -141,11 +132,19 @@ describe("the console", () => {
     expect(failureWords("vitest: 2 failed")).toBe("vitest: 2 failed");
   });
 
+  it("says a gate's failing part as a place, for a line whose word already says the gate failed", () => {
+    expect(gatePartPlace("vitest: src/total.test.ts > rounds the total")).toBe("In the tests");
+    expect(gatePartPlace("typecheck: src/rail.ts(4,2) error TS2322")).toBe("In typecheck");
+    expect(gatePartPlace("build: vite exited 1")).toBe("In the build");
+    expect(gatePartPlace("guards: colourGuard")).toBe("In the guards");
+    expect(gatePartPlace("exit 1")).toBeNull();
+    expect(gatePartPlace("deploy: timed out")).toBeNull();
+  });
+
   it("opens no console for a failed step whose log only repeats its row, or has no lines", () => {
     const missing = 'error: Module not found "scripts/gate.ts"';
     const said = live({ id: "gate", status: "failed", detail: missing, log: [missing] });
     expect(hasConsole(said)).toBe(false);
-    expect(consoleStep([said], new Set())).toBeNull();
     expect(hasConsole(live({ id: "gate", status: "failed", detail: "failed", log: [] }))).toBe(false);
     expect(hasConsole(live({ id: "gate", status: "failed", detail: missing, log: ["$ bun scripts/gate.ts", missing] }))).toBe(true);
   });

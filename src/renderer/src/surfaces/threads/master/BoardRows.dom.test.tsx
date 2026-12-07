@@ -1,0 +1,102 @@
+// @vitest-environment jsdom
+/** The board's rows that are not threads: what the master raised for him, and a model's limit. (A step's row: StepRow.dom.test.tsx.) */
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { TooltipProvider } from "../../../components/ui/tooltip";
+import { LimitRowView, NeedRow } from "./BoardRows";
+
+afterEach(cleanup);
+
+const draw = (ui: React.ReactElement) => render(<TooltipProvider>{ui}</TooltipProvider>);
+const NEED = { id: "n1", title: "Enter the code Apple sent to your phone", detail: "Push notifications, on the Mac" };
+
+describe("a needs-you item", () => {
+  it("is its title under the amber mark, its detail on the line under it, and how long ago it was raised", () => {
+    const { container } = draw(<NeedRow need={NEED} clock="3m" onReply={() => {}} onDismiss={() => {}} />);
+    const row = container.querySelector('[data-need="n1"]') as HTMLElement;
+    expect(row.querySelector("[data-row-title]")?.textContent).toBe(NEED.title);
+    expect(row.querySelector("[data-need-detail]")?.textContent).toBe(NEED.detail);
+    expect(row.querySelector("[data-clock]")?.textContent).toBe("3m");
+    expect(row.querySelector('[data-slot="status-mark"]')?.getAttribute("data-state")).toBe("waiting");
+    // One line each, cut with an ellipsis: nothing here wraps.
+    for (const part of ["[data-row-title]", "[data-need-detail]"]) expect(row.querySelector(part)!.className.split(/\s+/)).toContain("truncate");
+  });
+
+  it("with no detail is its title's line alone", () => {
+    const { container } = draw(<NeedRow need={{ id: "n2", title: "Press Publish" }} clock="1m" onReply={() => {}} onDismiss={() => {}} />);
+    expect(container.querySelector("[data-need-detail]")).toBeNull();
+  });
+
+  it("answers the master on a press of the row or Enter on it, holds Dismiss alone on hover, and Dismiss clears it without answering", () => {
+    const onReply = vi.fn();
+    const onDismiss = vi.fn();
+    const { container } = draw(<NeedRow need={NEED} clock="3m" onReply={onReply} onDismiss={onDismiss} />);
+    const row = container.querySelector('[data-need="n1"]') as HTMLElement;
+    // The row is the reply: no Reply button beside Dismiss.
+    expect([...row.querySelectorAll("[data-actions] button")].map((b) => b.getAttribute("aria-label"))).toEqual(["Dismiss"]);
+    expect(screen.queryByRole("button", { name: "Reply" })).toBeNull();
+    fireEvent.click(row);
+    fireEvent.keyDown(row, { key: "Enter" });
+    expect(onReply).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(onDismiss).toHaveBeenCalledWith("n1");
+    expect(onReply).toHaveBeenCalledTimes(2);
+  });
+
+  // D5: Dismiss goes to the master's host (batch.clearNeed, operate).
+  it("draws no Dismiss for a key that may not clear one", () => {
+    const onReply = vi.fn();
+    const { container } = draw(<NeedRow need={NEED} clock="3m" onReply={onReply} />);
+    expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
+    // Nothing on hover at all; the row still answers the master on a press.
+    expect(container.querySelectorAll("[data-actions] button")).toHaveLength(0);
+    fireEvent.click(container.querySelector('[data-need="n1"]')!);
+    expect(onReply).toHaveBeenCalledTimes(1);
+  });
+
+  it("holds Dismiss while the master's host is away", () => {
+    const onDismiss = vi.fn();
+    draw(<NeedRow need={NEED} clock="3m" onReply={() => {}} onDismiss={onDismiss} held="The box is offline" />);
+    const dismiss = screen.getByRole("button", { name: "Dismiss" }) as HTMLButtonElement;
+    expect(dismiss.disabled).toBe(true);
+    expect(dismiss.closest("[data-held]")).not.toBeNull();
+    fireEvent.click(dismiss);
+    expect(onDismiss).not.toHaveBeenCalled();
+  });
+});
+
+describe("a model's limit", () => {
+  const LIMIT = { key: "limit:Fable 5.2", title: "Fable 5.2 limit", detail: "3 threads wait until 10:00 PM" };
+
+  it("is one row: the model, what waits on it in amber, since when, and its one press at rest", async () => {
+    let finish: () => void = () => {};
+    const run = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+    const { container } = draw(<LimitRowView limit={LIMIT} clock="18m" fix={{ label: "Resume all", run }} />);
+    const row = container.querySelector('[data-kind="limit"]') as HTMLElement;
+    expect(row.querySelector("[data-row-title]")?.textContent).toBe("Fable 5.2 limit");
+    expect(row.querySelector('[data-slot="status-detail"]')?.textContent).toBe(LIMIT.detail);
+    expect(row.querySelector("[data-clock]")?.textContent).toBe("18m");
+    const fix = screen.getByRole("button", { name: "Resume all" }) as HTMLButtonElement;
+    expect(fix.hasAttribute("data-fix")).toBe(true);
+    // 20px in the 16px line: the row keeps its 48px.
+    expect(fix.className.split(/\s+/)).toEqual(expect.arrayContaining(["h-5", "-my-0.5"]));
+    fireEvent.click(fix);
+    fireEvent.click(fix);
+    // One press at a time: it spins in place until its request settles.
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(fix.getAttribute("aria-busy")).toBe("true");
+    expect(fix.disabled).toBe(true);
+    await act(async () => finish());
+    expect(fix.disabled).toBe(false);
+  });
+
+  it("has no press for a key that may not resume, and holds it while the master's host is away", () => {
+    draw(<LimitRowView limit={LIMIT} clock="18m" />);
+    expect(screen.queryByRole("button")).toBeNull();
+    cleanup();
+    draw(<LimitRowView limit={LIMIT} clock="18m" fix={{ label: "Resume all", run: async () => {} }} held="The box is offline" />);
+    const fix = screen.getByRole("button", { name: "Resume all" }) as HTMLButtonElement;
+    expect(fix.disabled).toBe(true);
+    expect(fix.closest("[data-held]")).not.toBeNull();
+  });
+});

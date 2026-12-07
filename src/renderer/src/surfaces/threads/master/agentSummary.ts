@@ -98,11 +98,11 @@ export function rowAgents(agents: readonly SessionMeta[], cap = AGENT_LINES): Ro
   };
 }
 
-/** The quiet line after the agents: "2 more, 3 done"; null when
- *  every agent has a line. */
+/** The quiet line after the agents: "2 more", the live ones past the cap;
+ *  null when every live agent has a line. The settled ones are not counted:
+ *  the board says what works and what needs him. */
 export function agentTail(r: RowAgents): { text: string; waiting: boolean } | null {
-  const parts = [r.more > 0 ? `${r.more} more` : null, r.done > 0 ? `${r.done} done` : null].filter(Boolean);
-  return parts.length ? { text: parts.join(", "), waiting: r.moreWaiting > 0 } : null;
+  return r.more > 0 ? { text: `${r.more} more`, waiting: r.moreWaiting > 0 } : null;
 }
 
 const sig = (r: RowAgents | null): string =>

@@ -13,7 +13,7 @@ describe("the console recipe", () => {
   });
 
   it("is what the batch step's console, a job's log and the licence draw, each reachable by the keyboard", () => {
-    for (const file of ["surfaces/threads/master/BatchFoot.tsx", "surfaces/settings/computers/JobLog.tsx", "surfaces/settings/Editor.tsx"]) {
+    for (const file of ["surfaces/threads/master/BoardRows.tsx", "surfaces/settings/computers/JobLog.tsx", "surfaces/settings/Editor.tsx"]) {
       const text = readFileSync(resolve(src, file), "utf8");
       expect(text, file).toContain("cn(CONSOLE,");
       expect(text, file).toMatch(/tabIndex=\{0\}[\s\S]{0,80}cn\(CONSOLE,|cn\(CONSOLE,[\s\S]{0,200}tabIndex=\{0\}|<pre tabIndex=\{0\} className=\{cn\(CONSOLE/);

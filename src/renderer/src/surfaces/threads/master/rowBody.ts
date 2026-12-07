@@ -1,13 +1,13 @@
-import type { BoardDigest } from "@server/shared/contract-batch";
+import type { BoardDigest, BoardWait } from "@server/shared/contract-batch";
 import { STATUS_WORD, threadStateOf, type ThreadState } from "../../../components/ui/status";
 import type { TodoItem } from "../../../lib/tcserver/todos";
 import type { SessionMeta } from "../../../lib/tcserver/types";
 import { leadStripped } from "../../../lib/threads/agents";
-import { marksAtRest, settledWithAgents } from "../../../lib/threadStripModel";
-import { GROUP_LABEL, groupOf, type GroupedMeta } from "../../../lib/threadGroups";
+import { settledWithAgents } from "../../../lib/threadStripModel";
 import { detailText, sentenceStart } from "@shared/statusWords";
 import { watchPhrase } from "@shared/watch";
-import { clockTime } from "./useMasterModel";
+import { clockTime } from "../../../lib/duration";
+import { causeWords, clockOf, landedWhen, type BoardGroupId } from "./boardModel";
 
 /**
  * What a board row says under its title (docs/LAYOUT.md "Master"): the
@@ -48,27 +48,20 @@ export function taskTally(tasks: readonly TodoItem[]): string | null {
 export const BAR_TYPES: ReadonlySet<string> = new Set(["implementation", "orchestration"]);
 
 /** An implementation or orchestration row's tasks, done of total, once it
- *  has a task list, whatever its state; null for every other row. The bar
- *  line draws it while the thread is live, and while its list folds away
- *  (MasterRow); `taskBar` is the live rule alone. */
+ *  has a task list, whatever its state; null for every other row. The row
+ *  draws the bar only while it works plainly (MasterRow). */
 export function taskProgress(meta: Pick<SessionMeta, "threadType">, digest: Pick<BoardDigest, "todos">): { done: number; total: number } | null {
   const tasks = taskList(digest);
   if (tasks.length === 0 || !BAR_TYPES.has(meta.threadType ?? "")) return null;
   return { done: tasks.filter((t) => t.status === "completed").length, total: tasks.length };
 }
 
-/** The bar line's share, done of total: an implementation or orchestration
- *  row once it has a task list, until it sits under Done (finished, landed
- *  or stopped: groupOf); null for every other row, and for a finished one
- *  (they keep the tally at the end of line two). */
-export function taskBar(meta: Pick<SessionMeta, "threadType"> & GroupedMeta, digest: Pick<BoardDigest, "todos">): { done: number; total: number } | null {
-  return groupOf(meta) === "done" ? null : taskProgress(meta, digest);
-}
-
 /** A row's state and its detail. An idle thread on the board has had a
  *  turn, so it is done; one whose subagents still work is watching them
- *  (the strip's rule, threadStatus). The detail: the task in hand or the
- *  activity while working, the question or the approval while waiting,
+ *  (the strip's rule, threadStatus). The detail: while working the thread's
+ *  own status (the first line under its notes' State, which a review's
+ *  round and score ride too), else the task in hand or the activity; the
+ *  question or the approval while waiting,
  *  the failure, what it watches or waits for in the queue (without the
  *  lead the word already says), what a paused thread was doing, then for
  *  the child that blocks the batch's end the reason (`blocked`, batchWords'
@@ -91,7 +84,7 @@ export function rowStatus(
   const why = sentenceStart(detailText(blocked));
   switch (state) {
     case "working":
-      return said((meta.threadType === "implementation" && taskInHand(taskList(digest))) || detailText(meta.statusDetail) || activity);
+      return said(digest.state?.trim() || (meta.threadType === "implementation" && taskInHand(taskList(digest))) || detailText(meta.statusDetail) || activity);
     case "waiting":
       return said(digest.question?.trim() || (activity ? `Approve ${activity}` : ""));
     case "failed":
@@ -115,28 +108,6 @@ export function rowStatus(
   }
 }
 
-/** Line two would say nothing: no glyph at rest, the section already says
- *  the word, no detail and no tally. The row then draws line one alone
- *  (a Done chat or research child that never lands), never a blank strip. */
-export function lineTwoEmpty(state: ThreadState, ownWord: boolean, detail: string, tally: string | null): boolean {
-  return !marksAtRest(state) && !ownWord && !detail && !tally;
-}
-
-/** `lineTwoEmpty` from a row's facts, for a row whose task bar is not shown
- *  (the board's size estimate asks it before the row is drawn). */
-export function oneLineRow(
-  meta: Parameters<typeof rowStatus>[0] & GroupedMeta,
-  digest: Parameters<typeof rowStatus>[1],
-  landed: boolean,
-  blocked: string | null = null,
-): boolean {
-  const { state, detail } = rowStatus(meta, digest, landed, blocked);
-  const group = groupOf(meta);
-  const tasks = taskList(digest);
-  const tally = group === "done" && tasks.every((t) => t.status === "completed") ? null : taskTally(tasks);
-  return lineTwoEmpty(state, STATUS_WORD[state] !== GROUP_LABEL[group], detail, tally);
-}
-
 /** The New pass dialog's one line under the title: the board row's own
  *  status, else the thread's last words. */
 export function passLine(
@@ -146,4 +117,69 @@ export function passLine(
 ): RowStatus {
   const status = rowStatus(meta, digest, landed);
   return status.detail ? status : { state: status.state, detail: digest.last ?? "" };
+}
+
+/** A settled thread whose branch the batch has not landed. */
+export const NOT_LANDED = "Not landed";
+
+/** What a board row's line says, as the row draws it: the glyph's state,
+ *  the state's word where the group's heading does not say it, the detail,
+ *  and whether the detail takes the state's tone (amber or red). */
+export type BoardLine = { state: ThreadState; word: string | false; detail: string; toned: boolean };
+
+/**
+ * A row's line by the group it sits in (boardModel.ts `boardGroupOf`).
+ * Needs you: the question or the approval in amber, a failure in red under
+ * its word, a stopped thread under its word, and the thread that blocks the
+ * batch's end as a thing he must act on, in amber. Working: the thread's
+ * own status line, under Watching or Paused where it is not plain work.
+ * Waiting: the cause alone (`causeWords`), no glyph, since the heading says
+ * it waits. Landed: nothing, the clock says when; a research thread says
+ * its summary, a thread whose branch the batch never landed "Not landed",
+ * and a master its own status. A master's line is its own
+ * status wherever it is not asking him something.
+ */
+export function boardLine(
+  meta: Parameters<typeof rowStatus>[0] & Pick<SessionMeta, "isMaster">,
+  digest: Parameters<typeof rowStatus>[1],
+  at: { group: BoardGroupId; landed: boolean; blocked: string | null; wait: BoardWait | null; model: string; hostName?: string },
+): BoardLine {
+  const status = rowStatus(meta, digest, at.landed, at.blocked);
+  const own = meta.isMaster ? (detailText(summaryLine(digest)) ?? "") : "";
+  if (at.group === "waiting") {
+    const cause = at.wait ? causeWords(at.wait, at.model, status.state === "queued" ? status.detail : "", at.hostName) : status.detail;
+    return { state: "queued", word: false, detail: cause, toned: false };
+  }
+  if (at.group === "landed") {
+    // "Landed 9:31 PM" is the clock's to say; what is left is a summary, or nothing. A thread that works toward a
+    // branch and settled without the batch landing it says so: under this heading its time would read as a landing.
+    const detail = own || (at.landed ? "" : status.detail || (BAR_TYPES.has(meta.threadType ?? "") ? NOT_LANDED : ""));
+    return { state: "done", word: false, detail, toned: false };
+  }
+  if (at.group === "needs") {
+    const { state } = status;
+    if (state === "waiting") return { state, word: false, detail: status.detail, toned: true };
+    if (state === "failed") return { state, word: STATUS_WORD.failed, detail: status.detail, toned: true };
+    if (state === "stopped" || state === "paused") return { state, word: STATUS_WORD[state], detail: status.detail, toned: false };
+    // Settled, yet the batch cannot end for it: his to move, so it reads as Needs you does.
+    return { state: "waiting", word: false, detail: status.detail, toned: true };
+  }
+  // A master watching its batch is at its plain work: its own line needs no word before it.
+  const plain = status.state === "working" || (!!own && status.state === "watching");
+  return { state: status.state, word: plain ? false : STATUS_WORD[status.state], detail: own || status.detail, toned: false };
+}
+
+/** A row's clock: its time in its state ("41m"); for a Landed row when it
+ *  settled ("9:31 PM" today, "Dec 4" before). "" before the host says. */
+export function rowClock(
+  meta: Pick<SessionMeta, "updatedAt" | "busySince">,
+  digest: Pick<BoardDigest, "since">,
+  group: BoardGroupId,
+  now: number,
+): string {
+  if (group === "landed") {
+    const at = digest.since ?? meta.updatedAt;
+    return at ? landedWhen(at, now) : "";
+  }
+  return clockOf(digest.since ?? (group === "working" ? meta.busySince : null), now);
 }

@@ -2,8 +2,7 @@ import { PARKED } from "./parked";
 
 /**
  * The element the toast stack sits above: the focused thread's strip and
- * composer (ChatFooter marks it), or a master board's foot while its chat is
- * folded (BatchFoot). A registry instead of a DOM query, so nothing watches
+ * composer (ChatFooter marks it). A registry instead of a DOM query, so nothing watches
  * the document while a transcript streams. The newest registration wins: the
  * pane that gained focus registers last. An anchor inside a folded column
  * (`inert`) seats nothing, and the next one down takes the stack; whoever

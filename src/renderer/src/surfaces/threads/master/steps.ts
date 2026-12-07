@@ -12,14 +12,14 @@ import type { ThreadState } from "../../../components/ui/status";
 import { duration, TIME_SHOWN_FROM_MS } from "../../../lib/duration";
 
 /**
- * The batch's steps as the foot reads them (docs/LAYOUT.md "Master"): the
+ * The batch's steps as the board reads them (docs/LAYOUT.md "Master"): the
  * list the master wrote (`rules.steps`: id, name, kind, a shell step's
  * command) joined with the host's telemetry per step (`state.steps`: a
  * status that ends in passed, failed or skipped, when it started and
  * ended, its progress while it runs, its console lines). The state's
  * order is the order; a step the rules name that the state has not seen
  * yet is pending at the end. Nothing here knows a step by name. Pure, so
- * the foot's rules are unit-tested without a DOM.
+ * a step row's rules are unit-tested without a DOM.
  */
 
 export type StepStatus = "pending" | "running" | "passed" | "failed" | "skipped";
@@ -76,7 +76,7 @@ function describe(wire: WireStep, specs: readonly BatchStepSpec[]): BatchStepSpe
   return { ...spec, name: wire.name || spec.name, kind: wire.kind ?? spec.kind };
 }
 
-/** One step as the foot reads it; `batch` lends a land step its
+/** One step as its row reads it; `batch` lends a land step its
  *  progress (landed of all) when the host sent none. */
 export function liveStep(step: BatchStep, batch: Pick<BatchState, "landed" | "pending">, specs: readonly BatchStepSpec[] = []): LiveStep {
   const wire = step as WireStep;
@@ -187,6 +187,15 @@ export function failureWords(text: string): string {
  *  failed: vitest`), so an error line that merely starts "word:" keeps its
  *  words. Null when the detail names no such step. */
 const GATE_PART_WORDS: Readonly<Record<string, string>> = { vitest: "Tests failed", typecheck: "Typecheck failed", build: "Build failed", guards: "Guards failed" };
+const GATE_PART_PLACE: Readonly<Record<string, string>> = { vitest: "In the tests", typecheck: "In typecheck", build: "In the build", guards: "In the guards" };
+/** A gate's failing part as a place, from its detail alone ("typecheck: src/rail.ts" → "In typecheck"), for a line
+ *  whose word already says the gate failed and that holds no log to check it against (the timeline's); null when the
+ *  detail leads with no known part. */
+export function gatePartPlace(detail: string): string | null {
+  const part = /^([a-z0-9][a-z0-9-]*): \S/.exec(detail.trim())?.[1];
+  return (part && GATE_PART_PLACE[part]) || null;
+}
+
 export function gateFailureWords(step: Pick<LiveStep, "kind" | "detail" | "log">): string | null {
   if (step.kind !== "gate") return null;
   const part = /^([a-z0-9][a-z0-9-]*): \S/.exec(step.detail.trim())?.[1];
@@ -236,17 +245,10 @@ export function consoleLines(step: Pick<LiveStep, "status" | "detail" | "log">, 
 }
 
 /** A failed step's log says more than its row: a script that never ran
- *  ("error: Module not found …") is said once, on the row, with no console
- *  and no Show under it. */
+ *  ("error: Module not found …") is said once, on the row, with no log to
+ *  open under it. */
 export function hasConsole(step: Pick<LiveStep, "status" | "detail" | "log">): boolean {
   return consoleLines(step).length > 0;
-}
-
-/** The step the console shows: the running one, else a failed one with
- *  more to show than its row (it stays open until folded); null when the
- *  foot is idle. */
-export function consoleStep(steps: readonly LiveStep[], folded: ReadonlySet<string>): LiveStep | null {
-  return steps.find((s) => s.status === "running") ?? steps.find((s) => s.status === "failed" && !folded.has(s.id) && hasConsole(s)) ?? null;
 }
 
 /** The last `limit` console lines, oldest first. */

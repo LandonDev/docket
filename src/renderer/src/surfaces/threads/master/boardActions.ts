@@ -1,4 +1,4 @@
-import { Archive, ListPlus, MessageSquarePlus, Pause, Play } from "../../../chrome/icons";
+import { Archive, ListChecks, ListPlus, MessageSquarePlus, Pause, Play } from "../../../chrome/icons";
 import type { MenuRow } from "../../../chrome/menuRows";
 import type { EnvironmentStatus } from "../../../lib/connection/types";
 import { pairWorkspaces, partnersOf } from "../../../lib/projectPairs";
@@ -47,14 +47,17 @@ export function pausableRows<T extends { meta: SessionMeta }>(rows: readonly T[]
   return rows.filter((r) => hasRunningTurn(r.meta));
 }
 
-/** The ⋯ menu: the fleet switches for this batch, a row with nothing to act on disabled. */
-export function boardMenuItems(counts: { pausable: number; paused: number; done: number; all: number }): MenuRow[] {
+/** The ⋯ menu: the fleet switches for this batch, a row with nothing to act on disabled; then, for a key that may
+ *  set them, the batch's steps ("When done…", the rules dialog: the board itself shows a step only while it runs or
+ *  once it failed). */
+export function boardMenuItems(counts: { pausable: number; paused: number; done: number; all: number }, may: { rules?: boolean } = {}): MenuRow[] {
   return [
     { kind: "item", id: "pause", label: "Pause all…", icon: Pause, disabled: counts.pausable === 0 },
     { kind: "item", id: "resume", label: "Resume all", icon: Play, disabled: counts.paused === 0 },
     { kind: "sep" },
     { kind: "item", id: "archive-done", label: "Archive done…", icon: Archive, disabled: counts.done === 0 },
     { kind: "item", id: "archive-all", label: "Archive all…", icon: Archive, disabled: counts.all === 0 },
+    ...(may.rules ? [{ kind: "sep" } as const, { kind: "item", id: "rules", label: "When done…", icon: ListChecks } as const] : []),
   ];
 }
 

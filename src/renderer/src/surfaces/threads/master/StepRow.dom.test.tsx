@@ -1,0 +1,199 @@
+// @vitest-environment jsdom
+/** A step of the batch as a board row: running under Working with its console and Stop, failed under Needs you with Run again. */
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+// Base UI's panel unmounts its content only after its exit; jsdom runs no exit, so a stand-in
+// panel that stays mounted shows what the row hands it while it closes.
+vi.mock("../../../components/ui/collapsible", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../../../components/ui/collapsible")>();
+  const { createContext, useContext } = await import("react");
+  const Open = createContext(false);
+  return {
+    ...real,
+    Collapsible: ({ open, children }: { open?: boolean; children?: React.ReactNode }) => <Open.Provider value={!!open}>{children}</Open.Provider>,
+    CollapsibleContent: ({ children }: { children?: React.ReactNode }) => <div data-panel={useContext(Open) ? "open" : "closed"}>{children}</div>,
+  };
+});
+
+import { TooltipProvider } from "../../../components/ui/tooltip";
+import { StepRow } from "./BoardRows";
+import type { LiveStep } from "./steps";
+
+afterEach(cleanup);
+
+const NOW = new Date(2026, 11, 6, 21, 42).getTime();
+const t = NOW - 5 * 60_000;
+const RULES = { land: "as-they-finish" } as const;
+const noop = async () => {};
+
+const failedGate = (over: Partial<LiveStep> = {}): LiveStep => ({
+  id: "gate",
+  name: "Gate",
+  kind: "gate",
+  status: "failed",
+  detail: "vitest: 2 failed",
+  startedAt: t,
+  endedAt: t + 69_000,
+  log: ["✓ typecheck 12s", "✗ vitest 2 failed", "  src/a.test.ts"],
+  ...over,
+});
+const runningGate = (over: Partial<LiveStep> = {}): LiveStep => failedGate({ status: "running", detail: "", endedAt: undefined, progress: { done: 12, total: 31, label: "vitest" }, ...over });
+
+/** A step the host can stop: a shell command's process. */
+const runningShell = (over: Partial<LiveStep> = {}): LiveStep => runningGate({ id: "smoke", name: "Smoke", kind: "shell", run: "bun run smoke", progress: undefined, ...over });
+
+const draw = (ui: React.ReactElement) => render(<TooltipProvider>{ui}</TooltipProvider>);
+const row = () => document.querySelector('[data-step="gate"]') as HTMLElement;
+
+describe("a running step", () => {
+  it("is a row with its progress, its time so far and its console open under it", () => {
+    draw(<StepRow step={runningGate()} rules={RULES} clock={NOW} onStop={noop} />);
+    expect(row().dataset.stepStatus).toBe("running");
+    expect(row().querySelector("[data-row-title]")?.textContent).toBe("Gate");
+    expect(row().querySelector("[data-step-detail]")?.textContent).toContain("12 of 31, vitest");
+    expect(row().querySelector("[data-clock]")?.textContent).toBe("5m");
+    const panel = row().querySelector("[data-panel]") as HTMLElement;
+    expect(panel.dataset.panel).toBe("open");
+    expect(panel.querySelector("[data-console]")?.textContent).toContain("vitest 2 failed");
+    // The row itself is no button while it runs: its console is already open.
+    expect(row().getAttribute("role")).toBeNull();
+  });
+
+  it("an instant step says no time yet, and a console with no line says it is starting", () => {
+    draw(<StepRow step={runningGate({ startedAt: NOW - 400, log: [] })} rules={RULES} clock={NOW} onStop={noop} />);
+    expect(row().querySelector("[data-clock]")?.textContent).toBe("");
+    expect(row().querySelector("[data-console]")?.textContent).toBe("Starting…");
+  });
+
+  it("Stop is the word alone, its spinner in the slot BusyLabel holds while the stop runs", async () => {
+    let finish: () => void = () => {};
+    const onStop = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+    draw(<StepRow step={runningShell()} rules={RULES} clock={NOW} onStop={onStop} />);
+    const stop = screen.getByRole("button", { name: "Stop" });
+    // 20px in the 16px line: the row keeps its 48px.
+    expect(stop.className.split(/\s+/)).toEqual(expect.arrayContaining(["h-5", "-my-0.5"]));
+    expect(stop.querySelector("svg")).toBeNull();
+    expect(stop.querySelector('[data-slot="busy-label"]')?.getAttribute("data-idle")).toBe("Stop");
+    fireEvent.click(stop);
+    expect(onStop).toHaveBeenCalledWith("smoke");
+    expect(stop.querySelector('[data-slot="busy-label"]')?.hasAttribute("data-busy")).toBe(true);
+    expect(stop.getAttribute("aria-busy")).toBe("true");
+    expect((stop as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => finish());
+    expect(stop.querySelector('[data-slot="busy-label"]')?.hasAttribute("data-busy")).toBe(false);
+  });
+
+  // boards-03 (D5): a key that may not stop a step gets no press.
+  it("draws no Stop where the key may not use it", () => {
+    draw(<StepRow step={runningShell()} rules={RULES} clock={NOW} />);
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+    expect(document.querySelector('[data-step="smoke"]')).not.toBeNull();
+  });
+
+  // The host stops a shell step's process and the Mac's publish job, and nothing else (batch.ts `stopStep`).
+  it("draws Stop only on a step the host can stop: a shell step or a publish, never a gate, a release or a deploy", () => {
+    for (const kind of ["gate", "release", "deploy", "land"] as const) {
+      draw(<StepRow step={runningGate({ kind })} rules={RULES} clock={NOW} onStop={noop} />);
+      expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+      cleanup();
+    }
+    draw(<StepRow step={runningGate({ kind: "publish" })} rules={RULES} clock={NOW} onStop={noop} />);
+    expect(screen.getByRole("button", { name: "Stop" })).not.toBeNull();
+  });
+
+  // Round 2: it goes to the master's host; held in place while it is away, the link's words its tooltip.
+  it("holds Stop while the master's host is away", () => {
+    draw(<StepRow step={runningShell()} rules={RULES} clock={NOW} onStop={noop} held="The box is offline" />);
+    const stop = screen.getByRole("button", { name: "Stop" }) as HTMLButtonElement;
+    expect(stop.disabled).toBe(true);
+    expect(stop.closest("[data-held]")).not.toBeNull();
+  });
+
+  it("keeps the console's newest line in view when its box gets shorter, unless he scrolled up", () => {
+    const observers: Array<() => void> = [];
+    vi.stubGlobal("ResizeObserver", class { constructor(cb: () => void) { observers.push(cb); } observe() {} disconnect() {} });
+    try {
+      draw(<StepRow step={runningGate()} rules={RULES} clock={NOW} onStop={noop} />);
+      const log = document.querySelector("[data-console]") as HTMLElement;
+      Object.defineProperty(log, "scrollHeight", { configurable: true, value: 400 });
+      Object.defineProperty(log, "clientHeight", { configurable: true, value: 60 });
+      log.scrollTop = 0;
+      act(() => observers.forEach((cb) => cb()));
+      expect(log.scrollTop).toBe(400);
+      // Scrolled up: a resize leaves him where he is.
+      log.scrollTop = 10;
+      fireEvent.scroll(log);
+      act(() => observers.forEach((cb) => cb()));
+      expect(log.scrollTop).toBe(10);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe("a failed step", () => {
+  it("leads a failure whose words do not say failed with the word Failed, in red", () => {
+    draw(<StepRow step={failedGate({ id: "gate", kind: "shell", detail: "2 screens differ from the baseline", log: ["$ bun run shots", "home.png differs by 312 px"] })} rules={RULES} clock={NOW} />);
+    const detail = row().querySelector("[data-step-detail]")!;
+    expect(detail.querySelector("[data-slot=status-word]")?.textContent).toBe("Failed");
+    expect(detail.querySelector("[data-slot=status-detail]")?.textContent).toBe("2 screens differ from the baseline");
+  });
+
+  it("says its failure in words, failed said once, with how long ago, and Run again at rest", async () => {
+    const onRerun = vi.fn(noop);
+    draw(<StepRow step={failedGate()} rules={RULES} clock={NOW} onRerun={onRerun} />);
+    expect(row().dataset.stepStatus).toBe("failed");
+    // The gate's failing part in words; the path and the test's name stay in the log. The words end in "failed",
+    // so no Failed word leads them.
+    const detail = row().querySelector("[data-step-detail]")!;
+    expect(detail.querySelector("[data-slot=status-word]")).toBeNull();
+    expect(detail.querySelector("[data-slot=status-detail]")?.textContent).toBe("Tests failed");
+    expect((detail.textContent ?? "").match(/failed/gi)).toHaveLength(1);
+    expect(row().querySelector("[data-clock]")?.textContent).toBe("3m");
+    const again = screen.getByRole("button", { name: "Run again" });
+    expect(again.hasAttribute("data-fix")).toBe(true);
+    await act(async () => fireEvent.click(again));
+    expect(onRerun).toHaveBeenCalledTimes(1);
+    // The press was the button's: the log stayed folded.
+    expect(row().getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("opens its log on a press of the row, and keeps the console in its fold while the fold closes", () => {
+    draw(<StepRow step={failedGate()} rules={RULES} clock={NOW} onRerun={noop} />);
+    expect(row().getAttribute("role")).toBe("button");
+    expect(row().getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(row());
+    expect(row().getAttribute("aria-expanded")).toBe("true");
+    expect((row().querySelector("[data-panel]") as HTMLElement).dataset.panel).toBe("open");
+    fireEvent.keyDown(row(), { key: "Enter" });
+    // The stand-in panel stays mounted while closing, as Base UI's does until its exit ends:
+    // what it holds is still the console's lines, never an empty box.
+    const panel = row().querySelector("[data-panel]") as HTMLElement;
+    expect(panel.dataset.panel).toBe("closed");
+    expect(panel.querySelector("[data-console]")?.textContent).toContain("vitest 2 failed");
+  });
+
+  it("turns its chevron with the fold, as every disclosure", () => {
+    draw(<StepRow step={failedGate()} rules={RULES} clock={NOW} defaultOpen />);
+    const chevron = row().querySelector("svg.rotate-90");
+    expect(chevron).not.toBeNull();
+    fireEvent.click(row());
+    expect(row().querySelector("svg.rotate-90")).toBeNull();
+  });
+
+  it("with nothing more to show than its row is no press: a script that never ran has no log", () => {
+    draw(<StepRow step={failedGate({ kind: "shell", detail: 'error: Module not found "scripts/shots.ts"', log: ['error: Module not found "scripts/shots.ts"'] })} rules={RULES} clock={NOW} onRerun={noop} />);
+    expect(row().getAttribute("role")).toBeNull();
+    expect(row().querySelector("[data-step-detail]")?.textContent).toContain("The script is missing");
+  });
+
+  it("draws no Run again where the key may not use it, and holds it while the master's host is away", () => {
+    draw(<StepRow step={failedGate()} rules={RULES} clock={NOW} />);
+    expect(screen.queryByRole("button", { name: "Run again" })).toBeNull();
+    cleanup();
+    draw(<StepRow step={failedGate()} rules={RULES} clock={NOW} onRerun={noop} held="The box is offline" />);
+    const again = screen.getByRole("button", { name: "Run again" }) as HTMLButtonElement;
+    expect(again.disabled).toBe(true);
+    expect(again.closest("[data-held]")).not.toBeNull();
+  });
+});

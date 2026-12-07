@@ -203,19 +203,27 @@ export class BoardDigests {
    *  master from its ask, boardWatch.ts), so a first open after a boot
    *  waits on no child's rows. */
   async board(masterId: string, state: () => BatchState): Promise<BatchBoard> {
-    const children = this.deps.children(masterId)
-    const digests: Record<string, BoardDigest> = {}
-    for (const child of children) {
-      if (!this.lines.has(child.id)) {
+    const reading = new Set<string>()
+    const read = (children: SessionMeta[]): void => {
+      for (const child of children) {
+        if (this.lines.has(child.id) || reading.has(child.id)) continue
+        reading.add(child.id)
         void this.ensureLines(child.id).then(() => {
           const lines = this.lines.get(child.id)
           if (lines?.last || lines?.questions.size || lines?.status) this.touch(child.id, masterId)
           if (lines?.status) this.statusMoved(masterId)
         })
       }
-      digests[child.id] = this.digest(child)
     }
-    return { children, digests, state: state(), status: await this.status(masterId) }
+    read(this.deps.children(masterId))
+    // The one wait comes before anything is captured: the answer is one moment's batch, so it never lays an older
+    // list (a need he has since dismissed) over a push that went out while it waited.
+    const status = await this.status(masterId)
+    const children = this.deps.children(masterId)
+    read(children)
+    const digests: Record<string, BoardDigest> = {}
+    for (const child of children) digests[child.id] = this.digest(child)
+    return { children, digests, state: state(), status }
   }
 
   /** The master's status now, its newest status row read first when this host has not yet. */

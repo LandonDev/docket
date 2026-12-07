@@ -13,6 +13,7 @@
     "typecheck": "bun scripts/typecheck.ts",
     "journeys": "bun scripts/journeys/run.ts",
     "script:docket-walk": "bun scripts/journeys/docket-walk.ts",
+    "script:e2e-master-board": "bun scripts/e2e-master-board.ts",
     "perf": "bun scripts/perf/run.ts",
     "perf:host": "bun scripts/perf/host.ts",
     "icons": "bun scripts/make-icons.ts",

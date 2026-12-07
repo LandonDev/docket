@@ -1,77 +1,278 @@
-// bun run ui:preview src/renderer/src/surfaces/threads/master/board.preview.tsx#MasterPreview --shot --fresh
-// Exports BoardPreview, TaskBarPreview, TaskBarWidthPreview, MasterPreview,
-// MasterReadOnly, MasterOffline, MasterRowFailed, MasterRevealed, MasterAtCap, MasterFolded and MasterManySteps.
-// A data-popup-open marker holds the row's reveal. Drag, hover timing and Retry need a live page.
-import { useEffect, useRef } from "react";
-import { setHarnessModels } from "../../../lib/models";
-import { RowBoundary } from "./RowBoundary";
-import { nameInLine } from "../../../lib/hostWords";
-import type { BatchState } from "@server/shared/contract-batch";
+// bun run ui:preview src/renderer/src/surfaces/threads/master/board.preview.tsx#BoardSmall --shot --fresh --width 1440
+// The board's states: BoardSmall, BoardTimeline, BoardWide, BoardLarge, BoardLargeLanded, BoardStale, BoardFolded (the set look C was
+// chosen on, `TZ=America/Chicago` for its clock times), BoardNarrow (the head at 320px), BoardLoading and BoardReadFailed.
+// The parts: BoardPreview, TaskBarPreview, TaskBarWidthPreview, MasterPreview, MasterReadOnly, MasterHeld, MasterOffline,
+// MasterRowFailed, MasterRevealed, MasterAtCap, MasterFolded and MasterSettledChat.
+// A data-popup-open marker holds the row's reveal. Drag, hover timing, the sticky heading and Retry need a live page.
+import { useEffect, useRef, type ReactNode } from "react";
+import type { TimelineEntry } from "@server/shared/contract-batch";
 import { HostGlyph } from "../../../chrome/HostGlyph";
-import { MoreHorizontal, Plus } from "../../../chrome/icons";
-import { Button } from "../../../components/ui/button";
+import { MoreHorizontal, PanelLeft, Plus } from "../../../chrome/icons";
 import { HeldTip } from "../../../components/heldTip";
+import { Button } from "../../../components/ui/button";
+import { Toggle } from "../../../components/ui/toggle";
+import { setHarnessModels } from "../../../lib/models";
 import { SplitShell } from "../SplitShell";
-import { BatchFoot } from "./BatchFoot";
-import { BOARD_FIXTURE_CLOCK, FIXTURE_BATCH, MANY_STEPS_BATCH, FIXTURE_ROWS, fixtureGroups, TASK_BAR_ROWS, TASK_BAR_WIDTH_ROWS, type FixtureRow } from "./boardFixture";
+import { BOARD_FIXTURE_CLOCK, FIXTURE_BOARD, FIXTURE_ROWS, LARGE_BOARD, LOOK_CLOCK, SMALL_BOARD, STALE_BOARD, TASK_BAR_ROWS, TASK_BAR_WIDTH_ROWS, fixtureItems, type FixtureBoard, type FixtureRow } from "./boardFixture";
+import { clockOf, needsLine, type BoardGroupId } from "./boardModel";
+import { FoldLine, GroupHeading, StatusHead, StatusStrip, type BoardMode } from "./boardParts";
+import { LimitRowView, NeedRow, StepRow } from "./BoardRows";
 import { MasterRowView } from "./MasterRow";
+import { RowBoundary } from "./RowBoundary";
+import { rowClock } from "./rowBody";
+import { liveSteps } from "./steps";
+import { Timeline } from "./Timeline";
 
 /**
  * The board drawn from boardFixture.ts with no store, for `bun run
- * ui:preview` and the dom test that keeps the fixture honest. Rendered by
- * nothing in the app.
+ * ui:preview` and the dom tests that keep the fixture honest. The list is
+ * the board's own rules over the fixture (`fixtureItems`), drawn with the
+ * board's own rows. Rendered by nothing in the app.
  */
 
 const noop = () => {};
-setHarnessModels("codex", [{ id: "codex:gpt-6.1-sol", nativeId: "gpt-6.1-sol", harness: "codex", name: "GPT-6.1 Sol" }]);
+const never = async () => {};
+setHarnessModels("codex", [
+  { id: "codex:gpt-6.1-sol", nativeId: "gpt-6.1-sol", harness: "codex", name: "GPT-6.1 Sol" },
+  { id: "codex:gpt-6.2-sol", nativeId: "gpt-6.2-sol", harness: "codex", name: "GPT-6.2 Sol" },
+]);
 function BrokenRow(): never { throw new Error("Preview row read failed"); }
 
 /** The far row's host glyph (drawn once the window knows two hosts). */
 const hostGlyph = (environmentId: string) => (environmentId === "local" ? null : <HostGlyph environmentId={environmentId} className="shrink-0" />);
-const tally = `${FIXTURE_ROWS.filter((r) => r.meta.status === "idle").length}/${FIXTURE_ROWS.length}`;
 
+type Access = "owner" | "read" | "held";
+
+/** The board's list alone: its groups, rows and folds, in a scroller as MasterView draws them. */
 export function BoardPreview({
-  rows = FIXTURE_ROWS, foot = true, offline = false, failed = false, reveal = false, batch = FIXTURE_BATCH, access = "owner",
-}: { rows?: readonly FixtureRow[]; foot?: boolean; offline?: boolean; failed?: boolean; reveal?: boolean; batch?: BatchState; access?: "owner" | "read" | "held" }) {
+  board = FIXTURE_BOARD,
+  rows,
+  clock,
+  offline = false,
+  failed = false,
+  reveal = false,
+  access = "owner",
+  open,
+  from,
+}: {
+  board?: FixtureBoard;
+  /** Other rows over the same batch. */
+  rows?: readonly FixtureRow[];
+  clock?: number;
+  offline?: boolean;
+  failed?: boolean;
+  reveal?: boolean;
+  access?: Access;
+  open?: { queue: boolean; landed: boolean };
+  /** The group the picture starts at, for what is under the first screen (a static page keeps no scroll). */
+  from?: BoardGroupId;
+}) {
   const frame = useRef<HTMLDivElement>(null);
+  const now = clock ?? (board === FIXTURE_BOARD ? BOARD_FIXTURE_CLOCK : LOOK_CLOCK);
   useEffect(() => {
     if (reveal) frame.current?.querySelector("[data-actions] button")?.setAttribute("data-popup-open", "");
   }, [reveal]);
+  const shown = rows ? { ...board, rows } : board;
+  const steps = liveSteps(shown.batch);
+  const held = access === "held" ? "This Mac is not connected" : null;
+  let brokeOne = false;
+  const all = fixtureItems(shown, open);
+  const start = from ? Math.max(0, all.findIndex((item) => item.kind === "header" && item.group === from)) : 0;
   return (
-    <div ref={frame} className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
-      <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-1 pt-1 pb-2">
+    <div ref={frame} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto bg-background px-1 pb-2" data-board-scroller>
       <div className="@container" data-board-pane>
-        {fixtureGroups(rows).map((group, i) => (
-          <div key={group.id} data-group={group.id}>
-            <h3 className={`flex ${i === 0 ? "h-6" : "h-8"} items-end px-2 pb-1 text-xs leading-4 font-medium text-muted-foreground`} data-group-header={group.id}>
-              {group.label}
-            </h3>
-            {group.rows.map((row, index) => failed && i === 0 && index === 0 ? (
-              <div key={row.meta.id} data-preview-expected-error>
+        {all.slice(start).map((item, index) => {
+          if (item.kind === "header") return <div key={item.key} className="sticky top-0 z-10"><GroupHeading label={item.label} id={item.group} first={index === 0} /></div>;
+          if (item.kind === "fold") return <FoldLine key={item.key} label={item.label} open={item.open} name={item.fold} onToggle={noop} />;
+          if (item.kind === "need") {
+            const need = shown.batch.needs?.find((n) => n.id === item.id);
+            return need ? <NeedRow key={item.key} need={need} clock={clockOf(need.at, now)} onReply={noop} onDismiss={access === "read" ? undefined : noop} held={held} /> : null;
+          }
+          if (item.kind === "limit") return <LimitRowView key={item.key} limit={item.limit} clock={clockOf(item.limit.since, now)} fix={access === "read" ? undefined : { label: item.limit.ids.length > 1 ? "Resume all" : "Resume", run: never }} held={held} />;
+          if (item.kind === "step") {
+            const step = steps.find((s) => s.id === item.stepId);
+            return step ? <StepRow key={item.key} step={step} rules={shown.batch.rules} clock={now} onStop={access === "read" ? undefined : never} onRerun={access === "read" ? undefined : never} held={held} /> : null;
+          }
+          const { row } = item.row;
+          if (failed && !brokeOne) {
+            brokeOne = true;
+            return (
+              <div key={item.key} data-preview-expected-error>
                 <RowBoundary threadId="guide-batch" rowId={row.meta.id} titleOf={() => row.meta.title}><BrokenRow /></RowBoundary>
               </div>
-            ) : (
-              <MasterRowView
-                key={row.meta.id}
-                meta={row.meta}
-                digest={row.digest}
-                agents={row.agents}
-                landed={row.landed}
-                host={offline && row.meta.environmentId !== "local" ? { id: row.meta.environmentId, name: "This Mac", offline: true } : null}
-                hostGlyph={hostGlyph}
-                onOpen={noop}
-                menu={{ rowsFor: () => [], onPick: noop, onOpenChange: noop }}
-                tasksChoice={row.tasksChoice}
-                onTasksChoice={noop}
-              />
-            ))}
-          </div>
-        ))}
+            );
+          }
+          return (
+            <MasterRowView
+              key={item.key}
+              meta={row.meta}
+              digest={row.digest}
+              agents={item.dense ? null : row.agents}
+              landed={row.landed}
+              blocked={row.blocked ?? null}
+              host={offline && row.meta.environmentId !== "local" ? { id: row.meta.environmentId, name: "This Mac", offline: true } : null}
+              hostGlyph={hostGlyph}
+              onOpen={noop}
+              menu={{ rowsFor: () => [], onPick: noop, onOpenChange: noop }}
+              group={item.row.group}
+              dense={item.dense}
+              fresh={item.fresh}
+              clock={rowClock(row.meta, row.digest, item.row.group, now)}
+              tasksOpen={row.tasksOpen}
+              onTasksOpen={noop}
+            />
+          );
+        })}
       </div>
-      </div>
-      {foot ? <BatchFoot batch={batch} clock={BOARD_FIXTURE_CLOCK} titleOf={(id) => rows.find((row) => row.meta.id === id)?.meta.title} hostName={() => nameInLine("This Mac")} onSave={access === "read" ? undefined : async () => {}} onStop={access === "read" ? undefined : async () => {}} held={access === "held" ? "This Mac is not connected" : null} /> : null}
     </div>
   );
+}
+
+/** The timeline over a fixture's entries, as a page already read to its start. */
+function TimelinePreview({ entries, shownAt, className }: { entries: readonly TimelineEntry[]; shownAt?: number; className: string }) {
+  return (
+    <div className={className} data-timeline-pane>
+      <Timeline state={{ pages: { entries: [...entries], before: null }, loading: false, failed: false, busy: false }} shownAt={shownAt} now={LOOK_CLOCK} onEarlier={noop} onRetry={noop} />
+    </div>
+  );
+}
+
+/** The board column as MasterView draws it: the head, then the rows, the timeline, or both. */
+function BoardColumn({ board, mode = "threads", both = false, list, loaded = true, failed = false, access = "owner" }: { board: FixtureBoard; mode?: BoardMode; both?: boolean; list?: ReactNode; loaded?: boolean; failed?: boolean; access?: Access }) {
+  const now = board === FIXTURE_BOARD ? BOARD_FIXTURE_CLOCK : LOOK_CLOCK;
+  const threads = both || mode === "threads";
+  return (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <StatusHead status={board.status} now={now} mode={mode} both={both} onMode={noop} onAsk={access === "read" ? undefined : never} held={access === "held" ? "This Mac is not connected" : null} loaded={loaded} failed={failed} onRetry={never} />
+      <div className="flex min-h-0 min-w-0 flex-1">
+        {threads ? (list ?? <BoardPreview board={board} access={access} />) : null}
+        {both ? (
+          <TimelinePreview entries={board.timeline} shownAt={board.status?.at} className="w-2/5 max-w-[640px] min-w-[480px] shrink-0 overflow-x-hidden overflow-y-auto border-l border-border px-1 pb-2" />
+        ) : threads ? null : (
+          <TimelinePreview entries={board.timeline} shownAt={board.status?.at} className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-1 pb-2" />
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** A stand-in for the master's transcript and composer; `strip` sits in the slot above the composer. */
+function Chat({ strip }: { strip?: ReactNode }) {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col bg-background">
+      <div className="flex min-h-0 flex-1 flex-col justify-end overflow-hidden px-6 pb-5">
+        <div className="mx-auto flex w-full max-w-[768px] flex-col gap-5">
+          <div className="max-w-[80%] self-end rounded-2xl bg-muted px-3.5 py-2 text-sm leading-[22px] text-foreground">Split the phone work into threads and start them. Land each as it finishes.</div>
+          <div className="text-sm leading-[22px] text-foreground">Started eight threads from the plan, two at a time, and the watch app as a master of its own. I land each branch as it finishes and gate the merged tree.</div>
+        </div>
+      </div>
+      <div className="px-6 pb-4">
+        <div className="mx-auto w-full max-w-[768px]">
+          {strip}
+          <div className="h-24 rounded-xl border border-border bg-card" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** The title bar's own controls: the batch's menu, Add thread and the board's fold. None for a key that may only read; held while the master's host is away. */
+function HeaderActions({ access = "owner" }: { access?: Access }) {
+  const held = access === "held" ? "This Mac is not connected" : null;
+  return (
+    <>
+      {access === "read" ? null : (
+        <>
+          <HeldTip held={held}>
+            <Button variant="ghost" size="icon-sm" aria-label="Batch actions" disabled={!!held}>
+              <MoreHorizontal />
+            </Button>
+          </HeldTip>
+          <HeldTip held={held}>
+            <Button variant="ghost" size="icon-sm" aria-label="Add thread" disabled={!!held}>
+              <Plus />
+            </Button>
+          </HeldTip>
+        </>
+      )}
+      <Toggle size="sm" aria-label="Board" pressed onPressedChange={noop}>
+        <PanelLeft />
+      </Toggle>
+    </>
+  );
+}
+
+/** One picture: the master view at `width`, cut to `crop` when only the board is the subject. */
+function Frame({ column, width = 1440, height = 800, crop, collapsed = false, title = "iOS batch 3", access = "owner" }: { column: ReactNode; width?: number; height?: number; crop?: number; collapsed?: boolean; title?: string; access?: Access }) {
+  return (
+    <div data-board-shot className="max-w-full overflow-hidden bg-background" style={{ width: crop ?? width, height }}>
+      <div className="flex h-full bg-background" style={{ width }}>
+        <SplitShell board={column} chat={<Chat />} hasBoard collapsed={collapsed} onToggleChat={noop} title={title} actions={<HeaderActions access={access} />} />
+      </div>
+    </div>
+  );
+}
+
+/** The board's half of the 1440px view: what a picture of the board alone is cut to. */
+const HALF = 720;
+
+/** The whole view over the small batch: status, the four groups, a running gate, the chat beside it. */
+export function BoardSmall() {
+  return <Frame height={860} column={<BoardColumn board={SMALL_BOARD} />} />;
+}
+
+/** The same board on its Timeline. */
+export function BoardTimeline() {
+  return <Frame crop={HALF} column={<BoardColumn board={SMALL_BOARD} mode="timeline" />} />;
+}
+
+/** The chat folded on a wide window: the rows and the timeline side by side, no switch. */
+export function BoardWide() {
+  return <Frame collapsed column={<BoardColumn board={SMALL_BOARD} both />} />;
+}
+
+/** 150 rows from the top: what needs him and what works. */
+export function BoardLarge() {
+  return <Frame height={900} crop={HALF} column={<BoardColumn board={LARGE_BOARD} />} />;
+}
+
+/** The same batch further down: Waiting with the queue folded, Landed with the seen rows folded. */
+export function BoardLargeLanded() {
+  return <Frame height={900} crop={HALF} column={<BoardColumn board={LARGE_BOARD} list={<BoardPreview board={LARGE_BOARD} from="waiting" />} />} />;
+}
+
+/** A status the batch has moved past: the age in amber, and Ask. */
+export function BoardStale() {
+  return <Frame height={300} crop={HALF} column={<BoardColumn board={STALE_BOARD} />} />;
+}
+
+/** The board folded away: the chat alone, the status above the composer with the way back. */
+export function BoardFolded() {
+  const names = needsLine(["Enter the code Apple sent to your phone", "Watch face looks", "Fable 5.2 limit"]);
+  return (
+    <div data-board-shot className="flex max-w-full overflow-hidden bg-background" style={{ width: 800, height: 380 }}>
+      <Chat strip={<StatusStrip status={SMALL_BOARD.status} needs={names} now={LOOK_CLOCK} onShow={noop} />} />
+    </div>
+  );
+}
+
+/** The board at its narrowest, 320px: the head is still two lines, the model's column gives way. */
+export function BoardNarrow() {
+  return (
+    <div data-board-shot className="flex h-[640px] w-[320px] flex-col border-r border-border bg-background">
+      <BoardColumn board={SMALL_BOARD} />
+    </div>
+  );
+}
+
+/** Before `batch.board` answers: the rows paint from the store, the status is bones. */
+export function BoardLoading() {
+  return <Frame height={300} crop={HALF} column={<BoardColumn board={SMALL_BOARD} loaded={false} />} />;
+}
+
+/** No read of the batch answered: one red line with Retry where the status would be. */
+export function BoardReadFailed() {
+  return <Frame height={300} crop={HALF} column={<BoardColumn board={SMALL_BOARD} failed />} />;
 }
 
 /** The task bar's rows alone at a board width (`ui:preview
@@ -79,7 +280,7 @@ export function BoardPreview({
 export function TaskBarPreview({ width = 420 }: { width?: number }) {
   return (
     <div style={{ width, maxWidth: "100%" }}>
-      <BoardPreview rows={TASK_BAR_ROWS} foot={false} />
+      <BoardPreview rows={TASK_BAR_ROWS} />
     </div>
   );
 }
@@ -89,7 +290,7 @@ export function TaskBarPreview({ width = 420 }: { width?: number }) {
 export function TaskBarWidthPreview({ width = 560 }: { width?: number }) {
   return (
     <div style={{ width, maxWidth: "100%" }}>
-      <BoardPreview rows={TASK_BAR_WIDTH_ROWS} foot={false} />
+      <BoardPreview rows={TASK_BAR_WIDTH_ROWS} />
     </div>
   );
 }
@@ -97,69 +298,34 @@ export function TaskBarWidthPreview({ width = 560 }: { width?: number }) {
 /** The master view's two states for `ui:preview`: an empty batch is the
  *  transcript alone; with children the board stands beside it. The chat is
  *  a stand-in for the transcript and composer. */
-export function MasterPreview({ empty = false, width, collapsed = false, access = "owner" }: { empty?: boolean; width?: number; collapsed?: boolean; access?: "owner" | "read" | "held" }) {
-  const chat = (
-    <div className="flex flex-1 flex-col justify-end gap-3 p-6 text-sm text-foreground">
-      <p className="max-w-[65ch]">The batch writes the gate, release and publish steps once its first thread lands.</p>
-      <div className="h-24 rounded-lg border border-border bg-card" />
-    </div>
-  );
-  // As MasterView draws them: none for a key that may only read, held in place while the master's host is away.
-  const held = access === "held" ? "This Mac is not connected" : null;
-  const actions =
-    access === "read" ? null : (
-      <>
-        <HeldTip held={held}>
-          <Button variant="ghost" size="icon-sm" aria-label="Batch actions" disabled={!!held}>
-            <MoreHorizontal />
-          </Button>
-        </HeldTip>
-        <HeldTip held={held}>
-          <Button variant="ghost" size="icon-sm" aria-label="Add thread" disabled={!!held}>
-            <Plus />
-          </Button>
-        </HeldTip>
-      </>
-    );
+export function MasterPreview({ empty = false, width, collapsed = false, access = "owner" }: { empty?: boolean; width?: number; collapsed?: boolean; access?: Access }) {
   return (
     <div className="flex h-[560px] max-w-full bg-background" style={{ width: width ?? "100%" }}>
-      <SplitShell board={<BoardPreview access={access} />} chat={chat} hasBoard={!empty} collapsed={collapsed} onToggleChat={noop} title="iOS batch 2" detail={tally} actions={actions} />
+      <SplitShell board={<BoardColumn board={FIXTURE_BOARD} access={access} />} chat={<Chat />} hasBoard={!empty} collapsed={collapsed} onToggleChat={noop} title="iOS batch 2" actions={<HeaderActions access={access} />} />
     </div>
   );
 }
 
-
-// A key that may only read: no Batch actions, no Add thread.
+// A key that may only read: no Batch actions, no Add thread, no Stop, no Resume all.
 export function MasterReadOnly() { return <MasterPreview access="read" />; }
-// The master's host away: both held in place.
+// The master's host away: its presses held in place.
 export function MasterHeld() { return <MasterPreview access="held" />; }
-export function MasterOffline() {
-  const remote = FIXTURE_ROWS.find((row) => row.meta.environmentId !== "local")!;
-  return <BoardPreview offline batch={{ ...FIXTURE_BATCH, blocked: { sessionId: remote.meta.id, why: "unreachable", environmentId: remote.meta.environmentId } }} />;
-}
-export function MasterRowFailed() { return <BoardPreview failed foot={false} />; }
-export function MasterRevealed() { return <BoardPreview reveal foot={false} />; }
+export function MasterOffline() { return <BoardPreview offline />; }
+export function MasterRowFailed() { return <BoardPreview failed />; }
+export function MasterRevealed() { return <BoardPreview reveal />; }
 export function MasterAtCap() {
   const template = FIXTURE_ROWS[0];
-  const queued = ["Map the east trail", "Proof the route notes", "Check the print copy"].map((title, index) => ({
-    ...template, meta: { ...template.meta, id: `guide-queued-${index}`, title, status: "queued" as const }, digest: {}, agents: null,
+  const queued = ["Map the east trail", "Proof the route notes", "Check the print copy", "Draw the legend", "Proof the index"].map((title, index) => ({
+    ...template, meta: { ...template.meta, id: `guide-queued-${String(index)}`, title, status: "queued" as const, activity: null }, digest: {}, agents: null,
   }));
-  return <BoardPreview rows={[...FIXTURE_ROWS, ...queued]} batch={FIXTURE_BATCH} />;
+  return <BoardPreview rows={[...FIXTURE_ROWS, ...queued]} />;
 }
 
 export function MasterFolded() { return <MasterPreview collapsed />; }
-// Twenty steps in a 520px board: the foot stops at three fifths of the board and its steps scroll, the thread list keeps the rest.
-export function MasterManySteps() {
-  return (
-    <div className="flex h-[520px] max-w-full flex-col bg-background">
-      <BoardPreview batch={MANY_STEPS_BATCH} />
-    </div>
-  );
-}
 
-// A Done chat that never landed has nothing to say under its title: line one alone.
+// A settled chat that never landed has nothing to say after its title: its line is the title, the model and the time.
 export function MasterSettledChat() {
   const template = FIXTURE_ROWS[0];
   const chat = { ...template, meta: { ...template.meta, id: "guide-quick", title: "Quick question", status: "idle" as const, threadType: "chat" as const }, digest: {}, agents: null, landed: false };
-  return <BoardPreview rows={[...FIXTURE_ROWS, chat]} foot={false} />;
+  return <BoardPreview rows={[...FIXTURE_ROWS, chat]} />;
 }

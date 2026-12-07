@@ -217,10 +217,14 @@
   replaced range eases its height, the inline height cleared after). A
   live-edit push costs one pass however many items it carries (store
   `applyLiveEdits`: one copy per session, one notify). A step's log line
-  renders the board's foot alone: the batch state lives in a holder
-  (useMasterModel.ts `BatchHolder`) the foot follows whole, the view reads a
-  kept projection (`useBatchView`), each row is a memoized `BoardRow` and
-  the master's chat is built only for new render functions; AgentTranscript
+  renders that step's row alone: the batch state lives in a holder
+  (useMasterModel.ts `BatchHolder`) whose readers each follow their own
+  part (the head the status, `useMasterStatus`; a step's row that step,
+  `useBatchStep`; the list a kept projection, `useBatchView`), the layout
+  reads each digest's `wait` and `since` alone
+  (`BoardDigests.subscribeFacts`), so a task tick lays nothing out, each
+  row is a memoized `BoardRow` and the master's chat is built only for new
+  render functions; AgentTranscript
   is memoized. A scroll re-renders what scrolls: a virtualizer re-renders
   the component that holds it whenever its range or `isScrolling` moves, so
   it lives in a list component of its own (MasterView.tsx `BoardList`), and

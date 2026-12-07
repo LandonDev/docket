@@ -561,7 +561,7 @@ async function openView(c: Cdp, shown: Shown): Promise<void> {
   for (const id of ids) await waitFor(c, known(id), 60_000, `thread ${id} on the host`)
   if (args.view !== 'stream') {
     await c.eval(`window.__docket.open(${JSON.stringify(shown.masterId)}).then(() => true)`)
-    await waitFor(c, `document.querySelector('[data-batch-foot]')`, 60_000, "the master's board")
+    await waitFor(c, `document.querySelector('[data-status-head]')`, 60_000, "the master's board")
   }
   if (args.view !== 'board') {
     await c.eval(`window.__docket.open(${JSON.stringify(shown.threadId)}, { split: ${args.view === 'split'} }).then(() => true)`)

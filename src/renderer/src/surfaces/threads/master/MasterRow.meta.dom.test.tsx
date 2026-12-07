@@ -15,8 +15,10 @@ const ref = (fallback: BoardRowRef["fallback"]): BoardRowRef => ({
   key: fallback!.id,
   id: fallback!.id,
   planId: null,
-  group: "running",
-  done: false,
+  group: "working",
+  wait: null,
+  at: 0,
+  until: 0,
   environmentId: fallback!.environmentId,
   fallback,
   override: null,
@@ -68,7 +70,7 @@ describe("a board row's model mark", () => {
   it("ends with the effort after the model, and a model with none draws the model alone", () => {
     const marks = FIXTURES.map((f) => {
       const { container, unmount } = render(<MasterRowView {...(f.props as Parameters<typeof MasterRowView>[0])} />);
-      const mark = container.querySelector("[data-row-title]")!.parentElement!.querySelector("[data-model]")!;
+      const mark = container.querySelector("[data-model-column] [data-model]")!;
       const read = [mark.querySelector("[data-model-name]")?.textContent, mark.querySelector("[data-model-effort]")?.textContent ?? null];
       unmount();
       return read;
@@ -83,11 +85,13 @@ describe("a board row's model mark", () => {
     ]);
   });
 
-  it("gives the title's width up first", () => {
+  it("gives the title's width up first, down to 64px: the model's column and the clock's keep theirs", () => {
     const { container } = render(<MasterRowView {...(FIXTURES[0].props as Parameters<typeof MasterRowView>[0])} />);
-    const title = container.querySelector("[data-row-title]")!.className;
-    expect(title).toContain("shrink-[1000]");
-    expect(title).toContain("min-w-16");
+    const title = container.querySelector("[data-row-title]")!;
+    expect(title.className.split(/\s+/)).toEqual(expect.arrayContaining(["truncate", "min-w-0"]));
+    expect(title.parentElement!.className.split(/\s+/)).toEqual(expect.arrayContaining(["min-w-16", "flex-1"]));
+    expect(container.querySelector("[data-model-column]")!.className.split(/\s+/)).toEqual(expect.arrayContaining(["w-32", "shrink-0"]));
+    expect(container.querySelector("[data-clock]")!.className.split(/\s+/)).toEqual(expect.arrayContaining(["w-16", "shrink-0"]));
   });
 
   it("draws no model mark on its subagent lines", () => {
@@ -98,10 +102,13 @@ describe("a board row's model mark", () => {
     const meta = standInMeta({ sessionId: "w", environmentId: "local", title: "Wonder", status: "running", provider: "claude", model: "claude-opus-5-5", reasoning: "high" }, "m");
     const { container } = render(<MasterRow rowRef={ref(meta)} landed={false} host={null} onOpen={() => {}} menu={menu} />);
     const mark = container.querySelector("[data-model]")!.className;
+    const clock = container.querySelector("[data-clock]")!.className;
     const actions = container.querySelector("[data-actions]")!.className;
     expect(mark).toContain("group-hover:opacity-0");
+    // The clock sits under the actions too: it gives way with the model.
+    expect(clock).toContain("group-hover:opacity-0");
     expect(actions).toContain("group-hover:opacity-100");
-    for (const cls of [mark, actions]) {
+    for (const cls of [mark, clock, actions]) {
       expect(cls).toContain("group-hover:delay-(--delay-hover)");
       expect(cls).toContain("group-focus-visible:delay-(--dur-instant)");
       expect(cls).toContain("group-has-focus-visible:delay-(--dur-instant)");
@@ -124,7 +131,7 @@ describe("a watching row with agent lines", () => {
     const meta = { ...wireMeta("w1"), environmentId: "local", title: "Overseer", status: "watching", activity: "Waiting on Rail rows" } as never;
     const line = { id: "a1", environmentId: "local", title: "Rail rows", state: "working", detail: "Editing Rail.tsx", agentType: null, threadType: null } as never;
     const draw = (agents: unknown) =>
-      render(<MasterRowView meta={meta} digest={{}} agents={agents as never} landed={false} host={null} hostGlyph={() => null} onOpen={() => {}} menu={menu as never} />);
+      render(<MasterRowView meta={meta} digest={{}} agents={agents as never} landed={false} host={null} hostGlyph={() => null} onOpen={() => {}} menu={menu as never} group="working" />);
     const withLines = draw({ lines: [line], more: 0, moreWaiting: 0, done: 0 });
     const status = withLines.container.querySelector("[data-row-status]")!;
     expect(status.querySelector("[data-slot=status-word]")?.textContent).toBe("Watching");

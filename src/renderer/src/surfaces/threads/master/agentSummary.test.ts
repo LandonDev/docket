@@ -49,10 +49,11 @@ describe("rowAgents", () => {
     ]);
     expect(r.lines[2]).toMatchObject({ title: "Edit the rail", environmentId: "local" });
     expect(r).toMatchObject({ more: 0, moreWaiting: 0, done: 1 });
-    expect(agentTail(r)).toEqual({ text: "1 done", waiting: false });
+    // Every live agent has its line and the settled one is not counted: no tail.
+    expect(agentTail(r)).toBeNull();
   });
 
-  it("caps the lines and counts the rest, saying when one past the cap waits", () => {
+  it("caps the lines and counts only the live ones past the cap, saying when one of them waits, never the settled", () => {
     const agents = [
       ...["w1", "w2", "w3", "w4"].map((id, i) => meta(id, "c", "waiting", { createdAt: i })),
       meta("r", "c", "running", { createdAt: 9 }),
@@ -62,7 +63,10 @@ describe("rowAgents", () => {
     const r = rowAgents(agents)!;
     expect(r.lines.map((l) => l.id)).toEqual(["w1", "w2", "w3"]);
     expect(r.lines[0]).toMatchObject({ state: "waiting", detail: "" });
-    expect(agentTail(r)).toEqual({ text: "3 more, 1 done", waiting: true });
+    expect(r.done).toBe(1);
+    expect(agentTail(r)).toEqual({ text: "3 more", waiting: true });
+    // Past the cap with none waiting: the tail is quiet.
+    expect(agentTail(rowAgents([...["r1", "r2", "r3", "r4"].map((id, i) => meta(id, "c", "running", { createdAt: i })), meta("d", "c", "done")])!)).toEqual({ text: "1 more", waiting: false });
     expect(agentTail(rowAgents(agents.slice(0, 3))!)).toBeNull();
   });
 

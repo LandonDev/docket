@@ -1,33 +1,27 @@
 import { describe, expect, it, vi } from "vitest";
 import type { EnvironmentStatus } from "../../../lib/connection/types";
-import { DEFAULT_BATCH_RULES, DEFAULT_BATCH_STEPS, emptyBatch, type BatchState } from "@server/shared/contract-batch";
+import { DEFAULT_BATCH_RULES, DEFAULT_BATCH_STEPS, emptyBatch, type BatchState, type BoardDigest, type MasterStatus } from "@server/shared/contract-batch";
 import type { SessionMeta, SessionStatus } from "../../../lib/tcserver/types";
-import { marksAtRest } from "../../../lib/threadStripModel";
-import { rowState } from "../../../lib/sidebarRows";
+import { GROUP_LABEL, GROUP_ORDER, groupOf } from "../../../lib/threadGroups";
 import {
   BatchHolder,
   batchChildrenOf,
   batchFromPush,
-  blockedLine,
   boardLayout,
   boardShown,
   stepRunning,
   BoardDigests,
-  doneTally,
   foldBatchPush,
   foldRows,
-  GROUP_LABEL,
-  GROUP_ORDER,
-  groupOf,
-  groupRows,
   masterChildrenOf,
-  masterCounts,
   mergeBatchChildren,
   standInMeta,
-  mergedLine,
   hostDown,
   rowHost,
   typeWord,
+  type BatchChild,
+  type BoardLayout,
+  type LayoutFacts,
 } from "./useMasterModel";
 
 let n = 0;
@@ -68,15 +62,6 @@ describe("grouping by status", () => {
     expect(groupOf({ status: "done", background: watching })).toBe("running");
     expect(groupOf({ status: "idle", background: { ...watching!, agents: [] } })).toBe("done");
     expect(groupOf({ status: "stopped", background: watching })).toBe("done");
-    expect(masterCounts([{ meta: { status: "idle", background: watching } }, { meta: { status: "idle" } }])).toEqual({ needsYou: 0, running: 1, queued: 0, done: 1 });
-  });
-
-  it("returns the non-empty sections in order", () => {
-    const rows = [meta("idle"), meta("running"), meta("waiting")].map(rowOf);
-    const groups = groupRows(rows);
-    expect(groups.map((g) => g.id)).toEqual(["needsYou", "running", "done"]);
-    expect(groups.map((g) => g.label)).toEqual(["Needs you", "Working", "Done"]);
-    expect(masterCounts(rows)).toEqual({ needsYou: 1, running: 1, queued: 0, done: 1 });
   });
 
   it("filters the master's unarchived roots and nothing else", () => {
@@ -96,7 +81,6 @@ describe("grouping by status", () => {
     const away = meta("idle", { environmentId: "box" });
     const other = meta("queued", { environmentId: "studio" });
     expect(masterChildrenOf([other, away, home], "m")).toEqual([home, away, other]);
-    expect(masterCounts([home, away, other].map(rowOf))).toEqual({ needsYou: 0, running: 1, queued: 1, done: 1 });
   });
 });
 
@@ -173,11 +157,7 @@ describe("the batch's own child list", () => {
     expect(merged[1].title).toBe("Search");
     expect(merged[2]).toMatchObject({ key: "ghost", title: "Inbox", plan: null });
     expect(merged[2].meta).toMatchObject({ id: "ghost", environmentId: "studio", status: "queued", threadType: "research", masterId: "m", parentId: null });
-    expect(groupRows(merged).map((g) => [g.id, g.rows.length])).toEqual([
-      ["needsYou", 1],
-      ["running", 1],
-      ["queued", 1],
-    ]);
+    expect(merged.map((r) => groupOf(r.meta))).toEqual(["running", "needsYou", "queued"]);
   });
 
   it("a stand-in for a child the store lacks is a whole meta: the list's provider, model and effort, the rest at rest, never cast", () => {
@@ -275,37 +255,7 @@ describe("a plan and its build are one row", () => {
   });
 });
 
-describe("the batch's words", () => {
-  it("names the blocking child and why, the word Blocked left to the foot's own span", () => {
-    const titleOf = (id: string) => (id === "c9" ? "Inbox" : undefined);
-    expect(blockedLine({ blocked: { sessionId: "c9", why: "errored" } }, titleOf)).toBe("Inbox errored");
-    expect(blockedLine({ blocked: { sessionId: "zz", why: "stopped" } }, titleOf)).toBe("a thread stopped");
-    expect(blockedLine({ blocked: null }, titleOf)).toBeNull();
-    expect(blockedLine({ blocked: { sessionId: "c9", why: "no-turn" } }, titleOf)).toBe(
-      "Inbox ended its turn without completing",
-    );
-    expect(
-      blockedLine({ blocked: { sessionId: "c9", why: "unreachable", environmentId: "env_box" } }, titleOf, (id) =>
-        id === "env_box" ? "box" : undefined,
-      ),
-    ).toBe("Inbox is out of reach on box");
-    // A far child is blocked by its `<env>:<session>` id: the batch's list names it.
-    expect(
-      blockedLine(
-        {
-          blocked: { sessionId: "env_box:s7", why: "errored" },
-          children: [{ sessionId: "s7", environmentId: "env_box", title: "Pricing survey", status: "error", threadType: null, provider: "", model: "" }],
-        },
-        titleOf,
-      ),
-    ).toBe("Pricing survey errored");
-  });
-});
-
 describe("the batch", () => {
-  it("reads 'n of m merged' from landed and pending", () => {
-    expect(mergedLine({ landed: ["a", "b"], pending: Array.from({ length: 8 }, (_, i) => `p${i}`) })).toBe("2 of 10 landed");
-  });
   it("takes a batch push for this master, with its rules, and ignores anything else", () => {
     const steps = [{ id: "land", status: "running", detail: "1 of 3", at: 1 }];
     expect(batchFromPush({ push: "batch", state: { masterId: "m", steps, landed: ["a"], pending: [] } }, "m")).toEqual({
@@ -327,6 +277,11 @@ describe("the batch", () => {
     expect(batchFromPush({ push: "batch", state: { masterId: "m", steps } }, "m")).not.toHaveProperty("done");
     const children = [{ sessionId: "a", environmentId: "box", status: "running" }];
     expect(batchChildrenOf(batchFromPush({ push: "batch", state: { masterId: "m", steps, children } }, "m"))).toEqual(children);
+    // What the master raised for him rides the push, so the board's Needs you never waits for the next answer.
+    const needs = [{ id: "n1", title: "Sign in to Purdue", at: 5, expiresAt: 900 }];
+    expect(batchFromPush({ push: "batch-delta", state: { masterId: "m", steps, needs } }, "m")?.needs).toEqual(needs);
+    expect(batchFromPush({ push: "batch-delta", state: { masterId: "m", steps, needs: [] } }, "m")?.needs).toEqual([]);
+    expect(batchFromPush({ push: "batch-delta", state: { masterId: "m", steps, needs: "no" } }, "m")).not.toHaveProperty("needs");
     expect(batchFromPush({ push: "batch", masterId: "m", steps }, "m")).toBeNull();
     expect(batchFromPush({ push: "batch", state: { masterId: "x", steps } }, "m")).toBeNull();
     expect(batchFromPush({ push: "session" }, "m")).toBeNull();
@@ -376,6 +331,85 @@ describe("the digests", () => {
   });
 });
 
+describe("the digests' facts", () => {
+  it("tell the layout only when a row's wait or its since moved, never for its tasks or its last words", () => {
+    const store = new BoardDigests();
+    let facts = 0;
+    let all = 0;
+    store.subscribeFacts(() => facts++);
+    store.subscribe(() => all++);
+    store.replace({ a: { last: "One", todos: [{ content: "x", status: "pending" }] } });
+    // A child's first digest tells the layout once: it held no facts for it before.
+    expect([all, facts]).toEqual([1, 1]);
+    store.set("a", { last: "Two", todos: [{ content: "x", status: "in_progress" }] });
+    expect([all, facts]).toEqual([2, 1]);
+    store.set("a", { last: "Two", todos: [{ content: "x", status: "in_progress" }], wait: { kind: "gate-queue", ahead: 1 } });
+    expect([all, facts]).toEqual([3, 2]);
+    store.set("a", { last: "Three", todos: [{ content: "x", status: "completed" }], wait: { kind: "gate-queue", ahead: 1 } });
+    expect([all, facts]).toEqual([4, 2]);
+    store.set("a", { last: "Three", todos: [{ content: "x", status: "completed" }], wait: { kind: "gate-queue", ahead: 1 }, since: 40 });
+    expect([all, facts]).toEqual([5, 3]);
+    // Two digests in one answer, both moved: one call, as the layout reads them all at once.
+    store.replace({ a: { wait: { kind: "gate-queue", ahead: 0 }, since: 40 }, b: { since: 7 } });
+    expect([all, facts]).toEqual([6, 4]);
+    // The same answer again moves nothing; a new last word on both moves the rows, never the layout.
+    store.replace({ a: { wait: { kind: "gate-queue", ahead: 0 }, since: 40 }, b: { since: 7 } });
+    expect([all, facts]).toEqual([6, 4]);
+    store.replace({ a: { wait: { kind: "gate-queue", ahead: 0 }, since: 40, last: "Queued" }, b: { since: 7, last: "Done" } });
+    expect([all, facts]).toEqual([7, 4]);
+  });
+
+  it("stop telling a listener once it unsubscribed", () => {
+    const store = new BoardDigests();
+    let facts = 0;
+    const off = store.subscribeFacts(() => facts++);
+    store.set("a", { since: 1 });
+    off();
+    store.set("a", { since: 2 });
+    expect(facts).toBe(1);
+  });
+});
+
+describe("the master's status in the holder", () => {
+  const status = (line: string, at = 1): MasterStatus => ({ line, at, movedAt: null, stale: false });
+
+  it("tells its own subscribers only on a change, never the batch's, and an undefined status from an older host changes nothing", () => {
+    const holder = new BatchHolder("m1");
+    let told = 0;
+    let batch = 0;
+    holder.subscribeStatus(() => told++);
+    holder.subscribe(() => batch++);
+    expect(holder.statusOf()).toBeNull();
+    holder.setStatus(status("Landing the search screen"));
+    expect(told).toBe(1);
+    expect(holder.statusOf()).toEqual(status("Landing the search screen"));
+    // The same line in a new object (the next answer) is no change.
+    holder.setStatus(status("Landing the search screen"));
+    expect(told).toBe(1);
+    holder.setStatus(undefined);
+    expect(told).toBe(1);
+    expect(holder.statusOf()?.line).toBe("Landing the search screen");
+    holder.setStatus(status("Landing the search screen", 2));
+    expect(told).toBe(2);
+    // A host that says no status now clears the head.
+    holder.setStatus(null);
+    expect(told).toBe(3);
+    expect(holder.statusOf()).toBeNull();
+    holder.setStatus(null);
+    expect(told).toBe(3);
+    expect(batch).toBe(0);
+  });
+
+  it("stops telling a status subscriber once it unsubscribed", () => {
+    const holder = new BatchHolder("m1");
+    let told = 0;
+    const off = holder.subscribeStatus(() => told++);
+    off();
+    holder.setStatus(status("Quiet"));
+    expect(told).toBe(0);
+  });
+});
+
 describe("the batch push's log deltas", () => {
   const state = (steps: unknown[]): BatchState => ({ ...emptyBatch("m"), steps: steps as BatchState["steps"] });
   const gate = (extra: Record<string, unknown>) => ({ id: "gate", name: "Gate", kind: "gate", status: "running", detail: "", at: 1, startedAt: 100, ...extra });
@@ -418,46 +452,34 @@ describe("the board's layout", () => {
     return (id: string) => byId.get(id) ?? null;
   };
 
-  it("tallies the settled rows over all of them, as the rail card's master line does", () => {
-    const rows = [
-      child("t1", "idle", { createdAt: 1 }),
-      child("t2", "done", { createdAt: 2 }),
-      child("t3", "stopped", { createdAt: 3 }),
-      child("t4", "running", { createdAt: 4 }),
-      child("t5", "queued", { createdAt: 5 }),
-      child("t6", "error", { createdAt: 6 }),
-      child("t7", "idle", { createdAt: 7, background: { tasks: [], agents: ["a"], batch: null, watchingSince: null } }),
-    ];
-    const layout = boardLayout("m", rows, of(rows), [], []);
-    expect(doneTally(layout)).toBe("2/7");
-    // The rail's rule (WorkspaceSessions `batchTally`): settled is a row whose mark rests.
-    expect(rows.filter((r) => !marksAtRest(rowState(r))).length).toBe(2);
-    expect(doneTally(boardLayout("m", [], of([]), [], []))).toBeNull();
-  });
-
   it("is the same object while only what a row shows changed, and new when a row changes section", () => {
     const a = child("la", "running", { createdAt: 1 });
     const b = child("lb", "running", { createdAt: 2 });
     const first = boardLayout("m", [a, b], of([a, b]), [], []);
-    expect(first.groups.map((g) => [g.id, g.rows.map((r) => r.id)])).toEqual([["running", ["la", "lb"]]]);
+    expect(first.groups.map((g) => [g.id, g.rows.map((r) => r.id)])).toEqual([["working", ["la", "lb"]]]);
     const busier = { ...a, activity: "Running tests" } as SessionMeta;
     expect(boardLayout("m", [busier, b], of([busier, b]), [], [], first)).toBe(first);
     const waiting = { ...a, status: "waiting" } as SessionMeta;
     const moved = boardLayout("m", [waiting, b], of([waiting, b]), [], [], first);
     expect(moved).not.toBe(first);
-    expect(moved.groups.map((g) => g.id)).toEqual(["needsYou", "running"]);
+    expect(moved.groups.map((g) => g.id)).toEqual(["needs", "working"]);
     // The untouched row keeps its ref, so its memoized row skips the render.
     expect(moved.rows.find((r) => r.id === "lb")).toBe(first.rows.find((r) => r.id === "lb"));
-    expect(moved.counts).toEqual({ needsYou: 1, running: 1, queued: 0, done: 0 });
+    // The layout keeps no counts of its own now: each group's rows are the count the head reads.
+    expect(moved.groups.map((g) => [g.id, g.rows.length])).toEqual([
+      ["needs", 1],
+      ["working", 1],
+    ]);
+    expect(moved).not.toHaveProperty("counts");
   });
 
   it("lets the store's live meta speak for a child it follows from a host in reach, and the list for one out of reach", () => {
     const a = child("le", "waiting", { createdAt: 1 });
     const listed = [{ sessionId: "le", environmentId: "local", status: "running" as SessionStatus }];
     const inReach = boardLayout("m", [a], of([a]), [], listed, undefined, () => true);
-    expect(inReach.rows[0]).toMatchObject({ group: "needsYou", override: null });
+    expect(inReach.rows[0]).toMatchObject({ group: "needs", override: null });
     const outOfReach = boardLayout("m", [a], of([a]), [], listed, undefined, () => false);
-    expect(outOfReach.rows[0]).toMatchObject({ group: "running", override: { environmentId: "local", status: "running" } });
+    expect(outOfReach.rows[0]).toMatchObject({ group: "working", override: { environmentId: "local", status: "running" } });
   });
 
   it("takes a child the answer names and the store does not hold as a row of its own, and the batch's word on a host", () => {
@@ -465,11 +487,103 @@ describe("the board's layout", () => {
     const answered = child("ld", "queued", { createdAt: 2 });
     const layout = boardLayout("m", [a], of([a]), [answered], [{ sessionId: "lc", environmentId: "box", status: "waiting" }]);
     expect(layout.rows.map((r) => [r.id, r.group, r.environmentId])).toEqual([
-      ["lc", "needsYou", "box"],
-      ["ld", "queued", "local"],
+      ["lc", "needs", "box"],
+      ["ld", "waiting", "local"],
     ]);
+    // Queued for no sibling: it waits for a free slot, the fold's tail.
+    expect(layout.rows[1].wait).toBe("slot");
     expect(layout.rows[0].override).toEqual({ environmentId: "box", status: "waiting" });
     expect(layout.rows[1].fallback).toBe(answered);
+  });
+});
+
+describe("the board's layout with the digests' facts and the batch's blocker", () => {
+  const child = (id: string, status: SessionStatus, extra: Partial<SessionMeta> = {}) => meta(status, { id, ...extra });
+  const of = (metas: SessionMeta[]) => {
+    const byId = new Map(metas.map((m) => [m.id, m]));
+    return (id: string) => byId.get(id) ?? null;
+  };
+  const digestsOf = (record: Record<string, BoardDigest>) => (id: string) => record[id];
+  const lay = (metas: SessionMeta[], facts: LayoutFacts, listed: BatchChild[] = [], previous?: BoardLayout) =>
+    boardLayout("m", metas, of(metas), [], listed, previous, () => true, () => false, facts);
+
+  it("moves a running thread under Waiting once its digest says it only waits, and back when the wait clears", () => {
+    const a = child("fw", "running", { createdAt: 1 });
+    const first = lay([a], {});
+    expect(first.rows[0]).toMatchObject({ group: "working", wait: null });
+    // Its merge_branch sits in the host's gate queue: nothing for him to do, so not Working and not Needs you.
+    const queued = lay([a], { digestOf: digestsOf({ fw: { wait: { kind: "gate-queue", ahead: 2 } } }) }, [], first);
+    expect(queued).not.toBe(first);
+    expect(queued.rows[0]).toMatchObject({ group: "waiting", wait: "gate-queue" });
+    expect(queued.groups.map((g) => g.id)).toEqual(["waiting"]);
+    const cleared = lay([a], { digestOf: digestsOf({ fw: {} }) }, [], queued);
+    expect(cleared.rows[0]).toMatchObject({ group: "working", wait: null });
+  });
+
+  it("puts the child the batch names as its blocker under Needs you, by its id or as <env>:<id>, but never one blocked only by a host out of reach", () => {
+    const home = child("fb", "idle", { createdAt: 1 });
+    const far = child("ff", "running", { createdAt: 2, environmentId: "box" });
+    expect(lay([home, far], {}).rows.map((r) => r.group)).toEqual(["landed", "working"]);
+    // Idle on a turn it never completed: settled to the eye, yet only his press moves the batch on.
+    expect(lay([home, far], { blocked: { sessionId: "fb", why: "no-turn" } }).rows.map((r) => r.group)).toEqual(["needs", "working"]);
+    expect(lay([home, far], { blocked: { sessionId: "box:ff", why: "paused" } }).rows.map((r) => r.group)).toEqual(["landed", "needs"]);
+    // A link that dropped mends itself: nothing for him to press.
+    expect(lay([home, far], { blocked: { sessionId: "box:ff", why: "unreachable", environmentId: "box" } }).rows.map((r) => r.group)).toEqual(["landed", "working"]);
+    // Another thread's id never pulls this one up.
+    expect(lay([home, far], { blocked: { sessionId: "other", why: "errored" } }).rows.map((r) => r.group)).toEqual(["landed", "working"]);
+  });
+
+  it("puts a child the batch's list marks linkDown under Waiting on the host link, and an errored one there still needs him", () => {
+    const listed: BatchChild[] = [
+      { sessionId: "fl", environmentId: "box", title: "Far", status: "running", linkDown: true },
+      { sessionId: "fe", environmentId: "box", title: "Far and failed", status: "error", linkDown: true },
+      { sessionId: "fu", environmentId: "box", title: "Far and fine", status: "running" },
+    ];
+    const layout = lay([], {}, listed);
+    expect(layout.rows.map((r) => [r.id, r.group, r.wait])).toEqual([
+      ["fl", "waiting", "host-link"],
+      ["fe", "needs", "host-link"],
+      ["fu", "working", null],
+    ]);
+  });
+
+  it("dates a Landed row by its digest's since, else its last change, and every live row at 0", () => {
+    const settled = child("fs", "idle", { createdAt: 1, updatedAt: 4_000 });
+    const quiet = child("fq", "done", { createdAt: 2, updatedAt: 5_000 });
+    const busy = child("fr", "running", { createdAt: 3, updatedAt: 6_000 });
+    const layout = lay([settled, quiet, busy], { digestOf: digestsOf({ fs: { since: 3_500 }, fr: { since: 5_900 } }) });
+    expect(layout.rows.map((r) => [r.id, r.group, r.at])).toEqual([
+      ["fs", "landed", 3_500],
+      ["fq", "landed", 5_000],
+      ["fr", "working", 0],
+    ]);
+  });
+
+  it("holds a thread stopped on a usage limit under Waiting, until when from the digest's wait or else the failure's resetsAt", () => {
+    const told = child("lt", "stopped", { createdAt: 1 });
+    const failed = child("lf", "error", {
+      createdAt: 2,
+      failure: { kind: "rate_limited", account: null, summary: "", cause: "", limit: { resetsAt: 7_000 } } as unknown as SessionMeta["failure"],
+    });
+    const unknown = child("lu", "stopped", { createdAt: 3, failure: { kind: "quota", account: null, summary: "", cause: "" } as SessionMeta["failure"] });
+    // Running again after the reset: no longer held, whatever the old failure says.
+    const resumed = child("lr", "running", { createdAt: 4, failure: { kind: "quota", account: null, summary: "", cause: "" } as SessionMeta["failure"] });
+    const layout = lay([told, failed, unknown, resumed], { digestOf: digestsOf({ lt: { wait: { kind: "limit", until: 9_000 }, since: 300 } }) });
+    expect(layout.rows.map((r) => [r.id, r.group, r.wait, r.until, r.at])).toEqual([
+      ["lt", "waiting", "limit", 9_000, 300],
+      ["lf", "waiting", "limit", 7_000, 0],
+      ["lu", "waiting", "limit", 0, 0],
+      ["lr", "working", null, 0, 0],
+    ]);
+  });
+
+  it("sends an errored or a stopped thread that hit no limit to Needs you", () => {
+    const errored = child("ne", "error", { createdAt: 1, failure: { kind: "crash", account: null, summary: "", cause: "" } as unknown as SessionMeta["failure"] });
+    const stopped = child("ns", "stopped", { createdAt: 2 });
+    expect(lay([errored, stopped], {}).rows.map((r) => [r.group, r.wait])).toEqual([
+      ["needs", null],
+      ["needs", null],
+    ]);
   });
 });
 
@@ -494,6 +608,11 @@ describe("boardShown", () => {
 
   it("is off with no rows once every step settled", () => {
     expect(boardShown({ rows: [] }, stepRunning({ steps: steps("passed", "failed", "skipped") }))).toBe(false);
+  });
+
+  it("is on with no rows and no running step while the master raised something only he can do", () => {
+    expect(boardShown({ rows: [] }, false, 1)).toBe(true);
+    expect(boardShown({ rows: [] }, false, 0)).toBe(false);
   });
 });
 

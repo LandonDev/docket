@@ -4028,7 +4028,8 @@ The causes and their fixes, worst first:
    four pushes a second went through React state and re-rendered every row's
    boundary and the master's chat; a project card's own second clock
    re-rendered the whole card every second. Now the batch state lives in a
-   holder the foot alone follows (useMasterModel.ts `BatchHolder`), the rows
+   holder whose readers follow only their own part (useMasterModel.ts
+   `BatchHolder`: the head, a step's row, the list), the rows
    and the chat are memoized, and the card's times are leaves on the shared
    tickers. In a dev build's tally over 30 s of typing: RowBoundary 569 → 0,
    ChunkBoundary 619 → 101, ChatColumn and ChatFooter 151 → 0.

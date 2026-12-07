@@ -7,9 +7,12 @@ import {
   type BatchRules,
   type BatchState,
   type BoardDigest,
+  type BoardWait,
+  type MasterStatus,
+  type NeedsYou,
 } from "@server/shared/contract-batch";
+import { BOARD_GROUPS, boardGroupOf, waitOf, type BoardGroupId } from "./boardModel";
 import { batchThreadId, remoteArchivePlan, type ArchiveWhich, type BatchDone } from "./boardActions";
-import { blockedReason } from "@shared/batchWords";
 import { AgentSummaries } from "./agentSummary";
 import { registry } from "../../../lib/connection";
 import { useEnvironmentStatuses } from "../../../lib/connection/status";
@@ -18,11 +21,11 @@ import * as commands from "../../../lib/tcserver/commands";
 import { failureReason } from "../../../lib/threadActionFailure";
 import type { SessionBatchResult } from "@server/shared/contract";
 import type { EnvironmentStatus } from "../../../lib/connection/types";
-import { GROUP_LABEL, GROUP_ORDER, groupOf, type GroupedMeta, type MasterGroupId } from "../../../lib/threadGroups";
 import { sessionStore, useSessionMeta } from "../../../lib/tcserver/store";
 import type { SessionMeta, SessionStatus, ThreadType } from "../../../lib/tcserver/types";
 import { REASONING_LEVELS, type ProviderId, type Reasoning } from "@server/shared/catalog";
 import { usePaneVisible } from "../../../hooks/paneVisibility";
+import { liveStep, stepsOf, type LiveStep } from "./steps";
 import { sameData } from "../../../lib/keptValue";
 
 /**
@@ -139,6 +142,8 @@ export type BatchChild = {
   provider?: string;
   model?: string;
   reasoning?: string;
+  /** A child on another host whose host the batch cannot reach now. */
+  linkDown?: boolean;
 };
 
 const str = (c: Record<string, unknown>, key: string): string | undefined => (typeof c[key] === "string" && c[key] ? (c[key] as string) : undefined);
@@ -160,6 +165,7 @@ export function batchChildrenOf(state: unknown): BatchChild[] {
       ...(str(c, "provider") ? { provider: str(c, "provider") } : {}),
       ...(str(c, "model") ? { model: str(c, "model") } : {}),
       ...(str(c, "reasoning") ? { reasoning: str(c, "reasoning") } : {}),
+      ...(c.linkDown === true ? { linkDown: true } : {}),
     });
   }
   return out;
@@ -240,33 +246,6 @@ export function standInMeta(child: BatchChild, masterId: string): SessionMeta {
   };
 }
 
-// ── grouping ────────────────────────────────────────────────────────────
-
-// The section rule is lib/threadGroups.ts, shared with the right panel's
-// Agents rows; re-exported here for the board's callers.
-export { GROUP_LABEL, GROUP_ORDER, groupOf, type GroupedMeta, type MasterGroupId } from "../../../lib/threadGroups";
-
-export type MasterGroup = { id: MasterGroupId; label: string; rows: MasterRowModel[] };
-
-/** The rows in their sections, oldest first within one; a section with
- *  nothing in it is not returned (the board never draws an empty one). */
-export function groupRows(rows: readonly MasterRowModel[]): MasterGroup[] {
-  const by = new Map<MasterGroupId, MasterRowModel[]>();
-  for (const row of rows) {
-    const g = groupOf(row.meta);
-    (by.get(g) ?? by.set(g, []).get(g)!).push(row);
-  }
-  return GROUP_ORDER.filter((id) => by.has(id)).map((id) => ({ id, label: GROUP_LABEL[id], rows: by.get(id)! }));
-}
-
-export type MasterCounts = Record<MasterGroupId, number>;
-
-export function masterCounts(rows: readonly { meta: GroupedMeta }[]): MasterCounts {
-  const counts: MasterCounts = { needsYou: 0, running: 0, queued: 0, done: 0 };
-  for (const r of rows) counts[groupOf(r.meta)]++;
-  return counts;
-}
-
 /** A thread's type in a word: the row glyph's tooltip, the adopt sheet's rows. */
 export const TYPE_WORD: Record<string, string> = {
   implementation: "Implementation",
@@ -281,35 +260,11 @@ export function typeWord(child: Pick<SessionMeta, "threadType">): string {
   return (child.threadType && TYPE_WORD[child.threadType]) || "";
 }
 
-/** "12:08 PM" for a done row's "Landed 12:08 PM". */
-export { clockTime } from "../../../lib/duration";
-
-/** "2 of 10 landed" beside the land step. */
-export function mergedLine(batch: Pick<BatchState, "landed" | "pending">): string {
-  const total = batch.landed.length + batch.pending.length;
-  return `${batch.landed.length} of ${total} landed`;
-}
-
 // ── the rules ───────────────────────────────────────────────────────────
 
 export type { BatchRules };
 
 export type Rules = BatchRules;
-
-/** What blocks the batch's end, as the foot says it after the word Blocked: "<title> errored". */
-export function blockedLine(
-  batch: Pick<BatchState, "blocked" | "children">,
-  titleOf: (id: string) => string | undefined,
-  hostName?: (environmentId: string) => string | undefined,
-): string | null {
-  const { blocked } = batch;
-  if (!blocked) return null;
-  const host = blocked.environmentId ? hostName?.(blocked.environmentId) : undefined;
-  // A child on another host is blocked as `<env>:<session>`; the batch's list has its title.
-  const listed = batch.children?.find((c) => blocked.sessionId === `${c.environmentId}:${c.sessionId}`)?.title;
-  // The word Blocked is the foot's own span; this is what follows it ("Inbox errored"). The phone and the host keep `blockedWords`.
-  return `${(titleOf(blocked.sessionId) ?? listed)?.trim() || "a thread"} ${blockedReason(blocked.why, host)}`;
-}
 
 /** Set some or all of the batch's rules: the host keeps what a call leaves out. */
 export async function setBatchRules(environmentId: string, masterId: string, rules: Partial<Rules>): Promise<void> {
@@ -322,7 +277,9 @@ export async function setBatchRules(environmentId: string, masterId: string, rul
 export async function stopBatchStep(environmentId: string, masterId: string, stepId: string): Promise<void> {
   const link = registry.link(environmentId);
   if (!link) throw new Error("The master's host is not connected");
-  await link.request("batch.stopStep", { masterId, stepId });
+  const answer = await link.request<{ stopped?: boolean } | null>("batch.stopStep", { masterId, stepId });
+  // The host stops only what it can; a press that stopped nothing says so.
+  if (answer?.stopped === false) throw new Error("The step could not be stopped");
 }
 
 /** Archive the batch's done children, or every one (the title bar's
@@ -390,6 +347,18 @@ export class BoardDigests {
   private readonly map = new Map<string, BoardDigest>();
   private readonly json = new Map<string, string>();
   private readonly listeners = new Set<() => void>();
+  /** What the list's layout reads of a digest: why the row waits and since when. */
+  private readonly facts = new Map<string, string>();
+  private readonly factListeners = new Set<() => void>();
+  private factsMoved = false;
+
+  /** Told only when a row's wait or its time in state moved: the layout's subscription, so a task tick lays nothing out. */
+  subscribeFacts = (listener: () => void): (() => void) => {
+    this.factListeners.add(listener);
+    return () => {
+      this.factListeners.delete(listener);
+    };
+  };
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -418,6 +387,7 @@ export class BoardDigests {
       if (ids.has(id)) continue;
       this.map.delete(id);
       this.json.delete(id);
+      this.facts.delete(id);
       changed = true;
     }
     if (changed) this.emit();
@@ -428,11 +398,19 @@ export class BoardDigests {
     if (this.json.get(id) === json) return false;
     this.json.set(id, json);
     this.map.set(id, digest ?? NO_DIGEST);
+    const facts = JSON.stringify([digest?.wait ?? null, digest?.since ?? null]);
+    if (this.facts.get(id) !== facts) {
+      this.facts.set(id, facts);
+      this.factsMoved = true;
+    }
     return true;
   }
 
   private emit(): void {
     for (const l of this.listeners) l();
+    if (!this.factsMoved) return;
+    this.factsMoved = false;
+    for (const l of this.factListeners) l();
   }
 }
 
@@ -471,6 +449,7 @@ export function batchFromPush(push: unknown, masterId: string): BatchState | nul
     ...(Array.isArray(batch.done) ? { done: batch.done } : {}),
     finishedAt: batch.finishedAt ?? null,
     ...(children.length ? { children } : {}),
+    ...(Array.isArray(batch.needs) ? { needs: batch.needs } : {}),
   } as BatchState;
 }
 
@@ -513,7 +492,7 @@ export const BOARD_RENEW_MS = 45_000;
 /**
  * The batch's state as the host's answers and pushes leave it, held outside
  * React: the running step's log (four `batch-delta` pushes a second) moves
- * only what reads the whole state, the foot (`useBatchState`); the board
+ * only the step's own row (`useBatchStep`); the board
  * reads `useBatchView`, which keeps its object while what it draws reads the
  * same. The menus and dialogs read `get()` when they open. The answer's
  * children and whether it is in ride here too, so a reader of the holder
@@ -524,7 +503,7 @@ export class BatchHolder {
   private answer: BoardAnswer = { children: NO_METAS, loaded: false, failed: false };
   /** A state from the host is in (an answer or a push): its rules are the batch's, not the defaults. */
   private known = false;
-  /** The board's read while `useBoard` watches: the foot's Retry. */
+  /** The board's read while `useBoard` watches: the head's Retry. */
   private read: (() => Promise<void>) | null = null;
   readonly retry = (): Promise<void> => this.read?.() ?? Promise.resolve();
   /** Hand Retry the board's read; the returned call takes it back. */
@@ -535,6 +514,20 @@ export class BatchHolder {
     };
   }
   private readonly listeners = new Set<() => void>();
+  /** The master's own status (the board's head), with listeners of its own: a new line renders the head alone. */
+  private status: MasterStatus | null = null;
+  private readonly statusListeners = new Set<() => void>();
+  readonly statusOf = (): MasterStatus | null => this.status;
+  /** The answer's status or the `board-status` push's; `undefined` (an older host) changes nothing. */
+  setStatus(status: MasterStatus | null | undefined): void {
+    if (status === undefined || sameData(this.status, status)) return;
+    this.status = status;
+    for (const listener of this.statusListeners) listener();
+  }
+  readonly subscribeStatus = (listener: () => void): (() => void) => {
+    this.statusListeners.add(listener);
+    return () => this.statusListeners.delete(listener);
+  };
   /** When the first answer came in (`performance.now()`): the board's open clock (`board-paint answer=`). */
   answeredAt: number | null = null;
   constructor(
@@ -546,7 +539,7 @@ export class BatchHolder {
   readonly get = (): BatchState => this.state;
   readonly answered = (): BoardAnswer => this.answer;
   /** A new state; with `answer`, the answer's children (when it names them), that it is in, and how the read went:
-   *  `ok` for the host's own state, `failed` when no read answered (the foot says so until a good one, never the default rules). */
+   *  `ok` for the host's own state, `failed` when no read answered (the head says so until a good one, and the rules stay closed, never the defaults). */
   set(state: BatchState, answer?: { children?: SessionMeta[]; loaded?: boolean; read?: "ok" | "failed" }): void {
     let moved = state !== this.state;
     this.state = state;
@@ -573,9 +566,21 @@ export class BatchHolder {
  *  every read so far failed (the batch's rules are not known). */
 export type BoardAnswer = { children: SessionMeta[]; loaded: boolean; failed: boolean };
 
-/** The whole state, followed: the foot's. */
-export function useBatchState(holder: BatchHolder): BatchState {
-  return useSyncExternalStore(holder.subscribe, holder.get);
+/** The master's own status, followed: the board's head and the strip above the composer. */
+export function useMasterStatus(holder: BatchHolder): MasterStatus | null {
+  return useSyncExternalStore(holder.subscribeStatus, holder.statusOf);
+}
+
+/** One step of the batch by id, the same object while it reads alike: a log line renders that step's row alone. */
+export function useBatchStep(holder: BatchHolder, stepId: string): LiveStep | null {
+  const kept = useRef<LiveStep | null>(null);
+  return useSyncExternalStore(holder.subscribe, () => {
+    const state = holder.get();
+    const wire = state.steps.find((s) => s.id === stepId);
+    const next = wire ? liveStep(wire, state, stepsOf(state.rules)) : null;
+    if (!next || !kept.current || !sameData(kept.current, next)) kept.current = next;
+    return kept.current;
+  });
 }
 
 /** Whether a step of the batch is running. */
@@ -585,17 +590,37 @@ export function stepRunning(batch: Pick<BatchState, "steps">): boolean {
 
 /** What the board itself draws from the batch: its list of children, the
  *  landed, the host's done list, the child that blocks the end, and whether a step runs. */
-export type BatchView = Pick<BatchState, "landed" | "blocked" | "children" | "done"> & { running: boolean };
+export type BatchView = Pick<BatchState, "landed" | "blocked" | "children" | "done"> & {
+  running: boolean;
+  /** Each step's id, kind and status: which are rows now (boardModel.ts `stepRowsOf`). */
+  steps: { id: string; kind: BatchState["steps"][number]["kind"]; status: BatchState["steps"][number]["status"] }[];
+  /** What the master raised that only he can do. */
+  needs: NeedsYou[];
+};
 
-const viewOf = (state: BatchState): BatchView => ({ landed: state.landed, blocked: state.blocked, children: state.children, done: state.done, running: stepRunning(state) });
+const NO_NEEDS: NeedsYou[] = [];
+
+const viewOf = (state: BatchState): BatchView => ({
+  landed: state.landed,
+  blocked: state.blocked,
+  children: state.children,
+  done: state.done,
+  running: stepRunning(state),
+  steps: state.steps.map((s) => ({ id: s.id, kind: s.kind, status: s.status })),
+  needs: state.needs ?? NO_NEEDS,
+});
 
 /** The board's projection of the batch, the same object while it reads alike: a step's log line renders no row. */
 export function useBatchView(holder: BatchHolder): BatchView {
   const kept = useRef<BatchView | null>(null);
   return useSyncExternalStore(holder.subscribe, () => {
     const next = viewOf(holder.get());
-    if (!kept.current || !sameData(kept.current, next)) kept.current = next;
-    return kept.current;
+    const was = kept.current;
+    if (was && sameData(was, next)) return was;
+    // A need that reads the same keeps its object, so a push that adds one renders that row alone.
+    if (was) next.needs = next.needs.map((n) => { const old = was.needs.find((o) => o.id === n.id); return old && sameData(old, n) ? old : n; });
+    kept.current = next;
+    return next;
   });
 }
 
@@ -643,6 +668,7 @@ export function useBoard(masterId: string, environmentId: string): Board {
         (answer) => {
           if (!alive || !answer?.state || !Array.isArray(answer.state.steps)) return;
           digests.replace(answer.digests ?? {});
+          holder.setStatus(answer.status);
           // The wire's metas name no host: they are the master's host's, as the store stamps a list.
           take(answer.state, Array.isArray(answer.children) ? answer.children.map((m) => ({ ...m, environmentId })) : NO_METAS);
         },
@@ -656,6 +682,10 @@ export function useBoard(masterId: string, environmentId: string): Board {
       if (!alive) return;
       if (push.push === "board") {
         if (push.masterId === masterId) digests.set(push.sessionId, push.digest);
+        return;
+      }
+      if (push.push === "board-status") {
+        if (push.masterId === masterId) holder.setStatus(push.status);
         return;
       }
       // A child gone from its host leaves the answer's rows with it.
@@ -775,14 +805,6 @@ function useShownReads(visible: boolean) {
 
 // ── the layout ──────────────────────────────────────────────────────────
 
-/** The batch's done tally for the header: "3/7", the settled rows over all
- *  of them, the same count the rail card's master line ends in (a stopped
- *  thread sits under Done but has not finished); null with no row. */
-export function doneTally(layout: Pick<BoardLayout, "rows">): string | null {
-  if (layout.rows.length === 0) return null;
-  return `${layout.rows.filter((r) => r.done).length}/${layout.rows.length}`;
-}
-
 /** One row as the list lays it out: the thread, the plan it came from, its
  *  section and host. `fallback` is the meta for a thread the store does not
  *  hold (from the answer or the batch's list); `override` the batch's own
@@ -791,22 +813,42 @@ export type BoardRowRef = {
   key: string;
   id: string;
   planId: string | null;
-  group: MasterGroupId;
-  /** Settled for the batch's done tally: under Done and not stopped (the rail card's rule, `batchTally`). */
-  done: boolean;
+  /** Where the row sits on the board (boardModel.ts `boardGroupOf`). */
+  group: BoardGroupId;
+  /** Why it only waits, when it does (the digest's `wait`, else what its meta says). */
+  wait: BoardWait["kind"] | null;
+  /** A Landed row: when it settled (the digest's `since`, else its last change). A row a limit holds: when it stopped, once its host says. 0 for every other row. */
+  at: number;
+  /** A row a limit holds: when the limit resets, if its host knows; 0 otherwise. */
+  until: number;
   environmentId: string;
   fallback: SessionMeta | null;
   override: { environmentId: string; status: SessionStatus } | null;
 };
 
-export type BoardGroup = { id: MasterGroupId; label: string; rows: BoardRowRef[] };
+export type BoardGroup = { id: BoardGroupId; label: string; rows: BoardRowRef[] };
 
-export type BoardLayout = { rows: BoardRowRef[]; groups: BoardGroup[]; counts: MasterCounts };
+export type BoardLayout = { rows: BoardRowRef[]; groups: BoardGroup[] };
 
-const EMPTY_LAYOUT: BoardLayout = { rows: [], groups: [], counts: { needsYou: 0, running: 0, queued: 0, done: 0 } };
+const EMPTY_LAYOUT: BoardLayout = { rows: [], groups: [] };
 
 const refSig = (r: BoardRowRef): string =>
-  [r.key, r.id, r.planId ?? "", r.group, r.done ? "1" : "", r.environmentId, r.override?.status ?? "", r.fallback ? `${r.fallback.title}\u0001${r.fallback.status}` : ""].join("\u0000");
+  [r.key, r.id, r.planId ?? "", r.group, r.wait ?? "", r.at, r.until, r.environmentId, r.override?.status ?? "", r.fallback ? `${r.fallback.title}\u0001${r.fallback.status}` : ""].join("\u0000");
+
+/** What the layout reads beyond the metas: each row's digest facts and the batch's word on what blocks its end. */
+export type LayoutFacts = {
+  /** A row's digest (its `wait` and `since`). */
+  digestOf?: (id: string) => Pick<BoardDigest, "wait" | "since"> | undefined;
+  /** The child the batch names as blocking its end. */
+  blocked?: BatchState["blocked"];
+};
+
+const NO_FACTS: LayoutFacts = {};
+
+/** When a thread stopped on a usage limit has room again, by its host (`failure.limit.resetsAt`); 0 when it cannot say. */
+function resetOf(meta: SessionMeta): number {
+  return meta.failure?.limit?.resetsAt ?? 0;
+}
 
 /**
  * The board's rows from the store's metas, the answer's children it does
@@ -827,7 +869,10 @@ export function boardLayout(
   previous: BoardLayout = EMPTY_LAYOUT,
   live: (environmentId: string) => boolean = () => false,
   removed: (id: string) => boolean = () => false,
+  facts: LayoutFacts = NO_FACTS,
 ): BoardLayout {
+  const down = new Set(listed.filter((c) => c.linkDown).map((c) => c.sessionId));
+  const { blocked } = facts;
   listed = listed.filter((c) => {
     const held = metaOf(c.sessionId);
     // A child deleted since the list was answered leaves at once, not at the next answer.
@@ -842,12 +887,19 @@ export function boardLayout(
   let same = rows.length === previous.rows.length;
   const refs = rows.map((row, i): BoardRowRef => {
     const stored = metaOf(row.meta.id);
+    const digest = facts.digestOf?.(row.meta.id);
+    const wait = waitOf(row.meta, digest?.wait, down.has(row.meta.id));
+    // The batch's blocker by its id here or as `<env>:<session>`; a host out of reach is a wait, never his to fix.
+    const blocks = !!blocked && blocked.why !== "unreachable" && (blocked.sessionId === row.meta.id || blocked.sessionId === `${row.meta.environmentId}:${row.meta.id}`);
+    const group = boardGroupOf(row.meta, { wait: wait?.kind ?? null, blocked: blocks });
     const ref: BoardRowRef = {
       key: row.key,
       id: row.meta.id,
       planId: row.plan?.id ?? null,
-      group: groupOf(row.meta),
-      done: groupOf(row.meta) === "done" && row.meta.status !== "stopped",
+      group,
+      wait: wait?.kind ?? null,
+      at: group === "landed" ? (digest?.since ?? row.meta.updatedAt) : wait?.kind === "limit" ? (digest?.since ?? 0) : 0,
+      until: wait?.kind === "limit" ? (wait.until ?? resetOf(row.meta)) : 0,
       environmentId: row.meta.environmentId,
       fallback: stored ? null : row.meta,
       override:
@@ -861,12 +913,10 @@ export function boardLayout(
     return kept;
   });
   if (same) return previous;
-  const by = new Map<MasterGroupId, BoardRowRef[]>();
+  const by = new Map<BoardGroupId, BoardRowRef[]>();
   for (const ref of refs) (by.get(ref.group) ?? by.set(ref.group, []).get(ref.group)!).push(ref);
-  const groups = GROUP_ORDER.filter((id) => by.has(id)).map((id) => ({ id, label: GROUP_LABEL[id], rows: by.get(id)! }));
-  const counts: MasterCounts = { needsYou: 0, running: 0, queued: 0, done: 0 };
-  for (const ref of refs) counts[ref.group]++;
-  return { rows: refs, groups, counts };
+  const groups = BOARD_GROUPS.filter((g) => by.has(g.id)).map((g) => ({ ...g, rows: by.get(g.id)! }));
+  return { rows: refs, groups };
 }
 
 const subscribeMetas = (listener: () => void): (() => void) => sessionStore.onMetaChange(listener);
@@ -878,18 +928,33 @@ export function useBoardLayout(
   answer: readonly SessionMeta[],
   listed: readonly BatchChild[],
   live: (environmentId: string) => boolean,
+  digests?: BoardDigests,
+  blocked: BatchState["blocked"] = null,
 ): BoardLayout {
   const cache = useRef<BoardLayout>(EMPTY_LAYOUT);
+  // The metas, and the digests' wait and time in state: a task tick or a last word lays nothing out.
+  const subscribe = useCallback(
+    (listener: () => void) => {
+      const offMetas = subscribeMetas(listener);
+      const offFacts = digests?.subscribeFacts(listener);
+      return () => {
+        offMetas();
+        offFacts?.();
+      };
+    },
+    [digests],
+  );
+  const facts = useMemo<LayoutFacts>(() => ({ digestOf: digests ? (id) => digests.get(id) : undefined, blocked }), [digests, blocked]);
   // A child the store held and no longer does was removed by its host: the
   // batch's list, answered before that, must not stand it back up.
   const gone = useRef<{ held: Set<string>; removed: Set<string> }>({ held: new Set(), removed: new Set() });
-  return useSyncExternalStore(subscribeMetas, () => {
+  return useSyncExternalStore(subscribe, () => {
     const seen = gone.current;
     for (const c of listed) {
       if (storeMetaOf(c.sessionId)) seen.held.add(c.sessionId);
       else if (seen.held.has(c.sessionId)) seen.removed.add(c.sessionId);
     }
-    cache.current = boardLayout(masterId, sessionStore.metas(), storeMetaOf, answer, listed, cache.current, live, (id) => seen.removed.has(id));
+    cache.current = boardLayout(masterId, sessionStore.metas(), storeMetaOf, answer, listed, cache.current, live, (id) => seen.removed.has(id), facts);
     return cache.current;
   });
 }
@@ -945,15 +1010,15 @@ export function underRow(id: string, rows: readonly Pick<BoardRowRef, "id">[]): 
 /** The board shows while the batch has a row, or a step still runs (a batch
  *  archived by `then` keeps its board until its last step ends); otherwise
  *  the master is its transcript alone. */
-export function boardShown(layout: Pick<BoardLayout, "rows">, running: boolean): boolean {
-  return layout.rows.length > 0 || running;
+export function boardShown(layout: Pick<BoardLayout, "rows">, running: boolean, needs = 0): boolean {
+  return layout.rows.length > 0 || running || needs > 0;
 }
 
 // ── the model ───────────────────────────────────────────────────────────
 
 export type MasterModel = {
   layout: BoardLayout;
-  /** The batch's whole state, outside React: the foot follows it, a menu reads it when it opens. */
+  /** The batch's whole state, outside React: a step's row follows its own step, a menu reads it when it opens. */
   batch: BatchHolder;
   /** What the board draws from it (`useBatchView`). */
   view: BatchView;
@@ -976,7 +1041,7 @@ export function useMasterModel(master: Pick<SessionMeta, "id" | "environmentId">
   const listed = useMemo(() => batchChildrenOf(view), [view]);
   const statuses = useEnvironmentStatuses();
   const live = useCallback((environmentId: string) => statuses.get(environmentId)?.transport === "open", [statuses]);
-  const layout = useBoardLayout(master.id, board.children, listed, live);
+  const layout = useBoardLayout(master.id, board.children, listed, live, board.digests, view.blocked);
   // The other hosts in reach with rows on the board, as one stable key.
   const farHosts = useMemo(
     () => [...new Set(layout.rows.map((r) => r.environmentId))].filter((id) => id !== master.environmentId && live(id)).sort().join("\n"),
@@ -994,5 +1059,5 @@ export function useMasterModel(master: Pick<SessionMeta, "id" | "environmentId">
   useEffect(() => {
     if (openId && !underRow(openId, layout.rows)) setOpenId(null);
   }, [layout, openId]);
-  return { layout, batch: board.batch, view, showBoard: boardShown(layout, view.running), digests: board.digests, summaries, loaded: board.loaded, landed, openId, setOpenId };
+  return { layout, batch: board.batch, view, showBoard: boardShown(layout, view.running, view.needs.length), digests: board.digests, summaries, loaded: board.loaded, landed, openId, setOpenId };
 }

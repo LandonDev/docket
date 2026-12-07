@@ -1,17 +1,13 @@
 import { useCallback, useSyncExternalStore } from "react";
 
 /**
- * The person's choice for a board row's task list, for the window's life
- * (docs/LAYOUT.md "Master"). The fold's default follows the thread: open
- * while it is live (Working, Needs you, Queued), closed once it sits under
- * Done (`taskFoldOpen`). A choice is kept only where the person's hand
- * differs from that default: a list closed while the thread works stays
- * closed through a new pass, one opened after it finished stays open, and
- * a click back to the default clears the choice. Keyed by
+ * Which board rows have their task list open, for the window's life
+ * (docs/LAYOUT.md "Master"). A list is folded until he opens it: the bar
+ * and its "4/7" are enough at rest. An open list stays open through a new
+ * pass and a change of group, until he folds it. Keyed by
  * `<masterId>:<row key>`; a plan's row key is the plan's id, so the choice
  * survives its build starting. Kept outside React, so it survives the
- * virtualizer unmounting a row, the child pane and back, and a row
- * changing section. Never persisted.
+ * virtualizer unmounting a row, the child pane and back. Never persisted.
  */
 
 const choices = new Map<string, boolean>();
@@ -24,9 +20,9 @@ export function taskFoldChoice(key: string): boolean | undefined {
   return choices.get(key);
 }
 
-/** Whether a row's list is open: the person's choice, else open while live. */
-export function taskFoldOpen(key: string, live: boolean): boolean {
-  return choices.get(key) ?? live;
+/** Whether a row's list is open: only where he opened it. */
+export function taskFoldOpen(key: string): boolean {
+  return choices.get(key) ?? false;
 }
 
 /** Records the person's choice; undefined goes back to the default. */

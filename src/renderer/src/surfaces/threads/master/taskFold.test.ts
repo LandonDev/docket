@@ -4,28 +4,25 @@ import { resetTaskFolds, setTaskFoldChoice, subscribeTaskFolds, taskFoldChoice, 
 afterEach(() => resetTaskFolds());
 
 describe("the board's task folds", () => {
-  it("follow the thread by default: open while live, closed once done", () => {
+  it("are folded until he opens one", () => {
     const key = taskFoldKey("m1", "a");
     expect(taskFoldChoice(key)).toBeUndefined();
-    expect(taskFoldOpen(key, true)).toBe(true);
-    expect(taskFoldOpen(key, false)).toBe(false);
+    expect(taskFoldOpen(key)).toBe(false);
   });
 
-  it("let the person's choice win both ways, and clear back to the default", () => {
+  it("keep his choice, and clear back to folded", () => {
     const key = taskFoldKey("m1", "a");
-    setTaskFoldChoice(key, false);
-    expect(taskFoldOpen(key, true)).toBe(false);
     setTaskFoldChoice(key, true);
-    expect(taskFoldOpen(key, false)).toBe(true);
+    expect(taskFoldOpen(key)).toBe(true);
     setTaskFoldChoice(key, undefined);
     expect(taskFoldChoice(key)).toBeUndefined();
-    expect(taskFoldOpen(key, false)).toBe(false);
+    expect(taskFoldOpen(key)).toBe(false);
   });
 
   it("keep each row apart, and each master's rows apart", () => {
-    setTaskFoldChoice(taskFoldKey("m1", "a"), false);
-    expect(taskFoldOpen(taskFoldKey("m1", "b"), true)).toBe(true);
-    expect(taskFoldOpen(taskFoldKey("m2", "a"), true)).toBe(true);
+    setTaskFoldChoice(taskFoldKey("m1", "a"), true);
+    expect(taskFoldOpen(taskFoldKey("m1", "b"))).toBe(false);
+    expect(taskFoldOpen(taskFoldKey("m2", "a"))).toBe(false);
   });
 
   it("tell a subscriber on a change, and nothing when the choice already reads so", () => {

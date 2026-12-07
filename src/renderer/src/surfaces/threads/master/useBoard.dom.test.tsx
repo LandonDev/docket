@@ -21,7 +21,8 @@ vi.mock("../../../lib/connection", () => ({
 }));
 
 import { PaneVisibilityContext } from "../../../hooks/paneVisibility";
-import { BOARD_RENEW_MS, BoardDigests, useBoard, useFarDigests } from "./useMasterModel";
+import { emptyBatch, type NeedsYou } from "@server/shared/contract-batch";
+import { BatchHolder, BOARD_RENEW_MS, BoardDigests, useBatchView, useBoard, useFarDigests } from "./useMasterModel";
 
 const asked = (method: string) => request.mock.calls.filter((c) => c[0] === method).length;
 
@@ -88,4 +89,20 @@ it("the far hosts' digests ask on show alone too", async () => {
   await act(async () => far.show(true));
   expect(asked("batch.board")).toBe(2);
   far.unmount();
+});
+
+it("a push that adds one thing the master raised keeps the object of each it already held, so only the new row renders", () => {
+  const need = (id: string, title: string): NeedsYou => ({ id, title, at: 1 });
+  const holder = new BatchHolder("m");
+  holder.set({ ...emptyBatch("m"), needs: [need("n1", "Approve the deploy")] });
+  const view = renderHook(() => useBatchView(holder));
+  const first = view.result.current.needs[0];
+  // The push carries fresh objects for both.
+  act(() => holder.set({ ...emptyBatch("m"), needs: [need("n1", "Approve the deploy"), need("n2", "Enter the code")] }));
+  expect(view.result.current.needs.map((n) => n.id)).toEqual(["n1", "n2"]);
+  expect(view.result.current.needs[0]).toBe(first);
+  // One that reads differently is a new object.
+  act(() => holder.set({ ...emptyBatch("m"), needs: [need("n1", "Approve the dev deploy"), need("n2", "Enter the code")] }));
+  expect(view.result.current.needs[0]).not.toBe(first);
+  view.unmount();
 });

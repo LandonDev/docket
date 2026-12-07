@@ -1,0 +1,250 @@
+import { describe, expect, it } from "vitest";
+import {
+  ageWords,
+  boardGroupOf,
+  boardItems,
+  causeWords,
+  clockOf,
+  isStale,
+  landedFold,
+  limitRows,
+  needsLine,
+  openNeeds,
+  stepRowsOf,
+  stickyHeader,
+  waitOf,
+  waitingFold,
+  type BoardGroupId,
+  type ListThread,
+  type RowFacts,
+} from "./boardModel";
+
+const NOW = new Date(2026, 11, 6, 21, 33).getTime();
+const min = (n: number) => NOW - n * 60_000;
+const facts = (patch: Partial<RowFacts> = {}): RowFacts => ({ wait: null, blocked: false, ...patch });
+const row = (key: string, group: BoardGroupId, patch: Partial<ListThread> = {}): ListThread => ({ key, id: key, group, wait: null, at: 0, ...patch });
+
+describe("where a thread sits", () => {
+  it("a question is his, work is Working, a settled thread is Landed", () => {
+    expect(boardGroupOf({ status: "waiting" }, facts())).toBe("needs");
+    expect(boardGroupOf({ status: "running" }, facts())).toBe("working");
+    expect(boardGroupOf({ status: "watching" }, facts())).toBe("working");
+    expect(boardGroupOf({ status: "paused" }, facts())).toBe("working");
+    expect(boardGroupOf({ status: "idle" }, facts())).toBe("landed");
+    expect(boardGroupOf({ status: "done" }, facts())).toBe("landed");
+  });
+
+  it("a failed or stopped thread, and the one that blocks the batch's end, need him", () => {
+    expect(boardGroupOf({ status: "error" }, facts())).toBe("needs");
+    expect(boardGroupOf({ status: "stopped" }, facts())).toBe("needs");
+    expect(boardGroupOf({ status: "idle" }, facts({ blocked: true }))).toBe("needs");
+  });
+
+  it("a thread a limit stopped only waits: the limit's own row asks him", () => {
+    expect(boardGroupOf({ status: "error" }, facts({ wait: "limit" }))).toBe("waiting");
+  });
+
+  it("whatever only waits is Waiting, a running thread in the gate queue included", () => {
+    expect(boardGroupOf({ status: "queued" }, facts())).toBe("waiting");
+    expect(boardGroupOf({ status: "running" }, facts({ wait: "gate-queue" }))).toBe("waiting");
+    expect(boardGroupOf({ status: "idle" }, facts({ wait: "host-link" }))).toBe("waiting");
+    // His question outranks a wait: only he can answer it.
+    expect(boardGroupOf({ status: "waiting" }, facts({ wait: "gate-queue" }))).toBe("needs");
+  });
+
+  it("reads why a row waits from the host's digest, else from its meta", () => {
+    const meta = (patch: object) => ({ status: "idle", failure: null, after: null, ...patch }) as never;
+    expect(waitOf(meta({ status: "running" }), { kind: "gate-queue", ahead: 2 })).toEqual({ kind: "gate-queue", ahead: 2 });
+    expect(waitOf(meta({ status: "error", failure: { kind: "rate_limited" } }), undefined)).toEqual({ kind: "limit" });
+    expect(waitOf(meta({ status: "running", failure: { kind: "quota" } }), undefined)).toBeNull();
+    expect(waitOf(meta({ status: "queued", after: "s1" }), undefined)).toEqual({ kind: "sibling", sessionId: "s1" });
+    expect(waitOf(meta({ status: "queued" }), undefined)).toEqual({ kind: "slot" });
+    expect(waitOf(meta({ status: "running" }), undefined, true)).toEqual({ kind: "host-link" });
+    expect(waitOf(meta({ status: "idle" }), undefined)).toBeNull();
+  });
+
+  it("says a cause in one line, and a limit by its model alone", () => {
+    expect(causeWords({ kind: "gate-queue", ahead: 2 }, "Opus 5.5")).toBe("In the gate queue behind 2");
+    expect(causeWords({ kind: "slot" }, "Opus 5.5")).toBe("Waiting for a free slot");
+    expect(causeWords({ kind: "sibling", title: "Design tokens" }, "Opus 5.5")).toBe("Waiting for Design tokens");
+    expect(causeWords({ kind: "sibling", sessionId: "s1" }, "Opus 5.5", "Waiting for Home")).toBe("Waiting for Home");
+    expect(causeWords({ kind: "host-link" }, "Opus 5.5", "", "the Mac")).toBe("Waiting on the link to the Mac");
+    // The time is the limit row's to say, once.
+    expect(causeWords({ kind: "limit", until: NOW }, "Fable 5.2")).toBe("Fable 5.2 limit");
+    expect(causeWords({ kind: "limit" }, "")).toBe("Usage limit");
+  });
+});
+
+describe("a limit is one row", () => {
+  it("groups the threads it holds by model, with the earliest reset and the first stop", () => {
+    const until = new Date(2026, 11, 6, 22, 0).getTime();
+    const rows = limitRows([
+      { id: "a", title: "Inbox swipe", model: "Fable 5.2", since: min(18), until },
+      { id: "b", title: "Board bones", model: "Fable 5.2", since: min(12), until: until + 60_000 },
+      { id: "c", title: "Survey", model: "GPT-6.2 Sol", since: min(5) },
+    ]);
+    expect(rows.map((r) => [r.title, r.detail, r.ids])).toEqual([
+      ["Fable 5.2 limit", `2 threads wait until ${new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(until)}`, ["a", "b"]],
+      ["GPT-6.2 Sol limit", "Survey waits", ["c"]],
+    ]);
+    expect(rows[0].since).toBe(min(18));
+    expect(rows[1].until).toBeNull();
+  });
+
+  it("is none when no thread is held", () => {
+    expect(limitRows([])).toEqual([]);
+  });
+});
+
+describe("steps as rows", () => {
+  it("a running step is a Working row, a failed one a Needs you row, the rest are not rows", () => {
+    expect(
+      stepRowsOf([
+        { id: "land", kind: "land", status: "running" },
+        { id: "gate", kind: "gate", status: "running" },
+        { id: "shots", kind: "shell", status: "failed" },
+        { id: "release", kind: "release", status: "pending" },
+        { id: "deploy", kind: "deploy", status: "passed" },
+        { id: "skip", kind: "shell", status: "skipped" },
+      ]),
+    ).toEqual({ working: ["gate"], needs: ["shots"] });
+  });
+
+  it("the land step is no row while it runs, its landings being the threads' rows, and a Needs you row once it failed", () => {
+    expect(stepRowsOf([{ id: "land", kind: "land", status: "running" }])).toEqual({ working: [], needs: [] });
+    expect(stepRowsOf([{ id: "land", kind: "land", status: "failed" }])).toEqual({ working: [], needs: ["land"] });
+  });
+});
+
+describe("the folds", () => {
+  it("Waiting shows the rows with a cause of their own, then the next three of the queue", () => {
+    const rows = [
+      row("q1", "waiting", { wait: "slot" }),
+      row("g", "waiting", { wait: "gate-queue" }),
+      row("q2", "waiting", { wait: "slot" }),
+      row("l", "waiting", { wait: "limit" }),
+      ...Array.from({ length: 58 }, (_, i) => row(`q${String(i + 3)}`, "waiting", { wait: "slot" })),
+    ];
+    const fold = waitingFold(rows);
+    expect(fold.shown.map((r) => r.key)).toEqual(["g", "l", "q1", "q2", "q3"]);
+    expect(fold.rest).toHaveLength(57);
+  });
+
+  it("a queue of four shows whole: a fold of one row is no fold", () => {
+    const rows = Array.from({ length: 4 }, (_, i) => row(`q${String(i)}`, "waiting", { wait: "slot" }));
+    expect(waitingFold(rows)).toEqual({ shown: rows, rest: [] });
+  });
+
+  it("Landed is newest first; what is new to him stays, and more than three seen rows fold", () => {
+    const rows = [1, 2, 3, 4, 5, 6].map((n) => row(`l${String(n)}`, "landed", { at: min(n * 10) }));
+    // He last looked 25 minutes ago: two landed since.
+    const fold = landedFold(rows, min(25));
+    expect(fold.shown.map((r) => r.key)).toEqual(["l1", "l2"]);
+    expect(fold.earlier.map((r) => r.key)).toEqual(["l3", "l4", "l5", "l6"]);
+    expect([...fold.fresh].map((r) => r.key)).toEqual(["l1", "l2"]);
+    // Three seen rows or fewer show.
+    const few = landedFold(rows.slice(0, 5), min(25));
+    expect(few.shown.map((r) => r.key)).toEqual(["l1", "l2", "l3", "l4", "l5"]);
+    expect(few.earlier).toEqual([]);
+  });
+
+  it("with nothing new, a long Landed is its fold line alone", () => {
+    const rows = [1, 2, 3, 4, 5].map((n) => row(`l${String(n)}`, "landed", { at: min(n * 10) }));
+    const fold = landedFold(rows, NOW);
+    expect(fold.shown).toEqual([]);
+    expect(fold.earlier).toHaveLength(5);
+  });
+});
+
+describe("the list", () => {
+  const input = {
+    threads: [
+      row("ask", "needs"),
+      row("work", "working"),
+      row("gq", "waiting", { wait: "gate-queue" }),
+      ...Array.from({ length: 6 }, (_, i) => row(`q${String(i)}`, "waiting", { wait: "slot" })),
+      row("new", "landed", { at: min(2) }),
+      ...Array.from({ length: 5 }, (_, i) => row(`old${String(i)}`, "landed", { at: min(100 + i) })),
+    ],
+    needs: [{ id: "n1" }],
+    limits: limitRows([{ id: "x", title: "Inbox swipe", model: "Fable 5.2" }]),
+    steps: { working: ["gate"], needs: ["shots"] },
+    open: { queue: false, landed: false },
+    lookedAt: min(30),
+  };
+  const words = (items: ReturnType<typeof boardItems>) =>
+    items.map((i) => (i.kind === "header" ? `# ${i.label}` : i.kind === "thread" ? `${i.row.key}${i.dense ? " dense" : ""}${i.fresh ? " fresh" : ""}` : i.kind === "fold" ? `> ${i.label}` : i.kind === "step" ? `step ${i.stepId}` : i.kind === "need" ? `need ${i.id}` : i.limit.title));
+
+  it("lays the four groups out in order, the folds closed", () => {
+    expect(words(boardItems(input))).toEqual([
+      "# Needs you",
+      "need n1",
+      "ask",
+      "Fable 5.2 limit",
+      "step shots",
+      "# Working",
+      "step gate",
+      "work",
+      "# Waiting",
+      "gq dense",
+      "q0 dense",
+      "q1 dense",
+      "q2 dense",
+      "> 3 more in the queue",
+      "# Landed",
+      "new dense fresh",
+      "> 5 earlier",
+    ]);
+  });
+
+  it("an opened fold lists its rows after its line", () => {
+    const items = words(boardItems({ ...input, open: { queue: true, landed: true } }));
+    expect(items.slice(items.indexOf("> 3 more in the queue"), items.indexOf("# Landed"))).toEqual(["> 3 more in the queue", "q3 dense", "q4 dense", "q5 dense"]);
+    expect(items.slice(-6)).toEqual(["> 5 earlier", "old0 dense", "old1 dense", "old2 dense", "old3 dense", "old4 dense"]);
+  });
+
+  it("draws no empty group, and Needs you for a failed step alone", () => {
+    expect(words(boardItems({ ...input, threads: [], needs: [], limits: [], steps: { working: [], needs: ["shots"] } }))).toEqual(["# Needs you", "step shots"]);
+    expect(boardItems({ ...input, threads: [], needs: [], limits: [], steps: { working: [], needs: [] } })).toEqual([]);
+  });
+
+  it("keeps a row's key whatever group it sits in, and names the heading that stays on top", () => {
+    const items = boardItems(input);
+    expect(new Set(items.map((i) => i.key)).size).toBe(items.length);
+    const waiting = items.findIndex((i) => i.kind === "header" && i.group === "waiting");
+    expect(stickyHeader(items, waiting + 2)).toBe(waiting);
+    expect(stickyHeader(items, 0)).toBe(0);
+    expect(stickyHeader(items, 999)).toBe(items.findIndex((i) => i.kind === "header" && i.group === "landed"));
+  });
+});
+
+describe("the head", () => {
+  it("says the status's age in his words", () => {
+    expect(ageWords(20_000)).toBe("just now");
+    expect(ageWords(2 * 60_000)).toBe("2 min ago");
+    expect(ageWords(70 * 60_000)).toBe("1 hr 10 min ago");
+  });
+
+  it("is stale only when the batch moved after a status older than ten minutes", () => {
+    expect(isStale({ at: min(47), movedAt: min(5) }, NOW)).toBe(true);
+    expect(isStale({ at: min(47), movedAt: min(50) }, NOW)).toBe(false);
+    expect(isStale({ at: min(4), movedAt: min(1) }, NOW)).toBe(false);
+    expect(isStale({ at: min(47), movedAt: null }, NOW)).toBe(false);
+  });
+
+  it("a row's clock is its time in state, and nothing before the host says since when", () => {
+    expect(clockOf(min(41), NOW)).toBe("41m");
+    expect(clockOf(min(125), NOW)).toBe("2h 5m");
+    expect(clockOf(undefined, NOW)).toBe("");
+  });
+
+  it("hides a needs-you item the moment it is past, and names what needs him in one line", () => {
+    const needs = [
+      { id: "a", title: "Enter the code", at: min(3), expiresAt: min(1) },
+      { id: "b", title: "Press Publish", at: min(2) },
+    ];
+    expect(openNeeds(needs, NOW).map((n) => n.id)).toEqual(["b"]);
+    expect(openNeeds(undefined, NOW)).toEqual([]);
+    expect(needsLine(["Watch face looks", "", "Fable 5.2 limit"])).toBe("Watch face looks, Fable 5.2 limit");
+  });
+});

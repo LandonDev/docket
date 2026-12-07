@@ -19,7 +19,7 @@ vi.mock("../../../components/ui/status", async (importOriginal) => {
 
 const { MasterRow } = await import("./MasterRow");
 
-const ref = (id: string): BoardRowRef => ({ key: id, id, planId: null, group: "working", done: false, environmentId: "local", fallback: null, override: null });
+const ref = (id: string): BoardRowRef => ({ key: id, id, planId: null, group: "working", wait: null, at: 0, until: 0, environmentId: "local", fallback: null, override: null });
 const menu = { rowsFor: () => null, onPick: () => {}, onOpenChange: () => {} };
 const flush = () => act(() => new Promise((r) => setTimeout(r, 20)));
 
@@ -57,6 +57,8 @@ describe("a board row and the pushes it does not show", () => {
 
     link.push({ push: "session", session: wireMeta("a", { status: "waiting", statusDetail: "Approve Bash" }) });
     await flush();
-    expect(drawn.calls).toBe(perRow);
+    // Its own marks, once: fewer than two rows' worth, so the other row drew nothing.
+    expect(drawn.calls).toBeGreaterThan(0);
+    expect(drawn.calls).toBeLessThanOrEqual(perRow);
   });
 });

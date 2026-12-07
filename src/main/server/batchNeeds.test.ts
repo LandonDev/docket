@@ -68,6 +68,17 @@ describe('needs_you', () => {
     expect(w.b.needsYouTool(w.sessions.get('c')!, { title: 'x' })).toMatch(/^refused: needs_you is for a master thread/)
   })
 
+  it('batch.clearNeed: he clears an item himself, and an id that is not open changes nothing', () => {
+    const w = world()
+    w.b.needsYouTool(w.master(), { title: 'Press Publish' })
+    w.tick(1)
+    w.b.needsYouTool(w.master(), { title: 'Type the code' })
+    const [first, second] = w.b.get('m').needs!
+    expect(w.b.clearNeed('m', first.id).needs).toEqual([second])
+    expect(w.b.clearNeed('m', 'nope').needs).toEqual([second])
+    expect(w.b.needsYouTool(w.master(), {})).toBe(`${second.id}: Type the code`)
+  })
+
   it('refuses a title over 60 or a detail over 80, with the limit, and never cuts one', () => {
     const w = world()
     expect(w.b.needsYouTool(w.master(), { title: 'x'.repeat(61) })).toBe('refused: the title is 61 characters; at most 60, starting with what he must do')

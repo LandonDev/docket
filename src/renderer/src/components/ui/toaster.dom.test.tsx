@@ -8,8 +8,6 @@ import { refreshToastAnchor, registerToastSeat, seatedSession, subscribeToastAnc
 import { QuestionCard } from "../../surfaces/QuestionCard";
 import { ChatFooter } from "../../surfaces/threads/chatSlots";
 import { SplitShell } from "../../surfaces/threads/SplitShell";
-import { BatchFoot } from "../../surfaces/threads/master/BatchFoot";
-import { emptyBatch } from "@server/shared/contract-batch";
 
 afterEach(cleanup);
 
@@ -257,34 +255,18 @@ describe("a page over the board", () => {
 
 describe("the master view's seat", () => {
   const slots = { transcript: null, strip: <div />, composer: <div />, anchor: "m1" };
-  const shell = (collapsed: boolean, foot: boolean) => (
-    <SplitShell
-      board={
-        <BatchFoot batch={emptyBatch("m1")} titleOf={() => undefined} onSave={async () => {}} onStop={async () => {}} toastAnchor={foot} />
-      }
-      chat={<ChatFooter slots={slots} />}
-      hasBoard
-      collapsed={collapsed}
-      onToggleChat={() => {}}
-      title="Master"
-    />
-  );
+  const shell = (collapsed: boolean) => <SplitShell board={<div data-board-body />} chat={<ChatFooter slots={slots} />} hasBoard collapsed={collapsed} onToggleChat={() => {}} title="Master" />;
 
-  it("with the chat open the stack sits over the chat; folded, above the board's foot; open again, back over the chat", () => {
-    const view = render(shell(false, false));
+  it("with the chat open the stack sits over the chat; folded, the board seats nothing and the stack takes the window's corner; open again, back over the chat", () => {
+    const view = render(shell(false));
     const footer = view.container.querySelector<HTMLElement>("[data-toast-anchor]")!;
     expect(toastAnchor()).toBe(footer);
-    // MasterView passes toastAnchor={!chatOpen} to the foot.
-    view.rerender(shell(true, true));
+    // The board has no foot to seat it: a step is a row of the list now.
+    view.rerender(shell(true));
     expect(footer.closest("[inert]")).not.toBeNull();
-    expect(toastAnchor()).toBe(view.container.querySelector("[data-batch-foot]"));
-    view.rerender(shell(false, false));
-    expect(toastAnchor()).toBe(footer);
-  });
-
-  it("a folded chat seats nothing even with no foot to take its place: the window's corner", () => {
-    const view = render(shell(true, false));
     expect(toastAnchor()).toBeNull();
+    view.rerender(shell(false));
+    expect(toastAnchor()).toBe(footer);
     view.unmount();
   });
 });

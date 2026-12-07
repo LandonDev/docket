@@ -88,8 +88,8 @@ import { isMasterSession, isSubMaster } from './orchestration'
  * carrying the masterId is `done`, or `idle` with a turn completed. A
  * child that errored or stopped blocks the end, `blocked` names it and the
  * master is told once. Steps run in order on the host's gate queue, each
- * with its own log, progress and times on the wire (the board's foot draws
- * a console per running step); a red step stops the rest and the master is
+ * with its own log, progress and times on the wire (the board draws a
+ * console under each running step's row); a red step stops the rest and the master is
  * told; the engine arms again when a child changes or a new one appears.
  * `batch_gate` is the master's way to run the gate and release steps
  * early, with children still out (left out of the land step).
@@ -1767,6 +1767,17 @@ export class Batches {
     return `raised ${id}: it shows under Needs you on your board, with a notice to his phone unless he has this thread open. Clear it with ${NEEDS_YOU_TOOL_NAME} {"clear": "${id}"} once it is done.`
   }
 
+  /** `batch.clearNeed`: he clears an item himself (the board's Dismiss). An id that is not open changes nothing. */
+  clearNeed(masterId: string, id: string): BatchState {
+    const row = this.row(masterId)
+    const open = this.openNeeds(row)
+    if (open.some((n) => n.id === id)) {
+      row.needs = open.filter((n) => n.id !== id)
+      this.save(row)
+    }
+    return this.get(masterId)
+  }
+
   /**
    * `batch_rules`: with no field, the rules as they stand; else set and
    * answer. The step fields are the batch's own row; `standing` (recipe,
@@ -1999,7 +2010,7 @@ export class Batches {
       return { ...result, waited }
     }
     // A red run's one line (the failing step and its first error line) is
-    // the step's detail, with no duration (the foot's time column has it),
+    // the step's detail, with no duration (the row's clock column has it),
     // and rides the notice as `detail` too.
     const failure = result.ok ? null : gateFailureDetail(kind, result.log, result.firstError)
     const notice: GateNotice = { step: kind, branch: opts.branch, ok: result.ok, log: result.log, at: this.now(), ...(failure ? { detail: failure } : {}) }
@@ -2373,7 +2384,7 @@ function ordinal(n: number): string {
 
 export async function handleBatch(
   req: ClientRequest,
-  batches: Pick<Batches, 'get' | 'setRules' | 'stopStep' | 'adoptAll' | 'archive'>,
+  batches: Pick<Batches, 'get' | 'setRules' | 'stopStep' | 'adoptAll' | 'archive'> & Partial<Pick<Batches, 'clearNeed'>>,
   registry: Pick<SessionRegistry, 'batchChildren'>,
   board?: { board(masterId: string, state: () => BatchState): Promise<BatchBoard> },
   timeline?: { page(masterId: string, before?: number, limit?: number): Promise<BatchTimeline> },
@@ -2398,6 +2409,8 @@ export async function handleBatch(
       return { handled: true, result: batches.setRules(req.params.masterId, req.params.rules) }
     case 'batch.stopStep':
       return { handled: true, result: await batches.stopStep(req.params.masterId, req.params.stepId) }
+    case 'batch.clearNeed':
+      return { handled: true, result: batches.clearNeed?.(req.params.masterId, req.params.id) ?? batches.get(req.params.masterId) }
     case 'batch.adopt':
       return { handled: true, result: await batches.adoptAll(req.params.masterId, req.params.sessionIds) }
     case 'batch.archive':

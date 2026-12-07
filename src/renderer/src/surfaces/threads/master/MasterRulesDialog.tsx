@@ -14,7 +14,7 @@ import { setBatchRules, type Rules } from "./useMasterModel";
 
 /**
  * The rules dialog of one master (the thread menu's Batch rules… and the
- * board foot's Edit…): its standing rules from its own row, saved through
+ * board menu's When done…): its standing rules from its own row, saved through
  * `session.setThreadRules`, and its batch's steps, which the board hands
  * over or the host is asked for once (`batch.get`). A key that may set
  * neither part is not offered it; a host that does not answer for the steps

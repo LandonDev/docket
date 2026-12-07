@@ -577,7 +577,7 @@ run whenever the batch ends: they run on the project checkout at the
 project branch's head, which does not depend on how the branches got
 there (Update 33's children fast-forwarded and pushed the branch
 themselves, never calling merge_branch, and the whole end was skipped as
-"nothing landed" in 45 ms, nothing for the foot to show). "nothing landed"
+"nothing landed" in 45 ms, nothing for the board to show). "nothing landed"
 is now the land step's detail when no thread had a branch to land; only a
 deploy with no release step before it is skipped, as "needs a release".
 The land step counts only threads with a branch to land (`canLand`:
@@ -589,6 +589,14 @@ complete (`planCompletedAt`) and whose build does not exist yet
 settles, and the batch must not end in that gap. `batch.stopStep { masterId, stepId }` (operate) kills a running
 shell step's process group (the step fails as "stopped after 12s") or
 stops the Mac's publish job; a gate or release step runs to its end.
+The board's Run again on a failed step starts nothing on the host: it
+sends the master his message ("Run the batch's Gate step again.",
+MasterView.tsx `runAgainWords`), and the master runs the step with its own
+tools (`batch_gate`, `batch_rules`). A host call that ran the step itself
+was built and held back at review (far hosts out of reach, the end
+against a queued landing's steps); it is on the local branch
+`dp-m4-host-rerun`, with the reviews beside the plan
+(.temp-code/plans/docket-philosophy/m4-host-rerun/).
 
 Each step carries its telemetry on the wire (`BatchStep`): its spec's
 `id`, `name` and `kind`, `status`
@@ -601,7 +609,7 @@ own step failed: 'error: Module not found "scripts/gate.ts"' on a Gate
 row, "src/x.ts(12,3): error TS2322 …" on a Typecheck one; with no duration,
 and the gate notice row carries the same words as `GateNotice.detail`; the
 runner keeps the first error line past its 40-line tail; `fail()` never
-overwrites a detail a step already set; the foot opens no console for a
+overwrites a detail a step already set; the board opens no console for a
 failed step whose log only repeats its detail),
 `startedAt`, `endedAt`, `progress { done, total, label? }` (land: branches
 merged of total; gate: the tier's steps done of total with the running
@@ -618,9 +626,9 @@ publish one with every phase's time in brackets; a shell step's opens
 with `$ <run>` and ends with `== <name> passed in 3s`).
 The `batch` push is coalesced to at most four a second while a log
 streams (the first change goes out at once, the rest trail), and the row
-is persisted with each push, so a restart keeps the log. The board's foot
-draws a live console per running step with an elapsed timer from exactly
-these fields; `batch.get` answers the same shape.
+is persisted with each push, so a restart keeps the log. The board draws
+a running step as a row with its live console and an elapsed timer from
+exactly these fields; `batch.get` answers the same shape.
 
 **The release on the box.** `release.ts --push` (only the engine passes
 it; the post-commit train never does) pushes the branch and the new
@@ -744,8 +752,8 @@ idles it. Slots are counted by handle (`liveIds`: a harness up or booting),
 never by a row's status. `decorate` gives a watching master its real reason
 from its batch ahead of the watch line ("Blocked: A errored", "Blocked: A
 ended its turn without completing", "Gate running since 14:02"; the
-blocked words are `blockedWords` in src/shared/batchWords.ts, the board's
-foot and the phone's), and every meta carries `lastEventAt`, the last
+blocked words are `blockedWords` in src/shared/batchWords.ts, the
+phone's; the board's blocked row says why alone, `blockedReason`), and every meta carries `lastEventAt`, the last
 row's time, so a row can say how long it has been still.
 
 A person's message reaches any live thread at once (`steerLive`, S1). To a
@@ -825,7 +833,10 @@ docs/agents/away-from-computer.md "The night, for a master").
 
 Lane M1 of the Docket Philosophy batch (.temp-code/plans/docket-philosophy/COMMON.md):
 the host side. The board (M4), the phone (M7), the menu bar (D5), Away (F3) and
-the review scores (M6) build on this wire.
+the review scores (M6) build on this wire. The desktop board reads all of it:
+the status heads the board, the timeline is its second reading, a
+`wait` puts a row under Waiting with its cause, and a needs-you item is a
+row at the top of Needs you (docs/LAYOUT.md "Master").
 
 - **A status is a thread's own words.** The first line under its notes'
   State (`stateLine`, src/shared/notes.ts) is its status, for every thread.
@@ -918,7 +929,10 @@ the review scores (M6) build on this wire.
   expiresAt? }`), so `batch.get`, `batch.board` and the `batch` push carry
   them; an expired one leaves at the host's next read, and a client hides
   it at once. A raise sends one `needs_you` notice to his phone
-  (`Notifier.needsYou`), unless he has the master open on a screen.
+  (`Notifier.needsYou`), unless he has the master open on a screen. He
+  clears one himself with `batch.clearNeed { masterId, id }` (operate; the
+  board's Dismiss, `Batches.clearNeed`), which answers the batch's state;
+  an id that is not open changes nothing.
 - **Who wrote a message.** A local socket is the owner's window on a Mac,
   but on the box it is `tc-local`, which threads use: 212 messages a
   master sent its children through it read as his. tc-local now names the
@@ -932,7 +946,7 @@ the review scores (M6) build on this wire.
 ## The view
 
 docs/LAYOUT.md "Master" has the diagram and the rules; the board, its
-rows, the foot and the add sheet are the UI thread's
+head, rows and timeline, the dialogs and the add sheet are the UI thread's
 (surfaces/threads/master/**). The choices, from the mock:
 
 - **Borrowed.** The board | sash | chat recipe (SplitShell) every board
@@ -941,17 +955,33 @@ rows, the foot and the add sheet are the UI thread's
   row in the app reads. The opened row is the thread's own view, docked in
   place instead of a modal. The settle rows in the chat are the reports the master already
   receives.
-- **Grouping by what the row needs from you.** Needs you, Working, Queued,
-  Done, the vocabulary's words with no counts. With ten children the
-  question you ask the board is "who is blocked on me", so that group
-  leads; the heading says the state's word once and each row says only
-  what its state is about.
-- **Queued as a visible state.** The row exists, dimmed, with the sibling
-  it waits for, and the master never has to retry.
-- **The batch's own work under the list.** The steps the master wrote, one
-  row each, the running step's console opening under its own row, not a
-  panel, because they are the batch's state and not a child's. They stay
-  put while the list scrolls; the last line says what happens then.
+- **The master says where the batch is.** The board's head is its status
+  sentence with its age, and Ask once it is stale; one switch turns the
+  board from Threads to Timeline, what happened, newest first. A board
+  wide enough shows both and needs no switch.
+- **Grouping by what the row needs from you.** Needs you, Working,
+  Waiting, Landed, with no counts. With ten children the question you ask
+  the board is "who is blocked on me", so that group leads and holds only
+  what he alone can move: a question, a failure, a stopped thread, the
+  thread that blocks the batch's end, what the master raised, a limit, a
+  failed step. A row that only waits sits under Waiting with its cause; a
+  usage limit is one Needs you row a model, the threads it holds under
+  Waiting, so the time is said once.
+- **Two shapes of row.** A live row is two lines: the title, the model
+  and the row's time in its state, then its own status line. A row that
+  waits or landed is one line read down as columns. Nothing wraps; a cut
+  line is whole on hover.
+- **The batch's own work as rows, only when it needs eyes.** A step is a
+  row while it runs, first under Working with its console open under it
+  (Stop on a shell step or a publish, the two the host can stop),
+  and once it failed, under Needs you with Run again. The land step is a
+  row only when it failed: its landings are the threads' rows. A pending or
+  passed step is not on the board; the timeline says it passed. The steps are
+  edited from the ⋯ menu's When done….
+- **Long lists fold.** Waiting shows what waits for a reason, then the
+  queue's next three over "57 more in the queue"; Landed shows what landed
+  since his last look over "64 earlier". A landing he has seen reads
+  muted.
 - **One sheet for a child's identity.** Type, model, effort, context, host
   and an optional sibling to wait for. The same shape serves the button
   and the master's own tool call.
@@ -963,47 +993,61 @@ rows, the foot and the add sheet are the UI thread's
 - **Land stays first.** The rules dialog pins the land step at the top,
   as the engine runs it: no move or remove of its own, nothing moves above
   it, and the add picker never offers it.
-- **A done row says only what it did.** "Landed 12:08 PM" or the summary, no
+- **A landed row says only when.** Its clock says when it landed; a
+  thread that never lands says its summary, a master its status. No
   glyph: a mark that only says "nothing is happening" is noise
   (docs/DESIGN.md "Status vocabulary").
 - **An opened child shows at once.** Back and the title draw from the
   board's row; the transcript's skeleton holds the body until the host has
   answered for the thread's rows (the store's `loaded`, or a `loaded` load
   phase), never a blank body for a child the board knows only by its meta.
-- **The board comes with the batch.** It shows while the batch has a row
-  or a step runs (`boardShown` in master/useMasterModel.ts). A master with
-  nothing in its batch is its transcript alone, as any thread, and its
-  thread menu holds New batch thread… and Add existing thread…; its steps
-  are written with `batch_rules` and stated in its chat, the foot's Edit
-  coming with the board. The first child brings the board with the chat
-  open, fading in; the batch emptying takes it away at once, or when its
-  last running step ends.
-- **Left out on purpose.** No cost column, no counts, no badges on the
-  title. Progress bars and task lists are on implementation and
-  orchestration rows only, and only until the row is done: the task bar
-  on a third line with `3/7` and the chevron right after it, every bar on
-  the board one width (35% of the board pane, 160px at least), folding open to the task list,
-  open on its own while the thread is live and folded on its own a beat
-  after it finishes, the person's hand winning both ways
-  (docs/LAYOUT.md "Master"); a finished one is 48px again with its tally
-  at the end of line two, none once every task is ticked; every other
-  row says the task in hand or its state and `3/7` at its line's end. The
-  phone's MasterBoard rows keep the tally alone. The type is the row's glyph,
-  its word in a tooltip. On hover the row offers Message, the one verb its
-  state calls for and ⋯; everything else is the row's menu.
+- **The board comes with the batch.** It shows while the batch has a row,
+  a step runs or the master has raised something for him (`boardShown` in
+  master/useMasterModel.ts). A master with nothing in its batch is its
+  transcript alone, as any thread, and its thread menu holds New batch
+  thread… and Add existing thread…; its steps are written with
+  `batch_rules` and stated in its chat, the rules dialog coming with the
+  board's ⋯. The first child brings the board with the chat open, fading
+  in; the batch emptying takes it away at once, or when its last running
+  step ends.
+- **The board folds too.** The Board toggle gives the pane to the chat;
+  a strip above the composer then says the status and what needs him, and
+  brings the board back.
+- **Left out on purpose.** No cost column, no counts (none in the title
+  bar), no badges on the title. A task bar is on a Working implementation
+  or orchestration row that works plainly, seated on line two with `3/7`
+  and the chevron right after it, every bar on the board one width (35%
+  of the board pane, 160px at least), its task list folded until he opens
+  it (docs/LAYOUT.md "Master"); every other live row with tasks ends its
+  line in `3/7`, and a one-line row has neither. The phone's MasterBoard
+  rows keep the tally alone. The type is the row's glyph, its word in a
+  tooltip. On hover the row offers Message, the one verb its state calls
+  for and ⋯; a stopped or paused row under Needs you shows its Resume or
+  Continue at rest; everything else is the row's menu.
 
 Files: surfaces/threads/MasterView.tsx (routed when the session is a
-master, whatever its type), master/useMasterModel.ts (the
-grouping, the rules sentence for the dialog, `useBoard`: `batch.board` on mount and every 45 s
-while the pane shows, then the `board` and `batch` pushes through
-`batchFromPush` and `foldBatchPush`; `boardLayout`, the list's rows that
-change only when one joins, leaves or moves section, plan or host),
-master/MasterRow.tsx and master/rowBody.ts (`rowStatus`, the row's state
-and detail), master/BatchFoot.tsx, master/steps.ts (`stepState`,
-`stepDetail`), master/board.preview.tsx over master/boardFixture.ts (the
-static preview for `ui:preview`),
-master/AddThreadDialog.tsx, lib/masterThread.ts (`isMasterThread`, the
-renderer's read of the flag on the thread).
+master, whatever its type: the head, the list, the timeline pane, the
+fold, the presses of the rows that are not threads), master/useMasterModel.ts
+(`useBoard`: `batch.board` on mount and every 45 s while the pane shows,
+then the `board`, `batch` and `board-status` pushes through
+`batchFromPush` and `foldBatchPush`; `BatchHolder` and its readers
+`useMasterStatus`, `useBatchStep`, `useBatchView`; `boardLayout`, the
+list's rows that change only when one joins, leaves or moves group, plan
+or host), master/boardModel.ts (the groups, `waitOf`, `boardGroupOf`, the
+folds, `limitRows`, `boardItems`), master/boardParts.tsx (`StatusHead`,
+`GroupHeading`, `FoldLine`, `StatusStrip`), master/MasterRow.tsx and
+master/rowBody.ts (`boardLine`, `rowClock`, `rowStatus`),
+master/BoardRows.tsx (`StepRow`, `NeedRow`, `LimitRowView`),
+master/Timeline.tsx, master/timelineModel.ts and master/useTimeline.ts,
+master/boardView.ts (what is kept per master, `useLookedAt`),
+components/cutTip.tsx, master/taskFold.ts, master/steps.ts (`stepState`,
+`stepDetail`), master/RulesDialog.tsx, master/board.preview.tsx over
+master/boardFixture.ts (the static previews for `ui:preview`: BoardSmall,
+BoardTimeline, BoardWide, BoardLarge, BoardLargeLanded, BoardStale,
+BoardFolded, BoardNarrow, BoardLoading, BoardReadFailed and the part
+previews) and master/BoardRows.fixtures.tsx, master/AddThreadDialog.tsx,
+lib/masterThread.ts (`isMasterThread`, the renderer's read of the flag on
+the thread).
 
 ## The wire
 
@@ -1017,13 +1061,14 @@ renderer's read of the flag on the thread).
   children, a digest each, the state; src/main/server/boardDigest.ts) and
   `batch.children` and `batch.timeline` (read),
   `batch.setRules { masterId, rules }`, `batch.stopStep { masterId,
-  stepId }`, `batch.adopt { masterId, sessionIds }` and `batch.archive
-  { masterId, which, removeResources? }` (operate)
+  stepId }`,
+  `batch.clearNeed { masterId, id }` (the board's Dismiss), `batch.adopt
+  { masterId, sessionIds }` and `batch.archive { masterId, which,
+  removeResources? }` (operate)
   (src/shared/contract-batch.ts: `BatchRulesSchema` with `steps:
   BatchStepSpec[]`, `BatchStep` with its spec's id, name and kind and its
   telemetry, `BatchState` with `rules`, `steps`, `held`, `blocked`,
-  `finishedAt`, `needs`, `BatchAdoptResult`, `MasterStatus`, `BoardWait`,
-  `BatchTimeline`), `app.batchGate`, `app.batchRules`, `app.adoptThread`,
+  `finishedAt`, `needs`, `BatchAdoptResult`, `MasterStatus`, `BoardWait`, `BatchTimeline`), `app.batchGate`, `app.batchRules`, `app.adoptThread`,
   `app.archiveThreads` and `app.needsYou` (local, the codex bridge), the cross-host
   `thread.start` args' `masterId`, `thread.pause`, `thread.resume`,
   `thread.archive`, `thread.adopt` and the `crossHost.landing` report
@@ -1100,6 +1145,23 @@ renderer's read of the flag on the thread).
   second call answers "Already running …" and starts no gate; the gate let
   go, the release runs and the `<batch-report>` wakes the master into a
   turn that settles. ALL PASS on the box on 2026-12-06.
+- `bun run script:e2e-master-board` (scripts/e2e-master-board.ts, after
+  `electron-vite build`): the board live, in a built window on its own
+  data linked to an isolated box, over a small batch on a scratch project
+  whose gate script is red until a file is there. The threads are real
+  harnesses with their real tools; only the model is scripted
+  (scripts/journeys/lib/fakeProvider.ts). In one window it never reloads: the
+  master writes its status with `update_notes` and the head shows the
+  sentence and its age, then a second one, the first moving to the
+  timeline; a thread commits on a branch and lands it with `merge_branch`,
+  and its row moves to Landed, one line, its clock the time it landed;
+  the last thread settles, the steps run and the gate fails, a row under
+  Needs you saying "Tests failed" with Run again, and the timeline says
+  "Landed" with the title and "Gate failed"; with the gate mended, Run
+  again sends the master his message, the scripted master answers with
+  `batch_gate`, the gate passes, the row leaves and the
+  timeline says "Gate passed". The window logs no error. Pictures of each
+  stage land in `--out` (default /tmp/tc-master-board).
 - Unit tests: rules.test.ts (the tri-state, the master flag),
   orchestration.test.ts (the table by role, supervision, settle reports to
   the master and the starter, `settleTargets`, `batchMembershipOf`, the
@@ -1128,7 +1190,18 @@ renderer's read of the flag on the thread).
   contract-publish.test.ts, hostJobs.test.ts (`train: false`), gate.test.ts
   (the Mac-only skips), gateRun.test.ts (`--push`), threadBatch.test.ts,
   gateQueue.test.ts, mergeReview.test.ts, projectPreamble.test.ts; the
-  renderer's useMasterModel.test.ts, MasterView.dom.test.tsx,
+  renderer's useMasterModel.test.ts, MasterView.dom.test.tsx, the board's
+  own under surfaces/threads/master/ (boardModel.test.ts: the groups, the
+  folds, the limit rows and the list; rowBody.test.ts: `boardLine` and
+  `rowClock`; timelineModel.test.ts and useTimeline.test.ts: the pages, the
+  lines, "You left", the reads; taskFold.test.ts, steps.test.ts,
+  boardActions.test.ts, agentSummary.test.ts, rulesEdit.test.ts;
+  boardParts.dom.test.tsx: the head, its two widths, stale and Ask, the
+  folds' lines, the strip; BoardRows.dom.test.tsx and StepRow.dom.test.tsx:
+  the step, need and limit rows; Timeline.dom.test.tsx,
+  boardView.dom.test.tsx, cutTip.dom.test.tsx, the MasterRow.*.dom.test.tsx
+  set, useBoard.dom.test.tsx, useAgentSummaries.dom.test.tsx and the
+  dialogs'), batchNeeds.test.ts's `clearNeed`,
   GateCard.dom.test.tsx, TabIndicator.dom.test.tsx, ThreadBanners.test.ts,
   WorkingStrip tests, ThreadHeader.test.ts,
   WorkspaceSessions.dom.test.tsx, useThreadMenu.dom.test.tsx and

@@ -19,8 +19,8 @@
   lib/tokenContrast.test.ts holding the tints to 3:1 and lib/typeTint.test.ts to 30° from amber and red;
   sonner is the one toast stack, seated 8px above the
   focused thread's strip and inside its column (no wider than it less 16px
-  a side, so a master's chat beside its board holds it), above the board's
-  foot while a master's chat is folded, `toastInset` in
+  a side, so a master's chat beside its board holds it), at the window's
+  corner while a master's chat is folded, `toastInset` in
   components/ui/toaster.tsx). Nothing in
   src/renderer writes a literal colour, duration or curve, and no bullet
   lists appear in the UI. The motion guard has no application timing
