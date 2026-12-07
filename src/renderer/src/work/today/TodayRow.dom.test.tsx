@@ -94,15 +94,34 @@ it("keeps a time its verbs act on readable while they show, at the second line's
   const { container } = render(<TodayRowView row={request} job="Purdue Esports" />);
   const held = container.querySelector<HTMLElement>("[data-when-held]")!;
   expect(held.textContent).toBe("Tue 2:00 PM");
-  // Shown as the verbs are (the row's hover or keyboard focus), out of the flow, and not read twice.
+  // Shown as the verbs are (the row's hover or keyboard focus) and out of the flow; the reader's time is this one, the
+  // column's hidden from a reader, so it is read once.
   expect(held.className).toContain("hover-reveal");
   expect(held.className).toContain("opacity-0");
   expect(held.className).toContain("absolute");
-  expect(held.getAttribute("aria-hidden")).toBe("true");
+  expect(held.getAttribute("aria-hidden")).toBeNull();
+  expect(container.querySelector<HTMLElement>('[id$="-when"]')!.getAttribute("aria-hidden")).toBe("true");
   // The column's own time still yields to the verbs, as every row's does.
   expect(container.querySelector<HTMLElement>('[id$="-when"]')!.className).toContain("hover-yield");
   // The narrow second line keeps clear of it, with room for a date and its clock.
   expect(container.querySelector<HTMLElement>("[data-row-detail]")!.className).toContain("@max-[30rem]/today:pe-[104px]");
+});
+
+it("gives a far request's row and each of its verbs the full time, so two Approve presses on one date say their own", () => {
+  const request = (id: string, actsOn: string): TodayRow => ({ key: `meet:booking.asked:${id}`, section: "meet", sector: "purdue", title: "Intro call", detail: "A request waits for you", when: "Dec 8", actsOn, acts: [{ label: "Decline", run: () => undefined }, { label: "Approve", run: () => undefined }], open: () => undefined });
+  render(
+    <>
+      <TodayRowView row={request("b2", "Dec 8, 10:00 AM")} job="Purdue Esports" />
+      <TodayRowView row={request("b3", "Dec 8, 3:30 PM")} job="Purdue Esports" />
+    </>,
+  );
+  // Each press says the time it acts on; the column's "Dec 8" alone is never what a reader hears.
+  expect(screen.getAllByRole("button", { name: "Approve" }).map((b) => b.getAttribute("aria-describedby") && document.getElementById(b.getAttribute("aria-describedby")!)!.textContent)).toEqual(["Dec 8, 10:00 AM", "Dec 8, 3:30 PM"]);
+  expect(screen.getByRole("button", { name: "Approve", description: "Dec 8, 10:00 AM" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Decline", description: "Dec 8, 3:30 PM" })).toBeTruthy();
+  // The row itself: its job, then the full time.
+  expect(screen.getAllByRole("button", { name: "Intro call, A request waits for you" }).map((b) => b.getAttribute("aria-describedby")!.split(" ").map((id) => document.getElementById(id)!.textContent).join(" "))).toEqual(["Purdue Esports Dec 8, 10:00 AM", "Purdue Esports Dec 8, 3:30 PM"]);
+  expect(screen.getByRole("button", { name: "Intro call, A request waits for you", description: "Purdue Esports Dec 8, 3:30 PM" })).toBeTruthy();
 });
 
 it("draws no held time for a row whose verbs do not act on its time", () => {

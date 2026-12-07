@@ -140,7 +140,9 @@ export const TodayRowView = memo(function TodayRowView({ row, job, leaving = fal
   // The row's name is its title and second line; its job and its time are read after it, as he sees them.
   const id = useId();
   const timed = !!(row.when || row.whenLine);
-  const told = [job ? `${id}-job` : "", timed ? `${id}-when` : ""].filter(Boolean).join(" ");
+  // A row whose verbs act on a time is described by that time in full ("Dec 8, 10:00 AM"), the column's short one
+  // ("Dec 8") then hidden from a reader, so the time is read once and whole.
+  const told = [job ? `${id}-job` : "", heldWhen ? `${id}-held` : timed ? `${id}-when` : ""].filter(Boolean).join(" ");
   return (
     <div
       role="listitem"
@@ -221,15 +223,15 @@ export const TodayRowView = memo(function TodayRowView({ row, job, leaving = fal
         </span>
       ) : null}
       {timed || job ? (
-        <span id={`${id}-when`} className={cn("flex min-w-0 flex-col items-end text-xs tabular-nums", job && NARROW_FACT, ROW_SHOWS, gives)}>
+        <span id={`${id}-when`} aria-hidden={heldWhen ? true : undefined} className={cn("flex min-w-0 flex-col items-end text-xs tabular-nums", job && NARROW_FACT, ROW_SHOWS, gives)}>
           {row.when ? <span className={cn("leading-5 whitespace-nowrap", row.late ? "text-destructive" : "text-muted-foreground")}>{row.when}</span> : null}
           {row.whenLine ? <span className="leading-4 font-medium whitespace-nowrap text-foreground">{row.whenLine}</span> : null}
         </span>
       ) : null}
       {heldWhen ? (
-        // The time the verbs act on, at the second line's end while they show (the column's own yields to them); read
-        // once by the row's description, so hidden from a reader here.
-        <span aria-hidden data-when-held className={cn("pointer-events-none absolute top-[26px] right-3 text-xs leading-4 whitespace-nowrap text-muted-foreground tabular-nums", reveal("row", { row: true }))}>
+        // The time the verbs act on, at the second line's end while they show (the column's own yields to them): the
+        // row's description and each verb's, so the press that acts on it says which time it is.
+        <span id={`${id}-held`} data-when-held className={cn("pointer-events-none absolute top-[26px] right-3 text-xs leading-4 whitespace-nowrap text-muted-foreground tabular-nums", reveal("row", { row: true }))}>
           {heldWhen}
         </span>
       ) : null}
@@ -237,7 +239,7 @@ export const TodayRowView = memo(function TodayRowView({ row, job, leaving = fal
         // The last verb's label ends on the facts' edge: the verb lands where the fact stood.
         <span className={cn("absolute top-1 right-1 flex items-center gap-1", reveal("row", { row: true, overlay: true }))}>
           {acts.map((act) => (
-            <Verb key={act.label} act={act} tabIndex={stop} />
+            <Verb key={act.label} act={act} tabIndex={stop} describedBy={heldWhen ? `${id}-held` : undefined} />
           ))}
         </span>
       ) : null}
@@ -246,13 +248,14 @@ export const TodayRowView = memo(function TodayRowView({ row, job, leaving = fal
 });
 
 /** A row's verb: a ghost button that spins in place while its act runs. */
-function Verb({ act, tabIndex }: { act: TodayAct; tabIndex: number }) {
+function Verb({ act, tabIndex, describedBy }: { act: TodayAct; tabIndex: number; describedBy?: string }) {
   const [busy, setBusy] = useState(false);
   return (
     <Button
       size="xs"
       variant="ghost"
       tabIndex={tabIndex}
+      aria-describedby={describedBy}
       disabled={busy}
       onClick={() => {
         const done = act.run();

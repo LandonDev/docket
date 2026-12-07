@@ -381,9 +381,11 @@ title's line, and the line keeps clear of a fact's own second line. A row whose
 verbs act on its time (`actsOn`: a request's Decline and Approve, a write's
 Retry) keeps that time readable while the verbs show, in full, day and clock
 ("Dec 22, 2:00 PM" past a week, so two requests on one far date read apart): a
-copy at the second line's end, revealed as the verbs are and hidden from a
-reader, the narrow second line keeping 104px clear for it, so at rest the time
-is said once, in its column.
+copy at the second line's end, revealed as the verbs are, the narrow second
+line keeping 104px clear for it, so at rest the time is said once, in its
+column. A reader gets the same full time: it describes the row (after its job)
+and each verb (`aria-describedby`), and the column's short time is hidden from
+a reader on such a row, so it is read once and whole.
 
 Toasts: the titles' column at the page's foot is the toast anchor
 (lib/toastAnchor.ts), so a toast covers neither a tick nor a verb, and the
