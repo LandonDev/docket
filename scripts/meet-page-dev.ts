@@ -357,6 +357,8 @@ type PageFx = {
   slowCode?: boolean
   /** the calendar write never answers: the booking reads pending */
   slowCalendar?: boolean
+  /** the first 31 days load; every later stretch fails */
+  laterFails?: boolean
   broken?: boolean
 }
 const TYPE_30: PageTypeFx = { id: 'call30', minutes: 30, place: MEET, questions: [{ id: 'topic', label: 'What would you like to talk about?', type: 'long', required: false }] }
@@ -385,6 +387,7 @@ const PAGES: Record<string, PageFx> = {
     slowCode: true
   },
   'sparse-times': { title: 'Coaching review', state: 'live', types: [{ id: 'rev45', minutes: 45, place: { kind: 'later' }, questions: [] }], gate: { email: 'optional', domains: [], questions: [] }, confirm: 'none', mode: 'instant', change: { allowed: false, untilMinutes: 0 }, density: 'sparse' },
+  'later-fails': { title: 'Coaching review', state: 'live', types: [{ id: 'rev45', minutes: 45, place: { kind: 'later' }, questions: [] }], gate: { email: 'optional', domains: [], questions: [] }, confirm: 'none', mode: 'instant', change: { allowed: false, untilMinutes: 0 }, density: 'sparse', laterFails: true },
   'quiet-month': { title: 'Season planning', state: 'live', types: [{ ...TYPE_30, id: 'plan30', questions: [] }], gate: { email: 'required', domains: [], questions: [] }, confirm: 'none', mode: 'instant', change: { allowed: true, untilMinutes: 720 }, density: 'empty' },
   'ask-first': { title: 'Sponsor meeting', note: 'Landon confirms each request.', state: 'live', types: [{ ...TYPE_30, id: 'meet30', questions: [] }], gate: { email: 'required', domains: [], questions: [] }, confirm: 'none', mode: 'ask', change: { allowed: true, untilMinutes: 720 }, density: 'dense' },
   'slow-calendar': { title: 'Intro call', state: 'live', types: [{ ...TYPE_30, questions: [] }], gate: { email: 'required', domains: [], questions: [] }, confirm: 'none', mode: 'instant', change: { allowed: true, untilMinutes: 720 }, density: 'dense', slowCalendar: true },
@@ -421,7 +424,9 @@ const firstDay = (fx: PageFx, minutes: number) => {
   return all.filter((s) => new Date(s - CST).toISOString().slice(0, 10) === date)
 }
 
-type BookingFx = { key: string; front: Record<string, unknown>; reads: number; page?: string; waits?: number }
+/** `settles`: reads left before a move's calendar update is written (Infinity: never, for the moved-and-waiting
+ * picture); `hangs`: a move here leaves its update unwritten. */
+type BookingFx = { key: string; front: Record<string, unknown>; reads: number; page?: string; waits?: number; settles?: number; hangs?: true }
 const bookings = new Map<string, BookingFx>()
 const holds = new Map<string, { slug: string; start: number; type: string; until: number }>()
 /** What the checks read back: holds made and let go. */
@@ -434,11 +439,14 @@ const KEYS = (s: string) => (s + 'k'.repeat(43)).slice(0, 43)
 const ID = (s: string) => (s + '0'.repeat(16)).slice(0, 16)
 
 /** A booking as its page reads it, from a few facts. */
-function bookingFront(o: { start: number; minutes?: number; state: string; calendar?: string; place?: unknown; join?: string; confirmed?: boolean; until?: number; allowed?: boolean; next?: number[]; cancelledBy?: string; test?: true; slug?: string; typeId?: string; title?: string }) {
+function bookingFront(o: { start: number; minutes?: number; state: string; calendar?: string; onCalendar?: boolean; place?: unknown; join?: string; confirmed?: boolean; until?: number; allowed?: boolean; next?: number[]; cancelledBy?: string; test?: true; slug?: string; typeId?: string; title?: string }) {
   const minutes = o.minutes ?? 30
+  const calendar = o.calendar ?? 'written'
   return {
     state: o.state,
-    calendar: o.calendar ?? 'written',
+    calendar,
+    // in the calendar once a create finished, as LifeOS says it: a written booking, or one whose later change is writing
+    ...((o.onCalendar ?? calendar === 'written') ? { onCalendar: true } : {}),
     start: o.start,
     end: o.start + minutes * MIN,
     minutes,
@@ -475,6 +483,9 @@ function seedBookings(): void {
   seed('doutside', bookingFront({ start: Math.ceil((Date.now() + 5 * HOUR) / (30 * MIN)) * 30 * MIN, state: 'booked', join: 'https://meet.google.com/qfd-wkzn-hty', until: Date.now() - HOUR }))
   seed('dtest', bookingFront({ start: at, state: 'booked', calendar: 'none', test: true }))
   seed('dmove', bookingFront({ start: at, state: 'booked', join: 'https://meet.google.com/qfd-wkzn-hty' }))
+  // moved, and the calendar's update never written: the receipt says the invitation is not updated yet
+  seed('dmovewait', bookingFront({ start: at, state: 'booked', join: 'https://meet.google.com/qfd-wkzn-hty' }))
+  bookings.get(ID('dmovewait'))!.hangs = true
   // the calendar still writing it: every cancel or move answers `wait`
   seed('dwait', bookingFront({ start: at, state: 'booked', join: 'https://meet.google.com/qfd-wkzn-hty' }))
   bookings.get(ID('dwait'))!.waits = Infinity
@@ -517,6 +528,7 @@ async function pagesApi(req: IncomingMessage, res: ServerResponse, path: string)
       const from = Number(url.searchParams.get('from'))
       const to = Number(url.searchParams.get('to'))
       if (!type || !(to > from) || to - from > 31 * DAY) return refuse(res, 400, 'range', 'That range cannot be read.')
+      if (fx.laterFails && from > Date.now() + DAY) return refuse(res, 503, 'unreachable', 'Later times did not load.')
       // the fake has no other visitors: a time this tab or an earlier scene holds stays in the list, so the first open
       // day's places, by which the fake gives a hold its states, are the same for every scene
       return json(res, 200, { minutes: type.minutes, slots: openStarts(fx, type.minutes, from, to) })
@@ -573,7 +585,13 @@ async function pagesApi(req: IncomingMessage, res: ServerResponse, path: string)
       if (bk.page && f.state === 'booking' && bk.reads >= 3) {
         f.state = 'booked'
         f.calendar = PAGES[bk.page]!.slowCalendar ? 'pending' : 'written'
+        if (!PAGES[bk.page]!.slowCalendar) (bk.front as Record<string, unknown>).onCalendar = true
         if (!PAGES[bk.page]!.slowCalendar && (bk.front.place as { kind: string }).kind === 'video') (bk.front as Record<string, unknown>).join = 'https://meet.google.com/qfd-wkzn-hty'
+      }
+      // a move's calendar update: written on the second read after it, unless this booking's never is
+      if (bk.settles !== undefined && --bk.settles <= 0) {
+        f.calendar = 'written'
+        bk.settles = undefined
       }
       return json(res, 200, bk.front)
     }
@@ -596,6 +614,14 @@ async function pagesApi(req: IncomingMessage, res: ServerResponse, path: string)
       const b = await body(req)
       f.start = Number(b.start)
       ;(bk.front as Record<string, unknown>).end = f.start + f.minutes * MIN
+      // his rule follows the meeting: changes until twelve hours before its new time
+      const change = bk.front.change as { allowed: boolean; until?: number }
+      if (change.until !== undefined) change.until = f.start - 12 * HOUR
+      // a meeting in the calendar has its event updated: pending until then, still on the calendar
+      if (bk.front.onCalendar) {
+        f.calendar = 'pending'
+        bk.settles = bk.hangs ? Infinity : 2
+      }
       return json(res, 200, { ok: true })
     }
     if (verb === '/ics' && req.method === 'GET') {
@@ -1105,6 +1131,22 @@ const SCENES: Scene[] = [
       await sleep(600)
     }
   },
+  {
+    // past the loaded weeks the strip looks further, and says at the strip that it failed, with Try again
+    name: 'b-strip-further-failed',
+    path: '/b/later-fails',
+    run: async (t, phone) => {
+      await bookGate(t, phone, '')
+      for (let n = 0; n < 8; n++) {
+        if (await t.eval(`/Later times did not load\. Try again/.test(document.querySelector('[data-meet-strip]')?.innerText ?? '')`)) break
+        // a click in place: a tap first scrolls the sticky strip into view, and the list's scroll then sets its week back
+        await t.eval(`document.querySelector('[aria-label="Later week"]').click()`)
+        await sleep(700)
+      }
+      await t.until('failed', `/Later times did not load\. Try again/.test(document.querySelector('[data-meet-strip]')?.innerText ?? '')`)
+      await sleep(600)
+    }
+  },
   { name: 'b-sheet', path: '/b/intro/call30', run: async (t, phone) => (await bookGate(t, phone), await pressSlot(t, phone, 0), await t.until('held', `/Held for you until/.test(document.body.innerText)`)) },
   { name: 'b-sheet-taken', path: '/b/intro/call30', run: async (t, phone) => (await bookGate(t, phone), await pressSlot(t, phone, 1), await t.until('taken', `/That time was just taken/.test(document.body.innerText)`)) },
   { name: 'b-sheet-held', path: '/b/intro/call30', run: async (t, phone) => (await bookGate(t, phone), await pressSlot(t, phone, 2), await t.until('held', `/Too many times are held/.test(document.body.innerText)`)) },
@@ -1229,6 +1271,26 @@ const SCENES: Scene[] = [
     }
   },
   {
+    // moved, the calendar's update not yet written: the receipt says so, and names the new time's zone
+    name: 'd-moved-waiting',
+    path: 'BOOKING:dmovewait',
+    run: async (t, phone) => {
+      await t.until('booked', `/You’re booked/.test(document.body.innerText)`)
+      await t.eval(`[...document.querySelectorAll('button')].find((b) => b.textContent === 'Reschedule').setAttribute('data-move', '')`)
+      await t.press('[data-move]', phone)
+      // a time a few days out, inside his rule
+      await t.until('the open times', `document.querySelectorAll('section[data-day]').length > 3`, 15_000)
+      await t.eval(`document.querySelectorAll('section[data-day]')[3].querySelector('[data-start]').setAttribute('data-press', '')`)
+      await t.press('[data-press]', phone)
+      await t.until('the sheet', `/Move here/.test(document.body.innerText)`)
+      await sleep(450)
+      await t.eval(`[...document.querySelectorAll('button')].find((b) => b.textContent === 'Move here').setAttribute('data-go', '')`)
+      await t.press('[data-go]', phone)
+      await t.until('moved', `/Moved to/.test(document.body.innerText) && /hasn’t been updated yet/.test(document.body.innerText)`)
+      await t.eval('window.scrollTo(0, 0)')
+    }
+  },
+  {
     name: 'd-cancel-wait',
     path: 'BOOKING:dwait',
     run: async (t, phone) => {
@@ -1294,6 +1356,8 @@ async function shots(port: number, dir: string): Promise<void> {
           const t = await Tab.open(chrome.debug)
           const name = `${scene.name}-${width}-${scheme}`
           try {
+            // a made booking's scene starts from its seed: an earlier width's move or cancel is undone
+            if (scene.path.startsWith('BOOKING:')) seedBookings()
             await t.size(width, scheme, scene.zone)
             // every shot starts as a first visit: no session or answer kept by an earlier one
             await t.send('Storage.clearDataForOrigin', { origin: `http://127.0.0.1:${port}`, storageTypes: 'local_storage,session_storage' })
@@ -1301,7 +1365,7 @@ async function shots(port: number, dir: string): Promise<void> {
             await scene.run?.(t, width < 600)
             await sleep(250)
             // a sheet, a dialog or a menu is shot as the window shows it: a page stretched to its length would move it
-            await t.shot(join(dir, `${name}.png`), !/(sheet|menu|confirm|cancel-wait|at-time)/.test(scene.name))
+            await t.shot(join(dir, `${name}.png`), !/(sheet|menu|confirm|cancel-wait|at-time|further-failed)/.test(scene.name))
             console.log(`shot ${name}${t.errors.length ? ` (page threw: ${t.errors[0]})` : ''}`)
           } catch (err) {
             failed++
