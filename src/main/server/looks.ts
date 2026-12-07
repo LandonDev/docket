@@ -1,4 +1,5 @@
 import { nanoid } from 'nanoid'
+import { constants } from 'node:fs'
 import { mkdir, open, realpath, rm, writeFile } from 'node:fs/promises'
 import { extname, isAbsolute, join } from 'node:path'
 import { clampReasoning, modelInfo, resolveModel, supportsContext1m, type ProviderId, type Reasoning } from '@shared/catalog'
@@ -82,7 +83,8 @@ function isPicture(head: Buffer): boolean {
 
 /** A file's bytes, read once and never past `max` + 1: what is checked is what is kept. */
 async function readCapped(path: string, max: number): Promise<Buffer | null> {
-  const file = await open(path, 'r').catch(() => null)
+  // Never waits on what is no file: a named pipe opened plainly holds the call until something writes to it.
+  const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK).catch(() => null)
   if (!file) return null
   try {
     const info = await file.stat()
@@ -383,11 +385,13 @@ export class Looks {
     const size = read && read.width > 0 && read.height > 0 ? { width: read.width, height: read.height } : {}
     if (!read?.small) return { picture, thumb: picture, ...size }
     const thumb = join(dir, `${stem}.thumb.png`)
-    // A small copy that cannot be written is no reason to lose the look: the picture stands in for it.
+    // A small copy that cannot be written is no reason to lose the look: the picture stands in for it, and what the
+    // failed write left goes.
     const wrote = await writeFile(thumb, read.small, { flag: 'wx' }).then(
       () => true,
       () => false
     )
+    if (!wrote) await rm(thumb, { force: true }).catch(() => {})
     return { picture, thumb: wrote ? thumb : picture, ...size }
   }
 

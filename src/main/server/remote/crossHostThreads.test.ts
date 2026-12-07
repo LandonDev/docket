@@ -99,9 +99,11 @@ function fakeRegistry() {
     },
     /** The registry's one step: the thread and its first message, or neither. */
     refuse: null as string | null,
-    async startWith(raw: Record<string, unknown>, text: string): Promise<SessionMeta> {
+    async startWith(raw: Record<string, unknown>, text: string, opts?: { before?: (created: SessionMeta) => Promise<void> }): Promise<SessionMeta> {
       if (registry.refuse) throw new Error(registry.refuse)
       const meta = await registry.create(raw)
+      // As the real one: `before` runs between the create and the first message.
+      await opts?.before?.(meta)
       await registry.send(meta.id, text)
       return sessions.get(meta.id) ?? meta
     },
@@ -238,7 +240,15 @@ describe('CrossHostThreads', () => {
   it('thread.spawn from under a prototype marks the child: it lands nothing here, where its parent has no row', async () => {
     const { svc, registry, settings } = service()
     const spec = { provider: 'claude' as const, model: 'claude-sonnet-5-5', reasoning: 'medium' as const, context1m: false, agentType: 'implementer' as const, task: 'build look B', title: 'Look B', useWorktree: false, cwd: '/srv/agents/work/temp-code' }
+    // The mark is there when the first message goes in: no call of the child's first turn comes before it.
+    const atFirstSend: boolean[] = []
+    const send = registry.send
+    registry.send = async (id: string, text: string) => {
+      atFirstSend.push(settings.has(`${NO_MERGE_PREFIX}${id}`))
+      return send(id, text)
+    }
     const marked = (await svc.handle('thread.spawn', { caller, args: { ...spec, noMerge: true } }, ctx)) as { sessionId: string }
+    expect(atFirstSend).toEqual([true])
     const plain = (await svc.handle('thread.spawn', { caller, args: spec }, ctx)) as { sessionId: string }
     expect(settings.get(`${NO_MERGE_PREFIX}${marked.sessionId}`)).toBe('1')
     expect(settings.has(`${NO_MERGE_PREFIX}${plain.sessionId}`)).toBe(false)

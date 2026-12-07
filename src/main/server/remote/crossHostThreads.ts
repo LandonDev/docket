@@ -963,12 +963,23 @@ export class CrossHostThreads {
         parentId: caller.sessionId
       },
       args.task,
-      { preamble: args.preamble !== false, by: farBy(caller), ...(args.rules ? { standing: args.rules } : {}) }
+      {
+        preamble: args.preamble !== false,
+        by: farBy(caller),
+        ...(args.rules ? { standing: args.rules } : {}),
+        // Spawned from under a prototype: merge_branch refuses this child and its own subagents here (landsNothing.ts).
+        // Marked between the create and the first message, so no call of its first turn can come before the mark.
+        ...(args.noMerge
+          ? {
+              before: async (created: SessionMeta) => {
+                this.deps.store.setSetting(`${NO_MERGE_PREFIX}${created.id}`, '1')
+              }
+            }
+          : {})
+      }
     )
     // The spawner gave no title: write one from the task, here where the model call runs.
     if (args.autoTitle) this.deps.registry.titleFromTask?.(child.id, args.task)
-    // Spawned from under a prototype: merge_branch refuses this child and its own subagents here (landsNothing.ts).
-    if (args.noMerge) this.deps.store.setSetting(`${NO_MERGE_PREFIX}${child.id}`, '1')
     this.remember(caller, child.id)
     this.lastStatus.set(child.id, child.status)
     return { sessionId: child.id, title: child.title, cwd, projectId: placed.projectId, ...(placed.cwdNote ? { cwdNote: placed.cwdNote } : {}) }

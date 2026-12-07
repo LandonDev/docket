@@ -306,6 +306,7 @@ import { ProjectPlans, handleProjectPlan } from './projectPlan'
 import { Batches, STALL_CHECK_MS, batchChildren, handleBatch, setBatches } from './batch'
 import { successorPlan } from './masterSuccessor'
 import { Looks, buildAnswer, electronScale, pressRefusal, setLooks } from './looks'
+import { NO_MERGE_PREFIX } from './landsNothing'
 import { showingCount } from '@shared/looks'
 import { markMasterNews, watchMasterNews } from './masterNews'
 import { hostBoardDigests } from './boardDigest'
@@ -2345,6 +2346,10 @@ export async function startServer(
   gateQueue().onChange((owners) => boardDigests.waitsMoved(owners))
   boardDigests.attach()
   registry.onRemoved((sessionIds) => boardDigests.forget(sessionIds))
+  // A deleted thread's lands-nothing mark goes with it (landsNothing.ts).
+  registry.onRemoved((sessionIds) => {
+    for (const id of sessionIds) if (store.getSetting(`${NO_MERGE_PREFIX}${id}`) !== null) store.setSetting(`${NO_MERGE_PREFIX}${id}`, null)
+  })
   batchRuns.onChange((state) => boardDigests.batchMoved(state.masterId))
   // Every unarchived master here in one answer (`batch.masters`), and every linked host's for the Mac's menu bar
   // item (mastersWatch.ts, src/main/tray.ts): asked once as a link comes up, then kept from the pushes it carries.

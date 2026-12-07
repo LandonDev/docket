@@ -1,6 +1,7 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { execFileSync } from 'node:child_process'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { CreateSessionInput } from '@shared/contract'
 import type { Attachment, SessionMeta, UserTextBy } from '@shared/events'
@@ -466,6 +467,36 @@ describe('the pictures on disk', () => {
     swapped = await w.picture('a.png', 'as read')
     await w.looks.pin(proto, { title: 'Head', note: 'n', picture: swapped })
     expect((await readFile(w.looks.get('proto').looks[0].picture!)).equals(pictureBytes('a.png', 'as read'))).toBe(true)
+  })
+
+  it('a named pipe with a picture\'s name is refused at once, never waited on', async () => {
+    const w = world()
+    const proto = w.add({})
+    const pipe = join(root, 'pipe.png')
+    execFileSync('mkfifo', [pipe])
+    const said = await Promise.race([w.looks.pin(proto, { title: 'Head', note: 'n', picture: pipe }), new Promise<string>((resolve) => setTimeout(() => resolve('waited'), 2_000))])
+    expect(said).toBe(`refused: no picture at ${pipe}.`)
+  })
+
+  it('a small copy whose write fails leaves no file behind, and the picture stands in for it', async () => {
+    const dir = join(root, 'attachments', 'proto', 'looks')
+    // The folder takes the picture, then turns read-only before the small copy's write: that write really fails.
+    const w = world({
+      scale: async () => {
+        await chmod(dir, 0o555)
+        return { width: 100, height: 50, small: Buffer.from('small') }
+      }
+    })
+    const proto = w.add({})
+    try {
+      expect(await w.looks.pin(proto, { title: 'Head', note: 'n', picture: await w.picture('a.png') })).toMatch(/^Pinned look A/)
+    } finally {
+      await chmod(dir, 0o755)
+    }
+    const [look] = w.looks.get('proto').looks
+    expect(look).toMatchObject({ width: 100, height: 50 })
+    expect(look.thumb).toBe(look.picture)
+    expect(await readdir(dir)).toEqual([look.picture!.slice(dir.length + 1)])
   })
 
   it("refuses to keep a picture when the thread's looks folder is a link to another place", async () => {
