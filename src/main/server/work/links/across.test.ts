@@ -139,6 +139,17 @@ describe('Work → code across a link', () => {
     const workChild = JSON.parse(await orchSpawnAgent(registry.get(workThread.id)!, { task: 'look', provider: 'claude', model: 'claude-opus-5-5', agentType: 'explorer' })) as { agentId: string }
     expect(registry.get(workChild.agentId)).toMatchObject({ scope: 'work', workspaceId: job.id })
   })
+
+  it('a marked thread starts in no code workspace its job is not linked to; in its own linked one it may', async () => {
+    const { code, other, project, workThread } = await setup()
+    const into = (await start(workThread.id, { workspaceId: code.id })) as { threadId: string }
+    const elsewhere = await registry.createProject(other.id, 'docket', 'local')
+    const before = registry.list().length
+    expect(await start(into.threadId, { threadType: 'implementation', projectId: elsewhere.id })).toBe(notLinkedWords('Other', 'Purdue'))
+    expect(registry.list()).toHaveLength(before)
+    const inLink = (await start(into.threadId, { threadType: 'implementation', projectId: project.id })) as { threadId: string }
+    expect(registry.get(inLink.threadId)).toMatchObject({ projectId: project.id, linkFrom: { by: 'thread' } })
+  })
 })
 
 describe('code → Work across a link', () => {

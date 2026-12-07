@@ -444,13 +444,15 @@ export function stampScope(facts: ScopeFacts, input: StampInput): Stamp | CodeSt
     if (project || asked.workspaceId) throw new WorkRefused(`refused: ${named?.name ?? 'that workspace'} is not a Work workspace. A Work thread lives in a Work workspace or in Work Chats.`)
     workspace = null
   } else {
-    if (markedUp?.linkFrom) return { scope: 'code', linkFrom: markedUp.linkFrom }
+    if (markedUp?.linkFrom) {
+      // A marked thread starts only in a code workspace its own job is linked to: the mark is the link's grant, never a pass to his other repos.
+      if (named) refuseUnlinked(facts, markedUp.linkFrom, named)
+      return { scope: 'code', linkFrom: markedUp.linkFrom }
+    }
     // His own create from a job into a code workspace it is linked to: listed with the job, not marked.
     if (asked.fromJob && named && !asked.startedBy && !asked.parentId) {
       const job = asked.fromJob
-      const jobRow = job.host === hostOf(facts) ? facts.workspaces().find((w) => w.id === job.workspaceId) : null
-      const side: LinkSide = jobRow ? sideOf(facts, jobRow) : { host: job.host, workspaceId: job.workspaceId }
-      if (!workspacesLinked(facts, side, sideOf(facts, named))) throw new WorkRefused(notLinkedWords(named.name, jobRow?.name ?? 'that job'))
+      refuseUnlinked(facts, job, named)
       return { scope: 'code', linkFrom: { host: job.host, workspaceId: job.workspaceId, by: 'owner' } }
     }
     return null
@@ -460,6 +462,15 @@ export function stampScope(facts: ScopeFacts, input: StampInput): Stamp | CodeSt
   if (!asked.parentId && !(asked.threadType && WORK_THREAD_TYPES.includes(asked.threadType)))
     throw new WorkRefused(notWorkTypeWords(asked.threadType ? `"${asked.threadType}"` : 'an untyped one'))
   return { scope: 'work', workspace, from, ...(linkFrom ? { linkFrom } : {}) }
+}
+
+/** Refuses, in the named sentence, a code workspace the job (here or on its own host) is not linked to. */
+function refuseUnlinked(facts: ScopeFacts, job: Pick<LinkFrom, 'host' | 'workspaceId'>, code: WorkspaceMeta): void {
+  const jobRow = job.host === hostOf(facts) ? facts.workspaces().find((w) => w.id === job.workspaceId) : null
+  const side: LinkSide = jobRow ? sideOf(facts, jobRow) : { host: job.host, workspaceId: job.workspaceId }
+  if (workspacesLinked(facts, side, sideOf(facts, code))) return
+  const name = jobRow?.name ?? linksOf(facts).find((r) => r.workHost === job.host && r.workWorkspaceId === job.workspaceId)?.workName ?? 'that job'
+  throw new WorkRefused(notLinkedWords(code.name, name))
 }
 
 /** A folder name from a workspace's name: no separators, no dots at the ends, never empty. */
