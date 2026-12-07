@@ -70,6 +70,22 @@ export function summaryHead(
   return joinWords(parts);
 }
 
+/** How many things one file act changes (its payload's `things`); one where it does not say. */
+const thingsIn = (item: Pick<HeadItem, "payload">): number => {
+  const things = (item.payload as { things?: unknown } | null)?.things;
+  return Array.isArray(things) && things.length ? things.length : 1;
+};
+
+/** Files, folders, or items when a press changes both: read from each thing's own `folder`, as `deletesOf` reads it. */
+function fileNoun(items: readonly Pick<HeadItem, "payload">[]): [string, string] {
+  const things = items.flatMap((item) => {
+    const list = (item.payload as { things?: unknown } | null)?.things;
+    return Array.isArray(list) && list.length ? (list as { folder?: unknown }[]) : [{}];
+  });
+  const folders = things.filter((t) => t?.folder === true).length;
+  return folders === 0 ? ["file", "files"] : folders === things.length ? ["folder", "folders"] : ["item", "items"];
+}
+
 /** Each kind's part of a head: its verb, its count and its noun; mail to how many people; an add-on call by its tool. */
 function groupParts(items: readonly HeadItem[], bare: boolean): string[] {
   const groups = new Map<string, { noun: [string, string]; verbs: Set<string>; fallback: string; items: HeadItem[] }>();
@@ -86,7 +102,8 @@ function groupParts(items: readonly HeadItem[], bare: boolean): string[] {
     groups.set(key, group);
   }
   return [...groups].map(([key, g], i) => {
-    const n = g.items.length;
+    // A file act counts the things it changes, as the line of what it deletes does: one delete of four files is "4 files".
+    const n = key === "file.act" ? g.items.reduce((sum, item) => sum + thingsIn(item), 0) : g.items.length;
     if (key.startsWith("addon:") && !bare) {
       // An add-on's call by what it does, in the tool's and the add-on's own words: "Echo with League, 3 times" (one
       // that names its people is counted with the mails).
@@ -97,7 +114,9 @@ function groupParts(items: readonly HeadItem[], bare: boolean): string[] {
     }
     // An add-on call's verb is its tool's own words: generic, it is the kind's ("Run 2 calls").
     const verb = key.startsWith("addon:") ? g.fallback : g.verbs.size === 1 ? [...g.verbs][0]! : g.fallback;
-    let part = `${i ? lower(verb) : verb} ${n} ${n === 1 ? g.noun[0] : g.noun[1]}`;
+    // File acts name what they change as the line of what they delete does: files, folders, or items when both.
+    const [one, many] = key === "file.act" ? fileNoun(g.items) : g.noun;
+    let part = `${i ? lower(verb) : verb} ${n} ${n === 1 ? one : many}`;
     if (key === "mail" && !bare) {
       const people = new Set(g.items.flatMap(recipients)).size;
       if (people) part += ` to ${peopleWords(people)}`;

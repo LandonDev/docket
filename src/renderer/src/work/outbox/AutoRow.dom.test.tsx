@@ -36,7 +36,9 @@ vi.mock("../../lib/connection", async (original) => {
           return { on: !!params.on, released: params.on ? world.items.length : 0 };
         }
         case "work.outbox.list":
-          return params.show === "done" ? { items: [] } : { items: world.items, waiting: world.items.length };
+          if (params.show === "done") return { items: [] };
+          // The job's own list when one is named, as the host answers it.
+          return { items: params.workspaceId ? world.items.filter((i) => i.workspaceId === params.workspaceId) : world.items, waiting: world.items.length };
         case "work.outbox.requests":
           return { requests: [] };
       }
@@ -90,7 +92,7 @@ describe("approve everything automatically", () => {
     await act(async () => void fireEvent.click(toggle()));
     await act(async () => void fireEvent.click(await screen.findByRole("button", { name: "Turn on" })));
     await waitFor(() => expect(toggle().getAttribute("aria-checked")).toBe("true"));
-    expect(world.calls.find((c) => c.method === "work.outbox.setAuto")!.params).toEqual({ workspaceId: "ws1", on: true });
+    expect(world.calls.find((c) => c.method === "work.outbox.setAuto")!.params).toEqual({ workspaceId: "ws1", on: true, shown: [{ ref: { at: "host", id: "a" }, rev: 1 }, { ref: { at: "host", id: "b" }, rev: 1 }] });
     await act(async () => void fireEvent.click(toggle()));
     await waitFor(() => expect(toggle().getAttribute("aria-checked")).toBe("false"));
     expect(screen.queryByRole("alertdialog")).toBeNull();

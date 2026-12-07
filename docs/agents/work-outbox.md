@@ -2,12 +2,99 @@
 
 The owner's rule is "the press is his": agents draft, and nothing an agent
 does leaves the machine until he presses Send, or a grant he made, or his own
-"Approve everything automatically" for that job, lets it go (below). This file is the server half
+"Approve everything automatically" for that job, lets it go (below). What
+only puts his own things in order is not held at all in a thread he asked
+("Only what leaves him"). This file is the server half
 of that rule (milestone 10 of the Work plan), Results, and the screens over
 it: the Outbox, a Work thread's Results and the return from Away
 (milestone 14; "Results" and "The screens" below).
 [work.md](work.md) says how the `outbox` pillar is mounted;
 `.temp-code/plans/work-architecture.md` §6 is the design.
+
+## Only what leaves him
+
+His decision of 2026-12-06: in Work, only a send, a post, a share, a publish
+and a delete need his press. The study behind it
+(`.temp-code/reports/cBLK6nP7Af49.md`) counted 173 held acts in his five
+busiest Work threads and 111 presses of Send, most of them file moves in his
+own Teams libraries. So an act that only puts his own things in order runs
+with no card, when two things are both true:
+
+- **The act stays with him** (`ActKindDef.stays`, read from the act's facts
+  by src/shared/work/leaves.ts, never from its words). `fileActStays`: an
+  act that makes no new content, deletes nothing, and keeps the thing itself
+  where the same people open it: a rename, a new folder, and a move of
+  things others can already open to another folder of the same place, where
+  that place opens to one set of people as a whole (a team's channel, a
+  network drive: the payload's `oneAudience`). Inside one place a move is
+  one rename of the thing itself; into another place, a channel of the same
+  team included, it is a copy and a delete of the original, and waits.
+  The writer holds that line too: with no card it makes the one rename or
+  changes nothing (`origin.inPlace`, work-files.md "Agents"), and a change
+  it refuses so waits for his press (`PRESS_AFTER_ALL`).
+  `computerActStays`: an edit in a co-authoring
+  editor, and a flag of kind `sign_in`, `site_permission`, `warning` or
+  `files`; never a call that also holds an outward step (a Send after the
+  typing, a page's Delete button: the read's `outward`).
+- **He asked the thread for the job** (`ctx.threads.asked`, `askedUp` in
+  work/scope.ts): he wrote in the thread himself, or in a thread above it by
+  parent or starter. A routine's run and everything below it, a thread a
+  pillar started, and a thread whose line leaves this host were not asked,
+  whoever writes in them later.
+
+Such an act still gets its row. `Outbox.hold` claims it at once (decided by
+`asked`, via `asked`) and runs it through the claim and run a press makes, so
+every check a press makes still stands: the bound keys and versions, the
+thread's fence, the peer's door. The tool answers the thread with how it
+ended and names its Undo. One that went out of date, or that changed
+nothing, is put away and does not wait on him (`noCard`): its thread was
+told why and tries again. Only one that may have gone, and one its disk
+could do only as a copy and a removal, wait in the Outbox, and the thread is
+told so. Such rows are in neither Waiting nor Done: what
+they did is a Result (below, "Results"). They complete no linked LifeOS
+task: tidying a folder is not the task done.
+
+What still waits for his press, each for its own reason:
+
+| Kept | Why |
+|---|---|
+| `mail.send`, `office.mail.send`, `chat.reply`, `teams.post`, `calendar.op`, `office.calendar.op`, `frameio.post`, `portal.submit`, `form.publish`, `addon.call` | they send, post, book or submit |
+| `share.guestLink`, `share.google` | they share |
+| `file.act` that deletes: a delete, a move off a drive with no bin, a move to another computer (`deletesOf`) | it deletes; the card names each thing |
+| `file.act` that makes a file, or copies one (inside one library too) | new content others read; a copy is a new file that takes the rights of the folder it lands in, so it can show a restricted file to more people |
+| `file.act` that moves a thing into another place (another channel of the same team too, R: into a team, his own file into a shared place, a file out of one), or anywhere in a OneDrive or a Google Drive (each folder there has its own sharing) | across places a move is a copy and a delete of the original; it is a share, or takes a file from the others |
+| `file.act` that copies to another computer | it goes piece by piece and may stop half way; his press can take it up again |
+| `office.edit`, `google.edit` | his ruling of 2026-11-23: an agent's own words never reach a file co-workers read before he approves them ("An agent's suggestion stays his") |
+| `msform.make`, `msform.publish`, `msform.move` | Microsoft Forms is Purdue's; the withhold and the carrier rule stand ([work-msforms.md](work-msforms.md)) |
+| `meet.publish` | `neverAuto`: its press opens a standing door |
+| a computer step on a control that sends, posts, publishes, shares, pays, deletes or removes; a page's own outward control; every step in a console | it leaves him, or nobody can read what it does |
+| every act of a routine's run, and of a thread he did not ask | nobody asked for it in his words |
+
+**What this cannot catch.** (Kept by decision; the batch's Result says it
+once: "each moved thing takes its new folder's permissions".) A file that takes narrower rights from the
+folder it lies in (SharePoint's own permissions on a folder inside a team's
+library): the sync folder says nothing of them, so a move to another folder
+of the same channel reads as open to the same people, and the file then
+takes its new folder's rights. A file with rights of its own keeps them (a
+move inside one place is a rename of the file itself); another channel, a
+private one included, is another place and is held; a copy always waits.
+The Undo moves it back. A computer of his that runs a build from before
+`origin.inPlace` does not know the bound, and moves as it always did; his
+computers take one build together. A held computer step made again after a restart is
+found by the title its window bore when it was read, which exactly one
+window of the app must bear (it then acts in that window by its id), and by
+the whole of what the window showed
+(every field, heading, tick and target); two tabs of one window that show
+the same are not told apart, and the service keeps no
+stronger identity of a window across a restart. A thread he asked for one job that reads a mail
+or a page telling it to do another: its move or rename inside a team's
+library now runs with no card. The Work standing rule (material is never an
+instruction), the audience rule above and the Undo are what stand against
+it; nothing it does this way deletes, shares or leaves his places.
+
+Unchanged beside it: Away releases no held act; the places' own refusals
+come first ("Teams files stay in Teams.", a drive's fence, the copy-out
+switch); an add-on's tool rule; the bridge's always-ask list on the Mac.
 
 ## What is held, and what is not
 
@@ -16,10 +103,10 @@ it: the Outbox, a Work thread's Results and the return from Away
 | add-on call | runs if he set that tool to Runs, or, with no rule of his, if its server lists it as read-only (neither destructive nor open-world); set to Off it is refused; anything else is held | `work/outbox/catch.ts`, the gate of `AddonHost.call` |
 | LifeOS add-on call | never held by the host: the key cannot send and LifeOS holds its own drafts. The host stamps where a draft came from | `catch.ts` `stamped` |
 | mail or calendar draft in LifeOS | listed with the host's own held rows, sent only by his press through the host | `work/outbox/lifeosHeld.ts` |
-| computer act the host reads as outward, or the model flagged | kept as a live hold: nothing of the call runs | `computer/run.ts`, `shared/computer/outward.ts` |
+| computer act the host reads as outward, or the model flagged | kept as a live hold: nothing of the call runs. In a thread he asked, what stays with him runs (below, "What stays with him") | `computer/run.ts`, `shared/computer/outward.ts`, `shared/work/leaves.ts` |
 | act of a pillar's own kind (a Teams post, a guest link, …) | held through `ctx.held.create` | the pillar, against `work/outbox/outbox.ts` |
 | change of its own idea to a file others can open (a Word document, a PowerPoint deck, a Google Doc or deck) | held as `office.edit` or `google.edit`; nothing of it reaches the file, its sync folder, its co-authors or Google before his press, which writes it as a plain edit. No grant covers it and Away releases none. Cells wait as suggestions in the grid. Below: "An agent's suggestion stays his" | `office/tools.ts`, `google/tools.ts` |
-| change to a file others can open, through the `files_*` tools (make, rename, move, copy or delete in a Teams or OneDrive place, here or on another host of his) | held as `file.act`: one sentence with every fact, bound to each file's key and version (a folder's rename to its key, name, kind and audience alone), the destination and the audience; the press checks them again on the file's own host and runs his window's verb there, or reads `stale` and does nothing. A refusal that changed nothing reads failed, not sent; a delete a cloud's bin took reads Sent with where it went. No edit, no grant, no earned offer | `work/files/tools.ts`, [work-files.md](work-files.md) "Agents" |
+| change to a file others can open, through the `files_*` tools (make, rename, move, copy or delete in a Teams or OneDrive place, here or on another host of his) | a rename, a move inside one library and a new folder in a thread he asked run with no card ("Only what leaves him"); every other is held as `file.act`: one sentence with every fact, bound to each file's key and version (a folder's rename to its key, name, kind and audience alone), the destination and the audience; the press checks them again on the file's own host and runs his window's verb there, or reads `stale` and does nothing. A refusal that changed nothing reads failed, not sent; a delete a cloud's bin took reads Sent with where it went. No edit, no grant, no earned offer | `work/files/tools.ts`, [work-files.md](work-files.md) "Agents" |
 | Microsoft form made, collected, widened, reopened or moved (`msform_create`, `msform_publish`, `msform_settings`, `msform_close`, `msform_move`) | held as `msform.make`, `msform.publish` or `msform.move`; no matcher, so no grant, no earned offer, and Away releases none. The press reads the form fresh and is stale when it moved; Collect responses reads the link and sends nothing. A change to a collecting form waits for his Accept in the form's own stepper. The carrier is the only hand on Forms | `work/msforms/`, [work-msforms.md](work-msforms.md) "The hold" |
 | `addon_add` | a card for a person with an admin key; never allowed by Away, never by a model | `shared/away.ts`, `sessions.ts` |
 | `addon_remove` | a card over a row a person wrote (none over a thread's own), never allowed by Away; it reaches only rows the thread can see. Nothing leaves by it | `addons/tools.ts` |
@@ -116,8 +203,8 @@ before the act starts. A row that was `sending` when the host stopped is
 never sent again by the host: at boot it reads `failed` with "may or may not
 have gone" (`INTERRUPTED`) and waits on him. For a LifeOS mail the watcher
 then asks LifeOS what became of it (queued or sent: `sent`; still a draft:
-left `failed`). A `live` row at boot reads `stale`: its screen went with the
-process.
+left `failed`). A `live` row keeps waiting through a restart: its press
+makes the call again from the row (below, "Computer use").
 
 ### How far a press has got
 
@@ -401,7 +488,8 @@ The act's own result, which a thread's Results list keeps, says the same: "Queue
 
 **The invariant.** A held item leaves only on a fresh press of his, unless a
 grant he made or a schedule he set covers that exact act; a thread's
-request supplies neither. "His press" is his window on this host (the local
+request supplies neither. (An act that stays with him in a thread he asked
+is never a waiting item: "Only what leaves him".) "His press" is his window on this host (the local
 socket) or a client key that holds `approve` (`mustBePerson`). The trust
 boundary: a thread's shell runs as the same user as the server and can reach
 the local socket, as it can for every held act (the "shell: not caught" row
@@ -428,7 +516,8 @@ card in this thread; nothing has been sent." with `structuredContent:
 this call, 0 when it added nothing), and the card loads the request from
 its host.
 
-**The card is the check; his words are not** (his orders of 2026-12-02 and
+**The card is the check; his words are not** (requests.test.ts holds "yes, do them all", "go ahead" and "ok" to
+one card of every item, each row bound to what it shows; his orders of 2026-12-02 and
 12-03: "Don't make the thread be so strict about me having to give an exact
 direct command for it to bring up a card, thats the point of an approval
 card."). A Work thread brings up a card for any waiting item in its reach,
@@ -543,10 +632,9 @@ screen and revision, and the fresh read its own page's press makes (a
 LifeOS reply read whole); a row whose screen moved or went goes out of date
 alone and the rest go on. An out-of-date row reads "Out of date", is never
 part of a send, and opens to Discard and Ask the thread again. A live act a
-restart took (`LIVE_LOST`) reads "The box restarted, so this step was lost.
-Ask the thread again." and its thread is told at boot, once for all of its
-steps, to do them again and bring up the card (`lostNote`, the boot's
-`recover` handing back `lostRows`). An open card never says "by you" before
+restart made stale before 2026-12-06 still reads "The box restarted, so this
+step was lost. Ask the thread again."; since then a live act keeps waiting
+through a restart, and its thread is told nothing at boot. An open card never says "by you" before
 he pressed: the answer's words show only once a press was made.
 
 **What the thread hears.** One note a press, in place of the per-item notes
@@ -599,6 +687,14 @@ what." Per Work workspace (his job), off by default, kept on the job's host
 (`work_outbox_auto`: the job, since when, by whom; outbox/store.ts `autoOn`,
 `setAuto`, `autoList`; a removed workspace's row goes with it).
 
+- **Turning on names what he was shown**: `setAuto({on: true, shown})`,
+  the waiting items the question said will go, each by its ref and the
+  revision it showed, read from the job's own list on its host at the press
+  (`Outbox.autoWaiting`, the list the switch releases from). None named is
+  refused (`AUTO_UNSEEN`), and so is anything else than waits by then: one
+  more, one fewer, another in one's place, one that changed (`AUTO_MOVED`:
+  "What waits in this job changed since this was asked. Look again, then
+  turn it on."). What goes on that press is exactly the list he was shown.
 - **Who turns it on**: his press alone. `work.outbox.setAuto({workspaceId,
   on})` is behind `mustBePerson(by, 'approve')`: his window or a client key
   with approve. A thread's own call, a routine (it runs as a thread),
@@ -660,6 +756,19 @@ what." Per Work workspace (his job), off by default, kept on the job's host
   read once per host), and the Access list's last line reads "This job
   approves everything automatically" in place of the hold. The phone does
   not show it yet.
+- **Offered where the cards appear** (outbox/AutoOffer.tsx `useAutoOffer`),
+  since it shipped on 2026-12-03 and he never found it in Settings: while it
+  is off, a thread's request card carries "Approve everything
+  automatically…" at its foot's start (and in the bar of its Outbox page,
+  where the pane is wide enough), and a held item's Send menu ends with the
+  same words under a separator. Each opens the same question Settings asks
+  (`AutoConfirm`; it leaves out the kinds only his own press releases,
+  `NEVER_AUTO_KINDS`, as the host does) and
+  turns nothing on by itself; the question counts what waits from the job's
+  own list on its host, read at that press, and is not asked when the host
+  does not answer. Not offered while it is on, in a Work Chat, to
+  a window that cannot name the job, or before the host said whether it is
+  on.
 
 ## What deletes
 
@@ -683,7 +792,12 @@ once each copy is checked.", "Cancels 1 event for everyone invited."), each dele
 ("Deletes", "Deletes for good", in the thread's order), and the press's label ("Approve 12, deleting 7",
 `withDeleting`). On a request's card and the Outbox's ticked summary they count the ticked rows only, so unticking one
 changes the line and the label at once; an item's detail leads with the line while it waits. A row asked as a discard
-deletes nothing of his and is not marked. The press asks nothing more: the card is the confirmation. Once pressed, the
+deletes nothing of his and is not marked. A row that deletes three or more things says their count and place in its
+act ("Delete 14 items from Esports Staff, General") and names each thing under it (`deletedNames`, outbox/parts.tsx;
+`DeletedNames` in SummaryList.tsx): all of them up to twelve, else the first ten, then "Show all 14" in place; a folder
+among files says "folder". The head counts things and names them as this line does (`fileNoun`, outboxHead.ts), and the
+press's "deleting N" is everything it takes away, in things (`deletingCount`).
+One or two things are named by the row's own sentence. The press asks nothing more: the card is the confirmation. Once pressed, the
 sum says what it did ("Sent 1, deleted 7, moved 3": `resultsHead` counts a done row by `how`). The phone reads
 `deletes` through the contract but does not draw it yet.
 
@@ -951,7 +1065,40 @@ its name or under the pointer, the element it found then; else the row reads `st
 A field the window's read prints cut (past 160 characters) is read again
 whole by itself (`state.get` with `element`) at the hold and at the press,
 and bound by its digest; a field that cannot be read whole refuses the hold
-(`HELD_PARTIAL`) and makes the press stale. A restart, a deleted thread and a closed workspace make it stale.
+(`HELD_PARTIAL`) and makes the press stale. A deleted thread and a closed workspace make it stale.
+
+**After a restart.** A `live` row keeps waiting. Its press makes the call
+again from the row's `tool`, `args`, `mark` and `targets`, through its
+thread's queue, on the computer that held it: the payload's `via` (`vm`,
+`box`; none for this host's own screen), found by `heldComputer`, which
+each computer's wiring sets with `configureHeldComputer` (run.ts). The press
+reads the window first, as every press does. A computer that cannot run now
+(the VM asleep, computer use off, none on this host) fails the press as not
+sent with its reason ("The Windows VM is asleep. Wake it and press again."),
+and a plain press tries again. The thread's own bound window went with the
+restart, so a call that named no window reads the one he was shown, by the
+title the row kept (`window`: the title the window bore when it was read,
+whatever the call named it by, a `#id` or a part of a title), and a row that
+kept none reads stale (`NO_WINDOW`). The service takes a title loosely, so
+the host asks first (`pressed.rebuilt`, run.ts): exactly one window of the
+app bears exactly that title, or the step is out of date; the read and
+every step of the call then go to that window by its id. A click with no target of its own reads stale: where the
+pointer was went with the restart. A row whose thread was archived reads
+stale.
+
+**What stays with him.** In a thread he asked for the job (he wrote in it,
+or above it), a step that only puts his own things in order runs with no
+hold, as a step the host never read as outward runs: an edit in a
+co-authoring editor, and a step the model flagged `sign_in`,
+`site_permission`, `warning` or `files` (`computerActStays`,
+`shared/work/leaves.ts`; `ComputerHold.asked`, which Work sets to
+`ctx.threads.asked`). A control that sends, posts, publishes, shares, pays,
+deletes or removes, a page's own outward control, every step in a console
+and every other flag wait for his press as before, and a flag never frees
+a step the screen reads as outward. A thread he did not ask, a routine's
+run among them, holds all of it as before. Away answers such a step as it
+answers a plain one. A box thread's call on the Mac carries the box's
+answer as `hold.asked`; an older Mac drops it and holds as before.
 
 **Edits other people can see live.** `coauthorRead` holds typing, paste,
 setting a field's value, and keys or held keys that write, erase, format or
@@ -1067,7 +1214,8 @@ is here (`req.awayDenies` in `MacComputer.ask`, `AWAY_PASSWORD`).
 
 `awayVerdict(ask, scope)` (`shared/away.ts`) replaces `awayAllowsKind`. A
 code thread: as before. A Work thread: an outward or flagged computer act
-is held; text into a password field is denied; `addon_add` and
+is held, unless it stays with him in a thread he asked ("Computer use",
+"What stays with him"), where Away answers it as a plain act; text into a password field is denied; `addon_add` and
 `addon_remove` are denied; every other card is allowed. No verdict releases
 a held act or makes a grant: neither is a card. The held notice
 (`Notifier.held`) goes out whether or not he is away, with no approval a
@@ -1119,6 +1267,35 @@ row by itself (the outbox's `onDecided`), with its kind's `wayBack(result)`
 as its undo and `ref: {held, open?}`; a mail has none ("Sent mail cannot be
 taken back"). A row is listed under the root of its thread's tree
 (`root_id`), so a subagent's writes are its root's.
+
+**A batch that ran with no card is one row** (`Results.batched`). An act let
+go by `asked` joins the Result of the acts just before it in its thread's
+tree: the kind tells them together (`ActKindDef.together`: "Moved 20 things
+and made 1 folder in Esports Staff, General; each moved thing takes its new
+folder's permissions") with one Undo for all of them
+(`files_undo {acts}`, the label "Undo all"). A new row starts after ten quiet
+minutes (`BATCH_GAP_MS`), after an Undo, and at 200 acts (`BATCH_MOST`); the
+row's `ref` is `{batch: [ids], last}`. His Undo runs the way back as the
+thread that wrote, marked as his own press (`ToolCtx.pressed`, set by
+`runBack` alone): a move goes back and a rename back, each as a held act
+claimed by him (via `undo`), which makes no Result of its own. **The Undo
+deletes nothing.** A folder the batch made is left and said ("Receipts was
+left where it is: delete it there if it is not wanted"), since a folder goes
+with all it holds and nobody named that; a batch that only made folders has
+no Undo. The mark lets go only an act that stays with him: `Outbox.hold`
+checks `stays` again under `pressed`, so a delete, a send or a share under
+the mark waits as ever, and a way back that no longer stays (who can open
+the place changed since) is held for his press and said. A thing that
+changed since is left as it is. What was left ends the row's summary
+("Not undone: …", `NOT_UNDONE`), which the window reads to say "Partly
+undone". `work.outbox.undo` takes `shown`, how many acts the batch held as
+his window drew it: a batch is undone only as it was seen, so one that grew
+since is refused (`BATCH_GREW`), and so is a press that names no count
+(`BATCH_UNSEEN`: the phone, until it sends one). The batch's words count
+what each act landed (`result.ref.left`) and keep the names of what was not
+done ("…; not done: a.txt, b.txt"). A thread cannot run this way back:
+`files_undo {acts}` answers only to his press (`UNDO_HIS`), and the tool's
+answer for a change with no card names no Undo of the thread's own.
 
 | Method | Needs | |
 |---|---|---|
@@ -1561,6 +1738,16 @@ what reached the server off the wire); `shared/computer/outward.test.ts`;
 `addons/tools.test.ts`; `addonStore.test.ts`; `remote/macBridge.test.ts`;
 `computer/bridge.test.ts`; `shared/away.test.ts`;
 `shared/work/because.test.ts`.
+
+Only what leaves him: `shared/work/leaves.test.ts` (which acts stay),
+`work/provenance.test.ts` (a thread he asked), `work/outbox/noCard.test.ts`
+(the release on the real hold, a row that did not go, his press already
+made, Away), `work/files/noCard.test.ts` (a 20-file tidy with no card and one
+Undo, his Undo that deletes nothing, a delete's one card with each file named, what still waits),
+`work/outbox/RequestCardLeaves.dom.test.tsx` (the names under a deleting row,
+the offer on the card). Look: `bun run ui:preview
+src/renderer/src/work/outbox/RequestCard.preview.tsx#RequestPreview --props
+'{"state":"deletesMany"}' --fresh`.
 
 ## When a read or link fails
 

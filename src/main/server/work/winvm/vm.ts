@@ -2,7 +2,7 @@ import type { TempCodeOrigins } from '../../remote/tempcodeOrigins'
 import { join } from 'node:path'
 import type { ComputerClickPush, ComputerSessionRow } from '@shared/contract-computer'
 import type { SessionMeta, SessionStatus } from '@shared/events'
-import type { BrowserInputProof, ComputerRegistry } from '../../computer/run'
+import { configureHeldComputer, type BrowserInputProof, type ComputerRegistry } from '../../computer/run'
 import { ComputerService } from '../../computer/service'
 import { ComputerSessions } from '../../computer/sessions'
 import type { SettingsStore } from '../../computer/verdicts'
@@ -66,6 +66,9 @@ let keeperOf: () => Keeper | null = () => null
 let wakeThread: (threadId: string, notice: string) => void = () => {}
 
 export const NO_KEEPER = 'refused: the Windows VM is not on this host while Work is off'
+/** Why a held act in the VM cannot run at his press: his words, and a plain press tries again. */
+export const VM_ASLEEP = 'The Windows VM is asleep. Wake it and press again.'
+export const VM_OFF = 'The Windows VM is not running while Work is off. Turn Work on and press again.'
 const SETTLED: readonly SessionStatus[] = ['idle', 'done', 'error', 'stopped', 'watching']
 
 /** Made once at boot by index.ts on the box. */
@@ -94,6 +97,7 @@ export function wireVm(o: VmWiring): VmHost {
     origins: o.origins,
     confirmBrowserInput: o.confirmBrowserInput,
     vm: true,
+    via: 'vm',
     log,
     ...(o.landing ? { landing: o.landing } : {})
   })
@@ -117,6 +121,15 @@ export function wireVm(o: VmWiring): VmHost {
   o.registry.onRemoved((ids) => {
     void sessions.end(ids)
     lease.ended(ids)
+  })
+  // A Work thread's held act in the VM is carried out from its row after a restart (work/outbox/ctx.ts), once it is awake.
+  configureHeldComputer('vm', {
+    unavailable: () => {
+      const k = keeperOf()
+      if (!k) return VM_OFF
+      return k.state().state === 'awake' ? null : VM_ASLEEP
+    },
+    run: (threadId, tool, args, pressed) => sessions.run({ threadId, pressed }, tool, args)
   })
   const named = (rows: ComputerSessionRow[]): ComputerSessionRow[] => rows.map((r) => ({ ...r, computer: VM_COMPUTER }))
   host = {

@@ -16,7 +16,7 @@ import {
 import { READER_ACK_MS } from '@shared/computer/heldCalls'
 import type { SessionMeta, SessionStatus } from '@shared/events'
 import { MAC_AWAY_REFUSAL, MAC_AWAY_REFUSAL_LEGACY } from '../awayPrompts'
-import { AWAY_PASSWORD, configureOwnerDrives } from './run'
+import { AWAY_PASSWORD, configureComputerHold, configureOwnerDrives } from './run'
 import { CANCELLED_PAUSED, MacPause } from '../macPause'
 import { PeerCalls, handlePeerRequest } from '../remote/peerCalls'
 import { COMPUTER_SPAN_MS, ComputerBridge, MAC_SILENT_CANCEL, STOP_REPLY_MS } from './bridge'
@@ -218,6 +218,28 @@ describe('ComputerBridge: one call', () => {
     expect('hold' in (b.ofMethod('mac.computer')[2]!.params.args as object)).toBe(false)
     b.reply(b.ofMethod('mac.computer')[2]!.callId, answer())
     await code
+  })
+
+  it("marks a Work thread's call asked when this host's hold says he asked the thread, and only then", async () => {
+    const b = box()
+    b.register(['mac-bridge', 'computer', 'computer-hold'])
+    b.sessions.set('t1', meta('t1', { scope: 'work', permission: 'auto' } as Partial<SessionMeta>))
+    configureComputerHold({ hold: () => 'Held', asked: (id) => id === 't1' })
+    try {
+      const asked = b.run('computer_act', click)
+      await b.until(() => b.ofMethod('mac.computer').length === 1, 'the asked act')
+      expect((b.ofMethod('mac.computer')[0]!.params.args as { hold?: unknown }).hold).toEqual({ work: true, asked: true })
+      b.reply(b.ofMethod('mac.computer')[0]!.callId, answer())
+      await asked
+      configureComputerHold({ hold: () => 'Held', asked: () => false })
+      const not = b.run('computer_act', click)
+      await b.until(() => b.ofMethod('mac.computer').length === 2, 'the act not asked')
+      expect((b.ofMethod('mac.computer')[1]!.params.args as { hold?: unknown }).hold).toEqual({ work: true })
+      b.reply(b.ofMethod('mac.computer')[1]!.callId, answer())
+      await not
+    } finally {
+      configureComputerHold(null)
+    }
   })
 
   it('refuses bad arguments with no peer call', async () => {

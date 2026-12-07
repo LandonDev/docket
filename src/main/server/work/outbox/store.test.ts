@@ -1,7 +1,6 @@
 import { DatabaseSync } from 'node:sqlite'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { lostNote } from './words'
-import { ensureOutboxTables, HeldStore, INTERRUPTED, itemOfRow, lifeosRunKey, LIVE_LOST, refOfRow, type NewHeld } from './store'
+import { ensureOutboxTables, HeldStore, INTERRUPTED, itemOfRow, lifeosRunKey, refOfRow, type NewHeld } from './store'
 
 let db: DatabaseSync
 let clock: number
@@ -119,10 +118,10 @@ describe('after a stop', () => {
     store.claim(a.id, 'owner')
     // a new process on the same database
     const again = new HeldStore(db, () => clock++)
-    expect(again.recover()).toMatchObject({ interrupted: 1, lost: 0, missed: 0 })
+    expect(again.recover()).toMatchObject({ interrupted: 1, missed: 0 })
     expect(again.get(a.id)).toMatchObject({ state: 'failed', error: INTERRUPTED, decidedBy: 'owner', attempts: 1, outcomeUnknown: true })
     // recovery itself claims nothing and runs nothing; a second recovery changes nothing
-    expect(again.recover()).toMatchObject({ interrupted: 0, lost: 0, missed: 0 })
+    expect(again.recover()).toMatchObject({ interrupted: 0, missed: 0 })
   })
 
   it('a send cut off by the stop may have gone: only a claim made with again takes it, and a LifeOS row, which LifeOS settles, is not marked', () => {
@@ -156,15 +155,12 @@ describe('after a stop', () => {
     expect([s.get('ha_f'), s.get('ha_h'), s.get('ha_l')].map((r) => r!.outcomeUnknown)).toEqual([true, false, false])
   })
 
-  it('a live act goes stale: its screen went with the process', () => {
+  it('a live act keeps waiting: its press makes the call again from the row', () => {
     const live = store.insert(act({ kind: 'computer.act', state: 'live' }))
     const held = store.insert(act())
     const recovered = new HeldStore(db).recover()
-    expect(recovered).toMatchObject({ interrupted: 0, lost: 1, missed: 0 })
-    // the lost step, handed back so its thread is told at once to do it again
-    expect(recovered.lostRows).toEqual([{ n: live.n, sessionId: live.sessionId, summary: live.summary }])
-    expect(lostNote(recovered.lostRows)).toMatch(/^The app restarted, so this held step was lost .*Do the step again .* then bring up the card again with outbox_request\.$/)
-    expect(store.get(live.id)).toMatchObject({ state: 'stale', error: LIVE_LOST })
+    expect(recovered).toEqual({ interrupted: 0, missed: 0 })
+    expect(store.get(live.id)).toMatchObject({ state: 'live', error: null })
     expect(store.get(held.id)?.state).toBe('held')
   })
 })

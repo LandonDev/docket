@@ -72,6 +72,7 @@ import type { SessionTierGate, TierDecision, TierGateContext } from './tierGate'
 import type { Admitted, SettingsStore, TierVerdicts } from './verdicts'
 import type { CallTiming } from '@shared/computer/bridgeTiming'
 import { isFormsUrl } from '@shared/work/msforms'
+import { computerActStays } from '@shared/work/leaves'
 import { OS_APP_NAME } from '@shared/appName'
 
 /**
@@ -112,11 +113,16 @@ export interface ComputerToolContext {
    */
   work?: boolean
   /**
+   * The owner asked the thread for its job, said by the host that owns the thread beside `work` (a box thread's call
+   * on this Mac); absent means not asked. A thread of this host is asked through the hold (`ComputerHold.asked`).
+   */
+  asked?: boolean
+  /**
    * The owner pressed Send on this call, which the hold had kept (below).
    * It runs as it was held, with no card and no second judging, once the
    * window still holds what he was shown. Set only by the hold's own rerun.
    */
-  pressed?: { mark: string; targets: HeldTarget[] }
+  pressed?: { mark: string; targets: HeldTarget[]; /** made again from its row after a restart: the window is known by its title alone, so exactly one window of the app must bear it */ rebuilt?: boolean }
   /** Runs this same call again through the thread's queue (sessions.ts sets it): how a held call is carried out on the press. */
   rerun?: (pressed: { mark: string; targets: HeldTarget[] }) => Promise<ComputerToolOutcome>
 }
@@ -145,16 +151,55 @@ export interface HeldComputerCall {
   picture: { path: string; mimeType: string; width: number; height: number } | null
   /** Carries out exactly this call. Answers how it went; a window that moved on answers `stale`. */
   carryOut(): Promise<ComputerToolOutcome & { stale?: true }>
+  /** the computer that held it (`HeldVia`); absent, this host's own screen */
+  via?: HeldVia
 }
+
+/** Which computer held a call, besides this host's own screen: the Windows VM, or the box's browser. */
+export type HeldVia = 'vm' | 'box'
+
+/**
+ * A computer a held call is carried out on from its row alone, as after a restart, when nothing of the call is left
+ * in memory (outbox/ctx.ts `computer.act`). Each wiring sets its own: index.ts this host's screen, winvm/vm.ts the VM,
+ * work/browser/box the box browser.
+ */
+export interface HeldComputer {
+  /** why nothing can run there now, in his words ("The Windows VM is asleep. Wake it and press again."), else null */
+  unavailable(): string | null
+  /** the call again as he pressed it, through the thread's own queue (`ComputerSessions.run` with `pressed`) */
+  run(threadId: string, tool: string, args: Record<string, unknown>, pressed: NonNullable<ComputerToolContext['pressed']>): Promise<ComputerToolOutcome & { stale?: true }>
+}
+const heldComputers = new Map<HeldVia | 'host', HeldComputer>()
+/** Set by each computer's wiring; null drops it. */
+export function configureHeldComputer(via: HeldVia | 'host', computer: HeldComputer | null): void {
+  if (computer) heldComputers.set(via, computer)
+  else heldComputers.delete(via)
+}
+/** The computer a row names (absent: this host's own screen), or null when it is not on this host. */
+export const heldComputer = (via: HeldVia | undefined): HeldComputer | null => heldComputers.get(via ?? 'host') ?? null
 
 /** Where a held call goes: the Outbox writes the row and answers the line the model reads. */
 export interface ComputerHold {
   hold(call: HeldComputerCall): string
+  /**
+   * Whether the owner asked this thread for its job (Work's `ctx.threads.asked`). In such a thread an act that stays
+   * with him (`computerActStays`, shared/work/leaves.ts) is not held: it runs as an act the host never read as
+   * outward runs. Absent, no thread was asked.
+   */
+  asked?(threadId: string): boolean
 }
 let computerHold: ComputerHold | null = null
 /** Set once at boot by Work's outbox part. Unset, a Work thread's outward act is refused: nothing can hold it. */
 export function configureComputerHold(hold: ComputerHold | null): void {
   computerHold = hold
+}
+/** Whether the owner asked this host's thread for its job, as the hold says; false with no hold. The Mac bridge sends it beside `work`. */
+export function threadAsked(threadId: string): boolean {
+  try {
+    return computerHold?.asked?.(threadId) === true
+  } catch {
+    return false
+  }
 }
 
 /**
@@ -277,6 +322,8 @@ export interface RunHost {
   history?: ComputerHistory
   /** the service runs in the Windows VM (work/winvm): Windows' launch list with its command lines and script hosts, and no runnable file opened */
   vm?: boolean
+  /** which computer this is, for a held call's row (`HeldVia`); absent, this host's own screen */
+  via?: HeldVia
 }
 
 /** What a call's journal entry needs of how it went: runChecked and runApps fill it as they go, runComputerTool writes it. */
@@ -562,6 +609,10 @@ async function runChecked(
   // A Work thread's acts are judged by the host, whatever the model flagged (below, once the app is pinned): one the
   // host reads as outward, or the model flagged, is kept for the owner's press and asks no card. So the flag is no card here.
   const work = ctx.work === true || host.registry.get(threadId)?.scope === 'work'
+  // In a thread he asked for the job, an act that stays with him runs with no hold (shared/work/leaves.ts): a bridged
+  // call takes its own host's word, a thread of this host the hold's. Read only when something would be held.
+  const stays = (read: OutwardRead | null, kind: string | null): boolean =>
+    computerActStays(read, kind) && (ctx.work === true ? ctx.asked === true : threadAsked(threadId))
 
   // QEMU's guest gateway stands for the box's loopback.
   const withVmOrigin = (origins: TempCodeOrigins): TempCodeOrigins =>
@@ -816,7 +867,7 @@ async function runChecked(
     if (tool === 'computer_apps') {
       if (work && !ctx.pressed) {
         // Opening items into an app that the model flagged is kept as any flagged act is; an unflagged open asks its card as before.
-        if (flag) {
+        if (flag && !stays(null, flag.kind)) {
           const rerun = ctx.rerun
           if (!computerHold || !rerun || ctx.work === true) return refusal(HELD_UNAVAILABLE)
           const label = CONFIRM_KIND_INFO[flag.kind].label
@@ -834,7 +885,8 @@ async function runChecked(
               mark: '',
               targets: [],
               picture: null,
-              carryOut: () => rerun({ mark: '', targets: [] })
+              carryOut: () => rerun({ mark: '', targets: [] }),
+              ...(host.via ? { via: host.via } : {})
             })
             note.held = true
             return { steps: [], shots: [], body: line, isError: false }
@@ -868,12 +920,17 @@ async function runChecked(
         if (notAllowed) return notAllowed
       }
     }
+    /**
+     * The one window a call made again after a restart was verified to mean (below): every read and every step of the
+     * call goes to it by its id, never by its title again.
+     */
+    let pinned: { id: number } | null = null
     if (work && tool !== 'computer_observe') {
       const identity = { bundleId: pin.app.bundleId, name: pin.app.name }
       /** The window as it is now, whole and with frames. The model never sees this read, so the app's next read is full: no diff is taken against it. */
       const fresh = async (picture: boolean): Promise<Observation | null> => {
         const st = app()
-        const window = args.window ? { title: args.window } : st?.window ? { id: st.window.id } : undefined
+        const window = pinned ?? (args.window ? { title: args.window } : st?.window ? { id: st.window.id } : undefined)
         try {
           const obs = await call('state.get', {
             session: t.serviceSession,
@@ -903,7 +960,7 @@ async function runChecked(
         if (!cut.length) return screen
         if (!epoch) return null
         const st = app()
-        const window = args.window ? { title: args.window } : st?.window ? { id: st.window.id } : undefined
+        const window = pinned ?? (args.window ? { title: args.window } : st?.window ? { id: st.window.id } : undefined)
         const values = new Map<number, string>()
         for (const element of cut) {
           try {
@@ -921,6 +978,15 @@ async function runChecked(
         // The owner pressed: the call runs as it was held, once the window still holds what he was shown. The targets are
         // found again by what they are, since the service may have numbered the window anew since. A click with no
         // target must find the pointer, wherever the thread's calls have put it since, still on what he was shown.
+        if (ctx.pressed.rebuilt) {
+          // After a restart only its title says which window he was shown. The service takes a title loosely (a part
+          // of one, the first of several), so the host asks first: exactly one window of the app bears exactly this
+          // title, or the step is out of date.
+          const windows = (await call('apps.list', { windows: true })).apps.find((e) => e.pid === pin.app.pid)?.windows ?? []
+          const twins = args.window ? windows.filter((w) => w.title === args.window) : []
+          if (twins.length !== 1) return { ...refusal(HELD_STALE), stale: true } as ComputerToolOutcome
+          pinned = { id: twins[0]!.id }
+        }
         const obs = await fresh(false)
         const read = obs ? screenOfObservation(obs.text, identity) : null
         // A field that cannot be read whole cannot be checked against what he was shown: stale, nothing sent.
@@ -963,7 +1029,7 @@ async function runChecked(
         if (acting && screen && namedKeysUnplaced(steps, screen)) return refusal(HELD_UNPLACED)
         // a fresh read carries its window's title, which tells the Run box and Task Manager's "Create new task" from the rest of their apps (consoleRead)
         const read = acting ? readOutward(steps, screen, pointer) : null
-        if (read || flag) {
+        if ((read || flag) && !stays(read, flag?.kind ?? null)) {
           // Kept for the owner's press: nothing of the call runs.
           const rerun = ctx.rerun
           // A thread of another host (a box thread on this Mac) has no Outbox here to keep the call in, and with no hold
@@ -1001,7 +1067,9 @@ async function runChecked(
               tool,
               args: { ...args },
               app: identity,
-              window: titleCtx().window,
+              // The title the window really bears, as read now: a call may name it by `#id` or by a part of its title,
+              // which say nothing after a restart.
+              window: obs?.window.title ?? titleCtx().window,
               why: read ? 'screen' : 'flag',
               label: read?.label ?? CONFIRM_KIND_INFO[flag!.kind].label,
               title: computerHeldTitle(tool, args, titleCtx(), read?.label ?? null, flag),
@@ -1010,7 +1078,8 @@ async function runChecked(
               targets,
               picture,
               // (the Outbox calls this once per press it claimed: store.ts `claim`)
-              carryOut: () => rerun({ mark, targets })
+              carryOut: () => rerun({ mark, targets }),
+              ...(host.via ? { via: host.via } : {})
             })
           } catch (e) {
             host.log(`a call could not be held in ${threadId}: ${(e as Error).message}`)
@@ -1038,7 +1107,7 @@ async function runChecked(
     const expectFocus = steps.length ? a?.book.focused ?? undefined : undefined
     const epoch = a?.epoch
     const windowOf = (useBound: boolean): TargetBase['window'] =>
-      followed ?? readOne ?? (args.window ? { title: args.window } : bound && useBound ? bound : undefined)
+      followed ?? readOne ?? pinned ?? (args.window ? { title: args.window } : bound && useBound ? bound : undefined)
     const target = (useBound = true): TargetBase => {
       const window = windowOf(useBound)
       return {

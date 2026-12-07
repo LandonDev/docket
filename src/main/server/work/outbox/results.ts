@@ -1,8 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { nanoid } from 'nanoid'
 import type { OutboxItem, WorkResult } from '@shared/contract-work-outbox'
-import type { UndoSpec } from '@shared/work'
-import { WORK_MODULES, type WorkCtx } from '../modules'
+import { NOT_UNDONE, type UndoSpec } from '@shared/work'
+import { WORK_MODULES, type ActKindDef, type WorkCtx } from '../modules'
 import type { CtxPart } from '../ctx'
 
 /**
@@ -19,6 +19,14 @@ export const RESULTS_TABLE = 'work_results'
 export const NO_SUCH_RESULT = 'no such result on this host'
 export const CANNOT_UNDO = 'refused: this cannot be taken back'
 export const ALREADY_UNDONE = 'refused: already undone'
+/** A press that does not say what it showed (a client from before batches): a batch is undone only as it was seen. */
+export const BATCH_UNSEEN = 'Undo this on the desktop: this app cannot say what it showed.'
+/** A batch that gained acts after his window drew it: his Undo takes back what he saw, or nothing. */
+export const BATCH_GREW = 'More was done since you opened this. Look at it again, then undo.'
+/** Acts that ran with no card join one Result while no more than this lies between them. */
+export const BATCH_GAP_MS = 10 * 60_000
+/** The most acts one such Result holds: the next starts a new one. */
+export const BATCH_MOST = 200
 
 export function ensureResults(db: DatabaseSync): void {
   db.exec(`
@@ -142,14 +150,20 @@ export class Results {
    * the call starts, so a second press finds it undone and runs nothing. A
    * call that fails gives the claim back, so he can try again.
    */
-  async undo(id: string, signal: AbortSignal): Promise<WorkResult> {
+  async undo(id: string, signal: AbortSignal, shown?: number): Promise<WorkResult> {
     const result = this.get(id)
     if (!result) throw new Error(NO_SUCH_RESULT)
     if (!result.undo) throw new Error(CANNOT_UNDO)
+    // What he saw is what is undone: a batch that grew since his window drew it is refused before the claim. Once
+    // claimed it gains nothing more (`batched` joins only a row not undone).
+    const batch = (result.ref as { batch?: unknown } | null)?.batch
+    if (Array.isArray(batch) && batch.length !== shown) throw new Error(shown === undefined ? BATCH_UNSEEN : BATCH_GREW)
     const claimed = this.db.prepare(`UPDATE ${RESULTS_TABLE} SET undone_at = ? WHERE id = ? AND undone_at IS NULL`).run(this.now(), id)
     if (Number(claimed.changes) !== 1) throw new Error(ALREADY_UNDONE)
     try {
-      await this.runBack(result.sessionId, result.undo, signal)
+      const kept = await this.runBack(result.sessionId, result.undo, signal)
+      // An Undo of many that left some as they are says which, on the row he pressed.
+      if (kept) this.db.prepare(`UPDATE ${RESULTS_TABLE} SET summary = ? WHERE id = ?`).run(`${result.summary}${NOT_UNDONE}${kept}`.slice(0, 2000), id)
     } catch (err) {
       this.db.prepare(`UPDATE ${RESULTS_TABLE} SET undone_at = NULL WHERE id = ?`).run(id)
       throw new Error(`couldn't undo: ${errorText(err)}`)
@@ -160,8 +174,12 @@ export class Results {
     return done
   }
 
-  /** The inverse call is a tool of the pillar that wrote, run as the thread that wrote. */
-  private async runBack(sessionId: string, undo: UndoSpec, signal: AbortSignal): Promise<void> {
+  /**
+   * The inverse call is a tool of the pillar that wrote, run as the thread that wrote, and marked as his own press
+   * (`ToolCtx.pressed`): only a person with approve reaches an Undo (index.ts). Answers what it left as it was, if
+   * the tool said so (`structuredContent.notUndone`), else null.
+   */
+  private async runBack(sessionId: string, undo: UndoSpec, signal: AbortSignal): Promise<string | null> {
     const scope = this.ctx.scopeOf(sessionId)
     if (!scope) throw new Error('the thread that wrote it is gone')
     const mod = WORK_MODULES.find((m) => m.id === undo.pillar)
@@ -169,14 +187,49 @@ export class Results {
     if (!tool) throw new Error(`${undo.pillar} has no ${undo.verb} on this host`)
     const parsed = tool.input.safeParse(undo.args ?? {})
     if (!parsed.success) throw new Error(`the way back no longer fits ${tool.name}`)
-    const answer = await tool.run(parsed.data, { ...this.ctx, scope, sessionId, signal })
+    const answer = await tool.run(parsed.data, { ...this.ctx, scope, sessionId, signal, pressed: true })
     if (answer.isError) throw new Error(answer.content.map((c) => ('text' in c ? c.text : '')).join(' ').trim() || 'it failed')
+    const kept = (answer.structuredContent as { notUndone?: unknown } | undefined)?.notUndone
+    return typeof kept === 'string' && kept ? kept : null
+  }
+
+  /**
+   * An act that ran with no card (`via: 'asked'`) joins the Result of the ones just before it in its thread's tree:
+   * one row and one Undo for a batch (`ActKindDef.together`), a new one after a quiet `BATCH_GAP_MS`, an Undo, or
+   * `BATCH_MOST` acts. Answers false for a kind that tells no batch.
+   */
+  private batched(item: OutboxItem, def: ActKindDef | undefined): boolean {
+    if (!def?.together || item.ref.at !== 'host' || !item.sessionId) return false
+    const root = this.rootOf(item.sessionId)
+    const at = this.now()
+    const last = this.db.prepare(`SELECT * FROM ${RESULTS_TABLE} WHERE root_id = ? AND kind = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`).get(root, item.kind) as Row | undefined
+    const was = last && last.undone_at === null ? (json(last.ref) as { batch?: string[]; last?: number } | null) : null
+    const open = was && Array.isArray(was.batch) && was.batch.length < BATCH_MOST && typeof was.last === 'number' && at - was.last <= BATCH_GAP_MS ? was.batch : null
+    const ids = [...(open ?? []), item.ref.id]
+    const acts = ids.flatMap((id) => {
+      const act = id === item.ref.id ? item : this.ctx.held.get(id)
+      return act ? [{ id, payload: act.payload, result: (act as OutboxItem).result ?? null }] : []
+    })
+    const told = def.together(acts as never)
+    const ref = JSON.stringify({ batch: ids, last: at })
+    if (!open || !last) {
+      this.add({ sessionId: item.sessionId, kind: item.kind, summary: told.summary, ref: { batch: ids, last: at }, ...(told.undo ? { undo: told.undo } : {}) })
+      return true
+    }
+    this.db.prepare(`UPDATE ${RESULTS_TABLE} SET summary = ?, ref = ?, undo = ? WHERE id = ? AND undone_at IS NULL`).run(told.summary, ref, told.undo ? JSON.stringify(told.undo) : null, last.id)
+    const result = this.get(last.id)!
+    this.ctx.push({ push: 'work.outbox.result', result }, { need: 'read' })
+    this.told(result)
+    return true
   }
 
   /** A send that left makes a Result, with its kind's way back; a mail's is none. */
   sent(item: OutboxItem): void {
     if (item.state !== 'sent' || !item.sessionId) return
+    // His Undo's own inverse acts are told by the Result he undid.
+    if (item.via === 'undo') return
     const def = WORK_MODULES.flatMap((m) => m.acts ?? []).find((d) => d.kind === item.kind)
+    if (item.via === 'asked' && this.batched(item, def as ActKindDef | undefined)) return
     const undo = item.result && def?.wayBack ? def.wayBack(item.result) : null
     // "Echo with Slack: “Standup at 10”": what it was about is the row's detail, so sends of one tool read apart.
     const cut = item.summary.indexOf(': ')

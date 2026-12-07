@@ -74,7 +74,13 @@ export const FileOriginSchema = z.discriminatedUnion('from', [
     /** the folder a move or copy was held to go to, by its key */
     into: z.string().max(5000).optional(),
     /** who could open that folder as the card said it: a Drive move holds each thing's move to it */
-    intoShared: z.boolean().optional()
+    intoShared: z.boolean().optional(),
+    /**
+     * The act went with no card (or is his Undo of one): the host that writes may only keep the thing itself, one
+     * rename inside one place. Where it would have to copy the thing and remove the original it refuses and changes
+     * nothing, and the act then waits for his press.
+     */
+    inPlace: z.boolean().optional()
   })
 ])
 export type FileOrigin = z.infer<typeof FileOriginSchema>
@@ -156,7 +162,13 @@ export const FileActSchema = z.object({
   /** a move or copy from one shared place into another: who can open it where it is now, `audienceOf`'s sentence of the source */
   fromAudience: z.string().max(300).optional(),
   /** a move out of a drive with no bin: the drive ("R:"), whose delete cannot be put back */
-  noBin: z.string().max(300).optional()
+  noBin: z.string().max(300).optional(),
+  /**
+   * Every place the act touches opens to one set of people as a whole (a team's channel, a network drive), so a move
+   * or a copy inside it changes nobody's reach. Not a OneDrive or a Google Drive, where each folder has its own
+   * sharing. Read by `fileActStays` (src/shared/work/leaves.ts); absent on an act held before it was bound.
+   */
+  oneAudience: z.boolean().optional()
 })
 export type FileAct = z.infer<typeof FileActSchema>
 

@@ -45,6 +45,12 @@ export class ActNotSent extends Error {
   }
 }
 
+/**
+ * How the reason of an act that went with no card begins when it could not be done without his press after all
+ * (`ActNotSent` with this prefix): the row is kept waiting for him as a press's own failure is, never put away.
+ */
+export const PRESS_AFTER_ALL = 'It needs his press: '
+
 /** An act that can no longer be carried out as it was shown: the screen moved on, the draft is gone. Thrown by a kind's `execute`; the row reads `stale`, not `failed`. */
 export class ActStale extends Error {
   constructor(message: string) {

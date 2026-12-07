@@ -337,6 +337,8 @@ export interface OutwardRead {
   grantable?: false
   /** the confirm kind a page's own outward control carries (`PAGE_OUTWARD`): `send` or `access` */
   kind?: PageOutwardKind
+  /** a co-author's edit read ahead of a step of the same call that presses, picks or keys an outward control: the call sends or deletes too */
+  outward?: true
 }
 
 /**
@@ -975,7 +977,9 @@ export function readOutward(steps: readonly ComputerAction[], screen: Screen | n
   // (`PAGE_OUTWARD`) is held with its kind, not as an edit
   const coauthor = coauthorRead(steps, screen)
   const read = scanOutward(steps, screen, pointer)
-  if (coauthor && !(read?.kind && read.step <= coauthor.step)) return coauthor
+  // The edit names the call on its card; an outward step anywhere in the same call rides with it, so nothing that
+  // frees an edit (shared/work/leaves.ts `computerActStays`) frees a Send or a Delete behind it.
+  if (coauthor && !(read?.kind && read.step <= coauthor.step)) return read ? { ...coauthor, outward: true } : coauthor
   return read
 }
 

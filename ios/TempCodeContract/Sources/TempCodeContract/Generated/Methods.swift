@@ -3799,9 +3799,11 @@ public enum Methods {
 
         public struct Params: Codable, Hashable, Sendable {
             public let id: String
+            public let shown: Int?
 
-            public init(id: String) {
+            public init(id: String, shown: Int? = nil) {
                 self.id = id
+                self.shown = shown
             }
         }
 
@@ -8754,13 +8756,15 @@ public enum Methods {
                     public let things: [Thing]?
                     public let into: String?
                     public let intoShared: Bool?
+                    public let inPlace: Bool?
 
-                    public init(id: String, digest: String, things: [Thing]? = nil, into: String? = nil, intoShared: Bool? = nil) {
+                    public init(id: String, digest: String, things: [Thing]? = nil, into: String? = nil, intoShared: Bool? = nil, inPlace: Bool? = nil) {
                         self.id = id
                         self.digest = digest
                         self.things = things
                         self.into = into
                         self.intoShared = intoShared
+                        self.inPlace = inPlace
                     }
                 }
 
@@ -8885,13 +8889,15 @@ public enum Methods {
                     public let things: [Thing]?
                     public let into: String?
                     public let intoShared: Bool?
+                    public let inPlace: Bool?
 
-                    public init(id: String, digest: String, things: [Thing]? = nil, into: String? = nil, intoShared: Bool? = nil) {
+                    public init(id: String, digest: String, things: [Thing]? = nil, into: String? = nil, intoShared: Bool? = nil, inPlace: Bool? = nil) {
                         self.id = id
                         self.digest = digest
                         self.things = things
                         self.into = into
                         self.intoShared = intoShared
+                        self.inPlace = inPlace
                     }
                 }
 
@@ -9010,13 +9016,15 @@ public enum Methods {
                     public let things: [Thing]?
                     public let into: String?
                     public let intoShared: Bool?
+                    public let inPlace: Bool?
 
-                    public init(id: String, digest: String, things: [Thing]? = nil, into: String? = nil, intoShared: Bool? = nil) {
+                    public init(id: String, digest: String, things: [Thing]? = nil, into: String? = nil, intoShared: Bool? = nil, inPlace: Bool? = nil) {
                         self.id = id
                         self.digest = digest
                         self.things = things
                         self.into = into
                         self.intoShared = intoShared
+                        self.inPlace = inPlace
                     }
                 }
 
@@ -9137,13 +9145,15 @@ public enum Methods {
                     public let things: [Thing]?
                     public let into: String?
                     public let intoShared: Bool?
+                    public let inPlace: Bool?
 
-                    public init(id: String, digest: String, things: [Thing]? = nil, into: String? = nil, intoShared: Bool? = nil) {
+                    public init(id: String, digest: String, things: [Thing]? = nil, into: String? = nil, intoShared: Bool? = nil, inPlace: Bool? = nil) {
                         self.id = id
                         self.digest = digest
                         self.things = things
                         self.into = into
                         self.intoShared = intoShared
+                        self.inPlace = inPlace
                     }
                 }
 
@@ -9364,13 +9374,15 @@ public enum Methods {
                     public let things: [Thing]?
                     public let into: String?
                     public let intoShared: Bool?
+                    public let inPlace: Bool?
 
-                    public init(id: String, digest: String, things: [Thing]? = nil, into: String? = nil, intoShared: Bool? = nil) {
+                    public init(id: String, digest: String, things: [Thing]? = nil, into: String? = nil, intoShared: Bool? = nil, inPlace: Bool? = nil) {
                         self.id = id
                         self.digest = digest
                         self.things = things
                         self.into = into
                         self.intoShared = intoShared
+                        self.inPlace = inPlace
                     }
                 }
 
@@ -9471,13 +9483,15 @@ public enum Methods {
                     public let things: [Thing]?
                     public let into: String?
                     public let intoShared: Bool?
+                    public let inPlace: Bool?
 
-                    public init(id: String, digest: String, things: [Thing]? = nil, into: String? = nil, intoShared: Bool? = nil) {
+                    public init(id: String, digest: String, things: [Thing]? = nil, into: String? = nil, intoShared: Bool? = nil, inPlace: Bool? = nil) {
                         self.id = id
                         self.digest = digest
                         self.things = things
                         self.into = into
                         self.intoShared = intoShared
+                        self.inPlace = inPlace
                     }
                 }
 

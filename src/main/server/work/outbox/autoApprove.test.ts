@@ -5,6 +5,7 @@ import type { SessionMeta } from '@shared/events'
 import type { ActKindDef, WorkModule } from '../modules'
 import { outbox as outboxModule, NOT_A_PERSON } from './index'
 import { outboxHostOf } from './ctx'
+import { AUTO_MOVED, AUTO_UNSEEN } from './outbox'
 import { approveKey, cast, makeRig, readKey, type Rig } from './rig'
 import { ASK_AUTO, AUTO_WHY, requestTools } from './requests'
 import { ActNotSent } from './kinds'
@@ -50,7 +51,8 @@ afterEach(async () => {
 
 const post = (chat: string, sessionId = 't-work'): OutboxItem => rig.work.ctx.held.create({ kind: 'teams.post', sessionId, payload: { chat, text: `to ${chat}` } }) as OutboxItem
 const row = (item: OutboxItem) => outboxHostOf(rig.work.ctx)!.store.byRef(item.ref)!
-const setAuto = (on: boolean, by?: Parameters<Rig['rpc']>[2], workspaceId = 'ws-purdue') => rig.rpc<{ on: boolean; released: number }>('work.outbox.setAuto', { workspaceId, on }, by)
+// Turning on names how many waiting items the question showed, as his window does (read from the host at the press).
+const setAuto = (on: boolean, by?: Parameters<Rig['rpc']>[2], workspaceId = 'ws-purdue') => rig.rpc<{ on: boolean; released: number }>('work.outbox.setAuto', { workspaceId, on, ...(on ? { shown: outboxHostOf(rig.work.ctx)!.outbox.autoWaiting(workspaceId).map((i) => ({ ref: i.ref, rev: i.updatedAt })) } : {}) }, by)
 const settle = async () => {
   for (let i = 0; i < 50; i++) await new Promise((r) => setTimeout(r, 5))
 }
@@ -97,6 +99,23 @@ describe('approve everything automatically, for one job', () => {
     await settle()
     expect(row(a)).toMatchObject({ state: 'failed', error: 'Teams refused the post: the chat is archived.' })
     expect(row(other).state).toBe('held')
+  })
+
+  it('turns on only for what his question showed: none named, one more, or another in one\'s place turns nothing on', async () => {
+    const a = post('Staff')
+    const seen = (items: OutboxItem[]) => items.map((i) => ({ ref: i.ref, rev: row(i).updatedAt }))
+    const turnOn = (shown?: { ref: OutboxItem['ref']; rev: number }[]) => rig.rpc<{ on: boolean; released: number }>('work.outbox.setAuto', { workspaceId: 'ws-purdue', on: true, ...(shown ? { shown } : {}) })
+    await expect(turnOn()).rejects.toThrow(AUTO_UNSEEN)
+    // The question showed one item; a second was held while it stood open.
+    const b = post('Coaches')
+    await expect(turnOn(seen([a]))).rejects.toThrow(AUTO_MOVED)
+    // The same count, but another item in one's place: the first was discarded and a third held.
+    await rig.rpc('work.outbox.discard', { ref: a.ref })
+    const c = post('Captains')
+    await expect(turnOn(seen([a, b]))).rejects.toThrow(AUTO_MOVED)
+    expect((await rig.rpc<{ workspaces: unknown[] }>('work.outbox.auto', {})).workspaces).toEqual([])
+    expect(row(b).state).toBe('held')
+    expect(await turnOn(seen([b, c]))).toMatchObject({ on: true, released: 2 })
   })
 
   it('only his press turns it on: a thread, an MCP key, a read key and another host cannot; no tool names it', async () => {

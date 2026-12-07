@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore } from "react";
 import type { WorkResult } from "@shared/contract-work-outbox";
+import { NOT_UNDONE } from "@shared/work";
 import { registry } from "../../lib/connection";
 
 /**
@@ -90,8 +91,13 @@ export function useResults(environmentId: string, sessionId: string, enabled: bo
 /** What the right panel counts to list Results: its rows, or one while a read failed with none, so the error and Retry show. */
 export const resultsListed = (r: Pick<Entry, "rows" | "error">): number => r.rows.length || (r.error ? 1 : 0);
 
+/** An Undo that left some things as they were: the host says which at the end of the row's words (`NOT_UNDONE`, shared/work/acts.ts). */
+export const partlyUndone = (row: Pick<WorkResult, "undoneAt" | "summary">): boolean => !!row.undoneAt && row.summary.includes(NOT_UNDONE);
+
 export async function undoResult(row: HostResult): Promise<WorkResult> {
-  const done = await registry.linkOf(row.environmentId).request<WorkResult>("work.outbox.undo", { id: row.id });
+  // A batch that ran with no card says how many acts this window drew: one that grew since is not undone on this press.
+  const batch = (row.ref as { batch?: unknown } | null)?.batch;
+  const done = await registry.linkOf(row.environmentId).request<WorkResult>("work.outbox.undo", { id: row.id, ...(Array.isArray(batch) && batch.length ? { shown: batch.length } : {}) });
   applyResult(row.environmentId, done);
   return done;
 }

@@ -374,11 +374,11 @@ export const OutboxRequestSchemas = [
   /** → { results: WorkResult[] }: a thread's Results (its subagents' with it), or every one since a time (the return from Away), newest first */
   request('work.outbox.results', z.object({ sessionId: z.string().optional(), since: z.number().int().optional(), limit: z.number().int().min(1).max(500).optional() })),
   /** → WorkResult: run its way back, once. A second press, or a press on one that cannot be taken back, is refused. */
-  request('work.outbox.undo', z.object({ id: z.string() })),
+  request('work.outbox.undo', z.object({ id: z.string(), /** how many acts a batch held as his window drew it: one that grew since is not undone on this press */ shown: z.number().int().min(1).optional() })),
   /** → { workspaces: { workspaceId, since }[] }: the jobs whose held acts go without asking him ("Approve everything automatically") */
   request('work.outbox.auto', z.object({}).optional()),
   /** → { on, released }: his press turns it on or off for one Work workspace; on, what waits there goes now, oldest first */
-  request('work.outbox.setAuto', z.object({ workspaceId: z.string().min(1).max(200), on: z.boolean() }))
+  request('work.outbox.setAuto', z.object({ workspaceId: z.string().min(1).max(200), on: z.boolean(), /** turning on: the waiting items his question said will go, each at the revision it showed; the host turns nothing on when anything else waits by then, and lets go exactly these */ shown: z.array(z.object({ ref: HeldRefSchema, rev: z.number().int() })).max(500).optional() }))
 ] as const
 
 /**

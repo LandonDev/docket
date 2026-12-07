@@ -424,7 +424,7 @@ export class MacComputer {
           approve: (req) => this.ask(env, thread, st, own, req, ctx.deadlineAt - budget, callId, line),
           reader: readerOf(own),
           // a Work thread's call, by its own box's word: this Mac judges each act from the screen and carries out none it reads as outward (run.ts)
-          ...(hold?.work ? { work: true } : {}),
+          ...(hold?.work ? { work: true, ...(hold.asked ? { asked: true } : {}) } : {}),
           timing: tally,
           // the journal groups the box thread's calls by its own turn, whatever this Mac's session saw of it
           turn

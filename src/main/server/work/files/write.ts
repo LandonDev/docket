@@ -15,7 +15,13 @@ import { driveOf } from '../office/files/reach'
  */
 
 /** `unknown`: a change whose outcome its disk did not say (a mapped drive that went away mid-delete). */
-export type RefusedCode = 'name' | 'taken' | 'outside' | 'link' | 'gone' | 'too-big' | 'busy' | 'unknown'
+export type RefusedCode = 'name' | 'taken' | 'outside' | 'link' | 'gone' | 'too-big' | 'busy' | 'copy' | 'unknown'
+
+/**
+ * A move asked for in place (a change that went with no card, docs/agents/work-outbox.md "Only what leaves him")
+ * that this disk could do only as a copy and a removal of the original: nothing was changed.
+ */
+export const IN_PLACE_ONLY = 'Here this move would copy the thing and remove the original, so it needs the owner\'s press.'
 
 /** A refusal a person reads: thrown for a name that is not allowed, a taken name, a path that left its root. */
 export class FileRefused extends Error {
@@ -40,7 +46,9 @@ export interface WriteFence {
  * empty folder reserved for it, so a test can take that name there. `across` makes every move take the path
  * between volumes. `afterMake` runs once a file is made, so a test can save over it there.
  */
-export const writeSeams: { afterMake?: (to: string) => Promise<void> | void; beforeWrite?: (to: string) => Promise<void> | void; beforeCheck?: (copy: string) => Promise<void> | void; beforeRename?: (to: string) => Promise<void> | void; beforeRemove?: (src: string) => Promise<void> | void; across?: boolean } = {}
+export const writeSeams: { afterMake?: (to: string) => Promise<void> | void; beforeWrite?: (to: string) => Promise<void> | void; beforeCheck?: (copy: string) => Promise<void> | void; beforeRename?: (to: string) => Promise<void> | void; beforeRemove?: (src: string) => Promise<void> | void; across?: boolean | ((src: string) => boolean) } = {}
+/** Whether the test seam sends this move down the copy path (`writeSeams.across`: every move, or the ones it picks). */
+const acrossSeam = (src: string): boolean => (typeof writeSeams.across === 'function' ? writeSeams.across(src) : !!writeSeams.across)
 
 /** A file at most this big is checked by its sha256; a bigger one by its size alone. */
 export const HASH_MAX = 64 * 1024 * 1024
@@ -346,7 +354,7 @@ async function copyAside(from: string, parent: string, to: string): Promise<void
  * sha256 for a file of 64 MB or less, size alone above), then the source removed. A folder across volumes
  * over 2 GB, or holding a link (a copy leaves links out), is refused. Returns the new path.
  */
-export async function moveNoReplace(fence: WriteFence, from: string, toDir: string, name: string): Promise<string> {
+export async function moveNoReplace(fence: WriteFence, from: string, toDir: string, name: string, opts: { /** only as one step that keeps the thing itself (a hard link then the old name dropped, a folder's rename); where the disk would need a copy and a removal instead, refuse (`IN_PLACE_ONLY`) and change nothing */ inPlace?: boolean } = {}): Promise<string> {
   checkName(name)
   const src = await admitPath(fence, from)
   if ((await realRoots(fence)).includes(src)) throw new FileRefused('outside', 'A place itself cannot be moved.')
@@ -363,12 +371,13 @@ export async function moveNoReplace(fence: WriteFence, from: string, toDir: stri
   }
   if (!info.isDirectory()) {
     try {
-      if (writeSeams.across) throw Object.assign(new Error('across'), { code: 'EXDEV' })
+      if (acrossSeam(src)) throw Object.assign(new Error('across'), { code: 'EXDEV' })
       await link(src, to)
     } catch (e) {
       if (codeOf(e) === 'EEXIST') throw await taken(name, to)
       // No hard link here (another volume, or a disk without them): copy, check, then remove the source.
       if (!['EXDEV', 'EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'EMLINK'].includes(codeOf(e) ?? '')) throw e
+      if (opts.inPlace) throw new FileRefused('copy', IN_PLACE_ONLY)
       await copyOne(src, to, true).catch(async (e) => {
         throw codeOf(e) === 'EEXIST' ? await taken(name, to) : e
       })
@@ -398,13 +407,16 @@ export async function moveNoReplace(fence: WriteFence, from: string, toDir: stri
   }
 
   if (within(parent, src)) throw new FileRefused('outside', 'A folder cannot go inside itself.')
+  // A folder goes in one step only on one volume, and never on Windows (below): asked for in place, anything else is
+  // refused before a reservation is made.
+  if (opts.inPlace && (acrossSeam(src) || process.platform === 'win32' || (await lstat(parent)).dev !== info.dev)) throw new FileRefused('copy', IN_PLACE_ONLY)
   const made = await makeEmpty(name, to)
   await landed(parent, to, removeIfSame(made))
   // A folder is renamed only onto the empty folder reserved for it: POSIX allows that and refuses when anything
   // appeared inside it since, and the reservation is looked at first, so a folder another writer put in its place is
   // never replaced. Windows cannot rename onto it, and letting it go first would leave the name open to a sync client
   // or another app: there the reservation is kept, the folder copied into it and checked, and only then the source removed.
-  if (!writeSeams.across && info.dev === made.dev && process.platform !== 'win32') {
+  if (!acrossSeam(src) && info.dev === made.dev && process.platform !== 'win32') {
     // Held open, the reservation's inode cannot be freed and given to a folder made in its place.
     const hold = await open(to, 'r')
     const pinned = await hold.stat()
@@ -422,6 +434,7 @@ export async function moveNoReplace(fence: WriteFence, from: string, toDir: stri
       if (e instanceof FileRefused) throw e
       if (['ENOTEMPTY', 'EEXIST'].includes(codeOf(e) ?? '')) throw await taken(name, to)
       if (codeOf(e) !== 'EXDEV') throw e
+      if (opts.inPlace) throw new FileRefused('copy', IN_PLACE_ONLY)
       // A bind mount on one device still answers EXDEV: copy instead, into a fresh empty folder.
       return moveAcross(fence, src, parent, to, await makeEmpty(name, to))
     } finally {
@@ -430,7 +443,7 @@ export async function moveNoReplace(fence: WriteFence, from: string, toDir: stri
     await landed(parent, to, (real) => rename(real, src))
     return to
   }
-  return moveAcross(fence, src, parent, to, made, !writeSeams.across && info.dev === made.dev)
+  return moveAcross(fence, src, parent, to, made, !acrossSeam(src) && info.dev === made.dev)
 }
 
 /** A folder moved as a copy (to another volume, or on Windows): copied into `to` (new, empty and held), checked, then the source removed. */

@@ -681,8 +681,9 @@ export function useAutoApprove(environmentId: string, workspaceId: string): bool
 }
 
 /** His press: on or off for one job. On, what waits there goes now; the push tells every window. */
-export async function setAutoApprove(environmentId: string, workspaceId: string, on: boolean): Promise<{ on: boolean; released: number }> {
-  const answer = await registry.linkOf(environmentId).request<{ on: boolean; released: number }>("work.outbox.setAuto", { workspaceId, on });
+/** `shown`: turning on, the waiting items his question said will go; the host turns nothing on when anything else waits by then, and lets go exactly these. */
+export async function setAutoApprove(environmentId: string, workspaceId: string, on: boolean, shown?: readonly Pick<OutboxItem, "ref" | "updatedAt">[]): Promise<{ on: boolean; released: number }> {
+  const answer = await registry.linkOf(environmentId).request<{ on: boolean; released: number }>("work.outbox.setAuto", { workspaceId, on, ...(on && shown !== undefined ? { shown: shown.map((i) => ({ ref: i.ref, rev: i.updatedAt })) } : {}) });
   const now = new Set(autoJobs.get(environmentId) ?? []);
   if (answer.on) now.add(workspaceId);
   else now.delete(workspaceId);

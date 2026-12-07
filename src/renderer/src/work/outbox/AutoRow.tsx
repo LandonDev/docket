@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import type { WorkspaceMeta } from "../../lib/tcserver/types";
-import { deletesLine } from "@shared/work/deletes";
-import { ConfirmDialog } from "../../chrome/ConfirmDialog";
 import { SettingSwitch } from "../../components/setting-switch";
 import { SettingRow } from "../../surfaces/settings/parts/SettingRow";
 import { useSaved } from "../../surfaces/settings/parts/useSaved";
 import { inWords } from "../../lib/settings/workWords";
-import { outboxNow, readAuto, setAutoApprove, useAutoApprove, useAutoRead, type HostItem } from "./store";
+import { loadToast } from "../../components/ui/toaster";
+import { AutoConfirm, readAutoWaiting } from "./AutoOffer";
+import { pressFailWords } from "./failWords";
+import { readAuto, setAutoApprove, useAutoApprove, useAutoRead, type HostItem } from "./store";
 import { ReadFailure } from "../../surfaces/settings/parts/ReadFailure";
 import { PageRowsSkeleton } from "../../components/page";
 
@@ -27,16 +28,22 @@ export function AutoRow({ workspace }: { workspace: WorkspaceMeta }) {
   useEffect(() => void readAuto(env), [env]);
   const flip = (next: boolean): Promise<boolean> => {
     if (!next) return saved.run(() => inWords(env, async () => void (await setAutoApprove(env, workspace.id, false))));
-    // What goes the moment it is on: this job's held items as the Outbox holds them now.
-    setAsking(outboxNow().waiting.filter((i) => i.environmentId === env && i.workspaceId === workspace.id && (i.state === "held" || i.state === "live") && i.scheduledFor === undefined));
-    return new Promise<boolean>((resolve) => (answer.current = resolve));
+    // What goes the moment it is on: the job's waiting list, read from its host now. The flip waits on the question;
+    // a host that does not answer asks nothing and leaves the switch off, with why.
+    return new Promise<boolean>((resolve) => {
+      answer.current = resolve;
+      readAutoWaiting(env, workspace.id).then(setAsking, (err) => {
+        answer.current = null;
+        void loadToast().then((t) => t.error(pressFailWords(err, "The host did not answer, so nothing was asked")));
+        resolve(false);
+      });
+    });
   };
   const close = (landed: boolean) => {
     answer.current?.(landed);
     answer.current = null;
     setAsking(null);
   };
-  const deletes = asking ? deletesLine(asking.map((i) => i.deletes)) : "";
   // Not known is never shown as off: the row waits in its shape, and a failed read says so with Retry.
   if (read === null) return <PageRowsSkeleton rows={[{ description: true, control: "switch" }]} />;
   if (read === "failed") return <ReadFailure computer={env} error="The host did not answer." retry={() => void readAuto(env)} />;
@@ -45,18 +52,7 @@ export function AutoRow({ workspace }: { workspace: WorkspaceMeta }) {
       <SettingRow id="job.auto" saved={saved} description={on ? "Every act a thread holds here goes without asking you." : "Each act a thread holds here waits for your press."}>
         <SettingSwitch label="Approve everything automatically" on={on} onChange={flip} />
       </SettingRow>
-      {asking ? (
-        <ConfirmDialog
-          title={`Approve everything in ${workspace.name} automatically?`}
-          body={`Everything a thread holds in ${workspace.name} will go without asking you: mail, posts, file changes and deletions. ${asking.length === 0 ? "Nothing waits now." : `${asking.length} ${asking.length === 1 ? "item" : "items"} waiting now will go.`}`}
-          note={deletes ? <span data-auto-deletes className="text-destructive">{deletes}</span> : undefined}
-          confirmLabel="Turn on"
-          danger
-          onCancel={() => close(false)}
-          onConfirm={() => inWords(env, async () => void (await setAutoApprove(env, workspace.id, true)))}
-          onDone={() => close(true)}
-        />
-      ) : null}
+      {asking ? <AutoConfirm environmentId={env} workspaceId={workspace.id} name={workspace.name} waiting={asking} onClose={close} /> : null}
     </>
   );
 }

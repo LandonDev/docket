@@ -4,7 +4,7 @@ import { z } from 'zod'
 import type { OutboxItem } from '@shared/contract-work-outbox'
 import { errorText, needsHim, WORK_HOME, workspaceKindOf, type ActKind, type HeldItem, type LifeosOrigin } from '@shared/work'
 import { configureLifeosRow } from '../../addonStore'
-import { configureComputerHold, HELD_STALE, type HeldComputerCall } from '../../computer/run'
+import { configureComputerHold, heldComputer, HELD_STALE, type HeldComputerCall } from '../../computer/run'
 import type { ComputerToolOutcome } from '../../computer/result'
 import type { CtxPart } from '../ctx'
 import { lifeosAddress, lifeosSeamsFor } from '../lifeos/ctx'
@@ -12,14 +12,13 @@ import { WORK_MODULES, type ActKindDef, type WorkCtx } from '../modules'
 import { scopeFactsOf, workAddonScope, WORK_ORPHAN } from '../scope'
 import { rowOf } from '../sessionRow'
 import { addonCallKind, makeAddonGate, sealAddonMatcher } from './catch'
-import { ActKinds, ActStale } from './kinds'
+import { ActKinds, ActNotSent, ActStale } from './kinds'
 import { calendarOpKind, LifeosHeldItems, mailSendKind } from './lifeosHeld'
 import { EarnedStore } from './earned'
 import { Outbox } from './outbox'
 import { isLifeosRow, isLifeosSpec, type RuleAddons } from './rules'
 import { addonTouch } from '../working'
-import { HeldStore, HELD_TABLE, LIVE_LOST } from './store'
-import { lostNote } from './words'
+import { HeldStore, HELD_TABLE } from './store'
 import { heldKey, syncTells, tellHeld, type TellsDeps } from './tells'
 import { heldLine } from './words'
 import { OutboxRequests } from './requests'
@@ -52,7 +51,9 @@ export const ComputerActPayloadSchema = z.object({
   /** the window as it was read; the file stays on this host and a screen gets its bytes from `work.outbox.get` */
   picture: z.object({ path: z.string().optional(), mimeType: z.string(), width: z.number(), height: z.number(), data: z.string().optional() }).nullable(),
   mark: z.string(),
-  targets: z.array(z.object({ step: z.number(), param: z.enum(['element', 'start_element', 'focus', 'point']), sig: z.string(), ordinal: z.number(), count: z.number() }))
+  targets: z.array(z.object({ step: z.number(), param: z.enum(['element', 'start_element', 'focus', 'point']), sig: z.string(), ordinal: z.number(), count: z.number() })),
+  /** the computer that held it (run.ts `HeldVia`): the Windows VM, or the box browser; absent, this host's own screen */
+  via: z.enum(['vm', 'box']).optional()
 })
 export type ComputerActPayload = z.infer<typeof ComputerActPayloadSchema>
 
@@ -78,6 +79,13 @@ export const TELL_SYNC_MS = 250
 
 /** The run a thread acts for when this host cannot follow its line to the end: no routine has it, so no grant fits it. */
 export { ROUTINE_UNKNOWN }
+
+/** A held act's thread was deleted or archived since: nothing is carried out for it. */
+export const THREAD_GONE = 'Its thread was deleted or archived. Nothing was sent.'
+/** A held act rebuilt after a restart whose row names no window: nothing says which window he was shown. */
+export const NO_WINDOW = 'The app restarted, and this step did not say which window it was read in. Ask the thread again. Nothing was sent.'
+/** The computer a held act was read on is not on this host now. */
+export const NO_COMPUTER = 'The computer this was held on is not running here now. Press again once it is running.'
 
 const outcomeText = (out: ComputerToolOutcome): string => [...out.steps, ...(out.body ? [out.body] : [])].join('\n')
 
@@ -105,22 +113,12 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
   // (a thread this host has no row of acts for no run, as before: the shared walk says unknown for it)
   const routineRunOf = (sessionId: string): string | null => (deps.registry.get(sessionId) ? routineRunUp((id) => deps.registry.get(id), sessionId) : null)
 
-  // What a stop left behind: a row that was being sent is never sent again by the host, and a live act's screen went with the process.
+  // What a stop left behind: a row that was being sent is never sent again by the host. A live act keeps waiting: its
+  // press makes the call again from the row and reads the window first (`computer.act` below).
   try {
     if (deps.db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`).get(HELD_TABLE)) {
-      const { interrupted, lost, missed, lostRows } = store.recover()
-      if (interrupted || lost || missed) ctx.log(`outbox: ${interrupted} send(s) were cut off by a stop and wait on the owner; ${lost} live act(s) went stale; ${missed} scheduled send(s) missed their time`)
-      // A live act's screen went with the stop: its thread is told at once, once for all of its steps, so it does them
-      // again and brings up the card by itself. After the boot's turn, once the threads can be reached.
-      const byThread = new Map<string, { n: number; summary: string }[]>()
-      for (const r of lostRows) if (r.sessionId) byThread.set(r.sessionId, [...(byThread.get(r.sessionId) ?? []), r])
-      if (byThread.size)
-        setTimeout(() => {
-          for (const [sessionId, rows] of byThread) {
-            const note = lostNote(rows)
-            void ctx.threads.resume(sessionId, note).catch(() => deps.registry.whisper(sessionId, note))
-          }
-        }, 0)
+      const { interrupted, missed } = store.recover()
+      if (interrupted || missed) ctx.log(`outbox: ${interrupted} send(s) were cut off by a stop and wait on the owner; ${missed} scheduled send(s) missed their time`)
     }
   } catch (err) {
     ctx.log(`outbox: could not put right what a stop left: ${errorText(err)}`)
@@ -158,7 +156,8 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
     routineRunOf,
     whisper: (sessionId, text) => deps.registry.whisper(sessionId, maskGuestAddresses(text)),
     notify,
-    earned
+    earned,
+    asked: (sessionId) => ctx.threads.asked(sessionId)
   })
   outbox.seals.set('addon.call', sealAddonMatcher as never)
   // An item that reached its end is no longer waiting: its row goes at once. Whatever else moved (a failed send, an
@@ -208,15 +207,36 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
   // ── the hold on a Work thread's computer acts ───────────────────────
   /** How to carry out each live act, by its row: the thread's own computer session, which a restart does not keep. */
   const carries = new Map<string, HeldComputerCall['carryOut']>()
+  /** The thread is here and not archived (its undecorated row: a Work root's decoration reads the Outbox). */
+  const alive = (sessionId: string): boolean => {
+    const s = rowOf(deps.registry, sessionId)
+    return !!s && !s.archived
+  }
   const computerAct: ActKindDef<ComputerActPayload, never> = {
     kind: 'computer.act',
     store: 'host',
     payload: ComputerActPayloadSchema,
     words: (p) => ({ summary: p.title, verb: p.label }),
-    async execute(_p, act) {
+    async execute(p, act) {
       const id = act.item.ref.at === 'host' ? act.item.ref.id : ''
-      const carry = carries.get(id)
-      if (!carry) throw new ActStale(LIVE_LOST)
+      // A computer that cannot run now (the VM asleep, computer use off) sends nothing: a plain press tries again.
+      const computer = heldComputer(p.via)
+      const why = computer?.unavailable() ?? null
+      if (why) throw new ActNotSent(why)
+      let carry = carries.get(id)
+      if (!carry) {
+        // Nothing of the call is left in memory (a restart): it is made again from the row, through its thread's
+        // computer queue, and reads the window first as every press does (run.ts `restage`).
+        const sessionId = act.item.sessionId
+        if (!sessionId || !alive(sessionId)) throw new ActStale(THREAD_GONE)
+        if (!computer) throw new ActNotSent(NO_COMPUTER)
+        // A step that says no window at all (an open of items into an app aside: it acts in none) cannot be placed.
+        if (p.tool !== 'computer_apps' && !p.window) throw new ActStale(NO_WINDOW)
+        // By the title the row kept from the window as it was read, whatever the call named it by (a `#id`, a part of
+        // its title): the host then finds exactly one window that bears it, and acts in that one by its id (run.ts).
+        const args = p.window ? { ...p.args, window: p.window } : p.args
+        carry = () => computer.run(sessionId, p.tool, args, { mark: p.mark, targets: p.targets, rebuilt: true })
+      }
       const out = await carry()
       if (out.stale) throw new ActStale(`${HELD_STALE}. Nothing was sent.`)
       if (out.isError) throw new Error(out.body ?? 'the computer call failed')
@@ -240,12 +260,14 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
         read: call.read,
         picture: call.picture,
         mark: call.mark,
-        targets: call.targets
+        targets: call.targets,
+        ...(call.via ? { via: call.via } : {})
       }
       // Its way to run is kept before anything may run it: approved automatically, it goes as it is held.
       const { row } = outbox.hold({ kind: 'computer.act', sessionId: call.threadId, payload, why: call.why, origin: 'computer', state: 'live', onRow: (made) => carries.set(made.id, call.carryOut) })
       return heldLine(row)
-    }
+    },
+    asked: (threadId) => ctx.threads.asked(threadId)
   })
   // A row that reached its end keeps no way to run again.
   store.onChange((row) => {
@@ -279,10 +301,7 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
     zone: () => hisZone(ctx),
     // Its undecorated row (work/sessionRow.ts): `get` decorates a Work root, whose outcome reads the open requests, so a
     // request's placement read through it began the records' read again down to the stack's end (J82, 2026-12-03).
-    alive: (sessionId) => {
-      const s = rowOf(deps.registry, sessionId)
-      return !!s && !s.archived
-    }
+    alive
   })
   // A request whose items were all decided elsewhere ends at once.
   outbox.onDecided(() => requests.sweep())
@@ -300,10 +319,24 @@ export const heldPart: CtxPart<'held'> = (ctx, deps) => {
     }
   })
 
+  /** The end of each act that went as it was held, while it runs, by its row. */
+  const ends = new Map<string, Promise<HeldItem>>()
   return {
     held: {
       // Holds the act, or carries it out now when a standing grant of the owner's fits; the item says which by its state.
-      create: (act): HeldItem => outbox.wire(outbox.hold({ kind: act.kind, sessionId: act.sessionId, payload: act.payload, account: act.account ?? null }).row),
+      create(act): HeldItem {
+        const held = outbox.hold({ kind: act.kind, sessionId: act.sessionId, payload: act.payload, account: act.account ?? null, ...(act.inline ? { answers: true } : {}), ...(act.pressed ? { pressed: true } : {}), ...(act.waits ? { waits: true } : {}) })
+        const item = outbox.wire(held.row)
+        // An act that went as it was held: its end, for the caller that answers the thread itself.
+        if (held.released) ends.set(item.ref.id, held.released.then((row) => outbox.wire(row)).finally(() => ends.delete(item.ref.id)))
+        return item
+      },
+      ended: (id) => ends.get(id) ?? null,
+      // By its id, or by the number its thread was told ("12", "#12").
+      get: (id) => {
+        const row = /^#?\d+$/.test(id) ? store.byNumber(Number(id.replace('#', ''))) : store.get(id)
+        return row ? outbox.wire(row) : null
+      },
       onDecided: (fn) => outbox.onDecided(fn)
     }
   }

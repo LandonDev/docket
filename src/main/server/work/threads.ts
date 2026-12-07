@@ -8,6 +8,8 @@ import type { CtxPart } from './ctx'
 import { WORK_MODULES, type WorkCtx } from './modules'
 import { fileUnder } from './projects/mirrors'
 import { modulePreambles } from './preamble'
+import { askedUp } from './scope'
+import { rowOf } from './sessionRow'
 
 /**
  * `ctx.threads`: what a Work module asks of the session registry. A routine
@@ -189,6 +191,14 @@ export function ownerSaid(words: OwnerWords, sessionId: string, quote: string, a
 
 export const threadsPart: CtxPart<'threads'> = (ctx, deps) => {
   const { registry, store } = deps
+  // He wrote in a thread once and it stays so: a thread he never wrote in is read again, its newest rows alone.
+  const wroteIn = new Set<string>()
+  const wrote = (sessionId: string): boolean => {
+    if (wroteIn.has(sessionId)) return true
+    const his = registry.recentUserTexts(sessionId, 400).some((row) => row.event.type === 'user-text' && !!row.event.by && writtenByOwner(row.event.by))
+    if (his) wroteIn.add(sessionId)
+    return his
+  }
   // The registry asks here for what the modules add to a Work thread's preamble.
   // The registry asks here what a thread's harness is denied, so a harness spawned under another narrowing never takes a turn.
   registry.narrowingOf = (sessionId) => harnessDeniedOf(sessionId)
@@ -260,6 +270,8 @@ export const threadsPart: CtxPart<'threads'> = (ctx, deps) => {
           .recentUserTexts(sessionId, Math.max(count * 4, 12))
           .flatMap((row) => (row.event.type === 'user-text' && row.event.by && writtenByOwner(row.event.by) ? [{ seq: row.seq, at: row.ts, text: row.event.text }] : []))
           .slice(0, count),
+      // (undecorated rows: a Work root's decoration reads the Outbox, which asks this)
+      asked: (sessionId) => askedUp((id) => rowOf(registry, id), wrote, sessionId),
       fresh: (sessionId) => !!registry.get(sessionId) && !registry.hasUserText(sessionId),
       async rearm(sessionId) {
         if (registry.get(sessionId) && !registry.hasUserText(sessionId)) await registry.restart(sessionId)

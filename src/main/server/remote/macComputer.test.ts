@@ -251,6 +251,15 @@ describe('MacComputer: the card', () => {
     await expect(s.call({ ...click, hold: { work: 'yes' } })).rejects.toThrow('the call did not parse')
   })
 
+  it("carries the box's word that he asked the thread beside the Work mark; with no Work mark, or none at all, it is not asked", async () => {
+    const s = setup()
+    await s.call({ ...click, permission: 'auto', hold: { work: true, asked: true } })
+    await s.call({ ...click, permission: 'auto', hold: { work: true } })
+    await s.call({ ...click, permission: 'auto' })
+    expect(s.fake.runs.map((r) => (r.ctx as { asked?: boolean }).asked)).toEqual([true, undefined, undefined])
+    await expect(s.call({ ...click, hold: { work: true, asked: 'yes' } })).rejects.toThrow('the call did not parse')
+  })
+
   it('full access never asks', async () => {
     const s = setup()
     expect((await s.call({ ...click, permission: 'auto' })).isError).toBe(false)

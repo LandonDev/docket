@@ -8,7 +8,7 @@ import { attachmentDir } from '../attachmentDir'
 import { hostErrorLine } from '@shared/computer/hostErrors'
 import { capturePicture, type ComputerHistory, type HistoryEntry, type HistoryPicture, type PictureTarget } from './history'
 import { frontLine, refusal, type ComputerToolOutcome } from './result'
-import { runComputerTool, type BrowserInputProof, type ComputerRegistry, type ComputerToolContext, type RunHost, type ThreadComputer } from './run'
+import { runComputerTool, type BrowserInputProof, type ComputerRegistry, type ComputerToolContext, type HeldVia, type RunHost, type ThreadComputer } from './run'
 import { CallTiming, timingLine } from '@shared/computer/bridgeTiming'
 import type { Clock, ComputerService } from './service'
 import { TargetResolver } from './policy'
@@ -50,6 +50,8 @@ export interface ComputerSessionsOptions {
   history?: ComputerHistory
   /** the service runs in the Windows VM (work/winvm): its launch list and open rule are the VM's (policy.ts) */
   vm?: boolean
+  /** which computer this is, kept on a held call's row so its press finds it again after a restart (run.ts `HeldVia`) */
+  via?: HeldVia
 }
 
 /** The settings row a thread's first computer call writes: its next harness loads the tools without a search (§27.11). */
@@ -123,7 +125,8 @@ export class ComputerSessions {
       log: (line) => (opts.log ?? console.log)(`[computer] ${line}`),
       touched: () => this.touched(),
       ...(opts.history ? { history: opts.history } : {}),
-      ...(opts.vm ? { vm: true } : {})
+      ...(opts.vm ? { vm: true } : {}),
+      ...(opts.via ? { via: opts.via } : {})
     }
   }
 

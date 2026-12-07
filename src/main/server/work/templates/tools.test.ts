@@ -87,7 +87,7 @@ describe('template_make', () => {
 
   it('holds nothing and asks Files nothing: the file is his own, in his own folder', async () => {
     let held = 0
-    const withHeld = { ...ctx(), held: { create: () => (held++, {} as never), onDecided: () => () => {} } } as ToolCtx
+    const withHeld = { ...ctx(), held: { create: () => (held++, {} as never), onDecided: () => () => {}, ended: () => null, get: () => null } } as ToolCtx
     await tool('template_make').run({ template: 'Meeting notes', fields: { Meeting: 'Crew call' } }, withHeld)
     expect(held).toBe(0)
     expect(readdirSync(rig.folder)).toEqual(['Meeting notes - Crew call.docx'])

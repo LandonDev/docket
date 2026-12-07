@@ -19,11 +19,12 @@ import { Facts } from "../../surfaces/settings/hosts/Facts";
 import { QUESTION_SHAPE } from "../../surfaces/QuestionCard";
 import { NoticeLine } from "../../surfaces/transcript/NoticeLine";
 import { useTranscriptHost } from "../../surfaces/transcriptSession";
+import { useAutoOffer } from "./AutoOffer";
 import { pressFailWords } from "./failWords";
 import { PickTime, useKeyVerbs, type DetailCommands } from "./HeldDetail";
 import { rowResultOf } from "./Ticked";
 import { WORK_CHATS_KEY } from "./model";
-import { DeletesLine, DetailColumn, VerbBar, withDeleting } from "./parts";
+import { deletingCount, DeletesLine, DetailColumn, VerbBar, withDeleting } from "./parts";
 import { answerRequest, declineRequest, requestName, useRequest, viewRow, type HostRequest } from "./requests";
 import { askAgain, decideMany, loadHost, notSentWords, useOutbox, wantOutboxItem, type DecideDo, type HostItem } from "./store";
 import { shell } from "../../stores/shell";
@@ -131,7 +132,7 @@ function RequestLine({ lead, detail }: { lead: string; detail?: string | null })
 export function pressLabel(dos: readonly ("send" | "discard" | "later")[], of?: number): string {
   const kinds = new Set(dos);
   const n = dos.length;
-  // Fewer ticked than the request asked: the press says so, so the head's count and the button's never disagree.
+  // Fewer ticked than the request asked: the press says so ("2 of 3"). It counts rows; the head counts what they change.
   const count = of !== undefined && of > n ? `${n} of ${of}` : `${n}`;
   if (kinds.size > 1) return `Approve ${count}`;
   return kinds.has("discard") ? `Discard ${count}` : kinds.has("later") ? `Schedule ${count}` : `Send ${count}`;
@@ -379,7 +380,7 @@ function useRequestPress(request: HostRequest) {
   };
   // This card pressed (it holds the revisions its press attempted): the answer was his own, from this window.
   const mine = attempted.size > 0;
-  return { open, rows, gone, head, ticked, busy, alone, mine, rowNow, send, decline, failed, failedLater, toDetail, sendAgain, laterAgain, openDetail, toggle, open1, progress, settledAll, pressable, rowPress, rowDiscard, rowAskAgain, asking, label: withDeleting(pressLabel(ticked.map((r) => r.do), asked), deletingTicked.length), deletesNow };
+  return { open, rows, gone, head, ticked, busy, alone, mine, rowNow, send, decline, failed, failedLater, toDetail, sendAgain, laterAgain, openDetail, toggle, open1, progress, settledAll, pressable, rowPress, rowDiscard, rowAskAgain, asking, label: withDeleting(pressLabel(ticked.map((r) => r.do), asked), deletingCount(deletesNow)), deletesNow };
 }
 
 /** Where a request came from, as an item's facts line says it: the job's dot and name, the thread, when it asked. */
@@ -532,6 +533,15 @@ function DetailBones() {
 
 function RequestBody({ request, frame, host, onOpenSession, commands }: { request: HostRequest; frame: "card" | "page"; host?: (item: HostItem) => string; onOpenSession?: (sessionId: string, environmentId: string) => void; commands?: RefObject<DetailCommands | null> }) {
   const p = useRequestPress(request);
+  // His "Approve everything automatically" for the job, offered where the cards appear: one quiet press at the foot's
+  // start, which asks once what goes and what of it deletes. Not while it is on (the card ends then), nor in a Work Chat.
+  const auto = useAutoOffer(request.environmentId, request.workspaceId);
+  const offer =
+    p.open && auto.offered ? (
+      <Button data-outbox-auto-offer variant="ghost" size="sm" className="text-muted-foreground" disabled={p.busy !== null || auto.busy} onClick={auto.ask}>
+        <BusyLabel busy={auto.busy} label="Approve everything automatically…" align="start" />
+      </Button>
+    ) : null;
   const [picking, setPicking] = useState(false);
   const noop = () => {};
   useKeyVerbs(commands, { primary: () => void p.send(), edit: noop, discard: noop, later: noop, editing: () => false, cancelEdit: noop });
@@ -651,6 +661,8 @@ function RequestBody({ request, frame, host, onOpenSession, commands }: { reques
         </DetailColumn>
         <VerbBar>
           {!progress && p.open ? decline : null}
+          {/* The bar is one row: where the pane is narrow the offer gives way, and the press keeps its place. */}
+          {!progress && offer ? <span className="flex @max-[40rem]/outbox:hidden">{offer}</span> : null}
           <span className="flex-1" />
           {progress ?? (p.open ? (
             <>
@@ -661,6 +673,7 @@ function RequestBody({ request, frame, host, onOpenSession, commands }: { reques
             after
           ))}
         </VerbBar>
+        {auto.dialog}
       </>
     );
   // Every row he pressed went: the card folds to one line of what happened.
@@ -668,7 +681,8 @@ function RequestBody({ request, frame, host, onOpenSession, commands }: { reques
   // Return presses the ticked rows while the focus is inside the card, but not on a button, a field or a menu (each keeps
   // its own Return); a tick is a checkbox, so Return there presses too.
   const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
-    if (e.key !== "Enter" || e.shiftKey || e.altKey || e.nativeEvent.isComposing) return;
+    // A held key repeats: Return pressed on a control that then moved the focus (Show all) must not go on to press the card.
+    if (e.key !== "Enter" || e.repeat || e.shiftKey || e.altKey || e.nativeEvent.isComposing) return;
     const at = e.target as HTMLElement;
     if (at.closest('input, textarea, select, [contenteditable="true"], [role="menu"], [role="menuitem"], [role="dialog"]') || (at.closest("button, a") && at.closest("[role=checkbox]") === null)) return;
     if (!p.open || p.busy !== null || !p.ticked.length) return;
@@ -690,10 +704,12 @@ function RequestBody({ request, frame, host, onOpenSession, commands }: { reques
         </div>
       ) : null}
       <div className="mt-3">{list}</div>
-      <div className="mt-3 flex items-center justify-end gap-2">
+      <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
         {/* While a press runs the foot is its count alone; then the presses that are left, or what his press did. */}
         {progress ?? (p.open ? (
           <>
+            {/* On the text edge at the foot's start, apart from the decision at its end; it wraps to its own line when narrow. */}
+            {offer ? <span className="-ms-2.5 me-auto flex">{offer}</span> : null}
             {after}
             {decline}
             {p.pressable.length ? primary : null}
@@ -702,6 +718,7 @@ function RequestBody({ request, frame, host, onOpenSession, commands }: { reques
           after
         ))}
       </div>
+      {auto.dialog}
     </section>
   );
 }

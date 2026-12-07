@@ -17,7 +17,7 @@ import { isTop, vmMake, vmMove, vmRename, VM_NO_TEMPLATE, type VmBound, type VmW
 import { vmStat } from '../office/vm/files'
 import { accountOfPlace } from './places/drive'
 import { DRIVE_APART } from './driveVerbs'
-import { checkName, HELD_MOVED, isHeldMoved, notAsNamed, isNameTaken, NAME_TAKEN, copyNoReplace, fileLocked, makeFile, makeFileReceipt, makeFolder, moveNoReplace, runOp, withFileLocks, type WriteFence } from './write'
+import { checkName, FileRefused, HELD_MOVED, IN_PLACE_ONLY, isHeldMoved, notAsNamed, isNameTaken, NAME_TAKEN, copyNoReplace, fileLocked, makeFile, makeFileReceipt, makeFolder, moveNoReplace, runOp, withFileLocks, type WriteFence } from './write'
 import { versionWord } from './save'
 import { moveRefusalOf } from './readOnly'
 
@@ -334,14 +334,18 @@ function madeEntry(host: string, path: string): FileEntry {
   return { key: refKey(ref), ref, folder: null, name, kind: kindOfEntry(name).kind }
 }
 
+/** The change went with no card (`origin.inPlace`, set by the held act's own run): it may only keep the thing itself. */
+const inPlaceOnly = (origin: FileOrigin | undefined): boolean => origin?.from === 'act' && origin.inPlace === true
+
 /** Moves one thing to `dir`/`name` in its own place and carries what hangs on it; a fault in the carrying moves it back. */
-async function moveInside(ctx: WorkCtx, w: Where, fence: WriteFence, dir: string, name: string, key: string): Promise<string> {
-  const moved = await moveNoReplace(fence, w.path, dir, name)
+async function moveInside(ctx: WorkCtx, w: Where, fence: WriteFence, dir: string, name: string, key: string, inPlace = false): Promise<string> {
+  const moved = await moveNoReplace(fence, w.path, dir, name, { inPlace })
   if (moved === w.path) return moved
   try {
     fileMoved(ctx, { path: w.path, key: w.key }, { path: moved, key })
   } catch (err) {
-    await moveNoReplace(fence, moved, dirname(w.path), basename(w.path)).catch((back) => ctx.log(`files: ${basename(w.path)} could not be moved back after a fault: ${message(back)}`))
+    // Back by the same bound: what went as one rename goes back as one.
+    await moveNoReplace(fence, moved, dirname(w.path), basename(w.path), { inPlace }).catch((back) => ctx.log(`files: ${basename(w.path)} could not be moved back after a fault: ${message(back)}`))
     throw err
   }
   return moved
@@ -358,7 +362,7 @@ export async function renameVerb(ctx: WorkCtx, by: Caller, p: RenameAsk, method:
     const dir = dirname(w.path)
     const to = join(dir, p.name)
     const key = keyIn(ctx, w, to)
-    const moved = await withFileLocks([w.key, key], () => (boundThing(p, 0, w, { version: true }), moveInside(ctx, w, fenceOf(w.root), dir, p.name, key)))
+    const moved = await withFileLocks([w.key, key], () => (boundThing(p, 0, w, { version: true }), moveInside(ctx, w, fenceOf(w.root), dir, p.name, key, inPlaceOnly(p.origin))))
     said(ctx, by, p.workspaceId, [dir], method)
     const entry = await entryOf(ctx, by, p.workspaceId, moved, method)
     return { entries: entry ? [entry] : [], refused: [], op: p.op } satisfies FileDone
@@ -405,8 +409,11 @@ export async function moveVerb(ctx: WorkCtx, by: Caller, p: MoveAsk, method: str
         const i = all.indexOf(w)
         let now: string
         if (w.place.id === to.place.id) {
-          now = await withFileLocks([w.key, key], () => (boundThing(p, i, w, { version: true }), moveInside(ctx, w, fenceOf(w.root, to.root), to.path, name, key)))
+          now = await withFileLocks([w.key, key], () => (boundThing(p, i, w, { version: true }), moveInside(ctx, w, fenceOf(w.root, to.root), to.path, name, key, inPlaceOnly(p.origin))))
         } else {
+          // Into another place it is a copy and a delete of the original: never for a change that went with no card,
+          // whatever place its things were named through.
+          if (inPlaceOnly(p.origin)) throw new FileRefused('copy', IN_PLACE_ONLY)
           // A library's source goes to its own computer's bin, so it needs no workspace kept here (another host's press).
           if (!workspace && !w.library) throw new Error(NO_WORKSPACE)
           now = await withFileLocks([w.key, key], () => (boundThing(p, i, w, { version: true }), moveAcross(ctx, p.workspaceId, workspace, w, to, name, key, p.op, i)))

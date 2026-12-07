@@ -91,6 +91,19 @@ describe('a thread asks', () => {
     expect(sent).toEqual([])
   })
 
+  // His order of 2026-12-03, and the study's finding: 8 of 11 cards were refused because his words named no item.
+  it.each(['yes, do them all', 'go ahead', 'ok'])('takes his plain words (%s): every item comes to one card, and nothing goes on words alone', async (said) => {
+    const items = ['Staff', 'Coaches'].map((c) => post(c))
+    rig.say('t-work', said)
+    const r = await call('outbox_request', { items: items.map((i) => ({ ref: `#${i.n}`, do: 'send' })) })
+    expect(r.isError, text(r)).toBeUndefined()
+    const shown = await card(asked(r))
+    expect(shown.rows.map((row) => row.ref)).toEqual(items.map((i) => i.ref))
+    // The card is the check: each row is bound to what it shows.
+    expect(shown.rows.every((row) => !!row.receipt)).toBe(true)
+    expect(sent).toEqual([])
+  })
+
   it('never reaches another job\'s item', async () => {
     rig.workspace('ws-cosmic', { sector: 'cosmic' } as never)
     rig.thread('t-cosmic', { scope: 'work', workspaceId: 'ws-cosmic' } as Partial<SessionMeta>)

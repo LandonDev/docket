@@ -7,7 +7,10 @@ import type { ActKindDef, WorkModule } from '../modules'
 import { outbox as outboxModule, NOT_A_PERSON } from './index'
 import { adminKey, approveKey, cast, FAKE_SPEC, fakeSpec, LIFEOS_MCP, makeRig, person, readKey, until, type Rig } from './rig'
 import { ActNotSent } from './kinds'
-import { ROUTINE_UNKNOWN } from './ctx'
+import { NO_COMPUTER, NO_WINDOW, ROUTINE_UNKNOWN, THREAD_GONE } from './ctx'
+import { configureHeldComputer, HELD_STALE, type HeldComputer } from '../../computer/run'
+import { refusal } from '../../computer/result'
+import { VM_ASLEEP } from '../winvm/vm'
 import { CHANGED_SINCE, MAY_HAVE_GONE, NO_GRANT_FROM_FORM_LINK } from './outbox'
 import { INTERRUPTED } from './store'
 import { REFUSED_OFF } from './words'
@@ -951,5 +954,99 @@ describe('Outbox 2: one press, many items', () => {
       await expect(outboxModule.handle!(req, rig.work.ctx, by as never), JSON.stringify(by)).rejects.toThrow(NOT_A_PERSON)
     const ok = await rig.rpc<Results>('work.outbox.decide', { items: [{ ref: a!.ref, do: 'discard' }] }, approveKey)
     expect(ok.results[0]!.item).toMatchObject({ state: 'discarded', decidedBy: 'owner:remote' })
+  })
+})
+
+describe('a held computer act after a restart', () => {
+  // A row with no way to carry it out in memory, as at a boot: `outbox.hold` here keeps no `carries` entry.
+  const payload = (via?: 'vm' | 'box') => ({
+    tool: 'computer_act',
+    args: { app: 'Mail', action: 'left_click', element: 7 },
+    app: { name: 'Mail', bundleId: null },
+    window: null,
+    why: 'screen',
+    label: 'Send',
+    title: 'Click Send in Mail',
+    read: null,
+    picture: null,
+    mark: 'm1',
+    targets: [{ step: 0, param: 'element', sig: '[["button","Send"]]', ordinal: 0, count: 1 }],
+    ...(via ? { via } : {})
+  })
+  /** A live row; every one but the bare `holdLive()` names the window he was shown, as a real held step does. */
+  const holdLive = (via?: 'vm' | 'box' | 'window') => rig.host.outbox.hold({ kind: 'computer.act', sessionId: 't-work', state: 'live', payload: { ...payload(via === 'window' ? undefined : via), ...(via ? { window: 'Inbox' } : {}) } }).row
+  type Run = Parameters<HeldComputer['run']>
+  const runs: Run[] = []
+  const computer = (answer: () => Awaited<ReturnType<HeldComputer['run']>>, unavailable: () => string | null = () => null): HeldComputer => ({
+    unavailable,
+    run: async (...a) => (runs.push(a), answer())
+  })
+  afterEach(() => {
+    runs.length = 0
+    for (const via of ['host', 'vm', 'box'] as const) configureHeldComputer(via, null)
+  })
+
+  it('keeps waiting through recover, and its press makes the call again from the row through its computer', async () => {
+    const row = holdLive('window')
+    rig.host.store.recover()
+    expect(rig.host.store.get(row.id)?.state).toBe('live')
+    configureHeldComputer('host', computer(() => ({ steps: ['clicked Send'], shots: [], body: null, isError: false })))
+    const sent = await rig.rpc<OutboxItem>('work.outbox.send', { ref: { at: 'host', id: row.id } })
+    expect(sent).toMatchObject({ state: 'sent' })
+    expect(runs).toEqual([['t-work', 'computer_act', { ...payload().args, window: 'Inbox' }, { mark: 'm1', targets: payload().targets, rebuilt: true }]])
+  })
+
+  it('reads the window he was shown, by the title the row kept, whatever the call named it by', async () => {
+    configureHeldComputer('host', computer(() => ({ steps: ['clicked Send'], shots: [], body: null, isError: false })))
+    const shown = rig.host.outbox.hold({ kind: 'computer.act', sessionId: 't-work', state: 'live', payload: { ...payload(), window: 'Re: Budget' } }).row
+    await rig.rpc<OutboxItem>('work.outbox.send', { ref: { at: 'host', id: shown.id } })
+    const named = rig.host.outbox.hold({ kind: 'computer.act', sessionId: 't-work', state: 'live', payload: { ...payload(), window: 'Re: Budget', args: { ...payload().args, window: '#12' } } }).row
+    await rig.rpc<OutboxItem>('work.outbox.send', { ref: { at: 'host', id: named.id } })
+    expect(runs.map((r) => (r[2] as { window?: string }).window)).toEqual(['Re: Budget', 'Re: Budget'])
+  })
+
+  it('reads stale when the row names no window at all: nothing says which window he was shown', async () => {
+    const row = holdLive()
+    configureHeldComputer('host', computer(() => ({ steps: ['clicked Send'], shots: [], body: null, isError: false })))
+    expect(await rig.rpc<OutboxItem>('work.outbox.send', { ref: { at: 'host', id: row.id } })).toMatchObject({ state: 'stale', error: NO_WINDOW })
+    expect(runs).toEqual([])
+  })
+
+  it('reads stale, nothing sent, when the window no longer holds what he was shown', async () => {
+    const row = holdLive('window')
+    configureHeldComputer('host', computer(() => ({ ...refusal(HELD_STALE), stale: true as const })))
+    const out = await rig.rpc<OutboxItem>('work.outbox.send', { ref: { at: 'host', id: row.id } })
+    expect(out).toMatchObject({ state: 'stale' })
+    expect(rig.host.store.get(row.id)?.error).toBe(`${HELD_STALE}. Nothing was sent.`)
+  })
+
+  it('goes to the computer that held it, and fails as not sent while it cannot run, so a plain press tries again', async () => {
+    const row = holdLive('vm')
+    let awake = false
+    configureHeldComputer('host', computer(() => ({ steps: ['wrong computer'], shots: [], body: null, isError: false })))
+    configureHeldComputer('vm', computer(() => ({ steps: ['clicked Send'], shots: [], body: null, isError: false }), () => (awake ? null : VM_ASLEEP)))
+    await rig.rpc('work.outbox.send', { ref: { at: 'host', id: row.id } }).catch(() => undefined)
+    expect(rig.host.store.get(row.id)).toMatchObject({ state: 'failed', error: VM_ASLEEP, outcomeUnknown: false })
+    expect(runs).toEqual([])
+    awake = true
+    expect(await rig.rpc<OutboxItem>('work.outbox.send', { ref: { at: 'host', id: row.id } })).toMatchObject({ state: 'sent' })
+    expect(runs.map((r) => r[0])).toEqual(['t-work'])
+    expect(rig.host.store.get(row.id)?.result).toMatchObject({ ref: { text: 'clicked Send' } })
+  })
+
+  it('fails as not sent when its computer is not on this host', async () => {
+    const row = holdLive('box')
+    await rig.rpc('work.outbox.send', { ref: { at: 'host', id: row.id } }).catch(() => undefined)
+    expect(rig.host.store.get(row.id)).toMatchObject({ state: 'failed', error: NO_COMPUTER, outcomeUnknown: false })
+  })
+
+  it('reads stale when its thread was archived since', async () => {
+    const row = holdLive()
+    configureHeldComputer('host', computer(() => ({ steps: ['clicked Send'], shots: [], body: null, isError: false })))
+    rig.thread('t-work', { scope: 'work', workspaceId: 'ws-purdue', archived: true } as Partial<SessionMeta>)
+    const out = await rig.rpc<OutboxItem>('work.outbox.send', { ref: { at: 'host', id: row.id } })
+    expect(out).toMatchObject({ state: 'stale' })
+    expect(rig.host.store.get(row.id)?.error).toBe(THREAD_GONE)
+    expect(runs).toEqual([])
   })
 })

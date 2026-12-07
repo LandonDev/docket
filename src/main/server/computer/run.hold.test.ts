@@ -28,6 +28,11 @@ const useHold = (): void => {
   held = []
   configureComputerHold({ hold: (call) => (held.push(call), `Held as item ${held.length}`) })
 }
+/** The same hold, where Work says whether he asked the thread for its job (`ComputerHold.asked`). */
+const useAskedHold = (asked: boolean): void => {
+  held = []
+  configureComputerHold({ hold: (call) => (held.push(call), `Held as item ${held.length}`), asked: () => asked })
+}
 
 afterEach(async () => {
   configureComputerHold(null)
@@ -64,6 +69,8 @@ interface Showing {
   bold?: boolean
   /** [27] pop up "typeface" holds this long choice: a whole read prints it cut, its own element read whole */
   choice?: string
+  /** TextEdit reads as Windows Terminal, a console (outward.ts CONSOLE_EXES) */
+  console?: boolean
 }
 /** Rewrites what the fake answers before the host reads it; change the returned object to change later answers. */
 const showing = (h: ComputerHarness, show: Showing): Showing => {
@@ -83,6 +90,7 @@ const showing = (h: ComputerHarness, show: Showing): Showing => {
     if (show.send) out = out.replace(/button "close"/g, 'button "Send"')
     if (show.menuSend) out = out.replace(/menu button "list style"/g, 'menu button "Send"')
     if (show.chat) out = out.replace(/^app "TextEdit"/, 'app "Slack"')
+    if (show.console) out = out.replace(/^app "TextEdit"/, 'app "Terminal"')
     if (show.address !== undefined && /^\[1\] window/m.test(out)) out = `${out.replace(/^app "TextEdit"/, 'app "Chrome"').trimEnd()}\n  [48] input "Address and search bar" = ${JSON.stringify(show.address)}`
     if (show.value !== undefined) out = out.replace(/(\[3\] text area = )"(?:[^"\\]|\\.)*"/, `$1${JSON.stringify(show.value)}`)
     return out
@@ -93,6 +101,7 @@ const showing = (h: ComputerHarness, show: Showing): Showing => {
     if (!v || typeof v !== 'object') return v
     const o = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x, own, sub)]))
     if (show.chat && o.pid === 16800 && o.name === 'TextEdit') Object.assign(o, { name: 'Slack', bundleId: 'com.tinyspeck.slackmacgap' })
+    if (show.console && o.pid === 16800 && o.name === 'TextEdit') Object.assign(o, { name: 'Terminal', bundleId: 'WindowsTerminal.exe' })
     if (show.address !== undefined && o.pid === 16800 && o.name === 'TextEdit') Object.assign(o, { name: 'Chrome', bundleId: 'com.google.Chrome' })
     return o
   }
@@ -124,7 +133,7 @@ const thread = async (
   const h = make(opts)
   h.set('t1', { permission, ...(scope === 'work' ? { scope: 'work' as const } : {}) })
   const shown = showing(h, show)
-  const app = show.chat ? 'Slack' : show.address !== undefined ? 'Chrome' : 'TextEdit'
+  const app = show.chat ? 'Slack' : show.console ? 'Terminal' : show.address !== undefined ? 'Chrome' : 'TextEdit'
   if (read) await h.run('computer_observe', { app })
   return { h, shown, app }
 }
@@ -412,6 +421,159 @@ describe('nowhere to hold', () => {
     expect(out).toMatchObject({ isError: true, body: HELD_UNAVAILABLE })
     expect(h.cards).toHaveLength(0)
     expect(acts(h)).toBe(0)
+  })
+})
+
+describe('what stays with him, in a thread he asked for the job', () => {
+  const DOC = 'docs.google.com/document/d/1/edit'
+
+  it('runs an edit in a co-authoring editor with no hold and no card', async () => {
+    useAskedHold(true)
+    const { h, app } = await thread('work', 'auto', { address: DOC })
+    const o = await h.run('computer_act', { app, action: 'type', text: 'Draft' })
+    expect(o.isError).toBe(false)
+    expect(held).toHaveLength(0)
+    expect(acts(h)).toBe(1)
+    expect(h.cards).toHaveLength(0)
+  })
+
+  it('holds the same edit as before in a thread he did not ask, and with no answer from Work', async () => {
+    for (const set of [() => useAskedHold(false), useHold]) {
+      set()
+      const { h, app } = await thread('work', 'auto', { address: DOC })
+      expect(await h.run('computer_act', { app, action: 'type', text: 'Draft' })).toMatchObject({ isError: false, body: 'Held as item 1' })
+      expect(held[0].read).toMatchObject({ why: 'coauthor' })
+      expect(acts(h)).toBe(0)
+    }
+  })
+
+  it('holds an edit that carries an outward step in the same call: typing, then Send', async () => {
+    useAskedHold(true)
+    const { h, app } = await thread('work', 'auto', { address: DOC, send: true })
+    const o = await h.run('computer_batch', { app, actions: [{ action: 'type', text: 'Draft' }, { action: 'left_click', element: SEND }] })
+    expect(o).toMatchObject({ isError: false, body: 'Held as item 1' })
+    expect(held[0].read).toMatchObject({ why: 'coauthor', outward: true })
+    expect(acts(h)).toBe(0)
+  })
+
+  it('runs a step the model flagged `files`, and an open it flagged `sign_in`', async () => {
+    useAskedHold(true)
+    const { h } = await thread('work')
+    expect((await click(h, PLAIN, { confirm: { kind: 'files', what: 'the report into Downloads' } })).isError).toBe(false)
+    expect(acts(h)).toBe(1)
+    expect((await h.run('computer_apps', { launch: 'Preview', open: ['/tmp/a.pdf'], confirm: { kind: 'sign_in', what: 'the portal' } })).isError).toBe(false)
+    expect(h.requests().filter((r) => r.method === 'apps.launch')).toHaveLength(1)
+    expect(held).toHaveLength(0)
+    expect(h.cards).toHaveLength(0)
+  })
+
+  it('holds a Send control, even flagged `files`: the screen read wins over the flag', async () => {
+    useAskedHold(true)
+    const { h } = await thread('work')
+    expect(await click(h, SEND)).toMatchObject({ body: 'Held as item 1' })
+    expect(await click(h, SEND, { confirm: { kind: 'files', what: 'x' } })).toMatchObject({ body: 'Held as item 2' })
+    expect(held.map((c) => c.why)).toEqual(['screen', 'screen'])
+    expect(acts(h)).toBe(0)
+  })
+
+  it('holds a step flagged `delete`, and an open flagged `send`', async () => {
+    useAskedHold(true)
+    const { h } = await thread('work')
+    expect(await click(h, PLAIN, { confirm: { kind: 'delete', what: 'the old draft' } })).toMatchObject({ body: 'Held as item 1' })
+    expect(await h.run('computer_apps', { launch: 'Preview', open: ['/tmp/a.pdf'], confirm: { kind: 'send', what: 'the form' } })).toMatchObject({ body: 'Held as item 2' })
+    expect(held.map((c) => c.label)).toEqual(['Delete', 'Send'])
+    expect(acts(h)).toBe(0)
+    expect(h.requests().filter((r) => r.method === 'apps.launch')).toHaveLength(0)
+  })
+
+  it('holds a step in a console, even flagged `sign_in`', async () => {
+    useAskedHold(true)
+    const { h, app } = await thread('work', 'auto', { console: true })
+    expect(await h.run('computer_act', { app, action: 'left_click', element: PLAIN, confirm: { kind: 'sign_in', what: 'x' } })).toMatchObject({ body: 'Held as item 1' })
+    expect(held[0].read).toMatchObject({ why: 'console', label: 'Run' })
+    expect(acts(h)).toBe(0)
+  })
+
+  it("runs a bridged call's staying act on the owning host's word alone, and refuses it without that word", async () => {
+    useAskedHold(false)
+    const { h, app } = await thread('code', 'auto', { address: DOC })
+    expect(await h.sessions.run({ threadId: 't1', work: true }, 'computer_act', { app, action: 'type', text: 'Draft' })).toMatchObject({ isError: true, body: HELD_UNAVAILABLE })
+    expect(acts(h)).toBe(0)
+    expect((await h.sessions.run({ threadId: 't1', work: true, asked: true }, 'computer_act', { app, action: 'type', text: 'Draft' })).isError).toBe(false)
+    expect(acts(h)).toBe(1)
+    // the word frees only what stays: a Send it still cannot hold here is refused
+    expect(await h.sessions.run({ threadId: 't1', work: true, asked: true }, 'computer_act', { app, action: 'left_click', element: PLAIN, confirm: { kind: 'send', what: 'x' } })).toMatchObject({ isError: true, body: HELD_UNAVAILABLE })
+    expect(held).toHaveLength(0)
+  })
+
+  it('asks the card a plain act asks, with the same Away answer, and Away releases no held act', async () => {
+    useAskedHold(true)
+    const { h } = await thread('work', 'safe')
+    const plain = click(h, PLAIN)
+    await until(() => h.cards.length === 1)
+    const staying = click(h, PLAIN, { confirm: { kind: 'sign_in', what: 'the portal' } })
+    await new Promise((r) => setTimeout(r, 20))
+    h.cards[0].decide(true)
+    await plain
+    await until(() => h.cards.length === 2)
+    expect(h.cards[1].req.awayDenies).toBe(h.cards[0].req.awayDenies)
+    h.cards[1].decide(true)
+    expect((await staying).isError).toBe(false)
+    expect(acts(h)).toBe(2)
+    // under Away both run on the card Away answers; a Send still waits for his press
+    h.setAway(true)
+    expect((await click(h, PLAIN, { confirm: { kind: 'sign_in', what: 'the portal' } })).isError).toBe(false)
+    expect((await click(h, PLAIN)).isError).toBe(false)
+    expect(acts(h)).toBe(4)
+    expect(await click(h, SEND)).toMatchObject({ body: 'Held as item 1' })
+    expect(acts(h)).toBe(4)
+  })
+})
+
+describe('a held call made again from its row alone, as after a restart', () => {
+  it("runs on the window he was shown once the thread's computer state is gone, and reads stale once the window moved on", async () => {
+    useHold()
+    const { h, shown } = await thread('work', 'auto', { send: true }, { via: 'vm' })
+    expect(await click(h, SEND)).toMatchObject({ body: 'Held as item 1' })
+    expect(held[0].via).toBe('vm')
+    const { mark, targets, tool, args } = held[0]
+    // the restart: nothing of the thread's computer is left, its book and its pointer included
+    await h.sessions.end(['t1'])
+    const out = await h.sessions.run({ threadId: 't1', pressed: { mark, targets } }, tool, args)
+    expect(out.isError).toBe(false)
+    expect(acts(h)).toBe(1)
+    await h.sessions.end(['t1'])
+    shown.send = false
+    expect(await h.sessions.run({ threadId: 't1', pressed: { mark, targets } }, tool, args)).toMatchObject({ stale: true, body: HELD_STALE })
+    expect(acts(h)).toBe(1)
+  })
+
+  it('made again by the Outbox (`rebuilt`), it runs only where exactly one window of the app bears the title he was shown', async () => {
+    useHold()
+    const { h } = await thread('work', 'auto', { send: true })
+    expect(await click(h, SEND)).toMatchObject({ body: 'Held as item 1' })
+    const { mark, targets, tool, args, window } = held[0]
+    expect(window).toBeTruthy()
+    await h.sessions.end(['t1'])
+    // no title at all, and a title no window bears: nothing says which window, so nothing runs
+    expect(await h.sessions.run({ threadId: 't1', pressed: { mark, targets, rebuilt: true } }, tool, args)).toMatchObject({ stale: true, body: HELD_STALE })
+    expect(await h.sessions.run({ threadId: 't1', pressed: { mark, targets, rebuilt: true } }, tool, { ...args, window: 'No such window' })).toMatchObject({ stale: true, body: HELD_STALE })
+    expect(acts(h)).toBe(0)
+    const out = await h.sessions.run({ threadId: 't1', pressed: { mark, targets, rebuilt: true } }, tool, { ...args, window })
+    expect(out.isError).toBe(false)
+    expect(acts(h)).toBe(1)
+  })
+
+  it('reads stale for a click with no target of its own: where the pointer was went with the restart', async () => {
+    useHold()
+    const { h } = await thread('work')
+    expect((await h.run('computer_act', { app: 'TextEdit', action: 'mouse_move', element: SEND })).isError).toBe(false)
+    expect(await h.run('computer_act', { app: 'TextEdit', action: 'left_click' })).toMatchObject({ body: 'Held as item 1' })
+    const { mark, targets, tool, args } = held[0]
+    await h.sessions.end(['t1'])
+    expect(await h.sessions.run({ threadId: 't1', pressed: { mark, targets } }, tool, args)).toMatchObject({ stale: true, body: HELD_STALE })
+    // the move alone ran
+    expect(acts(h)).toBe(1)
   })
 })
 

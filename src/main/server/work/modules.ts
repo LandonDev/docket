@@ -302,8 +302,18 @@ export interface WorkCtx {
   working: import('./working').WorkingKeeper
   /** milestone 10 */
   held: {
-    /** holds the act, or runs it at once if a grant fits */
-    create(act: { kind: ActKind; sessionId: string | null; payload: unknown; account?: string }): HeldItem
+    /**
+     * Holds the act, or runs it at once: a grant fits, the job approves everything, or the act stays with him in a
+     * thread he asked (`ActKindDef.stays`). `inline`: when it goes with no card the caller answers the thread itself with how it
+     * ended (`ended`), and the Outbox's own note is left out. `pressed`: his own press already made (results.ts, the Undo
+     * of a batch; set by nothing a thread can reach). `waits`: it is held for his own press on the item whatever would
+     * let it go (a grant, an asked thread, the job's automatic approval).
+     */
+    create(act: { kind: ActKind; sessionId: string | null; payload: unknown; account?: string; inline?: boolean; pressed?: boolean; waits?: boolean }): HeldItem
+    /** How an act that went as it was held ended, while it runs; null once it has, or for one that waits. */
+    ended(id: string): Promise<HeldItem> | null
+    /** One host row as it stands now, by its id or by the number its thread was told ("12", "#12"). */
+    get(id: string): HeldItem | null
     /** `asHeld`: the act's words as the thread wrote them, when the host kept them (outbox/earned.ts `wordsOf`); null otherwise */
     onDecided(fn: (item: HeldItem, asHeld: unknown) => void): () => void
   }
@@ -333,6 +343,11 @@ export interface WorkCtx {
      * of his among its last rows, each with its seq and the server's time (outbox/ask.ts reads a request's words here).
      */
     ownerRecent(sessionId: string, count: number): { seq: number; at: number; text: string }[]
+    /**
+     * Whether he asked this thread for its job: he wrote in it, or in a thread above it by parent or starter
+     * (`askedUp`, scope.ts). A routine's run nobody wrote in and a thread a pillar started were not asked.
+     */
+    asked(sessionId: string): boolean
     /** whether the thread is this host's and nobody has written in it yet: no message, so no turn */
     fresh(sessionId: string): boolean
     /**
@@ -384,6 +399,11 @@ export interface ToolCtx extends WorkCtx {
    * Absent where nothing records (a linked code thread's read, a Result's undo, a test).
    */
   touch?(thing: import('./working').TouchReport, where?: import('@shared/contract-work-working').WorkingWhere): void
+  /**
+   * The owner's own press is behind this call: a Result's Undo (outbox/results.ts `runBack`), which only a person
+   * with approve reaches. No thread's call carries it. A change it makes where others can open goes as his press.
+   */
+  pressed?: boolean
 }
 
 /** What an act's `execute` gets: the context, the held item and who decided. */

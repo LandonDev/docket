@@ -695,7 +695,7 @@ caller to its row. The grammar's own refusal comes first for every caller.
 |---|---|---|
 | this host's window | yes | yes, after the window's own question (`asked`) |
 | a remote key (a phone, a far window) | with `operate` | only with `approve`, and asked the same question |
-| a thread (`model`) | at once, through the `files_*` tools alone, with a Result and Undo (the module's start turns `setThreadsMayWrite` on; before it, "A thread cannot change files through Files yet.") | never: it becomes a held `file.act`, whatever it says he asked |
+| a thread (`model`) | at once, through the `files_*` tools alone, with a Result and Undo (the module's start turns `setThreadsMayWrite` on; before it, "A thread cannot change files through Files yet.") | always a `file.act` row, never a write of its own: a rename, a move inside one library and a new folder go at once with no card in a thread he asked ("Agents", "With no card"); every other waits for his press |
 | another host of his (`peer`) | only with where the change began (`origin`): a window's press there, still asked its question, or a held act's id and the digest of exactly this change (`changeDigest`) | the same |
 
 `sharedOf(ctx, source)` answers whether others can open what a source names,
@@ -1590,8 +1590,8 @@ files place."), and a thread of another workspace reaches only its own.
 | `files_make {place, path?, kind, name?}` | New, in the place's form |
 | `files_move {place, paths, to?, name?}` | a move into a folder, or a rename of one thing (`name`, no `to`) |
 | `files_copy {place, paths, to}` | a copy, the next free name where one is taken; `to.host` names a folder on another of his computers ("Between two computers"); out of a place others can open into the workspace's folder by his switch ("Copying out") |
-| `files_trash {place, paths}` | to Trash in the workspace's folder; in a place others can open, held for his press, which sends them to that computer's own bin |
-| `files_undo {op}` | the inverse of a change this thread's own tool ran in his own place (`work_files_ops.session_id`); another thread's op is refused as unknown |
+| `files_trash {place, paths}` | to Trash in the workspace's folder; in a place others can open, held for his press, which sends them to that computer's own bin. One call for the things of one folder is one card that names each |
+| `files_undo {op}` | the inverse of a change this thread's own tool ran in his own place (`work_files_ops.session_id`); another thread's op is refused as unknown. (`acts` is his Undo's own word for a batch that ran with no card: a thread's call with it is refused) |
 
 Each change asks the one door first (`admitChange`, over `admitWrite`), so
 the grammar's own refusal ("Teams files stay in Teams.") comes before
@@ -1627,15 +1627,80 @@ anything else. Then:
   top), and the
   answer is "Others can open it now, so the owner changes it back himself.";
   nothing is held for it. Only a tool's own operation ids are undone.
-- **In a place others can open** nothing is written: it is held as a
+- **In a place others can open, with no card** (his decision of
+  2026-12-06, work-outbox.md "Only what leaves him"). A change that makes no
+  new content, deletes nothing and keeps a thing where the same people open
+  it (`fileActStays`, src/shared/work/leaves.ts) goes at once when he asked
+  the thread for the job (`ctx.threads.asked`): a rename, a new folder, and a
+  move of things others can already open to another folder of the same
+  place. The payload says so with `oneAudience` (`hold`: a team's channel or
+  a network drive, both ends the one place): there a move is one rename of
+  the thing itself, where into any other place it is a copy and a delete of
+  the original (`moveAcross`, verbs.ts). The place is the one each thing truly
+  lies in (`liesIn`: the innermost place that holds its path, as the writer
+  finds it), not the one the thread named it through. The host that writes
+  holds the same line itself: a row that runs with no card, and his Undo of
+  one, carry `origin.inPlace`, and under it `moveNoReplace` (write.ts) makes
+  the one rename or refuses (`IN_PLACE_ONLY`). It never falls back to a copy
+  and a removal (no hard links on the disk, another volume, a folder on
+  Windows), and `moveVerb` refuses a move into another place. Such a refusal
+  changes nothing and the row then waits in his Outbox as any held change
+  (`PRESS_AFTER_ALL`, outbox/kinds.ts): the thread is answered "Held as item
+  N", and his press there runs it afresh without the bound (a run that moved
+  nothing is never answered from its old journal). Where some things went
+  and others could not, what went is said and journaled, and the rest is
+  held as an item of its own that names only them (`result.ref.needPress`,
+  `hold`'s `mustPress`). That item waits for his own press on it whatever
+  would let another go, the job's "Approve everything automatically"
+  included (`waits` on `ctx.held.create`), and a rest that cannot be held
+  either (a name taken since) is said, never dropped. An Undo that meets the same puts back what it can,
+  holds the rest for his press and reads "Partly undone". In the Windows
+  VM a move is the guest's `MoveFileExW` with no copy allowed, inside one
+  mount, so it is always the thing itself. For such a change the same `file.act` row is made,
+  claimed by `asked` and run through the press's own path, so each thing is
+  still found by its key and version on the file's own host and the name it
+  lands under is the name it said. The call waits for the end and answers
+  what it did ("Moved: Plan.docx.") and that it ran with no card. One that
+  did not go answers why and that nothing waits on him; one that may have
+  gone answers that it waits in his Outbox. Each batch is one Result with
+  one Undo (`batchOf`, work-outbox.md "Results").
+  **A known limit, kept by decision.** A file moved between folders of one
+  channel takes its new folder's permissions. SharePoint can give a folder
+  inside a channel permissions of its own, and the sync folder on the host
+  says nothing of them, so the host cannot tell such a move from any other;
+  he asked for a tidy inside his own libraries with no card. The Result says
+  it once, where something moved ("…; each moved thing takes its new
+  folder's permissions", `MOVED_TAKES`), and Undo moves it back.
+  **Older builds.** A computer of his that still runs a build from before
+  `origin.inPlace` does not know the bound above: asked by a newer host to
+  move a thing with no card, it moves as it always did, by a copy and a
+  removal where its disk needs one.
+  The Undo is his alone:
+  it reads what each act left from its row (`result.ref.left`: each thing's
+  key, name and version) and moves or renames it back through this same
+  door; it deletes nothing (a folder the batch made is left and said), a
+  thing that is no longer the one the change left is left as it is ("B.txt
+  changed since, so it was left as it is."), and a thread's own call for it
+  is refused.
+  Not free, and held as below: a delete; a copy, wherever it lands (a new
+  file that takes the rights of its new folder); a move off a drive with no
+  bin or to another computer (it deletes the originals); a new file; a move
+  into another place (another channel of the same team, R: into a team, his
+  own file into a shared place) or between folders of a OneDrive or a Google
+  Drive, where each folder has its own sharing; a move out of a place others can
+  open into one only he can (a Teams library refuses it first: "copied out,
+  never moved"); every change of a routine's run or of a thread he did not
+  ask.
+- **In a place others can open, held**: nothing is written. It is held as a
   `file.act` (below), and the answer is `heldChange`'s: "Held as item N: a
   change to a file others can open. It waits for the owner's press. The file
   has not changed. Nothing in the place changed. …". A delete there is held too ("Delete
   Plan.docx from Esports Staff, General. Everyone in Esports Staff can open
   it."); his press sends it to the computer's own bin and answers "Deleted:
   Plan.docx."
-- **On another computer of his** every change is held: a peer reaches only
-  that computer's libraries, all of which others can open. The grammar's
+- **On another computer of his** every change is a `file.act` (free or held
+  by the same rule): a peer reaches only that computer's libraries, all of
+  which others can open. The grammar's
   refusals are asked here from its `places` answer.
 
 The wire takes no thread's change: `work.files.make`, `rename`, `move`,
@@ -1769,9 +1834,10 @@ contract-work-files.ts; pillar `files`). Verbs `make`, `rename`, `move`,
   whose disk did not say (`refused[].unknown`) may have gone. A delete that
   went with no bin entry is Sent with where it went: "Deleted: Plan.docx. It
   is in the Teams site's recycle bin online."
-- **No edit** (it is not in `EDITABLE_KINDS`), **no grant** (no matcher:
-  "file.act is always held"), **no earned offer** (`earnedOf` has no case),
-  and Away presses nothing: no verdict releases a held act.
+- **No edit** (it is not in `EDITABLE_KINDS`), **no grant** (no matcher),
+  **no earned offer** (`earnedOf` has no case), and Away presses nothing: no
+  verdict releases a held act. What lets one go with no card is the act's own
+  facts and a thread he asked ("With no card" above), never a setting.
 - **The Outbox view** (`src/renderer/src/work/files/act.ts`, chunk
   `work-files-act`, `FileActView.tsx`): under the sentence, which heads the
   detail, each file with its kind's glyph, where it is now, and where it
@@ -1894,8 +1960,11 @@ A key hears only of files it could name.
 
 **The preamble.** A workspace thread's first message carries one line from
 the module (`filesPreamble`, `WorkModule.preamble`): change the workspace's
-files with the `files_*` tools; a change to a file others can open is held
-for his press, never written at once; do not reach such a file another way.
+files with the `files_*` tools; where others can open them a rename or a
+new folder runs at once when he asked for the job, and so does a move to
+another folder of the same channel or network drive; a delete, a new file, a
+copy and a move into another place are held for his press; do not reach
+such a file another way.
 A Work Chat gets none. It is a rule, not a fence: the shell is outside it.
 ## Previews
 

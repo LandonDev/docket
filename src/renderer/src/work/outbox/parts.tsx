@@ -53,6 +53,29 @@ export function rowWords(item: Pick<HostItem, "kind" | "summary" | "verb" | "pay
   return splitSummary(item.summary);
 }
 
+/** A deleting row names every thing while there are this many or fewer; a longer list shows its first `NAMES_FIRST`, then "Show all N". */
+export const NAMES_WHOLE = 12;
+export const NAMES_FIRST = 10;
+
+/**
+ * A row that deletes several files (docs/DESIGN.md "A thread's request"): the act as a count and a place ("Delete 20
+ * files from Esports Staff, General"), and every thing by name for the list under it, so a press that deletes names
+ * each thing it takes. Null for a row whose own sentence already names all it deletes (one or two things, an event).
+ */
+export function deletedNames(item: Pick<HostItem, "kind" | "payload" | "deletes" | "verb">): { act: string; names: { name: string; folder: boolean }[] } | null {
+  if (item.kind !== "file.act" || !item.deletes) return null;
+  const p = (item.payload ?? {}) as { things?: { name?: unknown; folder?: unknown }[]; from?: { name?: unknown; trail?: unknown }; into?: { name?: unknown; trail?: unknown } };
+  const names = (Array.isArray(p.things) ? p.things : []).flatMap((t) => (typeof t?.name === "string" ? [{ name: t.name, folder: t.folder === true }] : []));
+  if (names.length < 3) return null;
+  const where = (w: { name?: unknown; trail?: unknown } | undefined): string => [w?.name, ...(Array.isArray(w?.trail) ? w.trail : [])].filter((part): part is string => typeof part === "string" && !!part).join(", ");
+  const noun = `${item.deletes.noun}s`;
+  const from = where(p.from);
+  const to = where(p.into);
+  // A delete says where from; a move that deletes the originals says where to (the callout says what is lost).
+  const act = item.deletes.how === "move" ? `${item.verb} ${names.length} ${noun}${to ? ` to ${to}` : ""}` : `${item.verb} ${names.length} ${noun}${from ? ` from ${from}` : ""}`;
+  return { act, names };
+}
+
 /** The title an item's detail reads: its kind's own heading, else the act, in the past once it went. */
 export function itemTitle(item: Pick<HostItem, "kind" | "summary" | "verb" | "payload" | "state">, went: boolean): string {
   const { act } = splitSummary(item.summary);
@@ -228,5 +251,10 @@ export function DeletesLine({ deletes, surface = "bg-background", className }: {
   );
 }
 
-/** A press's label with what it deletes in it: "Approve 12, deleting 7". */
+/** A press's label with how many things it deletes in it: "Approve 12, deleting 7" (`deletingCount`). */
 export const withDeleting = (label: string, deleting: number): string => (deleting ? `${label}, deleting ${deleting}` : label);
+/**
+ * Everything a press takes away, in things: what its deletes take, the originals its moves delete, the events it
+ * cancels. The callout says each of those in its own sentence; the label is their sum.
+ */
+export const deletingCount = (deletes: readonly (Deletes | null | undefined)[]): number => deletes.reduce((n, d) => n + (d?.count ?? 0), 0);

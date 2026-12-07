@@ -1,3 +1,4 @@
+import { PRESS_AFTER_ALL } from './kinds'
 import type { HeldRow } from './store'
 
 /**
@@ -83,6 +84,19 @@ export function queuedNote(row: Told & Pick<HeldRow, 'decidedBy'>): string {
   return `${who} held item ${row.n} (${toldAs(row)}) in LifeOS: ${when}. It is his now; do not send, draft or schedule it again.`
 }
 
+/**
+ * What a thread hears of an act that went with no card and whose tool call did not wait for its end (a copy between two
+ * computers): done, or why not and that nothing waits on him. Nobody pressed, so it never says the owner sent it.
+ */
+export const noCardNote = (row: Told & Pick<HeldRow, 'state' | 'error' | 'outcomeUnknown'>): string =>
+  row.state === 'sent'
+    ? `Item ${row.n} (${toldAs(row)}) is done. It ran with no card; the owner can undo it from Results.`
+    : row.state === 'failed' && row.error?.startsWith(PRESS_AFTER_ALL)
+      ? `Item ${row.n} (${toldAs(row)}) could not go without the owner's press after all. It waits in his Outbox; bring up the card with outbox_request.`
+      : row.outcomeUnknown
+      ? `Item ${row.n} (${toldAs(row)}) may or may not have been carried out: ${whyOf(row, 'it did not say how it ended')}. It waits in the owner's Outbox for him to check. Do not try it again.`
+      : `Item ${row.n} (${toldAs(row)}) was not carried out: ${whyOf(row, 'it failed')}. Nothing waits on the owner for it; if it is still wanted, do it again from what is true now.`
+
 export const failedNote = (row: Told & Pick<HeldRow, 'error'>): string =>
   `Held item ${row.n} (${toldAs(row)}) could not be carried out: ${whyOf(row, 'it failed')}. It still waits in the owner's Outbox. Do not try another way to do it.`
 
@@ -137,9 +151,3 @@ export function heldChange(item: { n?: number | null; ref?: { id: string } }, al
 /** What a tool answers for an edit it left as suggestions in the file's own editor (a document, a sheet, a deck): not in the Outbox, and not in the file. */
 export const suggestedIn = (where: 'document' | 'sheet' | 'deck' | 'workbook' | 'PDF', what: string): string =>
   `Suggested in the ${where}: ${what}. ${NOT_CHANGED} Tell the owner it waits there for him to accept or reject.`
-
-/** What a thread hears when a stop took the live screens its held steps were read from: do them again, then the card. */
-export function lostNote(rows: readonly { n: number; summary: string }[]): string {
-  const list = rows.map((r) => `item ${r.n} (${r.summary})`).join(', ')
-  return `The app restarted, so ${rows.length === 1 ? 'this held step was' : 'these held steps were'} lost with the screen ${rows.length === 1 ? 'it was' : 'they were'} read from: ${list}. Nothing of ${rows.length === 1 ? 'it' : 'them'} ran. Do ${rows.length === 1 ? 'the step' : 'those steps'} again from what the screen shows now, then bring up the card again with outbox_request.`
-}

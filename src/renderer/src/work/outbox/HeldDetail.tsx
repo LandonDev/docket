@@ -30,6 +30,7 @@ import { UnderItsAct } from "../acts/underItsAct";
 import { Chat } from "../icons";
 import { ownZone, scheduleLine } from "work-kit/mail/lib/zones";
 import { itemFailWords, pressFailWords } from "./failWords";
+import { useAutoOffer } from "./AutoOffer";
 import { applyEdits, grantFor, isAddress, isAddressList, lifeosWords, offerLine, pastOf, payloadView, timeOf, type Field as PayloadField } from "./model";
 import { canEdit, changeKind, checkWords, DetailColumn, itemTitle, KeptPicture, pictureShown, pressable, splitSummary, usePicture, VerbBar, DeletesLine } from "./parts";
 import { undoResult } from "./results";
@@ -645,12 +646,14 @@ export function DiscardButton({ busy, disabled, open, instant = false, onOpenCha
  * The primary verb joined to its menu: Send later's times (kinds that may be sent later), then the grant ("Send and
  * stop holding › Mail to Dana Lee") where the key may make one. No menu when neither applies.
  */
-export function SendSplit({ label, busy, disabled, later, grant, verb, open, instant = false, onOpenChange, onPress, onLater, onPickTime, onGrant, tip }: {
+export function SendSplit({ label, busy, disabled, later, grant, auto = null, verb, open, instant = false, onOpenChange, onPress, onLater, onPickTime, onGrant, tip }: {
   label: string;
   busy: boolean;
   disabled: boolean;
   later: boolean;
   grant: { label: string } | null;
+  /** His "Approve everything automatically" for the item's job, offered while it is off. */
+  auto?: { ask: () => void } | null;
   verb: string;
   open: boolean;
   /** opened by a key: no motion */
@@ -662,7 +665,7 @@ export function SendSplit({ label, busy, disabled, later, grant, verb, open, ins
   onGrant?: () => void;
   tip?: string;
 }) {
-  const menu = later || grant !== null;
+  const menu = later || grant !== null || auto !== null;
   const choices = later && open ? laterChoices() : [];
   return (
     <span className="flex items-center">
@@ -696,6 +699,9 @@ export function SendSplit({ label, busy, disabled, later, grant, verb, open, ins
                 <DropdownMenuItem onClick={onGrant}>{grant.label}</DropdownMenuItem>
               </DropdownMenuGroup>
             ) : null}
+            {/* The whole job, in the words its switch has everywhere, apart from the ways to send this one: it asks once and sends nothing by itself. */}
+            {auto && (later || grant) ? <DropdownMenuSeparator /> : null}
+            {auto ? <DropdownMenuItem onClick={auto.ask}>Approve everything automatically…</DropdownMenuItem> : null}
           </DropdownMenuContent>
         </DropdownMenu>
       ) : null}
@@ -794,6 +800,7 @@ export function HeldDetail({
   // A grant is made on the host's admin rule: a key that may only approve sends is never offered "stop holding".
   const grant = useLinkMay(item.environmentId, "work.outbox.grant") ? grantFor(item) : null;
   const mayTakeOffer = useLinkMay(item.environmentId, "work.outbox.takeOffer");
+  const auto = useAutoOffer(item.environmentId, item.workspaceId);
   const { about } = splitSummary(item.summary);
   const waiting = pressable(item);
   const stale = item.state === "stale";
@@ -1094,6 +1101,7 @@ export function HeldDetail({
               disabled={sendOff}
               later={later}
               grant={grant}
+              auto={auto.offered ? auto : null}
               open={menuOpen}
               instant={byKey}
               onOpenChange={(o) => (setMenuOpen(o), o || setByKey(false))}
@@ -1114,6 +1122,7 @@ export function HeldDetail({
           }}
         />
       ) : null}
+      {auto.dialog}
     </>
   );
 }

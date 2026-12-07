@@ -33,7 +33,7 @@ import type { MacThreadTokens } from '../macTools'
 import { OfflineError } from '../threadResources'
 import { isSoftCancel, type CallReader } from './pending'
 import { refusal, type ComputerToolOutcome, type LandedShot } from './result'
-import { abortedLine, AWAY_PASSWORD, checkComputerCall, ownerDrivesLine, type ComputerToolContext } from './run'
+import { abortedLine, AWAY_PASSWORD, checkComputerCall, ownerDrivesLine, threadAsked, type ComputerToolContext } from './run'
 import { landShotBytes, nextShotNumber } from './shots'
 import { bridgeLegs, bridgeOverhead, timingLine, type BridgeStamps } from '@shared/computer/bridgeTiming'
 import { currentLag, recordComputerSpan } from '../stalls'
@@ -333,7 +333,7 @@ export class ComputerBridge {
         return this.deps.calls.call<unknown>(
           mac,
           'mac.computer',
-          { thread: { id, title: meta?.title ?? '', permission }, args: { call, turn: `${this.boot}:${t.turn}`, rootId: this.deps.pause.rootOf(id), features: [...BOX_READS], ...(work ? { hold: { work: true } } : {}) } } as never,
+          { thread: { id, title: meta?.title ?? '', permission }, args: { call, turn: `${this.boot}:${t.turn}`, rootId: this.deps.pause.rootOf(id), features: [...BOX_READS], ...(work ? { hold: { work: true, ...(threadAsked(id) ? { asked: true } : {}) } } : {}) } } as never,
           bridgedDeadlineMs(call),
           { callId, onProgress: (frame) => this.progress(t, inflight, frame.chunk) }
         )

@@ -13,10 +13,11 @@ import { RequestCard } from "./RequestCard";
  * `waiting` (three roster mails, one rewritten since the thread asked), `mixed` (two sends and a discard: Approve 3),
  * `done` (answered: one queued in LifeOS, one not sent, one left out), `page` (the Outbox's detail frame), `loading`
  * (the card while its request is read), `deletes` (a thread's own file changes, five that delete, one move off a drive
- * with no bin). Rendered by nothing in the app.
+ * with no bin), `deletesMany` (the same with one delete of fourteen things, each named under its row). The job's
+ * "Approve everything automatically" is off, so the card offers it at its foot. Rendered by nothing in the app.
  */
 
-type State = "waiting" | "mixed" | "done" | "page" | "loading" | "deletes";
+type State = "waiting" | "mixed" | "done" | "page" | "loading" | "deletes" | "deletesMany";
 let state: State = "waiting";
 const NOW = Date.now();
 const WS = { id: "ws1", name: "Purdue Esports", path: "/w", kind: "work", sector: "purdue", createdAt: 1 };
@@ -46,7 +47,7 @@ const mail = (id: string, to: string): OutboxItem => ({
 });
 
 /** A thread's held change to a shared file, with what it deletes as the host reads it. */
-const files = (id: string, summary: string, deletes?: OutboxItem["deletes"]): OutboxItem => ({
+const files = (id: string, summary: string, deletes?: OutboxItem["deletes"], things?: { name: string; folder?: boolean }[]): OutboxItem => ({
   ...mail(id, "x"),
   ref: { at: "host", id },
   kind: "file.act",
@@ -55,7 +56,7 @@ const files = (id: string, summary: string, deletes?: OutboxItem["deletes"]): Ou
   summary,
   verb: deletes?.how === "move" ? "Move" : deletes ? "Delete" : "Rename",
   effect: "Changes a file others can open.",
-  payload: { verb: deletes?.how === "move" ? "move" : deletes ? "trash" : "rename", things: [{ key: id, name: summary, version: "" }], from: { place: "p", name: "Esports Staff", trail: ["Spring LAN"] }, audience: "Everyone in Esports Staff can open it." },
+  payload: { verb: deletes?.how === "move" ? "move" : deletes ? "trash" : "rename", things: things ? things.map((t, i) => ({ key: `${id}:${i}`, version: "", ...t })) : [{ key: id, name: summary, version: "" }], from: { place: "p", name: "Esports Staff", trail: ["Spring LAN"] }, audience: "Everyone in Esports Staff can open it." },
   ...(deletes ? { deletes } : {}),
 });
 
@@ -70,11 +71,17 @@ const deleting = (): OutboxRequest["rows"] => {
     ["Delete Venue quote (old).pdf", { count: 1, forGood: 1, how: "delete", noun: "file" }],
     ["Delete Volunteer sheet copy.xlsx", trash],
   ];
-  return list.map(([summary, deletes], i) => ({ ref: { at: "host", id: `h${24 + i}` }, do: "send", item: files(`h${24 + i}`, summary, deletes), changed: false, open: true, receipt: `r${i}` }));
+  // One delete of many, as a tidy asks it: its row says the count and the place, and names each thing under it.
+  const receipts = [...Array.from({ length: 13 }, (_, i) => ({ name: `Receipt ${String(i + 1).padStart(2, "0")} ${["Staples", "Venue deposit", "Pizza", "Jerseys"][i % 4]}.pdf` })), { name: "Old receipts 2024", folder: true }];
+  const many = files("h40", "Delete Receipt 01 Staples.pdf, Receipt 02 Venue deposit.pdf and 12 more from Esports Staff, Spring LAN. Everyone in Esports Staff can open it.", { count: 14, forGood: 0, how: "delete", noun: "item" }, receipts);
+  return [
+    ...list.map(([summary, deletes], i) => ({ ref: { at: "host" as const, id: `h${24 + i}` }, do: "send" as const, item: files(`h${24 + i}`, summary, deletes), changed: false, open: true, receipt: `r${i}` })),
+    ...(state === "deletesMany" ? [{ ref: { at: "host" as const, id: "h40" }, do: "send" as const, item: many, changed: false, open: true, receipt: "r40" }] : []),
+  ];
 };
 
 const rows = (): OutboxRequest["rows"] => {
-  if (state === "deletes") return deleting();
+  if (state === "deletes" || state === "deletesMany") return deleting();
   const base: OutboxRequest["rows"] = [
     { ref: { at: "lifeos", table: "outbox", id: "m1" }, do: "send", item: mail("m1", "Alex Kim"), changed: false, open: true, receipt: "a" },
     { ref: { at: "lifeos", table: "outbox", id: "m2" }, do: state === "mixed" ? "discard" : "send", item: mail("m2", "Jordan Patel"), changed: false, open: true, receipt: "b" },
@@ -94,7 +101,7 @@ const request = (): OutboxRequest => ({
   sessionId: "t1",
   workspaceId: "ws1",
   sector: "purdue",
-  quote: state === "deletes" ? "" : "send the roster mails, all three",
+  quote: state === "deletes" || state === "deletesMany" ? "" : "send the roster mails, all three",
   head: "Send 3 mails",
   state: state === "done" ? "answered" : "open",
   createdAt: NOW - 120_000,
@@ -109,6 +116,7 @@ const answers = (method: string): unknown => {
   if (method === "project.list") return [];
   if (method === "work.outbox.request.get") return request();
   if (method === "work.outbox.requests") return { requests: [] };
+  if (method === "work.outbox.auto") return { workspaces: [] };
   throw new Error(`no ${method}`);
 };
 const link = {

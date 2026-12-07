@@ -870,7 +870,7 @@ describe('the words', () => {
   })
 
   it('tells a workspace thread how files in shared places are changed, and a Work Chat nothing', () => {
-    expect(filesPreamble({ workspaceId: WS })).toMatch(/files_\* tools.*held for the owner's press/)
+    expect(filesPreamble({ workspaceId: WS })).toMatch(/files_\* tools.*a rename or a new folder runs at once when the owner asked.*a move to another folder of the same channel or network drive.*a delete.*a copy.*are held for his press/)
     expect(filesPreamble({ workspaceId: null })).toBeNull()
   })
 })

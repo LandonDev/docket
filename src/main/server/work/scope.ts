@@ -677,3 +677,24 @@ export function routineRunUp(get: (sessionId: string) => ProvenanceRow | null | 
   return null
 }
 
+/**
+ * Whether the owner asked this thread for its job (docs/agents/work-outbox.md "Only what leaves him"): he wrote in
+ * it himself, or in a thread above it by parent or starter. A routine's run and everything below it (its acts keep
+ * the rule its grants are bound to, whoever writes in it later), a thread a pillar started and a line this host
+ * cannot follow to its end (a parent on another host, more than 32 links) were not asked: what they do waits as it
+ * always did. `wrote` says whether he typed in one thread.
+ */
+export function askedUp(get: (sessionId: string) => ProvenanceRow | null | undefined, wrote: (sessionId: string) => boolean, sessionId: string): boolean {
+  let id: string | null | undefined = sessionId
+  for (let hops = 0; id && hops <= 32; hops++) {
+    const at = get(id)
+    if (!at || at.routineRunId) return false
+    if (wrote(id)) {
+      // He wrote here: asked, unless a routine's run stands above it.
+      return routineRunUp(get, id) === null
+    }
+    id = at.parentId ?? at.startedBy
+  }
+  return false
+}
+

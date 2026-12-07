@@ -44,14 +44,18 @@ export const MISSED_MS = 15 * 60_000
 export const MISSED = 'Missed its time while the host was off. Send it now or pick another time.'
 /** What the count holds (shared/work/outboxCount.ts `needsHim`): the same less a row being sent. */
 const COUNTED_SQL = `(state IN ('held', 'live', 'failed') OR (state = 'stale' AND dismissed_at IS NULL))`
+/**
+ * An act that ran with no card (`via`: `asked`, in a thread he asked for the job; `undo`, his Undo of such a batch) is
+ * kept as a row and shown as a Result (results.ts), never in Waiting or Done, unless it failed with no word of how.
+ */
+const NO_CARD_LISTED_SQL = `(via IS NULL OR via NOT IN ('asked', 'undo') OR state = 'failed')`
 /** Where a press was made, as Done says it. `request:<id>` is the host's own, for a thread's request he answered. */
-export const VIAS = ['outbox', 'today', 'phone', 'mail', 'scheduled', 'auto'] as const
+export const VIAS = ['outbox', 'today', 'phone', 'mail', 'scheduled', 'auto', 'asked', 'undo'] as const
 export type Via = (typeof VIAS)[number] | `request:${string}`
 /** The longest reason a discard keeps for the thread. */
 export const REASON_MAX = 500
 
 export const INTERRUPTED = 'The app stopped while this was being sent, so it may or may not have gone. Check before you send it again.'
-export const LIVE_LOST = 'The app restarted, so the screen this act was read from is gone.'
 
 /** The jobs whose held acts go without asking him: his "Approve everything automatically", per Work workspace. */
 export const AUTO_TABLE = 'work_outbox_auto'
@@ -421,6 +425,12 @@ export class HeldStore {
   }
 
   /** The row a ref names: this host's by id, a LifeOS-held item's by its run key (null until someone decided it). */
+  /** A row by the number its thread was told (`rowid`): "item 12", "#12". */
+  byNumber(n: number): HeldRow | null {
+    const row = this.db.prepare(`${SELECT} WHERE rowid = ?`).get(n) as unknown as Row | undefined
+    return row ? decode(row) : null
+  }
+
   byRef(ref: HeldRef): HeldRow | null {
     return ref.at === 'host' ? this.get(ref.id) : this.byRunKey(lifeosRunKey(ref.table, ref.id))
   }
@@ -431,6 +441,8 @@ export class HeldStore {
     const args: (string | number)[] = []
     if (show === 'waiting') where.push(WAITING_SQL)
     else if (show === 'decided') where.push(`NOT ${WAITING_SQL}`)
+    // What ran with no card is a Result, not the Outbox's: listed here only when nobody knows how it ended.
+    if (show !== 'all') where.push(NO_CARD_LISTED_SQL)
     // null: the acts outside every workspace (a Work Chat's).
     if (q.workspaceId === null) where.push('workspace_id IS NULL')
     else if (q.workspaceId !== undefined) {
@@ -726,26 +738,24 @@ export class HeldStore {
   /**
    * What a stop left behind, put right at boot. A row that was being sent
    * is never sent again by the host: nobody knows whether it went. A live
-   * act's screen is gone with the process.
+   * act keeps waiting: its press makes the call again from the row and
+   * reads the window first (outbox/ctx.ts `computer.act`).
    */
-  recover(): { interrupted: number; lost: number; missed: number; lostRows: { n: number; sessionId: string | null; summary: string }[] } {
+  recover(): { interrupted: number; missed: number } {
     const at = this.now()
-    // The live acts the stop took, read before they are marked: each thread is told to do its step again.
-    const lostRows = (this.db.prepare(`SELECT rowid AS n, session_id, summary FROM ${HELD_TABLE} WHERE state = 'live'`).all() as { n: number; session_id: string | null; summary: string }[]).map((r) => ({ n: Number(r.n), sessionId: r.session_id, summary: r.summary }))
     // A LifeOS row is the exception: LifeOS holds what became of it, and the watcher and the next press both ask it first.
     const interrupted = Number(
       this.db
         .prepare(`UPDATE ${HELD_TABLE} SET state = 'failed', error = ?, outcome_unknown = CASE WHEN run_key LIKE 'lifeos:%' THEN 0 ELSE 1 END, updated_at = MAX(updated_at + 1, ?) WHERE state = 'sending'`)
         .run(INTERRUPTED, at).changes
     )
-    const lost = Number(this.db.prepare(`UPDATE ${HELD_TABLE} SET state = 'stale', error = ?, updated_at = MAX(updated_at + 1, ?) WHERE state = 'live'`).run(LIVE_LOST, at).changes)
     // A time that went by while the host was off goes back to him; it is never sent late. LifeOS keeps its own.
     const missed = Number(
       this.db
         .prepare(`UPDATE ${HELD_TABLE} SET state = 'held', schedule_at = NULL, schedule_zone = NULL, schedule_gen = schedule_gen + 1, decided_by = NULL, decided_at = NULL, error = ?, updated_at = MAX(updated_at + 1, ?) WHERE state = 'scheduled' AND run_key NOT LIKE 'lifeos:%' AND schedule_at < ?`)
         .run(MISSED, at, at - MISSED_MS).changes
     )
-    return { interrupted, lost, missed, lostRows }
+    return { interrupted, missed }
   }
 
   /** A deleted workspace's waiting rows can no longer go: its add-ons and its key went with it. The rows stay, as the log. */

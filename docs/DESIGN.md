@@ -6137,7 +6137,28 @@ his leads with the destructive callout (`Alert`, error tone, 13px, held at the t
 while the rows scroll): "Deletes 7 files. 2 cannot be put back."; each such row
 ends with the same mark and "Deletes" or "Deletes for good" in the destructive
 colour, and the press reads "Approve 12, deleting 7". Unticking a deleting row
-changes the line and the label at once; no second dialog asks again. A thread's later ask joins its open card,
+changes the line and the label at once; no second dialog asks again. A row
+that deletes three or more things says their count and place as its act
+("Delete 14 items from Esports Staff, General") and names each thing under it, 13px on the act's own text edge
+(50px), no bullets and no glyphs, in the row's own colour, each name
+wrapping whole: all of them up to twelve, else the first ten and a ghost
+"Show all 14" that opens the rest in place and leaves the focus on the list;
+a folder among files carries a muted 12px "folder". Every row that deletes
+wraps its act whole, so a name in it is never cut. Opened in place, the
+item's own view lists its files and the names under the row give way. The
+head counts what the rows change and names it as the callout does (files,
+folders, or items when both: "Delete 14 items"); the press's "deleting N" is
+everything it takes away, in things (what it deletes and the originals its
+moves delete). While the job's "Approve everything automatically" is off,
+the foot starts with a muted ghost "Approve everything automatically…" on
+the text edge, apart from Not now and the press at its end (it takes its own
+line when the card is narrow; in the page's bar it stands after Not now and
+gives way under 640px, where the press keeps its place); it spins while the
+host counts what waits, then opens the question the job's Settings asks, and
+turns nothing on by itself. A held item's Send menu ends with the same
+words, "Approve everything automatically…", under a separator of its own. A
+Result whose Undo left some things as they were reads "Partly undone" on its
+row and in its toast, with what was left at the end of its words. A thread's later ask joins its open card,
 and an older call's place is one muted line, "Joined the card below". A
 tick holds only while its row keeps the receipt it was given for. A held
 interrupt toast (a request, a held act) takes the Outbox's muted glyph, never

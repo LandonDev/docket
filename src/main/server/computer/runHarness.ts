@@ -43,6 +43,8 @@ export function computerHarness(
     history?: boolean | { pictures: () => boolean }
     /** the sessions are the Windows VM's (work/winvm): its launch list and open rule */
     vm?: boolean
+    /** which computer the sessions are, for a held call's row (run.ts `HeldVia`) */
+    via?: import('./run').HeldVia
   } = {}
 ) {
   const dataDir = mkdtempSync(join(tmpdir(), 'tc-computer-run-'))
@@ -87,7 +89,8 @@ export function computerHarness(
     log: opts.log ?? (() => undefined),
     trace: opts.trace,
     ...(history ? { history } : {}),
-    ...(opts.vm ? { vm: true } : {})
+    ...(opts.vm ? { vm: true } : {}),
+    ...(opts.via ? { via: opts.via } : {})
   })
   if (opts.makeGate) gate = opts.makeGate({ service, sessions })
   const set = (threadId: string, meta: Partial<{ status: SessionStatus; permission: PermissionPolicy; provider: string; model: string; scope: SessionScope }>): void => {

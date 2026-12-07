@@ -3,7 +3,7 @@ import { BusyLabel, Button } from "../../components/ui/button";
 import { loadToast } from "../../components/ui/toaster";
 import { LoadingLine } from "../../surfaces/SurfaceSkeleton";
 import { timeOf } from "./model";
-import { loadResults, undoResult, useResults, type HostResult } from "./results";
+import { loadResults, partlyUndone, undoResult, useResults, type HostResult } from "./results";
 import { pressFailWords } from "./failWords";
 
 /**
@@ -53,8 +53,9 @@ function ResultRow({ row }: { row: HostResult }) {
   const undo = async () => {
     setBusy(true);
     try {
-      await undoResult(row);
-      void loadToast().then((t) => t(`Undone: ${row.summary}`));
+      const done = await undoResult(row);
+      // What the host left as it was is on the row it answers: the toast says partly, never undone.
+      void loadToast().then((t) => t(partlyUndone(done) ? `Partly undone: ${row.summary}` : `Undone: ${row.summary}`));
     } catch (err) {
       void loadToast().then((t) => t.error(pressFailWords(err, "It was not undone")));
     } finally {
@@ -69,7 +70,7 @@ function ResultRow({ row }: { row: HostResult }) {
         <span className="truncate text-xs leading-4 text-muted-foreground">{where}</span>
       </span>
       {row.undoneAt ? (
-        <span className="shrink-0 text-xs leading-6 text-muted-foreground">Undone</span>
+        <span className="shrink-0 text-xs leading-6 text-muted-foreground">{partlyUndone(row) ? "Partly undone" : "Undone"}</span>
       ) : row.undo ? (
         <Button variant="ghost" size="xs" className="-mt-0.5 shrink-0" disabled={busy} onClick={() => void undo()}>
           <BusyLabel busy={busy} label={row.undo.label ?? "Undo"} />

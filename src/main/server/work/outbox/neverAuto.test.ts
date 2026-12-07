@@ -54,7 +54,7 @@ afterEach(async () => {
 
 const hold = (kind: 'teams.post' | 'portal.submit', what: string): OutboxItem => rig.work.ctx.held.create({ kind, sessionId: 't-work', payload: { what } }) as OutboxItem
 const row = (item: OutboxItem) => outboxHostOf(rig.work.ctx)!.store.byRef(item.ref)!
-const setAuto = (on: boolean) => rig.rpc<{ on: boolean; released: number }>('work.outbox.setAuto', { workspaceId: 'ws-purdue', on })
+const setAuto = (on: boolean) => rig.rpc<{ on: boolean; released: number }>('work.outbox.setAuto', { workspaceId: 'ws-purdue', on, ...(on ? { shown: outboxHostOf(rig.work.ctx)!.outbox.autoWaiting('ws-purdue').map((i) => ({ ref: i.ref, rev: i.updatedAt })) } : {}) })
 const settle = async () => {
   for (let i = 0; i < 50; i++) await new Promise((r) => setTimeout(r, 5))
 }

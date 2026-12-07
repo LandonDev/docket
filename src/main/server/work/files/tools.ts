@@ -2,22 +2,26 @@ import { createHash, randomUUID } from 'node:crypto'
 import { lstatSync, readdirSync, statSync, type Stats } from 'node:fs'
 import { readFile as readWhole } from 'node:fs/promises'
 import { heldChange } from '../outbox/words'
+import { BATCH_MOST } from '../outbox/results'
 import { basename, dirname, join } from 'node:path'
 import { z } from 'zod'
 import type { ClientRequest } from '@shared/contract'
 import { FILE_MAKE_KINDS, FileActSchema, type FileAct, type FileActVerb, type FileDone, type FileOrigin, type FileRef, type FileMakeKind, type FilesListing, type FilesPlaces } from '@shared/contract-work-files'
 import { canvasSourcePath, filesPaneOf, workText, type CanvasSource, type WorkScope, type WorkToolResult } from '@shared/work'
+import { fileActStays } from '@shared/work/leaves'
+import type { UndoSpec } from '@shared/work'
 import { audienceOf, copiesOut, PLACE, COPY_OUT_OFF, driveLabel, seatOf, sizeWords, MAKE_WORDS, noBinDrive, openingTag, treeRefusal, treeWords, type CarryTree, noBinWords, refKey, refusal, threadCanvasOf, type FileEntry, type FilePlace, type FileVerb, type FolderRef } from '@shared/work/files'
 import type { WorkingEffect } from '@shared/work/working'
 import { errorText } from '@shared/work/ids'
 import { whenIn } from '@shared/work/clock'
 import { hisZone } from '../clock'
 import type { ActCtx, ActKindDef, Caller, ToolCtx, WorkCtx, WorkTool } from '../modules'
-import { ActNotSent, ActStale } from '../outbox/kinds'
+import { ActNotSent, ActStale, PRESS_AFTER_ALL } from '../outbox/kinds'
 import { admitChange, filesHandle, filesState, openAs, placeRoot, restoresShared } from './handle'
 import { formIn } from './make'
 import { admitWrite, ASK_FIRST, changeDigest, locate, NEEDS_PRESS, pressesFor, workspaceHere } from './policy'
 import { vmReadVersioned } from './vmVerbs'
+import { IN_PLACE_ONLY } from './write'
 import { BYTES_MAX } from '../office/files/library'
 import { bytesSink, copyIn, farBytes, type FarPiece } from '../office/files/handle'
 import { teamsCanvasOf, teamsKindOf } from '@shared/contract-work-office'
@@ -331,6 +335,9 @@ export const fileActKind: ActKindDef<FileAct, never> = {
   store: 'host',
   payload: FileActSchema,
   words: (p) => fileActWords(p),
+  // A rename, a move or a copy among his places and a new folder stay with him: in a thread he asked they raise no card.
+  stays: (p) => fileActStays(p),
+  together: (acts) => batchOf(acts),
   async execute(p, act) {
     const item = act.item
     if (!item.sessionId || item.workspaceId !== p.workspaceId) throw new ActStale(STALE.moved)
@@ -346,9 +353,13 @@ export const fileActKind: ActKindDef<FileAct, never> = {
     // Each press runs under its own operation id (`pressOp`): a later press of a row whose earlier one failed runs again,
     // where the act's one id would have the journals answer the old failure.
     const attempt = act.attempt ?? 1
+    // It went with no card, or is his Undo of such a change: the host that writes may only keep the thing itself (one
+    // rename inside one place). His own press on the item carries no such bound.
+    const via = (item as { via?: string }).via
+    const inPlace = via === 'asked' || via === 'undo'
     const paramsOf = (op: string, things?: FileOrigin['things']) => {
       // The things the card named, as held, go with the press: the host that writes checks them as it acts (verbs.ts `boundThing`).
-      const origin = { from: 'act' as const, id: item.ref.id, digest: p.digest, things: things ?? p.things.map((t) => ({ key: t.key, version: t.version, ...(t.shared !== undefined ? { shared: t.shared } : {}) })), ...(p.into ? { into: p.into.key, ...(p.into.shared !== undefined ? { intoShared: p.into.shared } : {}) } : {}) }
+      const origin = { from: 'act' as const, id: item.ref.id, digest: p.digest, things: things ?? p.things.map((t) => ({ key: t.key, version: t.version, ...(t.shared !== undefined ? { shared: t.shared } : {}) })), ...(p.into ? { into: p.into.key, ...(p.into.shared !== undefined ? { intoShared: p.into.shared } : {}) } : {}), ...(inPlace ? { inPlace: true } : {}) }
       return { workspaceId: p.workspaceId, ...(p.verb === 'rename' ? { ref: p.request.refs[0], name: p.request.name } : p.verb === 'make' ? { at: p.request.refs[0], kind: p.request.kind, ...(p.request.name ? { name: p.request.name } : {}) } : { refs: p.request.refs, to: p.request.to }), op, origin, asked: true }
     }
     // A press whose answer was lost, pressed again: the change ran under its own operation id, and its receipt here
@@ -360,7 +371,12 @@ export const fileActKind: ActKindDef<FileAct, never> = {
         const asked = p.verb === 'make' ? { ...params, at: makeFolderRef(act, WINDOW, p.request.refs[0] as FolderRef) } : params
         // An earlier press's journal answers only what it did; one that failed is pressed again under this press's id.
         const receipt = p.verb === 'trash' ? trashReceipt(act, p, params, signal) : n === attempt || opDone(act, params.op) ? replayed(act, WINDOW, p.verb, asked as never) : null
-        if (receipt) return pressed(act, p, item.sessionId, await receipt)
+        if (!receipt) continue
+        const did = await receipt
+        // A run with no card that moved nothing and that its disk refused (the row then waited for his press, `needsPress`):
+        // his press runs it afresh, without that bound.
+        if (n < attempt && !did.entries.length && !(did as MoveDone).moved?.length && did.refused.some((r) => r.text.includes(IN_PLACE_ONLY))) continue
+        return pressed(act, p, item.sessionId, did)
       }
     }
     // The fence and the facts, again, on the file's own host: the thread must still reach each thing as it was.
@@ -448,7 +464,7 @@ export const fileActKind: ActKindDef<FileAct, never> = {
       // Before the row is marked, the things are looked at: all as they were is not sent, the change there to see is
       // done, and only what cannot be told may have gone.
       const seen = await seenAfter(toolCtx, p).catch(() => null)
-      if (seen?.as === 'was') throw new ActNotSent(notSent(carryAway?.(err) ?? errorText(err)))
+      if (seen?.as === 'was') throw new ActNotSent(needsPress(errorText(err)) ?? notSent(carryAway?.(err) ?? errorText(err)))
       if (seen?.as === 'done') return { summary: `${PAST_ACT[p.verb]}: ${seen.names.join(', ')}.`, ref: { keys: seen.keys, asked: fileActWords(p).summary } }
       throw err
     }
@@ -689,6 +705,9 @@ export async function seenAfter(ctx: ToolCtx, p: FileAct): Promise<{ as: 'was' }
   return null
 }
 
+/** A change that went with no card and that its disk could do only as a copy and a removal: it waits for his press (`PRESS_AFTER_ALL`), nothing changed. */
+const needsPress = (text: string): string | null => (text.includes(IN_PLACE_ONLY) ? `${PRESS_AFTER_ALL}${IN_PLACE_ONLY} Nothing changed.` : null)
+
 /** What a press did, as the Outbox records it: what went, and what was refused. */
 function pressed(act: WorkCtx, p: FileAct, sessionId: string, done: FileDone): { summary: string; ref: unknown } {
   // A delete answers what it sent to the bin, not entries: what was not refused went.
@@ -699,15 +718,26 @@ function pressed(act: WorkCtx, p: FileAct, sessionId: string, done: FileDone): {
   if (!went.length && done.refused.length) {
     if (done.refused.every((r) => isNameTaken(r.text) || isHeldMoved(r.text))) throw new ActStale(why)
     if (done.refused.some((r) => r.unknown)) throw new Error(why)
-    throw new ActNotSent(notSent(why))
+    throw new ActNotSent(needsPress(why) ?? notSent(why))
   }
   if (p.verb === 'make') markMade(act, p.workspaceId, sessionId, done.entries)
   const words = fileActWords(p)
   // A delete Windows made with no bin entry here says where it went: no Undo or Put back can bring it from this computer.
   const where = p.verb === 'trash' && done.gone?.length ? ` ${goneWords(done.gone, went.length)}` : ''
   const left = done.refused.length ? ` Not done: ${done.refused.map((r) => `${r.name} (${r.text})`).join('; ')}` : ''
-  return { summary: `${PAST_ACT[p.verb]}: ${went.map((e) => e.name).join(', ')}.${where}${left}`, ref: { keys: went.map((e) => e.key), asked: words.summary } }
+  // Some went and some this disk could move only as a copy and a removal: those are named, and wait as an item of their own (`hold`).
+  const press = done.refused.filter((r) => r.text.includes(IN_PLACE_ONLY)).map((r) => r.name)
+  return { summary: `${PAST_ACT[p.verb]}: ${went.map((e) => e.name).join(', ')}.${where}${left}`, ref: { keys: went.map((e) => e.key), asked: words.summary, ...(p.verb === 'trash' ? {} : { left: done.entries.map(leftOf) }), ...(press.length ? { needPress: press } : {}) } }
 }
+
+/** One thing a change left, as its Undo must find it again: its key, its name, and a file's version. */
+interface Left {
+  key: string
+  name: string
+  version: string
+  folder: boolean
+}
+const leftOf = (e: FileEntry): Left => ({ key: e.key, name: e.name, version: versionOfEntry(e), folder: e.kind === 'folder' })
 
 // ── a change, run or held ─────────────────────────────────────────────
 
@@ -825,7 +855,7 @@ async function runHere(ctx: ToolCtx, me: Caller, workspaceId: string, a: Asked, 
 }
 
 /** A change others will see: held for his press, bound to each thing as it is now. */
-async function hold(ctx: ToolCtx, workspaceId: string, a: Asked, things: FileEntry[]): Promise<WorkToolResult> {
+async function hold(ctx: ToolCtx, workspaceId: string, a: Asked, things: FileEntry[], opts: { /** it waits for his press whatever the rule says: what a run with no card could not do in place */ mustPress?: boolean } = {}): Promise<WorkToolResult> {
   const { host, place } = a.named
   const verb = a.verb
   // The card says where the things are now as one folder: things from several folders are held one folder at a time.
@@ -853,7 +883,12 @@ async function hold(ctx: ToolCtx, workspaceId: string, a: Asked, things: FileEnt
     audience: audienceOf(at, true),
     // From one shared place into another: both ends' audiences; out of a drive with no bin, that its delete is for good.
     ...(a.into && place.shared && at.shared && at.id !== place.id ? { fromAudience: audienceOf(place, true) } : {}),
-    ...(verb === 'move' && a.into && at.id !== place.id && place.bin === false ? { noBin: (place.root.at === 'file' ? noBinDrive(place.root.path) : null) ?? place.name } : {})
+    ...(verb === 'move' && a.into && at.id !== place.id && place.bin === false ? { noBin: (place.root.at === 'file' ? noBinDrive(place.root.path) : null) ?? place.name } : {}),
+    // A team's channel and a network drive open to one set of people as a whole; a OneDrive and a Drive do not.
+    // …and only inside one place: there a move is one rename of the thing itself. Into another place, a channel of
+    // the same team included, it is a copy and a delete of the original (verbs.ts `moveAcross`). The place is the
+    // one each thing truly lies in, as the writer resolves it, not the one it was named through.
+    oneAudience: !opts.mustPress && oneAudience(at) && (await liesIn(ctx, workspaceId, a.named, a.request.refs, at))
   }
   // A channel is said with its team: "Esports Staff, Events"; a mapped drive by its letter: "R: Esports".
   if (place.group && place.group !== place.name) payload.from = { ...payload.from, name: `${place.group}, ${place.name}` }
@@ -866,14 +901,64 @@ async function hold(ctx: ToolCtx, workspaceId: string, a: Asked, things: FileEnt
     payload.from = { ...payload.from, name: `${payload.from.name}${on(a.named)}` }
     payload.into = { ...payload.into, name: `${payload.into.name}${on(a.into.named)}` }
   }
-  const held = ctx.held.create({ kind: 'file.act', sessionId: ctx.sessionId, payload }) as { n?: number | null; summary: string; ref: { id: string } }
+  // His Undo's mark rides only a change that stays with him (a move or a rename back); the hold checks it again.
+  const held = ctx.held.create({ kind: 'file.act', sessionId: ctx.sessionId, payload, inline: true, ...(ctx.pressed && fileActStays(payload) ? { pressed: true } : {}), ...(opts.mustPress ? { waits: true } : {}) }) as Ran
+  // It stays with him and he asked this thread for the job (or this is his own Undo): it went as it was held, with no card.
+  if (held.via === 'asked' || held.via === 'undo') {
+    const ran = await ranWithNoCard(ctx, held)
+    const names = (ran.structuredContent as { needPress?: string[] } | undefined)?.needPress ?? []
+    const keep = things.flatMap((t, i) => (names.includes(t.name) ? [i] : []))
+    if (!keep.length) return ran
+    // Some went; the rest this disk could move only as a copy and a removal. Those wait for his own press as an item
+    // of their own: nothing lets it go but that press, the job's automatic approval included (`waits`).
+    const rest = await hold(ctx, workspaceId, { ...a, paths: keep.map((i) => a.paths[i]!), request: { ...a.request, refs: keep.map((i) => a.request.refs[i]!) } }, keep.map((i) => things[i]!), { mustPress: true })
+    const waits = (rest.structuredContent as { held?: unknown } | undefined)?.held
+    const rested = keep.map((i) => things[i]!.name)
+    // The rest could not be held either (a name taken since): said, never dropped.
+    return { ...workText([textOf(ran), textOf(rest)].join('\n')), structuredContent: { ...ran.structuredContent, ...(waits !== undefined ? { held: waits, heldNames: rested } : { notHeld: { names: rested, why: textOf(rest) } }) } }
+  }
   report(ctx, things, 'held')
   return {
     ...workText(heldChange(held, 'Nothing in the place changed.')),
     structuredContent: { held: held.n ?? held.ref.id }
   }
 }
+
+/** A held act as the Outbox hands it back: its number, how it was let go, and how it ended. */
+type Ran = { n?: number | null; summary: string; ref: { id: string }; via?: string; state: string; result?: { summary: string; ref?: unknown } | null; error?: string | null; outcomeUnknown?: boolean }
+
+export const NO_CARD = 'It ran with no card: it deletes nothing and the owner asked this thread for the job. Only he undoes it, from Results.'
+/** What a thread reads of a change that went with no card: what it did; or why it did not, and whether anything waits. */
+async function ranWithNoCard(ctx: ToolCtx, held: Ran): Promise<WorkToolResult> {
+  const done = ((await ctx.held.ended(held.ref.id)) ?? ctx.held.get(held.ref.id) ?? held) as Ran
+  // Nobody knows whether it went: that one waits in his Outbox, and is not tried again.
+  if (done.state === 'failed' && done.outcomeUnknown) return fail(`${done.error ?? 'It did not say how it ended.'} It may or may not have gone: item ${held.n ?? held.ref.id} waits in the owner's Outbox for him to check. Do not try it again.`)
+  // It could not go without his press after all (this disk would copy and remove): held, as any change that waits.
+  if (done.state === 'failed' && done.error?.startsWith(PRESS_AFTER_ALL)) return { ...workText(heldChange(held, 'Nothing in the place changed.')), structuredContent: { held: held.n ?? held.ref.id } }
+  if (done.state !== 'sent') return fail(`${done.error ?? 'It did not go.'} Nothing waits on the owner for it.`)
+  const item = held.n ?? held.ref.id
+  // The first line is what it did; an Undo of many reads that line alone.
+  const needPress = (done.result?.ref as { needPress?: string[] } | undefined)?.needPress
+  return { ...workText([done.result?.summary ?? held.summary, ...(held.via === 'undo' ? [] : [NO_CARD])].join('\n')), structuredContent: { ran: item, ...(needPress?.length ? { needPress } : {}) } }
+}
 const dirOfWords = (words: string): string => words.split('/').slice(0, -1).join('/')
+const textOf = (r: WorkToolResult): string => r.content.map((c) => ('text' in c ? c.text : '')).join('\n')
+/**
+ * Whether every thing a change names truly lies in `place`: by the innermost place that holds its path, as the
+ * writer finds it (a place inside another's folder wins), whatever place the thread named it through. A Drive's
+ * things lie in the place they were named in.
+ */
+async function liesIn(ctx: ToolCtx, workspaceId: string, named: Named, refs: readonly FileRef[], place: FilePlace): Promise<boolean> {
+  for (const ref of refs) {
+    const disk = ref.at === 'file' ? ref.path : null
+    const inner = disk !== null ? await innermostOf(ctx, workspaceId, named, disk) : named
+    if (inner.place.id !== place.id || inner.host !== named.host) return false
+  }
+  return true
+}
+
+/** Whether everything in a place opens to the same people: a team's channel, a mapped or network drive (`audienceOf`'s "Everyone …"). */
+const oneAudience = (place: FilePlace): boolean => place.shared && (place.kind === 'teams' || !!driveLabel(place))
 
 // ── undo ──────────────────────────────────────────────────────────────
 
@@ -1230,7 +1315,7 @@ const tool = <S extends z.ZodRawShape>(t: { name: string; description: string; i
   }
 })
 
-const HELD_RULE = 'In a place others can open (a Teams channel, OneDrive, a shared Google Drive file or folder) the change is held for the owner\'s press, bound to the file as it is now; in his own places it runs at once and can be undone.'
+const HELD_RULE = 'In his own places it runs at once and can be undone. In a place others can open, a rename and a new folder run at once, with no card, when the owner asked this thread for the job, and so does a move to another folder of the same place (the same channel, the same network drive); only he undoes them, from Results. A delete, a new file, a copy, a move into another place (another channel too, out of a shared place, between computers) or anywhere in a OneDrive or a shared Google Drive, and any change in a thread he did not ask, is held for his press, bound to the file as it is now.'
 /** Who can open what is in a Google Drive, as files_places says it: each thing by its own sharing. */
 const DRIVE_WHO = 'Each file by its own sharing in Google Drive: a change to one others can open waits for the owner.'
 
@@ -1411,19 +1496,7 @@ export const filesTools: WorkTool[] = [
       host: Host
     },
     readOnly: false,
-    run: async (a, ctx, workspaceId) => {
-      const named = await placeNamed(ctx, workspaceId, a.place, a.host)
-      const refs = await Promise.all(a.paths.map((p) => refOf(ctx, workspaceId, named, p)))
-      const paths = a.paths.map(wordsOf)
-      if (a.name && !a.to) {
-        if (refs.length !== 1) return fail('A rename names one thing.')
-        return change(ctx, workspaceId, { verb: 'rename', named, paths, request: { refs, name: a.name } })
-      }
-      if (!a.to) return fail('Say where they go (`to`), or give a `name` to rename one.')
-      if (a.name) return fail('A move keeps each name; rename it before or after.')
-      const into = await intoNamed(ctx, workspaceId, a.to, named)
-      return change(ctx, workspaceId, { verb: 'move', named, paths, request: { refs, to: into.ref }, into })
-    }
+    run: (a, ctx, workspaceId) => moveAsked(ctx, workspaceId, a)
   }),
   tool({
     name: 'files_copy',
@@ -1438,22 +1511,162 @@ export const filesTools: WorkTool[] = [
   }),
   tool({
     name: 'files_trash',
-    description: "Deletes files or folders. In the workspace's own folder they go to Trash at once, where the owner can put them back for 30 days. In a place others can open (Teams, OneDrive) nothing is deleted: the delete is held for the owner's press, which sends them to that computer's own bin.",
+    description: "Deletes files or folders. In the workspace's own folder they go to Trash at once, where the owner can put them back for 30 days. In a place others can open (Teams, OneDrive) nothing is deleted: the delete is held for the owner's press, which sends them to that computer's own bin. Delete everything of one folder in one call: his card then names each file once, and one press takes them all.",
     input: { place: Place, paths: z.array(PathIn.min(1)).min(1).max(100).describe('What to delete, each a path inside `place`.'), host: Host },
     readOnly: false,
-    run: async (a, ctx, workspaceId) => {
-      const named = await placeNamed(ctx, workspaceId, a.place, a.host)
-      return change(ctx, workspaceId, { verb: 'trash', named, paths: a.paths.map(wordsOf), request: { refs: await Promise.all(a.paths.map((p) => refOf(ctx, workspaceId, named, p))) } })
-    }
+    run: (a, ctx, workspaceId) => trashAsked(ctx, workspaceId, a)
   }),
   tool({
     name: 'files_undo',
-    description: "Undoes a change a files_* tool made in the owner's own place, by the `op` its answer named: a move goes back, a rename back, a made file or copy to Trash, a file put in Trash back. A file that changed since is left as it is.",
-    input: { op: z.string().min(8).max(100).describe('The `op` a completed change in his own place answered.') },
+    description: "Undoes a change a files_* tool made in the owner's own place, by the `op` its answer named: a move goes back, a rename back, a made file or copy to Trash, a file put in Trash back. A file that changed since is left as it is. A change that ran with no card in a place others can open is undone by the owner alone, from Results (`acts` is his Undo's own word: a thread's call with it is refused).",
+    input: {
+      op: z.string().min(8).max(100).optional().describe('The `op` a completed change in his own place answered.'),
+      acts: z.array(z.string().min(1).max(100)).min(1).max(BATCH_MOST).optional().describe("The owner's Undo only.")
+    },
     readOnly: false,
-    run: (a, ctx, workspaceId) => undo(ctx, workspaceId, a.op)
+    // `acts` is the way back of a batch Result, run on his press alone (outbox/results.ts `runBack` marks it).
+    run: (a, ctx, workspaceId) => (a.acts ? (ctx.pressed ? undoActs(ctx, workspaceId, a.acts) : Promise.resolve(fail(UNDO_HIS))) : a.op ? undo(ctx, workspaceId, a.op) : Promise.resolve(fail('Name the change by its `op`.')))
   })
 ]
+
+type MoveArgs = { place: string; paths: string[]; to?: { place: string; path: string; host?: string | undefined } | undefined; name?: string | undefined; host?: string | undefined }
+
+/** `files_move`: a move into a folder, or a rename of one thing. */
+async function moveAsked(ctx: ToolCtx, workspaceId: string, a: MoveArgs): Promise<WorkToolResult> {
+  const named = await placeNamed(ctx, workspaceId, a.place, a.host)
+  const refs = await Promise.all(a.paths.map((p) => refOf(ctx, workspaceId, named, p)))
+  const paths = a.paths.map(wordsOf)
+  if (a.name && !a.to) {
+    if (refs.length !== 1) return fail('A rename names one thing.')
+    return change(ctx, workspaceId, { verb: 'rename', named, paths, request: { refs, name: a.name } })
+  }
+  if (!a.to) return fail('Say where they go (`to`), or give a `name` to rename one.')
+  if (a.name) return fail('A move keeps each name; rename it before or after.')
+  const into = await intoNamed(ctx, workspaceId, { place: a.to.place, path: a.to.path, ...(a.to.host ? { host: a.to.host } : {}) }, named)
+  return change(ctx, workspaceId, { verb: 'move', named, paths, request: { refs, to: into.ref }, into })
+}
+
+/** `files_trash`: a delete, to Trash in his own place, held for his press where others can open it. */
+async function trashAsked(ctx: ToolCtx, workspaceId: string, a: { place: string; paths: string[]; host?: string | undefined }): Promise<WorkToolResult> {
+  const named = await placeNamed(ctx, workspaceId, a.place, a.host)
+  return change(ctx, workspaceId, { verb: 'trash', named, paths: a.paths.map(wordsOf), request: { refs: await Promise.all(a.paths.map((p) => refOf(ctx, workspaceId, named, p))) } })
+}
+
+// ── changes that ran with no card, as one Result with one Undo ────────
+
+const BATCH_VERB: Record<FileActVerb, [one: string, many: string]> = { move: ['Moved', 'moved'], copy: ['Copied', 'copied'], rename: ['Renamed', 'renamed'], make: ['Made', 'made'], trash: ['Deleted', 'deleted'] }
+
+/** What a Result says of things a batch moved between folders with no card (his ruling asked for the tidy; the limit is said where it matters). */
+export const MOVED_TAKES = "its new folder's permissions"
+
+/**
+ * Acts that ran with no card, as one Result (`ActKindDef.together`): "Moved 14 things, renamed 4 and made 2 folders
+ * in Esports Staff, General", and one Undo that takes every one back, newest first (`files_undo {acts}`).
+ */
+export function batchOf(acts: readonly { id: string; payload: FileAct; result: { summary: string; ref?: unknown } | null }[]): { summary: string; undo: UndoSpec | null } {
+  // The Undo moves and renames back and deletes nothing: a batch that only made folders has nothing it can take back.
+  const backable = acts.filter((a) => a.payload.verb === 'move' || a.payload.verb === 'rename')
+  const undo: UndoSpec | null = backable.length ? { pillar: 'files', verb: 'files_undo', args: { acts: acts.map((a) => a.id) }, label: acts.length === 1 && acts[0]!.payload.things.length === 1 ? UNDO_LABEL[acts[0]!.payload.verb] : 'Undo all' } : null
+  // A file moved between folders takes its new folder's permissions, which this host cannot read (work-outbox.md
+  // "What this cannot catch"): the row says so once, where something did move.
+  const landedOf = (a: (typeof acts)[number]): number => (a.result?.ref as { left?: unknown[] } | undefined)?.left?.length ?? a.payload.things.length
+  const moved = acts.filter((a) => a.payload.verb === 'move').reduce((n, a) => n + landedOf(a), 0)
+  const takes = moved ? `; ${moved === 1 ? 'it takes' : 'each takes'} ${MOVED_TAKES}` : ''
+  if (acts.length === 1) return { summary: `${acts[0]!.result?.summary.replace(/\.$/, '') ?? fileActWords(acts[0]!.payload).summary}${takes}`, undo }
+  const count = new Map<FileActVerb, number>()
+  // What an act was asked and did not do stays said on the row, by name, however many acts join it.
+  const missed: string[] = []
+  for (const a of acts) {
+    const landed = (a.result?.ref as { left?: { name?: string }[] } | undefined)?.left
+    count.set(a.payload.verb, (count.get(a.payload.verb) ?? 0) + (landed?.length ?? a.payload.things.length))
+    if (landed && a.payload.verb === 'move') {
+      const names = new Set(landed.map((l) => l.name))
+      missed.push(...a.payload.things.map((t) => t.name).filter((name) => !names.has(name)))
+    }
+  }
+  const parts = (['move', 'copy', 'rename', 'make'] as const).flatMap((verb) => {
+    const n = count.get(verb)
+    return n ? [`${BATCH_VERB[verb][1]} ${n}${verb === 'make' ? (n === 1 ? ' folder' : ' folders') : n === 1 ? ' thing' : ' things'}`] : []
+  })
+  const said = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : (parts[0] ?? '')
+  // Where, when every act lies in one place: the place a move or copy went to, else the one it was in.
+  const places = new Set(acts.map((a) => (a.payload.into ?? a.payload.from).name))
+  const notDone = missed.length ? `; not done: ${missed.slice(0, 8).join(', ')}${missed.length > 8 ? ` and ${missed.length - 8} more` : ''}` : ''
+  return { summary: `${said.charAt(0).toUpperCase()}${said.slice(1)}${places.size === 1 ? ` in ${[...places][0]}` : ''}${moved ? `; each moved thing takes ${MOVED_TAKES}` : ''}${notDone}`, undo }
+}
+
+/** A change an Undo of many could not find (another tree's, one that was pressed, one from before): said to him and to a thread alike. */
+const UNDO_NOT_FOUND = 'Some of it could not be found, so it stays as it is.'
+/** A thread's own call for a batch's way back: that Undo is the owner's press alone. */
+export const UNDO_HIS = 'Only the owner undoes a change that ran with no card, from Results. Tell him it is there.'
+
+const pathIn = (where: FileAct['from'], name?: string): string => [...where.trail, ...(name ? [name] : [])].join('/')
+
+/**
+ * His Undo of changes that ran with no card, newest first (the way back of a batch Result, run on his press alone):
+ * a move goes back to its folder and a rename to its old name. It deletes nothing: a folder the batch made is left
+ * and said, since a folder goes with all it holds and nobody named what that is. Each way back is a change like any
+ * other, through the same door; one that would no longer stay with him (the place's sharing moved since) is held for
+ * his press like any change. A thing that is no longer the one the change left is left as it is.
+ */
+async function undoActs(ctx: ToolCtx, workspaceId: string, ids: readonly string[]): Promise<WorkToolResult> {
+  const mine = ctx.canvas.paneOf(ctx.sessionId)
+  const back: string[] = []
+  const left: string[] = []
+  for (const id of [...ids].reverse()) {
+    const item = ctx.held.get(id) as (Ran & { kind: string; workspaceId: string | null; sessionId: string | null; payload: unknown }) | null
+    // Only this tree's own changes that ran with no card: anything else is as unknown as one never made.
+    if (!item || item.kind !== 'file.act' || item.via !== 'asked' || item.state !== 'sent' || item.workspaceId !== workspaceId || !item.sessionId || ctx.canvas.paneOf(item.sessionId) !== mine) {
+      if (!left.includes(UNDO_NOT_FOUND)) left.push(UNDO_NOT_FOUND)
+      continue
+    }
+    const p = item.payload as FileAct
+    const things = ((item.result?.ref as { left?: Left[] } | undefined)?.left ?? []).filter((t) => !!t?.name)
+    if (p.verb !== 'move' && p.verb !== 'rename') {
+      // A folder it made (or, from before copies waited, a copy): his to delete, by hand, where he sees what it holds.
+      for (const t of things) left.push(`${t.name} was left where it is: delete it there if it is not wanted.`)
+      continue
+    }
+    if (!things.length) {
+      left.push(`A change in ${p.from.name} could not be checked, so it stays as it is.`)
+      continue
+    }
+    try {
+      // Where the change left its things: the folder a move went to, else the folder they were in.
+      const at = p.verb === 'move' ? p.into! : p.from
+      const host = p.verb === 'move' ? intoHostOf(p) : p.host
+      const named = await placeNamed(ctx, workspaceId, at.place, host)
+      const paths = things.map((t) => pathIn(at, t.name))
+      // Each must still be the thing the change left: its key, and a file's size and time.
+      const now = await statEach(ctx, named.host, workspaceId, await Promise.all(paths.map((path) => refOf(ctx, workspaceId, named, path))))
+      const same = things.map((t, i) => {
+        const e = now.entries[i]
+        return !!e && e.key === t.key && (t.folder || versionOfEntry(e) === t.version)
+      })
+      things.forEach((t, i) => void (same[i] ? null : left.push(UNDO_STALE(t.name))))
+      const still = paths.filter((_, i) => same[i])
+      if (!still.length) continue
+      const answer =
+        p.verb === 'move'
+          ? await moveAsked(ctx, workspaceId, { place: at.place, host, paths: still, to: { place: p.from.place, path: pathIn(p.from), host: p.host } })
+          : await moveAsked(ctx, workspaceId, { place: at.place, host, paths: still, name: p.things[0]!.name })
+      const text = answer.content.map((c) => ('text' in c ? c.text : '')).join(' ').trim()
+      // The way back no longer stays with him (who can open the place changed since): it waits for his press as any change does.
+      const got = answer.structuredContent as { ran?: unknown; held?: unknown; heldNames?: string[]; notHeld?: { names: string[]; why: string } } | undefined
+      if (got?.notHeld) left.push(`${names(got.notHeld.names)}: ${got.notHeld.why}`)
+      if (got?.held !== undefined) {
+        // All of it, or the part this disk could not move back as one rename (`heldNames`).
+        const waits = got.heldNames ?? still.map((path) => path.split('/').at(-1)!)
+        left.push(`${names(waits)} now ${waits.length === 1 ? 'needs' : 'need'} your press to go back: it waits in the Outbox.`)
+      }
+      if (got?.held === undefined || got.ran !== undefined) (answer.isError ? left : back).push(text.split('\n')[0]!)
+    } catch (err) {
+      left.push(`${names(p.things.map((t) => t.name))}: ${errorText(err)}`)
+    }
+  }
+  if (!back.length) return fail(left.join(' ') || 'Nothing was undone.')
+  return { ...workText([...back, ...(left.length ? [`Not undone: ${left.join(' ')}`] : [])].join('\n')), ...(left.length ? { structuredContent: { notUndone: left.join(' ') } } : {}) }
+}
 
 /** A name as New would make it in that place: the form's extension added when it is missing, so a held act names the file it will make. */
 function withForm(place: FilePlace, kind: FileMakeKind, name: string): string {
@@ -1464,6 +1677,6 @@ function withForm(place: FilePlace, kind: FileMakeKind, name: string): string {
 /** The Work preamble's line on files (`WorkModule.preamble`): only a thread of a workspace has places. */
 export function filesPreamble(scope: Pick<WorkScope, 'workspaceId'>): string | null {
   if (!scope.workspaceId) return null
-  return "Change the workspace's files with the files_* tools. A change to a file others can open (a Teams channel, OneDrive, a shared Google Drive file) is held for the owner's press, never written at once; do not reach such a file another way."
+  return "Change the workspace's files with the files_* tools. Where others can open them (a Teams channel, OneDrive, a shared Google Drive file) a rename or a new folder runs at once when the owner asked for the job, and so does a move to another folder of the same channel or network drive; a delete, a new file, a copy and a move into another place are held for his press. Do not reach such a file another way."
 }
 

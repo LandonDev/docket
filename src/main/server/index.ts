@@ -137,6 +137,7 @@ import { VideoPublishing } from './video/published'
 import { VideoPublisher, videoOffers } from './video/publisher'
 import { ComputerService } from './computer/service'
 import { ComputerSessions } from './computer/sessions'
+import { configureHeldComputer } from './computer/run'
 import { configureDriveSessions, driveComputer } from './computer/drive'
 import { ComputerHistory, KEEP_PICTURES_SETTING, historyPicturesFromEnv, historyRoot } from './computer/history'
 import { ComputerHistoryRpc, handleComputerHistory } from './computer/historyRpc'
@@ -1730,6 +1731,14 @@ export async function startServer(
       history
     })
     computer = { available: () => computerUnavailable() === null, sessions, service, tokens: MacThreadTokens.fromEnv(process.env, 'computer') }
+    // A Work thread's held act is carried out from its row after a restart (work/outbox/ctx.ts): on this host's own screen.
+    configureHeldComputer('host', {
+      unavailable: () => {
+        const why = computerUnavailable()
+        return why ? `Computer use cannot run on this computer now (${why}). Press again once it can.` : null
+      },
+      run: (threadId, tool, args, pressed) => sessions.run({ threadId, pressed }, tool, args)
+    })
     // A held Teams reply is posted on these sessions at the owner's press (work/browser/teamsPost.ts); loaded apart, as all of Work is.
     void import('./work/browser/teamsPost').then((m) => m.wireTeamsCarrier(sessions), (err) => console.log(`[computer] the Teams carrier did not load: ${String(err)}`))
     registry.onMeta((m) => sessions.onMeta(m))

@@ -243,9 +243,9 @@ export const outbox: WorkModule = {
         return handled({ workspaces: host.store.autoList() })
       case 'work.outbox.setAuto': {
         mustBePerson(by, 'approve')
-        const { workspaceId, on } = req.params
+        const { workspaceId, on, shown } = req.params
         if (!host.isWorkScope(workspaceId)) throw new Error('refused: approving automatically is set on a Work workspace of this host')
-        const result = box.setAuto(workspaceId, on, person(by))
+        const result = box.setAuto(workspaceId, on, person(by), shown)
         // A thread's open card there folds: its items go as they are held.
         if (result.on) host.requests.autoOn(workspaceId)
         ctx.push({ push: 'work.outbox.auto', workspaceId, on: result.on }, { need: 'read' })
@@ -256,7 +256,7 @@ export const outbox: WorkModule = {
         return handled({ results: mustResults(ctx).list(req.params) })
       case 'work.outbox.undo':
         mustBePerson(by, 'approve')
-        return handled(await mustResults(ctx).undo(req.params.id, signal ?? new AbortController().signal))
+        return handled(await mustResults(ctx).undo(req.params.id, signal ?? new AbortController().signal, req.params.shown))
     }
     return NOT_HANDLED
   },

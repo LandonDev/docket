@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ensureFilesTables } from './tables'
-import { admitPath, admitTree, checkName, copyNoReplace, FileRefused, fileLocked, makeFile, makeFolder, moveNoReplace, pruneOps, runOp, sameVersion, settleOps, versionOf, withFileLocks, writeSeams, type WriteFence } from './write'
+import { admitPath, admitTree, checkName, copyNoReplace, FileRefused, fileLocked, IN_PLACE_ONLY, makeFile, makeFolder, moveNoReplace, pruneOps, runOp, sameVersion, settleOps, versionOf, withFileLocks, writeSeams, type WriteFence } from './write'
 
 /** The one module every file-changing verb writes through: names, the fence, no replace, swaps, races, locks, the journal. */
 
@@ -251,6 +251,22 @@ describe('nothing is replaced', () => {
 })
 
 describe('across volumes', () => {
+  it('asked to move in place, refuses where it would have to copy and remove, and changes nothing', async () => {
+    writeSeams.across = true
+    const dir = join(root, 'in-place')
+    mkdirSync(join(dir, 'to'), { recursive: true })
+    mkdirSync(join(dir, 'folder'))
+    writeFileSync(join(dir, 'a.txt'), 'a')
+    await expect(moveNoReplace({ roots: [root] }, join(dir, 'a.txt'), join(dir, 'to'), 'a.txt', { inPlace: true })).rejects.toThrow(IN_PLACE_ONLY)
+    await expect(moveNoReplace({ roots: [root] }, join(dir, 'folder'), join(dir, 'to'), 'folder', { inPlace: true })).rejects.toThrow(IN_PLACE_ONLY)
+    expect(existsSync(join(dir, 'a.txt')) && existsSync(join(dir, 'folder'))).toBe(true)
+    expect(readdirSync(join(dir, 'to'))).toEqual([])
+    writeSeams.across = false
+    // One step on one volume keeps the thing itself: the same file under its new name.
+    const ino = statSync(join(dir, 'a.txt')).ino
+    expect(statSync(await moveNoReplace({ roots: [root] }, join(dir, 'a.txt'), join(dir, 'to'), 'a.txt', { inPlace: true })).ino).toBe(ino)
+  })
+
   it('moves a file and a folder as a checked copy, then removes the source', async () => {
     writeSeams.across = true
     const file = put(join(root, 'a.txt'), 'A')

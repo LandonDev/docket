@@ -118,6 +118,7 @@ function makeRig(): Rig {
           resume: async (sessionId, text) => void rig.woke.push({ sessionId, text }),
           ownerSaid: () => false,
           ownerRecent: () => [],
+          asked: () => false,
           fresh: () => false,
           rearm: async () => undefined
         },

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "../../components/ui/button";
 import { Checkbox } from "../../components/ui/checkbox";
 import { DISCLOSURE_CHEVRON } from "../../components/ui/disclosure";
@@ -7,7 +7,7 @@ import { Check, ChevronRight, CircleAlert } from "../../chrome/icons";
 import { deletesWord, type Deletes } from "@shared/work/deletes";
 import { cn } from "../../lib/cn";
 import { ItemInPlace } from "./HeldDetail";
-import { KindGlyph, rowWords } from "./parts";
+import { deletedNames, KindGlyph, NAMES_FIRST, NAMES_WHOLE, rowWords } from "./parts";
 import type { HostItem } from "./store";
 import { itemKey, type RowResult } from "./waiting";
 import { progressWords, useCarryProgress } from "./progress";
@@ -92,7 +92,9 @@ export function SummaryList({
       <ul className={cn("flex flex-col", (head !== null || lead) && "mt-3")}>
         {rows.map((row) => {
           const key = itemKey(row.item);
-          const { act, about } = rowWords(row.item);
+          // A row that deletes several things says their count, and names each under it.
+          const named = row.deletes ? deletedNames(row.item) : null;
+          const { act, about } = named ? { act: named.act, about: null } : rowWords(row.item);
           const opened = open.has(key);
           const dim = !row.on && !row.result;
           return (
@@ -106,7 +108,8 @@ export function SummaryList({
                   <KindGlyph kind={row.item.kind} />
                 </span>
                 <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
-                  <span data-summary-act className={cn("min-w-0 max-w-full truncate", dim && "text-muted-foreground")}>
+                  {/* A row that deletes wraps whole: the name of what it takes is never cut. */}
+                  <span data-summary-act className={cn("min-w-0 max-w-full", row.deletes ? "break-words" : "truncate", dim && "text-muted-foreground")}>
                     {row.doing ? (
                       <>
                         {row.doing} <span className="text-muted-foreground">{act}</span>
@@ -129,6 +132,8 @@ export function SummaryList({
                   <ChevronRight className={cn(DISCLOSURE_CHEVRON, opened && "rotate-90")} />
                 </Button>
               </div>
+              {/* Opened in place, the item's own view lists its files: the names are said once. */}
+              {named && !opened ? <DeletedNames names={named.names} dim={dim} /> : null}
               {opened ? (
                 <div data-summary-open className="pt-1 pb-4 ps-12 @max-[28rem]/summary:ps-6">
                   <ItemInPlace item={row.item} host={host?.(row.item)} />
@@ -139,6 +144,40 @@ export function SummaryList({
           );
         })}
       </ul>
+    </div>
+  );
+}
+
+/**
+ * Every thing a deleting row takes, by name, on the row's text column: all of them up to `NAMES_WHOLE`, else the
+ * first `NAMES_FIRST` and the rest on his press. A name wraps whole, never cut: two files may differ only at the end.
+ * A folder says so where files and folders mix: it goes with all it holds.
+ */
+function DeletedNames({ names, dim }: { names: readonly { name: string; folder: boolean }[]; dim: boolean }) {
+  const [all, setAll] = useState(false);
+  const list = useRef<HTMLUListElement>(null);
+  // The press that opened the rest is gone with its button: the focus goes to the list it opened.
+  useEffect(() => {
+    if (all) list.current?.focus();
+  }, [all]);
+  const shown = all || names.length <= NAMES_WHOLE ? names : names.slice(0, NAMES_FIRST);
+  const mixed = names.some((n) => n.folder) && names.some((n) => !n.folder);
+  return (
+    // On the act's own text edge (the tick, the glyph and their gaps: 50px), at every width.
+    <div data-summary-names className="pb-2 ps-[50px] text-[13px] leading-5">
+      <ul ref={list} tabIndex={-1} aria-label={`${names.length} things`} className={cn("flex flex-col outline-none", dim && "text-muted-foreground")}>
+        {shown.map((n, i) => (
+          <li key={`${i}:${n.name}`} className="flex min-w-0 items-baseline gap-2">
+            <span className="min-w-0 break-words">{n.name}</span>
+            {mixed && n.folder ? <span className="shrink-0 text-xs text-muted-foreground">folder</span> : null}
+          </li>
+        ))}
+      </ul>
+      {shown.length < names.length ? (
+        <Button variant="ghost" size="xs" className="-ms-2 mt-1 text-muted-foreground" onClick={() => setAll(true)}>
+          Show all {names.length}
+        </Button>
+      ) : null}
     </div>
   );
 }

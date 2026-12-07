@@ -284,6 +284,10 @@ export const STATE_LINES: Readonly<Record<string, readonly Line[]>> = {
     ["Moved", "answer"],
     ["Copied", "answer"],
     ["Deleted", "answer"],
+    // A batch that ran with no card, counted from each act's own answer (`batchOf`).
+    ["Moved", "answer"],
+    ["Copied", "answer"],
+    ["Deleted", "answer"],
     ["Moved", "answer"],
     ["Copied", "answer"],
     ["Moved back", "answer"],

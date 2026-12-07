@@ -1,0 +1,472 @@
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import type { OutboxItem, WorkResult } from '@shared/contract-work-outbox'
+import { NOT_UNDONE, type WorkToolResult } from '@shared/work'
+import type { ActKindDef, ToolCtx, WorkCtx } from '../modules'
+import { ActKinds, PRESS_AFTER_ALL } from '../outbox/kinds'
+import { Outbox } from '../outbox/outbox'
+import { BATCH_GAP_MS, BATCH_GREW, BATCH_UNSEEN, ensureResults, Results } from '../outbox/results'
+import { ensureOutboxTables, HeldStore } from '../outbox/store'
+import { setThreadsMayWrite } from './policy'
+import { makeRig, WS, type Rig } from './testkit'
+import { setSystemBin } from './trash'
+import { batchOf, fileActKind, filesTools, MOVED_TAKES, NO_CARD, UNDO_HIS } from './tools'
+import { IN_PLACE_ONLY, withFileLocks, writeSeams } from './write'
+
+/**
+ * Only what leaves him needs his press (docs/agents/work-files.md "Agents"; the owner's decision of 2026-12-06): in
+ * a thread he asked for the job, a rename, a move inside one library and a new folder in a place others can open run with no
+ * card, each batch one Result with one Undo; a delete, a new file and a move out of the shared place keep the card.
+ * Dummy files only: the "team" library is a folder of the test's.
+ */
+
+const GENERAL = 'General'
+const EVENTS = 'Events'
+
+let rig: Rig
+let outbox: Outbox
+let results: Results
+let asked: Set<string>
+let runs: Map<string, string>
+let now: number
+let binned: string[]
+
+function workCtx(): WorkCtx {
+  const base = { ...rig.ctx } as WorkCtx & Record<string, unknown>
+  const ends = new Map<string, Promise<OutboxItem>>()
+  return Object.assign(base, {
+    held: {
+      create(act: { kind: 'file.act'; sessionId: string | null; payload: unknown; inline?: boolean; pressed?: boolean; waits?: boolean }) {
+        const held = outbox.hold({ kind: act.kind, sessionId: act.sessionId, payload: act.payload, ...(act.inline ? { answers: true } : {}), ...(act.pressed ? { pressed: true } : {}), ...(act.waits ? { waits: true } : {}) })
+        const item = outbox.wire(held.row)
+        if (held.released) ends.set(item.ref.id, held.released.then((row) => outbox.wire(row)))
+        return item
+      },
+      ended: (id: string) => ends.get(id) ?? null,
+      get: (id: string) => {
+        const row = /^#?\d+$/.test(id) ? outbox.store.byNumber(Number(id.replace('#', ''))) : outbox.store.get(id)
+        return row ? outbox.wire(row) : null
+      },
+      onDecided: (fn: (item: OutboxItem, asHeld: unknown) => void) => outbox.onDecided(fn as never)
+    },
+    results: { add: (r: Parameters<Results['add']>[0]) => void results.add(r) },
+    push: () => {},
+    links: { completeFor: async () => {} },
+    threads: { resume: async () => {}, start: async () => '', ownerSaid: () => false, asked: (id: string) => asked.has(id) }
+  })
+}
+
+function toolCtx(ctx: WorkCtx, sessionId = 't1'): ToolCtx {
+  return Object.assign(Object.create(null), ctx, { scope: ctx.scopeOf(sessionId)!, sessionId, signal: new AbortController().signal }) as ToolCtx
+}
+
+async function call(name: string, args: Record<string, unknown>, ctx: ToolCtx): Promise<WorkToolResult & { text: string }> {
+  const tool = filesTools.find((t) => t.name === name)!
+  const got = await tool.run(tool.input.parse(args), ctx)
+  return { ...got, text: got.content.map((c) => ('text' in c ? c.text : '')).join('\n') }
+}
+
+const waiting = (): OutboxItem[] => outbox.list({ show: 'waiting' }).items
+const journal = (): WorkResult[] => results.list({ sessionId: 't1' })
+const general = (...parts: string[]): string => join(rig.team, 'General', ...parts)
+/** His Undo from a window that drew the row as it stands: it says how many acts it showed. */
+const undoAsSeen = (id: string): Promise<WorkResult> => results.undo(id, new AbortController().signal, (results.get(id)!.ref as { batch: string[] }).batch.length)
+
+let ctx: WorkCtx
+
+beforeEach(async () => {
+  rig = makeRig()
+  setThreadsMayWrite(true)
+  ensureOutboxTables(rig.db)
+  ensureResults(rig.db)
+  rig.db.exec('CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, title TEXT)')
+  rig.db.prepare('INSERT INTO sessions (id, title) VALUES (?, ?)').run('t1', 'Tidy thread')
+  asked = new Set(['t1'])
+  runs = new Map()
+  now = 1_800_000_000_000
+  binned = []
+  setSystemBin({
+    async put(path) {
+      binned.push(path)
+      rmSync(path, { recursive: true })
+      return null
+    }
+  })
+  ctx = workCtx()
+  outbox = new Outbox({
+    ctx,
+    store: new HeldStore(rig.db),
+    kinds: new ActKinds(() => [{ id: 'files', ensure() {}, acts: [fileActKind as ActKindDef] }]),
+    scopeKeyOf: (id) => ctx.scopeOf(id)?.workspaceId ?? null,
+    routineOf: () => null,
+    rootOf: (id) => id,
+    routineRunOf: (id) => runs.get(id) ?? null,
+    whisper: () => {},
+    asked: (id) => asked.has(id)
+  })
+  results = new Results(rig.db, ctx, () => now)
+  outbox.onDecided((item) => results.sent(item as OutboxItem))
+  // The Undo finds the pillar's tool in the module list, as on a real host.
+  const { WORK_MODULES } = await import('../modules')
+  if (!WORK_MODULES.some((m) => m.id === 'files')) WORK_MODULES.push({ id: 'files', ensure() {}, tools: () => filesTools, acts: [fileActKind] } as never)
+})
+afterEach(() => {
+  setSystemBin(null)
+  setThreadsMayWrite(false)
+  rig.close()
+})
+
+describe('a tidy in a place others can open, in a thread he asked', () => {
+  it('moves 20 files into a new folder with no card, and journals them as one Result with one Undo', async () => {
+    for (let i = 1; i <= 20; i++) writeFileSync(general(`Receipt ${i}.pdf`), `r${i}`)
+    const t = toolCtx(ctx)
+    const made = await call('files_make', { place: GENERAL, kind: 'folder', name: 'Receipts' }, t)
+    expect(made.isError).toBeFalsy()
+    expect(made.text).toContain(NO_CARD)
+    // Ten one by one, then ten in one call: a thread does both.
+    for (let i = 1; i <= 10; i++) {
+      const got = await call('files_move', { place: GENERAL, paths: [`Receipt ${i}.pdf`], to: { place: GENERAL, path: 'Receipts' } }, t)
+      expect(got.isError).toBeFalsy()
+      expect(got.text).not.toMatch(/^Held/)
+    }
+    const rest = await call('files_move', { place: GENERAL, paths: Array.from({ length: 10 }, (_, i) => `Receipt ${i + 11}.pdf`), to: { place: GENERAL, path: 'Receipts' } }, t)
+    expect(rest.isError).toBeFalsy()
+
+    expect(readdirSync(general('Receipts')).filter((n) => n.startsWith('Receipt'))).toHaveLength(20)
+    expect(existsSync(general('Receipt 1.pdf'))).toBe(false)
+    // No card: nothing waits on him, and Done lists none of it.
+    expect(waiting()).toEqual([])
+    expect(outbox.list({ show: 'done' }).items).toEqual([])
+    // Every act kept its row, decided by `asked`.
+    const rows = outbox.store.list({ show: 'all' })
+    expect(rows).toHaveLength(12)
+    expect(rows.every((r) => r.state === 'sent' && r.decidedBy === 'asked' && r.via === 'asked')).toBe(true)
+    // One Result, one Undo, for the whole batch.
+    const list = journal()
+    expect(list).toHaveLength(1)
+    expect(list[0]).toMatchObject({ kind: 'file.act', summary: `Moved 20 things and made 1 folder in Esports Staff, General; each moved thing takes ${MOVED_TAKES}`, undo: { pillar: 'files', verb: 'files_undo', label: 'Undo all' } })
+    expect((list[0]!.undo!.args as { acts: string[] }).acts).toHaveLength(12)
+  })
+
+  it('his Undo puts every file back and deletes nothing: the folder it made is left, and said', async () => {
+    for (let i = 1; i <= 3; i++) writeFileSync(general(`Receipt ${i}.pdf`), `r${i}`)
+    const t = toolCtx(ctx)
+    await call('files_make', { place: GENERAL, kind: 'folder', name: 'Receipts' }, t)
+    await call('files_move', { place: GENERAL, paths: ['Receipt 1.pdf', 'Receipt 2.pdf', 'Receipt 3.pdf'], to: { place: GENERAL, path: 'Receipts' } }, t)
+    await call('files_move', { place: GENERAL, paths: ['Plan.docx'], name: 'Plan v2.docx' }, t)
+    const [row] = journal()
+    const undone = await undoAsSeen(row!.id)
+    expect(undone.undoneAt).not.toBeNull()
+    for (let i = 1; i <= 3; i++) expect(existsSync(general(`Receipt ${i}.pdf`))).toBe(true)
+    expect(existsSync(general('Plan.docx'))).toBe(true)
+    expect(existsSync(general('Plan v2.docx'))).toBe(false)
+    // Nothing is deleted on an Undo: a folder goes with all it holds, and nobody named that.
+    expect(binned).toEqual([])
+    expect(existsSync(general('Receipts'))).toBe(true)
+    expect(undone.summary).toContain('Receipts was left where it is')
+    expect(waiting()).toEqual([])
+    // The Undo's own acts make no Result of their own, and are decided by him.
+    expect(journal()).toHaveLength(1)
+    expect(outbox.store.list({ show: 'all' }).filter((r) => r.via === 'undo').every((r) => r.decidedBy === 'owner' && r.state === 'sent')).toBe(true)
+  })
+
+  it('leaves a file that changed since as it is, and says so on the Result', async () => {
+    writeFileSync(general('A.txt'), 'a')
+    writeFileSync(general('B.txt'), 'b')
+    const t = toolCtx(ctx)
+    await call('files_move', { place: GENERAL, paths: ['A.txt', 'B.txt'], to: { place: GENERAL, path: 'Budgets' } }, t)
+    writeFileSync(general('Budgets', 'B.txt'), 'someone else typed here since')
+    const [row] = journal()
+    const undone = await undoAsSeen(row!.id)
+    expect(existsSync(general('A.txt'))).toBe(true)
+    expect(existsSync(general('Budgets', 'B.txt'))).toBe(true)
+    expect(undone.summary).toContain('Not undone: B.txt changed since')
+  })
+
+  it('his Undo takes back the batch he saw: one that grew since his window drew it is refused', async () => {
+    for (const n of ['A', 'B']) writeFileSync(general(`${n}.txt`), n)
+    const t = toolCtx(ctx)
+    await call('files_move', { place: GENERAL, paths: ['A.txt'], to: { place: GENERAL, path: 'Budgets' } }, t)
+    const seen = journal()[0]!
+    await call('files_move', { place: GENERAL, paths: ['B.txt'], to: { place: GENERAL, path: 'Budgets' } }, t)
+    await expect(results.undo(seen.id, new AbortController().signal, 1)).rejects.toThrow(BATCH_GREW)
+    // A press that does not say what it showed takes back no batch.
+    await expect(results.undo(seen.id, new AbortController().signal)).rejects.toThrow(BATCH_UNSEEN)
+    expect(existsSync(general('Budgets', 'A.txt'))).toBe(true)
+    expect((await results.undo(seen.id, new AbortController().signal, 2)).undoneAt).not.toBeNull()
+    expect(existsSync(general('A.txt')) && existsSync(general('B.txt'))).toBe(true)
+  })
+
+  it('only he undoes a batch: a thread that calls the way back itself is refused, and nothing moves', async () => {
+    const t = toolCtx(ctx)
+    const moved = await call('files_move', { place: GENERAL, paths: ['Plan.docx'], to: { place: GENERAL, path: 'Budgets' } }, t)
+    const item = String((moved.structuredContent as { ran: number }).ran)
+    expect(moved.text).not.toContain('files_undo')
+    const back = await call('files_undo', { acts: [item] }, t)
+    expect(back).toMatchObject({ isError: true, text: UNDO_HIS })
+    expect(existsSync(general('Budgets', 'Plan.docx'))).toBe(true)
+  })
+
+  it('a batch that only made folders has no Undo: there is nothing it could take back without deleting', async () => {
+    await call('files_make', { place: GENERAL, kind: 'folder', name: 'Receipts' }, toolCtx(ctx))
+    expect(journal()[0]).toMatchObject({ summary: 'Made: Receipts', undo: null })
+  })
+
+  it('starts a new Result after ten quiet minutes, and after an Undo', async () => {
+    for (const n of ['A', 'B', 'C']) writeFileSync(general(`${n}.txt`), n)
+    const t = toolCtx(ctx)
+    await call('files_move', { place: GENERAL, paths: ['A.txt'], to: { place: GENERAL, path: 'Budgets' } }, t)
+    now += BATCH_GAP_MS + 1
+    await call('files_move', { place: GENERAL, paths: ['B.txt'], to: { place: GENERAL, path: 'Budgets' } }, t)
+    expect(journal()).toHaveLength(2)
+    await undoAsSeen(journal()[0]!.id)
+    await call('files_move', { place: GENERAL, paths: ['C.txt'], to: { place: GENERAL, path: 'Budgets' } }, t)
+    expect(journal()).toHaveLength(3)
+    expect(journal()[0]).toMatchObject({ summary: `Moved: C.txt; it takes ${MOVED_TAKES}`, undo: { label: 'Move it back' } })
+  })
+})
+
+describe('a disk that can move a thing only as a copy and a removal', () => {
+  beforeEach(() => {
+    for (const name of ['A.txt', 'B.txt']) writeFileSync(general(name), name)
+  })
+  afterEach(() => void (writeSeams.across = false))
+
+  it('changes nothing with no card: the move then waits for his press, and his press makes it', async () => {
+    writeSeams.across = true
+    const got = await call('files_move', { place: GENERAL, paths: ['Plan.docx'], to: { place: GENERAL, path: 'Budgets' } }, toolCtx(ctx))
+    expect(got.text).toMatch(/^Held as item/)
+    expect(existsSync(general('Plan.docx'))).toBe(true)
+    expect(existsSync(general('Budgets', 'Plan.docx'))).toBe(false)
+    const [item] = waiting()
+    expect(item).toMatchObject({ kind: 'file.act', state: 'failed', error: expect.stringContaining(IN_PLACE_ONLY) })
+    expect(item!.error!.startsWith(PRESS_AFTER_ALL)).toBe(true)
+    expect(item!.outcomeUnknown).toBeFalsy()
+    expect(journal()).toEqual([])
+    // His own press carries no such bound: the copy and the removal are his to allow.
+    const sent = await outbox.send(item!.ref)
+    expect(sent.error ?? null).toBeNull()
+    expect(sent).toMatchObject({ state: 'sent', decidedBy: 'owner' })
+    expect(existsSync(general('Budgets', 'Plan.docx'))).toBe(true)
+    expect(existsSync(general('Plan.docx'))).toBe(false)
+  })
+
+  it('and a rename the same way', async () => {
+    writeSeams.across = true
+    const got = await call('files_move', { place: GENERAL, paths: ['Plan.docx'], name: 'Plan v2.docx' }, toolCtx(ctx))
+    expect(got.text).toMatch(/^Held as item/)
+    expect(existsSync(general('Plan.docx'))).toBe(true)
+    expect(existsSync(general('Plan v2.docx'))).toBe(false)
+  })
+
+  it('some go and some cannot: what went is said, the rest waits as an item of its own, and his press moves it', async () => {
+    writeSeams.across = (src) => src.endsWith('B.txt')
+    const got = await call('files_move', { place: GENERAL, paths: ['A.txt', 'B.txt'], to: { place: GENERAL, path: 'Budgets' } }, toolCtx(ctx))
+    expect(got.text).toContain('Moved: A.txt.')
+    expect(got.text).toMatch(/Held as item \d+/)
+    expect(got.structuredContent).toMatchObject({ heldNames: ['B.txt'] })
+    expect(existsSync(general('Budgets', 'A.txt')) && existsSync(general('B.txt'))).toBe(true)
+    expect(existsSync(general('Budgets', 'B.txt'))).toBe(false)
+    // One item waits, and it names B.txt alone; the Result says what was not done.
+    const [item] = waiting()
+    expect(waiting()).toHaveLength(1)
+    expect(item).toMatchObject({ kind: 'file.act', state: 'held' })
+    expect((item!.payload as { things: { name: string }[] }).things.map((t) => t.name)).toEqual(['B.txt'])
+    expect(journal()[0]!.summary).toContain('Moved: A.txt')
+    expect(await outbox.send(item!.ref)).toMatchObject({ state: 'sent', decidedBy: 'owner' })
+    expect(existsSync(general('Budgets', 'B.txt'))).toBe(true)
+    expect(existsSync(general('B.txt'))).toBe(false)
+  })
+
+  it('the rest waits for his own press even where the job approves everything automatically', async () => {
+    outbox.store.setAuto(WS, true, 'owner')
+    writeSeams.across = (src) => src.endsWith('B.txt')
+    const got = await call('files_move', { place: GENERAL, paths: ['A.txt', 'B.txt'], to: { place: GENERAL, path: 'Budgets' } }, toolCtx(ctx))
+    expect(got.structuredContent).toMatchObject({ heldNames: ['B.txt'] })
+    await new Promise((r) => setTimeout(r, 30))
+    expect(waiting()).toHaveLength(1)
+    expect(waiting()[0]).toMatchObject({ state: 'held', decidedBy: null })
+    expect(existsSync(general('B.txt')) && !existsSync(general('Budgets', 'B.txt'))).toBe(true)
+  })
+
+  it('a rest that cannot be held either is said, on the answer and on an Undo’s row', async () => {
+    const t = toolCtx(ctx)
+    // Something takes B.txt's name in the folder while the first run is under way.
+    writeSeams.across = (src) => src.endsWith('B.txt') && (writeFileSync(general('Budgets', 'B.txt'), 'theirs'), true)
+    const got = await call('files_move', { place: GENERAL, paths: ['A.txt', 'B.txt'], to: { place: GENERAL, path: 'Budgets' } }, t)
+    expect(got.text).toContain('Moved: A.txt.')
+    expect(got.text).toContain('already holds something named B.txt')
+    expect(got.structuredContent).toMatchObject({ notHeld: { names: ['B.txt'] } })
+    expect(waiting()).toEqual([])
+    expect(readFileSync(general('B.txt'), 'utf8')).toBe('B.txt')
+  })
+
+  it('an Undo that meets the same, with the old name taken since: the row reads partly undone and names the thing', async () => {
+    const t = toolCtx(ctx)
+    await call('files_move', { place: GENERAL, paths: ['A.txt', 'B.txt'], to: { place: GENERAL, path: 'Budgets' } }, t)
+    // B.txt cannot go back as one rename, and something takes its old name while the way back is under way.
+    writeSeams.across = (src) => src.endsWith('B.txt') && (writeFileSync(general('B.txt'), 'theirs'), true)
+    const undone = await undoAsSeen(journal()[0]!.id)
+    expect(undone.undoneAt).toBeTruthy()
+    expect(undone.summary).toContain(NOT_UNDONE)
+    expect(undone.summary.slice(undone.summary.indexOf(NOT_UNDONE))).toContain('B.txt')
+    expect(existsSync(general('A.txt'))).toBe(true)
+    expect(readFileSync(general('Budgets', 'B.txt'), 'utf8')).toBe('B.txt')
+    expect(readFileSync(general('B.txt'), 'utf8')).toBe('theirs')
+    expect(waiting()).toEqual([])
+  })
+
+  it('nothing goes, one for the disk and one for another reason: it waits for his press, and his press runs it afresh', async () => {
+    writeSeams.across = (src) => src.endsWith('B.txt')
+    const t = toolCtx(ctx)
+    // A.txt's key, as a held act names it: a save holds that lock while it writes.
+    asked.clear()
+    await call('files_move', { place: GENERAL, paths: ['A.txt'], name: 'A2.txt' }, t)
+    const key = (waiting()[0]!.payload as { things: { key: string }[] }).things[0]!.key
+    await outbox.discard(waiting()[0]!.ref)
+    asked.add('t1')
+    let free!: () => void
+    const writing = withFileLocks([key], () => new Promise<void>((r) => (free = r)))
+    const got = await call('files_move', { place: GENERAL, paths: ['A.txt', 'B.txt'], to: { place: GENERAL, path: 'Budgets' } }, t)
+    free()
+    await writing
+    expect(got.text).toMatch(/^Held as item/)
+    expect(existsSync(general('A.txt')) && existsSync(general('B.txt'))).toBe(true)
+    const [item] = waiting()
+    expect(item).toMatchObject({ state: 'failed' })
+    expect(item!.error!.startsWith(PRESS_AFTER_ALL)).toBe(true)
+    // His press does not answer the old refusal: both move.
+    expect(await outbox.send(item!.ref)).toMatchObject({ state: 'sent', decidedBy: 'owner' })
+    expect(existsSync(general('Budgets', 'A.txt')) && existsSync(general('Budgets', 'B.txt'))).toBe(true)
+  })
+
+  it('his Undo of a batch where one thing cannot go back as one rename: the rest go back, that one waits, and the row says so', async () => {
+    const t = toolCtx(ctx)
+    await call('files_move', { place: GENERAL, paths: ['A.txt', 'B.txt'], to: { place: GENERAL, path: 'Budgets' } }, t)
+    writeSeams.across = (src) => src.endsWith('B.txt')
+    const undone = await undoAsSeen(journal()[0]!.id)
+    expect(existsSync(general('A.txt'))).toBe(true)
+    expect(existsSync(general('Budgets', 'B.txt')) && !existsSync(general('B.txt'))).toBe(true)
+    expect(undone.summary).toContain(`${NOT_UNDONE}B.txt now needs your press to go back`)
+    expect(waiting()).toHaveLength(1)
+    expect((waiting()[0]!.payload as { things: { name: string }[] }).things.map((x) => x.name)).toEqual(['B.txt'])
+  })
+
+  it('his Undo keeps the same bound: a way back that would copy and remove waits for his press', async () => {
+    const t = toolCtx(ctx)
+    await call('files_move', { place: GENERAL, paths: ['Plan.docx'], to: { place: GENERAL, path: 'Budgets' } }, t)
+    writeSeams.across = true
+    await expect(undoAsSeen(journal()[0]!.id)).rejects.toThrow(/needs your press to go back/)
+    expect(existsSync(general('Budgets', 'Plan.docx'))).toBe(true)
+    expect(waiting()).toHaveLength(1)
+  })
+})
+
+describe('what still waits for his press', () => {
+  it('a delete: one card for the call, every file named, nothing deleted before the press', async () => {
+    for (let i = 1; i <= 4; i++) writeFileSync(general(`Old ${i}.txt`), 'x')
+    const got = await call('files_trash', { place: GENERAL, paths: [1, 2, 3, 4].map((i) => `Old ${i}.txt`) }, toolCtx(ctx))
+    expect(got.text).toMatch(/^Held as item/)
+    const items = waiting()
+    expect(items).toHaveLength(1)
+    expect(items[0]).toMatchObject({ kind: 'file.act', state: 'held', verb: 'Delete', deletes: { count: 4, how: 'delete' } })
+    expect((items[0]!.payload as { things: { name: string }[] }).things.map((t) => t.name)).toEqual(['Old 1.txt', 'Old 2.txt', 'Old 3.txt', 'Old 4.txt'])
+    for (let i = 1; i <= 4; i++) expect(existsSync(general(`Old ${i}.txt`))).toBe(true)
+    expect(journal()).toEqual([])
+  })
+
+  it('a copy, even inside one library: it is a new file that takes the rights of the folder it lands in', async () => {
+    const got = await call('files_copy', { place: GENERAL, paths: ['Plan.docx'], to: { place: EVENTS, path: '' } }, toolCtx(ctx))
+    expect(got.text).toMatch(/^Held as item/)
+    expect(existsSync(join(rig.team, 'Events', 'Plan.docx'))).toBe(false)
+    expect(waiting().map((i) => i.verb)).toEqual(['Copy'])
+    expect(journal()).toEqual([])
+  })
+
+  it('a move into another channel of the same team: it is a copy and a delete of the original', async () => {
+    const got = await call('files_move', { place: GENERAL, paths: ['Plan.docx'], to: { place: EVENTS, path: '' } }, toolCtx(ctx))
+    expect(got.text).toMatch(/^Held as item/)
+    expect(existsSync(general('Plan.docx'))).toBe(true)
+    expect(existsSync(join(rig.team, 'Events', 'Plan.docx'))).toBe(false)
+    expect(journal()).toEqual([])
+  })
+
+  it('the writer holds the line itself: a move into another place run as asked changes nothing and waits for his press', async () => {
+    // Were the rule at the hold ever wrong about where a thing lies (a place inside another's folder, named through
+    // the outer one), the host that writes still refuses to copy and delete with no card.
+    await call('files_move', { place: GENERAL, paths: ['Plan.docx'], to: { place: EVENTS, path: '' } }, toolCtx(ctx))
+    const [held] = waiting()
+    const row = outbox.store.claim(held!.ref.id, 'asked', null, { via: 'asked' })!
+    const ran = await (outbox as unknown as { noCard(row: unknown, def: ActKindDef, answers: boolean): Promise<{ state: string; error: string | null }> }).noCard(row, fileActKind as unknown as ActKindDef, true)
+    expect(ran).toMatchObject({ state: 'failed', error: expect.stringContaining(IN_PLACE_ONLY) })
+    expect(existsSync(general('Plan.docx'))).toBe(true)
+    expect(existsSync(join(rig.team, 'Events', 'Plan.docx'))).toBe(false)
+    expect(waiting()).toHaveLength(1)
+    expect(journal()).toEqual([])
+    // His press on the card he then reads moves it: the copy and the delete are his to allow.
+    expect(await outbox.send(held!.ref)).toMatchObject({ state: 'sent', decidedBy: 'owner' })
+    expect(existsSync(join(rig.team, 'Events', 'Plan.docx'))).toBe(true)
+    expect(existsSync(general('Plan.docx'))).toBe(false)
+  })
+
+  it('a new file; and a move out of a Teams library is still refused by the place itself', async () => {
+    const t = toolCtx(ctx)
+    expect((await call('files_make', { place: GENERAL, kind: 'text', name: 'Agenda' }, t)).text).toMatch(/^Held as item/)
+    const out = await call('files_move', { place: GENERAL, paths: ['Plan.docx'], to: { place: 'folder', path: '' } }, t)
+    expect(out).toMatchObject({ isError: true, text: expect.stringContaining('copied out, never moved') })
+    expect(existsSync(general('Agenda.txt'))).toBe(false)
+    expect(existsSync(general('Plan.docx'))).toBe(true)
+    expect(waiting()).toHaveLength(1)
+  })
+
+  it('every change of a thread he did not ask, and of a routine’s run', async () => {
+    asked.clear()
+    expect((await call('files_move', { place: GENERAL, paths: ['Plan.docx'], name: 'Plan v2.docx' }, toolCtx(ctx))).text).toMatch(/^Held as item/)
+    asked.add('t1')
+    runs.set('t1', 'run-1')
+    expect((await call('files_move', { place: GENERAL, paths: ['Spring budget.xlsx'], to: { place: GENERAL, path: 'Budgets' } }, toolCtx(ctx))).text).toMatch(/^Held as item/)
+    expect(existsSync(general('Plan.docx'))).toBe(true)
+    expect(existsSync(general('Spring budget.xlsx'))).toBe(true)
+    expect(waiting()).toHaveLength(2)
+    expect(journal()).toEqual([])
+  })
+
+  it('his Undo takes back only what ran with no card: an act he pressed himself is not found by it', async () => {
+    asked.clear()
+    await call('files_move', { place: GENERAL, paths: ['Plan.docx'], name: 'Plan v2.docx' }, toolCtx(ctx))
+    const [held] = waiting()
+    await outbox.send(held!.ref)
+    const got = await call('files_undo', { acts: [held!.ref.id] }, Object.assign(toolCtx(ctx), { pressed: true }))
+    expect(got.isError).toBe(true)
+    expect(existsSync(general('Plan v2.docx'))).toBe(true)
+  })
+
+  it('his press already made lets nothing go that does not stay: a delete under the mark is held all the same', async () => {
+    const got = await call('files_trash', { place: GENERAL, paths: ['Plan.docx'] }, Object.assign(toolCtx(ctx), { pressed: true }))
+    expect(got.text).toMatch(/^Held as item/)
+    expect(existsSync(general('Plan.docx'))).toBe(true)
+    expect(binned).toEqual([])
+  })
+})
+
+describe('the batch in words', () => {
+  const act = (verb: 'move' | 'copy' | 'rename' | 'make', n: number, name = 'General') => ({ id: `${verb}${n}`, payload: { verb, things: Array.from({ length: n }, (_, i) => ({ key: `k${i}`, name: `f${i}`, version: '1:1:' })), from: { place: 'p', name, trail: [] } } as never, result: { summary: `Did ${verb}.` } })
+
+  it('says one act as itself and many by count, with the place when they share one', () => {
+    expect(batchOf([act('move', 1)])).toMatchObject({ summary: `Did move; it takes ${MOVED_TAKES}`, undo: { label: 'Move it back', args: { acts: ['move1'] } } })
+    expect(batchOf([act('move', 14), act('rename', 4), act('make', 2)]).summary).toBe(`Moved 14 things, renamed 4 things and made 2 folders in General; each moved thing takes ${MOVED_TAKES}`)
+    expect(batchOf([act('move', 2, 'General'), act('move', 3, 'Events')]).summary).toBe(`Moved 5 things; each moved thing takes ${MOVED_TAKES}`)
+  })
+
+  it('says a moved thing takes its new folder’s permissions, once, and only where something moved', () => {
+    expect(batchOf([act('rename', 2), act('make', 1)]).summary).toBe('Renamed 2 things and made 1 folder in General')
+    const none = { ...act('move', 2), result: { summary: 'Moved nothing.', ref: { left: [] } } }
+    expect(batchOf([none, act('rename', 1)]).summary).not.toContain(MOVED_TAKES)
+  })
+
+  it('counts what each act landed, not what it was asked', () => {
+    const partial = { ...act('move', 5), result: { summary: 'Moved: f0, f1.', ref: { left: [{ name: 'f0' }, { name: 'f1' }] } } }
+    expect(batchOf([partial, act('move', 3)]).summary).toBe(`Moved 5 things in General; each moved thing takes ${MOVED_TAKES}; not done: f2, f3, f4`)
+  })
+})

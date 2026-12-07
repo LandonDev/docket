@@ -87,8 +87,10 @@ export const MacComputerCallArgsSchema = z.object({
    * and carries out none it reads as outward. A box sends it only to a Mac
    * that offers MAC_COMPUTER_HOLD_OFFER; an older Mac would drop the key and
    * run the act unjudged, so to one the box sends no act of a Work thread.
+   * `asked`: the owner asked the thread for its job, by the box's own word; an act that stays with him then runs
+   * (shared/work/leaves.ts). An older Mac drops the key and holds as before; an older box sends none: not asked.
    */
-  hold: z.object({ work: z.literal(true) }).optional()
+  hold: z.object({ work: z.literal(true), asked: z.literal(true).optional() }).optional()
 })
 export type MacComputerCallArgs = z.infer<typeof MacComputerCallArgsSchema>
 

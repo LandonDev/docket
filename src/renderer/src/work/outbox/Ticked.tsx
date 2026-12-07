@@ -4,7 +4,7 @@ import { Tip } from "../../components/tip";
 import { shortcutFor } from "../../lib/settings";
 import { ownZone } from "work-kit/mail/lib/zones";
 import { DiscardButton, PickTime, SendSplit, useKeyVerbs, type DetailCommands } from "./HeldDetail";
-import { DeletesLine, DetailColumn, VerbBar, withDeleting } from "./parts";
+import { DeletesLine, DetailColumn, VerbBar, deletingCount, withDeleting } from "./parts";
 import { decideMany, fetchDetail, notSentWords, type DecideDo, type HostItem, type PressResult } from "./store";
 import { pressFailWords } from "./failWords";
 import { Progress } from "../../components/ui/progress";
@@ -202,7 +202,7 @@ export function TickedDetail({
         />
         {goes.length ? (
           <SendSplit
-            label={withDeleting(`Send ${goes.length}`, goes.filter((i) => i.deletes).length)}
+            label={withDeleting(`Send ${goes.length}`, deletingCount(goes.map((i) => i.deletes)))}
             verb="Send"
             busy={false}
             disabled={false}

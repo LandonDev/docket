@@ -63,6 +63,16 @@ export const HeldRefSchema = z.discriminatedUnion('at', [
   z.object({ at: z.literal('lifeos'), table: z.enum(['outbox', 'calendarOps']), id: z.string() })
 ])
 
+/**
+ * The kinds only his own press on the item releases (`ActKindDef.neverAuto`), for a screen that counts what a job's
+ * "Approve everything automatically" would let go: these stay. Kept in step with the kinds' own word by
+ * work/outbox/staysGuard.test.ts.
+ */
+export const NEVER_AUTO_KINDS: readonly ActKind[] = ['meet.publish']
+
+/** What a Result's words end with after an Undo that left some things as they were ("…. Not undone: B.txt changed since …"): a screen reads it to say "Partly undone". */
+export const NOT_UNDONE = '. Not undone: '
+
 /** `scheduled`: he pressed Send later; it goes at its time on its own claim (docs/agents/work-outbox.md "Send later"). */
 export const HELD_STATES = ['held', 'live', 'sending', 'sent', 'failed', 'discarded', 'stale', 'scheduled'] as const
 export type HeldState = (typeof HELD_STATES)[number]
@@ -169,4 +179,15 @@ export interface ActKindDefOf<P, M, C> {
    * once published), so the press that opens it is never one he did not make.
    */
   neverAuto?: true
+  /**
+   * The act stays with him: it sends, posts, shares, publishes and deletes nothing (src/shared/work/leaves.ts). In a
+   * thread he asked for the job it goes as it is held, with no card, through the same claim and run his press makes,
+   * decided by `asked`; anywhere else it waits as every held act does.
+   */
+  stays?(p: P): boolean
+  /**
+   * Acts of this kind that ran with no card, told as one Result (outbox/results.ts `batched`): what they did in one
+   * line, and the one way back for all of them, oldest first.
+   */
+  together?(acts: readonly { id: string; payload: P; result: ActResult | null }[]): { summary: string; undo: UndoSpec | null }
 }

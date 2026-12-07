@@ -5,7 +5,7 @@ import type { SessionMeta } from '@shared/events'
 import { computerToolSpecs, type ComputerToolName } from '@shared/computer/tools'
 import { workText, type WorkToolResult } from '@shared/work'
 import { computerContent } from '../../../computer/mcp'
-import type { ComputerRegistry } from '../../../computer/run'
+import { configureHeldComputer, type ComputerRegistry } from '../../../computer/run'
 import { refusal, type ComputerToolOutcome } from '../../../computer/result'
 import { ComputerService } from '../../../computer/service'
 import type { PreviewSessions, PreviewTarget } from '../../../computer/preview'
@@ -150,7 +150,16 @@ export function wireBoxBrowser(o: BoxWiring): BoxBrowserHost | null {
     store: o.store,
     dataDir: join(root, 'computer'),
     rootOf: (id) => o.registry.rootSessionOf(id),
+    via: 'box',
     log
+  })
+  // A Work thread's held act in the box browser is carried out from its row after a restart (work/outbox/ctx.ts).
+  configureHeldComputer('box', {
+    unavailable: () => {
+      const why = browser.unavailable()
+      return why ? `The box browser cannot run now (${why}). Press again once it can.` : null
+    },
+    run: (threadId, tool, args, pressed) => sessions.run({ threadId, pressed }, tool, args)
   })
   o.registry.onMeta((m) => sessions.onMeta(m))
   o.registry.onRemoved((ids) => {

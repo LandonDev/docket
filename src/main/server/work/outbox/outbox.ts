@@ -10,9 +10,9 @@ import { hisZone } from '../clock'
 import { EARN_DAYS, earn, sameWords, wireOffer, wordsOf, type EarnedStore, type StoredOffer } from './earned'
 import { effectOf } from './effects'
 import type { SentFact } from './confirmed'
-import { ActNotSent, ActStale, type ActKinds } from './kinds'
+import { ActNotSent, ActStale, type ActKinds, PRESS_AFTER_ALL } from './kinds'
 import { itemOfRow, lifeosRunKey, MISSED, MISSED_MS, PRESSABLE, refOfRow, type HeldRow, type HeldStore, type Via } from './store'
-import { askAgainNote, discardedNote, failedNote, OUT_OF_DATE, queuedNote, sentNote, staleNote, takenBackNote, wentNote } from './words'
+import { askAgainNote, discardedNote, failedNote, noCardNote, OUT_OF_DATE, queuedNote, sentNote, staleNote, takenBackNote, wentNote } from './words'
 
 /**
  * The hold as one service (docs/agents/work-outbox.md): an act is held
@@ -96,6 +96,8 @@ export interface OutboxDeps {
   notify?(item: OutboxItem): void
   /** What the thread first wrote and the grants he has earned (earned.ts); absent, nothing is offered. */
   earned?: EarnedStore
+  /** Whether he asked this thread for its job (`ctx.threads.asked`); absent, no thread was. */
+  asked?(sessionId: string): boolean
 }
 
 /**
@@ -148,6 +150,11 @@ export const NOT_OUT_OF_DATE = 'Only an item that went out of date can be asked 
 export const OUT_OF_DATE_SEND = 'This went out of date: discard it, or ask the thread again.'
 /** Who decided an item his "Approve everything automatically" released. */
 export const AUTO = 'auto'
+/** Who decided an act that stays with him, in a thread he asked for the job: nobody pressed, and no card was raised. */
+export const ASKED = 'asked'
+/** Turning it on names the waiting items the question showed: a press that names none, or anything else than waits now, turns nothing on. */
+export const AUTO_UNSEEN = 'refused: turning this on names the waiting items that were shown'
+export const AUTO_MOVED = 'What waits in this job changed since this was asked. Look again, then turn it on.'
 export const AUTO_OFF = 'He turned off approving this job automatically before it went; it waits for his press.'
 export const OPEN_TO_SEND = 'Open to send: this one is sent from its own page, alone.'
 export const NOT_LATER = 'This cannot be sent later.'
@@ -255,7 +262,7 @@ export class Outbox {
    * standing grant of the thread's workspace fits, the act is claimed for
    * that grant and carried out now; `released` settles with it.
    */
-  hold(act: { kind: ActKind; sessionId: string | null; payload: unknown; account?: string | null; why?: HeldWhy; origin?: string; state?: 'held' | 'live'; /** the caller answers the thread itself with what `released` brings */ inline?: boolean; /** the row as made, before anything may run it (a live act's way to carry it out) */ onRow?: (row: HeldRow) => void }): Held {
+  hold(act: { kind: ActKind; sessionId: string | null; payload: unknown; account?: string | null; why?: HeldWhy; origin?: string; state?: 'held' | 'live'; /** the caller answers the thread itself with what `released` brings */ inline?: boolean; /** the row as made, before anything may run it (a live act's way to carry it out) */ onRow?: (row: HeldRow) => void; /** his own press already made (the Undo of a batch, results.ts): it goes as it is held, decided by him */ pressed?: boolean; /** it waits for his own press on the item whatever would let it go: no grant, no asked thread, no "Approve everything automatically" (what a run with no card could not do in place, files/tools.ts) */ waits?: boolean; /** the caller answers the thread itself when the act goes with no card; held, granted or approved automatically it is told as ever */ answers?: boolean }): Held {
     const def = this.def(act.kind)
     if (def.store !== 'host') throw new Error(`${act.kind} is held in LifeOS, not by this host`)
     const payload = def.payload.parse(act.payload)
@@ -277,11 +284,29 @@ export class Outbox {
     })
     this.noteFirst(row.runKey, row.kind, payload)
     act.onRow?.(row)
+    if (act.waits) {
+      this.deps.notify?.(itemOfRow(row))
+      return { row, released: null, grant: null }
+    }
     // A live act is the screen as it was read: only his press carries it out, never a grant.
     const grant = row.state === 'held' ? this.grantFor({ kind: row.kind, payload, sessionId: row.sessionId, routineRunId: row.routineRunId, createdAt: row.createdAt }, def) : null
     if (grant) {
       const claimed = this.store.claim(row.id, `grant:${grant.id}`, grant.id)
       if (claimed) return { row: claimed, released: this.run(claimed, def, { quiet: act.inline === true }), grant }
+    }
+    // His Undo of what a thread did with no card: the press was his, so the inverse goes as it is held. Only an act
+    // that stays with him goes this way (a move or a rename back): nothing that deletes, shares or sends is ever let
+    // go by it, whoever set the mark.
+    if (act.pressed && row.state === 'held' && def.stays?.(payload)) {
+      const claimed = this.store.claim(row.id, 'owner', null, { via: 'undo' })
+      if (claimed) return { row: claimed, released: this.noCard(claimed, def, act.inline === true || act.answers === true), grant: null }
+    }
+    // What stays with him, in a thread he asked for the job (docs/agents/work-outbox.md "Only what leaves him"): no
+    // card. It goes through the same claim and run his press makes, so every check a press makes still stands. A
+    // routine's run was not asked, whoever wrote in it since: its acts keep their grants' rule.
+    if (row.state === 'held' && row.sessionId && !row.routineRunId && def.stays?.(payload) && this.deps.asked?.(row.sessionId)) {
+      const claimed = this.store.claim(row.id, ASKED, null, { via: 'asked' })
+      if (claimed) return { row: claimed, released: this.noCard(claimed, def, act.inline === true || act.answers === true), grant: null }
     }
     // His "Approve everything automatically" for this job (docs/agents/work-outbox.md "Approve everything
     // automatically"): released as it is held, a live screen's act too, through the same claim and run his press makes.
@@ -292,6 +317,26 @@ export class Outbox {
     }
     this.deps.notify?.(itemOfRow(row))
     return { row, released: null, grant: null }
+  }
+
+  /**
+   * Carries out an act that raised no card, and keeps a row that did not go from waiting on him: its thread heard
+   * why in the tool's own answer and tries again from what is true now. Only one that may have gone still waits.
+   */
+  private async noCard(row: HeldRow, def: ActKindDef, answers: boolean): Promise<HeldRow> {
+    // Its own note, never a press's ("The owner sent …", "It still waits in the owner's Outbox"): nobody pressed.
+    const ran = await this.run(row, def, { quiet: true })
+    // One that needs his press after all (`PRESS_AFTER_ALL`) stays as a press's failure does: it waits in his Outbox.
+    const waits = ran.state === 'failed' && (ran.outcomeUnknown || ran.error?.startsWith(PRESS_AFTER_ALL))
+    const end = ran.state === 'stale' || (ran.state === 'failed' && !waits) ? (this.store.discard(ran.id, ran.decidedBy ?? ASKED, { reason: ran.error, via: ran.via as Via }) ?? ran) : ran
+    if (!answers && end.sessionId) {
+      try {
+        this.deps.whisper(end.sessionId, noCardNote(end))
+      } catch (err) {
+        this.deps.ctx.log(`outbox: thread ${end.sessionId} was not told of item ${end.n}: ${errorText(err)}`)
+      }
+    }
+    return end
   }
 
   /** A LifeOS-held item the watcher saw for the first time: sent now when a grant made before it fits, else told as held. */
@@ -523,12 +568,28 @@ export class Outbox {
     return !!kind && this.deps.kinds.get(kind)?.neverAuto === true
   }
 
-  setAuto(workspaceId: string, on: boolean, by: string): { on: boolean; released: number } {
-    const changed = this.store.setAuto(workspaceId, on, by)
-    if (!on || !changed) return { on: this.store.autoOn(workspaceId), released: 0 }
-    const waiting = this.list({ show: 'waiting', workspaceId })
+  /** What a job's switch lets go as it comes on: held and live, not scheduled, never a kind only his press releases; oldest first. */
+  autoWaiting(workspaceId: string): OutboxItem[] {
+    return this.list({ show: 'waiting', workspaceId, limit: 500 })
       .items.filter((i) => (i.state === 'held' || i.state === 'live') && i.scheduledFor === undefined && !this.neverAuto(i.kind))
       .sort((a, b) => a.createdAt - b.createdAt)
+  }
+
+  /**
+   * `shown`: the waiting items his question said will go, each at the revision it showed. Turning on names them,
+   * and the switch stays off when what waits is anything else by then (`AUTO_MOVED`): one more, one fewer, another
+   * in one's place, or one that changed. What goes at that press is exactly what he was shown.
+   */
+  setAuto(workspaceId: string, on: boolean, by: string, shown?: readonly { ref: HeldRef; rev: number }[]): { on: boolean; released: number } {
+    let waiting: OutboxItem[] = []
+    if (on && !this.store.autoOn(workspaceId)) {
+      if (shown === undefined) throw new Error(AUTO_UNSEEN)
+      waiting = this.autoWaiting(workspaceId)
+      const seen = new Map(shown.map((s) => [runKeyOfRef(this.canonical(s.ref)), s.rev]))
+      if (seen.size !== waiting.length || !waiting.every((i) => seen.get(runKeyOfRef(i.ref)) === i.updatedAt)) throw new Error(AUTO_MOVED)
+    }
+    const changed = this.store.setAuto(workspaceId, on, by)
+    if (!on || !changed) return { on: this.store.autoOn(workspaceId), released: 0 }
     if (waiting.length)
       void this.decide(
         waiting.map((i) => ({ ref: i.ref, do: 'send' as const, rev: i.updatedAt })),
@@ -1290,7 +1351,8 @@ export class Outbox {
   private settled(row: HeldRow, result: ActResult | null = null, quiet = false): void {
     // A send completes the thread's linked task, with the reason and the thread link. A call held only because its
     // add-on was never reviewed is no send, so it completes nothing.
-    if (row.state === 'sent' && row.sessionId && row.why !== 'unreviewed') {
+    // Nor does an act that went with no card, or his Undo of one: tidying a folder is not the task done.
+    if (row.state === 'sent' && row.sessionId && row.why !== 'unreviewed' && row.via !== 'asked' && row.via !== 'undo') {
       this.store.oweTask(row.id)
       void this.completeTasks()
     }
