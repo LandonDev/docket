@@ -133,7 +133,7 @@ describe("AccountsList", () => {
     expect(cells.className).toContain("grid-cols-[repeat(auto-fill,minmax(min(8.5rem,100%),1fr))]");
   });
 
-  it("waits in the bars' own height: no button inset, and a key's one line", () => {
+  it("waits as a region whose bones are its own cells at rest, a key's too", () => {
     const box = list(
       {
         ...base,
@@ -142,11 +142,12 @@ describe("AccountsList", () => {
       } as unknown as ProviderAccounts,
       "meta",
     );
-    const [account, key] = within(box).getAllByRole("option");
-    const waiting = account.querySelector<HTMLElement>('[data-slot="usage-cells"][aria-busy="true"]')!;
-    expect(waiting.className).not.toContain("py-1.5");
-    const keyWaiting = key.querySelector<HTMLElement>('[data-slot="usage-cells"][aria-busy="true"]')!;
-    expect(keyWaiting.className).not.toContain("py-1.5");
-    expect(keyWaiting.querySelector("[data-slot=usage-words-skeleton]")!.className).toContain("h-4");
+    // Skullet's region draws the row's own UsageCells as its bones (components/bones.tsx), so the
+    // row neither shrinks nor grows when the report lands; no button waits in it.
+    for (const row of within(box).getAllByRole("option")) {
+      const region = row.querySelector<HTMLElement>('[data-region][aria-busy="true"]')!;
+      expect(region.querySelector('[skullet-loading] [data-slot="usage-cells"]')).not.toBeNull();
+      expect(region.querySelector("button")).toBeNull();
+    }
   });
 });
