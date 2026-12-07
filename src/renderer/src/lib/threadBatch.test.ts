@@ -24,6 +24,7 @@ import {
   resourcesHeldBy,
   runThreadBatch,
   setResourceCleanup,
+  stopOrders,
   useBatchNotices,
   useBatchPending,
   type BatchSelection,
@@ -241,6 +242,54 @@ describe("the request, the confirm and the run", () => {
     await runThreadBatch("stop", { ...all, scope: hostScope("env_box") });
     expect(sessionBatch).toHaveBeenCalledWith("env_box", "stop", ["b"], {});
     expect(__notices()[0]).toMatchObject({ action: "stop", succeeded: 0, failed: [{ sessionId: "b", environmentId: "env_box", title: "Build", error: "link down" }] });
+  });
+
+  it("a Stop goes as two orders: unqueue for the threads the confirm counted in the queue, stop for the rest", async () => {
+    const waiting = meta({ id: "q", status: "queued", title: "Waiting", environmentId: "env_box" });
+    vi.mocked(sessionStore.metas).mockReturnValue([running, onBox, waiting, idle]);
+    sessionBatch.mockImplementation(async (_env, _action, ids) => ({ attempted: [...ids], succeeded: [...ids], failed: [] }));
+    await requestThreadBatch("stop", { kind: "all" }, () => all);
+    await confirmThreadBatch(all, {}, ["a", "b", "q"], ["q"]);
+    expect(sessionBatch.mock.calls.map(([env, action, ids]) => [env, action, ids])).toEqual([
+      ["env_box", "unqueue", ["q"]],
+      ["local", "stop", ["a"]],
+      ["env_box", "stop", ["b"]],
+    ]);
+    // One press, one notice.
+    expect(__notices()).toHaveLength(1);
+    expect(__notices()[0]).toMatchObject({ action: "stop", succeeded: 3, failed: [] });
+  });
+
+  it("a thread counted in the queue that started before the press landed is never sent a stop: the host leaves it running and it is named", async () => {
+    // The confirm counted it queued; by the press the store says it runs.
+    const started = meta({ id: "q", status: "running", title: "Waiting", environmentId: "env_box" });
+    vi.mocked(sessionStore.metas).mockReturnValue([running, started]);
+    vi.mocked(sessionStore.metaOf).mockImplementation((id) => [running, started].find((t) => t.id === id) ?? null);
+    sessionBatch.mockImplementation(async (_env, action, ids) =>
+      action === "unqueue"
+        ? { attempted: [...ids], succeeded: [], failed: [{ sessionId: "q", error: "It started before it could leave the queue, so it was left running" }] }
+        : { attempted: [...ids], succeeded: [...ids], failed: [] },
+    );
+    await requestThreadBatch("stop", { kind: "all" }, () => all);
+    await confirmThreadBatch(all, {}, ["a", "q"], ["q"]);
+    expect(sessionBatch.mock.calls.map(([env, action, ids]) => [env, action, ids])).toEqual([
+      ["env_box", "unqueue", ["q"]],
+      ["local", "stop", ["a"]],
+    ]);
+    expect(__notices()[0]).toMatchObject({ succeeded: 1, failed: [{ sessionId: "q", title: "Waiting", error: "It started before it could leave the queue, so it was left running" }] });
+  });
+
+  it("with no confirm behind the run, the store's own word splits the Stop", () => {
+    const waiting = meta({ id: "q", status: "queued" });
+    expect(stopOrders([running, waiting]).map((o) => [o.action, o.targets.map((t) => t.id)])).toEqual([
+      ["unqueue", ["q"]],
+      ["stop", ["a"]],
+    ]);
+    // An order with no thread is not sent.
+    expect(stopOrders([running]).map((o) => o.action)).toEqual(["stop"]);
+    expect(stopOrders([waiting], ["q"]).map((o) => o.action)).toEqual(["unqueue"]);
+    // The confirm's count wins over the store: a thread it counted running is stopped even if it reads queued now.
+    expect(stopOrders([running, waiting], []).map((o) => [o.action, o.targets.length])).toEqual([["stop", 2]]);
   });
 
   it("names a thread with no title Untitled, never by its id", async () => {

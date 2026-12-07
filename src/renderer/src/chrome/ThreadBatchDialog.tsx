@@ -33,12 +33,13 @@ function Confirm({ request }: { request: BatchRequest }): JSX.Element {
   const targets = batchTargets(request.action, metas, sel);
   const ids = targets.map((t) => t.id);
   const resources = request.action === "archiveDone" ? resourcesHeldBy(ids) : null;
-  const queued = targets.filter(isQueued).length;
-  const copy = batchConfirm(request.action, targets.length, request.scope, resources, queued);
+  const queued = targets.filter(isQueued).map((t) => t.id);
+  const copy = batchConfirm(request.action, targets.length, request.scope, resources, queued.length);
   const [cleanup, setCleanup] = useState(true);
   const confirm = () => {
-    // The threads the count stands for, as he read it: one that qualifies only since is not swept in.
-    void confirmThreadBatch(sel, copy.cleanup && cleanup ? { cleanup: true } : {}, ids);
+    // The threads the count stands for, as he read it: one that qualifies only since is not swept in, and one
+    // counted as "remove from the queue" is never stopped if it has started since.
+    void confirmThreadBatch(sel, copy.cleanup && cleanup ? { cleanup: true } : {}, ids, queued);
   };
   return (
     <Modal onClose={cancelThreadBatch} title={copy.title} size="sm">

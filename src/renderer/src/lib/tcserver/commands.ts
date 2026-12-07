@@ -707,7 +707,9 @@ export function pauseAllWhereMay(): Promise<void> {
   return Promise.all(hosts.map((e) => pauseAllRunning(e.id))).then(() => undefined);
 }
 
-export type SessionBatchAction = "pause" | "resume" | "stop" | "archive" | "continueLimit" | "continueAsFallback";
+/** `unqueue` is the half of a Stop confirmed as "remove from the queue": the host takes a thread out only while
+ *  it still waits with no start in flight, and answers one that started as failed, left running. */
+export type SessionBatchAction = "pause" | "resume" | "stop" | "unqueue" | "archive" | "continueLimit" | "continueAsFallback";
 
 /** One action over the given threads on one host, four at a time, each id
  *  answered (lib/threadBatch.ts picks the ids). `cleanup` asks an archive

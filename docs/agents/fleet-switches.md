@@ -42,8 +42,14 @@ becoming. It is an action of its own and not a field on `stop`, so a host
 or relay from before it refuses the request; a field would have been
 dropped and the turn stopped. Stop itself is as it was. The phone's board
 selection sends `unqueue` for the threads its confirm counted in the queue
-and `stop` for the rest (`BatchShown.queued`); the desktop sends `stop`
-for all, as before (sessions-queue-only-stop.test.ts). Two more actions are the limits strip's presses and no menu
+and `stop` for the rest (`BatchShown.queued`), and so does the desktop for
+every scope: the confirm keeps the ids it counted as queued beside the
+ids it counted (`ThreadBatchDialog`), and `runThreadBatch` splits a Stop
+into the two orders (`stopOrders`, lib/threadBatch.ts; one notice for the
+press; with no confirm behind a run the store's word at that moment
+splits it). A host from before `unqueue` refuses that half whole and its
+threads are named in the toast (sessions-queue-only-stop.test.ts,
+threadBatch.test.ts). Two more actions are the limits strip's presses and no menu
 row (`continueLimit`, `continueAsFallback`: of the ids given, the threads
 stopped on a usage limit go on, as they are or as Opus 5.5, each thread
 given answered itself, not its root; `runSessionBatch` hands each root the

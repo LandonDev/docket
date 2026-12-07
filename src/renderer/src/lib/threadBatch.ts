@@ -223,12 +223,18 @@ export function requestThreadBatch(action: BatchAction, scope: BatchScope, sel: 
 }
 
 /** The confirm's OK: runs the pending request on what qualifies now. `shown`: the threads its count stood for
- *  ("Archive 1"); one that came to qualify since is left, so the press never does more than it said. */
-export async function confirmThreadBatch(sel: BatchSelection, options: { cleanup?: boolean } = {}, shown?: readonly string[]): Promise<void> {
+ *  ("Archive 1"); one that came to qualify since is left, so the press never does more than it said. `queued`:
+ *  the ones of them a Stop's confirm counted as "remove from the queue" (`runThreadBatch`). */
+export async function confirmThreadBatch(
+  sel: BatchSelection,
+  options: { cleanup?: boolean } = {},
+  shown?: readonly string[],
+  queued?: readonly string[],
+): Promise<void> {
   const pending = state.pending;
   if (!pending) return;
   set({ pending: null });
-  await runThreadBatch(pending.action, sel, options, shown);
+  await runThreadBatch(pending.action, sel, options, shown, queued);
 }
 
 const SERVER_ACTION: Record<BatchAction, serverCommands.SessionBatchAction> = {
@@ -248,34 +254,69 @@ export async function runThreadBatch(
   sel: BatchSelection,
   options: { cleanup?: boolean } = {},
   shown?: readonly string[],
+  queued?: readonly string[],
 ): Promise<void> {
   const targets = batchTargets(action, sessionStore.metas(), sel).filter((t) => !sessionStore.isDraft(t.id) && (!shown || shown.includes(t.id)));
-  await batchOver(SERVER_ACTION[action], action, targets, options);
+  if (action !== "stop") return batchOver(SERVER_ACTION[action], action, targets, options);
+  // A Stop goes as two orders (`stopOrders`): a thread the confirm counted in the queue is only ever taken out of it.
+  await ordersOver(stopOrders(targets, queued), action, options);
+}
+
+/** One order of a batch: the host's action and the threads it is for. */
+export type BatchOrder = { action: serverCommands.SessionBatchAction; targets: readonly Pick<SessionMeta, "id" | "environmentId">[] };
+
+/**
+ * A Stop as the host takes it: `unqueue` for the threads he confirmed as
+ * "remove from the queue", `stop` for the rest. The confirm says "Stop 2
+ * running threads and remove 1 from the queue?"; a queued thread that
+ * starts between that count and the host's handling would be interrupted
+ * by a plain `stop`, and `unqueue` leaves it running and answers it as
+ * failed. `queued` are the ids the confirm counted; without them (no
+ * confirm stood for this run) the store's own word at this moment decides.
+ * `unqueue` is an action of its own, so a host from before it refuses that
+ * half whole and its threads are named in the toast.
+ */
+export function stopOrders(targets: readonly SessionMeta[], queued?: readonly string[]): BatchOrder[] {
+  const waiting = targets.filter((t) => (queued ? queued.includes(t.id) : isQueued(t)));
+  const rest = targets.filter((t) => !waiting.includes(t));
+  return [
+    { action: "unqueue" as const, targets: waiting },
+    { action: "stop" as const, targets: rest },
+  ].filter((o) => o.targets.length > 0);
 }
 
 /** One `session.batch` per host over these threads, the hosts in parallel, and one notice of the result. */
-export async function batchOver(
+export function batchOver(
   serverAction: serverCommands.SessionBatchAction,
   notice: NoticeAction,
   targets: readonly Pick<SessionMeta, "id" | "environmentId">[],
   options: { cleanup?: boolean } = {},
 ): Promise<void> {
-  const byHost = new Map<string, Pick<SessionMeta, "id" | "environmentId">[]>();
-  for (const t of targets) {
-    const list = byHost.get(t.environmentId);
-    if (list) list.push(t);
-    else byHost.set(t.environmentId, [t]);
+  return ordersOver([{ action: serverAction, targets }], notice, options);
+}
+
+/** The orders that make one press (`stopOrders`): one `session.batch` per host and order, all in parallel, and one
+ *  notice of the whole result. */
+async function ordersOver(orders: readonly BatchOrder[], notice: NoticeAction, options: { cleanup?: boolean } = {}): Promise<void> {
+  const calls: { environmentId: string; action: serverCommands.SessionBatchAction; ids: string[] }[] = [];
+  for (const order of orders) {
+    const byHost = new Map<string, string[]>();
+    for (const t of order.targets) {
+      const list = byHost.get(t.environmentId);
+      if (list) list.push(t.id);
+      else byHost.set(t.environmentId, [t.id]);
+    }
+    for (const [environmentId, ids] of byHost) calls.push({ environmentId, action: order.action, ids });
   }
   // An id is never on screen: a thread with no title is "Untitled", as its row says.
   const titleOf = (id: string) => sessionStore.metaOf(id)?.title || sessionStore.get(id)?.title || "Untitled";
   let succeeded = 0;
   const failed: BatchFailure[] = [];
   await Promise.all(
-    [...byHost].map(async ([environmentId, list]) => {
-      const ids = list.map((t) => t.id);
+    calls.map(async ({ environmentId, action, ids }) => {
       let result: SessionBatchResult;
       try {
-        result = await serverCommands.sessionBatch(environmentId, serverAction, ids, options);
+        result = await serverCommands.sessionBatch(environmentId, action, ids, options);
       } catch (err) {
         const error = err instanceof Error ? err.message : String(err);
         for (const id of ids) failed.push({ sessionId: id, environmentId, title: titleOf(id), error });
