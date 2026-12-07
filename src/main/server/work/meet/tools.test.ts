@@ -2,8 +2,11 @@ import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import type { PollDoc, PollReport } from '@shared/work/meet'
 import type { ActCtx, ToolCtx } from '../modules'
-import { ActStale } from '../outbox/kinds'
+import { ActKinds, ActStale } from '../outbox/kinds'
+import { Outbox } from '../outbox/outbox'
+import { ensureOutboxTables, HeldStore } from '../outbox/store'
 import { meetPublishKind, MeetPublishSchema } from './acts'
+import { CARD_LINE, CARD_LINES, MEET_LIMITS as L } from './limits'
 import type { BookingRow, PageDoc } from './reach'
 import { meetTools } from './tools'
 import { MEET_WITHHELD_WORDS } from './withhold'
@@ -99,7 +102,11 @@ interface Rig {
   call(tool: string, args: unknown): Promise<{ text: string; isError: boolean }>
 }
 
-function rig(o: { sector?: string | null; workspaceId?: string | null; routineRunId?: string | null; origin?: string } = {}): Rig {
+/**
+ * `outbox`: the hold is the host's own (`Outbox.hold` with the pillar's kind registered), which parses the payload
+ * with the kind's schema before it keeps a row, as on a real host; else a stand-in that keeps what it was given.
+ */
+function rig(o: { sector?: string | null; workspaceId?: string | null; routineRunId?: string | null; origin?: string; outbox?: boolean } = {}): Rig {
   const db = new DatabaseSync(':memory:')
   db.exec('CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT)')
   if (o.origin) db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run('work.meet.origin', o.origin)
@@ -122,13 +129,32 @@ function rig(o: { sector?: string | null; workspaceId?: string | null; routineRu
     clock: { lifeos: () => ZONE, desktop: () => null, host: ZONE },
     scopeOf: (id: string) => (id === 't1' ? scope : null),
     lifeos: { owner: () => ({ query: lifeos('query'), mutation: lifeos('mutation'), action: lifeos('action') }) },
+    log: () => {},
     held: {
       create: (act: { kind: string; sessionId: string | null; payload: unknown }) => {
+        if (outbox) {
+          const item = outbox.wire(outbox.hold({ kind: act.kind as never, sessionId: act.sessionId, payload: act.payload }).row)
+          held.push({ ...act, payload: outbox.store.get(item.ref.id)!.payload })
+          return item
+        }
         held.push(act)
         return { n: 7, summary: `Publish ${(act.payload as { title: string }).title}`, state: 'held', decidedBy: null }
       }
     }
   } as unknown as ToolCtx
+  if (o.outbox) ensureOutboxTables(db)
+  const outbox = o.outbox
+    ? new Outbox({
+        ctx: ctx as never,
+        store: new HeldStore(db),
+        kinds: new ActKinds(() => [{ id: 'meet', ensure() {}, acts: [meetPublishKind] } as never]),
+        scopeKeyOf: () => 'ws1',
+        routineOf: () => null,
+        rootOf: (id) => id,
+        routineRunOf: () => null,
+        whisper: () => {}
+      })
+    : null
   return {
     ctx,
     calls,
@@ -358,7 +384,7 @@ describe('making one is a draft and a held publish', () => {
       'Meeting: 30 minutes, a Google Meet link made with the meeting.',
       'Asked: Dana Lee (dana@example.com, must attend); anyone with the link may also answer.',
       'Before they answer: name, email required, only @example.com, address confirmed.',
-      '  1. Your team (Dropdown: Red / Blue)',
+      '  1. Your team (Dropdown, optional: Red / Blue)',
       "Offers: only times you are free; people see each other's names, never addresses.",
       'Closes: Sun, Jan 10, 11:59 PM; answers kept 30 days after.',
       'Once public: it takes answers and mails only a confirmation code. You pick the time after people answer.',
@@ -408,6 +434,71 @@ describe('making one is a draft and a held publish', () => {
   })
 })
 
+describe('every poll and page the tools take can be held', () => {
+  // The largest a tool accepts, every field at its limit: what the card's bounds are sized from (limits.ts).
+  const text = (n: number, mark: string): string => `${mark} ${'x'.repeat(n)}`.slice(0, n)
+  const question = (i: number) => ({ label: text(L.label, `Question ${i}`), type: 'choice', required: true, options: Array.from({ length: L.options }, (_, j) => text(L.option, `Choice ${j}`)) })
+  const questions = Array.from({ length: L.questions }, (_, i) => question(i + 1))
+  const gate = { email: 'required', domains: Array.from({ length: L.domains }, (_, i) => `${'d'.repeat(L.domain - 14)}${String(i).padStart(2, '0')}.example.com`), questions }
+  const where = { kind: 'place', text: text(L.place, 'Room') }
+  const targets = { targets: [{ account: 'owner@example.com', route: 'google', label: 'Main', main: true, video: ['meet'] }] }
+
+  it('a page at every limit is held whole through the host\'s own hold, as many lines as the card allows', async () => {
+    const r = rig({ outbox: true })
+    r.on('meet:targets', targets)
+    r.on('meet:hours', { hours: [], rules: { before: 15, after: 15, startEvery: 30, notice: 240, horizonDays: 30, perDay: 4, tentativeBusy: true, allDayBusy: false, travel: true, busySectors: [] } })
+    r.on('meet:savePage', { id: 'pageMax', rev: 1 })
+    const out = await r.call('meet_page_create', {
+      title: text(L.title, 'Intro call'),
+      slug: `a${'b'.repeat(46)}c`,
+      note: text(L.note, 'Note'),
+      lengths: Array.from({ length: L.lengths }, (_, i) => ({ minutes: 30 + i * 30, where, questions })),
+      gate,
+      endsOn: '2027-06-30',
+      maxBookings: 10_000
+    })
+    expect(out.isError).toBe(false)
+    expect(out.text).toContain('Nothing is public yet.')
+    const page = MeetPublishSchema.parse(r.held[0]!.payload)
+    // Every line he must read is there: the bound is exactly the largest page, far past the 60 lines it once was.
+    expect(page.content).toHaveLength(CARD_LINES)
+    expect(page.content.filter((l) => l.startsWith('Length: '))).toHaveLength(L.lengths)
+    expect(page.content.filter((l) => /^ {2}\d+\. Question/.test(l))).toHaveLength((L.lengths + 1) * L.questions)
+    expect(Math.max(...page.content.map((l) => l.length))).toBeGreaterThan(2000)
+    expect(Math.max(...page.content.map((l) => l.length))).toBeLessThanOrEqual(CARD_LINE)
+  })
+
+  it('a poll at every limit is held whole, its fifty people on one Asked line', async () => {
+    const r = rig({ outbox: true })
+    r.on('meet:targets', targets)
+    r.on('meet:savePoll', { id: 'pollMax', rev: 1 })
+    const out = await r.call('meet_poll_create', {
+      title: text(L.title, 'Kickoff'),
+      note: text(L.note, 'Note'),
+      dates: Array.from({ length: 60 }, (_, i) => new Date(Date.UTC(2027, 0, 12 + i)).toISOString().slice(0, 10)),
+      from: '08:00',
+      to: '20:00',
+      where,
+      invitees: Array.from({ length: L.invitees }, (_, i) => ({ name: text(L.name, `Person ${i}`), email: `${'p'.repeat(L.email - 14)}${String(i).padStart(2, '0')}@example.com`, must: true })),
+      gate,
+      closes: '2027-01-20'
+    })
+    expect(out.isError).toBe(false)
+    const poll = MeetPublishSchema.parse(r.held[0]!.payload)
+    const asked = poll.content.find((l) => l.startsWith('Asked: '))!
+    expect(asked.length).toBeGreaterThan(17_000)
+    expect(asked.length).toBeLessThanOrEqual(CARD_LINE)
+    expect(poll.content.filter((l) => /^ {2}\d+\. Question/.test(l))).toHaveLength(L.questions)
+  })
+
+  it('a payload past the bounds is refused by the kind, so the bounds are what the hold checks', () => {
+    const base = { kind: 'page' as const, id: 'p', sector: 'unify', rev: 1, title: 'x' }
+    expect(MeetPublishSchema.safeParse({ ...base, content: Array.from({ length: CARD_LINES }, () => 'x'.repeat(CARD_LINE)) }).success).toBe(true)
+    expect(MeetPublishSchema.safeParse({ ...base, content: Array.from({ length: CARD_LINES + 1 }, () => 'x') }).success).toBe(false)
+    expect(MeetPublishSchema.safeParse({ ...base, content: ['x'.repeat(CARD_LINE + 1)] }).success).toBe(false)
+  })
+})
+
 describe('the held card in words', () => {
   it('promises a code mail only when the gate asks for an address and confirms it, and a reminder only when set', () => {
     const once = (p: PollDoc) => pollWords(p).find((l) => l.startsWith('Once public: '))
@@ -433,7 +524,7 @@ describe('the held card in words', () => {
     expect(lines.slice(0, 4)).toEqual([
       'Length: 30 minutes, a Teams link made with the meeting.',
       '  1. Which team are you with? (Choice, required: Red / Blue)',
-      '  2. Anything else? (Long answer)',
+      '  2. Anything else? (Long answer, optional)',
       'Length: 60 minutes, to be said later.'
     ])
     // The code is said once, on the mail line; the gate says the address is confirmed.

@@ -42,9 +42,9 @@ export function placeWords(place: Place): string {
   return 'to be said later'
 }
 
-/** His questions, each indented under the line it belongs to: its words, its kind, required or not, and its choices. */
+/** His questions, each indented under the line it belongs to: its words, its kind, required or optional (each said), and its choices. */
 export const questionLines = (questions: readonly Gate['questions'][number][]): string[] =>
-  questions.map((q, i) => `  ${i + 1}. ${q.label} (${KIND_WORDS[q.type]}${q.required ? ', required' : ''}${q.options?.length ? `: ${q.options.join(' / ')}` : ''})`)
+  questions.map((q, i) => `  ${i + 1}. ${q.label} (${KIND_WORDS[q.type]}, ${q.required ? 'required' : 'optional'}${q.options?.length ? `: ${q.options.join(' / ')}` : ''})`)
 
 /**
  * The gate, named by what it stands before ("Before they answer", "Before they book"), then its questions. Whether

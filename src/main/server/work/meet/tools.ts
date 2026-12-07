@@ -6,6 +6,7 @@ import { clockIn, dayIn, instantIn, pageLine, pollLine, type Gate, type MeetList
 import { hisZone } from '../clock'
 import type { ToolCtx, WorkTool } from '../modules'
 import { heldReceipt } from '../outbox/words'
+import { MEET_LIMITS as L } from './limits'
 import { ask, MeetError, pageOf, pollOf, publicOrigin, sectorFor, type BookingRow, type PageDoc } from './reach'
 import { answersWithheld, MEET_WITHHELD_WORDS } from './withhold'
 import { bookingsText, pageWords, pollWords, reportText } from './words'
@@ -37,23 +38,23 @@ const minuteOf = (hhmm: string): number => Number(hhmm.split(':')[0]) * 60 + Num
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 
 const QuestionInput = z.object({
-  label: z.string().min(1).max(200),
+  label: z.string().min(1).max(L.label),
   type: z.enum(['short', 'long', 'choice', 'dropdown', 'phone']).default('short'),
   required: z.boolean().default(false),
-  options: z.array(z.string().min(1).max(100)).max(30).optional().describe('For choice and dropdown.'),
+  options: z.array(z.string().min(1).max(L.option)).max(L.options).optional().describe('For choice and dropdown.'),
   maps: z.enum(['phone', 'organisation', 'role']).optional().describe("Fills that field of the person's contact once their address is confirmed.")
 })
 const GateInput = z
   .object({
     email: z.enum(['required', 'optional', 'off']).default('required'),
-    domains: z.array(z.string().min(3).max(100)).max(10).default([]).describe('Hold the email to these domains, e.g. ["purdue.edu"]. Empty: any address.'),
-    questions: z.array(QuestionInput).max(12).default([])
+    domains: z.array(z.string().min(3).max(L.domain)).max(L.domains).default([]).describe('Hold the email to these domains, e.g. ["purdue.edu"]. Empty: any address.'),
+    questions: z.array(QuestionInput).max(L.questions).default([])
   })
   .describe('What a person fills in before they answer. Their name is always asked.')
 const PlaceInput = z
   .union([
     z.object({ kind: z.literal('video') }).describe('A video link made with the meeting (Google Meet on a Google calendar).'),
-    z.object({ kind: z.literal('place'), text: z.string().min(1).max(300) }).describe('In person, at this place.'),
+    z.object({ kind: z.literal('place'), text: z.string().min(1).max(L.place) }).describe('In person, at this place.'),
     z.object({ kind: z.literal('phone'), calls: z.enum(['me', 'them']) }).describe('A phone call: "me" when he calls them, "them" when they call him.'),
     z.object({ kind: z.literal('later') }).describe('He will say where later.')
   ])
@@ -160,8 +161,8 @@ const meetTimes: WorkTool = {
 }
 
 const PollCreateInput = z.object({
-  title: z.string().min(1).max(200),
-  note: z.string().max(2000).optional().describe('A short note people read on the page.'),
+  title: z.string().min(1).max(L.title),
+  note: z.string().max(L.note).optional().describe('A short note people read on the page.'),
   mode: z.enum(['times', 'days', 'weekly']).default('times').describe('"times": dated days with a window of hours. "days": which day, no times. "weekly": a standing time on days of the week.'),
   dates: z.array(date).max(60).optional().describe('For "times" and "days": the days, "YYYY-MM-DD".'),
   weekdays: z.array(z.number().int().min(0).max(6)).max(7).optional().describe('For "weekly": 0 Sunday to 6 Saturday.'),
@@ -170,7 +171,7 @@ const PollCreateInput = z.object({
   slot: z.union([z.literal(15), z.literal(30), z.literal(60)]).default(30).describe('Minutes a cell.'),
   length: z.number().int().min(5).max(1440).optional().describe('The meeting in minutes; left out, one slot.'),
   where: PlaceInput.optional(),
-  invitees: z.array(z.object({ name: z.string().min(1).max(80), email: z.string().min(3).max(254), must: z.boolean().default(false).describe('Must attend: the ranking puts times that fit them first.') })).max(50).default([]).describe('The people asked. Find their addresses with person_page or list_people; never guess one.'),
+  invitees: z.array(z.object({ name: z.string().min(1).max(L.name), email: z.string().min(3).max(L.email), must: z.boolean().default(false).describe('Must attend: the ranking puts times that fit them first.') })).max(L.invitees).default([]).describe('The people asked. Find their addresses with person_page or list_people; never guess one.'),
   anyone: z.boolean().default(true).describe('Whether anyone with the link may answer, or only the people asked.'),
   gate: GateInput.optional(),
   onlyFree: z.boolean().default(true).describe('Offer only times the owner is free, across all his jobs.'),
@@ -234,13 +235,13 @@ const meetPollCreate: WorkTool = {
 }
 
 const PageCreateInput = z.object({
-  title: z.string().min(1).max(200),
+  title: z.string().min(1).max(L.title),
   slug: z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$/).describe('The readable end of the address: lower-case letters, digits and dashes ("intro-call").'),
-  note: z.string().max(2000).optional(),
+  note: z.string().max(L.note).optional(),
   lengths: z
-    .array(z.object({ minutes: z.number().int().min(5).max(480).describe('The length in minutes, 5 to 480.'), where: PlaceInput.optional(), questions: z.array(QuestionInput).max(12).default([]) }))
+    .array(z.object({ minutes: z.number().int().min(5).max(480).describe('The length in minutes, 5 to 480.'), where: PlaceInput.optional(), questions: z.array(QuestionInput).max(L.questions).default([]) }))
     .min(1)
-    .max(6)
+    .max(L.lengths)
     .describe('The meeting lengths offered, each with its place and its own questions.'),
   mode: z.enum(['instant', 'ask']).default('instant').describe('"instant": a pick is booked at once. "ask": a pick is a request the owner approves.'),
   gate: GateInput.optional(),

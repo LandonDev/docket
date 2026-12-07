@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { PUBLIC_ID } from '@shared/work/meet'
 import type { ActCtx, ActKindDef } from '../modules'
 import { ActStale } from '../outbox/kinds'
+import { CARD_LINE, CARD_LINES, MEET_LIMITS } from './limits'
 import { lifeosWords, publicOrigin, type PageDoc, type PollDoc } from './reach'
 
 /**
@@ -20,9 +21,9 @@ export const MeetPublishSchema = z.object({
   sector: z.string().min(1).max(64),
   /** the row's revision as it was held: a change since makes the item out of date */
   rev: z.number().int().nonnegative(),
-  title: z.string().max(200),
-  /** the poll or page in words, a line each: what the card shows him */
-  content: z.array(z.string().max(2000)).max(60),
+  title: z.string().max(MEET_LIMITS.title),
+  /** the poll or page in words, a line each: what the card shows him, sized from what the tools accept (limits.ts) */
+  content: z.array(z.string().max(CARD_LINE)).max(CARD_LINES),
   /** a poll's public id, made when it was held: the address it will have */
   publicId: z.string().regex(PUBLIC_ID).optional()
 })

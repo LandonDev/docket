@@ -234,9 +234,20 @@ line of words ends with a stop; the address is given without its scheme, as
 Share draws it, and a person asked as "Dana Lee (dana.lee@example.com, must
 attend)". A page gives each length a line ("Length: 30 minutes, …") with the
 questions asked of those who pick it indented under it, as the gate's are
-(`questionLines`: words, kind, required or not, choices); the gate says the
-address is confirmed, and the code that confirms it is said once, on the mail
-line.
+(`questionLines`: words, kind, "required" or "optional", choices); the gate
+says the address is confirmed, and the code that confirms it is said once, on
+the mail line.
+
+The payload's bounds come from what the tools accept (`meet/limits.ts`:
+`MEET_LIMITS` sizes both the tools' inputs and `MeetPublishSchema`), so every
+poll or page a tool saves as a draft can be held: `CARD_LINES` is the largest
+page's line count (98: six lengths of twelve questions each, twelve gate
+questions), `CARD_LINE` the longest line (a poll's Asked with fifty people,
+about 17,700 characters). The inputs were not cut to fit a card: they are
+the makers' own limits, so a thread drafts what he could by hand, and the
+card shows all of it. `tools.test.ts` holds a page and a poll at every limit
+through a real `Outbox.hold`, which parses the payload with the kind's
+schema.
 
 - **Only his press.** No matcher, so no grant fits it; `neverAuto`, so a
   job's "Approve everything automatically" passes it by on its three paths
