@@ -978,10 +978,13 @@ this is the short one.
   visit closes the two folds (master/feedSeen.ts).
   A Working row whose own line came after his last look reads in the
   foreground (`newLine`). A Working row's line is the thread's own status,
-  else what it runs (`busyWith.line`), never "Watching"; after a comma it
-  says one fact of whether the thread is alive (`rowFact`: amber "no output
-  for 11m", muted "20 min late", or the command's count beside its line), then, where the line is its own
-  status, how long ago it posted it (`digest.stateAt`, the head's `ageWords`: "4 min ago"), muted and never cut. A board 1040px wide or more (`WIDE_BOARD_PX`) is
+  else what it runs (`busyWith.line`), never "Watching". A status stands
+  apart: when it was posted first, in a 72px column (`statusWhen`: "4 min
+  ago" under an hour, then the clock time, "Yesterday", a weekday, a
+  date), then the sentence alone. The row's fact stands apart from it
+  (`rowFact`): amber "no output for 11m" or a muted "20 min late" at the
+  end of line two, under the clock; the command's count with the line of
+  what the thread runs ("Running the tests, 14 of 40"). A board 1040px wide or more (`WIDE_BOARD_PX`) is
   two columns, one board to the keyboard: Needs you and Updates, then the
   work. The board stays while the master has said anything, so its
   account outlives the last thread he archives. The Board toggle

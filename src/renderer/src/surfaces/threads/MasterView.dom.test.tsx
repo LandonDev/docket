@@ -920,7 +920,8 @@ describe("the master view", () => {
     await flush();
     const rowOf = (id: string) => document.querySelector<HTMLElement>(`[data-menu-id='${id}']`)!;
     expect(rowOf("c-run").getAttribute("data-group")).toBe("working");
-    expect(rowOf("c-run").querySelector("[data-quiet]")?.textContent).toBe(", no output for 11m");
+    // Apart from the line, with no comma.
+    expect(rowOf("c-run").querySelector("[data-quiet]")?.textContent).toBe("no output for 11m");
     expect(rowOf("c-run").querySelector("[data-row-status] [data-slot=status-detail]")?.textContent).toBe("Running the upload test on a slow link");
     expect(rowOf("c-queued").getAttribute("data-group")).toBe("waiting");
     expect(rowOf("c-queued").querySelector("[data-quiet]")).toBeNull();
@@ -2386,9 +2387,13 @@ describe("the board's static preview", () => {
     expect(signin.querySelector("[data-quiet]")).toBeNull();
     expect(signin.querySelector("[data-line-fact]")?.textContent).toBe(", 14 of 40");
     const files = document.querySelector<HTMLElement>("[data-menu-id='files']")!;
-    // Its own status stays its line; the quiet fact follows it.
+    // Its own status stays its line, its time first; the quiet fact stands apart at the end of the bar's line.
     expect(files.querySelector("[data-bar-aside]")?.textContent).toBe("Large files stall on cellular; trying smaller pieces");
-    expect(files.querySelector("[data-quiet]")?.textContent).toBe(", no output for 11m");
+    const filesStatus = files.querySelector("[data-bar-aside]")!.closest("[data-row-status]")!;
+    expect(filesStatus.firstElementChild?.getAttribute("data-line-age")).not.toBeNull();
+    expect(filesStatus.firstElementChild?.textContent).toBe("7 min ago");
+    expect(files.querySelector("[data-quiet]")?.textContent).toBe("no output for 11m");
+    expect(files.querySelector("[data-bar-line]")!.lastElementChild).toBe(files.querySelector("[data-quiet]")!.parentElement);
     // No row on the board says Watching.
     expect([...document.querySelectorAll("[data-slot=status-word]")].map((w) => w.textContent)).not.toContain("Watching");
   });

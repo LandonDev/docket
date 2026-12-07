@@ -11,7 +11,7 @@ import { watchPhrase } from "@shared/watch";
 import { clockTime } from "../../../lib/duration";
 import { dueClock, etaLive, lateFact } from "@shared/etaWords";
 import { minutesIn, stripEstimate } from "@shared/estimate";
-import { causeWords, clockOf, landedWhen, type BoardGroupId } from "./boardModel";
+import { ageWords, causeWords, clockOf, landedWhen, STAMP_AGO_MS, type BoardGroupId } from "./boardModel";
 
 /**
  * What a board row says under its title (docs/LAYOUT.md "Master"): the
@@ -191,9 +191,35 @@ export function boardLine(
 /** Whether a Working row's line is the thread's own status (the digest's `state`), by where its words came from and
  *  never by their text: a master's line is its status wherever it has posted one, any other thread's while it is at
  *  its plain work (its line has no word; `rowStatus` reads `state` first there). What reads new, and what has an age. */
-export function ownStatusLine(meta: Pick<SessionMeta, "isMaster">, digest: Pick<BoardDigest, "state">, line: Pick<BoardLine, "word">, group: BoardGroupId): boolean {
+export function ownStatusLine(meta: Partial<Pick<SessionMeta, "isMaster">>, digest: Pick<BoardDigest, "state">, line: Pick<BoardLine, "word">, group: BoardGroupId): boolean {
   return group === "working" && !!detailText(digest.state) && (!!meta.isMaster || line.word === false);
 }
+
+const weekdays = new Map<string, Intl.DateTimeFormat>();
+
+/** When a row's status was posted, as its time column says it: how long ago under an hour, in the head's words for
+ *  an age ("just now", "4 min ago"), then its clock time today ("3:40 AM"), "Yesterday", the weekday inside a week
+ *  ("Sat") and the day alone before that ("Dec 1"). The Updates list's rule (accountModel.ts `stampWords`) with the
+ *  day said in the column, since a row has no day's heading over it; every form fits the column. `locale` for a test. */
+export function statusWhen(at: number, now: number, locale?: string): string {
+  if (now - at < STAMP_AGO_MS) return ageWords(now - at);
+  const day = (t: number): number => new Date(t).setHours(0, 0, 0, 0);
+  const days = Math.round((day(now) - day(at)) / 86_400_000);
+  if (days <= 0) return clockTime(at, locale);
+  if (days === 1) return "Yesterday";
+  if (days >= 7) return landedWhen(at, now, locale);
+  const key = locale ?? "";
+  let fmt = weekdays.get(key);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat(locale, { weekday: "short" });
+    weekdays.set(key, fmt);
+  }
+  return fmt.format(at);
+}
+
+/** A row's fact. `run`: it is the command's own count or sign of life, said with the line of what the thread runs
+ *  ("Running the sign-in tests, 14 of 40"); the amber fact and a slip stand apart from the row's line. */
+export type RowFact = LineFact & { run?: boolean };
 
 /**
  * The one fact a Working row adds to its line about what its thread runs (`lineFact`, the thread's own words for
@@ -206,12 +232,12 @@ export function ownStatusLine(meta: Pick<SessionMeta, "isMaster">, digest: Pick<
  * passed only where the row's clock is its finish): a row has one fact, the amber one first, then how late it is,
  * then the command's count or sign of life.
  */
-export function rowFact(meta: Partial<Pick<SessionMeta, "busyWith">>, now: number, busy: boolean, eta?: BoardDigest["eta"] | null): LineFact | null {
+export function rowFact(meta: Partial<Pick<SessionMeta, "busyWith">>, now: number, busy: boolean, eta?: BoardDigest["eta"] | null): RowFact | null {
   const fact = lineFact(meta.busyWith, now);
   if (fact?.warn) return fact;
   const late = eta && etaLive(eta, now) ? lateFact(eta) : "";
   if (late) return { text: late, warn: false };
-  return fact && busy ? fact : null;
+  return fact && busy ? { ...fact, run: true } : null;
 }
 
 /** A bar row's shape, one rule for the row and for the list's first guess at
@@ -221,14 +247,15 @@ export function rowFact(meta: Partial<Pick<SessionMeta, "busyWith">>, now: numbe
  *  one height with or without words; with the list open only when it has
  *  something the list's running row does not already say. */
 export function barShape(
-  meta: Parameters<typeof taskProgress>[0],
-  digest: Parameters<typeof taskProgress>[1],
+  meta: Parameters<typeof taskProgress>[0] & Partial<Pick<SessionMeta, "isMaster">>,
+  digest: Parameters<typeof taskProgress>[1] & Pick<BoardDigest, "state">,
   line: Pick<BoardLine, "word" | "detail">,
   group: BoardGroupId,
   open: boolean,
 ): { bar: { done: number; total: number } | null; said: boolean; status: boolean } {
   const bar = group === "working" && line.word === false ? taskProgress(meta, digest) : null;
-  const said = bar !== null && open && line.detail === taskInHand(taskList(digest));
+  // The open list says the task in hand; it never says the thread's own status, though the two may share their words.
+  const said = bar !== null && open && !ownStatusLine({ isMaster: meta.isMaster }, digest, line, group) && line.detail === taskInHand(taskList(digest));
   return { bar, said, status: bar !== null && (!open || (!said && line.detail !== "")) };
 }
 

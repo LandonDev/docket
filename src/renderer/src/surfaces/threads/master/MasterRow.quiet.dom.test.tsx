@@ -36,14 +36,18 @@ describe("the row's fact", () => {
   it("a row whose line is the busy line shows the muted count after its words, the line's end kept free", () => {
     const c = row({ meta: chat(busyWith("Running the sign-in tests", COUNTING)), digest: { since: 0 } });
     const f = fact(c)!;
+    // One comma sentence with the line of what the thread runs: the comma muted, the count hugging the words.
     expect(f.textContent).toBe(", 14 of 40");
+    expect(f.firstElementChild?.textContent).toBe(", ");
+    expect(classes(f)).toContain("-ms-2");
     expect(f.hasAttribute("data-quiet")).toBe(false);
     expect(classes(f)).toContain("text-muted-foreground");
     // The fact follows the line's words, which no longer stretch; a spacer takes the rest of the line.
     const line = c.querySelector("[data-row-status]")!;
     const mark = line.querySelector("[data-slot=status-mark]")!.closest("[aria-label]")!;
     expect(classes(mark)).not.toContain("flex-1");
-    expect(classes(f.parentElement!.nextElementSibling)).toContain("flex-1");
+    expect(classes(f.nextElementSibling)).toContain("flex-1");
+    expect(c.querySelector("[data-line-age]")).toBeNull();
   });
 
   it("a row with its own status and a fresh count shows no fact", () => {
@@ -52,23 +56,29 @@ describe("the row's fact", () => {
     expect(fact(c)).toBeNull();
   });
 
-  it("a quiet row shows the amber fact with its own status or with the busy line", () => {
+  it("a quiet row shows the amber fact apart, with no comma, with its own status or with the busy line", () => {
     for (const digest of [{ since: 0, state: "Large files stall" }, { since: 0 }] as BoardDigest[]) {
       const c = row({ meta: chat(busyWith("Running the upload test", QUIET)), digest });
       const f = fact(c)!;
-      expect(f.textContent).toBe(", no output for 11m");
+      expect(f.textContent).toBe("no output for 11m");
+      // At the end of the row's line, after its words.
+      expect(c.querySelector("[data-row-status]")!.lastElementChild).toBe(f.parentElement);
       expect(f.getAttribute("data-quiet")).toBe("true");
       expect(classes(f)).toContain("text-warning");
       cleanup();
     }
   });
 
-  it("ends the line under the task bar too", () => {
+  it("ends the bar's line on a row with a task bar, the status line under it the sentence alone", () => {
     const c = row({ meta: { ...base.meta, threadType: "implementation", statusDetail: undefined, busyWith: busyWith("Running the upload test", QUIET) }, digest: { since: 0, todos, state: "Wiring the board" } });
     expect(c.querySelector("[data-task-bar]")).not.toBeNull();
     const f = fact(c)!;
-    expect(f.closest("[data-row-status]")!.lastElementChild).toBe(f.parentElement);
+    // At the bar line's end, pushed there by its own wrapper.
+    expect(c.querySelector("[data-bar-line]")!.lastElementChild).toBe(f.parentElement);
+    expect((f.parentElement!.getAttribute("class") ?? "").split(/\s+/)).toContain("ms-auto");
     expect(f.hasAttribute("data-quiet")).toBe(true);
+    expect(f.textContent).toBe("no output for 11m");
+    expect(c.querySelector("[data-bar-aside]")!.closest("[data-row-status]")!.textContent).toBe("Wiring the board");
   });
 
   it("is said to a screen reader after the row's status", () => {

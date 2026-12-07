@@ -476,6 +476,9 @@ export function ageWords(ms: number): string {
   return minutes < 1 ? "just now" : `${durationOf(minutes)} ago`;
 }
 
+/** Past this age a status's time is its clock time, not how long ago. */
+export const STAMP_AGO_MS = 60 * 60_000;
+
 /** The head's stale rule, ticked on this side from the host's two times (contract-batch.ts `statusStale`). */
 export function isStale(status: Pick<MasterStatus, "at" | "movedAt">, now: number): boolean {
   return statusStale(status.at, status.movedAt, now);

@@ -3,7 +3,7 @@ import type { TodoItem } from "../../../lib/tcserver/todos";
 import type { BoardDigest } from "@server/shared/contract-batch";
 import type { SessionMeta } from "../../../lib/tcserver/types";
 import { clockTime } from "../../../lib/duration";
-import { barShape, boardLine, passLine, rowClock, rowDue, rowFact, rowStatus, summaryLine, taskDues, taskInHand, taskProgress, taskTally } from "./rowBody";
+import { barShape, boardLine, passLine, rowClock, rowDue, rowFact, rowStatus, statusWhen, summaryLine, taskDues, taskInHand, taskProgress, taskTally } from "./rowBody";
 
 const todos: TodoItem[] = [
   { content: "Read the brief", status: "completed" },
@@ -163,12 +163,12 @@ describe("rowStatus", () => {
     expect(rowFact(busy({ quietSince: at - 11 * 60_000, lastOutputAt: at - 11 * 60_000 }), at, false)).toEqual({ text: "no output for 11m", warn: true });
     expect(rowFact(busy({ quietSince: at - 11 * 60_000, lastOutputAt: at - 11 * 60_000 }), at, true)).toEqual({ text: "no output for 11m", warn: true });
     expect(rowFact(busy({ quietSince: at - 31 * 60_000, neverPrinted: true }), at, false)).toEqual({ text: "no output in 31m", warn: true });
-    // Fresh output with a count: only on the busy line.
+    // Fresh output with a count: only on the busy line, and said with that line (`run`), not apart from it.
     const counting = busy({ lastOutputAt: at - 20_000, count: { done: 14, total: 40 } });
-    expect(rowFact(counting, at, true)).toEqual({ text: "14 of 40", warn: false });
+    expect(rowFact(counting, at, true)).toEqual({ text: "14 of 40", warn: false, run: true });
     expect(rowFact(counting, at, false)).toBeNull();
     // Older output: when it last printed, on the busy line only.
-    expect(rowFact(busy({ lastOutputAt: at - 4 * 60_000 }), at, true)).toEqual({ text: "last output 4m ago", warn: false });
+    expect(rowFact(busy({ lastOutputAt: at - 4 * 60_000 }), at, true)).toEqual({ text: "last output 4m ago", warn: false, run: true });
     expect(rowFact(busy({ lastOutputAt: at - 4 * 60_000 }), at, false)).toBeNull();
     // Not started, nothing running, or no clock: none.
     expect(rowFact(busy({ notStarted: true, quietSince: at - 11 * 60_000 }), at, true)).toBeNull();
@@ -179,10 +179,30 @@ describe("rowStatus", () => {
     expect(rowFact({}, at, false, late)).toEqual({ text: "20 min late", warn: false });
     expect(rowFact(counting, at, true, late)).toEqual({ text: "20 min late", warn: false });
     expect(rowFact(busy({ quietSince: at - 11 * 60_000, lastOutputAt: at - 11 * 60_000 }), at, true, late)).toEqual({ text: "no output for 11m", warn: true });
-    expect(rowFact(counting, at, true, { ...late, slip: undefined })).toEqual({ text: "14 of 40", warn: false });
-    expect(rowFact(counting, at, true, null)).toEqual({ text: "14 of 40", warn: false });
+    expect(rowFact(counting, at, true, { ...late, slip: undefined })).toEqual({ text: "14 of 40", warn: false, run: true });
+    expect(rowFact(counting, at, true, null)).toEqual({ text: "14 of 40", warn: false, run: true });
     expect(rowFact({}, at, false, { ...late, at: at - 15 * 60_000 })).toBeNull();
     expect(rowFact(counting, 0, true)).toBeNull();
+  });
+
+  it("says when a status was posted: an age under an hour, then the clock time today, Yesterday, the weekday, the day", () => {
+    // Monday, December 7, 2026, 7:12 AM.
+    const now = new Date(2026, 11, 7, 7, 12).getTime();
+    const min = 60_000;
+    expect(statusWhen(now - 20_000, now, "en-US")).toBe("just now");
+    expect(statusWhen(now - 4 * min, now, "en-US")).toBe("4 min ago");
+    expect(statusWhen(now - 59 * min, now, "en-US")).toBe("59 min ago");
+    expect(statusWhen(now - 60 * min, now, "en-US")).toBe("6:12 AM");
+    expect(statusWhen(now - 125 * min, now, "en-US")).toBe("5:07 AM");
+    // Just after midnight, a status from before it is yesterday's, though under a day ago.
+    expect(statusWhen(new Date(2026, 11, 6, 22, 41).getTime(), now, "en-US")).toBe("Yesterday");
+    expect(statusWhen(new Date(2026, 11, 6, 0, 5).getTime(), now, "en-US")).toBe("Yesterday");
+    // Inside a week: the short weekday; a week or more back, the day alone.
+    expect(statusWhen(new Date(2026, 11, 5, 15, 0).getTime(), now, "en-US")).toBe("Sat");
+    expect(statusWhen(new Date(2026, 11, 1, 9, 0).getTime(), now, "en-US")).toBe("Tue");
+    expect(statusWhen(new Date(2026, 10, 30, 9, 0).getTime(), now, "en-US")).toBe("Nov 30");
+    // A host clock ahead of this one: just now.
+    expect(statusWhen(now + 5 * min, now, "en-US")).toBe("just now");
   });
 
   it("a detail keeps its capital and loses its full stop", () => {

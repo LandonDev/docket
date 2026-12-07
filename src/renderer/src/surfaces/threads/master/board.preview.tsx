@@ -388,13 +388,16 @@ export function BoardTimesTasks({ width = 720 }: { width?: number }) {
   );
 }
 
-/** A Working row's own status says how long ago it was posted, after its line and its fact: a moment ago, minutes,
- *  hours (one he has seen, muted); none where the line is what the thread runs. `narrow`: a 400px pane, the facts on
- *  a line of their own. */
-export function BoardStatusAge({ narrow = false }: { narrow?: boolean }) {
+/** A Working row's status apart from the rest: when it was posted first, in its own column (a moment ago, minutes,
+ *  yesterday), then the sentence alone; an amber fact at the end of line two, under the clock, on a bar row and on one
+ *  with no bar; a count with the line of what the thread runs. `at`: the board's half, a 400px pane, the wide board. */
+export function BoardRowStatus({ at = "half" }: { at?: "half" | "narrow" | "wide" }) {
+  const column = <BoardColumn board={AGE_BOARD} wide={at === "wide"} />;
+  if (at === "wide") return <Frame collapsed height={760} title="Offline mode for the phone app" column={column} />;
+  if (at === "half") return <Frame crop={HALF} height={1180} column={column} />;
   return (
-    <div data-board-shot className={`flex w-full flex-col bg-background ${narrow ? "h-[640px] max-w-[400px] border-r border-border" : "h-[480px] max-w-[720px]"}`}>
-      <BoardPreview board={AGE_BOARD} from="working" />
+    <div data-board-shot className="flex h-[1560px] w-full max-w-[400px] flex-col border-r border-border bg-background">
+      {column}
     </div>
   );
 }

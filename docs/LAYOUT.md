@@ -2364,30 +2364,49 @@ switch in the head; the diagram below still shows that head.)
   shows too), else its activity. A thread busy without talking says its own status too, where
   it has posted one: the status is its account and what it runs is
   detail, one press away in the thread. No row says "Watching"; "Paused"
-  stands before a paused thread's line. After the line comes one fact of
-  whether the thread is alive, in the thread's own words for it
-  (`lineFact` through `rowFact`, `[data-line-fact]`). A comma parts it
-  from the line and it hugs the line's words ("…portrait is next, 55 min
-  late"), so it never reads as the end of the sentence; in a pane under
-  32rem, where the line takes two lines, the fact goes on a line of its
-  own under it with no comma (`lineEnd`). When what it runs
-  has printed nothing for longer than is normal the fact is amber, the
-  row's one amber thing, "no output for 11m" (`[data-quiet]`), whichever
-  line the row shows: the thread may be stuck. The quieter facts, the
-  count its tool printed ("14 of 40") or "last output 4m ago", are muted
-  and are said only when the row's line is what the thread runs: a thread
-  that posted a status has said where it stands. Where the line is the
-  thread's own status the row then says how long ago the thread posted
-  it (`digest.stateAt`, `[data-line-age]`), in the head's words for an
-  age ("just now", "4 min ago", "2 hr 5 min ago": `ageWords`), after a
-  comma, last on the line and after the fact ("…smaller pieces, no output
-  for 11m, 7 min ago"). It is muted whatever the fact's tone and though
-  the status itself reads in the foreground while he has not seen it; it
-  is never cut (the sentence gives way) and ticks on the board's
-  half-minute clock. In a pane under 32rem it stands on the facts' line
-  under the sentence. A line that says what the thread runs has no such
-  age: its own fact ("last output 4m ago") says it. The row has one press,
-  its thread; the output opens from the thread's own line.
+  stands before a paused thread's line.
+  **A status and when.** Landon: "separate the latest status from the
+  rest of the stuff on the board and make it easier what time it came
+  in, it kind of just clumps together." Where a Working row's line is
+  the thread's own status (`ownStatusLine`: by where its words came
+  from, never by their text), when it was posted stands first, in a
+  quiet 72px column of its own (`WHEN_COLUMN_CLASS`, `[data-line-age]`,
+  12px muted tabular, never wrapped or cut), then the sentence alone on
+  its line with nothing after it: the Updates list's own pattern, time
+  then words, so "a status and when" reads one way down the board. The
+  time is `statusWhen`: how long ago under an hour in the head's words
+  for an age ("just now", "4 min ago"), then its clock time today ("3:40
+  AM"), "Yesterday", the short weekday inside a week ("Sat") and the day
+  alone before that ("Dec 1"), since a row has no day's heading over it.
+  It is muted though the sentence reads in the foreground while he has
+  not seen it, and ticks on the board's half-minute clock with no row
+  laid out again. On a bar row it opens the line under the bar; on a row
+  with no bar, line two after the status glyph. In a pane under 32rem
+  the column stays and the sentence wraps whole beside it, a long word
+  broken where it must be (four lines at most, an older, longer status
+  whole on hover). A line that is not the thread's own status (what it
+  runs, a task in hand, a question) has no time and starts on the
+  title's edge: it reads as another kind of thing.
+  **The row's fact** is whether the thread is alive, in the thread's own
+  words for it (`lineFact` through `rowFact`, `[data-line-fact]`), and it
+  stands apart from the status. When what the thread runs has printed
+  nothing for longer than is normal it is amber, the row's one amber
+  thing, "no output for 11m" (`[data-quiet]`), whichever line the row
+  shows: the thread may be stuck. Else, where the row's clock is its
+  finish and that has slipped, how late ("25 min late", muted). Either
+  stands at the end of the row's second line, under the row's clock: the
+  bar's line on a bar row (`barEnd`), the line's own end on a row with no
+  bar, so the eye finds an amber one down one edge of the board and a
+  slip under the time it is about. On a row with no bar in a pane under
+  32rem, beside a status and its time, it takes a line of its own at the
+  same edge. The quieter facts, the count its tool printed ("14 of 40")
+  or "last output 4m ago", belong to the line of what the thread runs and
+  are said only when that is the row's line, as one comma sentence with
+  it ("Running the sign-in tests on a phone, 14 of 40": two facts of a
+  kind, `RowFact.run`); a thread that posted a status has said where it
+  stands. A Waiting row's cause and its fact are one comma sentence too
+  ("Waiting to merge, 1 ahead, 55 min late"). The row has one press, its
+  thread; the output opens from the thread's own line.
   A detail is written as the host says it (a sentence with its capital, a
   name or a count as it is) and ends without a full stop. The row's
   accessible name carries the colon form ("Working: Write the view",
@@ -2428,8 +2447,13 @@ switch in the head; the diagram below still shows that head.)
   muted; no card, header, times or steps), on the standard Fold row
   (DESIGN.md); its click and keys stay off the row. While the list is open
   its running row names the task in hand, so the status line drops a
-  detail equal to it, and with nothing left to say the line gives way
-  while the list is open (the list sits right under the bar). A watching row whose subagents show as lines drops its
+  detail equal to it (never the thread's own status, though the two may
+  share their words), and with nothing left to say the line gives way
+  while the list is open (the list sits right under the bar). The bar's
+  line ends in the row's fact where it has an amber one or a slip, and
+  the line under the bar opens with the status's time ("A status and
+  when"); the glyph's label names the row's status for a reader, and the
+  line's words are hidden from one, so the row's name says them once. A watching row whose subagents show as lines drops its
   detail too: the lines say what it watches. The open list keeps the
   title column's width and shows every task, so nothing scrolls inside
   it; the board's rows follow its height through the virtualizer's

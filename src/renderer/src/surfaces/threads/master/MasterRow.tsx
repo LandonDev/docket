@@ -29,9 +29,9 @@ import { tasksOf } from "../implementationBoard";
 import { LookStrip } from "../prototype/LookStrip";
 import { TypeGlyph } from "../TypeGlyph";
 import { agentTail, useRowAgents, type AgentLine, type RowAgents } from "./agentSummary";
-import { barShape, boardLine, ownStatusLine, rowClock, rowDue, rowFact, taskDues, taskList, taskTally } from "./rowBody";
+import { barShape, boardLine, ownStatusLine, rowClock, rowDue, rowFact, statusWhen, taskDues, taskList, taskTally } from "./rowBody";
 import { useTaskFold } from "./taskFold";
-import { ageWords, DONE_BY, waitOf, type BoardGroupId } from "./boardModel";
+import { DONE_BY, waitOf, type BoardGroupId } from "./boardModel";
 import type { PickHow } from "./boardSelection";
 import { SeenMarkContext, typeWord, useBoardDigest, useRowMeta, type BoardRowRef, type RowHost } from "./useMasterModel";
 import { CutTip } from "../../../components/cutTip";
@@ -240,6 +240,14 @@ const NEW_LINE = "**:data-[slot=status-detail]:text-foreground";
 const ASK_TITLE = "leading-5 @max-[32rem]:line-clamp-2 @max-[32rem]:whitespace-normal";
 const WHOLE_LINE = "@max-[32rem]:**:data-[slot=status-detail]:line-clamp-2 @max-[32rem]:**:data-[slot=status-detail]:whitespace-normal";
 const WHOLE_TEXT = "@max-[32rem]:line-clamp-2 @max-[32rem]:whitespace-normal";
+/** Beside its time's column a status has less room: it wraps whole there, a long word broken where it must be (a
+ *  status is a hundred characters at most; an older, longer one stops at four lines and is whole on hover). */
+const WHOLE_STATUS_LINE =
+  "@max-[32rem]:**:data-[slot=status-detail]:line-clamp-4 @max-[32rem]:**:data-[slot=status-detail]:whitespace-normal @max-[32rem]:**:data-[slot=status-detail]:[overflow-wrap:anywhere]";
+const WHOLE_STATUS_TEXT = "@max-[32rem]:line-clamp-4 @max-[32rem]:whitespace-normal @max-[32rem]:[overflow-wrap:anywhere]";
+/** When a row's status was posted: one quiet column before the sentence on every row, the Updates list's own width,
+ *  so "when, then what" reads one way down the board and no sentence moves as a time ticks. */
+export const WHEN_COLUMN_CLASS = "w-[72px] shrink-0 truncate text-xs leading-4 text-muted-foreground tabular-nums";
 
 /** The view, drawn again only when what it is handed changes: the row's own
  *  subscriptions wake it on every push of its thread, most of which it keeps. */
@@ -357,34 +365,42 @@ export function MasterRowView({
   const finish = due && !host?.offline ? digest.eta : null;
   // The line is the thread's own status, by where its words came from (a question, a failure and a cause are not).
   const ownStatus = !dense && !!detail && ownStatusLine(meta, digest, line, group);
-  const fact = dense ? (group === "waiting" && due ? rowFact(meta, now, false, finish) : null) : group === "working" ? rowFact(meta, now, !ownStatus && !!detail && detail === meta.busyWith?.line.trim(), finish) : null;
-  // A status says how long ago the thread posted it, from the row that carried the line (`stateAt`), in the head's
-  // words for its own status's age ("4 min ago"), on the board's half-minute clock. The line of what a thread runs
-  // has its own age instead, which is why a status never takes the command's count or last output as its fact.
-  const age = ownStatus && digest.stateAt !== undefined && now > 0 ? ageWords(now - digest.stateAt) : "";
-  const statusLabel = [lineSaid, fact?.text, age].filter(Boolean).join(", ");
-  // Said once to a reader: the row's label holds the facts, so the words on screen are the eye's alone.
-  // A fact is a second thing said on the line, so a comma parts it from the line's words (DESIGN.md: two facts on a
-  // line never differ by space alone): "…portrait is next, 55 min late" is the row's slip, never the sentence's end. It
-  // hugs the words (the gap before it taken back) and is never cut: the sentence gives way. The status's age comes
-  // last, muted whatever the fact's tone or the line's ("…smaller pieces, no output for 11m, 7 min ago"), and never
-  // breaks inside. In a pane under 32rem, where the line takes two lines, the facts go on a line of their own under
-  // it, with no comma before the first.
+  const fact = dense ? (group === "waiting" && due ? rowFact(meta, now, false, finish) : null) : group === "working" ? rowFact(meta, now, !ownStatus && !!detail && detail === detailText(meta.busyWith?.line), finish) : null;
+  // A status says when the thread posted it, from the row that carried the line (`stateAt`): how long ago under an
+  // hour, its clock time after (`statusWhen`), on the board's half-minute clock. The line of what a thread runs has its
+  // own age instead, which is why a status never takes the command's count or last output as its fact.
+  const when = ownStatus && digest.stateAt !== undefined && now > 0 ? statusWhen(digest.stateAt, now) : "";
+  const statusLabel = [lineSaid, when, fact?.text].filter(Boolean).join(", ");
+  // Said once to a reader: the row's label holds the time and the fact, so the words on screen are the eye's alone.
+  // A status stands apart: its time first, in a quiet column of its own, then the sentence alone on its line (his
+  // word: the status, a fact and its age "clump together" as one comma sentence). So an amber fact or a slip is no
+  // part of that line: it stands at the end of the row's second line (the bar's line, or the line itself on a row with
+  // no bar), under the row's clock, where the eye finds an amber one down one edge of the board.
+  const whenMark = when ? (
+    <span aria-hidden className={WHEN_COLUMN_CLASS} data-line-age>
+      {when}
+    </span>
+  ) : null;
+  const apart = !dense && !!fact && !fact.run;
+  const factEnd = apart ? (
+    <span aria-hidden className={cn("shrink-0 text-xs leading-4 whitespace-nowrap tabular-nums", fact.warn ? "text-warning" : "text-muted-foreground")} data-line-fact data-quiet={fact.warn || undefined}>
+      {fact.text}
+    </span>
+  ) : null;
+  // Two facts of a kind are one comma sentence (DESIGN.md: two facts on a line never differ by space alone): a
+  // Waiting row's cause and its fact ("Waiting to merge, 1 ahead, 55 min late"), and what a thread runs with the
+  // command's own count or sign of life ("Running the sign-in tests, 14 of 40"). The fact hugs the words; in a pane
+  // under 32rem it goes on a line of its own under them and needs no comma.
   const lineEnd =
-    fact || age ? (
-      <span aria-hidden className="-ms-2 shrink-0 text-xs leading-4 text-muted-foreground tabular-nums @max-[32rem]:order-last @max-[32rem]:ms-0 @max-[32rem]:basis-full" data-line-end>
-        {fact ? (
-          <span aria-hidden className={fact.warn ? "text-warning" : "text-muted-foreground"} data-line-fact data-quiet={fact.warn || undefined}>
-            <span className="text-muted-foreground @max-[32rem]:hidden">, </span>
-            {fact.text}
-          </span>
-        ) : null}
-        {age ? (
-          <span className="whitespace-nowrap" data-line-age>
-            <span className={fact ? undefined : "@max-[32rem]:hidden"}>, </span>
-            {age}
-          </span>
-        ) : null}
+    fact && !apart ? (
+      <span
+        aria-hidden
+        className={cn("-ms-2 shrink-0 text-xs leading-4 tabular-nums @max-[32rem]:order-last @max-[32rem]:ms-0 @max-[32rem]:basis-full", fact.warn ? "text-warning" : "text-muted-foreground")}
+        data-line-fact
+        data-quiet={fact.warn || undefined}
+      >
+        <span className="text-muted-foreground @max-[32rem]:hidden">, </span>
+        {fact.text}
       </span>
     ) : null;
   const tally = dense || progress || group === "landed" ? null : taskTally(tasks);
@@ -582,13 +598,14 @@ export function MasterRowView({
         {glyph}
       </span>
       {progress ? (
-        <TaskBar bar={progress} working={state === "working"} todos={tasks} open={tasksOpen} onOpenChange={(next) => onTasksOpen?.(next ? true : undefined)} aside={detail} asideNew={fresher} asideEnd={lineEnd} eta={due && !host?.offline ? digest.eta : undefined} now={now || undefined} />
+        <TaskBar bar={progress} working={state === "working"} todos={tasks} open={tasksOpen} onOpenChange={(next) => onTasksOpen?.(next ? true : undefined)} aside={detail} asideNew={fresher} asideLead={whenMark} asideEnd={lineEnd} barEnd={factEnd} eta={due && !host?.offline ? digest.eta : undefined} now={now || undefined} />
       ) : (
         <span className="flex min-h-4 min-w-0 items-center gap-x-2 @max-[32rem]:flex-wrap @max-[32rem]:items-start" data-row-status>
+          {whenMark}
           <CutTip text={detail}>
-            <StatusMark state={state} glyph={false} word={line.word} detail={detail || undefined} aria-label={statusLabel} className={cn("min-w-0", lineEnd ? "@max-[32rem]:flex-1" : "flex-1", toned && TONED, fresher && NEW_LINE, WHOLE_LINE)} />
+            <StatusMark state={state} glyph={false} word={line.word} detail={detail || undefined} aria-label={statusLabel} className={cn("min-w-0", lineEnd ? "@max-[32rem]:flex-1" : "flex-1", toned && TONED, fresher && NEW_LINE, when ? WHOLE_STATUS_LINE : WHOLE_LINE)} />
           </CutTip>
-          {/* The facts follow the line's words; what ends the line (the tally, a fix) stays at its end. */}
+          {/* A count follows the words of what the thread runs; what ends the line (the tally, a fix) stays at its end. */}
           {lineEnd}
           {lineEnd ? <span className="flex-1 @max-[32rem]:hidden" /> : null}
           {tally ? (
@@ -596,6 +613,9 @@ export function MasterRowView({
               {tally}
             </span>
           ) : null}
+          {/* An amber fact or a slip stands at the line's very end, under the row's clock, apart from the words. In a
+              narrow pane there is no room for it beside them: it takes a line of its own, at the same edge. */}
+          {factEnd ? <span className="flex shrink-0 @max-[32rem]:order-last @max-[32rem]:basis-full @max-[32rem]:justify-end">{factEnd}</span> : null}
           {fix ? (
             // 20px in a 16px line: the button's own 2px above and under, so the row keeps its 48px.
             <Button variant="secondary" size="xs" className="-my-0.5 h-5 shrink-0" onClick={fixing.press} onKeyDown={stop} disabled={fixing.busy} aria-busy={fixing.busy || undefined} data-fix>
@@ -663,7 +683,9 @@ function TaskBar({
   onOpenChange,
   aside,
   asideNew = false,
+  asideLead,
   asideEnd,
+  barEnd,
   eta,
   now,
 }: {
@@ -675,8 +697,12 @@ function TaskBar({
   aside?: string;
   /** The line is newer than he has seen. */
   asideNew?: boolean;
-  /** What stands at the line's end, uncut (the row's fact, its status's age). */
+  /** What stands before the line, in a column of its own (when the status was posted). */
+  asideLead?: ReactNode;
+  /** What follows the line's words, uncut (a count, with the line of what the thread runs). */
   asideEnd?: ReactNode;
+  /** What stands at the bar line's end, apart from the bar and its tally (the row's fact). */
+  barEnd?: ReactNode;
   working: boolean;
   todos: ReturnType<typeof taskList>;
   open: boolean;
@@ -684,13 +710,13 @@ function TaskBar({
 }) {
   return (
     <Collapsible open={open} onOpenChange={(next) => onOpenChange?.(next)} className="min-w-0" data-task-bar>
-      <div className="flex h-4 min-w-0 items-center" data-bar-line>
+      <div className="flex h-4 min-w-0 items-center gap-2" data-bar-line>
         {/* Its hit area reaches 4px up into the title's line and stops at the bar line's foot: the status line under it is the row's press. */}
         <CollapsibleTrigger
           aria-label={`Tasks: ${String(bar.done)} of ${String(bar.total)} done`}
           onClick={stop}
           onKeyDown={stop}
-          className={cn("relative -mx-1 flex h-4 w-fit max-w-[calc(100%+8px)] items-center gap-2 rounded-sm px-1 after:absolute after:inset-x-0 after:-top-1 after:bottom-0 after:content-['']", ROW_PRESS)}
+          className={cn("relative -mx-1 flex h-4 w-fit max-w-[calc(100%+8px)] min-w-0 shrink items-center gap-2 rounded-sm px-1 after:absolute after:inset-x-0 after:-top-1 after:bottom-0 after:content-['']", ROW_PRESS)}
         >
           <Progress value={bar.done} max={bar.total} fill={working ? "foreground" : "muted"} aria-hidden data-bar className={TASK_BAR_CLASS} />
           <span className="shrink-0 text-xs text-muted-foreground tabular-nums" dir="ltr" data-bar-tally>
@@ -698,12 +724,17 @@ function TaskBar({
           </span>
           <ChevronRight aria-hidden className={cn("size-3 shrink-0 text-muted-foreground", DISCLOSURE_CHEVRON, open && "rotate-90")} />
         </CollapsibleTrigger>
+        {/* At the line's end, under the row's clock: the bar gives way, never the fact. */}
+        {barEnd ? <span className="ms-auto flex shrink-0">{barEnd}</span> : null}
       </div>
       {aside || asideEnd || !open ? (
-        <div className="flex min-h-4 min-w-0 items-center gap-x-2 @max-[32rem]:flex-wrap @max-[32rem]:items-start" data-row-status>
+        // A count wraps under the words of what the thread runs in a narrow pane; a status keeps its time beside it.
+        // The glyph's label names the row's status for a reader: the words on this line are the eye's alone.
+        <div aria-hidden className={cn("flex min-h-4 min-w-0 items-center gap-x-2 @max-[32rem]:items-start", asideEnd ? "@max-[32rem]:flex-wrap" : undefined)} data-row-status>
+          {aside ? asideLead : null}
           {aside ? (
             <CutTip text={aside}>
-              <span className={cn("min-w-0 truncate text-xs leading-4", WHOLE_TEXT, asideNew ? "text-foreground" : "text-muted-foreground")} data-bar-aside>
+              <span className={cn("min-w-0 truncate text-xs leading-4", asideLead ? WHOLE_STATUS_TEXT : WHOLE_TEXT, asideNew ? "text-foreground" : "text-muted-foreground")} data-bar-aside>
                 {aside}
               </span>
             </CutTip>
