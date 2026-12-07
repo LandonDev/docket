@@ -18,6 +18,8 @@ import { makeRig, peer, WS, type Rig } from './testkit'
 import { goneWords, setSystemBin } from './trash'
 import { writeSeams } from './write'
 import { fileActKind, fileActWords, filesPreamble, filesTools, notSent, NO_PLACE_IN_CHAT, pressOp, searchWalk } from './tools'
+import { setSearchWake } from './search'
+import { setVmState } from '../office/vm/office'
 
 /**
  * The agents' side of Files (docs/agents/work-files.md "Agents"): the `files_*` tools by place and caller, the
@@ -111,6 +113,29 @@ describe('the places and reads', () => {
       expect.arrayContaining([expect.objectContaining({ place: 'folder', file: 'Budget.xlsx' }), expect.objectContaining({ place: expect.stringMatching(/General$/), file: 'Spring budget.xlsx' })])
     )
     expect(found.text).not.toContain(rig.base)
+  })
+
+  it("names the VM's places it could not search when the VM did not wake, rather than saying nothing matched (Sol R1-S17)", async () => {
+    const TOP = 'C:\\Users\\tcuser\\Dummy U\\Esports Staff - Documents'
+    rig.db.prepare(`INSERT INTO work_office_files (key, value) VALUES ('vm:status', ?)`).run(
+      JSON.stringify({ at: 1_700_000_000_000, status: { onedrive: { installed: true, running: true, account: 'a@dummy.edu' }, mounts: [{ path: TOP, type: 'team', web: null }], office: { installed: true, version: null, apps: [], account: null, licensed: null } }, tops: { [TOP]: ['Events', 'General'] } })
+    )
+    rig.settings.set(WS, { windowsVm: true })
+    setVmState(() => ({ state: 'asleep', cannot: null }))
+    setSearchWake(async () => {
+      throw new Error('no machine')
+    })
+    try {
+      const ctx = toolCtx(workCtx())
+      const none = await call('files_search', { query: 'nothing like it' }, ctx)
+      expect(none.text).toBe('Nothing named like "nothing like it" so far. Not searched: Events, General in the Windows VM, which did not wake; search there again later.')
+      const some = await call('files_search', { query: 'budget' }, ctx)
+      expect((some.structuredContent as { found: unknown[]; notSearched?: string }).found.length).toBeGreaterThan(0)
+      expect((some.structuredContent as { notSearched?: string }).notSearched).toContain('Not searched: Events, General')
+    } finally {
+      setVmState(null)
+      setSearchWake(null)
+    }
   })
 
   it('opens a file beside the thread, by place and path or by its name alone', async () => {

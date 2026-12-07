@@ -1169,11 +1169,13 @@ const SEARCH_HITS = 50
 
 /**
  * What this host's own search finds for a thread (`work.files.search`, search.ts: the names table, the workspace's
- * folder and the libraries on this disk, each with its deadline; a sleeping VM is never woken), each hit with the
- * place it lives in. `only`: one place of this host.
+ * folder and the libraries on this disk, each with its deadline; the VM woken first, and named when it stayed
+ * asleep), each hit with the place it lives in. `only`: one place of this host. `missed`, when given, takes the
+ * places the search could not reach (a VM that did not wake), so the answer never reads as "nothing matched" there.
  */
-async function searchHere(ctx: ToolCtx, workspaceId: string, query: string, places: Named[], only?: Named): Promise<{ named: Named; entry: FileEntry }[]> {
+async function searchHere(ctx: ToolCtx, workspaceId: string, query: string, places: Named[], only?: Named, missed?: string[]): Promise<{ named: Named; entry: FileEntry }[]> {
   const page = await ask<FilesListing>(ctx, ctx.host, 'search', { workspaceId, query, ...(only ? { filter: { places: [only.place.id] } } : {}) })
+  if (missed && page.asleep?.length) missed.push(...page.asleep)
   const byId = new Map(places.map((named) => [named.place.id, named]))
   return page.entries.flatMap((entry) => {
     const named = only ?? (entry.where ? byId.get(entry.where.place) : undefined)
@@ -1428,11 +1430,16 @@ export const filesTools: WorkTool[] = [
       // A VM place of this host is woken before the walk's deadline starts (Sol S2).
       if (one?.place.vm && one.host === ctx.host) await wakeVmFor({ ctx })
       const walk = one && (a.path || one.host !== ctx.host || one.place.vm) ? await searchByName(ctx, workspaceId, a.query, [one], a.path ? ((await refOf(ctx, workspaceId, one, a.path)) as FolderRef) : undefined) : null
-      const hits = walk ? walk.hits : await searchHere(ctx, workspaceId, a.query, (await allPlaces(ctx, workspaceId, ctx.host)).named, one ?? undefined)
+      const missed: string[] = []
+      const hits = walk ? walk.hits : await searchHere(ctx, workspaceId, a.query, (await allPlaces(ctx, workspaceId, ctx.host)).named, one ?? undefined, missed)
       const found = hits.map((h) => ({ place: h.named.place.id, ...(h.named.host !== ctx.host ? { host: h.named.host } : {}), ...line(h.named.place, h.entry, hisZone(ctx)) }))
       const short = walk ? walkedWords(walk) : null
-      const text = found.length ? JSON.stringify({ found, ...(short ? { stopped: short } : {}) }, null, 1) : `Nothing named like "${a.query}"${short ? ' so far' : ''}.${short ? ` ${short}` : ''}`
-      return { ...workText(text), structuredContent: { found, ...(short ? { stopped: short } : {}) } }
+      // The places the search could not reach are named, found or not: "nothing" there is not known (Sol R1-S17).
+      const notSearched = missed.length ? `Not searched: ${[...new Set(missed)].join(', ')} in the Windows VM, which did not wake; search there again later.` : null
+      const text = found.length
+        ? JSON.stringify({ found, ...(short ? { stopped: short } : {}), ...(notSearched ? { notSearched } : {}) }, null, 1)
+        : `Nothing named like "${a.query}"${short || notSearched ? ' so far' : ''}.${short ? ` ${short}` : ''}${notSearched ? ` ${notSearched}` : ''}`
+      return { ...workText(text), structuredContent: { found, ...(short ? { stopped: short } : {}), ...(notSearched ? { notSearched } : {}) } }
     }
   }),
   tool({
