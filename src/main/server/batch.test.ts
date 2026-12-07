@@ -1633,6 +1633,15 @@ describe('Batches: children on other hosts', () => {
     expect(w.runs.map((r) => r.step)).toEqual(['gate', 'release'])
     expect(b.open('m')).toBe(false)
   })
+  it('a far Work build (its record says work) is no lander; a far code build still is', async () => {
+    const w = world({ children: [meta('m')] })
+    const remote = fakeRemote([far('x1', { status: 'idle', work: true }), far('x2', { status: 'idle' })])
+    const b = w.make({ remote })
+    b.setRules('m', { steps: [S.land] })
+    await b.review('m')
+    expect(steps(b.get('m'))).toEqual({ land: ['passed', '0 of 1 landed, 1 left out'] })
+  })
+
   it('a far landing is recorded under <env>:<id>, the land step fetches origin before the gate, and the log names the host', async () => {
     const w = world({ children: [meta('m'), meta('a', { masterId: 'm' })] })
     const remote = fakeRemote([far('x1')])

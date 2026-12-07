@@ -1004,9 +1004,8 @@ export class Batches {
    *  threads, and any other that landed or holds a branch. A planning
    *  thread has none, so the land step never counts it. */
   private landers(row: StoredBatch, members = this.members(row.masterId)): BatchMember[] {
-    // A Work master's child on another host is a Work thread unless it is a code thread across its link.
-    const workMaster = this.deps.registry.get(row.masterId)?.scope === 'work'
-    const scopeOf = (m: BatchMember): SessionMeta['scope'] => (m.local ? m.local.scope : workMaster && !m.remote?.linkCode ? 'work' : undefined)
+    // A child on another host says it is a Work thread by its record (crossHostAgents.ts `work`).
+    const scopeOf = (m: BatchMember): SessionMeta['scope'] => (m.local ? m.local.scope : m.remote?.work ? 'work' : undefined)
     return members.filter((m) => canLand({ threadType: (m.local?.threadType ?? m.remote?.threadType ?? null) as SessionMeta['threadType'], scope: scopeOf(m) }) || row.landed.includes(m.id) || row.held.includes(m.id))
   }
 

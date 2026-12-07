@@ -95,6 +95,8 @@ export interface RemoteChildRecord {
   masterId?: string
   /** A code thread a Work thread here started across a workspace link: its reply reaches that thread as material. */
   linkCode?: boolean
+  /** A Work thread started there (a Work start, or a code thread's start into a linked job): it lands no branch. */
+  work?: boolean
   seenAt: number
 }
 
@@ -578,6 +580,7 @@ export class CrossHostAgents {
       threadType: args.threadType,
       ...('masterId' in membership ? { masterId: membership.masterId } : {}),
       ...(args.link?.kind === 'code' ? { linkCode: true } : {}),
+      ...(args.work ? { work: true } : {}),
       seenAt: this.now()
     })
     if ('masterId' in membership) this.deps.batchChanged?.(membership.masterId)

@@ -197,14 +197,32 @@ describe('with the Work switch on', () => {
     mkdirSync(dirname(plan.planPath!), { recursive: true })
     writeFileSync(plan.planPath!, doc)
     expect(typeof (await registry.completePlan(plan.id))).toBe('object')
-    const build = await registry.implementPlan(plan.id)
-    expect(build).toMatchObject({ scope: 'work', threadType: 'implementation', workspaceId: purdue.id, planPath: plan.planPath, startedBy: parent.id })
+    // the planner's turn ends: auto-start makes the build, with no call of ours
+    await settle(plan.id)
+    await vi.waitFor(() => expect(registry.get(plan.id)?.implementationId).toBeTruthy())
+    const build = registry.get(registry.get(plan.id)!.implementationId!)!
+    expect(build).toMatchObject({ scope: 'work', threadType: 'implementation', workspaceId: purdue.id, planPath: plan.planPath, startedBy: parent.id, planThreadId: plan.id })
     // a Work Chat's plan names no workspace: its build is still a Work thread, in Work Chats' folder
     const loose = await registry.create({ scope: 'work', threadType: 'planning', workspaceId: null })
     mkdirSync(dirname(loose.planPath!), { recursive: true })
     writeFileSync(loose.planPath!, doc)
     const looseBuild = await registry.implementPlan(loose.id)
     expect(looseBuild).toMatchObject({ scope: 'work', threadType: 'implementation', workspaceId: null, projectId: null, cwd: join(root, 'Work', WORK_CHATS_FOLDER) })
+  })
+
+  it("a build binds only to a planner of its own side: a Work build naming his code plan's file links nothing, nor the other way", async () => {
+    const purdue = await workWorkspace('purdue')
+    const { projectId } = await codeWorkspace()
+    const codePlan = await registry.create({ threadType: 'planning', projectId })
+    mkdirSync(dirname(codePlan.planPath!), { recursive: true })
+    writeFileSync(codePlan.planPath!, '# His plan\n\n## Tasks\n- [ ] x\n')
+    const parent = await registry.startWith({ threadType: 'chat', workspaceId: purdue.id }, 'go')
+    const started = (await appStartThread(registry, registry.get(parent.id)!, { threadType: 'implementation', provider: 'claude', firstMessage: 'do it', planPath: codePlan.planPath } as never)) as { threadId: string }
+    const workBuild = registry.get(started.threadId)!
+    expect(workBuild).toMatchObject({ scope: 'work', planPath: codePlan.planPath })
+    expect(workBuild.planThreadId ?? null).toBeNull()
+    expect(registry.get(codePlan.id)).toMatchObject({ archived: false })
+    expect(registry.get(codePlan.id)?.implementationId ?? null).toBeNull()
   })
 
   it('a row that is Work on a harness with no fence boots nothing', async () => {

@@ -68,7 +68,12 @@ off; nothing new of Work is made. A code create gets `null` from
   `plan_complete` starts a Work build as a code plan's does (planFlow.ts
   passes `scope: 'work'`, so a Work Chat's plan builds in Work Chats). A
   Work build lands no branch: a master's land step does not count it
-  (`canLand`, batch.ts). Only the type rule moved: the stamp, the fence,
+  (`canLand`, batch.ts; a far child by its record's `work`). A build binds
+  only to a planner on its own side, his code, a marked thread or one Work
+  home (`plannerOf`, planFlow.ts), so a plan path named across the fence
+  links, archives and hands notes to nothing; a Work plan tells a thread of
+  his that started it its status alone (`statusOnlyReport`); a Work
+  planner another host's master started builds as it was let in. Only the type rule moved: the stamp, the fence,
   Away and the rail read the scope as before. Work's pickers still offer
   Chat and Research by hand (the renderer's `WORK_THREAD_TYPES`).
 - **The folder.** A Work thread runs in its project, in the folder its

@@ -13,6 +13,7 @@ import {
   planHeadingOf,
   type PlanSettings
 } from '@shared/plans'
+import { fencedSession, sessionScopeOf, statusOnlyReport } from '@shared/work/ids'
 
 /**
  * The plan flow: what happens once a planning thread's plan is complete.
@@ -52,7 +53,7 @@ export interface PlanFlowRegistry {
   getSetting(key: string): string | null
   setSetting(key: string, value: string | null): void
   /** The thread and its first message as one step (SessionRegistry.startWith). */
-  startWith(input: CreateSessionInput, text: string, opts?: { attachments?: Attachment[]; ceiling?: SessionMeta['permission']; linkFrom?: SessionMeta['linkFrom'] }): Promise<SessionMeta>
+  startWith(input: CreateSessionInput, text: string, opts?: { attachments?: Attachment[]; ceiling?: SessionMeta['permission']; linkFrom?: SessionMeta['linkFrom']; farWork?: boolean }): Promise<SessionMeta>
   patch(
     sessionId: string,
     patch: Partial<Pick<SessionMeta, 'planCompletedAt' | 'implementationId' | 'planThreadId'>>
@@ -263,6 +264,11 @@ export function notifyStarter(
   if (!targetId) return false
   const target = reg.get(targetId)
   if (!target || target.archived) return false
+  // A Work plan's words never wake a thread that loads his own servers: its status alone (orchestration.ts reportSettle's rule).
+  if (sessionScopeOf(plan) === 'work' && !fencedSession(target)) {
+    reg.deliverAgentReport(targetId, { agentId: plan.id, title: plan.title, status: impl ? 'done' : 'idle', text: statusOnlyReport({ ...plan, status: impl ? 'done' : 'idle' }) })
+    return true
+  }
   const doc = readPlanDoc(plan.planPath)
   const title = buildTitleFor(plan.title, doc ? planHeadingOf(doc) : null)
   const notice = planDoneNotice({
@@ -346,7 +352,9 @@ export async function implementPlan(
         // A key's build holds to the key's ceiling and, unpicked, to the plan thread's access too.
         ...(how === 'auto' ? { ceiling: plan.permission } : opts.ceiling ? { ceiling: lowerPermission(opts.ceiling, plan.permission) } : {}),
         // A marked planner's build is marked, from the planner itself, whoever started it (docs/agents/workspace-links.md).
-        ...(plan.linkFrom?.by === 'thread' ? { linkFrom: plan.linkFrom } : {})
+        ...(plan.linkFrom?.by === 'thread' ? { linkFrom: plan.linkFrom } : {}),
+        // A Work planner another host's master started was let into that batch by that host's rule; its build follows it.
+        ...(plan.scope === 'work' && plan.masterId && !reg.get(plan.masterId) ? { farWork: true } : {})
       }
     )
     return reg.get(built.id) ?? built
@@ -362,15 +370,28 @@ export async function implementPlan(
  *  while it speaks). Runs inside create(), or in startWith once the build's
  *  first row is stored (a build that never got its brief is removed and
  *  leaves the plan as it was), so every start path links alike. */
-const markedPlan = (s: SessionMeta): boolean => s.scope !== 'work' && s.linkFrom?.by === 'thread'
+/** The side of the fence a plan or build sits on: his code, a marked code thread, or one Work home (its project and workspace). */
+const planSide = (s: SessionMeta): string =>
+  sessionScopeOf(s) === 'work' ? `work:${s.projectId ?? ''}:${s.workspaceId ?? ''}` : s.linkFrom?.by === 'thread' ? 'marked' : 'code'
+
+/**
+ * The planning thread whose plan a build carries out: same file, same side. A marked build binds only to a marked
+ * planner, a Work build only to a planner of its own Work home, his own only to his own: a path named across the
+ * fence never links, archives or hands notes to the other side.
+ */
+export function plannerOf(sessions: readonly SessionMeta[], build: SessionMeta): SessionMeta | null {
+  if (!build.planPath) return null
+  const side = planSide(build)
+  return (
+    sessions
+      .filter((s) => s.threadType === 'planning' && s.planPath === build.planPath && s.id !== build.id && planSide(s) === side)
+      .sort((a, b) => Number(a.archived) - Number(b.archived) || b.updatedAt - a.updatedAt)[0] ?? null
+  )
+}
 
 export function linkPlanHandoff(reg: PlanFlowRegistry, created: SessionMeta): void {
   if (!created.planPath || (created.threadType !== 'implementation' && created.threadType !== 'orchestration')) return
-  const plan = reg
-    .listSessions()
-    // A marked build binds only to a marked planner and an unmarked one only to an unmarked: a path a job's thread wrote never links his own build to it, or back.
-    .filter((s) => s.threadType === 'planning' && s.planPath === created.planPath && s.id !== created.id && markedPlan(s) === markedPlan(created))
-    .sort((a, b) => Number(a.archived) - Number(b.archived) || b.updatedAt - a.updatedAt)[0]
+  const plan = plannerOf(reg.listSessions(), created)
   if (!plan) return
   reg.patch(created.id, { planThreadId: plan.id })
   // The first build owns the link; a second one started by hand leaves it.

@@ -142,6 +142,7 @@ import {
   implementPlan,
   isPlanSettle,
   linkPlanHandoff,
+  plannerOf,
   reopenPlan,
   resolvePlanSettings,
   setPlanSettings,
@@ -3491,7 +3492,7 @@ export class SessionRegistry {
       inheritMilestoneLink(
         this.store,
         created,
-        this.store.listSessions().find((s) => s.threadType === 'planning' && s.planPath === created.planPath)
+        plannerOf(this.store.listSessions(), created)
       )
     }
     // A requested goal waits for the kickoff message (send() applies it
@@ -3815,9 +3816,7 @@ export class SessionRegistry {
         parts.push(planSeed(meta.planPath))
         // The planning thread's notes travel with its plan: the decisions
         // and pointers it kept, ahead of any transcript digest.
-        const planner = this.store
-          .listSessions()
-          .find((s) => s.id !== meta.id && s.threadType === 'planning' && s.planPath === meta.planPath)
+        const planner = plannerOf(this.store.listSessions(), meta)
         const planNotes = planner ? this.notes.textFor(planner.id) : null
         if (planner && planNotes) parts.push(notesForPlanHandoff(planNotes, planner.title))
       }

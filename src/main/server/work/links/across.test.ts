@@ -345,6 +345,27 @@ describe('supervision across a link', () => {
     expect(reports.filter((r) => r.to === into.threadId).map((r) => r.text).join('\n')).toContain('the job says hello')
   })
 
+  it("a Work plan a thread of his started tells it its status alone when it completes, never its heading or file", async () => {
+    const reports: { to: string; text: string }[] = []
+    const real = registry.deliverAgentReport.bind(registry)
+    registry.deliverAgentReport = (to, report) => {
+      reports.push({ to, text: report.text })
+      real(to, report)
+    }
+    const { job, codeThread } = await setup()
+    const into = (await start(codeThread.id, { workspaceId: job.id, threadType: 'planning' })) as { threadId: string }
+    const plan = registry.get(into.threadId)!
+    expect(plan).toMatchObject({ scope: 'work', threadType: 'planning' })
+    mkdirSync(join(plan.planPath!, '..'), { recursive: true })
+    writeFileSync(plan.planPath!, '# SECRET heading: wire the payroll\n\n## Tasks\n- [ ] x\n')
+    expect(typeof (await registry.completePlan(plan.id))).toBe('object')
+    await settled(plan.id, 'done')
+    await vi.waitFor(() => expect(reports.some((r) => r.to === codeThread.id && r.text.includes('settled with status done'))).toBe(true))
+    const toMine = reports.filter((r) => r.to === codeThread.id).map((r) => r.text).join('\n')
+    expect(toMine).not.toContain('SECRET')
+    expect(toMine).not.toContain(plan.planPath!)
+  })
+
   it('a marked master adopts no unmarked thread', async () => {
     const { code, workThread, codeThread } = await setup()
     const into = (await start(workThread.id, { workspaceId: code.id })) as { threadId: string }
