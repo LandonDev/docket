@@ -23,7 +23,12 @@ export type Place =
 
 export type Owner = { name: string; face: boolean }
 
-/** One cell of a poll; `i` is its place in an answer string ('0' not free, '1' free, '2' if needed). */
+/**
+ * One cell of a poll as LifeOS's cellsOf makes it; `i` is its place in an answer string ('0' not free, '1' free,
+ * '2' if needed). A times cell has its instants with its date and minute in his zone; a days cell its date; a weekly
+ * cell its weekday and minute in his zone and, as `start`/`end`, its next real occurrence. `label` is his zone's
+ * words for it ("9:30 AM", "Tue, Dec 8", "Tue 9:30 AM"); the page draws its own, in the visitor's zone.
+ */
 export type Cell = {
   i: number
   start?: number
@@ -31,6 +36,7 @@ export type Cell = {
   date?: string
   weekday?: number
   minute?: number
+  /** the contract's first draft named a weekly cell's next occurrence so; read only where `start` is missing */
   next?: number
   label?: string
   off?: true

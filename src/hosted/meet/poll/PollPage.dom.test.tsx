@@ -134,6 +134,10 @@ describe('a poll’s page', () => {
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Continue' })))
     await waitFor(() => expect(screen.getByText('Preview code: 418203')).toBeTruthy(), { timeout: 6000 })
     expect(enters.map((e) => e.nonce)).toEqual(['n1', 'n2'])
+    // the ticket rides each read of the front as a credential of its own
+    const reads = calls.filter((c) => c.path === `/m/poll/${ID}`)
+    expect(reads.length).toBe(2)
+    expect(reads.every((c) => (c.init.headers as Record<string, string>).Authorization === 'Bearer t:previewtoken0001')).toBe(true)
     expect(enters.every((e) => e.preview === 'previewtoken0001')).toBe(true)
     expect(screen.queryByRole('alert')).toBeNull()
   })

@@ -78,6 +78,29 @@ describe('the code step', () => {
     expect(onBack).toHaveBeenCalled()
   })
 
+  it('offers to go on without a code that is slow, once the service says it may', async () => {
+    let asked = 0
+    const state = vi.fn(async () => ({ ok: true as const, value: { sent: false, canSkip: ++asked >= 2 } }))
+    const skip = vi.fn(async () => ({ ok: true as const, value: { ok: true as const } }))
+    const onSkipped = vi.fn()
+    render(<CodeStep email="jwells@example.com" owner="Landon Hale" check={async () => null} again={sent} onBack={() => {}} onUnavailable={() => {}} state={state} skip={skip} onSkipped={onSkipped} every={10} />)
+    expect(screen.queryByText(/taking a while/)).toBeNull()
+    const line = await screen.findByText(/The code is taking a while\. You can go on without it; Landon will see the address is not confirmed\./)
+    expect(line.getAttribute('role')).toBe('status')
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Go on without the code' })))
+    expect(skip).toHaveBeenCalledTimes(1)
+    expect(onSkipped).toHaveBeenCalled()
+    expect(state).toHaveBeenCalledTimes(2)
+  })
+
+  it('stops asking once the code’s mail has left', async () => {
+    const state = vi.fn(async () => ({ ok: true as const, value: { sent: true, canSkip: false } }))
+    render(<CodeStep email="jwells@example.com" check={async () => null} again={sent} onBack={() => {}} onUnavailable={() => {}} state={state} skip={async () => ({ ok: true, value: { ok: true } })} every={10} />)
+    await act(async () => void (await new Promise((r) => setTimeout(r, 80))))
+    expect(state).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText(/taking a while/)).toBeNull()
+  })
+
   it('shows his Preview its code, since a Preview mails nothing', () => {
     draw({ testCode: '418203' })
     expect(screen.getByText('Preview code: 418203')).toBeTruthy()

@@ -4,6 +4,7 @@ import { Input } from '@renderer/components/ui/input'
 import { cn } from '@renderer/lib/cn'
 import type { Refused, Result } from '../api'
 import { BIG, InlinePress, Problem, Quiet } from '../frame'
+import { firstName } from '../zone'
 
 /**
  * The code step: six digits mailed to the address, one field that takes a
@@ -15,6 +16,8 @@ import { BIG, InlinePress, Problem, Quiet } from '../frame'
 
 /** How long after a send before another may be asked for. */
 export const RESEND_MS = 30_000
+/** How often the page asks whether the code's mail has left, or the visitor may go on without it. */
+export const STATE_EVERY_MS = 2_000
 
 /** A refusal of the code in the page's words. */
 export function codeWords(r: Refused): string {
@@ -31,15 +34,22 @@ const clock = (ms: number) => {
 
 export function CodeStep({
   email,
+  owner = 'He',
   testCode,
   capped: startCapped,
   check,
   again,
   onBack,
   onUnavailable,
+  state,
+  skip,
+  onSkipped,
+  every = STATE_EVERY_MS,
   now = Date.now
 }: {
   email: string
+  /** his name: who will see the address is not confirmed */
+  owner?: string
   testCode?: string
   /** no code could be sent when the gate was entered */
   capped?: boolean
@@ -49,6 +59,13 @@ export function CodeStep({
   onBack: () => void
   /** no code can be mailed at all now: the visitor goes on unconfirmed */
   onUnavailable: () => void
+  /** asked every 2 s: once the code is slow (`canSkip`) the visitor may go on without it */
+  state?: () => Promise<Result<{ sent: boolean; canSkip: boolean }>>
+  skip?: () => Promise<Result<{ ok: true }>>
+  /** went on without the code: the address stays unconfirmed */
+  onSkipped?: () => void
+  /** how often the code's state is asked */
+  every?: number
   now?: () => number
 }) {
   const id = useId()
@@ -63,7 +80,39 @@ export function CodeStep({
   const [told, setTold] = useState<string | null>(null)
   const [, tick] = useState(0)
   const wait = sentAt === null ? 0 : sentAt + RESEND_MS - now()
+  const [slow, setSlow] = useState(false)
+  const [skipping, setSkipping] = useState(false)
 
+  // A code on its way is asked after every 2 s until its mail has left, or until it has been slow long enough that
+  // the visitor may go on without it (the service decides: 20 s).
+  const asking = useRef(state)
+  asking.current = state
+  useEffect(() => {
+    if (!asking.current || capped || slow) return
+    let stop = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const ask = async () => {
+      const r = await asking.current!()
+      if (stop) return
+      if (r.ok && r.value.canSkip) return setSlow(true)
+      if (r.ok && r.value.sent) return
+      timer = setTimeout(ask, every)
+    }
+    timer = setTimeout(ask, every)
+    return () => {
+      stop = true
+      clearTimeout(timer)
+    }
+  }, [capped, slow, sentAt, every])
+
+  const goOn = async () => {
+    if (!skip) return
+    setSkipping(true)
+    const r = await skip()
+    setSkipping(false)
+    if (!r.ok) return setProblem(r.message)
+    onSkipped?.()
+  }
   useEffect(() => {
     if (wait <= 0) return
     const t = setInterval(() => tick((n) => n + 1), 1000)
@@ -187,6 +236,14 @@ export function CodeStep({
           <BusyLabel busy={busy} label="Continue" />
         </Button>
       )}
+      {slow && skip ? (
+        <p role="status" className="mt-4 text-[13px] leading-5 text-pretty text-foreground">
+          The code is taking a while. You can go on without it; {firstName(owner)} will see the address is not confirmed.{' '}
+          <InlinePress onClick={goOn} disabled={skipping}>
+            {skipping ? 'Going on' : 'Go on without the code'}
+          </InlinePress>
+        </p>
+      ) : null}
       {stuck ? (
         <Quiet className="mt-4 text-[13px] leading-5">Or {backPress}.</Quiet>
       ) : (

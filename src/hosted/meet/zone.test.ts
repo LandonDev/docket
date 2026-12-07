@@ -156,18 +156,30 @@ describe('words', () => {
 
 describe('the other boards', () => {
   it('shows a weekly poll’s times at their next occurrence, each weekday once', () => {
-    // His Mondays and Tuesdays at 9:00 PM, next on Dec 14 and 15: Tuesday and Wednesday noon in Tokyo.
+    // His Mondays and Tuesdays at 9:00 PM, next on Dec 14 and 15: Tuesday and Wednesday noon in Tokyo. The cells
+    // exactly as LifeOS's cellsOf sends them: the next occurrence as start and end, his weekday, minute and words.
     const cells: Cell[] = [
-      { i: 0, weekday: 1, minute: 21 * 60, next: at('2026-12-15T03:00:00Z') },
-      { i: 1, weekday: 2, minute: 21 * 60, next: at('2026-12-16T03:00:00Z') }
+      { i: 0, start: at('2026-12-15T03:00:00Z'), end: at('2026-12-15T03:30:00Z'), weekday: 1, minute: 21 * 60, label: 'Mon 9:00 PM' },
+      { i: 1, start: at('2026-12-16T03:00:00Z'), end: at('2026-12-16T03:30:00Z'), weekday: 2, minute: 21 * 60, label: 'Tue 9:00 PM' }
     ]
     const board = weeklyBoard(cells, 'Asia/Tokyo', 'h12', 'en-US', 0)
     expect(board.columns.map((c) => c.top)).toEqual(['Tue', 'Wed'])
     expect(board.names).toEqual(['Tuesdays, 12:00 PM', 'Wednesdays, 12:00 PM'])
   })
 
+  it('reads a weekly cell of the first draft by its `next`', () => {
+    const board = weeklyBoard([{ i: 0, weekday: 1, minute: 21 * 60, next: at('2026-12-15T03:00:00Z') }], 'Asia/Tokyo', 'h12', 'en-US', 0)
+    expect(board.names).toEqual(['Tuesdays, 12:00 PM'])
+  })
+
+  it('places a times cell exactly as LifeOS sends it', () => {
+    const cell: Cell = { i: 0, start: at('2026-12-14T15:30:00Z'), end: at('2026-12-14T16:00:00Z'), date: '2026-12-14', minute: 9 * 60 + 30, label: '9:30 AM' }
+    const board = timesBoard([cell], 'America/New_York', 'h12', 'en-US')
+    expect(board.names).toEqual(['Mon Dec 14, 10:30 AM'])
+  })
+
   it('lays a days poll out as its weeks, the days around it drawn', () => {
-    const cells: Cell[] = ['2026-12-14', '2026-12-15', '2026-12-22', '2027-01-04'].map((date, i) => ({ i, date }))
+    const cells: Cell[] = ['2026-12-14', '2026-12-15', '2026-12-22', '2027-01-04'].map((date, i) => ({ i, date, label: date }))
     const board = daysBoard(cells, 'en-US', 0)
     expect(board.cols).toBe(7)
     expect(board.lines).toHaveLength(4)

@@ -17,6 +17,16 @@ describe('the client', () => {
     expect((seen[0]!.init.headers as Record<string, string>)['Content-Type']).toBe('application/json')
   })
 
+  it('sends his Preview’s ticket on the first read alone', async () => {
+    const seen: RequestInit[] = []
+    const f: Fetch = async (_url, init) => (seen.push(init), reply(200, { kind: 'poll', state: 'closed', title: 't', owner: { name: 'L', face: false }, job: 'j', nonce: 'n' }))
+    const T = 'T'.repeat(43)
+    await pollApi('x'.repeat(16), f).front(T)
+    await pollApi('x'.repeat(16), f).front()
+    expect((seen[0]!.headers as Record<string, string>).Authorization).toBe(`Bearer t:${T}`)
+    expect((seen[1]!.headers as Record<string, string>).Authorization).toBeUndefined()
+  })
+
   it('hands a refusal back as a value, its field and its numbers kept', async () => {
     const f: Fetch = async () => reply(400, { ok: false, code: 'gate', message: 'Use your example.edu address.', field: 'email' })
     expect(await pollApi('x'.repeat(16), f).enter({ name: 'Ada', nonce: 'n' })).toEqual({ ok: false, code: 'gate', message: 'Use your example.edu address.', field: 'email', status: 400 })

@@ -90,18 +90,21 @@ export function weeklyBoard(cells: Cell[], zone: string, clock: Clock, locale: s
   const where = new Map<number, { day: number; row: string }>()
   const days = new Set<number>()
   const times = new Map<string, { minute: number; fold: number; at: number }>()
+  // A weekly cell's next real occurrence is its `start` (the first draft of the wire called it `next`).
+  const nextOf = (c: Cell) => c.start ?? c.next
   for (const cell of cells) {
-    if (cell.next === undefined) continue
-    const wall = wallOf(zone, cell.next)
-    const fold = foldOf(zone, cell.next) ?? 0
+    const at = nextOf(cell)
+    if (at === undefined) continue
+    const wall = wallOf(zone, at)
+    const fold = foldOf(zone, at) ?? 0
     const row = `${wall.minute}:${fold}`
     where.set(cell.i, { day: wall.weekday, row })
     days.add(wall.weekday)
-    if (!times.has(row)) times.set(row, { minute: wall.minute, fold, at: cell.next })
+    if (!times.has(row)) times.set(row, { minute: wall.minute, fold, at })
   }
   const short = (day: number) => new Intl.DateTimeFormat(locale, { weekday: 'short', timeZone: 'UTC' }).format(Date.UTC(2026, 10, 1 + day))
   const columns = [...days].sort((a, b) => ((a - firstDay + 7) % 7) - ((b - firstDay + 7) % 7)).map((day) => ({ key: String(day), top: short(day), long: LONG_DAYS[day]! }))
-  return placed('weekly', cells, columns, rowsOf(times, zone, clock, locale), (c) => (where.has(c.i) ? String(where.get(c.i)!.day) : null), (c) => where.get(c.i)?.row ?? null, (c) => `${LONG_DAYS[where.get(c.i)!.day]}, ${timeWords(c.next!, zone, clock, locale)}`)
+  return placed('weekly', cells, columns, rowsOf(times, zone, clock, locale), (c) => (where.has(c.i) ? String(where.get(c.i)!.day) : null), (c) => where.get(c.i)?.row ?? null, (c) => `${LONG_DAYS[where.get(c.i)!.day]}, ${timeWords(nextOf(c)!, zone, clock, locale)}`)
 }
 
 const DAY = 86_400_000

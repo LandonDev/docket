@@ -70,7 +70,7 @@ export function PollPage({ id, preview }: { id: string; preview: string | null }
   const load = useCallback(
     async (retrying = false) => {
       if (retrying) setStep({ at: 'unreachable', retrying: true })
-      const f = await api.front()
+      const f = await api.front(preview)
       if (!f.ok) return setStep(f.code === 'gone' ? { at: 'gone' } : { at: 'unreachable', retrying: false })
       const front = f.value
       nonce.current = { value: front.nonce, at: Date.now() }
@@ -97,7 +97,7 @@ export function PollPage({ id, preview }: { id: string; preview: string | null }
       }
       setStep({ at: 'gate', front, draft: emptyDraft() })
     },
-    [api, id, openGrid, setKey]
+    [api, id, openGrid, setKey, preview]
   )
 
   useEffect(() => {
@@ -120,7 +120,7 @@ export function PollPage({ id, preview }: { id: string; preview: string | null }
     let r = await send()
     if (!r.ok && r.code === 'nonce') {
       // The service forgot the nonce (it restarted): a fresh one, and the gate once more, unseen.
-      const again = await api.front()
+      const again = await api.front(preview)
       if (again.ok && again.value.state === 'open') {
         nonce.current = { value: again.value.nonce, at: Date.now() }
         r = await send()
@@ -204,6 +204,10 @@ export function PollPage({ id, preview }: { id: string; preview: string | null }
               again={() => api.codeAgain(step.auth)}
               onBack={() => setStep({ at: 'gate', front: f, draft: step.draft })}
               onUnavailable={() => void openGrid(f, step.auth, { unconfirmed: true })}
+              owner={f.owner.name}
+              state={() => api.codeState(step.auth)}
+              skip={() => api.codeSkip(step.auth)}
+              onSkipped={() => void openGrid(f, step.auth, { unconfirmed: true })}
             />
           )}
         </div>

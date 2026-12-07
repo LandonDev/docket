@@ -23,7 +23,8 @@ export type Refused = {
 
 export type Result<T> = { ok: true; value: T } | Refused
 
-export type Auth = { kind: 's' | 'r' | 'k'; value: string }
+/** `s` a session past the gate, `r` a respondent's return key, `k` a booking's key, `t` his Preview's ticket (first reads only). */
+export type Auth = { kind: 's' | 'r' | 'k' | 't'; value: string }
 
 const WORDS = {
   network: 'The page could not be reached. Check the connection and try again.',
@@ -83,17 +84,28 @@ export async function call<T>(method: 'GET' | 'POST', path: string, o: { body?: 
   return once()
 }
 
+/** The code step's routes, for a poll's session or a page's alike. */
+export function codeApi(f?: Fetch) {
+  return {
+    code: (auth: Auth, code: string) => call<{ ok: true }>('POST', '/m/code', { auth, body: { code }, fetch: f }),
+    codeAgain: (auth: Auth) => call<{ ok: true; confirm: 'sent' | 'capped' | 'unavailable' }>('POST', '/m/code/again', { auth, body: {}, fetch: f }),
+    /** whether the code's mail left, and whether the visitor may go on without it (20 s after it was made) */
+    codeState: (auth: Auth) => call<{ sent: boolean; canSkip: boolean }>('GET', '/m/code/state', { auth, fetch: f }),
+    codeSkip: (auth: Auth) => call<{ ok: true }>('POST', '/m/code/skip', { auth, body: {}, fetch: f })
+  }
+}
+
 /** The poll's routes, for one poll. */
 export function pollApi(id: string, f?: Fetch) {
   const at = `/m/poll/${encodeURIComponent(id)}`
   return {
-    front: () => call<PollFront>('GET', at, { fetch: f, retry: true }),
+    ...codeApi(f),
+    /** The first read; his Preview's ticket (`#t=`) rides it, so a draft reads as it will once published. */
+    front: (ticket?: string | null) => call<PollFront>('GET', at, { fetch: f, retry: true, auth: ticket ? { kind: 't', value: ticket } : null }),
     enter: (body: EnterBody) => call<Entered>('POST', `${at}/enter`, { body, fetch: f }),
     grid: (auth: Auth) => call<PollGrid>('GET', `${at}/grid`, { auth, fetch: f, retry: true }),
     answer: (auth: Auth, cells: string) => call<Saved>('POST', `${at}/answer`, { auth, body: { cells }, fetch: f }),
-    forget: (auth: Auth) => call<{ ok: true }>('POST', `${at}/forget`, { auth, body: {}, fetch: f }),
-    code: (auth: Auth, code: string) => call<{ ok: true }>('POST', '/m/code', { auth, body: { code }, fetch: f }),
-    codeAgain: (auth: Auth) => call<{ ok: true; confirm: 'sent' | 'capped' | 'unavailable' }>('POST', '/m/code/again', { auth, body: {}, fetch: f })
+    forget: (auth: Auth) => call<{ ok: true }>('POST', `${at}/forget`, { auth, body: {}, fetch: f })
   }
 }
 

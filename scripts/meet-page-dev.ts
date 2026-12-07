@@ -37,7 +37,16 @@ const CST = 6 * HOUR // December in Chicago
 const chicago = (date: string, minute: number) => Date.parse(`${date}T00:00:00Z`) + minute * MIN + CST
 const dateAdd = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY).toISOString().slice(0, 10)
 
-type Cell = { i: number; start?: number; end?: number; date?: string; weekday?: number; minute?: number; next?: number; off?: true }
+/** A cell as LifeOS's cellsOf makes it (CONTRACT.md §1): a weekly cell's next occurrence is its start and end. */
+type Cell = { i: number; start?: number; end?: number; date?: string; weekday?: number; minute?: number; label?: string; off?: true }
+const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+/** His zone's words for a minute of his day: "9:30 AM". */
+const clockWords = (minute: number) => `${Math.floor(minute / 60) % 12 || 12}:${String(minute % 60).padStart(2, '0')} ${minute >= 720 ? 'PM' : 'AM'}`
+const dateLabel = (date: string) => {
+  const d = new Date(`${date}T00:00:00Z`)
+  return `${WD[d.getUTCDay()]}, ${MON[d.getUTCMonth()]} ${d.getUTCDate()}`
+}
 type Q = { id: string; label: string; type: 'short' | 'long' | 'choice' | 'dropdown' | 'phone'; required: boolean; options?: string[] }
 type Poll = {
   title: string
@@ -67,8 +76,9 @@ function timesCells(from: string, days: number, startMin: number, endMin: number
   const out: Cell[] = []
   for (let d = 0; d < days; d++)
     for (let m = startMin; m < endMin; m += slot) {
-      const start = chicago(dateAdd(from, d), m)
-      out.push({ i: out.length, start, end: start + slot * MIN, ...(off(d, m) ? { off: true as const } : {}) })
+      const date = dateAdd(from, d)
+      const start = chicago(date, m)
+      out.push({ i: out.length, start, end: start + slot * MIN, date, minute: m, label: clockWords(m), ...(off(d, m) ? { off: true as const } : {}) })
     }
   return out
 }
@@ -99,7 +109,7 @@ const QUESTIONS: Q[] = [
 
 const week7 = timesCells('2026-12-14', 7, 9 * 60, 17 * 60, 30, (d, m) => d === 1 && m >= 12 * 60 && m < 13 * 60)
 const twelve = timesCells('2026-12-14', 12, 10 * 60, 14 * 60, 30)
-const daysCells: Cell[] = ['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18', '2026-12-21', '2026-12-22', '2026-12-28', '2026-12-29', '2026-12-30', '2027-01-04'].map((date, i) => ({ i, date }))
+const daysCells: Cell[] = ['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18', '2026-12-21', '2026-12-22', '2026-12-28', '2026-12-29', '2026-12-30', '2027-01-04'].map((date, i) => ({ i, date, label: dateLabel(date) }))
 function weeklyCells(): Cell[] {
   const out: Cell[] = []
   const now = Date.now()
@@ -108,7 +118,7 @@ function weeklyCells(): Cell[] {
       // the next real occurrence of his wall-clock time (December: CST)
       let t = Date.parse(new Date(now).toISOString().slice(0, 10) + 'T00:00:00Z') + minute * MIN + CST
       while (new Date(t - CST).getUTCDay() !== weekday || t <= now) t += DAY
-      out.push({ i: out.length, weekday, minute, next: t })
+      out.push({ i: out.length, start: t, end: t + 30 * MIN, weekday, minute, label: `${WD[weekday]} ${clockWords(minute)}` })
     }
   return out
 }
