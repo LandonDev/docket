@@ -16,26 +16,14 @@ import { addDays, nextOpen, weekOf, weekStart, type Day } from './times'
  * never a dead end. A press on a time raises the confirm sheet (the caller's), the pressed time filling with `primary`.
  */
 
-export type More = { loading: boolean; through: number; done: boolean; failed?: string | null }
+export type More = { loading: boolean; through: number; done: boolean; failed?: string | null; retried?: string | null }
 /** The strip's line: the words seen, the next open time for a reader alone, Try again after a failed read, and the day
  * the strip marks (`day`) or the week it shows (`week`) the line belongs to. */
-type Said = { seen: string; heard?: string; retry?: boolean; day?: string; week?: string }
+type Said = { seen: string; heard?: string; retry?: boolean; busy?: boolean; day?: string; week?: string }
 /** A day or a week pressed in the strip; `back`, a week reached by Earlier week. */
 type Ask = { date: string; week: boolean; back?: boolean }
 
-export function OpenTimes({
-  days,
-  zone,
-  clock,
-  locale,
-  firstDay,
-  today,
-  picked,
-  onPick,
-  more,
-  onMore,
-  note
-}: {
+type Props = {
   days: Day[]
   zone: string
   clock: Clock
@@ -50,7 +38,26 @@ export function OpenTimes({
   onMore: () => void
   /** a line over the list ("That time is no longer open.") */
   note?: string | null
-}) {
+}
+
+/** A change of zone regroups every day, so the strip starts again: no line or mark left from the old grouping. */
+export function OpenTimes(props: Props) {
+  return <Times key={props.zone} {...props} />
+}
+
+function Times({
+  days,
+  zone,
+  clock,
+  locale,
+  firstDay,
+  today,
+  picked,
+  onPick,
+  more,
+  onMore,
+  note
+}: Props) {
   const list = useRef<HTMLDivElement>(null)
   const strip = useRef<HTMLDivElement>(null)
   const [week, setWeek] = useState(() => weekStart(days[0]?.date ?? today, firstDay))
@@ -62,15 +69,25 @@ export function OpenTimes({
   const say = (line: Said | null) => {
     saidRef.current = line
     setSaid(line)
+    // a line bound to the week shown, said while an earlier reveal still scrolls: the strip waits that scroll out, so
+    // only the visitor's own scroll takes the line away
+    if (line?.week && guided.current) guided.current = { date: null, until: guided.current.until }
   }
   // a day or a week pressed whose dates the service has not answered for yet: settled when the fetch lands
   const [asking, setAsking] = useState<Ask | null>(null)
   // a reveal's own scroll: the strip does not follow the days it passes on the way
-  const guided = useRef<{ date: string; until: number } | null>(null)
+  const guided = useRef<{ date: string | null; until: number } | null>(null)
+  // A press that started a read (the strip's Try again, the foot's): the focus follows the read, onto the line or the
+  // foot's words while it runs, then the first time it found or the press that is there after it. `after`, the last
+  // day loaded when the foot's read began.
+  const follow = useRef<{ from: 'strip' | 'foot'; after: string | null } | null>(null)
+  const line = useRef<HTMLParagraphElement>(null)
   // Look further pressed on the empty month: when times come, the focus goes to the first
   const fromCard = useRef(false)
   const open = useMemo(() => new Set(days.map((d) => d.date)), [days])
   const throughDate = wallOf(zone, more.through).date
+  // the read ends partway through `throughDate`: "through" names the last day it covered whole
+  const fullDate = addDays(throughDate, -1)
   /** The service has answered for this date: from today to the day the loaded range ends in, that day not whole. */
   const answered = (date: string) => date >= today && date < throughDate
   const tomorrow = weekOf(today)[1]
@@ -145,7 +162,7 @@ export function OpenTimes({
     const fetch = (seen: string, failed: string) => {
       setAsking(a)
       if (landed && more.failed) return say({ seen: failed, retry: true, ...inView })
-      say({ seen, ...inView })
+      say({ seen, busy: true, ...inView })
       if (!more.loading) onMore()
     }
     const showing = (seen: string, d: Day) => {
@@ -172,25 +189,56 @@ export function OpenTimes({
     if (next) return showing(`${nothing}.`, next)
     if (!more.done) return fetch(`${nothing}. Looking further.`, `${nothing}. Later times did not load.`)
     setAsking(null)
-    say({ seen: `${nothing}, nor after it through ${long(throughDate)}.`, ...inView })
+    say({ seen: `${nothing}, nor after it through ${long(fullDate)}.`, ...inView })
   }
   const toWeek = (start: string, back = false) => {
+    // the visitor moved on: a read the foot started no longer takes the focus when it lands
+    follow.current = null
     setWeek(start)
     resolve({ date: start, week: true, back })
   }
 
-  // The fetch a pressed day or week waited on has landed: the line says what is true now.
-  useEffect(() => {
-    if (asking && !more.loading) resolve(asking, true)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [asking, more.loading, more.failed, days])
-
-  // Times came after Look further on the empty month: the list replaces the card, and the focus goes to its first time.
+  // Times came after Look further on the empty month: the list replaces the card, the strip goes to its first day and
+  // marks it, and the focus goes to its first time.
+  if (current === null && days[0]) {
+    setCurrent(days[0].date)
+    setWeek(weekStart(days[0].date, firstDay))
+  }
   useEffect(() => {
     if (!fromCard.current || !days.length) return
     fromCard.current = false
     list.current?.querySelector<HTMLButtonElement>('[data-start]')?.focus()
   }, [days.length])
+
+  // The focus follows a read the visitor started (see `follow`): never left on a press that went.
+  useEffect(() => {
+    const f = follow.current
+    if (!f) return
+    if (f.from === 'strip') {
+      if (said?.retry) return void ((follow.current = null), line.current?.querySelector('button')?.focus())
+      // a day found was revealed, and the reveal focused its first time
+      if (!said) return void (follow.current = null)
+      line.current?.focus()
+      if (!asking) follow.current = null
+      return
+    }
+    if (more.loading) return void end.current?.querySelector<HTMLElement>('[data-foot-words]')?.focus()
+    follow.current = null
+    const found = days.find((d) => f.after === null || d.date > f.after)
+    if (found) return void list.current?.querySelector<HTMLButtonElement>(`[data-day="${found.date}"] [data-start]`)?.focus()
+    end.current?.querySelector('button')?.focus()
+  }, [said, asking, more.loading, more.failed, days])
+  // The fetch a pressed day or week waited on has landed: the line says what is true now. After the focus follower,
+  // so a day it reveals keeps the focus the reveal gave it.
+  useEffect(() => {
+    if (asking && !more.loading) resolve(asking, true)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asking, more.loading, more.failed, days])
+
+  const footPress = () => {
+    follow.current = { from: 'foot', after: days.at(-1)?.date ?? null }
+    onMore()
+  }
   const firstWeek = weekStart(today, firstDay)
 
   // Nothing open at all: the page's one empty state, no strip of dead days over it. It stays while Look further works,
@@ -201,7 +249,7 @@ export function OpenTimes({
         {note ? <p className="text-sm leading-[22px] text-foreground">{note}</p> : null}
         <Ending
           side
-          title={throughDate <= addDays(today, 32) ? 'Nothing is open in the next 31 days' : `Nothing is open through ${long(throughDate)}`}
+          title={throughDate <= addDays(today, 32) ? 'Nothing is open in the next 31 days' : `Nothing is open through ${long(fullDate)}`}
           // a Look further that failed says so here, where it was pressed, and its press tries again
           line={more.failed ? <span className="text-destructive">{more.failed}</span> : undefined}
           action={
@@ -232,7 +280,10 @@ export function OpenTimes({
                 aria-current={current === date ? 'date' : undefined}
                 // "nothing open" only where the service has answered: a day past the loaded range is not yet known
                 aria-label={`${w.long}${has || !answered(date) ? '' : ', nothing open'}`}
-                onClick={() => resolve({ date, week: false })}
+                onClick={() => {
+                  follow.current = null
+                  resolve({ date, week: false })
+                }}
                 className="h-13 w-full max-w-12 flex-col gap-0 justify-self-center px-0 text-[11px] leading-[14px] font-normal text-muted-foreground aria-[current=date]:bg-muted disabled:opacity-40 pointer-coarse:h-14"
               >
                 <span aria-hidden>{w.weekday.slice(0, 1)}</span>
@@ -248,13 +299,23 @@ export function OpenTimes({
             <ChevronRight />
           </Button>
         </div>
-        <p aria-live="polite" className={cn('text-[13px] leading-5 text-pretty text-muted-foreground', said ? 'mt-2' : 'sr-only')}>
-          {said?.seen}
+        <p ref={line} tabIndex={-1} aria-live="polite" className={cn('text-[13px] leading-5 text-pretty text-muted-foreground outline-none', said ? 'mt-2' : 'sr-only')}>
+          {/* a read under way looks the same wherever the page says it: the foot's spinner */}
+          {said?.busy ? <Spinner aria-hidden className="me-1.5 inline-block size-3.5 align-[-2px]" /> : null}
+          <span className={said?.retry ? 'text-destructive' : undefined}>{said?.seen}</span>
           {said?.heard ? <span className="sr-only"> {said.heard}</span> : null}
           {said?.retry ? (
             <>
               {' '}
-              <InlinePress onClick={() => asking && resolve(asking)}>Try again</InlinePress>
+              <InlinePress
+                onClick={() => {
+                  if (!asking) return
+                  follow.current = { from: 'strip', after: null }
+                  resolve(asking)
+                }}
+              >
+                Try again
+              </InlinePress>
             </>
           ) : null}
         </p>
@@ -279,7 +340,12 @@ export function OpenTimes({
                       aria-pressed={picked === s}
                       aria-label={`${w.long}, ${words}`}
                       data-start={s}
-                      onClick={() => onPick(s)}
+                      // a time pressed is the visitor moving on: the strip's line and any check it waits on go
+                      onClick={() => {
+                        say(null)
+                        setAsking(null)
+                        onPick(s)
+                      }}
                       className="h-11 rounded-lg border-(--meet-edge) text-[15px] font-normal tabular-nums transition-[background-color,border-color,color,scale] duration-(--dur-fast) active:scale-[0.97] aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:font-medium aria-pressed:text-primary-foreground motion-reduce:active:scale-100"
                     >
                       {words}
@@ -295,19 +361,19 @@ export function OpenTimes({
         {/* a read the strip's line speaks of, under way or failed with its Try again, is said there alone */}
         {(more.failed && said?.retry) || (more.loading && asking) ? null : more.failed ? (
           <Quiet className="text-[13px] leading-5 text-destructive">
-            {more.failed} <InlinePress onClick={onMore}>Try again</InlinePress>
+            {more.failed} <InlinePress onClick={footPress}>Try again</InlinePress>
           </Quiet>
         ) : more.loading ? (
-          <span className="inline-flex items-center gap-2 text-[13px] leading-5 text-muted-foreground">
+          <span data-foot-words="" tabIndex={-1} className="inline-flex items-center gap-2 text-[13px] leading-5 text-muted-foreground outline-none">
             <Spinner aria-hidden className="size-3.5" />
             Finding later times
           </span>
         ) : more.done ? (
           <Quiet className="text-[13px] leading-5">
-            Nothing more is open through <span className="whitespace-nowrap">{long(throughDate)}.</span> <InlinePress onClick={onMore}>Look further</InlinePress>
+            Nothing more is open through <span className="whitespace-nowrap">{long(fullDate)}.</span> <InlinePress onClick={footPress}>Look further</InlinePress>
           </Quiet>
         ) : (
-          <Button variant="outline" className={cn(BIG, 'w-full')} onClick={onMore}>
+          <Button variant="outline" className={cn(BIG, 'w-full')} onClick={footPress}>
             <BusyLabel busy={false} label="Later times" />
           </Button>
         )}
@@ -337,15 +403,16 @@ export function clearOfSheet(start: number, o: { heading?: boolean } = {}): void
 }
 
 /** The open times while their first stretch loads (bones of the strip and two days), or when it failed (Retry). */
-export function TimesPending({ failed, onRetry }: { failed?: string | null; onRetry: () => void }) {
+export function TimesPending({ failed, busy, onRetry }: { failed?: string | null; busy?: boolean; onRetry: () => void }) {
+  // Retry keeps the card while it works, its press turning in place with the focus on it
   if (failed)
     return (
       <Ending
         title="The open times did not load"
-        line={failed}
+        line={busy ? undefined : failed}
         action={
-          <Button variant="secondary" className={BIG} onClick={onRetry}>
-            Retry
+          <Button variant="secondary" className={BIG} disabled={busy} focusableWhenDisabled onClick={onRetry}>
+            <BusyLabel busy={!!busy} label="Retry" busyLabel="Retrying" />
           </Button>
         }
       />

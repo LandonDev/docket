@@ -111,6 +111,23 @@ describe('the confirm sheet', () => {
     expect(props.onBooked).toHaveBeenCalled()
   })
 
+  it('keeps the focus on Book while it works, and in the sheet when the time is taken under it', async () => {
+    let done!: (r: Result<Booked>) => void
+    const run = booking({ book: vi.fn(() => new Promise<Result<Booked>>((ok) => (done = ok))) })
+    draw(run)
+    await screen.findByText(/Held for you until/)
+    const book = screen.getByRole('button', { name: 'Book' })
+    book.focus()
+    await act(async () => fireEvent.click(book))
+    // busy, yet still focusable: the focus is not dropped while Book works
+    expect(book.getAttribute('aria-disabled')).toBe('true')
+    expect(document.activeElement).toBe(book)
+    await act(async () => done({ ok: false, code: 'taken', message: 'That time was just taken.', status: 409, next: [] }))
+    // Book is gone: the focus goes back to the sheet, whose title names what happened
+    expect(screen.getByText('That time was just taken')).toBeTruthy()
+    expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true)
+  })
+
   it('asks the length’s own questions before it books', async () => {
     const run = booking()
     draw(run, { type: TOPIC })
@@ -120,6 +137,18 @@ describe('the confirm sheet', () => {
     fireEvent.change(screen.getByLabelText(/What would you like to talk about/), { target: { value: 'The spring season' } })
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Book' })))
     expect(run.book).toHaveBeenCalledWith('h1', expect.any(String), { topic: 'The spring season' })
+  })
+
+  it('says a move to a time just taken, offers the next three, and moves to one of them', async () => {
+    const next = [START + 3_600_000, START + 7_200_000]
+    const move = vi.fn(async (): Promise<Result<{ ok: true }>> => ({ ok: false, code: 'taken', message: 'That time was just taken.', status: 409, next }))
+    const { props } = draw({ kind: 'move', from: START - 86_400_000, move })
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Move here' })))
+    expect(screen.getByText('That time was just taken')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Move here' })).toBeNull()
+    expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: /^12:00/ }))
+    expect(props.onPick).toHaveBeenCalledWith(next[0])
   })
 
   it('moves with no hold, and says the calendar’s wait while it tries again', async () => {

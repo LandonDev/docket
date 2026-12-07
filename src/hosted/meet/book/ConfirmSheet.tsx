@@ -294,7 +294,7 @@ export function ConfirmSheet({
     ) : (
       <>
         {back}
-        <Button className={cn(BIG, 'flex-1')} disabled={busy || (run.kind === 'book' && phase.at !== 'held')} onClick={confirm}>
+        <Button className={cn(BIG, 'flex-1')} disabled={busy || (run.kind === 'book' && phase.at !== 'held')} focusableWhenDisabled onClick={confirm}>
           <BusyLabel busy={busy} label={verb.label} busyLabel={verb.busy} />
         </Button>
       </>
@@ -314,6 +314,13 @@ export function ConfirmSheet({
   // The sheet takes the focus itself: a field focused on open would raise a phone's keyboard over it, and on a desktop
   // its ring would pull the eye from Book.
   const self = useRef<HTMLDivElement>(null)
+  // A state that takes away the press the visitor used (a time just taken, a hold run out, Book's page out of reach)
+  // leaves the focus nowhere: it goes back to the sheet, which names the new state in its title.
+  useEffect(() => {
+    if (start === null) return
+    const el = self.current
+    if (el && !el.contains(document.activeElement)) el.focus()
+  }, [phase.at, start])
   return wide ? (
     <Dialog open={open} onOpenChange={change}>
       <DialogContent ref={self} initialFocus={self} showCloseButton={false} size="sm" className="gap-0 p-5" data-meet-sheet="">

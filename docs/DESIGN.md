@@ -5603,15 +5603,27 @@ imports and scheme.js) holds to 200 KiB gzip (`scripts/hostedBudget.test.ts`).
   time said to a reader; going back past an empty week goes to the closest
   earlier day with a time, never forward again. The line belongs to the day
   the strip marks, or to the week it shows when it names no day, and goes
-  when the strip leaves it or a day with times is pressed; the strip does
-  not follow the days a reveal's own scroll passes. More days load as the
-  list nears its end, or on Later times; the foot says how far they reach,
-  the date kept whole, with Look further. With nothing open at all there is
+  when the strip leaves it, a day with times is pressed, a time is pressed
+  (and with it any check it waits on) or the zone changes, which starts the
+  strip again; the strip does not follow the days a reveal's own scroll
+  passes, nor, once a later press leaves a line bound to a week, that
+  scroll's landing. A read the line speaks of turns the foot's 14px spinner
+  before it; a failure is red, its Try again as it is, and the focus waits
+  on the line while Try again's read runs, then goes to the time found or
+  back to Try again. More days load as the list nears its end, or on Later
+  times; the foot says how far they reach, through the last day the reads
+  covered whole (they end partway through a day, so "through" never names
+  that one), the date kept whole, with Look further. A read the foot starts
+  keeps the focus: on its words while it runs, then the first time it found
+  or the foot's press after it. With nothing open at all there is
   no strip: the page's one `Empty`, "Nothing is open in the next 31 days",
   Look further its press, set at the column's start. While it works the
   card stays and its press turns in place ("Looking further"), the focus
   kept on it; a Look further that failed says why in red there, its press
-  Try again; times found take the card's place, the focus on the first. `?t=` opens on that
+  Try again; times found take the card's place, the strip going to their
+  first day and marking it, the focus on the first time. When the first
+  times fail to load, "The open times did not load" keeps its card while
+  Retry works, the press turning in place ("Retrying"). `?t=` opens on that
   time with its sheet raised, the time and its day's heading brought up
   clear of it under the strip on a phone
   (the ranges up to it read, past a quiet month too, a year at the most), or
@@ -5628,15 +5640,18 @@ imports and scheme.js) holds to 200 KiB gzip (`scripts/hostedBudget.test.ts`).
   | A pressed day or week | The line under the strip | A day's reader name |
   | --- | --- | --- |
   | Answered, with times | none; the list goes to its first day | "Tuesday, January 12" |
-  | Answered and empty | "Nothing is open on Tuesday, December 15. Showing Wednesday, December 16." (a week: "Nothing is open in the week of December 20. …"); with nothing later loaded, "… Looking further." until the read lands, then the day found or "…, nor after it through Saturday, February 13." | "Tuesday, December 15, nothing open" |
-  | Not yet answered | "Checking the week of January 17…" while it is read; then the row its answer puts it in | "Monday, January 18" |
-  | The read failed | "Couldn’t check the week of January 17. Try again" (answered and empty: "… Later times did not load. Try again"); the list's foot holds back its own failure line | "Monday, January 18" |
+  | Answered and empty | "Nothing is open on Tuesday, December 15. Showing Wednesday, December 16." (a week: "Nothing is open in the week of December 20. …"); with nothing later loaded, "… Looking further." with the spinner until the read lands, then the day found or "…, nor after it through Friday, February 12." | "Tuesday, December 15, nothing open" |
+  | Not yet answered | "Checking the week of January 17…" with the spinner while it is read; then the row its answer puts it in | "Monday, January 18" |
+  | The read failed | "Couldn’t check the week of January 17." in red, then Try again (answered and empty: "… Later times did not load."); the list's foot holds back its own failure line | "Monday, January 18" |
 
 - **The confirm sheet**: a press on a time fills it with `primary` and
   raises the sheet, which holds the time for five minutes. On a phone it is
   the kit's bottom sheet, seated 12px in from the edges; on a desktop the
   kit's dialog, `sm`, in the middle. Either takes the focus itself, so no
   field raises a phone's keyboard over it or draws a ring away from Book.
+  Book keeps the focus while it works (busy, still focusable), and a state
+  that takes the press away (a time just taken, a hold run out) gives the
+  focus back to the sheet, whose title names it.
   It reads top down: the day as its title
   (18/26 semibold), the time 15/22 with the zone muted, his clock 13/20
   muted when it differs, the place (the span already says the length),
@@ -5706,7 +5721,18 @@ imports and scheme.js) holds to 200 KiB gzip (`scripts/hostedBudget.test.ts`).
   the visitor reads. An open dialog outlives the change rule passing under
   it, its answer read there; the rule takes the presses from new attempts. A
   move's "Moved to Monday, December 7 at 11:30 AM Central Time." names the
-  zone the time was picked in and stands only while the meeting is on. A booking whose
+  zone the time was picked in and stands only while the meeting is on. A
+  move or a cancel the service accepted shows at once (the new time, his
+  rule counted back from it, a written calendar now updating; or "You
+  cancelled this meeting") while the booking is read again in place; a
+  read that fails keeps it, with "Couldn’t load the latest details." in red
+  and Try again, whose read turns "Loading the latest details…" with the
+  focus on that line. After a change the focus goes to the title; Move
+  opens with it on "Pick a new time", and "‹ Your booking" returns it to
+  Reschedule. The rule passing under a focused press moves the focus to the
+  rule's words. Move reads the rule against the same moving clock: past
+  it, the list gives way to "Changes were possible until …." and how to
+  change it now, an open sheet staying through its request. A booking whose
   link opens nothing says to open the whole link, then to ask the person
   booked with. Reschedule's list loads as the booking page's does, bones
   then the list, Retry on a failure.

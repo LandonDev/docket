@@ -301,7 +301,7 @@ function Times({ slug, front, type, auth, api, facts, other, onLost }: { slug: s
         </aside>
         <section aria-label={`Open times, ${lengthWords(type.minutes)}`} className="mt-6 flex min-w-0 flex-col md:mt-0">
           {slots === null ? (
-            <TimesPending failed={more.failed} onRetry={() => void loadMore()} />
+            <TimesPending failed={more.failed ?? more.retried} busy={more.loading} onRetry={() => void loadMore()} />
           ) : (
             <OpenTimes days={days} zone={zone} clock={clock} locale={locale} firstDay={firstDay} today={today} picked={picked} onPick={pick} more={more} onMore={() => void loadMore()} note={gone === null ? null : `${momentWords(gone, zone, clock, locale)} is no longer open.`} />
           )}

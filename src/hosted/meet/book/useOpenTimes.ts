@@ -19,13 +19,14 @@ export function useOpenTimes(read: (from: number, to: number) => Promise<Result<
   const loadMore = useCallback(async () => {
     if (busy.current) return
     busy.current = true
-    setMore((m) => ({ ...m, loading: true, failed: null }))
+    // `retried`: the failure a retry answers, so the page can keep its card while it works
+    setMore((m) => ({ ...m, loading: true, failed: null, retried: m.failed ?? null }))
     const from = through.current
     const r = await read(from, from + RANGE_MS)
     busy.current = false
     if (!r.ok) {
       if (onLost && (r.code === 'session' || r.code === 'confirm' || r.code === 'paused' || r.code === 'ended' || r.code === 'gone')) return onLost(r)
-      return setMore((m) => ({ ...m, loading: false, failed: r.message }))
+      return setMore((m) => ({ ...m, loading: false, failed: r.message, retried: null }))
     }
     const got = r.value.slots.filter((s) => s >= from && s < from + RANGE_MS)
     fresh.current = got

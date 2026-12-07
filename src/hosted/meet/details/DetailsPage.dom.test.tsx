@@ -8,7 +8,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { arrive } from '../nav'
 import type { BookingFront } from '../wire'
-import { detectZone, zoneLong } from '../zone'
+import { dayWords, detectZone, momentWords, wallOf, zoneLong } from '../zone'
 import { statusOf } from './DetailsPage'
 
 const ID = 'Bk3dEf6hIj9kLm0p'
@@ -340,6 +340,131 @@ describe('a booking’s page', () => {
     expect(screen.queryByText(/^Nothing is open/)).toBeNull()
     // no day of that week is called empty to a reader
     expect(screen.queryAllByRole('button', { name: /, nothing open$/ }).filter((b) => !(b as HTMLButtonElement).disabled)).toHaveLength(0)
+  })
+
+  it('shows a move the service accepted at once, keeps it through a slow and a failed read, and reads again on Try again', async () => {
+    const later = START + 86_400_000
+    let start = START
+    let moved = false
+    let answer: ((r: Answer) => void) | null = null
+    route = (path, init) => {
+      if (path === `/m/booking/${ID}`) return moved ? new Promise<Answer>((ok) => (answer = ok)) : { status: 200, body: booking() }
+      if (path.startsWith(`/m/booking/${ID}/slots`)) return { status: 200, body: { minutes: 30, slots: [later] } }
+      if (path === `/m/booking/${ID}/move`) return (start = JSON.parse(String(init.body)).start), (moved = true), { status: 200, body: { ok: true } }
+      return undefined
+    }
+    render(<DetailsPage id={ID} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Reschedule' }))
+    // the press went with the receipt: the focus starts on Move's title
+    expect(document.activeElement).toBe(await screen.findByRole('heading', { name: 'Pick a new time' }))
+    fireEvent.click(await screen.findByRole('button', { name: /, \d{1,2}:\d{2}\s[AP]M$/ }))
+    await act(async () => fireEvent.click(await screen.findByRole('button', { name: 'Move here' })))
+    // before the read answers: the new day and the rule moved with it, never the old receipt
+    const zone = detectZone()
+    expect(screen.getByText(dayWords(wallOf(zone, later).date, 'en-US').long)).toBeTruthy()
+    expect(screen.queryByText(dayWords(wallOf(zone, START).date, 'en-US').long)).toBeNull()
+    expect(screen.getByText(`You can reschedule or cancel until ${momentWords(later - 12 * 3_600_000, zone, 'h12', 'en-US')}.`.replace(/\s+/g, ' '))).toBeTruthy()
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'You’re booked' }))
+    expect(start).toBe(later)
+    await act(async () => answer!({ status: 503, body: { ok: false, code: 'unreachable', message: 'The service did not answer.' } }))
+    // the read failed: the moved booking stays, with a way to read it again
+    expect(screen.getByText('Couldn’t load the latest details.')).toBeTruthy()
+    expect(screen.getByText(dayWords(wallOf(zone, later).date, 'en-US').long)).toBeTruthy()
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Try again' })))
+    expect(screen.getByText('Loading the latest details…')).toBeTruthy()
+    await act(async () => answer!({ status: 200, body: booking({ start: later, end: later + 1_800_000 }) }))
+    expect(screen.queryByText(/latest details/)).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'You’re booked' }))
+  })
+
+  it('goes back from Move to Reschedule, the focus with it', async () => {
+    route = (path) => (path === `/m/booking/${ID}` ? { status: 200, body: booking() } : path.startsWith(`/m/booking/${ID}/slots`) ? { status: 200, body: { minutes: 30, slots: [] } } : undefined)
+    render(<DetailsPage id={ID} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Reschedule' }))
+    await act(async () => fireEvent.click(await screen.findByRole('button', { name: /Your booking/ })))
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Reschedule' }))
+  })
+
+  it('shows a cancel the service accepted at once, keeps it through a slow and a failed read, and reads again on Try again', async () => {
+    let cancelled = false
+    let answer: ((r: Answer) => void) | null = null
+    route = (path) => {
+      if (path === `/m/booking/${ID}`) return cancelled ? new Promise<Answer>((ok) => (answer = ok)) : { status: 200, body: booking() }
+      if (path === `/m/booking/${ID}/cancel`) return (cancelled = true), { status: 200, body: { ok: true } }
+      return undefined
+    }
+    render(<DetailsPage id={ID} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
+    await act(async () => fireEvent.click(await screen.findByRole('button', { name: 'Cancel meeting' })))
+    // before the read answers: the meeting is off, and the focus is on the words that say so
+    expect(screen.getByRole('heading', { name: 'You cancelled this meeting' })).toBeTruthy()
+    expect(screen.queryByText('You’re booked')).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'You cancelled this meeting' }))
+    await act(async () => answer!({ status: 503, body: { ok: false, code: 'unreachable', message: 'The service did not answer.' } }))
+    expect(screen.getByRole('heading', { name: 'You cancelled this meeting' })).toBeTruthy()
+    expect(screen.getByText('Couldn’t load the latest details.')).toBeTruthy()
+    const press = screen.getByRole('button', { name: 'Try again' })
+    press.focus()
+    await act(async () => fireEvent.click(press))
+    // the press goes while the read runs: the focus waits on the line
+    expect(document.activeElement).toBe(screen.getByText('Loading the latest details…').closest('p'))
+    await act(async () => answer!({ status: 503, body: { ok: false, code: 'unreachable', message: 'The service did not answer.' } }))
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Try again' }))
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Try again' })))
+    await act(async () => answer!({ status: 200, body: booking({ state: 'cancelled', cancelledBy: 'visitor' }) }))
+    expect(screen.queryByText(/latest details/)).toBeNull()
+    expect(screen.getByRole('heading', { name: 'You cancelled this meeting' })).toBeTruthy()
+  })
+
+  it('moves the focus to the rule’s words when the rule takes a focused press away', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval'] })
+    try {
+      route = () => ({ status: 200, body: booking({ change: { allowed: true, until: Date.now() + 300 } }) })
+      render(<DetailsPage id={ID} />)
+      const press = await screen.findByRole('button', { name: 'Reschedule' })
+      press.focus()
+      await act(() => new Promise((ok) => setTimeout(ok, 400)))
+      await act(async () => vi.advanceTimersByTime(30_000))
+      expect(screen.queryByRole('button', { name: 'Reschedule' })).toBeNull()
+      expect((document.activeElement as HTMLElement).textContent).toMatch(/^Changes were possible until /)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('offers no new time in Move once the rule passes, and says why where the list was', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval'] })
+    try {
+      const later = START + 86_400_000
+      route = (path) => (path === `/m/booking/${ID}` ? { status: 200, body: booking({ change: { allowed: true, until: Date.now() + 300 } }) } : path.startsWith(`/m/booking/${ID}/slots`) ? { status: 200, body: { minutes: 30, slots: [later] } } : undefined)
+      render(<DetailsPage id={ID} />)
+      fireEvent.click(await screen.findByRole('button', { name: 'Reschedule' }))
+      const time = await screen.findByRole('button', { name: /, \d{1,2}:\d{2}\s[AP]M$/ })
+      time.focus()
+      await act(() => new Promise((ok) => setTimeout(ok, 400)))
+      await act(async () => vi.advanceTimersByTime(30_000))
+      expect(screen.queryByRole('button', { name: /, \d{1,2}:\d{2}\s[AP]M$/ })).toBeNull()
+      const why = screen.getByText(/^Changes were possible until .+\. To change it now, reply to the invitation\.$/)
+      expect(document.activeElement).toBe(why)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('opens Cancel afresh after a failed attempt, with no word of the old failure', async () => {
+    route = (path) => {
+      if (path === `/m/booking/${ID}`) return { status: 200, body: booking() }
+      if (path === `/m/booking/${ID}/cancel`) return { status: 500, body: { ok: false, code: 'server', message: 'Something went wrong on our side.' } }
+      return undefined
+    }
+    render(<DetailsPage id={ID} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
+    await act(async () => fireEvent.click(await screen.findByRole('button', { name: 'Cancel meeting' })))
+    expect(await screen.findByText('Something went wrong on our side.')).toBeTruthy()
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Keep it' })))
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
+    await screen.findByRole('button', { name: 'Cancel meeting' })
+    expect(screen.queryByText('Something went wrong on our side.')).toBeNull()
   })
 
   it('says no join link yet, and where to get one, while the calendar is pending', async () => {

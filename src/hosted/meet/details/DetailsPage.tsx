@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FocusEvent, type ReactNode, type RefObject } from 'react'
 import { BusyLabel, Button } from '@renderer/components/ui/button'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@renderer/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@renderer/components/ui/dropdown-menu'
@@ -10,7 +10,7 @@ import { ConfirmSheet, HisClock, timesOf } from '../book/ConfirmSheet'
 import { clearOfSheet, OpenTimes, TimesPending } from '../book/OpenTimes'
 import { daysOf } from '../book/times'
 import { useOpenTimes } from '../book/useOpenTimes'
-import { BackPress, BIG, Column, Host, Nothing, Problem, Quiet, Unreachable, useWide } from '../frame'
+import { BackPress, BIG, Column, Host, InlinePress, Nothing, Problem, Quiet, Unreachable, useWide } from '../frame'
 import { Calendar, ChevronDown, Hourglass } from '../icons'
 import { fragmentOf } from '../keep'
 import { PageBones } from '../MeetApp'
@@ -50,6 +50,12 @@ export function DetailsPage({ id, every = ARRIVAL_EVERY_MS, within = ARRIVAL_MS 
   // after a move whose calendar update is still being written, the booking is asked again until it settles (a count,
   // so a second move starts the asking over)
   const [settling, setSettling] = useState(0)
+  // After a move or a cancel the service accepted, the result is shown at once and the booking read again in place:
+  // `asking` while that read runs, `failed` if it did not answer (the result stays, with Try again); `again`, a retry.
+  const [refresh, setRefresh] = useState<{ at: 'idle' } | { at: 'asking'; again: boolean } | { at: 'failed' }>({ at: 'idle' })
+  // where the focus goes after a change, as the part that had it goes: the title, or Reschedule on the way back
+  const [focus, setFocus] = useState<{ on: 'title' | 'reschedule'; n: number } | null>(null)
+  const focusOn = (on: 'title' | 'reschedule') => setFocus((f) => ({ on, n: (f?.n ?? 0) + 1 }))
   // Reads can cross (a slow first read, the arrival's asks): each is numbered, and an answer older than one shown is
   // dropped.
   const asked = useRef(0)
@@ -79,6 +85,25 @@ export function DetailsPage({ id, every = ARRIVAL_EVERY_MS, within = ARRIVAL_MS 
   useEffect(() => {
     void load()
   }, [load])
+
+  /** A result the service accepted, shown before the read confirms it; any read begun before it is answered too late. */
+  const apply = (b: BookingFront) => {
+    shown.current = ++asked.current
+    setStep({ at: 'shown', b })
+  }
+  /** The booking read again after a change, the page kept as it is meanwhile; a read that fails says so in a line. */
+  const reread = async (again = false) => {
+    setRefresh({ at: 'asking', again })
+    const r = await read()
+    // a newer read or change already answered: nothing of this one is left to say
+    if (!r) return setRefresh({ at: 'idle' }), null
+    if (!r.ok) return setRefresh({ at: 'failed' }), null
+    setRefresh({ at: 'idle' })
+    document.title = r.value.title
+    setStep({ at: 'shown', b: r.value })
+    if (unsettled(r.value)) setSettling((n) => n + 1)
+    return r.value
+  }
 
   // Arrived from Book, or just moved: asked again each second for up to 12 s while its calendar is being written.
   useEffect(() => {
@@ -112,20 +137,106 @@ export function DetailsPage({ id, every = ARRIVAL_EVERY_MS, within = ARRIVAL_MS 
         id={id}
         b={b}
         api={api}
-        onBack={() => setView('details')}
-        onMoved={async (start, zone) => {
-          setView('details')
-          const moved = await load()
+        onBack={() => (setView('details'), focusOn('reschedule'))}
+        onMoved={(start, zone) => {
+          // the new time at once, with the rule and the calendar as the move leaves them; the read confirms it
+          apply(movedTo(b, start))
           // named in the zone the new time was picked in
           setSaid(`Moved to ${momentWords(start, zone, clockOf(lang()), pageLocale(lang()))} ${zoneLong(zone, start, pageLocale(lang()))}.`)
-          if (moved && unsettled(moved)) setSettling((n) => n + 1)
+          setView('details')
+          focusOn('title')
+          void reread()
         }}
       />
     )
-  return <Details id={id} b={b} api={api} waiting={waiting} arrived={!!arrival && !waiting && (b.state === 'booked' || b.state === 'booking')} said={said} fresh={!!arrival} onMove={() => (setSaid(null), setView('move'))} onChanged={() => (setSaid(null), void load())} />
+  return (
+    <Details
+      id={id}
+      b={b}
+      api={api}
+      waiting={waiting}
+      arrived={!!arrival && !waiting && (b.state === 'booked' || b.state === 'booking')}
+      said={said}
+      fresh={!!arrival}
+      refresh={refresh}
+      focus={focus}
+      onMove={() => (setSaid(null), setView('move'))}
+      onCancelled={() => {
+        apply({ ...b, state: 'cancelled', cancelledBy: 'visitor' })
+        setSaid(null)
+        setSettling(0)
+        focusOn('title')
+        void reread()
+      }}
+      onRetry={async () => {
+        if (await reread(true)) focusOn('title')
+      }}
+    />
+  )
 }
 
 const zoneOf = (b: BookingFront) => (knownZone(detectZone()) ? detectZone() : b.zone)
+
+/**
+ * When a part swap takes away the element that had the focus (a press the rule took, a list that gave way), the focus
+ * goes to `home`, the words that say why, rather than to nothing. The returned handler goes on the parts' container.
+ */
+function useKeepFocus(home: RefObject<HTMLElement | null>, gone: boolean) {
+  const last = useRef<HTMLElement | null>(null)
+  useEffect(() => {
+    const el = last.current
+    if (!gone || !el || el.isConnected) return
+    last.current = null
+    if (document.activeElement === null || document.activeElement === document.body) home.current?.focus()
+  }, [gone, home])
+  return (e: FocusEvent) => void (last.current = e.target as HTMLElement)
+}
+
+/** A booking as a move the service accepted leaves it: the new time, his rule moved with it (it counts back from the
+ * start), and a written calendar now being updated. The read that follows confirms it. */
+export function movedTo(b: BookingFront, start: number): BookingFront {
+  return {
+    ...b,
+    start,
+    end: start + (b.end - b.start),
+    calendar: b.calendar === 'written' ? 'pending' : b.calendar,
+    change: b.change.until === undefined ? b.change : { ...b.change, until: start - (b.start - b.change.until) }
+  }
+}
+
+/** A read after a change that did not answer, with Try again; the focus stays on the line while the retry runs. */
+function RefreshLine({ state, onRetry }: { state: 'asking' | 'failed'; onRetry: () => void }) {
+  const line = useRef<HTMLParagraphElement>(null)
+  const pressed = useRef(false)
+  useEffect(() => {
+    if (!pressed.current) return
+    if (state === 'asking') return line.current?.focus()
+    pressed.current = false
+    line.current?.querySelector('button')?.focus()
+  }, [state])
+  return (
+    <p ref={line} tabIndex={-1} role="status" className="mt-2 text-[13px] leading-5 text-muted-foreground outline-none">
+      {state === 'failed' ? (
+        <>
+          <span className="text-destructive">Couldn’t load the latest details.</span>{' '}
+          <InlinePress
+            onClick={() => {
+              pressed.current = true
+              onRetry()
+            }}
+          >
+            Try again
+          </InlinePress>
+        </>
+      ) : (
+        <>
+          <Spinner aria-hidden className="me-1.5 inline-block size-3.5 align-[-2px]" />
+          Loading the latest details…
+        </>
+      )}
+    </p>
+  )
+}
 
 function Details({
   id,
@@ -135,7 +246,10 @@ function Details({
   arrived,
   said,
   onMove,
-  onChanged,
+  onCancelled,
+  onRetry,
+  refresh,
+  focus,
   fresh
 }: {
   id: string
@@ -145,7 +259,10 @@ function Details({
   arrived: boolean
   said: string | null
   onMove: () => void
-  onChanged: () => void
+  onCancelled: () => void
+  onRetry: () => void
+  refresh: { at: 'idle' } | { at: 'asking'; again: boolean } | { at: 'failed' }
+  focus: { on: 'title' | 'reschedule'; n: number } | null
   /** just made from Book: past its rule it was never changeable, so "were possible until" would not be true */
   fresh?: boolean
 }) {
@@ -166,6 +283,14 @@ function Details({
   const [cancelling, setCancelling] = useState(false)
   const back = `/b/${b.slug}/${b.typeId}`
   const wide = useWide()
+  const title = useRef<HTMLHeadingElement>(null)
+  const reschedule = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (focus) (focus.on === 'reschedule' ? (reschedule.current ?? title.current) : title.current)?.focus()
+  }, [focus])
+  // the rule passing under a focused Reschedule or Cancel takes the press away: the focus goes to the words that say why
+  const rules = useRef<HTMLDivElement>(null)
+  const pressed = useKeepFocus(rules, !canChange)
 
   return (
     <Column>
@@ -186,7 +311,7 @@ function Details({
             <Hourglass aria-hidden className="size-5" />
           </span>
         ) : null}
-        <h1 data-rise="" aria-live="polite" className={cn('text-lg leading-[26px] font-semibold tracking-[-0.01em] text-balance text-foreground', words.glyph ? 'mt-4' : '')} style={{ ['--rise' as string]: 0 }}>
+        <h1 ref={title} tabIndex={-1} data-rise="" aria-live="polite" className={cn('text-lg leading-[26px] font-semibold tracking-[-0.01em] text-balance text-foreground outline-none', words.glyph ? 'mt-4' : '')} style={{ ['--rise' as string]: 0 }}>
           {words.title}
         </h1>
         {words.line ? (
@@ -200,6 +325,7 @@ function Details({
             {said}
           </p>
         ) : null}
+        {refresh.at === 'failed' || (refresh.at === 'asking' && refresh.again) ? <RefreshLine state={refresh.at} onRetry={onRetry} /> : null}
 
         <dl data-rise="" className="mt-6 grid w-full grid-cols-[5.5rem_minmax(0,1fr)] gap-x-3 gap-y-4 border-t border-border pt-5" style={{ ['--rise' as string]: 2 }}>
           {/* who it is with leads the page; the meeting's own name is here */}
@@ -239,15 +365,15 @@ function Details({
           // On a phone the presses fill the column: Add to calendar across it, the two changes side by side under it.
           // A request has no Add to calendar: on a desktop its first press is a ghost, pulled in by its own padding so its
           // words keep the column's edge.
-          <div data-rise="" className={cn('mt-6 w-full', wide ? 'flex flex-wrap gap-2' : 'grid grid-cols-2 gap-2', wide && b.state === 'asked' && '-ms-4')} style={{ ['--rise' as string]: 3 }}>
+          <div data-rise="" onFocus={pressed} className={cn('mt-6 w-full', wide ? 'flex flex-wrap gap-2' : 'grid grid-cols-2 gap-2', wide && b.state === 'asked' && '-ms-4')} style={{ ['--rise' as string]: 3 }}>
             {b.state === 'asked' ? null : <AddToCalendar b={b} api={api} full={!wide} />}
             {canChange ? (
-              <Button variant={wide ? 'ghost' : 'outline'} className={cn(BIG, !wide && 'border-(--meet-edge)')} onClick={onMove}>
+              <Button ref={reschedule} variant={wide ? 'ghost' : 'outline'} className={cn(BIG, !wide && 'border-(--meet-edge)')} onClick={onMove}>
                 Reschedule
               </Button>
             ) : null}
             {/* an open cancel outlives the deadline passing under it: its request is answered where it was asked */}
-            {canChange || cancelling ? <CancelBooking b={b} who={who} api={api} onDone={onChanged} variant={wide ? 'ghost' : 'outline'} start={canChange} onOpen={setCancelling} /> : null}
+            {canChange || cancelling ? <CancelBooking b={b} who={who} api={api} onDone={onCancelled} variant={wide ? 'ghost' : 'outline'} start={canChange} onOpen={setCancelling} /> : null}
           </div>
         ) : (
           <div data-rise="" className="mt-6 flex w-full flex-wrap gap-2" style={{ ['--rise' as string]: 3 }}>
@@ -258,7 +384,7 @@ function Details({
         )}
 
         {live && !waiting ? (
-          <div data-rise="" className="mt-4 flex flex-col gap-1" style={{ ['--rise' as string]: 4 }}>
+          <div ref={rules} tabIndex={-1} data-rise="" className="mt-4 flex flex-col gap-1 outline-none" style={{ ['--rise' as string]: 4 }}>
             {b.change.until !== undefined ? (
               <Quiet className="text-[13px] leading-5">{canChange
                   ? `You can reschedule or ${b.state === 'asked' ? 'withdraw' : 'cancel'} until ${momentWords(b.change.until, zone, clock, locale)}.`
@@ -467,7 +593,8 @@ function CancelBooking({
   return (
     <>
       {start ? (
-        <Button variant={variant} className={cn(BIG, variant === 'outline' && 'border-(--meet-edge)')} onClick={() => setOpen(true)}>
+        // a dialog opened afresh says nothing of an earlier attempt's failure
+        <Button variant={variant} className={cn(BIG, variant === 'outline' && 'border-(--meet-edge)')} onClick={() => (setProblem(null), setOpen(true))}>
           {b.state === 'asked' ? 'Withdraw' : 'Cancel'}
         </Button>
       ) : null}
@@ -488,7 +615,7 @@ function CancelBooking({
             <AlertDialogCancel className={BIG}>
               Keep it
             </AlertDialogCancel>
-            <AlertDialogAction variant="destructive" className={BIG} disabled={busy} onClick={go}>
+            <AlertDialogAction variant="destructive" className={BIG} disabled={busy} focusableWhenDisabled onClick={go}>
               <BusyLabel busy={busy} label={b.state === 'asked' ? 'Withdraw' : 'Cancel meeting'} busyLabel={b.state === 'asked' ? 'Withdrawing' : 'Cancelling'} />
             </AlertDialogAction>
           </AlertDialogFooter>
@@ -516,6 +643,19 @@ function Move({ id, b, api, onBack, onMoved }: { id: string; b: BookingFront; ap
   const days = useMemo(() => daysOf(slots ?? [], zone), [slots, zone])
   const type: PageType = { id: b.typeId, minutes: b.minutes, place: b.place, questions: [] }
   const t = timesOf(b.start, b.end, zone, b.zone, clock, locale, b.owner.name)
+  // the press that opened Move went with the receipt: the focus starts on Move's title
+  const title = useRef<HTMLHeadingElement>(null)
+  useEffect(() => title.current?.focus(), [])
+  // His rule read against a clock that moves, as the receipt reads it: past it, no new time is offered. A sheet already
+  // open stays through its request (the service answers it); the list gives way once it closes.
+  const [clock2, setClock2] = useState(() => Date.now())
+  useEffect(() => {
+    const tick = setInterval(() => setClock2(Date.now()), 30_000)
+    return () => clearInterval(tick)
+  }, [])
+  const closed = b.change.until !== undefined && clock2 >= b.change.until && picked === null
+  const why = useRef<HTMLParagraphElement>(null)
+  const pressed = useKeepFocus(why, closed)
   return (
     <div className="flex flex-1 flex-col">
       <Column wide className="md:grid md:grid-cols-[18.5rem_minmax(0,1fr)] md:items-start md:gap-x-12 md:pt-10">
@@ -524,7 +664,9 @@ function Move({ id, b, api, onBack, onMoved }: { id: string; b: BookingFront; ap
           <BackPress className="mt-5" onClick={onBack}>
             Your booking
           </BackPress>
-          <h1 className="mt-2 text-lg leading-[26px] font-semibold tracking-[-0.01em] text-balance text-foreground">Pick a new time</h1>
+          <h1 ref={title} tabIndex={-1} className="mt-2 text-lg leading-[26px] font-semibold tracking-[-0.01em] text-balance text-foreground outline-none">
+            Pick a new time
+          </h1>
           <p className="mt-1 text-sm leading-[22px] text-pretty text-muted-foreground">
             {b.title} is {b.state === 'asked' ? 'requested' : 'booked'} for {t.day}, <span className="whitespace-nowrap tabular-nums">{t.mine}</span>.
           </p>
@@ -535,9 +677,13 @@ function Move({ id, b, api, onBack, onMoved }: { id: string; b: BookingFront; ap
             <Quiet className="text-[13px] leading-5">{hisZoneLine(b.owner.name, b.zone, zone, b.start, locale)}</Quiet>
           </div>
         </aside>
-        <section aria-label="Open times" className="mt-6 flex min-w-0 flex-col md:mt-0">
-          {slots === null ? (
-            <TimesPending failed={more.failed} onRetry={() => void loadMore()} />
+        <section aria-label="Open times" onFocus={pressed} className="mt-6 flex min-w-0 flex-col md:mt-0">
+          {closed && b.change.until !== undefined ? (
+            <p ref={why} tabIndex={-1} className="text-[13px] leading-5 text-pretty text-muted-foreground outline-none">
+              {`Changes were possible until ${momentWords(b.change.until, zone, clock, locale)}. ${askWords(b, firstName(b.owner.name))}`}
+            </p>
+          ) : slots === null ? (
+            <TimesPending failed={more.failed ?? more.retried} busy={more.loading} onRetry={() => void loadMore()} />
           ) : (
             <OpenTimes days={days} zone={zone} clock={clock} locale={locale} firstDay={firstDayOf(lang())} today={wallOf(zone, now).date} picked={picked} onPick={pick} more={more} onMore={() => void loadMore()} />
           )}
