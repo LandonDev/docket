@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { openDb, Store } from './db'
-import { SessionRegistry } from './sessions'
+import { lostWatchNudge, SessionRegistry } from './sessions'
 import { flushStallLog, setStallLog } from './stalls'
 import type { DriverCtx, DriverHandle } from './drivers/types'
 import type { AgentEvent } from '../../shared/events'
@@ -226,6 +226,45 @@ it('resumes recorded threads four at a time, children first, with the restart nu
     ['resumed-first', undefined, expect.any(Number)],
     ['resumed', 6, expect.any(Number)]
   ])
+})
+
+it('a thread that was watching its own commands when the host went down is woken with the fact that they are gone', async () => {
+  const watcher = await live()
+  const task = { id: 't1', label: 'Running the whole suite', kind: 'shell' as const, startedAt: 5, command: 'bun run gate > /tmp/gate.log' }
+  emits.get(watcher)!({ type: 'background-tasks', tasks: [task.label], items: [task] } as AgentEvent)
+  emits.get(watcher)!({ type: 'status', status: 'watching' })
+  // One whose watch lists nothing of its own (its subagents keep it): they come back by themselves and wake it.
+  const onAgents = await live()
+  emits.get(onAgents)!({ type: 'background-tasks', tasks: [] } as AgentEvent)
+  emits.get(onAgents)!({ type: 'status', status: 'watching' })
+  // Its turn was over, so the shutdown records neither.
+  expect(store.listResumeAfterBoot()).toEqual([])
+  await registry.close()
+  registry = new SessionRegistry(store)
+  registry.resetStaleStatuses()
+  expect(store.getSession(watcher)?.status).toBe('idle')
+  expect(store.getSession(onAgents)?.status).toBe('idle')
+  expect(store.listResumeAfterBoot().map((r) => r.sessionId)).toEqual([watcher])
+  sends.clear()
+  const result = await new BootResumer({ store, registry, gapMs: 0, now: () => 777, log: () => {} }).run()
+  expect(result.resumed).toEqual([watcher])
+  const sent = sends.get(watcher) ?? []
+  expect(sent).toHaveLength(1)
+  expect(sent[0]).toMatch(/^<host-restarted>\n/)
+  expect(sent[0]).toContain(`The host restarted at ${new Date(777).toISOString()} while you were waiting on background work: "Running the whole suite".`)
+  expect(sent[0]).toContain('That work died with the restart, and nothing of it will wake you.')
+  expect(sent[0]).not.toContain('during your turn')
+  expect(sends.get(onAgents)).toBeUndefined()
+  // The wake is the app's own turn, and the thread runs again.
+  expect(store.getSession(watcher)?.status).toBe('running')
+  expect(registry.turnStartedBy(watcher)).toBe('app')
+})
+
+it('the nudge names at most three lost commands and cuts a long name', () => {
+  const nudge = lostWatchNudge(['one', 'two', 'three', 'four', 'five'], null)
+  expect(nudge).toContain('background work: "one", "two", "three" and 2 more.')
+  expect(nudge).toContain('The host restarted while you were waiting')
+  expect(lostWatchNudge(['x'.repeat(300)], null)).toContain(`"${'x'.repeat(119)}…"`)
 })
 
 it('a boot with nothing recorded resumes nothing and announces nothing', async () => {

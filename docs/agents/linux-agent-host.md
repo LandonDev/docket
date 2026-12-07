@@ -471,6 +471,18 @@
   stretch, and one resumed from the host's `stopped` row (the harness gone
   under it) carries its span on, so the line and the strip agree
   (`resumeTurnClock`, the block's `stoppedTs`). The boot reset idles only waiting and watching rows now.
+  A thread that was watching its own commands when the host went down
+  joins the boot resume too (`resetStaleStatuses` reads the labels of its
+  newest `background-tasks` row, keeps them in `lostWatches` and writes
+  its ledger row): its nudge names what it waited on and says that work
+  died with the restart and nothing of it will wake it
+  (`lostWatchNudge`; a turn the app started). One whose watch listed
+  nothing of its own (its subagents kept it) is left idle, since they
+  come back and report by themselves. Before, such a thread sat idle
+  until its master or he noticed: a median of 7.8 minutes on the box
+  (p90 52) over the 48 restarts of 2026-11-29 to 12-07. A turn cut
+  mid-stream is told the same of its commands in one sentence of its own
+  nudge.
   docs/box.md "Surviving a restart"; proof `bun scripts/e2e-survive-restart.ts`.
 - Backups: restic to R2 bucket `tempcode-backups`, repo `box` from
   `box-backup.timer` (SQLite snapshotted with VACUUM INTO, never the live

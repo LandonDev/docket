@@ -1458,6 +1458,19 @@ export class Store {
     return rows.map((r) => ({ sessionId, seq: Number(r.seq), ts: Number(r.ts), event: JSON.parse(r.payload) as AgentEvent }))
   }
 
+  /** What a session's newest `background-tasks` row lists, by label: what a watching thread was waiting on when the
+   *  host went down (sessions.ts resetStaleStatuses). Empty when it lists nothing or there is no such row. */
+  lastBackgroundLabels(sessionId: string): string[] {
+    this.flushEvents()
+    const row = this
+      .stmt(`SELECT payload FROM ${this.eventsTable(sessionId)} WHERE session_id = ? AND json_extract(payload, '$.type') = 'background-tasks' ORDER BY seq DESC LIMIT 1`)
+      .get(sessionId) as { payload: string } | undefined
+    if (!row) return []
+    const event = JSON.parse(row.payload) as AgentEvent
+    if (event.type !== 'background-tasks') return []
+    return (event.items?.length ? event.items.map((t) => t.label) : event.tasks).map((l) => l.trim()).filter(Boolean)
+  }
+
   /** A task as the newest `background-tasks` row of a session that lists it says it (a long-ended task's command,
    *  for its log: runWiring.ts `pastTask`), with when it ended (its settle row's time; the listing's own when no
    *  settle was written); null when none names it. The rows are matched on the task's id in the query, so no count

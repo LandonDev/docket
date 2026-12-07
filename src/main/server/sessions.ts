@@ -747,6 +747,16 @@ export function isSettleReport(from: SessionMeta['status'] | undefined, to: Sess
   return false
 }
 
+/** What a thread reads when the host restarted while its turn was over and it waited on its own background
+ *  commands: they are gone, by name, and nothing of them will wake it. At most three are named. */
+export function lostWatchNudge(lost: readonly string[], when: string | null): string {
+  const named = lost.slice(0, 3).map((l) => `"${l.length > 120 ? `${l.slice(0, 119)}…` : l}"`)
+  const more = lost.length - named.length
+  const what = `${named.join(', ')}${more > 0 ? ` and ${more} more` : ''}`
+  const at = when ? ` at ${when}` : ''
+  return `<host-restarted>\nThe host restarted${at} while you were waiting on background work: ${what}. That work died with the restart, and nothing of it will wake you. Look at what it left (its log, its output files), start again what is still needed, and carry on from there. Do not restart completed work. If nothing is left to do, say so in one short line.\n</host-restarted>`
+}
+
 /** A request at the provider this long with nothing back reads "Waiting for the provider" on the row. */
 export const PROVIDER_WAIT_MS = 15_000
 /** A turn at work: the only rows the provider wait is said on. */
@@ -1018,6 +1028,9 @@ export class SessionRegistry {
   /** Root threads whose last settle was a quiet watch one: its report is parked, not a wake; if the watch ends with
    *  no turn, that end is told. */
   private quietWatches = new Set<string>()
+  /** Threads found watching their own commands at this boot, with what each waited on: the boot resume's nudge
+   *  says that work is gone (`lostWatchNudge`). */
+  private lostWatches = new Map<string, string[]>()
   /** The origin a send or a resume gives the turn its status row is about to start. */
   private nextTurnBy = new Map<string, TurnBy>()
   /** Masters read since their last news: a write with no news in it keeps them read (`carryRead`). */
@@ -1713,8 +1726,11 @@ export class SessionRegistry {
     // the `running` row after the send keeps it (`starting` is no settled
     // row). A watching master's frozen 0 starts the clock now.
     const anchor = Date.now() - frozen
-    // A cut turn goes on as the turn it was; a watching master's nudge is the app's.
-    this.nextTurnBy.set(sessionId, meta.status === 'watching' ? 'app' : this.turnStartedBy(sessionId))
+    // What it waited on when the host went down, when its turn was over and only its commands kept it alive.
+    const lost = this.lostWatches.get(sessionId)
+    this.lostWatches.delete(sessionId)
+    // A cut turn goes on as the turn it was; a watching thread's nudge is the app's.
+    this.nextTurnBy.set(sessionId, meta.status === 'watching' || lost ? 'app' : this.turnStartedBy(sessionId))
     this.append(sessionId, { type: 'status', status: 'starting' })
     const anchored = this.store.updateSession(sessionId, { busySince: anchor, pausedAt: null, frozenActiveElapsed: null })
     if (anchored) this.notifyMeta(anchored)
@@ -1726,7 +1742,9 @@ export class SessionRegistry {
         ? `The host restarted during your turn at ${when}; continue where you left off.`
         : 'The harness behind your turn was gone and has been started again; continue where you left off.'
       await handle.send(
-        `<host-restarted>\n${cause} Check your task list and your last few actions, finish anything half-done, and keep going. Do not restart completed work. If the work was already complete, say so in one short line.\n</host-restarted>`
+        lost
+          ? lostWatchNudge(lost, when)
+          : `<host-restarted>\n${cause} Check your task list and your last few actions, finish anything half-done, and keep going. A command that was running, in the foreground or the background, died with the harness: start it again if it is still needed. Do not restart completed work. If the work was already complete, say so in one short line.\n</host-restarted>`
       )
     } catch (error) {
       if (this.closed) return false
@@ -1864,8 +1882,20 @@ export class SessionRegistry {
    *  stopped once the grace is up, so a crash mid-turn reads as what it is
    *  and offers Resume, instead of a quiet idle. */
   resetStaleStatuses(): void {
+    const now = Date.now()
     for (const s of this.store.listSessions()) {
       if (s.status === 'watching' || (s.status === 'waiting' && !this.openQuestions(s.id).length)) {
+        // A thread that waited on its own commands: they died with the host and nothing of them will wake it. It
+        // joins the boot resume with a nudge that says so (`lostWork`), where it used to sit idle until its
+        // master or the person noticed (a median of eight minutes on the box, and far longer at night).
+        if (s.status === 'watching' && !s.archived) {
+          const lost = this.store.lastBackgroundLabels(s.id)
+          if (lost.length) {
+            this.lostWatches.set(s.id, lost)
+            if (!this.store.listResumeAfterBoot().some((r) => r.sessionId === s.id))
+              this.store.recordResumeAfterBoot([{ sessionId: s.id, recordedAt: now, lastUserSeq: null, shutdownAt: null }])
+          }
+        }
         this.appendStatus(s.id, 'idle')
         this.store.updateSession(s.id, { status: 'idle', busySince: null })
       }
