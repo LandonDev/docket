@@ -74,7 +74,8 @@ off; nothing new of Work is made. A code create gets `null` from
   planning Work thread of its own home before it is stored or seeded (`workPlanRefusal`, run by `create` on every
   start path): a plan of code, of another job or of Work Chats is refused in words, and a build with no plan stays.
   A Work build from a plan starts on the plan's host: `app_start_thread` refuses it with `environmentId`, since
-  the far host cannot read the file (`WORK_PLAN_STAYS`). A Work plan tells a thread of
+  the far host cannot read the file (`WORK_PLAN_STAYS`). Start build on a Work plan offers only the harnesses
+  Work runs (StartBuildDialog.tsx passes `WORK_PROVIDERS`, as Work's drafts do). A Work plan tells a thread of
   his that started it its status alone (`statusOnlyReport`); a Work
   planner another host's master started builds as it was let in. Only the type rule moved: the stamp, the fence,
   Away and the rail read the scope as before. Work's pickers still offer

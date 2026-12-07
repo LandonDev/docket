@@ -17,16 +17,19 @@ vi.mock("../../lib/tcserver/commands", () => ({ readFile: async () => "" }));
 // The build's knobs are their own components with their own tests; here
 // they only need to mount, and to be somewhere a press can land.
 // The real picker's popover is portalled outside the dialog, as this is.
+const picker = vi.hoisted(() => ({ providers: undefined as readonly string[] | undefined }));
 vi.mock("../../chrome/ModelPicker", async () => {
   const { createPortal } = await import("react-dom");
   return {
-    ModelPicker: () =>
-      createPortal(
+    ModelPicker: (props: { providers?: readonly string[] }) => {
+      picker.providers = props.providers;
+      return createPortal(
         <button type="button" data-model-picker>
           model
         </button>,
         document.body,
-      ),
+      );
+    },
   };
 });
 vi.mock("../../chrome/AccessPicker", () => ({ AccessPicker: () => <span data-access-picker /> }));
@@ -37,6 +40,7 @@ vi.mock("../../lib/models", () => ({
 }));
 
 import { expectModalShape } from "../../chrome/modalShape.testkit";
+import { WORK_PROVIDERS } from "@shared/work/providers";
 import { landedInPicker, StartBuildDialog } from "./StartBuildDialog";
 
 const session = {
@@ -74,6 +78,15 @@ async function start(): Promise<void> {
 }
 
 describe("the Start dialog", () => {
+  it("offers a Work plan's build only the harnesses Work runs; a code plan's, every one (Opus R1-O12)", async () => {
+    render(<StartBuildDialog session={{ ...session, scope: "work" } as Session} tasks={["a"]} open onOpenChange={vi.fn()} />);
+    await act(async () => {});
+    expect(picker.providers).toEqual(WORK_PROVIDERS);
+    cleanup();
+    await open();
+    expect(picker.providers).toBeUndefined();
+  });
+
   it("offers one implementation thread, never an orchestrator or a count of threads", async () => {
     await open();
     expect(screen.getByText("Start the build")).toBeTruthy();

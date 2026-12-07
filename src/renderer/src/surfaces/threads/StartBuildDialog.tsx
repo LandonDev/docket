@@ -11,6 +11,7 @@ import { Input } from "../../components/ui/input";
 import { mergeModelSettings, nativeModelId, resolveModel } from "../../lib/models";
 import { accessParams, newThreadAccess, type HarnessId, type RuntimeMode, type Session } from "../../lib/session";
 import { implementPlan } from "../../lib/tcserver/plans";
+import { WORK_PROVIDERS } from "@shared/work/providers";
 
 /** The pickers float in their own portals outside the dialog: a press
  *  inside one is not a press outside the dialog. */
@@ -124,6 +125,8 @@ export function StartBuildDialog({
                   harness={choice.harness}
                   model={choice.model}
                   environmentId={session.environmentId}
+                  // A Work plan's build is a Work thread: only the harnesses Work runs, as Work's drafts offer.
+                  providers={session.scope === "work" ? (WORK_PROVIDERS as readonly HarnessId[]) : undefined}
                   onChange={(h, m) => {
                     setChoice({ harness: h, model: m });
                     setSettings(mergeModelSettings(resolveModel(h, m, session.environmentId), settings));
