@@ -5240,7 +5240,11 @@ of each).
   has answered, pick a time"; a picked poll "Set for Tue, Dec 8, 2:00 PM"). A
   draft opens its maker; any other poll its report, any other page its screen,
   in place, the header then walking back to the list under the open poll's or
-  page's own name. Empty is one `Empty` with its two verbs.
+  page's own name. A row's menu (a right-press, its 24px ghost ⋯ on the
+  title's line at the row's end, shown on hover or keyboard focus with the
+  time giving way under it, or the menu key) holds a draft's Edit…,
+  Duplicate, Delete… and any other's Open, Share…, Duplicate, Delete…; while
+  it is open the row keeps its wash and its ⋯. Empty is one `Empty` with its two verbs.
 - **The maker** is the 480px side sheet: one column, groups 28px apart, each
   under a 13px medium `foreground` name over its fields 16px apart (the
   fields' own labels are the 12px muted ones). The order is how he thinks:
@@ -5264,7 +5268,9 @@ of each).
   why. A field's fault is the red line under it, in his words,
   and the press that found it takes the keys there. The footer is the dialog
   footer: Preview at its start once a host offers it, Cancel, Save draft,
-  Publish.
+  Publish. A draft already saved has Delete… at the start before Preview, a
+  ghost press in `destructive` (its bin alone under 26rem), and Preview gives
+  up its word there at every width, so the footer keeps one line.
 - **The gate builder** is one hairline-ruled box of rows, 12px in on both
   sides (Name, Email with its select, then each question, its label wrapping
   over its kind on a 12px muted line, with Edit and Remove), then the

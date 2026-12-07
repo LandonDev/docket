@@ -1,7 +1,6 @@
 import { useState, type KeyboardEvent } from "react";
 import { bookingWords, bookingStands, calendarWords, clockIn, dateIn, dateWords, dayIn, type BookingRow, type PageDoc } from "@shared/work/meet";
-import { confirmAction } from "../../chrome/ConfirmDialog";
-import { CopyPlus, MoreHorizontal, Pencil, Trash2 } from "../../chrome/icons";
+import { MoreHorizontal } from "../../chrome/icons";
 import { RowsMenu, type MenuRow } from "../../chrome/menuRows";
 import { Region } from "../../components/bones";
 import { BusyLabel, Button } from "../../components/ui/button";
@@ -21,6 +20,7 @@ import { BookingSheet, placeWords } from "./BookingSheet";
 import { meetErrorWords, meetWrites, useBooking, useBookings, usePage } from "./data";
 import { minutesWords } from "./pageModel";
 import { openPageMaker, openShare, setPlace, useMeetPlace } from "./place";
+import { DELETE_ROW, DUPLICATE_ROW, EDIT_ROW, pickPage } from "./verbs";
 
 /**
  * A booking page's own screen (docs/agents/work-meet.md "A page's screen"), a place within Scheduling as a poll's
@@ -37,27 +37,8 @@ export function PageHead({ env, workspace, lifeos, id }: WorkViewProps & { id: s
   if (!page) return null;
   const writes = meetWrites(lifeos);
   const failed = (what: string) => (err: unknown) => sayError(new Error(meetErrorWords(err, what)), meetErrorWords(err, what), env);
-  const rows: MenuRow[] = [
-    { kind: "item", id: "edit", label: "Edit…", icon: Pencil },
-    { kind: "item", id: "duplicate", label: "Duplicate", icon: CopyPlus },
-    { kind: "sep" },
-    { kind: "item", id: "delete", label: "Delete…", icon: Trash2, danger: true },
-  ];
-  const pick = (row: string): void => {
-    if (row === "edit") return openPageMaker(workspace.id, id);
-    if (row === "duplicate") return void writes.duplicatePage(id).then((made) => openPageMaker(workspace.id, made.id), failed("LifeOS did not copy the page"));
-    if (row === "delete")
-      void confirmAction({
-        title: `Delete ${page.title}?`,
-        body: "Its link stops opening. Meetings already booked stay on your calendar.",
-        action: "Delete page",
-        danger: true,
-        run: async () => {
-          await writes.removePage(id);
-          setPlace(workspace.id, { page: null, booking: null });
-        },
-      });
-  };
+  const rows: MenuRow[] = [EDIT_ROW, DUPLICATE_ROW, { kind: "sep" }, DELETE_ROW];
+  const pick = (row: string): void => pickPage(row, { env, workspaceId: workspace.id, lifeos }, page, () => setPlace(workspace.id, { page: null, booking: null }));
   const live = page.state === "live";
   return (
     <span className="flex min-w-0 items-center gap-1">

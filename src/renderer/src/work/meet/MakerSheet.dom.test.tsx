@@ -13,12 +13,15 @@ import { DRAFT, POLL } from "./samples";
 import { fakeHost, stand, writesOf } from "./stand.test-support";
 
 if (!Element.prototype.getAnimations) Element.prototype.getAnimations = () => [];
+const confirms = vi.hoisted(() => ({ asked: [] as { title: string; body?: string; action: string; run?: () => Promise<void> }[] }));
+vi.mock("../../chrome/ConfirmDialog", async (original) => ({ ...(await original<object>()), confirmAction: async (r: { title: string; body?: string; action: string; run?: () => Promise<void> }) => (confirms.asked.push(r), true) }));
 
 const { MakerSheet } = await import("./MakerSheet");
 
 // Sun Dec 6 2026, 10:00 AM here.
 beforeEach(() => {
   vi.setSystemTime(new Date(2026, 11, 6, 10));
+  confirms.asked = [];
   localStorage.clear();
   fakeHost(() => undefined);
 });
@@ -219,5 +222,41 @@ describe("a poll he made", () => {
     expect(screen.getByRole("switch", { name: "Confirm the address with a code" }).getAttribute("aria-checked")).toBe("true");
     act(() => fireEvent.click(screen.getByRole("button", { name: "Remove Sam Ortiz" })));
     expect(within(asked).getAllByRole("listitem")).toHaveLength(1);
+  });
+});
+
+describe("Delete in the footer", () => {
+  it("stands only for a draft already saved: never on a new poll or an open one", () => {
+    maker();
+    expect(screen.queryByRole("button", { name: "Delete…" })).toBeNull();
+    cleanup();
+    maker("poll_spring", { "meet:poll": POLL });
+    expect(screen.queryByRole("button", { name: "Delete…" })).toBeNull();
+    cleanup();
+    maker("poll_draft", { "meet:poll": DRAFT });
+    // At the footer's start, before Preview, apart from Cancel and the verbs.
+    const start = document.querySelector("[data-footer-start]")!;
+    expect([...start.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"))).toEqual(["Delete…", "Preview"]);
+  });
+
+  it("asks by the draft's name, deletes it by its id, and closes the sheet", async () => {
+    const { convex, onClose } = maker("poll_draft", { "meet:poll": DRAFT });
+    fireEvent.click(screen.getByRole("button", { name: "Delete…" }));
+    await waitFor(() => expect(confirms.asked).toHaveLength(1));
+    expect(confirms.asked[0]).toEqual({ title: "Delete the draft Venue walk-through?", action: "Delete draft", danger: true, run: expect.any(Function) });
+    expect(onClose).not.toHaveBeenCalled();
+    await act(async () => void (await confirms.asked[0]!.run!()));
+    expect(writesOf(convex, "meet:removePoll")).toEqual([{ id: "poll_draft" }]);
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+
+  it("keeps the sheet open when LifeOS refuses, the confirm saying why", async () => {
+    const { convex, onClose } = maker("poll_draft", { "meet:poll": DRAFT });
+    convex.onWrite("meet:removePoll", () => ({ ok: false, code: "held", message: "A thread is changing this poll." }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete…" }));
+    await waitFor(() => expect(confirms.asked).toHaveLength(1));
+    await expect(confirms.asked[0]!.run!()).rejects.toThrow("A thread is changing this poll.");
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole("heading", { name: "Edit poll" })).toBeTruthy();
   });
 });

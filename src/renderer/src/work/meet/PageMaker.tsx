@@ -27,7 +27,7 @@ import { GateBuilder } from "./GateBuilder";
 import { HoursDialog } from "./HoursDialog";
 import { LengthDialog } from "./LengthDialog";
 import { MailsDialog } from "./MailsDialog";
-import { Fixed, Group, MakerBones, NARROW_FOOTER, PreviewPress, THREE_ACROSS, TWO_ACROSS } from "./MakerSheet";
+import { DeletePress, Fixed, Group, MakerBones, NARROW_FOOTER, PreviewPress, THREE_ACROSS, TWO_ACROSS } from "./MakerSheet";
 import { fitWhere, targetKey } from "./model";
 import {
   AHEAD_CHOICES,
@@ -54,6 +54,7 @@ import {
   type PageKept,
 } from "./pageModel";
 import { openShare } from "./place";
+import { removePage } from "./verbs";
 
 /**
  * The maker for a booking page (docs/agents/work-meet.md "The page maker"; prototype maker.html, "Booking page"): the
@@ -232,6 +233,12 @@ function Form({ env, workspaceId, sector, lifeos, doc, calendars, saved, pending
   const putLength = (length: LengthForm): void => {
     const at = editing === "new" || !editing ? -1 : form.lengths.findIndex((l) => l.id === editing.id);
     patch({ lengths: at < 0 ? [...form.lengths, length] : form.lengths.map((l, k) => (k === at ? length : l)) });
+  };
+
+  // A draft already saved can go from here: asked first, then the sheet closes on the list without it.
+  const remove = (): void => {
+    if (!id) return;
+    void removePage(lifeos, { _id: id, title: form.title, state: "draft" }, () => closeThen(onClose));
   };
 
   const held = !lifeos.client;
@@ -452,8 +459,11 @@ function Form({ env, workspaceId, sector, lifeos, doc, calendars, saved, pending
       ) : null}
       <DialogFooter
         start={
-          PREVIEW_ON ? (
-            <PreviewPress busy={pending === "preview"} disabled={held || pending !== null} onClick={() => void run("preview")} />
+          (id && !published) || PREVIEW_ON ? (
+            <>
+              {id && !published ? <DeletePress disabled={held || pending !== null} onClick={remove} /> : null}
+              {PREVIEW_ON ? <PreviewPress busy={pending === "preview"} compact={!!id && !published} disabled={held || pending !== null} onClick={() => void run("preview")} /> : null}
+            </>
           ) : undefined
         }
         onCancel={() => closeThen(onClose)}

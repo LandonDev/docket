@@ -25,14 +25,14 @@ export const ROW_BOX = "-mx-2 flex min-h-11 w-[calc(100%+16px)] min-w-0 items-st
  * The time stands on the title's line alone; the state line under them runs the row's whole width and wraps, never
  * cut: in a narrow window "pick a time" is still said whole.
  */
-export function RowWords({ mark, title, line, when, tone }: { mark: ReactNode; title: ReactNode; line: string; when: string; tone?: "warning" }) {
+export function RowWords({ mark, title, line, when, tone, whenClass }: { mark: ReactNode; title: ReactNode; line: string; when: string; tone?: "warning"; /** the time's own classes: it gives way to the row's ⋯ */ whenClass?: string }) {
   return (
     <>
       <span className="flex h-5 shrink-0 items-center">{mark}</span>
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="flex min-w-0 items-baseline gap-3">
           <span className="min-w-0 flex-1 truncate text-[13px] leading-5 text-foreground">{title}</span>
-          <span className="shrink-0 text-xs leading-5 text-muted-foreground tabular-nums">{when}</span>
+          <span className={`shrink-0 text-xs leading-5 text-muted-foreground tabular-nums ${whenClass ?? ""}`}>{when}</span>
         </span>
         <span data-row-line={tone ?? ""} className={tone === "warning" ? "text-xs text-pretty text-warning" : "text-xs text-pretty text-muted-foreground"}>
           {line}

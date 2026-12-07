@@ -116,8 +116,8 @@ export function answersMessage(message: Pick<ChatMessage, "_id" | "who" | "text"
   return writer && quoted.length > 0 && flatten(message.text).startsWith(quoted);
 }
 
-/** Whether a key opens the focused row's or message's menu: Shift+F10 or the menu key. */
-export const menuKey = (event: { key: string; shiftKey: boolean }): boolean => event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey);
+/** Whether a key opens the focused row's or message's menu: one rule for every Work list (rowKeys.ts). */
+export { menuKey } from "../rowKeys";
 
 const writer = (m: ChatMessage): string => (m.who.me ? "\u0000me" : (m.who.personId ?? m.who.email ?? m.who.name));
 

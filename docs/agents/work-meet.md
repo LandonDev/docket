@@ -357,12 +357,12 @@ thread's key. Tests and previews put a `FakeConvex` behind the session
 | Screen | Calls |
 |---|---|
 | Agenda's header | `meet:list` (the wait mark) |
-| Scheduling | `meet:list` |
-| The maker | `meet:poll`, `people:directory`, `meet:targets`, `meet:savePoll`, `meet:publish`, `meet:duplicate`; the host's preview method once the contract has one |
+| Scheduling | `meet:list`; a row's menu: `meet:duplicate`, `meet:removePoll`, `meet:removePage` |
+| The maker | `meet:poll`, `people:directory`, `meet:targets`, `meet:savePoll`, `meet:publish`, `meet:duplicate`, `meet:removePoll` (a saved draft's Delete…); the host's preview method once the contract has one |
 | Share | `meet:poll`; host `work.meet.origin` |
 | The report | `meet:report`, `meet:poll`, `meet:linkAnswer`, `meet:closePoll`, `meet:reopenPoll`, `meet:duplicate`, `meet:removePoll`; host `work.meet.origin` (Nudge) |
 | Pick | `meet:pick`, then `calendarOps:get` (the toast follows the calendar op) |
-| The page maker | `meet:page`, `meet:hours`, `meet:saveHours`, `meet:targets`, `meet:savePage`, `meet:publish`, `meet:duplicatePage`; host `work.meet.origin` |
+| The page maker | `meet:page`, `meet:hours`, `meet:saveHours`, `meet:targets`, `meet:savePage`, `meet:publish`, `meet:duplicatePage`, `meet:removePage` (a saved draft's Delete…); host `work.meet.origin` |
 | A page's screen | `meet:page`, `meet:bookings`, `meet:decide`, `meet:setPageState`, `meet:duplicatePage`, `meet:removePage` |
 | A booking | `meet:booking`, `meet:decide`, `meet:invite`, `meet:linkBooking`, `meet:retry`, `meet:settleClash`, `meetPeople:addToJob`; `meet:cancelBooking` and `meet:moveBooking` once live |
 | Share a page | `meet:page`, `people:directory`; host `work.meet.origin`; `meet:personalLink` once live |
@@ -378,7 +378,20 @@ thread's key. Tests and previews put a `FakeConvex` behind the session
   maker; any other poll opens its report, a place within the same view
   (`place.ts` `setPlace`, kept in the workspace's record), so the header's way
   back walks report, list, Agenda. A booking page's row opens its maker while
-  a draft, else its screen, a place of the same kind. An empty list is one
+  a draft, else its screen, a place of the same kind. Each row has a menu, one
+  `RowsContextMenu` for the list, opened by a right-press, by the row's ⋯
+  (shown on hover and keyboard focus, the time giving way under it, and kept
+  with the row's wash while the menu is open) and by the menu key or Shift+F10
+  on a focused row (`menuKey`, `work/rowKeys.ts`): a draft's Edit…, Duplicate,
+  Delete…; any other's Open, Share… (a poll only once it has an address),
+  Duplicate, Delete…. Every verb is `verbs.ts`, which the report's and the
+  page's More use too, so each confirm has one copy: a published poll's says
+  its answers go and its link stops, a page's that booked meetings stay, and a
+  draft's names it alone ("Delete the draft Venue walk-through?", Delete draft).
+  The delete runs inside the confirm, so a refusal is the confirm's red line in
+  LifeOS's words and the row stays. LifeOS deletes for good (no Undo); no key
+  deletes a row. The list folds nothing away: a closed poll or a paused page
+  stands among the rest, newest change first. An empty list is one
   Empty with Poll for a time… and Booking page…. `openScheduling(workspaceId,
   {poll} | {page} | {booking, page?})` is the one way in from a press, a tell
   or another view's row.
@@ -408,6 +421,11 @@ thread's key. Tests and previews put a `FakeConvex` behind the session
   outside (`openUrl`); it shows while the contract names the method
   (`PREVIEW_ON`). Mails this poll sends reads the code mail's fixed words
   (`MailsDialog.tsx`); with no code mail it says none goes, with no Read.
+  A draft already saved (opened from its row, or a new one Preview saved) has
+  Delete… at the footer's start, plain `destructive` words (its bin alone under
+  26rem), with Preview beside it as its eye alone so the footer keeps one line;
+  after its confirm the sheet closes on the list without the draft. Both
+  makers share it (`DeletePress`).
 - **The gate builder.** Name always; the address required, optional or not
   asked, held to his domains, confirmed by a code (on by default once the gate
   holds a domain or the poll names people asked); his questions, at most 12,
@@ -525,7 +543,8 @@ thread's key. Tests and previews put a `FakeConvex` behind the session
   when set; "Your calendar sends invites, updates and cancellations."), and
   the gate. Defaults are `pageDefaults` (`PAGE_RULES`, his last choices kept as
   `meet-page-maker`); `checkPage` says each fault beside its field. Publish
-  saves and opens Share; Save draft saves; a page already out has Save.
+  saves and opens Share; Save draft saves; a page already out has Save; a saved
+  draft has Delete… at the footer's start, as the poll maker's.
 - **A page's screen** (`PageScreen.tsx`). The header: Publish… for a draft,
   else the Taking bookings switch (`meet:setPageState`, live or paused), Share
   and More (Edit…, Duplicate, Delete… whose confirm says meetings already

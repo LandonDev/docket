@@ -20,3 +20,6 @@ export function moveBetweenRows(e: KeyboardEvent<HTMLElement>, row: string, focu
   target?.focus();
   return target ?? null;
 }
+
+/** Whether a key opens the focused row's menu: Shift+F10 or the menu key. */
+export const menuKey = (event: { key: string; shiftKey: boolean }): boolean => event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey);

@@ -1,6 +1,6 @@
 // A preview page for `bun run ui:preview src/renderer/src/work/meet/Scheduling.preview.tsx#SchedulingPreview --props '{"state":"full"}'`:
 // meeting pickers' screens in their frame, over a LifeOS that answers from made-up polls and people at example.com.
-// States: `full` (Scheduling with polls and booking pages), `empty`, `loading`, `agenda` (Agenda's header with the
+// States: `full` (Scheduling with polls and booking pages), `row-menu` (a draft row's menu open from its ⋯), `empty`, `loading`, `agenda` (Agenda's header with the
 // Scheduling press wearing the wait mark), `menu` (Agenda's New menu open), `maker` (a new poll), `maker-weekly`,
 // `maker-days`, `maker-errors` (Publish pressed on an empty title and no days), `maker-people` (people asked and a
 // question), `maker-draft` (a draft to finish), `maker-open` (an open poll: its shape fixed), `question` (the gate's
@@ -40,7 +40,7 @@ import { ConfirmHost } from "../../chrome/ConfirmDialog";
 export const previewClock = AT(0, 10);
 
 type State =
-  | "full" | "empty" | "loading" | "agenda" | "menu"
+  | "full" | "row-menu" | "empty" | "loading" | "agenda" | "menu"
   | "maker" | "maker-weekly" | "maker-days" | "maker-errors" | "maker-people" | "maker-draft" | "maker-open" | "question"
   | "share" | "share-qr" | "share-none" | "share-unchecked" | "share-failed" | "share-gone"
   | "report" | "report-person" | "report-cell" | "report-picked" | "report-days" | "report-weekly" | "report-loading" | "pick" | "pick-days" | "pick-weekly" | "pick-teams" | "pick-none"
@@ -146,7 +146,7 @@ export function SchedulingPreview({ state = "full" }: { state?: State }) {
   useSteps(state === "maker-errors" ? ERRORS : state === "maker-people" ? PEOPLE_ASKED : state === "question" ? [...PEOPLE_ASKED, press("Add question")] : state === "share-qr" ? QR_SHOWN : state === "pick-none" ? NONE_INVITED : state === "pick-move-same" ? MOVE_SAME : state === "pick-move-off" ? [...MOVE, ...NONE_INVITED] : moving ? MOVE : state === "share-page-long" ? COPY_LONG : null, state);
   usePressDrawn(state === "hours" ? ["Edit"] : state === "length" ? ["Add a length"] : state === "mails" ? ["Read"] : state === "personal-link" ? ["Make…"] : state === "booking-cancel" || state === "booking-cancel-held" ? ["Cancel booking"] : state === "move" || state === "move-none" ? ["Move…"] : state === "move-taken" || state === "move-wait" ? ["Move…", "Move"] : null);
   useMenu(state === "menu");
-  useClick(state === "report-person" ? '[aria-label^="Sam Ortiz,"]' : state === "report-cell" ? `[data-cell="${16 + 2}"]` : moving ? null : state.startsWith("pick") ? 'button[aria-label^="Pick "]' : null);
+  useClick(state === "row-menu" ? 'button[aria-label="More for Venue walk-through"]' : state === "report-person" ? '[aria-label^="Sam Ortiz,"]' : state === "report-cell" ? `[data-cell="${16 + 2}"]` : moving ? null : state.startsWith("pick") ? 'button[aria-label^="Pick "]' : null);
   const height = state.startsWith("maker") || state === "question" || state.startsWith("page-maker") || state === "hours" || state === "length" || state === "mails" ? 1700 : onReport ? 1500 : onPage ? 760 : 560;
   // The preview tool lays the open menu's own markup over the stage: no frame of copies around it.
   if (state === "menu") return <MenuPage />;

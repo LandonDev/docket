@@ -5,7 +5,7 @@ import { DialogFooter, ErrorLine } from "../../chrome/ConfirmDialog";
 import { openUrl } from "../../lib/native";
 import { Field, FieldRow } from "../../chrome/DialogField";
 import { useClosingDialog } from "../../chrome/Modal";
-import { Eye } from "../../chrome/icons";
+import { Eye, Trash2 } from "../../chrome/icons";
 import { Bones } from "../../components/bones";
 import { ChoiceSelect } from "../../components/choice-select";
 import { ChoiceToggle } from "../../components/choice-toggle";
@@ -51,6 +51,7 @@ import {
   type Where,
 } from "./model";
 import { openMaker, openShare } from "./place";
+import { removePoll } from "./verbs";
 
 /**
  * The maker (docs/agents/work-meet.md "The maker"; prototype maker.html, "A sheet"): one 480px column in the order
@@ -93,16 +94,32 @@ export const NARROW_FOOTER = "@max-[26rem]/maker:[&_[data-dialog-cancel]]:hidden
 
 /**
  * Preview at the footer's start: its word while the sheet has room, its eye alone (named, its tip the word) in a
- * narrow window, so the footer's three verbs keep one line. While it works its word and spinner show at any width.
+ * narrow window, so the footer's three verbs keep one line; beside Delete… (`compact`) its eye alone at every width,
+ * for the same line. While it works its word and spinner show at any width.
  */
-export function PreviewPress({ busy, disabled, onClick }: { busy: boolean; disabled: boolean; onClick: () => void }) {
+export function PreviewPress({ busy, disabled, compact, onClick }: { busy: boolean; disabled: boolean; compact?: boolean; onClick: () => void }) {
   return (
     <Tip label="Preview">
-      <Button variant="ghost" aria-label="Preview" disabled={disabled} onClick={onClick} className={busy ? undefined : "px-2 @min-[26rem]/maker:px-3"}>
+      <Button variant="ghost" aria-label="Preview" disabled={disabled} onClick={onClick} className={busy ? undefined : compact ? "px-2" : "px-2 @min-[26rem]/maker:px-3"}>
         <Eye />
-        <span className={busy ? "inline-flex" : "hidden @min-[26rem]/maker:inline-flex"}>
+        <span className={busy ? "inline-flex" : compact ? "hidden" : "hidden @min-[26rem]/maker:inline-flex"}>
           <BusyLabel busy={busy} label="Preview" align="start" />
         </span>
+      </Button>
+    </Tip>
+  );
+}
+
+/**
+ * Delete… at the footer's start, for a draft already saved: plain destructive words while the sheet has room, its bin
+ * alone (named, its tip the words) in a narrow window, as Preview gives up its word.
+ */
+export function DeletePress({ disabled, onClick }: { disabled: boolean; onClick: () => void }) {
+  return (
+    <Tip label="Delete…">
+      <Button variant="ghost" aria-label="Delete…" disabled={disabled} onClick={onClick} className="px-2 text-destructive hover:text-destructive @min-[26rem]/maker:px-3">
+        <Trash2 className="@min-[26rem]/maker:hidden" />
+        <span className="hidden @min-[26rem]/maker:inline">Delete…</span>
       </Button>
     </Tip>
   );
@@ -305,6 +322,12 @@ function Form({ env, workspaceId, sector, lifeos, doc, calendars, pending, setPe
       );
   };
 
+  // A draft already saved can go from here: asked first, then the sheet closes on the list without it.
+  const remove = (): void => {
+    if (!id) return;
+    void removePoll(lifeos, { _id: id, title: form.title, state: "draft" }, () => closeThen(onClose));
+  };
+
   const shape = shapeLines(form);
   const confirm = confirmOf(form);
   const held = !lifeos.client;
@@ -492,8 +515,11 @@ function Form({ env, workspaceId, sector, lifeos, doc, calendars, pending, setPe
       ) : null}
       <DialogFooter
         start={
-          PREVIEW_ON ? (
-            <PreviewPress busy={pending === "preview"} disabled={held || pending !== null} onClick={() => void run("preview")} />
+          (id && !open) || PREVIEW_ON ? (
+            <>
+              {id && !open ? <DeletePress disabled={held || pending !== null} onClick={remove} /> : null}
+              {PREVIEW_ON ? <PreviewPress busy={pending === "preview"} compact={!!id && !open} disabled={held || pending !== null} onClick={() => void run("preview")} /> : null}
+            </>
           ) : undefined
         }
         onCancel={() => closeThen(onClose)}

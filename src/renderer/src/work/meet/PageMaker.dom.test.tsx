@@ -14,10 +14,14 @@ if (!Element.prototype.getAnimations) Element.prototype.getAnimations = () => []
 const native = vi.hoisted(() => ({ opened: [] as string[] }));
 vi.mock("../../lib/native", async (original) => ({ ...(await original<object>()), openUrl: async (url: string) => void native.opened.push(url) }));
 
+const confirms = vi.hoisted(() => ({ asked: [] as { title: string; body?: string; action: string; run?: () => Promise<void> }[] }));
+vi.mock("../../chrome/ConfirmDialog", async (original) => ({ ...(await original<object>()), confirmAction: async (r: { title: string; body?: string; action: string; run?: () => Promise<void> }) => (confirms.asked.push(r), true) }));
+
 const { PageMakerSheet } = await import("./PageMaker");
 
 beforeEach(() => {
   vi.setSystemTime(new Date(2026, 11, 6, 10));
+  confirms.asked = [];
   localStorage.clear();
   fakeHost((method) => (method === "work.meet.origin" ? { origin: "https://meet.example.com" } : undefined));
 });
@@ -170,5 +174,32 @@ describe("a new booking page", () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(writesOf(convex, "meet:savePage")[0]).toMatchObject({ id: "page_intro", page: { slug: "intro-call" } });
     expect(writesOf(convex, "meet:publish")).toEqual([]);
+  });
+});
+
+describe("Delete in the footer", () => {
+  const DRAFT_PAGE = { ...PAGE, _id: "page_draft", state: "draft" as const, title: "Walk-in hours" };
+
+  it("stands only for a draft already saved, and deletes it by its id after a confirm that names it", async () => {
+    maker("page_intro", { "meet:page": PAGE });
+    expect(screen.queryByRole("button", { name: "Delete…" })).toBeNull();
+    cleanup();
+    const { convex, onClose } = maker("page_draft", { "meet:page": DRAFT_PAGE });
+    fireEvent.click(screen.getByRole("button", { name: "Delete…" }));
+    await waitFor(() => expect(confirms.asked).toHaveLength(1));
+    // A draft has no bookings and no address: the confirm says neither.
+    expect(confirms.asked[0]).toEqual({ title: "Delete the draft Walk-in hours?", action: "Delete draft", danger: true, run: expect.any(Function) });
+    await act(async () => void (await confirms.asked[0]!.run!()));
+    expect(writesOf(convex, "meet:removePage")).toEqual([{ id: "page_draft" }]);
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+
+  it("keeps the sheet open when LifeOS refuses, the confirm saying why", async () => {
+    const { convex, onClose } = maker("page_draft", { "meet:page": DRAFT_PAGE });
+    convex.onWrite("meet:removePage", () => ({ ok: false, code: "held", message: "LifeOS is busy, try again." }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete…" }));
+    await waitFor(() => expect(confirms.asked).toHaveLength(1));
+    await expect(confirms.asked[0]!.run!()).rejects.toThrow("LifeOS is busy, try again.");
+    expect(onClose).not.toHaveBeenCalled();
   });
 });

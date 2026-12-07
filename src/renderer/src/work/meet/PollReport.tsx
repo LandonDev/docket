@@ -1,7 +1,6 @@
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { allDayPick, clockIn, closesWords, dayIn, minutesWords, pollAddress, setPick, zoneWords, type AnswerRow, type PollDoc, type PollReport as Report, type Ranked } from "@shared/work/meet";
-import { confirmAction } from "../../chrome/ConfirmDialog";
-import { Copy, CopyPlus, MoreHorizontal, Pencil, Star, Trash2 } from "../../chrome/icons";
+import { Copy, MoreHorizontal, Star } from "../../chrome/icons";
 import { RowsMenu, type MenuRow } from "../../chrome/menuRows";
 import { Bone, Region } from "../../components/bones";
 import { Tip } from "../../components/tip";
@@ -21,7 +20,8 @@ import { SECTION_HEADING } from "./bones";
 import { followPick, draftMail, meetErrorWords, meetWrites, saveCsv, useMeetOrigin, useOpStand, usePoll, useReport } from "./data";
 import { HeatGrid, type GridLight } from "./HeatGrid";
 import { PickDialog, pickTold } from "./PickDialog";
-import { openMaker, openShare, setPlace } from "./place";
+import { openShare, setPlace } from "./place";
+import { DELETE_ROW, DUPLICATE_ROW, EDIT_ROW, pickPoll } from "./verbs";
 import { answerAt, answerName, cellWords, csvOf, fileNameOf, fitsWords, gridOf, meetingRun, namesLine, offersMove, peopleOf, PERSON_WORDS, runAhead, runWords, tableOf, tsvOf, type Person } from "./report";
 import { useMinute } from "../tasks/minute";
 
@@ -54,20 +54,19 @@ export function ReportHead({ env, workspace, lifeos, id }: WorkViewProps & { id:
   const setRow = report.status === "ready" && !!report.value && !!meetingRun(report.value);
   const fact = poll.state === "picked" ? (report.status === "ready" && !setRow ? standWords(poll, Date.now()) : null) : standWords(poll, Date.now());
   const rows: MenuRow[] = [
-    { kind: "item", id: "edit", label: "Edit…", icon: Pencil },
+    EDIT_ROW,
     { kind: "item", id: "copy", label: "Copy as a table", icon: Copy, disabled: report.status !== "ready" },
     { kind: "item", id: "csv", label: "Export CSV", icon: Download, disabled: report.status !== "ready" },
     { kind: "sep" },
     poll.state === "open" ? { kind: "item", id: "close", label: "Close the poll" } : { kind: "item", id: "reopen", label: "Reopen" },
-    { kind: "item", id: "duplicate", label: "Duplicate", icon: CopyPlus },
+    DUPLICATE_ROW,
     { kind: "sep" },
-    { kind: "item", id: "delete", label: "Delete…", icon: Trash2, danger: true },
+    DELETE_ROW,
   ];
   const writes = meetWrites(lifeos);
   const failed = (what: string) => (err: unknown) => sayError(new Error(meetErrorWords(err, what)), meetErrorWords(err, what), env);
   const pick = (row: string): void => {
     const data = report.status === "ready" ? report.value : null;
-    if (row === "edit") return openMaker(workspace.id, id);
     if (row === "copy" && data)
       return void navigator.clipboard.writeText(tsvOf(tableOf(data))).then(
         () => void loadToast().then((toast) => toast.success("Copied the table")),
@@ -81,18 +80,7 @@ export function ReportHead({ env, workspace, lifeos, id }: WorkViewProps & { id:
     if (row === "close") return void writes.closePoll(id).catch(failed("LifeOS did not close the poll"));
     // A close day already gone would close it again at once: reopened, it runs a week more. One with none keeps none.
     if (row === "reopen") return void writes.reopenPoll(id, poll.closesAt && poll.closesAt <= Date.now() ? Date.now() + 7 * 86_400_000 : undefined).catch(failed("LifeOS did not reopen the poll"));
-    if (row === "duplicate") return void writes.duplicate(id).then((made) => openMaker(workspace.id, made.id), failed("LifeOS did not copy the poll"));
-    if (row === "delete")
-      void confirmAction({
-        title: `Delete ${poll.title}?`,
-        body: "Its answers go with it, and its link stops opening.",
-        action: "Delete poll",
-        danger: true,
-        run: async () => {
-          await writes.removePoll(id);
-          setPlace(workspace.id, { poll: null });
-        },
-      });
+    pickPoll(row, { env, workspaceId: workspace.id, lifeos }, poll, () => setPlace(workspace.id, { poll: null }));
   };
   return (
     <span className="flex min-w-0 items-center gap-1">
