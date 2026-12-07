@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { bookingStands, calendarWords, bookingWords, dayIn, spanIn, type BookingRow, type PageDoc } from "@shared/work/meet";
-import { DialogFooter, ErrorLine } from "../../chrome/ConfirmDialog";
+import { confirmAction, DialogFooter, ErrorLine } from "../../chrome/ConfirmDialog";
 import { useClosingDialog } from "../../chrome/Modal";
 import { BusyLabel, Button } from "../../components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "../../components/ui/sheet";
@@ -9,6 +9,7 @@ import { openUrl } from "../../lib/native";
 import { openWorkView } from "../../lib/workSwitch";
 import type { LifeosSession } from "../shell/lifeos";
 import { LIVE, meetErrorWords, meetWrites } from "./data";
+import { MoveDialog } from "./MoveDialog";
 import { minutesWords } from "./pageModel";
 
 /**
@@ -31,6 +32,27 @@ export function placeWords(b: Pick<BookingRow, "place" | "join" | "calendar" | "
   if (p.kind === "place") return p.text;
   if (p.kind === "phone") return p.calls === "me" ? "A phone call: you call them" : "A phone call: they call you";
   return "Where to follow";
+}
+
+/** Who a cancel tells: an invited guest gets the calendar's own cancellation; an address never confirmed hears nothing. */
+export function cancelTold(b: Pick<BookingRow, "who">): string {
+  const name = b.who.name || b.who.email || "They";
+  if (b.who.invited) return `${name} gets the calendar's cancellation.`;
+  if (!b.who.confirmed) return `${name} is not told: their address is not confirmed.`;
+  return `${name} is not told: they are not on the invitation.`;
+}
+
+/** Cancel booking's confirm: what goes and who is told, then LifeOS's cancel inside it (a refusal is its red line). */
+function confirmCancel(b: BookingRow, cancel: () => Promise<unknown>): Promise<boolean> {
+  return confirmAction({
+    title: b.who.name ? `Cancel ${b.who.name}'s booking?` : "Cancel this booking?",
+    body: `The meeting comes off your calendar. ${cancelTold(b)}`,
+    action: "Cancel booking",
+    danger: true,
+    run: async () => {
+      await cancel();
+    },
+  });
 }
 
 export function BookingSheet({ booking, page, workspaceId, lifeos, env, onClose }: { booking: BookingRow; page: PageDoc; workspaceId: string; lifeos: LifeosSession; env: string; onClose: () => void }) {
@@ -57,6 +79,7 @@ function Part({ title, children }: { title: string; children: ReactNode }) {
 
 function Body({ booking: b, page, workspaceId, lifeos, pending, setPending, close }: { booking: BookingRow; page: PageDoc; workspaceId: string; lifeos: LifeosSession; env: string; pending: Press | null; setPending: (p: Press | null) => void; close: () => void }) {
   const [error, setError] = useState<string | null>(null);
+  const [moving, setMoving] = useState(false);
   const writes = meetWrites(lifeos);
   const zone = page.zone;
   const run = (press: Press, work: () => Promise<unknown>, failed: string, done?: () => void): void => {
@@ -219,15 +242,22 @@ function Body({ booking: b, page, workspaceId, lifeos, pending, setPending, clos
         <DialogFooter
           start={
             LIVE.cancelBooking ? (
-              <Button variant="ghost" className="text-destructive hover:text-destructive" disabled={busy} onClick={() => run("drop", () => writes.cancelBooking(b._id), "LifeOS did not cancel it", close)}>
-                <BusyLabel busy={pending === "drop"} label="Cancel booking" />
+              <Button variant="ghost" className="text-destructive hover:text-destructive" disabled={busy} onClick={() => void confirmCancel(b, () => writes.cancelBooking(b._id))}>
+                Cancel booking
               </Button>
             ) : undefined
           }
           confirmLabel="Done"
           onConfirm={close}
-        />
+        >
+          {LIVE.moveBooking ? (
+            <Button variant="secondary" disabled={busy} onClick={() => setMoving(true)}>
+              Move…
+            </Button>
+          ) : null}
+        </DialogFooter>
       ) : null}
+      {moving ? <MoveDialog lifeos={lifeos} booking={b} page={page} onClose={() => setMoving(false)} /> : null}
     </div>
   );
 }

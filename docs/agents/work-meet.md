@@ -444,16 +444,26 @@ thread's key. Tests and previews put a `FakeConvex` behind the session
   from the contact; their answers as plain text; Calendar in words with Retry
   for a write that waits or was refused, Keep it and Cancel the booking for a
   clash (`meet:settleClash`), and their answer to the invitation; What
-  happened. A request's footer is Decline and Approve. Move and Cancel booking
-  are drawn only once LifeOS has them (`LIVE`).
+  happened. A request's footer is Decline and Approve; a booking that holds a
+  time has Cancel booking at the footer's start, then Move… and Done.
+- **Cancel booking** asks first, saying who is told (`cancelTold`): an invited
+  guest gets the calendar's own cancellation; an address never confirmed, or a
+  guest not on the invitation, is not told. Then `meet:cancelBooking`, inside
+  the confirm, so a refusal is its red line.
+- **Move** (`MoveDialog.tsx`), Pick's shape: Day and Starts over four weeks of
+  the page's open starts for the booking's length (`meet:slots` with
+  `booking`, its own time set aside), the new time as the title before his
+  press, now's time under it, and who the move tells (`moveTold`). Refusals
+  (`meetRefusal`): `taken` says the time is no longer open, with the next three
+  open times as presses; `wait` says the calendar is writing the meeting this
+  moment. Nothing open: one line, and Move stays off.
 - **Share a page** (`SharePageDialog`). The page's address and each length's
-  own, each with Copy; A link for one person… (once `meet:personalLink` is
-  live): a person from People, a secret made here (`newSecret`, 32 random bytes,
-  43 characters), and `<origin>/b/<slug>#i=<secret>` shown once.
-- **Not live yet.** `LIVE` in `data.ts` names the calls the second backend
-  pass adds (`meet:cancelBooking`, `meet:moveBooking`, `meet:personalLink`);
-  each is behind the seam already, and its control is hidden until its flag
-  turns on.
+  own, each with Copy; A link for one person…: a person from People, a secret
+  made here (`newSecret`, 32 random bytes, 43 characters), and
+  `<origin>/b/<slug>#i=<secret>` shown once (`meet:personalLink`).
+- **`LIVE`** in `data.ts` holds a flag for each call a control waits on
+  (`meet:cancelBooking`, `meet:moveBooking`, `meet:personalLink`); all three
+  are on since LifeOS's second backend pass.
 
 ## The public page
 

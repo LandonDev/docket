@@ -32,7 +32,7 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   workSwitch.reset();
-  LIVE.personalLink = false;
+  LIVE.personalLink = true;
 });
 
 function screenOf(rows = BOOKINGS) {
@@ -108,8 +108,27 @@ describe("a booking's sheet", () => {
     expect(within(sheet).getByRole("region", { name: "What they answered" }).querySelector("dl")!.textContent).toBe("Which team are you with?Purdue Esports");
     expect(sheet.querySelector("[data-booking-calendar]")!.textContent).toBe("On the calendar");
     expect(within(sheet).getByText("They accepted the invitation")).toBeTruthy();
-    // Move and Cancel wait for LifeOS: not drawn.
-    expect(within(sheet).queryByRole("button", { name: "Cancel booking" })).toBeNull();
+    // A booking that holds a time: Cancel booking at the footer's start, Move… beside Done.
+    expect(within(sheet).getByRole("button", { name: "Cancel booking" })).toBeTruthy();
+    expect(within(sheet).getByRole("button", { name: "Move…" })).toBeTruthy();
+  });
+
+  it("cancels after a confirm that says the invited guest gets the calendar's cancellation", async () => {
+    const { convex } = screenOf();
+    const sheet = await open("b_booked");
+    fireEvent.click(within(sheet).getByRole("button", { name: "Cancel booking" }));
+    await waitFor(() => expect(confirms.asked).toHaveLength(1));
+    expect(confirms.asked[0]).toMatchObject({ title: "Cancel Sam Ortiz's booking?", body: "The meeting comes off your calendar. Sam Ortiz gets the calendar's cancellation.", action: "Cancel booking" });
+    await act(async () => void (await confirms.asked[0]!.run!()));
+    expect(writesOf(convex, "meet:cancelBooking")).toEqual([{ id: "b_booked" }]);
+  });
+
+  it("says an unconfirmed guest is not told of a cancel", async () => {
+    screenOf();
+    const sheet = await open("b_unconfirmed");
+    fireEvent.click(within(sheet).getByRole("button", { name: "Cancel booking" }));
+    await waitFor(() => expect(confirms.asked).toHaveLength(1));
+    expect(confirms.asked[0]!.body).toBe("The meeting comes off your calendar. Jordan Wells is not told: their address is not confirmed.");
   });
 
   it("says an unconfirmed address as \"says they are\", with Link and Invite, his presses", async () => {
@@ -156,12 +175,20 @@ describe("a booking's sheet", () => {
 });
 
 describe("sharing a booking page", () => {
-  it("gives the page's address and each length's, and no one-person link until LifeOS makes them", async () => {
+  it("gives the page's address, each length's, and a link for one person", async () => {
     const { lifeos } = stand({ "meet:page": PAGE });
     render(<SharePageDialog env="box" workspaceId="ws" sector="purdue" lifeos={lifeos} page="page_intro" onClose={() => {}} />);
     expect(await screen.findByText("meet.example.com/b/intro-call")).toBeTruthy();
     expect(screen.getByText("meet.example.com/b/intro-call/30-min")).toBeTruthy();
     expect(screen.getByText("meet.example.com/b/intro-call/60-min")).toBeTruthy();
+    expect(document.querySelector("[data-meet-personal]")).toBeTruthy();
+  });
+
+  it("hides the one-person link while LifeOS does not make them", async () => {
+    LIVE.personalLink = false;
+    const { lifeos } = stand({ "meet:page": PAGE });
+    render(<SharePageDialog env="box" workspaceId="ws" sector="purdue" lifeos={lifeos} page="page_intro" onClose={() => {}} />);
+    expect(await screen.findByText("meet.example.com/b/intro-call")).toBeTruthy();
     expect(document.querySelector("[data-meet-personal]")).toBeNull();
   });
 

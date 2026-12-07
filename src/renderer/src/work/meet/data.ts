@@ -43,14 +43,22 @@ export const ATTENTION = "meet:attention";
 export const useHours = (lifeos: LifeosSession, sector: SectorKey): LifeosQuery<{ hours: DayHours[]; rules: Rules }> => useLifeosQuery<{ hours: DayHours[]; rules: Rules }>(lifeos, "meet:hours", { sector });
 
 /**
- * LifeOS functions that are not live yet (CONTRACT.md §4, reports/backend2.md): a control that calls one is not
- * drawn until its flag is true here. The build thread turns each on as it lands.
+ * LifeOS functions a control waits on (CONTRACT.md §4): a control that calls one is drawn only while its flag is true
+ * here. All three are live since LifeOS's second backend pass (`meet:cancelBooking`, `meet:moveBooking`,
+ * `meet:personalLink`); a flag stays so a call that is withdrawn again hides its control in one line.
  */
 export const LIVE: Record<"cancelBooking" | "moveBooking" | "personalLink", boolean> = {
-  cancelBooking: false,
-  moveBooking: false,
-  personalLink: false,
+  cancelBooking: true,
+  moveBooking: true,
+  personalLink: true,
 };
+
+/**
+ * A page's open starts for one length (`meet:slots`), by the visitor's own rule across every job; `booking` sets that
+ * booking's own time and meeting aside (Move). At most 31 days a read.
+ */
+export const useSlots = (lifeos: LifeosSession, args: { pageId: string; typeId: string; from: number; to: number; booking?: string }): LifeosQuery<{ minutes: number; slots: number[] }> =>
+  useLifeosQuery<{ minutes: number; slots: number[] }>(lifeos, "meet:slots", args);
 
 /**
  * A calendar a poll or page of the job may write to (`meet:targets`): the job's Google calendars whose grant writes,
@@ -90,6 +98,14 @@ export function meetErrorWords(error: unknown, fallback: string): string {
   if (typeof data === "string" && data.trim()) return data;
   if (data && typeof data === "object" && typeof (data as { message?: unknown }).message === "string") return (data as { message: string }).message;
   return workErrorWords(error) || fallback;
+}
+
+/** A refusal LifeOS answered as a value (`{ok: false, code, message, next?}`), as `write` throws it; else null. */
+export function meetRefusal(error: unknown): { code: string; message: string; next: number[] } | null {
+  const data = (error as { data?: unknown } | null)?.data as { ok?: unknown; code?: unknown; message?: unknown; next?: unknown } | undefined;
+  if (!data || typeof data !== "object" || data.ok !== false || typeof data.code !== "string") return null;
+  const next = Array.isArray(data.next) ? data.next.filter((n): n is number => typeof n === "number") : [];
+  return { code: data.code, message: typeof data.message === "string" ? data.message : "", next };
 }
 
 /** The code LifeOS refused with (`stale`, `shape`), or null. */
@@ -134,8 +150,9 @@ export function meetWrites(lifeos: LifeosSession) {
     settleClash: (id: string, keep: boolean) => write<{ ok: true }>(lifeos, "meet:settleClash", { id, keep }),
     /** His Add to this job on a booking or an answer whose address is a contact of another job. */
     addToJob: (row: { bookingId: string } | { answerId: string }) => write<{ personId?: string; none?: string }>(lifeos, "meetPeople:addToJob", row),
-    // Not live yet (`LIVE`): no control calls these until their flag is on.
+    // Behind `LIVE`: a control calls these only while its flag is on.
     cancelBooking: (id: string) => write<{ ok: true }>(lifeos, "meet:cancelBooking", { id }),
+    /** Throws its refusal (`meetRefusal`): `taken` with the next three open starts, `wait` while the calendar writes the meeting. */
     moveBooking: (id: string, start: number) => write<{ ok: true }>(lifeos, "meet:moveBooking", { id, start }),
     personalLink: (pageId: string, personId: string, secret: string) => write<{ expiresAt: number }>(lifeos, "meet:personalLink", { pageId, personId, secret }),
   };
