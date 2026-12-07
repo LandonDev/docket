@@ -368,6 +368,7 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'batch.setRules': 'operate',
   'batch.stopStep': 'operate',
   'batch.clearNeed': 'operate',
+  'batch.seen': 'operate',
   'batch.adopt': 'operate',
   'batch.archive': 'operate',
   // A prototype thread's looks (looks.ts): the read, and his pick, which starts a thread.
@@ -466,6 +467,7 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   // rides peer.call). The caller is the environment the socket registered as.
   'crossHost.settled': 'admin',
   'crossHost.landing': 'admin',
+  'crossHost.status': 'admin',
   'thread.start': 'admin',
   'thread.spawn': 'admin',
   'thread.send': 'admin',
@@ -645,6 +647,7 @@ export const DEVICE_METHODS: ReadonlySet<string> = new Set([
   'ports.close',
   'crossHost.settled',
   'crossHost.landing',
+  'crossHost.status',
   'accounts.pull',
   'accounts.headroom',
   'catalog.exchange',

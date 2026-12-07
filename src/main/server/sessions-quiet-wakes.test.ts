@@ -4,10 +4,10 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { openDb, Store } from './db'
 import { SessionRegistry } from './sessions'
+import { appPostStatus } from './apptools'
 import { Batches, setBatches } from './batch'
 import { cancelMirrors } from './mirror'
 import { setOrchestrationRegistry } from './orchestration'
-import { watchMasterNews } from './masterNews'
 import { Notifier, type Notice } from './remote/notifier'
 import { turnByFromLog } from './quietWakes'
 import type { DriverCtx, DriverHandle } from './drivers/types'
@@ -17,7 +17,7 @@ import type { AgentEvent } from '../../shared/events'
  * Quiet wakes (docs/agents/read-and-unread.md): a read master stays read, with
  * no badge and no notice, through turns the app woke; it reads unread when a
  * turn of his own ends, when it needs him, when its batch reaches an outcome
- * and when a child of its batch completes work. A real registry over a fake
+ * and when it posts an update of its own. A real registry over a fake
  * claude driver whose send starts a turn and whose `emit` is the harness.
  */
 const emits = new Map<string, (e: AgentEvent) => void>()
@@ -53,7 +53,6 @@ let store: Store
 let registry: SessionRegistry
 let notifier: Notifier
 let notices: Notice[]
-let offNews: () => void
 let batches: Batches
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'tc-quiet-'))
@@ -64,7 +63,6 @@ beforeEach(async () => {
   batches = new Batches({ registry, store, runGate: async () => ({ ok: true, log: 'stub', ms: 1, exitCode: 0 }), branchOf: async () => 'master' })
   batches.attach()
   setBatches(batches)
-  offNews = watchMasterNews(registry)
   notices = []
   notifier = new Notifier({ registry, stuckMinutes: () => 60, debounceMs: 1, log: () => {} })
   notifier.onNotice((n) => void notices.push(n))
@@ -75,7 +73,6 @@ beforeEach(async () => {
 afterEach(async () => {
   cancelMirrors()
   notifier.stop()
-  offNews()
   setBatches(null)
   batches.dispose()
   await registry.close()
@@ -171,41 +168,44 @@ describe('a master is news only for what matters to him', () => {
     expect(notices.some((n) => n.threadId === master && n.event === 'failed')).toBe(true)
   })
 
-  it('4. a child completing work marks it once until he reads; the reports it wakes on add no Done (3. the outcome: batch.test.ts)', async () => {
+  it("4. the master's own update marks it unread, even from a turn the app woke; a child completing work marks nothing (3. the outcome: batch.test.ts)", async () => {
     const master = await readMaster()
     const a = await registry.create({ cwd: root, provider: 'claude', masterId: master, title: 'A' })
     const b = await registry.create({ cwd: root, provider: 'claude', masterId: master, title: 'B' })
     await registry.send(a.id, 'work A', { by: { kind: 'thread', sessionId: master } })
+    // B works on, so the batch reaches no outcome of its own.
     await registry.send(b.id, 'work B', { by: { kind: 'thread', sessionId: master } })
     await settle()
     await finish(a.id)
-    expect(unread(master)).toBe(true)
-    expect(registry.get(master)!.readAt).toBe(0)
-    await finish(b.id)
-    // Once: the second child finds the master unread already.
-    expect(registry.get(master)!.readAt).toBe(0)
-    // The master's own turns on the reports end with nothing more to tell.
+    // The child's report wakes the master; its turns end with nothing to tell, and it stays read.
     for (let i = 0; i < 5 && registry.get(master)?.status === 'running'; i++) await finish(master)
-    expect(registry.get(master)?.status).toBe('idle')
-    expect(unread(master)).toBe(true)
-    expect(badge()).toBe(1)
+    // With B still out, the master goes back to watching its batch.
+    expect(registry.get(master)?.status).toBe('watching')
+    expect(unread(master)).toBe(false)
+    expect(badge()).toBe(0)
     expect(finished(master)).toEqual([])
+    // The master decides it is worth telling him: its post is the news.
+    expect(appPostStatus(registry, registry.get(master)!, { status: 'A is done; nothing needs you.' })).toBe('posted')
+    await settle()
+    expect(unread(master)).toBe(true)
+    expect(registry.get(master)!.readAt).toBe(0)
+    expect(badge()).toBe(1)
+    expect(notices.filter((n) => n.threadId === master).map((n) => [n.event, n.kind, n.body])).toEqual([['finished', 'batch', 'A is done; nothing needs you.']])
     await read(master)
     expect(badge()).toBe(0)
   })
 
-  it("4. a child's turn the app woke is the child talking to itself: the master stays read", async () => {
+  it("4. a batch thread's own update marks nothing and tells no one", async () => {
     const master = await readMaster()
     const a = await registry.create({ cwd: root, provider: 'claude', masterId: master, title: 'A' })
-    await registry.send(a.id, 'work A', { by: { kind: 'thread', sessionId: master } })
+    const before = registry.get(a.id)!
+    expect(appPostStatus(registry, before, { status: 'The list is built; wiring the rows.' })).toBe('posted')
     await settle()
-    await finish(a.id)
-    await read(master)
-    registry.deliverAgentReport(a.id, { agentId: 's', title: 'Sub', status: 'idle', text: '<subagent-report>done</subagent-report>' })
-    await settle()
-    expect(registry.turnStartedBy(a.id)).toBe('app')
-    await finish(a.id)
+    const after = registry.get(a.id)!
+    expect([after.updatedAt, after.readAt]).toEqual([before.updatedAt, before.readAt])
     expect(unread(master)).toBe(false)
+    expect(badge()).toBe(0)
+    expect(notices).toEqual([])
   })
 })
 

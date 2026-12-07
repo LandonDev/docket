@@ -31,6 +31,7 @@ import {
   type CrossHostCallParams,
   type CrossHostCaller,
   type CrossHostLanding,
+  type CrossHostStatus,
   type CrossHostLandingResult,
   type CrossHostPeerMethod,
   type CrossHostThreadState,
@@ -52,6 +53,7 @@ import {
 import type { WorkspaceMeta } from '@shared/domain'
 import { sessionScopeOf, workspaceKindOf } from '@shared/work/ids'
 import type { EventRow, SessionMeta, SessionStatus, UserTextBy } from '@shared/events'
+import { threadFact } from '../batchTimeline'
 import type { EnsureLinkedArgs, ProjectLinkFacts } from '@shared/projectLinks'
 import type { EnsureLinkedResult } from '@shared/wireSchemas'
 import {
@@ -118,6 +120,8 @@ export const OWNER_PREFIX = 'crossHost.owner.'
 export const STARTED_PREFIX = 'crossHost.started.'
 /** Between a settle and the report, so a thread that goes straight into its next queued turn is not announced twice. */
 const SETTLE_DEBOUNCE_MS = 300
+/** How many lines a host holds for an owner it cannot reach. */
+const UNSAID_MAX = 200
 
 export interface CrossHostThreadsDeps {
   /** This Mac's own environment id. */
@@ -141,6 +145,7 @@ export interface CrossHostThreadsDeps {
     | 'lastActivityAt'
     | 'subscribe'
     | 'onMeta'
+    | 'onEvent'
     | 'listProjects'
     | 'list'
     | 'hasCompletedTurn'
@@ -341,11 +346,15 @@ export class CrossHostThreads {
   private readonly lastStatus = new Map<string, SessionStatus>()
   private readonly settleTimers = new Map<string, NodeJS.Timeout>()
   private readonly offMeta: () => void
+  private readonly offEvent: () => void
   private readonly offResumeEnded: (() => void) | undefined
+  /** what a batch thread here said while its owner was out of reach, oldest first per owner: sent ahead of the next report that goes through */
+  private readonly unsaid = new Map<string, CrossHostStatus[]>()
 
   constructor(private readonly deps: CrossHostThreadsDeps) {
     this.log = deps.log ?? ((line) => console.log(`[cross-host] ${line}`))
     this.offMeta = deps.registry.onMeta((meta) => this.onMeta(meta))
+    this.offEvent = deps.registry.onEvent((row) => this.onRow(row))
     // A thread this host stopped resuming by itself: its owner hears the settle that was held back.
     this.offResumeEnded = deps.registry.onResumeEnded?.((sessionId) => {
       const owner = this.ownerOf(sessionId)
@@ -356,6 +365,7 @@ export class CrossHostThreads {
 
   close(): void {
     this.offMeta()
+    this.offEvent()
     this.offResumeEnded?.()
     for (const t of this.settleTimers.values()) clearTimeout(t)
     this.settleTimers.clear()
@@ -1060,8 +1070,47 @@ export class CrossHostThreads {
     this.settleTimers.set(meta.id, timer)
   }
 
+  // ── what a batch thread here said, told to its master's host ───────
+
+  /** A row of a batch thread another host owns: its status or a decision goes to its master's timeline there. */
+  private onRow(row: EventRow): void {
+    const fact = threadFact(row)
+    if (!fact?.text) return
+    const meta = this.deps.registry.get(row.sessionId)
+    if (!meta || meta.parentId) return
+    const owner = this.remoteBatchOwner(meta)
+    if (!owner || !meta.masterId) return
+    const held = this.unsaid.get(owner) ?? []
+    held.push({ from: this.deps.environmentId, sessionId: meta.id, masterId: meta.masterId, title: meta.title.slice(0, 300), kind: fact.kind as CrossHostStatus['kind'], text: fact.text.slice(0, 600), at: row.ts })
+    // A link down all night keeps the newest lines: the oldest give way. The one list is kept, since a send in flight reads its head.
+    if (held.length > UNSAID_MAX) held.splice(0, held.length - UNSAID_MAX)
+    this.unsaid.set(owner, held)
+    void this.flushSaid(owner)
+  }
+
+  /** Send what is held for an owner, oldest first; what does not go through stays for the next try (the next line, the next settle). */
+  private async flushSaid(owner: string): Promise<void> {
+    if (this.saying.has(owner)) return
+    this.saying.add(owner)
+    try {
+      for (let held = this.unsaid.get(owner); held?.length; held = this.unsaid.get(owner)) {
+        const line = held[0]
+        await this.reportTo(owner, 'crossHost.status', line)
+        // Gone only once it went through; the cap may have dropped it meanwhile.
+        if (held[0] === line) held.shift()
+      }
+      this.unsaid.delete(owner)
+    } catch (err) {
+      // An older host has no crossHost.status, or the link is down: the lines wait.
+      this.log(`${owner}: a thread's status not told (${err instanceof Error ? err.message : String(err)})`)
+    } finally {
+      this.saying.delete(owner)
+    }
+  }
+  private readonly saying = new Set<string>()
+
   /** One report to the owner of a thread here, whichever way its socket runs. */
-  private reportTo<T>(owner: string, method: 'crossHost.settled' | 'crossHost.landing', params: unknown): Promise<T> {
+  private reportTo<T>(owner: string, method: 'crossHost.settled' | 'crossHost.landing' | 'crossHost.status', params: unknown): Promise<T> {
     if (this.deps.links) return this.deps.links.call<T>(owner, method, params, CROSS_HOST_CALL_MS)
     const request = this.deps.link(owner)
     if (!request) return Promise.reject(new Error(`${owner} is not linked`))
@@ -1084,6 +1133,8 @@ export class CrossHostThreads {
         pending: statusOnly && report.pending ? { kind: report.pending.kind, requestId: report.pending.requestId } : report.pending,
         completedTurn: completedTurn(this.deps.registry, meta)
       })
+      // The link is up: what its threads said while it was down goes now.
+      if (this.unsaid.get(owner)?.length) void this.flushSaid(owner)
     } catch (err) {
       // An older host has no crossHost.settled, or the link is down; a wait still sees the state.
       this.log(`${owner}: settle of ${meta.id} not reported (${err instanceof Error ? err.message : String(err)})`)

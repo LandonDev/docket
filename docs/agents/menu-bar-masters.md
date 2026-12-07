@@ -79,8 +79,7 @@ the same names. The page's own rule is src/shared/mastersPage.ts
   it stands while it held them (its read mark, `readAt`, moved forward and
   left nothing unread; a late mark for an older look sees nothing), or
   pressed its row in this menu. One he has seen does not call him again when other news
-  makes the master unread (a batch thread's completed turn resets the mark,
-  masterNews.ts); the same step failing again later is a new failure. A
+  makes the master unread (its own update resets the mark, read-and-unread.md); the same step failing again later is a new failure. A
   master first met already read is taken as seen, so a batch he left dead
   never holds the glyph; a read mark that moved while the link was down
   counts at the next answer. A failed turn is told from the next by its

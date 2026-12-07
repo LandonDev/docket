@@ -8,12 +8,14 @@ import {
   CROSS_HOST_WAIT_WINDOW_MS,
   CrossHostLandingSchema,
   CrossHostSettledSchema,
+  CrossHostStatusSchema,
   MAC_HOST_ALIAS,
   decodeAgentId,
   encodeAgentId,
   isCrossHostReportMethod,
   type CrossHostCaller,
   type CrossHostLanding,
+  type CrossHostStatus,
   type CrossHostLandingResult,
   type CrossHostPeerMethod,
   type CrossHostSettled,
@@ -167,8 +169,8 @@ export interface CrossHostAgentsDeps {
   landing?: (l: RemoteLanding) => CrossHostLandingResult
   /** A batch child on another host changed state: the engine reviews the batch (batch.ts schedule). */
   batchChanged?: (masterId: string) => void
-  /** A batch child on another host completed a turn, by its host's word: the master here reads unread (masterNews.ts markMasterNews). */
-  masterNews?: (masterId: string) => void
+  /** A batch child on another host said where it stands, or noted a decision: one entry of its master's timeline (batchTimeline.ts `said`). */
+  said?: (masterId: string, entry: { kind: 'thread-status' | 'decision'; at: number; sessionId: string; title: string; text: string }) => void
   /**
    * A Work thread's workspace as another host can match it (work/scope.ts
    * workHomeOf), or 'orphan' when it has none here. Unset, a Work thread
@@ -891,10 +893,7 @@ export class CrossHostAgents {
     const parentId = this.parentOf(from, params.sessionId, params.parentSessionId)
     if (!parentId) return { ok: true }
     const rec = this.children(parentId).find((r) => r.environmentId === from && r.sessionId === params.sessionId)
-    const masterId = rec?.masterId
     this.touch(parentId, from, { sessionId: params.sessionId, status: params.status as SessionStatus, title: params.title })
-    // The master's news whether or not a wait covers the settle, as for a child here (masterNews.ts).
-    if (masterId && params.completedTurn) this.deps.masterNews?.(masterId)
     if (this.awaited.has(agentId)) return { ok: true }
     const parent = this.deps.sessions.get(parentId)
     if (!parent || parent.archived) return { ok: true }
@@ -912,6 +911,17 @@ export class CrossHostAgents {
       status: params.status,
       text: `<subagent-report>\nAutomatic notification: subagent "${params.title}" (${agentId}, on host ${this.deps.hostName?.(from) ?? from}) settled with status ${params.status}.\n${body}\nUse check_agent for detail, send_to_agent to follow up. Continue your work accordingly — do not reply to this notification itself.\n</subagent-report>`
     })
+    return { ok: true }
+  }
+
+  /** crossHost.status from a host: what a batch child there said is an entry of its master's timeline here. A thread
+   *  that is not of that master's batch on that host is refused; the id it is kept under names its host. */
+  status(from: string, params: CrossHostStatus): { ok: true } {
+    if (params.from !== from) throw new Error('the report names another host')
+    const rec = this.batchChildren(params.masterId).find((r) => r.environmentId === from && r.sessionId === params.sessionId)
+    if (!rec) throw new Error(`${params.sessionId} on ${from} is not a thread of the batch of ${params.masterId} here`)
+    // Never later than now here: the two hosts' clocks may differ, and an entry in the future would sit above every update.
+    this.deps.said?.(params.masterId, { kind: params.kind, at: Math.min(params.at, Date.now()), sessionId: encodeAgentId(from, params.sessionId), title: params.title, text: params.text })
     return { ok: true }
   }
 
@@ -943,6 +953,7 @@ export class CrossHostAgents {
       from,
       async (method, params) => {
         if ((method as string) === 'crossHost.settled') return this.settled(from, CrossHostSettledSchema.parse(params))
+        if ((method as string) === 'crossHost.status') return this.status(from, CrossHostStatusSchema.parse(params))
         return this.landing(from, CrossHostLandingSchema.parse(params))
       },
       request,

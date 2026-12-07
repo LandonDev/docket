@@ -367,6 +367,18 @@ export class Notifier {
         // A sign-in that lapsed stops the thread without a status change: failed now.
         if (/needs sign-in/.test(event.message)) this.arm(rootId)
         return
+      case 'status-update': {
+        // The master's own update is his one account of the batch (docs/master-threads.md "The master is the
+        // gatekeeper"): one notice a post, in its words. A thread's status, a sub-master's among them, never is.
+        if (!own || !event.line) return
+        const meta = reg.get(rootId)
+        if (!meta?.isMaster || meta.archived || (meta.masterId && meta.masterId !== meta.id)) return
+        const key = `status:${row.seq}`
+        if (state.sent?.event === 'finished' && state.sent.key === key) return
+        state.sent = { event: 'finished', key }
+        this.emit(rootId, 'finished', 'batch', cut(oneLine(event.line), BODY_CHARS), row.seq)
+        return
+      }
       case 'notice': {
         // The batch engine's rows on a master (batch.ts): its end, or a gate or release step that failed.
         if (!own) return
@@ -526,6 +538,8 @@ export class Notifier {
       if (now - state.lastRowAt < limit) continue
       const meta = this.options.registry.get(id)
       if (!meta || meta.archived || !WORKING.has(meta.status)) continue
+      // A batch thread gone quiet is its master's to judge and tell (it reads who has been silent at its next wake).
+      if (this.inLiveBatch(meta)) continue
       const key = `stuck:${state.lastRowSeq}`
       if (state.sent?.event === 'stuck' && state.sent.key === key) continue
       state.stuckSent = true

@@ -45,9 +45,9 @@ export const UPDATE_NOTES_PARAMS = {
  */
 export const POST_STATUS_TOOL_NAME = 'post_status'
 export const POST_STATUS_DESCRIPTION =
-  "Post your status when something happens toward the goal (a part is done, something broke, you need the person): one plain sentence that tells someone who has not read the code where things stand. No lane codes, shas, counts of threads, review rounds, 'landed', 'gate', 'green', 'rebase'. Good: 'Sign-in works on the phone; fixing the slow first load.' Bad: 'M4 landed 6d56832, gate green.'"
+  "Post your status when something happens toward the goal (a part is done, something broke, you need the person): one plain sentence that tells someone who has not read the code where things stand and what is left. No lane codes, shas, counts of threads, review rounds, 'landed', 'gate', 'green', 'rebase'. Good: 'Sign-in works on the phone; left: the slow first load.' Bad: 'M4 landed 6d56832, gate green.'"
 export const POST_STATUS_PARAMS = {
-  status: 'One sentence, 140 characters at most.'
+  status: 'One sentence, 100 characters at most.'
 } as const
 
 export interface NoteEdit {

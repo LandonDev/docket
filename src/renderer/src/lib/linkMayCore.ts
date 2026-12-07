@@ -12,6 +12,7 @@ import { nameInLine } from "./hostWords";
 const NEEDS = {
   "batch.adopt": "operate",
   "batch.clearNeed": "operate",
+  "batch.seen": "operate",
   "batch.setRules": "operate",
   "batch.stopStep": "operate",
   "build.run": "operate",

@@ -30,7 +30,7 @@ export const BOARD_PUSH_MS = 250
 /** How many of a child's newest rows the first read looks through for its last words and an open question. */
 export const BOARD_TAIL_ROWS = 400
 /** The row types the tail read keeps (the rest cannot move the two lines). */
-export const BOARD_TAIL_TYPES = ['assistant-text', 'question-request', 'question-resolved', 'status'] as const
+export const BOARD_TAIL_TYPES = ['assistant-text', 'question-request', 'question-resolved', 'status', 'status-update'] as const
 
 export interface BoardPush {
   masterId: string
@@ -88,6 +88,8 @@ interface Lines {
   /** the status the rows last set, and the row's time it took it (time in state) */
   status?: { status: string; at: number }
   last?: string
+  /** the status line the rows last carried and when it was written (the thread's newest `status-update` row) */
+  said?: { line: string; at: number }
   /** unresolved question requests, oldest first: requestId → the first question */
   questions: Map<string, string>
 }
@@ -113,6 +115,9 @@ export function foldLines(lines: Lines, event: AgentEvent, seq: number, ts = 0):
       lines.last = line
       return true
     }
+    case 'status-update':
+      lines.said = { line: event.line, at: ts }
+      return true
     case 'question-request':
       lines.questions.set(event.requestId, firstLine(event.questions[0]?.question ?? ''))
       return true
@@ -225,7 +230,7 @@ export class BoardDigests {
         reading.add(child.id)
         void this.ensureLines(child.id).then(() => {
           const lines = this.lines.get(child.id)
-          if (lines?.last || lines?.questions.size || lines?.status) this.touch(child.id, masterId)
+          if (lines?.last || lines?.questions.size || lines?.status || lines?.said) this.touch(child.id, masterId)
           if (lines?.status) this.statusMoved(masterId)
         })
       }
@@ -315,6 +320,8 @@ export class BoardDigests {
     if (lines?.last) out.last = lines.last
     const state = this.stateOf(meta.id)
     if (state) out.state = state
+    // When it said so: the row that carried this very line (an edit the rows have not caught up with has no time yet).
+    if (state && lines?.said?.line === state) out.stateAt = lines.said.at
     if (meta.status === 'waiting' && lines?.questions.size) {
       const question = [...lines.questions.values()].at(-1)
       if (question) out.question = question

@@ -1700,6 +1700,9 @@ export type ServerPush =
   // The batch's outlook moved (when it is done, what has not started; eta/host.ts), looked at every half
   // minute; only to the sockets watching the master. Not in the phone's subset.
   | { push: 'board-eta'; masterId: string; eta: import('./contract-eta').BatchEta }
+  // What he has seen of a master's account moved (batchTimeline.ts `markSeen`): to the sockets watching it, so
+  // two windows and the phone draw one split.
+  | { push: 'board-seen'; masterId: string; seen: import('./contract-batch').FeedSeen }
   // A prototype thread's looks changed (looks.ts: a look pinned or replaced, his pick). Every client gets it,
   // as it gets a thread's notes. Not in the phone's subset yet (lane P1).
   | { push: 'looks'; sessionId: string; looks: import('./looks').ThreadLooks }

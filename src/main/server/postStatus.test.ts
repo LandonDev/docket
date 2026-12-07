@@ -92,7 +92,7 @@ it('a status over the cap is refused with the limit and writes nothing, for a th
   const long = `The sign-in screen is built ${'and more words '.repeat(9)}`.trim()
   expect(long.length).toBeGreaterThan(STATUS_MAX_CHARS)
   for (const id of [thread.id, master.id]) {
-    expect(post(id, long)).toBe(`refused: that is ${long.length} characters; a status is one sentence of at most 140.`)
+    expect(post(id, long)).toBe(`refused: that is ${long.length} characters; a status is one sentence of at most 100.`)
     expect(history(id)).toEqual([])
     expect(post(id, 'x'.repeat(STATUS_MAX_CHARS))).toBe('posted')
   }
@@ -128,7 +128,7 @@ it('every thread is offered the tool, and its call reads as a note, not as other
 
 it('the words about a status ask for a post in plain words, never a rewrite at every wake', () => {
   // Where every harness reads how a status is worded: the banned words, one good line and one bad one.
-  for (const word of ['lane codes', 'shas', 'counts of threads', 'review rounds', "'landed'", "'gate'", "'green'", "'rebase'", 'Good: ', 'Bad: ']) expect(POST_STATUS_DESCRIPTION).toContain(word)
+  for (const word of ['lane codes', 'shas', 'counts of threads', 'review rounds', "'landed'", "'gate'", "'green'", "'rebase'", 'what is left', 'Good: ', 'Bad: ']) expect(POST_STATUS_DESCRIPTION).toContain(word)
   expect(POST_STATUS_PARAMS.status).toContain(String(STATUS_MAX_CHARS))
   for (const text of [NOTES_MECHANICS, WORK_NOTES_MECHANICS]) expect(text).toContain('Its first line is your status: post_status sets it')
   for (const line of [STATUS_STALE_LINE, STATUS_BACK_LINE]) {

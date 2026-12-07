@@ -310,7 +310,6 @@ import { successorPlan } from './masterSuccessor'
 import { Looks, buildAnswer, electronScale, hisNotesOf, pressRefusal, setLooks } from './looks'
 import { NO_MERGE_PREFIX } from './landsNothing'
 import { LOOK_HTML_WIDTH } from '@shared/looks'
-import { markMasterNews, watchMasterNews } from './masterNews'
 import { hostBoardDigests } from './boardDigest'
 import { Etas, setEtas, TRACK_PAYLOAD_SQL, TRACK_ROWS_MAX, TRACK_ROWS_SQL } from './eta/host'
 import { hisZone, sayZone } from './zone'
@@ -2198,7 +2197,7 @@ export async function startServer(
     // A batch child on another host landing, or changing state: the engine here (batch.ts) decides and reviews.
     landing: (l) => batchRuns.remoteLanding(l),
     batchChanged: (masterId) => batchRuns.schedule(masterId),
-    masterNews: (masterId) => markMasterNews(registry, masterId),
+    said: (masterId, entry) => batchTimeline.said(masterId, entry),
     // A Work thread's subagent there carries its workspace (work/scope.ts, by way of orchestration.ts).
     workHomeOf: (session) => farWorkHomeOf(scopeFactsOf(registry), session),
     rulesOf: (masterId) => registry.masterRules.effectiveOf(masterId),
@@ -2283,6 +2282,8 @@ export async function startServer(
   // A master's timeline: its status rows and his messages, with the batch's facts between them (batchTimeline.ts).
   const batchTimeline = hostBatchTimeline(registry, store)
   batchTimeline.attach()
+  // A master reads what its threads said and did since its last wake, as one block at its next (never a wake of its own).
+  registry.setBatchNews((id) => batchTimeline.news(id))
   away.onChange((_snapshot, changed) => {
     for (const kind of changed) batchTimeline.away(kind, away.on(kind))
   })
@@ -2315,8 +2316,6 @@ export async function startServer(
   })
 
   batchRuns.attach()
-  // A batch child's completed turn is the master's news: it reads unread (masterNews.ts).
-  watchMasterNews(registry)
   batchRuns.startStallWatch()
   setBatches(batchRuns)
   // A prototype thread's looks (looks.ts): what it pinned, his pick, and the build the pick starts.
@@ -3030,6 +3029,9 @@ export async function startServer(
     })
     const offBoardEta = etas.onBatch((masterId, eta) => {
       if (boardWatch.isWatching(connection, masterId)) emitPush({ push: 'board-eta', masterId, eta })
+    // What he has seen of a master's account moved (another window, the phone): the sockets watching it redraw one split.
+    const offBoardSeen = batchTimeline.onSeen((masterId, seen) => {
+      if (boardWatch.isWatching(connection, masterId)) emitPush({ push: 'board-seen', masterId, seen })
     })
     const offCatalog = registry.onCatalog((kind) => emitPush(kind === 'workspaces'
       ? { push: 'workspaces', workspaces: registry.listWorkspaces() }
@@ -3359,13 +3361,18 @@ export async function startServer(
           return sendFrame({ id: req.id, ok: true, result: set.call(presence, req.params) })
         }
         // Another host reporting on a thread it runs for this one (remote/crossHostThreads.ts): a settle, or a batch landing.
-        if (req.method === 'crossHost.settled' || req.method === 'crossHost.landing') {
+        if (req.method === 'crossHost.settled' || req.method === 'crossHost.landing' || req.method === 'crossHost.status') {
           if (principal.kind !== 'remote') throw new Error(`forbidden: ${req.method} is for another host's main process`)
           const from = peerCalls.environmentOf(connection) ?? req.params.from
           return sendFrame({
             id: req.id,
             ok: true,
-            result: req.method === 'crossHost.settled' ? crossHostAgents.settled(from, req.params) : crossHostAgents.landing(from, req.params)
+            result:
+              req.method === 'crossHost.settled'
+                ? crossHostAgents.settled(from, req.params)
+                : req.method === 'crossHost.status'
+                  ? crossHostAgents.status(from, req.params)
+                  : crossHostAgents.landing(from, req.params)
           })
         }
         // Another host asking for a thread here (the Mac → the box): the thread.* methods as requests, the caller the socket's registration.
@@ -5029,6 +5036,7 @@ export async function startServer(
       offBoard()
       offBoardStatus()
       offBoardEta()
+      offBoardSeen()
       boardWatch.drop(connection)
       offCatalog()
       offQueue()

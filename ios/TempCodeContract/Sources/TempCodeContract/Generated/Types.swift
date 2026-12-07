@@ -2519,6 +2519,8 @@ public struct TimelineEntry: Codable, Hashable, Sendable {
     public enum Kind: RawRepresentable, Codable, Hashable, Sendable {
         case status
         case message
+        case threadStatus
+        case decision
         case started
         case landed
         case errored
@@ -2533,6 +2535,8 @@ public struct TimelineEntry: Codable, Hashable, Sendable {
             switch rawValue {
             case "status": self = .status
             case "message": self = .message
+            case "thread-status": self = .threadStatus
+            case "decision": self = .decision
             case "started": self = .started
             case "landed": self = .landed
             case "errored": self = .errored
@@ -2548,6 +2552,8 @@ public struct TimelineEntry: Codable, Hashable, Sendable {
             switch self {
             case .status: "status"
             case .message: "message"
+            case .threadStatus: "thread-status"
+            case .decision: "decision"
             case .started: "started"
             case .landed: "landed"
             case .errored: "errored"
@@ -2623,8 +2629,9 @@ public struct TimelineEntry: Codable, Hashable, Sendable {
     public let eta: Int?
     public let was: Int?
     public let why: Why?
+    public let seq: Int?
 
-    public init(kind: Kind, at: Int, text: String? = nil, sessionId: String? = nil, title: String? = nil, stepId: String? = nil, stepStatus: BatchStepStatus? = nil, on: Bool? = nil, eta: Int? = nil, was: Int? = nil, why: Why? = nil) {
+    public init(kind: Kind, at: Int, text: String? = nil, sessionId: String? = nil, title: String? = nil, stepId: String? = nil, stepStatus: BatchStepStatus? = nil, on: Bool? = nil, eta: Int? = nil, was: Int? = nil, why: Why? = nil, seq: Int? = nil) {
         self.kind = kind
         self.at = at
         self.text = text
@@ -2636,6 +2643,7 @@ public struct TimelineEntry: Codable, Hashable, Sendable {
         self.eta = eta
         self.was = was
         self.why = why
+        self.seq = seq
     }
 }
 
@@ -2660,18 +2668,30 @@ public struct AwayStretch: Codable, Hashable, Sendable {
 }
 
 public struct BatchTimeline: Codable, Hashable, Sendable {
+    public struct Seen: Codable, Hashable, Sendable {
+        public let at: Int
+        public let lookedAt: Int
+
+        public init(at: Int, lookedAt: Int) {
+            self.at = at
+            self.lookedAt = lookedAt
+        }
+    }
+
     public let entries: [TimelineEntry]
     public let before: Int?
     public let away: AwayStretch?
+    public let seen: Seen?
 
-    public init(entries: [TimelineEntry], before: Int?, away: AwayStretch? = nil) {
+    public init(entries: [TimelineEntry], before: Int?, away: AwayStretch? = nil, seen: Seen? = nil) {
         self.entries = entries
         self.before = before
         self.away = away
+        self.seen = seen
     }
 
     private enum CodingKeys: String, CodingKey {
-        case entries, before, away
+        case entries, before, away, seen
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -2679,6 +2699,7 @@ public struct BatchTimeline: Codable, Hashable, Sendable {
         try container.encode(entries, forKey: .entries)
         try container.encode(before, forKey: .before)
         try container.encodeIfPresent(away, forKey: .away)
+        try container.encodeIfPresent(seen, forKey: .seen)
     }
 }
 
@@ -3064,17 +3085,19 @@ public struct BoardDigest: Codable, Hashable, Sendable {
     public let question: String?
     public let failure: String?
     public let since: Int?
+    public let stateAt: Int?
     public let wait: BoardWait?
     public let looks: Looks?
     public let eta: ThreadEta?
 
-    public init(todos: [Todo]? = nil, last: String? = nil, state: String? = nil, question: String? = nil, failure: String? = nil, since: Int? = nil, wait: BoardWait? = nil, looks: Looks? = nil, eta: ThreadEta? = nil) {
+    public init(todos: [Todo]? = nil, last: String? = nil, state: String? = nil, question: String? = nil, failure: String? = nil, since: Int? = nil, stateAt: Int? = nil, wait: BoardWait? = nil, looks: Looks? = nil, eta: ThreadEta? = nil) {
         self.todos = todos
         self.last = last
         self.state = state
         self.question = question
         self.failure = failure
         self.since = since
+        self.stateAt = stateAt
         self.wait = wait
         self.looks = looks
         self.eta = eta

@@ -20,7 +20,7 @@
   line of State is the thread's status, and `post_status { status }` (an
   app tool on every thread, Claude, Codex and Muse; `app.postStatus` on the
   bridge; `appPostStatus`, apptools.ts) sets it as a thing happens: one
-  sentence of at most `STATUS_MAX_CHARS` (140) for a thread and a master
+  sentence of at most `STATUS_MAX_CHARS` (100) for a thread and a master
   alike, longer refused with the limit, kept as one plain line
   (`statusText`). It takes the old first line's place and leaves the rest
   of State (`withStateLine`, src/shared/notes.ts), the notes' listener

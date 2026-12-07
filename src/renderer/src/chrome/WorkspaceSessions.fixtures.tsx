@@ -100,7 +100,7 @@ export function ProjectCards({ width = 260 }: { width?: number }) {
       row("c2", { title: "Queued two", masterId: "m2", status: "queued" }, true),
     ],
   };
-  // A child just finished, so the host cleared the master's read mark (masterNews.ts); the batch still runs.
+  // The master posted an update, so the host cleared its read mark (sessions.ts, the notes listener); the batch still runs.
   const newsMaster: ThreadRow = {
     ...row("m3", { title: "Rail marks", status: "watching", isMaster: true, updatedAt: minutes(1) }),
     batch: [

@@ -785,9 +785,15 @@ this is the short one.
 - **The status, the timeline and Needs you** (docs/master-threads.md
   "The status, the timeline and what waits on him"). A thread's status is
   its notes' State line, posted with `post_status` as a thing happens
-  (plain words, one sentence of at most 140 characters for every thread,
+  (plain words, one sentence of at most 100 characters for every thread,
   `STATUS_MAX_CHARS`; thread-notes.md); each change is a `status-update` row
-  (sessions.ts, `statusChange`). A needs-you
+  (sessions.ts, `statusChange`), and a batch thread's is an entry of its
+  master's timeline too (`thread-status`, from another host by
+  `crossHost.status`). The master is the gatekeeper: its own update marks
+  it unread and sends one notice, a thread's marks nothing, and the master
+  reads what its threads said and did as one `<batch-news>` block at its
+  next wake (`BatchTimeline.news`). What he has seen of the account is the
+  host's `FeedSeen` (`batch.seen`, `board-seen`). A needs-you
   title 60, its detail 80; a timeline fact one line. `batch.board` heads the board with
   `MasterStatus { line, at, movedAt, stale }` and pushes `board-status`;
   `statusStale` and `STATUS_STALE_MS` (10 min) are the rule, and a stale
@@ -1019,9 +1025,9 @@ this is the short one.
   subagent of the master or of its batch): no weight and no count in the
   project card, the rail row, the popover, Mark all read or the Dock
   badge; the master keeps its own, and reads unread only for news: a
-  turn he started ends, it needs him, its batch reaches an outcome, or a
-  child completes a turn the app did not wake (src/main/server/masterNews.ts;
-  read-and-unread.md "A master's batch"), watching or not. A turn the app
+  turn he started ends, it needs him, its batch reaches an outcome, or it
+  posts an update of its own (read-and-unread.md "A master's batch"),
+  watching or not. A turn the app
   woke (a report, a restart's nudge, a background notice, a wake-up, the
   notes reminder) leaves a read master read (read-and-unread.md "Quiet
   wakes"). They still light their project's and workspace's Needs

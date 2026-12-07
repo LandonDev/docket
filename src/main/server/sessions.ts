@@ -1189,6 +1189,9 @@ export class SessionRegistry {
       // A master's line from an edit no tool refused (his panel, the file) is held to the cap at a word.
       if (row && line !== null) this.append(sessionId, { type: 'status-update', line: row.isMaster ? fitLine(line, STATUS_MAX_CHARS) : line })
       if (source !== 'tool') return
+      // The master's own post is news of its batch, the one status that is: its row reads unread until he looks
+      // (docs/agents/read-and-unread.md "A master's batch"). A sub-master's is its master's to pass on.
+      if (row?.isMaster && !row.parentId && !row.archived && line && !(row.masterId && row.masterId !== row.id)) this.markUnread([sessionId])
       this.turnNoted.add(sessionId)
       this.lastNotesAt.set(sessionId, Date.now())
     })
@@ -7508,6 +7511,12 @@ export class SessionRegistry {
     this.toolNotice = notice
   }
 
+  /** What a master has not yet read of its batch, as one block ahead of its next wake (batchTimeline.ts news; index.ts sets it). */
+  private batchNews: ((sessionId: string) => string) | null = null
+  setBatchNews(news: ((sessionId: string) => string) | null): void {
+    this.batchNews = news
+  }
+
   /** Work's word at a thread's first message: what needs him before the job (a sign-in it lacks); index.ts sets it. */
   private firstNotice: ((sessionId: string) => Promise<string | null>) | null = null
   setFirstNotice(notice: ((sessionId: string) => Promise<string | null>) | null): void {
@@ -7541,10 +7550,17 @@ export class SessionRegistry {
     }
     // A batch thread whose master's standing rules changed since it last heard them hears what changed, once (masterRules.ts).
     const rules = this.masterRules.catchUp(sessionId)
+    // A master reads what its threads said and did since its last wake, once (batchTimeline.ts news).
+    let news: string | null = null
+    try {
+      news = this.batchNews?.(sessionId) || null
+    } catch {
+      news = null
+    }
     const list = this.notices.get(sessionId)
-    if (!list?.length) return [away, tools, rules].filter(Boolean).join('\n\n')
+    if (!list?.length) return [away, tools, rules, news].filter(Boolean).join('\n\n')
     this.notices.delete(sessionId)
-    return [away, tools, rules, ...list].filter(Boolean).join('\n\n')
+    return [away, tools, rules, news, ...list].filter(Boolean).join('\n\n')
   }
 
   /**

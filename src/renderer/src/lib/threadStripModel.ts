@@ -354,7 +354,7 @@ export function settledWithAgents(state: ThreadState, background: BackgroundWork
 }
 
 /** Can a thread in this status read unread: settled, or a master watching its
- *  batch, whose news is a child's completed turn (src/main/server/masterNews.ts),
+ *  batch, whose news is its own update (docs/agents/read-and-unread.md "A master's batch"),
  *  or a prototype watching the preview it left running, whose looks are ready
  *  (shared/looks.ts `watchesPreview`). */
 export function unreadCanShow(t: { status: SessionStatus; isMaster?: boolean } & Pick<Parameters<typeof watchesPreview>[0], "threadType" | "parentId" | "background">): boolean {

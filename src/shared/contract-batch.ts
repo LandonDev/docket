@@ -291,6 +291,8 @@ export const BoardDigestSchema = z.object({
   failure: z.string().optional(),
   /** when the child took its current status (time in state), epoch ms; absent when the rows read do not reach the change */
   since: z.number().int().optional(),
+  /** when the thread wrote `state` (its newest `status-update` row): a line newer than his seen mark reads as new; absent before it wrote one, and from an older host */
+  stateAt: z.number().int().optional(),
   /** why it only waits, when it does and the host knows */
   wait: BoardWaitSchema.optional(),
   /** a prototype's looks (looks.ts): the newest round as small pictures, and whether it is showing them ("Showing you N looks", under Needs you) */
@@ -300,8 +302,10 @@ export const BoardDigestSchema = z.object({
 })
 export type BoardDigest = z.infer<typeof BoardDigestSchema>
 
-/** A status, a master's or a thread's: one sentence of at most this many characters (COMMON.md "keep the master view short"). */
-export const STATUS_MAX_CHARS = 140
+/** A status, a master's or a thread's: one sentence of at most this many characters, so the board's head and a
+ *  feed entry show it whole in a 400px pane and on the phone (it was 140 until the design council of 2026-12-07:
+ *  a cut update can flip its meaning, and a phone has no hover). */
+export const STATUS_MAX_CHARS = 100
 /** A needs-you item's title and detail, at most. */
 export const NEEDS_TITLE_MAX = 60
 export const NEEDS_DETAIL_MAX = 80
@@ -407,6 +411,8 @@ export interface BatchBoard {
   status?: MasterStatus | null
   /** when the batch is done and what has not started (contract-eta.ts); absent from an older host. Moves as the `board-eta` push. */
   eta?: import('./contract-eta').BatchEta
+  /** what he has seen of the master's account (absent from an older host). Moves as the `board-seen` push. */
+  seen?: FeedSeen
 }
 
 /** How long one `batch.board` keeps its socket hearing the master's pushes. */
@@ -448,14 +454,19 @@ export function rulesLine(rules: BatchRules): string {
 /**
  * One line of a master's timeline (`batch.timeline`, batchTimeline.ts):
  * `status`, the master's own status in its words (`text`); `message`, his
- * message to the master (its first TIMELINE_MESSAGE_CHARS characters);
- * `started`, `landed`, `errored`, `limited` (stopped on a usage limit), a
- * batch thread (`sessionId`, `title` as it was then; `text` the failure's
+ * message to the master (its first TIMELINE_MESSAGE_CHARS characters, and
+ * `seq`, its row on the master, which the chat scrolls to);
+ * `thread-status`, a batch thread's status in its words (`sessionId`,
+ * `title` as it was then, `text`) and `decision`, a choice it made without
+ * him (`note_decision`): the master's account folds both behind its own
+ * updates; `started`, `landed`, `errored`, `limited` (stopped on a usage
+ * limit), a batch thread (`sessionId`, `title`; `text` the failure's
  * summary); `step`, a batch step began or ended (`stepId`, `title` its name,
  * `stepStatus`, `text` its detail); `away`, Away turned on or off (`on`)
- * for the master's kind of thread.
+ * for the master's kind of thread; `eta`, an expected time moved
+ * (contract-eta.ts), a line among the threads' own.
  */
-export const TimelineKindSchema = z.enum(['status', 'message', 'started', 'landed', 'errored', 'limited', 'step', 'away', 'eta'])
+export const TimelineKindSchema = z.enum(['status', 'message', 'thread-status', 'decision', 'started', 'landed', 'errored', 'limited', 'step', 'away', 'eta'])
 export type TimelineKind = z.infer<typeof TimelineKindSchema>
 
 export const TimelineEntrySchema = z.object({
@@ -470,9 +481,23 @@ export const TimelineEntrySchema = z.object({
   /** kind `eta`: an expected time moved (the thread's, or the batch's with no `sessionId`): the new time, the one before, and why. Said by etaWords.ts `etaMoveWords`. A status row: the finish as it stood when the status was written */
   eta: z.number().int().optional(),
   was: z.number().int().optional(),
-  why: EtaMoveWhySchema.optional()
+  why: EtaMoveWhySchema.optional(),
+  /** a `message`: the seq of his row on the master's log */
+  seq: z.number().int().optional()
 })
 export type TimelineEntry = z.infer<typeof TimelineEntrySchema>
+
+/**
+ * What he has seen of a master's account (batchTimeline.ts `FeedSeen`): `at`, the time of the newest of the
+ * master's updates he has seen (every update at or before it is seen); `lookedAt`, when the mark last moved,
+ * on any of his screens. The host keeps it, as it keeps a thread's read mark, so every client draws one split.
+ * It moves with `batch.seen` and goes out as the `board-seen` push.
+ */
+export const FeedSeenSchema = z.object({
+  at: z.number().int(),
+  lookedAt: z.number().int()
+})
+export type FeedSeen = z.infer<typeof FeedSeenSchema>
 
 /** His newest stretch away for the master's kind of thread: `since` he left (Away on), `until` he came back (Away off), null while he is still away. */
 export const AwayStretchSchema = z.object({
@@ -490,7 +515,9 @@ export type AwayStretch = z.infer<typeof AwayStretchSchema>
 export const BatchTimelineSchema = z.object({
   entries: z.array(TimelineEntrySchema),
   before: z.number().int().nullable(),
-  away: AwayStretchSchema.nullable().optional()
+  away: AwayStretchSchema.nullable().optional(),
+  /** what he has seen of the account (absent from an older host) */
+  seen: FeedSeenSchema.optional()
 })
 export type BatchTimeline = z.infer<typeof BatchTimelineSchema>
 
@@ -528,6 +555,9 @@ export const BatchRequestSchemas = [
   request('batch.setRules', z.object({ masterId: z.string(), rules: BatchRulesSchema.partial() })),
   // → { stopped: boolean }: stop a running step that can be stopped (a shell step's process group, the Mac's publish job).
   request('batch.stopStep', z.object({ masterId: z.string(), stepId: z.string() })),
+  // → FeedSeen: the master's updates up to `at` have been on one of his screens (or he pressed Mark seen); the
+  //   mark only moves forward, never past now.
+  request('batch.seen', z.object({ masterId: z.string(), at: z.number().int() })),
   // → BatchState: he clears a needs-you item himself (the board's Dismiss); an id not open changes nothing.
   request('batch.clearNeed', z.object({ masterId: z.string(), id: z.string() })),
   // → BatchAdoptResult: existing unarchived root threads join the batch: this host's by id, another

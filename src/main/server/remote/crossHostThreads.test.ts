@@ -54,6 +54,7 @@ function fakeRegistry() {
   const sent: { id: string; text: string }[] = []
   const subs = new Map<string, Set<(row: EventRow) => void>>()
   const metaListeners = new Set<(m: SessionMeta) => void>()
+  const rowListeners = new Set<(row: EventRow) => void>()
   const approvals: { id: string; requestId: string; allow: boolean }[] = []
   const answers: { id: string; requestId: string; answers: string[][] | null }[] = []
   let n = 0
@@ -130,6 +131,10 @@ function fakeRegistry() {
       metaListeners.add(l)
       return () => metaListeners.delete(l)
     },
+    onEvent(l: (row: EventRow) => void) {
+      rowListeners.add(l)
+      return () => rowListeners.delete(l)
+    },
     listProjects: () => [{ id: 'p1', cwd: '/Users/landon/IdeaProjects/temp-code' }] as never,
     hasCompletedTurn: (id: string) => (events.get(id) ?? []).some((r) => r.event.type === 'turn-complete'),
     lastTurnStopped: () => false,
@@ -140,6 +145,7 @@ function fakeRegistry() {
       const row: EventRow = { sessionId: id, seq: rows.length + 1, ts: Date.now(), event }
       rows.push(row)
       for (const l of subs.get(id) ?? []) l(row)
+      for (const l of rowListeners) l(row)
     },
     setStatus(id: string, status: SessionMeta['status']) {
       const meta = { ...sessions.get(id)!, status }
@@ -370,6 +376,41 @@ describe('CrossHostThreads', () => {
     expect(registry.approvals).toEqual([])
     expect(await svc.handle('thread.answer', { caller, args: { sessionId, requestId: 'r1', allow: false } }, ctx)).toEqual({ ok: true, kind: 'approval' })
     expect(registry.approvals).toEqual([{ id: sessionId, requestId: 'r1', allow: false }])
+  })
+  it("a batch thread's status and decisions are told to its master's host as crossHost.status, each once and in order", async () => {
+    const { svc, registry, requests } = service()
+    const { sessionId } = (await svc.handle('thread.start', { caller, args: { ...startArgs, masterId: 'master-1' } }, ctx)) as { sessionId: string }
+    const said = () => requests.filter((r) => r.method === 'crossHost.status').map((r) => r.params as { kind: string; text: string; masterId: string; sessionId: string; from: string })
+    registry.append(sessionId, { type: 'status-update', line: 'The list is built; wiring the rows.' } as AgentEvent)
+    registry.append(sessionId, { type: 'notice', kind: 'away', message: 'Decision: used tabs', away: { kind: 'decision', text: 'Used tabs, the repo\'s style.' } } as AgentEvent)
+    // A cleared line, a row of another type and a thread of no batch say nothing.
+    registry.append(sessionId, { type: 'status-update', line: '' } as AgentEvent)
+    registry.append(sessionId, { type: 'assistant-text', text: 'hello' } as AgentEvent)
+    const plain = (await svc.handle('thread.start', { caller, args: startArgs }, ctx)) as { sessionId: string }
+    registry.append(plain.sessionId, { type: 'status-update', line: 'Not in a batch.' } as AgentEvent)
+    await new Promise((r) => setTimeout(r, 0))
+    expect(said()).toEqual([
+      expect.objectContaining({ from: MAC, sessionId, masterId: 'master-1', kind: 'thread-status', text: 'The list is built; wiring the rows.' }),
+      expect.objectContaining({ kind: 'decision', text: "Used tabs, the repo's style." })
+    ])
+  })
+  it('what a batch thread said while the link was down goes, oldest first, once a report goes through', async () => {
+    let down = true
+    const { svc, registry, requests } = service({
+      link: async (method) => {
+        if (down && method === 'crossHost.status') throw new Error('the link is down')
+        return { ok: true }
+      }
+    })
+    const { sessionId } = (await svc.handle('thread.start', { caller, args: { ...startArgs, masterId: 'master-1' } }, ctx)) as { sessionId: string }
+    registry.append(sessionId, { type: 'status-update', line: 'First.' } as AgentEvent)
+    registry.append(sessionId, { type: 'status-update', line: 'Second.' } as AgentEvent)
+    await new Promise((r) => setTimeout(r, 0))
+    down = false
+    requests.length = 0
+    registry.append(sessionId, { type: 'status-update', line: 'Third.' } as AgentEvent)
+    await new Promise((r) => setTimeout(r, 0))
+    expect(requests.filter((r) => r.method === 'crossHost.status').map((r) => (r.params as { text: string }).text)).toEqual(['First.', 'Second.', 'Third.'])
   })
   it('a settle is reported to the box over the link as crossHost.settled', async () => {
     vi.useFakeTimers()

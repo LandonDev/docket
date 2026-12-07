@@ -618,7 +618,40 @@ describe('the finished body', () => {
   })
 })
 
+describe("the master's own update is the one status that tells him", () => {
+  it('one notice a post, in its words; the same row never twice', () => {
+    reg.add('m', { title: 'Offline mode', threadType: 'chat', isMaster: true, status: 'running' })
+    notifier.start()
+    reg.row('m', { type: 'status-update', line: 'The outbox is done; the tests are next.' })
+    reg.row('m', { type: 'status-update', line: '' })
+    expect(notices).toEqual([expect.objectContaining({ event: 'finished', kind: 'batch', threadId: 'm', title: 'Offline mode', body: 'The outbox is done; the tests are next.' })])
+    reg.row('m', { type: 'status-update', line: 'The tests passed.' })
+    expect(notices.map((n) => n.body)).toEqual(['The outbox is done; the tests are next.', 'The tests passed.'])
+  })
+  it("a batch thread's status, a sub-master's, a plain thread's and a subagent's tell no one", () => {
+    reg.add('m', { threadType: 'chat', isMaster: true, status: 'watching' })
+    reg.add('k', { status: 'running', masterId: 'm' })
+    reg.add('sub', { threadType: 'chat', isMaster: true, status: 'watching', masterId: 'm' })
+    reg.add('plain', { status: 'running' })
+    reg.add('agent', { parentId: 'm', status: 'running' })
+    notifier.start()
+    for (const id of ['k', 'sub', 'plain', 'agent']) reg.row(id, { type: 'status-update', line: 'Wiring the rows.' })
+    settle()
+    expect(notices).toEqual([])
+  })
+})
+
 describe('a batch thread', () => {
+  it('gone quiet under a live master tells no one: its master reads who has been silent', () => {
+    reg.add('m', { threadType: 'chat', isMaster: true, status: 'idle' })
+    reg.add('k', { status: 'running', masterId: 'm' })
+    reg.add('w', { status: 'running' })
+    notifier.start()
+    reg.row('k', { type: 'user-text', text: 'go' })
+    reg.row('w', { type: 'user-text', text: 'go' })
+    minutes(11)
+    expect(seen()).toEqual(['stuck:w'])
+  })
   it("finishes quietly under a live master, but still asks and fails out loud", () => {
     reg.add('m', { threadType: 'chat', isMaster: true, status: 'watching' })
     reg.add('k', { status: 'running', masterId: 'm' })

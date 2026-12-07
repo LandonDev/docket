@@ -65,25 +65,25 @@
   3. Its batch reached an outcome: done with its end steps run, blocked,
      or an end step failed (batch.ts `tell`). A stall and a host out of
      reach are reported to the master but mark nothing (`quiet`).
-  4. A child of its batch completes a turn (done, or idle with a turn
-     behind it, not stopped by the person, no failure, no background
-     agents still out), and the turn was not one the app woke
-     (masterNews.ts `completedTurn`, `watchMasterNews`, through
-     `registry.markUnread`). The mark sets `read_at` to 0, so a second
-     child before he looks adds nothing: once per child since he read.
-  A child that errors or that the person stopped lights nothing here; its
-  Failed reads on the master's row as before. Opening the master clears it
-  like any thread, on every client. A child on another host is judged
-  there by the same rule: its settle report, `crossHost.settled`, carries
-  `completedTurn`, and the master's host marks the master from it
-  (crossHostAgents.ts `settled`, masterNews.ts `markMasterNews`), whether
-  or not a wait covers the settle. A report from a host older than the
-  field marks nothing. In the window a far child is housed like a near
-  one: ids are raw across hosts, so a Mac child whose `masterId` names the
-  box's master shows no mark and no count of its own; while the master's
-  row is not in the window (its host out of reach) the child reads as an
-  ordinary root (masterNews.pair.test.ts, dockBadge.test.ts,
-  sidebarRows.test.ts).
+  4. It posts an update of its own (`post_status`, or any tool edit that
+     moves its State line: sessions.ts, the notes listener, through
+     `markUnread`), whichever turn it posts from. The master is his one
+     account of its batch (docs/master-threads.md "The master is the
+     gatekeeper"), so its word is the news; a sub-master's is its own
+     master's to pass on, and marks nothing.
+  A child that completes a turn marks nothing by itself (until 2026-12-07
+  it did, `watchMasterNews`): its report wakes the master, which decides
+  whether he should hear of it. A child that errors or that the person
+  stopped lights nothing here; its Failed reads on the master's row as
+  before. Opening the master clears it like any thread, on every client. A
+  child on another host is the same: its settle report still carries
+  `completedTurn` (masterNews.ts, for an owner older than the change), and
+  the master's host marks nothing from it. In the window a far child is
+  housed like a near one: ids are raw across hosts, so a Mac child whose
+  `masterId` names the box's master shows no mark and no count of its own;
+  while the master's row is not in the window (its host out of reach) the
+  child reads as an ordinary root (dockBadge.test.ts, sidebarRows.test.ts;
+  the host's rule in sessions-quiet-wakes.test.ts).
 - **Quiet wakes.** A turn the app woke marks a read master nothing: no
   weight, no badge, no bounce and no notice. The app wakes it with a
   subagent's or the batch's report, a host restart's nudge, a background

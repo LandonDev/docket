@@ -1036,8 +1036,10 @@ row at the top of Needs you (docs/LAYOUT.md "Master").
   first line under its notes' State (`stateLine`, src/shared/notes.ts) is
   its status, for every thread. `post_status { status }` (an app tool on
   every thread and on the bridge; `appPostStatus`, apptools.ts) sets it:
-  one plain sentence of at most `STATUS_MAX_CHARS` (140), for a master and
-  a thread alike, longer refused with the limit in the answer, never cut;
+  one plain sentence of at most `STATUS_MAX_CHARS` (100, so the board's
+  head and a feed entry show it whole in a 400px pane and on the phone; 140
+  until the design council of 2026-12-07), for a master and a thread alike,
+  longer refused with the limit in the answer, never cut;
   it takes the old first line's place and leaves the rest of State. Each
   change of the line is kept as a `status-update { line }` row on the
   thread (src/shared/events.ts): sessions.ts appends one from the notes'
@@ -1057,7 +1059,7 @@ row at the top of Needs you (docs/LAYOUT.md "Master").
   for one: `POST_STATUS_DESCRIPTION` (src/shared/notes.ts, every harness's
   tool list) says when to post (a part of the goal is done, something
   broke, the person is needed) and how (one plain sentence for someone who
-  has not read the code; no lane codes, shas, counts of threads, review
+  has not read the code, where things stand and what is left; no lane codes, shas, counts of threads, review
   rounds, "landed", "gate", "green", "rebase"; one good line and one bad
   one); MASTER_MECHANICS (orchestration.ts) tells a master it is his one
   account of the batch and to post when something he should know happens,
@@ -1065,6 +1067,60 @@ row at the top of Needs you (docs/LAYOUT.md "Master").
   still refuses a master's State whose first line is over the cap
   (`appUpdateNotes`), and a longer line from another edit (his panel, the
   file) is recorded cut at a word (`fitLine`, contract-batch.ts).
+- **The master is the gatekeeper.** Landon, 2026-12-07: "the benefit of
+  master is it should know everything and be able to be the gatekeeper to
+  me for what I should know and interact with." Two rules follow, each held
+  by a test.
+  What reaches him is the master's call: the master's own update marks its
+  row unread and sends one notice in its words (sessions.ts, the notes
+  listener; notifier.ts, a `status-update` row of a master, event
+  `finished`, kind `batch`), and a thing only he can do raises Needs you as
+  before. A batch thread's own update marks nothing and tells no one; its
+  finished turn no longer marks the master unread (masterNews.ts keeps
+  only `completedTurn`), and a batch thread gone quiet sends no "No output"
+  notice (`Notifier.sweep` skips a thread of a live batch)
+  (sessions-quiet-wakes.test.ts, notifier.test.ts).
+  The master in fact knows everything, cheaply: at its next wake, ahead of
+  the message that woke it, it reads one `<batch-news>` block
+  (`BatchTimeline.news`, taken in `takeNotices`): each thread's newest
+  status since it last read, each decision a thread took without him
+  (`note_decision`), each landing, failure, limit and step's end, newest
+  first, `NEWS_LINES_MAX` (40) lines at most, each told once (the mark is
+  `batchNewsHeard:<masterId>` in settings; the first read only sets it).
+  It is never a wake of its own. A kind this code does not know reads by
+  its title and text, so a later lane's fact (a moved time) is told too
+  (statusFeed.test.ts).
+- **Every status in one feed.** A batch thread's status is an entry of its
+  master's timeline as well as a row on its own log: `BatchTimeline.row`
+  follows every appended row (`registry.onEvent`) and records a root
+  thread's `status-update` as a `thread-status` fact (`sessionId`, `title`
+  as it was, `text`) and a decision it noted while he was away as
+  `decision`, under its master (a sub-master's under its own master; a
+  subagent's and a thread of no batch nowhere). A thread another host runs
+  is told by that host: `crossHost.status { from, sessionId, masterId,
+  title, kind, text, at }` (remote/crossHostThreads.ts `onRow`, on the
+  path a settle takes; what is said while the link is down is held, 200
+  lines at most, and sent oldest first ahead of the next report that goes
+  through), and the owner writes the same fact under the thread's far id
+  (`crossHostAgents.status`, never later than its own clock). His message
+  to the master carries `seq`, its row, so a press on it in the timeline
+  scrolls the chat there (`requestTranscriptJump`). A thread's history from
+  before 2026-12-07 is not in the feed.
+- **What he has seen.** One mark a master, kept by the host as it keeps a
+  thread's read mark, so the desktop and the phone draw one split:
+  `FeedSeen { at, lookedAt }` (`at`: the time of the newest of the master's
+  updates he has seen; `lookedAt`: when the mark last moved), in settings
+  under `feedSeen:<masterId>`. `batch.seen { masterId, at }` (operate,
+  relayed as `link`) moves it, forward only and never past now, and answers
+  it; `batch.board` and `batch.timeline` answer `seen`, and the sockets
+  watching the master hear `board-seen`. Before he ever looked it stands at
+  the master's creation, or for a master older than the mark at when this
+  host first kept one (`feedSeenFloor`), so an upgrade lights nothing.
+  Unseen counts the master's own updates alone; a row's line reads new
+  while `BoardDigest.stateAt` (the time of the `status-update` row that
+  carried the line it shows) is past the mark. When a client moves the
+  mark, and how it holds the split still for a visit, is docs/LAYOUT.md
+  "Master".
 - **Age and the stale rule.** `batch.board` answers `status: MasterStatus
   | null` (contract-batch.ts): `line`, `at` (its newest `status-update`
   row, read once per master off the loop; before it has one, its notes'

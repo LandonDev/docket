@@ -487,7 +487,7 @@ export const CROSS_HOST_MAX_THREADS_CAP = 32
 // box), else a `peer.call` push down the owner's registered socket (the
 // box → the Mac), served by crossHostAgents.ts onPeerPush.
 
-export const CROSS_HOST_REPORT_METHODS = ['crossHost.settled', 'crossHost.landing'] as const
+export const CROSS_HOST_REPORT_METHODS = ['crossHost.settled', 'crossHost.landing', 'crossHost.status'] as const
 export type CrossHostReportMethod = (typeof CROSS_HOST_REPORT_METHODS)[number]
 export const isCrossHostReportMethod = (m: string): m is CrossHostReportMethod =>
   (CROSS_HOST_REPORT_METHODS as readonly string[]).includes(m)
@@ -511,10 +511,28 @@ export const CrossHostSettledSchema = z.object({
       title: z.string().max(300).optional()
     })
     .nullable(),
-  /** The settle ended a completed turn, by the running host's rule (masterNews.ts completedTurn): a batch child's is its master's news. Absent from an older host. */
+  /** The settle ended a completed turn, by the running host's rule (masterNews.ts completedTurn). Absent from an older host. An owner older than 2026-12-07 marks the thread's master unread from it; a newer one marks nothing. */
   completedTurn: z.boolean().optional()
 })
 export type CrossHostSettled = z.infer<typeof CrossHostSettledSchema>
+
+/**
+ * A batch thread this host runs for another said where it stands (`post_status`, any change of its State line) or
+ * noted a decision while he was away: one entry of its master's timeline on the owner (batchTimeline.ts `said`),
+ * so the master's account and what the master reads at its next wake hold every thread, wherever it runs. No wake.
+ */
+export const CrossHostStatusSchema = z.object({
+  from: z.string().min(1).max(200),
+  sessionId: z.string().min(1).max(200),
+  /** The master on the owner whose batch the thread belongs to. */
+  masterId: z.string().min(1).max(200),
+  title: z.string().max(300),
+  kind: z.enum(['thread-status', 'decision']),
+  text: z.string().min(1).max(600),
+  /** When the thread said it, on the running host's clock. */
+  at: z.number().int()
+})
+export type CrossHostStatus = z.infer<typeof CrossHostStatusSchema>
 
 /**
  * A batch thread this host runs for another is landing (merge_branch on
@@ -546,6 +564,7 @@ const req = <M extends string, P extends z.ZodType>(method: M, params: P) =>
 export const CrossHostRequestSchemas = [
   req('crossHost.settled', CrossHostSettledSchema),
   req('crossHost.landing', CrossHostLandingSchema),
+  req('crossHost.status', CrossHostStatusSchema),
   // The thread.* methods as requests on a listener (the Mac → the box): the
   // caller inside `params` must be the environment the socket registered as.
   req('thread.start', z.object({ caller: CrossHostCallerSchema, args: ThreadStartArgsSchema })),

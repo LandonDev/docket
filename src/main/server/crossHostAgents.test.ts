@@ -42,6 +42,7 @@ function setup(
     linked?: Record<string, LinkRequest | null>
     parent?: SessionMeta
     landing?: (l: RemoteLanding) => { hold: boolean }
+    said?: ConstructorParameters<typeof CrossHostAgents>[0]['said']
     projectLink?: (projectId: string) => ProjectLinkFacts | null
     workHomeOf?: ConstructorParameters<typeof CrossHostAgents>[0]['workHomeOf']
     rulesOf?: ConstructorParameters<typeof CrossHostAgents>[0]['rulesOf']
@@ -106,6 +107,7 @@ function setup(
     hostName: (id) => (id === MAC ? 'Landon Mac' : id === BOX2 ? 'The box' : null),
     workRoot: () => '/srv/agents/work',
     landing: opts.landing,
+    said: opts.said,
     ...(opts.projectLink ? { projectLink: opts.projectLink } : {}),
     ...(opts.workHomeOf ? { workHomeOf: opts.workHomeOf } : {}),
     ...(opts.rulesOf ? { rulesOf: opts.rulesOf } : {}),
@@ -490,6 +492,20 @@ describe('CrossHostAgents: a master\'s batch across hosts', () => {
     await second.agents.refreshBatch('master-1')
     await new Promise((r) => setTimeout(r, 0))
     expect(old.seen.filter((x) => x.method === 'thread.rules')).toHaveLength(1)
+  })
+  it("what a batch thread on the host said reaches its master's timeline under the thread's far id; an unknown thread is refused", async () => {
+    const box = linkedBox()
+    const said: { masterId: string; entry: Record<string, unknown> }[] = []
+    const { agents } = setup({ linked: { [BOX2]: box.request }, parent: master, said: (masterId, entry) => void said.push({ masterId, entry }) })
+    await agents.startThread(master, 'box', { threadType: 'chat', provider: 'claude', firstMessage: 'go', cwd: '/x' })
+    const report = { from: BOX2, sessionId: 'box1', masterId: 'master-1', title: 'Outbox', kind: 'thread-status' as const, text: 'The outbox is built.', at: 5 }
+    expect(agents.status(BOX2, report)).toEqual({ ok: true })
+    expect(said).toEqual([{ masterId: 'master-1', entry: { kind: 'thread-status', at: 5, sessionId: `${BOX2}:box1`, title: 'Outbox', text: 'The outbox is built.' } }])
+    // A time ahead of this host's clock is held to now, so the entry never sits above every update.
+    agents.status(BOX2, { ...report, kind: 'decision', at: Date.now() + 3_600_000 })
+    expect(said[1].entry.at as number).toBeLessThanOrEqual(Date.now())
+    expect(() => agents.status(BOX2, { ...report, sessionId: 'nope' })).toThrow('is not a thread of the batch')
+    expect(() => agents.status('env_other', report)).toThrow('another host')
   })
   it('a landing report from the host reaches the engine with the batch child named; an unknown thread is refused', async () => {
     const box = linkedBox()
