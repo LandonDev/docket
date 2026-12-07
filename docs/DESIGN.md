@@ -5286,6 +5286,69 @@ imports and scheme.js) holds to 200 KiB gzip (`scripts/hostedBudget.test.ts`).
   carries its zone's short name ("1 AM CDT").
 - **Loading** is the page drawn from a sample as bones (`PageBones`, and the
   grid's own drawing from `SAMPLE_GRID`), never a spinner in the middle.
+- **A booking page** (`/b/<slug>`) leads as a poll does: his face, the title,
+  the note and the facts. With several lengths the choice comes first, a
+  list under "Choose a length" (13/20 muted): one 56px row a length, its
+  length 15/22 medium over its place 13/20 muted, a chevron at its end,
+  hairlines between; a chosen length's address is `/b/<slug>/<length>` and
+  "Choose another length" goes back. A paused or ended page keeps its title
+  and says so in one line; an address that holds none is "There is no
+  booking page here". A personal link (`#i=`) enters with no gate; a used
+  one shows the gate with one quiet line over it.
+- **The next open times** are the page: the soonest days' times, each day
+  under the visitor's own heading (14/20 semibold, "Tomorrow" 12px muted
+  beside it), its times as 44px outline presses three a row on a phone and
+  four on a desktop, where the words keep the 296px side, sticky. Over them
+  a sticky week strip: two arrows and seven days, each the weekday's letter
+  11px muted over the date 15/22, a 4px dot under a day that has a time
+  (weight and colour are never the only sign), the day the list is on in
+  `muted`. A day with none is said to a screen reader and in one 13/20 line
+  under the strip, with the next open time, and the list goes there. More
+  days load as the list nears its end, or on Later times; the foot says how
+  far they reach, or "Nothing is open in the next 31 days." with Look
+  further. `?t=` opens on that time with its sheet raised, or says "That
+  time is no longer open." over the list.
+- **The confirm sheet**: a press on a time fills it with `primary` and
+  raises the sheet, which holds the time for five minutes. On a phone it is
+  the kit's bottom sheet, seated 12px in from the edges, that takes the
+  focus itself so no field raises the keyboard over it; on a desktop the
+  kit's dialog, `sm`, in the middle. It reads top down: the day as its title
+  (18/26 semibold), the time 15/22 with the zone muted, his clock 13/20
+  muted when it differs, the facts, "Booking as" the visitor, the length's
+  own questions, then one 13/20 line on the hold ("Held for you until 3:05
+  PM.") or what became of it, and Back with the primary press the rest of
+  the row. Book turns to its spinner and "Booking" in the same button at
+  the same width. A time just taken says so with the next three as 56px
+  presses, the time over its day; a lapsed hold says it may still be open
+  and offers to hold it again. Closing lets the hold go. Moving a booking
+  uses the same sheet, "Move here", with no hold.
+- **A booking's page** (`/d/<id>#k=<key>`, the key in the fragment alone):
+  under his face a 40px glyph, then the state as the title (18/26 semibold)
+  and one 14/22 muted line under it: "You’re booked" with a tick in a
+  `primary` disc, "Booking your time" with a spinner on `muted`, "Requested"
+  with an hourglass on `muted`; a declined, lapsed, taken or cancelled one
+  has no glyph. Under a hairline an 88px term column, When, Where and With:
+  the time in the visitor's clock with his under it, the meeting's link as
+  a real link once made ("The link will follow." before), who calls whom
+  on a phone. Then the presses: on a desktop Add to calendar (a secondary
+  press whose menu offers the .ics, Google and Outlook) with Reschedule and
+  Cancel as ghost presses beside it; on a phone Add to calendar across the
+  column and the two changes as outline presses side by side under it. Two
+  13/20 muted lines close it: his change rule in a sentence ("You can
+  reschedule or cancel until Thursday, December 10 at 12:30 AM.") and "To
+  come back to this page, keep its link." with Copy the link inline. Cancel
+  asks once in the kit's alert dialog; while the calendar is still writing
+  the meeting it says "One moment: the calendar is still writing this
+  meeting." and tries again by itself.
+- **The booking's three moments.** The press: a time scales to 0.97 on
+  `:active` over `--dur-fast`, its fill changing with it (none under
+  reduced motion). The sheet: it rises its own height and 12px from below
+  the edge on `--ease-drawer` over `--dur-drawer`, and leaves the same way
+  quicker on `--ease-exit`; the dialog keeps the kit's fade and scale. The
+  booking: arriving from Book, the page asks each second for up to 12 s
+  while the calendar is written, then plays Sent's moment once, the tick's
+  disc settling, its mark drawing over `--dur-tick`, the words rising 6px
+  behind it; never on a reload. Reduced motion keeps the fades.
 
 ## Scrolling
 
