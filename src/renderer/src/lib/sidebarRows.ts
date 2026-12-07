@@ -1,3 +1,4 @@
+import { watchesPreview } from "@shared/looks";
 import type { SessionMeta } from "./tcserver/types";
 import type { LinkedGroup } from "./linkedThreads";
 import { threadStateOf, type ThreadState } from "../components/ui/status";
@@ -150,7 +151,7 @@ export const nextPage = (requested: number): number =>
 
 /** What a row's state reads: its own status and its tree's flags. */
 export type RowStateInput = Pick<CardThread, "status"> &
-  Partial<Pick<CardThread, "treeHasPaused" | "treeHasLiveWork" | "treeCanContinue" | "background">>;
+  Partial<Pick<CardThread, "treeHasPaused" | "treeHasLiveWork" | "treeCanContinue" | "background" | "threadType">>;
 
 /**
  * A row's state in the one vocabulary (components/ui/status.tsx): the tree's
@@ -158,7 +159,9 @@ export type RowStateInput = Pick<CardThread, "status"> &
  * paused; waiting reads waiting unless the tree needs recovery; a failure the
  * tree has not moved past reads failed; a plan awaiting its build reads
  * plan-ready; a settled root with live subagents reads watching, other live
- * work under it working. The glyph, word and tone come from `StatusMark` alone, and a row
+ * work under it working; a prototype watching the preview it left running
+ * reads settled, since its looks are ready (shared/looks.ts `watchesPreview`).
+ * The glyph, word and tone come from `StatusMark` alone, and a row
  * draws a mark only where `marksAtRest` says so.
  */
 export function rowState(t: RowStateInput, planReady = false): ThreadState {
@@ -169,6 +172,7 @@ export function rowState(t: RowStateInput, planReady = false): ThreadState {
   if (own === "plan-ready") return own;
   if (settledWithAgents(own, t.background)) return "watching";
   if (t.treeHasLiveWork && (t.status === "idle" || t.status === "done" || t.status == null)) return "working";
+  if (!t.treeHasLiveWork && watchesPreview(t)) return "idle";
   return threadStateOf(t.status);
 }
 

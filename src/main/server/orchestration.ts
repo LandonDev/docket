@@ -500,8 +500,8 @@ export function notifyParentOfSettle(reg: SessionRegistry, child: SessionMeta): 
       : child.status === 'stopped'
         ? `Its harness died; Resume it or start another.\n${reply}`
         : child.status === 'watching'
-          ? `Its turn ended; it is watching ${watchPhrase(reg.get(child.id)?.background ?? child.background)}. Its reply is complete.\n${reply}${prototypeLooksLines(child)}`
-          : `${reply}${researchReportLines(child)}${prototypeLooksLines(child)}`
+          ? `Its turn ended; it is watching ${watchPhrase(reg.get(child.id)?.background ?? child.background)}. Its reply is complete.\n${reply}${prototypeLooksLines(reg.get(child.id) ?? child)}`
+          : `${reply}${researchReportLines(child)}${prototypeLooksLines(reg.get(child.id) ?? child)}`
   for (const targetId of targets) {
     const parent = reg.get(targetId)
     if (!parent || parent.archived) continue
@@ -1771,8 +1771,9 @@ export function prototypeSpawnPrompt(session: SessionMeta): string {
 
 This is a PROTOTYPE thread: its deliverable is looks pinned with pin_look,
 never a merge. Build the looks yourself by default; spawn one implementer
-per look when several can be built at once, each in files of its own on
-the scratch branch, and supervise what you spawn. You alone commit.`
+per look when several can be built at once (useWorktree: false; give each
+the scratch worktree's path and files of its own there), and supervise
+what you spawn. You alone commit.`
 }
 
 /** Mechanics for chat threads: conversation first, delegation when real

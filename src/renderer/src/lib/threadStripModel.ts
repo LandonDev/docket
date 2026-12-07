@@ -1,4 +1,5 @@
 import type { BackgroundWork } from "@shared/events";
+import { watchesPreview } from "@shared/looks";
 import { detailText, leadDetail, legacyDetail } from "@shared/statusWords";
 import { watchPhrase } from "@shared/watch";
 import { threadStateOf, type ThreadState } from "../components/ui/status";
@@ -353,9 +354,11 @@ export function settledWithAgents(state: ThreadState, background: BackgroundWork
 }
 
 /** Can a thread in this status read unread: settled, or a master watching its
- *  batch, whose news is a child's completed turn (src/main/server/masterNews.ts). */
-export function unreadCanShow(t: { status: SessionStatus; isMaster?: boolean }): boolean {
-  return t.status === "idle" || t.status === "done" || (t.status === "watching" && !!t.isMaster);
+ *  batch, whose news is a child's completed turn (src/main/server/masterNews.ts),
+ *  or a prototype watching the preview it left running, whose looks are ready
+ *  (shared/looks.ts `watchesPreview`). */
+export function unreadCanShow(t: { status: SessionStatus; isMaster?: boolean } & Pick<Parameters<typeof watchesPreview>[0], "threadType" | "parentId" | "background">): boolean {
+  return t.status === "idle" || t.status === "done" || (t.status === "watching" && !!t.isMaster) || watchesPreview(t);
 }
 
 /** Does the state draw a mark at rest: not when it would only say "nothing is happening". */

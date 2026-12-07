@@ -148,7 +148,8 @@ export type LookImage = {
   fail: () => void;
 };
 
-type Held = { src: string | null; state: LookImage["state"] };
+/** `part`: the small copy is drawn and the picture itself could not be read. */
+type Held = { src: string | null; state: LookImage["state"]; part?: boolean };
 const LOADING: Held = { src: null, state: "loading" };
 const FAILED: Held = { src: null, state: "failed" };
 
@@ -158,15 +159,16 @@ const FAILED: Held = { src: null, state: "failed" };
  * never empty while the larger file crosses the link. Once the picture
  * itself is drawn a late small copy never takes its place. `failed` when
  * neither could be read (the thread's attachments were swept, the host was
- * away) or what came was no picture; a failed read is made again when the
- * host's link next opens.
+ * away) or what came was no picture; a read that failed, the picture's own
+ * under a small copy included, is made again when the host's link next
+ * opens.
  */
 export function useLookImage(environmentId: string, path: string | undefined, first?: string): LookImage {
   const [image, setImage] = useState<{ key: string; value: Held }>({ key: "", value: LOADING });
   const key = `${environmentId}\u0000${path ?? ""}\u0000${first ?? ""}`;
   // A read that failed is made again when its host's link next opens; a picture already drawn is left alone.
   const opened = useSyncExternalStore(subscribeOpens, () => opens.get(environmentId) ?? 0);
-  const failed = path !== undefined && image.key === key && image.value.state === "failed";
+  const failed = path !== undefined && image.key === key && (image.value.state === "failed" || !!image.value.part);
   const [attempt, setAttempt] = useState(0);
   const seen = useRef(opened);
   useEffect(() => {
@@ -185,7 +187,7 @@ export function useLookImage(environmentId: string, path: string | undefined, fi
         if (src) return { key, value: { src, state: "ready" } };
         // The small copy failing is no failure while the picture itself may still arrive.
         if (!final) return had.key === key ? had : { key, value: LOADING };
-        return had.key === key && had.value.src ? had : { key, value: FAILED };
+        return had.key === key && had.value.src ? { key, value: { ...had.value, part: true } } : { key, value: FAILED };
       });
     };
     if (first && first !== path) void imageDataFor(environmentId, first).then((src) => show(src, false));
@@ -196,7 +198,8 @@ export function useLookImage(environmentId: string, path: string | undefined, fi
   }, [environmentId, path, first, key, attempt]);
   const fail = useCallback(() => setImage((had) => (had.key === key ? { key, value: FAILED } : had)), [key]);
   if (!path) return { ...FAILED, fail };
-  return { ...(image.key === key ? image.value : LOADING), fail };
+  const { src, state } = image.key === key ? image.value : LOADING;
+  return { src, state, fail };
 }
 
 // ── a look running live ───────────────────────────────────────────────

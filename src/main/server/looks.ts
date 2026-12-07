@@ -158,6 +158,8 @@ export interface Scaled {
 const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim()
 
 const USER_TEXT = `json_extract(payload, '$.type') = 'user-text'`
+/** `writtenByOwner` as the store reads it: his rows are picked before the limit, so a long run of reports never hides his last word. */
+const HIS_TEXT = `${USER_TEXT} AND (json_extract(payload, '$.by.kind') = 'owner' OR (json_extract(payload, '$.by.kind') = 'key' AND json_extract(payload, '$.by.owner')))`
 
 /**
  * What he wrote in a thread after its first message, oldest first: the
@@ -171,7 +173,7 @@ export async function hisNotesOf(
 ): Promise<string[]> {
   const [first] = await read({ afterSeq: 0, limit: 1, whereSql: USER_TEXT })
   if (!first) return []
-  const rows = await read({ afterSeq: first.seq, limit: 200, whereSql: USER_TEXT, newest: true })
+  const rows = await read({ afterSeq: first.seq, limit: max * 4, whereSql: HIS_TEXT, newest: true })
   return [...rows]
     .sort((a, b) => b.seq - a.seq)
     .flatMap((row) => (row.event.type === 'user-text' && row.event.by && his(row.event.by) && row.event.text.trim() ? [row.event.text] : []))

@@ -40,6 +40,14 @@ describe("projectCardStatus", () => {
     expect(ids(status.running)).toEqual(["w"]);
     expect(status.dormant).toBe(0);
   });
+  it("reads a prototype watching the preview it left running as stopped: unread once unseen, never running", () => {
+    const background = { tasks: [{ id: "t1", label: "bun run dev", kind: "shell" as const, startedAt: 1 }], agents: [], batch: null, watchingSince: 1 };
+    const threads = [thread("p", { status: "watching", threadType: "prototype", background })];
+    const status = projectCardStatus(threads, null, { p: 0 });
+    expect(ids(status.running)).toEqual([]);
+    expect(ids(status.unread)).toEqual(["p"]);
+    expect(ids(projectCardStatus(threads, null, { p: 200 }).unread)).toEqual([]);
+  });
   it("reads a master watching its batch unread once a child's news clears its mark, and no other watching thread", () => {
     const threads = [thread("m", { status: "watching", isMaster: true }), thread("w", { status: "watching" })];
     expect(ids(projectCardStatus(threads, null, { m: 0, w: 0 }).unread)).toEqual(["m"]);

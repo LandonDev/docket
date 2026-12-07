@@ -138,19 +138,37 @@ const AT_WORK: ReadonlySet<string> = new Set(['queued', 'starting', 'running', '
 /** A thread as the looks' rules read it: its status, and what it still waits on in the background (`SessionMeta.background`). */
 export interface LooksThread {
   status: string
-  background?: { agents: readonly string[] } | null
+  background?: { agents: readonly string[]; tasks?: readonly { kind: string }[] } | null
 }
+
+/**
+ * Whether what a thread watches is no more than a preview: no subagent out,
+ * and no background task but shell tasks (a dev server is one). A monitor,
+ * a workflow, a cron or a subagent is work it waits on.
+ */
+const previewOnly = (background: LooksThread['background']): boolean => !background?.agents.length && !(background?.tasks ?? []).some((task) => task.kind !== 'shell')
 
 /**
  * Whether a prototype still works: it holds its batch open only then
  * (batch.ts), and shows no looks. A thread told to leave its dev server
  * running ends its turn `watching` that server for good, so a watch counts
- * as work only before a look is pinned or while a subagent of it is live:
- * with looks pinned and no subagent out, what it watches is its own preview.
+ * as work before a look is pinned, while a subagent of it is out, and
+ * while it waits on anything but shell tasks: with looks pinned and only
+ * shell tasks left, what it watches is its own preview.
  */
 export function looksAtWork(thread: LooksThread, pinned = 0): boolean {
   if (thread.status !== 'watching') return AT_WORK.has(thread.status)
-  return pinned === 0 || (thread.background?.agents.length ?? 0) > 0
+  return pinned === 0 || !previewOnly(thread.background)
+}
+
+/**
+ * For a client that does not hold a thread's looks (the rail, a project's
+ * card, the Dock's count): a root prototype that watches no more than a
+ * preview reads as settled, so its unread dot shows and its row does not
+ * say it is at work.
+ */
+export function watchesPreview(thread: LooksThread & { threadType?: string | null; parentId?: string | null }): boolean {
+  return thread.status === 'watching' && thread.threadType === 'prototype' && !thread.parentId && previewOnly(thread.background)
 }
 
 /**

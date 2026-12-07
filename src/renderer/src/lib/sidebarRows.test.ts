@@ -224,6 +224,15 @@ describe("rowState", () => {
     expect(rowState({ status: "idle" })).toBe("idle");
     expect(rowState({ status: "done" })).toBe("done");
   });
+
+  it("reads a prototype watching the preview it left running as settled: its looks are ready", () => {
+    const server = { tasks: [{ id: "t1", label: "bun run dev", kind: "shell" as const, startedAt: 1 }], agents: [], batch: null, watchingSince: 1 };
+    expect(rowState({ status: "watching", threadType: "prototype", background: server })).toBe("idle");
+    // A subagent still out, or anything but a shell task, is work it waits on; so is any other type's watch.
+    expect(rowState({ status: "watching", threadType: "prototype", background: { ...server, agents: ["a"] } })).toBe("watching");
+    expect(rowState({ status: "watching", threadType: "prototype", background: { ...server, tasks: [{ ...server.tasks[0], kind: "monitor" as const }] } })).toBe("watching");
+    expect(rowState({ status: "watching", threadType: "implementation", background: server })).toBe("watching");
+  });
 });
 
 const row = (id: string, extra: Partial<SessionMeta> = {}, seen: Record<string, number> = {}, housed = false) =>
@@ -294,6 +303,15 @@ describe("groupUnread", () => {
     expect(groupUnread([row("m", { status: "watching", isMaster: true, updatedAt: 50 }, { m: 0 })])).toBe(true);
     expect(groupUnread([row("m", { status: "watching", isMaster: true, updatedAt: 50 }, { m: 90 })])).toBe(false);
     expect(groupUnread([row("w", { status: "watching", updatedAt: 50 }, { w: 0 })])).toBe(false);
+  });
+
+  it("reads a prototype watching its preview once its looks are unseen: the dot is his sign they are ready", () => {
+    const background = { tasks: [{ id: "t1", label: "bun run dev", kind: "shell" as const, startedAt: 1 }], agents: [], batch: null, watchingSince: 1 };
+    const proto = (seen: number) => row("p", { status: "watching", threadType: "prototype", background, updatedAt: 50 }, { p: seen });
+    expect(groupUnread([proto(0)])).toBe(true);
+    expect(groupUnread([proto(90)])).toBe(false);
+    expect(groupMark([proto(0)])).toBeNull();
+    expect(groupUnread([row("p", { status: "watching", threadType: "prototype", background: { ...background, agents: ["a"] }, updatedAt: 50 }, { p: 0 })])).toBe(false);
   });
 });
 

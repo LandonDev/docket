@@ -130,6 +130,10 @@ describe('a prototype in a batch', () => {
     expect(w.b.open('m')).toBe(false)
     // Archive done leaves it: it shows looks he has not picked from.
     expect(w.b.get('m').done).toEqual(['a'])
+    // It is no live thread of the batch: the master edits again while the preview runs.
+    expect(w.b.liveChild('m')).toBeNull()
+    w.set('p', watching(['sub1']))
+    expect(w.b.liveChild('m')).toMatchObject({ local: { id: 'p' } })
   })
 
   it('a prototype just created, idle before its first message reaches it, holds the batch open: the end does not run in that gap', async () => {

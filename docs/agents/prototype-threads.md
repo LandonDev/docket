@@ -43,8 +43,9 @@ looks that never land):
    when the brief asks for mocks or the repo cannot run the thing.
 3. **Live first, a picture second.** Where the repo has a dev server or a
    preview command, the thread runs it from the worktree, gives each look
-   an address and leaves the server running when it stops (Open live is
-   held once the server is gone); it takes a picture of each look as well.
+   an address and leaves the server running when it stops (from another
+   computer Open live is held once the server is gone); it takes a picture
+   of each look as well.
    A dev server a thread opens is already a `port` row that reaches his
    Mac (docs/agents/linux-agent-host.md "Dev servers"). Where the repo has
    none, pictures alone: a screenshot file, or the page itself as
@@ -59,8 +60,10 @@ looks that never land):
 
 On Claude the system prompt's line is `prototypeSpawnPrompt`
 (orchestration.ts): the thread builds the looks itself and may spawn one
-implementer per look, each in files of its own on the one scratch branch;
-the thread alone commits. Both texts are budgeted (`claude.prototype`,
+implementer per look with `useWorktree: false`, each given the scratch
+worktree's path and files of its own there (a default spawn would cut each
+a worktree of the project's checkout, off the scratch branch); the thread
+alone commits. Both texts are budgeted (`claude.prototype`,
 `firstMessage.codex.prototype`, src/shared/promptBudget.ts).
 
 `merge_branch` refuses a prototype thread, and any subagent under one, in
@@ -135,8 +138,9 @@ chat (the view, below).
   read with `attachment.read` through the lightbox's cache
   (`imageDataFor`, `useLookImage`): the small copy first, the picture
   itself in its place, and never the other way round; a read that failed
-  while the host was away is made again when its link opens, and what
-  came but is no picture reads as gone.
+  while the host was away (the picture's own under a drawn small copy
+  included) is made again when its link opens, and what came but is no
+  picture reads as gone.
 
 ## Its state
 
@@ -148,10 +152,21 @@ looks".
 Stopped working is `looksAtWork` false: the thread is not queued, starting
 or running, and it is not watching, with one exception. A thread told to
 leave its dev server running ends its turn `watching` that task for good,
-so a watch counts as work only before any look is pinned or while a
-subagent of the thread is still out (`background.agents`). With looks
-pinned and no subagent out, what it watches is its own preview: it shows
-its looks, and its batch does not wait on it.
+so a watch counts as work before any look is pinned, while a subagent of
+the thread is still out (`background.agents`), and while it waits on any
+background task that is not a shell task (a monitor, a workflow, a cron).
+With looks pinned and only shell tasks left, what it watches is its own
+preview: it shows its looks, and its batch does not wait on it. The rule
+cannot tell a dev server from a long shell build: a thread that pins a
+look and then ends its turn on a build reads as showing until it wakes.
+
+The rail, a project's card and the Dock's count hold no looks, so they
+read `watchesPreview` (the same rule without the pin): a root prototype
+watching no more than shell tasks is settled there. Its row says no
+"Watching", and its unread dot shows, which is his sign the looks are
+ready (`unreadCanShow`, lib/threadStripModel.ts; `rowState`,
+lib/sidebarRows.ts; lib/projectCardModel.ts; `groupOf`,
+lib/threadGroups.ts).
 
 - **The board digest** carries `looks` on a prototype's row
   (`BoardDigest.looks`, contract-batch.ts; boardDigest.ts): the newest
@@ -185,6 +200,9 @@ its own. Beyond that (`done`, `blockOf`, `archivable`):
   gap (`hasUserText`; the row and the `starting` status land together).
 - It never blocks the end, cut mid-turn included: no "the batch cannot
   finish" for a prototype.
+- Watching only its preview, it is no live thread of the batch
+  (`liveChild`): the master's editing tools come back while the server
+  runs.
 - Archive done and `then: archive-children` leave a prototype that is
   showing looks he has not picked from; Archive all takes it.
 - A batch of one prototype ends when the prototype stops ("nothing
@@ -212,8 +230,9 @@ its own. Beyond that (`done`, `blockOf`, `archivable`):
   looks: take this one's alone" where other looks share the branch), the
   picture's path and the live address, then what he wrote in the prototype
   thread after its first message, oldest first (`hisNotesOf`: his own rows
-  only, the newest 12, read from the thread's end so a long thread's
-  latest word is never the one left out), then what he said with the pick. The prototype thread and the look's picture ride
+  only, picked in the store's query before its limit and read from the
+  thread's end, the newest 12, so neither a long thread nor a long run of
+  reports hides his latest word), then what he said with the pick. The prototype thread and the look's picture ride
   along as attachments.
 - The pick is kept on the row (`picks`: the look and the build thread,
   one a look). A look already picked answers its own build while that
@@ -281,6 +300,16 @@ address would be the worse mistake.
   move's manifest. Until then a thread with looks stays on its host.
 - Compare caps no caption at its frame's width: a portrait look's Build
   this sits at its column's end, away from a narrow picture.
+- From the last review round, not fixed: a look pinned as `html` keeps its
+  picture and not the page, so its build's brief says there is no code to
+  start from; a page taller than the 4,000px a capture holds is cut with
+  no word to the thread; Open build stays on a look whose build was
+  archived or deleted, though the host would start it again on a press;
+  Open live on the thread's own host opens a loopback address whose server
+  may have stopped; a prototype on another host that watches its preview
+  holds its master's batch, since that host's pins are not known here.
+- No reader for a row saved with `pick`, the shape before `picks`: the
+  type had not shipped, so no such row exists.
 - A prototype on another host than its master. Its looks are that host's:
   the master's board carries no digest for it, Archive done leaves it, its
   settle report there lists no looks, and a build its pick starts is

@@ -1,3 +1,4 @@
+import { watchesPreview } from "@shared/looks";
 import type { SessionMeta } from "./tcserver/types";
 import { unreadCanShow } from "./threadStripModel";
 
@@ -59,7 +60,8 @@ export function projectCardStatus<T extends CardThread>(
       !isPaused.has(t) &&
       t.status !== "waiting" &&
       !t.treeCanContinue &&
-      (t.status === "running" || t.status === "starting" || t.status === "watching" || !!t.treeHasLiveWork),
+      // A prototype watching the preview it left running has stopped: its looks are ready (shared/looks.ts).
+      (t.status === "running" || t.status === "starting" || (t.status === "watching" && !watchesPreview(t)) || !!t.treeHasLiveWork),
   );
   const waiting = threads.filter((t) => !isPaused.has(t) && !t.treeCanContinue && t.status === "waiting");
   // Live work outranks a failure the thread already moved past.

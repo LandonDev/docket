@@ -57,6 +57,21 @@ describe("a look's picture (useLookImage)", () => {
     expect(result.current).toMatchObject({ src: "data:whole", state: "ready" });
   });
 
+  it("the picture's own read that failed under a small copy is made again when the host's link opens", async () => {
+    const { result } = renderHook(() => useLookImage("box", "/att/a.png", "/att/a.thumb.png"));
+    await answer("/att/a.thumb.png", "data:small");
+    await answer("/att/a.png", null);
+    // The small copy stays drawn; the picture is still owed.
+    expect(result.current).toMatchObject({ src: "data:small", state: "ready" });
+    act(() => linkOpened("box"));
+    expect(reads.map((read) => read.path).sort()).toEqual(["/att/a.png", "/att/a.thumb.png"]);
+    await answer("/att/a.thumb.png", "data:small");
+    await answer("/att/a.png", "data:whole");
+    expect(result.current).toMatchObject({ src: "data:whole", state: "ready" });
+    act(() => linkOpened("box"));
+    expect(reads).toEqual([]);
+  });
+
   it("what came but is no picture reads as failed", async () => {
     const { result } = renderHook(() => useLookImage("box", "/att/a.png"));
     await answer("/att/a.png", "data:not-a-picture");

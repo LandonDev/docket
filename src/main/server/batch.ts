@@ -714,7 +714,13 @@ export class Batches {
    *  sub-master he stopped over a batch still open; null when none is.
    *  While one is, the master does not edit (masterEditRefusal). */
   liveChild(masterId: string): BatchMember | null {
-    return this.members(masterId).find((m) => AT_WORK.has(m.status) || (!!m.local && isSubMaster(m.local) && this.subOpen(m.local.id))) ?? null
+    return this.members(masterId).find((m) => this.atWork(m) || (!!m.local && isSubMaster(m.local) && this.subOpen(m.local.id))) ?? null
+  }
+
+  /** At work or yet to start. A prototype that watches only the preview it left running has stopped (looks.ts `looksAtWork`): the master edits again. */
+  private atWork(m: BatchMember): boolean {
+    if (m.status === 'watching' && m.local && isPrototype(m)) return looksAtWork(m.local, this.deps.looks?.(m.local.id).looks.length ?? 0)
+    return AT_WORK.has(m.status)
   }
 
   /** Pause or Resume on the master reaching the batch's children on other hosts (sessions.ts cascadeBatch runs the local ones). */

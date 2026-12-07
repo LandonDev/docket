@@ -215,6 +215,21 @@ describe('a prototype thread on a real registry', () => {
     const report = sends.get(master)!.find((text) => text.includes('it is watching'))
     expect(report).toContain('It is showing him 2 looks; he picks one in the thread')
     expect(report).toContain('B "Feed": Feed note Live: http://localhost:5199/Feed')
+    // A subagent of it still out: the next watching turn shows nothing yet, and its master is not told to pick.
+    const sub = await registry.create({ cwd: root, provider: 'claude', parentId: id, title: 'Look C' })
+    await registry.send(sub.id, 'build look C')
+    await registry.send(id, 'one more look', { by: { kind: 'owner' } })
+    await settle()
+    const before = sends.get(master)!.length
+    emit(id, { type: 'turn-complete' } as AgentEvent)
+    emit(id, { type: 'status', status: 'watching' })
+    await settle(80)
+    expect(registry.get(id)!.background?.agents).toEqual([sub.id])
+    expect(digests.digest(registry.get(id)!).looks).toMatchObject({ showing: false })
+    await drain(master)
+    expect(sends.get(master)!.slice(before).some((text) => text.includes('It is showing him'))).toBe(false)
+    finish(sub.id)
+    await settle(80)
     // Its looks are a row and pictures of this host: no move carries them, so it stays.
     emit(id, { type: 'background-tasks', tasks: [], items: [] })
     emit(id, { type: 'status', status: 'idle' })

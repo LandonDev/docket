@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { CreateSessionInput } from '@shared/contract'
 import type { Attachment, SessionMeta, UserTextBy } from '@shared/events'
-import { LOOK_NOTE_MAX, LOOK_TITLE_MAX, LOOKS_PER_ROUND_MAX, digestLooks, letterOf, lookLetter, looksAtWork, looksOfRound, roundsOf, showingCount, showingWords, type ThreadLooks } from '@shared/looks'
+import { LOOK_NOTE_MAX, LOOK_TITLE_MAX, LOOKS_PER_ROUND_MAX, digestLooks, letterOf, lookLetter, looksAtWork, looksOfRound, roundsOf, watchesPreview, showingCount, showingWords, type ThreadLooks } from '@shared/looks'
 import { buildAnswer, buildBrief, buildRunOf, hisNotesOf, Looks, pressRefusal, type LooksDeps } from './looks'
 import { prototypeLooksLines } from './orchestration'
 
@@ -256,8 +256,10 @@ describe("his notes for a build's brief (hisNotesOf)", () => {
   type Row = { seq: number; event: { type: 'user-text'; text: string; by?: UserTextBy } }
   const rowsOf = (texts: { text: string; by?: UserTextBy }[]): Row[] => texts.map((each, i) => ({ seq: i + 1, event: { type: 'user-text', ...each } }))
   /** The store's read: after a seq, a limit, oldest first or newest first. */
-  const reader = (rows: Row[]) => async (opts: { afterSeq: number; limit: number; newest?: boolean }) => {
-    const after = rows.filter((row) => row.seq > opts.afterSeq)
+  const reader = (rows: Row[]) => async (opts: { afterSeq: number; limit: number; whereSql: string; newest?: boolean }) => {
+    // The store's filter: the second read asks for his rows alone, before the limit.
+    const mine = opts.whereSql.includes("'$.by.kind'")
+    const after = rows.filter((row) => row.seq > opts.afterSeq && (!mine || (row.event.by ? his(row.event.by) : false)))
     return (opts.newest ? [...after].reverse() : after).slice(0, opts.limit) as never
   }
   const his = (by: UserTextBy): boolean => by.kind === 'owner'
@@ -271,6 +273,13 @@ describe("his notes for a build's brief (hisNotesOf)", () => {
     ])
     const notes = await hisNotesOf(reader(rows), his, 3)
     expect(notes).toEqual(['note 299', 'note 300', 'Build B, with tighter rows'])
+    // A long run of reports after his last word does not hide it: his rows are picked before the limit.
+    const buried = rowsOf([
+      { text: 'Prototype the menu', by: { kind: 'owner' } },
+      { text: 'Build B, with tighter rows', by: { kind: 'owner' } },
+      ...Array.from({ length: 500 }, (_, i) => ({ text: `report ${i}`, by: { kind: 'thread', sessionId: 'sub' } as UserTextBy }))
+    ])
+    expect(await hisNotesOf(reader(buried), his)).toEqual(['Build B, with tighter rows'])
     expect(await hisNotesOf(reader(rows.slice(0, 1)), his)).toEqual([])
     expect(await hisNotesOf(reader([]), his)).toEqual([])
   })
@@ -299,6 +308,15 @@ describe('the words and the state (shared/looks.ts)', () => {
     expect(showingCount({ status: 'watching', background: { agents: ['sub1'] } }, doc)).toBe(0)
     expect(looksAtWork({ status: 'watching' }, 0)).toBe(true)
     expect(looksAtWork({ status: 'watching' }, 3)).toBe(false)
+    // Only a shell task is a preview: a monitor, a workflow or a cron is work it still waits on.
+    expect(looksAtWork({ status: 'watching', background: { agents: [], tasks: [{ kind: 'shell' }] } }, 3)).toBe(false)
+    for (const kind of ['monitor', 'workflow', 'cron', 'agent', 'other']) expect(looksAtWork({ status: 'watching', background: { agents: [], tasks: [{ kind: 'shell' }, { kind }] } }, 3)).toBe(true)
+    // The rail holds no looks: a root prototype watching no more than a preview reads settled there.
+    expect(watchesPreview({ status: 'watching', threadType: 'prototype', background: { agents: [], tasks: [{ kind: 'shell' }] } })).toBe(true)
+    expect(watchesPreview({ status: 'watching', threadType: 'prototype', background: { agents: ['s'], tasks: [] } })).toBe(false)
+    expect(watchesPreview({ status: 'watching', threadType: 'implementation', background: { agents: [], tasks: [] } })).toBe(false)
+    expect(watchesPreview({ status: 'watching', threadType: 'prototype', parentId: 'x', background: { agents: [], tasks: [] } })).toBe(false)
+    expect(watchesPreview({ status: 'running', threadType: 'prototype' })).toBe(false)
     // A second round shows its own count.
     await w.looks.pin(proto, { title: 'Head 2', note: 'n', url: 'http://localhost:1/a', round: 2 })
     expect(showingCount({ status: 'idle' }, w.looks.get('proto'))).toBe(1)
