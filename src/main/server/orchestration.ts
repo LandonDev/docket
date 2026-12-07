@@ -477,7 +477,7 @@ export function prototypeLooksLines(child: SessionMeta, doc: LooksDoc | null | u
 /** Called by the registry when a child transitions out of running. Queues
  *  an automatic report to the parent (or the master, for a batch thread),
  *  and to the thread that started it, unless a wait already covers it. */
-export function notifyParentOfSettle(reg: SessionRegistry, child: SessionMeta): void {
+export function notifyParentOfSettle(reg: SessionRegistry, child: SessionMeta, opts: { hold?: boolean } = {}): void {
   const targets = settleTargets(child)
   if (targets.length === 0 || awaited.has(child.id) || settleSuppressed(child)) return
   // Stopped on a usage limit or a cut turn the host resumes by itself: nothing for the parent to do, so no wake.
@@ -520,8 +520,9 @@ export function notifyParentOfSettle(reg: SessionRegistry, child: SessionMeta): 
         agentId: child.id,
         title: child.title,
         status: child.status,
+        settle: true,
         text: statusOnlyReport(child)
-      })
+      }, opts)
       continue
     }
     // A code thread's words are material to a Work thread, as the job's are to a code thread: its report says so.
@@ -530,8 +531,9 @@ export function notifyParentOfSettle(reg: SessionRegistry, child: SessionMeta): 
       agentId: child.id,
       title: child.title,
       status: child.status,
+      settle: true,
       text: `<subagent-report>\nAutomatic notification: ${what} settled with status ${child.status}.\n${material}${body}${batchTimes(child, targetId)}\nUse check_agent for detail, send_to_agent to follow up. Continue your work accordingly — do not reply to this notification itself.\n</subagent-report>`
-    })
+    }, opts)
   }
 }
 
@@ -1125,6 +1127,9 @@ export function todoProgress(rows: EventRow[]): { done: number; total: number } 
 /** What a child is doing, as its parent reads it: a guest link's address in it reads as its chip. */
 export const orchCheckAgent = async (parent: SessionMeta, agentId: string): Promise<string> => maskGuestAddresses(await checkAgent(parent, agentId))
 
+/** The statuses a settle report speaks of (sessions.ts isSettleReport): a check of an agent in one has read that settle. */
+const CHECK_SETTLED: ReadonlySet<SessionMeta['status']> = new Set<SessionMeta['status']>(['idle', 'watching', 'waiting', 'error', 'stopped', 'done'])
+
 async function checkAgent(parent: SessionMeta, agentId: string): Promise<string> {
   if (!registry) return 'orchestration registry not ready'
   if (crossHost?.isRemote(agentId)) return crossHost.check(parent, agentId)
@@ -1144,6 +1149,8 @@ async function checkAgent(parent: SessionMeta, agentId: string): Promise<string>
     )
     .map((r) => (r.event as { text: string }).text)
     .join('')
+  // A settled agent's check shows its whole last turn: the parked report of that settle is spent.
+  if (CHECK_SETTLED.has(meta.status)) collected(parent, agentId)
   return JSON.stringify({
     agentId,
     title: meta.title,
@@ -1222,6 +1229,8 @@ async function waitForAgent(
       if (steered(both)) return steerReport(both[STEERED])
       if (wasAborted(both)) return abortedReport()
       const [metas, remotes] = both
+      ids.forEach((id, i) => metas[i] && collected(parent, id))
+      remotes.forEach((r, i) => typeof r !== 'string' && collected(parent, remoteIds[i]))
       return JSON.stringify([
         ...ids.map((id, i) => {
           const meta = metas[i]
@@ -1246,6 +1255,8 @@ async function waitForAgent(
       if (steered(first)) return steerReport(first[STEERED])
       if (wasAborted(first)) return abortedReport()
       if (!first) return JSON.stringify({ status: 'timeout', note: 'still running — check_agent shows progress' })
+      const got = (first as { agentId?: unknown; status?: unknown }) ?? {}
+      if (typeof got.agentId === 'string' && got.status !== 'refused' && got.status !== 'timeout') collected(parent, got.agentId)
       return JSON.stringify(first)
     }
     const settled = await raced(waitForAnySettled(registry, ids, timeoutMs))
@@ -1257,6 +1268,7 @@ async function waitForAgent(
         note: 'still running — check_agent shows progress'
       })
     }
+    collected(parent, settled.id)
     return JSON.stringify(settledReport(settled.id, settled.meta))
   } finally {
     steer.cancel()
@@ -1265,6 +1277,10 @@ async function waitForAgent(
     release()
   }
 }
+
+/** The parent holds this agent's settle (a wait's answer, a check of a settled agent): the report of it parked for
+ *  the parent's turn end would only replay a reply it has read ("old replies I had already collected"). */
+const collected = (parent: SessionMeta, agentId: string): void => registry?.dropSettleReports?.(parent.id, agentId)
 
 /** The wait's answer when the harness ended the call under it (Stop, the turn ending). */
 const abortedReport = (): string =>

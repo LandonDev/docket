@@ -55,3 +55,25 @@ const NEWS_STATUSES: ReadonlySet<SessionStatus> = new Set<SessionStatus>(['waiti
 export function quietMaster(s: Pick<SessionMeta, 'isMaster' | 'parentId' | 'archived' | 'status'>): boolean {
   return s.isMaster === true && !s.parentId && !s.archived && !NEWS_STATUSES.has(s.status)
 }
+
+/**
+ * Whether a turn's end is no news to the threads that would hear it (the
+ * master of a batch thread, the thread that started one): a root thread
+ * that ends its turn still `watching` its own background work, when nobody
+ * (the person, its master, another thread) has written to it since those
+ * listeners last heard from it. Such a turn is the thread's own wake: its
+ * command ended, a reminder came, and it went back to waiting. Its master
+ * used to be woken each time with the same reply plus a line (three wakes
+ * in a row, many times a day), with nothing to do in any of them. What the
+ * thread has to say in between is its status (`post_status`), which the
+ * master reads as batch news at its next wake.
+ *
+ * Still told: the first watching settle after someone wrote to it (the
+ * answer to an order, the brief taken up), every settle that is not
+ * `watching` (done, failed, asking, stopped), and every settle of a
+ * subagent, whose parent may sleep on its reply. `written` unset (the host
+ * restarted since) reads as written: one settle too many beats one missed.
+ */
+export function quietWatchSettle(child: Pick<SessionMeta, 'parentId'>, to: SessionStatus, written: boolean | undefined): boolean {
+  return !child.parentId && to === 'watching' && written === false
+}

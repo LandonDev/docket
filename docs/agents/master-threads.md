@@ -696,6 +696,15 @@ this is the short one.
   last; a report never wakes the thread alone while text waits.
   MASTER_MECHANICS prefers ending the turn and being woken to blocking
   waits.
+- **What does not wake a master.** A batch thread woken by its own work
+  that ends the turn still `watching`, with nobody having written to it
+  since its master last heard, parks its report with no wake
+  (`quietWatchSettle`, quietWakes.ts; `deliverAgentReport { hold }`): the
+  master reads it with whatever wakes it next, the newest one a thread,
+  and hears the end if the watch ends with no turn. A settle the master
+  read through `wait_for_agent` or `check_agent` is dropped from what is
+  parked for its turn's end (`dropSettleReports`). The long account:
+  docs/master-threads.md "What does not wake a master".
 - **A master's message is its master's word.** `send_to_agent` from a
   master to its batch thread (and `thread.send` from a master on another
   host) reaches the thread's harness inside `<master-message from="…">`,

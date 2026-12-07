@@ -147,7 +147,7 @@ export interface CrossHostAgentsDeps {
   sessions: {
     get(id: string): SessionMeta | null | undefined
     append(id: string, event: { type: 'agent-spawned'; childSessionId: string; environmentId?: string }): void
-    deliverAgentReport(id: string, report: { agentId: string; title: string; status: string; text: string }): void
+    deliverAgentReport(id: string, report: { agentId: string; title: string; status: string; text: string; settle?: boolean }): void
   }
   /** How the other hosts are reached (remote/hostLinks.ts). */
   links: HostTransport
@@ -909,6 +909,7 @@ export class CrossHostAgents {
       agentId,
       title: params.title,
       status: params.status,
+      settle: true,
       text: `<subagent-report>\nAutomatic notification: subagent "${params.title}" (${agentId}, on host ${this.deps.hostName?.(from) ?? from}) settled with status ${params.status}.\n${body}\nUse check_agent for detail, send_to_agent to follow up. Continue your work accordingly — do not reply to this notification itself.\n</subagent-report>`
     })
     return { ok: true }

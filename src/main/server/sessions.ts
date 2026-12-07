@@ -186,7 +186,7 @@ import {
   threadPreamble
 } from './threads'
 import { computerMechanicsFor } from './apptools'
-import { batchMembershipOf, chatPinsItself, isMasterSession, masterDeclinedKey, masterMechanicsFor, masterPinNotice, notifyParentOfSettle, settleTargets, worktreeFor } from './orchestration'
+import { batchMembershipOf, chatPinsItself, isMasterSession, masterDeclinedKey, masterMechanicsFor, masterPinNotice, notifyParentOfSettle, prototypeLooksLines, settleTargets, worktreeFor } from './orchestration'
 import { batches } from './batch'
 import { HANDOVER_PREFIX, SUCCESSOR_PREFIX, successorAtFirst, successorCreate, type SuccessorDeps } from './masterSuccessor'
 import { foldTodo, newTodoFold, tallyOf, type TaskTally, type TodoFold } from './todos'
@@ -226,7 +226,7 @@ import {
 import { THREAD_TITLES, isPlaceholderTitle as isPlaceholderTitleText } from '@shared/placeholderTitles'
 import { looksRowKey } from '@shared/looks'
 import { titleSeed } from '@shared/titleSeed'
-import { quietMaster, TURN_EDGE, turnByFromLog, turnByOf, type TurnBy } from './quietWakes'
+import { quietMaster, quietWatchSettle, TURN_EDGE, turnByFromLog, turnByOf, type TurnBy } from './quietWakes'
 
 /** How far back `turnStartedBy` reads a turn's rows after a restart. */
 const TURN_LOG_ROWS = 400
@@ -315,6 +315,11 @@ interface AgentReport {
   status: string
   /** No `agent-report` row: the sender's own rows are the transcript's record (a landing's gate and review rows, mergeReview.ts). */
   quiet?: boolean
+  /** A thread's or subagent's settle (orchestration.ts notifyParentOfSettle, another host's `settled`): the newest one
+   *  an agent has parked is the one read, and a settle the reader already holds is dropped (`dropSettleReports`). */
+  settle?: boolean
+  /** Parked without a wake (a quiet watch settle, quietWakes.ts): it rides the reader's next turn, whatever starts it. */
+  held?: boolean
 }
 
 /** Dispose idle harness handles after this long; resume restores them. */
@@ -1007,6 +1012,12 @@ export class SessionRegistry {
   private quietSettles = new Set<string>()
   /** Who started each thread's turn, kept since this boot (quietWakes.ts); `turnStartedBy` reads the log for one older. */
   private turnBy = new Map<string, TurnBy>()
+  /** Whether the person or a thread wrote to each thread since its last reported settle (quietWakes.ts
+   *  quietWatchSettle). Unset since this boot reads as written, so a thread's first settle after a restart tells. */
+  private writtenSince = new Map<string, boolean>()
+  /** Root threads whose last settle was a quiet watch one: its report is parked, not a wake; if the watch ends with
+   *  no turn, that end is told. */
+  private quietWatches = new Set<string>()
   /** The origin a send or a resume gives the turn its status row is about to start. */
   private nextTurnBy = new Map<string, TurnBy>()
   /** Masters read since their last news: a write with no news in it keeps them read (`carryRead`). */
@@ -1289,7 +1300,7 @@ export class SessionRegistry {
     for (const id of this.handles.keys()) {
       if (index.byId.get(id)?.status !== 'idle') continue
       if (this.passActive.has(id) || this.passPending.has(id) || this.draining.has(id)) continue
-      if ((this.queues.get(id)?.length ?? 0) > 0 || (this.pendingReports.get(id)?.length ?? 0) > 0) continue
+      if ((this.queues.get(id)?.length ?? 0) > 0 || this.reportsDue(id)) continue
       const last = this.lastActivity.get(id) ?? 0
       if (now - last < this.reclaimGraceMs) {
         nextAt = Math.min(nextAt ?? Infinity, last + this.reclaimGraceMs)
@@ -3838,6 +3849,8 @@ export class SessionRegistry {
     let meta = this.store.getSession(sessionId)
     if (!meta) throw new Error(`unknown session: ${sessionId}`)
     this.assertNotMoving(sessionId)
+    // Someone wrote to it: its next settle is theirs to hear, watching or not (quietWatchSettle).
+    if (turnByOf(opts.by) !== 'app') this.writtenSince.set(sessionId, true)
     // He is here: the night's count of host resumes starts over for this tree.
     if (opts.by && writtenByOwner(opts.by)) this.resumer.heard(this.rootSessionOf(sessionId))
     // A thread that may not run at all (a mail chat whose Mail did not load) refuses the message, nothing stored.
@@ -3887,7 +3900,8 @@ export class SessionRegistry {
     this.erroredTurns.delete(sessionId)
     // A message moves a held thread on (a cap hold, a stop the host held reports for): the reports parked meanwhile ride ahead of it.
     const held = this.resumer.holds(sessionId)
-    if (this.releaseCapHold(sessionId) || held) this.carryReports(sessionId)
+    // So do reports parked without a wake (a quiet watch settle): this message is the wake they ride.
+    if (this.releaseCapHold(sessionId) || held || this.pendingReports.get(sessionId)?.some((r) => r.held)) this.carryReports(sessionId)
     // A completed plan that takes input again is open until plan_complete
     // is called anew (one whose build started keeps its mark). A question
     // changes no plan, so it leaves the plan complete.
@@ -6793,6 +6807,8 @@ export class SessionRegistry {
       // harness started itself (a wake, a report) is the app's.
       if ((event.status === 'starting' || event.status === 'running') && TURN_EDGE.has(cur?.status)) {
         this.bumpSteerEra(sessionId)
+        // The turn's own end says what its listeners hear.
+        this.quietWatches.delete(sessionId)
         const by = this.nextTurnBy.get(sessionId) ?? 'app'
         this.nextTurnBy.delete(sessionId)
         this.turnBy.set(sessionId, by)
@@ -6866,7 +6882,18 @@ export class SessionRegistry {
       // each; a settle is one report per listener whoever sent the message
       // that started the turn, the master included.
       if (next && settleTargets(next).length > 0 && isSettleReport(cur?.status, event.status)) {
+        // A root thread woken by its own work (its command's end, a reminder) that ends the turn still watching,
+        // with nobody having written to it since its listeners last heard: nothing for them to do, so no wake
+        // (quietWakes.ts quietWatchSettle): the report is parked for their next wake. A prototype showing looks
+        // always tells: its master shows them on.
         settleToReport = next
+        if (quietWatchSettle(next, event.status, this.writtenSince.get(sessionId)) && !prototypeLooksLines(next)) this.quietWatches.add(sessionId)
+        else this.writtenSince.set(sessionId, false)
+      } else if (next && cur?.status === 'watching' && event.status === 'idle' && this.quietWatches.has(sessionId) && settleTargets(next).length > 0) {
+        // Its watch ended with no turn after a settle its listeners were not woken for: they hear the end now.
+        this.quietWatches.delete(sessionId)
+        settleToReport = next
+        this.writtenSince.set(sessionId, false)
       }
       // A planning thread settling with a complete plan (plan_complete was
       // called this turn) runs the plan flow: the build starts when the
@@ -6968,7 +6995,7 @@ export class SessionRegistry {
     for (const listener of this.eventListeners) listener(row)
     // A subagent stopped with its tree reports to no one: its parent was
     // stopped by the same Stop, and the report would wake it again.
-    if (settleToReport && !this.quietSettles.delete(settleToReport.id)) notifyParentOfSettle(this, settleToReport)
+    if (settleToReport && !this.quietSettles.delete(settleToReport.id)) notifyParentOfSettle(this, settleToReport, { hold: this.quietWatches.has(settleToReport.id) })
   }
 
   // ── research boards (sources harvested from the agent tree) ─────────
@@ -7223,7 +7250,7 @@ export class SessionRegistry {
   masterIdle(sessionId: string): void {
     if (this.closed) return
     if (this.store.getSession(sessionId)?.status !== 'watching') return
-    if ((this.pendingReports.get(sessionId)?.length ?? 0) > 0 || this.draining.has(sessionId)) return
+    if (this.reportsDue(sessionId) || this.draining.has(sessionId)) return
     this.append(sessionId, { type: 'status', status: 'idle' })
   }
 
@@ -8157,6 +8184,7 @@ export class SessionRegistry {
    *  which happened, so a caller never looks for its text in the list. */
   queueAdd(sessionId: string, text: string, opts?: QueuedSendOpts, front = false): QueueAddResult {
     this.assertNotMoving(sessionId)
+    if (turnByOf(opts?.by) !== 'app') this.writtenSince.set(sessionId, true)
     const { steer, ask: marked, ...kept } = opts ?? {}
     const rest: QueuedSendOpts = asksQuestion(text, marked) ? { ...kept, ask: true } : kept
     const item: QueuedMessage = { id: nanoid(10), text, ts: Date.now(), ...rest }
@@ -8452,19 +8480,39 @@ export class SessionRegistry {
   /** Parks a report for the thread and says whether it is kept (on disk, until the send that carries it is out):
    *  false from a registry that has closed, which keeps nothing. A sender with a record of its own of what it owes
    *  (a landing's promise, mergeReview.ts) lets that record go only on true. */
-  deliverAgentReport(sessionId: string, report: AgentReport): boolean {
+  deliverAgentReport(sessionId: string, report: AgentReport, opts: { hold?: boolean } = {}): boolean {
     if (this.closed) return false
     // A report is a model's next input: a guest link's address in it (a child's reply, a far host's) reads as its chip.
-    report = { ...report, text: maskGuestAddresses(report.text) }
-    const list = this.pendingReports.get(sessionId) ?? []
+    report = { ...report, text: maskGuestAddresses(report.text), ...(opts.hold ? { held: true } : {}) }
+    // One settle an agent: a newer one takes the place of the one still parked, whose reply it repeats or outdates.
+    const list = (this.pendingReports.get(sessionId) ?? []).filter((r) => !(report.settle && r.settle && r.agentId === report.agentId))
     list.push(report)
     this.pendingReports.set(sessionId, list)
     this.saveParked(sessionId)
+    // A held report starts no turn: it is read with whatever wakes the thread next.
+    if (report.held) return true
     const status = this.store.getSession(sessionId)?.status
     if ((status === 'idle' || status === 'watching') && !this.isTreePaused(sessionId)) {
       this.drainSettled(sessionId)
     }
     return true
+  }
+
+  /** Whether a report waits that is owed a turn of its own (a held one rides another's). */
+  private reportsDue(sessionId: string): boolean {
+    return this.pendingReports.get(sessionId)?.some((r) => !r.held) ?? false
+  }
+
+  /** The thread has read this agent's settle in a tool's answer (wait_for_agent, check_agent: orchestration.ts
+   *  `collected`): the report of it still parked for the thread's next turn is dropped, so the turn's end does not
+   *  wake it with a reply it has. A report a send has already claimed goes out with that send. */
+  dropSettleReports(sessionId: string, agentId: string): void {
+    const list = this.pendingReports.get(sessionId)
+    if (this.closed || !list?.some((r) => r.settle && r.agentId === agentId)) return
+    const rest = list.filter((r) => !(r.settle && r.agentId === agentId))
+    if (rest.length) this.pendingReports.set(sessionId, rest)
+    else this.pendingReports.delete(sessionId)
+    this.saveParked(sessionId)
   }
 
   /** A settled thread takes what waits for it as ONE turn: the person's
@@ -8561,7 +8609,7 @@ export class SessionRegistry {
     if (this.isTreePaused(sessionId)) return false
     if (this.capHolds.has(sessionId)) return false
     if (this.draining.has(sessionId)) return false
-    if (!this.pendingReports.get(sessionId)?.length && !opts.wake) return false
+    if (!this.reportsDue(sessionId) && !opts.wake) return false
     // A thread the host is about to resume takes them in that one send; one whose night is spent, in the person's own message.
     if (this.resumer.holds(sessionId)) return false
     this.draining.add(sessionId)

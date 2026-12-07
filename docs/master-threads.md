@@ -420,6 +420,46 @@ of a report. A plan child's plan-complete report (planFlow.ts, to its
 starter) is its one report, not two. Two threads naming each other as
 master wake neither. Children on other hosts are not supervised yet.
 
+**What does not wake a master (2026-12-07).** Two things woke masters for
+nothing, in every batch, many times a day.
+
+- *A thread's own wake that ends still watching.* A batch thread whose
+  turn ends behind its own background command settles `watching`; each
+  time the command's end or a reminder woke it and it went back to
+  waiting, its master was woken with the same reply plus a line. Now a
+  root thread that ends a turn `watching`, when nobody (he, its master,
+  another thread) has written to it since its listeners last heard from
+  it, is a quiet settle (`quietWatchSettle`, quietWakes.ts;
+  `writtenSince` in sessions.ts, set by `send` and `queueAdd` for a
+  message that is not the app's own, cleared by a settle that is told;
+  unset since a restart reads as written, so the first settle after one
+  tells). Its report is still written, and parked for the listener with
+  no wake (`deliverAgentReport { hold }`, the report's `held`): it rides
+  the listener's next turn, whatever starts it (another thread's report,
+  a `<batch-report>`, his own message, which carries it ahead of his
+  words), and it keeps no idle master's harness or watch
+  (`reportsDue`). Still a wake: the first watching settle after someone
+  wrote to the thread (its brief taken up, the answer to an order),
+  every settle that is not `watching`, every settle of a subagent
+  (its parent may sleep on the reply), and a prototype showing looks.
+  If the watch then ends with no turn (its preview killed: `watching`
+  to `idle`), the listeners hear that end (`quietWatches`), since the
+  settle before it woke nobody; after a settle they did hear, that move
+  adds nothing, as before. A thread on another host already told its
+  owner nothing on `watching` (crossHostThreads.ts `unsettled`).
+- *A reply already read.* A child that settled while its parent was
+  mid-turn parked a report for the turn's end; if the parent then read
+  the same settle through `wait_for_agent` or `check_agent`, the turn's
+  end woke it again with "old replies I had already collected". A
+  settle report is now marked (`AgentReport.settle`): the tools drop
+  the parked one for the agent they have just answered for
+  (`collected` in orchestration.ts, `dropSettleReports`), and a newer
+  settle of one agent takes the place of the one still parked, so a
+  reader gets one report an agent, the newest. A landing's report, a
+  plan's and Work's notice are not settles and are never dropped.
+
+Proof: sessions-watch-settle.test.ts.
+
 ## The queue: `after` alone
 
 A thread whose `after` sibling has not finished is created `queued` and

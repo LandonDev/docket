@@ -1,0 +1,334 @@
+/**
+ * What wakes a master, on a real registry with a fake claude driver
+ * (quietWakes.ts quietWatchSettle; sessions.ts deliverAgentReport,
+ * dropSettleReports): a batch thread woken by its own work that ends the
+ * turn still watching parks its report without a wake; the report rides
+ * the master's next turn, the newest one a thread; someone writing to the
+ * thread, or its watch ending with no turn, is told; and a settle the
+ * master has read through wait_for_agent or check_agent is not replayed at
+ * its turn's end.
+ */
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { openDb, Store } from './db'
+import { SessionRegistry } from './sessions'
+import { Batches, setBatches } from './batch'
+import { cancelMirrors } from './mirror'
+import { orchCheckAgent, orchSendToAgent, orchWaitForAgent, setOrchestrationRegistry } from './orchestration'
+import { quietWatchSettle } from './quietWakes'
+import type { DriverCtx, DriverHandle } from './drivers/types'
+import type { AgentEvent } from '../../shared/events'
+
+const emits = new Map<string, (e: AgentEvent) => void>()
+const sends = new Map<string, string[]>()
+
+vi.mock('./drivers', () => {
+  const fake = (driverId: string) => ({
+    id: driverId,
+    start: async (ctx: DriverCtx): Promise<DriverHandle> => {
+      const id = ctx.session.id
+      emits.set(id, ctx.emit)
+      return {
+        whisper: async () => true,
+        send: async (text: string) => {
+          sends.set(id, [...(sends.get(id) ?? []), text])
+          ctx.emit({ type: 'status', status: 'running' })
+        },
+        interrupt: () => {},
+        dispose: async () => {}
+      }
+    }
+  })
+  return { BUILT_IN_DRIVERS: { claude: fake('claude') } }
+})
+
+let root: string
+let db: ReturnType<typeof openDb>
+let store: Store
+let registry: SessionRegistry
+let batches: Batches
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), 'tc-watch-settle-'))
+  db = openDb(join(root, 'test.db'))
+  store = new Store(db)
+  registry = new SessionRegistry(store)
+  setOrchestrationRegistry(registry)
+  batches = new Batches({ registry, store, runGate: async () => ({ ok: true, log: 'stub', ms: 1, exitCode: 0 }), branchOf: async () => 'master' })
+  batches.attach()
+  setBatches(batches)
+  emits.clear()
+  sends.clear()
+})
+afterEach(async () => {
+  cancelMirrors()
+  setBatches(null)
+  batches.dispose()
+  await registry.close()
+  db.close()
+  await rm(root, { recursive: true, force: true })
+})
+
+const settle = (ms = 30): Promise<void> => new Promise((r) => setTimeout(r, ms))
+const status = (id: string): string | undefined => store.getSession(id)?.status
+const emit = (id: string, e: AgentEvent): void => emits.get(id)!(e)
+const to = (id: string, s: 'idle' | 'watching' | 'running'): void => emit(id, { type: 'status', status: s })
+/** A turn ends behind background work the way the real driver ends it: turn-complete, then watching. */
+const watch = (id: string): void => {
+  emit(id, { type: 'turn-complete' } as AgentEvent)
+  to(id, 'watching')
+}
+const reports = (texts: string[]): string[] => texts.filter((t) => t.includes('<subagent-report>'))
+const heard = (id: string): string[] => sends.get(id) ?? []
+/** The thread's harness starts a turn of its own (its command ended, a reminder came). */
+const ownWake = (id: string): void => to(id, 'running')
+const say = (id: string, text: string): void => emit(id, { type: 'assistant-text', text, delta: false } as AgentEvent)
+
+async function pinnedMaster(): Promise<string> {
+  const ws = await registry.createWorkspace(root, 'ws')
+  const project = await registry.createProject(ws.id, 'P', 'local')
+  const master = await registry.create({ cwd: root, provider: 'claude', projectId: project.id, threadType: 'chat', title: 'Master' })
+  registry.setMaster(master.id, true)
+  await registry.send(master.id, 'open the batch')
+  await settle()
+  return master.id
+}
+/** A batch thread its master started: the brief is the master's message. */
+async function child(masterId: string, title: string): Promise<string> {
+  const s = await registry.create({ cwd: root, provider: 'claude', masterId, title })
+  await registry.send(s.id, `work ${title}`, { by: { kind: 'thread', sessionId: masterId } })
+  await settle()
+  return s.id
+}
+
+describe('the rule', () => {
+  it('is quiet only for a root thread that ends watching with nobody having written to it since its listeners last heard', () => {
+    expect(quietWatchSettle({ parentId: null }, 'watching', false)).toBe(true)
+    // Someone wrote; unknown since a restart; a subagent; any other end.
+    expect(quietWatchSettle({ parentId: null }, 'watching', true)).toBe(false)
+    expect(quietWatchSettle({ parentId: null }, 'watching', undefined)).toBe(false)
+    expect(quietWatchSettle({ parentId: 'p' }, 'watching', false)).toBe(false)
+    for (const end of ['idle', 'error', 'waiting', 'stopped'] as const) expect(quietWatchSettle({ parentId: null }, end, false)).toBe(false)
+  })
+})
+
+describe("a batch thread that ends its turn still watching its own work", () => {
+  it('wakes its master for the turn its brief started, then parks its own wakes; the next real wake carries the newest one', async () => {
+    const master = await pinnedMaster()
+    const a = await child(master, 'A')
+    const b = await child(master, 'B')
+    to(master, 'idle')
+    await settle()
+    expect(status(master)).toBe('watching')
+    const before = heard(master).length
+
+    // The turn its master's brief started ends behind a build: the master hears it took the work up.
+    say(a, 'Building; the gate runs in the background.')
+    watch(a)
+    await settle()
+    expect(heard(master)).toHaveLength(before + 1)
+    expect(heard(master).at(-1)).toContain('batch thread "A"')
+    expect(heard(master).at(-1)).toContain('settled with status watching')
+    to(master, 'idle')
+    await settle()
+
+    // Its command ends, it looks, and waits again. Twice. Nobody is woken.
+    ownWake(a)
+    say(a, 'The gate is at step 2 of 5.')
+    watch(a)
+    await settle()
+    ownWake(a)
+    say(a, 'The gate is at step 4 of 5.')
+    watch(a)
+    await settle()
+    expect(heard(master)).toHaveLength(before + 1)
+    expect(status(master)).toBe('watching')
+
+    // Another thread finishes: one wake, with A's newest parked report beside B's and not its older one.
+    emit(b, { type: 'turn-complete' } as AgentEvent)
+    to(b, 'idle')
+    await settle()
+    expect(heard(master)).toHaveLength(before + 2)
+    const wake = heard(master).at(-1)!
+    expect(wake).toContain('batch thread "B"')
+    expect(wake).toContain('The gate is at step 4 of 5.')
+    // One report of A, the newest: the one parked before it gave way.
+    expect(wake.match(/batch thread "A" \(/g)).toHaveLength(1)
+    expect(wake.match(/settled with status watching/g)).toHaveLength(1)
+  })
+
+  it("is told when its master wrote to it since: the answer to an order is never parked", async () => {
+    const master = await pinnedMaster()
+    const a = await child(master, 'A')
+    to(master, 'idle')
+    watch(a)
+    await settle()
+    to(master, 'idle')
+    await settle()
+    const before = heard(master).length
+    ownWake(a)
+    expect(await orchSendToAgent(registry.get(master)!, a, 'Stop the review and land.')).toBe('sent')
+    say(a, 'Stopping the review; landing now.')
+    watch(a)
+    await settle()
+    expect(heard(master)).toHaveLength(before + 1)
+    expect(heard(master).at(-1)).toContain('Stopping the review; landing now.')
+  })
+
+  it("is told when he wrote to it since", async () => {
+    const master = await pinnedMaster()
+    const a = await child(master, 'A')
+    to(master, 'idle')
+    watch(a)
+    await settle()
+    to(master, 'idle')
+    await settle()
+    const before = heard(master).length
+    await registry.send(a, 'use the other table', { by: { kind: 'owner' } })
+    await settle()
+    watch(a)
+    await settle()
+    expect(heard(master)).toHaveLength(before + 1)
+  })
+
+  it('whose watch then ends with no turn: the master hears the end', async () => {
+    const master = await pinnedMaster()
+    const a = await child(master, 'A')
+    const b = await child(master, 'B')
+    to(master, 'idle')
+    watch(a)
+    await settle()
+    to(master, 'idle')
+    await settle()
+    ownWake(a)
+    say(a, 'All done; the preview is still up.')
+    watch(a)
+    await settle()
+    const before = heard(master).length
+    // The preview is killed: watching to idle, no turn.
+    to(a, 'idle')
+    await settle()
+    expect(heard(master)).toHaveLength(before + 1)
+    expect(heard(master).at(-1)).toContain('settled with status idle')
+    expect(heard(master).at(-1)).toContain('All done; the preview is still up.')
+    // Told once: the parked watching report gave way to it.
+    expect(heard(master).at(-1)).not.toContain('settled with status watching')
+    expect(status(b)).toBe('running')
+  })
+
+  it('a watch that ends with no turn after a settle the master did hear adds nothing, as before', async () => {
+    const master = await pinnedMaster()
+    const a = await child(master, 'A')
+    await child(master, 'B')
+    to(master, 'idle')
+    watch(a)
+    await settle()
+    to(master, 'idle')
+    await settle()
+    const before = heard(master).length
+    to(a, 'idle')
+    await settle()
+    expect(reports(heard(master).slice(before))).toEqual([])
+  })
+
+  it("a parked report rides his own message to the master, and keeps no idle master's harness or watch", async () => {
+    const master = await pinnedMaster()
+    const a = await child(master, 'A')
+    to(master, 'idle')
+    watch(a)
+    await settle()
+    to(master, 'idle')
+    await settle()
+    ownWake(a)
+    say(a, 'Still building.')
+    watch(a)
+    await settle()
+    const before = heard(master).length
+    await registry.send(master, 'where are we?', { by: { kind: 'owner' } })
+    await settle()
+    expect(heard(master)).toHaveLength(before + 1)
+    expect(heard(master).at(-1)).toContain('Still building.')
+    expect(heard(master).at(-1)!.endsWith('where are we?')).toBe(true)
+  })
+})
+
+describe("a subagent's settle", () => {
+  it('wakes its parent every time, watching or not: the parent may sleep on its reply', async () => {
+    const parent = await registry.create({ cwd: root, provider: 'claude', title: 'Parent' })
+    await registry.send(parent.id, 'go')
+    await settle()
+    const kid = await registry.create({ cwd: root, provider: 'claude', parentId: parent.id, title: 'Kid' })
+    await registry.send(kid.id, 'work')
+    await settle()
+    to(parent.id, 'idle')
+    watch(kid.id)
+    await settle()
+    expect(heard(parent.id)).toHaveLength(2)
+    to(parent.id, 'idle')
+    await settle()
+    ownWake(kid.id)
+    watch(kid.id)
+    await settle()
+    expect(heard(parent.id)).toHaveLength(3)
+  })
+})
+
+describe('a settle the reader already holds', () => {
+  async function busyParentWithSettledKid(): Promise<{ parent: string; kid: string }> {
+    const parent = await registry.create({ cwd: root, provider: 'claude', title: 'Parent' })
+    await registry.send(parent.id, 'go')
+    await settle()
+    const kid = await registry.create({ cwd: root, provider: 'claude', parentId: parent.id, title: 'Kid' })
+    await registry.send(kid.id, 'work')
+    await settle()
+    // The kid ends while the parent is mid-turn and not waiting on it: its report is parked for the turn's end.
+    say(kid.id, 'Found it: the cap is read twice.')
+    emit(kid.id, { type: 'turn-complete' } as AgentEvent)
+    to(kid.id, 'idle')
+    await settle()
+    return { parent: parent.id, kid: kid.id }
+  }
+
+  it('is not replayed at the turn end once wait_for_agent has returned it', async () => {
+    const { parent, kid } = await busyParentWithSettledKid()
+    const got = JSON.parse(await orchWaitForAgent(registry.get(parent)!, { agentId: kid })) as { status: string; reply: string }
+    expect(got).toMatchObject({ status: 'idle' })
+    expect(got.reply).toContain('Found it: the cap is read twice.')
+    to(parent, 'idle')
+    await settle()
+    expect(heard(parent)).toHaveLength(1)
+    expect(status(parent)).toBe('idle')
+  })
+
+  it('is not replayed once check_agent has shown the settled agent', async () => {
+    const { parent, kid } = await busyParentWithSettledKid()
+    expect(JSON.parse(await orchCheckAgent(registry.get(parent)!, kid))).toMatchObject({ status: 'idle' })
+    to(parent, 'idle')
+    await settle()
+    expect(heard(parent)).toHaveLength(1)
+  })
+
+  it('still wakes the parent when nothing read it', async () => {
+    const { parent } = await busyParentWithSettledKid()
+    to(parent, 'idle')
+    await settle()
+    expect(heard(parent)).toHaveLength(2)
+    expect(heard(parent)[1]).toContain('Found it: the cap is read twice.')
+  })
+
+  it('two settles of one agent behind a busy parent: the newest alone is read', async () => {
+    const { parent, kid } = await busyParentWithSettledKid()
+    await registry.send(kid, 'look again')
+    await settle()
+    say(kid, 'Second look: it is read three times.')
+    emit(kid, { type: 'turn-complete' } as AgentEvent)
+    to(kid, 'idle')
+    await settle()
+    to(parent, 'idle')
+    await settle()
+    expect(heard(parent)).toHaveLength(2)
+    expect(heard(parent)[1]).toContain('Second look: it is read three times.')
+    expect(heard(parent)[1]!.match(/subagent "Kid"/g)).toHaveLength(1)
+  })
+})
