@@ -1,5 +1,7 @@
 # The digest (Work pillar `digest`)
 
+**In brief:** How Work tells him things, pillar 64: `ctx.tell` with `done`, `only` and `quiet`, a deadline `by` and never a volume, `WorkModule.tells`, src/shared/work/tell.ts; the rule `decide` in work/digest/rule.ts; the ledger `work_digest_*` and the day made once at his time in the last desktop's zone; `work.digest.*`; a notice with no thread through `Notifier.work`, the `work` field on `Notice`, the relay and `tc.work`; the gate for threads that started on their own (digest/gate.ts); sources for a pillar that hands a read (digest/sources/); the Outbox's tells (outbox/tells.ts, `ActKindDef.by`); the lazy `work-digest` chunk: two toasts, the Digest sheet, Settings → Digest, src/main/notice.ts; `digestOpensPort` and the digest's `TodaySource`; the phone's Digest (`DigestModel`, `DigestScreen`, `PushTarget`).
+
 One way for Work to tell him anything, one rule that decides whether it
 interrupts or waits, and one notice a day for all that waited. Plan:
 `.temp-code/plan-xY0MUDj2t7Wh.md` (round 3, row 10). This file is the

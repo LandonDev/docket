@@ -1,5 +1,7 @@
 # Work: the weekly review
 
+**In brief:** The weekly review, pillar 63: Review, a page above the workspaces under the rail's Work heading (`WORK_PLACE_ROWS` in lib/workPlaces.ts, `WORK_PLACES`, `shell.openWorkPlace`); each host answers its own part of a week, `work.review.week`, and the window merges them by sector; the rules are one pure file, `src/shared/work/review.ts`: calendar time measured, desk time an estimate that always says "about", `hoursOf`, `mergeKept`; the events scan is bounded and paced (`review/gather/threads.ts`, `bun run script:bench-review` on a copy); a slipped row's three presses go through `work.review.settle`; made Fridays by a routine that runs a host job, `review.make`; the read-only `week_review` tool answers a thread its own job alone.
+
 With six jobs he cannot see which one is being starved. **Review** is one page
 above the workspaces, under the rail's Work heading, that shows a week across
 every job: where his hours went, what he shipped and what slipped. Each

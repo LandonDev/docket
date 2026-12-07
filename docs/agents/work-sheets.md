@@ -1,5 +1,7 @@
 # Work: sheets
 
+**In brief:** An .xls, .ods or .tsv opens as an Excel copy the host makes, `sheets/formatsIn.ts`; the file changes only by his press, `work.sheets.imported`; Preview and export drawn by LibreOffice on the file's host, `sheets/preview.ts`.
+
 The sheet kind of canvas item, built by milestone 27 of the Work plan
 (architecture §9.1, §12.2; the sheet research `reports/nJLC5WoplSWf.md`).
 It opens an Excel workbook from disk, a LifeOS sheet, or a new one, in

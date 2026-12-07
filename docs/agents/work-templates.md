@@ -1,5 +1,7 @@
 # Templates per job
 
+**In brief:** Templates per job, pillar 59: a template is a file, his own in the workspace folder's `Templates`, the host's for all jobs, our starters by sector under `resources/work-templates`; a field is `{{Client}}` in the file's text, `src/shared/work/templates.ts`; Word and Excel filled as zips on a scratch copy, a deck by the slides pillar's edit; `work.templates.*`, `template_list`, `template_make`, `template_save`; `makeFromTemplate` in templates/api.ts for other pillars.
+
 A new document, sheet or deck starts from one of his own. Each Work workspace has a shelf: his templates for that job, our starters for that job, and a group that follows him across jobs. Pillar `templates` (plan `.temp-code/plan-jcTUPnk4t-9Y.md`, round 3's row 5; landing note `.temp-code/plans/landed/R3-templates.md`).
 
 Its folders: `src/main/server/work/templates/`, `src/renderer/src/work/templates/`, `src/shared/work/templates.ts`, `src/shared/contract-work-templates.ts`, `resources/work-templates/`, `scripts/build-work-templates.ts`. Another pillar may import two files: `templates/api.ts` on the host and the renderer's `templates/open.ts`.

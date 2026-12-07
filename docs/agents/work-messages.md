@@ -1,5 +1,7 @@
 # Work: Messages, chat beside Mail
 
+**In brief:** Chat beside Mail, pillar 56: LifeOS holds his Slack, Discord, iMessage and Teams as conversations (`chats`, `chats:*`); screens in work/messages/ over one seam, `data.ts`; names and rules in `src/shared/work/messages.ts` (`CHAT_ROUTES`, `OWN_REPLY_HELD`, `AGENT_CHAT_SECTORS`, `staleOf`); his own reply goes on his press through the host, a thread's is the held kind `chat.reply` with no matcher, Copy where nothing can send; `messages_read`, `messages_draft_reply`; a chat's file rides `{at: 'mail', from: 'chat'}` on the pane `messagesPaneOf`.
+
 The `messages` pillar (milestone 56, plan-80VsimogREJv): his chat (Slack,
 Discord, iMessage, Teams) as LifeOS holds it, in a Messages view beside
 Mail. LifeOS keeps the conversations (`chats`), their unread mark, their

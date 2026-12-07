@@ -269,3 +269,8 @@ memory index. Codex was already small on this host: its tools ride in code
 mode once it has the model's metadata. The Mac's after-run was not made: its
 isolated instance sees neither the Claude requests (they go through the Aliax
 shim) nor a cold Codex start (see "before on the Mac").
+
+**Sizing an entry.** The index grew back to 39,998 of its 40,000 bytes by 2026-12-06 and was cut to about 29.6 KB by
+moving the Work entry's pillar detail into the pillars' own work-*.md files. An entry holds what a thread must
+know before it touches the subject, and the link: about 150 bytes for a new subject, at most a five-word gloss per
+link in a list; the detail goes to the linked file.

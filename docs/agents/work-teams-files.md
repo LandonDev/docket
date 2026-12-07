@@ -1,5 +1,7 @@
 # Work: Teams files
 
+**In brief:** A Mac's OneDrive folders, and OneDrive in the box's Windows VM read through the guest's helper, `office/vm/`: a library there is the box's with `vm: true`, `vmSignIn` walks his sign-in to his phone's number; Office tools go to the VM or the desktop by the file's key, `placesOf`. A key may name another host's file only in the verbs `elsewherePath` lists: remote-access.md "The Work fence". A mapped drive keeps its letter, `keepDrive`; gone, it reads not reachable, office/files/reach.ts. A place two machines hold is one row; an empty Files view names its true cause with its press; a file opens in a Files tab with no thread, and Ask docks the thread that already holds it (`threadsHolding`); a new Work workspace starts with his desktops, the VM and the copy on.
+
 Microsoft Teams and SharePoint files, seen in TempCode and used by Work
 threads, without Microsoft Graph (blocked on the owner's Purdue account) and
 without an Entra app. The finding that chose this way is

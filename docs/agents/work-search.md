@@ -1,5 +1,7 @@
 # Work search
 
+**In brief:** One search for everything in Work, pillar 62: ⌘⇧K, `search_work`, a picker on `PickerDialog` opened through `lib/workSearchPort.ts` `openWorkSearch`; a pillar lists `search: [source]` on its module, `SearchSource` in work/search/source.ts, and one with `mentions` alone is found through them; the frame `runSearch` holds every source to the wait, the fence checked twice, the cap and one quiet line a cause; `work.search.query` in two speeds and `work.search.opened`, both `approve`; people, open tasks and events answered from memory, search/mirror.ts; Files asked through its own methods (search/ask.ts) and opened through `openInFiles`, a LifeOS document under Files, Messages and Money by their own sources; the read-only `work_search` tool over the thread's own reach; Recent kept as titles and ids in `work_search_recent`.
+
 One field that finds a person, a mail, a message, a task, an event, a file,
 a document, a project or a thread in any of his jobs. Pillar id `search`
 (`PILLAR_MILESTONE` 62). The plan is `.temp-code/plan-3lajhR4Inx-d.md`; what

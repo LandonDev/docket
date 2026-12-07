@@ -1,5 +1,7 @@
 # Work: slides
 
+**In brief:** A deck presented: the slideshow and the presenter's view, two windows the main window draws, `src/main/present.ts`, `work/slides/show/`; its builds the show's steps, each its own picture, with fades, pushes, video and sound, `slides/builds.ts`, `steps.ts`, `media.ts`; a phone as its clicker over `work.slides.show.*`, `slides/clicker.ts`, `/ui`; a deck kept by its file, each tab a seat with its own mode, `deckKey`; its picture kept slide by slide and drawn by one LibreOffice kept running, `slides/pictures.ts`, `resident.ts`; edited by hand, `work/slides/edit/`: a shape picked, moved, sized and turned on the stage, words typed in a box on the slide under work-kit's format row, the Format sheet with its Animate tab, slides in the strip and the Sorter; his own edits written at once, `work.slides.edit`, `slides/hand.ts`, by a deck tool kept running, `slides/deckResident.ts`, undone by packs of the parts each changed; every edit an agent's too through `slides_edit`, all but `copy` proven in real PowerPoint; Preview and export, `slides/out.ts`, `work/slides/preview/`, `presentPdf`; a .ppt, .odp, .key or Google deck read only until Make a copy to edit, `slides/formatsIn.ts`, `copyToEdit.ts`; In PowerPoint, PowerPoint's own slideshow of a deck, offered on his Mac alone, `office/present.ts` `PRESENT_PROVEN`.
+
 Milestone 33 of the Work plan built this pillar. [work.md](work.md) says what
 is mounted for the `slides` pillar and how it registers. The wire is
 `src/shared/contract-work-slides.ts`; the server is

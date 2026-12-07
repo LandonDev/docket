@@ -1,5 +1,7 @@
 # Work: mail
 
+**In brief:** Work-kit's mail client on the host's LifeOS session: list, reader (its frames never touch the network), composer, settings; a held draft's Send waits out its undo time in the window; Send later in a named zone on his press alone, timed by LifeOS's backend (15-minute grace, `mail.missed` in the digest); an attachment opens in its canvas kind beside the mail, fetched by the host into the item's folder (`{at: 'mail'}`, `work.canvas.fetch`), the Mail view's pane `mailPaneOf`, a document read only until Keep as document, Save to workspace `work.canvas.keep`; the look is docs/DESIGN.md "The Mail view"; Waiting on: sent mail no one answered, kept by LifeOS (`mailWaits`, `mail.waiting`), a nudge thread on his press, an opt-in routine, an unsent nudge dropped on a reply, `mail_waiting`; the chat beside the mail: a thread `work.mail.chat.adopt` marks, narrowed by `WorkModule.callRefusal` and `harnessDenied` (mail/chat/, work/narrowing.ts), its cards through `mail_offer`.
+
 Milestone 23 of the Work plan. A linked Work workspace's Mail view is
 LifeOS's own mail client (work-kit/mail, milestone 22) filtered to the
 workspace's sector; a draft an agent makes opens beside its thread as a

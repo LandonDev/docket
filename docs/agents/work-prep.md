@@ -1,5 +1,7 @@
 # Work: meeting prep and follow-up
 
+**In brief:** A meeting's page, pillar 55: one page an event per workspace on its host, `work_prep_pages`; facts read from LifeOS with no model by one fenced gatherer, prep/gather.ts; `work.prep.*`, the push `work.prep`; a view with no column row, `WorkViewDef.inside`, opened by `openWorkView({view: 'prep', event})` from Agenda's Prepare and Follow up; a brief and a follow-up are Work threads the host starts on his press, writing through `prep_write` and `prep_follow_up`; suggested tasks filed on his tick, `work.prep.decide`; the follow-up mail is LifeOS's own held draft; Prepare ahead an opt-in routine, withheld for Purdue.
+
 Before a meeting, one page: who is coming, the last mail with each, the open tasks that touch them or the subject, the files in play, and what was agreed last time. After it, his notes (typed, a recording, a transcript, or a document) become tasks he ticks and a follow-up mail that waits for his press. The page is kept with the event, so next week's prep starts from this week's page.
 
 It is Work pillar `prep` (55). Its host code is `src/main/server/work/prep/`, its screen `src/renderer/src/work/prep/`, its wire `src/shared/contract-work-prep.ts`. The plan is `.temp-code/plan-B6-Yq2vVy3SZ.md`; the landing note, with what is proven and what is not, is `.temp-code/plans/landed/R3-prep.md`.
