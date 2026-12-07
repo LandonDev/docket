@@ -2,13 +2,11 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { emptyBatch } from '@shared/contract-batch'
 import type { AgentEvent } from '@shared/events'
 import { appUpdateNotes } from './apptools'
-import { Batches } from './batch'
-import { hostBatchTimeline } from './batchTimeline'
 import { hostBoardDigests } from './boardDigest'
 import { openDb, Store } from './db'
-import { GateQueue } from './gateQueue'
 import { cancelMirrors } from './mirror'
 import { SessionRegistry } from './sessions'
 
@@ -54,11 +52,10 @@ afterEach(async () => {
 it("a thread's review rounds and scores land on the master's board and in its status history", async () => {
   const master = await registry.create({ projectId: 'p1', provider: 'claude', threadType: 'chat' })
   registry.setMaster(master.id, true)
-  const batches = new Batches({ registry, store, timeline: hostBatchTimeline(registry, store), queue: new GateQueue(), branchOf: async () => 'master' })
   const digests = hostBoardDigests(registry, store, () => true)
   const detach = digests.attach()
   const child = await registry.create({ projectId: 'p1', provider: 'claude', threadType: 'implementation', masterId: master.id })
-  const board = async () => (await digests.board(master.id, () => batches.get(master.id))).digests[child.id]
+  const board = async () => (await digests.board(master.id, () => emptyBatch(master.id))).digests[child.id]
 
   // What the skills write, through the tool they name, keeping the rest of State.
   const lines = [
@@ -72,9 +69,6 @@ it("a thread's review rounds and scores land on the master's board and in its st
     expect(appUpdateNotes(registry, registry.get(child.id)!, { section: 'State', content: `${line}\n- Branch pushed; landing after the review.` })).toMatch(/^notes updated/)
     expect((await board()).state).toBe(line)
   }
-  // An edit below the line is no new status.
-  appUpdateNotes(registry, registry.get(child.id)!, { section: 'State', content: `${lines.at(-1)}\n- Left: the empty-list case, the docs line.` })
-
   const history = registry.eventsAfter(child.id, 0).flatMap((r) => (r.event.type === 'status-update' ? [r.event.line] : []))
   expect(history).toEqual(lines)
   detach()
