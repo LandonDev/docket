@@ -463,47 +463,6 @@ fragment alone. First load is held under 200 KiB gzip by
 `scripts/meet-page-dev.ts` serves a hosted build against a fake `/m/*` for
 looking at every state and for the paint's pointer checks.
 
-## Proofs
-
-`bun run script:e2e-meet -- --poll` (`scripts/e2e-meet.ts`,
-`scripts/lib/meetProof.ts`), on the box: dummy visitors on the real page in
-a headless Chromium, through the real Work service listener and `/m/*`
-routes (the service in the proof's own process, on loopback), against
-LifeOS's REAL meet functions on a scratch in-memory database (LifeOS's
-stand-in, `bun run standin` in a LifeOS checkout: convex-test behind
-Convex's HTTP API). His side (save, publish, report, pick, close, reopen)
-calls the same functions on a session fenced to the job. Thirty steps: a
-draft is 404; the gate's domain rule lands on its field; the code is read
-from the scratch outbox, never mailed; a mouse drag at 1280, a held finger
-at 390 and keys alone each paint and save; a time he is busy in any job is
-not offered and stays unpainted; "if needed"; the return link; names and
-no address of anyone else; LifeOS's rows hold exactly the cells painted;
-the report's counts; another job's session and a bot key are refused; the
-pick's queued calendar act read back (the title, the two people ticked, a
-Meet link, no live check) and the meeting on his agenda at once; picked,
-reopened and closed on the page; a days-only and a weekly poll on a phone.
-Pictures and `report.md` go to `.temp-code/plans/meet/proofs/poll/`.
-Nothing real is touched: no deployment, no calendar, no mail.
-
-`-- --book` is the booking page on the same stack, thirty-five steps, with
-the script playing the worker: it takes the queued calendar act and answers
-done (an id and a link, as a calendar would) or a clash, through LifeOS's
-own worker functions. A draft is 404 and a second page may not take its
-address; the lengths, the gate and the code; no open time touches his busy
-time in any job with its room before and after, and time marked free is
-offered; a direct link to one length on a phone; the hold; Book, the wait
-and the page's change once the calendar wrote (the checked create read
-back: a live check, a Meet link, quiet for a proof); the contact matched;
-the .ics and the calendar links; a time booked a moment ago with the next
-three; a clash the calendar's check finds, taken back and booked again; one
-upcoming booking an address; his list of bookings, closed to another job;
-a page that asks first with no code (a request holds its time on every
-page, a bot key cannot approve, his Approve books it without inviting an
-unconfirmed address, Decline frees the time, one he leaves lapses on the
-scratch clock); paused; deleted. Pictures in `proofs/book/`. There is no
-picture of the wait itself: headless Chromium holds a capture until the
-spinner stops.
-
 ## A person's page
 
 `person_page` (work/lifeos/people.ts) has a section "Meetings set up": the
@@ -645,6 +604,79 @@ the phone's contract mirrors, would not change: such a row is
   from <title>, <date>" on a contact meet made (`personSourceOf`); and More
   with Merge into… and Remove….
 
+## Outlook
+
+A poll's pick or a booking on a job whose calendar is Outlook (Purdue) is a
+LifeOS calendar act on the `local` route, carried by a host's Outlook
+(`office/route.ts`; the whole account is docs/agents/work-office.md "Moves,
+cancels and meet's checked writes"):
+
+- **create**: the meeting with its people. With `payload.meet.check`, the
+  calendar is read first over `meet.span`; time shown as taken writes
+  nothing and the act ends `localConflicted` (LifeOS frees the slot, no
+  alert); free writes and says `checked: 'live'`.
+- **update** (a move, an Invite) and **cancel** find the meeting by the
+  Outlook id the create reported. A move is checked as a create is,
+  passing by its own old time.
+- **quiet** (a proof's act) mails no one.
+- **Teams**: not made. An act that asks for a Teams link is made without
+  one and says `video: 'refused'` ("A Teams meeting" in work-office.md).
+- **who carries it**: the box's Outlook on the web. The Mac and Windows
+  leave a move, a cancel or a checked booking two minutes for the box,
+  then fail it with `wait: 'unsupported'`; a sign-in that ended fails it
+  with `wait: 'signin'`. Either way LifeOS shows the booking's calendar as
+  pending, with the reason and Retry, and no alert. While Outlook is signed
+  out nothing is taken.
+- **the confirm code** of a Purdue page is a mail on the outbox's local
+  route: LifeOS's live query wakes the route, which sends it and marks it
+  `localSent` at once, within the 20 seconds its visitor waits.
+
+Proofs build `OutlookRoute` in process over `FakeOffice` (`down()`, `up()`,
+`addBusy`, and what it was asked in `log`, `updates` and `cancels`) and
+LifeOS's stand-in. **Not proven live**: no Outlook write of meet's has run
+against his account; the build never writes his real calendar.
+
+## Proofs
+
+`bun run script:e2e-meet -- --poll` (`scripts/e2e-meet.ts`,
+`scripts/lib/meetProof.ts`), on the box: dummy visitors on the real page in
+a headless Chromium, through the real Work service listener and `/m/*`
+routes (the service in the proof's own process, on loopback), against
+LifeOS's REAL meet functions on a scratch in-memory database (LifeOS's
+stand-in, `bun run standin` in a LifeOS checkout: convex-test behind
+Convex's HTTP API). His side (save, publish, report, pick, close, reopen)
+calls the same functions on a session fenced to the job. Thirty steps: a
+draft is 404; the gate's domain rule lands on its field; the code is read
+from the scratch outbox, never mailed; a mouse drag at 1280, a held finger
+at 390 and keys alone each paint and save; a time he is busy in any job is
+not offered and stays unpainted; "if needed"; the return link; names and
+no address of anyone else; LifeOS's rows hold exactly the cells painted;
+the report's counts; another job's session and a bot key are refused; the
+pick's queued calendar act read back (the title, the two people ticked, a
+Meet link, no live check) and the meeting on his agenda at once; picked,
+reopened and closed on the page; a days-only and a weekly poll on a phone.
+Pictures and `report.md` go to `.temp-code/plans/meet/proofs/poll/`.
+Nothing real is touched: no deployment, no calendar, no mail.
+
+`-- --book` is the booking page on the same stack, thirty-five steps, with
+the script playing the worker: it takes the queued calendar act and answers
+done (an id and a link, as a calendar would) or a clash, through LifeOS's
+own worker functions. A draft is 404 and a second page may not take its
+address; the lengths, the gate and the code; no open time touches his busy
+time in any job with its room before and after, and time marked free is
+offered; a direct link to one length on a phone; the hold; Book, the wait
+and the page's change once the calendar wrote (the checked create read
+back: a live check, a Meet link, quiet for a proof); the contact matched;
+the .ics and the calendar links; a time booked a moment ago with the next
+three; a clash the calendar's check finds, taken back and booked again; one
+upcoming booking an address; his list of bookings, closed to another job;
+a page that asks first with no code (a request holds its time on every
+page, a bot key cannot approve, his Approve books it without inviting an
+unconfirmed address, Decline frees the time, one he leaves lapses on the
+scratch clock); paused; deleted. Pictures in `proofs/book/`. There is no
+picture of the wait itself: headless Chromium holds a capture until the
+spinner stops.
+
 ## Tests
 
 `src/shared/work/meet.test.ts`, `src/renderer/src/work/meet/*.test.ts(x)` (the
@@ -679,35 +711,3 @@ Purdue's refusal, the held publish and its stale checks),
 taken back), `src/main/server/work/meet/host.test.ts` (Preview's address,
 a person's meetings, the fence and the withhold),
 `scripts/box/ingress.test.ts` (the tunnel's line).
-
-## Outlook
-
-A poll's pick or a booking on a job whose calendar is Outlook (Purdue) is a
-LifeOS calendar act on the `local` route, carried by a host's Outlook
-(`office/route.ts`; the whole account is docs/agents/work-office.md "Moves,
-cancels and meet's checked writes"):
-
-- **create**: the meeting with its people. With `payload.meet.check`, the
-  calendar is read first over `meet.span`; time shown as taken writes
-  nothing and the act ends `localConflicted` (LifeOS frees the slot, no
-  alert); free writes and says `checked: 'live'`.
-- **update** (a move, an Invite) and **cancel** find the meeting by the
-  Outlook id the create reported. A move is checked as a create is,
-  passing by its own old time.
-- **quiet** (a proof's act) mails no one.
-- **Teams**: not made. An act that asks for a Teams link is made without
-  one and says `video: 'refused'` ("A Teams meeting" in work-office.md).
-- **who carries it**: the box's Outlook on the web. The Mac and Windows
-  leave a move, a cancel or a checked booking two minutes for the box,
-  then fail it with `wait: 'unsupported'`; a sign-in that ended fails it
-  with `wait: 'signin'`. Either way LifeOS shows the booking's calendar as
-  pending, with the reason and Retry, and no alert. While Outlook is signed
-  out nothing is taken.
-- **the confirm code** of a Purdue page is a mail on the outbox's local
-  route: LifeOS's live query wakes the route, which sends it and marks it
-  `localSent` at once, within the 20 seconds its visitor waits.
-
-Proofs build `OutlookRoute` in process over `FakeOffice` (`down()`, `up()`,
-`addBusy`, and what it was asked in `log`, `updates` and `cancels`) and
-LifeOS's stand-in. **Not proven live**: no Outlook write of meet's has run
-against his account; the build never writes his real calendar.
