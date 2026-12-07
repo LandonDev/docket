@@ -28,6 +28,7 @@ import {
   dropTree,
   fastForwardMerge,
   hasOrigin,
+  originHolds,
   rebaseOnto,
   revParse,
   targetMoved,
@@ -107,6 +108,8 @@ export interface MergeReviewGit {
   rebaseOnto: typeof rebaseOnto
   /** The branch's head now: a landing merges only the head it reviewed and gated. */
   headOf(cwd: string, branch: string): Promise<string>
+  /** Does origin's target hold a commit now (one fetch)? A held commit the target here already holds is pushed only when origin lacks it. */
+  originHolds: typeof originHolds
   /** The paths a commit changes against the target, as git holds them: what a marked thread's landing is read by. */
   changedPaths: typeof changedPaths
   /** The project branch's commits origin does not have: a marked thread's landing pushes none of his. */
@@ -305,6 +308,7 @@ const defaultGit: MergeReviewGit = {
   targetMoved,
   rebaseOnto,
   headOf: revParse,
+  originHolds,
   changedPaths,
   unpushedOn,
   treesDirOf,
@@ -1111,6 +1115,104 @@ ${bundle.diff}
     return `reported ${n} finding${n === 1 ? '' : 's'}; the merge decides from them. You are done.`
   }
 
+  // ── A branch the batch held, landed at its end ────────────────────
+
+  /**
+   * The batch's end lands a branch it held (batch.ts `finish`), under the
+   * landing lock. The commit the hold names was reviewed and gated on the
+   * target as it stood at the hold, and a hold does not move the target:
+   * every branch of a batch that lands all at once was checked on the same
+   * one. While the target still leads to the commit, it merges as it is;
+   * a target that already holds it (an earlier pass merged it and was cut
+   * short before the batch recorded it) merges nothing, and pushes only
+   * when origin lacks it. Once an earlier held branch has moved the target
+   * the commit is no fast-forward, and it lands as a landing whose target
+   * moved does: rebased from the held commit in the app's own checkout
+   * (`rebaseOnto`: the result must be the tree a plain merge of that commit
+   * into the target gives, so it is the change that was reviewed; the
+   * branch and its worktree are brought along), then the landing's gate
+   * step on the rebased commit in a clean checkout of it, then that commit
+   * merged. `checked` is told the rebased commit once its step has passed
+   * and before it merges: the hold names it from then on, so whatever cuts
+   * the merge short, the next try lands that exact commit and no other.
+   * `rebased` says which happened. A MergeRefusal says why it did not
+   * land: conflicts, a branch that has left the held commit, a red step.
+   * Nothing is merged then, and the hold stands. `signal` (the batch
+   * engine closing) stops it before its next step: no notice is written
+   * and no merge begun after it.
+   */
+  async landHeld(
+    session: SessionMeta,
+    hold: { cwd: string; branch: string; target: string; push: boolean; head: string },
+    opts: { checked?: (head: string) => void; signal?: AbortSignal } = {}
+  ): Promise<MergeResult & { rebased: boolean }> {
+    const stop = opts.signal
+    const open = (): void => {
+      if (stop?.aborted) throw new MergeRefusal(`this host is shutting down, so the landing of ${hold.branch} stopped where it stood`)
+    }
+    return this.queue.run(
+      `land ${hold.branch}`,
+      async () => {
+        open()
+        // Does `a` hold `b`? (`targetMoved(branch, target)` is "the target has a commit the branch lacks".)
+        const has = async (a: string, b: string): Promise<boolean> => !(await this.git.targetMoved(hold.cwd, a, b))
+        const asHeld = async (): Promise<MergeResult & { rebased: boolean }> => {
+          open()
+          return { ...(await this.git.fastForwardMerge(hold.cwd, hold.branch, hold.target, hold.push, hold.head)), rebased: false }
+        }
+        if (hold.branch === hold.target || (await has(hold.head, hold.target))) return asHeld()
+        if (await has(hold.target, hold.head)) {
+          // Merged by an earlier pass. Origin may have moved on past the commit since: a push of it would then be refused with nothing left to push.
+          if (hold.push && (await this.git.originHolds(hold.cwd, hold.target, hold.head))) return { sha: hold.head, merged: false, pushed: false, rebased: false }
+          return asHeld()
+        }
+        const again = `Its thread calls ${MERGE_BRANCH_TOOL_NAME} again to land it.`
+        // A marked code thread's landing has rules of its own, read under the lock at its own call (its access, what
+        // it may land, what it may push): the batch's end rebases none of its work past them.
+        if (marked(session)) throw new MergeRefusal(`${hold.target} has moved since ${hold.branch} was held, and a thread a job started lands only through its own call. ${again}`)
+        const worktree = await this.branchTree(session, hold)
+        if (!worktree) throw new MergeRefusal(`${hold.target} has moved since ${hold.branch} was held, and ${hold.branch} is not checked out in any worktree of ${hold.cwd}, so it cannot be rebased here. ${again}`)
+        const trees = await this.git.treesDirOf(this.treesRoot, hold.cwd)
+        const tree = join(trees, 'gate')
+        // Read again when its turn at the checkout comes: closed while it waited there, it moves no branch.
+        const moved = await this.oneAtATime(trees, () => {
+          open()
+          return this.git.rebaseOnto(worktree, hold.branch, hold.target, { tree, from: hold.head })
+        })
+        // Only a rebase that began from the held commit made a commit this landing may take. One that found nothing to
+        // rebase answers the branch as it stands now, which is the held commit or work nobody checked.
+        if (!moved.rebased) {
+          if (moved.head !== hold.head) throw new MergeRefusal(`${hold.branch} is no longer at ${hold.head.slice(0, 10)}, the commit it was held at (${moved.head.slice(0, 10)} now), so the newer commits were not reviewed or checked. Nothing was merged. ${again}`)
+          return asHeld()
+        }
+        if (moved.from !== hold.head) throw new MergeRefusal(`the rebase of ${hold.branch} did not begin from ${hold.head.slice(0, 10)}, the commit it was held at. Nothing was merged. ${again}`)
+        const { head, base } = moved
+        open()
+        // The rebased commit is one nobody has run a step on: the landing's own gate step judges it, in a clean checkout.
+        const step = MergeReviews.stepFor(session)
+        const stepName = step === 'typecheck' ? 'typecheck' : 'gate'
+        await this.oneAtATime(trees, () => {
+          open()
+          return this.git.treeAt(hold.cwd, tree, head, worktree)
+        })
+        open()
+        const gate = await this.gate(session, { branch: hold.branch, base }, step, tree, stop)
+        open()
+        const rebasedWords = `${hold.branch} is rebased onto ${hold.target} (${head.slice(0, 10)}), and nothing was merged.`
+        if (!gate?.ok) throw new MergeRefusal(`the ${stepName} failed on ${hold.branch} once it was rebased onto ${hold.target}: ${gate?.line ?? 'it did not run'}. ${rebasedWords} Fix it on the branch and commit. ${again}`)
+        const off = await this.git.treeMoved(tree, head)
+        if (off) throw new MergeRefusal(`the checkout the ${stepName} ran in did not stay the commit while it ran (${off}), so the run did not check what would land. ${rebasedWords} ${again}`)
+        open()
+        // Named before it merges: a merge cut short (a restart, a push refused) is tried again with this commit.
+        opts.checked?.(head)
+        return { ...(await this.git.fastForwardMerge(hold.cwd, hold.branch, hold.target, hold.push, head)), rebased: true }
+      },
+      undefined,
+      undefined,
+      stop
+    )
+  }
+
   // ── Merge anyway ─────────────────────────────────────────────────────
 
   /** The person merges past a held review: no gate, but the same landing
@@ -1402,7 +1504,7 @@ ${bundle.diff}
    *  commit (the caller holds the landing lock), and lands its row; the caller words the text from the verdict. `stop`
    *  aborting ends the run: a run cut short is no verdict and lands no row
    *  (null). */
-  private async gate(session: SessionMeta, run: ReviewRun, step: GateStep, cwd: string, stop?: AbortSignal): Promise<GateVerdict | null> {
+  private async gate(session: SessionMeta, run: Pick<ReviewRun, 'branch' | 'base'>, step: GateStep, cwd: string, stop?: AbortSignal): Promise<GateVerdict | null> {
     const result = await this.runGate({ cwd, step, branch: run.branch, since: step === 'gate' ? run.base : undefined, signal: stop })
     if (stop?.aborted) return null
     const notice: GateNotice = {

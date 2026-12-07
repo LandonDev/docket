@@ -179,6 +179,7 @@
     "script:e2e-batch-gate": "bun --preload scripts/lib/electron-stub.ts scripts/e2e-batch-gate.ts",
     "script:e2e-batch-gate-report": "bun --preload scripts/lib/electron-stub.ts scripts/e2e-batch-gate-report.ts",
     "script:e2e-batch-landing-order": "bun --preload scripts/lib/electron-stub.ts scripts/e2e-batch-landing-order.ts",
+    "script:e2e-batch-all-at-once": "bun --preload scripts/lib/electron-stub.ts scripts/e2e-batch-all-at-once.ts",
     "script:soak-host-check": "bun --preload scripts/lib/electron-stub.ts scripts/soak-host-check.ts",
     "script:e2e-master-batch": "bun --preload scripts/lib/electron-stub.ts scripts/e2e-master-batch.ts",
     "script:e2e-batch-child-actions": "bun --preload scripts/lib/electron-stub.ts scripts/e2e-batch-child-actions.ts",

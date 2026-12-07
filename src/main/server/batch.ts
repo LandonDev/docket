@@ -44,7 +44,7 @@ import { adoptTree, killTree, treeSpawnOptions } from './procTree'
 import { spawnLowered } from './childPriority'
 import { encodeAgentId, isRemoteAgentId } from '@shared/contract-crosshost'
 import type { RemoteBatchAction, RemoteChildRecord, RemoteLanding } from './crossHostAgents'
-import { branchOf, fastForwardFromOrigin, fastForwardMerge, fetchFastForward, revParse, type MergeResult } from './mergeBranch'
+import { MergeRefusal, branchOf, fastForwardFromOrigin, fastForwardMerge, fetchFastForward, revParse, type MergeResult } from './mergeBranch'
 import type { Landed } from './mergeReview'
 import type { SessionBatchAction } from './sessionBatch'
 import type { SessionRegistry } from './sessions'
@@ -57,7 +57,9 @@ import { isMasterSession, isSubMaster } from './orchestration'
  * The rules (`batch_rules` from the master, `batch.setRules` from a person):
  * `land` as-they-finish (merge_branch fast-forwards each child's branch as
  * it lands) or all-at-once (merge_branch answers HELD and records the
- * branch; the engine merges them in landing order at the end); `steps`,
+ * branch; the engine lands them in landing order at the end, each rebased
+ * and checked again once an earlier one has moved the target, and one
+ * that no longer applies reported and left held); `steps`,
  * the list in order, each a built-in kind or a `shell` of the master's
  * own; `then` notify (a notice row on the master and a wake) or
  * archive-children (the same, and every done child archived). The
@@ -325,6 +327,10 @@ export interface BatchesDeps {
   revParse?: typeof revParse
   /** the fast-forward of a held branch at the end (mergeBranch.ts) */
   merge?: typeof fastForwardMerge
+  /** a held branch of this host landed at the end as a landing is (mergeReview.ts `landHeld`): fast-forward while
+   *  the target still leads to the held commit, else rebased, gated again and merged; `checked` hears the rebased
+   *  commit once its step passed and before it merges; `signal` is the engine closing. Absent, `merge` alone */
+  landHeld?: (thread: SessionMeta, hold: HeldLanding & { head: string }, opts: { checked: (head: string) => void; signal: AbortSignal }) => Promise<MergeResult & { rebased: boolean }>
   /** the fast-forward of a held branch another host pushed to origin (mergeBranch.ts) */
   mergeFromOrigin?: typeof fastForwardFromOrigin
   /** the project checkout brought up to origin after a child on another host landed there (mergeBranch.ts) */
@@ -420,7 +426,7 @@ export function spawnShellStep(run: string, cwd: string, onLine: (line: string) 
   return { done, stop }
 }
 
-type StepsOutcome = 'done' | 'failed' | 'handed-off'
+type StepsOutcome = 'done' | 'failed' | 'handed-off' | 'deferred'
 
 export class Batches {
   private readonly rows = new Map<string, StoredBatch>()
@@ -1521,6 +1527,19 @@ export class Batches {
     await this.finish(master, row, members)
   }
 
+  /** A branch held and not yet landed: the end's pass over the holds takes
+   *  them all, so one found after it was made while the end ran (a thread
+   *  that held again, or first, in that time). The end gives way to it: no
+   *  step still to start runs, nothing is archived, and the pass the hold
+   *  armed lands it and runs the steps on the head that has it. True when
+   *  the end defers. */
+  private deferForHold(row: StoredBatch): boolean {
+    if (!row.held.some((id) => row.holds[id])) return false
+    row.armed = true
+    this.save(row)
+    return true
+  }
+
   /** The land step (what was held, in landing order), then the steps the
    *  rules name in order; a red one stops the rest. */
   private async finish(master: SessionMeta, row: StoredBatch, members: BatchMember[]): Promise<void> {
@@ -1543,33 +1562,90 @@ export class Batches {
       // another host comes from origin, into the project checkout here.
       if (this.step(row, land).status !== 'running') this.begin(row, land, this.landDetail(row))
       const toMerge = [...row.held]
+      /** the held branches this pass did not land, each with why: they stay held, and the master is told every one */
+      const out: { branch: string; why: string }[] = []
+      /** the branch whose merge may have moved the target, where the pass stopped, and the branches after it, never tried */
+      let stoppedAt: string | null = null
+      const untried: string[] = []
       for (const [i, id] of toMerge.entries()) {
-        const h = row.holds[id]
+        let h = row.holds[id]
         if (!h) continue
+        if (stoppedAt) {
+          untried.push(h.branch)
+          continue
+        }
         this.progress(row, land, { done: i, total: toMerge.length, label: h.branch })
-        let result: MergeResult
+        let result: MergeResult & { rebased?: boolean }
         try {
           // A hold with no commit to its name (made before holds recorded one, or sent by a host that does not send
           // it) would merge whatever the branch has become: its thread lands it again, and that hold names the commit.
           if (!h.head) throw new Error(`it was held without the commit that was checked${h.host ? ` (${this.hostName(id)} runs an older Docket)` : ''}, so the branch as it stands now may hold work nobody checked; call merge_branch on its thread again`)
-          result = h.host ? await this.mergeFromOrigin(project.cwd, h.branch, h.target, h.push, h.head) : await this.merge(h.cwd, h.branch, h.target, h.push, h.head)
+          // Every held branch was checked on the target as it stood at its hold, so once the first has merged the
+          // next is no fast-forward: a branch of this host lands as a landing whose target moved does (rebased,
+          // gated again, then merged). One another host pushed is merged from origin as it was held, or not at all.
+          const thread = h.host ? null : this.deps.registry.get(id)
+          // Rebased and checked again: the hold names that commit before it merges, so a pass cut short after the
+          // merge (a restart, a push refused) lands that commit and no other at the next one.
+          const checked = (head: string): void => {
+            if (this.disposed || row.holds[id] !== h) return
+            h = { ...h, head }
+            row.holds[id] = h
+            this.save(row)
+          }
+          result = h.host
+            ? await this.mergeFromOrigin(project.cwd, h.branch, h.target, h.push, h.head)
+            : this.deps.landHeld && thread
+              ? await this.deps.landHeld(thread, { ...h, head: h.head }, { checked, signal: this.closing.signal })
+              : await this.merge(h.cwd, h.branch, h.target, h.push, h.head)
         } catch (err) {
+          if (this.disposed) return
           const why = err instanceof Error ? err.message : String(err)
           this.logLine(row, land, `✗ ${h.branch}: ${why}`)
-          return this.fail(master, row, land, `The batch's merge of ${h.branch} failed: ${why}. Rebase it on a child and call merge_branch there again; the batch finishes once every thread is done.`)
+          out.push({ branch: h.branch, why })
+          // A merge that may have moved the target (merged here with the push refused, or a target nobody could
+          // read back) ends the pass: the next branch would land on a target nobody is sure of. Any other branch
+          // that does not land is left held and the pass goes on: the ones after it may still apply.
+          if (err instanceof MergeRefusal && (err.merged || err.unknown)) stoppedAt = h.branch
+          continue
         }
         if (this.disposed) return
-        // A hold names the commit that was checked, and that commit is what merged. A branch that has moved since
-        // holds work nobody reviewed or typechecked: it stays out, and the row and the log say so.
-        const past = !h.host && !!h.head && (await this.revParse(h.cwd, h.branch).then((now) => now !== h.head, () => false))
+        // A hold names the commit that was checked, and that commit (or its rebase, gated again) is what merged. A
+        // branch that has moved past it holds work nobody reviewed or typechecked: it stays out, and the row and the log say so.
+        const landedAt = result.rebased ? result.sha : h.head!
+        const past = !h.host && (await this.revParse(h.cwd, h.branch).then((now) => now !== landedAt, () => false))
         // A merge made as the engine closed is not recorded: the next boot finds the land step open and merges it again, which moves nothing.
         if (this.disposed) return
+        // Its thread called merge_branch again while this hold landed: the newer hold is another landing, kept for the next pass.
+        const newer = row.holds[id] !== h ? row.holds[id] : null
         // This pass is the end for what it merges itself: only a landing or a hold from outside it arms another.
         this.record(row, id, h.branch, h.subjects, false)
-        if (!h.host) this.deps.registry.append(id, { type: 'notice', kind: 'batch', message: `Merged by the batch: ${h.branch} → ${h.target} at ${result.sha.slice(0, 10)}${result.pushed ? ', pushed' : ''}${past ? `. ${h.branch} has commits after it: they were not checked and did not land` : ''}` })
+        if (newer) {
+          row.held.push(id)
+          row.holds[id] = newer
+          row.armed = true
+        }
+        const rebased = result.rebased ? ` (rebased onto ${h.target} first)` : ''
+        if (!h.host) this.deps.registry.append(id, { type: 'notice', kind: 'batch', message: `Merged by the batch: ${h.branch} → ${h.target} at ${result.sha.slice(0, 10)}${result.pushed ? ', pushed' : ''}${rebased}${past ? `. ${h.branch} has commits after it: they were not checked and did not land` : ''}` })
         else this.logLine(row, land, `${h.branch} merged from origin at ${result.sha.slice(0, 10)}`)
-        if (past) this.logLine(row, land, `${h.branch}: only ${h.head!.slice(0, 10)}, the commit that was held, merged; later commits were not checked and did not land`)
+        if (result.rebased) this.logLine(row, land, `${h.branch} was rebased onto ${h.target} and checked again before it merged, at ${result.sha.slice(0, 10)}`)
+        if (past) this.logLine(row, land, `${h.branch}: only ${landedAt.slice(0, 10)}, the commit that was held, merged; later commits were not checked and did not land`)
         this.save(row)
+      }
+      if (out.length) {
+        // What to do next, by what went wrong: a branch that did not apply is its thread's to fix; a merge whose push
+        // was refused (or whose target could not be read) is fixed in the checkout, and the end is run again.
+        const fixes = out.filter((o) => o.branch !== stoppedAt)
+        const next = [
+          fixes.length ? `Rebase ${fixes.length === 1 ? 'it' : 'each'} on ${fixes.length === 1 ? 'a child' : 'its thread'} and call merge_branch there again; the batch finishes once every thread is done.` : '',
+          stoppedAt ? `The pass stopped at ${stoppedAt}: put that right in ${project.cwd} (the push, or the state of ${target ?? 'the project branch'}), then set the rules again with ${BATCH_RULES_TOOL_NAME} (the same steps will do) to run the batch's end again.${untried.length ? ` Not tried, still held: ${untried.join(', ')}.` : ''}` : ''
+        ]
+          .filter(Boolean)
+          .join(' ')
+        const what =
+          out.length === 1
+            ? `The batch's merge of ${out[0].branch} failed: ${out[0].why}.`
+            : `The batch could not land ${out.length} held branches; they stay held.\n${out.map((o) => `- ${o.branch}: ${o.why}`).join('\n')}\n`
+        return this.fail(master, row, land, `${what}${out.length === 1 ? ' ' : ''}${next}`)
       }
       // A child on another host landed through its own host's merge_branch,
       // which pushed: the checkout here takes the project branch's origin
@@ -1585,6 +1661,10 @@ export class Batches {
         }
       }
       if (this.disposed) return
+      // A hold made while this pass ran (a thread that held its branch again as its earlier hold landed, or one
+      // that held its first after the pass began) is not in yet: the land step stays open and no later step runs
+      // (a gate, a release, the archive of its thread) until the pass it armed has landed it. The end's exit looks again.
+      if (this.deferForHold(row)) return
       row.leftOut = this.leftOut(row, members)
       this.progress(row, land, { done: row.landed.length, total: Math.max(this.landers(row, members).length, row.landed.length) })
       this.end(row, land, 'passed', this.landDetail(row, row.leftOut))
@@ -1608,7 +1688,8 @@ export class Batches {
         handedOff = true
         return
       }
-      if (outcome === 'failed') return
+      // 'deferred': a branch was held while the steps ran; the end's exit below looks again, and that pass lands it.
+      if (outcome === 'failed' || outcome === 'deferred') return
       await this.thenPhase(master, row)
     } finally {
       if (!handedOff) {
@@ -1668,6 +1749,9 @@ export class Batches {
       if (this.disposed) return 'failed'
       const spec = specs[i]
       if (spec.kind === 'land' || spec.when === 'each-landing') continue
+      // A branch held since the land step closed is not in what this step would run on. A step already running
+      // when the hold came runs to its end; the next one does not start.
+      if (this.deferForHold(row)) return 'deferred'
       switch (spec.kind) {
         case 'gate': {
           if (!target || (await this.branchOf(project.cwd)) !== target) {
@@ -1675,7 +1759,8 @@ export class Batches {
             this.fail(master, row, spec.id, `The project checkout at ${project.cwd} is not on ${target ?? 'the project branch'}; check it out there, then call batch_rules to run the batch's end again.`)
             return 'failed'
           }
-          const gate = await this.runStep(master, row, spec, { cwd: project.cwd, branch: target })
+          const gate = await this.runStep(master, row, spec, { cwd: project.cwd, branch: target, defer: true })
+          if (gate.deferred) return 'deferred'
           if (!gate.ok) {
             this.fail(master, row, spec.id, `The batch's gate FAILED at ${failedAt(gate.log)} in ${fmtMs(gate.ms)}${gate.waited}; nothing was tagged.\n\n${logTail(gate.log, GATE_TEXT_TAIL)}\n\nFix it on a child branch and land it; the gate runs again once every thread is done.`)
             return 'failed'
@@ -1684,7 +1769,8 @@ export class Batches {
         }
         case 'release': {
           const notes = this.notes(master, row)
-          const release = await this.runStep(master, row, spec, { cwd: project.cwd, branch: target!, notes })
+          const release = await this.runStep(master, row, spec, { cwd: project.cwd, branch: target!, notes, defer: true })
+          if (release.deferred) return 'deferred'
           if (!release.ok) {
             this.fail(master, row, spec.id, `The batch's release FAILED: ${lastLine(release.log)}\n\n${logTail(release.log, GATE_TEXT_TAIL)}`)
             return 'failed'
@@ -1716,6 +1802,8 @@ export class Batches {
           }
           const sha = await this.revParse(project.cwd, target!)
           if (this.disposed) return 'failed'
+          // Held while the head was read: the publish would ship a commit that lacks the branch.
+          if (this.deferForHold(row)) return 'deferred'
           this.begin(row, spec.id, `v${row.version} on ${mac === 'this Mac' ? 'this Mac' : 'the Mac'}`)
           const phases = new PhaseTracker(PUBLISH_PHASES)
           this.progress(row, spec.id, { done: 0, total: PUBLISH_PHASES.length, label: 'pulling' })
@@ -1793,7 +1881,8 @@ export class Batches {
           return 'handed-off'
         }
         case 'shell': {
-          const ok = await this.runShell(master, row, spec, project.cwd)
+          const ok = await this.runShell(master, row, spec, project.cwd, true)
+          if (ok === 'deferred') return 'deferred'
           if (!ok) {
             const step = this.step(row, spec.id)
             this.save(row)
@@ -1853,7 +1942,11 @@ export class Batches {
         this.end(row, spec.id, 'passed', `${ref} deployed in ${took}`.trim())
         this.save(row)
         if (/^v\d+\.\d+\.\d+$/.test(ref)) this.deps.announce?.(ref.slice(1))
-        void after().finally(() => this.gating.delete(row.masterId))
+        void after().finally(() => {
+          this.gating.delete(row.masterId)
+          // The steps after the deploy gave way to a branch held meanwhile: the pass that lands it starts now.
+          if (row.held.some((id) => row.holds[id])) this.schedule(row.masterId)
+        })
       } else {
         this.end(row, spec.id, 'failed', status.exit === null ? 'the deploy did not run' : `exit ${status.exit}`)
         this.save(row)
@@ -1881,9 +1974,9 @@ export class Batches {
   /** `then`: the done row and the wake, the children archived when asked. */
   private async thenPhase(master: SessionMeta, row: StoredBatch): Promise<void> {
     if (this.disposed) return
+    // A branch held while the last step ran: the batch is not done, and its thread is not archived with its hold out.
+    if (this.deferForHold(row)) return
     const children = batchChildren(this.deps.registry, row.masterId)
-    row.finishedAt = this.now()
-    this.save(row)
     const outcome = (s: BatchStep): string | null => {
       if (s.status === 'skipped' && s.kind === 'release') return s.detail
       if (s.status !== 'passed') return null
@@ -1893,13 +1986,21 @@ export class Batches {
       return s.kind === 'gate' ? `gate ${text}` : s.kind === 'shell' ? `${s.name} ${text}` : text
     }
     const line = [...new Set([this.landDetail(row, row.leftOut), ...row.steps.filter((s) => s.kind !== 'land').map(outcome)].filter(Boolean))].join(', ')
-    this.deps.registry.append(master.id, { type: 'notice', kind: 'batch', message: `Batch done: ${line}` })
+    // The archive comes before the batch is called done: each one is a wait in which a thread can hold a branch
+    // again, and from the last of them to the report below nothing waits.
     if (row.rules.then === 'archive-children') {
-      for (const s of children) if (!this.disposed && this.archivable(this.asMember(s))) await this.deps.registry.setArchived?.(s.id, true)
-      if (this.disposed) return
+      for (const s of children) {
+        if (this.disposed || this.deferForHold(row)) return
+        if (this.archivable(this.asMember(s))) await this.deps.registry.setArchived?.(s.id, true)
+      }
+      if (this.disposed || this.deferForHold(row)) return
       const remote = this.members(row.masterId).filter((m) => m.remote && this.archivable(m))
       if (remote.length) await this.deps.remote?.act(row.masterId, 'archive', remote.map((m) => m.id))
+      if (this.disposed || this.deferForHold(row)) return
     }
+    row.finishedAt = this.now()
+    this.save(row)
+    this.deps.registry.append(master.id, { type: 'notice', kind: 'batch', message: `Batch done: ${line}` })
     this.tell(
       master,
       'done',
@@ -2172,8 +2273,8 @@ export class Batches {
     master: SessionMeta,
     row: StoredBatch,
     spec: BatchStepSpec,
-    opts: { cwd: string; branch: string; notes?: string }
-  ): Promise<{ ok: boolean; log: string; ms: number; waited: string }> {
+    opts: { cwd: string; branch: string; notes?: string; /** the batch's end: a branch held while the step waited its turn takes its place (deferForHold) */ defer?: boolean }
+  ): Promise<{ ok: boolean; log: string; ms: number; waited: string; deferred?: true }> {
     const id = spec.id
     const kind = spec.kind as 'gate' | 'release'
     const started = this.now()
@@ -2186,11 +2287,17 @@ export class Batches {
     this.save(row)
     let total = 0
     let done = 0
+    let deferred = false
     const result = await this.queue.run(
       `${spec.name} ${master.title}`,
       async () => {
         if (this.disposed) return closed
         this.waits.delete(master.id)
+        // Its turn has come, and a branch was held while it waited: it does not run on a head that lacks it.
+        if (opts.defer && this.deferForHold(row)) {
+          deferred = true
+          return closed
+        }
         this.detail(row, id, kind === 'gate' ? 'running' : 'tagging')
         this.save(row)
         return this.runGate({
@@ -2221,6 +2328,11 @@ export class Batches {
       }
     )
     if (this.disposed) return closed
+    if (deferred) {
+      this.reset(row, id)
+      this.save(row)
+      return { ...closed, deferred: true }
+    }
     const waited = wait ? ` after ${fmtMs(this.now() - started - result.ms)} in the gate queue behind ${(wait as GateWait).ahead.length}` : ''
     // A release with nothing new since the last tag cut nothing: the step
     // is skipped with release.ts's own words, and no gate row says "passed".
@@ -2251,7 +2363,7 @@ export class Batches {
    *  (default the project checkout), every line into the log, exit 0
    *  passes; Stop (`stopStep`) kills its process group and fails it as
    *  "stopped". */
-  private async runShell(master: SessionMeta, row: StoredBatch, spec: BatchStepSpec, projectCwd: string): Promise<boolean> {
+  private async runShell(master: SessionMeta, row: StoredBatch, spec: BatchStepSpec, projectCwd: string, defer = false): Promise<boolean | 'deferred'> {
     const id = spec.id
     const cwd = spec.cwd?.trim() || projectCwd
     const key = `${master.id}/${id}`
@@ -2260,10 +2372,16 @@ export class Batches {
     if (this.disposed) return false
     this.begin(row, id, 'queued')
     this.save(row)
+    let deferred = false
     const result = await this.queue.run(
       `${spec.name} ${master.title}`,
       async () => {
         if (this.disposed) return { code: null, signal: null, stopped: false }
+        // As for a gate step: a branch held while it waited its turn takes its place (the batch's end only).
+        if (defer && this.deferForHold(row)) {
+          deferred = true
+          return { code: null, signal: null, stopped: false }
+        }
         this.detail(row, id, 'running')
         this.logLine(row, id, `$ ${spec.run}`)
         this.save(row)
@@ -2282,6 +2400,11 @@ export class Batches {
       }
     )
     if (this.disposed) return false
+    if (deferred) {
+      this.reset(row, id)
+      this.save(row)
+      return 'deferred'
+    }
     const took = fmtMs(this.now() - started)
     const ok = result.code === 0 && !result.stopped
     const last = lastLine(this.step(row, id).log.join('\n'))
@@ -2462,9 +2585,12 @@ export class Batches {
   }
 
   private disposed = false
+  /** aborted at dispose: a held branch's landing in flight stops before its next step (mergeReview.ts `landHeld`) */
+  private readonly closing = new AbortController()
 
   dispose(): void {
     this.disposed = true
+    this.closing.abort()
     this.detach?.()
     if (this.pushTimer) clearTimeout(this.pushTimer)
     this.pushTimer = null

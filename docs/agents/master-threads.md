@@ -348,8 +348,10 @@ this is the short one.
   `BatchRulesSchema`): `land` as-they-finish (merge_branch fast-forwards
   each child's branch as it lands) or all-at-once (merge_branch answers
   "HELD: the batch lands all at once; the master will merge <branch> when
-  every thread is done", records the branch, and the engine merges the
-  held branches in landing order at the end); `steps: BatchStepSpec[]`
+  every thread is done", records the branch, and the engine lands the
+  held branches in landing order at the end, each rebased and typechecked
+  again once an earlier one has moved the target, one that no longer
+  applies reported and left held: mergeReview.ts `landHeld`); `steps: BatchStepSpec[]`
   (`{ id, name, kind, run?, cwd?, when? }`, at most 32) in the order they
   run; `then` notify (a `batch` notice row on the master and a wake) or
   archive-children (the same, and every done child archived); and one

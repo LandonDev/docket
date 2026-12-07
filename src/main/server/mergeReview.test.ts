@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -6,7 +7,7 @@ import type { AgentEvent, EventRow, SessionMeta } from '@shared/events'
 import { DEFAULT_REVIEW_SETTINGS, PROTOTYPE_NO_MERGE, type ReviewSettings } from '@shared/review'
 import { NO_MERGE_PREFIX } from './landsNothing'
 import { MergeRefusal, type MergeBundle } from './mergeBranch'
-import { GateQueue } from './gateQueue'
+import { GateQueue, LeftQueue } from './gateQueue'
 import type { GateRunOptions, GateRunResult } from './gateRun'
 import { MergeReviews, subjectsOf, type Landed, type MergeReviewDeps } from './mergeReview'
 import { settleSuppressed } from './orchestration'
@@ -240,6 +241,7 @@ function fakeGit(over: Partial<NonNullable<MergeReviewDeps['git']>> = {}) {
       targetMoved: async () => false,
       rebaseOnto: async () => ({ head: 'head0000000', base: 'base0000000', rebased: false }),
       headOf: async () => bundle.head,
+      originHolds: async () => false,
       changedPaths: async () => [],
       unpushedOn: async () => 0,
       treesDirOf: async () => '/trees/repo',
@@ -2218,3 +2220,273 @@ describe("the review checkouts a dead process left", () => {
   })
 })
 
+
+describe("a branch the batch held, landed at the batch's end", () => {
+  const HELD = 'held0000000'
+  const hold = { cwd: '/repo', branch: 'feature', target: 'master', push: true, head: HELD }
+  /** `targetMoved(cwd, a, b)` is "b has a commit a lacks": the facts of one case, by who holds whom. */
+  const moved = (has: Record<string, string[]>) => async (_cwd: string, a: string, b: string) => !(has[a] ?? []).includes(b)
+
+  it('while the target still leads to the held commit it merges as it was checked: no rebase, no second gate', async () => {
+    const rebases: string[] = []
+    // The held commit holds the target's head: a fast-forward.
+    const { git, calls, pinned } = fakeGit({
+      targetMoved: moved({ [HELD]: ['master'] }),
+      rebaseOnto: async () => (rebases.push('rebase'), { head: 'x', base: 'y', rebased: true })
+    })
+    const { runs, runGate } = fakeGate()
+    const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate, queue: new GateQueue() })
+    const child = reg.add({ cwd: '/wt', masterId: 'master1' })
+    expect(await reviews.landHeld(child, hold)).toEqual({ sha: 'head0000000', merged: true, pushed: true, rebased: false })
+    expect(calls).toEqual(['merge feature->master@/repo push'])
+    expect(pinned).toEqual([HELD])
+    expect(rebases).toEqual([])
+    expect(runs).toEqual([])
+  })
+
+  it('once an earlier held branch moved the target: rebased from the held commit, the gate step run on the rebased commit in a clean checkout, and that commit merged', async () => {
+    const rebases: unknown[] = []
+    const { git, calls, pinned, made } = fakeGit({
+      // Neither holds the other: the target moved, and the held commit is not in it.
+      targetMoved: moved({}),
+      rebaseOnto: async (worktree, branch, target, own) => {
+        rebases.push({ worktree, branch, target, tree: own.tree, from: own.from })
+        return { head: 'rebased00000', base: 'target00000', rebased: true, from: own.from }
+      }
+    })
+    const { runs, runGate } = fakeGate()
+    const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate, queue: new GateQueue() })
+    const child = reg.add({ cwd: '/wt', masterId: 'master1' })
+    expect(await reviews.landHeld(child, hold)).toMatchObject({ merged: true, pushed: true, rebased: true })
+    // The rebase began from the commit that was checked, in the app's own checkout.
+    expect(rebases).toEqual([{ worktree: '/wt', branch: 'feature', target: 'master', tree: '/trees/repo/gate', from: HELD }])
+    // The step ran on the rebased commit, in a clean checkout of it, and that commit is what merged.
+    expect(made).toEqual([{ dir: '/trees/repo/gate', sha: 'rebased00000', from: '/wt' }])
+    expect(runs).toEqual([{ cwd: '/trees/repo/gate', step: 'typecheck', branch: 'feature', since: undefined }])
+    expect(calls).toEqual(['merge feature->master@/repo push'])
+    expect(pinned).toEqual(['rebased00000'])
+    expect(reg.notices(child.id, 'gate').map((n) => n.message)).toEqual(['Typecheck passed on feature'])
+  })
+
+  it('a rebase that conflicts, a red step on the rebased commit, a checkout that moved under the step, a branch in no worktree: each refuses with why, and nothing merges', async () => {
+    const child = reg.add({ cwd: '/wt', masterId: 'master1' })
+    const diverged = { targetMoved: moved({}) }
+    const conflict = fakeGit({
+      ...diverged,
+      rebaseOnto: async () => {
+        throw new MergeRefusal('rebasing feature onto master (target0000) hit conflicts in x.ts; the branch is as it was. Rebase it by hand, resolve them, and merge again.')
+      }
+    })
+    await expect(new MergeReviews({ registry: reg.registry, store: reg.store, git: conflict.git, runGate: green, queue: new GateQueue() }).landHeld(child, hold)).rejects.toThrow('hit conflicts in x.ts')
+    expect(conflict.calls).toEqual([])
+
+    const rebased = { ...diverged, rebaseOnto: async () => ({ head: 'rebased00000', base: 'target00000', rebased: true, from: HELD }) }
+    const red = fakeGit(rebased)
+    const failing = fakeGate(() => ({ ok: false, log: 'src/a.ts(3,1): error TS2322: wrong', exitCode: 1 }))
+    await expect(new MergeReviews({ registry: reg.registry, store: reg.store, git: red.git, runGate: failing.runGate, queue: new GateQueue() }).landHeld(child, hold)).rejects.toThrow(
+      /the typecheck failed on feature once it was rebased onto master: .* feature is rebased onto master \(rebased000\), and nothing was merged\. Fix it on the branch and commit\. Its thread calls merge_branch again to land it\./
+    )
+    expect(red.calls).toEqual([])
+
+    const shifted = fakeGit({ ...rebased, treeMoved: async () => 'it is at 1234567890 now' })
+    await expect(new MergeReviews({ registry: reg.registry, store: reg.store, git: shifted.git, runGate: green, queue: new GateQueue() }).landHeld(child, hold)).rejects.toThrow('did not stay the commit while it ran')
+    expect(shifted.calls).toEqual([])
+
+    const nowhere = fakeGit({ ...diverged, branchOf: async () => 'master', worktreeOf: async () => null })
+    await expect(new MergeReviews({ registry: reg.registry, store: reg.store, git: nowhere.git, runGate: green, queue: new GateQueue() }).landHeld(child, hold)).rejects.toThrow('is not checked out in any worktree')
+    expect(nowhere.calls).toEqual([])
+  })
+
+  it('a held commit the target already holds (the end ran twice) merges nothing again and rebases nothing', async () => {
+    const rebases: string[] = []
+    const { git, pinned } = fakeGit({
+      targetMoved: moved({ master: [HELD] }),
+      rebaseOnto: async () => (rebases.push('rebase'), { head: 'x', base: 'y', rebased: true })
+    })
+    const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate: green, queue: new GateQueue() })
+    const child = reg.add({ cwd: '/wt', masterId: 'master1' })
+    expect((await reviews.landHeld(child, hold)).rebased).toBe(false)
+    expect(pinned).toEqual([HELD])
+    expect(rebases).toEqual([])
+  })
+
+  it('the rebased commit is named to the batch after its step passed and before it merges; a red step names nothing', async () => {
+    const order: string[] = []
+    const rebased = { targetMoved: moved({}), rebaseOnto: async () => ({ head: 'rebased00000', base: 'target00000', rebased: true, from: HELD }) }
+    const { git } = fakeGit({
+      ...rebased,
+      fastForwardMerge: async (_cwd: string, _branch: string, _target: string, _push: boolean, at?: string) => {
+        order.push(`merge ${at}`)
+        throw Object.assign(new MergeRefusal('merged feature into master, but git push origin master failed: rejected'), { merged: true as const })
+      }
+    })
+    const runGate = async (): Promise<GateRunResult> => (order.push('step'), { ok: true, log: '', ms: 900, exitCode: 0 })
+    const child = reg.add({ cwd: '/wt', masterId: 'master1' })
+    await expect(new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate, queue: new GateQueue() }).landHeld(child, hold, { checked: (head) => order.push(`checked ${head}`) })).rejects.toThrow('git push origin master failed')
+    expect(order).toEqual(['step', 'checked rebased00000', 'merge rebased00000'])
+
+    const named: string[] = []
+    const red = fakeGate(() => ({ ok: false, log: 'error TS2322', exitCode: 1 }))
+    await expect(new MergeReviews({ registry: reg.registry, store: reg.store, git: fakeGit(rebased).git, runGate: red.runGate, queue: new GateQueue() }).landHeld(child, hold, { checked: (head) => named.push(head) })).rejects.toThrow('the typecheck failed')
+    expect(named).toEqual([])
+  })
+
+  it("a rebase that found nothing to rebase lands only the held commit: the branch's newer tip is refused, never checked and merged in its place", async () => {
+    const child = reg.add({ cwd: '/wt', masterId: 'master1' })
+    // The target was put back under the held commit after the ancestry was read, and the thread has committed since.
+    const newer = fakeGit({ targetMoved: moved({}), rebaseOnto: async () => ({ head: 'newer000000', base: 'target00000', rebased: false }) })
+    const gateRuns = fakeGate()
+    await expect(new MergeReviews({ registry: reg.registry, store: reg.store, git: newer.git, runGate: gateRuns.runGate, queue: new GateQueue() }).landHeld(child, hold)).rejects.toThrow(
+      'feature is no longer at held000000, the commit it was held at (newer00000 now), so the newer commits were not reviewed or checked. Nothing was merged.'
+    )
+    expect(newer.calls).toEqual([])
+    expect(gateRuns.runs).toEqual([])
+    // Still at the held commit: it merges as it was held, by that commit.
+    const same = fakeGit({ targetMoved: moved({}), rebaseOnto: async () => ({ head: HELD, base: 'target00000', rebased: false }) })
+    expect(await new MergeReviews({ registry: reg.registry, store: reg.store, git: same.git, runGate: green, queue: new GateQueue() }).landHeld(child, hold)).toMatchObject({ rebased: false })
+    expect(same.pinned).toEqual([HELD])
+    // A rebase that says it began from another commit made nothing this landing may take.
+    const other = fakeGit({ targetMoved: moved({}), rebaseOnto: async () => ({ head: 'rebased00000', base: 'target00000', rebased: true, from: 'other000000' }) })
+    await expect(new MergeReviews({ registry: reg.registry, store: reg.store, git: other.git, runGate: green, queue: new GateQueue() }).landHeld(child, hold)).rejects.toThrow('did not begin from held000000')
+    expect(other.calls).toEqual([])
+  })
+
+  it('a held commit the target and origin both hold already (merged and pushed by a pass that was cut short, origin moved on since) pushes nothing', async () => {
+    const asked: string[] = []
+    const { git, calls } = fakeGit({
+      targetMoved: moved({ master: [HELD] }),
+      originHolds: async (_cwd: string, target: string, commit: string) => (asked.push(`${target} ${commit}`), true)
+    })
+    const child = reg.add({ cwd: '/wt', masterId: 'master1' })
+    expect(await new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate: green, queue: new GateQueue() }).landHeld(child, hold)).toEqual({ sha: HELD, merged: false, pushed: false, rebased: false })
+    expect(asked).toEqual([`master ${HELD}`])
+    expect(calls).toEqual([])
+    // A landing that does not push asks origin nothing.
+    asked.length = 0
+    await new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate: green, queue: new GateQueue() }).landHeld(child, { ...hold, push: false })
+    expect(asked).toEqual([])
+  })
+
+  it('the batch engine closing stops a held landing before its next step: a step that ends after it leaves no gate row and starts no merge', async () => {
+    const closing = new AbortController()
+    const running = gate()
+    const { git, calls } = fakeGit({ targetMoved: moved({}), rebaseOnto: async () => ({ head: 'rebased00000', base: 'target00000', rebased: true, from: HELD }) })
+    const runGate = async (): Promise<GateRunResult> => {
+      await running.closed
+      return { ok: true, log: '', ms: 900, exitCode: 0 }
+    }
+    const named: string[] = []
+    const child = reg.add({ cwd: '/wt', masterId: 'master1' })
+    const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate, queue: new GateQueue() })
+    const landing = reviews.landHeld(child, hold, { signal: closing.signal, checked: (head) => named.push(head) })
+    await ticks()
+    closing.abort()
+    running.open()
+    await expect(landing).rejects.toThrow('this host is shutting down')
+    expect(calls).toEqual([])
+    expect(named).toEqual([])
+    expect(reg.notices(child.id, 'gate')).toEqual([])
+    // One still waiting its turn in the queue leaves the line and runs nothing.
+    const queue = new GateQueue()
+    let free = (): void => {}
+    void queue.run('held', () => new Promise<void>((r) => (free = r)))
+    const waiting = new AbortController()
+    const second = new MergeReviews({ registry: reg.registry, store: reg.store, git, runGate: green, queue }).landHeld(child, hold, { signal: waiting.signal })
+    await ticks()
+    waiting.abort()
+    await expect(second).rejects.toBeInstanceOf(LeftQueue)
+    free()
+    expect(calls).toEqual([])
+    // Closed while it waited its turn at the app's checkout: the rebase does not begin, and no branch moves.
+    const atTree = new AbortController()
+    const rebases: string[] = []
+    const queued = fakeGit({
+      targetMoved: moved({}),
+      treesDirOf: async () => (atTree.abort(), '/trees/repo'),
+      rebaseOnto: async () => (rebases.push('rebase'), { head: 'rebased00000', base: 'target00000', rebased: true, from: HELD })
+    })
+    await expect(new MergeReviews({ registry: reg.registry, store: reg.store, git: queued.git, runGate: green, queue: new GateQueue() }).landHeld(child, hold, { signal: atTree.signal })).rejects.toThrow('this host is shutting down')
+    expect(rebases).toEqual([])
+    // Closed while the ancestry was being read: a commit that would fast-forward is not merged either.
+    const late = new AbortController()
+    const ff = fakeGit({
+      targetMoved: async (_cwd: string, a: string, b: string) => {
+        late.abort()
+        return !(a === HELD && b === 'master')
+      }
+    })
+    await expect(new MergeReviews({ registry: reg.registry, store: reg.store, git: ff.git, runGate: green, queue: new GateQueue() }).landHeld(child, hold, { signal: late.signal })).rejects.toThrow('this host is shutting down')
+    expect(ff.calls).toEqual([])
+  })
+
+  it('on a real repo: two branches held on the same target both land, the second rebased and checked again; a third that conflicts is refused and left as it was', async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'tc-land-held-')))
+    const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid' }
+    const sh = (cwd: string, ...args: string[]): string => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', env }).trim()
+    try {
+      const repo = join(root, 'repo')
+      mkdirSync(repo)
+      sh(repo, 'init', '-q', '-b', 'master')
+      sh(repo, 'config', 'user.name', 't')
+      sh(repo, 'config', 'user.email', 't@example.invalid')
+      writeFileSync(join(repo, 'shared.txt'), 'one\n')
+      sh(repo, 'add', '.')
+      sh(repo, 'commit', '-q', '-m', 'init')
+      const branchIn = (name: string, file: string, text: string): { wt: string; head: string } => {
+        const wt = join(root, name)
+        sh(repo, 'worktree', 'add', '-q', '-b', name, wt, 'master')
+        writeFileSync(join(wt, file), text)
+        sh(wt, 'add', '.')
+        sh(wt, 'commit', '-q', '-m', `${name}: ${file}`)
+        return { wt, head: sh(wt, 'rev-parse', 'HEAD') }
+      }
+      // Each was reviewed and gated on the same master, as a batch that lands all at once holds them.
+      const a = branchIn('feat-a', 'a.txt', 'a\n')
+      const b = branchIn('feat-b', 'b.txt', 'b\n')
+      const c = branchIn('feat-c', 'shared.txt', 'three\n')
+      // A change to master that conflicts with c lands with a (a edits the same line of shared.txt too).
+      writeFileSync(join(a.wt, 'shared.txt'), 'two\n')
+      sh(a.wt, 'commit', '-q', '-am', 'feat-a: shared')
+      a.head = sh(a.wt, 'rev-parse', 'HEAD')
+      const { runs, runGate } = fakeGate()
+      const reviews = new MergeReviews({ registry: reg.registry, store: reg.store, runGate, queue: new GateQueue(), treesRoot: join(root, 'trees') })
+      const thread = (wt: string) => reg.add({ cwd: wt, masterId: 'master1' })
+      const held = (name: string, head: string) => ({ cwd: repo, branch: name, target: 'master', push: false, head })
+
+      expect(await reviews.landHeld(thread(a.wt), held('feat-a', a.head))).toEqual({ sha: a.head, merged: true, pushed: false, rebased: false })
+      expect(runs).toEqual([])
+
+      const named: string[] = []
+      const landedB = await reviews.landHeld(thread(b.wt), held('feat-b', b.head), { checked: (head) => named.push(head) })
+      expect(landedB).toMatchObject({ merged: true, rebased: true })
+      // The batch heard the rebased commit before it merged: its hold names that commit from then on.
+      expect(named).toEqual([landedB.sha])
+      // What merged is the rebased commit: a's work under it, b's change on top, and the step ran in a checkout of it.
+      expect(landedB.sha).not.toBe(b.head)
+      expect(sh(repo, 'rev-parse', 'master')).toBe(landedB.sha)
+      expect(sh(repo, 'log', '--format=%s', 'master')).toBe('feat-b: b.txt\nfeat-a: shared\nfeat-a: a.txt\ninit')
+      expect(runs).toHaveLength(1)
+      expect(runs[0]).toMatchObject({ step: 'typecheck', branch: 'feat-b' })
+      // The branch and its worktree were brought along.
+      expect(sh(b.wt, 'rev-parse', 'HEAD')).toBe(landedB.sha)
+      expect(sh(b.wt, 'status', '--porcelain')).toBe('')
+
+      const before = sh(repo, 'rev-parse', 'master')
+      await expect(reviews.landHeld(thread(c.wt), held('feat-c', c.head))).rejects.toThrow(/hit conflicts in shared\.txt/)
+      expect(sh(repo, 'rev-parse', 'master')).toBe(before)
+      expect(sh(c.wt, 'rev-parse', 'HEAD')).toBe(c.head)
+      expect(runs).toHaveLength(1)
+
+      // A pass cut short after b's merge asks again with the commit the hold was told (the rebased one): master
+      // already holds it, so nothing is rebased, checked or merged twice.
+      expect(await reviews.landHeld(thread(b.wt), held('feat-b', landedB.sha))).toEqual({ sha: landedB.sha, merged: false, pushed: false, rebased: false })
+      expect(runs).toHaveLength(1)
+      // Asked with the commit b was first held at, which the branch has left: refused, never taken from the branch's tip.
+      await expect(reviews.landHeld(thread(b.wt), held('feat-b', b.head))).rejects.toThrow(/moved while it was landing/)
+      expect(sh(repo, 'rev-parse', 'master')).toBe(before)
+      expect(runs).toHaveLength(1)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+})

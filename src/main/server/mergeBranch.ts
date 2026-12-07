@@ -302,6 +302,25 @@ export async function targetMoved(cwd: string, branch: string, target: string): 
 }
 
 /**
+ * Does origin's `target` hold `commit` now? Origin is asked where the branch is, then git's own answer on that commit. What a held landing asks
+ * when the target here already holds its commit (an earlier pass merged and pushed it): a push of that commit to an
+ * origin that has moved on past it would be refused as no fast-forward, with nothing in fact left to push. False
+ * when origin cannot be asked or has no such branch: the push is then tried, and says why it fails.
+ */
+export async function originHolds(cwd: string, target: string, commit: string): Promise<boolean> {
+  try {
+    // Origin's own word for where the branch is, as a commit: nothing another fetch in this checkout can change under the read.
+    const at = (await git(cwd, ['ls-remote', 'origin', `refs/heads/${target}`])).split(/\s/)[0]
+    if (!/^[0-9a-f]{40,64}$/.test(at)) return false
+    // The commit is fetched when this checkout does not have it yet; the ancestry is read against that commit, by name.
+    if (!(await gitOk(cwd, ['cat-file', '-e', `${at}^{commit}`]))) await git(cwd, ['fetch', '--quiet', 'origin', target])
+    return await holds(cwd, commit, at)
+  } catch {
+    return false
+  }
+}
+
+/**
  * Rebase `branch` onto `target`, so the fast-forward that follows lands
  * instead of refusing (mergeReview.ts runs it under the host's landing
  * lock, where the target cannot move again). `rebased` false when the

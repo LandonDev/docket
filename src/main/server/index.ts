@@ -117,7 +117,7 @@ import { CrossHostAgents } from './crossHostAgents'
 import { HostDevicesHub, MacDevices, handleHostDevices, hostDevicesOffers, isMacHost } from './devices/hostDevices'
 import { readSimulatorHolders } from './devices/ledger'
 import { MergeReviews, mergeReviews, setMergeReviews } from './mergeReview'
-import { treesRootOf } from './mergeBranch'
+import { fastForwardMerge, treesRootOf } from './mergeBranch'
 import { MacThreadTokens, MacTools, macToolsHooks, rebootWhenSettled } from './macTools'
 import type { AppRef } from '@shared/computer/protocol'
 import { computerUnavailable } from './computer/binary'
@@ -2296,6 +2296,8 @@ export async function startServer(
     version: build.version,
     // A child whose landing still runs (a steer took its merge_branch call away) is not done: the batch waits for the branch.
     landing: (id) => mergeReviews()?.landing(id) ?? null,
+    // A branch the batch held lands at its end as a landing does: rebased and gated again once an earlier one has moved the target.
+    landHeld: (thread, hold, opts) => mergeReviews()?.landHeld(thread, hold, opts) ?? fastForwardMerge(hold.cwd, hold.branch, hold.target, hold.push, hold.head).then((r) => ({ ...r, rebased: false })),
     // A prototype's looks: one that watches only its preview has stopped, and Archive done leaves one showing unpicked looks (looks.ts).
     looks: (sessionId) => threadLooks.get(sessionId),
     // The batch's children on other hosts (crossHostAgents.ts): counted, paused, archived over their links.

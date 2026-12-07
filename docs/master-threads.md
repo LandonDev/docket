@@ -640,8 +640,58 @@ A thread that leaves the batch no longer holds it. After a restart a row
 stored blocked as `unreachable` is read again at once (the watch is the
 process's own).
 
+**The held branches at the end (all-at-once).** Every branch of a batch
+that lands all at once was reviewed and typechecked on the same target: a
+hold does not move it. So once the first held commit has merged, the next
+is no fast-forward, and the end once stopped there ("not a fast-forward",
+with every branch after it never tried). Now the land step goes through
+the holds in landing order and lands each as a landing is landed
+(`BatchesDeps.landHeld`, mergeReview.ts `landHeld`, under the landing
+lock): while the target still leads to the held commit, or already holds
+it, that commit merges as it was checked; otherwise the branch is rebased
+from the held commit in the app's own checkout (`rebaseOnto`: the result
+must be the tree a plain merge of that commit into the target gives, so
+what lands is the change that was reviewed, and the branch and its
+worktree are brought along), the landing's gate step (typecheck, for a
+batch thread) runs again on the rebased commit in a clean checkout of it,
+and that commit merges. The thread's row says "(rebased onto master
+first)" and the land step's log "feat-b was rebased onto master and
+checked again before it merged". A branch that does not land is reported,
+never dropped: a rebase that conflicts (its files named), a red step on
+the rebased commit, a branch that has left the commit it was held at, a
+branch in no worktree, a thread a job started (it lands only through its
+own call). It stays held and as it was, the pass goes on to the branches
+after it, and when the pass is over the land step fails naming every one
+with its reason; nothing is gated or released over a branch left out. Its
+thread fixes it and calls `merge_branch` again: the new hold arms the end,
+which lands it and runs the steps. A merge that may have moved the target
+(merged here with the push refused, or a target nobody could read back)
+ends the pass at once, and the report says so in its own words: put the
+push right, then set the rules again to run the end again, with the
+branches after it named as not tried. The hold is told the rebased commit
+once its step has passed and before it merges (`landHeld`'s `checked`),
+so whatever cuts the merge short (a refused push, a restart before the
+row recorded it) the next pass lands that exact commit: the target
+already holds it, nothing is rebased or checked twice, and it is pushed
+only when origin lacks it (`originHolds`, origin asked where the branch
+is: a push of a commit origin has moved on past would be refused with
+nothing left to push). No
+commit is ever taken from where a branch stands now: a rebase that found
+nothing to rebase lands the held commit or refuses. A hold made
+while the end runs (a thread holding again as its earlier hold landed, or
+holding its first after the pass began) is kept and the end gives way to
+it (`deferForHold`): made during the pass, the land step stays open; made
+after it, a step still waiting its turn in the gate queue does not run, a
+step already running finishes and the next does not start, and nothing is
+called done or archived. The pass the hold armed lands it and runs the
+steps on the head that has it. `batch_gate` and the each-landing steps
+never give way: holds are what they run beside.
+The engine closing stops a landing in flight before its next step.
+A branch another host pushed is merged from origin as it was held or not
+at all: its rebase is its own host's, and the land step says so by name.
+
 Then, on the host's
-`GateQueue`: the held merges (all-at-once) under the land step, and the
+`GateQueue`: the held branches (all-at-once) under the land step, and the
 steps after it in the order written (`runSteps`), the each-landing ones
 passed over. A red step stops the rest, the step says why, and the master
 is told. **The end runs once per cycle.** It runs at all-done when it has
@@ -1301,6 +1351,15 @@ the thread).
   gate and the smoke step, the end runs once. ALL PASS on the box on
   2026-12-07; on the engine before the hold moved, the gate ran between
   the second landing's two steps.
+- `bun run script:e2e-batch-all-at-once`
+  (scripts/e2e-batch-all-at-once.ts): the same shape, a batch that lands
+  all at once. Three threads are held on one master; at the end the first
+  merges as held, the second is rebased, typechecked again and merged, and
+  the third, which conflicts, is named with its file and stays held, with
+  nothing gated; its thread rebases by hand and lands again, and the gate
+  and a smoke step run once on the head that holds all three. ALL PASS on
+  the box on 2026-12-07; before the fix the end stopped at the second
+  branch.
 - `bun run script:e2e-master-board` (scripts/e2e-master-board.ts, after
   `electron-vite build`): the board live, in a built window on its own
   data linked to an isolated box, over a small batch on a scratch project

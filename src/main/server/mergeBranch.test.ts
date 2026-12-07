@@ -11,6 +11,7 @@ import {
   defaultBranchOf,
   dropTree,
   fastForwardMerge,
+  originHolds,
   rebaseOnto,
   targetMoved,
   treeAt,
@@ -94,6 +95,32 @@ describe('the bundle', () => {
 })
 
 describe('the fast-forward', () => {
+  it("originHolds asks origin itself: a commit origin has moved on past is held there, though a push of it would be refused; one it lacks, or no origin, is not", async () => {
+    const first = await fastForwardMerge(repo, 'feature', 'master', true)
+    // Another host pushes to origin's master: this checkout has not heard of it.
+    const other = join(root, 'other')
+    git(root, 'clone', origin, other)
+    git(other, 'config', 'user.name', 't')
+    git(other, 'config', 'user.email', 't@t')
+    await writeFile(join(other, 'c.txt'), 'elsewhere\n')
+    git(other, 'add', '.')
+    git(other, 'commit', '-m', 'elsewhere')
+    git(other, 'push', 'origin', 'master')
+    expect(inOrigin('rev-parse', 'master')).not.toBe(first.sha)
+    expect(await originHolds(repo, 'master', first.sha)).toBe(true)
+    // A push of that older commit is what git refuses: the reason the question is asked first.
+    await expect(fastForwardMerge(repo, 'master', 'master', true, first.sha)).rejects.toThrow(/git push origin master failed/)
+    // A commit origin does not have.
+    await writeFile(join(repo, 'd.txt'), 'local\n')
+    git(repo, 'add', '.')
+    git(repo, 'commit', '-m', 'local only')
+    expect(await originHolds(repo, 'master', git(repo, 'rev-parse', 'HEAD'))).toBe(false)
+    // No origin to ask, or no such branch there: not held, and the push that follows says why it fails.
+    expect(await originHolds(repo, 'no-such-branch', first.sha)).toBe(false)
+    git(repo, 'remote', 'remove', 'origin')
+    expect(await originHolds(repo, 'master', first.sha)).toBe(false)
+  })
+
   it('lands the branch on the target and pushes it', async () => {
     const r = await fastForwardMerge(repo, 'feature', 'master', true)
     expect(r.merged).toBe(true)

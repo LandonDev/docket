@@ -344,7 +344,16 @@ a sandbox or a second user would stop that, and neither is built.
   is pushed by commit, and the end refuses an origin branch that is not at
   it. A hold with no commit to its name (a row from before, or a far host
   on an older Docket) is not merged at the end: the land step fails saying
-  so, and its thread lands again. A far thread landing the project branch
+  so, and its thread lands again. The held commits were all checked on one
+  target, so after the first merges the next is no fast-forward: the end
+  lands each through `MergeReviews.landHeld`, under the landing lock, which
+  rebases from the held commit in the app's own checkout (`rebaseOnto`'s
+  rule: the rebased tree is the one a plain merge of the checked commit
+  gives), runs the landing's gate step on the rebased commit in a clean
+  checkout of it, and merges that commit; what merges is still a commit
+  that was reviewed and typechecked. One that conflicts, fails its step or
+  has left its held commit is refused with why and stays held
+  (docs/master-threads.md "The held branches at the end"). A far thread landing the project branch
   itself is never held (`landingHold`): the push the hold needs would be
   the landing.
 - **A landing's own row.** A landing that ends short of landed, with no
