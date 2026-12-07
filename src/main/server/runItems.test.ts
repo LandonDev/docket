@@ -109,6 +109,11 @@ describe('EndedRuns', () => {
     expect(ended.takeDropped('t', 'a', 2_000)).toBeNull()
     expect(ended.takeDropped('t', 'b', 1_000 + DROPPED_KEEP_MS)).toBeNull()
     expect(ended.takeDropped('other', 'a', 2_000)).toBeNull()
+    // One no settle ever names is forgotten at the watch's tick, and the clock is needed until then.
+    ended.dropped('idle', [task('z')], 5_000)
+    expect(ended.threads()).toContain('idle')
+    ended.expired(5_000 + DROPPED_KEEP_MS)
+    expect(ended.threads()).not.toContain('idle')
   })
 
   it('reads a settle status', () => {

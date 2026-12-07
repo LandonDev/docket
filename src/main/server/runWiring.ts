@@ -43,7 +43,7 @@ export function wireRuns(deps: RunWiringDeps): { runWatch: RunWatch; runOutputs:
 
   /** The harness's own output for an item: the keep of what its call streams, else the file Claude's CLI writes its task to. */
   const ownRunFile = (sessionId: string, task: Item): string | null => {
-    if (task.callId && runOutputs.has(task.callId)) return keepPath(task.callId)
+    if (task.callId && runOutputs.has(sessionId, task.callId)) return keepPath(sessionId, task.callId)
     const taskId = task.foreground ? (task.callId ? registry.taskOfCall(sessionId, task.callId) : null) : task.id
     if (!taskId || taskId.startsWith('cron:') || task.kind === 'agent' || task.kind === 'workflow') return null
     return deps.fileOfTask(sessionId, taskId) ?? claudeTaskFile(deps.row(sessionId), taskId)
@@ -57,13 +57,13 @@ export function wireRuns(deps: RunWiringDeps): { runWatch: RunWatch; runOutputs:
     started: (item) => (item.callId && registry.namesCallTasks(item.sessionId) ? registry.taskOfCall(item.sessionId, item.callId) !== null : undefined),
     stat: async (path) => {
       const kept = keptCall(path)
-      if (kept) return runOutputs.stat(kept)
+      if (kept) return runOutputs.stat(kept.sessionId, kept.callId)
       const st = await stat(path).catch(() => null)
       return st?.isFile() ? { size: st.size, mtimeMs: st.mtimeMs } : null
     },
     tail: async (path, bytes) => {
       const kept = keptCall(path)
-      if (kept) return runOutputs.tail(kept, bytes)
+      if (kept) return runOutputs.tail(kept.sessionId, kept.callId, bytes)
       const size = (await stat(path).catch(() => null))?.size ?? 0
       return (await readTail(path, Math.max(0, size - bytes))).data
     },
@@ -79,7 +79,7 @@ export function wireRuns(deps: RunWiringDeps): { runWatch: RunWatch; runOutputs:
     return { life: runWatch.lifeOf(item), sources: [...runWatch.sourcesOf(item).map((src) => src.name), 'Output'] }
   }
   registry.onEvent((row) => {
-    if (row.event.type === 'tool-result') runOutputs.drop(row.event.callId)
+    if (row.event.type === 'tool-result') runOutputs.drop(row.sessionId, row.event.callId)
   })
   registry.onRemoved((ids) => {
     for (const id of ids) runOutputs.forget(id)
@@ -101,9 +101,9 @@ export function wireRuns(deps: RunWiringDeps): { runWatch: RunWatch; runOutputs:
       const own = ownRunFile(sessionId, task)
       return own && !keptCall(own) ? own : null
     },
-    keep: (callId, from) => {
-      const read = runOutputs.read(callId, from)
-      return read ? { ...read, lastAt: runOutputs.stat(callId)?.mtimeMs ?? now() } : null
+    keep: (sessionId, callId, from) => {
+      const read = runOutputs.read(sessionId, callId, from)
+      return read ? { ...read, lastAt: runOutputs.stat(sessionId, callId)?.mtimeMs ?? now() } : null
     },
     readable: (sessionId, realPath) => readableLog(realPath, deps.row(sessionId)?.cwd ?? null, tempRoots),
     // A file a call named may be any redirect target: read only where a log may be.

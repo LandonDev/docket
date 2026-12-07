@@ -91,7 +91,6 @@ export function TurnLine({
   titleOf,
   waitOn,
   busy,
-  onOpenActivity,
   closing,
 }: {
   live: boolean;
@@ -107,8 +106,6 @@ export function TurnLine({
   /** The host's one line while the turn is held by one thing (`busyWith`): a landing's stage, a long command by its
    *  label and since when it has been quiet, a command that never started. */
   busy?: Busy | null;
-  /** Opens the Activity section, where a long command's output is: the line's press, once the command is a row there. */
-  onOpenActivity?: () => void;
   closing: Closing | null;
 }) {
   const reduce = useReducedMotion() === true;
@@ -183,15 +180,8 @@ export function TurnLine({
 
   if (!everLive && !shownClosing) return null;
 
-  // The command is a row in Activity (the host names it): the line opens its live output there, which shows the
-  // command too, in place of the body under the line.
-  const followed = !!call && !!onOpenActivity && !!busyItem && busyItem === `call:${call.block.tool?.callId ?? ""}`;
   const toggle = () => {
     if (!call) return;
-    if (followed) {
-      onOpenActivity?.();
-      return;
-    }
     const open = !bodyOpen;
     setOpenId(open ? call.block.id : null);
     setOpenedLive(call.block.id, open);
@@ -209,8 +199,8 @@ export function TurnLine({
         {hasBody ? (
           <Button
             variant="ghost"
-            aria-label={followed ? `${phase.words}, open its output` : phase.words}
-            aria-expanded={followed ? undefined : bodyOpen}
+            aria-label={phase.words}
+            aria-expanded={bodyOpen}
             onClick={toggle}
             className="absolute inset-0 h-auto rounded-md hover:bg-transparent active:bg-transparent aria-expanded:bg-transparent"
           />
@@ -228,7 +218,7 @@ export function TurnLine({
             {saying ? (
               <span className="flex min-w-0 items-center gap-1">
                 <PhaseWords phase={phase} live={live} />
-                {live && busy?.quietSince !== undefined && phase.call ? <QuietFact since={busy.quietSince} never={busy.neverPrinted === true} /> : null}
+                {live && busy?.quietSince !== undefined && phase.said ? <QuietFact since={busy.quietSince} never={busy.neverPrinted === true} /> : null}
                 {edit && (adds || dels) ? <Counts added={adds} removed={dels} /> : null}
                 {hasBody ? (
                   <ChevronRight

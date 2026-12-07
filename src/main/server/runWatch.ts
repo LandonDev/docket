@@ -1,3 +1,4 @@
+import { realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { isAbsolute, resolve, sep } from 'node:path'
 import type { BackgroundTask, RunLife } from '@shared/events'
@@ -108,9 +109,18 @@ export function readableLog(path: string, cwd: string | null, tempRoots: readonl
   return (!!cwd && under(resolve(cwd))) || tempRoots.some((root) => under(resolve(root)))
 }
 
-/** The temp folders of this machine: the system's, and the two the harnesses use on Linux and macOS. */
+/** The temp folders of this machine: the system's, and the two the harnesses use on Linux and macOS, each also by
+ *  its real path (macOS's /tmp and /var are links into /private), since a file is checked where it really is. */
 export function defaultTempRoots(): string[] {
-  return [...new Set([tmpdir(), '/tmp', '/private/tmp', '/var/tmp'])]
+  const roots = [tmpdir(), '/tmp', '/private/tmp', '/var/tmp']
+  const real = roots.flatMap((root) => {
+    try {
+      return [realpathSync(root)]
+    } catch {
+      return []
+    }
+  })
+  return [...new Set([...roots, ...real])]
 }
 
 export class RunWatch {
@@ -205,13 +215,14 @@ export class RunWatch {
         if (!w || (!w.own && this.deps.ownFile(item)) || w.item.command !== item.command) {
           const fresh = this.adopt(item)
           if (w) {
-            const same = fresh.life.length === w.life.length && fresh.life.every((path) => w!.life.includes(path))
+            // Every file that was its life still is (one more joined: the CLI's own, known late): nothing seen is lost.
+            const kept = w.life.every((path) => fresh.life.includes(path))
             for (const path of fresh.life) {
               const seen = w.seenFiles.get(path)
               if (seen) fresh.seenFiles.set(path, seen)
             }
             Object.assign(fresh, { told: w.told, toldKey: w.toldKey, countAt: w.countAt })
-            if (same) Object.assign(fresh, { lastGrowthAt: w.lastGrowthAt, longestGapMs: w.longestGapMs, lastGrown: w.lastGrown, count: w.count })
+            if (kept) Object.assign(fresh, { lastGrowthAt: w.lastGrowthAt, longestGapMs: w.longestGapMs, lastGrown: w.lastGrown, count: w.count })
           }
           this.watched.set(k, (w = fresh))
         }
@@ -279,12 +290,13 @@ export class RunWatch {
       ...(count ? { count } : {}),
       ...(w.watches ? { watches: fileName(w.watches) } : {})
     }
-    const lifeKey = JSON.stringify(life)
+    // Where its output is read from is said with its life: a list that changed (a command known late) is a change.
+    const lifeKey = JSON.stringify([life, w.sources.map((src) => src.name)])
     const had = w.told !== undefined
     if (lifeKey === w.toldKey && had) return false
     w.told = life
     w.toldKey = lifeKey
     // The first look at an item whose output the host cannot see changes no row.
-    return had || lifeKey !== '{}' || w.life.length > 0
+    return had || w.sources.length > 0 || w.life.length > 0 || Object.keys(life).length > 0
   }
 }

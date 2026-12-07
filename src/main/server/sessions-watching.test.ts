@@ -713,7 +713,9 @@ it("the watch joined to the registry reads stored rows: a meta read never loops,
   emit(id, { type: 'tool-call', callId: 'c7', name: 'shell', input: { command: 'bun run build' } })
   registry.runOutput?.(id, 'c7', 'bundling\n')
   expect(await readTaskLog(wired.taskLogDeps, id, 'call:c7', undefined)).toMatchObject({ source: 'live', data: 'bundling\n' })
+  // Another thread asking by the same call reaches nothing.
+  expect(await readTaskLog(wired.taskLogDeps, 'another-thread', 'call:c7', undefined)).toEqual({ source: 'none', data: '', next: 0 })
   emit(id, { type: 'tool-result', callId: 'c7', output: 'bundling\ndone\n', isError: false })
-  expect(wired.runOutputs.has('c7')).toBe(false)
+  expect(wired.runOutputs.has(id, 'c7')).toBe(false)
   wired.runWatch.dispose()
 })

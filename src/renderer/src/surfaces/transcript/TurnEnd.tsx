@@ -114,7 +114,6 @@ export function TurnEnd({
         waitOn={wait ? waitSubject(ids, titleOf) : null}
         // The host's line only while its row is live: a settled row's is the closing line's.
         busy={turnState?.status === "running" || turnState?.status === "starting" ? turnState.busyWith : null}
-        onOpenActivity={onOpenActivity}
         closing={
           closes
             ? {

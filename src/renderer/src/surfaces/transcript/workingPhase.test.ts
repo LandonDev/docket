@@ -40,7 +40,7 @@ describe("workingPhase", () => {
   it("says the host's line for the one call the turn is held by, the call kept so its body still opens", () => {
     const call = bash("b1", "NODE_ENV=test bunx vitest run");
     const long = workingPhase([user(), call], null, { cwd: CWD, busy: { line: "Running the whole suite on the key-code fix", item: "call:b1" } });
-    expect(long).toEqual({ key: "call:b1", words: "Running the whole suite on the key-code fix", call: { block: call, verb: "Running", object: "the whole suite on the key-code fix" } });
+    expect(long).toEqual({ key: "call:b1", words: "Running the whole suite on the key-code fix", call: { block: call, verb: "Running", object: "the whole suite on the key-code fix" }, said: true });
     // A landing: its stage, the comma after the lead gone (the lead's weight parts it).
     const landing = workingPhase([user(), call], null, { cwd: CWD, busy: { line: "Landing, behind 2 in the queue" } });
     expect(landing.call).toMatchObject({ verb: "Landing", object: "behind 2 in the queue" });
@@ -49,10 +49,13 @@ describe("workingPhase", () => {
     expect(unstarted).toMatchObject({ words: "Not started Read the run's final reply", alarm: true, call: { verb: "Not started", object: "Read the run's final reply" } });
   });
 
-  it("keeps its own words when the host's line names another call, or when several run", () => {
+  it("says the host's line for the call it names among several, and its own words when it names none of them", () => {
     const call = bash("b1", "npm test");
-    expect(workingPhase([user(), call], null, { cwd: CWD, busy: { line: "Running the build", item: "call:other" } }).words).not.toBe("Running the build");
-    expect(workingPhase([user(), call, bash("b2", "npm run lint")], null, { cwd: CWD, busy: { line: "Running the build", item: "call:b1" } }).key).toBe("calls");
+    const other = bash("b2", "npm run lint");
+    expect(workingPhase([user(), call, other], null, { cwd: CWD, busy: { line: "Running the build", item: "call:b1" } })).toMatchObject({ key: "call:b1", words: "Running the build", said: true });
+    expect(workingPhase([user(), call], null, { cwd: CWD, busy: { line: "Running the build", item: "call:other" } }).said).toBeUndefined();
+    // Several calls and a line that names none: which one it is about is not known.
+    expect(workingPhase([user(), call, other], null, { cwd: CWD, busy: { line: "Landing, in review" } }).key).toBe("calls");
   });
 
   it("tells one running call by its verb and object, in the present tense", () => {

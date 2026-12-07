@@ -213,6 +213,39 @@ describe('RunWatch', () => {
     expect(r.watch.lifeOf(after)).toEqual({ watches: 'gate.log' })
   })
 
+  it('pushes when only the list of places to read from changes', async () => {
+    const before = shell()
+    const items = [before]
+    const r = rig(items)
+    await r.at(5_000)
+    expect(r.changes.length).toBe(1)
+    // The command is known late and names a log nothing has written yet: its life says the same, its sources do not.
+    items[0] = { ...before, command: 'bunx vitest run > /tmp/p/suite.log 2>&1' }
+    await r.at(10_000)
+    expect(r.watch.lifeOf(items[0])).toEqual({})
+    expect(r.changes.length).toBe(2)
+    await r.at(15_000)
+    expect(r.changes.length).toBe(2)
+  })
+
+  it("keeps what it saw of a command's log when the harness's own file for it is known late", async () => {
+    const item = shell({ id: 'call:c1', callId: 'c1', foreground: true, command: 'swift build > /tmp/p/build.log 2>&1' })
+    let own: string | null = null
+    const r = rig([item], { ownFile: () => own })
+    r.clock.now = 1_000
+    r.write('/tmp/p/build.log', '[79 / 94] Compiling\n')
+    await r.at(5_000)
+    r.clock.now = 3 * MIN
+    r.write('/tmp/p/build.log', '[80 / 94] Compiling\n')
+    await r.at(3 * MIN + 5_000)
+    own = '/tmp/claude/tasks/b1.output'
+    await r.at(3 * MIN + 10_000)
+    expect(r.watch.lifeOf(item)).toEqual({ lastOutputAt: 3 * MIN, count: { done: 80, total: 94 } })
+    // The longest gap it saw still sets how long a silence is normal: quiet at ten minutes, not sooner or never.
+    await r.at(13 * MIN)
+    expect(r.watch.lifeOf(item)?.quietSince).toBe(3 * MIN)
+  })
+
   it('forgets an item that is gone, and says the threads its clock rider names', async () => {
     const items = [shell()]
     const r = rig(items, { onTick: () => ({ changed: ['other'], more: false }) })

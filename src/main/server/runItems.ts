@@ -167,15 +167,21 @@ export class EndedRuns {
     return kept
   }
 
-  /** Threads with a task whose keep ran out since it was last read: their rows should go. */
+  /** Threads with a task whose keep ran out since it was last read: their rows should go. A task the live list
+   *  dropped that no settle named in a minute is forgotten here too. */
   expired(now: number): string[] {
+    for (const [id, gone] of this.gone) {
+      for (const [taskId, entry] of gone) if (now - entry.at >= DROPPED_KEEP_MS) gone.delete(taskId)
+      if (gone.size === 0) this.gone.delete(id)
+    }
     const out: string[] = []
     for (const [id, list] of this.ended) if (list.some((t) => now - t.endedAt >= ENDED_KEEP_MS)) out.push(id)
     return out
   }
 
+  /** Threads the clock is still needed for: one with an ended task kept, or a dropped task remembered. */
   threads(): string[] {
-    return [...this.ended.keys()]
+    return [...new Set([...this.ended.keys(), ...this.gone.keys()])]
   }
 
   forget(threadId: string): void {

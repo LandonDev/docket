@@ -46,12 +46,14 @@ export function claudeTaskFile(meta: { cwd: string; nativeId: string | null } | 
 
 const KEEP = 'keep:'
 
-/** The path a kept call's output goes by in the watch. */
-export function keepPath(callId: string): string {
-  return `${KEEP}${callId}`
+/** The path a kept call's output goes by in the watch: its thread and its call. */
+export function keepPath(sessionId: string, callId: string): string {
+  return `${KEEP}${sessionId}\n${callId}`
 }
 
-/** The call a keep path names, null for a real file's path. */
-export function keptCall(path: string): string | null {
-  return path.startsWith(KEEP) ? path.slice(KEEP.length) : null
+/** The thread and call a keep path names, null for a real file's path. */
+export function keptCall(path: string): { sessionId: string; callId: string } | null {
+  if (!path.startsWith(KEEP)) return null
+  const at = path.indexOf('\n')
+  return at < 0 ? null : { sessionId: path.slice(KEEP.length, at), callId: path.slice(at + 1) }
 }

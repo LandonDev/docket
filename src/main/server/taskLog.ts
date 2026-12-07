@@ -25,9 +25,10 @@ export interface TaskLogDeps {
   logs: (sessionId: string, task: BackgroundTask | EndedTask) => string[]
   /** The file the harness writes the item's own output to, when the host can tell. */
   ownFile: (sessionId: string, task: BackgroundTask | EndedTask) => string | null
-  /** The host's keep of a running call's streamed output, null when it has none. */
-  keep: (callId: string, from: number | undefined) => { data: string; next: number; lastAt: number } | null
-  /** Whether a log, at its real path, may be read for this thread: under its folder or a temp folder. */
+  /** The host's keep of what a running call of THIS thread streams, null when it has none. */
+  keep: (sessionId: string, callId: string, from: number | undefined) => { data: string; next: number; lastAt: number } | null
+  /** Whether a file, at its real path, may be read for this thread: under its folder or a temp folder. Asked of
+   *  every file read here, a named log and the item's own output alike. */
   readable: (sessionId: string, realPath: string) => boolean
   /** The output file a call of THIS thread named in its transcript. */
   fileOfCall: (sessionId: string, callId: string) => string | null
@@ -37,10 +38,14 @@ export interface TaskLogDeps {
   callOutput: (sessionId: string, callId: string) => string | null
 }
 
-async function readFile(path: string, from: number | undefined): Promise<TaskLog | null> {
-  const st = await stat(path).catch(() => null)
+/** A file's text from `from` on, read where it really is and only if a log may be read there for this thread: a
+ *  link under an allowed folder that points outside it is not read. Null for a file that is gone or not allowed. */
+async function readFile(deps: TaskLogDeps, sessionId: string, path: string, from: number | undefined): Promise<TaskLog | null> {
+  const real = await realpath(path).catch(() => null)
+  if (!real || !deps.readable(sessionId, real)) return null
+  const st = await stat(real).catch(() => null)
   if (!st?.isFile()) return null
-  return { source: 'file', ...(await readTail(path, from)), lastAt: Math.round(st.mtimeMs) }
+  return { source: 'file', ...(await readTail(real, from)), lastAt: Math.round(st.mtimeMs) }
 }
 
 const NONE: TaskLog = { source: 'none', data: '', next: 0 }
@@ -54,19 +59,15 @@ export async function readTaskLog(
 ): Promise<TaskLog> {
   const task = deps.task(sessionId, taskId)
   const logs = task ? deps.logs(sessionId, task) : []
-  if (source !== undefined && source < logs.length) {
-    // A log is read where it really is: a link under an allowed folder that points outside it is not read.
-    const real = await realpath(logs[source]).catch(() => null)
-    return (real && deps.readable(sessionId, real) ? await readFile(real, from) : null) ?? NONE
-  }
+  if (source !== undefined && source < logs.length) return (await readFile(deps, sessionId, logs[source], from)) ?? NONE
   // The index after the logs is the item's own output (the wire's last source); one past that names nothing.
   if (source !== undefined && source > logs.length) return NONE
   const callId = task?.callId
   // Its own output: the harness's file for it, else one the thread's own transcript named, else the keep of what it streams.
   const own = (task ? deps.ownFile(sessionId, task) : null) ?? deps.fileOfTask(sessionId, taskId) ?? (callId && !logs.length ? deps.fileOfCall(sessionId, callId) : null)
-  const file = own ? await readFile(own, from) : null
+  const file = own ? await readFile(deps, sessionId, own, from) : null
   if (file) return file
-  const kept = callId ? deps.keep(callId, from) : null
+  const kept = callId ? deps.keep(sessionId, callId, from) : null
   if (kept) return { source: 'live', data: kept.data, next: kept.next, lastAt: kept.lastAt }
   const output = callId ? deps.callOutput(sessionId, callId) : null
   if (output === null) return NONE

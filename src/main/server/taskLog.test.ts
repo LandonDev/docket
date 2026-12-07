@@ -74,7 +74,7 @@ it('says none for a named log that is not there yet, never another file', async 
 })
 
 it("reads the host's keep of a running call that writes no file", async () => {
-  const d = deps({ keep: (id, from) => (id === 'c1' ? { data: from ? '' : 'line 1\n', next: 7, lastAt: 42 } : null), callOutput: () => 'whole' })
+  const d = deps({ keep: (sid, id, from) => (sid === 's1' && id === 'c1' ? { data: from ? '' : 'line 1\n', next: 7, lastAt: 42 } : null), callOutput: () => 'whole' })
   expect(await readTaskLog(d, 's1', 't1', undefined)).toEqual({ source: 'live', data: 'line 1\n', next: 7, lastAt: 42 })
   expect(await readTaskLog(d, 's1', 't1', 7)).toEqual({ source: 'live', data: '', next: 7, lastAt: 42 })
 })
@@ -88,4 +88,14 @@ it('reads a named log where it really is: a link that points outside the allowed
   const d = deps({ logs: () => [link], readable: (_s, path) => path !== real })
   expect(await readTaskLog(d, 's1', 't1', undefined, 0)).toEqual({ source: 'none', data: '', next: 0 })
   expect(await readTaskLog(deps({ logs: () => [link] }), 's1', 't1', undefined, 0)).toMatchObject({ source: 'file', data: 'token\n' })
+})
+
+it("reads the item's own output where it really is too: a task file that is a link out of the allowed folders falls to the transcript", async () => {
+  const outside = join(dir, 'transcript.jsonl')
+  const own = join(dir, 't1.output')
+  await writeFile(outside, '{"secret":true}\n')
+  await symlink(outside, own)
+  const real = await realpath(outside)
+  const d = deps({ ownFile: () => own, readable: (_s, path) => path !== real, callOutput: () => 'started' })
+  expect(await readTaskLog(d, 's1', 't1', undefined)).toEqual({ source: 'transcript', data: 'started', next: 7 })
 })

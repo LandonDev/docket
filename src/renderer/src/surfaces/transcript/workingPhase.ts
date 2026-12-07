@@ -31,6 +31,8 @@ export type WorkingPhase = {
   wait?: { verb: string; object: string };
   /** The call never started (the host's word): its lead, "Not started", is drawn in amber. */
   alarm?: boolean;
+  /** The words are the host's line for this call: its quiet fact belongs after them. */
+  said?: boolean;
   /** A thought with words streaming: its block, whose `startedAt` the
    *  seconds count from and whose text the column under the line draws
    *  (`thoughtLines`). A thought with no words yet is the plain `thinking`. */
@@ -95,13 +97,15 @@ export function workingPhase(
   if (waitOn) return { key: "wait", words: `${WAIT_VERB} ${waitOn}`, wait: { verb: WAIT_VERB, object: waitOn } };
   const calls = turn.filter(toldByWorkingLine);
   if (calls.length === 1 && computerCallOf(calls[0])) return computerCall(calls[0], computer);
+  // The host's line for the call the turn is held by: a landing's stage ("Landing" then "behind 2 in the queue"), a
+  // long command by its label ("Running" then "the whole suite on the key-code fix"), a command that never started.
+  // The call it names, among however many run; a line that names none is the one running call's. The call keeps its
+  // place on the line, so its body still opens.
+  const named = busy?.item ? calls.find((c) => busy.item === `call:${c.tool?.callId ?? ""}`) : calls.length === 1 ? calls[0] : undefined;
+  const told = busy && named ? leadOf(busy.line) : null;
+  if (told?.lead && busy && named)
+    return { key: `call:${named.id}`, words: busy.line, call: { block: named, verb: told.lead, object: told.about }, said: true, ...(busy.notStarted ? { alarm: true } : {}) };
   if (calls.length === 1) {
-    // The host's line for the one call the turn is held by: a landing's stage ("Landing" then "behind 2 in the
-    // queue"), a long command by its label ("Running" then "the whole suite on the key-code fix"), a command that
-    // never started. The call keeps its place on the line, so its body still opens.
-    const told = busy && (!busy.item || busy.item === `call:${calls[0].tool?.callId ?? ""}`) ? leadOf(busy.line) : null;
-    if (told?.lead && busy)
-      return { key: `call:${calls[0].id}`, words: busy.line, call: { block: calls[0], verb: told.lead, object: told.about }, ...(busy.notStarted ? { alarm: true } : {}) };
     const { verb, object } = actionOf(calls[0], cwd, null, true);
     return { key: `call:${calls[0].id}`, words: [verb, object].filter(Boolean).join(" "), call: { block: calls[0], verb, object } };
   }

@@ -280,17 +280,14 @@ describe("a turn held by one long command", () => {
     );
   };
 
-  it("says the host's line for it, and its press opens the output in Activity, never the body under the line", async () => {
-    const open = vi.fn();
-    const view = render(held({ line: "Running the whole suite on the key-code fix", since: Date.now() - 5 * 60_000, item: "call:b1" }, open));
+  it("says the host's line for it, and its press still opens the command under the line", async () => {
+    const view = render(held({ line: "Running the whole suite on the key-code fix", since: Date.now() - 5 * 60_000, item: "call:b1" }));
     await hold();
     expect(label(view.container)).toBe("Running the whole suite on the key-code fix");
     const button = lineEl(view.container)!.querySelector("button")!;
-    expect(button.getAttribute("aria-label")).toBe("Running the whole suite on the key-code fix, open its output");
-    expect(button.hasAttribute("aria-expanded")).toBe(false);
+    expect(button.getAttribute("aria-label")).toBe("Running the whole suite on the key-code fix");
     fireEvent.click(button);
-    expect(open).toHaveBeenCalledTimes(1);
-    expect(view.container.querySelector("[data-row-body]")?.closest("[data-open]")).toBeFalsy();
+    expect(button.getAttribute("aria-expanded")).toBe("true");
   });
 
   it("says in amber only that it has gone quiet, in whole minutes", async () => {
@@ -308,15 +305,10 @@ describe("a turn held by one long command", () => {
     expect(lineEl(view.container)!.querySelector(".text-warning")?.textContent).toBe("Not started");
   });
 
-  it("keeps the body under the line for a call that is no row in Activity (a landing's stage)", async () => {
-    const open = vi.fn();
-    const view = render(held({ line: "Landing, behind 2 in the queue", since: Date.now() - 60_000 }, open));
+  it("says a landing's stage for the call that lands", async () => {
+    const view = render(held({ line: "Landing, behind 2 in the queue", since: Date.now() - 60_000 }));
     await hold();
     expect(label(view.container)).toBe("Landing, behind 2 in the queue");
-    const button = lineEl(view.container)!.querySelector("button")!;
-    fireEvent.click(button);
-    expect(open).not.toHaveBeenCalled();
-    expect(button.getAttribute("aria-expanded")).toBe("true");
   });
 });
 

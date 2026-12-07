@@ -21,6 +21,6 @@ it("finds a task's file by its id, and refuses an id that is a path", () => {
 })
 
 it('tells a kept call from a file', () => {
-  expect(keptCall(keepPath('call_1'))).toBe('call_1')
+  expect(keptCall(keepPath('s1', 'call_1'))).toEqual({ sessionId: 's1', callId: 'call_1' })
   expect(keptCall('/tmp/a.log')).toBeNull()
 })

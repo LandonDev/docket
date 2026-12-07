@@ -3,8 +3,9 @@
  * and writes no file (codex's `item/commandExecution/outputDelta`, muse's
  * `item/delta`): what `session.taskLog` reads while the call runs, and what
  * the run watch stats for its last output (runWatch.ts). Memory only, per
- * call, capped; a call's keep goes when its result lands in the transcript,
- * which then holds the whole of it.
+ * thread and call, capped; a call's keep goes when its result lands in the
+ * transcript, which then holds the whole of it. Every read names the thread:
+ * a call id alone reaches nothing.
  */
 
 /** The most of one call's output kept, in characters. */
@@ -21,14 +22,17 @@ interface Kept {
   lastAt: number
 }
 
+const key = (sessionId: string, callId: string): string => `${sessionId}\n${callId}`
+
 export class RunOutputs {
   private readonly calls = new Map<string, Kept>()
 
   append(sessionId: string, callId: string, text: string, now: number): void {
     if (!text) return
-    let kept = this.calls.get(callId)
+    const k = key(sessionId, callId)
+    let kept = this.calls.get(k)
     if (!kept) {
-      this.calls.set(callId, (kept = { sessionId, text: '', written: 0, lastAt: now }))
+      this.calls.set(k, (kept = { sessionId, text: '', written: 0, lastAt: now }))
       if (this.calls.size > RUN_OUTPUT_CALLS) this.calls.delete(this.calls.keys().next().value as string)
     }
     kept.text = (kept.text + text).slice(-RUN_OUTPUT_KEEP)
@@ -37,9 +41,9 @@ export class RunOutputs {
   }
 
   /** The call's output from `from` on (an offset into everything written), the kept end when `from` is absent or
-   *  before it; null for a call with no keep. `next` is the offset to ask from next. */
-  read(callId: string, from: number | undefined): { data: string; next: number } | null {
-    const kept = this.calls.get(callId)
+   *  before it; null for a call of this thread with no keep. `next` is the offset to ask from next. */
+  read(sessionId: string, callId: string, from: number | undefined): { data: string; next: number } | null {
+    const kept = this.calls.get(key(sessionId, callId))
     if (!kept) return null
     const start = kept.written - kept.text.length
     const at = from === undefined || from < start || from > kept.written ? start : from
@@ -47,26 +51,26 @@ export class RunOutputs {
   }
 
   /** How much was written and when last, as a file's stat says it; null for a call with no keep. */
-  stat(callId: string): { size: number; mtimeMs: number } | null {
-    const kept = this.calls.get(callId)
+  stat(sessionId: string, callId: string): { size: number; mtimeMs: number } | null {
+    const kept = this.calls.get(key(sessionId, callId))
     return kept ? { size: kept.written, mtimeMs: kept.lastAt } : null
   }
 
   /** The last `chars` of the call's output. */
-  tail(callId: string, chars: number): string {
-    return this.calls.get(callId)?.text.slice(-chars) ?? ''
+  tail(sessionId: string, callId: string, chars: number): string {
+    return this.calls.get(key(sessionId, callId))?.text.slice(-chars) ?? ''
   }
 
-  has(callId: string): boolean {
-    return this.calls.has(callId)
+  has(sessionId: string, callId: string): boolean {
+    return this.calls.has(key(sessionId, callId))
   }
 
   /** The call ended: its result holds the whole output now. */
-  drop(callId: string): void {
-    this.calls.delete(callId)
+  drop(sessionId: string, callId: string): void {
+    this.calls.delete(key(sessionId, callId))
   }
 
   forget(sessionId: string): void {
-    for (const [callId, kept] of this.calls) if (kept.sessionId === sessionId) this.calls.delete(callId)
+    for (const [k, kept] of this.calls) if (kept.sessionId === sessionId) this.calls.delete(k)
   }
 }
