@@ -21,6 +21,8 @@ import ArrowDown02Icon from "@hugeicons/core-free-icons/ArrowDown02Icon";
 import ArrowExpand01Icon from "@hugeicons/core-free-icons/ArrowExpand01Icon";
 import ArrowLeft01Icon from "@hugeicons/core-free-icons/ArrowLeft01Icon";
 import ArrowRight01Icon from "@hugeicons/core-free-icons/ArrowRight01Icon";
+import ArrowTurnForwardIcon from "@hugeicons/core-free-icons/ArrowTurnForwardIcon";
+import Flag02Icon from "@hugeicons/core-free-icons/Flag02Icon";
 import ArrowUp01Icon from "@hugeicons/core-free-icons/ArrowUp01Icon";
 import ArrowUp02Icon from "@hugeicons/core-free-icons/ArrowUp02Icon";
 import BlocksIcon from "@hugeicons/core-free-icons/BlocksIcon";
@@ -205,6 +207,10 @@ export const ArchiveRestore = wrap(ArchiveRestoreIcon, "ArchiveRestore");
 export const ArrowDownCircle = wrap(CircleArrowDown01Icon, "ArrowDownCircle");
 export const ArrowLeft = wrap(ArrowLeft01Icon, "ArrowLeft");
 export const ArrowUp = wrap(ArrowUp01Icon, "ArrowUp");
+/** A message sent on to another thread (Send to thread…). */
+export const Forward = wrap(ArrowTurnForwardIcon, "Forward");
+/** A message sent as a report (Report to Docket…). */
+export const Flag = wrap(Flag02Icon, "Flag");
 export const AtSign = wrap(AtIcon, "AtSign");
 export const CornerDownRight = wrap(CornerDownRightIcon, "CornerDownRight");
 export const Paperclip = wrap(Attachment01Icon, "Paperclip");

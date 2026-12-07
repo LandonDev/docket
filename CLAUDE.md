@@ -273,6 +273,8 @@ Read the file a task touches before changing that subject.
 - **The desktop transcript** — a viewport window (AgentTranscript.tsx), a
   master's report fold, the streaming reveal, markdown in a worker.
   [docs/agents/desktop-transcript.md](docs/agents/desktop-transcript.md)
+- **Send to thread** — a message into another thread; Report to Docket.
+  [docs/agents/send-to-thread.md](docs/agents/send-to-thread.md)
 - **The interactive lane** — `session.focus`, request lanes and the push
   coalescer (src/main/server/lane.ts, focus.ts).
   [docs/agents/interactive-lane.md](docs/agents/interactive-lane.md)

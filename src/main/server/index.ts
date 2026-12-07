@@ -206,6 +206,7 @@ import { Linear, handleLinear } from './linear'
 import { GithubInbox, handleGithubInbox } from './githubInbox'
 import { CONTINUE_AFTER_COMPACT, SessionRegistry } from './sessions'
 import { localThreadOf, userTextByOf } from './userTextBy'
+import { forwardMessage } from './forward'
 import { pairable } from '@shared/projectLinks'
 import { readPage } from './htmlRender'
 import { harnessEnv, resolveAppBridgeLaunch, runDoctor, updateProvider } from './drivers/binaries'
@@ -4192,6 +4193,17 @@ export async function startServer(
               by: userTextByOf(principal)
             })
             sendFrame({ id: req.id, ok: true, result: null })
+            break
+          case 'session.forward':
+            sendFrame({
+              id: req.id,
+              ok: true,
+              result: await forwardMessage(
+                { registry, environmentId, hostName: hostNameOf, farRef: (target, envId, sessionId) => crossHostAgents.refFor(target, envId, sessionId) },
+                req.params,
+                userTextByOf(principal)
+              )
+            })
             break
           case 'harness.warm': {
             if (req.params?.retire) retireWarmPools()

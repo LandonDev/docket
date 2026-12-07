@@ -775,7 +775,9 @@ function foldRow(d: Draft, s: Scalars, row: EventRow, cwd: string): void {
         preamble?: { text: string; words: number };
       };
       const preamble = stamp.preamble ? { preamble: stamp.preamble } : {};
-      const steer = { ...(e.steerId ? { steerId: e.steerId } : {}), ...(e.ask ? { ask: true } : {}) };
+      // Who wrote it, by the row's stamp: he (his window, a key of his), or a thread or the app (a task, a report). None on a row from before the stamp.
+      const wroteBy = e.by ? (e.by.kind === "owner" || (e.by.kind === "key" && e.by.owner) ? ("person" as const) : ("thread" as const)) : undefined;
+      const steer = { ...(e.steerId ? { steerId: e.steerId } : {}), ...(e.ask ? { ask: true } : {}), ...(wroteBy ? { wroteBy } : {}) };
       const turn =
         stamp.model || stamp.reasoning || stamp.context1m !== undefined
           ? {
@@ -865,6 +867,8 @@ function foldRow(d: Draft, s: Scalars, row: EventRow, cwd: string): void {
         ...cur,
         text,
         streaming: e.delta,
+        // A streamed reply takes the seq of its final row, as one read from the log has it: a message is named by its row (lib/forward.ts).
+        ...(persisted && role === "assistant" && !e.delta && cur.seq === undefined ? { seq: row.seq } : {}),
         ...(role === "reasoning" && !e.delta && cur.doneTs === undefined ? { doneTs: row.ts } : {}),
       });
       break;

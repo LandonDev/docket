@@ -197,6 +197,12 @@ export class MirrorRenderer {
     this.texts = []
   }
 
+  /** The dialogue alone, as far as the rows pushed: no frontmatter, notes or outcome. */
+  dialogue(): string {
+    this.flush()
+    return this.sections.join('\n\n')
+  }
+
   /** Full mirror content: frontmatter + dialogue, head-trimmed to the cap. */
   finish(
     meta: SessionMeta,
@@ -640,6 +646,32 @@ export function threadDigestTail(reg: Pick<SessionRegistry, 'getProject' | 'note
     if (text.length >= maxChars || rows.length < limit) return text
     limit *= 2
   }
+}
+
+/** How many transcript rows before a message, and how many log rows after it, an around-digest reads. */
+export const AROUND_ROWS = 120
+
+/**
+ * A thread read around one message (`app_read_thread` with `"<id>@<seq>"`,
+ * the reference a message sent on carries: shared/forward.ts): the dialogue
+ * up to and with that row, then what followed, each side cut to half of
+ * `maxChars` on the side away from the message. A message deep in a long
+ * thread is out of an ordinary digest, which keeps the log's end.
+ */
+export function threadDigestAround(reg: Pick<SessionRegistry, 'events'>, refMeta: SessionMeta, seq: number, maxChars: number): string {
+  const dialogueOf = (rows: EventRow[]): string => {
+    const r = new MirrorRenderer(refMeta.cwd)
+    for (const row of rows) r.push(row)
+    return r.dialogue()
+  }
+  // Room for the head and the line between the halves, so the whole stays inside `maxChars`.
+  const half = Math.floor((maxChars - 600) / 2)
+  let before = dialogueOf(reg.events(refMeta.id, { beforeSeq: seq + 1, tail: AROUND_ROWS }))
+  let after = dialogueOf(reg.events(refMeta.id, { afterSeq: seq, limit: AROUND_ROWS }))
+  if (before.length > half) before = `_[earlier turns trimmed]_\n\n…${before.slice(-half)}`
+  if (after.length > half) after = `${after.slice(0, half)}…\n\n_[later turns trimmed]_`
+  const head = `_"${refMeta.title.slice(0, 120)}" (${refMeta.id}) around row ${seq}: the dialogue up to it, then what followed._`
+  return [head, before, `_[row ${seq} ends above; what followed:]_`, after || '_(nothing yet)_'].join('\n\n')
 }
 
 /** Write a fresh digest of a referenced thread into the CURRENT project's

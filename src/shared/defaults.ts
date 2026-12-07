@@ -30,7 +30,12 @@ export const ThreadDefaultsSchema = z.object({
   permission: z.enum(['safe', 'edits', 'auto']).default('edits'),
   /** The host a new thread of a linked project starts on (`StartOnSchema`);
    *  only the global set's counts, absent = the box. */
-  startOn: StartOnSchema.optional()
+  startOn: StartOnSchema.optional(),
+  /** "Report to Docket": the master that takes a message sent as a report
+   *  (src/main/server/forward.ts), by its host and id. Like `startOn`, only
+   *  the global set's counts: one pick, kept on the box, for every computer
+   *  and the phone. Absent: the first report asks. */
+  reportTo: z.object({ environmentId: z.string(), sessionId: z.string() }).optional()
 })
 export type ThreadDefaults = z.infer<typeof ThreadDefaultsSchema>
 

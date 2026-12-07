@@ -147,6 +147,11 @@ export const NEVER_IN_ENTRY = [
   'src/renderer/src/surfaces/transcript/steerWait.ts',
   'src/renderer/src/chrome/AlsoSend.tsx',
   'src/renderer/src/lib/alsoSend.ts',
+  // Send to thread… and Report to Docket ride it too: the first paint keeps a message's menu rows and the door
+  // (lib/sendToThreadPort.ts); the picker, its list and the send land with the first press.
+  'src/renderer/src/chrome/SendToThread.tsx',
+  'src/renderer/src/lib/forward.ts',
+  'src/renderer/src/surfaces/transcript/ForwardedQuote.tsx',
   // The sound engine is asked for at the first idle moment (lib/sounds.ts), and the table of character
   // names is the parse worker's alone: the window decodes `&amp;` through the document (lib/decodeNamed.ts).
   'node_modules/cuelume/dist/audio/engine.js',

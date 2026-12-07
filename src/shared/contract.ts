@@ -52,6 +52,7 @@ import { ProjectModeSchema, ThreadTypeSchema } from './domain'
 import { EffectiveRulesSchema, OrchestrationRulesSchema, StandingPatchSchema, ThreadRulesSchema } from './rules'
 import { RULE_ROLES } from './standingRules'
 import { StartOnSchema, ThreadDefaultsSchema } from './defaults'
+import { FORWARD_WORDS_MAX } from './forward'
 import { PlanSettingsSchema } from './plans'
 import { AppshotSettingsSchema } from './appshots'
 import { AccountPinsSchema } from './contract-m3a'
@@ -947,6 +948,31 @@ export const ClientRequestSchema = z.discriminatedUnion('method', [
       ask: z.boolean().optional()
     })
   }),
+  // "Send to thread…" and "Report to Docket": one message of another thread
+  // put into this one as the person's own (src/main/server/forward.ts).
+  // Asked of the RECEIVING thread's host. `from` names the message: a thread
+  // of that host by its row (`seq`), one on another host with its words,
+  // title, writer and scope carried by the caller.
+  z.object({
+    id: z.string(),
+    method: z.literal('session.forward'),
+    params: z.object({
+      sessionId: z.string(),
+      /** his own line; may be empty */
+      words: z.string().max(FORWARD_WORDS_MAX),
+      from: z.object({
+        sessionId: z.string(),
+        seq: z.number().int().positive().optional(),
+        environmentId: z.string().optional(),
+        text: z.string().optional(),
+        title: z.string().optional(),
+        wrote: z.enum(['person', 'thread']).optional(),
+        work: z.boolean().optional()
+      }),
+      /** "Report to Docket": the message and its thread go as a report */
+      report: z.boolean().optional()
+    })
+  }),
   z.object({
     id: z.string(),
     method: z.literal('session.interrupt'),
@@ -1549,6 +1575,9 @@ export interface QueuedMessage {
 
 /** queue.add's answer: the message waits in the list, or was steered into the live turn. */
 export type QueueAddResult = { kind: 'queued'; item: QueuedMessage } | { kind: 'steered'; id: string }
+
+/** session.forward's answer: a turn of its own; into the open turn (the row's steer stamp says when the harness read it); or held in a paused thread's queue. */
+export type ForwardResult = { kind: 'sent' | 'steered' | 'queued' }
 
 export type ServerPush =
   // A slow socket dropped background pushes; resume lists and mounted logs.

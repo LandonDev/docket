@@ -2,3 +2,6 @@
 export { SteerWords } from "./transcript/SteerWords";
 export { AlsoLine, AlsoSendMenu } from "../chrome/AlsoSend";
 export { alsoSend, alsoSendTold, alsoSentWords } from "../lib/alsoSend";
+export { SendToThread } from "../chrome/SendToThread";
+export { ForwardedQuote } from "./transcript/ForwardedQuote";
+export { forwardedPlain, parseForward } from "@shared/forward";

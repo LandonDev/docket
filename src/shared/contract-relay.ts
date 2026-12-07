@@ -173,6 +173,7 @@ export const RELAY_METHODS: Partial<Record<ClientRequest['method'], 'link' | 'sc
   'session.context': 'link',
   'session.create': 'link',
   'session.send': 'link',
+  'session.forward': 'link',
   'session.interrupt': 'link',
   'session.approve': 'link',
   'session.answer': 'link',

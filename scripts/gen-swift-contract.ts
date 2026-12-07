@@ -379,6 +379,7 @@ export const SUBSET: SubsetEntry[] = [
   method('queue.update', z.null()),
   method('queue.reorder', z.null()),
   method('queue.steer', z.null()),
+  method('session.forward', W.ForwardResultSchema),
   method('session.notes.get', W.ThreadNotesDocSchema),
   method('session.notes.set', W.ThreadNotesDocSchema),
   // a photo or file from the phone lands in the thread's attachment dir

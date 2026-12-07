@@ -260,3 +260,8 @@ its tab at once, and the pane loads its rows under its own bones
 Only a thread no host has named yet waits for its meta (`openableSession`,
 300 ms before a provisional shell). A workspace's landing (`openLanding`)
 drops a host's late answer when he has gone to another place meanwhile.
+- A message has a menu (surfaces/transcript/MessageMenu.tsx): a right-click on his bubble or a thread's reply
+  offers Copy message, Send to thread… and Report to Docket…, its body mounted with the first right-click
+  (`lazyMount`: a transcript holds hundreds of messages). A streamed reply's block takes the `seq` of its final
+  row (lib/tcserver/fold.ts), as one read from the log has it: a message is named by its row.
+  [send-to-thread.md](send-to-thread.md)

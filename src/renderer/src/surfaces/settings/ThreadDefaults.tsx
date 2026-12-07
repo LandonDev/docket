@@ -7,9 +7,11 @@ import { useLinkMay } from "../../lib/linkMay";
 import { useComputerName } from "../../lib/settings/computerName";
 import { ManagedLine } from "./parts/ManagedLine";
 import { usePageHome } from "../../lib/settings/pageHome";
+import { ReportToSection } from "./ReportTo";
 
 /**
- * New threads: what every new thread starts with, and what a finished plan's build does. One set on the box. Two reads
+ * New threads: what every new thread starts with, what a finished plan's build does, and the master that takes
+ * Report to Docket (its pick rides the same set). One set on the box. Two reads
  * feed it, both of this window's computer; when both fail the page says so once, under Start with (`ReadFailure`),
  * its Retry asks both, and Builds from plans draws nothing, not even its heading.
  */
@@ -30,6 +32,7 @@ export function ThreadDefaultsPage() {
       {mayDefaults && mayPlans ? null : <ManagedLine computer={home?.name ?? computer.name} />}
       <ThreadDefaultsEditor workspaceId={null} />
       <PlanSettingsEditor quiet={both} />
+      <ReportToSection environmentId={environmentId} />
     </>
   );
 }

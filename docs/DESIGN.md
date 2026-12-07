@@ -4751,6 +4751,38 @@ his hands and leaves no trace on what he was searching from.
   and takes ⌘↩ while it is open. A file, a LifeOS document or a form adds
   "Open beside a chat…" there.
 
+#### Send to thread
+
+A message of one thread put into another (`chrome/SendToThread.tsx`; the
+account is docs/agents/send-to-thread.md). A picker, never a page.
+
+- **The frame** is `PickerDialog`, as Go to File and Work search: 560px,
+  the 36px field over a hairline, 28px rows, appearing at once. Nothing in
+  it moves or fades.
+- **Two steps on one field.** First the field finds a thread
+  ("Send to thread"): the masters under "Masters", then the other threads
+  under "Threads" (the menu group label; a heading only where both kinds
+  stand), each newest first, in the order the picker opened with, so no row
+  moves under the pointer. A row is the thread's type glyph in a 16px slot,
+  its title, and at its end in 12px muted where it lives: its workspace,
+  then "on the box" for one on another computer, one comma run. Enter or a
+  press picks. Then the same field takes his line: "To" muted and the
+  thread in foreground stand before it, the hint is "Add a line", and the
+  field's end holds the composer's own round Send at 24px with its key in
+  the tip. Under the rule, in a row's inset, the message that goes: 13px
+  muted, three lines. Enter sends with or without a line; ⌫ in the empty
+  field goes back to the list with his search as he left it. A held Enter
+  that picked the thread sends nothing. For a reader the field is "Add a
+  line", described by who it goes to.
+- **Report to Docket…** opens on the second step, "To" the master Settings
+  names; ⌫ does not unpick it. The first report opens on the first step,
+  the field reading "Pick a master for reports", over the
+  masters alone ("No master yet" with none pinned); the pick is kept before anything goes, a 14px spinner at
+  the field's end while it is, one red line if it could not be.
+- **The send closes the picker** and a toast says where it went or why it
+  did not. Nothing waits on screen for a thread that must boot.
+- **Nothing found** is one `PickerNote`: "No thread matches".
+
 #### Open beside chat
 
 Work search's shell and rows, held to one Work thread's job, for what its
@@ -5972,7 +6004,22 @@ middle dot parts the words from the time. A message sent as a question
 (the composer's Ask) leads the line with "Question" in medium weight and
 the foreground tone, the steer's words muted 4px after it (two facts apart
 by weight and colour, never a dot); with no steer it is the line's one
-word. The model's prose is plain text.
+word. A message he sent on from another thread (Send to thread…, Report
+to Docket…) draws that message apart from his own line, inside the one
+bubble and over his words: one 12px muted line, the forward glyph at 12px,
+"From" (or "Reported from") and the thread's name in foreground, a chip
+that opens the thread where the message carries its reference and this
+window knows the thread, else words; then the message as a blockquote (the
+2px `border` line, 12px in, muted, upright), four lines until Show more
+opens the bubble; 8px to his own line when he wrote one
+(transcript/ForwardedQuote.tsx). The model's prose is plain text.
+
+A message has a menu, his or a thread's: a right-click offers Copy message,
+then Send to thread… and Report to Docket… (transcript/MessageMenu.tsx; a
+reply still landing only copies). The same two rows open from one Send
+icon (the forward glyph): on his bubble 24px left of Copy on the bubble's
+own reveal, under a reply among the closing line's actions after Save as
+note. Both rows end in "…": each opens the picker ("Send to thread", below).
 Between paragraphs, the actions since the last paragraph are one muted line
 ("Created diag.ts, ran a command +46 ▾") that opens into a table under it, as
 Claude's: one hairline frame with a 12px radius from the prose's edge across
@@ -6085,7 +6132,7 @@ chevron that opens a command's or a tool's body under the line). It folds away
 while a step waits on the person (the card says so) and while the turn is
 paused, and comes back in the same element; a Stop turns it into Stopped at
 once. When the turn ends, and its text has finished appearing, it becomes the
-closing line, which reads "Worked for 2m 4s" ("Worked" until the time lands), its copy, note, hand-off and second-opinion
+closing line, which reads "Worked for 2m 4s" ("Worked" until the time lands), its copy, note, send, hand-off and second-opinion
 buttons showing on hover or keyboard focus; a turn the person stopped
 closes on "Stopped" instead, with the same buttons. Every notice (a gate, a review, a compaction, a
 pass, a batch, a second opinion asked of another harness) is one muted

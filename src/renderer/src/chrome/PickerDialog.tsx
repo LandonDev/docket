@@ -12,8 +12,10 @@ type FrameProps = {
   query: string;
   onQuery: (query: string) => void;
   onSearchKey: (e: KeyboardEvent<HTMLInputElement>) => void;
-  /** Stands in the field before his words, muted: what the list is narrowed to (Work search's one kind). */
+  /** Stands in the field before his words, muted: what the list is narrowed to (Work search's one kind), or who his words go to (Send to thread's "To …"). */
   leading?: ReactNode;
+  /** The field's hint beside `leading`, where the two read as one line ("To TempCode Core", "Add a line"); without `leading` the hint is the label. */
+  hint?: string;
   /** The field's own end: a control that belongs to the search (Work search's scope, its spinner). */
   trailing?: ReactNode;
   /** The list the field drives, by its id, and the highlighted option's: the field then says it is a combobox and names the row the arrows are on, for a reader that cannot see the highlight. */
@@ -40,6 +42,7 @@ export function PickerDialog({
   onSearchKey,
   onClose,
   leading,
+  hint,
   trailing,
   listId,
   activeId,
@@ -62,7 +65,7 @@ export function PickerDialog({
         {...data}
       >
         <DialogTitle className="sr-only">{label}</DialogTitle>
-        <PickerFrame label={label} search={search} query={query} onQuery={onQuery} onSearchKey={onSearchKey} leading={leading} trailing={trailing} listId={listId} activeId={activeId} rule={rule} maxLength={maxLength}>
+        <PickerFrame label={label} search={search} query={query} onQuery={onQuery} onSearchKey={onSearchKey} leading={leading} hint={hint} trailing={trailing} listId={listId} activeId={activeId} rule={rule} maxLength={maxLength}>
           {children}
         </PickerFrame>
       </DialogContent>
@@ -71,7 +74,7 @@ export function PickerDialog({
 }
 
 /** What the dialog holds: the field, the rule under it, the list. Its own piece so a design page can draw a picker with no dialog round it. */
-export function PickerFrame({ label, search, query, onQuery, onSearchKey, leading, trailing, listId, activeId, rule = true, maxLength, children }: FrameProps) {
+export function PickerFrame({ label, search, query, onQuery, onSearchKey, leading, hint, trailing, listId, activeId, rule = true, maxLength, children }: FrameProps) {
   const leadingId = useId();
   return (
     <>
@@ -95,7 +98,7 @@ export function PickerFrame({ label, search, query, onQuery, onSearchKey, leadin
           ref={search}
           value={query}
           // What stands before his words is the field's hint then: "Mail" and "Search Work" side by side read as one phrase.
-          placeholder={leading ? undefined : label}
+          placeholder={leading ? hint : label}
           maxLength={maxLength}
           aria-label={label}
           // What the list is narrowed to is part of what the field is, for a reader that cannot see it stand there.

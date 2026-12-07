@@ -13,7 +13,10 @@ import { htmlRenderOf } from "../htmlRenderBlock";
 import { type Block } from "../../lib/session";
 import { AgentMarkdown } from "../AgentMarkdown";
 import type { OpenFileFn } from "../../lib/search";
-import { RowBornContext, useTranscriptHost } from "../transcriptSession";
+import { RowBornContext, useTranscriptHost, useTranscriptSession } from "../transcriptSession";
+import { copyText } from "../../lib/clipboard";
+import { storeTitleOf, threadMentionsToTitles } from "../../lib/threadMentions";
+import { MessageMenu } from "./MessageMenu";
 import { isTodoBlock } from "../transcriptActivity";
 import { isComputerShotBlock } from "../computerShots";
 import { ComputerShotRow } from "./ComputerShotRow";
@@ -72,6 +75,7 @@ export const TranscriptBlock = memo(function TranscriptBlock({
   // The thread's own host: its attachments and pages live there, whatever the cwd says.
   const threadHost = useTranscriptHost() ?? (cwd ? hostOfCwd(cwd) : registry.primary().environmentId);
   const bornLive = useContext(RowBornContext);
+  const sessionId = useTranscriptSession();
   if (block.role === "user") {
     return (
       <UserMessageBlock
@@ -163,18 +167,24 @@ export const TranscriptBlock = memo(function TranscriptBlock({
   if (!block.text && block.streaming) return null;
 
   return (
-    <div
-      data-block={block.id}
-      data-selectable-agent-response={block.streaming ? undefined : block.id}
-      className="min-w-0 text-foreground"
+    // A thread's message has the menu his own has: Copy, Send to thread…, Report to Docket… (a message still landing only copies).
+    <MessageMenu
+      source={() => (sessionId && block.role === "assistant" && !block.streaming && block.text.trim() ? { sessionId, seq: block.seq, text: block.text, wrote: "thread" } : null)}
+      onCopy={() => void copyText(threadMentionsToTitles(block.text, storeTitleOf)).catch(() => {})}
     >
-      <AgentMarkdown
-        text={block.text}
-        streaming={block.streaming}
-        revealFromStart={bornLive && block.role === "assistant"}
-        cwd={cwd}
-        onOpenFile={onOpenFile}
-      />
-    </div>
+      <div
+        data-block={block.id}
+        data-selectable-agent-response={block.streaming ? undefined : block.id}
+        className="min-w-0 text-foreground"
+      >
+        <AgentMarkdown
+          text={block.text}
+          streaming={block.streaming}
+          revealFromStart={bornLive && block.role === "assistant"}
+          cwd={cwd}
+          onOpenFile={onOpenFile}
+        />
+      </div>
+    </MessageMenu>
   );
 });

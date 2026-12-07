@@ -42,8 +42,9 @@ export const CONTRACT_VERSION = 1
  *  as one; the composer shows Tell and Ask only for a host that lists it.
  *  `rules.standing`: the host keeps a master's standing rules (`ThreadRules.standing`,
  *  `session.create`'s `masterRules`); an older one would take the save and keep nothing. `masters`: `batch.masters`,
- *  every unarchived master in one answer (the Mac's menu bar item). */
-export const HOST_FEATURES = ['create.steps', 'create.draft', 'defaults.list', 'rulesSync.plans', 'rulesSync.review', 'remote.ticket', 'answer.parts', 'ask', 'rules.standing', 'masters'] as const
+ *  every unarchived master in one answer (the Mac's menu bar item).
+ *  `forward`: it takes `session.forward` (Send to thread…, Report to Docket). */
+export const HOST_FEATURES = ['create.steps', 'create.draft', 'defaults.list', 'rulesSync.plans', 'rulesSync.review', 'remote.ticket', 'answer.parts', 'ask', 'rules.standing', 'masters', 'forward'] as const
 export type HostFeature = (typeof HOST_FEATURES)[number]
 
 /** Every contract method and the capability it needs. A new method without
@@ -243,6 +244,7 @@ export const METHOD_CAPABILITY: Record<ClientRequest['method'], MethodCapability
   'text.generate': 'operate',
   'session.create': 'operate', // permission: 'auto' needs approve (requiredCapability)
   'session.send': 'operate',
+  'session.forward': 'operate',
   'session.interrupt': 'operate',
   'session.preconnect': 'operate',
   'session.focus': 'operate',

@@ -1,7 +1,7 @@
 // A9 (closing lines): a turn's closing row.
 import type { HandoffHandler, SecondOpinionHandler } from "./types";
 import { Check, Copy, FilePlusCorner } from "../../chrome/icons";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { HandoffButton, SecondOpinionButton } from "../../chrome/SecondOpinionButton";
 import { Collapsible, CollapsibleContent } from "../../components/ui/collapsible";
 import { STATUS_WORD, StatusMark, statusToneClass } from "../../components/ui/status";
@@ -27,6 +27,9 @@ import { awaitsUser, needsApproval, turnCopyText } from "../transcriptActivity";
 import { turnEndsStopped } from "../../lib/turnOutcome";
 import { SwapIcon } from "../../motion/IconSwap";
 import { IconAction, useArmOnIntent } from "./IconAction";
+import { SendMessageButton } from "./MessageMenu";
+import type { ForwardSource } from "../../lib/sendToThreadPort";
+import { useTranscriptSession } from "../transcriptSession";
 import { spanWords } from "./thinking";
 import { useTurnRevealing } from "../revealDrain";
 import { LINE, TurnLine } from "./WorkingLine";
@@ -92,6 +95,13 @@ export function TurnEnd({
   const pending = settled && !stopped && durationMs == null;
   const closes = !draining && (stopped || pending || (settled && durationMs != null));
   const output = settled && !pending ? threadMentionsToTitles(turnCopyText(turn.blocks), storeTitleOf) : "";
+  const sessionId = useTranscriptSession();
+  // The whole reply as Copy takes it, sent on to another thread: its last message's row is the reference.
+  const sendSource = useCallback((): ForwardSource | null => {
+    if (!sessionId || !output) return null;
+    const seq = turn.blocks.findLast((b) => b.role === "assistant" && b.seq !== undefined)?.seq;
+    return { sessionId, seq, text: turnCopyText(turn.blocks), wrote: "thread", whole: true };
+  }, [sessionId, output, turn.blocks]);
   return (
     <>
       <TurnLine
@@ -113,6 +123,7 @@ export function TurnEnd({
                     armed={armed}
                     copyText={output}
                     onSaveNote={onSaveNote}
+                    sendSource={sessionId ? sendSource : undefined}
                     fromHarness={fromHarness}
                     onSecondOpinion={onSecondOpinion ? (target, model) => onSecondOpinion(target, turn.blocks, model) : undefined}
                     onHandoff={onHandoff ? (target, model) => onHandoff(target, turn.blocks, model) : undefined}
@@ -336,11 +347,12 @@ function ClosingWords({ elapsedMs, stopped }: { elapsedMs: number | null; stoppe
   return stopped ? <StatusMark state="stopped" className="text-[13px] font-normal" /> : <span>{formatWorkingDuration(elapsedMs, true)}</span>;
 }
 
-/** Copy, save as note, hand off and second opinion, shown on the line's hover or keyboard focus. */
+/** Copy, save as note, send to another thread, hand off and second opinion, shown on the line's hover or keyboard focus. */
 function ClosingActions({
   armed,
   copyText: output,
   onSaveNote,
+  sendSource,
   fromHarness,
   onSecondOpinion,
   onHandoff,
@@ -348,6 +360,8 @@ function ClosingActions({
   armed: boolean;
   copyText?: string;
   onSaveNote?: (text: string) => void;
+  /** The reply as a message for another thread (Send to thread…, Report to Docket…); absent outside a thread. */
+  sendSource?: () => ForwardSource | null;
   fromHarness?: HarnessId;
   onSecondOpinion?: (harness: HarnessId, model: string) => void;
   onHandoff?: (harness: HarnessId, model: string) => void;
@@ -358,6 +372,7 @@ function ClosingActions({
       <TooltipProvider>
         {output ? <CopyTurnButton text={output} armed={armed} /> : null}
         {output && onSaveNote ? <SaveNoteButton text={output} onSave={onSaveNote} armed={armed} /> : null}
+        {output && sendSource ? <SendMessageButton source={sendSource} armed={armed} /> : null}
         {fromHarness && onHandoff ? <HandoffButton from={fromHarness} onPick={onHandoff} armed={armed} /> : null}
         {fromHarness && onSecondOpinion ? <SecondOpinionButton from={fromHarness} onPick={onSecondOpinion} armed={armed} /> : null}
       </TooltipProvider>

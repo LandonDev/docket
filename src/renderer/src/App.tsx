@@ -323,6 +323,7 @@ import { choose, openWorkView, stillChosen, useKeptFrames, useWorkOn, useWorkVie
 import { warmWorkPlacesAtIdle, workPlaceLabel } from "./lib/workPlaces";
 import { returnOf } from "./lib/workReturn";
 import { isBareSeed, onWorkSearch, openWorkSearch, type WorkSearchSeed } from "./lib/workSearchPort";
+import { onSendToThread, type SendToThreadAsk } from "./lib/sendToThreadPort";
 import { onBesidePicker, openBesidePicker, type BesideAsk } from "./lib/besidePort";
 import { devPane, devPaneStore, useDevPane } from "./lib/devPane";
 import { codeCommandRefused, useNativeMenuState } from "./lib/nativeMenuState";
@@ -339,6 +340,7 @@ const ThreadBatchDialog = dialogsChunk.surface("ThreadBatchDialog");
 const FilePicker = pickersChunk.surface("FilePicker");
 const SymbolPicker = pickersChunk.surface("SymbolPicker");
 const WorkSearch = workSearchChunk.surface("WorkSearch");
+const SendToThread = talkChunk.surface("SendToThread");
 const BesidePicker = besideChunk.surface("BesidePicker");
 const WhatsNewDialog = dialogsChunk.surface("WhatsNewDialog");
 const NewWorkspaceDialog = dialogsChunk.surface("NewWorkspaceDialog");
@@ -512,6 +514,10 @@ export default function App() {
   const [beside, setBeside] = useState<{ ask: BesideAsk; opened: number } | null>(null);
   useEffect(() => onBesidePicker((ask) => setBeside((open) => ({ ask, opened: (open?.opened ?? 0) + 1 }))), []);
   const closeBeside = useCallback(() => setBeside(null), []);
+  // Send to thread… and Report to Docket (lib/sendToThreadPort.ts): a message's menu, a closing line and Settings open the one picker here.
+  const [sendAsk, setSendAsk] = useState<{ ask: SendToThreadAsk; opened: number } | null>(null);
+  useEffect(() => onSendToThread((ask) => setSendAsk((open) => ({ ask, opened: (open?.opened ?? 0) + 1 }))), []);
+  const closeSendAsk = useCallback(() => setSendAsk(null), []);
   // Work turned off under it: it closes, and does not come back when Work is turned on again.
   useEffect(() => {
     if (!workOn) setWorkSearch(null);
@@ -3922,6 +3928,8 @@ export default function App() {
       ) : null}
 
       {beside && workOn ? <BesidePicker key={beside.opened} ask={beside.ask} onClose={closeBeside} /> : null}
+
+      {sendAsk ? <SendToThread key={sendAsk.opened} ask={sendAsk.ask} onClose={closeSendAsk} /> : null}
 
       {symbolPickerOpen ? (
         <SymbolPicker

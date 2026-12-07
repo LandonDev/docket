@@ -8,6 +8,7 @@ import {
   PERMISSION_LABELS,
   clampReasoning,
   coerceDefaults,
+  sameDefaults,
   draftFromDefaults,
   effortLadder,
   modelForDefaults,
@@ -64,6 +65,17 @@ describe("parseDefaultsScope", () => {
     });
     expect(parseDefaultsScope(null)).toBe(BUILT_IN_SCOPE);
     expect(parseDefaultsScope(undefined)).toBe(BUILT_IN_SCOPE);
+  });
+
+  it("keeps the master that takes Report to Docket, and drops a pick that is not one", () => {
+    const base = { provider: "claude", model: "", reasoning: "high", permission: "edits" };
+    expect(coerceDefaults({ ...base, reportTo: { environmentId: "env_box", sessionId: "s1", extra: 1 } }).reportTo).toEqual({ environmentId: "env_box", sessionId: "s1" });
+    expect(coerceDefaults({ ...base, reportTo: { sessionId: "s1" } }).reportTo).toBeUndefined();
+    expect(coerceDefaults({ ...base, reportTo: "s1" }).reportTo).toBeUndefined();
+    const set = coerceDefaults({ ...base, reportTo: { environmentId: "env_box", sessionId: "s1" } });
+    expect(sameDefaults(set, { ...set, reportTo: { environmentId: "env_box", sessionId: "s1" } })).toBe(true);
+    expect(sameDefaults(set, { ...set, reportTo: { environmentId: "env_box", sessionId: "s2" } })).toBe(false);
+    expect(sameDefaults(set, coerceDefaults(base))).toBe(false);
   });
 
   it("bad fields fall back one at a time", () => {

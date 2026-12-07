@@ -1,0 +1,126 @@
+// Send to thread… and Report to Docket: who a message may go to, the send, and the master that takes reports (rides talkChunk).
+import type { ForwardResult } from "@shared/contract";
+import { registry } from "./connection";
+import type { ForwardSource } from "./sendToThreadPort";
+import { nameInLine } from "./hostWords";
+import { steerFailureWords } from "./steerWords";
+import * as serverCommands from "./tcserver/commands";
+import { sessionStore } from "./tcserver/store";
+import type { SessionMeta } from "./tcserver/types";
+import { workspaceStore } from "./tcserver/workspaces";
+
+export type { ForwardSource };
+
+/** A thread a message may go to: a root thread, not archived, not the message's own. */
+const takes = (meta: SessionMeta, sourceId: string): boolean => !meta.archived && !meta.parentId && meta.id !== sourceId;
+
+/** How many threads the list holds past the masters: the newest, and a search reaches the rest. */
+export const FORWARD_THREADS_SHOWN = 40;
+
+/**
+ * The picker's rows for a message of `sourceId`: the masters first, newest
+ * first, then the other threads, newest first; any project, any computer.
+ * With his words in the field, the threads whose title holds every word.
+ * `mastersOnly`: the masters alone (the pick of the one that takes reports).
+ * The order is taken once, as the picker opens (`order`), so no row moves
+ * under the pointer while a busy thread's pushes arrive.
+ */
+export function forwardOrder(metas: readonly SessionMeta[], sourceId: string): string[] {
+  const rows = metas.filter((meta) => takes(meta, sourceId)).sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
+  return [...rows.filter((meta) => meta.isMaster), ...rows.filter((meta) => !meta.isMaster)].map((meta) => meta.id);
+}
+
+export function forwardRows(order: readonly string[], sourceId: string, query: string, mastersOnly = false): { masters: SessionMeta[]; threads: SessionMeta[] } {
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const all = order.flatMap((id) => {
+    const meta = sessionStore.metaOf(id);
+    return meta && takes(meta, sourceId) ? [meta] : [];
+  });
+  const kept = all.filter((meta) => {
+    const title = meta.title.toLowerCase();
+    return words.every((word) => title.includes(word));
+  });
+  const masters = kept.filter((meta) => meta.isMaster);
+  // The master that takes reports is picked among masters alone.
+  const others = mastersOnly ? [] : kept.filter((meta) => !meta.isMaster);
+  return { masters, threads: others.slice(0, FORWARD_THREADS_SHOWN) };
+}
+
+/** Where a thread runs, when that is not this window's own computer: "on the box". */
+export function threadPlace(meta: Pick<SessionMeta, "environmentId">): string | null {
+  if (meta.environmentId === registry.primaryEnvironmentId) return null;
+  const name = registry.environment(meta.environmentId)?.name;
+  return name ? `on ${nameInLine(name)}` : null;
+}
+
+/** Why a message did not go to a thread whose computer does not yet take one. */
+export const FORWARD_NEEDS_UPDATE = "Couldn't send. Its computer needs an update first.";
+
+export type Forwarded = { ok: true; target: SessionMeta; kind: ForwardResult["kind"] } | { ok: false; words: string };
+
+/**
+ * One message into `targetId` as his own, asked of that thread's computer
+ * (`session.forward`). A message of a thread on the same computer goes by
+ * its row, which the computer reads itself; one from another computer, or
+ * one whose row this window does not know, goes with its words.
+ */
+export async function forwardMessage(targetId: string, source: ForwardSource, words: string, report = false): Promise<Forwarded> {
+  const target = sessionStore.metaOf(targetId);
+  const from = sessionStore.metaOf(source.sessionId);
+  if (!target || target.archived) return { ok: false, words: "Couldn't send. That thread is gone." };
+  const hello = registry.statusOf(target.environmentId).lastHello;
+  if (hello && !hello.features?.includes("forward")) return { ok: false, words: FORWARD_NEEDS_UPDATE };
+  const far = from?.environmentId !== target.environmentId;
+  try {
+    const answer = await serverCommands.forwardTo(targetId, {
+      words: words.trim(),
+      from: {
+        sessionId: source.sessionId,
+        ...(source.seq !== undefined ? { seq: source.seq } : {}),
+        // What only this window holds of a thread on another computer, and the words of a row it cannot name.
+        ...(far ? { environmentId: from ? sessionStore.hostIdOf(from.environmentId) : "", title: from?.title ?? "", work: from?.scope === "work" } : {}),
+        ...(far || source.seq === undefined || source.whole ? { text: source.text, ...(source.wrote ? { wrote: source.wrote } : {}) } : {}),
+      },
+      ...(report ? { report: true } : {}),
+    });
+    return { ok: true, target, kind: answer.kind };
+  } catch (error) {
+    return { ok: false, words: steerFailureWords(error, false) };
+  }
+}
+
+/** "Sent to TempCode Core", "Reported to TempCode Core"; a paused thread holds it. */
+export function forwardedWords(sent: Extract<Forwarded, { ok: true }>, report: boolean): string {
+  if (sent.kind === "queued") return `${sent.target.title}: Queued until it continues`;
+  return `${report ? "Reported" : "Sent"} to ${sent.target.title}`;
+}
+
+/** `forwardMessage`, then one toast that says where it went or why it did not. */
+export async function forwardTold(targetId: string, source: ForwardSource, words: string, report = false): Promise<Forwarded> {
+  const result = await forwardMessage(targetId, source, words, report);
+  const { loadToast } = await import("../components/ui/toaster");
+  const toast = await loadToast();
+  if (result.ok) toast(forwardedWords(result, report));
+  else toast.error(result.words);
+  return result;
+}
+
+/**
+ * The master that takes "Report to Docket": the pick kept on the one set of
+ * thread defaults (`reportTo`, one copy for every computer), while the
+ * window still knows that thread and it is a master, not archived. Null:
+ * the next report asks.
+ */
+export function reportTarget(): SessionMeta | null {
+  const to = workspaceStore.defaultsAt(registry.primaryEnvironmentId, null)?.defaults.reportTo;
+  const meta = to ? sessionStore.metaOf(to.sessionId) : null;
+  return meta && meta.isMaster && !meta.archived ? meta : null;
+}
+
+/** Keeps `target` as the master reports go to, laid on the newest set the window holds. */
+export async function saveReportTarget(target: Pick<SessionMeta, "id" | "environmentId">): Promise<void> {
+  const environmentId = registry.primaryEnvironmentId;
+  const scope = workspaceStore.defaultsAt(environmentId, null) ?? (await workspaceStore.loadDefaults(environmentId, null));
+  // By the host's own id, which every computer and the phone know it by; this window's name for it ("local") is its own.
+  await workspaceStore.saveDefaults(environmentId, null, { ...scope.defaults, reportTo: { environmentId: sessionStore.hostIdOf(target.environmentId), sessionId: target.id } });
+}

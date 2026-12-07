@@ -88,6 +88,7 @@ import { PowerStateSchema, ScreenStateSchema, type HostPresence } from './contra
 import type {
   QueuedMessage,
   QueueAddResult,
+  ForwardResult,
   ServerPush,
   SessionBatchResult,
   ThreadNotesDoc
@@ -602,6 +603,9 @@ export const QueueAddResultSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('queued'), item: QueuedMessageSchema }),
   z.object({ kind: z.literal('steered'), id: z.string() })
 ])
+
+/** session.forward's answer. */
+export const ForwardResultSchema = z.object({ kind: z.enum(['sent', 'steered', 'queued']) })
 
 // ── search ─────────────────────────────────────────────────────────────
 
@@ -2383,6 +2387,7 @@ export type WireSchemaPins = [
   Expect<Mirror<typeof FileChangeSchema, FileChange>>,
   Expect<Mirror<typeof QueuedMessageSchema, QueuedMessage>>,
   Expect<Equal<z.infer<typeof QueueAddResultSchema>, QueueAddResult>>,
+  Expect<Equal<z.infer<typeof ForwardResultSchema>, ForwardResult>>,
   Expect<Mirror<typeof RemoteStatusSchema, RemoteStatus>>,
   Expect<Mirror<typeof PushStatusSchema, PushStatus>>,
   Expect<Mirror<typeof RemoteKeySchema, RemoteKey>>,

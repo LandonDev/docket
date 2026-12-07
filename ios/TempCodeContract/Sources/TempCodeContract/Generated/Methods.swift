@@ -1826,6 +1826,101 @@ public enum Methods {
         public typealias Output = NoOutput
     }
 
+    public enum SessionForward: ContractMethod {
+        public static let name = "session.forward"
+
+        public struct Params: Codable, Hashable, Sendable {
+            public struct From: Codable, Hashable, Sendable {
+                public enum Wrote: RawRepresentable, Codable, Hashable, Sendable {
+                    case person
+                    case thread
+                    /// A value this build does not know; `rawValue` keeps it.
+                    case unknown(String)
+
+                    public init(rawValue: String) {
+                        switch rawValue {
+                        case "person": self = .person
+                        case "thread": self = .thread
+                        default: self = .unknown(rawValue)
+                        }
+                    }
+
+                    public var rawValue: String {
+                        switch self {
+                        case .person: "person"
+                        case .thread: "thread"
+                        case .unknown(let value): value
+                        }
+                    }
+                }
+
+                public let sessionId: String
+                public let seq: Int?
+                public let environmentId: String?
+                public let text: String?
+                public let title: String?
+                public let wrote: Wrote?
+                public let work: Bool?
+
+                public init(sessionId: String, seq: Int? = nil, environmentId: String? = nil, text: String? = nil, title: String? = nil, wrote: Wrote? = nil, work: Bool? = nil) {
+                    self.sessionId = sessionId
+                    self.seq = seq
+                    self.environmentId = environmentId
+                    self.text = text
+                    self.title = title
+                    self.wrote = wrote
+                    self.work = work
+                }
+            }
+
+            public let sessionId: String
+            public let words: String
+            public let from: From
+            public let report: Bool?
+
+            public init(sessionId: String, words: String, from: From, report: Bool? = nil) {
+                self.sessionId = sessionId
+                self.words = words
+                self.from = from
+                self.report = report
+            }
+        }
+
+        public struct Output: Codable, Hashable, Sendable {
+            public enum Kind: RawRepresentable, Codable, Hashable, Sendable {
+                case sent
+                case steered
+                case queued
+                /// A value this build does not know; `rawValue` keeps it.
+                case unknown(String)
+
+                public init(rawValue: String) {
+                    switch rawValue {
+                    case "sent": self = .sent
+                    case "steered": self = .steered
+                    case "queued": self = .queued
+                    default: self = .unknown(rawValue)
+                    }
+                }
+
+                public var rawValue: String {
+                    switch self {
+                    case .sent: "sent"
+                    case .steered: "steered"
+                    case .queued: "queued"
+                    case .unknown(let value): value
+                    }
+                }
+            }
+
+            public let kind: Kind
+
+            public init(kind: Kind) {
+                self.kind = kind
+            }
+        }
+    }
+
     public enum SessionNotesGet: ContractMethod {
         public static let name = "session.notes.get"
 

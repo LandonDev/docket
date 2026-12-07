@@ -27,6 +27,9 @@ import { commandParts, useKnownCommands, type CommandPart } from "../toolMarks";
 import { SelectSessionContext } from "../AgentMarkdown";
 import { threadMentionParts, type ThreadMentionPart, useThreadTitles } from "../../lib/threadMentions";
 import { CopyMessageButton } from "../CopyMessageButton";
+import { reveal } from "../../components/ui/reveal";
+import { copyUserMessage } from "../../lib/copyMessage";
+import { MessageMenu, SendMessageButton } from "./MessageMenu";
 import { PreambleRow } from "../PreambleRow";
 import { useWorkSessionId } from "../../lib/workRow";
 import { useTranscriptSession } from "../transcriptSession";
@@ -60,6 +63,7 @@ export function UserMessageBlock({
   const [expanded, setExpanded] = useState(false);
   const [overflows, setOverflows] = useState(false);
   const textRef = useRef<HTMLPreElement>(null);
+  const quoteRef = useRef<HTMLQuoteElement>(null);
   // How far into its entrance this bubble is at mount; null once it is
   // over (or was never this window's send). A negative delay resumes it.
   const [entering, setEntering] = useState<number | null>(() => {
@@ -101,22 +105,33 @@ export function UserMessageBlock({
   const card = block.secondOpinion;
   const note = block.noteCard;
   const full = card && card.kind !== "handoff" ? "" : block.text;
+  // A message he sent on from another thread (Send to thread…, Report to Docket…): the quote stands apart from his own line.
+  // Only a row the host stamped as his reads as one: a row a thread wrote, or one from before the stamp, is drawn as it went.
+  const his = block.wroteBy === "person";
+  const { forwarded, own, plain, ready } = useForwarded(his ? full : "");
+  const Quote = forwarded ? talkChunk.loaded()?.ForwardedQuote : undefined;
   // What the message was about went as lines the model reads; here they are chips, and the rest his words.
-  const sent = useSentChips(full);
+  const sent = useSentChips(his ? own : full);
   const text = sent.text;
+  // What a copy takes of it: a forward as plain words, never its tags, reference or notes.
+  const whole = his ? plain : full;
   const sessionId = useTranscriptSession();
+  // Read at the press: the row's seq lands with the host's echo. The words go as stored; the host reads a forward back itself.
+  // Who wrote it is the row's stamp; one not echoed yet is his own send, and one from before the stamp says nothing.
+  const wrote = block.wroteBy ?? (block.pending ? ("person" as const) : undefined);
+  const source = () => (sessionId && full && ready ? { sessionId, seq: block.seq, text: full, ...(wrote ? { wrote } : {}) } : null);
   // A Work thread's rules live in its project's settings, never as a row over his message.
   const work = useWorkSessionId(sessionId);
 
   useLayoutEffect(() => {
-    const el = textRef.current;
-    if (!el || !text) {
+    const cut = (el: HTMLElement | null) => !!el && el.scrollHeight > el.clientHeight + 1;
+    if (!text && !forwarded) {
       setOverflows(false);
       return;
     }
     if (expanded) return;
-    setOverflows(el.scrollHeight > el.clientHeight + 1);
-  }, [text, expanded]);
+    setOverflows(cut(textRef.current) || cut(quoteRef.current));
+  }, [text, forwarded, expanded]);
 
   const toggle = () => setExpanded((value) => !value);
 
@@ -129,6 +144,7 @@ export function UserMessageBlock({
           <PreambleRow text={block.preamble.text} words={block.preamble.words} />
         </div>
       ) : null}
+      <MessageMenu source={source} onCopy={ready ? () => void copyUserMessage({ text: whole, attachments: block.attachments ?? [] }).catch(() => {}) : undefined}>
       <div
         ref={bubbleRef}
         data-user-bubble=""
@@ -140,8 +156,15 @@ export function UserMessageBlock({
         }
         onAnimationEnd={entering == null ? undefined : settleEntrance}
       >
-        {full || block.attachments?.length ? (
-          <CopyMessageButton text={full} attachments={block.attachments ?? []} />
+        {/* A forward's Copy and Send wait for its words to be read back: neither ever takes his line without the message. */}
+        {(full || block.attachments?.length) && ready ? (
+          <CopyMessageButton text={whole} attachments={block.attachments ?? []} />
+        ) : null}
+        {/* Left of Copy, on the same reveal; an open menu holds it in view. */}
+        {full && sessionId && ready ? (
+          <span className={`absolute -left-14 top-1/2 z-10 flex -translate-y-1/2 ${reveal("message")} has-aria-expanded:opacity-100`}>
+            <SendMessageButton source={source} />
+          </span>
         ) : null}
         {block.attachments?.length ? (
           <div
@@ -176,6 +199,7 @@ export function UserMessageBlock({
             <SecondOpinionCard card={card} />
           </div>
         ) : null}
+        {forwarded && Quote ? <Quote forwarded={forwarded} quoteRef={quoteRef} expanded={expanded} spaced={!!text} /> : null}
         {text ? (
           <pre
             ref={textRef}
@@ -190,6 +214,7 @@ export function UserMessageBlock({
           </Button>
         ) : null}
       </div>
+      </MessageMenu>
       {block.steer || block.ask ? <SteerLine stamp={block.steer} ask={block.ask} /> : null}
     </div>
   );
@@ -251,6 +276,32 @@ const SentChips = workCanvasChunk.surface("SentChips");
 /** A thread mention on the bubble's line: the line's height holds, and its hit area reaches 24px through `after`. */
 export const MENTION_CHIP = "h-auto gap-1 px-1 align-baseline font-normal after:absolute after:-inset-y-0.5 after:inset-x-0 after:content-['']";
 const NO_CHIPS = { chips: [] as const };
+
+/**
+ * A message he sent on from another thread (Send to thread…, Report to
+ * Docket…), read back from its text by talkChunk (shared/forward.ts
+ * `parseForward`), which also draws the quote (transcript/ForwardedQuote.tsx).
+ * Only a message that holds the block asks for the chunk. `own` is his own
+ * line and `plain` the message as plain words; until the chunk lands
+ * (`ready`) his line shows alone, never the block's tags, and the quote
+ * joins it.
+ */
+function useForwarded(full: string) {
+  const at = full.indexOf("<forwarded-message ");
+  const [, landed] = useState(0);
+  useEffect(() => {
+    if (at >= 0 && !talkChunk.loaded()) void talkChunk.load().then(() => landed((n) => n + 1), () => undefined);
+  }, [at]);
+  const talk = at >= 0 ? talkChunk.loaded() : undefined;
+  return useMemo(() => {
+    if (at < 0) return { forwarded: null, own: full, plain: full, ready: true };
+    const forwarded = talk?.parseForward(full) ?? null;
+    if (forwarded && talk) return { forwarded, own: forwarded.words, plain: talk.forwardedPlain(forwarded), ready: true };
+    // Not landed yet: his line alone. Landed and not a forward after all (he wrote about the tag): the words as they went.
+    const own = talk ? full : full.slice(0, at).trim();
+    return { forwarded: null, own, plain: own, ready: !!talk };
+  }, [full, at, talk]);
+}
 
 /**
  * The chips a message went with, read back from its lines by the

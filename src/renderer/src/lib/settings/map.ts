@@ -167,6 +167,7 @@ export const SETTINGS_MAP: readonly SettingEntry[] = [
   e("plans.model", "defaults", "Builds from plans", "Build model", "every", "box", ["Thread defaults › Plans › Build model"]),
   e("plans.effort", "defaults", "Builds from plans", "Build effort", "every", "box", ["Thread defaults › Plans › Build reasoning"]),
   e("plans.context", "defaults", "Builds from plans", "Build context", "every", "box", ["Thread defaults › Plans › Build context"]),
+  e("defaults.reportTo", "defaults", "Report to Docket", "Master", "every", "box", [], "open"),
 
   e("reviews.on", "reviews", "", "Review before merge", "every", "box", ["Reviews › Review before merge"]),
   e("reviews.model", "reviews", "", "Review model", "every", "box", ["Reviews › Reviewer"]),

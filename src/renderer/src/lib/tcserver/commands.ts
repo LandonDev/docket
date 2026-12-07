@@ -10,7 +10,7 @@ import { sessionStore } from "./store";
 import { workspaceStore } from "./workspaces";
 import { draftHost } from "./draftHost";
 import { chipPort } from "../contextChips";
-import type { CreateSessionReply } from "@shared/contract";
+import type { ClientRequest, CreateSessionReply, ForwardResult } from "@shared/contract";
 import type {
   AgentType,
   CreateSessionInput,
@@ -375,6 +375,11 @@ export async function steer(
  *  window may not have open (lib/alsoSend.ts). No bubble is drawn ahead of the host's row. */
 export async function sendTo(sessionId: string, text: string, ask = false): Promise<void> {
   await linkFor(sessionId).request("session.send", { sessionId, text, ...(ask ? { ask: true } : {}) }, UI);
+}
+
+/** Send to thread… and Report to Docket: one message of another thread put into `sessionId` as his own (session.forward, lib/forward.ts). */
+export async function forwardTo(sessionId: string, params: Omit<Extract<ClientRequest, { method: "session.forward" }>["params"], "sessionId">): Promise<ForwardResult> {
+  return await linkFor(sessionId).request<ForwardResult>("session.forward", { sessionId, ...params }, UI);
 }
 
 /** Run settings a queued message carries to its eventual send: the

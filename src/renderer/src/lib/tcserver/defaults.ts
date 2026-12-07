@@ -77,7 +77,9 @@ export function coerceDefaults(raw: unknown): ThreadDefaults {
     ? (r.permission as Permission)
     : DEFAULT_THREAD_DEFAULTS.permission;
   const startOn = r.startOn === "box" || r.startOn === "mac" ? (r.startOn as StartOn) : undefined;
-  return { provider, model: typeof r.model === "string" ? r.model : "", reasoning, permission, ...(startOn ? { startOn } : {}) };
+  const to = isRecord(r.reportTo) ? r.reportTo : null;
+  const reportTo = to && typeof to.environmentId === "string" && typeof to.sessionId === "string" ? { environmentId: to.environmentId, sessionId: to.sessionId } : undefined;
+  return { provider, model: typeof r.model === "string" ? r.model : "", reasoning, permission, ...(startOn ? { startOn } : {}), ...(reportTo ? { reportTo } : {}) };
 }
 
 /**
@@ -99,7 +101,9 @@ export const sameDefaults = (a: ThreadDefaults, b: ThreadDefaults): boolean =>
   a.model === b.model &&
   a.reasoning === b.reasoning &&
   a.permission === b.permission &&
-  a.startOn === b.startOn;
+  a.startOn === b.startOn &&
+  a.reportTo?.environmentId === b.reportTo?.environmentId &&
+  a.reportTo?.sessionId === b.reportTo?.sessionId;
 
 /** The catalog model a set names: its own, else the provider's default. */
 export function modelForDefaults(d: Pick<ThreadDefaults, "provider" | "model">, environmentId?: string): AgentModel {

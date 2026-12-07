@@ -346,6 +346,12 @@ export class CrossHostAgents {
     return out
   }
 
+  /** The id `app_read_thread` takes for a thread on another host, when `parent` started it there or holds it in its batch; null otherwise (the test `events` puts to an `app_read_thread`; forward.ts: a message sent on carries a reference only to a thread its receiver reads). */
+  refFor(parent: SessionMeta, environmentId: string, sessionId: string): string | null {
+    const agentId = encodeAgentId(environmentId, sessionId)
+    return this.childOf(parent, agentId) ? agentId : null
+  }
+
   /** True when the id names a thread on another host (whether or not this parent owns it). */
   isRemote(agentId: string): boolean {
     try {

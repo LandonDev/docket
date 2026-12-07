@@ -30,6 +30,33 @@ const strip = (state: ReturnType<typeof foldAll>) =>
   state.blocks.map(({ id: _id, ...rest }) => rest);
 
 describe("foldEvent", () => {
+  it("a user row says who wrote it by its stamp: he, or a thread or the app; one from before the stamp says nothing", () => {
+    const folded = foldAll(
+      rows([
+        { type: "user-text", text: "mine", by: { kind: "owner" } },
+        { type: "user-text", text: "my phone", by: { kind: "key", keyId: "k", owner: true } },
+        { type: "user-text", text: "old" },
+        { type: "user-text", text: "a task", by: { kind: "thread", sessionId: "p" } },
+        { type: "user-text", text: "an agent's key", by: { kind: "key", keyId: "k2", owner: false } },
+        { type: "user-text", text: "the app", by: { kind: "app" } },
+      ]),
+      CWD,
+    );
+    expect(folded.blocks.filter((b) => b.role === "user").map((b) => b.wroteBy)).toEqual(["person", "person", undefined, "thread", "thread", "thread"]);
+  });
+
+  it("a streamed reply takes the seq of its final row, as one read from the log has it", () => {
+    const opened = foldAll(rows([{ type: "user-text", text: "go" }]), CWD);
+    // Deltas are broadcast only; the final row is the one in the log.
+    const streaming = foldEvent(opened, ephemeral({ type: "assistant-text", text: "Hel", delta: true, msgId: "m1", blockIndex: 0 }), CWD);
+    expect(streaming.blocks.at(-1)).toMatchObject({ role: "assistant", text: "Hel", streaming: true });
+    expect(streaming.blocks.at(-1)!.seq).toBeUndefined();
+    const live = step(streaming, { type: "assistant-text", text: "Hello", delta: false, msgId: "m1", blockIndex: 0 });
+    const loaded = foldAll(rows([{ type: "user-text", text: "go" }, { type: "assistant-text", text: "Hello", delta: false, msgId: "m1", blockIndex: 0 }]), CWD);
+    expect(live.blocks.at(-1)).toMatchObject({ role: "assistant", text: "Hello", streaming: false, seq: 2 });
+    expect(live.blocks.at(-1)!.seq).toBe(loaded.blocks.at(-1)!.seq);
+  });
+
   it("appends a user turn and opens the session", () => {
     const s = foldAll(rows([{ type: "user-text", text: "hi" }]), CWD);
     expect(s.busy).toBe(true);

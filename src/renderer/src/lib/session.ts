@@ -228,6 +228,9 @@ export type Block = {
   steer?: SteerStamp;
   /** Sent as a question (the composer's Ask): the harness was told to answer and change nothing. */
   ask?: boolean;
+  /** Who wrote a user row, by its stamp (events.ts `UserTextBySchema`): the person (his window, a key of his), or a thread or the app
+   *  (a task, a report). Absent on a row from before the stamp and on one not echoed yet. */
+  wroteBy?: "person" | "thread";
   /** Optimistic user turn the server has not echoed yet. */
   pending?: boolean;
   /** The newest persisted seq folded when this unechoed row was made: its

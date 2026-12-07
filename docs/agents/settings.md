@@ -277,7 +277,10 @@ the set the computer last confirmed on a refusal.
   model with a ladder), Access with its level's line (`lib/settings/access.ts`; choosing Full access asks first),
   Linked projects start on (with two or more computers), "Different in N places", an open row listing the jobs and
   workspaces with a set of their own, opening a dialog with Use New threads beside each; last, while a set is stored,
-  Docket's defaults with Use…, asking first. When both of the page's reads fail, one line (`ReadFailure`) says so, naming the
+  Docket's defaults with Use…, asking first. Last on the page, Report to Docket → Master (`ReportTo.tsx`,
+  `defaults.reportTo`): the master that takes a message sent as a report, by name and computer, with Change… opening
+  the picker over the masters ([send-to-thread.md](send-to-thread.md)); the pick rides the same set, so Docket's
+  defaults clears it and the next report asks. When both of the page's reads fail, one line (`ReadFailure`) says so, naming the
   computer, with no heading over it and nothing under it, and its Retry asks both. Use New threads (the dialog's footer
   and each row of "Different in N places") is offered only to a key that may write that place's set, waits for the set
   it would bring (a button-shaped bone, else that computer's failure with Retry), and asks first whenever that set is
