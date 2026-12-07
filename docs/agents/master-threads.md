@@ -145,6 +145,32 @@ this is the short one.
   origin and fast-forwards the project checkout before the gate and release,
   and merges a held far branch from origin. docs/box.md "A master's batch
   across hosts".
+- **Orchestration threads are retired.** He rejected the type twice; in use it
+  was an implementation thread that could not edit, one more supervisor under
+  the master. No picker offers it (`STARTABLE_THREAD_TYPES`,
+  surfaces/threads/threadTypes.ts; AddThreadDialog; the Start build dialog;
+  the milestone's button is Build milestone N), the planner's preamble no
+  longer suggests it, and `app_start_thread { threadType: 'orchestration' }`
+  (Claude's tool and the bridge alike) starts an implementation thread and
+  says so in `typeNote` (`ORCHESTRATION_RETIRED`, apptools.ts), so old batch
+  files still work. Old rows keep their type and OrchestrationView; nothing
+  was migrated. A batch's implementation thread spawns under the
+  orchestrator model policy (`policyRoleOf`, its `masterId`). The phone's
+  pickers are their own lane; it decodes the old rows by the generated enum.
+- **MASTER_MECHANICS' two rules for him.** "A question is not a go: answer it
+  and wait." and "Do what your tools can do (deploy, sign in by computer use,
+  ssh); never hand the person a command to run." (orchestration.ts).
+- **A research thread's settle carries its report.** The `<subagent-report>` of
+  a root research thread that settles idle names `Report: <path>` and the
+  report's TL;DR (its `TL;DR` section, else the frontmatter summary, 1,200
+  characters at most; `reportTldr`, orchestration.ts), so the starter reads the
+  report and not only the last reply.
+- **Routing reaches every spawner, once he saved it.** `mechanicsFor` prints
+  Settings → Subagents' Routing table for every Claude thread that spawns
+  when a rules row is saved for its workspace or for all (`rulesSaved`); the
+  built-in rows name older models, so with nothing saved no thread reads them.
+  Conduct stays the orchestrator prompt's alone (`orchestratorPrompt` prints
+  both, Routing once).
 - **A thread is the person's choice; the model policy is for subagents.**
   The orchestration rules (src/shared/rules.ts `modelApproved`,
   `approvedDefault`, `fitReasoning`; Settings → Subagents' Who may start it, Everyone /

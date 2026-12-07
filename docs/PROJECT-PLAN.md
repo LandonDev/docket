@@ -10,9 +10,9 @@ build.
 ## One build per plan
 
 A plan's Start (the plan pane header on the desktop, the Start sheet on
-the phone) starts exactly one thread: an implementation thread, or, as the
-secondary action, an orchestration thread that splits the plan across
-subagents itself. There is no count of parallel implementation threads any
+the phone) starts exactly one thread: an implementation thread (orchestration
+threads are retired; the phone's older sheet may still ask for one, and the
+host starts an implementation thread). There is no count of parallel implementation threads any
 more; the per-worker coordination brief went with it. A plan that is too
 big for one build is a project plan's job: split it into milestones.
 
@@ -60,9 +60,9 @@ project header's plan chip (see below) lists the same actions with the pin:
   dependencies and done-when (`milestonePlanningBrief`), titled
   `M<N> · <title>`, and linked to the milestone (`projectPlan.link`). That
   plan then flows through the ordinary single-build Start.
-- **Orchestrate milestone N** starts the orchestrator straight from the
+- **Build milestone N** starts an implementation thread straight from the
   project plan with the milestone's "Done when" as its goal, linked the
-  same way.
+  same way (`startMilestoneBuild`, `milestoneBuildBrief`).
 - **Revise…** asks in a dialog what should change (empty means re-survey
   and update) and sends it as a new turn into the project-plan thread. The
   thread edits the document in place and calls `plan_complete` again.

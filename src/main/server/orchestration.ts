@@ -5,7 +5,7 @@ import { awayMechanics } from './awayPrompts'
 import { nanoid } from 'nanoid'
 import { computerMechanicsFor } from './apptools'
 import { anglePathFor, SHOWING_VISUALS } from './threads'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { z } from 'zod'
@@ -408,6 +408,35 @@ export function batchMembershipOf(starter: Pick<SessionMeta, 'id' | 'parentId' |
   return {}
 }
 
+/** The TL;DR a research report opens with: the section under a `TL;DR`
+ *  heading, else the frontmatter's summary; capped, so a settle stays short. */
+export function reportTldr(doc: string, max = 1200): string {
+  const lines = doc.split('\n')
+  const at = lines.findIndex((l) => /^#{1,6}\s+TL;?DR\b/i.test(l))
+  let out = ''
+  if (at >= 0) {
+    const end = lines.findIndex((l, i) => i > at && /^#{1,6}\s/.test(l))
+    out = lines.slice(at + 1, end < 0 ? undefined : end).join('\n').trim()
+  } else {
+    out = /^---\n[\s\S]*?^summary:\s*(.+)$[\s\S]*?^---$/m.exec(doc)?.[1]?.trim().replace(/^["']|["']$/g, '') ?? ''
+  }
+  return out.length > max ? `${out.slice(0, max).trimEnd()}…` : out
+}
+
+/** A research thread's report for whoever hears it settle: its path and its
+ *  TL;DR, so the starter reads the report, not just the last reply. */
+function researchReportLines(child: SessionMeta): string {
+  if (child.threadType !== 'research' || child.parentId || !child.planPath) return ''
+  let doc: string
+  try {
+    doc = readFileSync(child.planPath, 'utf8')
+  } catch {
+    return ''
+  }
+  const tldr = reportTldr(doc)
+  return `\nReport: ${child.planPath}${tldr ? `\nTL;DR:\n${tldr}` : ''}`
+}
+
 /** Called by the registry when a child transitions out of running. Queues
  *  an automatic report to the parent (or the master, for a batch thread),
  *  and to the thread that started it, unless a wait already covers it. */
@@ -429,7 +458,7 @@ export function notifyParentOfSettle(reg: SessionRegistry, child: SessionMeta): 
         ? `Its harness died; Resume it or start another.\n${reply}`
         : child.status === 'watching'
           ? `Its turn ended; it is watching ${watchPhrase(reg.get(child.id)?.background ?? child.background)}. Its reply is complete.\n${reply}`
-          : reply
+          : `${reply}${researchReportLines(child)}`
   for (const targetId of targets) {
     const parent = reg.get(targetId)
     if (!parent || parent.archived) continue
@@ -1487,8 +1516,12 @@ const DELEGATION_LINES: Record<OrchestrationRules['conduct']['delegation'], stri
   free: 'Delegate when it helps; you may also do work directly when that is faster.'
 }
 
-/** Render the structured rules as prompt text. */
+/** Render the structured rules as prompt text: Conduct and Routing. */
 function renderRules(rules: OrchestrationRules, role: PolicyRole): string {
+  return `${conductText(rules)}\n\n${routingText(rules, role)}`
+}
+
+function conductText(rules: OrchestrationRules): string {
   const c = rules.conduct
   const conduct = [
     DELEGATION_LINES[c.delegation],
@@ -1511,7 +1544,11 @@ function renderRules(rules: OrchestrationRules, role: PolicyRole): string {
     .filter(Boolean)
     .map((l) => `- ${l}`)
     .join('\n')
+  return `## Conduct (user-defined, binding)\n\n${conduct}`
+}
 
+/** The Routing table from Settings → Subagents, for the role that reads it. */
+export function routingText(rules: OrchestrationRules, role: PolicyRole): string {
   // Rows pointing at unapproved models are dropped, and each row's effort
   // is fitted to the approved range — the table never tells the model to
   // do something spawn_agent would refuse or silently adjust.
@@ -1529,7 +1566,7 @@ ${fallback ? `No row matches → claude · ${fallback} · ${fitReasoning(rules, 
 by judgment: cheap models for mechanical work, capable models for
 judgment and user-facing work, low effort for trivial tasks.`
 
-  return `## Conduct (user-defined, binding)\n\n${conduct}\n\n## Routing (user-defined, binding)\n\n${routing}`
+  return `## Routing (user-defined, binding)\n\n${routing}`
 }
 
 /** What a project's master thread is told, on every turn (CLAUDE.md
@@ -1573,6 +1610,9 @@ done. A person's message reaches you at once, into a live turn as a
 <user-steer> or as a wake; a wait_for_agent in flight returns on it.
 Answer a steer first in one short line (what you took from it, what you
 will do), then act on it.
+A question is not a go: answer it and wait.
+Do what your tools can do (deploy, sign in by computer use, ssh); never
+hand the person a command to run.
 
 While the person is away, your batch's final report gathers every child's
 decisions under "Decisions made while you were away".`
@@ -1590,11 +1630,21 @@ export function masterPinNotice(master: boolean): string {
 
 /** The mechanics a session is prompted with: the spawn toolset, plus the
  *  master block when the session is its project's master. */
-export function mechanicsFor(session: SessionMeta): string {
+export function mechanicsFor(session: SessionMeta, withRouting = true): string {
   // COMPUTER_MECHANICS rides here for claude alone: a codex or Muse thread reads it in its first message (sessions.ts)
   const computer = session.provider === 'claude' ? computerMechanicsFor(session) : ''
-  const base = `${orchestratorMechanics(rulesFor(session), policyRole(session), notesMechanicsFor(session))}\n\n${awayMechanics(awayNow(session))}${computer ? `\n\n${computer}` : ''}`
+  const rules = rulesFor(session)
+  const role = policyRole(session)
+  // His Routing table reaches every spawner, but only once he saved one: the built-in rows name older models.
+  const routing = withRouting && rulesSaved(session) ? `\n\n${routingText(rules, role)}` : ''
+  const base = `${orchestratorMechanics(rules, role, notesMechanicsFor(session))}\n\n${awayMechanics(awayNow(session))}${computer ? `\n\n${computer}` : ''}${routing}`
   return isMasterSession(session) ? `${base}\n\n${MASTER_MECHANICS}` : base
+}
+
+/** Whether Settings → Subagents holds saved rules for this thread's workspace or for all. */
+function rulesSaved(session: SessionMeta): boolean {
+  const workspaceId = session.projectId ? (registry?.getProject(session.projectId)?.workspaceId ?? null) : null
+  return !!((workspaceId ? registry?.getOrchestrationRules(workspaceId) : null) ?? registry?.getOrchestrationRules(null))
 }
 
 /** Is the person away right now for this thread's kind (away.ts, on the registry; Work by its row's scope, else Code)? A spawn reads it into its mechanics. */
@@ -1609,7 +1659,7 @@ export function orchestratorPrompt(session: SessionMeta): string {
   const role = policyRole(session)
   const custom = session.threadRules?.instructions?.trim()
   const extra = custom ? `\n\n## This run's instructions (user-defined, binding)\n\n${custom}` : ''
-  return `${mechanicsFor(session)}\n\n${SHOWING_VISUALS}\n\n${renderRules(rules, role)}${extra}`
+  return `${mechanicsFor(session, false)}\n\n${SHOWING_VISUALS}\n\n${renderRules(rules, role)}${extra}`
 }
 
 /** Mechanics for claude implementation threads: the same spawn toolset

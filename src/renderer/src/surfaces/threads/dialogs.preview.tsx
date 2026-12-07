@@ -1,5 +1,5 @@
 // bun run ui:preview src/renderer/src/surfaces/threads/dialogs.preview.tsx#StartBuild --shot --fresh
-// Exports StartBuild, OrchestrateBuild, RevisePlan, NewPass, BatchRules, ShellStep,
+// Exports StartBuild, RevisePlan, NewPass, BatchRules, ShellStep,
 // AdoptThread, AddThread, ArchiveBatch, DeleteThread and RenameThread.
 // Static shots hold the portals open. Focus, Escape and submitting need a live page.
 import { useEffect } from "react";
@@ -29,13 +29,6 @@ seedPreviewThreads([master, ...children], { [master.id]: { blocks: [{ id: "ask",
 
 export function StartBuild() {
   return <StartBuildDialog session={plan} tasks={["Map the west trail", "Check the bridge", "Update the guide"]} open onOpenChange={noop} />;
-}
-export function OrchestrateBuild() {
-  useEffect(() => {
-    const timer = setTimeout(() => clickPreviewButton("Orchestrate"), 20);
-    return () => clearTimeout(timer);
-  }, []);
-  return <StartBuild />;
 }
 export function RevisePlan() { return <RevisePlanDialog open onOpenChange={noop} onSend={done} />; }
 export function NewPass() {

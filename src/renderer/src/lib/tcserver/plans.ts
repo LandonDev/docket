@@ -10,7 +10,7 @@ import { readWhenOpen, withDeadline } from "../connection/openRead";
 import { bridgeNewThread } from "../macBridge";
 import { readHome, useRecheckWhileOffline } from "../settingsHome";
 import { sessionStore } from "./store";
-import type { PermissionPolicy, SessionMeta, ThreadRules, WireSessionMeta } from "./types";
+import type { PermissionPolicy, SessionMeta, WireSessionMeta } from "./types";
 
 /**
  * Plan settings (plans.ts on the server): what happens when a plan is
@@ -183,9 +183,7 @@ export type ImplementPlanParams = {
   reasoning?: string;
   context1m?: boolean;
   permission?: PermissionPolicy;
-  threadType?: "implementation" | "orchestration";
   goal?: string;
-  threadRules?: ThreadRules;
 };
 
 /** Start the implementation thread from a finished plan — the same server

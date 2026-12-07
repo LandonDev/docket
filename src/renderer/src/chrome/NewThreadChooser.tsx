@@ -18,7 +18,7 @@ import { THREAD_LABELS, THREAD_START_LABELS, threadHintFor, threadTypesFor } fro
 import { isWorkWorkspace } from "../lib/workRow";
 import { TypeGlyph } from "../surfaces/threads/TypeGlyph";
 
-const TUNABLE: ReadonlySet<ThreadType> = new Set(["orchestration", "research"]);
+const TUNABLE: ReadonlySet<ThreadType> = new Set(["research"]);
 const ThreadTune = threadTuneChunk.surface("ThreadTune");
 
 /**

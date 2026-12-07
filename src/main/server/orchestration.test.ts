@@ -5,6 +5,7 @@ import type { SessionMeta } from '@shared/events'
 import type { SessionRegistry } from './sessions'
 import {
   extraWriteRoots,
+  reportTldr,
   findingsContract,
   isMasterSession,
   batchMembershipOf,
@@ -12,6 +13,7 @@ import {
   settleTargets,
   MASTER_MECHANICS,
   mechanicsFor,
+  orchestratorPrompt,
   notifyParentOfSettle,
   orchCheckAgent,
   orchListAgents,
@@ -692,6 +694,30 @@ it('a master messaging a batch thread that answers is one settle, one report; th
   expect(reports).toHaveLength(1)
 })
 
+it("a research thread's settle carries its report's path and TL;DR to whoever started it", async () => {
+  const { mkdtempSync, writeFileSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  pinParentAsMaster()
+  const path = join(mkdtempSync(join(tmpdir(), 'c1-report-')), 'r.md')
+  writeFileSync(path, '---\ntitle: "X"\nsummary: the short one\n---\n\n# X\n\n## TL;DR\n\n- Masters read reports.\n\n## 1. Findings\n\nlong body\n')
+  const research = session('research-1', { masterId: parent.id, startedBy: parent.id, threadType: 'research', planPath: path })
+  sessions[research.id] = research
+  notifyParentOfSettle(stub as unknown as SessionRegistry, { ...research, status: 'idle' })
+  expect(reports[0].text).toContain(`Report: ${path}\nTL;DR:\n- Masters read reports.`)
+  expect(reports[0].text).not.toContain('long body')
+  // A report not written yet, or any other type, adds nothing.
+  notifyParentOfSettle(stub as unknown as SessionRegistry, { ...research, planPath: `${path}.missing`, status: 'idle' })
+  expect(reports[1].text).not.toContain('Report:')
+})
+
+it('reportTldr reads the TL;DR section, else the summary line, capped', () => {
+  expect(reportTldr('# T\n## TL;DR\nOne.\nTwo.\n## Next\nno')).toBe('One.\nTwo.')
+  expect(reportTldr('---\ntitle: t\nsummary: "Short form."\n---\n# T\nbody')).toBe('Short form.')
+  expect(reportTldr('# T\n## TL;DR\n' + 'x'.repeat(50), 10)).toBe('xxxxxxxxxx…')
+  expect(reportTldr('# T\nno summary')).toBe('')
+})
+
 it('a waiting batch thread reports the question it asked', () => {
   const { batch } = pinParentAsMaster()
   const withQuestion = {
@@ -719,6 +745,23 @@ it('the master block rides the mechanics only for the pinned thread', () => {
   pinParentAsMaster()
   expect(mechanicsFor(parent)).toContain(MASTER_MECHANICS)
   expect(MASTER_MECHANICS).toContain('never edit code yourself')
+})
+
+it('a master takes a question for a question and does what its tools can do', () => {
+  expect(MASTER_MECHANICS).toContain('A question is not a go: answer it and wait.')
+  expect(MASTER_MECHANICS).toContain('never\nhand the person a command to run.')
+})
+
+it("his saved Routing table reaches every spawner once, and the built-in one reaches none", () => {
+  // The stub answers with saved rules: an implementation thread reads the table in its mechanics.
+  expect(mechanicsFor(parent)).toContain('## Routing (user-defined, binding)')
+  // An orchestrator prompt prints it once, beside Conduct.
+  const orch = orchestratorPrompt({ ...parent, threadType: 'orchestration' } as SessionMeta)
+  expect(orch.split('## Routing (user-defined, binding)')).toHaveLength(2)
+  expect(orch).toContain('## Conduct (user-defined, binding)')
+  // Nothing saved: the built-in rows name older models, so no thread reads them.
+  setOrchestrationRegistry({ ...stub, getOrchestrationRules: () => null } as unknown as SessionRegistry)
+  expect(mechanicsFor(parent)).not.toContain('## Routing')
 })
 
 // ── another host's catalog: the rules are one copy, each host runs its own models ──

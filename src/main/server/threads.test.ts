@@ -27,6 +27,13 @@ it('a chat asks only for what it cannot find out, and one handoff question at mo
   expect(text).toContain('AskUserQuestion')
 })
 
+it("a code chat may ship a small fix under the implementation thread's git rules; a Work chat ships nothing", () => {
+  const text = threadPreamble(session('chat')) ?? ''
+  expect(text).not.toContain('nothing here is a deliverable')
+  expect(text).toContain("A small fix the user asks for may ship from here, under the implementation thread's git rules")
+  expect(text).toContain("never on another branch")
+})
+
 it('a chat names a research-shaped ask as a research job without asking, and a following "go" means research', () => {
   const text = threadPreamble(session('chat')) ?? ''
   expect(text).toContain("this is a research thread's job")
@@ -121,7 +128,7 @@ it('a project-plan thread surveys the whole project, keeps the five sections, an
   expect(text).toContain('- Done when:')
   expect(text).toContain('Never tick a milestone yourself')
   expect(text).toContain('call plan_complete once')
-  expect(text).toContain('never start an implementation, planning or orchestration thread from here')
+  expect(text).toContain('never start an implementation or planning thread from here')
   expect(text).toContain('AskUserQuestion')
 })
 

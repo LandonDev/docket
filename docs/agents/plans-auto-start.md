@@ -34,7 +34,14 @@
   the plan view's single Start build button (it opens the Start dialog,
   surfaces/threads/StartBuildDialog.tsx), the phone's Start a build sheet (its
   confirm is `plan.implement` since thread 25) and `plan.implement` over the
-  wire start the build through the same function.
+  wire start the build through the same function. A plan always builds as
+  one implementation thread: the Start dialog has no Orchestrate choice, and
+  `plan.implement` still takes `threadType: 'orchestration'` from an older
+  phone but starts an implementation thread (planFlow.ts). The planner's
+  preamble names only `threadType 'implementation'` for a build it is told
+  to start (threads.ts). A project plan's milestone offers Plan milestone N
+  and Build milestone N (an implementation thread from the project plan,
+  `startMilestoneBuild`, `milestoneBuildBrief`).
   Sending into a completed plan whose build has not started reopens it.
   Unit tests: planFlow.test.ts, plans.test.ts; proof
   `bun run script:e2e-plan-auto-implement` (three haiku planners on an

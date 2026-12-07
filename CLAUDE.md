@@ -297,8 +297,8 @@ Read the file a task touches before changing that subject.
 - **Plans and the auto-start** — `plan_complete` and the build it starts. The box keeps global Plans. [docs/agents/plans-auto-start.md](docs/agents/plans-auto-start.md)
 - **One build per plan, the project plan** — the `project-plan` thread type
   (docs/PROJECT-PLAN.md). [docs/agents/plans-project-plan.md](docs/agents/plans-project-plan.md)
-- **Master threads** — a pinned master's batch of root threads, the queue and
-  running cap, the batch's steps engine, the board (docs/master-threads.md,
+- **Master threads** — a master's batch of root threads, its queue and cap,
+  steps engine, board; orchestration threads retired (docs/master-threads.md,
   src/main/server/batch.ts). [docs/agents/master-threads.md](docs/agents/master-threads.md)
 - **Work editors** — what the document, sheet and deck kinds share: who hears a key (`data-editor-keys`,
   `MenuState.editing`), File → Print… and Export… as one `work:command` event a kind's Body answers

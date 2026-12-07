@@ -1,25 +1,16 @@
 import { modOrCtrl } from "../../lib/keys";
 import { failureReason } from "../../lib/threadActionFailure";
 import { useState } from "react";
-import type { ThreadRules } from "@server/shared/rules";
 import { AccessPicker } from "../../chrome/AccessPicker";
 import { ModelPicker } from "../../chrome/ModelPicker";
-import { ThreadTune, normalizeTune } from "../../chrome/ThreadTune";
 import { DialogFooter, ErrorLine } from "../../chrome/ConfirmDialog";
 import { Field, FieldRow } from "../../chrome/DialogField";
 import { ModalBody, ModalPanel } from "../../chrome/Modal";
 import { Dialog } from "../../components/ui/dialog";
 import { Input } from "../../components/ui/input";
-import { ChoiceToggle, type ToggleChoice } from "../../components/choice-toggle";
 import { mergeModelSettings, nativeModelId, resolveModel } from "../../lib/models";
 import { accessParams, newThreadAccess, type HarnessId, type RuntimeMode, type Session } from "../../lib/session";
 import { implementPlan } from "../../lib/tcserver/plans";
-
-type BuildType = "implementation" | "orchestration";
-const BUILD_TYPES: ToggleChoice<BuildType>[] = [
-  { value: "implementation", label: "Implement" },
-  { value: "orchestration", label: "Orchestrate" },
-];
 
 /** The pickers float in their own portals outside the dialog: a press
  *  inside one is not a press outside the dialog. */
@@ -40,8 +31,8 @@ export function defaultGoal(tasks: string[]): string {
 }
 
 /** Hands the approved plan to ONE builder through the server's own start
- *  (plan.implement): an implementation thread, or an orchestrator that
- *  splits it across subagents. A plan never starts more than one thread. */
+ *  (plan.implement): one implementation thread. A plan never starts more
+ *  than one thread. */
 export function StartBuildDialog({
   session,
   tasks,
@@ -53,7 +44,6 @@ export function StartBuildDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const [type, setType] = useState<BuildType>("implementation");
   // The build's setup defaults to the planning thread's.
   const [choice, setChoice] = useState<{ harness: HarnessId; model: string }>({
     harness: session.harness,
@@ -66,7 +56,6 @@ export function StartBuildDialog({
   }));
   // Empty starts the thread with no goal.
   const [goal, setGoal] = useState(() => defaultGoal(tasks));
-  const [tune, setTune] = useState<ThreadRules>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Each opening starts from the plan as it stands now.
@@ -85,16 +74,13 @@ export function StartBuildDialog({
     setBusy(true);
     setError(null);
     try {
-      const rules = normalizeTune(tune);
       await implementPlan(session.environmentId, session.id, {
-        threadType: type,
         provider: choice.harness,
         model: nativeModelId(choice.model),
         reasoning: settings.effort,
         context1m: settings.context === "1m",
         ...accessParams(access),
         goal: goal.trim() || undefined,
-        ...(type === "orchestration" && rules ? { threadRules: rules } : {}),
       });
       onOpenChange(false);
     } catch (e) {
@@ -132,9 +118,6 @@ export function StartBuildDialog({
             <Input value={goal} placeholder="No goal" onChange={(e) => setGoal(e.target.value)} />
           </Field>
           <div className="flex flex-col">
-            <FieldRow label="Build">
-              <ChoiceToggle label="Build" value={type} options={BUILD_TYPES} onChange={setType} />
-            </FieldRow>
             <FieldRow label="Model">
               <span className="flex items-center" data-model-picker>
                 <ModelPicker
@@ -155,14 +138,6 @@ export function StartBuildDialog({
               </span>
             </FieldRow>
           </div>
-          {type === "orchestration" ? (
-            <ThreadTune
-              tune={tune}
-              onChange={setTune}
-              environmentId={session.environmentId}
-              workspaceId={session.workspaceId ?? null}
-            />
-          ) : null}
           <ErrorLine error={error} />
         </ModalBody>
         <DialogFooter

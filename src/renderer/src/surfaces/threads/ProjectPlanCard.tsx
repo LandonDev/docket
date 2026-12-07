@@ -11,7 +11,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/too
 import {
   pinProjectPlan,
   reviseProjectPlan,
-  startMilestoneOrchestration,
+  startMilestoneBuild,
   startMilestonePlanning,
   tickMilestone,
 } from "../../lib/projectPlan";
@@ -160,7 +160,7 @@ export function ProjectPlanPin({
   );
 }
 
-type Busy = "plan" | "orchestrate" | "revise" | "pin" | null;
+type Busy = "plan" | "build" | "revise" | "pin" | null;
 
 /** What a finished project plan offers. `state` is the server's view (the
  *  pin); `doc` is the file as last polled, for the next milestone. */
@@ -201,9 +201,9 @@ export function ProjectPlanOptions({
       const t = await startMilestonePlanning(session, next!);
       onStarted?.(t.id);
     });
-  const orchestrate = () =>
-    void run("orchestrate", async () => {
-      const t = await startMilestoneOrchestration(session, next!);
+  const build = () =>
+    void run("build", async () => {
+      const t = await startMilestoneBuild(session, next!);
       onStarted?.(t.id);
     });
 
@@ -211,10 +211,10 @@ export function ProjectPlanOptions({
     const rows: { key: Exclude<Busy, null>; label: string; disabled: boolean; onClick: () => void }[] = [
       { key: "plan", label: next ? `Plan milestone ${next.index}` : "Plan the next milestone", disabled: !next, onClick: plan },
       {
-        key: "orchestrate",
-        label: next ? `Orchestrate milestone ${next.index}` : "Orchestrate the next milestone",
+        key: "build",
+        label: next ? `Build milestone ${next.index}` : "Build the next milestone",
         disabled: !next,
-        onClick: orchestrate,
+        onClick: build,
       },
       {
         key: "revise",
@@ -263,8 +263,8 @@ export function ProjectPlanOptions({
           <Button disabled={busy !== null} onClick={plan}>
             <BusyLabel busy={busy === "plan"} label={`Plan milestone ${next.index}`} busyLabel="Planning…" />
           </Button>
-          <Button variant="secondary" disabled={busy !== null} onClick={orchestrate}>
-            <BusyLabel busy={busy === "orchestrate"} label={`Orchestrate milestone ${next.index}`} busyLabel="Orchestrating…" />
+          <Button variant="secondary" disabled={busy !== null} onClick={build}>
+            <BusyLabel busy={busy === "build"} label={`Build milestone ${next.index}`} busyLabel="Starting…" />
           </Button>
         </>
       ) : (

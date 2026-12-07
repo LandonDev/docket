@@ -39,11 +39,10 @@ const knobs: { confirms: boolean; sendError: string | null; dead: Set<string>; b
   bootGate: null
 }
 
-vi.mock('./drivers', () => ({
-  BUILT_IN_DRIVERS: {
-    claude: {
-      id: 'claude',
-      start: async (ctx: DriverCtx): Promise<DriverHandle> => {
+vi.mock('./drivers', () => {
+  const fake = (driverId: string) => ({
+    id: driverId,
+    start: async (ctx: DriverCtx): Promise<DriverHandle> => {
         const id = ctx.session.id
         spawnedWith.set(id, ctx.session)
         spawns.set(id, (spawns.get(id) ?? 0) + 1)
@@ -68,9 +67,9 @@ vi.mock('./drivers', () => ({
           dispose: async () => {}
         }
       }
-    }
-  }
-}))
+  })
+  return { BUILT_IN_DRIVERS: { claude: fake('claude'), codex: fake('codex') } }
+})
 
 let root: string
 let db: ReturnType<typeof openDb>
@@ -463,6 +462,25 @@ describe('the batch follows the starter', () => {
     expect(loose).toMatchObject({ masterId: null, startedBy: chat.id })
     const other = await registry.create({ cwd: root, provider: 'claude', startedBy: plan.id, masterId: chat.id, title: 'Other' })
     expect(other.masterId).toBe(chat.id)
+  })
+
+  it('a Codex master reads the master block in its first message, and a pin after it in the conversation, whatever its harness did', async () => {
+    const born = await registry.create({ cwd: root, provider: 'codex', title: 'Born', master: true })
+    await registry.send(born.id, 'go')
+    await settle()
+    expect(sends.get(born.id)?.[0]).toContain('## You are a master thread')
+    expect(sends.get(born.id)?.[0]).not.toContain('<master-pinned>')
+    // Pinned once past its first message, idle with its harness up: a resumed Codex session never re-reads a prompt, so the pin rides ahead of the next message.
+    const t = await registry.create({ cwd: root, provider: 'codex', title: 'T' })
+    await registry.send(t.id, 'go')
+    await settle()
+    idle(t.id)
+    await settle()
+    registry.setMaster(t.id, true)
+    await settle()
+    await registry.send(t.id, 'again')
+    await settle()
+    expect(sends.get(t.id)?.at(-1)).toContain('<master-pinned>')
   })
 
   it('a thread pinned or unpinned mid-turn hears the change in the turn; pinned once booted and idle, its next send spawns a harness with the pin; a flip-flop leaves no stale line', async () => {

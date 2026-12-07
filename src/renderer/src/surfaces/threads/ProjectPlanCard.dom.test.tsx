@@ -6,7 +6,7 @@ import type { Session } from "../../lib/session";
 
 const actions = vi.hoisted(() => ({
   startMilestonePlanning: vi.fn(async () => ({ id: "plan-m2" })),
-  startMilestoneOrchestration: vi.fn(async () => ({ id: "orch-m2" })),
+  startMilestoneBuild: vi.fn(async () => ({ id: "build-m2" })),
   reviseProjectPlan: vi.fn(async () => {}),
   pinProjectPlan: vi.fn(async () => {}),
   tickMilestone: vi.fn(async () => {}),
@@ -78,7 +78,7 @@ describe("ProjectPlanCard", () => {
     const card = document.querySelector("[data-project-plan-card]") as HTMLElement;
     expect([...card.querySelectorAll("button")].map((b) => b.textContent)).toEqual([
       "Plan milestone 2",
-      "Orchestrate milestone 2",
+      "Build milestone 2",
       "Revise…",
     ]);
     expect(screen.queryByText(/project's plan/)).toBeNull();
@@ -108,14 +108,14 @@ describe("ProjectPlanCard", () => {
     await act(async () => finish());
   });
 
-  it("Orchestrate milestone N orchestrates that milestone", async () => {
+  it("Build milestone N builds that milestone", async () => {
     const onStarted = vi.fn();
     render(<ProjectPlanCard session={session} doc={DOC} state={state()} onStarted={onStarted} />);
-    fireEvent.click(screen.getByRole("button", { name: "Orchestrate milestone 2" }));
+    fireEvent.click(screen.getByRole("button", { name: "Build milestone 2" }));
     await act(async () => {});
-    expect(actions.startMilestoneOrchestration).toHaveBeenCalledTimes(1);
-    expect((actions.startMilestoneOrchestration.mock.calls[0] as unknown as [Session, { index: number }])[1].index).toBe(2);
-    expect(onStarted).toHaveBeenCalledWith("orch-m2");
+    expect(actions.startMilestoneBuild).toHaveBeenCalledTimes(1);
+    expect((actions.startMilestoneBuild.mock.calls[0] as unknown as [Session, { index: number }])[1].index).toBe(2);
+    expect(onStarted).toHaveBeenCalledWith("build-m2");
     expect(actions.startMilestonePlanning).not.toHaveBeenCalled();
   });
 
@@ -146,7 +146,7 @@ describe("ProjectPlanCard", () => {
     render(<ProjectPlanCard session={session} doc={done} state={state()} />);
     expect(screen.getByText("Every milestone is done")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Plan milestone/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: /^Orchestrate milestone/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Build milestone/ })).toBeNull();
     expect(screen.getByRole("button", { name: "Revise…" })).toBeTruthy();
   });
 });
@@ -156,7 +156,7 @@ describe("ProjectPlanOptions compact", () => {
     const view = render(<ProjectPlanOptions session={session} doc={DOC} state={state()} compact />);
     expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual([
       "Plan milestone 2",
-      "Orchestrate milestone 2",
+      "Build milestone 2",
       "Revise the plan",
       "Keep as the project's plan",
     ]);

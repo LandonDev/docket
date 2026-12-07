@@ -554,6 +554,20 @@ export const MASTER_HERE_ONLY = 'refused: a master starts on this host only; lea
 export async function appStartThread(
   reg: SessionRegistry,
   caller: SessionMeta,
+  asked: StartThreadArgs
+): Promise<{ threadId: string; title: string; host?: string; cwd?: string; cwdNote?: string; status?: string; typeNote?: string } | string> {
+  // Orchestration threads are retired: a brief or batch file that still names the type gets an implementation thread, and the result says so.
+  if (asked.threadType !== 'orchestration') return startThreadAs(reg, caller, asked)
+  const started = await startThreadAs(reg, caller, { ...asked, threadType: 'implementation' })
+  return typeof started === 'string' ? started : { ...started, typeNote: ORCHESTRATION_RETIRED }
+}
+
+/** What app_start_thread says when it was asked for an orchestration thread. */
+export const ORCHESTRATION_RETIRED = 'Orchestration threads are retired: this started an implementation thread, which has the same spawn tools.'
+
+async function startThreadAs(
+  reg: SessionRegistry,
+  caller: SessionMeta,
   args: StartThreadArgs
 ): Promise<{ threadId: string; title: string; host?: string; cwd?: string; cwdNote?: string; status?: string } | string> {
   // A thread is a person's choice, whoever starts it: the model policy
@@ -647,7 +661,7 @@ export async function appStartThread(
   // plan file is the default for the types that execute one.
   const planPath =
     args.planPath ??
-    ((args.threadType === 'implementation' || args.threadType === 'orchestration') &&
+    (args.threadType === 'implementation' &&
     caller.planPath
       ? caller.planPath
       : undefined)
@@ -1214,7 +1228,7 @@ export function appToolsMcp(session: SessionMeta): McpSdkServerConfigWithInstanc
             .string()
             .optional()
             .describe(
-              "implementation/orchestration: the plan file to work from. Defaults to THIS thread's plan when it has one."
+              "implementation: the plan file to work from. Defaults to THIS thread's plan when it has one."
             ),
           seedThreadIds: z
             .array(z.string())

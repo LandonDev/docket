@@ -39,7 +39,6 @@ describe("NewThreadChooser", () => {
       "Plan",
       "Plan the project…",
       "Implement",
-      "Orchestrate",
       "Research",
     ]);
   });
@@ -74,7 +73,7 @@ describe("NewThreadChooser", () => {
     render(<NewThreadChooser workspaceId={null} empty={false} onStart={() => {}} />);
     await click(screen.getByRole("button", { name: "New thread" }));
     const glyphs = [...(await screen.findByRole("dialog")).querySelectorAll("svg[data-type-glyph]")];
-    expect(glyphs.map((g) => g.getAttribute("data-type-glyph"))).toEqual(["chat", "planning", "project-plan", "implementation", "orchestration", "research"]);
+    expect(glyphs.map((g) => g.getAttribute("data-type-glyph"))).toEqual(["chat", "planning", "project-plan", "implementation", "research"]);
     for (const g of glyphs) expect(g.getAttribute("class")).toContain(`text-type-${g.getAttribute("data-type-glyph")}`);
   });
 
@@ -90,9 +89,9 @@ describe("NewThreadChooser", () => {
     const onStart = vi.fn();
     render(<NewThreadChooser workspaceId={null} empty={false} onStart={onStart} />);
     await click(screen.getByRole("button", { name: "New thread" }));
-    // Only the two tunable types carry an options button.
+    // Only research carries an options button; orchestration is retired from the list.
     expect(screen.queryByRole("button", { name: "Chat options" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Orchestrate options" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Orchestrate options" })).toBeNull();
     await click(screen.getByRole("button", { name: "Research options" }));
 
     expect(screen.getByText("Research options")).toBeTruthy();
@@ -122,10 +121,10 @@ describe("NewThreadChooser", () => {
   it("goes back from the options to the list", async () => {
     render(<NewThreadChooser workspaceId={null} empty={false} onStart={() => {}} />);
     await click(screen.getByRole("button", { name: "New thread" }));
-    await click(screen.getByRole("button", { name: "Orchestrate options" }));
+    await click(screen.getByRole("button", { name: "Research options" }));
     await click(screen.getByRole("button", { name: "Back" }));
     expect(screen.getByRole("button", { name: /^Chat/ })).toBeTruthy();
-    expect(document.activeElement?.getAttribute("aria-label")).toBe("Orchestrate options");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Research options");
   });
 
   it("says New thread in words when the strip is empty", () => {

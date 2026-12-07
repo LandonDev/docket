@@ -239,7 +239,7 @@ describe("AddThreadDialog", () => {
     render(<AddThreadDialog master={master} siblings={[]} onClose={() => {}} onAdded={() => {}} />);
     await flush();
     const types = within(screen.getByRole("group", { name: "Type" })).getAllByRole("button");
-    expect(types.map((b) => b.textContent)).toEqual(["Chat", "Implement", "Plan", "Orchestrate", "Research", "Project plan"]);
+    expect(types.map((b) => b.textContent)).toEqual(["Chat", "Implement", "Plan", "Research", "Project plan"]);
     expect(types[1].getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(types[0]);
     fireEvent.change(screen.getByLabelText("Brief"), { target: { value: "Talk it through." } });

@@ -1006,8 +1006,8 @@ that hides chips fades over 24px (`useOverflowEdges`, `OVERFLOW_FADE`).
   centres on the shelf's glyph column, 20px in), or "New thread" in words
   on an empty strip, opening a `Popover`
   of `Item` rows, one per thread type, each with its tinted `TypeGlyph`;
-  Orchestrate and Research keep an options button whose tune view swaps in
-  place with Back.
+  Research keeps an options button whose tune view swaps in place with Back.
+  Orchestration is retired and offered nowhere (`STARTABLE_THREAD_TYPES`).
 
 File and terminal tabs (chrome/SurfaceTabs.tsx) take the chip's shape on a
 line `Tabs`: a 36px bar with its hairline, each tab 28px with the file-type
@@ -1605,9 +1605,8 @@ before the handoff one primary **Start build** opens `StartBuildDialog`
 (the board's add sheet's form: the goal first, prefilled from the plan
 with "Every task in the plan is done", naming no tool, so a Java project
 reads it as well as a TypeScript one; a refused start is the host's reason
-in words, `failureReason`, never the raw text; then Build (Implement or Orchestrate), Model with its effort and Access as
-label-and-control rows, the orchestration rules only for Orchestrate;
-Start calls `plan.implement`, one build). After the handoff the header names the build
+in words, `failureReason`, never the raw text; then Model with its effort and Access as
+label-and-control rows; Start calls `plan.implement`, one build). After the handoff the header names the build
 (the build's tinted type glyph, "Implementation" and its `StatusMark`, each
 8px from the next; in a header under 22rem the noun leaves for the tooltip,
 "Open the implementation", and the button's name, so the plan's title keeps

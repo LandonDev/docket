@@ -298,10 +298,16 @@ describe('implementPlan (inheritance and overrides)', () => {
   it('plans.implementContext fixes the window; explicit options win over settings', async () => {
     setPlanSettings(reg, null, { ...DEFAULT_PLAN_SETTINGS, implementContext: '200k', implementReasoning: 'low' })
     reg.add('p', { planPath: planFile(), status: 'idle' })
-    await implementPlan(reg, 'p', { reasoning: 'max', threadType: 'orchestration', goal: 'done when green' })
-    expect(reg.created[0]).toMatchObject({ reasoning: 'max', threadType: 'orchestration', goal: 'done when green' })
+    await implementPlan(reg, 'p', { reasoning: 'max', goal: 'done when green' })
+    expect(reg.created[0]).toMatchObject({ reasoning: 'max', threadType: 'implementation', goal: 'done when green' })
     expect(reg.created[0].context1m).toBeUndefined()
-    expect(reg.sends[0].text).toMatch(/^Orchestrate/)
+  })
+  it('an older client asking to orchestrate a plan gets an implementation thread', async () => {
+    reg.add('p', { planPath: planFile(), status: 'idle' })
+    await implementPlan(reg, 'p', { threadType: 'orchestration', threadRules: { conduct: 'x' } as never })
+    expect(reg.created[0]).toMatchObject({ threadType: 'implementation' })
+    expect(reg.created[0].threadRules).toBeUndefined()
+    expect(reg.sends[0].text).toMatch(/^Implement the plan/)
   })
   it("a hand-off is the person's choice: an orchestrators-only model is not refused to a chat-role plan thread", async () => {
     // The model policy by role (apptools.ts) governs what a THREAD may

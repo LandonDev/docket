@@ -3,7 +3,7 @@ import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
 import type { MilestoneLink, ProjectPlanState } from "@server/shared/contract-projectplan";
 import {
-  milestoneOrchestrationBrief,
+  milestoneBuildBrief,
   milestonePlanningBrief,
   milestoneThreadTitle,
   type Milestone,
@@ -118,19 +118,19 @@ export async function startMilestonePlanning(plan: Session, milestone: Milestone
   return thread;
 }
 
-/** "Start an orchestration thread for milestone N": the orchestrator works
- *  the milestone straight from the project plan. */
-export async function startMilestoneOrchestration(plan: Session, milestone: Milestone): Promise<SessionMeta> {
+/** "Build milestone N": an implementation thread works the milestone
+ *  straight from the project plan. */
+export async function startMilestoneBuild(plan: Session, milestone: Milestone): Promise<SessionMeta> {
   if (!plan.planPath || !plan.projectId) throw new Error("the project plan has no file or project");
   const thread = await startThread(
     {
       ...inherited(plan),
-      threadType: "orchestration",
+      threadType: "implementation",
       planPath: plan.planPath,
       title: milestoneThreadTitle(milestone),
       goal: milestone.doneWhen ?? undefined,
     },
-    milestoneOrchestrationBrief(plan.planPath, milestone),
+    milestoneBuildBrief(plan.planPath, milestone),
   );
   await linkMilestone(thread.id, { projectId: plan.projectId, milestone: milestone.index });
   return thread;

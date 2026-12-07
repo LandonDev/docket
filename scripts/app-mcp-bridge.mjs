@@ -287,7 +287,7 @@ export const TOOLS = [
         planPath: {
           type: 'string',
           description:
-            'implementation/orchestration: the plan to work from (research threads mint their own report path — leave it out)'
+            'implementation: the plan to work from (research threads mint their own report path — leave it out)'
         },
         seedThreadIds: { type: 'array', items: { type: 'string' } },
         firstMessage: { type: 'string' },

@@ -181,18 +181,25 @@ export const modelKey = (provider: ProviderId, modelId: string): string =>
   `${provider}:${modelId}`
 
 /** Who asks for the model: an orchestrator (an orchestration thread, an
- *  orchestrator agent, a master) or any other thread. */
+ *  orchestrator agent, a master, a batch's implementation thread) or any
+ *  other thread. */
 export type PolicyRole = 'orchestrator' | 'thread'
 
 /** The role a session spawns under. `master` is whether the session is
  *  its project's master thread (`projects.master_thread_id`), which the
  *  caller reads from the registry; shared code has none. A master is an
- *  orchestrator (wave 1, "Master role"). */
+ *  orchestrator (wave 1, "Master role"). An implementation thread in a
+ *  master's batch is one too: it took the retired orchestration thread's
+ *  place, and the orchestrators-only models were the one thing that type
+ *  gave (docs/agents/master-threads.md). */
 export function policyRoleOf(
-  session: { agentType?: string | null; threadType?: string | null },
+  session: { agentType?: string | null; threadType?: string | null; masterId?: string | null },
   master = false
 ): PolicyRole {
-  return master || session.agentType === 'orchestrator' || session.threadType === 'orchestration'
+  return master ||
+    session.agentType === 'orchestrator' ||
+    session.threadType === 'orchestration' ||
+    (session.threadType === 'implementation' && !!session.masterId)
     ? 'orchestrator'
     : 'thread'
 }

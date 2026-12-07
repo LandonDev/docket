@@ -74,10 +74,10 @@ describe("threadMenuRows by status", () => {
 });
 
 describe("threadMenuRows: Type", () => {
-  it("lists every type with the thread's own checked, disabled with its reason while the thread is live", () => {
+  it("lists every startable type with the thread's own checked, disabled with its reason while the thread is live", () => {
     const type = row(threadMenuRows(facts({ threadType: "planning" })), "type");
     if (type?.kind !== "sub") throw new Error("no Type submenu");
-    expect(ids(type.items)).toEqual(["type:chat", "type:planning", "type:project-plan", "type:implementation", "type:orchestration", "type:research"]);
+    expect(ids(type.items)).toEqual(["type:chat", "type:planning", "type:project-plan", "type:implementation", "type:research"]);
     expect(type.items.filter((i) => i.kind === "item" && i.checked).map((i) => i.kind === "item" && i.id)).toEqual(["type:planning"]);
     expect(type.disabled).toBe(false);
     expect(type).not.toHaveProperty("reason");
@@ -259,7 +259,7 @@ describe("threadMenuRows for a Work thread", () => {
 
   it("a code thread keeps every type, its Dev server and its Resources… row", () => {
     const code = threadMenuRows(facts({ dev: { open: false }, resources: 1, removable: 1 }));
-    expect(typesOf(code)).toEqual(["type:chat", "type:planning", "type:project-plan", "type:implementation", "type:orchestration", "type:research"]);
+    expect(typesOf(code)).toEqual(["type:chat", "type:planning", "type:project-plan", "type:implementation", "type:research"]);
     expect(ids(code)).toEqual(expect.arrayContaining(["dev", "resources"]));
   });
 });

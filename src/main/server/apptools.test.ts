@@ -5,7 +5,7 @@ import type { SessionMeta } from '@shared/events'
 import type { SessionRegistry } from './sessions'
 import { DEFAULT_RULES, type OrchestrationRules } from '@shared/rules'
 import { CATALOG } from '@shared/catalog'
-import { appNoteDecision, appStartThread, bridgeCallRefusal, bridgeMcpConfig, remoteDigest, setAppBridge, writtenPathOf } from './apptools'
+import { ORCHESTRATION_RETIRED, appNoteDecision, appStartThread, bridgeCallRefusal, bridgeMcpConfig, remoteDigest, setAppBridge, writtenPathOf } from './apptools'
 import { MacThreadTokens } from './macTools'
 import { setOrchestrationRegistry } from './orchestration'
 
@@ -150,6 +150,14 @@ it('app_start_thread says when the thread it started is queued at the running ca
   } as unknown as SessionRegistry
   const result = await appStartThread(queuedRegistry, caller, { threadType: 'chat', provider: 'claude', model: 'claude-opus-5', firstMessage: 'go' })
   expect(result).toEqual({ threadId: 'thread-1', title: 'a thread', status: 'queued: 120 of 120 running' })
+})
+
+it('app_start_thread asked for an orchestration thread starts an implementation thread and says so', async () => {
+  const result = await appStartThread(fakeRegistry, caller, { threadType: 'orchestration', provider: 'claude', model: 'claude-opus-5', firstMessage: 'fan it out' })
+  expect(created[0]).toMatchObject({ threadType: 'implementation', firstMessage: 'fan it out' })
+  expect(result).toEqual({ threadId: 'thread-1', title: 'a thread', typeNote: ORCHESTRATION_RETIRED })
+  // Any other type comes back without the note.
+  expect(await appStartThread(fakeRegistry, caller, { threadType: 'implementation', provider: 'claude', model: 'claude-opus-5', firstMessage: 'go' })).not.toHaveProperty('typeNote')
 })
 
 // ── app_start_thread follows no model policy ─────────────────────────

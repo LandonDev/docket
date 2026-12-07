@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   isProjectPlanPath,
   milestoneAt,
-  milestoneOrchestrationBrief,
+  milestoneBuildBrief,
   milestonePlanningBrief,
   milestoneProgress,
   milestoneSummary,
@@ -151,8 +151,8 @@ describe('milestone briefs', () => {
     expect(brief).toContain('Scope: the REST layer')
     expect(brief).toContain('Done when: e2e passes')
     expect(brief).toContain('plan ONLY this milestone')
-    const orch = milestoneOrchestrationBrief('/p/.temp-code/plans/project.md', m)
-    expect(orch).toContain('Orchestrate milestone 2')
-    expect(orch).toContain('split this one milestone across subagents')
+    const build = milestoneBuildBrief('/p/.temp-code/plans/project.md', m)
+    expect(build).toContain('Build milestone 2')
+    expect(build).toContain('build this one milestone and land it')
   })
 })

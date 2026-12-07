@@ -44,6 +44,12 @@ describe('model policy by role', () => {
     expect(policyRoleOf({ agentType: null, threadType: 'chat' })).toBe('thread')
   })
 
+  it("a batch's implementation thread spawns as an orchestrator; one outside a batch, or a batch chat, does not", () => {
+    expect(policyRoleOf({ agentType: 'implementer', threadType: 'implementation', masterId: 'm1' })).toBe('orchestrator')
+    expect(policyRoleOf({ agentType: 'implementer', threadType: 'implementation', masterId: null })).toBe('thread')
+    expect(policyRoleOf({ agentType: null, threadType: 'chat', masterId: 'm1' })).toBe('thread')
+  })
+
   it("a project's master thread is an orchestrator whatever its type", () => {
     expect(policyRoleOf({ agentType: null, threadType: 'chat' }, true)).toBe('orchestrator')
     expect(policyRoleOf({ agentType: null, threadType: 'chat' }, false)).toBe('thread')

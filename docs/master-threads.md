@@ -82,10 +82,14 @@ spawn (a Continue, a restart), as the edit denial below.
 A master is an orchestrator under the one rule that still asks, the
 subagent model policy: `policyRoleOf(session, master)` in
 src/shared/rules.ts answers `'orchestrator'` for an orchestration thread,
-an orchestrator agent or a master, and `policyRole(session)` in
+an orchestrator agent, a master, or an implementation thread in a master's
+batch (`masterId` set: it took the retired orchestration thread's place,
+and Fable was the one thing that type gave), and `policyRole(session)` in
 orchestration.ts reads the flag, so a master may `spawn_agent` Fable
 where a chat may not. Its prompt carries `MASTER_MECHANICS` through
-`mechanicsFor`, and the claude driver denies it Edit, MultiEdit, Write
+`mechanicsFor` (a Codex or Muse master reads it in its first message, and a
+pin after that rides the conversation ahead of its next message: those
+harnesses resume their own session and never read a prompt again), and the claude driver denies it Edit, MultiEdit, Write
 and NotebookEdit, as it does an orchestrator without self-edit: the
 master steers, the batch edits.
 

@@ -162,7 +162,7 @@ import {
   threadPreamble
 } from './threads'
 import { computerMechanicsFor } from './apptools'
-import { batchMembershipOf, isMasterSession, masterPinNotice, notifyParentOfSettle, settleTargets, worktreeFor } from './orchestration'
+import { MASTER_MECHANICS, batchMembershipOf, isMasterSession, masterPinNotice, notifyParentOfSettle, settleTargets, worktreeFor } from './orchestration'
 import { batches } from './batch'
 import { foldTodo, newTodoFold, tallyOf, type TaskTally, type TodoFold } from './todos'
 import { liveDiffOnStatus } from './livediff'
@@ -2611,8 +2611,12 @@ export class SessionRegistry {
     // Unpinned, a master watching its batch has nothing to watch: idle.
     const unwatched = !master && thread.status === 'watching'
     if (unwatched) this.append(sessionId, { type: 'status', status: 'idle' })
-    if (booted && (thread.status === 'idle' || unwatched)) void this.dropHandle(sessionId)
-    else if (up) this.whisper(sessionId, masterPinNotice(master))
+    const dropped = booted && (thread.status === 'idle' || unwatched)
+    if (dropped) void this.dropHandle(sessionId)
+    // Codex and Muse resume their own session and never read a prompt again: once past their first message (which carries the
+    // master block itself), they hear the change in the conversation, held for the next message when no turn runs.
+    const resumes = thread.provider !== 'claude' && this.store.hasUserText(sessionId)
+    if ((up && !dropped) || resumes) this.whisper(sessionId, masterPinNotice(master))
   }
 
   /** An existing root thread joins a master's batch (batch.ts adopt): its
@@ -3498,6 +3502,8 @@ export class SessionRegistry {
       // COMPUTER_MECHANICS, as its own part, for every codex and Muse thread that has the tools,
       // whatever its type (a subagent's threadPreamble is null); claude reads it in its system prompt
       if (meta.provider !== 'claude') parts.push(computerMechanicsFor(meta))
+      // A Codex or Muse master reads the master block here; claude reads it in its system prompt (mechanicsFor).
+      if (meta.provider !== 'claude' && isMasterSession(meta)) parts.push(MASTER_MECHANICS)
       // Planning and research threads WRITE their planPath file (plan /
       // report) — only executing types read it as a brief. A subagent's
       // planPath is its findings file (a research explorer's angle file),

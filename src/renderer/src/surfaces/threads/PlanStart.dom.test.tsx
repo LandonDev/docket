@@ -30,10 +30,6 @@ vi.mock("../../chrome/ModelPicker", async () => {
   };
 });
 vi.mock("../../chrome/AccessPicker", () => ({ AccessPicker: () => <span data-access-picker /> }));
-vi.mock("../../chrome/ThreadTune", () => ({
-  ThreadTune: () => <div data-thread-tune />,
-  normalizeTune: () => ({ instructions: "x" }),
-}));
 vi.mock("../../lib/models", () => ({
   mergeModelSettings: (_m: unknown, s: Record<string, string>) => s,
   nativeModelId: (m: string) => m,
@@ -78,11 +74,10 @@ async function start(): Promise<void> {
 }
 
 describe("the Start dialog", () => {
-  it("offers one implementation thread or one orchestrator, never a count of threads", async () => {
+  it("offers one implementation thread, never an orchestrator or a count of threads", async () => {
     await open();
     expect(screen.getByText("Start the build")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Implement" }).getAttribute("aria-pressed")).toBe("true");
-    expect(screen.getByRole("button", { name: "Orchestrate" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Orchestrate" })).toBeNull();
     expect(document.body.textContent).not.toMatch(/\b[23] threads\b/);
     // Taller than a small window, it scrolls instead of hiding its footer.
     const panel = document.querySelector('[data-slot="dialog-content"]') as HTMLElement;
@@ -92,8 +87,7 @@ describe("the Start dialog", () => {
     const firstField = panel.querySelector('[data-slot="dialog-field"], [data-slot="dialog-field-row"]')!;
     expect(firstField.contains(goal)).toBe(true);
     const rows = [...panel.querySelectorAll('[data-slot="dialog-field-row"]')].map((r) => r.querySelector('[data-slot="item-title"]')?.textContent);
-    expect(rows).toEqual(["Build", "Model", "Access"]);
-    expect(screen.getByRole("group", { name: "Build" })).toBeTruthy();
+    expect(rows).toEqual(["Model", "Access"]);
     expectModalShape(panel);
   });
 
@@ -106,22 +100,10 @@ describe("the Start dialog", () => {
     const [environmentId, planId] = implementPlan.mock.calls[0] as unknown as [string, string];
     expect(environmentId).toBe("local");
     expect(planId).toBe("plan-1");
-    expect(params().threadType).toBe("implementation");
+    expect(params()).not.toHaveProperty("threadType");
     expect(params()).not.toHaveProperty("workers");
     expect(params()).not.toHaveProperty("threadRules");
     expect(onOpenChange).toHaveBeenCalledWith(false);
-  });
-
-  it("Orchestrate starts one orchestration thread with its rules", async () => {
-    await open();
-    expect(document.querySelector("[data-thread-tune]")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Orchestrate" }));
-    expect(document.querySelector("[data-thread-tune]")).toBeTruthy();
-    await start();
-    await act(async () => resolveStart?.());
-    expect(implementPlan).toHaveBeenCalledTimes(1);
-    expect(params().threadType).toBe("orchestration");
-    expect(params().threadRules).toEqual({ instructions: "x" });
   });
 
   it("prefills the goal from the plan, and an emptied goal starts with none", async () => {

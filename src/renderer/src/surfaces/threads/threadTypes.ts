@@ -87,8 +87,13 @@ export const AGENT_WORDS: Record<AgentType, string> = {
 /** The types a Work thread may take; the host refuses the rest (work/scope.ts `WORK_THREAD_TYPES`). */
 export const WORK_THREAD_TYPES: readonly ThreadType[] = ["chat", "research"];
 
-/** The types a picker offers: a Work thread's two, else every one. */
-export const threadTypesFor = (work: boolean): readonly ThreadType[] => (work ? WORK_THREAD_TYPES : THREAD_TYPES);
+/** The types a new thread may take. Orchestration is retired: its old rows
+ *  still open and draw, but no picker offers it (an app_start_thread that
+ *  names it gets an implementation thread). */
+export const STARTABLE_THREAD_TYPES: readonly ThreadType[] = THREAD_TYPES.filter((type) => type !== "orchestration");
+
+/** The types a picker offers: a Work thread's two, else every startable one. */
+export const threadTypesFor = (work: boolean): readonly ThreadType[] => (work ? WORK_THREAD_TYPES : STARTABLE_THREAD_TYPES);
 
 const WORK_CHAT_HINT = "Ask questions, talk a task through";
 

@@ -73,6 +73,7 @@ export interface ImplementOptions {
   permission?: SessionMeta['permission']
   /** The most access the build may get (newThreadPermission): the asking key's. The host's own (auto) start holds to the plan thread's. */
   ceiling?: SessionMeta['permission']
+  /** An older client may still ask for 'orchestration': a plan always builds as one implementation thread. */
   threadType?: 'implementation' | 'orchestration'
   goal?: string
   threadRules?: ThreadRules
@@ -82,7 +83,6 @@ const LIVE = new Set<SessionMeta['status']>(['starting', 'running'])
 
 /** The brief the build opens with — the plan file is the real brief. */
 export const IMPLEMENT_BRIEF = (title: string): string => `Implement the plan "${title}".`
-export const ORCHESTRATE_BRIEF = 'Orchestrate implementation of the plan across subagents.'
 
 /** The goal a build works toward, from the plan's checklist. */
 export function goalFor(doc: string): string {
@@ -311,7 +311,6 @@ export async function implementPlan(
     reasoning = (info.defaultReasoning ?? info.reasoning[0]) as Reasoning
   }
   const context1m = (opts.context1m ?? spec.context1m) && supportsContext1m(routed.provider, routed.model)
-  const threadType = opts.threadType ?? 'implementation'
   const title = buildTitleFor(plan.title, planHeadingOf(doc))
   if (how === 'auto') autoStarts.add(plan.id)
   try {
@@ -326,11 +325,10 @@ export async function implementPlan(
         projectId: plan.projectId,
         workspaceId: plan.workspaceId,
         ...(plan.projectId ? {} : { cwd: plan.cwd }),
-        threadType,
+        threadType: 'implementation',
         planPath: plan.planPath,
         title,
         goal: opts.goal ?? goalFor(doc),
-        ...(threadType === 'orchestration' && opts.threadRules ? { threadRules: opts.threadRules } : {}),
         // A plan child's build stays in the batch (CLAUDE.md "Master threads"):
         // the master's id and the sibling it waited for travel, and the master
         // that started the plan hears the build's settles as it heard the plan's.
@@ -339,7 +337,7 @@ export async function implementPlan(
         ...(plan.startedBy ? { startedBy: plan.startedBy } : {}),
         parentId: null
       },
-      threadType === 'orchestration' ? ORCHESTRATE_BRIEF : IMPLEMENT_BRIEF(title),
+      IMPLEMENT_BRIEF(title),
       {
         attachments: [{ path: `thread:${plan.id}`, name: plan.title, kind: 'thread', sessionId: plan.id }],
         // Started by the host on the plan's own completion, the build never has more than the plan thread had.

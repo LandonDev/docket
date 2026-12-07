@@ -231,13 +231,14 @@ ${describe(m)}
 Read the project plan first — its Goals, Current state and the other milestones are the context — and plan ONLY this milestone: what to build, in what order, with the tasks an implementation thread will work through. Treat the milestone's "Done when" as the plan's finish line. Milestones that depend on this one are out of scope.`
 }
 
-/** The first message of an orchestration thread started for one milestone. */
-export function milestoneOrchestrationBrief(planPath: string, m: Milestone): string {
-  return `Orchestrate milestone ${m.index} of the project plan at ${planPath}: "${m.title}".
+/** The first message of an implementation thread that builds one milestone
+ *  straight from the project plan. */
+export function milestoneBuildBrief(planPath: string, m: Milestone): string {
+  return `Build milestone ${m.index} of the project plan at ${planPath}: "${m.title}".
 
 ${describe(m)}
 
-Read the project plan first for the goals and the current state, then split this one milestone across subagents and land it; its "Done when" is the finish line. Other milestones are out of scope.`
+Read the project plan first for the goals and the current state, then build this one milestone and land it; its "Done when" is the finish line. Other milestones are out of scope.`
 }
 
 /** The title a thread started for a milestone carries. */
