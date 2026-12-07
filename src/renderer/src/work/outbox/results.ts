@@ -92,7 +92,9 @@ export function useResults(environmentId: string, sessionId: string, enabled: bo
 export const resultsListed = (r: Pick<Entry, "rows" | "error">): number => r.rows.length || (r.error ? 1 : 0);
 
 /** An Undo that left some things as they were: the host says which at the end of the row's words (`NOT_UNDONE`, shared/work/acts.ts). */
-export const partlyUndone = (row: Pick<WorkResult, "undoneAt" | "summary">): boolean => !!row.undoneAt && row.summary.includes(NOT_UNDONE);
+/** An Undo that left some things as they were: undone, or (`ref.partly`) kept for what the disk refused for now, whose Undo still stands. */
+export const partlyUndone = (row: Pick<WorkResult, "undoneAt" | "summary"> & { ref?: unknown }): boolean =>
+  row.summary.includes(NOT_UNDONE) && (!!row.undoneAt || (row.ref as { partly?: unknown } | null | undefined)?.partly === true);
 
 export async function undoResult(row: HostResult): Promise<WorkResult> {
   // A batch that ran with no card says how many acts this window drew: one that grew since is not undone on this press.

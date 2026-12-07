@@ -161,9 +161,15 @@ export class Results {
     const claimed = this.db.prepare(`UPDATE ${RESULTS_TABLE} SET undone_at = ? WHERE id = ? AND undone_at IS NULL`).run(this.now(), id)
     if (Number(claimed.changes) !== 1) throw new Error(ALREADY_UNDONE)
     try {
-      const kept = await this.runBack(result.sessionId, result.undo, signal)
-      // An Undo of many that left some as they are says which, on the row he pressed.
-      if (kept) this.db.prepare(`UPDATE ${RESULTS_TABLE} SET summary = ? WHERE id = ?`).run(`${result.summary}${NOT_UNDONE}${kept}`.slice(0, 2000), id)
+      const { kept, again } = await this.runBack(result.sessionId, result.undo, signal)
+      // An Undo of many that left some as they are says which, on the row he pressed. One the disk refused for now (a
+      // name taken since) keeps the row's Undo for it: pressed again it puts back the rest, and the row never joins a
+      // later batch (`partly`).
+      const said = `${result.summary.split(NOT_UNDONE)[0]}${NOT_UNDONE}${kept}`.slice(0, 2000)
+      if (kept && again) this.db.prepare(`UPDATE ${RESULTS_TABLE} SET summary = ?, ref = ?, undone_at = NULL WHERE id = ?`).run(said, JSON.stringify({ ...((result.ref as object | null) ?? {}), partly: true }), id)
+      else if (kept) this.db.prepare(`UPDATE ${RESULTS_TABLE} SET summary = ? WHERE id = ?`).run(said, id)
+      // Pressed again, it put back the rest: what an earlier press left is no longer said.
+      else if (result.summary.includes(NOT_UNDONE)) this.db.prepare(`UPDATE ${RESULTS_TABLE} SET summary = ? WHERE id = ?`).run(result.summary.split(NOT_UNDONE)[0], id)
     } catch (err) {
       this.db.prepare(`UPDATE ${RESULTS_TABLE} SET undone_at = NULL WHERE id = ?`).run(id)
       throw new Error(`couldn't undo: ${errorText(err)}`)
@@ -177,9 +183,10 @@ export class Results {
   /**
    * The inverse call is a tool of the pillar that wrote, run as the thread that wrote, and marked as his own press
    * (`ToolCtx.pressed`): only a person with approve reaches an Undo (index.ts). Answers what it left as it was, if
-   * the tool said so (`structuredContent.notUndone`), else null.
+   * the tool said so (`structuredContent.notUndone`), else null, and whether its Undo stays for that (`again`: the
+   * disk refused it for now).
    */
-  private async runBack(sessionId: string, undo: UndoSpec, signal: AbortSignal): Promise<string | null> {
+  private async runBack(sessionId: string, undo: UndoSpec, signal: AbortSignal): Promise<{ kept: string | null; again: boolean }> {
     const scope = this.ctx.scopeOf(sessionId)
     if (!scope) throw new Error('the thread that wrote it is gone')
     const mod = WORK_MODULES.find((m) => m.id === undo.pillar)
@@ -189,8 +196,8 @@ export class Results {
     if (!parsed.success) throw new Error(`the way back no longer fits ${tool.name}`)
     const answer = await tool.run(parsed.data, { ...this.ctx, scope, sessionId, signal, pressed: true })
     if (answer.isError) throw new Error(answer.content.map((c) => ('text' in c ? c.text : '')).join(' ').trim() || 'it failed')
-    const kept = (answer.structuredContent as { notUndone?: unknown } | undefined)?.notUndone
-    return typeof kept === 'string' && kept ? kept : null
+    const { notUndone: kept, again } = (answer.structuredContent as { notUndone?: unknown; again?: unknown } | undefined) ?? {}
+    return typeof kept === 'string' && kept ? { kept, again: again === true } : { kept: null, again: false }
   }
 
   /**
@@ -203,8 +210,8 @@ export class Results {
     const root = this.rootOf(item.sessionId)
     const at = this.now()
     const last = this.db.prepare(`SELECT * FROM ${RESULTS_TABLE} WHERE root_id = ? AND kind = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`).get(root, item.kind) as Row | undefined
-    const was = last && last.undone_at === null ? (json(last.ref) as { batch?: string[]; last?: number } | null) : null
-    const open = was && Array.isArray(was.batch) && was.batch.length < BATCH_MOST && typeof was.last === 'number' && at - was.last <= BATCH_GAP_MS ? was.batch : null
+    const was = last && last.undone_at === null ? (json(last.ref) as { batch?: string[]; last?: number; partly?: true } | null) : null
+    const open = was && !was.partly && Array.isArray(was.batch) && was.batch.length < BATCH_MOST && typeof was.last === 'number' && at - was.last <= BATCH_GAP_MS ? was.batch : null
     const ids = [...(open ?? []), item.ref.id]
     const acts = ids.flatMap((id) => {
       const act = id === item.ref.id ? item : this.ctx.held.get(id)

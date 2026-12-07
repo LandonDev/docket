@@ -736,7 +736,9 @@ function pressed(act: WorkCtx, p: FileAct, sessionId: string, done: FileDone): {
   const left = done.refused.length ? ` Not done: ${done.refused.map((r) => `${r.name} (${r.text})`).join('; ')}` : ''
   // Some went and some this disk could move only as a copy and a removal: those are named, and wait as an item of their own (`hold`).
   const press = done.refused.filter((r) => r.text.includes(IN_PLACE_ONLY)).map((r) => r.name)
-  return { summary: `${PAST_ACT[p.verb]}: ${went.map((e) => e.name).join(', ')}.${where}${left}`, ref: { keys: went.map((e) => e.key), asked: words.summary, ...(p.verb === 'trash' ? {} : { left: done.entries.map(leftOf) }), ...(press.length ? { needPress: press } : {}) } }
+  // The rest it refused, each as data: an Undo reads them to say what it did not put back (`undoActs`).
+  const refused = done.refused.filter((r) => !r.text.includes(IN_PLACE_ONLY)).map((r) => ({ name: r.name, text: r.text }))
+  return { summary: `${PAST_ACT[p.verb]}: ${went.map((e) => e.name).join(', ')}.${where}${left}`, ref: { keys: went.map((e) => e.key), asked: words.summary, ...(p.verb === 'trash' ? {} : { left: done.entries.map(leftOf) }), ...(press.length ? { needPress: press } : {}), ...(refused.length ? { refused } : {}) } }
 }
 
 /** One thing a change left, as its Undo must find it again: its key, its name, and a file's version. */
@@ -947,8 +949,8 @@ async function ranWithNoCard(ctx: ToolCtx, held: Ran): Promise<WorkToolResult> {
   if (done.state !== 'sent') return fail(`${done.error ?? 'It did not go.'} Nothing waits on the owner for it.`)
   const item = held.n ?? held.ref.id
   // The first line is what it did; an Undo of many reads that line alone.
-  const needPress = (done.result?.ref as { needPress?: string[] } | undefined)?.needPress
-  return { ...workText([done.result?.summary ?? held.summary, ...(held.via === 'undo' ? [] : [NO_CARD])].join('\n')), structuredContent: { ran: item, ...(needPress?.length ? { needPress } : {}) } }
+  const { needPress, refused } = (done.result?.ref as { needPress?: string[]; refused?: { name: string; text: string }[] } | undefined) ?? {}
+  return { ...workText([done.result?.summary ?? held.summary, ...(held.via === 'undo' ? [] : [NO_CARD])].join('\n')), structuredContent: { ran: item, ...(needPress?.length ? { needPress } : {}), ...(refused?.length ? { refused } : {}) } }
 }
 const dirOfWords = (words: string): string => words.split('/').slice(0, -1).join('/')
 const textOf = (r: WorkToolResult): string => r.content.map((c) => ('text' in c ? c.text : '')).join('\n')
@@ -1631,6 +1633,8 @@ async function undoActs(ctx: ToolCtx, workspaceId: string, ids: readonly string[
   const mine = ctx.canvas.paneOf(ctx.sessionId)
   const back: string[] = []
   const left: string[] = []
+  // A way back the disk refused for now: the Result keeps its Undo for what was not put back (results.ts `undo`).
+  let again = false
   for (const id of [...ids].reverse()) {
     const item = ctx.held.get(id) as (Ran & { kind: string; workspaceId: string | null; sessionId: string | null; payload: unknown }) | null
     // Only this tree's own changes that ran with no card: anything else is as unknown as one never made.
@@ -1661,7 +1665,9 @@ async function undoActs(ctx: ToolCtx, workspaceId: string, ids: readonly string[
         const e = now.entries[i]
         return !!e && e.key === t.key && (t.folder || versionOfEntry(e) === t.version)
       })
-      things.forEach((t, i) => void (same[i] ? null : left.push(UNDO_STALE(t.name))))
+      // One an earlier Undo of this row already put back (it then said what it could not): back, and said no more.
+      const was = await backAlready(ctx, workspaceId, p, things, same)
+      things.forEach((t, i) => void (same[i] || was[i] ? null : left.push(UNDO_STALE(t.name))))
       const still = paths.filter((_, i) => same[i])
       if (!still.length) continue
       const answer =
@@ -1670,20 +1676,40 @@ async function undoActs(ctx: ToolCtx, workspaceId: string, ids: readonly string[
           : await moveAsked(ctx, workspaceId, { place: at.place, host, paths: still, name: p.things[0]!.name })
       const text = answer.content.map((c) => ('text' in c ? c.text : '')).join(' ').trim()
       // The way back no longer stays with him (who can open the place changed since): it waits for his press as any change does.
-      const got = answer.structuredContent as { ran?: unknown; held?: unknown; heldNames?: string[]; notHeld?: { names: string[]; why: string } } | undefined
+      const got = answer.structuredContent as { ran?: unknown; held?: unknown; heldNames?: string[]; notHeld?: { names: string[]; why: string }; refused?: { name: string; text: string }[] } | undefined
       if (got?.notHeld) left.push(`${names(got.notHeld.names)}: ${got.notHeld.why}`)
+      // What the way back refused (a name taken since): not put back, and his Undo stays for it.
+      for (const r of got?.refused ?? []) left.push(`${r.name}: ${r.text}`)
+      if (got?.refused?.length) again = true
       if (got?.held !== undefined) {
         // All of it, or the part this disk could not move back as one rename (`heldNames`).
         const waits = got.heldNames ?? still.map((path) => path.split('/').at(-1)!)
         left.push(`${names(waits)} now ${waits.length === 1 ? 'needs' : 'need'} your press to go back: it waits in the Outbox.`)
       }
-      if (got?.held === undefined || got.ran !== undefined) (answer.isError ? left : back).push(text.split('\n')[0]!)
+      if (got?.held === undefined || got.ran !== undefined) (answer.isError ? left : back).push(text.split('\n')[0]!.split(' Not done: ')[0]!)
     } catch (err) {
       left.push(`${names(p.things.map((t) => t.name))}: ${errorText(err)}`)
     }
   }
-  if (!back.length) return fail(left.join(' ') || 'Nothing was undone.')
-  return { ...workText([...back, ...(left.length ? [`Not undone: ${left.join(' ')}`] : [])].join('\n')), ...(left.length ? { structuredContent: { notUndone: left.join(' ') } } : {}) }
+  if (!back.length && !again) return fail(left.join(' ') || 'Nothing was undone.')
+  return { ...workText([...back, ...(left.length ? [`Not undone: ${left.join(' ')}`] : [])].join('\n')), ...(left.length ? { structuredContent: { notUndone: left.join(' '), ...(again ? { again: true } : {}) } } : {}) }
+}
+
+/**
+ * Which of the things a change left, no longer where it left them, an earlier Undo of the same row put back: found
+ * where it was before the change, as it was named then, at the version the change left (a rename and a move keep
+ * it). Read only where the row's Undo already ran in part; anything else is not back.
+ */
+async function backAlready(ctx: ToolCtx, workspaceId: string, p: FileAct, things: readonly Left[], same: readonly boolean[]): Promise<boolean[]> {
+  if (same.every(Boolean)) return same.map(() => false)
+  try {
+    const named = await placeNamed(ctx, workspaceId, p.from.place, p.host)
+    const before = things.map((t) => (p.verb === 'rename' ? p.things[0] : p.things.find((x) => x.name === t.name)) ?? null)
+    const now = await statEach(ctx, named.host, workspaceId, await Promise.all(before.map((b, i) => refOf(ctx, workspaceId, named, pathIn(p.from, b?.name ?? things[i]!.name)))))
+    return things.map((t, i) => !same[i] && !!before[i] && now.entries[i]?.key === before[i]!.key && (t.folder || versionOfEntry(now.entries[i]!) === t.version))
+  } catch {
+    return same.map(() => false)
+  }
 }
 
 /** A name as New would make it in that place: the form's extension added when it is missing, so a held act names the file it will make. */

@@ -9,5 +9,7 @@ describe("partlyUndone", () => {
     expect(partlyUndone({ undoneAt: 5, summary: "Moved 2 things in General" })).toBe(false);
     // Not undone at all: the words alone say nothing of an Undo.
     expect(partlyUndone({ undoneAt: null, summary: `x${NOT_UNDONE}y` })).toBe(false);
+    // Put back in part, its Undo kept for what a name taken since refused.
+    expect(partlyUndone({ undoneAt: null, summary: `Moved 2 things${NOT_UNDONE}B.txt: A file named "B.txt" is already there.`, ref: { batch: ["a"], partly: true } })).toBe(true);
   });
 });

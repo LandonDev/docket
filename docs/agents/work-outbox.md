@@ -1306,7 +1306,13 @@ the mark waits as ever, and a way back that no longer stays (who can open
 the place changed since) is held for his press and said. A thing that
 changed since is left as it is. What was left ends the row's summary
 ("Not undone: …", `NOT_UNDONE`), which the window reads to say "Partly
-undone". `work.outbox.undo` takes `shown`, how many acts the batch held as
+undone". A way back the disk refused for now (a co-author took the old name
+between the Undo's checks and its rename) comes back as data (the act's
+`result.ref.refused`, the tool's `refused`), is named there, and keeps the
+row's Undo (`again`: `undone_at` stays empty, `ref.partly`, and no later act
+joins the batch); pressed again, it puts back the rest, and a thing an
+earlier press put back is found where it was and not said again
+(`backAlready`). `work.outbox.undo` takes `shown`, how many acts the batch held as
 his window drew it: a batch is undone only as it was seen, so one that grew
 since is refused (`BATCH_GREW`), and so is a press that names no count
 (`BATCH_UNSEEN`; the phone sends its count too, `WorkHost.undo`). The batch's words count

@@ -339,6 +339,29 @@ describe('a disk that can move a thing only as a copy and a removal', () => {
     expect(waiting()).toEqual([])
   })
 
+  it('an Undo whose way back the disk refuses in part (a name taken since) reads partly undone, names it, and keeps Undo for it', async () => {
+    await call('files_move', { place: GENERAL, paths: ['A.txt', 'B.txt'], to: { place: GENERAL, path: 'Budgets' } }, toolCtx(ctx))
+    const id = journal()[0]!.id
+    // A co-author takes B.txt's old name after the Undo's checks and before its rename.
+    writeSeams.beforeRename = (to) => void (to.endsWith('B.txt') && writeFileSync(general('B.txt'), 'theirs'))
+    const partly = await undoAsSeen(id)
+    writeSeams.beforeRename = undefined
+    expect(existsSync(general('A.txt')) && readFileSync(general('Budgets', 'B.txt'), 'utf8') === 'B.txt').toBe(true)
+    expect(partly.undoneAt).toBeNull()
+    expect(partly.undo).toBeTruthy()
+    expect(partly.summary.slice(partly.summary.indexOf(NOT_UNDONE))).toContain('B.txt: A file named "B.txt" is already there.')
+    expect(partly.summary.slice(partly.summary.indexOf(NOT_UNDONE))).not.toContain('A.txt')
+    // Its Undo stands, so no later change joins its batch.
+    await call('files_move', { place: GENERAL, paths: ['Plan.docx'], name: 'Plan 2.docx' }, toolCtx(ctx))
+    expect(journal()).toHaveLength(2)
+    // Pressed again once the name is free, it puts back B.txt alone and reads undone.
+    rmSync(general('B.txt'))
+    const done = await undoAsSeen(id)
+    expect(done.undoneAt).toBeTruthy()
+    expect(done.summary).not.toContain(NOT_UNDONE)
+    expect(existsSync(general('A.txt')) && readFileSync(general('B.txt'), 'utf8') === 'B.txt' && !existsSync(general('Budgets', 'B.txt'))).toBe(true)
+  })
+
   it('nothing goes, one for the disk and one for another reason: it waits for his press, and his press runs it afresh', async () => {
     writeSeams.across = (src) => src.endsWith('B.txt')
     const t = toolCtx(ctx)
