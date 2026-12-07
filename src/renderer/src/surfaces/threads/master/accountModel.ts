@@ -33,10 +33,11 @@ export type SaidMark = "done" | "failed" | "limit" | null;
 export type AccountItem =
   /** The section's heading, with the press that shows the thread lines. */
   | { kind: "head"; key: string; lines: boolean }
-  /** One update of the master's; `unseen` reads in medium weight. */
-  | { kind: "update"; key: string; at: number; text: string; unseen: boolean }
-  /** A thread's own words (`who` then `text`), or one thing that happened, as a sentence in `text` with no `who`. */
-  | { kind: "said"; key: string; at: number; who: string; text: string; mark: SaidMark; sessionId?: string }
+  /** One update of the master's; `unseen` reads in medium weight. `seq`: its row, which the chat scrolls to. */
+  | { kind: "update"; key: string; at: number; text: string; unseen: boolean; seq?: number }
+  /** A thread's own words (`who` then `text`), or one thing that happened, as a sentence in `text` with no `who`.
+   *  `seq`: the row on that thread's log (a post, a decision), where its transcript opens. */
+  | { kind: "said"; key: string; at: number; who: string; text: string; mark: SaidMark; sessionId?: string; seq?: number }
   /** His message to the master; `seq` is its row, which the chat scrolls to. */
   | { kind: "you"; key: string; at: number; text: string; seq?: number }
   | { kind: "day"; key: string; label: string }
@@ -130,13 +131,14 @@ function timedOf(entries: readonly TimelineEntry[], head: { at: number; line?: s
       // The head's own update is said there. A post is named by its time; where the head's words are known, another
       // post of that same time (an old pair from before the host kept them apart) is still listed.
       const inHead = !!head && e.at === head.at && (head.line === undefined || head.line === text);
-      if (text && !inHead) out.push({ kind: "update", key, at: e.at, text, unseen: !!seen && updateUnseen(seen, e.at) });
+      if (text && !inHead) out.push({ kind: "update", key, at: e.at, text, unseen: !!seen && updateUnseen(seen, e.at), ...(e.seq !== undefined ? { seq: e.seq } : {}) });
     } else if (e.kind === "message") {
       const text = e.text?.trim();
       if (text) out.push({ kind: "you", key, at: e.at, text, ...(e.seq !== undefined ? { seq: e.seq } : {}) });
     } else if (lines) {
       const said = saidOf(e, now);
-      if (said) out.push({ kind: "said", key, at: e.at, ...said });
+      // A thread's own row (its post, its decision) is where its transcript opens; what happened to it has none.
+      if (said) out.push({ kind: "said", key, at: e.at, ...said, ...((e.kind === "thread-status" || e.kind === "decision") && e.seq !== undefined && said.sessionId ? { seq: e.seq } : {}) });
     }
   }
   return out;

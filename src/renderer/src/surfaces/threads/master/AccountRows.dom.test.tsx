@@ -123,7 +123,19 @@ describe("a thread line", () => {
     draw(said(), { onOpen, opens: (id) => id === "c1" });
     expect(row("said").tagName).toBe("BUTTON");
     fireEvent.click(row("said"));
-    expect(onOpen).toHaveBeenCalledWith("c1");
+    expect(onOpen).toHaveBeenCalledWith("c1", undefined);
+  });
+
+  it("opens its thread at the moment of the line where the thread has a row for it, and as it stands for a fact with none", () => {
+    const onOpen = vi.fn();
+    draw(said({ seq: 77 }), { onOpen, opens: () => true });
+    fireEvent.click(row("said"));
+    expect(onOpen).toHaveBeenLastCalledWith("c1", 77);
+    cleanup();
+    // A landing has no row of the thread's to go to: the thread opens as it stands.
+    draw(said({ who: "", text: "Outbox is done and merged", mark: "done" }), { onOpen, opens: () => true });
+    fireEvent.click(row("said"));
+    expect(onOpen).toHaveBeenLastCalledWith("c1", undefined);
   });
 
   it("is plain text when opens refuses its thread, when there is no onOpen, and when it names no thread", () => {
@@ -417,5 +429,60 @@ describe("a row's time", () => {
       cleanup();
       vi.useRealTimers();
     }
+  });
+});
+
+describe("an update as a press", () => {
+  const seqd = (unseen = false): AccountItem => ({ ...(update(unseen) as Extract<AccountItem, { kind: "update" }>), seq: 912 });
+
+  it("is a button in name and keys, whole row, that takes the master's chat to where it was posted", () => {
+    const onUpdate = vi.fn();
+    draw(seqd(), { onUpdate });
+    const el = row("update");
+    expect(el.getAttribute("role")).toBe("button");
+    expect(el.tabIndex).toBe(0);
+    expect(screen.getByRole("button", { name: "Go to the update of 10:41 PM: Offline reading is done: threads, notes and files open with no connection." })).toBe(el);
+    fireEvent.click(el);
+    expect(onUpdate).toHaveBeenLastCalledWith(912, AT);
+    fireEvent.keyDown(el, { key: "Enter" });
+    fireEvent.keyDown(el, { key: " " });
+    expect(onUpdate).toHaveBeenCalledTimes(3);
+    // Another key is not a press.
+    fireEvent.keyDown(el, { key: "a" });
+    expect(onUpdate).toHaveBeenCalledTimes(3);
+  });
+
+  it("says it is not seen yet in its name while unseen", () => {
+    draw(seqd(true), { onUpdate: noop });
+    expect(row("update").getAttribute("aria-label")).toBe("Go to the update of 10:41 PM, not seen yet: Offline reading is done: threads, notes and files open with no connection.");
+  });
+
+  it("leaves his selection of its words alone: a drag that selects them is no press", () => {
+    const onUpdate = vi.fn();
+    draw(seqd(), { onUpdate });
+    const el = row("update");
+    const words = el.querySelector("[class*='line-clamp-2']")!;
+    const range = document.createRange();
+    range.selectNodeContents(words);
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    fireEvent.click(el);
+    expect(onUpdate).not.toHaveBeenCalled();
+    selection.removeAllRanges();
+    fireEvent.click(el);
+    expect(onUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it("is plain, and no stop for Tab, with no row to go to or no way to go", () => {
+    const onUpdate = vi.fn();
+    draw(update(false), { onUpdate });
+    expect(row("update").hasAttribute("role")).toBe(false);
+    expect(row("update").tabIndex).toBe(-1);
+    fireEvent.click(row("update"));
+    expect(onUpdate).not.toHaveBeenCalled();
+    cleanup();
+    draw(seqd());
+    expect(row("update").hasAttribute("role")).toBe(false);
   });
 });

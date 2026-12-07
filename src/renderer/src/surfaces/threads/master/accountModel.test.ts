@@ -357,3 +357,34 @@ describe("a row's time", () => {
     expect(stampWords(AT, AT - 5 * MIN)).toBe("just now");
   });
 });
+
+describe("an entry's row", () => {
+  const AT = new Date(2026, 11, 6, 22, 41).getTime();
+  const input = (entries: TimelineEntry[], lines = true): AccountInput => ({ entries, headAt: null, seen: null, now: AT + 60_000, lines, earlier: true, more: true, hasOlder: false, busy: false });
+  const kinds = (items: AccountItem[]) => items.filter((i): i is Extract<AccountItem, { kind: "update" | "said" | "you" }> => i.kind === "update" || i.kind === "said" || i.kind === "you");
+
+  it("rides the master's update, his message and a thread's own post or decision, and no fact that has none", () => {
+    const rows = kinds(
+      accountItems(
+        input([
+          { kind: "status", at: AT + 5, text: "Search landed.", seq: 300 },
+          { kind: "thread-status", at: AT + 4, sessionId: "c1", title: "Search", text: "Wiring the box", seq: 88 },
+          { kind: "decision", at: AT + 3, sessionId: "c1", title: "Search", text: "Kept the old index", seq: 80 },
+          { kind: "landed", at: AT + 2, sessionId: "c1", title: "Search", seq: 79 },
+          { kind: "message", at: AT + 1, text: "Go", seq: 12 },
+          { kind: "status", at: AT, text: "Started." },
+        ]),
+      ),
+    );
+    expect(rows.map((r) => [r.kind, "seq" in r ? r.seq : undefined])).toEqual([
+      ["update", 300],
+      ["said", 88],
+      ["said", 80],
+      // A landing is no row of the thread's own words: the thread opens as it stands.
+      ["said", undefined],
+      ["you", 12],
+      // An update from a host that sends no row: plain.
+      ["update", undefined],
+    ]);
+  });
+});

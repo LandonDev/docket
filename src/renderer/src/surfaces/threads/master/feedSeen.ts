@@ -414,6 +414,8 @@ export type FeedSeenView = {
   seen: FeedSeen | null;
   /** Mark everything up to `newest` seen; settles with the host's answer. Absent for a key that may only read, and on a host that keeps no mark. */
   markSeen: ((newest: number) => Promise<void>) | undefined;
+  /** The update of this time has been before him by his own act (he pressed it): seen, as one that dwelt. */
+  see: (at: number) => void;
   /** For an unseen update's row and the head: watch it, and stop when the answer is called. */
   watch: (el: Element, at: number) => () => void;
   /** Whether the rule is on screen, and the ref that says so. */
@@ -470,5 +472,13 @@ export function useFeedSeen(holder: BatchHolder, masterId: string, environmentId
   }, [visiting, visit, dwell, onVisit]);
 
   const markSeen = useCallback((newest: number) => visit.markSeen(newest), [visit]);
-  return { seen, markSeen: may && seen ? markSeen : undefined, watch: dwell.watch, sight };
+  // An update he pressed has been before him: it is told to the host as one he read, with no wait for the dwell.
+  const see = useCallback(
+    (at: number) => {
+      visit.shown(at);
+      visit.advance();
+    },
+    [visit],
+  );
+  return { seen, markSeen: may && seen ? markSeen : undefined, see, watch: dwell.watch, sight };
 }

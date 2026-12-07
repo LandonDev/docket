@@ -3692,6 +3692,78 @@ describe("the board's head, its timeline, its fold and what the master raises", 
     expect(document.querySelector("[data-board]")?.hasAttribute("data-folded")).toBe(false);
   });
 
+  it("a press on the master's update opens the chat, asks it to land where the update was posted, and tells the host he has seen it", async () => {
+    await attend();
+    seed([meta({ id: "c-run", title: "Home", status: "running" })]);
+    const now = Date.now();
+    const head = status("Home is half done.", 60_000);
+    link.status = head;
+    link.seen = { at: now - 30 * 60_000, lookedAt: now - 30 * 60_000 };
+    link.timeline.set("head", {
+      entries: [
+        { kind: "status", at: head.at, text: head.line, seq: 950 },
+        { kind: "status", at: now - 10 * 60_000, text: "Search landed and the gate runs.", seq: 903 },
+        // A post from before the rows the chat holds: its row is in history the chat has not read.
+        { kind: "status", at: now - 9 * 60 * 60_000, text: "Started three threads.", seq: 4 },
+      ],
+      before: null,
+    });
+    renderView();
+    await flush();
+    await flush();
+    onTestFinished(() => void takeTranscriptJump("m"));
+    fireEvent.click(screen.getByRole("button", { name: "Conversation" }));
+    expect(document.querySelector("[data-board]")?.hasAttribute("data-folded")).toBe(true);
+    const seenBefore = link.calls.filter((c) => c.method === "batch.seen").length;
+    const press = document.querySelector<HTMLElement>("[data-account='update'][data-unseen]")!;
+    expect(press.getAttribute("role")).toBe("button");
+    fireEvent.click(press);
+    expect(pendingTranscriptJump("m")).toEqual({ sessionId: "m", seq: 903 });
+    expect(document.querySelector("[data-board]")?.hasAttribute("data-folded")).toBe(false);
+    await flush();
+    // The update he pressed is told to the host as one he read, with no wait for the dwell.
+    const told = link.calls.filter((c) => c.method === "batch.seen").slice(seenBefore);
+    expect(told.length).toBeGreaterThan(0);
+    expect(JSON.stringify(told.at(-1)?.params)).toContain(String(now - 10 * 60_000));
+    // A row in history the chat has not read is asked for the same way: the transcript pages toward it (lib/transcriptJump.ts).
+    fireEvent.click(document.querySelector<HTMLElement>("[data-fold='earlier']")!);
+    await flush();
+    const old = [...document.querySelectorAll<HTMLElement>("[data-account='update']")].find((el) => el.textContent?.includes("Started three threads"))!;
+    fireEvent.keyDown(old, { key: "Enter" });
+    expect(pendingTranscriptJump("m")).toEqual({ sessionId: "m", seq: 4 });
+  });
+
+  it("a press on a thread's line opens that thread and asks it to land on the line's own row; a fact with no row is plain text", async () => {
+    seed([meta({ id: "c-run", title: "Home", status: "running" })]);
+    const now = Date.now();
+    link.status = status("Home is half done.", 60_000);
+    link.seen = { at: now, lookedAt: now };
+    link.timeline.set("head", {
+      entries: [
+        { kind: "thread-status", at: now - 5 * 60_000, sessionId: "c-run", title: "Home", text: "Wiring the list", seq: 61 },
+        { kind: "step", at: now - 6 * 60_000, stepId: "gate", title: "Gate", stepStatus: "passed", text: "passed in 4m 12s" },
+        { kind: "status", at: now - 10 * 60_000, text: "Search landed and the gate runs.", seq: 903 },
+      ],
+      before: null,
+    });
+    renderView();
+    await flush();
+    await flush();
+    onTestFinished(() => void takeTranscriptJump("c-run"));
+    fireEvent.click(document.querySelector<HTMLElement>("[data-thread-lines]")!);
+    await flush();
+    const lines = [...document.querySelectorAll<HTMLElement>("[data-account='said']")];
+    const step = lines.find((el) => el.textContent?.includes("passed"))!;
+    expect(step.tagName).toBe("DIV");
+    expect(step.hasAttribute("role")).toBe(false);
+    const said = lines.find((el) => el.textContent?.includes("Wiring the list"))!;
+    expect(said.tagName).toBe("BUTTON");
+    fireEvent.click(said);
+    await flush();
+    expect(document.querySelector("[data-child-view='c-run']")).toBeTruthy();
+    expect(pendingTranscriptJump("c-run")).toEqual({ sessionId: "c-run", seq: 61 });
+  });
+
   it("the Board toggle folds the board: the chat has the pane, the strip above its composer names what needs him, and its press brings the board back", async () => {
     seed([meta({ id: "c-ask", title: "Live Activity", status: "waiting", createdAt: 1 }), meta({ id: "c-run", title: "Home", status: "running", createdAt: 2 })]);
     link.status = status("Home is half done.", 2 * 60_000);

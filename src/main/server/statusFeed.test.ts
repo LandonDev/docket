@@ -418,6 +418,24 @@ describe("a row's status and when it was said", () => {
   })
 })
 
+describe("an entry's row", () => {
+  it("rides the master's update and a thread's post: the row a press scrolls a transcript to", async () => {
+    const { master, a } = await batch()
+    tick()
+    post(a, 'The outbox holds a message written offline.')
+    tick()
+    post(master, 'The outbox is half built; nothing needs you.')
+    const page = await timeline.page(master)
+    const own = page.entries.find((e) => e.kind === 'status')!
+    const said = page.entries.find((e) => e.kind === 'thread-status')!
+    const rowOf = (id: string): number => store.events(id).find((r) => r.event.type === 'status-update')!.seq
+    // Each on its own thread's log.
+    expect(own.seq).toBe(rowOf(master))
+    expect(said.seq).toBe(rowOf(a))
+    expect(said.sessionId).toBe(a)
+  })
+})
+
 describe('what a master reads of its batch at its next wake', () => {
   it('is nothing the first time, then each thread once as it stands, with what happened to it, and each line once', async () => {
     const { master, a, b } = await batch()

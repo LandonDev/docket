@@ -85,7 +85,8 @@ export const messageLine = (text: string): string => {
  *  its row's time, which no other status of the thread shares (`Store.settleStatusTimes`, `appendEvent`). */
 export function rowEntry(row: EventRow): TimelineEntry | null {
   const e = row.event
-  if (e.type === 'status-update') return e.line ? { kind: 'status', at: row.ts, text: e.line } : null
+  // `seq`: the row itself, which the master's chat scrolls to when he presses the update.
+  if (e.type === 'status-update') return e.line ? { kind: 'status', at: row.ts, text: e.line, seq: row.seq } : null
   if (e.type === 'user-text' && e.by && writtenByOwner(e.by)) return { kind: 'message', at: row.ts, text: messageLine(e.text), seq: row.seq }
   return null
 }
@@ -189,14 +190,15 @@ export class BatchTimeline {
     if (!fact) return
     const meta = this.deps.meta(row.sessionId)
     if (!meta?.masterId || meta.parentId || meta.masterId === meta.id) return
-    this.said(meta.masterId, { ...fact, at: row.ts, sessionId: meta.id, title: meta.title })
+    this.said(meta.masterId, { ...fact, at: row.ts, sessionId: meta.id, title: meta.title, seq: row.seq })
   }
 
   /** What a batch thread said or decided, from its rows here or from the host that runs it. */
-  said(masterId: string, entry: Pick<TimelineEntry, 'kind' | 'at' | 'text' | 'sessionId' | 'title'>): void {
+  said(masterId: string, entry: Pick<TimelineEntry, 'kind' | 'at' | 'text' | 'sessionId' | 'title' | 'seq'>): void {
     if (entry.kind !== 'thread-status' && entry.kind !== 'decision') return
     if (!entry.text?.trim()) return
-    this.add(masterId, { kind: entry.kind, at: entry.at, sessionId: entry.sessionId, title: entry.title, text: entry.text })
+    // `seq`: the row on the thread's own log, where its transcript opens when he presses the line (a host that sends none: the thread opens at its end).
+    this.add(masterId, { kind: entry.kind, at: entry.at, sessionId: entry.sessionId, title: entry.title, text: entry.text, ...(entry.seq !== undefined ? { seq: entry.seq } : {}) })
   }
 
   /**

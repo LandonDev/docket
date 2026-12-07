@@ -972,7 +972,10 @@ this is the short one.
   row's new line, a new landing); the split holds still for a visit, and
   an update is seen once its own row has been readable on screen 1.5 s in
   a focused window with him active, each told to the host by its time
-  (`also`), so one he did not reach stays unseen; a look tells the host
+  (`also`), so one he did not reach stays unseen; a press on an entry
+  takes a transcript to that moment (`TimelineEntry.seq`: the master's
+  chat for its update or his message, the thread itself for its post or
+  decision; `requestTranscriptJump`), and a pressed update is seen; a look tells the host
   when he looked; Mark seen waits for the host's answer; the head offers
   Show unseen while some of it is folded or the rule is off screen; a new
   visit closes the two folds (master/feedSeen.ts).

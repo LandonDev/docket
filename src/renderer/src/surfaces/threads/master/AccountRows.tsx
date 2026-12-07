@@ -1,4 +1,4 @@
-import { createContext, memo, useCallback, useContext, useState, type ReactNode } from "react";
+import { createContext, memo, useCallback, useContext, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { Check, Clock } from "../../../chrome/icons";
 import { Region } from "../../../components/bones";
 import { CutTip } from "../../../components/cutTip";
@@ -22,7 +22,12 @@ import { FoldLine, GroupHeading } from "./boardParts";
  * not a state"), regular and muted once he has, as a landed row he has
  * seen is. A thread line is quieter and one line: the thread's
  * name, then its words; a thing that happened is a sentence with its
- * glyph. The rule says when he last looked and holds Mark seen. A row's
+ * glyph. Every entry with a row behind it is a press that takes a transcript
+ * to that moment: an update, the master's chat where it was posted; his
+ * message, that message; a thread's line, that thread at its post or its
+ * decision (what happened to a thread opens it as it stands). A fact of no
+ * thread (a step's end, the batch's moved time) is plain text and does not
+ * look pressable. The rule says when he last looked and holds Mark seen. A row's
  * time is how long ago while it is under an hour old and its clock time
  * after (`stampWords`): the time alone reads the board's half-minute clock
  * (`Stamp`), so a tick draws the times that changed and no row.
@@ -58,11 +63,14 @@ export type AccountPresses = {
   onRetry: () => Promise<unknown> | void;
   /** Mark everything up to `newest` seen, settling when the host has answered; absent for a key that may only read. */
   onMarkSeen?: (newest: number) => Promise<unknown>;
-  /** Open the thread a line is about; absent, or false for this thread, the line is plain text. */
-  onOpen?: (sessionId: string) => void;
+  /** Open the thread a line is about, at the moment of the line where it has a row there (`seq`: its post, its
+   *  decision); absent, or false for this thread, the line is plain text. */
+  onOpen?: (sessionId: string, seq?: number) => void;
   opens?: (sessionId: string) => boolean;
   /** Land on his message in the chat. */
   onJump?: (seq: number) => void;
+  /** Land on the master's update in its chat, where it was posted; the update he pressed counts as seen (`at`). */
+  onUpdate?: (seq: number, at: number) => void;
   /** Watch an unseen update's row until the answer is called: on screen long enough, it is seen (feedSeen.ts). */
   watch?: (el: Element, at: number) => () => void;
   /** The rule's element, until the answer is called: while it is off screen the head offers the way to it. */
@@ -76,13 +84,41 @@ const SAMPLE: AccountItem[] = [
   { kind: "update", key: "s2", at: 0, text: "Started the six threads from the plan. Storage comes first.", unseen: false },
 ];
 
-function Update({ item, watch, aside }: { item: Extract<AccountItem, { kind: "update" }>; watch?: AccountPresses["watch"]; aside?: ReactNode }) {
-  const { at, unseen } = item;
+/** Whether he is selecting text inside the row: a drag that ends on it copies words, and is no press. */
+const selectingIn = (el: HTMLElement): boolean => {
+  const selection = window.getSelection();
+  return !!selection && !selection.isCollapsed && el.contains(selection.anchorNode);
+};
+
+function Update({ item, watch, onPress, aside }: { item: Extract<AccountItem, { kind: "update" }>; watch?: AccountPresses["watch"]; onPress?: AccountPresses["onUpdate"]; aside?: ReactNode }) {
+  const { at, unseen, seq } = item;
   // An unseen update is watched while it is drawn; React calls the answer when the row leaves or its time changes.
   const seenWhenShown = useCallback((el: HTMLDivElement | null) => (el && unseen && watch ? watch(el, at) : undefined), [watch, at, unseen]);
+  // The whole row is the press that takes the master's chat to where it said this. A div in a button's role, not a
+  // button: its words stay his to select and copy, and a drag that selects them is no press.
+  const press = seq !== undefined && onPress ? () => onPress(seq, at) : undefined;
+  const onClick = (e: MouseEvent<HTMLDivElement>) => {
+    if (!selectingIn(e.currentTarget)) press?.();
+  };
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
+    e.preventDefault();
+    press?.();
+  };
   return (
-    // A stop for the keyboard only when something sends it here (the head's Show unseen lands on the oldest unseen one).
-    <div ref={seenWhenShown} tabIndex={-1} className={cn(GRID, "focus-ring rounded-md py-1")} data-account="update" data-unseen={unseen || undefined}>
+    // With no row to go to it is a stop for the keyboard only when something sends it here (the head's Show unseen
+    // lands on the oldest unseen one).
+    <div
+      ref={seenWhenShown}
+      role={press ? "button" : undefined}
+      tabIndex={press ? 0 : -1}
+      aria-label={press ? `Go to the update of ${clockTime(at)}${unseen ? ", not seen yet" : ""}: ${item.text}` : undefined}
+      onClick={press ? onClick : undefined}
+      onKeyDown={press ? onKeyDown : undefined}
+      className={cn(GRID, "focus-ring rounded-md py-1", press && cn("cursor-default", ROW_PRESS))}
+      data-account="update"
+      data-unseen={unseen || undefined}
+    >
       <Stamp at={at} />
       <span className="flex min-w-0 items-start gap-2">
         <CutTip text={item.text}>
@@ -124,7 +160,8 @@ function Said({ item, presses, aside }: { item: Extract<AccountItem, { kind: "sa
   const open = item.sessionId && presses.onOpen && (presses.opens ? presses.opens(item.sessionId) : true) ? item.sessionId : null;
   if (!open) return <div className={cn(GRID, "py-0.5")} data-account="said" data-mark={item.mark ?? undefined}>{body}</div>;
   return (
-    <ItemButton size="xs" onClick={() => presses.onOpen?.(open)} className={cn(GRID, "items-start gap-y-0 rounded-md border-0 py-0.5", ROW_PRESS)} data-account="said" data-mark={item.mark ?? undefined}>
+    // At the moment of the line, where the thread has a row for it (its post, its decision); else as it stands now.
+    <ItemButton size="xs" onClick={() => presses.onOpen?.(open, item.seq)} className={cn(GRID, "items-start gap-y-0 rounded-md border-0 py-0.5", ROW_PRESS)} data-account="said" data-mark={item.mark ?? undefined}>
       {body}
     </ItemButton>
   );
@@ -238,7 +275,7 @@ export const AccountRow = memo(function AccountRow({ item, presses, first = fals
         />
       );
     case "update":
-      return <Update item={item} watch={presses.watch} aside={presses.aside?.(item)} />;
+      return <Update item={item} watch={presses.watch} onPress={presses.onUpdate} aside={presses.aside?.(item)} />;
     case "said":
       return <Said item={item} presses={presses} aside={presses.aside?.(item)} />;
     case "you":

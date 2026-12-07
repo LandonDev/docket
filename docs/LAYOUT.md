@@ -2624,7 +2624,29 @@ switch in the head; the diagram below still shows that head.)
   `stampWords`, on every timed row of the section (an update, a thread's
   line, his message). The time alone reads the board's half-minute clock
   (`Stamp`), so it ticks and flips at the hour in place and no row is
-  drawn again; the column fits both forms, so no sentence moves sideways. Its heading is "Updates" with one press at its end, at rest:
+  drawn again; the column fits both forms, so no sentence moves sideways.
+  **A press goes to that moment.** Landon: "Clicking on a message in the
+  timeline should jump the transcript to then." Every entry with a row
+  behind it is a press, the whole row: an update takes the master's own
+  chat to where it was posted (`AccountPresses.onUpdate`; the entry's
+  `seq`, its `status-update` row, lands on the prose around it); his
+  message, to that message (`onJump`); a thread's line, to that thread at
+  the row of its post or its decision (`onOpen(id, seq)`), and a landing,
+  a failure, a limit or a thread's moved time to the thread as it stands.
+  A fact of no thread (a step's end, the batch's moved time) is plain
+  text and does not look pressable. A jump still pending when he goes
+  Back from that thread is dropped.
+  The jump is `requestTranscriptJump` (lib/transcriptJump.ts): the
+  transcript pages older history in if it must and marks nothing but its
+  own landing. With the chat beside the board it moves in place; with
+  the chat folded away the press opens it at that point; in a window too
+  narrow for both, the chat lies over the board there. An update's row
+  is a `div` in a button's role (Enter and Space press it, it is a Tab
+  stop, its name says where it goes), not a `button`, so its words stay
+  his to select and copy, and a drag that selects them is no press. An
+  update he presses counts as seen (`FeedSeenView.see`). Mark seen and
+  the folds keep their own presses. A host that sends no `seq` leaves
+  the entry plain. Its heading is "Updates" with one press at its end, at rest:
   Show thread lines (a `Toggle`: one name, pressed while they show). The heading
   stands while the timeline holds anything the switch can show.
   **Seen and unseen.** An update he has not seen is medium weight in the

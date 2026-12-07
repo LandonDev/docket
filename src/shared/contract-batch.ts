@@ -491,7 +491,8 @@ export const TimelineEntrySchema = z.object({
   eta: z.number().int().optional(),
   was: z.number().int().optional(),
   why: EtaMoveWhySchema.optional(),
-  /** a `message`: the seq of his row on the master's log */
+  /** the row the entry was read from, which a press scrolls a transcript to: a `message`'s and a `status`'s on the
+   *  master's log, a `thread-status`'s and a `decision`'s on that thread's own log; absent on a fact with no row */
   seq: z.number().int().optional()
 })
 export type TimelineEntry = z.infer<typeof TimelineEntrySchema>

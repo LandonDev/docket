@@ -35,7 +35,7 @@ import { boardColumns, boardItems, clockOf, expiryOf, expiryParts, isHeading, ke
 import { accountItems, linesWant, updateTimes, type AccountInput } from "./master/accountModel";
 import { AccountRow, type AccountPresses } from "./master/AccountRows";
 import { useFeedSeen, type RuleSight } from "./master/feedSeen";
-import { requestTranscriptJump } from "../../lib/transcriptJump";
+import { requestTranscriptJump, takeTranscriptJump } from "../../lib/transcriptJump";
 import { limitLinesOf, limitPressLabel, type LimitPress } from "@server/shared/limitStrip";
 import { limitHostOf, runLimitPressAt } from "../../lib/limitPress";
 import { useSessionMetasWhere } from "../../lib/tcserver/metaSelect";
@@ -1499,16 +1499,20 @@ function MasterBoardView(props: ThreadViewProps) {
   }, [layout]);
   const openableRef = useRef(openable);
   openableRef.current = openable;
-  const openFromTimeline = useCallback((id: string) => {
+  // A thread's line opens the thread at the moment of the line, where it has a row for it (its post, its decision):
+  // the request waits until that thread's transcript mounts and has the row (lib/transcriptJump.ts).
+  const openFromTimeline = useCallback((id: string, seq?: number) => {
     const row = openableRef.current.get(id);
-    if (row) openRef.current(row);
+    if (!row) return;
+    openRef.current(row);
+    if (seq !== undefined) requestTranscriptJump(row, seq);
   }, []);
   // The Updates section's presses. His message lands in the chat, which opens if he had folded it.
   const viewRef = useRef(boardView);
   viewRef.current = boardView;
   const accountInputRef = useRef(accountInput);
   accountInputRef.current = accountInput;
-  const { markSeen, watch, sight } = feed;
+  const { markSeen, see, watch, sight } = feed;
   const accountPresses = useMemo<AccountPresses>(
     () => ({
       onLines: () => {
@@ -1543,10 +1547,17 @@ function MasterBoardView(props: ThreadViewProps) {
         setChatOpen(true);
         requestTranscriptJump(masterId, seq);
       },
+      // The master's update: its chat goes to where it was posted (the chat opens if he had folded it; in a narrow
+      // window it lies over the board), and the update he pressed counts as seen.
+      onUpdate: (seq, at) => {
+        setChatOpen(true);
+        requestTranscriptJump(masterId, seq);
+        see(at);
+      },
       watch,
       ruleRef: sight.ref,
     }),
-    [setBoardView, timelineStore, markSeen, watch, sight, openFromTimeline, setChatOpen, masterId, batchTitle],
+    [setBoardView, timelineStore, markSeen, see, watch, sight, openFromTimeline, setChatOpen, masterId, batchTitle],
   );
   // Something of the master's besides the head's update is unseen: the head offers the way to it while some of it is
   // folded away or still on the host, or its end (the rule) is off screen. The press opens what "N more" folds and
@@ -1593,7 +1604,12 @@ function MasterBoardView(props: ThreadViewProps) {
           environmentId={openHost}
           title={rowModels(layout).find((r) => r.meta.id === openId)?.title}
           focusComposer={focusComposer}
-          onBack={() => setOpenId(null)}
+          onBack={() => {
+            // A jump asked of this thread that never landed (its rows did not come) is dropped with the visit: a later
+            // visit opens the thread as it stands.
+            takeTranscriptJump(openId);
+            setOpenId(null);
+          }}
           onOpenFile={props.onOpenFile}
           onOpenDiff={props.onOpenDiff}
           onOpenSession={props.onOpenSession}

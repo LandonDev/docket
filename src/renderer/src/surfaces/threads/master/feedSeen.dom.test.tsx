@@ -140,7 +140,7 @@ describe("useFeedSeen", () => {
     expect(onVisit).toHaveBeenCalledTimes(1);
     expect(b.view.result.current.seen?.at).toBe(100);
     expect(b.view.result.current.markSeen).toBeTypeOf("function");
-    expect(Object.keys(b.view.result.current).sort()).toEqual(["markSeen", "seen", "sight", "watch"]);
+    expect(Object.keys(b.view.result.current).sort()).toEqual(["markSeen", "see", "seen", "sight", "watch"]);
     expect(b.view.result.current.sight).toBeInstanceOf(RuleSight);
     await stir();
     b.draw(200);
