@@ -7,7 +7,7 @@ import { outbox as outboxModule } from './index'
 import { outboxHostOf } from './ctx'
 import { cast, makeRig, type Rig } from './rig'
 import { ASK_AUTO } from './requests'
-import { ensureOutboxTables, HELD_TABLE, HeldStore } from './store'
+import { DONE_TABLE, ensureOutboxTables, HELD_TABLE, HeldStore } from './store'
 
 /**
  * An item only his own press on it lets go (`pressOnly`: what a change with no card could not do in place,
@@ -103,7 +103,7 @@ describe('an item only his press lets go', () => {
     expect(row(b).state).toBe('held')
   })
 
-  it('with the switch on, an ask for only what it lets go draws no card, in its words', async () => {
+  it('with the switch on, an ask that names no item it would hold draws no card, in its words (an item it lets go never stays held to be named)', async () => {
     await setAuto(true)
     const none = await call('outbox_request', { items: [{ ref: '#9999', do: 'send' }] })
     expect((none.content as { text: string }[])[0]!.text).toBe(ASK_AUTO)
@@ -116,6 +116,7 @@ describe('a database from before the mark', () => {
     ensureOutboxTables(db)
     // as a build before the mark left it
     db.exec(`ALTER TABLE ${HELD_TABLE} DROP COLUMN press_only`)
+    db.exec(`DROP TABLE ${DONE_TABLE}`)
     const put = (id: string, o: { state: string; via?: string | null; error?: string | null; payload: unknown; at: number; session?: string; kind?: string }) =>
       db
         .prepare(`INSERT INTO ${HELD_TABLE} (id, workspace_id, session_id, sector, kind, origin, why, summary, verb, payload, state, run_key, via, error, created_at, updated_at) VALUES (?, 'ws', ?, 'purdue', ?, 'app', 'pillar', 's', 'Move', ?, ?, ?, ?, ?, ?, ?)`)
@@ -134,6 +135,49 @@ describe('a database from before the mark', () => {
     const store = new HeldStore(db)
     const marked = ['went', 'rest', 'refused', 'elsewhere', 'other-thread', 'alone', 'failed'].filter((id) => store.get(id)!.pressOnly)
     expect(marked).toEqual(['rest', 'refused'])
+    db.close()
+  })
+
+  it('cut between the column and its marking by an older build, it marks them at its next open, and only once (Sol R2-S2)', () => {
+    const db = new DatabaseSync(':memory:')
+    ensureOutboxTables(db)
+    db.exec(`ALTER TABLE ${HELD_TABLE} DROP COLUMN press_only`)
+    db.exec(`DELETE FROM ${DONE_TABLE}`)
+    const put = (id: string, state: string, via: string | null, error: string | null, payload: unknown, at: number) =>
+      db
+        .prepare(`INSERT INTO ${HELD_TABLE} (id, workspace_id, session_id, sector, kind, origin, why, summary, verb, payload, state, run_key, via, error, created_at, updated_at) VALUES (?, 'ws-purdue', 't1', 'purdue', 'file.act', 'app', 'pillar', 's', 'Move', ?, ?, ?, ?, ?, ?, ?)`)
+        .run(id, JSON.stringify(payload), state, `host:${id}`, via, error, at, at)
+    const to = { at: 'file', path: '/lib/Budgets' }
+    const ref = (n: string) => ({ at: 'file', path: `/lib/${n}` })
+    put('went', 'sent', 'asked', null, { verb: 'move', oneAudience: true, request: { refs: [ref('A'), ref('B')], to } }, 1000)
+    put('rest', 'held', null, null, { verb: 'move', oneAudience: false, request: { refs: [ref('B')], to } }, 1500)
+    // the older build's step: the column committed alone, and the host stopped before it marked a row
+    db.exec(`ALTER TABLE ${HELD_TABLE} ADD COLUMN press_only INTEGER NOT NULL DEFAULT 0`)
+    expect(new HeldStore(db).get('rest')!.pressOnly).toBe(false)
+    ensureOutboxTables(db)
+    expect(new HeldStore(db).get('rest')!.pressOnly).toBe(true)
+    expect(db.prepare(`SELECT name FROM ${DONE_TABLE}`).all()).toEqual([{ name: 'press_only' }])
+    // done once: a later open leaves the rows as they are
+    db.prepare(`UPDATE ${HELD_TABLE} SET press_only = 0 WHERE id = 'rest'`).run()
+    ensureOutboxTables(db)
+    expect(new HeldStore(db).get('rest')!.pressOnly).toBe(false)
+    db.close()
+  })
+
+  it('a migration that fails part way leaves neither the column nor a marked row: the next open does it whole', () => {
+    const db = new DatabaseSync(':memory:')
+    ensureOutboxTables(db)
+    db.exec(`ALTER TABLE ${HELD_TABLE} DROP COLUMN press_only`)
+    db.exec(`DELETE FROM ${DONE_TABLE}`)
+    db.prepare(`INSERT INTO ${HELD_TABLE} (id, workspace_id, session_id, sector, kind, origin, why, summary, verb, payload, state, run_key, via, error, created_at, updated_at) VALUES ('refused', 'ws', 't1', 'purdue', 'file.act', 'app', 'pillar', 's', 'Move', '{}', 'failed', 'host:r', 'asked', 'It needs his press: x', 1, 1)`).run()
+    // the step that says it done fails: nothing of it stays
+    db.exec(`CREATE TRIGGER cut BEFORE INSERT ON ${DONE_TABLE} BEGIN SELECT RAISE(ABORT, 'cut'); END`)
+    expect(() => ensureOutboxTables(db)).toThrow('cut')
+    const columns = (db.prepare(`SELECT name FROM pragma_table_info('${HELD_TABLE}')`).all() as { name: string }[]).map((c) => c.name)
+    expect(columns).not.toContain('press_only')
+    db.exec('DROP TRIGGER cut')
+    ensureOutboxTables(db)
+    expect(new HeldStore(db).get('refused')!.pressOnly).toBe(true)
     db.close()
   })
 })

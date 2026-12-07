@@ -59,6 +59,8 @@ export const INTERRUPTED = 'The app stopped while this was being sent, so it may
 
 /** The jobs whose held acts go without asking him: his "Approve everything automatically", per Work workspace. */
 export const AUTO_TABLE = 'work_outbox_auto'
+/** The Outbox's one-time steps on an older database that have finished, by name (`press_only`). */
+export const DONE_TABLE = 'work_outbox_done'
 
 export function ensureOutboxTables(db: DatabaseSync): void {
   ensureTables(db)
@@ -89,9 +91,22 @@ export function ensureOutboxTables(db: DatabaseSync): void {
   }
   // Only his own press lets such a row go (`pressOnly`). A database made before the mark holds two kinds of it: a change
   // with no card its disk refused in place (failed, `PRESS_AFTER_ALL`), and the held rest of one that went in part.
-  if (!columns.includes('press_only') && columns.includes('id')) {
-    db.exec(`ALTER TABLE ${HELD_TABLE} ADD COLUMN press_only INTEGER NOT NULL DEFAULT 0`)
-    markOldPressOnly(db)
+  // The column and its backfill are one step, done once and said done in DONE_TABLE: a database a build before this
+  // one cut between them (the column committed, the rows not marked) is marked at its next open. The backfill only
+  // ever marks, so running it again over rows marked since changes nothing.
+  db.exec(`CREATE TABLE IF NOT EXISTS ${DONE_TABLE} (name TEXT PRIMARY KEY)`)
+  if (columns.includes('id') && !db.prepare(`SELECT 1 FROM ${DONE_TABLE} WHERE name = 'press_only'`).get()) {
+    db.exec('SAVEPOINT press_only')
+    try {
+      if (!columns.includes('press_only')) db.exec(`ALTER TABLE ${HELD_TABLE} ADD COLUMN press_only INTEGER NOT NULL DEFAULT 0`)
+      markOldPressOnly(db)
+      db.exec(`INSERT INTO ${DONE_TABLE} (name) VALUES ('press_only')`)
+      db.exec('RELEASE press_only')
+    } catch (err) {
+      db.exec('ROLLBACK TO press_only')
+      db.exec('RELEASE press_only')
+      throw err
+    }
   }
 }
 
