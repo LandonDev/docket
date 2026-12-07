@@ -242,14 +242,14 @@ describe('Claude: the driver\'s spawn', () => {
   it('a code thread, a code subagent and a code master carry none of the fence', async () => {
     for (const over of [{}, { id: 'wf-2', threadType: null, parentId: 'p' }, { id: 'wf-3', agentType: 'orchestrator' as const }, { id: 'wf-4', scope: 'code' as const }]) {
       const options = await spawnOptions(over)
-      expect(fenceOf(options), JSON.stringify(over)).toEqual({ strict: undefined, sources: undefined, connectors: process.env.ENABLE_CLAUDEAI_MCP_SERVERS, flagSettings: undefined, denied: [], hooks: 3, standing: false })
+      expect(fenceOf(options), JSON.stringify(over)).toEqual({ strict: undefined, sources: undefined, connectors: process.env.ENABLE_CLAUDEAI_MCP_SERVERS, flagSettings: undefined, denied: [], hooks: 4, standing: false })
     }
   })
 
   it('a Work thread, and a Work subagent with no type of its own, carry all of it', async () => {
     for (const over of [{ scope: 'work' as const }, { id: 'wf-5', scope: 'work' as const, threadType: null, parentId: 'p' }, { id: 'wf-6', scope: 'work' as const, threadType: 'research' as const }]) {
       const options = await spawnOptions(over)
-      expect(fenceOf(options), JSON.stringify(over)).toEqual({ strict: true, sources: [], connectors: 'false', flagSettings: true, denied: [...WORK_DENIED_TOOLS], hooks: 4, standing: true })
+      expect(fenceOf(options), JSON.stringify(over)).toEqual({ strict: true, sources: [], connectors: 'false', flagSettings: true, denied: [...WORK_DENIED_TOOLS], hooks: 5, standing: true })
       // every server it mounts is one this app serves in process
       for (const [name, server] of Object.entries(options.mcpServers ?? {})) expect((server as { type?: string }).type, name).toBe('sdk')
       const fence = options.hooks!.PreToolUse![0].hooks[0]

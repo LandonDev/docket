@@ -83,11 +83,11 @@ const workWorkspace = async (name: string, sector: string | null): Promise<strin
 describe("a workspace's Work settings", () => {
   it('reads the defaults, keeps what a patch leaves out, and a null model goes back to the default', async () => {
     const id = await workWorkspace('Purdue', 'purdue')
-    expect(await call('work.workspace.get', { workspaceId: id })).toEqual({ mayUseDesktop: [], voice: false })
+    expect(await call('work.workspace.get', { workspaceId: id })).toEqual({ mayUseDesktop: [], voice: false, windowsVm: true })
     await call('work.workspace.set', { workspaceId: id, patch: { mayUseDesktop: ['mac'], model: 'claude-opus-5-5' } })
-    expect(await call('work.workspace.set', { workspaceId: id, patch: { voice: true } })).toEqual({ mayUseDesktop: ['mac'], model: 'claude-opus-5-5', voice: true })
-    expect(await call('work.workspace.set', { workspaceId: id, patch: { model: null } })).toEqual({ mayUseDesktop: ['mac'], voice: true })
-    expect(JSON.parse(store.getWorkspaceWorkSettings(id) ?? '{}')).toEqual({ mayUseDesktop: ['mac'], voice: true })
+    expect(await call('work.workspace.set', { workspaceId: id, patch: { voice: true } })).toEqual({ mayUseDesktop: ['mac'], model: 'claude-opus-5-5', voice: true, windowsVm: true })
+    expect(await call('work.workspace.set', { workspaceId: id, patch: { model: null } })).toEqual({ mayUseDesktop: ['mac'], voice: true, windowsVm: true })
+    expect(JSON.parse(store.getWorkspaceWorkSettings(id) ?? '{}')).toEqual({ mayUseDesktop: ['mac'], voice: true, windowsVm: true })
   })
 
   it('refuses an unknown workspace, and a change while Work is off', async () => {

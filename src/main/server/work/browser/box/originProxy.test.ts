@@ -102,6 +102,10 @@ it.each(['headless', 'headed'] as const)(
           )
         )
         .toContain('tc_session')
+      // the service finds a window by the title Chromium lists, which lands after the response: wait for it under load
+      await expect
+        .poll(async () => (await cdp!.send<{ targetInfos: { targetId: string; title: string }[] }>('Target.getTargets')).targetInfos.find((t) => t.targetId === ownerTab)?.title)
+        .toBe('Owner page')
       origins.listenerPorts = [port]
       await expect(
         service.request('state.get', { ...target, window: { title: 'Owner page' } })
