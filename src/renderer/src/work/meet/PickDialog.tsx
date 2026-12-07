@@ -44,8 +44,8 @@ export function pickWords(invited: number, open = true): { line: string; press: 
 export function moveWords(from: string, invited: number, dropped: number, at: { unwritten?: boolean; closes?: boolean } = {}): { line: string; told: string; press: string } {
   const told = at.unwritten
     ? invited
-      ? "It is not on the calendar yet, so the invitation goes out with this time."
-      : "It is not on the calendar yet, so no one is told."
+      ? "Not on the calendar yet. Invites will use this time."
+      : "Not on the calendar yet. No one is invited."
     : invited
       ? dropped
         ? `The calendar's update tells everyone invited, and ${removedWords(dropped)}.`
@@ -161,7 +161,9 @@ function Body({ lifeos, report, people, run, onClose, pending, setPending, onWhe
   // has not made it: LifeOS changes that write where it waits, and no one hears of a move. A move still waiting or
   // refused is of a meeting the guests already hold: it stays a move, in its words and its toast.
   const op = useOpStand(lifeos, saved?.opId);
-  const unsettled = op.status === "waiting" || op.status === "failed";
+  // While the calendar is writing it, LifeOS refuses a pick: the press is off, and the line says to wait.
+  const sending = op.status === "waiting" && op.sending;
+  const unsettled = (op.status === "waiting" && !op.sending) || op.status === "failed";
   const unwritten = unsettled && op.first;
   // A move keeps who the meeting already invites, as it was saved: no one is dropped or added because the new time
   // suits them less or more. The state beside each name still says how the new time suits them.
@@ -193,7 +195,7 @@ function Body({ lifeos, report, people, run, onClose, pending, setPending, onWhe
       .then(
         (made) => {
           setPending(false);
-          followPick(lifeos, made.opId, poll.title, pickTold(moving && !unwritten, attendees.length, poll.title, dropped));
+          followPick(lifeos, made.opId, poll.title, pickTold(moving && !unwritten, attendees.length, poll.title, dropped), undefined, (kind) => pickTold(kind !== "create", attendees.length, poll.title, dropped));
           if (close) close(onClose);
           else onClose();
         },
@@ -208,7 +210,7 @@ function Body({ lifeos, report, people, run, onClose, pending, setPending, onWhe
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        if (!noCalendar && !passed && !same) send();
+        if (!noCalendar && !passed && !same && !sending) send();
       }}
     >
       <ModalBody>
@@ -283,14 +285,15 @@ function Body({ lifeos, report, people, run, onClose, pending, setPending, onWhe
         {/* The invitation as a first pick sends it. A move changes the meeting's time and guests alone, so it shows none. */}
         {moving ? null : <Invitation report={report} />}
         {/* Who a move tells, as a booking's Move says it; on the meeting's own time, why the press is off: no fault of his, so no red. */}
-        {move && !noCalendar && !passed ? (
+        {/* Nothing is promised of who hears until LifeOS has said where the meeting's last calendar change stands. */}
+        {move && !noCalendar && !passed && op.status !== "unread" ? (
           <p data-pick-told className="text-xs text-pretty text-muted-foreground">
-            {same ? "The meeting is already at this time." : move.told}
+            {sending ? "The calendar is writing it now. Move it in a minute." : same ? "The meeting is already at this time." : move.told}
           </p>
         ) : null}
         {noCalendar ? <ErrorLine error="This poll has no calendar to write to. Give it one in Edit." /> : passed ? <ErrorLine error="That time has passed. Pick a later one." /> : <ErrorLine error={error} />}
       </ModalBody>
-      <DialogFooter onCancel={onClose} confirmLabel={said.press} pending={pending} disabled={noCalendar || passed || same} />
+      <DialogFooter onCancel={onClose} confirmLabel={said.press} pending={pending} disabled={noCalendar || passed || same || sending} />
     </form>
   );
 }

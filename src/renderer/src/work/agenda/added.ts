@@ -6,7 +6,7 @@ import type { ToastApi } from "../../components/ui/toaster";
 const get = makeFunctionReference<"query">("calendarOps:get");
 
 /** LifeOS's own row for a calendar change: `queued` and `sending` until Google has it, then `done` or `failed`. */
-type Op = { status?: string; error?: string; video?: string } | null | undefined;
+type Op = { status?: string; kind?: string; error?: string; video?: string } | null | undefined;
 /** What of LifeOS's client the watch needs. */
 export interface OpWatcher {
   watchQuery(query: typeof get, args: { id: string }): { onUpdate(cb: () => void): () => void; localQueryResult(): unknown };
@@ -84,9 +84,9 @@ export function addedWords(title: string, invites: boolean): AddedWords {
  * told nowhere. It reads "Adding …" until LifeOS's row is `done` ("Added …", "Invites sent: …") or `failed` (the
  * reason), and "Queued in LifeOS" if no answer comes in `ADD_WAIT_MS`. Returns the stop.
  */
-export function tellAdded(client: OpWatcher, toast: ToastApi, op: { id: string; title: string; invites: boolean; words?: AddedWords }, waitMs = ADD_WAIT_MS): () => void {
+export function tellAdded(client: OpWatcher, toast: ToastApi, op: { id: string; title: string; invites: boolean; words?: AddedWords; /** the words by the kind of change LifeOS queued (`create`, `update`), once its row says which */ wordsFor?: (kind: string | undefined) => AddedWords }, waitMs = ADD_WAIT_MS): () => void {
   const id = `event-added:${op.id}`;
-  const w = op.words ?? addedWords(op.title, op.invites);
+  let w = op.words ?? addedWords(op.title, op.invites);
   toast.loading(w.waiting, { id });
   const watch = client.watchQuery(get, { id: op.id });
   let off: () => void = () => undefined;
@@ -105,6 +105,12 @@ export function tellAdded(client: OpWatcher, toast: ToastApi, op: { id: string; 
     } catch {
       // The row could not be read (LifeOS refused the query): the wait's own line says where the event stands.
       return;
+    }
+    // The caller's words were its guess of the change; LifeOS's row says which it queued, and the toast follows that.
+    if (op.wordsFor && row?.kind) {
+      const said = w.waiting;
+      w = op.wordsFor(row.kind);
+      if (w.waiting !== said && row.status !== "done" && row.status !== "failed") toast.loading(w.waiting, { id });
     }
     const outcome = outcomeOf(row, w.refused);
     if (outcome.status === "done") {

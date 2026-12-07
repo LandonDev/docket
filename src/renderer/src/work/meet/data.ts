@@ -163,20 +163,22 @@ export type MeetWrites = ReturnType<typeof meetWrites>;
  * After a pick: one toast that follows LifeOS's calendar change as New event's does, in the words Pick made from the
  * same move and the same count of people invited as its line and press (`pickTold`): "Adding …" then "Added …",
  * "Sending invites: …" then "Invites sent: …", "Moving …" then "Moved …", or the provider's reason. A pick with no
- * change to follow (a test poll) says nothing.
+ * change to follow (a test poll) says nothing. `wordsFor` gives the words by the kind of change LifeOS queued, a first
+ * write or an update: the dialog's own words are its reading before the press, and the row is what was done.
  */
-export function followPick(lifeos: LifeosSession, opId: string | undefined, title: string, words: AddedWords, load: () => Promise<Parameters<typeof tellAdded>[1]> = loadToast): void {
+export function followPick(lifeos: LifeosSession, opId: string | undefined, title: string, words: AddedWords, load: () => Promise<Parameters<typeof tellAdded>[1]> = loadToast, wordsFor?: (kind: string | undefined) => AddedWords): void {
   const client = lifeos.client as unknown as OpWatcher | null;
   if (!opId || !client) return;
-  void load().then((toast) => tellAdded(client, toast, { id: opId, title, invites: false, words }));
+  void load().then((toast) => tellAdded(client, toast, { id: opId, title, invites: false, words, ...(wordsFor ? { wordsFor } : {}) }));
 }
 
 /**
  * Where a calendar change stands: not read yet (or none to read), waiting on the calendar, written, or refused with
  * its reason. `first` while it waits or is refused: the change is the meeting's first write, so nothing is on the
- * calendar yet; else it is a move of a meeting the calendar, and its guests, already hold.
+ * calendar yet; else it is a move of a meeting the calendar, and its guests, already hold. `sending` while the
+ * calendar is writing it this minute: LifeOS refuses a pick then.
  */
-export type OpStand = { status: "unread" | "done" } | { status: "waiting"; first: boolean } | { status: "failed"; first: boolean; reason: string };
+export type OpStand = { status: "unread" | "done" } | { status: "waiting"; first: boolean; sending: boolean } | { status: "failed"; first: boolean; reason: string };
 const UNREAD: OpStand = { status: "unread" };
 const opGet = makeFunctionReference<"query">("calendarOps:get");
 
@@ -187,10 +189,10 @@ function standOf(row: OpRow): OpStand {
   if (row.status === "done") return { status: "done" };
   const first = row.kind === "create";
   if (row.status === "failed") return { status: "failed", first, reason: row.error || "The calendar refused it." };
-  return { status: "waiting", first };
+  return { status: "waiting", first, sending: row.status === "sending" };
 }
 
-const sameStand = (a: OpStand, b: OpStand): boolean => a.status === b.status && (a as { first?: boolean }).first === (b as { first?: boolean }).first && (a as { reason?: string }).reason === (b as { reason?: string }).reason;
+const sameStand = (a: OpStand, b: OpStand): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 /**
  * The calendar change a pick made, as LifeOS's row says it stands now. A first write still waiting on the calendar,

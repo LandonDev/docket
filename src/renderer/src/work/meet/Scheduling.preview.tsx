@@ -15,7 +15,10 @@
 // off), `pick-move-days` (another hour of the meeting's day), `pick-move-weekly`, `pick-move-none` (a meeting that
 // invites no one), `pick-move-off` (every tick of a meeting that invites three cleared: they are told), `pick-move-open`
 // (a poll open again: the move closes it), `report-picked-waiting` and `pick-move-waiting` (the meeting's calendar write
-// still waits: it is on no calendar yet), `report-gone` (the meeting left his calendar: Pick again); `page-maker`, `page-maker-live`, `hours` (the job's hours dialog),
+// still waits: it is on no calendar yet), `report-picked-refused` (that first write refused: its reason, with Retry),
+// `report-picked-move-waiting` and `report-picked-move-refused` (a move of a meeting the calendar already holds, waiting
+// or refused), `pick-move-sending` (the calendar writing it this minute: Move off), `report-gone` (the meeting left his
+// calendar: Pick again), `report-gone-open` (the same of a poll open again); `page-maker`, `page-maker-live`, `hours` (the job's hours dialog),
 // `length` (Add a length), `mails` (Mails this page sends), `page` (a page's screen), `page-paused`, `page-draft`,
 // `share-page`, `share-page-long` (a 24-character slug, one length's Copy pressed), `share-page-alike` (three 30-minute
 // lengths, two of them alike, named apart), `share-page-90` (30, 60 and 90 minutes: "1 h 30 min" stacks every row), `personal-link`, and a booking's sheet: `booking`, `booking-asked`, `booking-unconfirmed`,
@@ -42,11 +45,23 @@ type State =
   | "share" | "share-qr" | "share-none" | "share-unchecked" | "share-failed" | "share-gone"
   | "report" | "report-person" | "report-cell" | "report-picked" | "report-days" | "report-weekly" | "report-loading" | "pick" | "pick-days" | "pick-weekly" | "pick-teams" | "pick-none"
   | "report-picked-days" | "report-picked-weekly" | "pick-move" | "pick-move-same" | "pick-move-days" | "pick-move-weekly" | "pick-move-none" | "pick-move-off" | "pick-move-open" | "report-picked-waiting" | "pick-move-waiting" | "report-gone"
+  | "report-picked-refused" | "report-picked-move-waiting" | "report-picked-move-refused" | "pick-move-sending" | "report-gone-open"
   | "page-maker" | "page-maker-live" | "hours" | "length" | "mails" | "page" | "page-paused" | "page-draft" | "share-page" | "share-page-long" | "share-page-alike" | "share-page-90" | "personal-link"
   | "booking" | "booking-asked" | "booking-unconfirmed" | "booking-pending" | "booking-failed" | "booking-clash" | "booking-cancelled"
   | "booking-cancel" | "booking-cancel-held" | "move" | "move-taken" | "move-wait" | "move-none" | "page-maker-outlook";
 
 let ready = false;
+
+/** Where the pick's calendar change stands in the states that say so: a first write or a move, waiting, on its way, or refused. */
+const REFUSED = "The calendar needs a new sign-in.";
+const OP: Partial<Record<State, { kind: "create" | "update"; status: string; error?: string }>> = {
+  "report-picked-waiting": { kind: "create", status: "queued" },
+  "pick-move-waiting": { kind: "create", status: "queued" },
+  "report-picked-refused": { kind: "create", status: "failed", error: REFUSED },
+  "report-picked-move-waiting": { kind: "update", status: "queued" },
+  "report-picked-move-refused": { kind: "update", status: "failed", error: REFUSED },
+  "pick-move-sending": { kind: "create", status: "sending" },
+};
 
 /** Who a set meeting invites, as the pick saved them: the three whose address is confirmed. */
 const INVITED = ["sam.ortiz@example.com", "dana.lee@example.com", "priya@example.com"];
@@ -63,8 +78,8 @@ export function SchedulingPreview({ state = "full" }: { state?: State }) {
   const reportOf =
     moving || state.startsWith("report-picked")
       ? { ...kind, poll: { ...kind.poll, state: state === "pick-move-open" ? ("open" as const) : ("picked" as const), picked: { ...setAt, opId: "op_pick", attendees: state === "pick-move-none" ? [] : INVITED } } }
-      : state === "report-gone"
-        ? { ...REPORT, poll: { ...POLL, state: "closed" as const, picked: { ...setAt, opId: "op_pick", attendees: INVITED, goneAt: AT(0, 9) } } }
+      : state === "report-gone" || state === "report-gone-open"
+        ? { ...REPORT, poll: { ...POLL, state: state === "report-gone" ? ("closed" as const) : ("open" as const), picked: { ...setAt, opId: "op_pick", attendees: INVITED, goneAt: AT(0, 9) } } }
       : state === "pick-teams"
         ? { ...REPORT, poll: { ...POLL, place: { kind: "video" as const, video: "teams" as const }, target: { account: OUTLOOK_TARGETS.targets[0]!.account, route: "local" as const } } }
         : kind;
@@ -106,7 +121,7 @@ export function SchedulingPreview({ state = "full" }: { state?: State }) {
         "meet:slots": { minutes: 30, slots: state === "move-none" ? [] : [AT(1, 10), AT(1, 10, 30), AT(1, 11), AT(1, 14), AT(2, 9), AT(2, 9, 30), AT(3, 15)] },
         "events:range": [],
         // The meeting's calendar write as LifeOS's row says it stands: still queued in the waiting states, else written.
-        "calendarOps:get": state.endsWith("-waiting") ? { kind: "create", status: "queued" } : { status: "done" },
+        "calendarOps:get": OP[state] ?? { kind: "create", status: "done" },
       },
       // A host that does not answer the origin lookup: the preview's host refuses it.
       (method) => (method === "work.meet.origin" && state !== "share-unchecked" ? { origin: state === "share-none" ? null : "https://meet.example.com" } : undefined),

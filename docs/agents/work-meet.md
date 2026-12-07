@@ -465,7 +465,15 @@ thread's key. Tests and previews put a `FakeConvex` behind the session
   (`update`) waiting or refused is of a meeting the calendar still holds at
   its earlier time: the row says the move waits or was not made, and the
   dialog stays a move's. While either stands, the saved time may be chosen
-  again, which sends it once more.
+  again, which sends it once more, and a refused one has Retry on the Set
+  row while its time is ahead (`meet:pick` with the saved time and guests,
+  which LifeOS queues again in place). `sending`: LifeOS refuses a pick while
+  the calendar writes, so the dialog's press is off and its line says to
+  wait. Unread, the dialog says nothing of who hears. The toast takes its
+  words from the kind LifeOS queued (`followPick`'s `wordsFor`, read by
+  `tellAdded` from the row). LifeOS notes a pick gone (`goneAt`) in any poll
+  state after two missed syncs, closing only a picked poll, and writes a
+  phone meeting's "who calls whom" under his note in the event.
 - **The heat grid** (`HeatGrid.tsx`): a column a day, a row a slot by LifeOS's
   own cell labels (two rows for a fall-back night's repeated hour; a days
   poll one row, a weekly poll a column a weekday; more than seven days page by

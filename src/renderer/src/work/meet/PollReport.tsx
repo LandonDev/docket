@@ -18,9 +18,9 @@ import { Face } from "../mail/face";
 import { refreshLifeos } from "../shell/lifeos";
 import type { WorkViewProps } from "../views/registry";
 import { SECTION_HEADING } from "./bones";
-import { draftMail, meetErrorWords, meetWrites, saveCsv, useMeetOrigin, useOpStand, usePoll, useReport } from "./data";
+import { followPick, draftMail, meetErrorWords, meetWrites, saveCsv, useMeetOrigin, useOpStand, usePoll, useReport } from "./data";
 import { HeatGrid, type GridLight } from "./HeatGrid";
-import { PickDialog } from "./PickDialog";
+import { PickDialog, pickTold } from "./PickDialog";
 import { openMaker, openShare, setPlace } from "./place";
 import { answerAt, answerName, cellWords, csvOf, fileNameOf, fitsWords, gridOf, meetingRun, namesLine, offersMove, peopleOf, PERSON_WORDS, runAhead, runWords, tableOf, tsvOf, type Person } from "./report";
 import { useMinute } from "../tasks/minute";
@@ -184,10 +184,28 @@ export function ReportBody({ env, workspaceId, lifeos, report }: { env: string; 
   const op = useOpStand(lifeos, saved?.opId);
   const setNote =
     op.status === "waiting"
-      ? { words: op.first ? "Waiting for the calendar" : "The move is waiting for the calendar", failed: false }
+      ? { words: op.sending ? "The calendar is writing it now" : op.first ? "Waiting for the calendar" : "The move is waiting for the calendar", failed: false }
       : op.status === "failed"
         ? { words: op.first ? `Not on the calendar: ${op.reason}` : `The calendar did not move it: ${op.reason}`, failed: true }
         : null;
+  // A refused write is sent again as it was, the same time and the same guests, while its time is still ahead: a
+  // report is never left with a refusal and no press. It is told as the change it is, a first write or a move.
+  const [retrying, setRetrying] = useState(false);
+  const retry =
+    saved && op.status === "failed" && saved.start > now
+      ? (): void => {
+          const guests = saved.attendees ?? [];
+          const first = op.first;
+          setRetrying(true);
+          meetWrites(lifeos)
+            .pick({ id: poll._id, start: saved.start, end: saved.end, ...(saved.allDay ? { allDay: true } : {}), attendees: guests, ...(poll.place.kind === "video" ? { video: poll.place.video } : {}) })
+            .then(
+              (made) => followPick(lifeos, made.opId, poll.title, pickTold(!first, guests.length, poll.title), undefined, (kind) => pickTold(kind !== "create", guests.length, poll.title)),
+              (err: unknown) => sayError(new Error(meetErrorWords(err, "LifeOS did not send it again")), meetErrorWords(err, "LifeOS did not send it again"), env),
+            )
+            .finally(() => setRetrying(false));
+        }
+      : null;
   // The time chosen is kept by its cells, so a new answer that ranks the list again never moves it under him.
   const [runKey, setRunKey] = useState<string | null>(null);
   const [person, setPerson] = useState<string | null>(null);
@@ -246,7 +264,7 @@ export function ReportBody({ env, workspaceId, lifeos, report }: { env: string; 
           {rows.length ? (
             <div role="list" className="-mx-2 flex flex-col gap-0.5">
               {rows.map((row, k) => (
-                <BestRow key={row.key} run={row.run} words={row.set ? meeting! : undefined} first={k === 0 && !saved} set={row.set} note={row.set ? setNote : null} moving={!!saved} report={report} current={!lit && pressed === null && row.run === current} onSelect={() => (setRunKey(row.key), setPerson(null), setPressed(null))} onPick={() => setPicking(row.run)} />
+                <BestRow key={row.key} run={row.run} words={row.set ? meeting! : undefined} first={k === 0 && !saved} set={row.set} note={row.set ? setNote : null} onRetry={row.set ? retry : null} retrying={retrying} moving={!!saved} report={report} current={!lit && pressed === null && row.run === current} onSelect={() => (setRunKey(row.key), setPerson(null), setPressed(null))} onPick={() => setPicking(row.run)} />
               ))}
             </div>
           ) : (
@@ -319,7 +337,7 @@ function gridWords(poll: Pick<PollDoc, "zone" | "slot">): string {
 }
 
 
-function BestRow({ run, words, first, set, note, moving, report, current, onSelect, onPick }: { run: Ranked; /** the set meeting's own day and span, from its saved start and end */ words?: { day: string; span: string }; /** where the set meeting's calendar write stands, while it is not written */ note?: { words: string; failed: boolean } | null; first: boolean; set: boolean; moving: boolean; report: Report; current: boolean; onSelect: () => void; onPick: () => void }) {
+function BestRow({ run, words, first, set, note, onRetry, retrying, moving, report, current, onSelect, onPick }: { run: Ranked; /** the set meeting's own day and span, from its saved start and end */ words?: { day: string; span: string }; /** where the set meeting's calendar write stands, while it is not written */ note?: { words: string; failed: boolean } | null; /** sends a refused write again, while there is one to send */ onRetry?: (() => void) | null; retrying?: boolean; first: boolean; set: boolean; moving: boolean; report: Report; current: boolean; onSelect: () => void; onPick: () => void }) {
   const { day, span } = words ?? runWords(run, report);
   const { fits, lost, cant } = fitsWords(run, report.answers);
   return (
@@ -339,9 +357,19 @@ function BestRow({ run, words, first, set, note, moving, report, current, onSele
       {/* The first time's Pick is the page's one primary press; the others show on the row's hover or focus. Once a time
           is picked its row says Set, and every other row's press moves the meeting there. */}
       {set ? (
-        <span data-best-set className="absolute end-3 top-2 flex h-8 items-center text-xs font-medium text-foreground">
-          Set
-        </span>
+        <>
+          <span data-best-set className="absolute end-3 top-2 flex h-8 items-center text-xs font-medium text-foreground">
+            Set
+          </span>
+          {/* Beside the calendar's reason, on its line: the one press a refused write leaves him. */}
+          {onRetry ? (
+            <span className="absolute end-2 bottom-1.5">
+              <Button size="xs" variant="secondary" disabled={retrying} onClick={onRetry}>
+                <BusyLabel busy={!!retrying} label="Retry" />
+              </Button>
+            </span>
+          ) : null}
+        </>
       ) : (
         <span className={cn("absolute end-2 top-2", first ? null : reveal("row", { row: true }))}>
           <Button size="sm" variant={first ? "default" : "secondary"} aria-label={moving ? `Move the meeting to ${day}, ${span}` : `Pick ${day}, ${span}`} onClick={onPick}>

@@ -36,6 +36,19 @@ describe("the New event toast says only what is true", () => {
     expect(client.watching()).toBe(0);
   });
 
+  it("follows the kind of change LifeOS queued when the caller gives words for each", () => {
+    const client = lifeos();
+    const toast = toaster();
+    const words = (kind: string | undefined) => ({ waiting: kind === "update" ? "Moving Kickoff" : "Adding Kickoff", done: kind === "update" ? "Moved Kickoff" : "Added Kickoff", failed: "Kickoff failed", queued: "queued", queuedNote: "note" });
+    // The caller took it for a first write; LifeOS queued an update.
+    tellAdded(client, toast.api, { id: "op1", title: "Kickoff", invites: false, words: words("create"), wordsFor: words });
+    expect(toast.said).toEqual([{ how: "loading", words: "Adding Kickoff" }]);
+    client.set({ kind: "update", status: "queued" });
+    expect(toast.said.at(-1)).toEqual({ how: "loading", words: "Moving Kickoff" });
+    client.set({ kind: "update", status: "done" });
+    expect(toast.said.at(-1)).toEqual({ how: "success", words: "Moved Kickoff" });
+  });
+
   it("never says Invites sent before they went, and says a later refusal with its reason", () => {
     const client = lifeos();
     const toast = toaster();

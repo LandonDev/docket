@@ -5310,7 +5310,11 @@ of each).
   …" with the calendar's reason in `destructive` once it is refused; a move
   that waits says "The move is waiting for the calendar", and a refused one
   "The calendar did not move it: …", since the meeting is still on the
-  calendar at its earlier time. A meeting that
+  calendar at its earlier time; while the calendar writes it, "The calendar
+  is writing it now". A refused write, first or move, has a secondary `xs`
+  Retry on the reason's line while its time is still ahead: it sends the same
+  time and the same guests again, so a refusal never leaves him without a
+  press. A meeting that
   left his calendar is no longer set: one `warning` line over Best times,
   "The meeting is no longer on the calendar. Pick a time to make it again.",
   and every row's press is Pick again. Asked under it: the 32px
@@ -5358,10 +5362,12 @@ of each).
   15, 11:00 to 11:30 AM"), the press is Move the meeting, and one 12px muted
   line over the footer says who the calendar tells: everyone invited, "the 2
   guests you removed" by a cleared tick too, or "No one is invited, so no one
-  is told."; a meeting not on the calendar yet tells no one of a move ("It is
-  not on the calendar yet, so the invitation goes out with this time.", the
-  press a first pick's, Send invites or Add to calendar), while a move that
-  still waits stays a move in every word; a
+  is told."; a meeting not on the calendar yet tells no one of a move ("Not
+  on the calendar yet. Invites will use this time.", the press a first
+  pick's, Send invites or Add to calendar), while a move that still waits
+  stays a move in every word; the line is not drawn until LifeOS has said
+  where the meeting's last calendar change stands, and while the calendar is
+  writing it the line says so and the press is off; a
   poll open again adds "The poll closes again."; on the meeting's own time
   that line is the reason the press is off, muted, never an error's red, and
   the From line is left out. A move shows no invitation, since it changes the
