@@ -640,3 +640,52 @@ describe('Sol round 7', () => {
     expect(registry.eventsAfter(id, 0).filter((r) => r.event.type === 'agent-report')).toHaveLength(1)
   })
 })
+
+describe('Sol round 8', () => {
+  type Reg = {
+    handleFor: (id: string) => Promise<{ backgroundCall?: (c: string) => Promise<boolean> }>
+    callsInFlight: { open: Map<string, Map<string, { startedAt: number }>> }
+    receiptSteers: Map<string, number>
+    steers: Map<string, Map<string, { state: string; fallback: boolean }>>
+    steerFallback: (id: string) => void
+  }
+  const reg = (): Reg => registry as unknown as Reg
+
+  it('a steer sent while a Stop waits on the move is cancelled and answered with the first', async () => {
+    const id = await busy()
+    const handle = await reg().handleFor(id)
+    handle.backgroundCall = async () => false
+    emit(id, { type: 'tool-call', callId: 'c1', name: 'Bash', input: { command: 'make build' } })
+    reg().callsInFlight.open.get(id)!.get('c1')!.startedAt -= 4_700
+    registry.queueAdd(id, 'first', { steer: true, by: HIM })
+    await settle()
+    await registry.interrupt(id, PERSON)
+    registry.queueAdd(id, 'second', { steer: true, by: HIM })
+    await new Promise((r) => setTimeout(r, 3_800))
+    stoppedSettle(id)
+    await settle()
+    emit(id, { type: 'status', status: 'idle' })
+    await settle()
+    expect(sends.get(id)!.slice(-2).map((t) => t.text)).toEqual(['first', 'second'])
+  }, 10_000)
+
+  it('a steer whose receipt is due is never stamped read by another turn', async () => {
+    const id = await busy()
+    registry.queueAdd(id, 'Status?', { steer: true, by: HIM })
+    await settle()
+    const sid = sends.get(id)![1].steerId!
+    reg().steers.get(id)!.get(sid)!.fallback = true
+    reg().receiptSteers.set(sid, 1)
+    reg().steerFallback(id)
+    expect(steerStates(id)).not.toContain('received')
+  })
+
+  it('a message behind a queued /compact never answers a question card', async () => {
+    const id = await busy()
+    registry.queueAdd(id, '/compact', { by: HIM })
+    const answer = vi.spyOn(registry as unknown as { answerByMessage: () => unknown }, 'answerByMessage')
+    registry.queueAdd(id, 'then this', { by: HIM })
+    expect(answer).not.toHaveBeenCalled()
+    expect(registry.queueList(id).map((m) => m.text)).toEqual(['/compact', 'then this'])
+  })
+})

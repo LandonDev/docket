@@ -4384,7 +4384,8 @@ export class SessionRegistry {
           if (!stillOpen || !stillUnread) return
           // Carried out directly, never through another move request: one that never answers must not hold the Stop.
           this.stopping.add(sessionId)
-          const left = unread.filter((s) => this.steers.get(sessionId)?.get(s.id)?.state === 'sent')
+          // Every steer unread now, a later one too: the harness drops them all with the turn.
+          const left = this.heldSteers(sessionId).filter((s) => s.state === 'sent')
           void this.stopHeld(sessionId, handle, left).catch(() => {})
         }, wait + MOVE_CHECK_MS)
         check.unref?.()
@@ -6921,7 +6922,8 @@ export class SessionRegistry {
     const byId = this.steers.get(sessionId)
     if (!byId) return
     for (const [steerId, s] of byId) {
-      if (s.state === 'sent' && s.fallback) this.stampSteer(sessionId, steerId, 'received', { how: 'next-turn' })
+      // One a Stop's receipt is still due for waits on it, whatever turn speaks first.
+      if (s.state === 'sent' && s.fallback && !this.receiptSteers.has(steerId)) this.stampSteer(sessionId, steerId, 'received', { how: 'next-turn' })
     }
   }
 
@@ -7536,7 +7538,9 @@ export class SessionRegistry {
     // Queue or Steer, his message into a thread that waits on a question answers the card (answerByMessage). With
     // files it goes into the turn the card held, as Send now does; with no harness behind the card it is the next
     // turn, ahead of what was queued before it.
-    const card = front || rest.echoed || isCompactCommand(text) ? null : this.answerByMessage(sessionId, text, { by: rest.by, files: !!rest.attachments?.length, ask: rest.ask, provider: rest.provider, model: rest.model })
+    const behindCommand = this.commandTurns.has(sessionId) || (this.queues.get(sessionId)?.some((m) => isCompactCommand(m.text)) ?? false)
+    // A /compact, or a message waiting behind one (Compact, then send), never answers a card.
+    const card = front || rest.echoed || isCompactCommand(text) || behindCommand ? null : this.answerByMessage(sessionId, text, { by: rest.by, files: !!rest.attachments?.length, ask: rest.ask, provider: rest.provider, model: rest.model })
     if (card === 'answered') return { kind: 'steered', id: item.id }
     if (card === 'steer') {
       const steerId = randomUUID()
@@ -7551,7 +7555,7 @@ export class SessionRegistry {
     if (card === 'stale') front = true
     // A command (/compact) is never steered in, nor answers a card: as words in a running turn it compacts nothing.
     // Nor does a message steer past one waiting in the queue: it is the turn after the compaction.
-    const queuedCommand = this.commandTurns.has(sessionId) || (this.queues.get(sessionId)?.some((m) => isCompactCommand(m.text)) ?? false)
+    const queuedCommand = behindCommand
     // Nor while a Stop waits on its receipt: a steer in flight then could be cancelled unseen.
     const steerable = !front && !rest.attachments?.length && !isCompactCommand(text) && !queuedCommand && !this.awaitingReceipt.has(sessionId)
     if (steerable && (steer || this.isMaster(sessionId)) && this.steerLive(sessionId, text, rest.by, rest.ask)) {
